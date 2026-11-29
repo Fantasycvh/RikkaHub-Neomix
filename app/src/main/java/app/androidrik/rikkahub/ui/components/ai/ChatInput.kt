@@ -125,6 +125,7 @@ import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowUp02
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.FullScreen
+import me.rerere.hugeicons.stroke.SlidersHorizontal
 import me.rerere.hugeicons.stroke.Zap
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.openai.SubscriptionProviderLock
@@ -140,6 +141,7 @@ import app.androidrik.rikkahub.ui.components.ai.completion.ChatCompletionProvide
 import app.androidrik.rikkahub.ui.components.ai.completion.SlashCommandCall
 import app.androidrik.rikkahub.ui.components.message.MessageQuoteCard
 import app.androidrik.rikkahub.ui.components.ui.KeepScreenOn
+import app.androidrik.rikkahub.ui.components.ui.ToggleSurface
 import app.androidrik.rikkahub.ui.components.ui.rememberMorphShape
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionRecordAudio
@@ -150,6 +152,7 @@ import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import app.androidrik.rikkahub.ui.hooks.ChatInputState
 import app.androidrik.rikkahub.service.MessageQueueState
+import app.androidrik.rikkahub.ui.pages.chat.ChatConfigSheet
 import app.androidrik.rikkahub.ui.pages.chat.VoicePhase
 import app.androidrik.rikkahub.ui.pages.chat.VoiceSessionState
 import app.androidrik.rikkahub.service.QueuedMessage
@@ -210,6 +213,8 @@ fun ChatInput(
     onStopVoiceMode: () -> Unit = {},
     contextUsage: ContextUsage? = null,
     onShowContextSheet: () -> Unit = {},
+    /** 会话配置盒（薄版交互 #7）里的「立即压缩」：转发给页面级压缩参数对话框 */
+    onShowCompressDialog: () -> Unit = {},
     pendingQuote: UIMessageAnnotation.QuotedMessage? = null,
     onCancelQuote: () -> Unit = {},
     /**
@@ -243,6 +248,8 @@ fun ChatInput(
     } else {
         null
     }
+    // 会话配置盒（薄版交互 #7）：思考/工具/压缩三件的面板开关
+    var showConfigSheet by remember { mutableStateOf(false) }
     val modelPickerProviders = remember(settings.providers, modelProviderLock) {
         modelProviderLock?.filterProviders(settings.providers) ?: settings.providers
     }
@@ -395,6 +402,19 @@ fun ChatInput(
                 overrideKeys = (assistant.customBodies + menuChatModel.customBodies).reasoningOverrideKeys(),
             ) }
         }
+        // 会话配置盒入口（薄版交互 #7）：常规图标控件，不做手势隐藏入口（可发现性优先）
+        add { ToggleSurface(checked = false, onClick = { showConfigSheet = true }) {
+            Row(
+                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = HugeIcons.SlidersHorizontal,
+                    contentDescription = stringResource(R.string.chat_config_sheet_title),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        } }
     }
     val inputAlwaysItems: List<@Composable () -> Unit> = buildList {
         contextUsage?.let { usage ->
@@ -753,6 +773,20 @@ fun ChatInput(
             }
         }
         }
+    }
+
+    // 会话配置盒（薄版交互 #7）：思考/工具/压缩三件；压缩转发给页面级压缩参数对话框
+    if (showConfigSheet) {
+        ChatConfigSheet(
+            assistant = assistant,
+            reasoningSupported = settings.getCurrentChatModel()?.abilities?.contains(ModelAbility.REASONING) == true,
+            onUpdateAssistant = onUpdateAssistant,
+            onCompress = {
+                showConfigSheet = false
+                onShowCompressDialog()
+            },
+            onDismiss = { showConfigSheet = false },
+        )
     }
 }
 

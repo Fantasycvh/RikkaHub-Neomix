@@ -282,7 +282,8 @@ fun ReasoningPicker(
 }
 
 @Composable
-private fun ReasoningScale(
+// internal：会话配置盒薄版（ChatConfigSheet）复用同一档位标尺，不复制控件
+internal fun ReasoningScale(
     selectedLevel: ReasoningLevel?,
     onSelect: (ReasoningLevel) -> Unit,
 ) {

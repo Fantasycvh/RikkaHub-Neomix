@@ -647,6 +647,12 @@
   <string name="chat_page_compress_background_done">壓縮完成：估算節省 %1$d token（%2$d → %3$d）</string>
   <string name="chat_page_compress_background_fork_ready">壓縮結果已在新會話繼續</string>
   <string name="chat_page_compress_background_failed">背景壓縮失敗</string>
+  <string name="chat_config_sheet_title">會話設定</string>
+  <string name="chat_config_sheet_tools">本機工具</string>
+  <string name="chat_config_sheet_reasoning_unsupported">當前模型不支援思考檔位</string>
+  <string name="chat_config_sheet_compress">立即壓縮上下文</string>
+  <string name="chat_config_sheet_compress_desc">打開壓縮參數面板，手動壓縮當前會話</string>
+  <string name="chat_config_sheet_scope_note">以上均為助手級設定，對該助手所有會話生效；需系統權限的工具（螢幕時間/日曆/手機操作）在助手設定頁開啟。</string>
   <string name="chat_page_compress_not_enough_messages">歷史還不夠長，暫無可壓縮內容——繼續對話後再試。</string>
   <string name="chat_page_compress_not_enough_messages_keep_recent">可壓縮的訊息不足——請減少保留的最近訊息數。</string>
   <string name="chat_page_compress_target_tokens">目標 Token 大小</string>

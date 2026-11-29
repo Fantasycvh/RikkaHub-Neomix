@@ -1193,6 +1193,7 @@ private fun ChatPageContent(
                     onExecuteSlashCommand = ::executeSlashCommand,
                     contextUsage = contextUsage,
                     onShowContextSheet = { showContextSheet = true },
+                    onShowCompressDialog = { showCompressDialog = true },
                     onCancelClick = {
                         vm.stopGeneration()
                     },
