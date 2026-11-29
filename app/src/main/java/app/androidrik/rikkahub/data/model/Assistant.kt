@@ -160,6 +160,12 @@ data class Assistant(
      */
     val systemMessageTemplate: String = "",
     val presetMessages: List<UIMessage> = emptyList(),
+    /**
+     * 备用开场白（MineChat 二轮批次 5c）：角色卡 `alternate_greetings` 的**未被选中**池。
+     * 选中的那条进 [presetMessages] 首位；这里保留其余条目供「从备用开场白替换」随时换。
+     * @Serializable 默认值 ⇒ Assistant JSON 列零迁移。
+     */
+    val alternateGreetings: List<String> = emptyList(),
     val quickMessageIds: Set<Uuid> = emptySet(),
     val regexes: List<AssistantRegex> = emptyList(),
     val reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,

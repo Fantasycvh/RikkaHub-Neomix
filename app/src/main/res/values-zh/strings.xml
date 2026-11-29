@@ -3587,6 +3587,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chat_status_dock_goal_running">目标进行中 %1$d/%2$d</string>
   <string name="chat_goal_round_limit_title">目标轮次已达上限，已挂起待你接管</string>
   <string name="setting_page_kb_document_source">来源：%1$s</string>
+  <string name="assistant_importer_pick_greeting_title">选择首条开场白（共 %1$d 条）</string>
+  <string name="assistant_page_replace_from_alternate_greetings">从备用开场白替换</string>
+  <string name="assistant_importer_pick_greeting_confirm">用这条</string>
+  <string name="assistant_importer_pick_greeting_skip">保留原开场白</string>
   <string name="chat_input_placeholder_pending_interaction">等待确认或回答，输入可跳过并发送…</string>
   <string name="chat_retain_tasks_and_send">保留任务并立即发送</string>
   <string name="assistant_page_local_tools_phone_use_service_stopped">无障碍服务已被系统停止，但系统设置里仍显示开启（部分手机在最近任务中划掉应用后会这样）。请将此开关关闭再打开以进入设置，然后把「Neomix Phone Use」关闭再重新打开。在最近任务中锁定 Neomix 并允许自启动，可以避免再次发生。</string>

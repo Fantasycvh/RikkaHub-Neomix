@@ -51,6 +51,8 @@ import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -540,6 +542,34 @@ private fun AssistantPromptContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.padding(16.dp)
             ) {
+                if (assistant.alternateGreetings.isNotEmpty()) {
+                    var showGreetingPicker by remember { mutableStateOf(false) }
+                    TextButton(onClick = { showGreetingPicker = true }) {
+                        Text(stringResource(R.string.assistant_page_replace_from_alternate_greetings))
+                    }
+                    if (showGreetingPicker) {
+                        GreetingPickerDialog(
+                            greetings = assistant.alternateGreetings,
+                            onDismiss = { showGreetingPicker = false },
+                            onPick = { index ->
+                                showGreetingPicker = false
+                                val chosen = assistant.alternateGreetings[index]
+                                // 单向替换：原首条并入备用池尾部（不丢条目），选中项成为 presetMessages[0]
+                                val originalFirst = assistant.presetMessages.firstOrNull()
+                                    ?.parts?.filterIsInstance<UIMessagePart.Text>()?.firstOrNull()?.text
+                                onUpdate(
+                                    assistant.copy(
+                                        presetMessages = listOf(UIMessage.assistant(chosen)) +
+                                            assistant.presetMessages.drop(1),
+                                        alternateGreetings = assistant.alternateGreetings
+                                            .filterIndexed { i, _ -> i != index } +
+                                            listOfNotNull(originalFirst),
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
                 assistant.presetMessages.fastForEachIndexed { index, presetMessage ->
                     Column(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1192,4 +1222,57 @@ private fun RegexDiagnosisWarnings(regex: AssistantRegex) {
             }
         }
     }
+}
+
+/**
+ * 备用开场白单选（批次 5c）：与导入侧同款形态（AlertDialog + RadioButton，无文本编辑，IME 安全）。
+ * 选中的条目替换 presetMessages[0]，原首条并入备用池尾部——池不丢条目，可反复换。
+ */
+@Composable
+private fun GreetingPickerDialog(
+    greetings: List<String>,
+    onDismiss: () -> Unit,
+    onPick: (Int) -> Unit,
+) {
+    var picked by remember { mutableStateOf(0) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.assistant_page_replace_from_alternate_greetings)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                greetings.forEachIndexed { index, greeting ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { picked = index },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(selected = picked == index, onClick = { picked = index })
+                        Text(
+                            text = greeting.take(80) + if (greeting.length > 80) "..." else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onPick(picked) }) {
+                Text(stringResource(R.string.assistant_importer_pick_greeting_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.close))
+            }
+        },
+    )
 }

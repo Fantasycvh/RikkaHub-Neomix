@@ -25,7 +25,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.RadioButton
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -38,9 +45,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.ImportSourceRecord
 import app.androidrik.rikkahub.data.model.Lorebook
@@ -60,6 +69,59 @@ import app.androidrik.rikkahub.utils.jsonPrimitiveOrNull
 import app.androidrik.rikkahub.R
 import kotlinx.serialization.json.decodeFromJsonElement
 import org.koin.compose.koinInject
+
+/**
+ * 开场白单选对话框（批次 5c）：AlertDialog + RadioButton 列表，无文本编辑，IME 安全。
+ * 逐条预览截到 80 字（长开场白导入后仍可从备用池完整查看）。
+ */
+@Composable
+private fun GreetingPickDialog(
+    greetings: List<String>,
+    onDismiss: () -> Unit,
+    onPick: (Int) -> Unit,
+) {
+    var picked by remember { mutableStateOf(0) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.assistant_importer_pick_greeting_title, greetings.size)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                greetings.forEachIndexed { index, greeting ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { picked = index },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(selected = picked == index, onClick = { picked = index })
+                        Text(
+                            text = greeting.take(80) + if (greeting.length > 80) "..." else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onPick(picked) }) {
+                Text(stringResource(R.string.assistant_importer_pick_greeting_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.assistant_importer_pick_greeting_skip))
+            }
+        },
+    )
+}
 
 @Composable
 fun AssistantImporter(
@@ -88,6 +150,20 @@ private fun SillyTavernImporter(
     var isLoading by remember { mutableStateOf(false) }
     // 重复导入的中间态：命中后停在这里等确认（§6.3），确认才落库
     var pendingDuplicate by remember { mutableStateOf<Pair<TavernCardImport, DuplicateImportRecord>?>(null) }
+    // 备用开场白选择的中间态（批次 5c）：卡带 alternate_greetings 时先选首条开场白再落库
+    var pendingGreetings by remember { mutableStateOf<TavernCardImport?>(null) }
+
+    // 统一提交口：查重通过后先过开场白选择（有备用条目才拦），再落世界书等 extras 与助手
+    fun commitImport(result: TavernCardImport) {
+        if (result.assistant.alternateGreetings.isEmpty()) {
+            scope.launch {
+                settingsStore.commitCardImportExtras(result)
+                onImport(result.assistant)
+            }
+        } else {
+            pendingGreetings = result
+        }
+    }
 
     // 解析 → 查重 → 未命中直接提交 / 命中挂起等确认（允许继续，§6.3）
     fun importUri(uri: Uri) {
@@ -102,8 +178,7 @@ private fun SillyTavernImporter(
                     )
                     val duplicate = settingsStore.findCardDuplicate(result.sourceKey)
                     if (duplicate == null) {
-                        settingsStore.commitCardImportExtras(result)
-                        onImport(result.assistant)
+                        commitImport(result)
                     } else {
                         pendingDuplicate = result to DuplicateImportRecord(
                             title = duplicate.title,
@@ -133,12 +208,48 @@ private fun SillyTavernImporter(
             record = record,
             onConfirm = {
                 pendingDuplicate = null
-                scope.launch {
-                    settingsStore.commitCardImportExtras(result)
-                    onImport(result.assistant)
-                }
+                commitImport(result)
             },
             onDismiss = { pendingDuplicate = null },
+        )
+    }
+
+    // 备用开场白选择（批次 5c）：卡带 alternate_greetings 时让用户选首条开场白。
+    // AlertDialog 单选列表、无文本编辑 ⇒ IME 安全；选中项进 presetMessages[0]，
+    // 其余留在 alternateGreetings 供「从备用开场白替换」随时换（池不丢条目）。
+    pendingGreetings?.let { result ->
+        val pool = buildList {
+            result.assistant.presetMessages.firstOrNull()
+                ?.parts?.filterIsInstance<UIMessagePart.Text>()?.firstOrNull()?.text
+                ?.let { add(it) }
+            addAll(result.assistant.alternateGreetings)
+        }
+        GreetingPickDialog(
+            greetings = pool,
+            onDismiss = { pendingGreetings = null },
+            onPick = { picked ->
+                val import = pendingGreetings
+                pendingGreetings = null
+                if (import != null && picked in pool.indices) {
+                    scope.launch {
+                        val chosen = pool[picked]
+                        val final = import.assistant.let { assistant ->
+                            val currentFirst = assistant.presetMessages.firstOrNull()
+                                ?.parts?.filterIsInstance<UIMessagePart.Text>()?.firstOrNull()?.text
+                            if (chosen == currentFirst) {
+                                assistant
+                            } else {
+                                assistant.copy(
+                                    presetMessages = listOf(UIMessage.assistant(chosen)),
+                                    alternateGreetings = pool.filter { it != chosen },
+                                )
+                            }
+                        }
+                        settingsStore.commitCardImportExtras(import.copy(assistant = final))
+                        onImport(final)
+                    }
+                }
+            },
         )
     }
 
@@ -234,9 +345,22 @@ private fun parseCardData(context: Context?, data: JsonObject, background: Strin
         }.getOrNull()?.let { book -> parseSillyTavernCharacterBook(cardName = name, book = book) }
     }
 
+    // 备用开场白（批次 5c）：V2/V3 `data.alternate_greetings` 字符串数组；V1 卡无此字段。
+    // 非字符串元素跳过（畸形条目不拦整卡导入，与内嵌世界书的降级口径一致）。
+    val alternateGreetings = data["alternate_greetings"]?.let { element ->
+        runCatching {
+            element.jsonArray.mapNotNull {
+                // 只收字符串条目：数字/布尔等原语会经 content 变成字符串混进来（测试钉过）
+                it.jsonPrimitiveOrNull?.takeIf { primitive -> primitive.isString }
+                    ?.contentOrNull?.takeIf(String::isNotBlank)
+            }
+        }.getOrDefault(emptyList())
+    }.orEmpty()
+
     val assistant = Assistant(
         name = name,
         presetMessages = if (firstMessage != null) listOf(UIMessage.assistant(firstMessage)) else emptyList(),
+        alternateGreetings = alternateGreetings,
         systemPrompt = prompt,
         background = background,
         cardDescription = description,

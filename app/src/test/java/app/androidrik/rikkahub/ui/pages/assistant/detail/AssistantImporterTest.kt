@@ -27,6 +27,48 @@ class AssistantImporterTest {
     // 所以这里钉的是那层的行为：合法 JSON 照常解析、不合法给可读错误、
     // 解析层既有的友好指引（预设误认等）对文本入口自动生效。
 
+    // ---- 批次 5c：备用开场白（alternate_greetings）----
+
+    @Test
+    fun `v2 卡的备用开场白多条全进池`() {
+        val assistant = parse(
+            """
+            {
+              "spec": "chara_card_v2",
+              "data": {
+                "name": "卡",
+                "first_mes": "开场白A",
+                "alternate_greetings": ["开场白B", "开场白C", "  ", 42]
+              }
+            }
+            """.trimIndent()
+        )
+        assertEquals("开场白A", assistant.presetMessages.single()
+            .parts.filterIsInstance<app.androidrik.ai.ui.UIMessagePart.Text>().single().text)
+        // 空白条目与非字符串元素跳过；非空字符串全保留
+        assertEquals(listOf("开场白B", "开场白C"), assistant.alternateGreetings)
+    }
+
+    @Test
+    fun `无备用开场白的卡池为空`() {
+        val assistant = parse(
+            """
+            { "spec": "chara_card_v2", "data": { "name": "卡", "first_mes": "hi" } }
+            """.trimIndent()
+        )
+        assertTrue(assistant.alternateGreetings.isEmpty())
+    }
+
+    @Test
+    fun `v1 老卡顶层字段同样解析备用开场白`() {
+        val assistant = parse(
+            """
+            { "name": "老卡", "first_mes": "A", "alternate_greetings": ["B"] }
+            """.trimIndent()
+        )
+        assertEquals(listOf("B"), assistant.alternateGreetings)
+    }
+
     @Test
     fun `文本入口可解析 v2 卡`() {
         val assistant = parseAssistantFromJsonText(

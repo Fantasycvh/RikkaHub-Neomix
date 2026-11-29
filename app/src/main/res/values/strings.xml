@@ -3590,6 +3590,10 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chat_status_dock_goal_running">Goal in progress %1$d/%2$d</string>
   <string name="chat_goal_round_limit_title">Goal round limit reached - suspended for you to take over</string>
   <string name="setting_page_kb_document_source">Source: %1$s</string>
+  <string name="assistant_importer_pick_greeting_title">Pick the first greeting (%1$d options)</string>
+  <string name="assistant_page_replace_from_alternate_greetings">Replace from alternate greetings</string>
+  <string name="assistant_importer_pick_greeting_confirm">Use this one</string>
+  <string name="assistant_importer_pick_greeting_skip">Keep the original</string>
   <string name="chat_input_placeholder_pending_interaction">Awaiting confirmation — type to skip &amp; send…</string>
   <string name="chat_retain_tasks_and_send">Keep tasks &amp; send now</string>
   <string name="assistant_page_local_tools_phone_use_service_stopped">The system has stopped the accessibility service, although system settings still show it as on (some phones do this after the app is swiped away from recent apps). Turn this switch off and on again to open settings, then turn \"Neomix Phone Use\" off and on there. Locking Neomix in recent apps and allowing auto-start helps keep it from happening again.</string>
