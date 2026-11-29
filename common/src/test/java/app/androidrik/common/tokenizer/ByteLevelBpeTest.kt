@@ -86,7 +86,7 @@ class ByteLevelBpeTest {
 
     @Test
     fun `registry loads from classpath and caches`() {
-        assertTrue("install failed: ${TokenizerRegistry.lastError}", TokenizerRegistry.installFromClasspath())
+        assertTrue("install failed: ${TokenizerRegistry.lastError}", TokenizerRegistry.installFromClasspath(TokenizerRegistry.CL100K_BASE_RESOURCE))
         assertTrue(TokenizerRegistry.isReady)
         assertNotNull(TokenizerRegistry.current)
 
@@ -99,7 +99,7 @@ class ByteLevelBpeTest {
 
         // 幂等：重复安装不报错、也不换实例
         val instance = TokenizerRegistry.current
-        assertTrue(TokenizerRegistry.installFromClasspath())
+        assertTrue(TokenizerRegistry.installFromClasspath(TokenizerRegistry.CL100K_BASE_RESOURCE))
         assertTrue(instance === TokenizerRegistry.current)
     }
 

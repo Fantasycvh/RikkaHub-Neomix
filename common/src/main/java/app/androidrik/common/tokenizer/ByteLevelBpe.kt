@@ -37,7 +37,8 @@ class ByteLevelBpe private constructor(
     private val maxTokenChars: Int,
     /** 256 项：字节 → 映射字符。 */
     private val byteToCharTable: Array<String>,
-) {
+    override val cacheKey: String,
+) : TextTokenizer {
 
     /**
      * token 数（不建 id 数组，只数）。
@@ -46,7 +47,7 @@ class ByteLevelBpe private constructor(
      * 长文本（整个对话轨迹）里重复片段极多——实测 114K 字符从 180ms 降到 ~40ms。
      * 缓存上限到了就整体清空（不搞 LRU：这里追求的是"零同步开销 + 命中率够"）。
      */
-    fun count(text: String): Int {
+    override fun count(text: String): Int {
         if (text.isEmpty()) return 0
         val cache = pieceCounts.get()
         var total = 0
@@ -68,118 +69,13 @@ class ByteLevelBpe private constructor(
         return total
     }
 
-    /**
-     * Counts exactly while allowing callers to persistently cache stable chunks via [countStable].
-     *
-     * [spans] are inclusive UTF-16 ranges in [text]. Each range gets at least 16 UTF-16
-     * characters of context on either side (or [minimumContextChars], if larger), clamped
-     * to the text. Every complete [PRE_TOKEN_PATTERN] match intersecting that window is
-     * volatile, including matches arbitrarily longer than the context window. A boundary
-     * after whitespace is also expanded through the next non-whitespace-ending match:
-     * the regex's whitespace lookahead must not see an artificial end-of-input. Consecutive
-     * matches with the same classification form one chunk; no regex match is ever split.
-     * Thus the sum equals [count] provided [countStable] returns this tokenizer's exact
-     * count for its argument. Volatile chunks bypass the callback and are counted here.
-     *
-     * Empty, reversed, negative or out-of-bounds ranges fall back to [count] for the whole
-     * text, without invoking [countStable]. No spans means the whole nonempty text is stable.
-     */
-    fun countWithVolatileSpans(
-        text: String,
-        spans: List<IntRange>,
-        minimumContextChars: Int = 16,
-        /** Diagnostics only: (stableChars, volatileChars, chunks, splitNanos, countNanos) — no text. */
-        onStats: ((Int, Int, Int, Long, Long) -> Unit)? = null,
-        countStable: (String) -> Int,
-    ): Int {
-        if (spans.any { it.isEmpty() || it.first < 0 || it.last >= text.length }) {
-            onStats?.invoke(-1, text.length, 0, 0L, 0L)
-            return count(text)
+    override fun forEachPiece(text: String, consume: (Int, Int) -> Unit) {
+        var start = 0
+        while (start < text.length) {
+            val end = nextPieceEnd(text, start)
+            consume(start, end)
+            start = end
         }
-        if (text.isEmpty()) return 0
-        if (spans.isEmpty()) {
-            onStats?.invoke(text.length, 0, 1, 0L, 0L)
-            return countStable(text)
-        }
-
-        val splitStarted = System.nanoTime()
-        val context = minimumContextChars.coerceAtLeast(16).toLong()
-        // Long arithmetic also makes Int.MAX_VALUE context safe. Merge overlapping windows
-        // so a single forward scan of matches and windows suffices, even for unsorted spans.
-        val windows = ArrayList<IntRange>()
-        for (span in spans.sortedBy { it.first }) {
-            val start = (span.first.toLong() - context).coerceAtLeast(0).toInt()
-            val end = (span.last.toLong() + context).coerceAtMost(text.lastIndex.toLong()).toInt()
-            val previous = windows.lastOrNull()
-            if (previous != null && start.toLong() <= previous.last.toLong() + 1) {
-                windows[windows.lastIndex] = previous.first..maxOf(previous.last, end)
-            } else {
-                windows += start..end
-            }
-        }
-
-        val chunkStarts = ArrayList<Int>()
-        val chunkEnds = ArrayList<Int>()
-        val chunkVolatileFlags = ArrayList<Boolean>()
-
-        fun appendChunk(start: Int, end: Int, volatile: Boolean) {
-            val last = chunkStarts.lastIndex
-            if (last >= 0 && chunkVolatileFlags[last] == volatile && chunkEnds[last] == start) {
-                chunkEnds[last] = end
-            } else {
-                chunkStarts += start
-                chunkEnds += end
-                chunkVolatileFlags += volatile
-            }
-        }
-
-        // Single streaming pass: classify each match against the volatile windows, fold
-        // whitespace-lookahead groups, and accumulate chunk boundaries directly. Materialising
-        // every MatchResult first (tens of thousands of objects for a 128KB prompt) was pure
-        // overhead on top of the scan that already dominates the cost.
-        var windowIndex = 0
-        var groupStart = -1
-        var groupEnd = -1
-        var groupVolatile = false
-        var previousEndsWithWhitespace = false
-        var scanIndex = 0
-        while (scanIndex < text.length) {
-            val matchStart = scanIndex
-            val matchEnd = nextPieceEnd(text, matchStart)
-            scanIndex = matchEnd
-            while (windowIndex < windows.size && windows[windowIndex].last < matchStart) {
-                windowIndex++
-            }
-            val volatile = windowIndex < windows.size && windows[windowIndex].first <= matchEnd - 1
-            if (groupStart < 0) {
-                groupStart = matchStart
-                groupEnd = matchEnd
-                groupVolatile = volatile
-            } else if (previousEndsWithWhitespace) {
-                groupEnd = matchEnd
-                groupVolatile = groupVolatile || volatile
-            } else {
-                appendChunk(groupStart, groupEnd, groupVolatile)
-                groupStart = matchStart
-                groupEnd = matchEnd
-                groupVolatile = volatile
-            }
-            previousEndsWithWhitespace = isPreTokenWhitespace(text.codePointBefore(matchEnd))
-        }
-        if (groupStart >= 0) appendChunk(groupStart, groupEnd, groupVolatile)
-
-        val splitNanos = System.nanoTime() - splitStarted
-        val countingStarted = System.nanoTime()
-        var total = 0
-        var stableChars = 0
-        var volatileChars = 0
-        for (index in chunkStarts.indices) {
-            val chunk = text.substring(chunkStarts[index], chunkEnds[index])
-            total += if (chunkVolatileFlags[index]) count(chunk) else countStable(chunk)
-            if (chunkVolatileFlags[index]) volatileChars += chunk.length else stableChars += chunk.length
-        }
-        onStats?.invoke(stableChars, volatileChars, chunkStarts.size, splitNanos, System.nanoTime() - countingStarted)
-        return total
     }
 
     /** Diagnostics: number of pre-tokenizer pieces, so scan cost can be measured in isolation. */
@@ -328,7 +224,7 @@ class ByteLevelBpe private constructor(
     }
 
     /** 编码为 token id 序列。 */
-    fun encode(text: String): IntArray {
+    override fun encode(text: String): IntArray {
         if (text.isEmpty()) return IntArray(0)
         val ids = ArrayList<Int>(text.length / 3 + 8)
         var index = 0
@@ -347,7 +243,7 @@ class ByteLevelBpe private constructor(
      *
      * 用途不是"还原原文"而是"按 token 边界安全截断"之类的场景（截出来的 ids 必须是完整 token）。
      */
-    fun decode(ids: IntArray): String {
+    override fun decode(ids: IntArray): String {
         val table = tokensByRank
             ?: error("decode 需要加载时保留解码表（load(..., keepDecodeTable = true)）")
         val bytes = ArrayList<Byte>(ids.size * 4)
@@ -359,7 +255,7 @@ class ByteLevelBpe private constructor(
     }
 
     /** 词表大小（诊断用）。 */
-    val vocabSize: Int get() = ranks.size
+    override val vocabSize: Int get() = ranks.size
 
     /**
      * 片段级计数缓存（见 [count]）：**每线程独立**。
@@ -479,12 +375,14 @@ class ByteLevelBpe private constructor(
          *   省下约三分之一常驻内存（100k 条字节数组的开销）。
          */
         fun load(input: InputStream, keepDecodeTable: Boolean = false): ByteLevelBpe {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val source = java.security.DigestInputStream(input, digest)
             val byteToChar = buildByteToCharTable()
             val ranks = HashMap<String, Int>(200_000)
             val byRank = if (keepDecodeTable) ArrayList<ByteArray>(100_256) else null
             var maxTokenChars = 1
 
-            GZIPInputStream(input).buffered(1 shl 16).use { stream ->
+            GZIPInputStream(source).buffered(1 shl 16).use { stream ->
                 var rank = 0
                 while (true) {
                     val length = stream.readVarInt() ?: break
@@ -510,6 +408,7 @@ class ByteLevelBpe private constructor(
                 tokensByRank = byRank,
                 maxTokenChars = maxTokenChars,
                 byteToCharTable = byteToChar,
+                cacheKey = "cl100k-v1:" + digest.digest().joinToString("") { "%02x".format(it) },
             )
         }
 

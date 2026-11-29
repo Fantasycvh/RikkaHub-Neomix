@@ -20,21 +20,21 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - **键是文本的 64 位哈希**（SHA-256 前 8 字节）。不存原文：1.5MB 文本换成一个 12 字节条目。
  *   2 万条目时 64 位碰撞概率约 1e-11，可接受；真要更稳就把前缀长度一起进哈希。
  * - **只在真 tokenizer 就绪时写入**：否则会把字符启发式的值当成精确值固化下来（这是最危险的
- *   一种错误——之后每次启动都"命中"一个错的数）。读取不做此限制（键里带 vocabSize 版本）。
+ *   一种错误——之后每次启动都"命中"一个错的数）。读取也要求当前 tokenizer 指纹一致。
  * - **文件带词表版本号**：词表变了（升级/换 tokenizer）直接丢弃旧文件，绝不串味。
  * - 写入节流：每 3 秒最多落盘一次，后台线程做，不阻塞计数。
  * - 上限 2 万条，满了整体重建（简单，且命中率主要来自最近的会话）。
  */
 object TokenCountDiskCache {
     private const val MAGIC = 0x52544343 // "RTCC"
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
     private const val MAX_ENTRIES = 20_000
     private const val SAVE_INTERVAL_MS = 3_000L
     private const val ENTRY_BYTES = 12 // 8 字节哈希 + 4 字节计数
 
     private val lock = Any()
     private var file: File? = null
-    private var vocabSize: Int = -1
+    private var tokenizerKey: String? = null
     private var entries: HashMap<Long, Int> = HashMap(4096)
     private val dirty = AtomicBoolean(false)
     private var lastSaveAt = 0L
@@ -58,11 +58,11 @@ object TokenCountDiskCache {
      * 词表版本不一致或文件损坏时静默丢弃。
      */
     fun attach(dir: File) {
-        val target = File(dir, "token_counts.v1.bin")
-        val current = TokenizerRegistry.current?.vocabSize ?: return
+        val target = File(dir, "token_counts.v2.bin")
+        val current = TokenizerRegistry.current?.cacheKey ?: return
         synchronized(lock) {
             file = target
-            vocabSize = current
+            tokenizerKey = current
             entries = load(target, current)
             lastSaveAt = System.currentTimeMillis()
         }
@@ -71,10 +71,10 @@ object TokenCountDiskCache {
     /** tokenizer 安装完成后再调一次：把刚就绪的词表版本对齐（首次安装前 attach 会被忽略）。 */
     fun onTokenizerReady() {
         val target = file ?: return
-        val current = TokenizerRegistry.current?.vocabSize ?: return
+        val current = TokenizerRegistry.current?.cacheKey ?: return
         synchronized(lock) {
-            if (vocabSize == current) return
-            vocabSize = current
+            if (tokenizerKey == current) return
+            tokenizerKey = current
             entries = load(target, current)
         }
     }
@@ -82,7 +82,7 @@ object TokenCountDiskCache {
     fun get(text: String): Int? {
         if (text.isEmpty() || text.length < 64) return null // 短文本 BPE 本身就快，不值得哈希
         val value = synchronized(lock) {
-            if (entries.isEmpty()) null else entries[hash(text)]
+            if (tokenizerKey != TokenizerRegistry.current?.cacheKey || entries.isEmpty()) null else entries[hash(text)]
         }
         if (value != null) getHits.incrementAndGet() else getMisses.incrementAndGet()
         return value
@@ -93,7 +93,7 @@ object TokenCountDiskCache {
         // 只有真 tokenizer 的结果才是"精确值"；启发式兜底值绝不落盘
         if (TokenizerRegistry.current == null) return
         synchronized(lock) {
-            if (file == null) return
+            if (file == null || tokenizerKey != TokenizerRegistry.current?.cacheKey) return
             putCount.incrementAndGet()
             entries[hash(text)] = tokens
             if (entries.size > MAX_ENTRIES) entries = HashMap(entries) // 简单重建，不做精细淘汰
@@ -107,12 +107,12 @@ object TokenCountDiskCache {
         if (!dirty.compareAndSet(true, false)) return
         val snapshot: List<Map.Entry<Long, Int>>
         val target: File
-        val vocab: Int
+        val vocab: String
         synchronized(lock) {
             target = file ?: run { dirty.set(true); return }
             if (saving) { dirty.set(true); return }
+            vocab = tokenizerKey ?: return
             saving = true
-            vocab = vocabSize
             snapshot = entries.entries.toList()
         }
         Thread({
@@ -142,14 +142,14 @@ object TokenCountDiskCache {
         return value
     }
 
-    private fun load(target: File, vocab: Int): HashMap<Long, Int> {
+    private fun load(target: File, vocab: String): HashMap<Long, Int> {
         val result = HashMap<Long, Int>(4096)
         if (!target.isFile) return result
         try {
             DataInputStream(target.inputStream().buffered()).use { input ->
                 if (input.readInt() != MAGIC) return result
                 if (input.readInt() != FORMAT_VERSION) return result
-                if (input.readInt() != vocab) return result // 词表变了：旧值一律不可信
+                if (input.readUTF() != vocab) return result // 词表变了：旧值一律不可信
                 val count = input.readInt()
                 if (count < 0 || count > MAX_ENTRIES * 2) return result
                 repeat(count) {
@@ -164,13 +164,13 @@ object TokenCountDiskCache {
         return result
     }
 
-    private fun write(target: File, vocab: Int, snapshot: List<Map.Entry<Long, Int>>) {
+    private fun write(target: File, vocab: String, snapshot: List<Map.Entry<Long, Int>>) {
         val tmp = File(target.parentFile, target.name + ".tmp")
         FileOutputStream(tmp).buffered().let { raw ->
             DataOutputStream(raw).use { out ->
                 out.writeInt(MAGIC)
                 out.writeInt(FORMAT_VERSION)
-                out.writeInt(vocab)
+                out.writeUTF(vocab)
                 out.writeInt(snapshot.size)
                 snapshot.forEach { (key, tokens) ->
                     out.writeLong(key)

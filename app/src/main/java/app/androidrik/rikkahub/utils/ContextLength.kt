@@ -83,7 +83,7 @@ fun Conversation.estimateWindowTokens(model: Model?): Int {
 /**
  * 消息列表的 token 数（无 usage 时的占用判断口径）。
  *
- * **真 tokenizer 优先**：装了 `cl100k_base` 词表就按真 BPE 计数；**未预热/装载失败**时退回字符启发式
+ * **真 tokenizer 优先**：装了 DeepSeek 官方 API 词表就按 BPE 计数；**未预热/装载失败**时退回字符启发式
  * （行为不中断，只是精度下降）。工具输出纳入估算（fork 工具输出上限 32KB，不纳入会低估 agent 对话占用）。
  */
 fun estimateTokenCount(messages: List<UIMessage>): Int {
@@ -124,7 +124,7 @@ fun estimateTokenCount(messages: List<UIMessage>): Int {
  * 是为了让「记忆预算 / 上下文占用 / 压缩切分 / 子代理预算」始终保持**同一量纲**。
  *
  * **两个实现**（2026-09-26 起）：
- * 1. **真 tokenizer**：`common` 里的字节级 BPE（cl100k_base 词表，456KB gz，与 tiktoken 逐条一致），
+ * 1. **真 tokenizer**：`common` 里的字节级 BPE（DeepSeek 官方 API 离线词表，与官方 tokenizer 对拍），
  *    启动时后台预热；
  * 2. **字符启发式**（本文件下方）：预热完成前/装载失败时的兜底。
  *

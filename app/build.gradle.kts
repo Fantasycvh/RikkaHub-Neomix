@@ -127,7 +127,7 @@ android {
         buildConfig = true
     }
     sourceSets {
-        getByName("androidTest").assets.srcDirs("$projectDir/schemas")
+        getByName("androidTest").assets.srcDirs("$projectDir/schemas", "$rootDir/common/src/test/resources")
     }
     androidResources {
         generateLocaleConfig = true

@@ -488,7 +488,7 @@ class RikkaHubApp : Application() {
 
         // 真 tokenizer 预热（设计：token 预算精度）。**后台装载、不阻塞启动**：
         // 预热完成前所有 `estimateTokens` 走字符启发式兜底（行为不中断，只是精度低一点）。
-        // 词表是 456KB gz 的 cl100k_base（Java 资源，见 common/src/main/resources/tokenizer）。
+        // 词表是 DeepSeek 官方 API 离线包的 tokenizer.json（gzip 压缩）（Java 资源，见 common/src/main/resources/tokenizer）。
         get<AppScope>().launch(Dispatchers.Default) {
             val startedAt = SystemClock.elapsedRealtime()
             val ok = TokenizerRegistry.installFromClasspath()

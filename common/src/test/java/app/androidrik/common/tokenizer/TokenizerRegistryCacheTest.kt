@@ -46,7 +46,7 @@ class TokenizerRegistryCacheTest {
 
     @Test
     fun `cached and uncached counts match every exact reference vector`() {
-        assertTrue(TokenizerRegistry.installFromClasspath())
+        assertTrue(TokenizerRegistry.installFromClasspath(TokenizerRegistry.CL100K_BASE_RESOURCE))
         val vectors = javaClass.getResourceAsStream("/tokenizer/cl100k_reference.json")!!.use {
             Json.parseToJsonElement(it.readBytes().decodeToString()).jsonObject["vectors"]!!.jsonArray
         }
