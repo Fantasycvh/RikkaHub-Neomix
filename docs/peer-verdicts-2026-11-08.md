@@ -327,8 +327,8 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 ### 8.1 本轮候选池（按优先级）
 
 1. **PurrCat AGENTS.md 重构纪律四条**（`af1cf4e`，文档级）：characterization 测试先行、顺序类断言优先于快照、重构不顺手改行为、按子包拆提交——可并入本仓 AGENTS.md 或 longfile 稿的常备规范。
-2. **Miffan 聊天框凭证拦截**（`51c6b0f2`，0.5h 级）：composer 发送前对 sk-/AIzaSy/Bearer 等凭证正则族提示（key 发进聊天会进模型上下文并落库）；只取原则，不做其 IM 安全卡片搬运。
-3. **dsh-Go context overflow 恢复动作**（`823e477c`）：`GenerationErrorPolicy` 补「上下文溢出 → 用户恢复动作」分支，一行级。
+2. **Miffan 聊天框凭证拦截**（`51c6b0f2`，0.5h 级）→ **已落地（2026-11-29 核实）**：`ComposerCredentialDetector.kt`（sk-/AIzaSy/Bearer 族+占位符过滤）。原判据：composer 发送前凭证正则提示。
+3. **dsh-Go context overflow 恢复动作**（`823e477c`）→ **已落地（2026-11-29 核实，走 OpenHands 溢出恢复线且更强）**：`GenerationErrorPolicy` 超窗分类器（LONG_PROMPT_PATTERNS 全量移植）+ 两档置信度（DEFINITE/POSSIBLE，NMoi 11-17 判据）+ 恢复编排。
 4. **华灯 MCP 预请求 Hook**（`48e98a622`）：InputMessageTransformer request-only 接线，P3。
 5. **dsh-Go opt-in 自动诊断三段式**（`36903ae2`/`5033173a`）：机制级规格，做生成失败诊断时参考。
 6. **PurrCat 文件权限 blocked-first**（`67576bc`）：若做工作区文件权限面照此语义。

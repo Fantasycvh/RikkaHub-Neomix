@@ -1934,7 +1934,7 @@ part 展开后置。随机调度独立实施，子代理默认不续跑；旧随
 | `f93764e6a` | **DeepSeek 当前分支聊天记录导入**（importer 265 行 + 测试 308 行） | **已有等价（本仓更强）** | 本仓 11-15/16 刚落地 DeepSeek 导入线：分支树折叠、确定性 UUID 幂等 + 前置判重、单会话异常隔离、导入互斥锁、READ_LINK/token 丢弃口径；上游仅线性「当前分支」、无幂等判重。可对照其 308 行测试补本仓漏测场景 |
 | `fab0c077d` | **工作区挂载共享存储目录**：`/storage` 目录 bind 进 Rootfs，命令/终端/文件工具共用挂载表，DB 33→34 | **候选 P2 → 已落地（2026-11-17）** | 用户拍板走上游轻量方案（同路径 bind），本仓 SAF/快照重草稿保持未实施。落地：workspace 模块 `WorkspaceBindMount.writable` + `WorkspaceLayout.approvalRoots`（最长匹配 + `.`/`..` 归一化防绕过）+ `WorkspaceManager.layout(extraMounts)`/`mountsOf`/`requireMountsAvailable` → `WorkspaceMountUnavailableException`（挂载失效显式报错，不静默落回 Rootfs）；app 侧 `WorkspaceStorageMount` + `workspaces.storage_mounts` 列（DB 74→75 AutoMigration）+ `extraBindMounts()`（rootfs 工作区才下发）；文件工具写审批从硬编码 `WRITABLE_ROOT_PREFIXES` 改为 `layout.isWritable`（writable 挂载免审批）；终端接线 `createLocalTerminalTransport(extraMounts)` + 启动失败 `errorMessage`；提示词追加挂载清单 + link2symlink 不可用警告；卡片 Android 11+ 才露（本仓无 productFlavors，`MANAGE_EXTERNAL_STORAGE` 声明在主 manifest，无渠道隔离）；共享存储路径按当前 Android 用户取（`Environment.getExternalStorageDirectory`），`/sdcard` 等别名归一 |
 | `27976e4da` | **安全模式清超大设置**（#2333）：超大世界书致设置 JSON 落盘 OOM、每次启动首写重现=循环闪退；安全模式列 >500 万字符字段、走 `SettingsStore.update` 内存+盘同清 | **候选 P2 → 已落地（fork `8a5d2f241`，2026-11-17）** | 本仓重写：`RESETTABLE_LARGE_KEYS` 白名单 + `collectLargeStoredFields` 纯函数（不解码看原始长度）+ `resetStoredField` 直接 `edit { remove(key) }`（本仓 decode `?: 默认值`，删 key 即默认，比 update 整份写回更稳）；UI 按钮顺序同步调整；测试 `SettingsStoreLargeFieldsTest` |
-| `f361bbc11` | **DeepSeek TTS/ASR**：TTS `/v1/tools/tts` 整段合成（pcm 补 WAV 头，stella/tide 音色）；ASR `/v1/tools/asr` 非流式，120s/8MiB 强制切段；抽出共享 `pcm16ToWav` | **候选 P3** | 本仓 speech 模块 provider 化结构同源，接入成本低；前置=确认 DeepSeek 开放该接口给 API key |
+| `f361bbc11` | **DeepSeek TTS/ASR**：TTS `/v1/tools/tts` 整段合成（pcm 补 WAV 头，stella/tide 音色）；ASR `/v1/tools/asr` 非流式，120s/8MiB 强制切段；抽出共享 `pcm16ToWav` | **候选 P3 → 已落地（2026-11-28/29 核实，另一会话实施）** | speech 模块已接 `DeepSeekASRController`（`/v1/tools/asr` 非流式）+ TTS stella/tide 音色进 `TTSProviderConfigure` |
 | `cfb7d9613` | **助手回复按段落拆多气泡**（#2330）：按空行拆，代码块/公式块内空行不拆、列表缩进延续归同段；只影响显示 | **候选 P3 → 已落地（fork `8a5d2f241`，2026-11-17）** | `MarkdownParagraphs` 原样移植 + 8 条单测全收；本仓 ChatMessage 为 slice/外观重构版，接线点改在 `MessageTextContent`（仅气泡模式、非切片/非预渲染路径，每段独立气泡、流式只最后一段 streaming）；入口在显示页气泡开关下 |
 | `2898c3dea` | **Gemini 单独 thoughtSignature part 兜底** | **已有等价** | 本仓 d6f8140d1（11-15）同日独立修复同一问题，互证 |
 | `14d60e44e` / `d3f128f34` | Gemini trace 回放测试（thoughtSignature 完整回传 / Gemini 4 混用本地函数与 Google Search 流式 trace） | **不移植（2026-11-17 定案）** | 修复已落，但本仓无整套 trace 录制/回放基建（`tools/trace/traces.yml`/`StreamTraceReplayTest` 均不存在），超出 test-only 范围；thoughtSignature 已有 `GoogleStreamDecoderTest` 等覆盖 |
@@ -1955,7 +1955,7 @@ part 展开后置。随机调度独立实施，子代理默认不续跑；旧随
 
 | 提交 | 实质 | 判定 | 理由/前置 |
 |---|---|---|---|
-| `63a5192d8` | **消息概览标出上下文压缩点**：`ChatListPreview.kt` +82 行——压缩检查点在消息概览里单独显示为色调卡片，点击跳到对应位置，**摘要文本参与概览搜索** | **候选 P3（小件，~半天）** | 本仓有同构宿主：`ChatList.kt` 自研 `ChatListPreview`（搜索 + 按节点跳转，`ChatList.kt:1021`）且主列表已有 `CompactionCheckpointRow`（`ChatList.kt:646`）。实核缺口两点：① 概览列表直接用 `conversation.messageNodes`（`ChatList.kt:1048`），压缩摘要存在 `compressionSummaries` 不在其中——**摘要不可搜**；② 概览无压缩点标识行。落点 = 概览列表头部插压缩点卡片（复用 `onJumpToMessage` 跳转）+ 搜索流把摘要文本并入匹配源。与 11-10 候选 `5b7ca774b`（对话地图滑动卡顿，本仓自研实现已在档）同域不冲突 |
+| `63a5192d8` | **消息概览标出上下文压缩点**：`ChatListPreview.kt` +82 行——压缩检查点在消息概览里单独显示为色调卡片，点击跳到对应位置，**摘要文本参与概览搜索** | **候选 P3 → 已落地（2026-11-28/29 核实，另一会话实施）**：概览条目 = 消息节点 + 压缩检查点卡片（ChatList.kt:1195） | 本仓有同构宿主：`ChatList.kt` 自研 `ChatListPreview`（搜索 + 按节点跳转，`ChatList.kt:1021`）且主列表已有 `CompactionCheckpointRow`（`ChatList.kt:646`）。实核缺口两点：① 概览列表直接用 `conversation.messageNodes`（`ChatList.kt:1048`），压缩摘要存在 `compressionSummaries` 不在其中——**摘要不可搜**；② 概览无压缩点标识行。落点 = 概览列表头部插压缩点卡片（复用 `onJumpToMessage` 跳转）+ 搜索流把摘要文本并入匹配源。与 11-10 候选 `5b7ca774b`（对话地图滑动卡顿，本仓自研实现已在档）同域不冲突 |
 | `41d77f1ed` | **快速入门页 + 未配置模型提示卡片**：quickstart 双 tab（通用引导按步骤显示完成状态 / DeepSeek 导入）；聊天列表找不到可用模型时显示提示卡；未配置提供商警告卡改跳快速入门；`DeepSeekMigrator` 从 BackupVM 抽出（避免初始化请求 WebDAV/S3 列表） | **候选 P3（需拍板，onboarding 线）** | 本仓无 QuickStart/引导页（grep 零命中）。拆开判：① **通用引导 tab + 未配置模型提示卡**可取——本仓是公开发行的 fork（v1.0.27+），新用户同样「没模型到处找」；② **DeepSeek tab 不跟**——本仓 DeepSeek 导入自研线更强（分支树/幂等/隔离，见 11-17 轮 `f93764e6a` 判已有等价）；③ `DeepSeekMigrator` 抽取手法（页面复用前把重初始化逻辑从 VM 里剥出来）是**判据级**：本仓 `BackupVM` 同构（初始化即请求 WebDAV/S3），若做引导页需同款剥离。与用户 2026-11-10 拍板不跟的推荐提供商弹窗线（`bbae6d3a7`）性质不同——弹窗是打扰式推荐，这是被动式引导，不冲突 |
 
 ### 后续
@@ -2096,7 +2096,7 @@ part 展开后置。随机调度独立实施，子代理默认不续跑；旧随
 | `2d93676e4` | **安全模式页支持导出/导入备份**（Closes #2361）：崩溃进不去主界面时在安全模式页导出完整备份（设置/聊天记录/附件）或导入覆盖后重启生效；**Room 打不开库（迁移失败/降级安装）时改为只读打开库文件直接拍快照，保留盘上 schema 版本，恢复时再走迁移** | **候选 P2**。本仓 `SafeModeActivity` 目前只有清超大设置。可移植判据：① 安全模式页加导出/导入入口复用 `BackupManager`；② 「只读拍快照绕过 Room 迁移失败」是关键判据——本仓 BackupManager 依赖正常打开 Room，迁移失败场景同样兜不住 |
 | `fbfb9926f` | Google 模型列表缺 displayName 时回退 modelId（原来 `!!` 让整个列表解析失败） | **已有等价**：本仓模型目录走 [ModelCatalog.kt](../app/src/main/java/app/androidrik/ai/provider/ModelCatalog.kt#L214) `catalogString("displayName") ?: id`，天然兜底，无 `!!` 炸点 |
 | `48a68f873` | 模型名最多显示两行 | **已有等价**：本仓 #2320 已改 `ModelList` maxLines=2（2026-11-15） |
-| `b7cf74ddc` | **PhoneUse：识别被系统停掉的无障碍服务并提示重开**（#2353）：ColorOS 等划掉最近任务会停服务但设置仍显示开启；区分「没开」与「勾选但服务未运行」，工具调用时最多等 2 秒连接，仍未连上提示关掉重开+最近任务锁定+允许自启动；本地工具页红字/开关按两种状态分别显示，从系统设置返回时重查 | **候选 P2**。本仓 PhoneUse 同构存在，同样的系统行为坑在国产 ROM 上必然复现；判据与上游逐字对齐（状态区分 + 等待窗口 + 引导文案 + resume 重查） |
+| `b7cf74ddc` | **PhoneUse：识别被系统停掉的无障碍服务并提示重开**（#2353）：ColorOS 等划掉最近任务会停服务但设置仍显示开启；区分「没开」与「勾选但服务未运行」，工具调用时最多等 2 秒连接，仍未连上提示关掉重开+最近任务锁定+允许自启动；本地工具页红字/开关按两种状态分别显示，从系统设置返回时重查 | **候选 P2 → 已落地（2026-11-28/29 核实，另一会话实施）**：PhoneController.kt:131-「勾选了不代表服务在运行」状态区分已落 | 本仓 PhoneUse 同构存在；判据与上游逐字对齐（状态区分 + 等待窗口 + 引导文案 + resume 重查） |
 
 ### 上游 issues 扫描（#2363–#2379，2026-11-21 后新增）
 
@@ -2130,11 +2130,11 @@ part 展开后置。随机调度独立实施，子代理默认不续跑；旧随
 
 | 提交 | 实质 | 判定 |
 |---|---|---|
-| `f37f66b31` | **降低发送图片像素上限并在 OOM 时提示**（#2365）：多张原图 base64 请求体上百 MB 序列化 OOM；历史图片每轮重发导致该会话后续请求全部失败；`OutOfMemoryError` 不是 Exception 只落 AppScope 打日志，界面无任何提示 | **部分已有等价**。本仓 [AttachmentLimits.kt](../ai/src/main/java/app/androidrik/ai/util/AttachmentLimits.kt#L14) 上限已是 8MP（低于上游旧 16MP）且 [FileEncoder.kt](../ai/src/main/java/app/androidrik/ai/util/FileEncoder.kt#L204-L223) 已有 2 的幂次采样。**缺口**：① 发送链无 `OutOfMemoryError` 兜底——上游新增 catch 转界面错误提示，本仓仅 SafeMode/RecoveryExport 有；② 上限 8MP vs 上游新 4MP，多图 base64 体积可再降。**候选 P3**（补 catch + 议降上限） |
-| `7f11a5f15` | **手动压缩上下文改为对话中后台进行**（Closes #2337）：`compressConversation` 只启动任务不等结果，失败报对话错误；弹窗确认即关，聊天页显示压缩中提示，停止生成可取消 | **候选 P2（需方案讨论）**。本仓手动压缩是弹窗等待 + 分阶段进度反馈（项目约定），上游反其道弹窗即关。两条路线：A. 采纳上游后台化，进度反馈移到聊天页提示条；B. 保留弹窗进度。方向需定夺后再实施 |
+| `f37f66b31` | **降低发送图片像素上限并在 OOM 时提示**（#2365）：多张原图 base64 请求体上百 MB 序列化 OOM；历史图片每轮重发导致该会话后续请求全部失败；`OutOfMemoryError` 不是 Exception 只落 AppScope 打日志，界面无任何提示 | **部分已有等价**。本仓 [AttachmentLimits.kt](../ai/src/main/java/app/androidrik/ai/util/AttachmentLimits.kt#L14) 上限已是 8MP（低于上游旧 16MP）且 [FileEncoder.kt](../ai/src/main/java/app/androidrik/ai/util/FileEncoder.kt#L204-L223) 已有 2 的幂次采样。**缺口**：① 发送链无 `OutOfMemoryError` 兜底——上游新增 catch 转界面错误提示，本仓仅 SafeMode/RecoveryExport 有；② 上限 8MP vs 上游新 4MP，多图 base64 体积可再降。**候选 P3 → 已落地（2026-11-28/29 核实，另一会话实施）**：ChatService.kt:2402 catch OOM→界面错误+暂停消息队停止损；上限已降 4MP（AttachmentLimits.kt:16） |
+| `7f11a5f15` | **手动压缩上下文改为对话中后台进行**（Closes #2337）：`compressConversation` 只启动任务不等结果，失败报对话错误；弹窗确认即关，聊天页显示压缩中提示，停止生成可取消 | **候选 P2 → 已落地（2026-11-28/29 核实，另一会话实施，走方案 A）**：`ManualCompressionRegistry` + design-manual-compress-background §4.1（弹窗保留为确认+范围预览，任务后台化） |
 | `eb417de21` | 通知设置新增忽略电池优化入口 | 已有等价（本仓定时任务页已有检测+跳转，入口位置不同；上游放设置通知项） |
 | `cc8735431` | ASR 录音时保持屏幕常亮 | **候选 P3** 小改（本仓 speech 录音页对照加 FLAG_KEEP_SCREEN_ON） |
-| `e258d9de2` | mediagen generate/watch 默认轮询间隔 15s→5s | **候选 P3** 常量级（本仓 mediagen 同构） |
+| `e258d9de2` | mediagen generate/watch 默认轮询间隔 15s→5s | **候选 P3 → 改判不适用（2026-11-29 核实）**：本仓 mediagen 无固定轮询循环（任务续查机制，ImageTools/媒体执行器均无 delay 常量），无可改的间隔 |
 | `22b3473db` | mediagen 新增 APIMart 提供商（GPT-Image / MiniMax H3） | 观察（新增提供商，无用户诉求不跟） |
 | `1fb091529` | 连接测试使用「模型的」提供商重写配置（多 key/模型级覆写时测试走错配置） | **待复核 P3**：本仓连接测试链是否同构支持模型级覆写 |
 
