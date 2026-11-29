@@ -292,6 +292,7 @@ open class RouteActivity : ComponentActivity() {
             return
         }
         val destination = when (intent.action) {
+            app.androidrik.rikkahub.service.SKILL_UPDATE_ACTION -> Screen.Skills
             ACTION_TRANSLATE -> Screen.Translator
             ACTION_IMAGE_GEN -> Screen.ImageGen
             ACTION_MEDIA_CREATION -> {

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -91,6 +92,10 @@ fun SkillsPage() {
     val updates by vm.updates.collectAsStateWithLifecycle()
     val updateErrors by vm.updateErrors.collectAsStateWithLifecycle()
     val backups by vm.backups.collectAsStateWithLifecycle()
+    val backgroundChecks by vm.backgroundChecks.collectAsStateWithLifecycle()
+    val autoCheckSettings by vm.autoCheckSettings.collectAsStateWithLifecycle()
+    val cachedChecks = remember(backgroundChecks, skills) { backgroundChecks.validRecords(skills) }
+    var showAutoCheckSettings by rememberSaveable { mutableStateOf(false) }
     var sourceTarget by remember { mutableStateOf<SkillMetadata?>(null) }
     var updateTarget by remember { mutableStateOf<SkillUpdatePlan?>(null) }
     var confirmBatch by remember { mutableStateOf(false) }
@@ -140,7 +145,7 @@ fun SkillsPage() {
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { if (!busy) showImportSheet = true }) {
-                Icon(HugeIcons.Add01, contentDescription = null)
+                Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.skills_page_add_title))
             }
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -158,10 +163,17 @@ fun SkillsPage() {
         ) {
             item(key = "skill-updates") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { vm.checkUpdates() }, enabled = !busy && skills.any { it.source != null }) { Text("检查全部更新") }
                         TextButton(onClick = { confirmBatch = true }, enabled = !busy && updates.values.any { it.changes.any }) { Text("更新全部") }
                         if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                    TextButton(onClick = { showAutoCheckSettings = true }) {
+                        Text(if (autoCheckSettings.enabled) "自动检查：已开启" else "自动检查：已关闭")
+                    }
+                    if (cachedChecks.isNotEmpty()) {
+                        Text("已记录 ${cachedChecks.values.count { it.available }} 个可用更新 · ${cachedChecks.values.count { it.error != null }} 个检查失败",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     if (backups.isNotEmpty()) {
                         TextButton(onClick = { showBackups = true }, enabled = !busy) { Text("导出更新前备份（${backups.size}）") }
@@ -226,6 +238,9 @@ fun SkillsPage() {
                         status = updateErrors[skill.name] ?: updates[skill.name]?.let {
                             (if (it.changes.any) it.changes.toString() else "来源内容无更新") +
                                 (if (it.localChanges.any) "；本地有修改" else "")
+                        } ?: cachedChecks[skill.name]?.let { cached ->
+                            val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(cached.checkedAt))
+                            (cached.error?.let { "检查失败：$it" } ?: if (cached.available) "发现可用更新，请检查并确认" else "上次检查无更新") + " · $time"
                         },
                         canUpdate = updates[skill.name]?.let { it.changes.any || it.localChanges.any } == true,
                         onCheck = { vm.checkUpdates(skill.name) },
@@ -233,6 +248,35 @@ fun SkillsPage() {
                         onSource = { sourceTarget = skill },
                     )
                 }
+            }
+        }
+    }
+
+    if (showAutoCheckSettings) {
+        ModalBottomSheet(onDismissRequest = { showAutoCheckSettings = false }) {
+            val permission = app.androidrik.rikkahub.ui.components.ui.permission.rememberNotificationPermissionState()
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("自动检查技能更新", style = MaterialTheme.typography.titleLarge)
+                Text("每日检查已绑定 GitHub 来源的技能。后台只检查并提醒，点击更新后再确认应用；系统省电策略可能延后执行。")
+                SkillAutoCheckToggle("开启每日检查", autoCheckSettings.enabled) { enabled ->
+                    vm.configureAutoCheck { it.copy(enabled = enabled) }
+                }
+                SkillAutoCheckToggle("仅限非计费网络", autoCheckSettings.unmeteredOnly) { enabled ->
+                    vm.configureAutoCheck { it.copy(unmeteredOnly = enabled) }
+                }
+                SkillAutoCheckToggle("有更新时通知", autoCheckSettings.notifications) { enabled ->
+                    vm.configureAutoCheck { it.copy(notifications = enabled) }
+                }
+                if (autoCheckSettings.enabled && autoCheckSettings.notifications && permission != null && !permission.allPermissionsGranted) {
+                    app.androidrik.rikkahub.ui.components.ui.permission.NotificationPermissionCard(permission)
+                }
+                Text("关闭通知不影响检查，结果会保留在本页。", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }) { Text("系统通知设置") }
+                TextButton(onClick = { showAutoCheckSettings = false }, modifier = Modifier.align(Alignment.End)) { Text("完成") }
             }
         }
     }
@@ -630,4 +674,12 @@ private fun ImportSkillDialog(
             TextButton(onClick = onDismiss, enabled = !loading) { Text(stringResource(R.string.cancel)) }
         },
     )
+}
+
+@Composable
+private fun SkillAutoCheckToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }

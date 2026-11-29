@@ -305,6 +305,7 @@ class SettingsStore(
             preferences[COT_STYLE_SCHEMES] = JsonInstant.encodeToString(settings.cotStyleSchemes)
 
             preferences[CATALOG_AUTO_REFRESH] = settings.catalogAutoRefresh
+            preferences[SKILL_UPDATE_CHECKS] = JsonInstant.encodeToString(settings.skillUpdateChecks)
             preferences[FAVORITE_MODELS] = JsonInstant.encodeToString(corrected.favoriteModels)
             preferences[SELECT_MODEL] = settings.chatModelId.toString()
             settings.fallbackChatModelId?.let {
@@ -459,6 +460,7 @@ class SettingsStore(
 
         // 模型选择
         val CATALOG_AUTO_REFRESH = booleanPreferencesKey("catalog_auto_refresh")
+        val SKILL_UPDATE_CHECKS = stringPreferencesKey("skill_update_checks")
         val FAVORITE_MODELS = stringPreferencesKey("favorite_models")
         val SELECT_MODEL = stringPreferencesKey("chat_model")
         val FALLBACK_CHAT_MODEL = stringPreferencesKey("fallback_chat_model")
@@ -694,6 +696,8 @@ class SettingsStore(
                 )
                 Settings(
                     catalogAutoRefresh = preferences[CATALOG_AUTO_REFRESH] ?: false,
+                    skillUpdateChecks = preferences[SKILL_UPDATE_CHECKS]?.let { JsonInstant.decodeFromString(it) }
+                        ?: app.androidrik.rikkahub.data.files.SkillUpdateCheckSettings(),
                     favoriteModels = preferences[FAVORITE_MODELS]?.let {
                         JsonInstant.decodeFromString(it)
                     } ?: emptyList(),

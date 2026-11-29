@@ -32,10 +32,17 @@ class SkillsVM(
     private val skillManager: SkillManager,
     private val context: Application,
     private val updater: SkillUpdateService = SkillUpdateService(skillManager),
+    private val updateMonitor: app.androidrik.rikkahub.service.SkillUpdateMonitor? = null,
 ) : ViewModel() {
     private val skillInstaller by lazy { SkillInstaller(skillManager) }
     private val _skills = MutableStateFlow<List<SkillMetadata>>(emptyList())
     val skills = _skills.asStateFlow()
+
+    val backgroundChecks = updateMonitor?.state ?: MutableStateFlow(app.androidrik.rikkahub.data.files.SkillUpdateCheckState())
+    val autoCheckSettings = updateMonitor?.configuration ?: MutableStateFlow(app.androidrik.rikkahub.data.files.SkillUpdateCheckSettings())
+    fun configureAutoCheck(transform: (app.androidrik.rikkahub.data.files.SkillUpdateCheckSettings) -> app.androidrik.rikkahub.data.files.SkillUpdateCheckSettings) {
+        updateMonitor?.configure(transform)
+    }
 
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
@@ -60,8 +67,10 @@ class SkillsVM(
                 for (skillName in names) {
                     _updates.value -= skillName
                     _updateErrors.value -= skillName
-                    updater.check(skillName).onSuccess { _updates.value += skillName to it }
+                    val result = updater.check(skillName)
+                    result.onSuccess { _updates.value += skillName to it }
                         .onFailure { _updateErrors.value += skillName to (it.message ?: "检查更新失败") }
+                    updateMonitor?.record(skillName, result)
                 }
             } finally { _busy.value = false }
         }
@@ -76,6 +85,7 @@ class SkillsVM(
                     _skills.value = withContext(Dispatchers.IO) { skillManager.listSkills() }
                     _updates.value -= name
                     _updateErrors.value -= name
+                    updateMonitor?.invalidate(name)
                     onResult(true, "已绑定来源，技能内容保持不变")
                 }.onFailure { onResult(false, it.message ?: "绑定来源失败") }
             } finally { _busy.value = false }
@@ -94,6 +104,7 @@ class SkillsVM(
                     if (plan.localChanges.any && !overwriteLocal) { skipped++; continue }
                     updater.update(plan, overwriteLocal).onSuccess {
                         updated++
+                        updateMonitor?.invalidate(plan.name)
                         withContext(Dispatchers.IO) { loadBackups() }
                         _updates.value -= plan.name
                         _updateErrors.value -= plan.name
@@ -130,6 +141,7 @@ class SkillsVM(
         viewModelScope.launch(Dispatchers.IO) {
             loadBackups()
             _skills.value = skillManager.listSkills()
+            updateMonitor?.refresh()
             _updates.value = emptyMap()
             _updateErrors.value = emptyMap()
         }
@@ -143,6 +155,7 @@ class SkillsVM(
                 val result = skillManager.saveSkill(name, content)
                 loadBackups()
                 _skills.value = skillManager.listSkills()
+                updateMonitor?.refresh()
                 _updates.value = emptyMap()
                 _updateErrors.value = emptyMap()
                 withContext(Dispatchers.Main) {
@@ -158,8 +171,10 @@ class SkillsVM(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 skillManager.deleteSkill(name)
+                updateMonitor?.invalidate(name)
                 loadBackups()
                 _skills.value = skillManager.listSkills()
+                updateMonitor?.refresh()
                 _updates.value = emptyMap()
                 _updateErrors.value = emptyMap()
             } finally { _busy.value = false }
@@ -189,6 +204,7 @@ class SkillsVM(
 
                 loadBackups()
                 _skills.value = skillManager.listSkills()
+                updateMonitor?.refresh()
                 _updates.value = emptyMap()
                 _updateErrors.value = emptyMap()
                 withContext(Dispatchers.Main) {
@@ -209,6 +225,7 @@ class SkillsVM(
                     .onSuccess { skill ->
                         loadBackups()
                         _skills.value = skillManager.listSkills()
+                        updateMonitor?.refresh()
                         _updates.value = emptyMap()
                         _updateErrors.value = emptyMap()
                         withContext(Dispatchers.Main) { onResult(true, skill.name) }

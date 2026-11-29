@@ -583,6 +583,7 @@ class RikkaHubApp : Application() {
 
         // Extract builtin skills from assets after install/update (上游 3b346748)
         extractBuiltinSkills()
+        get<app.androidrik.rikkahub.service.SkillUpdateMonitor>().start()
 
         // models.dev 模型元数据（上游 41ce12f66）：provider 设置页一打开就会读 registry 的
         // 模态/能力/上下文长度，所以要在启动链路里尽早装数据；但装数据要读 assets（约 1.5MB）

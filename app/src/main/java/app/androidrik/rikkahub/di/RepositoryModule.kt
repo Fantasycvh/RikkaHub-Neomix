@@ -168,6 +168,7 @@ val repositoryModule = module {
     single {
         SkillManager(get(), get())
     }
+    single { app.androidrik.rikkahub.service.SkillUpdateMonitor(get(), get(), get(), get()) }
 
     /**
      * 做梦（V3）的数据面：门控、基线与进度都在这里（见 `docs/design/design-memory-consolidation.md` §3）。

@@ -103,6 +103,7 @@ data class Settings(
     /** 思维链自定义样式方案（CUSTOM 档的命名预设）。 */
     val cotStyleSchemes: List<ChainOfThoughtScheme> = emptyList(),
     val catalogAutoRefresh: Boolean = false,
+    val skillUpdateChecks: app.androidrik.rikkahub.data.files.SkillUpdateCheckSettings = app.androidrik.rikkahub.data.files.SkillUpdateCheckSettings(),
     val favoriteModels: List<Uuid> = emptyList(),
     val chatModelId: Uuid = Uuid.random(),
     val fallbackChatModelId: Uuid? = null, // 主模型整轮失败后切换的备用模型（助手未配 fallback 时生效）
