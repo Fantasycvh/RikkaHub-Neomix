@@ -35,6 +35,7 @@ import app.androidrik.workspace.RootfsInstaller
 import app.androidrik.workspace.WorkspaceBackend
 import app.androidrik.workspace.WorkspaceCommandResult
 import app.androidrik.workspace.WorkspaceFileEntry
+import app.androidrik.workspace.WorkspaceSearchMatch
 import app.androidrik.workspace.RootfsLineWindow
 import app.androidrik.workspace.WorkspaceLayout
 import app.androidrik.workspace.WorkspaceManager
@@ -367,6 +368,32 @@ class WorkspaceRepository(
             }
         }
         results
+    }
+
+    /**
+     * glob/glob 检索（MineChat 二轮批次 5b）：FILES 区走 [WorkspaceManager] 的 **Kotlin 实现**
+     * （glob 递归 + grep 逐行 regex，受 maxListEntries/maxSearchResults/512KB 每文件上限约束），
+     * 不经 rootfs shell——镜像里有没有 rg 与此无关。
+     */
+    suspend fun globFiles(
+        id: String,
+        pattern: String,
+        path: String = "",
+    ): List<WorkspaceFileEntry> = withContext(Dispatchers.IO) {
+        val workspace = dao.getById(id) ?: return@withContext emptyList()
+        runInterruptible { manager.glob(workspace.root, pattern, path) }
+    }
+
+    suspend fun grepFiles(
+        id: String,
+        query: String,
+        path: String = "",
+        regex: Boolean = false,
+        ignoreCase: Boolean = true,
+        includeGlob: String? = null,
+    ): List<WorkspaceSearchMatch> = withContext(Dispatchers.IO) {
+        val workspace = dao.getById(id) ?: return@withContext emptyList()
+        runInterruptible { manager.grep(workspace.root, query, path, regex, ignoreCase, includeGlob) }
     }
 
     suspend fun readText(

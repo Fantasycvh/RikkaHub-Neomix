@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.put
@@ -88,6 +89,9 @@ private const val MAX_ROOTFS_WRITE_BYTES = 2 * 1024 * 1024
 
 val WorkspaceToolDefaultApprovals: Map<String, Boolean> = mapOf(
     "workspace_read_file" to false,
+    // 只读检索（批次 5b）：免审批对齐 read_file——大文件内容检索正是要绕开 shell+审批的痛点
+    "workspace_glob" to false,
+    "workspace_grep" to false,
     "workspace_write_file" to false,
     "workspace_edit_file" to false,
     "workspace_present_file" to false,
@@ -132,6 +136,10 @@ suspend fun createWorkspaceTools(
                 maxReadBytes, capabilities.localFiles,
             )
         )
+        // 只读检索工具（批次 5b）：FILES 区 Kotlin 实现，免 rootfs 镜像差异；
+        // read_file 免审批的同一逻辑——搜索不该先过审批
+        add(createGlobTool(workspaceId, layout, ::needsApproval, workspaceRepository))
+        add(createGrepTool(workspaceId, layout, ::needsApproval, workspaceRepository))
         if (capabilities.fileWriteTools) {
             add(createWriteFileTool(workspaceId, layout, ::needsApproval, workspaceRepository))
             add(createEditFileTool(workspaceId, layout, ::needsApproval, workspaceRepository))
@@ -154,6 +162,128 @@ private val IMAGE_EXTENSIONS = setOf(
 
 private fun String.isImagePath(): Boolean =
     substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
+
+/**
+ * glob 检索（MineChat 二轮批次 5b）：FILES 区 Kotlin 实现，pattern 对工作区根相对路径匹配。
+ * 上限与「.l2s. 链接过滤」都在 WorkspaceFileSystem（maxListEntries）；只读免审批。
+ */
+private fun createGlobTool(
+    workspaceId: String,
+    layout: WorkspaceLayout,
+    needsApproval: (String) -> Boolean,
+    workspaceRepository: WorkspaceRepository,
+) = Tool(
+    name = "workspace_glob",
+    description = "Find files in the workspace FILES area by glob pattern (e.g. a double-star slash pattern " +
+        "for all Kotlin files, or a docs folder for markdown). Paths are relative to " +
+        "${layout.workspaceDir}. Results are capped (see count in the response). Read-only.",
+    parameters = {
+        InputSchema.Obj(
+            properties = buildJsonObject {
+                put("pattern", buildJsonObject {
+                    put("type", "string")
+                    put("description", "Glob pattern matched against paths relative to the workspace root")
+                })
+                put("path", buildJsonObject {
+                    put("type", "string")
+                    put("description", "Optional directory to search under (absolute, e.g. ${layout.workspaceDir})")
+                })
+            },
+            required = listOf("pattern"),
+        )
+    },
+    needsApproval = { needsApproval("workspace_glob") },
+    concurrentSafe = true,
+    execute = { args ->
+        val pattern = args.jsonObject["pattern"]?.jsonPrimitive?.contentOrNull
+            ?: error("pattern is required")
+        val path = layout.relativeToWorkspace(args.jsonObject["path"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        val entries = workspaceRepository.globFiles(workspaceId, pattern, path)
+        listOf(
+            UIMessagePart.Text(
+                buildJsonObject {
+                    put("pattern", pattern)
+                    put("count", entries.size)
+                    put("entries", kotlinx.serialization.json.JsonArray(entries.map { it.toJson() }))
+                }.toString()
+            )
+        )
+    },
+)
+
+/**
+ * 内容检索（批次 5b）：FILES 区逐行 regex/字面匹配（UTF-8，跳过超大文件），免审批。
+ * 上限 maxSearchResults 由 WorkspaceFileSystem 配置兜底；返回命中行文本可直接定位。
+ */
+private fun createGrepTool(
+    workspaceId: String,
+    layout: WorkspaceLayout,
+    needsApproval: (String) -> Boolean,
+    workspaceRepository: WorkspaceRepository,
+) = Tool(
+    name = "workspace_grep",
+    description = "Search file contents in the workspace FILES area. Literal by default, set regex=true for " +
+        "a regular expression; ignore_case defaults to true. Optionally restrict to a subdirectory (path) " +
+        "or file set (include_glob, e.g. a double-star slash pattern restricted to Python sources). " +
+        "Returns matching lines with 1-based line numbers. Read-only.",
+    parameters = {
+        InputSchema.Obj(
+            properties = buildJsonObject {
+                put("query", buildJsonObject {
+                    put("type", "string")
+                    put("description", "Search text or regular expression")
+                })
+                put("path", buildJsonObject {
+                    put("type", "string")
+                    put("description", "Optional directory to search under (absolute, e.g. ${layout.workspaceDir})")
+                })
+                put("regex", buildJsonObject {
+                    put("type", "boolean")
+                    put("description", "Interpret query as a regular expression (default false)")
+                })
+                put("ignore_case", buildJsonObject {
+                    put("type", "boolean")
+                    put("description", "Case-insensitive matching (default true)")
+                })
+                put("include_glob", buildJsonObject {
+                    put("type", "string")
+                    put("description", "Optional glob restricting which files are searched")
+                })
+            },
+            required = listOf("query"),
+        )
+    },
+    needsApproval = { needsApproval("workspace_grep") },
+    concurrentSafe = true,
+    execute = { args ->
+        val params = args.jsonObject
+        val query = params["query"]?.jsonPrimitive?.contentOrNull ?: error("query is required")
+        val path = layout.relativeToWorkspace(params["path"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        val matches = workspaceRepository.grepFiles(
+            workspaceId,
+            query,
+            path = path,
+            regex = params["regex"]?.jsonPrimitive?.booleanOrNull ?: false,
+            ignoreCase = params["ignore_case"]?.jsonPrimitive?.booleanOrNull ?: true,
+            includeGlob = params["include_glob"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+        )
+        listOf(
+            UIMessagePart.Text(
+                buildJsonObject {
+                    put("query", query)
+                    put("count", matches.size)
+                    put("matches", kotlinx.serialization.json.JsonArray(matches.map { match ->
+                        buildJsonObject {
+                            put("path", match.path)
+                            put("line", match.line)
+                            put("text", match.text)
+                        }
+                    }))
+                }.toString()
+            )
+        )
+    },
+)
 
 private fun createReadFileTool(
     workspaceId: String,
