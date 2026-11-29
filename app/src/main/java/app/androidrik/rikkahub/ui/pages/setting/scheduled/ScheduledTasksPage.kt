@@ -325,6 +325,9 @@ private fun scheduleDescription(task: ScheduledTaskEntity): String {
 
         ScheduleType.INTERVAL ->
             stringResource(R.string.scheduled_task_type_interval, payload.intervalMinutes)
+
+        ScheduleType.CRON ->
+            "CRON · " + payload.cronExpression.orEmpty().ifBlank { "表达式缺失" }
     }
 }
 

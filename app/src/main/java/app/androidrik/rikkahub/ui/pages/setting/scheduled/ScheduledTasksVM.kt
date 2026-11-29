@@ -127,6 +127,8 @@ class ScheduledTasksVM(
         keepLastConversations: Int = 0,
         deliverablesJson: String? = null,
         mediaAction: ScheduledMediaAction? = null,
+        /** 任务级模型绑定（批次 2）：headless 执行覆盖助手绑定；null = 跟随 */
+        modelId: String? = null,
         assetFormDirId: String? = null,
         onCreated: () -> Unit = {},
         onFailed: (TargetFailure) -> Unit = {},
@@ -160,6 +162,7 @@ class ScheduledTasksVM(
                 keepLastConversations = if (template) 0 else keepLastConversations,
                 deliverables = deliverablesJson.takeUnless { template },
                 mediaAction = mediaAction,
+                modelId = modelId?.takeIf { !template },
             )
             sweeperKeeper.rearm(taskRepository)
             // 授权里引用的素材才算数：目录里被替换或删除掉的副本顺手清掉

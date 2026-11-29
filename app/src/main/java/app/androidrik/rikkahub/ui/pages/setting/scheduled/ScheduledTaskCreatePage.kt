@@ -129,6 +129,7 @@ fun ScheduledTaskCreatePage(
                                 keepLastConversations = if (keepLastVisible) (form.keepLast ?: 0) else 0,
                                 deliverablesJson = form.deliverablesJson(),
                                 mediaAction = mediaAction,
+                                modelId = form.modelId?.toString(),
                                 assetFormDirId = form.mediaAssetDirId,
                                 onCreated = { navController.popBackStack() },
                                 onFailed = { targetFailure = it },

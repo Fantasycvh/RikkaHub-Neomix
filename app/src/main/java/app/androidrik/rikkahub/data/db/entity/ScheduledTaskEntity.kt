@@ -50,7 +50,7 @@ import androidx.room.PrimaryKey
     /** 到点注入的 prompt（[withGoal] 为 true 且会话 goal 非空时，头部拼「长期目标」） */
     @ColumnInfo("prompt")
     val prompt: String,
-    /** [ScheduleType] 名称：ONCE / DAILY / WEEKLY / INTERVAL */
+    /** [ScheduleType] 名称：ONCE / DAILY / WEEKLY / MONTHLY / INTERVAL / CRON */
     @ColumnInfo("schedule_type")
     val scheduleType: String,
     /** [app.androidrik.rikkahub.data.scheduled.SchedulePayload] 的 JSON */
@@ -105,6 +105,14 @@ import androidx.room.PrimaryKey
     /** JSON grant issued from the task editor. A null value grants no unattended media calls. */
     @ColumnInfo("media_action")
     val mediaAction: String? = null,
+    /**
+     * 任务级模型绑定（design-minechat-round2-adoption.md 批次 2）：headless 执行时覆盖
+     * 助手 `chatModelId`（[app.androidrik.rikkahub.service.SubagentPreset.modelId] 的现成参数口）；
+     * null = 跟随助手。会话注入（injected）模式不消费本列——那走目标会话的助手。
+     * 可空纯列 ⇒ AutoMigration 免 spec（82→83）。
+     */
+    @ColumnInfo("model_id")
+    val modelId: String? = null,
     @ColumnInfo("enabled")
     val enabled: Boolean,
     @ColumnInfo("created_at")
@@ -116,8 +124,8 @@ import androidx.room.PrimaryKey
     }
 }
 
-/** 周期形态；存的是 [name]，新增枚举值必须向后兼容旧库 */
-enum class ScheduleType { ONCE, DAILY, WEEKLY, MONTHLY, INTERVAL }
+/** 周期形态；存的是 [name]，新增枚举值必须向后兼容旧库。CRON = 五段表达式（批次 2） */
+enum class ScheduleType { ONCE, DAILY, WEEKLY, MONTHLY, INTERVAL, CRON }
 
 /**
  * 任务「往哪儿执行」（revision 8，见 docs/design/design-scheduled-ai-tasks.md §4.1）。

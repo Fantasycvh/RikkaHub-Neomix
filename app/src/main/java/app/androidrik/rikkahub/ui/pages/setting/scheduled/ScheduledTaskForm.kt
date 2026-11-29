@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
@@ -36,7 +37,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.rikkahub.R
+import app.androidrik.ai.provider.ModelType
+import app.androidrik.rikkahub.data.ai.CronExpression
+import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.ui.components.ai.ModelSelector
 import app.androidrik.rikkahub.data.db.entity.MissPolicy
 import app.androidrik.rikkahub.data.db.entity.ScheduleType
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
@@ -125,6 +131,16 @@ class ScheduledTaskFormState {
     var idleOnly by mutableStateOf(false)
     var withGoal by mutableStateOf(false)
 
+    /** CRON 触发（批次 2）：五段表达式文本；保存闸门按 [cronValid] 拒非法值 */
+    var cronText by mutableStateOf("")
+
+    /** 任务级模型绑定（批次 2）：headless 执行覆盖助手绑定；null = 跟随 */
+    var modelId by mutableStateOf<kotlin.uuid.Uuid?>(null)
+
+    /** CRON 表达式当前是否可解析（实时校验，输入中就反馈） */
+    val cronValid: Boolean
+        get() = cronText.trim().let { it.isNotEmpty() && runCatching { CronExpression.parse(it) }.isSuccess }
+
     /** NEW_EACH_RUN 自动清理（§4.2）：保留最近 N 轮；0 = 关。文本态与「间隔」同一套数字键盘约定 */
     var keepLastText by mutableStateOf("0")
 
@@ -160,13 +176,15 @@ class ScheduledTaskFormState {
             hh * 60 + mm
         }
 
-    /** ONCE 需要 date + 时刻；其余类型只要求时刻/间隔字段可解析（多时段行同样必须可解析） */
+    /** ONCE 需要 date + 时刻；其余类型只要求时刻/间隔字段可解析（多时段行同样必须可解析）；CRON 只要表达式合法 */
     val isValid: Boolean
-        get() = title.isNotBlank() && prompt.isNotBlank() && hour != null && minute != null &&
+        get() = title.isNotBlank() && prompt.isNotBlank() &&
+            (type == ScheduleType.CRON || (hour != null && minute != null)) &&
             (type != ScheduleType.INTERVAL || interval != null) &&
             (type != ScheduleType.ONCE || runAtDate != null) &&
             (type != ScheduleType.DAILY || if (activeRandom) randomWindow() != null else parsedExtraMinutes != null) &&
             (type != ScheduleType.MONTHLY || dayOfMonth != null) &&
+            (type != ScheduleType.CRON || cronValid) &&
             keepLast != null
 
     fun payload(): SchedulePayload = SchedulePayload(
@@ -183,6 +201,7 @@ class ScheduledTaskFormState {
             ?: 0L,
         extraMinutesOfDay = if (type == ScheduleType.DAILY && !activeRandom) parsedExtraMinutes.orEmpty() else emptyList(),
         randomWindow = randomWindow(),
+        cronExpression = if (type == ScheduleType.CRON) cronText.trim() else null,
     )
 
     fun loadFrom(entity: ScheduledTaskEntity) {
@@ -222,6 +241,8 @@ class ScheduledTaskFormState {
         missPolicy = runCatching { MissPolicy.valueOf(entity.missPolicy) }.getOrDefault(MissPolicy.RUN_LATE)
         idleOnly = entity.idleOnly
         withGoal = entity.withGoal
+        cronText = payload.cronExpression.orEmpty()
+        modelId = entity.modelId?.let { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
         keepLastText = entity.keepLastConversations.toString()
         deliverablesText = entity.deliverables
             ?.let { raw -> runCatching { JsonInstant.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList()) }
@@ -336,6 +357,7 @@ fun ScheduledTaskFormFields(
                         ScheduleType.WEEKLY -> stringResource(R.string.scheduled_task_type_weekly)
                         ScheduleType.MONTHLY -> stringResource(R.string.scheduled_task_type_monthly)
                         ScheduleType.INTERVAL -> stringResource(R.string.scheduled_task_type_interval_short)
+                        ScheduleType.CRON -> "CRON"
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -393,6 +415,28 @@ fun ScheduledTaskFormFields(
                 )
             }
 
+            ScheduleType.CRON -> {
+                OutlinedTextField(
+                    value = state.cronText,
+                    onValueChange = { state.cronText = it },
+                    label = { Text("CRON 表达式（分 时 日 月 周）") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (state.cronText.isNotBlank() && !state.cronValid) {
+                    Text(
+                        "表达式无法解析——五段格式（分 时 日 月 周），支持 * , - / 数字",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
             else -> Unit
         }
         if (state.type == ScheduleType.DAILY) {
@@ -401,8 +445,8 @@ fun ScheduledTaskFormFields(
                 if (state.randomDaily) Text("起点含、终点不含；窗口不跨零点。系统可能延迟执行，错过时不会集中补齐当天次数。")
             }
         }
-        // ONCE/DAILY/WEEKLY 都要时刻；INTERVAL 只看间隔
-        if (state.type != ScheduleType.INTERVAL) {
+        // ONCE/DAILY/WEEKLY 都要时刻；INTERVAL 只看间隔；CRON 由表达式自含时刻
+        if (state.type != ScheduleType.INTERVAL && state.type != ScheduleType.CRON) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = state.hourText,
@@ -514,6 +558,25 @@ fun ScheduledTaskFormFields(
                 )
             },
         )
+        // 任务级模型绑定（批次 2）：仅 headless 执行消费（injected 走目标会话助手）；
+        // 整页表单内 ModelSelector 安全（弹窗内禁用是既知坑）。媒体模板任务不走子代理执行，不显示。
+        if (!state.mediaTemplate) {
+            val settingsStore: SettingsStore = koinInject()
+            val providers = settingsStore.settingsFlow.collectAsStateWithLifecycle().value.providers
+            FormItem(
+                label = { Text("执行模型") },
+                description = { Text("仅后台（headless）执行生效；注入到会话的执行跟随会话助手。留空跟随助手绑定。") },
+                content = {
+                    ModelSelector(
+                        modelId = state.modelId,
+                        providers = providers,
+                        type = ModelType.CHAT,
+                        allowClear = true,
+                        onSelect = { state.modelId = it.id },
+                    )
+                },
+            )
+        }
         if (withGoalAvailable) {
             FormItem(
                 label = { Text(stringResource(R.string.scheduled_task_with_goal)) },

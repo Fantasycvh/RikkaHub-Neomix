@@ -51,6 +51,8 @@ class ScheduledTaskRepository(
         /** AI 建任务时的发起会话溯源 */
         sourceConversationId: String? = null,
         mediaAction: ScheduledMediaAction? = null,
+        /** 任务级模型绑定（批次 2）：headless 执行覆盖助手 chatModelId；null = 跟随助手 */
+        modelId: String? = null,
     ): ScheduledTaskEntity {
         val now = clock()
         val entity = ScheduledTaskEntity(
@@ -75,6 +77,7 @@ class ScheduledTaskRepository(
             sourceConversationId = sourceConversationId,
             mediaAction = mediaAction?.takeIf { createdBy == ScheduledTaskEntity.CREATED_BY_USER }
                 ?.let { JsonInstant.encodeToString(it) },
+            modelId = modelId,
             enabled = true,
             createdAt = now,
         )
@@ -109,6 +112,8 @@ class ScheduledTaskRepository(
         deliverables: String? = null,
         editMediaAction: Boolean = false,
         mediaAction: ScheduledMediaAction? = null,
+        /** 任务级模型绑定（批次 2）；null = 跟随助手 */
+        modelId: String? = null,
     ): Boolean = dao.editTask(id) { existing ->
         val newPayload = payload.encode()
         val scheduleChanged = existing.scheduleType != scheduleType.name || existing.schedulePayload != newPayload
@@ -130,6 +135,7 @@ class ScheduledTaskRepository(
             mediaAction = if (editMediaAction && existing.createdBy == ScheduledTaskEntity.CREATED_BY_USER) {
                 mediaAction?.let { JsonInstant.encodeToString(it) }
             } else existing.mediaAction,
+            modelId = modelId,
         )
     }
 

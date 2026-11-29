@@ -23,6 +23,46 @@ class ScheduleMathTest {
     private fun dateTime(millis: Long): String =
         LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), zone).toString()
 
+    // ---- CRON（批次 2）----
+
+    @Test
+    fun `advance CRON steps to next strictly future slot`() {
+        val next = ScheduleMath.advance(
+            ScheduleType.CRON, SchedulePayload(cronExpression = "30 8 * * *"),
+            scheduledAt = millis("2026-10-30T08:30"), now = millis("2026-10-30T09:00"),
+        )!!
+        assertEquals("2026-10-31T08:30", dateTime(next))
+    }
+
+    @Test
+    fun `advance CRON skips missed slots in one step`() {
+        // 每天两次（8:30/20:30），错过 3 天才被 sweep：一次推进到下一个未来槽，不连环补
+        val next = ScheduleMath.advance(
+            ScheduleType.CRON, SchedulePayload(cronExpression = "30 8,20 * * *"),
+            scheduledAt = millis("2026-10-27T08:30"), now = millis("2026-10-30T09:00"),
+        )!!
+        assertEquals("2026-10-30T20:30", dateTime(next))
+    }
+
+    @Test
+    fun `advance CRON falls back to daily step on damaged expression`() {
+        // 坏表达式（保存闸门漏掉的 AI 建任务等）：兜底按天推进，不卡死认领
+        val next = ScheduleMath.advance(
+            ScheduleType.CRON, SchedulePayload(cronExpression = "not-a-cron"),
+            scheduledAt = millis("2026-10-30T08:30"), now = millis("2026-10-30T09:00"),
+        )
+        assertEquals(millis("2026-10-31T09:00"), next)
+    }
+
+    @Test
+    fun `firstRunAt CRON returns first strictly future slot`() {
+        val next = ScheduleMath.firstRunAt(
+            ScheduleType.CRON, SchedulePayload(cronExpression = "0 12 * * *"),
+            from = millis("2026-10-30T09:00"),
+        )
+        assertEquals("2026-10-30T12:00", dateTime(next))
+    }
+
     // ---- advance ----
 
     @Test

@@ -125,6 +125,7 @@ class ScheduledTaskDetailVM(
                 deliverables = form.deliverablesJson().takeUnless { form.mediaTemplate },
                 editMediaAction = true,
                 mediaAction = mediaAction,
+                modelId = form.modelId?.toString()?.takeUnless { form.mediaTemplate },
             )
             sweeperKeeper.rearm(taskRepository)
             // 授权里引用的素材才算数：目录里被替换或删除掉的副本顺手清掉

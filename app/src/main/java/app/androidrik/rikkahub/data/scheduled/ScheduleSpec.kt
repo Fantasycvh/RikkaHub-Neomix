@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.scheduled
 
+import app.androidrik.rikkahub.data.ai.CronExpression
 import app.androidrik.rikkahub.data.db.entity.MissPolicy
 import app.androidrik.rikkahub.data.db.entity.ScheduleType
 import app.androidrik.rikkahub.utils.JsonInstant
@@ -35,6 +36,11 @@ data class SchedulePayload(
      */
     val extraMinutesOfDay: List<Int> = emptyList(),
     val randomWindow: RandomWindow? = null,
+    /**
+     * CRON 的五段表达式（批次 2，`ScheduleType.CRON`）；保存入口负责 `CronExpression.parse`
+     * 校验（表单报错 + 仓库拒绝），此处的非法值由 [ScheduleMath] 的 CRON 分支按坏数据兜底。
+     */
+    val cronExpression: String? = null,
 ) {
     /** DAILY 的全部时刻（当天分钟数，去重升序；含越界防御） */
     val dailyMinutes: List<Int>
@@ -115,6 +121,16 @@ object ScheduleMath {
                 month = month.plusMonths(1)
             }
             now + 31L * 24 * 60 * 60_000L
+        }
+
+        ScheduleType.CRON -> {
+            // 严格大于 now 的下一个表达式槽位：错过即跳到下一槽（RUN_LATE 与 SKIP 在 CRON
+            // 下等价——补跑的也是「下一个未来槽」，不是错过的那个）。
+            // 非法/缺失表达式（保存闸门漏掉的 AI 建任务等坏数据）：按天兜底推进，不卡死认领。
+            val next = payload.cronExpression?.takeIf { it.isNotBlank() }?.let { expr ->
+                runCatching { CronExpression.parse(expr.trim()).nextAfter(now, zone) }.getOrNull()
+            }
+            next ?: (now + 24 * 60 * 60_000L)
         }
     }
 
@@ -219,6 +235,14 @@ object ScheduleMath {
                 month = month.plusMonths(1)
             }
             from + 31L * 24 * 60 * 60_000L
+        }
+
+        ScheduleType.CRON -> {
+            // 首槽：从 from 起第一个未来槽位（严格大于），与 advance 同口径
+            val next = payload.cronExpression?.takeIf { it.isNotBlank() }?.let { expr ->
+                runCatching { CronExpression.parse(expr.trim()).nextAfter(from, zone) }.getOrNull()
+            }
+            next ?: (from + 24 * 60 * 60_000L)
         }
     }
 
