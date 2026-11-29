@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.LoopGateConfig
 import app.androidrik.rikkahub.data.ai.LoopGuardSensitivity
 import app.androidrik.rikkahub.data.ai.RuleEngine
@@ -152,6 +153,15 @@ class ConversationSession(
     val phoneUseTurnBudget = PhoneUseTurnBudget(maxSteps = phoneUseTurnMaxSteps)
 
     /**
+     * **goal 连跑运行态**（design-minechat-round2-adoption.md 批次 1，见 [GoalRunController]）。
+     *
+     * 与护栏家族同款挂载理由：跨审批续跑存活；[beginNewTurn]（新一轮用户消息 / 重新生成 /
+     * 续写）清空 = 用户接管即停。goal 文本的持久化在 `Conversation.goal` 列（工具经
+     * ChatService 的统一元数据入口写），运行态本身刻意不持久化。
+     */
+    val goalRun = GoalRunController()
+
+    /**
      * **思考退化护栏**（护栏家族第四员，见 `data/ai/ThinkingDegenerationGuard.kt`）。
      *
      * 与 [toolLoopGuard] 同款挂载理由与重置时机：一次「轮」跨多次 generateText（审批续跑），
@@ -240,6 +250,8 @@ class ConversationSession(
         phoneUseTurnBudget.reset()
         thinkingGuard.reset()
         ruleEngine.reset()
+        // goal 连跑：新一轮用户消息 / 重新生成 / 续写 = 用户接管，停止自动续跑（批次 1）
+        goalRun.clear()
         backgroundTaskOwner = forcedTurnOwner?.takeIf { it.isNotBlank() } ?: newTurnToken()
         turnRevision.value++
     }

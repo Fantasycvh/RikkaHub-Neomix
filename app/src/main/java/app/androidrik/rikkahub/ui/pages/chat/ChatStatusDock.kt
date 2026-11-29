@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.compression.CompressionProgress
 import app.androidrik.rikkahub.data.ai.tools.local.TodoEntry
 import app.androidrik.rikkahub.data.model.Conversation
@@ -46,6 +47,9 @@ import kotlin.uuid.Uuid
 internal sealed interface ChatStatusDockItem {
     data class PendingInteraction(val count: Int, val targetNodeId: Uuid) : ChatStatusDockItem
     data class Compressing(val progress: CompressionProgress) : ChatStatusDockItem
+
+    /** goal 连跑（批次 1）：运行态在 session 内存（GoalRunController），进程重启即消失 */
+    data class GoalRunning(val state: GoalRunController.State) : ChatStatusDockItem
     data class Plan(val todos: List<TodoEntry>) : ChatStatusDockItem
 }
 
@@ -81,6 +85,7 @@ internal fun resolveChatStatusDock(
     pendingTargetNodeId: Uuid?,
     compressionProgress: CompressionProgress?,
     todos: List<TodoEntry>,
+    goalRun: GoalRunController.State? = null,
 ): ChatStatusDockModel {
     val items = buildList {
         if (pendingInteractionCount > 0 && pendingTargetNodeId != null) {
@@ -88,6 +93,9 @@ internal fun resolveChatStatusDock(
         }
         if (compressionProgress != null) {
             add(ChatStatusDockItem.Compressing(compressionProgress))
+        }
+        if (goalRun != null) {
+            add(ChatStatusDockItem.GoalRunning(goalRun))
         }
         if (todos.isNotEmpty()) {
             add(ChatStatusDockItem.Plan(todos))
@@ -177,7 +185,42 @@ private fun ChatStatusDockEntry(
             onView = { onJumpToPending(item.targetNodeId) },
         )
         is ChatStatusDockItem.Compressing -> renderCompressionBar(item.progress, onCancelCompression)
+        is ChatStatusDockItem.GoalRunning -> GoalRunningBar(state = item.state)
         is ChatStatusDockItem.Plan -> PlanBar(todos = item.todos)
+    }
+}
+
+/**
+ * goal 连跑状态条（design-minechat-round2-adoption.md 批次 1）：纯展示（不可点），
+ * 文案与 scheduled withGoal 自唤醒同款口径；目标全文一行放下就放下，放不下省略。
+ */
+@Composable
+private fun GoalRunningBar(state: GoalRunController.State) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(
+                text = stringResource(
+                    R.string.chat_status_dock_goal_running,
+                    state.round,
+                    state.maxRounds,
+                ),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Text(
+                text = state.goal,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
     }
 }
 
@@ -185,8 +228,7 @@ private fun ChatStatusDockEntry(
 private fun PendingInteractionBar(
     count: Int,
     onView: () -> Unit,
-) {
-    Surface(
+) {    Surface(
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         shape = MaterialTheme.shapes.large,

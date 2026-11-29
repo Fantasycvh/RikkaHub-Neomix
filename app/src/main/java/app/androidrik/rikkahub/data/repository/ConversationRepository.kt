@@ -1008,6 +1008,15 @@ class ConversationRepository(
     }
 
     /**
+     * goal 连跑（批次 1）：单列写 `goal`。domain null（未设置）→ 列空串，与
+     * [ConversationEntityMapper] 的整对象口径一致；内存态同步由 ChatService 的统一
+     * 元数据入口负责（本方法只管库）。
+     */
+    suspend fun updateConversationGoal(conversationId: Uuid, goal: String?) {
+        conversationDAO.updateGoal(conversationId.toString(), goal.orEmpty())
+    }
+
+    /**
      * 设置置顶状态（由调用方算好新值并负责同步内存态）。
      *
      * 为什么由调用方传值而不在此处「自行取反」：一次切换要同时更新**内存态与数据库**，

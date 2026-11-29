@@ -418,6 +418,14 @@ interface ConversationDAO {
     suspend fun updatePinStatus(id: String, isPinned: Boolean)
 
     /**
+     * goal 连跑（design-minechat-round2-adoption.md 批次 1）：`Conversation.goal` 的唯一
+     * 单列写入点（与 [updatePinStatus] 同款：调用方算好新值）。domain null（未设置）由
+     * 仓库层映射为列空串（[app.androidrik.rikkahub.data.repository.ConversationEntityMapper] 同款口径）。
+     */
+    @Query("UPDATE conversationentity SET goal = :goal WHERE id = :id")
+    suspend fun updateGoal(id: String, goal: String)
+
+    /**
      * 换助手时**一并清空 folder_id**：文件夹是助手内分组，换了助手后原文件夹在新助手下不可见，
      * 留着归属会让会话在列表里「消失」。两条列一起更新，避免中间态。
      */

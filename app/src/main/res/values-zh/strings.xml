@@ -105,6 +105,8 @@
   <string name="assistant_page_image_model_missing">未配置。在设置中选定生图模型后，生图工具才会启用。</string>
   <string name="assistant_page_local_tools_todo_plan_title">任务计划 (todo_write)</string>
   <string name="assistant_page_local_tools_todo_plan_desc">让模型把多步任务拆成显式清单并持续更新进度；输入栏上方显示计划条</string>
+  <string name="assistant_page_local_tools_goal_title">目标连跑 (goal_set / goal_complete)</string>
+  <string name="assistant_page_local_tools_goal_desc">让模型设定长期目标并在轮末自动继续推进，直到完成或达到轮次上限</string>
   <string name="plan_bar_progress">已完成 %1$d/%2$d</string>
   <string name="chat_message_todo_all_done">全部完成</string>
   <string name="chat_generation_interrupted_notice">
@@ -3580,6 +3582,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chat_status_dock_pending_view">查看</string>
   <string name="chat_status_dock_more">+%1$d</string>
   <string name="chat_status_dock_collapse">收起</string>
+  <string name="chat_status_dock_goal_running">目标进行中 %1$d/%2$d</string>
+  <string name="chat_goal_round_limit_title">目标轮次已达上限，已挂起待你接管</string>
   <string name="chat_input_placeholder_pending_interaction">等待确认或回答，输入可跳过并发送…</string>
   <string name="chat_retain_tasks_and_send">保留任务并立即发送</string>
   <string name="assistant_page_local_tools_phone_use_service_stopped">无障碍服务已被系统停止，但系统设置里仍显示开启（部分手机在最近任务中划掉应用后会这样）。请将此开关关闭再打开以进入设置，然后把「Neomix Phone Use」关闭再重新打开。在最近任务中锁定 Neomix 并允许自启动，可以避免再次发生。</string>

@@ -18,10 +18,14 @@ import app.androidrik.ai.provider.deferredToolProtocol
 import app.androidrik.ai.provider.hasBuiltInSearch
 import app.androidrik.ai.util.ToolSchemaSize
 import app.androidrik.mediagen.model.MediaGenerationRequest
+import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.ai.mcp.McpNameSanitizer
+import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.ai.tools.local.LocalTools
+import app.androidrik.rikkahub.data.ai.tools.local.buildGoalCompleteTool
+import app.androidrik.rikkahub.data.ai.tools.local.buildGoalSetTool
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.image.ImageGenerationRunner
@@ -166,6 +170,13 @@ class ChatToolFactory(
          */
         allowPhoneUse: Boolean = true,
         imageMessages: List<app.androidrik.ai.ui.UIMessage> = emptyList(),
+        /**
+         * goal 连跑（批次 1）：聊天主路径由 ChatService 传 session 上的运行态；子代理/预览
+         * 装配不传 ⇒ `goal_set/goal_complete` 不装配（目标语义属于会话，不属于 run）。
+         */
+        goalRun: GoalRunController? = null,
+        /** goal 工具的目标文本持久化回调（`Conversation.goal` 单列，统一元数据入口）；null = 只改运行态 */
+        onGoalPersist: (suspend (String?) -> Unit)? = null,
     ): List<Tool> = createToolSegments(
         settings = settings,
         assistant = assistant,
@@ -179,6 +190,8 @@ class ChatToolFactory(
         awaitBackgroundTasks = awaitBackgroundTasks,
         allowPhoneUse = allowPhoneUse,
         imageMessages = imageMessages,
+        goalRun = goalRun,
+        onGoalPersist = onGoalPersist,
     )
         .flatMap { it.tools }
 
@@ -224,6 +237,10 @@ class ChatToolFactory(
         /** Phone Use 来源门控，见 [createTools] */
         allowPhoneUse: Boolean = true,
         imageMessages: List<app.androidrik.ai.ui.UIMessage> = emptyList(),
+        /** goal 连跑运行态（批次 1），见 [createTools] 同名参数 */
+        goalRun: GoalRunController? = null,
+        /** goal 工具的目标文本持久化回调，见 [createTools] 同名参数 */
+        onGoalPersist: (suspend (String?) -> Unit)? = null,
     ): List<ToolSegment> {
         val segments = mutableListOf<ToolSegment>()
         if (settings.workspaceTaskNoticeEnabled && workspaceNoticeTarget?.allowWake == true && awaitBackgroundTasks != null) {
@@ -304,11 +321,23 @@ class ChatToolFactory(
 
         segments += ToolSegment(
             ToolSource.Local,
-            localTools.getTools(
-                options = assistant.localTools,
-                phoneUseApproval = assistant.phoneUseApproval,
-                allowPhoneUse = allowPhoneUse,
-            ),
+            buildList {
+                addAll(
+                    localTools.getTools(
+                        options = assistant.localTools,
+                        phoneUseApproval = assistant.phoneUseApproval,
+                        allowPhoneUse = allowPhoneUse,
+                    ),
+                )
+                // goal 连跑（批次 1）：开关 + 有运行态控制器两层都成立才装配——沿用
+                // 「宁可没有工具，也不能出现一个一调用就崩的工具」定式；子代理/预览装配
+                // 不传控制器 ⇒ 天然没有这两个工具。持久化回调缺省 = 只改运行态不落库。
+                if (assistant.localTools.contains(LocalToolOption.Goal) && goalRun != null) {
+                    val persist = onGoalPersist ?: {}
+                    add(buildGoalSetTool(goalRun, persist))
+                    add(buildGoalCompleteTool(goalRun, persist))
+                }
+            },
         )
 
         // 会话内生图（上游 #2123）。**门控 = 配置里能解析出生图模型**：没配就一个 token 都不付

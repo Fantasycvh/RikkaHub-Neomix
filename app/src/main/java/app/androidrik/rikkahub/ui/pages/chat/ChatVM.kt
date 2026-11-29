@@ -55,6 +55,7 @@ import app.androidrik.rikkahub.service.ChatError
 import app.androidrik.rikkahub.service.ChatService
 import app.androidrik.rikkahub.service.CompressionEvent
 import app.androidrik.rikkahub.service.InterruptReason
+import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.PromptInspection
 import app.androidrik.rikkahub.data.ai.compression.CompressionProgress
 import app.androidrik.rikkahub.data.ai.compression.CompressionPreview
@@ -890,6 +891,13 @@ class ChatVM(
             chatService.saveConversation(_conversationId, updated, force = true)
         }
     }
+
+    /**
+     * goal 连跑运行态（design-minechat-round2-adoption.md 批次 1）：状态 dock 的
+     * 「目标进行中 X/N」。运行态在 session 内存（GoalRunController），无活跃 session 时恒 null。
+     */
+    val goalRunState: StateFlow<GoalRunController.State?> =
+        chatService.observeGoalRunState(_conversationId)
 
     fun toggleMessageFavorite(node: MessageNode) {
         viewModelScope.launch {

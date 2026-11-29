@@ -85,6 +85,7 @@ import app.androidrik.rikkahub.data.ai.Redactor
 import app.androidrik.rikkahub.data.ai.coalesceMessageUpdates
 import app.androidrik.rikkahub.data.ai.collectCredentials
 import app.androidrik.rikkahub.data.ai.contextOverflowProtectedStart
+import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.LoopGateConfig
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionOutcome
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionRequest
@@ -1838,6 +1839,10 @@ class ChatService(
                 memoryDisabled = conversation.memoryDisabled,
                 // Phone Use：只有 App 交互回合、且本轮没有被用户拒绝过才装配
                 allowPhoneUse = session.phoneUseAllowedForTurn && !session.phoneUseDeniedForTurn,
+                // goal 连跑（批次 1）：session 上的运行态 + 统一元数据入口的单列持久化；
+                // 装配与否仍由助手 LocalToolOption.Goal 开关在工厂侧决定
+                goalRun = session.goalRun,
+                onGoalPersist = { goal -> updateConversationGoalInternal(conversationId, goal) },
                 // 插件工具与内置/MCP 段重名 → 该插件段拒绝装配（P2a 拍板 1），这里落成用户可见错误
                 onPluginToolsRejected = { pluginId, conflicting ->
                     addError(
@@ -2067,6 +2072,9 @@ class ChatService(
                             workspaceBudget = session.workspaceTurnBudget,
                             // Phone Use 单轮步数：与 workspace 同款挂 session，跨审批续跑累积
                             phoneUseBudget = session.phoneUseTurnBudget,
+                            // goal 连跑（批次 1）：与护栏家族同款挂 session，跨审批续跑累积；
+                            // 轮末自唤醒与上限判定在 GenerationHandler 的唯一自然出口
+                            goalRun = session.goalRun,
                             // 思考退化护栏（家族第四员）：同上取 session 上的实例，跨审批续跑累积
                             thinkingGuard = session.thinkingGuard,
                             // 上下文预算守卫（design-tool-context-gate §6）：无累积状态，调用点直接新建。
@@ -2317,6 +2325,22 @@ class ChatService(
                                             ),
                                             conversationId,
                                             title = context.getString(R.string.agent_run_error_context_budget),
+                                        )
+                                    }
+                                    is GenerationNotice.GoalRoundLimitReached -> {
+                                        // goal 连跑轮次上限（批次 1）：不是失败——目标挂起留用户接管
+                                        // （goal 文本保留在会话上），走与护栏停止同款的错误条目通道
+                                        // 让用户看到「为什么停了」。
+                                        Log.w(
+                                            TAG,
+                                            "goal round limit reached: ${notice.rounds}/${notice.maxRounds} (conv=$conversationId)",
+                                        )
+                                        addError(
+                                            IllegalStateException(
+                                                "Goal round limit reached (${notice.rounds}/${notice.maxRounds})"
+                                            ),
+                                            conversationId,
+                                            title = context.getString(R.string.chat_goal_round_limit_title),
                                         )
                                     }
                                     is GenerationNotice.ToolOutputEvictedOnOverflow -> {
@@ -3516,6 +3540,26 @@ class ChatService(
         update = update,
         persist = persist,
     )
+
+    /**
+     * goal 连跑（design-minechat-round2-adoption.md 批次 1）：`goal_set`/`goal_complete`
+     * 工具的目标文本落地（统一元数据入口：单列 UPDATE + 内存态同步）。生成中经工具
+     * execute 调用——`update` 作用在当前内存值上，在途正文不丢（见 [updateMetadataSafely]）。
+     */
+    private suspend fun updateConversationGoalInternal(conversationId: Uuid, goal: String?) {
+        updateConversationMetadata(
+            conversationId = conversationId,
+            update = { it.copy(goal = goal) },
+            persist = { conversationRepo.updateConversationGoal(conversationId, it.goal) },
+        )
+    }
+
+    /**
+     * goal 连跑运行态的可观察流（design-minechat-round2-adoption.md 批次 1，聊天页状态 dock 用）。
+     * 无活跃 session 时返回恒 null 的流（dock 不显示）；session 空闲回收后状态随之消失。
+     */
+    fun observeGoalRunState(conversationId: Uuid): StateFlow<GoalRunController.State?> =
+        sessions[conversationId]?.goalRun?.state ?: MutableStateFlow(null)
 
     /**
      * 切换会话置顶状态。

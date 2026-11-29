@@ -85,6 +85,17 @@ sealed interface GenerationNotice {
     ) : GenerationNotice
 
     /**
+     * **goal 连跑轮次上限已到**（design-minechat-round2-adoption.md 批次 1，见 [GoalRunController]）：
+     * 目标未完成但续跑轮数用尽，优雅停止并留用户接管（不是失败——goal 文本保留在会话上，
+     * 用户可继续对话或重设目标）。
+     */
+    data class GoalRoundLimitReached(
+        val goal: String,
+        val rounds: Int,
+        val maxRounds: Int,
+    ) : GenerationNotice
+
+    /**
      * **输入超窗撤回最大工具结果并同轮重发**（NMoi 11-17 轮，与反应式压缩互补）：
      *
      * **非终止提示**（[isTerminalStop] = false）：本轮并未停止，只是通知上层 UI/日志

@@ -98,6 +98,8 @@
   <string name="assistant_page_local_tools_javascript_engine_title">JavaScript Engine</string>
   <string name="assistant_page_local_tools_todo_plan_title">Task plan (todo_write)</string>
   <string name="assistant_page_local_tools_todo_plan_desc">Let the model break multi-step work into an explicit checklist and keep progress current; a plan strip shows progress above the input bar</string>
+  <string name="assistant_page_local_tools_goal_title">Goal run (goal_set / goal_complete)</string>
+  <string name="assistant_page_local_tools_goal_desc">Let the model set a long-term goal and keep working across turns automatically until it is done or the round limit is reached</string>
   <string name="plan_bar_progress">%1$d/%2$d completed</string>
   <string name="chat_message_todo_all_done">All done</string>
   <string name="chat_generation_interrupted_notice">
@@ -3583,6 +3585,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chat_status_dock_pending_view">View</string>
   <string name="chat_status_dock_more">+%1$d</string>
   <string name="chat_status_dock_collapse">Collapse</string>
+  <string name="chat_status_dock_goal_running">Goal in progress %1$d/%2$d</string>
+  <string name="chat_goal_round_limit_title">Goal round limit reached - suspended for you to take over</string>
   <string name="chat_input_placeholder_pending_interaction">Awaiting confirmation — type to skip &amp; send…</string>
   <string name="chat_retain_tasks_and_send">Keep tasks &amp; send now</string>
   <string name="assistant_page_local_tools_phone_use_service_stopped">The system has stopped the accessibility service, although system settings still show it as on (some phones do this after the app is swiped away from recent apps). Turn this switch off and on again to open settings, then turn \"Neomix Phone Use\" off and on there. Locking Neomix in recent apps and allowing auto-start helps keep it from happening again.</string>

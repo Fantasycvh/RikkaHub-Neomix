@@ -504,6 +504,14 @@ class GenerationHandler(
          */
         phoneUseBudget: PhoneUseTurnBudget = PhoneUseTurnBudget(),
         /**
+         * **goal 连跑运行态**（design-minechat-round2-adoption.md 批次 1，见 [GoalRunController]）。
+         * 挂会话、跨审批续跑累积（与 [loopGuard] 等护栏同款）；模型自然宣告结束（无工具调用）
+         * 且目标仍在进行时，在**唯一自然出口**注入合成续跑消息自动连跑，达轮次上限发
+         * [GenerationNotice.GoalRoundLimitReached] 后停止（留用户接管）。默认 null = 不启用
+         * （无头 run / 重生成路径与既有单测行为逐位不变）。
+         */
+        goalRun: GoalRunController? = null,
+        /**
          * 无头 run 的**自动拒绝**：`needsApproval=true` 的工具不进入「等用户」状态，
          * 而是直接置为策略拒绝（文本经既有 Denied 通路回给模型，见 §9.2.1）。
          * 配合 [denialGuard] 使用（聊天路径两个都走默认值，行为不变）。
@@ -1119,6 +1127,46 @@ class GenerationHandler(
                         messages = messages + UIMessage.user(completionEvidenceHint)
                         emit(GenerationChunk.Messages(messages))
                         continue
+                    }
+                    // goal 连跑（批次 1）：**唯一自然出口**上的受控自唤醒。护栏/闸门/上限之外
+                    // 的「环境掐断」出口（stopNotice / 上下文硬限 / maxSteps / 待审批 / 空回复）
+                    // 都在更早的 break/continue 处离开，到不了这里——只有模型自己宣告结束
+                    // 且收尾闸门与完成度证据都通过时才判定要不要续跑。
+                    // 不 reset LoopGuard：连跑轮之间的新工作是常态，护栏照常累计（受控自唤醒
+                    // ≠ 打回复查）；若护栏在续跑轮内优雅停止，走的是更早的 stopNotice 出口，
+                    // 目标挂起等用户接管，与「达上限」同款语义。
+                    if (goalRun != null) {
+                        when (val goalVerdict = goalRun.onTurnEnd()) {
+                            is GoalRunController.Verdict.Continue -> {
+                                Log.i(
+                                    TAG,
+                                    "generateText: goal continuation #${goalVerdict.round}/${goalVerdict.maxRounds}",
+                                )
+                                messages = messages + UIMessage.user(
+                                    goalContinuationPrompt(goalVerdict.goal, goalVerdict.round, goalVerdict.maxRounds),
+                                )
+                                emit(GenerationChunk.Messages(messages))
+                                continue
+                            }
+                            is GoalRunController.Verdict.LimitReached -> {
+                                Log.w(
+                                    TAG,
+                                    "generateText: goal round limit reached " +
+                                        "(${goalVerdict.rounds}/${goalVerdict.maxRounds}), suspending",
+                                )
+                                emit(
+                                    GenerationChunk.Notice(
+                                        GenerationNotice.GoalRoundLimitReached(
+                                            goal = goalVerdict.goal,
+                                            rounds = goalVerdict.rounds,
+                                            maxRounds = goalVerdict.maxRounds,
+                                        )
+                                    )
+                                )
+                                break
+                            }
+                            GoalRunController.Verdict.Idle -> Unit
+                        }
                     }
                     break
                 }

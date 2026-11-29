@@ -42,6 +42,10 @@ sealed class LocalToolOption {
     data object TodoPlan : LocalToolOption()
 
     @Serializable
+    @SerialName("goal")
+    data object Goal : LocalToolOption()
+
+    @Serializable
     @SerialName("phone_use")
     data object PhoneUse : LocalToolOption()
 }

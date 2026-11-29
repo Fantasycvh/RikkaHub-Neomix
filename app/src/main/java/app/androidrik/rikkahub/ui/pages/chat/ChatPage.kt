@@ -1096,6 +1096,9 @@ private fun ChatPageContent(
     // 消息正文不再渲染计划卡（借鉴 Yuihub 最终形态），输入栏上方的 PlanBar 是唯一展示面
     val planTodos = remember(conversation) { latestTodoPlan(conversation) }
 
+    // goal 连跑运行态（批次 1）：session 内存态，无活跃 session 时恒 null（dock 不显示）
+    val goalRunState by vm.goalRunState.collectAsStateWithLifecycle()
+
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
 
     // 顶栏胶囊档（上游 b40d7a273）：消息滚到标题栏下方才淡入胶囊背景，
@@ -1159,12 +1162,14 @@ private fun ChatPageContent(
                     pendingInteractionNodeId,
                     compressionStates[conversation.id],
                     planTodos,
+                    goalRunState,
                 ) {
                     resolveChatStatusDock(
                         pendingInteractionCount = pendingInteractionCount,
                         pendingTargetNodeId = pendingInteractionNodeId,
                         compressionProgress = compressionStates[conversation.id],
                         todos = planTodos,
+                        goalRun = goalRunState,
                     )
                 }
                 ChatStatusDock(

@@ -337,6 +337,20 @@ private fun AssistantLocalToolContent(
                     )
                 }
             )
+            item(
+                headlineContent = {
+                    Text(stringResource(R.string.assistant_page_local_tools_goal_title))
+                },
+                supportingContent = {
+                    Text(stringResource(R.string.assistant_page_local_tools_goal_desc))
+                },
+                trailingContent = {
+                    Switch(
+                        checked = assistant.localTools.contains(LocalToolOption.Goal),
+                        onCheckedChange = { toggleLocalTool(LocalToolOption.Goal, it) }
+                    )
+                }
+            )
             // 只有 Android 11+ 才有；低版本打开过（比如导入备份）也不会装配
             if (PhoneUseManager.isSupported) {
                 val phoneUseEnabled = assistant.localTools.contains(LocalToolOption.PhoneUse)

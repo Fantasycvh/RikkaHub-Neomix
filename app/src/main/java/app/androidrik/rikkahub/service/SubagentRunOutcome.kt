@@ -84,6 +84,12 @@ internal fun evaluateCompletion(
                 AgentRunEntity.ERROR_CONTEXT_BUDGET,
                 "${stopNotice.usedTokens}/${stopNotice.windowTokens} tokens",
             )
+        is GenerationNotice.GoalRoundLimitReached ->
+            // goal 连跑只存在于聊天主路径（无头 run 不装配 goal 工具、不传 goalRun），分支仅为 when 穷尽
+            return RunOutcome.Failed(
+                AgentRunEntity.ERROR_MODEL_GAVE_UP,
+                "goal round limit ${stopNotice.rounds}/${stopNotice.maxRounds}",
+            )
         is GenerationNotice.ToolOutputEvictedOnOverflow -> Unit
         null -> Unit
     }
