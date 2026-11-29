@@ -74,6 +74,17 @@ class AppFilesPackingTest {
     }
 
     @Test
+    fun `skill sources and update backups are included in full backups`() {
+        val filesDir = filesDirWithContents()
+        File(filesDir, "skills/my-skill/.rikka-source.json").writeText("receipt")
+        File(filesDir, "skills/.update-backups").mkdirs()
+        File(filesDir, "skills/.update-backups/previous.zip").writeBytes(byteArrayOf(1, 2, 3))
+        val entries = packAndList(filesDir)
+        assertTrue("skills/my-skill/.rikka-source.json" in entries)
+        assertTrue("skills/.update-backups/previous.zip" in entries)
+    }
+
+    @Test
     fun `missing folders are skipped without failing the backup`() {
         val filesDir = tmp.newFolder("empty")
         File(filesDir, FileFolders.IMAGES).mkdirs() // 只有 images

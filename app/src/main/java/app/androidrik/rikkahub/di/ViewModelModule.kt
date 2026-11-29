@@ -133,7 +133,7 @@ val viewModelModule = module {
     viewModelOf(::PromptInspectVM)
     viewModelOf(::PromptVM)
     viewModelOf(::QuickMessagesVM)
-    viewModelOf(::SkillsVM)
+    viewModel { SkillsVM(get(), get()) }
     viewModelOf(::SkillDetailVM)
     viewModelOf(::WorkspaceVM)
     viewModel<WorkspaceDetailVM> {

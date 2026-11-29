@@ -57,7 +57,7 @@ class SkillDetailVM(
             this@SkillDetailVM.skill = skill
             _readOnly.value = skill.builtin
             val files = skill.skillDir.walkTopDown()
-                .filter { it.isFile }
+                .filter { it.isFile && it.relativeTo(skill.skillDir).invariantSeparatorsPath != ".rikka-source.json" }
                 .map { SkillFile(it.relativeTo(skill.skillDir).invariantSeparatorsPath, it.length()) }
                 .toList()
             _tree.value = buildTree(files, prefix = "")

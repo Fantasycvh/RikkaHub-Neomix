@@ -2,8 +2,12 @@ package app.androidrik.rikkahub.ui.pages.extensions.skills
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -64,6 +68,7 @@ import me.rerere.hugeicons.stroke.MoreVertical
 import me.rerere.hugeicons.stroke.Puzzle
 import app.androidrik.rikkahub.data.files.SkillCategoryFilter
 import app.androidrik.rikkahub.data.files.SkillFrontmatterParser
+import app.androidrik.rikkahub.data.files.SkillUpdatePlan
 import app.androidrik.rikkahub.data.files.SkillMetadata
 import app.androidrik.rikkahub.data.files.filterSkills
 import app.androidrik.rikkahub.Screen
@@ -82,6 +87,15 @@ fun SkillsPage() {
     val navController = LocalNavController.current
     val vm = koinViewModel<SkillsVM>()
     val skills by vm.skills.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val updates by vm.updates.collectAsStateWithLifecycle()
+    val updateErrors by vm.updateErrors.collectAsStateWithLifecycle()
+    val backups by vm.backups.collectAsStateWithLifecycle()
+    var sourceTarget by remember { mutableStateOf<SkillMetadata?>(null) }
+    var updateTarget by remember { mutableStateOf<SkillUpdatePlan?>(null) }
+    var confirmBatch by remember { mutableStateOf(false) }
+    var showBackups by remember { mutableStateOf(false) }
+    var exportPath by rememberSaveable { mutableStateOf<String?>(null) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val toaster = LocalToaster.current
     val context = LocalContext.current
@@ -97,6 +111,10 @@ fun SkillsPage() {
     }
     val filteredSkills = remember(skills, query, categoryFilter) {
         skills.filterSkills(query = query, category = categoryFilter)
+    }
+    val backupExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val path = exportPath
+        if (uri != null && path != null) vm.exportBackup(path, uri) { toaster.show(it) }
     }
     val fileImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -121,7 +139,7 @@ fun SkillsPage() {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showImportSheet = true }) {
+            FloatingActionButton(onClick = { if (!busy) showImportSheet = true }) {
                 Icon(HugeIcons.Add01, contentDescription = null)
             }
         },
@@ -138,6 +156,18 @@ fun SkillsPage() {
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "skill-updates") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { vm.checkUpdates() }, enabled = !busy && skills.any { it.source != null }) { Text("检查全部更新") }
+                        TextButton(onClick = { confirmBatch = true }, enabled = !busy && updates.values.any { it.changes.any }) { Text("更新全部") }
+                        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                    if (backups.isNotEmpty()) {
+                        TextButton(onClick = { showBackups = true }, enabled = !busy) { Text("导出更新前备份（${backups.size}）") }
+                    }
+                }
+            }
             if (skills.isEmpty()) {
                 item {
                     Column(
@@ -191,7 +221,16 @@ fun SkillsPage() {
                     SkillCard(
                         skill = skill,
                         onClick = { navController.navigate(Screen.SkillDetail(skill.name)) },
-                        onDelete = { deleteTarget = skill },
+                        onDelete = { if (!busy) deleteTarget = skill },
+                        enabled = !busy,
+                        status = updateErrors[skill.name] ?: updates[skill.name]?.let {
+                            (if (it.changes.any) it.changes.toString() else "来源内容无更新") +
+                                (if (it.localChanges.any) "；本地有修改" else "")
+                        },
+                        canUpdate = updates[skill.name]?.let { it.changes.any || it.localChanges.any } == true,
+                        onCheck = { vm.checkUpdates(skill.name) },
+                        onUpdate = { updateTarget = updates[skill.name] },
+                        onSource = { sourceTarget = skill },
                     )
                 }
             }
@@ -253,6 +292,63 @@ fun SkillsPage() {
         )
     }
 
+    sourceTarget?.let { target ->
+        ImportSkillDialog(
+            title = "绑定 ${target.name} 的来源",
+            description = "填入包含该技能 SKILL.md 的 GitHub 目录链接。绑定只记录来源，保留现有文件；随后可检查差异并选择更新。",
+            confirmLabel = "绑定来源",
+            initialUrl = target.source?.url.orEmpty(),
+            onDismiss = { sourceTarget = null },
+            onConfirm = { url ->
+                vm.attachSource(target.name, url) { _, message -> sourceTarget = null; toaster.show(message) }
+            },
+        )
+    }
+    updateTarget?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { updateTarget = null },
+            title = { Text("更新 ${plan.name}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(plan.changes.toString())
+                    Text("更新到 ${plan.remote.commit.take(12)}，同步替换全部技能文件。")
+                    if (plan.localChanges.any) Text("检测到本地修改：${plan.localChanges}。确认后先保存完整 ZIP 备份，再覆盖本地内容；备份可在此页导出并重新导入恢复。")
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                updateTarget = null
+                vm.updateSkills(listOf(plan), overwriteLocal = true) { toaster.show(it) }
+            }) { Text(if (plan.localChanges.any) "备份后覆盖" else "更新") } },
+            dismissButton = { TextButton(onClick = { updateTarget = null }) { Text("取消") } },
+        )
+    }
+    if (confirmBatch) {
+        AlertDialog(
+            onDismissRequest = { confirmBatch = false },
+            title = { Text("更新全部技能") },
+            text = { Text("将更新 ${updates.values.count { it.changes.any && !it.localChanges.any }} 个技能，跳过 ${updates.values.count { it.changes.any && it.localChanges.any }} 个有本地修改的技能。失败项目可单独重试。") },
+            confirmButton = { TextButton(onClick = {
+                confirmBatch = false
+                vm.updateSkills(updates.values.filter { it.changes.any }, overwriteLocal = false) { toaster.show(it) }
+            }) { Text("更新") } },
+            dismissButton = { TextButton(onClick = { confirmBatch = false }) { Text("取消") } },
+        )
+    }
+    if (showBackups) {
+        ModalBottomSheet(onDismissRequest = { showBackups = false }) {
+            LazyColumn(Modifier.fillMaxWidth().padding(16.dp)) {
+                item { Text("更新前备份", style = MaterialTheme.typography.titleLarge) }
+                items(backups, key = { it }) { path ->
+                    TextButton(onClick = {
+                        exportPath = path
+                        showBackups = false
+                        backupExportLauncher.launch(java.io.File(path).name)
+                    }) { Text(java.io.File(path).name) }
+                }
+            }
+        }
+    }
+
     RikkaConfirmDialog(
         show = deleteTarget != null,
         title = stringResource(R.string.skills_page_delete_title),
@@ -273,6 +369,12 @@ private fun SkillCard(
     skill: SkillMetadata,
     onClick: () -> Unit,
     onDelete: () -> Unit,
+    enabled: Boolean,
+    status: String?,
+    canUpdate: Boolean,
+    onCheck: () -> Unit,
+    onUpdate: () -> Unit,
+    onSource: () -> Unit,
 ) {
     Card(
         onClick = onClick,
@@ -315,6 +417,17 @@ private fun SkillCard(
                         color = MaterialTheme.colorScheme.secondary,
                     )
                 }
+                if (!skill.builtin) {
+                    Text(skill.source?.let { "${it.repo.owner}/${it.repo.repo} · ${it.repo.branch}" } ?: "未绑定来源", style = MaterialTheme.typography.labelSmall)
+                    if (status != null) Text(status, style = MaterialTheme.typography.bodySmall)
+                    FlowRow {
+                        TextButton(onClick = onSource, enabled = enabled) { Text("来源") }
+                        if (skill.source != null) {
+                            TextButton(onClick = onCheck, enabled = enabled) { Text("检查") }
+                            if (canUpdate) TextButton(onClick = onUpdate, enabled = enabled) { Text("更新") }
+                        }
+                    }
+                }
                 if (!skill.category.isNullOrBlank()) {
                     Text(
                         text = skill.category,
@@ -332,7 +445,7 @@ private fun SkillCard(
             }
             // 内置技能只读，不提供删除
             if (!skill.builtin) {
-                IconButton(onClick = onDelete) {
+                IconButton(onClick = onDelete, enabled = enabled) {
                     Icon(
                         imageVector = HugeIcons.Delete01,
                         contentDescription = stringResource(R.string.delete),
@@ -457,19 +570,23 @@ private fun AddSkillDialog(
 
 @Composable
 private fun ImportSkillDialog(
+    title: String? = null,
+    description: String? = null,
+    confirmLabel: String? = null,
+    initialUrl: String = "",
     onDismiss: () -> Unit,
     onConfirm: (repoUrl: String) -> Unit,
 ) {
-    var url by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable(initialUrl) { mutableStateOf(initialUrl) }
     var loading by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = { if (!loading) onDismiss() },
-        title = { Text(stringResource(R.string.skills_page_import_from_github)) },
+        title = { Text(title ?: stringResource(R.string.skills_page_import_from_github)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = stringResource(R.string.skills_page_import_description),
+                    text = description ?: stringResource(R.string.skills_page_import_description),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -506,7 +623,7 @@ private fun ImportSkillDialog(
                 },
                 enabled = url.isNotBlank() && !loading,
             ) {
-                Text(stringResource(R.string.skills_page_import_confirm))
+                Text(confirmLabel ?: stringResource(R.string.skills_page_import_confirm))
             }
         },
         dismissButton = {

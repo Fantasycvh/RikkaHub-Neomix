@@ -10,7 +10,7 @@ import app.androidrik.rikkahub.data.datastore.SettingsStore
 class SkillManager(
     private val context: Context,
     private val settingsStore: SettingsStore,
-) {
+) : SkillUpdateStore {
     companion object {
         private const val TAG = "SkillManager"
     }
@@ -88,10 +88,13 @@ class SkillManager(
         return skillFile.readText()
     }
 
+    @Synchronized
     fun saveSkill(name: String, content: String): SkillMetadata? {
         // 通过原子写入(staging + rename)落盘，避免直接 mkdirs 失败时
         // writeText 抛出 FileNotFoundException 导致崩溃
-        if (!saveSkillFileBytesAtomically(name, mapOf("SKILL.md" to content.toByteArray()))) {
+        val files = readSkillFilesBytes(name).orEmpty().toMutableMap()
+        files["SKILL.md"] = content.toByteArray()
+        if (!saveSkillFileBytesAtomically(name, files)) {
             return null
         }
         val skillDir = resolveSkillDir(name) ?: return null
@@ -102,7 +105,7 @@ class SkillManager(
         val skillDir = resolveSkillDir(name) ?: return@withContext false
         // 目录不存在时 deleteRecursively 也返回 true，需提前拦截，避免误清理（内置技能的）启用状态
         if (!skillDir.exists()) return@withContext false
-        val deleted = skillDir.deleteRecursively()
+        val deleted = synchronized(this@SkillManager) { skillDir.deleteRecursively() }
         // 删除的是覆盖内置技能的同名用户技能时，内置技能会重新生效，保留启用状态
         if (deleted && listBuiltinSkills().none { it.name == name }) {
             settingsStore.update { settings ->
@@ -159,7 +162,9 @@ class SkillManager(
      * **与上游的一处差异**：这里检查 `renameTo` 的返回值（上游忽略）——该调用本就是为了
      * 把「保存失败」如实报出去，忽略返回值会让失败静默成功。
      */
+    @Synchronized
     fun saveSkillFile(skillName: String, relativePath: String, content: String): Boolean {
+        if (relativePath == SKILL_SOURCE_FILE) return false
         val skillDir = resolveSkillDir(skillName) ?: return false
         val target = SkillPaths.resolveSkillFile(skillDir, relativePath) ?: return false
         return writeFileAtomically(target, content)
@@ -172,6 +177,7 @@ class SkillManager(
         )
     }
 
+    @Synchronized
     fun saveSkillFileBytesAtomically(skillName: String, files: Map<String, ByteArray>): Boolean {
         val skillsDir = getSkillsDir()
         val targetDir = resolveSkillDir(skillName) ?: return false
@@ -217,7 +223,9 @@ class SkillManager(
         }
     }
 
+    @Synchronized
     fun deleteSkillFile(skillName: String, relativePath: String): Boolean {
+        if (relativePath == SKILL_SOURCE_FILE) return false
         val skillDir = resolveSkillDir(skillName) ?: return false
         val target = SkillPaths.resolveSkillFile(skillDir, relativePath) ?: return false
         return target.delete()
@@ -226,6 +234,19 @@ class SkillManager(
     fun resolveSkillFile(skillName: String, relativePath: String): File? {
         val skillDir = resolveSkillDir(skillName) ?: return null
         return SkillPaths.resolveSkillFile(skillDir, relativePath)
+    }
+
+    override fun readForUpdate(name: String): Map<String, ByteArray>? = readSkillFilesBytes(name)
+
+    @Synchronized
+    override fun commitUpdate(
+        name: String,
+        expected: Map<String, String>?,
+        files: Map<String, ByteArray>,
+        backup: Boolean,
+    ): SkillCommitResult {
+        return commitSkillUpdate(name, readSkillFilesBytes(name), expected, files, backup,
+            getSkillsDir().resolve(".update-backups")) { saveSkillFileBytesAtomically(name, it) }
     }
 
     private fun resolveSkillDir(skillName: String): File? {
@@ -257,6 +278,10 @@ class SkillManager(
                 category = frontmatter["category"]?.takeIf { it.isNotBlank() },
                 skillDir = skillDir,
                 builtin = builtin,
+                source = if (builtin) null else runCatching {
+                    val receipt = skillDir.resolve(SKILL_SOURCE_FILE)
+                    if (receipt.isFile && receipt.length() <= 512 * 1024) SkillSource.decode(receipt.readBytes()) else null
+                }.getOrNull(),
             )
         }.getOrElse {
             Log.w(TAG, "parseSkillFile: Failed to parse ${skillFile.absolutePath}", it)
@@ -273,6 +298,7 @@ class SkillManager(
      *
      * @return 技能不存在时返回 null（与「存在但目录为空」区分）
      */
+    @Synchronized
     fun readSkillFilesBytes(skillName: String): Map<String, ByteArray>? {
         val skillDir = resolveSkillDir(skillName) ?: return null
         if (!skillDir.isDirectory) return null
@@ -297,6 +323,7 @@ data class SkillMetadata(
     val skillDir: File,
     /** 内置技能：随 APK 发布解压到 filesDir/builtin_skills，只读、不可删除/编辑 */
     val builtin: Boolean = false,
+    val source: SkillSource? = null,
 ) {
     val skillFile: File get() = skillDir.resolve("SKILL.md")
 }

@@ -18,6 +18,8 @@ import app.androidrik.rikkahub.data.files.FileUtils
 import app.androidrik.rikkahub.data.files.SkillFrontmatterParser
 import app.androidrik.rikkahub.data.files.SkillManager
 import app.androidrik.rikkahub.data.files.SkillInstaller
+import app.androidrik.rikkahub.data.files.SkillUpdateService
+import app.androidrik.rikkahub.data.files.SkillUpdatePlan
 import app.androidrik.rikkahub.data.files.SkillMetadata
 import kotlin.collections.iterator
 
@@ -25,15 +27,100 @@ import kotlin.collections.iterator
 private const val MAX_ZIP_ENTRY_SIZE = 32L * 1024 * 1024
 /** zip 解压总量上限，防 zip bomb */
 private const val MAX_ZIP_TOTAL_SIZE = 256L * 1024 * 1024
-/** GitHub 下载响应最大字符数（约 4MB） */
 
 class SkillsVM(
     private val skillManager: SkillManager,
     private val context: Application,
+    private val updater: SkillUpdateService = SkillUpdateService(skillManager),
 ) : ViewModel() {
     private val skillInstaller by lazy { SkillInstaller(skillManager) }
     private val _skills = MutableStateFlow<List<SkillMetadata>>(emptyList())
     val skills = _skills.asStateFlow()
+
+    private val _busy = MutableStateFlow(false)
+    val busy = _busy.asStateFlow()
+    private val _updates = MutableStateFlow<Map<String, SkillUpdatePlan>>(emptyMap())
+    val updates = _updates.asStateFlow()
+    private val _updateErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val updateErrors = _updateErrors.asStateFlow()
+    private val _backups = MutableStateFlow<List<String>>(emptyList())
+    val backups = _backups.asStateFlow()
+
+    private fun loadBackups() {
+        _backups.value = skillManager.getSkillsDir().resolve(".update-backups").listFiles().orEmpty()
+            .filter { it.isFile && it.extension == "zip" }.sortedByDescending { it.lastModified() }.map { it.absolutePath }
+    }
+
+    fun checkUpdates(name: String? = null) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                val names = if (name != null) listOf(name) else _skills.value.filter { it.source != null }.map { it.name }
+                for (skillName in names) {
+                    _updates.value -= skillName
+                    _updateErrors.value -= skillName
+                    updater.check(skillName).onSuccess { _updates.value += skillName to it }
+                        .onFailure { _updateErrors.value += skillName to (it.message ?: "检查更新失败") }
+                }
+            } finally { _busy.value = false }
+        }
+    }
+
+    fun attachSource(name: String, url: String, onResult: (Boolean, String) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                updater.attach(name, url).onSuccess {
+                    _skills.value = withContext(Dispatchers.IO) { skillManager.listSkills() }
+                    _updates.value -= name
+                    _updateErrors.value -= name
+                    onResult(true, "已绑定来源，技能内容保持不变")
+                }.onFailure { onResult(false, it.message ?: "绑定来源失败") }
+            } finally { _busy.value = false }
+        }
+    }
+
+    fun updateSkills(plans: List<SkillUpdatePlan>, overwriteLocal: Boolean, onResult: (String) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            var updated = 0
+            var skipped = 0
+            var failed = 0
+            try {
+                for (plan in plans) {
+                    if (plan.localChanges.any && !overwriteLocal) { skipped++; continue }
+                    updater.update(plan, overwriteLocal).onSuccess {
+                        updated++
+                        withContext(Dispatchers.IO) { loadBackups() }
+                        _updates.value -= plan.name
+                        _updateErrors.value -= plan.name
+                    }.onFailure {
+                        failed++
+                        _updates.value -= plan.name
+                        _updateErrors.value += plan.name to (it.message ?: "更新失败")
+                    }
+                }
+                _skills.value = withContext(Dispatchers.IO) { loadBackups(); skillManager.listSkills() }
+                onResult("已更新 $updated 个，跳过本地修改 $skipped 个，失败 $failed 个")
+            } finally { _busy.value = false }
+        }
+    }
+
+    fun exportBackup(path: String, uri: Uri, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    java.io.File(path).inputStream().use { input ->
+                        requireNotNull(context.contentResolver.openOutputStream(uri)).use { input.copyTo(it) }
+                    }
+                }
+            }
+            onResult(if (result.isSuccess) "备份已导出，可通过导入文件恢复" else "导出失败：${result.exceptionOrNull()?.message}")
+        }
+    }
 
     init {
         loadSkills()
@@ -41,24 +128,41 @@ class SkillsVM(
 
     private fun loadSkills() {
         viewModelScope.launch(Dispatchers.IO) {
+            loadBackups()
             _skills.value = skillManager.listSkills()
+            _updates.value = emptyMap()
+            _updateErrors.value = emptyMap()
         }
     }
 
     fun saveSkill(name: String, content: String, onResult: (Boolean) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
         viewModelScope.launch(Dispatchers.IO) {
-            val result = skillManager.saveSkill(name, content)
-            _skills.value = skillManager.listSkills()
-            withContext(Dispatchers.Main) {
-                onResult(result != null)
-            }
+            try {
+                val result = skillManager.saveSkill(name, content)
+                loadBackups()
+                _skills.value = skillManager.listSkills()
+                _updates.value = emptyMap()
+                _updateErrors.value = emptyMap()
+                withContext(Dispatchers.Main) {
+                    onResult(result != null)
+                }
+            } finally { _busy.value = false }
         }
     }
 
     fun deleteSkill(name: String) {
+        if (_busy.value) return
+        _busy.value = true
         viewModelScope.launch(Dispatchers.IO) {
-            skillManager.deleteSkill(name)
-            _skills.value = skillManager.listSkills()
+            try {
+                skillManager.deleteSkill(name)
+                loadBackups()
+                _skills.value = skillManager.listSkills()
+                _updates.value = emptyMap()
+                _updateErrors.value = emptyMap()
+            } finally { _busy.value = false }
         }
     }
 
@@ -66,6 +170,8 @@ class SkillsVM(
 
     fun importSkillFromFile(context: Context, uri: Uri, onResult: (Boolean, String) -> Unit) {
         val appContext = context.applicationContext
+        if (_busy.value) return
+        _busy.value = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val fileName = FileUtils.getFileNameFromUri(appContext, uri).orEmpty()
@@ -81,26 +187,36 @@ class SkillsVM(
                     importSkillMarkdown(bytes)
                 }
 
+                loadBackups()
                 _skills.value = skillManager.listSkills()
+                _updates.value = emptyMap()
+                _updateErrors.value = emptyMap()
                 withContext(Dispatchers.Main) {
                     onResult(true, importedNames.joinToString())
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { onResult(false, e.message ?: appContext.getString(R.string.backup_page_unknown_error)) }
-            }
+            } finally { _busy.value = false }
         }
     }
 
     fun importSkillFromGitHub(repoUrl: String, onResult: (Boolean, String) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
         viewModelScope.launch(Dispatchers.IO) {
-            skillInstaller.installFromGitHub(repoUrl)
-                .onSuccess { skill ->
-                    _skills.value = skillManager.listSkills()
-                    withContext(Dispatchers.Main) { onResult(true, skill.name) }
-                }
-                .onFailure { e ->
-                    withContext(Dispatchers.Main) { onResult(false, e.message ?: context.getString(R.string.backup_page_unknown_error)) }
-                }
+            try {
+                skillInstaller.installFromGitHub(repoUrl)
+                    .onSuccess { skill ->
+                        loadBackups()
+                        _skills.value = skillManager.listSkills()
+                        _updates.value = emptyMap()
+                        _updateErrors.value = emptyMap()
+                        withContext(Dispatchers.Main) { onResult(true, skill.name) }
+                    }
+                    .onFailure { e ->
+                        withContext(Dispatchers.Main) { onResult(false, e.message ?: context.getString(R.string.backup_page_unknown_error)) }
+                    }
+            } finally { _busy.value = false }
         }
     }
 
