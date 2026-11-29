@@ -144,12 +144,19 @@ class RagRepository(
      * 导入文档：读取 SAF Uri → 按类型解析为纯文本 → 落库（未索引状态）。
      * 返回 null = 解析失败（错误信息写入文档行的 error 列，仍保留行以便重试或删除）。
      */
-    suspend fun importDocument(kb: KnowledgeBaseEntity, uri: Uri, displayName: String): KnowledgeBaseDocumentEntity? =
+    suspend fun importDocument(
+        kb: KnowledgeBaseEntity,
+        uri: Uri,
+        displayName: String,
+        /** 展示用溯源（批次 4b）：URL 或导入说明；本地文件导入暂为 null（fileName 已是溯源） */
+        source: String? = null,
+    ): KnowledgeBaseDocumentEntity? =
         withContext(Dispatchers.IO) {
             val doc = KnowledgeBaseDocumentEntity(
                 id = java.util.UUID.randomUUID().toString(),
                 kbId = kb.id,
                 fileName = displayName.ifBlank { "document" },
+                source = source,
                 content = "",
                 createdAt = System.currentTimeMillis(),
             )
@@ -216,7 +223,7 @@ class RagRepository(
                         documentId = documentId,
                         chunkIndex = batchStart + i,
                         chunkText = batch[i],
-                        vector = json.encodeToString(ListSerializer(Float.serializer()), vector),
+                        vector = vector.toLittleEndianBlob(),
                     )
                 }
             }
@@ -266,22 +273,15 @@ class RagRepository(
         )
         val queryVector = result.embeddings.firstOrNull() ?: return emptyList()
 
-        return dao.getEmbeddingsOfKnowledgeBases(listOf(kb.id))
-            .mapNotNull { entity ->
-                val vector = runCatching {
-                    json.decodeFromString(ListSerializer(Float.serializer()), entity.vector)
-                }.getOrNull() ?: return@mapNotNull null
-                val similarity = cosineSimilarity(queryVector, vector)
-                if (similarity < kb.similarityThreshold) return@mapNotNull null
-                KbSearchResult(
-                    kbId = kb.id,
-                    kbName = kb.name,
-                    chunkText = entity.chunkText,
-                    similarity = similarity,
-                )
-            }
-            .sortedByDescending { it.similarity }
-            .take(kb.topK)
+        // 溯源（批次 4a）：一次取文档表建 id→(fileName, source) 映射，chunk 级结果带出
+        // 「来自哪个文档哪一片段」——DAO 行一直有 documentId/chunkIndex，此前被 mapNotNull 丢弃
+        val documents = dao.getDocumentsOfKnowledgeBase(kb.id).associateBy { it.id }
+        return rankEmbeddings(
+            kb = kb,
+            queryVector = queryVector,
+            embeddings = dao.getEmbeddingsOfKnowledgeBases(listOf(kb.id)),
+            documents = documents,
+        )
     }
 
     private fun resolveEmbeddingModel(kb: KnowledgeBaseEntity): Pair<Model, app.androidrik.ai.provider.ProviderSetting>? {
@@ -331,10 +331,66 @@ class RagRepository(
     }
 }
 
-/** 单条检索结果（跨库扁平化后交给工具层分组渲染） */
+/** 单条检索结果（跨库扁平化后交给工具层分组渲染；批次 4a 起带文档级溯源） */
 data class KbSearchResult(
     val kbId: String,
     val kbName: String,
     val chunkText: String,
     val similarity: Float,
+    /** 来源文档 id/名称；文档行已被删除时名称为空串 */
+    val documentId: String,
+    val documentName: String,
+    /** 展示用溯源（URL/导入说明；批次 4b），null = 未记录 */
+    val documentSource: String?,
+    /** 块在文档内的序号（TextChunker 顺序） */
+    val chunkIndex: Int,
 )
+
+/**
+ * 检索的**纯函数后段**（批次 4 接缝，便于 JVM 单测）：BLOB 解码 → 余弦 → 阈值过滤 →
+ * 溯源透传 → 排序取 topK。provider/settings 的装配留在 [searchInKnowledgeBase]。
+ */
+internal fun rankEmbeddings(
+    kb: KnowledgeBaseEntity,
+    queryVector: List<Float>,
+    embeddings: List<KnowledgeEmbeddingEntity>,
+    documents: Map<String, KnowledgeBaseDocumentEntity>,
+): List<KbSearchResult> = embeddings
+    .mapNotNull { entity ->
+        val vector = entity.vector.toFloatVector() ?: return@mapNotNull null
+        val similarity = cosineSimilarity(queryVector, vector.toList())
+        if (similarity < kb.similarityThreshold) return@mapNotNull null
+        val document = documents[entity.documentId]
+        KbSearchResult(
+            kbId = kb.id,
+            kbName = kb.name,
+            chunkText = entity.chunkText,
+            similarity = similarity,
+            documentId = entity.documentId,
+            documentName = document?.fileName.orEmpty(),
+            documentSource = document?.source,
+            chunkIndex = entity.chunkIndex,
+        )
+    }
+    .sortedByDescending { it.similarity }
+    .take(kb.topK)
+
+// ---- 向量编解码（批次 4c：Little-Endian float BLOB）----
+
+/**
+ * FloatArray → Little-Endian 字节（Room ByteArray↔BLOB 原生映射）。
+ * Little-Endian 与 Migration_84_85 的 JSON→BLOB 回填约定一致，两端不可各写各的。
+ */
+internal fun List<Float>.toLittleEndianBlob(): ByteArray {
+    val buffer = java.nio.ByteBuffer.allocate(size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    buffer.asFloatBuffer().put(FloatArray(size) { this[it] })
+    return buffer.array()
+}
+
+/** BLOB → FloatArray；长度非 4 的倍数或为空 = 损坏行，返回 null（检索侧淘汰该块） */
+internal fun ByteArray.toFloatVector(): FloatArray? {
+    if (isEmpty() || size % 4 != 0) return null
+    val floats = FloatArray(size / 4)
+    java.nio.ByteBuffer.wrap(this).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(floats)
+    return floats
+}

@@ -6,7 +6,8 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * 向量块：一个文档分块后的每块文本与其 embedding（JSON 数组存 Float 列表）。
+ * 向量块：一个文档分块后的每块文本与其 embedding（**BLOB**：Little-Endian float 字节序列，
+ * 批次 4c 由 JSON 文本列迁移而来——存储省 60-70%、检索路径去掉逐行 JSON parse）。
  *
  * 个人规模（每库几十~几百块）全量载入内存算余弦即可，无需向量索引/近似检索——
  * 真到十万块量级再考虑 SQLite vector 扩展或 HNSW。
@@ -30,6 +31,7 @@ data class KnowledgeEmbeddingEntity(
     val chunkIndex: Int,
     @ColumnInfo("chunk_text")
     val chunkText: String,
+    /** Little-Endian float 字节序列（见 [app.androidrik.rikkahub.data.rag.toFloatVector] / toLittleEndianBlob） */
     @ColumnInfo("vector")
-    val vector: String,
+    val vector: ByteArray,
 )

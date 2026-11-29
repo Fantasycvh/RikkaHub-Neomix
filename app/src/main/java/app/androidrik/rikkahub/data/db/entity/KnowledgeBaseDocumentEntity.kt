@@ -21,6 +21,12 @@ data class KnowledgeBaseDocumentEntity(
     val kbId: String,
     @ColumnInfo("file_name")
     val fileName: String,
+    /**
+     * 展示用溯源（MineChat 二轮批次 4b）：URL 或导入说明。**运行时不依赖该字段取内容**
+     * （与类注释「不保留对源文件 URI 的依赖」一致）——本地文件导入暂为 null，URL 导入接入后写入。
+     */
+    @ColumnInfo("source", defaultValue = "NULL")
+    val source: String? = null,
     /** 解析后的纯文本（导入时定档，上限见 RagRepository.MAX_DOCUMENT_CHARS） */
     @ColumnInfo("content")
     val content: String = "",

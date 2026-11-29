@@ -345,6 +345,16 @@ private fun DocumentCard(
                     text = document.fileName,
                     style = MaterialTheme.typography.titleSmall,
                 )
+                // 溯源（批次 4b）：URL/导入说明的展示行；本地文件导入为 null 不显示
+                document.source?.takeIf { it.isNotBlank() }?.let { source ->
+                    Text(
+                        text = stringResource(R.string.setting_page_kb_document_source, source),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,

@@ -69,6 +69,11 @@ fun createKnowledgeBaseTool(
                         appendLine()
                         appendLine("--- 结果 ${index + 1} (知识库: ${result.kbName}) ---")
                         appendLine("相似度: ${"%.2f".format(result.similarity)}")
+                        // 溯源（批次 4a）：命中来自哪个文档哪一片段；文档已被删除时只留知识库名
+                        if (result.documentName.isNotBlank()) {
+                            appendLine("文档: ${result.documentName} · 片段 ${result.chunkIndex}")
+                        }
+                        result.documentSource?.takeIf { it.isNotBlank() }?.let { appendLine("来源: $it") }
                         appendLine(result.chunkText)
                     }
                 }

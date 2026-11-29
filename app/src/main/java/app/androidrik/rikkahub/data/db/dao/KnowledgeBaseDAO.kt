@@ -70,6 +70,10 @@ interface KnowledgeBaseDAO {
     @Query("UPDATE knowledge_base_documents SET content = :content WHERE id = :id")
     suspend fun updateDocumentContent(id: String, content: String)
 
+    /** 展示用溯源（批次 4b）：URL 导入接入后的写入点；null 清除 */
+    @Query("UPDATE knowledge_base_documents SET source = :source WHERE id = :id")
+    suspend fun updateDocumentSource(id: String, source: String?)
+
     @Query("DELETE FROM knowledge_base_documents WHERE id = :id")
     suspend fun deleteDocument(id: String)
 

@@ -3572,6 +3572,7 @@
   <string name="chat_status_dock_collapse">收合</string>
   <string name="chat_status_dock_goal_running">目標進行中 %1$d/%2$d</string>
   <string name="chat_goal_round_limit_title">目標輪次已達上限，已掛起待你接管</string>
+  <string name="setting_page_kb_document_source">來源：%1$s</string>
   <string name="chat_input_placeholder_pending_interaction">等待確認或回答，輸入可略過並傳送…</string>
   <string name="chat_retain_tasks_and_send">保留任務並立即傳送</string>
   <string name="assistant_page_local_tools_phone_use_service_stopped">無障礙服務已被系統停止，但系統設定裡仍顯示開啟（部分手機在最近任務中劃掉應用後會這樣）。請將此開關關閉再開啟以進入設定，然後把「Neomix Phone Use」關閉再重新開啟。在最近任務中鎖定 Neomix 並允許自啟動，可以避免再次發生。</string>
