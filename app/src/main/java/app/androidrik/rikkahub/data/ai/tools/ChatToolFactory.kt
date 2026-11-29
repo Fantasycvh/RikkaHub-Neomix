@@ -271,14 +271,15 @@ class ChatToolFactory(
                         memoryRepository.updateContentInStore(memoryAssistantId, id, content, importance, description,
                             expectedRevision = revision, actor = "CHAT", reason = "memory_tool edit")
                     },
-                    typedOnCreation = { content, importance, description, kind, dueAt ->
+                    typedOnCreation = { content, importance, description, kind, dueAt, aliases ->
                         memoryRepository.addMemory(memoryAssistantId, content, importance, description,
-                            actor = "CHAT", reason = "memory_tool create", kind = kind, dueAt = dueAt)
+                            actor = "CHAT", reason = "memory_tool create", kind = kind, dueAt = dueAt,
+                            aliases = aliases)
                     },
-                    typedVersionedOnUpdate = { id, content, importance, description, revision, kind, dueAt ->
+                    typedVersionedOnUpdate = { id, content, importance, description, revision, kind, dueAt, aliases ->
                         memoryRepository.updateContentInStore(memoryAssistantId, id, content, importance, description,
                             expectedRevision = revision, actor = "CHAT", reason = "memory_tool edit",
-                            kind = kind, dueAt = dueAt)
+                            kind = kind, dueAt = dueAt, aliases = aliases)
                     },
                     versionedOnComplete = { id, revision ->
                         memoryRepository.setTaskStatusInStore(memoryAssistantId, id, MemoryTaskStatus.DONE,

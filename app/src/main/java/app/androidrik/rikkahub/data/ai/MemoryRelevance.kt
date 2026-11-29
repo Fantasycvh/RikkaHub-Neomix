@@ -117,7 +117,15 @@ internal class MemoryQuery private constructor(private val lexicon: Lexicon) {
      * 相似度也会很低。这里要回答的问题是**"这条记忆讲的是查询这件事吗"**，单向覆盖正合适。
      */
     fun relevanceOf(memory: AssistantMemory): Float {
-        val mine = lexiconOf(memory.content + "\n" + memory.description)
+        // 别名并入覆盖度文本（批次 3）：别名命中与正文命中同权重——打分语义是
+        // 「这条记忆讲的是查询这件事吗」，别名就是这条记忆的另一种说法；
+        // 设计稿口径是「先做并入，加权增益后置观察」。
+        val aliasesText = memory.aliases.joinToString("\n")
+        val mine = if (aliasesText.isBlank()) {
+            lexiconOf(memory.content + "\n" + memory.description)
+        } else {
+            lexiconOf(memory.content + "\n" + memory.description + "\n" + aliasesText)
+        }
         // Compare grams with grams and isolated CJK probes with chars, never with the opposite level.
         // Multi-character CJK words do not expand into individual probes when grams are available.
         val probeCount: Int

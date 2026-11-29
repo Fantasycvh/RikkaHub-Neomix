@@ -90,6 +90,7 @@ class MemoryRepositoryTest {
             now: Long,
             expectedRevision: Long?,
             kind: String?, taskStatus: String?, dueAt: Long?,
+            aliases: String?,
         ): Int {
             beforeWrite()
             val i = rows.indexOfFirst {
@@ -99,6 +100,7 @@ class MemoryRepositoryTest {
             if (i < 0) return 0
             rows[i] = rows[i].copy(
                 kind = kind ?: rows[i].kind, taskStatus = taskStatus ?: rows[i].taskStatus, dueAt = dueAt ?: rows[i].dueAt,
+                aliases = aliases ?: rows[i].aliases,
                 revision = rows[i].revision + 1,
                 content = content,
                 importance = importance ?: rows[i].importance,
@@ -159,6 +161,7 @@ class MemoryRepositoryTest {
             id: Int, assistantId: String, content: String, importance: Float, description: String,
             isAnchor: Boolean, now: Long, expectedRevision: Long,
             kind: String, taskStatus: String, dueAt: Long,
+            aliases: String,
         ): Int {
             beforeWrite()
             val i = rows.indexOfFirst {
@@ -167,7 +170,7 @@ class MemoryRepositoryTest {
             if (i < 0) return 0
             rows[i] = rows[i].copy(
                 content = content, importance = importance, description = description, isAnchor = isAnchor,
-                kind = kind, taskStatus = taskStatus, dueAt = dueAt,
+                kind = kind, taskStatus = taskStatus, dueAt = dueAt, aliases = aliases,
                 updatedAt = now, revision = rows[i].revision + 1,
             )
             return 1
@@ -260,6 +263,22 @@ class MemoryRepositoryTest {
     private val history = FakeHistoryDAO()
     private val trash = FakeTrashDAO()
     private val repo = MemoryRepository(dao, DirectMemoryTransactionRunner, history, trash)
+
+    @Test fun `aliases roundtrip through writes and are clamped`() = runBlocking {
+        // 批次 3：别名随 create/update 落库与回读；null（未提供）在 edit 语义下保留原值
+        val created = repo.addMemory("a", "daughter in primary school", now = 1, aliases = listOf("小雨", " 小雨 ", "", "Xiaoyu"))
+        assertEquals(listOf("小雨", "Xiaoyu"), created.aliases)
+
+        // edit 未提供（null）→ 保留；空表 → 清空；超限截断交给 encodeAliases
+        repo.updateContentInStore("a", created.id, created.content, aliases = null, expectedRevision = created.revision)
+        assertEquals(listOf("小雨", "Xiaoyu"), repo.getMemoryById(created.id)?.aliases)
+        repo.updateContentInStore("a", created.id, created.content, aliases = emptyList(), expectedRevision = created.revision + 1)
+        assertEquals(emptyList<String>(), repo.getMemoryById(created.id)?.aliases)
+
+        val many = (1..10).map { "alias-$it" }
+        val clamped = repo.addMemory("a", "second record", now = 2, aliases = many)
+        assertEquals(8, clamped.aliases.size)
+    }
 
     @Test fun `display move preserves injection keys business revision telemetry and store isolation`() = runBlocking {
         val first = repo.addMemory("a", "first", now = 1)

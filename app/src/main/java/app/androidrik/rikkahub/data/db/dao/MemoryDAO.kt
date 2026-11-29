@@ -56,7 +56,8 @@ interface MemoryDAO {
             importance = COALESCE(:importance, importance),
             description = COALESCE(:description, description), updated_at = :now, revision = revision + 1,
             kind = COALESCE(:kind, kind), task_status = COALESCE(:taskStatus, task_status),
-            due_at = COALESCE(:dueAt, due_at)
+            due_at = COALESCE(:dueAt, due_at),
+            aliases = COALESCE(:aliases, aliases)
         WHERE id = :id AND assistant_id = :assistantId AND (:expectedRevision IS NULL OR revision = :expectedRevision)
     """)
     suspend fun updateContentFields(
@@ -70,6 +71,8 @@ interface MemoryDAO {
         kind: String? = null,
         taskStatus: String? = null,
         dueAt: Long? = null,
+        /** 别名 JSON 数组；null = 保留原值（工具 edit 未带 aliases 时语义） */
+        aliases: String? = null,
     ): Int
 
     @Query("""
@@ -106,13 +109,14 @@ interface MemoryDAO {
     @Query("""
         UPDATE memoryentity SET content = :content, importance = :importance, description = :description,
             is_anchor = :isAnchor, updated_at = :now, revision = revision + 1,
-            kind = :kind, task_status = :taskStatus, due_at = :dueAt
+            kind = :kind, task_status = :taskStatus, due_at = :dueAt, aliases = :aliases
         WHERE id = :id AND assistant_id = :assistantId AND revision = :expectedRevision
     """)
     suspend fun replaceBusinessFields(
         id: Int, assistantId: String, content: String, importance: Float, description: String,
         isAnchor: Boolean, now: Long, expectedRevision: Long,
         kind: String = "topic", taskStatus: String = "open", dueAt: Long = 0L,
+        aliases: String = "[]",
     ): Int
 
     @Query("""

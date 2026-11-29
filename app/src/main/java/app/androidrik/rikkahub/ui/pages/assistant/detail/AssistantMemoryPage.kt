@@ -534,6 +534,28 @@ internal fun AssistantMemoryContent(
                         minLines = 1,
                         maxLines = 3
                     )
+                    // 别名（批次 3）：原始文本是本弹层的本地权威（逐键解析只作投影，不回写
+                    // 文本框——否则尾随逗号/空行会被吞掉、光标漂移）；确认时以解析结果落库，
+                    // 越限截断交给仓库（encodeAliases）。
+                    var aliasesText by remember(memory.id.ifEmpty { "new" }) {
+                        mutableStateOf(memory.aliases.joinToString("\n"))
+                    }
+                    TextField(
+                        value = aliasesText,
+                        onValueChange = {
+                            aliasesText = it
+                            update(memory.copy(aliases = it.split('\n', ',')
+                                .map(String::trim).filter(String::isNotEmpty).distinct()))
+                        },
+                        label = {
+                            Text(stringResource(R.string.assistant_page_memory_aliases_label))
+                        },
+                        supportingText = {
+                            Text(stringResource(R.string.assistant_page_memory_aliases_hint))
+                        },
+                        minLines = 1,
+                        maxLines = 3
+                    )
                     // 重要度：决定该记忆在预算内能否进上下文（模型写入时给初值，用户可在此覆盖）。
                     // 注入预算有限，故这个值直接影响「谁会出现在后续对话里」。
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

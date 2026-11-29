@@ -78,9 +78,10 @@ fun buildMemoryTools(
     versionedOnDelete: (suspend (String, Long) -> Unit)? = null,
     /** Only records actually rendered in the initial full-text page belong here. */
     initialRevisions: Map<String, Long> = emptyMap(),
-    /** Typed writes preserve kind/due; legacy callbacks remain source-compatible. */
-    typedOnCreation: (suspend (String, Float?, String?, MemoryKind, Long) -> AssistantMemory)? = null,
-    typedVersionedOnUpdate: (suspend (String, String, Float?, String?, Long, MemoryKind?, Long?) -> AssistantMemory)? = null,
+    /** Typed writes preserve kind/due/aliases; legacy callbacks remain source-compatible.
+     *  [aliases] on create = List（空表 = 无别名）；on edit = null = 未提供（保留原值），空表 = 清空。 */
+    typedOnCreation: (suspend (String, Float?, String?, MemoryKind, Long, List<String>) -> AssistantMemory)? = null,
+    typedVersionedOnUpdate: (suspend (String, String, Float?, String?, Long, MemoryKind?, Long?, List<String>?) -> AssistantMemory)? = null,
     versionedOnComplete: (suspend (String, Long) -> AssistantMemory)? = null,
     versionedOnDrop: (suspend (String, Long) -> AssistantMemory)? = null,
 ): List<Tool> {
@@ -279,6 +280,17 @@ fun buildMemoryTools(
                                 "0.2-0.5 minor note. Decides which memories fit the context budget."
                         )
                     })
+                    put("aliases", buildJsonObject {
+                        put("type", "array")
+                        put("items", buildJsonObject { put("type", "string") })
+                        put(
+                            "description",
+                            "Create/edit: optional extra recall terms (max ${MemoryRepository.MAX_ALIASES}, " +
+                                "each <=${MemoryRepository.MAX_ALIAS_LENGTH} chars) — names/nicknames the user might " +
+                                "use instead of the words in content, e.g. a daughter's nickname. " +
+                                "Edit: omitted = unchanged; empty array clears.",
+                        )
+                    })
                 },
                 required = listOf("action")
             )
@@ -307,6 +319,8 @@ fun buildMemoryTools(
                     val description = params["description"]?.jsonPrimitive?.contentOrNull
                     val kind = MemoryKind.fromStorage(params["kind"]?.jsonPrimitive?.contentOrNull.orEmpty())
                     val dueAt = parseMemoryDue(params["due"]?.jsonPrimitive?.contentOrNull) ?: 0L
+                    // 别名（批次 3）：提案模式不带（整理建议的形态保持最小面），直写模式校验后落库
+                    val aliases = parseMemoryAliases(params["aliases"])
                     if (proposalSink != null) {
                         recordProposal(MemoryConsolidationProposal(
                             "create", null, requiredContent, importance, description,
@@ -317,7 +331,7 @@ fun buildMemoryTools(
                     } else {
                         val create = typedOnCreation
                         val memory = if (create != null) {
-                            create(requiredContent, importance, description, kind, dueAt)
+                            create(requiredContent, importance, description, kind, dueAt, aliases.orEmpty())
                         } else {
                             check(kind == MemoryKind.TOPIC && dueAt == 0L) { "Typed create callback is required" }
                             onCreation(requiredContent, importance, description)
@@ -335,6 +349,7 @@ fun buildMemoryTools(
                     val dueAt = parseMemoryDue(params["due"]?.jsonPrimitive?.contentOrNull)
                     val expected = params["expected_revision"]?.jsonPrimitive?.longOrNull
                     require(expected != null && expected > 0) { "Positive expected_revision is required for edit" }
+                    val aliases = parseMemoryAliases(params["aliases"])
                     if (proposalSink != null) {
                         recordProposal(MemoryConsolidationProposal(
                             "edit", id, requiredContent, importance, description,
@@ -346,7 +361,7 @@ fun buildMemoryTools(
                     } else {
                         val typedUpdate = typedVersionedOnUpdate
                         val memory = if (typedUpdate != null) {
-                            typedUpdate(id, requiredContent, importance, description, expected, kind, dueAt)
+                            typedUpdate(id, requiredContent, importance, description, expected, kind, dueAt, aliases)
                         } else {
                             check(kind == null && dueAt == null) { "Typed update callback is required" }
                             val update = checkNotNull(versionedOnUpdate) { "Versioned update callback is required" }
@@ -517,6 +532,22 @@ private fun parseMemoryDue(due: String?): Long? {
         LocalDate.parse(due, DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT))
     }.getOrElse { throw IllegalArgumentException("due must be a valid YYYY-MM-DD date", it) }
     return date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+}
+
+/**
+ * 别名（批次 3）：`null` = 未提供（edit 语义为「不变更」）；数组条目去空白，越限显式报错
+ * （让模型当场改，而不是静默截断后它以为自己写进去了）。空数组 = 清空。
+ */
+private fun parseMemoryAliases(element: kotlinx.serialization.json.JsonElement?): List<String>? {
+    if (element == null) return null
+    val items = element.jsonArray.map { item ->
+        item.jsonPrimitive.contentOrNull ?: error("aliases items must be strings")
+    }.map { it.trim() }.filter { it.isNotEmpty() }
+    require(items.size <= MemoryRepository.MAX_ALIASES) {
+        "at most ${MemoryRepository.MAX_ALIASES} aliases"
+    }
+    items.forEach { require(it.length <= MemoryRepository.MAX_ALIAS_LENGTH) { "each alias must be <= ${MemoryRepository.MAX_ALIAS_LENGTH} chars" } }
+    return items
 }
 
 private fun JsonObjectBuilder.putMemoryKind(memory: AssistantMemory) {

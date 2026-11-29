@@ -53,12 +53,12 @@ class MemoryConsolidationGenerationAgent(
                     expectedRevision = revision, actor = "CONSOLIDATOR", reason = "memory_tool edit")
                     .also { applied++ }
             },
-            typedOnCreation = { content, importance, description, kind, dueAt ->
+            typedOnCreation = { content, importance, description, kind, dueAt, _ ->
                 memoryRepository.addMemory(request.memoryId, content, importance, description,
                     actor = "CONSOLIDATOR", reason = "memory_tool create", kind = kind, dueAt = dueAt)
                     .also { applied++ }
             },
-            typedVersionedOnUpdate = { id, content, importance, description, revision, kind, dueAt ->
+            typedVersionedOnUpdate = { id, content, importance, description, revision, kind, dueAt, _ ->
                 memoryRepository.updateContentInStore(request.memoryId, id, content, importance, description,
                     expectedRevision = revision, actor = "CONSOLIDATOR", reason = "memory_tool edit",
                     kind = kind, dueAt = dueAt, allowKindChange = request.allowKindChange,

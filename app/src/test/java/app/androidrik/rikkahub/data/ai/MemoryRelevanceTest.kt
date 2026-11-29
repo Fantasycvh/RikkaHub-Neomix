@@ -32,10 +32,12 @@ class MemoryRelevanceTest {
         importance: Float = 0.6f,
         ageDays: Float = 0f,
         description: String = "",
+        aliases: List<String> = emptyList(),
     ) = AssistantMemory(
         id = id.toString(),
         content = content,
         description = description,
+        aliases = aliases,
         importance = importance,
         updatedAt = now - (ageDays * dayMs).toLong(),
         // sortKey 是输出排序键（= 生产里的自增主键），必须各不相同：
@@ -77,6 +79,21 @@ class MemoryRelevanceTest {
     // endregion
 
     // region 相关性本身
+
+    @Test
+    fun `alias hit yields relevance when content does not mention the term`() {
+        // 批次 3：记录正文写「女儿」、别名补了「小雨」——用户问「小雨」也要召回这条。
+        // 别名命中与正文命中同权重（覆盖度并入口径，设计稿 §四）。
+        val query = memoryQueryTokens("小雨最近怎么样")
+        val withAlias = memory(1, content = "女儿在读小学", aliases = listOf("小雨"))
+        val withoutAlias = memory(2, content = "儿子在读小学")
+        // 无别名的对照记录完全不命中（打分 0 被 rankMemoriesForSearch 过滤）——
+        // 这正是别名的价值：预算外的记录靠别名从「不可见」变「可取回」
+        val scored = rankMemoriesForSearch(listOf(withAlias, withoutAlias), query, limit = 2)
+        assertEquals(listOf("1"), scored.map { it.id })
+        assertTrue(query.relevanceOf(withAlias) > 0f)
+        assertEquals(0f, query.relevanceOf(withoutAlias), 0.0001f)
+    }
 
     @Test
     fun `latin word overlap yields relevance`() {

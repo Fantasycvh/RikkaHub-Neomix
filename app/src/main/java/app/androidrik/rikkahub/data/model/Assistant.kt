@@ -435,6 +435,12 @@ data class AssistantMemory(
      */
     val description: String = "",
     /**
+     * **别名**（design-minechat-round2-adoption.md 批次 3）：召回用的补充词条（≤8 条、每条 ≤32 字）。
+     * 序列化：工具结果回显，模型能确认自己写了哪些别名。相关性打分把别名并入覆盖度文本——
+     * 别名命中即强信号（比如记录写了「女儿小雨」，用户问「小雨」也要召回这条）。
+     */
+    val aliases: List<String> = emptyList(),
+    /**
      * **L1 锚点**：进 system 层「Anchors」块（获得 system 级权重）。
      *
      * **不序列化** —— 与 [importance]/[description] 不同，这个标志**绝不能让模型看到或设置**

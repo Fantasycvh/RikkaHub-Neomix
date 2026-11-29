@@ -40,11 +40,33 @@ class MemoryRepository(
         const val MAX_DESCRIPTION_LENGTH = 150
         const val DEFAULT_SEARCH_LIMIT = 5
         const val MAX_SEARCH_LIMIT = 20
+        /** 别名条数上限（工具 schema 与 UI 提示同口径，批次 3） */
+        const val MAX_ALIASES = 8
+        /** 单条别名长度上限 */
+        const val MAX_ALIAS_LENGTH = 32
         private const val PUBLIC_ID_LENGTH = 8
         private const val PUBLIC_ID_ALPHABET = "0123456789abcdef"
     }
 
     private val snapshotJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /**
+     * 别名（批次 3）：归一化（去空白/去重/截断）后编码成 JSON 数组列。
+     * 上限 8 条、每条 <=32 字——超限静默截断而不是报错：别名是召回增益，不值得让一次写入失败。
+     */
+    private fun encodeAliases(aliases: List<String>): String {
+        val normalized = aliases.map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(MAX_ALIASES)
+            .map { it.take(MAX_ALIAS_LENGTH) }
+        return snapshotJson.encodeToString<List<String>>(normalized)
+    }
+
+    private fun decodeAliases(raw: String): List<String> = runCatching {
+        snapshotJson.decodeFromString<List<String>>(raw)
+            .map { it.trim() }.filter { it.isNotEmpty() }
+    }.getOrDefault(emptyList())
 
     private fun MemoryEntity.toModel() = AssistantMemory(
         id = publicId.ifBlank { id.toString() },
@@ -52,6 +74,7 @@ class MemoryRepository(
         revision = revision,
         importance = importance,
         description = description,
+        aliases = decodeAliases(aliases),
         sortKey = id,
         displayOrder = displayOrder ?: id.toLong() * MEMORY_ORDER_STEP,
         updatedAt = updatedAt,
@@ -162,12 +185,13 @@ class MemoryRepository(
         dueAt: Long? = null,
         allowKindChange: Boolean = true,
         allowOpenTaskKindChange: Boolean = true,
+        aliases: List<String>? = null,
     ): AssistantMemory = transactions.run {
         val old = requireNotNull(findEntityInStore(storeId, id)) { "Memory record $id not found in store" }
         checkRevision(old, expectedRevision, actor)
         updateEntityContent(
             old, content, importance, description, now, actor, reason, kind, dueAt,
-            allowKindChange, allowOpenTaskKindChange,
+            allowKindChange, allowOpenTaskKindChange, aliases,
         )
     }
 
@@ -183,6 +207,7 @@ class MemoryRepository(
         dueAt: Long?,
         allowKindChange: Boolean,
         allowOpenTaskKindChange: Boolean,
+        aliases: List<String>? = null,
     ): AssistantMemory {
         val oldKind = MemoryKind.fromStorage(old.kind)
         val nextKind = kind ?: oldKind
@@ -207,6 +232,7 @@ class MemoryRepository(
             old.id, old.assistantId, content, importance?.coerceIn(0f, 1f),
             description?.let(::normalizeDescription), now, old.revision,
             nextKind.storage, nextStatus, nextDue,
+            aliases?.let(::encodeAliases),
         ))
         recordHistory(old, "UPDATE", actor, reason, now)
         return requireNotNull(memoryDAO.getMemoryById(old.id)).toModel()
@@ -261,11 +287,13 @@ class MemoryRepository(
         reason: String = "",
         kind: MemoryKind? = null,
         dueAt: Long? = null,
+        aliases: List<String> = emptyList(),
     ): AssistantMemory = transactions.run {
         val old = requireNotNull(findEntityInStore(storeId, id)) { "Memory record $id not found in store" }
         checkRevision(old, expectedRevision, actor)
         replaceBusiness(old, content, importance, description, isAnchor, now, "UPDATE", actor, reason,
-            kind ?: MemoryKind.fromStorage(old.kind), MemoryTaskStatus.fromStorage(old.taskStatus), dueAt ?: old.dueAt)
+            kind ?: MemoryKind.fromStorage(old.kind), MemoryTaskStatus.fromStorage(old.taskStatus), dueAt ?: old.dueAt,
+            aliases)
     }
 
     private suspend fun replaceBusiness(
@@ -281,6 +309,7 @@ class MemoryRepository(
         kind: MemoryKind = MemoryKind.fromStorage(old.kind),
         taskStatus: MemoryTaskStatus = MemoryTaskStatus.fromStorage(old.taskStatus),
         dueAt: Long = old.dueAt,
+        aliases: List<String> = emptyList(),
     ): AssistantMemory {
         require(kind != MemoryKind.TASK || !isAnchor) { "Task memories cannot be anchors" }
         require(dueAt >= 0L) { "Invalid due date" }
@@ -290,6 +319,7 @@ class MemoryRepository(
             isAnchor, now, old.revision, kind.storage,
             if (kind == MemoryKind.TASK) taskStatus.storage else MemoryTaskStatus.OPEN.storage,
             if (kind == MemoryKind.TASK) dueAt else 0L,
+            encodeAliases(aliases),
         ))
         recordHistory(old, operation, actor, reason, now)
         return requireNotNull(memoryDAO.getMemoryById(old.id)).toModel()
@@ -306,6 +336,7 @@ class MemoryRepository(
         reason: String = "",
         kind: MemoryKind = MemoryKind.TOPIC,
         dueAt: Long = 0L,
+        aliases: List<String> = emptyList(),
     ): AssistantMemory = transactions.run {
         require(dueAt >= 0L) { "Invalid due date" }
         val normalized = content.trim()
@@ -329,6 +360,7 @@ class MemoryRepository(
             publicId = generatePublicId(),
             importance = importance?.coerceIn(0f, 1f) ?: MemoryEntity.DEFAULT_IMPORTANCE,
             description = description?.let(::normalizeDescription) ?: "",
+            aliases = encodeAliases(aliases),
             updatedAt = now,
             kind = kind.storage,
             dueAt = if (kind == MemoryKind.TASK) dueAt else 0L,
@@ -353,9 +385,10 @@ class MemoryRepository(
         reason: String = "",
         kind: MemoryKind = MemoryKind.TOPIC,
         dueAt: Long = 0L,
+        aliases: List<String> = emptyList(),
     ): AssistantMemory = transactions.run {
         require(kind != MemoryKind.TASK || !isAnchor) { "Task memories cannot be anchors" }
-        val created = addMemory(storeId, content, importance, description, now, actor = "USER", reason = reason, kind = kind, dueAt = dueAt)
+        val created = addMemory(storeId, content, importance, description, now, actor = "USER", reason = reason, kind = kind, dueAt = dueAt, aliases = aliases)
         if (isAnchor && !created.isAnchor) {
             setAnchor(created.id, true, expectedRevision = created.revision, actor = "USER", reason = reason)
         }

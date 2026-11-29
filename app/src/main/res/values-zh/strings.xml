@@ -123,6 +123,8 @@
   <string name="assistant_page_memory_importance">重要度</string>
   <string name="assistant_page_memory_description_label">主题</string>
   <string name="assistant_page_memory_description_hint">一行说明这条记忆讲什么；全文预算装不下时，后续对话看到的就是它。</string>
+  <string name="assistant_page_memory_aliases_label">别名（用于召回）</string>
+  <string name="assistant_page_memory_aliases_hint">每行一条或逗号分隔，最多 8 条、每条 32 字——用户提到正文以外的叫法时也能召回这条记忆。</string>
   <string name="assistant_page_memory_read_count">被读取 %1$d 次 · 最近 %2$s</string>
   <string name="assistant_page_max_tokens">最大Token数</string>
   <string name="assistant_page_max_tokens_desc">最大生成Token数量。留空表示无限制。</string>

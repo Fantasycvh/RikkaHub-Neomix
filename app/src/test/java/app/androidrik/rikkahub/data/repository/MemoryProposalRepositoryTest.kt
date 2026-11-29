@@ -123,10 +123,12 @@ class MemoryProposalRepositoryTest {
         override suspend fun updateContentFields(
             id: Int, assistantId: String, content: String, importance: Float?, description: String?, now: Long,
             expectedRevision: Long?, kind: String?, taskStatus: String?, dueAt: Long?,
+            aliases: String?,
         ) = update(id, assistantId, expectedRevision) {
             it.copy(content = content, importance = importance ?: it.importance,
                 description = description ?: it.description, updatedAt = now, revision = it.revision + 1,
-                kind = kind ?: it.kind, taskStatus = taskStatus ?: it.taskStatus, dueAt = dueAt ?: it.dueAt)
+                kind = kind ?: it.kind, taskStatus = taskStatus ?: it.taskStatus, dueAt = dueAt ?: it.dueAt,
+                aliases = aliases ?: it.aliases)
         }
         override suspend fun updateTaskStatus(id: Int, assistantId: String, status: String, expectedRevision: Long): Int {
             if (rows.none { it.id == id && it.assistantId == assistantId && it.kind == "task" }) return 0
@@ -157,9 +159,11 @@ class MemoryProposalRepositoryTest {
             id: Int, assistantId: String, content: String, importance: Float, description: String,
             isAnchor: Boolean, now: Long, expectedRevision: Long,
             kind: String, taskStatus: String, dueAt: Long,
+            aliases: String,
         ) = update(id, assistantId, expectedRevision) {
             it.copy(content = content, importance = importance, description = description, isAnchor = isAnchor,
-                updatedAt = now, revision = it.revision + 1, kind = kind, taskStatus = taskStatus, dueAt = dueAt)
+                updatedAt = now, revision = it.revision + 1, kind = kind, taskStatus = taskStatus, dueAt = dueAt,
+                aliases = aliases)
         }
         override suspend fun recordReadInStore(id: Int, assistantId: String, now: Long) =
             update(id, assistantId, null) {

@@ -59,6 +59,9 @@ data class MemoryEntity(
      */
     @ColumnInfo("description", defaultValue = "")
     val description: String = "",
+    /** 别名 JSON 数组（批次 3，见 AssistantMemory.aliases）；NOT NULL + DEFAULT ⇒ AutoMigration 免 spec（83→84） */
+    @ColumnInfo("aliases", defaultValue = "[]")
+    val aliases: String = "[]",
     /**
      * 遥测：这条被 `memory_read` 取过几次（V2 只落库 + 在记忆页显示，**不参与打分**）。
      *

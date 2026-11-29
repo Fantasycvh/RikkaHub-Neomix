@@ -369,6 +369,7 @@ class AssistantDetailVM(
             reason = "User memory editor",
             kind = memory.kind,
             dueAt = memory.dueAt,
+            aliases = memory.aliases,
         )
     }
 
@@ -396,6 +397,7 @@ class AssistantDetailVM(
             reason = "User memory editor",
             kind = memory.kind,
             dueAt = memory.dueAt,
+            aliases = memory.aliases,
         )
         // Deliberately do not refresh frozen anchors in existing conversations.
     }

@@ -116,6 +116,8 @@
   <string name="assistant_page_memory_importance">Importance</string>
   <string name="assistant_page_memory_description_label">Topic</string>
   <string name="assistant_page_memory_description_hint">One short line on what this record is about; it is what future chats see when the record does not fit the full-text budget.</string>
+  <string name="assistant_page_memory_aliases_label">Aliases (for recall)</string>
+  <string name="assistant_page_memory_aliases_hint">One per line or comma-separated, max 8 items of 32 chars — extra terms the user might use instead of the words in the content.</string>
   <string name="assistant_page_memory_read_count">Read %1$d time(s) · last %2$s</string>
   <string name="assistant_page_max_tokens">Max Tokens</string>
   <string name="assistant_page_max_tokens_desc">Maximum number of tokens to generate. Leave empty for no limit.</string>

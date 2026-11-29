@@ -28,11 +28,11 @@ class MemoryKindsToolTest {
         onCreation = { _, _, _ -> error("legacy create must not run") },
         onUpdate = { _, _, _, _ -> error("legacy update must not run") },
         onDelete = {},
-        typedOnCreation = { content, _, _, kind, due ->
+        typedOnCreation = { content, _, _, kind, due, _ ->
             receivedKind = kind; receivedDue = due
             memory.copy(content = content, kind = kind, dueAt = due)
         },
-        typedVersionedOnUpdate = { _, content, _, _, revision, kind, due ->
+        typedVersionedOnUpdate = { _, content, _, _, revision, kind, due, _ ->
             assertEquals(3L, revision)
             receivedKind = kind; receivedDue = due
             val nextKind = kind ?: memory.kind
