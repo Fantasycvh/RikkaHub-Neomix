@@ -1,5 +1,6 @@
 package app.androidrik.ai.provider.providers
 
+import app.androidrik.ai.util.SseTraceRecorder
 import app.androidrik.ai.util.checkAttachmentLimit
 import android.content.Context
 import android.util.Log
@@ -288,6 +289,9 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             model = params.model.modelId,
         )
 
+        // SSE 分块轨迹（批次 5a）：只记序号/事件名/字符数，不打正文；url 剥查询串（可能带 key）
+        val sseTrace = SseTraceRecorder.start(url.toString(), "POST")
+
         val listener = object : EventSourceListener() {
             override fun onEvent(
                 eventSource: EventSource,
@@ -295,6 +299,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                 type: String?,
                 data: String
             ) {
+                sseTrace?.onEvent(type, data)
                 Log.i(TAG, "onEvent: chars=${data.length}")
                 try {
                     val result = decoder.accept(SseEvent(id = id, event = type, data = data))
@@ -316,6 +321,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                 response: Response?
             ) {
                 var exception = t
+                sseTrace?.finish("failed")
 
                 Log.w(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message ?: ""} httpCode=${response?.code}")
 
@@ -344,6 +350,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             }
 
             override fun onClosed(eventSource: EventSource) {
+                sseTrace?.finish("closed")
                 Log.d(TAG, "onClosed: connection closed")
                 try {
                     decoder.onClosed().forEach { chunk ->

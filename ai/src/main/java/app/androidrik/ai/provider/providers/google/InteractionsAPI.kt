@@ -50,6 +50,7 @@ import app.androidrik.ai.ui.VertexInteractionCheckpoint
 import app.androidrik.ai.ui.metadataAs
 import app.androidrik.ai.ui.toMetadata
 import app.androidrik.ai.util.applyCustomHeaders
+import app.androidrik.ai.util.SseTraceRecorder
 import app.androidrik.ai.util.checkAttachmentLimit
 import app.androidrik.common.http.configureClientWithProxy
 import app.androidrik.ai.util.configureSessionHeaders
@@ -145,6 +146,9 @@ internal class InteractionsAPI(
         val decoder = InteractionsStreamDecoder(fallbackModel = params.model.modelId)
         val answer = if (plan.contextHash == null) null else StringBuilder()
 
+        // SSE 分块轨迹（批次 5a）：只记序号/事件名/字符数，不打正文
+        val sseTrace = SseTraceRecorder.start(providerSetting.interactionsUrl().toString(), "POST")
+
         val listener = object : EventSourceListener() {
             override fun onEvent(
                 eventSource: EventSource,
@@ -152,6 +156,7 @@ internal class InteractionsAPI(
                 type: String?,
                 data: String
             ) {
+                sseTrace?.onEvent(type, data)
                 try {
                     val result = decoder.accept(SseEvent(id = id, event = type, data = data))
                     result.chunks.forEach { chunk ->
@@ -171,11 +176,13 @@ internal class InteractionsAPI(
             }
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
+                sseTrace?.finish("failed")
                 close(if (response != null && !response.isSuccessful) response.interactionsError()
                     else t ?: IOException("Interactions stream failed"))
             }
 
             override fun onClosed(eventSource: EventSource) {
+                sseTrace?.finish("closed")
                 decoder.onClosed().forEach { trySend(it) }
                 close()
             }

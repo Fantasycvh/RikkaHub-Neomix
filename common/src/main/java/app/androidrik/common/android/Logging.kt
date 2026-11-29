@@ -49,6 +49,36 @@ sealed class LogEntry {
         val durationMs: Long? = null,
         val error: String? = null
     ) : LogEntry()
+
+    /**
+     * SSE 流式分块轨迹（MineChat 二轮批次 5a）：一条流结束聚合为一条日志，事件只记
+     * 「序号 + 事件名 + 字符数」——**不打事件正文**（与 [Logging.summarizeSseEvent] 的隐私红线
+     * 同款：正文含用户对话内容，进了内存/落盘就是泄漏面）。分段视图用于回答
+     * 「这条流到底发生了多少个事件、在哪个事件断掉」类问题。
+     */
+    @Serializable
+    @SerialName("app.androidrik.common.android.LogEntry.SseTraceLog")
+    data class SseTraceLog(
+        override val id: Uuid = Uuid.random(),
+        override val timestamp: Long = System.currentTimeMillis(),
+        override val tag: String,
+        val url: String,
+        val method: String,
+        /** 结束原因：closed（正常）/ failed（onFailure）——裸断流诊断的锚点 */
+        val endReason: String,
+        /** 事件摘要，index 从 1 起；超过上限的部分进 [truncated] 标记 */
+        val events: List<SseEventSummary>,
+        val truncated: Boolean = false,
+    ) : LogEntry()
+
+    @Serializable
+    data class SseEventSummary(
+        val index: Int,
+        /** 事件名（provider 可能为 null = 纯 data 行）；截到 40 字符 */
+        val event: String?,
+        /** data 负载字符数 */
+        val chars: Int,
+    )
 }
 
 object Logging {
@@ -69,6 +99,12 @@ object Logging {
     }
 
     fun logRequest(entry: LogEntry.RequestLog) {
+        if (!requestLoggingEnabled) return
+        addLog(entry)
+    }
+
+    /** SSE 分块轨迹（批次 5a）：与 [logRequest] 同一开关（requestLoggingEnabled）与脱敏面。 */
+    fun logSseTrace(entry: LogEntry.SseTraceLog) {
         if (!requestLoggingEnabled) return
         addLog(entry)
     }
@@ -217,6 +253,19 @@ internal fun formatLogEntry(entry: LogEntry): String {
             }
             appendHeaders(builder, "response headers", safe.responseHeaders.redacted())
         }
+
+        is LogEntry.SseTraceLog -> {
+            builder.append(safe.method).append(' ').append(safe.url).append('\n')
+            builder.append("end=").append(safe.endReason)
+                .append(", events=").append(safe.events.size)
+                .append(if (safe.truncated) "+ (truncated)" else "")
+                .append('\n')
+            safe.events.forEach { event ->
+                builder.append("#").append(event.index).append(' ')
+                    .append(event.event ?: "-").append(' ')
+                    .append(event.chars).append(" chars").append('\n')
+            }
+        }
     }
     return builder.toString()
 }
@@ -362,6 +411,11 @@ private fun LogEntry.sanitized(): LogEntry = when (this) {
         requestBody = requestBody?.let(::sanitizeSensitiveText),
         responseHeaders = responseHeaders.redactedAndSanitized(),
         error = error?.let(::sanitizeSensitiveText),
+    )
+
+    is LogEntry.SseTraceLog -> copy(
+        // 事件摘要只有序号/事件名/字符数（正文红线在采集端就不进内存），只需脱 URL
+        url = sanitizeSensitiveText(url),
     )
 }
 

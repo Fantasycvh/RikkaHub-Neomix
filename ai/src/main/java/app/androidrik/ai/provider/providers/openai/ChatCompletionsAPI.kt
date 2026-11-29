@@ -82,6 +82,7 @@ import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import kotlin.time.Clock
+import app.androidrik.ai.util.SseTraceRecorder
 import app.androidrik.ai.util.summarizeRequestBody
 import app.androidrik.ai.util.summarizeErrorBody
 import app.androidrik.ai.util.summarizeSseEvent
@@ -240,6 +241,12 @@ class ChatCompletionsAPI(
         // listener 里的重试需要「建连接」，而建连接又需要 listener —— 用 lateinit 打破互相引用。
         lateinit var openSource: (Request) -> EventSource
 
+        // SSE 分块轨迹（批次 5a）：一条流聚合一条日志，只记序号/事件名/字符数（不打正文）
+        val sseTrace = SseTraceRecorder.start(
+            apiEndpoint(providerSetting.baseUrl, providerSetting.chatCompletionsPath),
+            "POST",
+        )
+
         val listener = object : EventSourceListener() {
             override fun onEvent(
                 eventSource: EventSource,
@@ -249,6 +256,7 @@ class ChatCompletionsAPI(
             ) {
                 // 旧 source 的迟到事件必须丢弃：结构失败重发后旧连接可能还在回调（不得污染新 stream）。
                 if (!tracker.isActive(eventSource)) return
+                sseTrace?.onEvent(type, data)
                 try {
                     // 解码器内部会按行拆分多行 data、处理 [DONE]、把 "error": null 之类忽略，
                     // 并把增量 JSON 折叠成跨 provider 的 StreamChunk 事件。
@@ -269,6 +277,7 @@ class ChatCompletionsAPI(
                 if (!tracker.isActive(eventSource)) return
                 var exception: Throwable? = t
 
+                sseTrace?.finish("failed")
                 Log.w(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message ?: ""} httpCode=${response?.code}")
 
                 val bodyRaw = response?.body?.stringSafe()
@@ -307,6 +316,7 @@ class ChatCompletionsAPI(
             override fun onClosed(eventSource: EventSource) {
                 // 旧 source 迟到的 onClosed 不得关闭已被替换的新 stream。
                 if (!tracker.isActive(eventSource)) return
+                sseTrace?.finish("closed")
                 close()
             }
         }

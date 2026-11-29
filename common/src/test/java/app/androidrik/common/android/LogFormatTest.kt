@@ -80,6 +80,32 @@ class LogFormatTest {
         assertTrue(formatLogEntry(entry).contains("error: timeout"))
     }
 
+    // ---- SSE 分块轨迹（MineChat 二轮批次 5a）----
+
+    @Test
+    fun `sse trace log formats events with index name and char count`() {
+        val entry = LogEntry.SseTraceLog(
+            timestamp = 0,
+            tag = "SseTrace",
+            url = "https://x/v1/chat?api-key=secret",
+            method = "POST",
+            endReason = "closed",
+            events = listOf(
+                LogEntry.SseEventSummary(index = 1, event = "message.delta", chars = 128),
+                LogEntry.SseEventSummary(index = 2, event = null, chars = 4),
+            ),
+            truncated = true,
+        )
+        val text = formatLogEntry(entry)
+
+        assertTrue(text.contains("POST https://x/v1/chat"))
+        // URL 凭据级参数在写出前被统一脱敏（sanitized() 只脱 SseTraceLog 的 url）
+        assertFalse("query credential must not leak", text.contains("api-key=secret"))
+        assertTrue(text.contains("end=closed, events=2+ (truncated)"))
+        assertTrue(text.contains("#1 message.delta 128 chars"))
+        assertTrue(text.contains("#2 - 4 chars"))
+    }
+
     // ---- 敏感头脱敏 ----
 
     @Test

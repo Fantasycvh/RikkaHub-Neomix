@@ -96,6 +96,7 @@ import okhttp3.sse.EventSources
 import kotlin.time.Clock
 import app.androidrik.ai.util.summarizeRequestBody
 import app.androidrik.ai.util.summarizeErrorBody
+import app.androidrik.ai.util.SseTraceRecorder
 import app.androidrik.ai.util.summarizeSseEvent
 
 private const val TAG = "ResponseAPI"
@@ -248,6 +249,9 @@ class ResponseAPI(
             }
         }
 
+        // SSE 分块轨迹（批次 5a）：只记序号/事件名/字符数，不打正文
+        val sseTrace = SseTraceRecorder.start(endpoint.url, "POST")
+
         val listener = object : EventSourceListener() {
             override fun onEvent(
                 eventSource: EventSource,
@@ -256,10 +260,13 @@ class ResponseAPI(
                 data: String
             ) {
                 if (data == "[DONE]") {
+                    sseTrace?.onEvent(type ?: "done", data)
+                    sseTrace?.finish("closed")
                     sendChunks(decoder.onClosed())
                     close()
                     return
                 }
+                sseTrace?.onEvent(type, data)
                 Log.d(TAG, "onEvent: ${summarizeSseEvent(type, data, terminal = type == "response.completed")}")
                 try {
                     // SSE 的 event 名与 payload 的 type 双写，且两者可能只出现一个：
@@ -292,6 +299,7 @@ class ResponseAPI(
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                 var exception = t
+                sseTrace?.finish("failed")
 
                 t?.printStackTrace()
                 Log.w(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message ?: ""} httpCode=${response?.code}")
@@ -316,6 +324,7 @@ class ResponseAPI(
             override fun onClosed(eventSource: EventSource) {
                 // ⚠️ 这里**不能**补 Finish：本仓靠「有没有收到 Finish」区分正常收尾与裸断流，
                 // 无 response.completed 的连接关闭必须保持「未显式结束」的语义（见 GenerationHandler）。
+                sseTrace?.finish("closed")
                 close()
             }
         }

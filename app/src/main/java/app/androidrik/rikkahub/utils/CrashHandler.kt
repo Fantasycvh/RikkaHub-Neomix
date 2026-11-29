@@ -98,6 +98,9 @@ object CrashHandler {
                 is LogEntry.TextLog -> "$time ${entry.tag}: ${entry.message.take(2000)}"
                 is LogEntry.RequestLog ->
                     "$time ${entry.tag}: ${entry.method} ${entry.url} -> ${entry.responseCode ?: "?"}"
+                is LogEntry.SseTraceLog ->
+                    "$time ${entry.tag}: ${entry.method} ${entry.url} ${entry.endReason} " +
+                        "(${entry.events.size} events)"
             }
         }.ifBlank { "(no recent logs)" }
 

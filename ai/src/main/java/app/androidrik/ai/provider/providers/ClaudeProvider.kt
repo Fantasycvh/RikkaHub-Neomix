@@ -1,5 +1,6 @@
 package app.androidrik.ai.provider.providers
 
+import app.androidrik.ai.util.SseTraceRecorder
 import app.androidrik.ai.util.checkAttachmentLimit
 import android.content.Context
 import android.util.Log
@@ -173,6 +174,9 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
         // 每条流一个解码器实例（对齐上游 #1648）
         val decoder = ClaudeStreamDecoder()
 
+        // SSE 分块轨迹（批次 5a）：只记序号/事件名/字符数，不打正文
+        val sseTrace = SseTraceRecorder.start("${providerSetting.baseUrl}/messages", "POST")
+
         val listener = object : EventSourceListener() {
             override fun onEvent(
                 eventSource: EventSource,
@@ -180,6 +184,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                 type: String?,
                 data: String
             ) {
+                sseTrace?.onEvent(type, data)
                 Log.d(TAG, "onEvent: ${summarizeSseEvent(type, data, terminal = type == "message_stop" || type == "error")}")
                 try {
                     // 解码器内部处理 content_block_* / message_delta / message_stop / error，
@@ -204,6 +209,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                 var exception = t
+                sseTrace?.finish("failed")
 
                 t?.printStackTrace()
                 Log.e(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message} / $response")
@@ -227,6 +233,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             }
 
             override fun onClosed(eventSource: EventSource) {
+                sseTrace?.finish("closed")
                 close()
             }
         }

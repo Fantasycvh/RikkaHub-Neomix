@@ -12,6 +12,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import java.io.File
 import app.androidrik.rikkahub.data.files.FileFolders
 import androidx.compose.ui.Alignment
@@ -176,7 +177,7 @@ private fun UnifiedLogList(
     onClearLogFile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedLog by remember { mutableStateOf<LogEntry.RequestLog?>(null) }
+    var selectedLog by remember { mutableStateOf<Any?>(null) }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
     val sortedLogs = remember(logs) { logs.sortedByDescending { it.timestamp } }
@@ -217,6 +218,14 @@ private fun UnifiedLogList(
                 )
 
                 is LogEntry.TextLog -> TextLogCard(log = log)
+
+                is LogEntry.SseTraceLog -> SseTraceCard(
+                    log = log,
+                    onClick = {
+                        selectedLog = log
+                        scope.launch { sheetState.show() }
+                    },
+                )
             }
         }
     }
@@ -226,8 +235,69 @@ private fun UnifiedLogList(
             onDismissRequest = { selectedLog = null },
             sheetState = sheetState
         ) {
-            RequestLogDetail(log)
+            when (log) {
+                is LogEntry.RequestLog -> RequestLogDetail(log)
+                is LogEntry.SseTraceLog -> SseTraceDetail(log)
+            }
         }
+    }
+}
+
+/**
+ * SSE 分块轨迹卡（批次 5a）：流 URL/结束原因/事件数；详情 sheet 是
+ * 「#序号 事件名 字符数」三列视图（对齐 MineChat netcapture 的分块视角）。
+ */
+@Composable
+private fun SseTraceCard(log: LogEntry.SseTraceLog, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick),
+        colors = CustomColors.cardColorsOnSurfaceContainer,
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "SSE · ${log.method} ${log.url}",
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "end=${log.endReason} · ${log.events.size} events" +
+                    (if (log.truncated) " (truncated)" else ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SseTraceDetail(log: LogEntry.SseTraceLog) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(text = "end=${log.endReason}", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "${log.method} ${log.url}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            // 隐私红线同款：详情也只有序号/事件名/字符数，没有事件正文可看
+            text = log.events.joinToString("\n") { event ->
+                "#${event.index}  ${event.event ?: "-"}  ${event.chars} chars"
+            }.ifBlank { "(no events)" } + if (log.truncated) "\n... (truncated)" else "",
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+        )
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -605,7 +675,7 @@ private fun CrashReportsCard() {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = "崩溃报告", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = if (crashFiles.isEmpty()) "没有崩溃记录" else "本地保留最近 ${'$'}{crashFiles.size} 次",
+                        text = if (crashFiles.isEmpty()) "没有崩溃记录" else "本地保留最近 ${crashFiles.size} 次",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -623,7 +693,7 @@ private fun CrashReportsCard() {
                 ) {
                     Text(text = file.name.removePrefix("crash-").removeSuffix(".txt"), style = MaterialTheme.typography.bodySmall)
                     Text(
-                        text = "${'$'}{'%.1f'.format(file.length() / 1024f)} KB",
+                        text = "%.1f".format(file.length() / 1024f) + " KB",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -652,7 +722,7 @@ private fun CrashReportsCard() {
                     runCatching {
                         val uri = FileProvider.getUriForFile(
                             context,
-                            "${'$'}{context.packageName}.fileprovider",
+                            "${context.packageName}.fileprovider",
                             file,
                         )
                         context.startActivity(
