@@ -54,6 +54,7 @@ internal object BackupContentFilter {
         "memoryExtraction",
         "retrySetting",
         "globalProxy",
+        "globalUserAgent",
     )
 
     private val DISPLAY_KEYS = setOf(

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -36,6 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.GlobalProxySetting
 import app.androidrik.rikkahub.data.datastore.ProxyType
+import app.androidrik.rikkahub.BuildConfig
+import app.androidrik.rikkahub.data.network.isValidUserAgent
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.hooks.HiddenTextTransformation
 import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
@@ -44,10 +47,7 @@ import app.androidrik.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 
 /**
- * 设置 → 偏好 → 网络：全局代理（两层代理设计的「全局兜底层」，见 `docs/design/design-proxy-two-layer.md` §五）。
- *
- * 说明：provider 未自配代理时（默认「跟随全局」）走这里；**只有共享 client 的链路受益**——
- * 搜索与 ASR 会跟随，TTS/MCP/S3/WebDAV 不受影响（各用自建 client，见设计 §四）。
+ * 设置 → 偏好 → 网络：共享客户端的默认 User-Agent 和全局代理。
  */
 @Composable
 fun SettingPreferencesNetworkPage(vm: SettingVM = koinViewModel()) {
@@ -82,6 +82,42 @@ fun SettingPreferencesNetworkPage(vm: SettingVM = koinViewModel()) {
                 .padding(innerPadding + PaddingValues(16.dp)),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Card(colors = CustomColors.cardColorsOnSurfaceContainer) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.setting_network_user_agent_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    val userAgentState = rememberPersistedTextFieldState(
+                        externalValue = settings.globalUserAgent,
+                        resetKey = settings.init,
+                        onCommit = { text ->
+                            if (isValidUserAgent(text)) {
+                                vm.updateSettings { it.copy(globalUserAgent = text.trim()) }
+                            }
+                        },
+                    )
+                    val valid = isValidUserAgent(userAgentState.text)
+                    OutlinedTextField(
+                        state = userAgentState,
+                        label = { Text("User-Agent") },
+                        placeholder = { Text("RikkaHub-Android/${BuildConfig.VERSION_NAME}") },
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        isError = !valid,
+                        supportingText = {
+                            Text(stringResource(
+                                if (valid) R.string.setting_network_user_agent_desc
+                                else R.string.setting_network_user_agent_invalid,
+                            ))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
             Text(
                 text = stringResource(R.string.setting_network_proxy_desc),
                 style = MaterialTheme.typography.bodySmall,

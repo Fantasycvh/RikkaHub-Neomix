@@ -430,6 +430,7 @@ class SettingsStore(
             preferences[IMPORTED_SOURCES] = JsonInstant.encodeToString(settings.importedSources)
             preferences[LOG_TO_FILE_ENABLED] = settings.logToFileEnabled
             preferences[GLOBAL_PROXY] = JsonInstant.encodeToString(settings.globalProxy)
+            preferences[GLOBAL_USER_AGENT] = settings.globalUserAgent
             preferences[USAGE_DISPLAY_MODE] = settings.usageDisplayMode.name
             preferences[RECORD_REQUESTS_ENABLED] = settings.recordRequestsEnabled
             preferences[NOTICE_CARRIER] = settings.noticeCarrier.storageValue
@@ -648,6 +649,7 @@ class SettingsStore(
         val SUBAGENT_PRESETS = stringPreferencesKey("subagent_presets")
         // 全局代理（两层代理设计的全局兜底层）；结构化 JSON 存储
         val GLOBAL_PROXY = stringPreferencesKey("global_proxy")
+        val GLOBAL_USER_AGENT = stringPreferencesKey("global_user_agent")
         // 订阅用量展示口径（已用 / 剩余）；只是展示层偏好，不改 ai 层语义
         val USAGE_DISPLAY_MODE = stringPreferencesKey("usage_display_mode")
         // 日志落盘（Log 页「导出到文件」开关；默认关，避免无谓写盘）
@@ -893,6 +895,7 @@ class SettingsStore(
                     globalProxy = preferences[GLOBAL_PROXY]?.let {
                         JsonInstant.decodeFromString<GlobalProxySetting>(it)
                     } ?: GlobalProxySetting(),
+                    globalUserAgent = preferences[GLOBAL_USER_AGENT] ?: "",
                     usageDisplayMode = preferences[USAGE_DISPLAY_MODE]?.let {
                         runCatching { UsageDisplayMode.valueOf(it) }.getOrNull()
                     } ?: UsageDisplayMode.USED,

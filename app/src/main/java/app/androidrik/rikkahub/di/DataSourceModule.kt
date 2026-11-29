@@ -74,6 +74,7 @@ import app.androidrik.rikkahub.data.ai.catalog.FileCatalogSnapshotStore
 import app.androidrik.rikkahub.data.network.SettingsProxyAuthenticator
 import app.androidrik.rikkahub.data.network.SettingsProxySelector
 import app.androidrik.rikkahub.data.network.SocksCredentialRegistry
+import app.androidrik.rikkahub.data.network.UserAgentInterceptor
 import app.androidrik.rikkahub.data.sync.BackupArchiveEngine
 import app.androidrik.rikkahub.data.sync.localsnapshot.LocalSnapshotService
 import app.androidrik.rikkahub.data.sync.lan.LanPairingService
@@ -286,14 +287,13 @@ val dataSourceModule = module {
             .followSslRedirects(true)
             .followRedirects(true)
             .retryOnConnectionFailure(true)
+            .addInterceptor(UserAgentInterceptor("RikkaHub-Android/${BuildConfig.VERSION_NAME}") {
+                settingsStore.settingsFlow.value.globalUserAgent
+            })
             .addInterceptor { chain ->
                 val originalRequest = chain.request()
                 val requestBuilder = originalRequest.newBuilder()
                     .addHeader(HttpHeaders.AcceptLanguage, acceptLang)
-
-                if (originalRequest.header(HttpHeaders.UserAgent) == null) {
-                    requestBuilder.addHeader(HttpHeaders.UserAgent, "RikkaHub-Android/${BuildConfig.VERSION_NAME}")
-                }
 
                 chain.proceed(requestBuilder.build())
             }

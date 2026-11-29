@@ -1499,6 +1499,9 @@
   <string name="setting_page_preferences_network">Network</string>
   <string name="setting_page_preferences_network_desc">Configure global proxy for providers set to follow global</string>
   <string name="setting_network_proxy_title">Global proxy</string>
+  <string name="setting_network_user_agent_title">Default User-Agent</string>
+  <string name="setting_network_user_agent_desc">Leave blank to use the app default. Applies to shared network requests (chat, search, ASR, and media generation). Request-specific User-Agent headers take priority.</string>
+  <string name="setting_network_user_agent_invalid">Use ASCII characters only, without line breaks or control characters. This value has not been saved.</string>
   <string name="setting_network_proxy_desc">Only transport-layer (proxy type) options apply to search; TTS, MCP, S3 and WebDAV use their own connections.</string>
   <string name="setting_page_dynamic_color">Dynamic Color</string>
   <string name="setting_page_dynamic_color_seed">Dynamic color seed</string>

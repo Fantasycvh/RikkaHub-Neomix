@@ -268,6 +268,8 @@ data class Settings(
     val localSnapshotConfig: LocalSnapshotConfig = LocalSnapshotConfig(),
     /** 全局代理（provider 未自配时兜底；默认 NONE = 不启用） */
     val globalProxy: GlobalProxySetting = GlobalProxySetting(),
+    /** 共享网络客户端的默认 User-Agent；空串使用应用默认值，请求自身的头优先。 */
+    val globalUserAgent: String = "",
     val retrySetting: RetrySetting = RetrySetting(),
     val launchCount: Int = 0,
     /**

@@ -588,7 +588,7 @@ object SettingSearchIndex {
         entry(
             title = R.string.setting_page_preferences_network,
             route = Screen.SettingPreferencesNetwork,
-            keywords = listOf("网络", "network", "代理", "proxy", "翻墙", "科学上网", "daili")
+            keywords = listOf("网络", "network", "代理", "proxy", "翻墙", "科学上网", "daili", "User-Agent", "UA", "请求头")
         ),
         entry(
             title = R.string.setting_page_preferences_notification,
@@ -916,6 +916,12 @@ object SettingSearchIndex {
             route = Screen.SettingFiles,
             pageTitle = R.string.setting_files_page_title,
             keywords = listOf("导出文件", "产物", "exports")
+        ),
+        entry(
+            title = R.string.setting_network_user_agent_title,
+            route = Screen.SettingPreferencesNetwork,
+            pageTitle = R.string.setting_page_preferences_network,
+            keywords = listOf("User-Agent", "user agent", "UA", "请求头", "用户代理", "全局请求头")
         ),
         entry(
             title = R.string.setting_network_proxy_title,
