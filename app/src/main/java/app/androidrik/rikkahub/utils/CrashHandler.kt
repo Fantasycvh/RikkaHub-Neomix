@@ -2,6 +2,8 @@ package app.androidrik.rikkahub.utils
 
 import android.content.Context
 import android.util.Log
+import app.androidrik.common.android.LogEntry
+import app.androidrik.common.android.Logging
 import androidx.core.content.edit
 import app.androidrik.common.android.sanitizeSensitiveText
 import app.androidrik.rikkahub.data.files.FileFolders
@@ -63,8 +65,14 @@ object CrashHandler {
             } // commit() 同步写入，确保崩溃前写完
     }
 
-    /** 完整堆栈落盘（脱敏后），prefs 里的单条记录是截断版，SafeModeActivity 用它做兜底展示。 */
-    private fun writeCrashFile(dir: File, thread: Thread, throwable: Throwable) {
+    /**
+     * 完整堆栈落盘（脱敏后）+ **当次内存日志分节**（MineChat 二轮批次 5d）：
+     * 崩溃时刻的 [Logging] 内存 ring（≤100 条）追加进同一文件——崩溃前的行为轨迹
+     * 只有这一次机会带出来，logcat 重启后就没了。uncaught handler 内零外部依赖约束保持：
+     * [Logging] 是 common 的内存 ring 读取，无 IO 无锁等待；整体 runCatching 兜底。
+     * prefs 里的单条记录是截断版，SafeModeActivity 用它做兜底展示。internal 供单测（本区零测试首建）。
+     */
+    internal fun writeCrashFile(dir: File, thread: Thread, throwable: Throwable) {
         runCatching {
             dir.mkdirs()
             val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
@@ -73,11 +81,25 @@ object CrashHandler {
                 buildString {
                     appendLine("===== crash @ $time | thread: ${thread.name} =====")
                     appendLine(sanitizeSensitiveText(throwable.stackTraceToString()))
+                    appendLine()
+                    appendLine("===== recent logs =====")
+                    appendLine(formatRecentLogsForCrash())
                 }
             )
             pruneOldCrashFiles(dir)
         }
     }
+
+    /** 内存 ring 的极简文本投影；RequestLog 只记方法+URL+状态码（完整请求日志另有落盘页）。 */
+    private fun formatRecentLogsForCrash(): String =
+        Logging.getRecentLogs().joinToString("\n") { entry ->
+            val time = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date(entry.timestamp))
+            when (entry) {
+                is LogEntry.TextLog -> "$time ${entry.tag}: ${entry.message.take(2000)}"
+                is LogEntry.RequestLog ->
+                    "$time ${entry.tag}: ${entry.method} ${entry.url} -> ${entry.responseCode ?: "?"}"
+            }
+        }.ifBlank { "(no recent logs)" }
 
     private fun pruneOldCrashFiles(dir: File) {
         val files = dir.listFiles { f -> f.name.startsWith("crash-") && f.name.endsWith(".txt") } ?: return

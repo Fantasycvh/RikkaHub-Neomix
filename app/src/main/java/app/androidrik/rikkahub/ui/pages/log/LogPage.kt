@@ -3,6 +3,18 @@ package app.androidrik.rikkahub.ui.pages.log
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Share03
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
+import java.io.File
+import app.androidrik.rikkahub.data.files.FileFolders
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
@@ -174,6 +186,10 @@ private fun UnifiedLogList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(16.dp)
     ) {
+        item {
+            CrashReportsCard()
+        }
+
         item {
             RequestLoggingSwitchCard(
                 enabled = requestLoggingEnabled,
@@ -562,6 +578,98 @@ private fun TextLogCard(log: LogEntry.TextLog) {
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = JetbrainsMono
                 )
+            }
+        }
+    }
+}
+
+/**
+ * 崩溃报告卡（MineChat 二轮批次 5d）：列 logs/ 下 crash-*.txt（时间+大小），
+ * 点开 sheet 展示全文（crash 分节 + recent logs 分节）、可分享。
+ * 与开关卡同区：崩溃观测和日志观测是同一件事的两半。
+ */
+@Composable
+private fun CrashReportsCard() {
+    val context = LocalContext.current
+    val crashDir = remember { File(context.filesDir, FileFolders.LOGS) }
+    val crashFiles = remember {
+        crashDir.listFiles { f -> f.name.startsWith("crash-") && f.name.endsWith(".txt") }
+            ?.sortedByDescending { it.name }.orEmpty()
+    }
+    var detailFile by remember { mutableStateOf<File?>(null) }
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
+
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "崩溃报告", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = if (crashFiles.isEmpty()) "没有崩溃记录" else "本地保留最近 ${'$'}{crashFiles.size} 次",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            crashFiles.take(5).forEach { file ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { detailFile = file }
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = file.name.removePrefix("crash-").removeSuffix(".txt"), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = "${'$'}{'%.1f'.format(file.length() / 1024f)} KB",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    detailFile?.let { file ->
+        ModalBottomSheet(onDismissRequest = { detailFile = null }, sheetState = sheetState) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(text = file.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = runCatching { file.readText() }.getOrElse { it.message ?: "读取失败" },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+                TextButton(onClick = {
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${'$'}{context.packageName}.fileprovider",
+                            file,
+                        )
+                        context.startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                },
+                                null,
+                            ),
+                        )
+                    }
+                }) {
+                    Text("分享")
+                }
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
