@@ -1,7 +1,7 @@
 package app.androidrik.rikkahub.data.db.migrations
 
 import androidx.room.testing.MigrationTestHelper
-import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import io.requery.android.database.sqlite.RequerySQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.androidrik.rikkahub.data.db.AppDatabase
@@ -31,7 +31,7 @@ class Migration_84_85_Test {
         InstrumentationRegistry.getInstrumentation(),
         AppDatabase::class.java,
         emptyList(),
-        FrameworkSQLiteOpenHelperFactory(),
+        RequerySQLiteOpenHelperFactory(),
     )
 
     @After
@@ -64,10 +64,24 @@ class Migration_84_85_Test {
     }
 
     @Test
+    fun migrateEmpty84To85_rebuildsDeclaredVectorType() {
+        val name = newName()
+        helper.createDatabase(name, 84).close()
+        helper.runMigrationsAndValidate(name, 85, true, Migration_84_85).use { db ->
+            db.query("SELECT COUNT(*) FROM knowledge_base_embeddings").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+            }
+        }
+    }
+
+    @Test
     fun migrate84To85_addsSourceAndConvertsVectorsToLittleEndianBlob() {
         val name = newName()
         helper.createDatabase(name, 84).apply {
             seedVersion84(this)
+            execSQL("INSERT INTO knowledge_base_embeddings (id,kb_id,document_id,chunk_index,chunk_text,vector) VALUES (100,'kb','doc1',2,'deleted','[]')")
+            execSQL("DELETE FROM knowledge_base_embeddings WHERE id=100")
             close()
         }
         helper.runMigrationsAndValidate(name, 85, true, Migration_84_85).use { db ->
@@ -89,6 +103,20 @@ class Migration_84_85_Test {
             db.query("SELECT vector FROM knowledge_base_embeddings WHERE chunk_index = 1").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(0, it.getBlob(0).size)
+            }
+            db.query("SELECT id,kb_id,document_id,chunk_text FROM knowledge_base_embeddings ORDER BY id").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(1L, it.getLong(0))
+                assertEquals("kb", it.getString(1))
+                assertEquals("doc1", it.getString(2))
+                assertEquals("chunk0", it.getString(3))
+                assertTrue(it.moveToNext())
+                assertEquals(2L, it.getLong(0))
+            }
+            db.execSQL("INSERT INTO knowledge_base_embeddings (kb_id,document_id,chunk_index,chunk_text,vector) VALUES ('kb','doc1',2,'new',X'0000803F')")
+            db.query("SELECT id FROM knowledge_base_embeddings WHERE chunk_text='new'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(101L, it.getLong(0))
             }
         }
     }

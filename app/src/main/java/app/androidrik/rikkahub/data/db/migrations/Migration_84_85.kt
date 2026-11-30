@@ -28,29 +28,53 @@ val Migration_84_85 = object : Migration(84, 85) {
         try {
             db.execSQL("ALTER TABLE `knowledge_base_documents` ADD COLUMN `source` TEXT DEFAULT NULL")
 
-            val columns = db.query("SELECT id, vector FROM knowledge_base_embeddings").use { cursor ->
-                val idIdx = cursor.getColumnIndexOrThrow("id")
-                val vectorIdx = cursor.getColumnIndexOrThrow("vector")
-                val rows = mutableListOf<Pair<Long, String?>>()
-                while (cursor.moveToNext()) {
-                    rows += cursor.getLong(idIdx) to (cursor.getString(vectorIdx))
-                }
-                rows
-            }
-            val update = db.compileStatement("UPDATE knowledge_base_embeddings SET vector = ? WHERE id = ?")
+            // Binding a BLOB into a TEXT column changes the value, not its declared type.
+            // Rebuild the table so Room also sees the BLOB affinity, including for empty databases.
+            db.execSQL("""
+                CREATE TABLE `knowledge_base_embeddings_new` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `kb_id` TEXT NOT NULL,
+                    `document_id` TEXT NOT NULL,
+                    `chunk_index` INTEGER NOT NULL,
+                    `chunk_text` TEXT NOT NULL,
+                    `vector` BLOB NOT NULL
+                )
+            """.trimIndent())
             var converted = 0
             var damaged = 0
-            for ((id, json) in columns) {
-                val blob = decodeJsonVectorToBlob(json)
-                if (blob == null) {
-                    damaged++
-                } else {
-                    converted++
+            db.compileStatement("""
+                INSERT INTO knowledge_base_embeddings_new
+                (id, kb_id, document_id, chunk_index, chunk_text, vector) VALUES (?, ?, ?, ?, ?, ?)
+            """.trimIndent()).use { insert ->
+                db.query("SELECT id, kb_id, document_id, chunk_index, chunk_text, vector FROM knowledge_base_embeddings").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val blob = decodeJsonVectorToBlob(cursor.getString(5))
+                        if (blob == null) damaged++ else converted++
+                        insert.bindLong(1, cursor.getLong(0))
+                        insert.bindString(2, cursor.getString(1))
+                        insert.bindString(3, cursor.getString(2))
+                        insert.bindLong(4, cursor.getLong(3))
+                        insert.bindString(5, cursor.getString(4))
+                        insert.bindBlob(6, blob ?: ByteArray(0))
+                        insert.executeInsert()
+                    }
                 }
-                update.bindBlob(1, blob ?: ByteArray(0))
-                update.bindLong(2, id)
-                update.executeUpdateDelete()
             }
+            // Keep AUTOINCREMENT's high-water mark even when the highest old row was deleted.
+            db.execSQL("""
+                INSERT INTO sqlite_sequence (name, seq)
+                SELECT 'knowledge_base_embeddings_new', 0
+                WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'knowledge_base_embeddings_new')
+            """.trimIndent())
+            db.execSQL("""
+                UPDATE sqlite_sequence SET seq = MAX(seq, COALESCE(
+                    (SELECT seq FROM sqlite_sequence WHERE name = 'knowledge_base_embeddings'), 0))
+                WHERE name = 'knowledge_base_embeddings_new'
+            """.trimIndent())
+            db.execSQL("DROP TABLE `knowledge_base_embeddings`")
+            db.execSQL("ALTER TABLE `knowledge_base_embeddings_new` RENAME TO `knowledge_base_embeddings`")
+            db.execSQL("CREATE INDEX `index_knowledge_base_embeddings_kb_id` ON `knowledge_base_embeddings` (`kb_id`)")
+            db.execSQL("CREATE INDEX `index_knowledge_base_embeddings_kb_id_document_id` ON `knowledge_base_embeddings` (`kb_id`, `document_id`)")
             db.setTransactionSuccessful()
             Log.i(TAG, "migrate: docs.source added; vectors json->blob converted=$converted damaged=$damaged")
         } finally {
