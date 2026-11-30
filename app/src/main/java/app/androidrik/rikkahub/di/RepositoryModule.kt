@@ -187,6 +187,7 @@ val repositoryModule = module {
             conversationLoader = { id -> conversationRepository.getConversationById(id) },
             config = { settingsStore.settingsFlow.first().memoryTriggerConfig },
             fileProgressDAO = database.memoryFileProgressDao(),
+            minimumAutoIntervalMillis = { settingsStore.settingsFlow.first().memoryConsolidationBudget.autoMinIntervalMillis },
         )
     }
 }

@@ -2082,6 +2082,8 @@ class ChatService(
                             // 「剩余 <4K」的优雅停止（与 B 闸 90% 硬限互补：B 管请求前，C 管执行中）
                             contextGuard = ContextBudgetGuard(
                                 windowTokens = model.effectiveContextLength(settings),
+                                minReplyTokens = settings.toolContextBudget.effectiveReplyReserve,
+                                warningRatio = settings.toolContextBudget.policy.highRatio,
                             ),
                             // 回写基线：**全量**消息（与 messageNodes 索引对齐，updateCurrentMessages 依赖此对齐）；
                             // 重生成历史时取指定范围。注意不要把「发送窗口」当基线——检查点合成消息会被误持久化，

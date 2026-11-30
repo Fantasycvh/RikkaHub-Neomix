@@ -62,6 +62,7 @@ import app.androidrik.rikkahub.data.datastore.TopBarChromeStyle
 import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
 import androidx.compose.foundation.layout.FlowRow
 import app.androidrik.rikkahub.ui.pages.setting.components.GenerationBehaviorSettings
+import app.androidrik.rikkahub.ui.pages.setting.components.ToolContextBudgetSettingsCard
 import app.androidrik.rikkahub.service.KeepAliveService
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
@@ -683,6 +684,7 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
+            ToolContextBudgetSettingsCard(settings, vm)
             KeepAliveSettingGroup()
 
             CardGroup(

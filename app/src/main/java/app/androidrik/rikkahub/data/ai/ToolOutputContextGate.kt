@@ -94,12 +94,12 @@ internal fun measureWirePayload(
 }
 
 /** 上下文闸 A 的纯函数核（边界测试直接打这个，不用拉起整条生成流）。 */
-internal fun toolOutputBudgetFor(estimatedTokens: Int, window: Int): Int {
+internal fun toolOutputBudgetFor(estimatedTokens: Int, window: Int, policy: ToolContextPolicy = ToolContextPreset.BALANCED.policy): Int {
     val ratio = estimatedTokens.toFloat() / window.coerceAtLeast(1)
     return when {
-        ratio >= 0.80f -> TOOL_OUTPUT_MIN_CHARS
-        ratio >= 0.65f -> TOOL_OUTPUT_MID_CHARS
-        else -> MAX_TOOL_OUTPUT_CHARS
+        ratio >= policy.highRatio -> policy.minChars
+        ratio >= policy.midRatio -> policy.midChars
+        else -> policy.baseChars
     }
 }
 

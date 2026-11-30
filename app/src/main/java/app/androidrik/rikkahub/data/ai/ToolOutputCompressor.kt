@@ -91,6 +91,7 @@ internal object ToolOutputCompressor {
         globalCapChars: Int = maxChars,
         workspaceBound: Boolean,
         hasShellAccess: Boolean,
+        baseCapChars: Int = MAX_TOOL_OUTPUT_CHARS,
     ): CompressionResult {
         val textParts = output.filterIsInstance<UIMessagePart.Text>()
         val nonTextParts = output.filter { it !is UIMessagePart.Text }
@@ -103,8 +104,8 @@ internal object ToolOutputCompressor {
 
         // search_web 豁免仅在基础档且非零额度生效（收缩档下窗口优先级高于豁免）
         if (tool.toolName in TOOLS_WITHOUT_OUTPUT_TRUNCATION &&
-            maxChars >= MAX_TOOL_OUTPUT_CHARS &&
-            globalCapChars >= MAX_TOOL_OUTPUT_CHARS
+            maxChars >= baseCapChars &&
+            globalCapChars >= baseCapChars
         ) {
             return verbatimResult(tool, output, totalChars)
         }

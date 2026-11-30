@@ -31,4 +31,23 @@ data class KnowledgeBaseEntity(
     val dimensions: Int? = null,
     @ColumnInfo("created_at", defaultValue = "0")
     val createdAt: Long = 0L,
-)
+    @ColumnInfo("chunk_size", defaultValue = "512")
+    val chunkSize: Int = 512,
+    @ColumnInfo("chunk_overlap", defaultValue = "128")
+    val chunkOverlap: Int = 128,
+    @ColumnInfo("import_max_chars", defaultValue = "500000")
+    val importMaxChars: Int = 500000,
+    @ColumnInfo("embedding_batch_size", defaultValue = "20")
+    val embeddingBatchSize: Int = 20,
+) {
+    fun normalizedIndexing(): KnowledgeBaseEntity {
+        val size = chunkSize.coerceIn(64, 8192)
+        return copy(chunkSize = size, chunkOverlap = chunkOverlap.coerceIn(0, size / 2),
+            importMaxChars = importMaxChars.coerceIn(1000, 5000000),
+            embeddingBatchSize = embeddingBatchSize.coerceIn(1, 100))
+    }
+
+    fun hasSameEmbeddingConfiguration(other: KnowledgeBaseEntity): Boolean =
+        embeddingModelId == other.embeddingModelId && dimensions == other.dimensions &&
+            chunkSize == other.chunkSize && chunkOverlap == other.chunkOverlap
+}

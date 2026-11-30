@@ -107,16 +107,13 @@ class RagRepository(
     ) {
         updateMutex.withLock {
             val current = dao.getKnowledgeBase(id) ?: return
-            val updated = transform(current)
-            val embeddingConfigChanged = updated.embeddingModelId != current.embeddingModelId ||
-                updated.dimensions != current.dimensions
+            val updated = transform(current).normalizedIndexing()
+            val embeddingConfigChanged = !updated.hasSameEmbeddingConfiguration(current)
             if (embeddingConfigChanged) {
                 val docs = dao.getDocumentsOfKnowledgeBase(id)
-                if (docs.any { it.indexed }) {
-                    dao.deleteEmbeddingsOfKnowledgeBase(id)
-                    docs.filter { it.indexed }.forEach { doc ->
-                        dao.updateDocumentIndexState(doc.id, indexed = false, chunkCount = 0, error = null)
-                    }
+                dao.deleteEmbeddingsOfKnowledgeBase(id)
+                docs.forEach { doc ->
+                    dao.updateDocumentIndexState(doc.id, indexed = false, chunkCount = 0, error = null)
                 }
             }
             dao.updateKnowledgeBase(
@@ -126,6 +123,10 @@ class RagRepository(
                 topK = updated.topK,
                 similarityThreshold = updated.similarityThreshold,
                 dimensions = updated.dimensions,
+                chunkSize = updated.chunkSize,
+                chunkOverlap = updated.chunkOverlap,
+                importMaxChars = updated.importMaxChars,
+                embeddingBatchSize = updated.embeddingBatchSize,
             )
         }
     }
@@ -170,13 +171,14 @@ class RagRepository(
                 dao.updateDocumentIndexState(doc.id, indexed = false, chunkCount = 0, error = "无法读取文件内容")
                 return@withContext doc.copy(error = "无法读取文件内容")
             }
-            val trimmed = content.take(MAX_DOCUMENT_CHARS)
+            val currentKb = (dao.getKnowledgeBase(kb.id) ?: kb).normalizedIndexing()
+            val trimmed = content.take(currentKb.importMaxChars)
             dao.updateDocumentContent(doc.id, trimmed)
             doc.copy(content = trimmed)
         }
 
-    suspend fun updateDocumentContent(documentId: String, content: String) {
-        val doc = dao.getDocument(documentId) ?: return
+    suspend fun updateDocumentContent(documentId: String, content: String): Unit = updateMutex.withLock {
+        val doc = dao.getDocument(documentId) ?: return@withLock
         // 内容变化使既有向量失效
         dao.deleteEmbeddingsOfDocument(documentId)
         dao.updateDocumentIndexState(documentId, indexed = false, chunkCount = 0, error = null)
@@ -197,29 +199,30 @@ class RagRepository(
      */
     suspend fun embedDocument(kb: KnowledgeBaseEntity, documentId: String) = withContext(Dispatchers.IO) {
         val doc = dao.getDocument(documentId) ?: return@withContext
+        val indexingKb = dao.getKnowledgeBase(kb.id)?.normalizedIndexing() ?: return@withContext
         try {
-            val (model, providerSetting) = resolveEmbeddingModel(kb)
+            val (model, providerSetting) = resolveEmbeddingModel(indexingKb)
                 ?: throw IllegalStateException("未配置嵌入模型")
             val provider = providerManager.getProviderByType(providerSetting)
 
-            val chunks = TextChunker.chunk(doc.content)
+            val chunks = TextChunker.chunk(doc.content, indexingKb.chunkSize, indexingKb.chunkOverlap)
             if (chunks.isEmpty()) throw IllegalStateException("文档内容为空，无法索引")
 
-            dao.deleteEmbeddingsOfDocument(documentId)
             val entities = mutableListOf<KnowledgeEmbeddingEntity>()
-            for (batchStart in chunks.indices step EMBED_BATCH_SIZE) {
-                val batch = chunks.subList(batchStart, (batchStart + EMBED_BATCH_SIZE).coerceAtMost(chunks.size))
+            for (batchStart in chunks.indices step indexingKb.embeddingBatchSize) {
+                val batch = chunks.subList(batchStart, (batchStart + indexingKb.embeddingBatchSize).coerceAtMost(chunks.size))
                 val result = provider.generateEmbedding(
                     providerSetting = providerSetting,
                     params = EmbeddingGenerationParams(
                         model = model,
                         input = batch,
-                        dimensions = kb.dimensions,
+                        dimensions = indexingKb.dimensions,
                     ),
                 )
+                require(result.embeddings.size == batch.size) { "嵌入结果数量不匹配：期望 ${batch.size}，实际 ${result.embeddings.size}" }
                 result.embeddings.forEachIndexed { i, vector ->
                     entities += KnowledgeEmbeddingEntity(
-                        kbId = kb.id,
+                        kbId = indexingKb.id,
                         documentId = documentId,
                         chunkIndex = batchStart + i,
                         chunkText = batch[i],
@@ -227,12 +230,27 @@ class RagRepository(
                     )
                 }
             }
-            dao.insertEmbeddings(entities)
-            dao.updateDocumentIndexState(documentId, indexed = true, chunkCount = chunks.size, error = null)
-            Log.i(TAG, "embedDocument: ${doc.fileName} indexed ${chunks.size} chunks")
+            val committed = updateMutex.withLock {
+                val latest = dao.getKnowledgeBase(kb.id)?.normalizedIndexing()
+                val latestDoc = dao.getDocument(documentId)
+                if (latest == null || latestDoc == null ||
+                    !indexingKb.hasSameEmbeddingConfiguration(latest) || latestDoc.content != doc.content) {
+                    return@withLock false
+                }
+                dao.replaceDocumentEmbeddings(documentId, entities)
+                true
+            }
+            Log.i(TAG, "embedDocument: ${doc.fileName} committed=$committed chunks=${chunks.size}")
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.w(TAG, "embedDocument: failed for ${doc.fileName}", e)
-            dao.updateDocumentIndexState(documentId, indexed = false, chunkCount = 0, error = e.message ?: e.toString())
+            updateMutex.withLock {
+                val latest = dao.getKnowledgeBase(kb.id)?.normalizedIndexing()
+                if (latest != null && indexingKb.hasSameEmbeddingConfiguration(latest) &&
+                    dao.getDocument(documentId)?.content == doc.content) {
+                    dao.updateDocumentIndexState(documentId, indexed = false, chunkCount = 0, error = e.message ?: e.toString())
+                }
+            }
         }
     }
 

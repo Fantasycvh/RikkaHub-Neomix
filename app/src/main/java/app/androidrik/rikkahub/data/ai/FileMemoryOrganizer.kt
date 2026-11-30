@@ -26,6 +26,7 @@ class FileMemoryOrganizer(
         transcript: String,
         rejected: List<MemoryConsolidationProposal>,
         fullReview: Boolean,
+        manual: Boolean,
     ): List<MemoryConsolidationProposal> {
         val proposals = mutableListOf<MemoryConsolidationProposal>()
         val touched = mutableSetOf<String>()
@@ -38,7 +39,7 @@ class FileMemoryOrganizer(
         val tool = buildFileMemoryTool(files, storeId, profile) { proposal ->
             val paths = listOfNotNull(proposal.targetId, proposal.fileDestination)
             check(paths.none { it in touched }) { "Each path can occur in only one change per review." }
-            check(proposals.size < MAX_PROPOSALS) { "This review has reached its proposal limit." }
+            check(proposals.size < settings.memoryConsolidationBudget.effectiveFileMaxProposals) { "This review has reached its proposal limit." }
             touched.addAll(paths)
             proposals += proposal
         }
@@ -71,7 +72,7 @@ class FileMemoryOrganizer(
             })),
             assistant = profile,
             tools = listOf(tool),
-            maxSteps = if (fullReview) 32 else 16,
+            maxSteps = if (manual) settings.memoryConsolidationBudget.effectiveManualSteps else settings.memoryConsolidationBudget.effectiveAutoSteps,
             usageTag = UsageTag(UsageSource.MEMORY),
         ).collect { chunk ->
             when (chunk) {

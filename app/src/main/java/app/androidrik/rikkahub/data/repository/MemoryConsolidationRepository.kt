@@ -51,6 +51,7 @@ class MemoryConsolidationRepository(
     /** 触发方式配置（全局，Settings 注入）；决定「第 N 轮」阈值与范围门控 */
     private val config: suspend () -> MemoryTriggerConfig = { MemoryTriggerConfig() },
     private val fileProgressDAO: MemoryFileProgressDAO? = null,
+    private val minimumAutoIntervalMillis: suspend () -> Long = { MIN_AUTO_INTERVAL_MS },
 ) {
     /**
      * 该记忆库的**全库复核水位**（已复核到的 `sortKey`，含）。无行 = 0 = 从头。
@@ -330,7 +331,7 @@ class MemoryConsolidationRepository(
             if (store == null) consolidationDAO.getLastConsolidatedAt(assistantId) ?: 0L
             else requireNotNull(fileProgressDAO).latest(assistantId, store) ?: 0L
         }
-        return last <= 0L || now() - last >= MIN_AUTO_INTERVAL_MS
+        return last <= 0L || now() - last >= minimumAutoIntervalMillis().coerceAtLeast(0L)
     }
 
     /**

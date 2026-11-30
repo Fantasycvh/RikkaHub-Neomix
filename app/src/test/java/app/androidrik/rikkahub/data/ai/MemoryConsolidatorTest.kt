@@ -32,6 +32,19 @@ import kotlin.uuid.Uuid
  * [MemoryConsolidationWiringTest] 的源码扫描守卫），所以这里能拿一个假 agent 把每条判据钉死。
  */
 class MemoryConsolidatorTest {
+    @Test
+    fun `configured step budgets reach automatic and manual consolidation requests`() = runBlocking {
+        val owner = assistant()
+        val chat = conversation(owner, 2)
+        conversations[chat.id] = chat
+        val worker = consolidator(listOf(owner), configure = {
+            it.copy(memoryConsolidationBudget = MemoryConsolidationBudget(autoMaxSteps = 4, manualMaxSteps = 9))
+        })
+        worker.consolidate(owner.consolidationMemoryId(), setOf(chat.id), fullReview = false)
+        assertEquals(4, agent.requests.last().maxSteps)
+        worker.consolidate(owner.consolidationMemoryId(), setOf(chat.id), fullReview = true)
+        assertEquals(9, agent.requests.last().maxSteps)
+    }
 
     private val zone = TimeZone.currentSystemDefault()
 

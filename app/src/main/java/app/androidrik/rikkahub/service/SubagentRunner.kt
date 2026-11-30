@@ -644,6 +644,8 @@ class SubagentRunner(
             // ⇒ 必须有自己的刹车，否则撞满窗口时 provider 直接报错、整轮白跑
             val contextGuard = ContextBudgetGuard(
                 windowTokens = model.effectiveContextLength(settings),
+                minReplyTokens = settings.toolContextBudget.effectiveReplyReserve,
+                warningRatio = settings.toolContextBudget.policy.highRatio,
             )
             val autoDenyApproval = toolApproval != SubagentToolApproval.ASK
             // 用 Log.i 而非 Logging.log：策略是排查审批问题的第一现场，要能在 logcat 里直接看到

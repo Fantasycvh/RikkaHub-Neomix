@@ -394,6 +394,8 @@ class SettingsStore(
             preferences[WEB_SERVER_ACCESS_PASSWORD] = settings.webServerAccessPassword
             preferences[WEB_SERVER_LOCALHOST_ONLY] = settings.webServerLocalhostOnly
             preferences[MEMORY_INJECT_BUDGET_TOKENS] = settings.memoryInjectBudgetTokens
+            preferences[MEMORY_CONSOLIDATION_BUDGET] = JsonInstant.encodeToString(settings.memoryConsolidationBudget)
+            preferences[TOOL_CONTEXT_BUDGET] = JsonInstant.encodeToString(settings.toolContextBudget)
             preferences[LOREBOOK_INJECT_BUDGET_TOKENS] = settings.lorebookInjectBudgetTokens
             preferences[BACKUP_REMINDER_CONFIG] = JsonInstant.encodeToString(settings.backupReminderConfig)
             preferences[LOCAL_SNAPSHOT_CONFIG] = JsonInstant.encodeToString(settings.localSnapshotConfig)
@@ -574,6 +576,8 @@ class SettingsStore(
 
         // 记忆注入预算（token）：注入哪些记忆由打分校准决定，装多少由此预算决定
         val MEMORY_INJECT_BUDGET_TOKENS = intPreferencesKey("memory_inject_budget_tokens")
+        val MEMORY_CONSOLIDATION_BUDGET = stringPreferencesKey("memory_consolidation_budget")
+        val TOOL_CONTEXT_BUDGET = stringPreferencesKey("tool_context_budget")
         val PHONE_USE_SPEED = stringPreferencesKey("phone_use_speed")
 
         // 世界书注入预算（token）：0 = 不限制（默认，保持旧行为）
@@ -859,6 +863,12 @@ class SettingsStore(
                     webServerLocalhostOnly = preferences[WEB_SERVER_LOCALHOST_ONLY] ?: true,
                     memoryInjectBudgetTokens = preferences[MEMORY_INJECT_BUDGET_TOKENS]
                         ?: DEFAULT_MEMORY_BUDGET_TOKENS,
+                    memoryConsolidationBudget = preferences[MEMORY_CONSOLIDATION_BUDGET]?.let {
+                        JsonInstant.decodeFromString<app.androidrik.rikkahub.data.ai.MemoryConsolidationBudget>(it)
+                    } ?: app.androidrik.rikkahub.data.ai.MemoryConsolidationBudget(),
+                    toolContextBudget = preferences[TOOL_CONTEXT_BUDGET]?.let {
+                        JsonInstant.decodeFromString<app.androidrik.rikkahub.data.ai.ToolContextBudgetSettings>(it)
+                    } ?: app.androidrik.rikkahub.data.ai.ToolContextBudgetSettings(),
                     phoneUseSpeed = preferences[PHONE_USE_SPEED]?.let { value ->
                         PhoneUseSpeed.entries.firstOrNull { it.name == value }
                     } ?: PhoneUseSpeed.STANDARD,

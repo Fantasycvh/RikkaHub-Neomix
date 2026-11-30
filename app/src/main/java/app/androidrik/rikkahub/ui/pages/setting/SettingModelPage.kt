@@ -70,6 +70,7 @@ import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Cancel01
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
+import app.androidrik.rikkahub.ui.pages.setting.components.MemoryConsolidationBudgetSettingsCard
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.OcrBackend
 import app.androidrik.rikkahub.data.datastore.OcrDeepSeekPurpose
@@ -240,6 +241,7 @@ private fun ModelSettingsPage(
                     )
                 }
             }
+            MemoryConsolidationBudgetSettingsCard(settings, vm)
             CardGroup(title = { Text("对话后记忆归纳") }) {
                 item(
                     headlineContent = { Text("空闲两分钟后归纳") },

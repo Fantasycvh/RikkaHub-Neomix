@@ -4,4 +4,7 @@
     <string name="setting_phone_use_speed_title">Phone control speed</string>
     <string name="setting_memory_inject_budget_title">Memory injection budget</string>
     <string name="assistant_image_tool_limits_title">Image tool limits</string>
+    <string name="setting_tool_context_budget_title">Tool output and context budget</string>
+    <string name="setting_memory_consolidation_budget_title">Memory consolidation budget</string>
+    <string name="setting_kb_indexing_title">Chunking and indexing settings</string>
 </resources>

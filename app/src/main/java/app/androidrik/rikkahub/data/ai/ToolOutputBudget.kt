@@ -35,9 +35,11 @@ internal fun toolOutputBudget(
     model: Model,
     contextLengthOverride: Int? = null,
     providerContextLengthOverride: Int? = null,
+    policy: ToolContextPolicy = ToolContextPreset.BALANCED.policy,
 ): Int = toolOutputBudgetFor(
     estimateTokenCount(messages),
     model.effectiveContextLength(contextLengthOverride, providerContextLengthOverride),
+    policy,
 )
 
 /**
@@ -58,17 +60,18 @@ internal suspend fun enforceContextBudget(
     model: Model,
     contextLengthOverride: Int? = null,
     providerContextLengthOverride: Int? = null,
+    policy: ToolContextPolicy = ToolContextPreset.BALANCED.policy,
 ): List<UIMessage> {
     val window = model.effectiveContextLength(contextLengthOverride, providerContextLengthOverride).coerceAtLeast(1)
-    val softLimit = (window * CONTEXT_EMERGENCY_RATIO).toInt()
-    val hardLimit = (window * CONTEXT_HARD_RATIO).toInt()
+    val softLimit = (window * policy.offloadRatio).toInt()
+    val hardLimit = (window * policy.hardRatio).toInt()
     var current = messages
     var estimated = estimateTokenCount(current)
     if (estimated <= softLimit) return messages
 
     val outputDir = File(context.filesDir, FileFolders.TOOL_OUTPUTS).apply { mkdirs() }
     var changed = false
-    val keepFrom = (current.size - CONTEXT_GUARD_KEEP_RECENT).coerceAtLeast(0)
+    val keepFrom = (current.size - policy.keepRecent).coerceAtLeast(0)
     for (index in 0 until keepFrom) {
         val message = current[index]
         var messageChanged = false
@@ -77,7 +80,7 @@ internal suspend fun enforceContextBudget(
             if (part.toolName == DEFERRED_TOOL_SEARCH_TOOL_NAME) return@map part
             val textParts = part.output.filterIsInstance<UIMessagePart.Text>()
             val fullText = textParts.joinToString("\n") { it.text }
-            if (fullText.length <= EMERGENCY_TOOL_PREVIEW_CHARS ||
+            if (fullText.length <= policy.previewChars ||
                 fullText.contains("[Context guard: output offloaded]") ||
                 fullText.contains("[Tool output truncated:")
             ) {
@@ -105,7 +108,7 @@ internal suspend fun enforceContextBudget(
                                     "(or shell cat/grep if bound), instead of re-running the tool."
                             )
                             appendLine()
-                            append(fullText.take(EMERGENCY_TOOL_PREVIEW_CHARS))
+                            append(fullText.take(policy.previewChars))
                         }
                     )
                 ) + nonText
@@ -136,6 +139,7 @@ internal fun maybeTruncateToolOutput(
     workspaceBound: Boolean,
     hasShellAccess: Boolean,
     globalCapChars: Int = maxChars,
+    baseCapChars: Int = MAX_TOOL_OUTPUT_CHARS,
 ): List<UIMessagePart> {
     val result = ToolOutputCompressor.compressSuccess(
         context = context,
@@ -143,6 +147,7 @@ internal fun maybeTruncateToolOutput(
         output = output,
         maxChars = maxChars,
         globalCapChars = globalCapChars,
+        baseCapChars = baseCapChars,
         workspaceBound = workspaceBound,
         hasShellAccess = hasShellAccess,
     )

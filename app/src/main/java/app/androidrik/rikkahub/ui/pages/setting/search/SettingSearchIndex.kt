@@ -37,6 +37,15 @@ object SettingSearchIndex {
 
     /** 全部可搜索设置项。 */
     val entries: List<SettingSearchEntry> = listOf(
+        entry(title = R.string.setting_tool_context_budget_title, route = Screen.SettingPreferencesGeneral,
+            pageTitle = R.string.setting_page_preferences_general,
+            keywords = listOf("工具输出", "上下文预算", "限幅", "卸载", "回答预留", "context budget")),
+        entry(title = R.string.setting_memory_consolidation_budget_title, route = Screen.SettingModels,
+            pageTitle = R.string.setting_model_page_title,
+            keywords = listOf("记忆整理预算", "做梦步数", "记忆限流", "consolidation budget")),
+        entry(title = R.string.setting_kb_indexing_title, route = Screen.SettingKnowledgeBase,
+            pageTitle = R.string.setting_page_kb_title,
+            keywords = listOf("分块", "重叠", "索引", "嵌入批次", "chunk", "embedding batch")),
         entry(
             title = R.string.setting_generation_behavior_title,
             route = Screen.SettingPreferencesGeneral,

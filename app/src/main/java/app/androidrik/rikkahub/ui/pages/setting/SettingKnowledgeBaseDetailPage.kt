@@ -81,6 +81,7 @@ fun SettingKnowledgeBaseDetailPage(
     val modelsByProvider by vm.embeddingModels.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showModelPicker by remember { mutableStateOf(false) }
+    var showIndexingSettings by remember { mutableStateOf(false) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -122,6 +123,16 @@ fun SettingKnowledgeBaseDetailPage(
                 }
             }
 
+            item("indexing_settings") {
+                kb?.let { current ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = { showIndexingSettings = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.setting_kb_indexing_title))
+                        }
+                        Text("块长 ${current.chunkSize} · 重叠 ${current.chunkOverlap} · 每批 ${current.embeddingBatchSize} 块")
+                    }
+                }
+            }
             item("documents_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -171,6 +182,15 @@ fun SettingKnowledgeBaseDetailPage(
         }
     }
 
+    if (showIndexingSettings) {
+        kb?.let { current ->
+            KnowledgeBaseIndexingSheet(current, onDismiss = { showIndexingSettings = false }, onApply = { selected ->
+                vm.update { it.copy(chunkSize = selected.chunkSize, chunkOverlap = selected.chunkOverlap,
+                    importMaxChars = selected.importMaxChars, embeddingBatchSize = selected.embeddingBatchSize) }
+                showIndexingSettings = false
+            })
+        }
+    }
     if (showModelPicker) {
         EmbeddingModelPickerDialog(
             modelsByProvider = modelsByProvider,

@@ -107,6 +107,7 @@ class MemoryConsolidationRepositoryTest {
         now: Long = millis(23),
         config: MemoryTriggerConfig = MemoryTriggerConfig(),
         fileProgressDAO: MemoryFileProgressDAO? = null,
+        minimumInterval: suspend () -> Long = { MemoryConsolidationRepository.MIN_AUTO_INTERVAL_MS },
     ) = MemoryConsolidationRepository(
         consolidationDAO = dao,
         reviewCursorDAO = FakeReviewCursorDAO(),
@@ -116,6 +117,7 @@ class MemoryConsolidationRepositoryTest {
         now = { now },
         config = { config },
         fileProgressDAO = fileProgressDAO,
+        minimumAutoIntervalMillis = minimumInterval,
     )
 
     private fun assistant(
@@ -362,6 +364,18 @@ class MemoryConsolidationRepositoryTest {
             1,
             repository.findPending(assistant.id.toString(), TriggerPath.MANUAL).size,
         )
+    }
+
+    @Test fun `automatic interval is read again after the user changes the budget`() = runBlocking {
+        val owner = assistant(since = millis(0))
+        val chat = conversation(owner, 9)
+        remember(owner, chat, lastActivityAt = millis(9))
+        dao.progress[chat.id.toString()] = MemoryConsolidationEntity(chat.id.toString(), millis(8))
+        var interval = 6 * 3600000L
+        val repository = repository(listOf(owner), now = millis(9), minimumInterval = { interval })
+        assertNull(repository.pendingOf(chat))
+        interval = 0
+        assertTrue(repository.pendingOf(chat) != null)
     }
 
     @Test

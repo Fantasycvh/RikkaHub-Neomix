@@ -15,6 +15,8 @@ object TextChunker {
         chunkSize: Int = DEFAULT_CHUNK_SIZE,
         overlap: Int = DEFAULT_OVERLAP,
     ): List<String> {
+        require(chunkSize > 0) { "chunkSize must be positive" }
+        require(overlap in 0 until chunkSize) { "overlap must be smaller than chunkSize" }
         if (text.isBlank()) return emptyList()
 
         val paragraphs = text.split(Regex("\\n{2,}"))
@@ -34,10 +36,11 @@ object TextChunker {
                     currentChunk.clear()
                 }
                 chunks.addAll(splitLargeParagraph(paragraph, chunkSize, overlap))
-            } else if (currentChunk.length + paragraph.length + 1 > chunkSize) {
+            } else if (currentChunk.length + paragraph.length + (if (currentChunk.isNotEmpty()) 2 else 0) > chunkSize) {
                 // 当前块加上新段落会超限：先落盘当前块，再带重叠起新块
                 chunks.add(currentChunk.toString().trim())
-                val overlapText = getOverlapText(currentChunk.toString(), overlap)
+                val overlapText = getOverlapText(currentChunk.toString(),
+                    minOf(overlap, (chunkSize - paragraph.length - 1).coerceAtLeast(0)))
                 currentChunk.clear()
                 if (overlapText.isNotBlank()) {
                     currentChunk.append(overlapText).append("\n")

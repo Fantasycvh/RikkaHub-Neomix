@@ -84,11 +84,11 @@ private const val MIN_LIBRARY_TOKENS = 4_000
  * 这一页不是请求的全部：同一发里还有新轮次（[DEFAULT_TRANSCRIPT_TOKENS]）与校准表。
  * 60% 是**整个输入**的份额，所以先扣掉它们再给库，否则「60%」会被库独吞而超出窗口。
  */
-internal fun manualLibraryBudget(contextLength: Int): Int {
-    val input = (contextLength.coerceAtMost(MAX_MANUAL_LIBRARY_TOKENS) * MANUAL_LIBRARY_INPUT_RATIO).toInt()
-    return (input - DEFAULT_TRANSCRIPT_TOKENS - CALIBRATION_RESERVE_TOKENS)
+internal fun manualLibraryBudget(contextLength: Int, budget: MemoryConsolidationBudget = MemoryConsolidationBudget()): Int {
+    val input = (contextLength.coerceAtMost(budget.effectiveManualMaxWindow) * (budget.effectiveManualInputPercent / 100f)).toInt()
+    return (input - budget.effectiveTranscriptTokens - CALIBRATION_RESERVE_TOKENS)
         .coerceAtLeast(MIN_LIBRARY_TOKENS)
-        .coerceAtMost(MAX_MANUAL_LIBRARY_TOKENS)
+        .coerceAtMost(budget.effectiveManualMaxWindow)
 }
 
 /**

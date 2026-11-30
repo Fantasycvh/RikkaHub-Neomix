@@ -139,7 +139,9 @@ class MemoryConsolidator(
             .filter { it.assistantId in participantIds && !it.memoryDisabled }
         if (conversations.isEmpty() && !fullReview) return null
         val baselines = conversations.associate { it.id to repository.baselineOf(it, manual = manual) }
-        val transcript = buildConsolidationTranscript(conversations, baselines, storeId = memoryId, selectedOnly = extraction != null)
+        val transcript = buildConsolidationTranscript(conversations, baselines,
+            budgetTokens = settings.memoryConsolidationBudget.effectiveTranscriptTokens,
+            storeId = memoryId, selectedOnly = extraction != null)
 
         if (transcript.text.isBlank() && !fullReview) {
             // 有轮次但没有可整理的**正文**（例如整轮只有思考/工具结果）：把水位推过去。
@@ -177,9 +179,9 @@ class MemoryConsolidator(
         // 手动复核的页预算**按模型窗口放开**（用户 2026-10-16 定：上限 512K、输入占 60%），
         // 于是「全量」通常一轮走完；自动路径仍是 4K（它的本职是处理新轮次）。
         val libraryBudget = if (manual) {
-            manualLibraryBudget(model.effectiveContextLength(settings))
+            manualLibraryBudget(model.effectiveContextLength(settings), settings.memoryConsolidationBudget)
         } else {
-            DEFAULT_LIBRARY_TOKENS
+            settings.memoryConsolidationBudget.effectiveLibraryTokens
         }
         val page = pageOfLibrary(
             memories = library,
@@ -215,7 +217,7 @@ class MemoryConsolidator(
                 // 确实要看，走 `memory_tool action=search` / `read`（那两条路本来就在）。
                 calibrationTable = buildMemoryCalibrationTable(page.records),
                 transcript = transcript.text,
-                maxSteps = if (manual) MAX_MANUAL_STEPS else MAX_AUTO_STEPS,
+                maxSteps = if (manual) settings.memoryConsolidationBudget.effectiveManualSteps else settings.memoryConsolidationBudget.effectiveAutoSteps,
                 extractionConversation = extraction,
                 evidenceIds = extraction?.currentMessages?.filter { message ->
                     val timestamp = message.createdAt.toInstant(kotlinx.datetime.TimeZone.currentSystemDefault()).toEpochMilliseconds()
@@ -298,7 +300,9 @@ class MemoryConsolidator(
         val baselines = conversations.associate {
             it.id to repository.baselineOf(it, active.getValue(it.assistantId), ignoreSince = manual)
         }
-        val transcript = buildConsolidationTranscript(conversations, baselines, storeId = memoryId, selectedOnly = extraction != null)
+        val transcript = buildConsolidationTranscript(conversations, baselines,
+            budgetTokens = settings.memoryConsolidationBudget.effectiveTranscriptTokens,
+            storeId = memoryId, selectedOnly = extraction != null)
         if (!fullReview && transcript.text.isBlank()) {
             transactions.run {
                 transcript.consumed.forEach { repository.markConsolidated(it.conversationId, it.watermark, memoryId) }
@@ -319,11 +323,11 @@ class MemoryConsolidator(
         val cursor = if (fullReview) repository.fileReviewPath(memoryId) else null
         val nextIndex = cursor?.let { path -> catalog.indexOfFirst { it.path > path } } ?: 0
         val start = nextIndex.coerceAtLeast(0)
-        val page = catalog.drop(start).take(12)
+        val page = catalog.drop(start).take(settings.memoryConsolidationBudget.effectiveFilePageSize)
         val reviewed = start + page.size
         val lastPage = reviewed == catalog.size
         val changes = requireNotNull(fileOrganizer).propose(
-            settings, model, storeId, page, transcript.text, proposals.recentlyRejected(memoryId), fullReview,
+            settings, model, storeId, page, transcript.text, proposals.recentlyRejected(memoryId), fullReview, manual,
         )
         val approvalRequired = participants.any { it.memoryModifyApproval || it.memoryCreateApproval }
         val needsReview = approvalRequired || this@MemoryConsolidator.settings().assistants

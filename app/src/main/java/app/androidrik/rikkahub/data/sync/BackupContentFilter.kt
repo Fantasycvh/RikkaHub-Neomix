@@ -100,6 +100,7 @@ internal object BackupContentFilter {
     /** v4 起从 ABOUT 兜底拆出的细分类别键集（行为/服务域）。 */
     private val TOOLS_KEYS = setOf(
         "toolSchemaCompactLevel",
+        "toolContextBudget",
         "nativeDeferredToolLoading",
         "deferredToolScopes",
         "workspaceTurnBudgetChars",
@@ -120,6 +121,7 @@ internal object BackupContentFilter {
 
     private val MEMORY_KEYS = setOf(
         "memoryTriggerConfig",
+        "memoryConsolidationBudget",
         "memoryInjectBudgetTokens",
         "lorebookInjectBudgetTokens",
         "memoryConsolidationPrompt",

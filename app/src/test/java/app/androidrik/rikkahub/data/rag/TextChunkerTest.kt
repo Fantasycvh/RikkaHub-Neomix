@@ -6,6 +6,27 @@ import org.junit.Test
 
 class TextChunkerTest {
     @Test
+    fun `invalid overlap is rejected instead of causing a non-advancing loop`() {
+        for ((size, overlap) in listOf(0 to 0, 10 to 10, 10 to -1, 10 to 11)) {
+            val error = runCatching { TextChunker.chunk("some input", size, overlap) }.exceptionOrNull()
+            assertTrue(error is IllegalArgumentException)
+        }
+    }
+
+    @Test
+    fun `custom chunk length and overlap apply to the actual emitted windows`() {
+        val chunks = TextChunker.chunk((1..1000).joinToString("") { "x" }, 128, 32)
+        assertTrue(chunks.all { it.length <= 128 })
+        assertEquals(11, chunks.size)
+        assertEquals(chunks.first().takeLast(32), chunks[1].take(32))
+    }
+
+    @Test fun `paragraph packing never overflows when overlap and next paragraph compete for space`() {
+        val chunks = TextChunker.chunk("a".repeat(400) + "\n\n" + "b".repeat(500), 512, 128)
+        assertTrue(chunks.all { it.length <= 512 })
+        assertTrue(chunks.last().endsWith("b".repeat(500)))
+    }
+    @Test
     fun `blank text produces no chunks`() {
         assertTrue(TextChunker.chunk("").isEmpty())
         assertTrue(TextChunker.chunk("   \n\n  ").isEmpty())

@@ -4,4 +4,7 @@
     <string name="setting_phone_use_speed_title">手机操控速度</string>
     <string name="setting_memory_inject_budget_title">记忆注入预算</string>
     <string name="assistant_image_tool_limits_title">本助手的生图额度</string>
+    <string name="setting_tool_context_budget_title">工具输出与上下文预算</string>
+    <string name="setting_memory_consolidation_budget_title">记忆整理预算</string>
+    <string name="setting_kb_indexing_title">分块与索引设置</string>
 </resources>

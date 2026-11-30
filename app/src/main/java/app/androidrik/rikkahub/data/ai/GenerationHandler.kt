@@ -1319,6 +1319,8 @@ class GenerationHandler(
                 windowTokens = targetModel.effectiveContextLength(settings),
                 initialUsedTokens = toolBudgetUsedTokens(),
                 batchSize = executableToolCount.coerceAtLeast(1),
+                policy = settings.toolContextBudget.policy,
+                reserveTokens = settings.toolContextBudget.effectiveReplyReserve,
             )
 
             suspend fun emitLaneSnapshots() {
@@ -1466,6 +1468,7 @@ class GenerationHandler(
                             workspaceBound = prepared.workspaceBound,
                             hasShellAccess = prepared.hasShellAccess,
                             globalCapChars = prepared.globalCapChars,
+                            baseCapChars = settings.toolContextBudget.policy.baseChars,
                         )
                     )
                     // A2 + A4：按最终到达模型的完整线载荷结清预留，盈余自动回池
@@ -1978,6 +1981,7 @@ class GenerationHandler(
             model = model,
             contextLengthOverride = settings.contextLengthOverride,
             providerContextLengthOverride = provider.contextLengthOverride,
+            policy = settings.toolContextBudget.policy,
         )
         if (assistant.enableMemory && !memoryDisabled) {
             val plan = assembly.memoryPlan

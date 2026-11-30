@@ -18,7 +18,10 @@ internal class ToolOutputBatchBudget(
     private val windowTokens: Int,
     initialUsedTokens: Int,
     batchSize: Int,
+    private val policy: ToolContextPolicy = ToolContextPreset.BALANCED.policy,
+    reserveTokens: Int = 0,
 ) {
+    private val inputCapacity = effectiveInputCapacity(windowTokens, reserveTokens)
     private val lock = Any()
     private val safeBatchSize = batchSize.coerceAtLeast(1)
     private var settledTokens = initialUsedTokens.coerceAtLeast(0)
@@ -44,12 +47,12 @@ internal class ToolOutputBatchBudget(
         activeReservations[toolCallId]?.let { return it }
 
         val effectiveUsed = maxOf(settledTokens, currentUsedTokens.coerceAtLeast(0))
-        val globalCapChars = toolOutputBudgetFor(effectiveUsed + reservedPendingTokens, windowTokens)
+        val globalCapChars = toolOutputBudgetFor(effectiveUsed + reservedPendingTokens, windowTokens, policy)
         val remainingSlots = (safeBatchSize - totalReservedSlots).coerceAtLeast(1)
 
         // 剩余窗口按未预留槽位均分；大窗口单工具时份额远大于 globalCapChars ⇒ 自然取 globalCapChars；
         // 小窗口或多并发批次时份额低于 globalCapChars ⇒ 两级限幅生效，防并发合力超窗。
-        val remainingWindowTokens = (windowTokens - effectiveUsed - reservedPendingTokens).coerceAtLeast(0)
+        val remainingWindowTokens = (inputCapacity - effectiveUsed - reservedPendingTokens).coerceAtLeast(0)
         val perCallShareTokens = remainingWindowTokens / remainingSlots
         val perCallShareChars = (perCallShareTokens.toLong() * 4L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val effectiveBudgetChars = if (remainingWindowTokens <= 0) {
