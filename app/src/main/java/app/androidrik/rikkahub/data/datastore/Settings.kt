@@ -286,12 +286,12 @@ data class Settings(
     val autoCompressEnabled: Boolean = false,
     /** LoopGuard 灵敏度档位（strict/standard/loose），见 [app.androidrik.rikkahub.data.ai.guardThresholds] */
     val loopGuardSensitivity: String = "STANDARD",
-    /**
-     * LoopGuard「成功重复阈值」**自定义覆盖**（2026-10-31 用户决议，推翻早前「只做档位不做
-     * 自由数字」的取舍）：0 = 跟随档位默认；>0 = 覆盖成功阈值（窗口/失败阈值仍随档位）。
-     * 上限 20：护栏名存实亡的下限由调用侧 coerce 保证（不设下限 1——那等于关掉护栏）。
-     */
+    /** 关闭时不因工具重复而停止；主会话和子代理在下一次工具调用前读取。 */
+    val loopGuardEnabled: Boolean = true,
+    /** 成功重复阈值：0 跟随档位，1..1000 自定义；统计窗口随阈值扩大。 */
     val loopGuardRepeatLimit: Int = 0,
+    /** 失败重试次数：0 跟随档位，1..1000 自定义；用尽后下一次相同请求停止。 */
+    val loopGuardFailureRepeatLimit: Int = 0,
     /**
      * 规则提醒（探索/落地守卫）：连续多次只读/搜索类工具调用且零落地产出时，在**对话尾部**
      * 注入一条自查提醒（默认开）。见 `docs/design/design-rule-engine.md`。

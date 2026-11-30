@@ -536,7 +536,8 @@ object SettingSearchIndex {
             description = R.string.setting_page_guardrails_loop_guard_desc,
             route = Screen.SettingPreferencesGeneral,
             pageTitle = R.string.setting_page_preferences_general,
-            section = R.string.setting_page_guardrails_title
+            section = R.string.setting_page_guardrails_title,
+            keywords = listOf("LoopGuard", "loop guard", "重复工具", "重复调用", "关闭护栏", "失败重试", "重复上限"),
         ),
         entry(
             title = R.string.setting_page_guardrails_rule_reminder,

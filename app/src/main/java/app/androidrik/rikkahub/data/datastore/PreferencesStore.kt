@@ -412,7 +412,9 @@ class SettingsStore(
             preferences[AUTO_COMPRESS_ENABLED] = settings.autoCompressEnabled
             preferences[CONTEXT_IMAGE_LIMIT] = settings.contextImageLimit
             preferences[LOOP_GUARD_SENSITIVITY] = settings.loopGuardSensitivity
-            preferences[LOOP_GUARD_REPEAT_LIMIT] = settings.loopGuardRepeatLimit.coerceIn(0, 20)
+            preferences[LOOP_GUARD_ENABLED] = settings.loopGuardEnabled
+            preferences[LOOP_GUARD_REPEAT_LIMIT] = settings.loopGuardRepeatLimit.coerceIn(0, 1000)
+            preferences[LOOP_GUARD_FAILURE_REPEAT_LIMIT] = settings.loopGuardFailureRepeatLimit.coerceIn(0, 1000)
             preferences[RULE_REMINDER_ENABLED] = settings.ruleReminderEnabled
             preferences[RULE_REMINDER_SENSITIVITY] = settings.ruleReminderSensitivity
             preferences[WORKSPACE_TURN_BUDGET_CHARS] = settings.workspaceTurnBudgetChars
@@ -610,7 +612,9 @@ class SettingsStore(
         val AUTO_COMPRESS_ENABLED = booleanPreferencesKey("auto_compress_enabled")
         // peer ⑤ Tier 1 可配置化：护栏与预算（写死常量的可配置化）
         val LOOP_GUARD_SENSITIVITY = stringPreferencesKey("loop_guard_sensitivity")
+        val LOOP_GUARD_ENABLED = booleanPreferencesKey("loop_guard_enabled")
         val LOOP_GUARD_REPEAT_LIMIT = intPreferencesKey("loop_guard_repeat_limit")
+        val LOOP_GUARD_FAILURE_REPEAT_LIMIT = intPreferencesKey("loop_guard_failure_repeat_limit")
         // 规则提醒（探索/落地守卫）：默认开 + 三档，与 LoopGuard 同款形态
         val RULE_REMINDER_ENABLED = booleanPreferencesKey("rule_reminder_enabled")
         val RULE_REMINDER_SENSITIVITY = stringPreferencesKey("rule_reminder_sensitivity")
@@ -892,7 +896,9 @@ class SettingsStore(
                         .coerceIn(0, 500),
                     loopGuardSensitivity = preferences[LOOP_GUARD_SENSITIVITY]
                         ?: app.androidrik.rikkahub.data.ai.LoopGuardSensitivity.STANDARD.name,
-                    loopGuardRepeatLimit = (preferences[LOOP_GUARD_REPEAT_LIMIT] ?: 0).coerceIn(0, 20),
+                    loopGuardEnabled = preferences[LOOP_GUARD_ENABLED] ?: true,
+                    loopGuardRepeatLimit = (preferences[LOOP_GUARD_REPEAT_LIMIT] ?: 0).coerceIn(0, 1000),
+                    loopGuardFailureRepeatLimit = (preferences[LOOP_GUARD_FAILURE_REPEAT_LIMIT] ?: 0).coerceIn(0, 1000),
                     ruleReminderEnabled = preferences[RULE_REMINDER_ENABLED] ?: true,
                     ruleReminderSensitivity = preferences[RULE_REMINDER_SENSITIVITY]
                         ?: app.androidrik.rikkahub.data.ai.RuleReminderSensitivity.STANDARD.name,

@@ -48,6 +48,8 @@ import app.androidrik.rikkahub.data.ai.RuleReminderSensitivity
 import app.androidrik.rikkahub.data.ai.parseRuleReminderSensitivity
 import app.androidrik.rikkahub.phoneuse.PhoneUseManager
 import app.androidrik.rikkahub.ui.components.ui.OutlinedNumberInput
+import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
+import app.androidrik.rikkahub.data.ai.ToolCallLoopGuard
 import androidx.compose.foundation.layout.width
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
@@ -737,11 +739,10 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
 /**
  * 护栏与预算设置分组（peer ⑤ Tier 1 可配置化）：把此前写死的护栏/预算常量暴露为设置项。
  *
- * - LoopGuard 三档制（刻意不做自由数字：调松 = 防失控失效，档位收窄可表达空间）
+ * - LoopGuard 开关、灵敏度及成功/失败重复阈值
  * - workspace 单轮预算（字符/步数）、子代理并行上限、后台任务时长上限：全局数值
  *
- * 修改即时写入 Settings；护栏对象在**会话创建时**读值（进行中的会话保持旧档，新会话生效），
- * 后台任务时长在 WorkspaceManager 单例创建时读值（应用启动后首次使用工作区即生效）。
+ * LoopGuard 在每次工具调用前读取最新设置；其余护栏仍在会话/管理器创建时读取。
  */
 @Composable
 private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
@@ -753,6 +754,16 @@ private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
         title = { Text(stringResource(R.string.setting_page_guardrails_title)) },
     ) {
         item(
+            headlineContent = { Text("工具重复检测（LoopGuard）") },
+            supportingContent = { Text("关闭后不因相同工具、相同参数重复而停止。聊天和子代理在下一次工具调用前生效，无需重启；修改配置后重新计数。") },
+            trailingContent = {
+                Switch(
+                    checked = settings.loopGuardEnabled,
+                    onCheckedChange = { enabled -> vm.updateSettings { it.copy(loopGuardEnabled = enabled) } },
+                )
+            },
+        )
+        item(
             headlineContent = { Text(stringResource(R.string.setting_page_guardrails_loop_guard)) },
             supportingContent = { Text(stringResource(R.string.setting_page_guardrails_loop_guard_desc)) },
             trailingContent = {
@@ -763,8 +774,9 @@ private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
                     LoopGuardSensitivity.entries.forEach { level ->
                         FilterChip(
                             selected = sensitivity == level,
+                            enabled = settings.loopGuardEnabled,
                             onClick = {
-                                vm.updateSettings(settings.copy(loopGuardSensitivity = level.name))
+                                vm.updateSettings { it.copy(loopGuardSensitivity = level.name) }
                             },
                             label = {
                                 Text(
@@ -781,20 +793,28 @@ private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
                 }
             },
         )
-        item(
-            headlineContent = { Text(stringResource(R.string.setting_page_guardrails_loop_guard_limit)) },
-            supportingContent = { Text(stringResource(R.string.setting_page_guardrails_loop_guard_limit_desc)) },
-            trailingContent = {
-                OutlinedNumberInput(
-                    value = settings.loopGuardRepeatLimit,
-                    onValueChange = {
-                        vm.updateSettings(settings.copy(loopGuardRepeatLimit = it.coerceIn(0, 20)))
-                    },
-                    label = stringResource(R.string.setting_page_guardrails_loop_guard_limit_unit),
-                    modifier = Modifier.width(96.dp),
-                )
-            },
-        )
+        if (settings.loopGuardEnabled) {
+            formItem {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PersistedIntSetting(
+                        label = "成功路径重复阈值",
+                        value = settings.loopGuardRepeatLimit,
+                        range = 0..ToolCallLoopGuard.MAX_REPEAT_LIMIT,
+                        resetKey = settings.init,
+                        onCommit = { value -> vm.updateSettings { it.copy(loopGuardRepeatLimit = value) } },
+                        description = "0 跟随档位（严格 2 / 标准 3 / 宽松 6）。包含本次请求，达到阈值时在执行前停止；1 会拦住首次调用。",
+                    )
+                    PersistedIntSetting(
+                        label = "同一调用允许的失败次数",
+                        value = settings.loopGuardFailureRepeatLimit,
+                        range = 0..ToolCallLoopGuard.MAX_REPEAT_LIMIT,
+                        resetKey = settings.init,
+                        onCommit = { value -> vm.updateSettings { it.copy(loopGuardFailureRepeatLimit = value) } },
+                        description = "0 跟随档位（严格 3 / 标准 4 / 宽松 8）。达到失败次数后，下一次相同请求停止。统计窗口随自定义阈值扩大。",
+                    )
+                }
+            }
+        }
         item(
             headlineContent = { Text(stringResource(R.string.setting_page_guardrails_rule_reminder)) },
             supportingContent = { Text(stringResource(R.string.setting_page_guardrails_rule_reminder_desc)) },

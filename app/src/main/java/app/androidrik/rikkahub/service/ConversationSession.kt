@@ -54,7 +54,7 @@ class ConversationSession(
     /**
      * LoopGuard「成功重复阈值」自定义覆盖（0 = 跟随档位）。用户决议 2026-10-31：
      * 档位粒度满足不了「同参数调用其实是有意重复」的使用形态，允许把成功阈值单独调高；
-     * 窗口与失败阈值仍随档位（失控止损的底线不动）。
+     * 使用自定义阈值时同步扩大窗口。
      */
     loopGuardRepeatLimit: Int = 0,
     /** 规则提醒（探索/落地守卫）开关与档位（设置 → 通用 → 护栏与预算），默认开 */
@@ -65,6 +65,8 @@ class ConversationSession(
     turnBudgetSteps: Int = DEFAULT_WORKSPACE_TURN_MAX_STEPS,
     /** Phone Use 单轮步数上限 */
     phoneUseTurnMaxSteps: Int = DEFAULT_PHONE_USE_TURN_MAX_STEPS,
+    /** 正式聊天提供实时配置；测试等调用方可继续使用上方固定参数。 */
+    loopGuardConfigurationProvider: (() -> ToolCallLoopGuard.Configuration)? = null,
 ) {
     // 待发消息队列（生成期间入队，当前轮次结束后自动派发）
     val messageQueue = MessageQueue()
@@ -117,10 +119,11 @@ class ConversationSession(
      */
     val toolLoopGuard = loopGuardSensitivity.guardThresholds().let { (window, success, failure) ->
         ToolCallLoopGuard(
-            windowSize = window,
+            windowSize = maxOf(window, loopGuardRepeatLimit.coerceIn(0, ToolCallLoopGuard.MAX_REPEAT_LIMIT)),
             // 自定义覆盖只动成功阈值：用户感知的「重复 N 次才停」就是它
-            successThreshold = if (loopGuardRepeatLimit > 0) loopGuardRepeatLimit else success,
+            successThreshold = if (loopGuardRepeatLimit > 0) loopGuardRepeatLimit.coerceAtMost(ToolCallLoopGuard.MAX_REPEAT_LIMIT) else success,
             failureThreshold = failure,
+            configurationProvider = loopGuardConfigurationProvider,
         )
     }
 

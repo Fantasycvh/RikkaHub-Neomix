@@ -1,16 +1,8 @@
 package app.androidrik.rikkahub.data.ai
 
 /**
- * LoopGuard 灵敏度三档（peer ⑤ 可配置化）：映射到 [ToolCallLoopGuard] 的三参。
- *
- * **刻意只做档位、不做自由数字**：调松 = 防失控护栏失效，自由输入会让「防失控」
- * 名存实亡；三档把可表达空间收窄在安全范围内（宽松档也只是「多容忍几轮重试」，
- * 窗口与优雅停止语义不变）。
- *
- * **2026-10-31 修订**：真机使用中「同参数调用其实是有意重复」的形态（如反复读同一文件
- * 交叉核对）撞了成功阈值，用户决议加**单项覆盖**——`Settings.loopGuardRepeatLimit` > 0 时
- * 覆盖成功阈值（窗口/失败阈值仍随档位，止损底线不动）。这是对上面「不做自由数字」的
- * 有意收窄式让步：只放开一个旋钮，且上限 20。
+ * LoopGuard 灵敏度三档：提供默认阈值；用户可关闭护栏，或分别覆盖成功与失败阈值。
+ * 自定义阈值变大时同步扩大统计窗口，确保阈值仍可触达。
  */
 enum class LoopGuardSensitivity {
     /** 严格：成功 2 / 失败 3——最快止损，适合省 token 优先 */
@@ -97,10 +89,32 @@ fun parseLoopGuardSensitivity(name: String?): LoopGuardSensitivity =
  * （或重新生成）时重置，跨审批续跑保持累积。
  */
 class ToolCallLoopGuard(
-    private val windowSize: Int = DEFAULT_WINDOW_SIZE,
-    private val successThreshold: Int = DEFAULT_SUCCESS_THRESHOLD,
-    private val failureThreshold: Int = DEFAULT_FAILURE_THRESHOLD,
+    windowSize: Int = DEFAULT_WINDOW_SIZE,
+    successThreshold: Int = DEFAULT_SUCCESS_THRESHOLD,
+    failureThreshold: Int = DEFAULT_FAILURE_THRESHOLD,
+    private val configurationProvider: (() -> Configuration)? = null,
 ) {
+    data class Configuration(
+        val enabled: Boolean = true,
+        val windowSize: Int = DEFAULT_WINDOW_SIZE,
+        val successThreshold: Int = DEFAULT_SUCCESS_THRESHOLD,
+        val failureThreshold: Int = DEFAULT_FAILURE_THRESHOLD,
+    )
+
+    private var configuration = Configuration(
+        windowSize = windowSize,
+        successThreshold = successThreshold,
+        failureThreshold = failureThreshold,
+    )
+
+    /** 配置改变时丢弃旧计数；未改变时保留跨步骤、跨审批续跑的历史。 */
+    private fun refreshConfiguration() {
+        val next = configurationProvider?.invoke() ?: return
+        if (next != configuration) {
+            reset()
+            configuration = next
+        }
+    }
 
     /** 窗口中的一次调用：签名 + 是否已失败。失败是**标记**而非移除（见类注释的偏离说明）。 */
     private class Attempt(val signature: String) {
@@ -119,6 +133,9 @@ class ToolCallLoopGuard(
      * @param signature [toolCallSignature] 的产物
      */
     fun record(toolName: String, signature: String): Verdict {
+        refreshConfiguration()
+        if (!configuration.enabled) return Verdict.Continue
+        val (_, windowSize, successThreshold, failureThreshold) = configuration
         // 轮询类工具不参与计数：进了窗口反而会挤掉真正的循环证据
         if (toolName in POLLING_EXEMPT_TOOLS) return Verdict.Continue
 
@@ -202,6 +219,9 @@ class ToolCallLoopGuard(
          * 但第 4 次仍以相同方式失败，基本可断定卡在一个必然失败的调用上。
          */
         const val DEFAULT_FAILURE_THRESHOLD = 4
+
+        /** 自定义覆盖的持久化与输入上限；0 表示使用档位默认值。 */
+        const val MAX_REPEAT_LIMIT = 1000
 
         /**
          * 轮询类工具（同参数重复调用是正常轮询，不参与计数）。

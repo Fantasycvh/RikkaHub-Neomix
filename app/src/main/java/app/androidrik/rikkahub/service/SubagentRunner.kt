@@ -29,6 +29,7 @@ import app.androidrik.rikkahub.data.ai.ThinkingDegenerationGuard
 import app.androidrik.rikkahub.data.ai.UsageSource
 import app.androidrik.rikkahub.data.ai.UsageTag
 import app.androidrik.rikkahub.data.ai.ToolCallLoopGuard
+import app.androidrik.rikkahub.data.ai.loopGuardConfiguration
 import app.androidrik.rikkahub.data.ai.USER_DENIED_REASON
 import app.androidrik.rikkahub.data.ai.applyApprovalDecisions
 import app.androidrik.rikkahub.data.ai.approvalRequestSummary
@@ -635,7 +636,9 @@ class SubagentRunner(
             // 护栏实例**建在 run 上、跨"审批续跑"累积**：ASK 策略下每次批准都是一次新的
             // generateText 调用（与聊天路径的审批续跑同形），建在调用内会每次重置——
             // LoopGuard 真机踩过这个坑（见 ToolCallLoopGuard 类注释），这里预先避开。
-            val loopGuard = ToolCallLoopGuard()
+            val loopGuard = ToolCallLoopGuard(
+                configurationProvider = { settingsStore.settingsFlow.value.loopGuardConfiguration() },
+            )
             val workspaceBudget = WorkspaceTurnBudget()
             val denialGuard = DenialGuard()
             // 思考退化护栏（家族第四员）：与上面三个同款，**建在 run 上**跨审批续跑累积

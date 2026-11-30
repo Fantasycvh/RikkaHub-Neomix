@@ -91,6 +91,7 @@ import app.androidrik.rikkahub.data.ai.MidTurnCompressionOutcome
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionRequest
 import app.androidrik.rikkahub.data.ai.withProviderErrorHint
 import app.androidrik.rikkahub.data.ai.parseLoopGuardSensitivity
+import app.androidrik.rikkahub.data.ai.loopGuardConfiguration
 import app.androidrik.rikkahub.data.ai.parseRuleReminderSensitivity
 import app.androidrik.rikkahub.data.ai.PromptInspection
 import app.androidrik.rikkahub.data.ai.refineTokens
@@ -456,6 +457,7 @@ class ChatService(
                 scope = appScope,
                 loopGuardSensitivity = parseLoopGuardSensitivity(settings.loopGuardSensitivity),
                 loopGuardRepeatLimit = settings.loopGuardRepeatLimit,
+                loopGuardConfigurationProvider = { settingsStore.settingsFlow.value.loopGuardConfiguration() },
                 ruleReminderEnabled = settings.ruleReminderEnabled,
                 ruleReminderSensitivity = parseRuleReminderSensitivity(settings.ruleReminderSensitivity),
                 turnBudgetChars = settings.workspaceTurnBudgetChars,
