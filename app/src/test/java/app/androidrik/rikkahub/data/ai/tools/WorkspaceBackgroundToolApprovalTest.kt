@@ -68,6 +68,9 @@ class WorkspaceBackgroundToolApprovalTest {
         // 防止改名后留下「永远不会被查询」的孤儿默认值（默认值失效是静默故障）
         val declared = setOf(
             "workspace_read_file",
+            // glob/grep 为 MineChat 二轮批次 5b 新增（默认免审批，只读）
+            "workspace_glob",
+            "workspace_grep",
             "workspace_write_file",
             "workspace_edit_file",
             "workspace_present_file",

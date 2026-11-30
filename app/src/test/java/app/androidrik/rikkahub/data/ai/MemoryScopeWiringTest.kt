@@ -16,7 +16,9 @@ class MemoryScopeWiringTest {
             .substringBefore("object SearchToolUI")
         assertTrue(context.contains("val memoryStoreId: String? = null"))
         assertTrue(chat.contains("memoryStoreId = assistant?.memoryId()"))
-        assertTrue(step.contains("remember(tool, loading, workspaceId, memoryStoreId)"))
+        // remember 键列表 2026-11-28 perf 提交（7d1da9f3c7）扩过（parsedArgs/outputJson 异步解析），
+        // 守卫只关心 trusted scope 仍在键里——键集再变时这里同步
+        assertTrue(step.contains("remember(tool, parsedArgs, outputJson, loading, workspaceId, memoryStoreId)"))
         assertTrue(step.contains("tool.memoryContext?.takeIf { it.startsWith(\"entries:\") }"))
         assertTrue(step.contains("?.takeIf { it == memoryStoreId }"))
         assertTrue(renderer.contains("key(memoryStoreId, memoryId, expectedRevision)"))
