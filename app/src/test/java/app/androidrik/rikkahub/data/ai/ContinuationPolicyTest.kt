@@ -12,6 +12,22 @@ import org.junit.Test
 class ContinuationPolicyTest {
 
     @Test
+    fun `incomplete stream can be disabled without falling through to length continuation`() {
+        assertNull(autoContinueHintFor(true, "length", true, 0, autoContinueOnIncomplete = false))
+        assertEquals(CONTINUE_TRUNCATED_HINT,
+            autoContinueHintFor(false, "length", true, 0, autoContinueOnIncomplete = false))
+    }
+
+    @Test
+    fun `configured continuation budget applies to both reasons including zero`() {
+        assertNull(autoContinueHintFor(true, null, false, 0, maxAutoContinuations = 0))
+        assertNull(autoContinueHintFor(false, "length", true, 1, maxAutoContinuations = 1))
+        assertEquals(CONTINUE_INCOMPLETE_HINT,
+            autoContinueHintFor(true, null, false, 4, maxAutoContinuations = 5))
+        assertNull(autoContinueHintFor(true, null, false, 5, maxAutoContinuations = 5))
+    }
+
+    @Test
     fun `bare EOF always auto-continues`() {
         // 网关断流非模型本意：不看设置，直接续写
         assertEquals(

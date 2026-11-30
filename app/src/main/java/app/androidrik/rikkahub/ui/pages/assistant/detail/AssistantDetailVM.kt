@@ -277,6 +277,9 @@ class AssistantDetailVM(
      */
     fun updateName(name: String) = updateAssistantField { it.copy(name = name) }
 
+    fun updateImageToolSettings(transform: (app.androidrik.rikkahub.data.model.ImageToolSettings) -> app.androidrik.rikkahub.data.model.ImageToolSettings) =
+        updateAssistantField { it.copy(imageToolSettings = transform(it.imageToolSettings)) }
+
     /** 最大 token 数：空串 = 不限制（null）；非法中间态由 UI 侧拦住、不落库。 */
     fun updateMaxTokens(maxTokens: Int?) = updateAssistantField { it.copy(maxTokens = maxTokens) }
 

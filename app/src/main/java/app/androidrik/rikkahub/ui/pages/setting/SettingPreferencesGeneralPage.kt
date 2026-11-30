@@ -59,6 +59,9 @@ import app.androidrik.rikkahub.data.datastore.ChatListScrollMode
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.LiquidGlassReadabilityMode
 import app.androidrik.rikkahub.data.datastore.TopBarChromeStyle
+import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
+import androidx.compose.foundation.layout.FlowRow
+import app.androidrik.rikkahub.ui.pages.setting.components.GenerationBehaviorSettings
 import app.androidrik.rikkahub.service.KeepAliveService
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
@@ -536,9 +539,9 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                     },
                 )
 
-                fun updateRetrySetting(setting: RetrySetting) {
-                    retrySetting = setting
-                    vm.updateSettings(settings.copy(retrySetting = setting))
+                fun updateRetrySetting(transform: (RetrySetting) -> RetrySetting) {
+                    retrySetting = transform(retrySetting)
+                    vm.updateSettings { it.copy(retrySetting = transform(it.retrySetting)) }
                 }
 
                 CardGroup(
@@ -552,7 +555,7 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                             Switch(
                                 checked = retrySetting.enabled,
                                 onCheckedChange = { enabled ->
-                                    updateRetrySetting(retrySetting.copy(enabled = enabled))
+                                    updateRetrySetting { it.copy(enabled = enabled) }
                                 }
                             )
                         },
@@ -591,7 +594,7 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                                 Switch(
                                     checked = retrySetting.keepPartialOnFailure,
                                     onCheckedChange = { keep ->
-                                        updateRetrySetting(retrySetting.copy(keepPartialOnFailure = keep))
+                                        updateRetrySetting { it.copy(keepPartialOnFailure = keep) }
                                     }
                                 )
                             },
@@ -603,21 +606,7 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                                 Switch(
                                     checked = retrySetting.retryAfterPartial,
                                     onCheckedChange = { retry ->
-                                        updateRetrySetting(retrySetting.copy(retryAfterPartial = retry))
-                                    }
-                                )
-                            },
-                        )
-                        item(
-                            headlineContent = { Text(stringResource(R.string.setting_retry_auto_continue_title)) },
-                            supportingContent = { Text(stringResource(R.string.setting_retry_auto_continue_desc)) },
-                            trailingContent = {
-                                Switch(
-                                    checked = retrySetting.autoContinueOnLengthTruncation,
-                                    onCheckedChange = { auto ->
-                                        updateRetrySetting(
-                                            retrySetting.copy(autoContinueOnLengthTruncation = auto)
-                                        )
+                                        updateRetrySetting { it.copy(retryAfterPartial = retry) }
                                     }
                                 )
                             },
@@ -653,6 +642,43 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                                 }
                             },
                         )
+                    }
+                }
+            }
+
+            CardGroup(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                title = { Text(stringResource(R.string.setting_generation_behavior_title)) },
+            ) {
+                formItem {
+                    GenerationBehaviorSettings(settings.retrySetting, settings.init) { transform ->
+                        vm.updateSettings { it.copy(retrySetting = transform(it.retrySetting)) }
+                    }
+                }
+            }
+            if (PhoneUseManager.isSupported) {
+                CardGroup(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    title = { Text(stringResource(R.string.setting_phone_use_speed_title)) },
+                ) {
+                    formItem {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("对所有助手生效，下次操作立即使用。加载较慢的设备可选择慢速。")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PhoneUseSpeed.entries.forEach { speed ->
+                                    FilterChip(
+                                        selected = settings.phoneUseSpeed == speed,
+                                        onClick = { vm.updateSettings { it.copy(phoneUseSpeed = speed) } },
+                                        label = { Text(when (speed) {
+                                            PhoneUseSpeed.FAST -> "快速"
+                                            PhoneUseSpeed.STANDARD -> "标准"
+                                            PhoneUseSpeed.SLOW -> "慢速"
+                                        }) },
+                                    )
+                                }
+                            }
+                            Text("操作后等待 ${settings.phoneUseSpeed.settleMillis}ms · 打开应用后等待 ${settings.phoneUseSpeed.openAppMillis}ms")
+                        }
                     }
                 }
             }

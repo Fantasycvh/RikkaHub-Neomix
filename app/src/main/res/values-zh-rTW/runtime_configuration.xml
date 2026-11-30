@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setting_generation_behavior_title">生成等待與續寫</string>
+    <string name="setting_phone_use_speed_title">手機操控速度</string>
+    <string name="setting_memory_inject_budget_title">記憶注入預算</string>
+    <string name="assistant_image_tool_limits_title">本助手的生圖額度</string>
+</resources>

@@ -9,6 +9,7 @@ import app.androidrik.rikkahub.data.ai.tools.local.describe
 import app.androidrik.rikkahub.data.ai.tools.local.phoneUseActionNeedsApproval
 import app.androidrik.rikkahub.data.ai.PhoneUseTurnBudget
 import app.androidrik.rikkahub.data.datastore.PhoneUseTargetMode
+import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
 import app.androidrik.rikkahub.phoneuse.PhoneApp
 import app.androidrik.rikkahub.phoneuse.PhoneController
 import app.androidrik.rikkahub.phoneuse.PhoneElement
@@ -44,6 +45,7 @@ class PhoneUseToolTest {
     private var floatingWindowOn = true
     private var checkedInSystem = false
     private var targetMode = PhoneUseTargetMode.AUTO
+    private var speed = PhoneUseSpeed.STANDARD
     private val savedScreenshots = mutableListOf<ByteArray>()
     private val tool: Tool = buildPhoneUseTool(
         ownPackageName = "app.androidrik.rikkahub",
@@ -56,10 +58,27 @@ class PhoneUseToolTest {
         isCheckedInSystem = { checkedInSystem },
         isSelfInForeground = { selfInForeground },
         targetMode = { targetMode },
+        speed = { speed },
     )
 
     private suspend fun call(build: JsonObjectBuilder.() -> Unit): String =
         tool.execute(buildJsonObject(build)).filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
+
+    @Test
+    fun `cached tool reads the current pacing for every action`() = runTest {
+        manager.attach(controller)
+        speed = PhoneUseSpeed.FAST
+        var started = testScheduler.currentTime
+        call { put("action", "tap"); put("element", 0) }
+        assertEquals(520L, testScheduler.currentTime - started)
+        speed = PhoneUseSpeed.SLOW
+        started = testScheduler.currentTime
+        call { put("action", "tap"); put("element", 0) }
+        assertEquals(1620L, testScheduler.currentTime - started)
+        started = testScheduler.currentTime
+        call { put("action", "open_app"); put("app", "Other") }
+        assertEquals(2500L, testScheduler.currentTime - started)
+    }
 
     private fun approval(action: String, vararg extra: Pair<String, String>): Boolean =
         phoneUseActionNeedsApproval(buildJsonObject {

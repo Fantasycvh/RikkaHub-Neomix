@@ -106,6 +106,7 @@ data class Assistant(
      * 与 [memoryCreateApproval] 同型，两者相互独立。
      */
     val imageGenApproval: Boolean = false,
+    val imageToolSettings: ImageToolSettings = ImageToolSettings(),
     /**
      * Phone Use 审批：为 true 时，本轮第一个需要审批的手机动作（见 `PhoneUseTool` 分级）
      * 先弹一次“允许本轮”；批准后本轮后续动作不再问。

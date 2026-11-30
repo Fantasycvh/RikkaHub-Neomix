@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.ui.pages.assistant.detail
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +22,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.image.resolveImageGenerationModel
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
+import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
@@ -74,11 +76,30 @@ fun AssistantImagePage(id: String) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(innerPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            CardGroup(title = { Text(stringResource(R.string.assistant_image_tool_limits_title)) }) {
+                formItem {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("对会话内生图工具生效。待处理或提交结果不明的媒体任务也占用生成次数，避免重复计费。")
+                        val limits = assistant.imageToolSettings
+                        PersistedIntSetting("单次最多图片数", limits.maxImagesPerCall, 1..4, assistant.id,
+                            onCommit = { value -> vm.updateImageToolSettings { it.copy(maxImagesPerCall = value) } })
+                        PersistedIntSetting("每轮最多生成次数", limits.maxGenerationsPerTurn, 1..20, assistant.id,
+                            onCommit = { value -> vm.updateImageToolSettings { it.copy(maxGenerationsPerTurn = value) } })
+                        PersistedIntSetting("每轮最多尝试次数（含失败）", limits.maxAttemptsPerTurn, 1..60, assistant.id,
+                            onCommit = { value -> vm.updateImageToolSettings { it.copy(maxAttemptsPerTurn = value) } },
+                            description = "生效时至少允许生成次数那么多次尝试；当前 ${limits.effectiveMaxAttempts} 次。")
+                        PersistedIntSetting("工具等待上限（秒）", limits.timeoutSeconds, 15..600, assistant.id,
+                            onCommit = { value -> vm.updateImageToolSettings { it.copy(timeoutSeconds = value) } },
+                            description = "媒体任务提交成功后继续在后台生成，此上限不会取消已提交的任务。")
+                    }
+                }
+            }
             CardGroup {
                 item(
                     headlineContent = {

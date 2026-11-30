@@ -2162,7 +2162,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_retry_after_partial_desc">Retry the full round even after partial output; disables the keep-partial switch above</string>
   <string name="setting_retry_partial_chars_title">Partial output threshold (chars)</string>
   <string name="setting_retry_auto_continue_title">Auto-continue when output hits the limit</string>
-  <string name="setting_retry_auto_continue_desc">Keep writing automatically after a reply reaches the output token limit (off: you get a hint and a manual Continue button). Stream cut-offs always auto-continue.</string>
+  <string name="setting_retry_auto_continue_desc">Keep writing automatically after reaching the output token limit. Stream cut-offs have a separate switch; both share the configured continuation limit.</string>
   <string name="setting_retry_partial_chars_desc">Visible text ≥ this value counts as valid output; reasoning does not count; floor is 1</string>
   <string name="setting_retry_partial_chars_applied">Applied: %1$d</string>
   <string name="generation_retry_waiting">Generation failed, retry %1$d/%2$d in %3$d s</string>
@@ -2170,7 +2170,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chat_server_tool_done">Built-in tool %1$s completed</string>
   <string name="chat_server_tool_failed">Built-in tool %1$s failed</string>
   <string name="setting_provider_page_retry_override">Custom retry settings</string>
-  <string name="setting_provider_page_retry_override_desc">When enabled, this provider uses its own retry configuration instead of the global default</string>
+  <string name="setting_provider_page_retry_override_desc">When enabled, this provider uses its own retry, timeout and continuation settings instead of the global defaults. Save the provider to apply changes.</string>
   <string name="setting_keep_alive_title">Keep alive in background</string>
   <string name="setting_keep_alive_desc">Foreground service keeps the process alive so generation tasks survive backgrounding. Restarts automatically if killed or swiped away</string>
   <string name="setting_keep_alive_battery_ok">Battery optimization ignored</string>

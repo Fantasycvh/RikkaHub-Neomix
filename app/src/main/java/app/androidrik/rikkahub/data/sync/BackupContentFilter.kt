@@ -106,6 +106,7 @@ internal object BackupContentFilter {
         "workspaceTurnMaxSteps",
         "workspaceTaskMaxDurationMinutes",
         "phoneUseTurnMaxSteps",
+        "phoneUseSpeed",
         "subagentMaxConcurrentRuns",
         "loopGuardSensitivity",
         "loopGuardRepeatLimit",

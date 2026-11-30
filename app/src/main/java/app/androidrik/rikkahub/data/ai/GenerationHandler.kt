@@ -367,8 +367,8 @@ class GenerationHandler(
     /** 每次 provider 请求写一行用量流水（见 [UsageRecorder]） */
     private val usageRecorder: UsageRecorder,
     private val memoryFiles: MemoryFileRepository? = null,
-    private val firstChunkIdleTimeoutMs: Long = DEFAULT_FIRST_CHUNK_IDLE_TIMEOUT_MS,
-    private val midStreamIdleTimeoutMs: Long = DEFAULT_MID_STREAM_IDLE_TIMEOUT_MS,
+    private val firstChunkIdleTimeoutMs: Long? = null,
+    private val midStreamIdleTimeoutMs: Long? = null,
 ) {
     // 批次 10 拆出的翻译生成器（translateText 公开签名不变，委托过去；ChatService 调用面不动）
     private val translationGenerator = TranslationGenerator(context, providerManager, usageRecorder)
@@ -1071,6 +1071,7 @@ class GenerationHandler(
                     // DeepSeek 内置 web tools 官方约束（配料 01 §8 W10）：用过内置工具的回复
                     // **不能续写**（续写请求 400）。本轮出现过 ServerTool 时直接放弃自动续写。
                     val usedServerTool = last?.parts?.any { it is UIMessagePart.ServerTool } == true
+                    val continuationSettings = provider.retryOption ?: settings.retrySetting
                     val continueHint = if (usedServerTool) {
                         null
                     } else {
@@ -1078,18 +1079,20 @@ class GenerationHandler(
                             finishIncomplete = last?.finishIncomplete == true,
                             finishReason = last?.finishReason,
                             autoContinueOnLengthTruncation =
-                                (provider.retryOption ?: settings.retrySetting).autoContinueOnLengthTruncation,
+                                continuationSettings.autoContinueOnLengthTruncation,
                             alreadyContinued = autoContinuations,
+                            autoContinueOnIncomplete = continuationSettings.autoContinueOnIncomplete,
+                            maxAutoContinuations = continuationSettings.effectiveMaxAutoContinuations,
                         )
                     }
-                    if (continueHint != null && autoContinuations < CONTINUE_LIMIT) {
+                    if (continueHint != null) {
                         autoContinuations++
                         pendingRecoveryHint = continueHint
                         Log.i(
                             TAG,
                             "streamText: incomplete output (incomplete=${last?.finishIncomplete}, " +
                                 "finishReason=${last?.finishReason}), auto-continuing " +
-                                "($autoContinuations/$CONTINUE_LIMIT)"
+                                "($autoContinuations/${continuationSettings.effectiveMaxAutoContinuations})"
                         )
                         continue
                     }
@@ -2162,7 +2165,12 @@ class GenerationHandler(
                                         (intervalMs - it.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
                                     } ?: 0L
                                     val hasPending = chunkHandler.hasBufferedChanges || pendingUsageUpdate
-                                    val idleLimitMs = if (receivedAnyChunk) midStreamIdleTimeoutMs else firstChunkIdleTimeoutMs
+                                    val streamSettings = provider.retryOption ?: settings.retrySetting
+                                    val idleLimitMs = if (receivedAnyChunk) {
+                                        midStreamIdleTimeoutMs ?: streamSettings.streamIdleTimeoutMillis
+                                    } else {
+                                        firstChunkIdleTimeoutMs ?: streamSettings.firstChunkTimeoutMillis
+                                    }
                                     val idleRemainingMs = if (idleLimitMs > 0L) {
                                         (idleLimitMs - lastActivityMark.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
                                     } else {

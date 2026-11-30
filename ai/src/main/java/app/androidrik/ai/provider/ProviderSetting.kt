@@ -34,10 +34,18 @@ data class RetrySetting(
      * 显式同意（这是 #1812「成本控制权在用户」的一贯取舍）。关闭时 UI 仍会提示「已达输出上限」
      * 并提供手动「继续生成」。
      *
-     * 裸断流（网关提前关流，非模型本意）不受本开关约束，恒自动续写（上限 3 次）。
+     * 裸断流由 [autoContinueOnIncomplete] 单独控制；两类共用 [maxAutoContinuations]。
      */
     val autoContinueOnLengthTruncation: Boolean = false,
+    val autoContinueOnIncomplete: Boolean = true,
+    val maxAutoContinuations: Int = 3,
+    val firstChunkTimeoutSeconds: Int = 300,
+    val streamIdleTimeoutSeconds: Int = 90,
 ) {
+    val effectiveMaxAutoContinuations: Int get() = maxAutoContinuations.coerceIn(0, 20)
+    val firstChunkTimeoutMillis: Long get() = firstChunkTimeoutSeconds.coerceIn(5, 600) * 1000L
+    val streamIdleTimeoutMillis: Long get() = streamIdleTimeoutSeconds.coerceIn(5, 600) * 1000L
+
     companion object {
         val DEFAULT_DELAYS_SECONDS = listOf(2, 2, 2, 2, 2, 5, 10, 20, 60, 120)
 

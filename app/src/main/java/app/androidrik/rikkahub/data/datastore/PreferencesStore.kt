@@ -416,6 +416,7 @@ class SettingsStore(
             preferences[WORKSPACE_TURN_BUDGET_CHARS] = settings.workspaceTurnBudgetChars
             preferences[WORKSPACE_TURN_MAX_STEPS] = settings.workspaceTurnMaxSteps
             preferences[PHONE_USE_TURN_MAX_STEPS] = settings.phoneUseTurnMaxSteps
+            preferences[PHONE_USE_SPEED] = settings.phoneUseSpeed.name
             preferences[SUBAGENT_MAX_CONCURRENT_RUNS] = settings.subagentMaxConcurrentRuns
             preferences[WORKSPACE_TASK_MAX_DURATION_MINUTES] = settings.workspaceTaskMaxDurationMinutes
             preferences[AUTO_COMPRESS_THRESHOLD_PERCENT] = settings.autoCompressThresholdPercent
@@ -573,6 +574,7 @@ class SettingsStore(
 
         // 记忆注入预算（token）：注入哪些记忆由打分校准决定，装多少由此预算决定
         val MEMORY_INJECT_BUDGET_TOKENS = intPreferencesKey("memory_inject_budget_tokens")
+        val PHONE_USE_SPEED = stringPreferencesKey("phone_use_speed")
 
         // 世界书注入预算（token）：0 = 不限制（默认，保持旧行为）
         val LOREBOOK_INJECT_BUDGET_TOKENS = intPreferencesKey("lorebook_inject_budget_tokens")
@@ -857,6 +859,9 @@ class SettingsStore(
                     webServerLocalhostOnly = preferences[WEB_SERVER_LOCALHOST_ONLY] ?: true,
                     memoryInjectBudgetTokens = preferences[MEMORY_INJECT_BUDGET_TOKENS]
                         ?: DEFAULT_MEMORY_BUDGET_TOKENS,
+                    phoneUseSpeed = preferences[PHONE_USE_SPEED]?.let { value ->
+                        PhoneUseSpeed.entries.firstOrNull { it.name == value }
+                    } ?: PhoneUseSpeed.STANDARD,
                     lorebookInjectBudgetTokens = preferences[LOREBOOK_INJECT_BUDGET_TOKENS]
                         ?: DEFAULT_LOREBOOK_BUDGET_TOKENS,
                     backupReminderConfig = preferences[BACKUP_REMINDER_CONFIG]?.let {

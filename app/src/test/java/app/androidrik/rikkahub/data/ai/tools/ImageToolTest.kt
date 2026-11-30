@@ -6,6 +6,9 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.image.GeneratedImage
 import app.androidrik.rikkahub.data.image.resolveImageGenerationModel
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.ImageToolSettings
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -27,6 +30,47 @@ import org.junit.Test
  * 生成那一步用**注入的 lambda** 顶掉：要测的是判定，不是网络。
  */
 class ImageToolTest {
+
+    @Test
+    fun `assistant limits control schema counts successful calls and timeout`() = runBlocking {
+        var calls = 0
+        val limits = ImageToolSettings(1, 3, 6, 240)
+        val tool = createImageTools(Assistant(imageToolSettings = limits), generate = { _, count, _ ->
+            assertEquals(1, count)
+            calls++
+            listOf(generated("/image-$calls.png"))
+        }).single()
+        assertEquals(240000L, tool.executionTimeoutMillis)
+        val num = (tool.parameters() as InputSchema.Obj).properties["num"]!!.jsonObject
+        assertEquals("1", num["maximum"]!!.jsonPrimitive.content)
+        repeat(3) { assertTrue(textOf(tool.execute(args(num = 4))).contains("\"ok\": true")) }
+        assertTrue(textOf(tool.execute(args())).contains("too_many_calls"))
+        assertEquals(3, calls)
+    }
+
+    @Test
+    fun `configured failed-attempt budget stops provider retries`() = runBlocking {
+        var calls = 0
+        val tool = createImageTools(Assistant(imageToolSettings = ImageToolSettings(maxAttemptsPerTurn = 3)),
+            generate = { _, _, _ -> calls++; error("provider unavailable") }).single()
+        repeat(3) { assertTrue(textOf(tool.execute(args())).contains("generation_failed")) }
+        assertTrue(textOf(tool.execute(args())).contains("too_many_attempts"))
+        assertEquals(3, calls)
+    }
+
+    @Test
+    fun `pending media reserves custom quota while duplicate submission remains idempotent`() = runBlocking {
+        var submissions = 0
+        val tool = createImageTools(
+            Assistant(imageToolSettings = ImageToolSettings(maxGenerationsPerTurn = 1)),
+            generateMedia = { _, _, _, _ -> submissions++; "pending" },
+            generate = { _, _, _ -> error("unexpected legacy generation") },
+        ).single()
+        assertEquals("pending", textOf(tool.execute(args(prompt = "first"))))
+        assertEquals("pending", textOf(tool.execute(args(prompt = "first"))))
+        assertTrue(textOf(tool.execute(args(prompt = "second"))).contains("too_many_calls"))
+        assertEquals(1, submissions)
+    }
 
     private fun assistant(approval: Boolean = false) = Assistant(imageGenApproval = approval)
 

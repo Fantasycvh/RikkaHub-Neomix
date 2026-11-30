@@ -24,6 +24,7 @@ import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.datastore.PhoneUseTargetMode
+import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
 import app.androidrik.rikkahub.phoneuse.PhoneController
 import app.androidrik.rikkahub.phoneuse.PhoneElement
 import app.androidrik.rikkahub.phoneuse.PhoneKey
@@ -44,11 +45,8 @@ private const val GRID = 1000
 private const val OVERLAY_HIDE_MS = 120L
 
 // 操作之后等界面稳定再读屏幕，结果直接带回新界面，省掉模型再调一次 observe
-private const val SETTLE_MS = 800L
-private const val OPEN_APP_SETTLE_MS = 1500L
 private const val TAP_MS = 60L
 private const val LONG_PRESS_MS = 700L
-private const val SWIPE_MS = 350L
 private const val SCREENSHOT_MAX_SIDE = 1568
 private const val MAX_LISTED_APPS = 120
 // 应用刚被拉起时系统还在绑定无障碍服务，稍等一下再判定服务没在运行
@@ -131,6 +129,7 @@ internal fun buildPhoneUseTool(
     userBlockedPackages: () -> Set<String> = { emptySet() },
     /** 操作目标模式（仅用于请求面：DEVICE 时不暴露虚拟屏专属动作） */
     targetMode: () -> PhoneUseTargetMode = { PhoneUseTargetMode.AUTO },
+    speed: () -> PhoneUseSpeed = { PhoneUseSpeed.STANDARD },
 ): Tool {
     val session = PhoneUseSession(
         ownPackageName,
@@ -141,6 +140,7 @@ internal fun buildPhoneUseTool(
         isSelfInForeground,
         isDeviceLocked,
         userBlockedPackages,
+        speed,
     )
     return Tool(
         name = PHONE_USE_TOOL_NAME,
@@ -239,6 +239,7 @@ private class PhoneUseSession(
     private val isSelfInForeground: suspend () -> Boolean,
     private val isDeviceLocked: () -> Boolean,
     private val userBlockedPackages: () -> Set<String>,
+    private val speed: () -> PhoneUseSpeed,
 ) {
     // 元素编号和坐标换算都以模型最后看到的那份为准；别的会话插进来操作后要丢弃
     private var lastScreen: PhoneScreen? = null
@@ -341,7 +342,7 @@ private class PhoneUseSession(
                     withContext(Dispatchers.IO) { controller.openApp(app.packageName) }
                 } else controller.openApp(app.packageName)
                 check(launched) { "Failed to open ${app.label}" }
-                delay(OPEN_APP_SETTLE_MS)
+                delay(speed().openAppMillis)
                 if (controller.isVirtual) {
                     check(app.packageName in controller.visiblePackages()) {
                         "${app.label} did not appear on the Phone Use virtual display."
@@ -365,7 +366,7 @@ private class PhoneUseSession(
                 check(withContext(Dispatchers.IO) { virtual.openUrl(app.packageName, url) }) {
                     "${app.label} did not accept the link. Choose a browser that handles this URL."
                 }
-                delay(OPEN_APP_SETTLE_MS)
+                delay(speed().openAppMillis)
                 val screen = withTimeoutOrNull(4_000) {
                     var current = capture(controller)
                     while (current.packageName != app.packageName && current.packages.blocked() == null) {
@@ -435,7 +436,7 @@ private class PhoneUseSession(
                 val (fromX, fromY) = targetPoint(controller, params)
                 val toX = screen.gridToX(params.number("to_x") ?: error("to_x is required"))
                 val toY = screen.gridToY(params.number("to_y") ?: error("to_y is required"))
-                act(controller, action) { controller.gesture(fromX, fromY, toX, toY, SWIPE_MS) }
+                act(controller, action) { controller.gesture(fromX, fromY, toX, toY, speed().swipeMillis) }
             }
 
             "scroll" -> {
@@ -458,7 +459,7 @@ private class PhoneUseSession(
                     "left" -> listOf(centerX - dx, centerY, centerX + dx, centerY)
                     else -> error("direction must be one of up, down, left, right")
                 }
-                act(controller, action) { controller.gesture(fromX, fromY, toX, toY, SWIPE_MS) }
+                act(controller, action) { controller.gesture(fromX, fromY, toX, toY, speed().swipeMillis) }
             }
 
             "type" -> {
@@ -485,7 +486,7 @@ private class PhoneUseSession(
         if (!done) {
             return text("$name failed: the system rejected it. Observe the screen and try another way.")
         }
-        delay(SETTLE_MS)
+        delay(speed().settleMillis)
         return text("$name done.\n" + describeCurrent(controller))
     }
 

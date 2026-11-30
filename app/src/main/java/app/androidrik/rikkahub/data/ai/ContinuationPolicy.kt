@@ -14,7 +14,7 @@ const val CONTINUE_LIMIT = 3
  * 给出「这次输出不完整时，是否自动续写、用哪条提示」，null = 不续写。
  *
  * 策略（成本权衡，见 `docs/peer-apps-benchmark.md` §四.7 D）：
- * - **裸断流**（[finishIncomplete]）：网关/中转提前切连接，**非模型本意** ⇒ 恒自动续写。
+ * - **裸断流**（[finishIncomplete]）：网关/中转提前切连接，默认自动续写，可单独关闭。
  * - **撞输出上限**（[isOutputLimitTruncation]）：模型确实写满了配额。续写多半是用户想要的
  *   长文，但也可能只是想写一段就停 ⇒ **默认只提示 + 手动继续**，仅在用户显式开启
  *   `autoContinueOnLengthTruncation` 时才自动（连烧多轮的费用应由用户同意）。
@@ -28,10 +28,12 @@ fun autoContinueHintFor(
     finishReason: String?,
     autoContinueOnLengthTruncation: Boolean,
     alreadyContinued: Int,
+    autoContinueOnIncomplete: Boolean = true,
+    maxAutoContinuations: Int = CONTINUE_LIMIT,
 ): String? {
-    if (alreadyContinued >= CONTINUE_LIMIT) return null
+    if (alreadyContinued >= maxAutoContinuations.coerceIn(0, 20)) return null
     return when {
-        finishIncomplete -> CONTINUE_INCOMPLETE_HINT
+        finishIncomplete -> if (autoContinueOnIncomplete) CONTINUE_INCOMPLETE_HINT else null
         isOutputLimitTruncation(finishReason) && autoContinueOnLengthTruncation -> CONTINUE_TRUNCATED_HINT
         else -> null
     }

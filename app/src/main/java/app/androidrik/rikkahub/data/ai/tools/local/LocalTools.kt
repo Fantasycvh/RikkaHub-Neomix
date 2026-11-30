@@ -58,6 +58,7 @@ class LocalTools(
             targetMode = {
                 settingsStore.settingsFlow.value.displaySetting.phoneUseTargetMode
             },
+            speed = { settingsStore.settingsFlow.value.phoneUseSpeed },
             saveScreenshot = { bytes ->
                 // 截图可能含敏感屏幕内容：落独立目录，不进备份（见 FileFolders.PHONE_USE）
                 filesManager.createChatFilesByByteArrays(

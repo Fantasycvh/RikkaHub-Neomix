@@ -69,6 +69,7 @@ import me.rerere.hugeicons.stroke.AiEditing
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Cancel01
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.OcrBackend
 import app.androidrik.rikkahub.data.datastore.OcrDeepSeekPurpose
@@ -227,6 +228,18 @@ private fun ModelSettingsPage(
             onClear = { vm.updateSettings(settings.copy(fastModelId = null)) },
         )
         Column {
+            CardGroup(title = { Text(stringResource(R.string.setting_memory_inject_budget_title)) }) {
+                formItem {
+                    PersistedIntSetting(
+                        label = "每次请求的记忆预算（token）",
+                        value = settings.memoryInjectBudgetTokens,
+                        range = 0..262144,
+                        resetKey = settings.init,
+                        onCommit = { value -> vm.updateSettings { it.copy(memoryInjectBudgetTokens = value) } },
+                        description = "默认 8000；0 关闭自动记忆注入，记忆库仍保留。此项不控制后台记忆整理。",
+                    )
+                }
+            }
             CardGroup(title = { Text("对话后记忆归纳") }) {
                 item(
                     headlineContent = { Text("空闲两分钟后归纳") },

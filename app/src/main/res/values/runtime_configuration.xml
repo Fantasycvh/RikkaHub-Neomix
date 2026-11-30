@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setting_generation_behavior_title">Generation timeouts and continuation</string>
+    <string name="setting_phone_use_speed_title">Phone control speed</string>
+    <string name="setting_memory_inject_budget_title">Memory injection budget</string>
+    <string name="assistant_image_tool_limits_title">Image tool limits</string>
+</resources>

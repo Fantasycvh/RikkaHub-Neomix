@@ -38,6 +38,24 @@ object SettingSearchIndex {
     /** 全部可搜索设置项。 */
     val entries: List<SettingSearchEntry> = listOf(
         entry(
+            title = R.string.setting_generation_behavior_title,
+            route = Screen.SettingPreferencesGeneral,
+            pageTitle = R.string.setting_page_preferences_general,
+            keywords = listOf("超时", "首段", "断流", "续写次数", "等待", "timeout", "continuation"),
+        ),
+        entry(
+            title = R.string.setting_phone_use_speed_title,
+            route = Screen.SettingPreferencesGeneral,
+            pageTitle = R.string.setting_page_preferences_general,
+            keywords = listOf("手机操控", "快速", "慢速", "phone use", "speed"),
+        ),
+        entry(
+            title = R.string.setting_memory_inject_budget_title,
+            route = Screen.SettingModels,
+            pageTitle = R.string.setting_model_page_title,
+            keywords = listOf("记忆预算", "记忆注入", "token", "memory budget"),
+        ),
+        entry(
             title = R.string.about_page_title,
             route = Screen.SettingAbout,
             keywords = listOf("关于", "关于我们")

@@ -64,6 +64,87 @@ import kotlin.uuid.Uuid
  * 用例互相独立：三处修复各自回滚一次都能让对应用例变红（见类尾注释里的实测记录）。
  */
 class GenerationToolLoopTest {
+    @Test
+    fun `provider first-chunk timeout overrides the global value at runtime`() = runBlocking {
+        val provider = stallingProvider()
+        val settings = Settings(
+            providers = listOf(providerSetting.copy(retryOption = RetrySetting(firstChunkTimeoutSeconds = 5))),
+            chatModelId = model.id,
+            retrySetting = RetrySetting(firstChunkTimeoutSeconds = 300),
+        )
+        val error = runCatching {
+            withTimeout(8000) {
+                handler(provider).generateText(settings, model, listOf(UIMessage.user("hi")),
+                    assistant = Assistant(chatModelId = model.id), tools = emptyList()).collect {}
+            }
+        }.exceptionOrNull()
+        assertTrue("Expected stream idle timeout, got $error", error is StreamIdleTimeoutException)
+        assertEquals(5000L, (error as StreamIdleTimeoutException).timeoutMs)
+    }
+
+    @Test
+    fun `global mid-stream timeout is used when the provider inherits settings`() = runBlocking {
+        val settings = Settings(providers = listOf(providerSetting), chatModelId = model.id,
+            retrySetting = RetrySetting(streamIdleTimeoutSeconds = 5))
+        val error = runCatching {
+            withTimeout(8000) {
+                handler(stallingProvider("partial answer ".repeat(5))).generateText(
+                    settings, model, listOf(UIMessage.user("hi")),
+                    assistant = Assistant(chatModelId = model.id), tools = emptyList()).collect {}
+            }
+        }.exceptionOrNull()
+        assertTrue("Expected partial draft, got $error", error is GenerationPartialFailureException)
+        val cause = (error as GenerationPartialFailureException).cause
+        assertTrue(cause is StreamIdleTimeoutException)
+        assertEquals(5000L, (cause as StreamIdleTimeoutException).timeoutMs)
+    }
+
+    private fun stallingProvider(text: String? = null) = object : Provider<ProviderSetting.OpenAI> {
+        override suspend fun listModels(providerSetting: ProviderSetting.OpenAI): List<Model> = emptyList()
+        override suspend fun generateText(providerSetting: ProviderSetting.OpenAI, messages: List<UIMessage>,
+            params: TextGenerationParams): TextGenerationResult = error("stream only")
+        override suspend fun streamText(providerSetting: ProviderSetting.OpenAI, messages: List<UIMessage>,
+            params: TextGenerationParams): Flow<StreamChunk> = flow {
+            if (text != null) {
+                emit(StreamChunk.TextStart("text"))
+                emit(StreamChunk.TextDelta("text", text))
+            }
+            awaitCancellation()
+        }
+    }
+
+    @Test
+    fun `generation loop honors provider continuation budget over global setting`() = runBlocking {
+        val provider = ScriptedProvider { _, _ -> textStep("more").dropLast(1) + StreamChunk.Finish("length") }
+        val policy = RetrySetting(autoContinueOnLengthTruncation = true, maxAutoContinuations = 2)
+        handler(provider).generateText(
+            settings = Settings(
+                providers = listOf(providerSetting.copy(retryOption = policy)),
+                chatModelId = model.id,
+                retrySetting = policy.copy(maxAutoContinuations = 0),
+            ),
+            model = model,
+            messages = listOf(UIMessage.user("hi")),
+            assistant = Assistant(chatModelId = model.id),
+            tools = emptyList(),
+        ).collect {}
+        assertEquals(3, provider.calls.get())
+    }
+
+    @Test
+    fun `generation loop can leave incomplete output without automatically continuing`() = runBlocking {
+        val provider = ScriptedProvider { _, _ -> textStep("interrupted answer").dropLast(1) }
+        handler(provider).generateText(
+            settings = Settings(providers = listOf(providerSetting), chatModelId = model.id,
+                retrySetting = RetrySetting(autoContinueOnIncomplete = false)),
+            model = model,
+            messages = listOf(UIMessage.user("hi")),
+            assistant = Assistant(chatModelId = model.id),
+            tools = emptyList(),
+        ).collect {}
+        assertEquals(1, provider.calls.get())
+    }
+
     @Test fun `compressed history does not exhaust serial or parallel tool result budgets`() = runBlocking {
         for (parallel in listOf(false, true)) {
             val history = listOf(
@@ -301,8 +382,8 @@ class GenerationToolLoopTest {
 
     private fun handler(
         provider: Provider<ProviderSetting.OpenAI>,
-        firstChunkIdleTimeoutMs: Long = DEFAULT_FIRST_CHUNK_IDLE_TIMEOUT_MS,
-        midStreamIdleTimeoutMs: Long = DEFAULT_MID_STREAM_IDLE_TIMEOUT_MS,
+        firstChunkIdleTimeoutMs: Long? = null,
+        midStreamIdleTimeoutMs: Long? = null,
     ): GenerationHandler {
         // ContextWrapper(null)：循环只把它交给 Log / filesDir，单测里两者都不该被真正用到
         val context = ContextWrapper(null)

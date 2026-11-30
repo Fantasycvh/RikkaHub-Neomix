@@ -80,7 +80,8 @@ internal const val IMAGE_TOOL_TIMEOUT_MS = 180_000L
 private val IMAGE_TOOL_SIZES = listOf("auto", "1024x1024", "1536x1024", "1024x1536", "512x512")
 
 /** 张数夹取：缺省 1，越界夹到 [1, [MAX_IMAGES_PER_CALL]]。抽成纯函数以便单测直接覆盖生产判定。 */
-internal fun clampImageCount(requested: Int?): Int = (requested ?: 1).coerceIn(1, MAX_IMAGES_PER_CALL)
+internal fun clampImageCount(requested: Int?, maxImages: Int = MAX_IMAGES_PER_CALL): Int =
+    (requested ?: 1).coerceIn(1, maxImages.coerceIn(1, MAX_IMAGES_PER_CALL))
 
 /** 失败一律是**正常返回的文本**（不是异常）——模型要能据此自我纠正。 */
 internal fun imageToolFailure(error: String, hint: String): String = JsonInstantPretty.encodeToString(
@@ -173,6 +174,10 @@ internal fun createImageTools(
      */
     generate: suspend (prompt: String, numOfImages: Int, size: String) -> List<GeneratedImage>,
 ): List<Tool> {
+    val limits = assistant.imageToolSettings
+    val maxImages = limits.effectiveMaxImages
+    val maxGenerations = limits.effectiveMaxGenerations
+    val maxAttempts = limits.effectiveMaxAttempts
     // 两个独立的计数：真正出图的次数（管花钱）与总尝试次数（管失控）。
     // 作用域 = 本次生成（工具装配每轮一次、生成循环内复用同一份 List<Tool>）。
     var generationsThisTurn = 0
@@ -186,8 +191,8 @@ internal fun createImageTools(
                 Uses the image generation model configured in settings (not the current chat model).
                 The user sees the images immediately; you do not receive their content back, so do not
                 describe the result in detail. Use this when the user asks for a picture, illustration,
-                diagram-like artwork, avatar, wallpaper, or similar. At most $MAX_IMAGES_PER_CALL images
-                per call and $MAX_IMAGE_GENERATIONS_PER_TURN successful generations per turn.
+                diagram-like artwork, avatar, wallpaper, or similar. At most $maxImages images
+                per call and $maxGenerations generation submissions per turn.
                 When reference_images is available, use explicit image IDs to edit an existing image.
                 A pending or unknown submission must not be submitted again. Stopping chat does not cancel media tasks.
             """.trimIndent(),
@@ -208,7 +213,9 @@ internal fun createImageTools(
                         })
                         put("num", buildJsonObject {
                             put("type", "integer")
-                            put("description", "How many images, 1-$MAX_IMAGES_PER_CALL (default 1).")
+                            put("description", "How many images, 1-$maxImages (default 1).")
+                            put("minimum", 1)
+                            put("maximum", maxImages)
                         })
                         if (generateMedia != null) put("reference_images", buildJsonObject {
                             put("type", "array")
@@ -222,7 +229,7 @@ internal fun createImageTools(
                 )
             },
             needsApproval = { assistant.imageGenApproval },
-            executionTimeoutMillis = IMAGE_TOOL_TIMEOUT_MS,
+            executionTimeoutMillis = limits.timeoutMillis,
             execute = { input ->
                 val args = input.jsonObject
                 val prompt = args["prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
@@ -231,7 +238,7 @@ internal fun createImageTools(
                 val references = (args["reference_images"] as? JsonArray)?.mapNotNull {
                     (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.contentOrNull
                 }.orEmpty()
-                val mediaKey = listOf(prompt, size ?: "auto", clampImageCount(requestedNum).toString(),
+                val mediaKey = listOf(prompt, size ?: "auto", clampImageCount(requestedNum, maxImages).toString(),
                     references.joinToString("\u0000")).joinToString("\u0001")
 
                 val result = when {
@@ -254,21 +261,21 @@ internal fun createImageTools(
 
                     generateMedia != null && mediaKey in mediaResults -> mediaResults.getValue(mediaKey)
 
-                    generationsThisTurn >= MAX_IMAGE_GENERATIONS_PER_TURN -> imageToolFailure(
+                    generationsThisTurn >= maxGenerations -> imageToolFailure(
                         error = "too_many_calls",
-                        hint = "At most $MAX_IMAGE_GENERATIONS_PER_TURN image generations per turn. " +
+                        hint = "At most $maxGenerations image generations per turn. " +
                             "Use the images already generated, or ask the user.",
                     )
 
-                    attemptsThisTurn >= MAX_IMAGE_ATTEMPTS_PER_TURN -> imageToolFailure(
+                    attemptsThisTurn >= maxAttempts -> imageToolFailure(
                         error = "too_many_attempts",
-                        hint = "At most $MAX_IMAGE_ATTEMPTS_PER_TURN attempts per turn, failures included. " +
+                        hint = "At most $maxAttempts attempts per turn, failures included. " +
                             "Check the provider configuration, or ask the user.",
                     )
 
                     else -> {
                         attemptsThisTurn++
-                        val count = clampImageCount(requestedNum)
+                        val count = clampImageCount(requestedNum, maxImages)
                         if (generateMedia != null) {
                             // Reserve a submission, including pending/unknown outcomes. They may already be billed.
                             generationsThisTurn++

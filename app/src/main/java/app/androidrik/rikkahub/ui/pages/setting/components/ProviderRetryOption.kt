@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.RetrySetting
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.ui.context.LocalSettings
 
 /**
  * 提供商详情页的「自定义重试设置」分组。
@@ -34,6 +35,7 @@ fun ProviderRetryOption(
     onEdit: (ProviderSetting) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val globalSetting = LocalSettings.current.retrySetting
     val override = provider.retryOption
     var delaysText by remember(override) {
         mutableStateOf((override ?: RetrySetting()).delaysSeconds.joinToString(","))
@@ -66,7 +68,7 @@ fun ProviderRetryOption(
                     onCheckedChange = { enableOverride ->
                         onEdit(
                             if (enableOverride) {
-                                provider.copyProvider(retryOption = override ?: RetrySetting())
+                                provider.copyProvider(retryOption = override ?: globalSetting)
                             } else {
                                 provider.copyProvider(retryOption = null)
                             }
@@ -77,6 +79,10 @@ fun ProviderRetryOption(
 
             // override 非空才展示独立配置编辑
             val current = override ?: return@Column
+            // This form edits a local draft with an explicit Save button: do not debounce the draft update.
+            GenerationBehaviorSettings(current, provider.id, debounceMillis = 0) { transform ->
+                onEdit(provider.copyProvider(retryOption = transform(current)))
+            }
             OutlinedTextField(
                 value = delaysText,
                 onValueChange = {
