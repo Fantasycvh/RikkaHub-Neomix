@@ -76,8 +76,10 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.tools.local.ASK_USER_TOOL_NAME
 import app.androidrik.rikkahub.data.ai.tools.local.PHONE_USE_TOOL_NAME
 import app.androidrik.rikkahub.ui.components.message.tools.DefaultToolPreview
+import app.androidrik.rikkahub.ui.components.message.tools.ToolApprovalPreview
 import app.androidrik.rikkahub.ui.components.message.tools.ToolUIContext
 import app.androidrik.rikkahub.ui.components.message.tools.ToolUIRegistry
+import app.androidrik.rikkahub.ui.components.message.tools.hasToolApprovalPreview
 import app.androidrik.rikkahub.ui.components.richtext.ZoomableAsyncImage
 import app.androidrik.rikkahub.ui.components.ui.ChainOfThoughtScope
 import app.androidrik.rikkahub.ui.theme.AppSkinPanelBox
@@ -261,8 +263,10 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
         null
     }
 
-    // 摘要由注册的渲染器决定; 图片输出与拒绝原因为所有工具通用
-    val hasExtraContent = renderer.hasSummary(context) || isDenied || images.isNotEmpty()
+    // 摘要由注册的渲染器决定; 图片输出与拒绝原因为所有工具通用;
+    // 待审批的覆盖写入/shell 类工具内嵌动作预览（MineChat 二轮交互 #8）
+    val hasApprovalPreview = isPending && onToolApproval != null && hasToolApprovalPreview(tool.toolName)
+    val hasExtraContent = renderer.hasSummary(context) || isDenied || images.isNotEmpty() || hasApprovalPreview
 
     ControlledChainOfThoughtStep(
         expanded = expanded,
@@ -360,6 +364,10 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
             {
                 AppSkinPanelBox(LocalAppSkin.current.skin.cards.tool) {
                     Column(verticalArrangement = Arrangement.spacedBy((LocalAppSkin.current.skin.cards.tool.gapDp ?: 4f).dp)) {
+                        // 待审批动作预览（交互 #8）：diff（覆盖写入）/ 命令（shell）在摘要之上
+                        if (hasApprovalPreview) {
+                            ToolApprovalPreview(context)
+                        }
                         renderer.Summary(context)
                         if (images.isNotEmpty()) {
                             LazyRow(

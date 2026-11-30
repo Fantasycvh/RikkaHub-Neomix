@@ -495,6 +495,8 @@
   <string name="chat_message_tool_memory_library_unavailable">记忆库不可用</string>
   <string name="chat_message_tool_denied">已拒绝</string>
   <string name="chat_message_tool_deny">拒绝</string>
+  <string name="chat_message_tool_preview_truncated">预览已截断，完整内容见工具请求参数</string>
+  <string name="chat_message_tool_preview_original_unavailable">无法读取原文件，仅显示将要写入的内容</string>
   <string name="chat_message_tool_deny_dialog_hint">原因（可选）</string>
   <string name="chat_message_tool_deny_dialog_title">拒绝工具执行</string>
   <string name="chat_message_tool_edit_memory">更新了记忆</string>

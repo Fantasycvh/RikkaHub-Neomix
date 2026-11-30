@@ -466,6 +466,8 @@
   <string name="chat_message_tool_memory_library_unavailable">Library unavailable</string>
   <string name="chat_message_tool_denied">Denied</string>
   <string name="chat_message_tool_deny">Deny</string>
+  <string name="chat_message_tool_preview_truncated">Preview truncated — full content is in the tool request arguments</string>
+  <string name="chat_message_tool_preview_original_unavailable">Original file unavailable; showing the content to be written only</string>
   <string name="chat_message_tool_deny_dialog_hint">Reason (optional)</string>
   <string name="chat_message_tool_deny_dialog_title">Deny Tool Execution</string>
   <string name="chat_message_tool_edit_memory">Updated memory</string>
