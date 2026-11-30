@@ -266,8 +266,12 @@ class ChatCompletionsAPI(
                             Log.w(TAG, "onEvent: chunk dropped (${e?.message})")
                         }
                     }
-                    if (result.completed) close()
+                    if (result.completed) {
+                        sseTrace?.finish("closed")
+                        close()
+                    }
                 } catch (e: Throwable) {
+                    sseTrace?.finish("failed")
                     close(e)
                 }
             }
@@ -277,7 +281,6 @@ class ChatCompletionsAPI(
                 if (!tracker.isActive(eventSource)) return
                 var exception: Throwable? = t
 
-                sseTrace?.finish("failed")
                 Log.w(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message ?: ""} httpCode=${response?.code}")
 
                 val bodyRaw = response?.body?.stringSafe()
@@ -305,9 +308,11 @@ class ChatCompletionsAPI(
                             // OkHttp 的回调线程上，往外抛既没人接、又会让这次生成悬着不结束
                             // （调用方等不到 close）。
                             Log.w(TAG, "streamText: resend with reasoning backfill failed", e)
+                            sseTrace?.finish("failed")
                             close(failure)
                         }
                     } else {
+                        sseTrace?.finish("failed")
                         close(failure)
                     }
                 }
@@ -365,6 +370,9 @@ class ChatCompletionsAPI(
             awaitClose {
                 Log.d(TAG, "awaitClose: closing eventSource")
             }
+        } catch (e: Throwable) {
+            sseTrace?.finish("failed")
+            throw e
         } finally {
             // 任何退出路径（正常收尾 / 建连抛错 / 同步回调抛错 / 取消）都回收当前 source。
             // 取消的是**当前**（可能是重发后的新）source，而不是首次创建的那个（AI-3）。

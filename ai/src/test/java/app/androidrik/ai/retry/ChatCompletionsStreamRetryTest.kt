@@ -11,6 +11,8 @@ import app.androidrik.ai.provider.providers.openai.resetLearnedReasoningTextVali
 import app.androidrik.ai.ui.StreamChunk
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.common.http.KeyRoulette
+import app.androidrik.common.android.LogEntry
+import app.androidrik.common.android.Logging
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -28,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.After
 import org.junit.Test
 
 /**
@@ -55,6 +58,74 @@ class ChatCompletionsStreamRetryTest {
     fun resetLearnedHosts() {
         // 自学习集合是进程级全局状态：用例之间必须隔离，否则后面的用例会「本来就回填」而不再重发。
         resetLearnedReasoningTextValidatorsForTest()
+    }
+
+    @After fun resetLogging() {
+        Logging.setRequestLoggingEnabled(false)
+        Logging.clear()
+    }
+
+    @Test
+    fun `trace survives structural retry and records completed replacement without onClosed`() = runBlocking {
+        Logging.clear()
+        Logging.setRequestLoggingEnabled(true)
+        val factory = FakeEventSourceFactory()
+        val job = launch(Dispatchers.Default) {
+            api(factory).streamText(provider(), listOf(UIMessage.user("hi")), params()).toList()
+        }
+        awaitSources(factory, 1)
+        val first = factory.sources[0]
+        first.listener.onFailure(first, IllegalStateException(STRUCTURAL_ERROR), null)
+        awaitSources(factory, 2)
+        first.listener.onClosed(first)
+        assertTrue(Logging.getRecentLogs().filterIsInstance<LogEntry.SseTraceLog>().isEmpty())
+        val second = factory.sources[1]
+        second.listener.onEvent(second, null, "delta", CHUNK_NEW)
+        second.listener.onEvent(second, null, "done", "[DONE]")
+        withTimeout(5_000) { job.join() }
+        val trace = Logging.getRecentLogs().filterIsInstance<LogEntry.SseTraceLog>().single()
+        assertEquals("closed", trace.endReason)
+        assertEquals(listOf("delta", "done"), trace.events.map { it.event })
+        assertEquals(listOf(CHUNK_NEW.length, 6), trace.events.map { it.chars })
+    }
+
+    @Test
+    fun `trace records terminal retry failure only once`() = runBlocking {
+        Logging.clear()
+        Logging.setRequestLoggingEnabled(true)
+        val factory = FakeEventSourceFactory()
+        val driver = launch(Dispatchers.Default) {
+            awaitSources(factory, 1)
+            val first = factory.sources[0]
+            first.listener.onFailure(first, IllegalStateException(STRUCTURAL_ERROR), null)
+            awaitSources(factory, 2)
+            val second = factory.sources[1]
+            second.listener.onFailure(second, IllegalStateException(OTHER_ERROR), null)
+        }
+        val error = withTimeout(5_000) {
+            runCatching { api(factory).streamText(provider(), listOf(UIMessage.user("hi")), params()).toList() }.exceptionOrNull()
+        }
+        driver.join()
+        assertNotNull(error)
+        assertEquals("failed", Logging.getRecentLogs().filterIsInstance<LogEntry.SseTraceLog>().single().endReason)
+    }
+
+    @Test
+    fun `trace survives synchronous creation retry`() = runBlocking {
+        Logging.clear()
+        Logging.setRequestLoggingEnabled(true)
+        val factory = FakeEventSourceFactory(
+            failFirstCall = IllegalStateException(STRUCTURAL_ERROR),
+            syncCallbacks = listOf({ _, _ -> }, { source, listener ->
+                listener.onEvent(source, null, "delta", CHUNK_NEW)
+                listener.onEvent(source, null, "done", "[DONE]")
+            }),
+        )
+        withTimeout(5_000) { api(factory).streamText(provider(), listOf(UIMessage.user("hi")), params()).toList() }
+        val trace = Logging.getRecentLogs().filterIsInstance<LogEntry.SseTraceLog>().single()
+        assertEquals("closed", trace.endReason)
+        assertEquals(2, trace.events.size)
+        assertEquals(2, factory.requests.size)
     }
 
     // ---- 异步结构失败：只重发一次 + 旧 source 隔离 ----
