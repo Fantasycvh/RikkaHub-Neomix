@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import app.androidrik.rikkahub.data.ai.tools.readTextInRootfs
 import app.androidrik.rikkahub.ui.theme.AppSkinPanelBox
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.utils.DiffRowType
@@ -113,7 +114,7 @@ private fun WriteFileDiffPreview(arguments: JsonElement, workspaceId: String?) {
             oldUnavailable = true
             return@LaunchedEffect
         }
-        runCatching { repository.readText(workspaceId, path) }
+        runCatching { repository.readTextInRootfs(workspaceId, path) }
             .onSuccess { oldText = it }
             .onFailure { oldUnavailable = true }
     }

@@ -98,6 +98,16 @@ class WorkspaceToolConcurrencyTest {
     ).jsonObject
     private fun file(name: String) = File(manager.filesDir(entity.root), name)
 
+    @Test fun `approval preview reads the same absolute file as the write tool`() = runBlocking {
+        file("config.json").writeText("actual original")
+        file("workspace/config.json").apply { parentFile?.mkdirs(); writeText("wrong original") }
+        assertEquals("actual original", repository.readTextInRootfs(entity.id, "/workspace/config.json"))
+        val writer = tools().getValue("workspace_write_file")
+        writer.call(buildJsonObject { put("path", "/workspace/config.json"); put("text", "updated") })
+        assertEquals("updated", repository.readTextInRootfs(entity.id, "/workspace/config.json"))
+        assertEquals("wrong original", file("workspace/config.json").readText())
+    }
+
     @Test fun `local search finds files but SSH tools never search the local mirror`() = runBlocking {
         file("a.txt").writeText("local-only content")
         val localTools = tools()

@@ -1029,7 +1029,7 @@ private fun String.tailForContext(maxChars: Int): String =
 private fun kotlinx.serialization.json.JsonObject.string(name: String): String? =
     this[name]?.jsonPrimitive?.contentOrNull
 
-private suspend fun WorkspaceRepository.readTextInRootfs(
+internal suspend fun WorkspaceRepository.readTextInRootfs(
     workspaceId: String,
     path: String,
     maxBytes: Long = DEFAULT_MAX_READ_FILE_BYTES,
