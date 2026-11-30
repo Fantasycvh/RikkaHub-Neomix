@@ -1144,4 +1144,27 @@ class MemoryRepositoryTest {
         repo.copyMemories("src", "dst")
         assertEquals("topic", repo.getMemoriesOfAssistant("dst").single().description)
     }
+
+    @Test
+    fun `copy retains aliases and recall through them`() = runBlocking {
+        repo.addMemory("src", "daughter enjoys painting", aliases = listOf("小桃", "Peach"))
+        repo.copyMemories("src", "dst")
+        val copied = repo.getMemoriesOfAssistant("dst").single()
+        assertEquals(listOf("小桃", "Peach"), copied.aliases)
+        assertEquals(copied.id, repo.searchMemories("dst", "Peach").single().id)
+    }
+
+    @Test
+    fun `revision restore replaces aliases with the selected snapshot including empty aliases`() = runBlocking {
+        val original = repo.addMemory("a", "original", aliases = listOf("Peach"))
+        val changed = repo.updateContentInStore("a", original.id, "changed", aliases = listOf("Plum"))
+        val restored = repo.restoreRevision("a", original.id, original.revision, changed.revision)
+        assertEquals(listOf("Peach"), restored.aliases)
+        assertEquals(original.content, restored.content)
+        assertEquals(restored.id, repo.searchMemories("a", "Peach").single().id)
+
+        val cleared = repo.updateContentInStore("a", original.id, "cleared", aliases = emptyList())
+        val replaced = repo.updateContentInStore("a", original.id, "replaced", aliases = listOf("Pear"))
+        assertTrue(repo.restoreRevision("a", original.id, cleared.revision, replaced.revision).aliases.isEmpty())
+    }
 }

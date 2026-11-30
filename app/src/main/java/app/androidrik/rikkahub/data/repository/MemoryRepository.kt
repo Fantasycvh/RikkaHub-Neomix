@@ -482,6 +482,7 @@ class MemoryRepository(
                 importance = source.importance, description = source.description,
                 isAnchor = source.isAnchor, updatedAt = now,
                 kind = source.kind, taskStatus = source.taskStatus, dueAt = source.dueAt,
+                aliases = source.aliases,
                 displayOrder = nextDisplayOrder(toAssistantId),
             )
             val id = memoryDAO.insertMemory(copy).toInt()
@@ -587,6 +588,7 @@ class MemoryRepository(
             old, snapshot.content, snapshot.importance, snapshot.description, snapshot.isAnchor,
             now, "RESTORE_REVISION", actor, reason,
             MemoryKind.fromStorage(snapshot.kind), MemoryTaskStatus.fromStorage(snapshot.taskStatus), snapshot.dueAt,
+            aliases = decodeAliases(snapshot.aliases),
         )
     }
 
