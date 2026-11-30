@@ -14,14 +14,28 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TaskHandoffRegistryTest {
+    @Test fun `completion releases reserved resources even when worker never starts`() = runTest {
+        val registry = TaskHandoffRegistry()
+        val workers = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        workers.cancel()
+        var releases = 0
+        var ran = false
+        val parent = launch {
+            runCatching { registry.await("A", "pending", workers, {}, onFinished = { releases++ }) { ran = true } }
+        }
+        runCurrent(); parent.join()
+        assertFalse(ran)
+        assertEquals(1, releases)
+    }
     @Test fun `retained task survives waiter cancellation and a newer scope starts immediately`() = runTest {
         val registry = TaskHandoffRegistry()
         val workers = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val finish = CompletableDeferred<Unit>()
         var resultSaved = false
         var receiptSaved = false
+        var released = false
         val old = launch {
-            registry.await("turn:A", "run-A", workers, { receiptSaved = true }) {
+            registry.await("turn:A", "run-A", workers, { receiptSaved = true }, onFinished = { released = true }) {
                 finish.await()
                 resultSaved = true
             }
@@ -32,6 +46,7 @@ class TaskHandoffRegistryTest {
             old.cancelAndJoin()
             assertTrue(receiptSaved)
             assertFalse(resultSaved)
+            assertFalse(released)
             var newReply = false
             val newer = launch { newReply = true }
             newer.join()
@@ -39,6 +54,7 @@ class TaskHandoffRegistryTest {
             assertFalse(resultSaved)
             finish.complete(Unit); runCurrent()
             assertTrue(resultSaved)
+            assertTrue(released)
             assertTrue(registry.retain("turn:A").isEmpty())
         } finally { workers.cancel() }
     }

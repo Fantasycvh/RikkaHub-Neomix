@@ -241,6 +241,7 @@ class ChatToolFactory(
         goalRun: GoalRunController? = null,
         /** goal 工具的目标文本持久化回调，见 [createTools] 同名参数 */
         onGoalPersist: (suspend (String?) -> Unit)? = null,
+        workspaceOverrideId: String? = null,
     ): List<ToolSegment> {
         val segments = mutableListOf<ToolSegment>()
         if (settings.workspaceTaskNoticeEnabled && workspaceNoticeTarget?.allowWake == true && awaitBackgroundTasks != null) {
@@ -396,7 +397,7 @@ class ChatToolFactory(
 
         segments += ToolSegment(
             ToolSource.Workspace,
-            createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd, turnOwner, workspaceNoticeTarget),
+            createWorkspaceToolsIfReady(workspaceOverrideId ?: assistant.workspaceId?.toString(), workspaceCwd, turnOwner, workspaceNoticeTarget),
         )
 
         // 动态添加 Skill（上游 #1031）：AI 可从 GitHub 安装 / 把对话经验保存为技能。始终注册（不依赖已启用技能）。

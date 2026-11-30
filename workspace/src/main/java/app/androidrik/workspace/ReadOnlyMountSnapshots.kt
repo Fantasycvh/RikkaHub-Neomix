@@ -3,6 +3,7 @@ package app.androidrik.workspace
 import androidx.annotation.VisibleForTesting
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -14,6 +15,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * PRoot 的 `-b` 没有只读绑定。只读挂载一律使用**私有快照副本**，绝不绑定原件
@@ -34,9 +36,8 @@ import java.util.concurrent.atomic.AtomicLong
  *    快速签名 == 发布时记录值」，不再全量复验代目录内容（脏代判定的最终确认交给下一次发布时的
  *    全量 `copied == fingerprint`，而不是每条命令都读一遍）。
  *
- * 锁粒度不变（[storageLocks] 仍做「比较 + 决定复用/新建 + 拷贝」的单飞），但两个快速签名的 stat
- * 遍历都移到锁外，锁内只剩内存比较；需要全量哈希/拷贝的慢路径（源真的变了）仍在锁内，因为单飞
- * 的语义就是「同一源同一时刻只算一次、只拷一份」。
+ * 每个源独立单飞；签名、哈希和拷贝均在存储锁外执行。存储锁只协调预算预留、发布、引用计数和回收。
+ * 构建中的代按完整预计大小预留预算，并从 GC 排除；不同源的大文件复制不会阻塞彼此的启动。
  *
  * **残余风险（刻意接受，换取常态路径 0 内容读取）**：
  * - 快速签名不读内容，**同大小、同 mtime 的原地内容改写不会触发换代**，直到该文件下一次被写入/
@@ -110,6 +111,11 @@ class ReadOnlyMountSnapshots(
 
     /** 已发布代的租约计数，key = 代目录绝对路径。只在对应存储目录的锁内读写 */
     private val pins = ConcurrentHashMap<String, Int>()
+    private val sourceLocks = ConcurrentHashMap<String, ReentrantLock>()
+    private val building = ConcurrentHashMap<String, Long>()
+
+    @VisibleForTesting
+    internal var beforeCopyForTest: (Path) -> Unit = {}
 
     /** 实际读取过的内容字节数（含复制时的读取），供 #19 验收测试证明「源未变时 0 内容读取」 */
     private val contentBytesRead = AtomicLong()
@@ -149,12 +155,8 @@ class ReadOnlyMountSnapshots(
         directory: File,
     ): List<WorkspaceBindMount> {
         val directoryPath = directory.canonicalFile.toPath()
-        // 锁外：realpath + 快速签名（stat 遍历），避免把每条命令的元数据遍历塞进全局锁（#19）
-        val work = plan(mounts, directoryPath)
-        return synchronized(lockFor(directory)) {
-            requireStorageLocked(directory, directoryPath)
-            work.map { materializeLocked(directoryPath, it).mount }
-        }
+        // The legacy API deliberately keeps a permanent pin for every returned generation.
+        return preparePinned(mounts, directory, directoryPath).map { it.mount }
     }
 
     /**
@@ -167,23 +169,48 @@ class ReadOnlyMountSnapshots(
         directory: File,
     ): Leased {
         val directoryPath = directory.canonicalFile.toPath()
-        val work = plan(mounts, directoryPath)
-        return synchronized(lockFor(directory)) {
+        val resolved = preparePinned(mounts, directory, directoryPath)
+        return Leased(resolved.map { it.mount }) {
+            releaseGenerations(directory, resolved.mapNotNull { it.generation })
+        }
+    }
+
+    private fun preparePinned(mounts: List<WorkspaceBindMount>, directory: File, directoryPath: Path): List<Resolved> {
+        val work = plan(mounts, directoryPath, sampleSignatures = false)
+        synchronized(lockFor(directory)) {
             requireStorageLocked(directory, directoryPath)
             collectGarbageLocked(directoryPath, work.mapNotNull { it.snapshot?.key }.toSet())
-            val resolved = work.map { materializeLocked(directoryPath, it) }
-            val generations = resolved.mapNotNull { it.generation }.distinctBy { it.toFile().absolutePath }
-            // 引用计数在锁内 +1，保证租约返回前这些代不可能被并发 GC 收走
-            generations.forEach { generation ->
-                pins.merge(generation.toFile().absolutePath, 1) { existing, delta -> existing + delta }
+        }
+        val acquired = mutableListOf<Resolved>()
+        try {
+            work.forEach { item ->
+                if (item.snapshot == null) {
+                    acquired += Resolved(item.mount, null)
+                } else {
+                    val sourceLock = sourceLocks.getOrPut(item.snapshot.source.toString()) { ReentrantLock() }
+                    sourceLock.lockInterruptibly()
+                    try {
+                        // Refresh after waiting for the source's single flight.
+                        val refreshed = plan(listOf(item.mount), directoryPath).singleOrNull()
+                            ?: error("Read-only mount source disappeared; retry")
+                        acquired += materializePinned(directoryPath, refreshed)
+                    } finally {
+                        sourceLock.unlock()
+                    }
+                }
             }
-            Leased(resolved.map { it.mount }) { releaseGenerations(directory, generations) }
+            return acquired
+        } catch (error: Throwable) {
+            releaseGenerations(directory, acquired.mapNotNull { it.generation })
+            throw error
         }
     }
 
     // ---------------------------------------------------------------- 规划（锁外）
 
-    private fun plan(mounts: List<WorkspaceBindMount>, directoryPath: Path): List<Work> =
+    private fun plan(
+        mounts: List<WorkspaceBindMount>, directoryPath: Path, sampleSignatures: Boolean = true,
+    ): List<Work> =
         mounts.filter { !it.readOnly || Files.exists(it.source.toPath(), NOFOLLOW_LINKS) }.map { mount ->
             if (!mount.readOnly) return@map Work(mount, null)
             val source = mount.source.toPath().toRealPath()
@@ -196,12 +223,12 @@ class ReadOnlyMountSnapshots(
             val key = "${directoryPath.toFile().absolutePath}\u0000${mount.source.absolutePath}\u0000${mount.target}"
             // 锁外采样当前代 + 它的快速签名：这是每次命令都要做的 stat 遍历，移出锁后其它工作区
             // 命令不再被它阻塞。锁内只在确认仍是同一个 Snapshot 实例后使用这个采样值。
-            val previous = current[key]
+            val previous = if (sampleSignatures) current[key] else null
             Work(
                 mount = mount,
                 snapshot = SnapshotPlan(
                     source = source,
-                    quick = quickSignature(source),
+                    quick = if (sampleSignatures) quickSignature(source) else "",
                     key = key,
                     previous = previous,
                     previousQuick = previous?.let { quickSignatureOrNull(it.source.toPath()) },
@@ -209,11 +236,11 @@ class ReadOnlyMountSnapshots(
             )
         }
 
-    // ---------------------------------------------------------------- 决策（锁内）
+    // ---------------------------------------------------------------- 每源单飞，重 IO 不持存储锁
 
-    private fun materializeLocked(directoryPath: Path, work: Work): Resolved {
+    private fun materializePinned(directoryPath: Path, work: Work): Resolved {
         val plan = work.snapshot ?: return Resolved(work.mount, null)
-        // 慢路径（仅快速签名变化时）才重算全量指纹；锁内算保证并发 prepare 不会重复哈希同一棵树
+        // Source single flight prevents redundant hashing without blocking other sources.
         val fingerprint = fingerprintFor(plan.source, plan.quick)
         val published = current[plan.key]
         val publishedQuick = when {
@@ -229,14 +256,22 @@ class ReadOnlyMountSnapshots(
             !Files.isSymbolicLink(published.source.toPath()) &&
             published.source.canonicalFile == published.source.absoluteFile
         ) {
-            return Resolved(
-                work.mount.copy(source = published.source, readOnly = false),
-                published.source.toPath(),
-            )
+            val reused = synchronized(lockFor(directoryPath.toFile())) {
+                if (current[plan.key] === published && Files.isDirectory(published.source.toPath(), NOFOLLOW_LINKS)) {
+                    pin(published.source.toPath())
+                    Resolved(work.mount.copy(source = published.source, readOnly = false), published.source.toPath())
+                } else null
+            }
+            if (reused != null) return reused
         }
-        requireCapacity(directoryPath, fingerprint.bytes)
-        val generation = Files.createTempDirectory(directoryPath, GENERATION_PREFIX)
+        val generation = synchronized(lockFor(directoryPath.toFile())) {
+            requireCapacity(directoryPath, fingerprint.bytes)
+            Files.createTempDirectory(directoryPath, GENERATION_PREFIX).also {
+                building[it.toFile().absolutePath] = fingerprint.bytes
+            }
+        }
         try {
+            beforeCopyForTest(plan.source)
             val copied = inspect(plan.source, generation)
             // 复制后全量复验：这是「内容级正确性」的最终确认（快速签名只是常态路径的短路）
             require(copied == fingerprint) {
@@ -248,12 +283,24 @@ class ReadOnlyMountSnapshots(
                 publishedQuick = quickSignature(generation),
                 mountSource = plan.source.toFile(),
             )
-            current[plan.key] = snapshot
+            synchronized(lockFor(directoryPath.toFile())) {
+                current[plan.key] = snapshot
+                pin(generation)
+                building.remove(generation.toFile().absolutePath)
+            }
             return Resolved(work.mount.copy(source = snapshot.source, readOnly = false), generation)
         } catch (error: Throwable) {
-            discard(generation)
+            synchronized(lockFor(directoryPath.toFile())) {
+                runCatching { discard(generation) }.onFailure(error::addSuppressed)
+                building.remove(generation.toFile().absolutePath)
+            }
             throw error
         }
+    }
+
+    /** Caller holds the canonical storage lock. */
+    private fun pin(generation: Path) {
+        pins.merge(generation.toFile().absolutePath, 1) { existing, delta -> existing + delta }
     }
 
     /**
@@ -351,6 +398,7 @@ class ReadOnlyMountSnapshots(
         digest: MessageDigest,
         accountBytes: (Int) -> Unit,
     ) {
+        if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Snapshot preparation interrupted")
         val resolved = source.toRealPath()
         require(resolved.startsWith(sourceRoot)) { "Read-only mount symlink escapes source: $relative" }
         val attributes = Files.readAttributes(resolved, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
@@ -382,6 +430,7 @@ class ReadOnlyMountSnapshots(
                     output.use {
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         while (true) {
+                            if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Snapshot preparation interrupted")
                             val count = input.read(buffer)
                             if (count < 0) break
                             accountBytes(count)
@@ -413,6 +462,11 @@ class ReadOnlyMountSnapshots(
         Files.newDirectoryStream(directory).use { children ->
             children.forEach { child ->
                 generations++
+                val knownBytes = building[child.toFile().absolutePath]
+                if (knownBytes != null) {
+                    bytes += knownBytes
+                    return@forEach
+                }
                 Files.walk(child).use { paths ->
                     paths.forEach { path ->
                         val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
@@ -446,6 +500,7 @@ class ReadOnlyMountSnapshots(
             children.forEach { child ->
                 if (!child.fileName.toString().startsWith(GENERATION_PREFIX)) return@forEach
                 val path = child.toFile().absolutePath
+                if (building.containsKey(path)) return@forEach
                 if (path in live) return@forEach
                 if ((pins[path] ?: 0) > 0) return@forEach
                 runCatching { discard(child) }
@@ -483,7 +538,7 @@ class ReadOnlyMountSnapshots(
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
-    private fun lockFor(directory: File): Any = storageLocks.getOrPut(directory.absolutePath) { Any() }
+    private fun lockFor(directory: File): Any = storageLocks.getOrPut(directory.canonicalPath) { Any() }
 
     private fun requireStorageLocked(directory: File, directoryPath: Path) {
         require(!Files.isSymbolicLink(directory.toPath())) { "Snapshot storage must not be a symlink" }

@@ -43,6 +43,7 @@ import app.androidrik.ai.core.resolveReasoningPreset
 import app.androidrik.ai.core.withReasoningPreset
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.core.Tool
+import app.androidrik.ai.core.ToolResourceAccess
 import app.androidrik.ai.core.shouldEndTurn
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.core.accumulateRound
@@ -1275,8 +1276,9 @@ class GenerationHandler(
             var endTurnAfterTools = false
 
             // —— 车道并行（借鉴 NMoi D254「车道并行」，台账 nmoi-agent.md §13.4 候选 2）——
-            // 批内**连续**的 concurrentSafe（只读）工具进并行车道，遇到串行工具即冲刷——
-            // 写类/审批类工具之间保持原有顺序语义。关键约束：
+            // Explicit disjoint resource accesses and concurrentSafe tools share a lane.
+            // Conflicting resources and unknown/shell tools flush it, preserving input order.
+            // 关键约束：
             // - **护栏与去重的记录仍在派发前按调用顺序逐条做**（prepareExecutableTool），
             //   与串行完全一致——LoopGuard/ContextBudget 判定的是「模型要什么」，不是执行序；
             // - 只有「执行 + 回填」并发，结果按完成序回填（每个子协程算完立即 commit，
@@ -1289,6 +1291,7 @@ class GenerationHandler(
             val preparedSignatures = mutableSetOf<String>()
             val deferredDuplicates = mutableListOf<UIMessagePart.Tool>()
             val pendingLane = mutableListOf<PreparedTool>()
+            val pendingAccess = mutableListOf<ToolResourceAccess>()
             val laneSemaphore = kotlinx.coroutines.sync.Semaphore(TOOL_LANE_MAX_CONCURRENCY)
             // 车道子协程只「合并进 messages + 写旁路落点」，**不 emit**——flow 的
             // SafeCollector 禁止跨协程并发发射（`GenerationToolLoopTest` 实测：
@@ -1609,6 +1612,7 @@ class GenerationHandler(
                 if (pendingLane.isEmpty()) return
                 val lane = pendingLane.toList()
                 pendingLane.clear()
+                pendingAccess.clear()
                 if (lane.size == 1) {
                     runPreparedTool(lane.single())
                     emitLaneSnapshots()
@@ -1699,13 +1703,29 @@ class GenerationHandler(
                     else -> {
                         // Auto or Approved - execute the tool
                         // 预检保持顺序语义（去重/护栏/预算，见 prepareExecutableTool）；
-                        // 只读工具进并行车道，写类/未知工具冲刷车道后照旧串行执行
+                        // Resource conflicts and unknown accesses form barriers.
                         val prepared = prepareExecutableTool(tool)
                         if (prepared != null) {
-                            val laneEligible = toolsInternal
-                                .find { it.name == tool.toolName }?.concurrentSafe == true
-                            if (laneEligible) {
+                            val definition = toolsInternal.find { it.name == tool.toolName }
+                            val resolver = definition?.resourceAccess
+                            val access = try {
+                                if (resolver != null) {
+                                    resolver.invoke(
+                                        parseToolArguments(tool.input.ifBlank { "{}" }, json).args
+                                    )
+                                } else if (definition?.concurrentSafe == true) {
+                                    ToolResourceAccess()
+                                } else null
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                // Malformed or unresolvable access stays serial; execution reports its error.
+                                null
+                            }
+                            if (access != null) {
+                                if (pendingAccess.any { it.conflictsWith(access) }) flushParallelLane()
                                 pendingLane += prepared
+                                pendingAccess += access
                             } else {
                                 flushParallelLane()
                                 runPreparedTool(prepared)

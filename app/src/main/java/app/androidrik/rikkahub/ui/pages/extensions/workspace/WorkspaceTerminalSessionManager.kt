@@ -129,6 +129,13 @@ class WorkspaceTerminalSessionManager internal constructor(
             return@withContext
         }
         updateState(root) { it.copy(isCreating = true) }
+        val execution = try { workspaceRepository.acquireTerminalExecution(workspace.id) } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            updateState(root) { it.copy(errorMessage = error.message, isCreating = false) }
+            return@withContext
+        }
+        var transferred = false
+        try {
 
         // 不在本机 Rootfs 里运行的终端（远程）无需准备，连接在会话启动时建立
         val prepared = if (!workspace.capabilities().rootfs ||
@@ -172,7 +179,7 @@ class WorkspaceTerminalSessionManager internal constructor(
         )
         // 重读实体拿最新的共享存储挂载（UI 手里的实体可能是改挂载前的旧快照）
         val freshWorkspace = workspaceRepository.getById(workspace.id) ?: workspace
-        val extraMounts = freshWorkspace.extraBindMounts()
+        val extraMounts = workspaceRepository.terminalMounts(freshWorkspace)
 
         val session = runCatching {
             // 挂载失效时显式报错，而不是静默落回 Rootfs（写入"成功"但文件不在挂载源里）
@@ -180,7 +187,7 @@ class WorkspaceTerminalSessionManager internal constructor(
                 throw WorkspaceMountUnavailableException(it.map { mount -> mount.target })
             }
             createWorkspaceTerminalSession(
-                transport = terminalTransport(freshWorkspace, extraMounts),
+                transport = LeasedTerminalTransport(terminalTransport(freshWorkspace, extraMounts), execution),
                 root = root,
                 client = client,
             )
@@ -197,6 +204,7 @@ class WorkspaceTerminalSessionManager internal constructor(
             }
             return@withContext
         }
+        transferred = true
 
         val tab = WorkspaceTerminalTab(
             id = tabId,
@@ -213,6 +221,9 @@ class WorkspaceTerminalSessionManager internal constructor(
                 nextTabNumber = tabNumber + 1,
                 errorMessage = null,
             )
+        }
+        } finally {
+            if (!transferred) execution.close()
         }
     }
 

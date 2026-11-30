@@ -87,6 +87,8 @@ class ProotShellRunner(
 
         context.tempDir.mkdirs()
         patcher.patch(context.linuxDir)
+        prepareRootfsBindTargets(context.linuxDir,
+            listOf(WorkspaceManager.ROOTFS_WORKSPACE_DIR) + context.bindMounts.map { it.target } + WorkspaceManager.KERNEL_FS_MOUNTS)
         val process = ProcessBuilder(buildCommand(context, proot, argvTag))
             .directory(context.filesDir)
             .redirectErrorStream(false)

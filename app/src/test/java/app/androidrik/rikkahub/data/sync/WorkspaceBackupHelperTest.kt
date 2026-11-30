@@ -21,6 +21,27 @@ import java.util.zip.ZipOutputStream
  */
 class WorkspaceBackupHelperTest {
 
+    @Test
+    fun `temporary task roots are excluded even when explicitly passed to the zip writer`() {
+        val directory = java.nio.file.Files.createTempDirectory("workspace-isolation-backup").toFile()
+        try {
+            val task = "isolated-${java.util.UUID.randomUUID()}"
+            File(directory, "main/files").mkdirs()
+            File(directory, "main/files/main.txt").writeText("main")
+            File(directory, "$task/files").mkdirs()
+            File(directory, "$task/files/unmerged.txt").writeText("temporary")
+            assertEquals(listOf("main"), WorkspaceBackupHelper.listWorkspaceRoots(directory))
+            val zip = File(directory, "backup.zip")
+            ZipOutputStream(zip.outputStream()).use { output ->
+                WorkspaceBackupHelper.addWorkspaceFilesToZip(output, directory, listOf("main", task))
+            }
+            ZipFile(zip).use { archive ->
+                assertNotNull(archive.getEntry("workspace_files/main/main.txt"))
+                assertNull(archive.getEntry("workspace_files/$task/unmerged.txt"))
+            }
+        } finally { directory.deleteRecursively() }
+    }
+
     /** 用绝对路径：resolveRestoreTarget 内部会 canonical 化，
      * 相对路径与 canonical 后的绝对路径做前缀比较会误判。 */
     private val base = File("build/tmp/test-workspaces").absoluteFile

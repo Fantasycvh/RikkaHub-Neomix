@@ -13,7 +13,7 @@ class LocalWorkspaceBackend(
     private val extraMounts: List<WorkspaceBindMount> = emptyList(),
 ) : WorkspaceBackend {
     override val layout: WorkspaceLayout
-        get() = manager.layout(extraMounts)
+        get() = manager.layout(extraMounts, root)
 
     override fun shell(): String = manager.rootfsShell(root)
 
@@ -76,23 +76,12 @@ class LocalWorkspaceBackend(
         val pathArg = path.shellQuote()
         val result = runCommand(
             action = "Write file",
-            command = """
-                if [ -e $pathArg ] && [ ${if (overwrite) 0 else 1} = 1 ]; then
-                  printf '%s\n' ${"File already exists: $path".shellQuote()} >&2
-                  exit 1
-                fi
-                if [ -e $pathArg ] && [ ! -f $pathArg ]; then
-                  printf '%s\n' ${"Path is not a file: $path".shellQuote()} >&2
-                  exit 1
-                fi
-                parent=${'$'}(dirname -- $pathArg) || exit 1
-                mkdir -p -- "${'$'}parent" || exit 1
-                cat > $pathArg || exit 1
+            command = atomicWriteTextCommand(path, overwrite, """
                 if [ -d $pathArg ]; then entry_type=d; else entry_type=f; fi
                 entry_size=${'$'}(stat -c '%s' -- $pathArg) || exit 1
                 entry_mtime=${'$'}(stat -c '%Y' -- $pathArg) || exit 1
                 printf '%s\0%s\0%s\0%s\0' "${'$'}entry_type" "${'$'}entry_size" "${'$'}entry_mtime" $pathArg
-            """.trimIndent(),
+            """.trimIndent()),
             stdin = text.toByteArray(Charsets.UTF_8),
         )
         return result.stdout.parseEntry()

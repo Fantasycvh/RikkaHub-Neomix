@@ -88,6 +88,11 @@ private sealed interface ExistingFileState {
  * old_text vs new_text（模型幻觉时那份 diff 是假的）。读不到文件或替换链失配时
  * 回退入参 diff 并如实标注。
  */
+private fun effectiveWorkspaceId(context: ToolUIContext): String? =
+    context.content?.getStringContent("workspaceId")
+        ?: context.arguments.getStringContent("isolation_task_id")?.let(WorkspaceRepository::isolatedWorkspaceId)
+        ?: context.workspaceId
+
 object EditFileToolUI : ToolUIRenderer {
     private const val SUMMARY_MAX_LINES = 10
 
@@ -123,7 +128,7 @@ object EditFileToolUI : ToolUIRenderer {
         val oldText = context.arguments.getStringContent("old_text") ?: return null
         val newText = context.arguments.getStringContent("new_text") ?: return null
         val replaceAll = context.arguments.jsonObjectOrNull?.get("replace_all")?.jsonPrimitiveOrNull?.booleanOrNull ?: false
-        val workspaceId = context.workspaceId ?: return null
+        val workspaceId = effectiveWorkspaceId(context) ?: return null
         val workspaceRepository: WorkspaceRepository = koinInject()
         val existingState by produceState<ExistingFileState?>(
             initialValue = null,
@@ -314,7 +319,7 @@ object WriteFileToolUI : ToolUIRenderer {
     private fun existingContentOf(context: ToolUIContext): String? {
         if (context.tool.isExecuted) return null
         val path = context.arguments.getStringContent("path") ?: return null
-        val workspaceId = context.workspaceId ?: return null
+        val workspaceId = effectiveWorkspaceId(context) ?: return null
         val workspaceRepository: WorkspaceRepository = koinInject()
         val existingState by produceState<ExistingFileState?>(
             initialValue = null,
@@ -742,7 +747,7 @@ object PresentFileToolUI : ToolUIRenderer {
 
     @Composable
     override fun Summary(context: ToolUIContext) {
-        val workspaceId = context.workspaceId
+        val workspaceId = effectiveWorkspaceId(context)
         val content = context.content ?: return
         val path = content.getStringContent("path") ?: return
         val name = content.getStringContent("name") ?: path.substringAfterLast('/')

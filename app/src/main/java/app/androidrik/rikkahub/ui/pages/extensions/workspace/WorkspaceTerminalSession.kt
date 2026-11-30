@@ -42,11 +42,13 @@ internal fun createLocalTerminalTransport(
     // 实际可用的 shell（无 bash 回退 /bin/sh）：args 与 SHELL 环境变量都取它，避免说的与跑的不一致
     val shell = WorkspaceManager.rootfsShellFor(linuxDir)
     val tempDir = File(workspaceDir, "tmp")
-    val skillsDir = File(appContext.filesDir, FileFolders.SKILLS).apply { mkdirs() }
-    val builtinSkillsDir = File(appContext.filesDir, FileFolders.BUILTIN_SKILLS).apply { mkdirs() }
+    val skillsDir = File(appContext.filesDir, FileFolders.SKILLS)
+    val builtinSkillsDir = File(appContext.filesDir, FileFolders.BUILTIN_SKILLS)
     val nativeLibraryDir = File(appContext.applicationInfo.nativeLibraryDir)
     val proot = File(nativeLibraryDir, "libproot_exec.so")
     val loader = File(nativeLibraryDir, "libproot_loader.so")
+    app.androidrik.workspace.prepareRootfsBindTargets(linuxDir,
+        listOf(WORKSPACE_DIR, SKILLS_DIR, BUILTIN_SKILLS_DIR) + extraMounts.map { it.target } + WorkspaceManager.KERNEL_FS_MOUNTS)
 
     // Shell 兼容模式：初始 cwd 移到 rootfs 内部 /root——PROOT_NO_SECCOMP 纯 ptrace 模式下
     // getcwd 在绑定挂载点（/workspace）反向解析会返回 ENOSYS，bash 启动即报
@@ -63,11 +65,12 @@ internal fun createLocalTerminalTransport(
         initialCwd,
         "-b",
         "${filesDir.absolutePath}:$WORKSPACE_DIR",
-        "-b",
-        "${skillsDir.absolutePath}:$SKILLS_DIR",
-        "-b",
-        "${builtinSkillsDir.absolutePath}:$BUILTIN_SKILLS_DIR",
     )
+    if (!app.androidrik.workspace.WorkspaceIsolationStore.isTaskRoot(root)) {
+        skillsDir.mkdirs()
+        builtinSkillsDir.mkdirs()
+        args += listOf("-b", "${skillsDir.absolutePath}:$SKILLS_DIR", "-b", "${builtinSkillsDir.absolutePath}:$BUILTIN_SKILLS_DIR")
+    }
     // 工作区自有的共享存储挂载：与文件工具/shell 用同一份挂载表，路径与宿主机一致。
     // 调用方已确保源目录都存在（PRoot 会静默跳过失效的 -b 绑定，文件会落进 Rootfs 而不是挂载源）
     extraMounts.forEach { mount ->
@@ -128,7 +131,7 @@ internal fun prepareWorkspaceTerminalSession(context: Context, root: String) {
     val linuxDir = File(workspaceDir, "linux")
     File(workspaceDir, "files").mkdirs()
     File(workspaceDir, "tmp").mkdirs()
-    File(appContext.filesDir, FileFolders.SKILLS).mkdirs()
+    if (!app.androidrik.workspace.WorkspaceIsolationStore.isTaskRoot(root)) File(appContext.filesDir, FileFolders.SKILLS).mkdirs()
     RootfsPatcher().patch(
         linuxDir,
         RootfsPatchOptions(nameservers = appContext.activeDnsServers())

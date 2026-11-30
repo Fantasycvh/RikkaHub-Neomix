@@ -38,6 +38,113 @@ class SnapshotLifecycleTest {
         storage.listFiles().orEmpty().filter { it.isDirectory && it.name.startsWith("generation-") }
 
     @Test
+    fun slowSourceCopyDoesNotBlockAnotherSourceAndCannotBeCollected() {
+        val slow = source()
+        val fast = source()
+        val storage = temporaryFolder.newFolder()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val snapshots = ReadOnlyMountSnapshots().apply {
+            beforeCopyForTest = { path ->
+                if (path == slow.toPath().toRealPath()) {
+                    entered.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                }
+            }
+        }
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val first = executor.submit<ReadOnlyMountSnapshots.Leased> {
+                snapshots.prepareLeased(listOf(mount(slow)), storage)
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val second = executor.submit<ReadOnlyMountSnapshots.Leased> {
+                snapshots.prepareLeased(listOf(mount(fast)), storage)
+            }
+            second.get(5, TimeUnit.SECONDS).use { lease ->
+                assertEquals("original", File(lease.mounts.single().source, "original.txt").readText())
+            }
+            release.countDown()
+            first.get(5, TimeUnit.SECONDS).use { lease ->
+                assertEquals("original", File(lease.mounts.single().source, "original.txt").readText())
+            }
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun concurrentCopiesReserveTheirFullBudgetBeforeStarting() {
+        val first = source()
+        val second = source()
+        val storage = temporaryFolder.newFolder()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val snapshots = ReadOnlyMountSnapshots(maxStorageBytes = 10, maxGenerations = 4).apply {
+            beforeCopyForTest = {
+                entered.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+        }
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val pending = executor.submit<ReadOnlyMountSnapshots.Leased> {
+                snapshots.prepareLeased(listOf(mount(first)), storage)
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                snapshots.prepareLeased(listOf(mount(second)), storage)
+            }
+            release.countDown()
+            pending.get(5, TimeUnit.SECONDS).close()
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun interruptedCopyAndSourceWaiterReleaseLocksAndBudget() {
+        val source = source()
+        val storage = temporaryFolder.newFolder()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val snapshots = ReadOnlyMountSnapshots(maxGenerations = 1).apply {
+            beforeCopyForTest = { entered.countDown(); release.await() }
+        }
+        val copyError = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val waiterError = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val copying = kotlin.concurrent.thread {
+            copyError.set(runCatching { snapshots.prepareLeased(listOf(mount(source)), storage).close() }.exceptionOrNull())
+        }
+        var waiting: Thread? = null
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            waiting = kotlin.concurrent.thread {
+                waiterError.set(runCatching { snapshots.prepareLeased(listOf(mount(source)), storage).close() }.exceptionOrNull())
+            }
+            waiting.interrupt()
+            waiting.join(2_000)
+            assertFalse(waiting.isAlive)
+            assertTrue(waiterError.get() is InterruptedException)
+            copying.interrupt()
+            copying.join(2_000)
+            assertFalse(copying.isAlive)
+            assertTrue(copyError.get() is InterruptedException)
+            snapshots.beforeCopyForTest = {}
+            snapshots.prepareLeased(listOf(mount(source)), storage).close()
+            assertEquals(1, generationDirs(storage).size)
+        } finally {
+            release.countDown()
+            waiting?.interrupt()
+            copying.interrupt()
+            waiting?.join(2_000)
+            copying.join(2_000)
+        }
+    }
+
+    @Test
     fun leasedPreparationReclaimsSupersededGeneration() {
         val source = source()
         val snapshots = ReadOnlyMountSnapshots()

@@ -61,6 +61,48 @@ class WorkspaceDetailVM(
      */
     private val _tasks = MutableStateFlow<List<WorkspaceTaskSnapshot>>(emptyList())
     val tasks = _tasks.asStateFlow()
+    private val _isolatedTasks = MutableStateFlow<List<app.androidrik.workspace.IsolatedWorkspaceTask>>(emptyList())
+    val isolatedTasks = _isolatedTasks.asStateFlow()
+    private val _isolationBusy = MutableStateFlow(false)
+    val isolationBusy = _isolationBusy.asStateFlow()
+    private val _isolationMessage = MutableStateFlow<String?>(null)
+    val isolationMessage = _isolationMessage.asStateFlow()
+    private val _isolationPreview = MutableStateFlow<String?>(null)
+    val isolationPreview = _isolationPreview.asStateFlow()
+
+    private fun isolationOperation(operation: suspend () -> Unit) {
+        if (_isolationBusy.value) return
+        _isolationBusy.value = true
+        _isolationMessage.value = null
+        viewModelScope.launch {
+            try { operation() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { _isolationMessage.value = error.message ?: "任务操作失败" }
+            finally {
+                _isolationBusy.value = false
+                refreshTasks()
+            }
+        }
+    }
+
+    fun createIsolatedTask() = isolationOperation {
+        repository.createIsolatedTask(id, "任务 ${_isolatedTasks.value.size + 1}")
+        _isolationMessage.value = "已创建独立任务副本。"
+    }
+    fun previewIsolatedTask(taskId: String) = isolationOperation {
+        _isolationPreview.value = repository.isolatedTaskPreview(id, taskId)
+    }
+    fun dismissIsolationPreview() { _isolationPreview.value = null }
+    fun mergeIsolatedTask(taskId: String, recover: Boolean = false) = isolationOperation {
+        val result = if (recover) repository.recoverIsolatedTask(id, taskId) else repository.mergeIsolatedTask(id, taskId)
+        _isolationMessage.value = if (result.conflicts.isEmpty()) "已${if (recover) "恢复" else "合并"} ${result.applied} 项变更。"
+            else "存在冲突，未覆盖主工作区：\n${result.conflicts.take(20).joinToString("\n")}"
+        refresh()
+    }
+    fun discardIsolatedTask(taskId: String) = isolationOperation {
+        repository.discardIsolatedTask(id, taskId)
+        _isolationMessage.value = "已丢弃任务副本。"
+    }
 
     private val mirrorSelector = RootfsMirrorSelector()
 
@@ -143,6 +185,11 @@ class WorkspaceDetailVM(
     fun refreshTasks() {
         viewModelScope.launch {
             _tasks.value = runCatching { repository.listBackgroundTasks(id) }.getOrDefault(emptyList())
+            if (_state.value.workspace?.isSsh() != true && !repository.idIsIsolated(id)) {
+                try { _isolatedTasks.value = repository.listIsolatedTasks(id) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { _isolationMessage.value = error.message }
+            }
         }
     }
 

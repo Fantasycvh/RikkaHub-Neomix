@@ -54,12 +54,32 @@ data class Tool(
      * Workspace 车道，串行防写冲突）——只有显式声明的读类工具才进并行车道。
      */
     val concurrentSafe: Boolean = false,
+    /**
+     * Explicit file/resource access for this call. Conflicting calls keep their input order;
+     * disjoint calls may share a parallel lane. Null/failed resolution is an exclusive barrier.
+     * The tool must also coordinate access across turns in its execute implementation.
+     */
+    val resourceAccess: (suspend (JsonElement) -> ToolResourceAccess?)? = null,
     /** 是否以延迟加载形态声明（仅在目标模型与协议支持时生效；不支持时退回普通工具）。 */
     val deferLoading: Boolean = false,
     /** 是否为延迟加载目录检索元工具（Responses 序列化为 `type="tool_search", execution="client"`）。 */
     val isDeferredToolSearch: Boolean = false,
     val execute: suspend (JsonElement) -> List<UIMessagePart>
 )
+
+/** Keys are canonical, slash-separated paths. A directory also covers its descendants. */
+data class ToolResourceAccess(
+    val reads: Set<String> = emptySet(),
+    val writes: Set<String> = emptySet(),
+) {
+    fun conflictsWith(other: ToolResourceAccess): Boolean =
+        writes.any { left -> (other.reads + other.writes).any { overlaps(left, it) } } ||
+            reads.any { left -> other.writes.any { overlaps(left, it) } }
+
+    private fun overlaps(left: String, right: String): Boolean =
+        left == right || left.startsWith("${right.trimEnd('/')}/") ||
+            right.startsWith("${left.trimEnd('/')}/")
+}
 
 /** A control tool can observe already-completed work and continue normally instead of raising an error. */
 fun Tool.shouldEndTurn(result: List<UIMessagePart>): Boolean = endTurnOnSuccess &&

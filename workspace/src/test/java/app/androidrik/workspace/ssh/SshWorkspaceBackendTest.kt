@@ -402,6 +402,61 @@ class SshWorkspaceBackendTest {
     }
 
     @Test
+    fun stalledReadDoesNotBlockIndependentFileOnSameConnection() {
+        val backend = backend()
+        File(remoteDir, SLOW_READ_FILE).writeText("slow")
+        File(remoteDir, "fast.txt").writeText("fast")
+        assertEquals("fast", backend.readText("fast.txt"))
+        val slow = thread { runCatching { backend.readText(SLOW_READ_FILE) } }
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            assertTrue(slowReadEntered.await(5, TimeUnit.SECONDS))
+            assertEquals("fast", executor.submit<String> { backend.readText("fast.txt") }.get(5, TimeUnit.SECONDS))
+        } finally {
+            slow.interrupt()
+            slowReadRelease.countDown()
+            slow.join(5_000)
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun sftpChannelLimitIsBoundedAndWaitingLeaseCanBeCancelled() {
+        pool.use(WORKSPACE_ID, trustedConfig(), retry = true) { connection ->
+            val entered = CountDownLatch(4)
+            val release = CountDownLatch(1)
+            val executor = java.util.concurrent.Executors.newFixedThreadPool(4)
+            try {
+                val leased = (1..4).map {
+                    executor.submit {
+                        connection.sftp {
+                            entered.countDown()
+                            check(release.await(10, TimeUnit.SECONDS))
+                        }
+                    }
+                }
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                val error = AtomicReference<Throwable>()
+                val waiting = thread {
+                    error.set(runCatching { connection.sftp { error("fifth channel was opened") } }.exceptionOrNull())
+                }
+                waiting.interrupt()
+                waiting.join(2_000)
+                assertFalse(waiting.isAlive)
+                assertTrue(error.get() is InterruptedException)
+                assertEquals(4, sftpOpens.get())
+                release.countDown()
+                leased.forEach { it.get(5, TimeUnit.SECONDS) }
+                connection.sftp { assertTrue(it.isConnected) }
+                assertEquals(4, sftpOpens.get())
+            } finally {
+                release.countDown()
+                executor.shutdownNow()
+            }
+        }
+    }
+
+    @Test
     fun interruptedSftpOpenReturnsWithoutRetrying() {
         val backend = backend()
         File(remoteDir, "fast.txt").writeText("fast")

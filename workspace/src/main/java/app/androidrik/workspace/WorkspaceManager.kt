@@ -30,6 +30,7 @@ class WorkspaceManager(
     private val readOnlySnapshotStorage: File? = null,
 ) {
     private val fileSystem = WorkspaceFileSystem(config)
+    val isolatedTasks = WorkspaceIsolationStore(baseDir)
 
     private val readOnlySnapshots = ReadOnlyMountSnapshots()
 
@@ -43,8 +44,8 @@ class WorkspaceManager(
      * [extraMounts] 是单个工作区自己的挂载（如用户配置的共享存储目录），叠加在全局挂载表之后；
      * 下面凡是带这个参数的方法，调用方需传入同一份列表，否则 PRoot 内外看到的路径会对不上。
      */
-    fun layout(extraMounts: List<WorkspaceBindMount> = emptyList()): WorkspaceLayout {
-        val (writable, approval) = mountsOf(extraMounts).partition { it.writable }
+    fun layout(extraMounts: List<WorkspaceBindMount> = emptyList(), root: String? = null): WorkspaceLayout {
+        val (writable, approval) = mountsOf(extraMounts, root).partition { it.writable }
         return WorkspaceLayout(
             workspaceDir = ROOTFS_WORKSPACE_DIR,
             writableRoots = listOf(ROOTFS_WORKSPACE_DIR, "/tmp") + writable.map { it.target.trimEnd('/') },
@@ -58,8 +59,12 @@ class WorkspaceManager(
         extraMounts: List<WorkspaceBindMount> = emptyList(),
     ): WorkspaceBackend = LocalWorkspaceBackend(this, root, shellCompatibilityMode, extraMounts)
 
-    private fun mountsOf(extraMounts: List<WorkspaceBindMount>): List<WorkspaceBindMount> =
-        if (extraMounts.isEmpty()) bindMounts else bindMounts + extraMounts
+    private fun mountsOf(extraMounts: List<WorkspaceBindMount>, root: String? = null): List<WorkspaceBindMount> =
+        if (root != null && WorkspaceIsolationStore.isTaskRoot(root)) isolatedTasks.mounts(root)
+        else if (extraMounts.isEmpty()) bindMounts else bindMounts + extraMounts
+
+    fun taskSourceMounts(extraMounts: List<WorkspaceBindMount>): List<WorkspaceBindMount> =
+        mountsOf(extraMounts).associateBy { it.target.trimEnd('/') }.values.toList()
 
     /**
      * PRoot 会跳过不存在的源目录，这时 Rootfs 里对应路径落回 Rootfs 自身：
@@ -114,9 +119,19 @@ class WorkspaceManager(
     fun hasRootfs(root: String): Boolean = File(linuxDir(root), "bin/sh").isFile
 
     fun deleteWorkspace(root: String): Boolean {
+        if (WorkspaceIsolationStore.isTaskRoot(root)) {
+            isolatedTasks.discard(root)
+            return true
+        }
         // 先终止该工作空间的后台任务：否则进程还持有已删除目录里的 cwd/fd，行为不可预期
         killBackgroundTasks(root)
-        return workspaceDir(root).deleteRecursively()
+        return isolatedTasks.withIdleWorkspace(root) {
+            isolatedTasks.list(root).forEach { task ->
+                killBackgroundTasks(task.id)
+                isolatedTasks.discard(task.id)
+            }
+            workspaceDir(root).deleteRecursively()
+        }
     }
 
     fun listFiles(
@@ -199,7 +214,7 @@ class WorkspaceManager(
         require(trimmed.startsWith("/")) { "Rootfs path must be absolute: $path" }
 
         // 按 target 长度降序, 保证 /a/b 优先于 /a 匹配
-        mountsOf(extraMounts).sortedByDescending { it.target.trimEnd('/').length }.forEach { mount ->
+        mountsOf(extraMounts, root).asReversed().sortedByDescending { it.target.trimEnd('/').length }.forEach { mount ->
             val target = mount.target.trimEnd('/')
             if (trimmed == target) return RootfsLocation(mount.source, "")
             if (trimmed.startsWith("$target/")) {
@@ -300,6 +315,11 @@ class WorkspaceManager(
         return fileSystem.resolve(location.rootDir, location.relativePath)
     }
 
+    fun rootfsFileIdentity(root: String, path: String, extraMounts: List<WorkspaceBindMount> = emptyList()): File {
+        val location = resolveRootfsPath(root, path, extraMounts)
+        return fileSystem.identity(location.rootDir, location.relativePath)
+    }
+
     private fun File.requireReadableFile(path: String) {
         require(exists()) { "File does not exist: $path" }
         require(isFile) { "Path is not a file: $path" }
@@ -344,7 +364,8 @@ class WorkspaceManager(
         stdin: ByteArray? = null,
         shellCompatibilityMode: Boolean = false,
         extraMounts: List<WorkspaceBindMount> = emptyList(),
-    ): WorkspaceCommandResult {
+    ): WorkspaceCommandResult = isolatedTasks.acquireExecution(root).use {
+        if (WorkspaceIsolationStore.isTaskRoot(root)) isolatedTasks.refreshInputs(root)
         require(command.isNotBlank()) { "Command is required" }
         val workingDir = fileSystem.resolve(filesDir(root), cwd)
         require(workingDir.exists()) { "Working directory does not exist: $cwd" }
@@ -354,9 +375,9 @@ class WorkspaceManager(
         // 只读挂载先换快照（design-readonly-mount-snapshots §3.3）：shell（前台 + 后台任务）
         // 是 /upload 只读保护的唯一绕过面；失败向上传播，与 cwd 预检同层。
         // 租约覆盖整条命令（审计 #20）：命令跑完才释放，期间这一代不会被 GC 回收。
-        val mounts = mountsOf(extraMounts)
+        val mounts = mountsOf(extraMounts, root)
         val leased = preparedBindMountLease(mounts)
-        return try {
+        try {
             shellRunner.execute(
                 WorkspaceShellContext(
                     root = root,
@@ -400,6 +421,7 @@ class WorkspaceManager(
         owner: ExecutionScope? = null,
         noticeTarget: WorkspaceTaskNoticeTarget? = null,
         extraMounts: List<WorkspaceBindMount> = emptyList(),
+        onFinished: () -> Unit = {},
     ): WorkspaceTaskSnapshot {
         require(command.isNotBlank()) { "Command is required" }
         val registry = requireNotNull(backgroundTaskRegistry) {
@@ -412,8 +434,19 @@ class WorkspaceManager(
 
         // 后台任务比一轮对话活得久：租约交给注册表，在进程退出（reaper 线程收尾）或启动失败置终态
         // 之后释放，期间该代不会被回收（审计 #20）。start 校验失败（并发超限）时这里兜底释放。
-        val mounts = mountsOf(extraMounts)
+        val mounts = mountsOf(extraMounts, root)
         val leased = preparedBindMountLease(mounts)
+        val execution = try { isolatedTasks.acquireExecution(root) } catch (error: Throwable) {
+            leased?.close()
+            throw error
+        }
+        try {
+            if (WorkspaceIsolationStore.isTaskRoot(root)) isolatedTasks.refreshInputs(root)
+        } catch (error: Throwable) {
+            execution.close()
+            leased?.close()
+            throw error
+        }
         val context = WorkspaceShellContext(
             root = root,
             command = command,
@@ -432,12 +465,15 @@ class WorkspaceManager(
             registry.start(
                 context,
                 owner = owner,
-                onFinished = leased?.let { held -> { held.close() } },
+                onFinished = {
+                    try { leased?.close() } finally { try { execution.close() } finally { onFinished() } }
+                },
                 noticeTarget = noticeTarget,
             )
         } catch (error: Throwable) {
             // start 在「登记任务」之前就可能抛错（并发上限等），此时回调永远不会被调用
             leased?.close()
+            execution.close()
             throw error
         }
     }

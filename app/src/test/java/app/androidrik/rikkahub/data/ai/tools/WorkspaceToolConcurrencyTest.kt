@@ -1,0 +1,289 @@
+package app.androidrik.rikkahub.data.ai.tools
+
+import android.content.ContextWrapper
+import app.androidrik.ai.core.Tool
+import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.AppScope
+import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
+import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
+import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import app.androidrik.rikkahub.utils.JsonInstant
+import app.androidrik.workspace.RootfsInstaller
+import app.androidrik.workspace.WorkspaceCommandResult
+import app.androidrik.workspace.WorkspaceManager
+import app.androidrik.workspace.WorkspaceShellContext
+import app.androidrik.workspace.WorkspaceShellRunner
+import app.androidrik.workspace.ssh.SshConnectionPool
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class WorkspaceToolConcurrencyTest {
+    @get:Rule val temporaryFolder = TemporaryFolder()
+    private lateinit var manager: WorkspaceManager
+    private lateinit var repository: WorkspaceRepository
+    private lateinit var pool: SshConnectionPool
+    private lateinit var appScope: AppScope
+    private var beforeCommand: (String) -> Unit = {}
+    private val entity = WorkspaceEntity("test", "test", "root", createdAt = 0, updatedAt = 0)
+
+    @Before fun setUp() {
+        Dispatchers.setMain(StandardTestDispatcher())
+        appScope = AppScope().also { it.cancel() }
+        val shell = listOf("/bin/sh", "C:/Program Files/Git/bin/bash.exe").first { File(it).isFile }
+        manager = WorkspaceManager(temporaryFolder.newFolder("workspaces"), shellRunner = object : WorkspaceShellRunner {
+            override fun execute(context: WorkspaceShellContext): WorkspaceCommandResult {
+                beforeCommand(context.command)
+                val command = context.command.replace("/workspace", context.filesDir.path.replace('\\', '/'))
+                val script = File.createTempFile("shell-", ".sh", temporaryFolder.root).apply { writeText(command) }
+                val process = ProcessBuilder(shell, script.path.replace('\\', '/')).redirectErrorStream(false).start()
+                process.outputStream.use { it.write(context.stdin ?: byteArrayOf()) }
+                check(process.waitFor(10, TimeUnit.SECONDS)) { "Test shell timed out" }
+                return WorkspaceCommandResult(process.exitValue(), process.inputStream.bufferedReader().readText(),
+                    process.errorStream.bufferedReader().readText())
+            }
+        })
+        manager.ensureWorkspace(entity.root)
+        val dao = object : WorkspaceDAO {
+            override fun listFlow() = flowOf(listOf(entity))
+            override suspend fun getById(id: String) = entity.takeIf { it.id == id }
+            override suspend fun getByRoot(root: String) = entity.takeIf { it.root == root }
+            override suspend fun getAll() = listOf(entity)
+            override suspend fun upsert(workspace: WorkspaceEntity) = Unit
+            override suspend fun updateShellStatus(id: String, shellStatus: String, updatedAt: Long) = 0
+            override suspend fun setShellCompatibilityMode(id: String, enabled: Boolean, updatedAt: Long) = 0
+            override suspend fun deleteById(id: String) = 0
+        }
+        pool = SshConnectionPool()
+        repository = WorkspaceRepository(dao, manager, RootfsInstaller(manager),
+            SettingsStore(ContextWrapper(null), appScope, File(temporaryFolder.root, "settings.preferences_pb")), pool)
+    }
+
+    @After fun tearDown() {
+        pool.close()
+        appScope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    private suspend fun tools() = createWorkspaceTools(entity.id, repository).associateBy { it.name }
+    private suspend fun Tool.call(args: JsonObject): JsonObject = JsonInstant.parseToJsonElement(
+        (execute(args).first() as UIMessagePart.Text).text
+    ).jsonObject
+    private fun file(name: String) = File(manager.filesDir(entity.root), name)
+
+    @Test fun `two independently assembled tool sets edit the same file without losing updates`() = runBlocking {
+        file("a.txt").writeText("one\ntwo\n")
+        val first = tools().getValue("workspace_edit_file")
+        val second = tools().getValue("workspace_edit_file")
+        withTimeout(10_000) {
+            listOf(first to "one", second to "two").map { (tool, old) -> async {
+                tool.call(buildJsonObject {
+                    put("path", "/workspace/a.txt"); put("old_text", old); put("new_text", old.uppercase())
+                })
+            } }.awaitAll()
+        }
+        assertEquals("ONE\nTWO\n", file("a.txt").readText())
+    }
+
+    @Test fun `stale hash rejects same-size same-mtime overwrite and force stays explicit`() = runBlocking {
+        val file = file("a.txt").apply { writeText("first") }
+        val tools = tools()
+        val read = tools.getValue("workspace_read_file").call(buildJsonObject { put("path", "/workspace/a.txt") })
+        val hash = read.getValue("sha256").jsonPrimitive.content
+        val mtime = file.lastModified()
+        file.writeText("other")
+        check(file.setLastModified(mtime))
+        val args = buildJsonObject {
+            put("path", "/workspace/a.txt"); put("text", "stale"); put("expectedSha256", hash)
+        }
+        val error = try { tools.getValue("workspace_write_file").call(args); error("stale write accepted") }
+            catch (expected: IllegalArgumentException) { expected }
+        assertTrue(error.message.orEmpty().contains("WRITE_CONFLICT"))
+        assertEquals("other", file.readText())
+        tools.getValue("workspace_write_file").call(buildJsonObject {
+            args.forEach { (key, value) -> put(key, value) }; put("force", true)
+        })
+        assertEquals("stale", file.readText())
+    }
+
+    @Test fun `writes to independent files pass the transaction gate together`() = runBlocking {
+        val entered = CountDownLatch(2)
+        beforeCommand = { command ->
+            if ("mktemp" in command) {
+                entered.countDown()
+                check(entered.await(5, TimeUnit.SECONDS)) { "different file writes were serialized" }
+            }
+        }
+        val writer = tools().getValue("workspace_write_file")
+        withTimeout(10_000) {
+            listOf("a.txt", "b.txt").map { name -> async {
+                writer.call(buildJsonObject { put("path", "/workspace/$name"); put("text", name) })
+            } }.awaitAll()
+        }
+        assertEquals("a.txt", file("a.txt").readText())
+        assertEquals("b.txt", file("b.txt").readText())
+    }
+
+    @Test fun `canonical aliases declare the same resource and deletion rejects stale timestamp`() = runBlocking {
+        file("a.txt").writeText("original")
+        val tools = tools()
+        val reader = tools.getValue("workspace_read_file")
+        val direct = buildJsonObject { put("path", "/workspace/a.txt") }
+        val alias = buildJsonObject { put("path", "/workspace/./a.txt") }
+        assertEquals(reader.resourceAccess!!.invoke(direct), reader.resourceAccess!!.invoke(alias))
+        val mtime = file("a.txt").lastModified()
+        val hash = reader.call(direct).getValue("sha256")
+        check(file("a.txt").delete())
+        for (guard in listOf(buildJsonObject { put("expectedMtimeMs", mtime) }, buildJsonObject { put("expectedSha256", hash) })) {
+            val error = try {
+                tools.getValue("workspace_write_file").call(buildJsonObject {
+                    put("path", "/workspace/a.txt"); put("text", "stale")
+                    guard.forEach { (key, value) -> put(key, value) }
+                })
+                error("deleted file recreated from stale state")
+            } catch (expected: IllegalStateException) { expected }
+            assertTrue(error.message.orEmpty().contains("WRITE_CONFLICT"))
+        }
+    }
+
+    @Test fun `task selection routes reads and writes to private files and merge publishes them`() = runBlocking {
+        file("a.txt").writeText("main")
+        val task = repository.createIsolatedTask(entity.id, "private")
+        val tools = tools()
+        tools.getValue("workspace_write_file").call(buildJsonObject {
+            put("path", "/workspace/a.txt"); put("text", "task"); put("isolation_task_id", task.id)
+        })
+        assertEquals("main", file("a.txt").readText())
+        val result = tools.getValue("workspace_read_file").call(buildJsonObject {
+            put("path", "/workspace/a.txt"); put("isolation_task_id", task.id)
+        })
+        assertEquals("task", result.getValue("text").jsonPrimitive.content)
+        assertEquals(WorkspaceRepository.isolatedWorkspaceId(task.id), result.getValue("workspaceId").jsonPrimitive.content)
+        assertTrue(repository.mergeIsolatedTask(entity.id, task.id).conflicts.isEmpty())
+        assertEquals("task", file("a.txt").readText())
+    }
+
+    @Test fun `shells in separate isolated tasks run concurrently and cannot change main files`() = runBlocking {
+        file("a.txt").writeText("main")
+        val first = repository.createIsolatedTask(entity.id, "first")
+        val second = repository.createIsolatedTask(entity.id, "second")
+        val shell = tools().getValue("workspace_shell")
+        val entered = CountDownLatch(2)
+        beforeCommand = { command -> if ("TASK_TEST" in command) {
+            entered.countDown()
+            check(entered.await(5, TimeUnit.SECONDS)) { "isolated shell calls were serialized" }
+        } }
+        fun input(task: String, text: String) = buildJsonObject {
+            put("isolation_task_id", task); put("command", "printf '$text' > /workspace/a.txt # TASK_TEST")
+        }
+        val a = input(first.id, "first"); val b = input(second.id, "second")
+        assertTrue(shell.resourceAccess!!.invoke(a)!!.conflictsWith(shell.resourceAccess!!.invoke(a)!!))
+        assertTrue(!shell.resourceAccess!!.invoke(a)!!.conflictsWith(shell.resourceAccess!!.invoke(b)!!))
+        withTimeout(10_000) { listOf(a, b).map { args -> async { shell.call(args) } }.awaitAll() }
+        assertEquals("main", file("a.txt").readText())
+        assertEquals("first", File(manager.filesDir(first.id), "a.txt").readText())
+        assertEquals("second", File(manager.filesDir(second.id), "a.txt").readText())
+    }
+
+    @Test fun `active task lease blocks merging and terminal workspace resolves to its private root`() = runBlocking {
+        val task = repository.createIsolatedTask(entity.id, "terminal")
+        val taskId = WorkspaceRepository.isolatedWorkspaceId(task.id)
+        val workspace = repository.getById(taskId)!!
+        assertEquals(task.id, workspace.root)
+        assertEquals(taskId, repository.getByRoot(task.id)!!.id)
+        repository.acquireWorkspaceExecution(taskId).use {
+            val error = try { repository.mergeIsolatedTask(entity.id, task.id); error("active task merged") }
+                catch (expected: IllegalStateException) { expected }
+            assertTrue(error.message.orEmpty().contains("busy"))
+        }
+        assertTrue(repository.mergeIsolatedTask(entity.id, task.id).conflicts.isEmpty())
+    }
+
+    @Test fun `isolation mutation actions require approval and cross-workspace ids are refused`() = runBlocking {
+        val task = repository.createIsolatedTask(entity.id, "private")
+        val lifecycle = tools().getValue("workspace_isolation")
+        for (action in listOf("merge", "recover", "discard")) {
+            assertTrue(lifecycle.needsApproval(buildJsonObject { put("action", action) }))
+        }
+        assertTrue(!lifecycle.needsApproval(buildJsonObject { put("action", "diff") }))
+        val error = try {
+            repository.isolatedTaskWorkspace(WorkspaceRepository.isolatedWorkspaceId(task.id), task.id)
+            error("nested workspace accepted")
+        } catch (expected: IllegalArgumentException) { expected }
+        assertTrue(error.message.orEmpty().contains("different workspace"))
+    }
+
+    @Test fun `all shared terminal tabs must exit before AI writes can run`() = runBlocking {
+        file("a.txt").writeText("main")
+        val first = repository.acquireTerminalExecution(entity.id)
+        val second = repository.acquireTerminalExecution(entity.id)
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        beforeCommand = { entered.complete(Unit) }
+        val writer = tools().getValue("workspace_write_file")
+        val writing = async {
+            writer.call(buildJsonObject { put("path", "/workspace/a.txt"); put("text", "after terminals") })
+        }
+        try {
+            assertEquals(null, kotlinx.coroutines.withTimeoutOrNull(250) { entered.await() })
+            first.close()
+            assertEquals(null, kotlinx.coroutines.withTimeoutOrNull(250) { entered.await() })
+            assertEquals("main", file("a.txt").readText())
+        } finally { first.close(); second.close() }
+        withTimeout(10_000) { writing.await() }
+        assertEquals("after terminals", file("a.txt").readText())
+    }
+
+    @Test fun `terminal in one isolated task does not block another task`() = runBlocking {
+        file("a.txt").writeText("main")
+        val first = repository.createIsolatedTask(entity.id, "terminal")
+        val second = repository.createIsolatedTask(entity.id, "parallel")
+        val terminal = repository.acquireTerminalExecution(WorkspaceRepository.isolatedWorkspaceId(first.id))
+        try {
+            val writer = tools().getValue("workspace_write_file")
+            withTimeout(10_000) { writer.call(buildJsonObject {
+                put("path", "/workspace/a.txt"); put("text", "parallel"); put("isolation_task_id", second.id)
+            }) }
+            assertEquals("main", File(manager.filesDir(first.id), "a.txt").readText())
+            assertEquals("parallel", File(manager.filesDir(second.id), "a.txt").readText())
+        } finally { terminal.close() }
+    }
+
+    @Test fun `main terminal rejects task copy and merge without waiting for its entire lifetime`() = runBlocking {
+        val task = repository.createIsolatedTask(entity.id, "merge")
+        repository.acquireTerminalExecution(entity.id).use {
+            withTimeout(2_000) {
+                for (action in listOf<suspend () -> Unit>(
+                    { repository.createIsolatedTask(entity.id, "blocked") },
+                    { repository.mergeIsolatedTask(entity.id, task.id) },
+                )) {
+                    val error = try { action(); error("busy workspace accepted") } catch (expected: IllegalStateException) { expected }
+                    assertTrue(error.message.orEmpty().contains("busy"))
+                }
+            }
+        }
+    }
+}

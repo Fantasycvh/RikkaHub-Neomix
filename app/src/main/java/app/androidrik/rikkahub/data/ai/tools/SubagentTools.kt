@@ -61,6 +61,7 @@ data class SubagentDispatchContext(
     val scopeToken: String? = null,
     val parentWorkspaceId: kotlin.uuid.Uuid? = null,
     val noticeTarget: app.androidrik.rikkahub.data.task.AgentNoticeTarget? = null,
+    val workspaceTaskId: String? = null,
 )
 
 interface SubagentDispatcher {
@@ -185,6 +186,10 @@ fun createSubagentTools(
             parameters = {
                 InputSchema.Obj(
                     properties = buildJsonObject {
+                        put("workspace_task_id", buildJsonObject {
+                            put("type", "string")
+                            put("description", "Bind all workspace tools in this run to an isolated task created in the preset's workspace")
+                        })
                         put(
                             "name",
                             buildJsonObject {
@@ -230,13 +235,14 @@ fun createSubagentTools(
                     error("goal is required: the subagent cannot see this conversation, so the task must be stated here.")
                 }
 
+                val context = dispatchContext().copy(workspaceTaskId = args.jsonObject["workspace_task_id"]?.jsonPrimitive?.content)
                 val result = if ((autoResume || (enableBackgroundSubagent &&
                     preset.executionMode == app.androidrik.rikkahub.data.model.SubagentExecutionMode.BACKGROUND)) &&
                     parentConversationId != null
                 ) {
-                    dispatcher.dispatchBackground(preset, goal, preset.timeoutSeconds * 1000L, parentConversationId, dispatchContext())
+                    dispatcher.dispatchBackground(preset, goal, preset.timeoutSeconds * 1000L, parentConversationId, context)
                 } else {
-                    dispatcher.dispatchAndAwait(preset, goal, preset.timeoutSeconds * 1000L, parentConversationId, dispatchContext())
+                    dispatcher.dispatchAndAwait(preset, goal, preset.timeoutSeconds * 1000L, parentConversationId, context)
                 }
                 listOf(UIMessagePart.Text(formatSubagentResult(result, autoResume)))
             },

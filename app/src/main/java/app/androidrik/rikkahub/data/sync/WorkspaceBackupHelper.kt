@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.data.sync
 
 import android.content.Context
 import android.util.Log
+import app.androidrik.workspace.WorkspaceIsolationStore
 import java.io.File
 import java.io.OutputStream
 import java.util.zip.ZipOutputStream
@@ -55,7 +56,7 @@ internal object WorkspaceBackupHelper {
      */
     fun listWorkspaceRoots(workspaceBaseDir: File): List<String> =
         workspaceBaseDir.listFiles()
-            ?.filter { it.isDirectory && isValidRoot(it.name) }
+            ?.filter { it.isDirectory && isValidRoot(it.name) && !WorkspaceIsolationStore.isTaskRoot(it.name) }
             ?.map { it.name }
             ?.sorted()
             .orEmpty()
@@ -75,6 +76,8 @@ internal object WorkspaceBackupHelper {
     ): Int {
         var count = 0
         roots.forEach { root ->
+            // Task copies are temporary execution data; backing up only files would lose their baseline.
+            if (WorkspaceIsolationStore.isTaskRoot(root)) return@forEach
             if (!isValidRoot(root)) {
                 Log.w(TAG, "skip invalid workspace root: $root")
                 return@forEach

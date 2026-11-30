@@ -22,12 +22,14 @@ class TaskHandoffRegistry {
         id: String,
         taskScope: CoroutineScope,
         onRetained: suspend () -> Unit,
+        onFinished: () -> Unit = {},
         block: suspend () -> T,
     ): T {
         val entry = Entry(id)
         synchronized(this) { entries.getOrPut(scope) { mutableSetOf() }.add(entry) }
         // Independent execution, but ordinary cancellation still explicitly cancels and joins it.
-        val task = taskScope.async { block() }
+        val task = try { taskScope.async { block() } } catch (error: Throwable) { onFinished(); throw error }
+        task.invokeOnCompletion { onFinished() }
         try {
             return task.await()
         } catch (cancelled: CancellationException) {

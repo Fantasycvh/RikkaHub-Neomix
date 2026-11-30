@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.Tool
+import app.androidrik.ai.core.ToolResourceAccess
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.provider.Provider
@@ -195,6 +196,70 @@ class GenerationToolLoopTest {
             sequence.indexOf("writer-start") > sequence.indexOf("reader-end"))
     }
 
+    @Test fun `writes to distinct files execute concurrently`() {
+        val entered = AtomicInteger()
+        val bothEntered = CompletableDeferred<Unit>()
+        fun writer(name: String, path: String) = tool(
+            name, resourceAccess = { ToolResourceAccess(writes = setOf(path)) },
+        ) {
+            if (entered.incrementAndGet() == 2) bothEntered.complete(Unit)
+            withTimeout(5_000) { bothEntered.await() }
+            listOf(UIMessagePart.Text("done:$name"))
+        }
+        val tools = listOf(writer("write_a", "file/project/a"), writer("write_b", "file/project/b"))
+        val provider = ScriptedProvider { index, _ ->
+            if (index == 0) toolCallStep(toolCall("a", tools[0].name), toolCall("b", tools[1].name))
+            else textStep("done")
+        }
+        val sent = runGeneration(provider, tools)
+        assertEquals(2, entered.get())
+        assertTrue(sent.last().last().getTools().all { it.output.single() is UIMessagePart.Text })
+        assertTrue(sent.last().last().getTools().all { it.output.single().let { part ->
+            (part as UIMessagePart.Text).text.startsWith("done:")
+        } })
+    }
+
+    @Test fun `conflicting file accesses and directory scans keep input order`() {
+        for (readerPath in listOf("file/project/a", "file/project")) {
+            val events = mutableListOf<String>()
+            val write = tool("write", resourceAccess = { ToolResourceAccess(writes = setOf("file/project/a")) }) {
+                delay(25)
+                events += "write"
+                listOf(UIMessagePart.Text("written"))
+            }
+            val read = tool("read", concurrentSafe = true,
+                resourceAccess = { ToolResourceAccess(reads = setOf(readerPath)) }) {
+                events += "read"
+                listOf(UIMessagePart.Text("read"))
+            }
+            val provider = ScriptedProvider { index, _ ->
+                if (index == 0) toolCallStep(toolCall("w", "write"), toolCall("r", "read"))
+                else textStep("done")
+            }
+            runGeneration(provider, listOf(write, read))
+            assertEquals(listOf("write", "read"), events)
+        }
+    }
+
+    @Test fun `unknown resource access remains a serial barrier`() {
+        val events = mutableListOf<String>()
+        val first = tool("first", concurrentSafe = true) {
+            delay(25)
+            events += "first"
+            listOf(UIMessagePart.Text("first"))
+        }
+        val unknown = tool("unknown", concurrentSafe = true, resourceAccess = { null }) {
+            events += "unknown"
+            listOf(UIMessagePart.Text("unknown"))
+        }
+        val provider = ScriptedProvider { index, _ ->
+            if (index == 0) toolCallStep(toolCall("1", "first"), toolCall("2", "unknown"))
+            else textStep("done")
+        }
+        runGeneration(provider, listOf(first, unknown))
+        assertEquals(listOf("first", "unknown"), events)
+    }
+
     // ---- 假 provider ----
 
     private class ScriptedProvider(
@@ -258,6 +323,7 @@ class GenerationToolLoopTest {
         name: String,
         needsApproval: Boolean = false,
         concurrentSafe: Boolean = false,
+        resourceAccess: (suspend (kotlinx.serialization.json.JsonElement) -> ToolResourceAccess?)? = null,
         execute: suspend () -> List<UIMessagePart>,
     ) = Tool(
         name = name,
@@ -266,6 +332,7 @@ class GenerationToolLoopTest {
         needsApproval = { needsApproval },
         executionTimeoutMillis = null,
         concurrentSafe = concurrentSafe,
+        resourceAccess = resourceAccess,
         execute = { execute() },
     )
 

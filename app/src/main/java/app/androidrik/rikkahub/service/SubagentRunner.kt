@@ -310,6 +310,10 @@ class SubagentRunner(
 
         // A run remains independently cancellable. Chat waits can explicitly hand off ownership.
         val inserted = CompletableDeferred<Unit>()
+        val taskReservation = try { reserveWorkspaceTask(profile, context) } catch (error: Throwable) {
+            gate.release(runId.toString())
+            throw error
+        }
         suspend fun execute(): SubagentRunResult {
             val runJob = Job(coroutineContext[Job])
             progressTracker.register(runId, runJob)
@@ -339,6 +343,7 @@ class SubagentRunner(
                         deliverables = preset.deliverables,
                         parentToolEnvelope = context.parentToolEnvelope,
                         parentWorkspaceId = context.parentWorkspaceId,
+                        workspaceTaskId = context.workspaceTaskId,
                     )
                     val stored = agentRunDAO.getRun(run.id)
                     SubagentRunResult(
@@ -355,6 +360,7 @@ class SubagentRunner(
                 gate.release(runId.toString())
                 progressTracker.unregister(runId)
                 progressTracker.clear(runId.toString())
+                taskReservation?.close()
             }
         }
         // Scheduled runs retain their existing parent/registry cancellation contract.
@@ -362,6 +368,12 @@ class SubagentRunner(
             taskHandoffs.await(scopeToken, run.id, appScope, onRetained = {
                 inserted.await()
                 agentRunDAO.retainAwaitedRun(run.id)
+            }, onFinished = {
+                inserted.complete(Unit)
+                taskReservation?.close()
+                gate.release(runId.toString())
+                progressTracker.unregister(runId)
+                progressTracker.clear(runId.toString())
             }) { execute() }
         } else {
             execute()
@@ -392,16 +404,22 @@ class SubagentRunner(
         ).copy(deliveryMode = if (resumable) AgentRunEntity.DELIVERY_MODE_RESUME else AgentRunEntity.DELIVERY_MODE_NOTICE,
             scopeToken = context.scopeToken ?: "run:$runId", transcript = newTranscript(initialMessages),
             noticeTarget = if (resumable) JsonInstant.encodeToString(context.noticeTarget) else null)
+        val taskReservation = try { reserveWorkspaceTask(profile, context) } catch (error: Throwable) {
+            gate.release(run.id)
+            throw error
+        }
+        var accepted = false
         try {
             // 调用方取消不会留下已占位但未登记/未启动的任务。
             withContext(NonCancellable) {
                 agentRunDAO.insertRun(run)
                 val job = appScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                     executeRun(run, profile, preset.allowedTools, timeoutMillis, approval.policy,
-                        preset.deliverables, context.parentToolEnvelope, context.parentWorkspaceId)
+                        preset.deliverables, context.parentToolEnvelope, context.parentWorkspaceId, context.workspaceTaskId)
                 }
                 progressTracker.register(runId, job)
                 job.invokeOnCompletion { cause ->
+                    taskReservation?.close()
                     if (cause != null) appScope.launch {
                         withContext(NonCancellable) {
                             finishRun(runId, if (cause is CancellationException) AgentRunEntity.STATUS_CANCELLED
@@ -413,13 +431,23 @@ class SubagentRunner(
                     progressTracker.unregister(runId)
                     progressTracker.clear(run.id)
                 }
+                accepted = true
                 job.start()
             }
         } catch (error: Throwable) {
-            gate.release(run.id)
+            if (!accepted) {
+                taskReservation?.close()
+                gate.release(run.id)
+            }
             throw error
         }
         return SubagentRunResult(run.id, AgentRunEntity.STATUS_PENDING, null, null)
+    }
+
+    private suspend fun reserveWorkspaceTask(profile: Assistant, context: SubagentDispatchContext): AutoCloseable? {
+        val task = context.workspaceTaskId ?: return null
+        val parent = profile.workspaceId?.toString() ?: error("Subagent profile has no workspace for this task")
+        return workspaceRepository.acquireWorkspaceExecution(workspaceRepository.isolatedTaskWorkspace(parent, task))
     }
 
     /** 账本行的**初始**快照（信封列在装配后用实际结果覆盖，见 [executeRun]）。 */
@@ -505,6 +533,7 @@ class SubagentRunner(
         deliverables: List<String>? = null,
         parentToolEnvelope: Set<String>? = null,
         parentWorkspaceId: Uuid? = null,
+        workspaceTaskId: String? = null,
     ): RunOutcome? {
         val runId = Uuid.parse(initial.id)
 
@@ -538,7 +567,14 @@ class SubagentRunner(
                 .onFailure { Logging.log(TAG, "keep-alive start failed: $it") }
         }
 
+        var taskLease: AutoCloseable? = null
         try {
+            val workspaceOverride = workspaceTaskId?.let { taskId ->
+                val parentId = profile.workspaceId?.toString() ?: error("Subagent profile has no workspace for this task")
+                workspaceRepository.isolatedTaskWorkspace(parentId, taskId).also {
+                    taskLease = workspaceRepository.acquireWorkspaceExecution(it)
+                }
+            }
             val settings = settingsStore.settingsFlow.first()
             // memory 工具在 generateInternal（第二装配点）内部叠加，**信封过滤不到** ⇒
             // 在源头关闭（run 的 profile 副本禁用记忆），而不是放进来再拦。
@@ -553,7 +589,7 @@ class SubagentRunner(
                 configuredModel.copy(tools = configuredModel.tools - BuiltInTools.ImageGeneration)
             } else configuredModel
             // 交付物闸门（purrcat A3）：声明了 deliverables 才挂，null/空 = 行为不变
-            val loopGate = buildSubagentLoopGate(profile.workspaceId, deliverables)
+            val loopGate = buildSubagentLoopGate(profile.workspaceId, deliverables, workspaceOverride)
 
             // 分段装配（不是扁平列表）：信封的 `null` 语义（"按能力开关"）要知道工具的**来源**，
             // 否则 MCP / 技能安装这些无条件装配的来源会顺着 `null` 静默流进来。
@@ -571,6 +607,7 @@ class SubagentRunner(
                 turnOwner = ExecutionScope.run(runId.toString(), parentScope),
                 // 子代理无头执行：不装配 Phone Use（design-phone-use.md §2.3）
                 allowPhoneUse = false,
+                workspaceOverrideId = workspaceOverride,
             )
             val envelope = resolveSubagentEnvelope(
                 segments, allowedTools, parentToolEnvelope, profile.workspaceId, parentWorkspaceId,
@@ -771,6 +808,8 @@ class SubagentRunner(
             t.printStackTrace()
             failRun(runId, AgentRunEntity.ERROR_EXCEPTION, "${t.javaClass.simpleName}: ${t.message}")
             return null
+        } finally {
+            taskLease?.close()
         }
     }
 
@@ -788,11 +827,12 @@ class SubagentRunner(
     private fun buildSubagentLoopGate(
         workspaceId: Uuid?,
         deliverables: List<String>?,
+        workspaceOverrideId: String? = null,
     ): LoopGateConfig? {
         val declared = deliverables?.let(DeliverableChecker::normalizeAll).orEmpty()
         if (declared.isEmpty()) return null
         if (workspaceId == null) return LoopGateConfig(deliverables = emptyList())
-        val wsId = workspaceId.toString()
+        val wsId = workspaceOverrideId ?: workspaceId.toString()
         return LoopGateConfig(
             deliverables = declared,
             checkDeliverables = { paths ->

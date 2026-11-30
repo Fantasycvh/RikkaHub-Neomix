@@ -10,6 +10,13 @@ class BackupSnapshotCaptureTest {
     @get:Rule val temp = TemporaryFolder()
     private fun put(path: String) = temp.root.resolve(path).also { requireNotNull(it.parentFile).mkdirs(); it.writeText("content") }
 
+    @Test fun isolatedTaskCopiesAreExcludedFromIncrementalSnapshots() {
+        put("workspaces/main/files/main.txt")
+        put("workspaces/isolated-${java.util.UUID.randomUUID()}/files/unmerged.txt")
+        val inputs = collectSnapshotFiles(temp.root.resolve("files"), temp.root.resolve("workspaces"), listOf(BackupItem.WORKSPACE_FILES))
+        assertEquals(listOf("workspace_files/main/main.txt"), inputs.map { it.path })
+    }
+
     @Test fun managedTempsSkippedButWorkspaceTempFilesPreserved() {
         put("files/upload/atomic-file.random.tmp")
         put("files/upload/real.txt")

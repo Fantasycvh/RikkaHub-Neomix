@@ -43,7 +43,8 @@ internal fun collectSnapshotFiles(filesDir: File, workspaceDir: File, items: Lis
     if (BackupItem.WORKSPACE_FILES in items && workspaceDir.exists()) {
         require(workspaceDir.isDirectory && !Files.isSymbolicLink(workspaceDir.toPath()))
         requireNotNull(workspaceDir.listFiles()) { "Cannot list workspaces" }.sortedBy { it.name }.forEach { workspace ->
-            if (workspace.isDirectory && WorkspaceBackupHelper.isValidRoot(workspace.name)) {
+            if (workspace.isDirectory && WorkspaceBackupHelper.isValidRoot(workspace.name) &&
+                !app.androidrik.workspace.WorkspaceIsolationStore.isTaskRoot(workspace.name)) {
                 require(!Files.isSymbolicLink(workspace.toPath())) { "Workspace links are not supported" }
                 val root = File(workspace, "files")
                 if (root.exists()) {

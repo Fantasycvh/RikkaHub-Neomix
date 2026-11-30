@@ -210,10 +210,14 @@ class SubagentToolsTest {
         val tool = createSubagentTools(listOf(preset("research")), dispatcher, "parent",
             dispatchContext = { SubagentDispatchContext(parentTools.toSet(), "turn:parent", workspace) }).single()
         parentTools += "plugin_last_assembled"
-        tool.execute(args("research"))
+        tool.execute(buildJsonObject {
+            args("research").jsonObject.forEach { (key, value) -> put(key, value) }
+            put("workspace_task_id", "isolated-task")
+        })
         assertEquals(parentTools, captured!!.parentToolEnvelope)
         assertEquals("turn:parent", captured!!.scopeToken)
         assertEquals(workspace, captured!!.parentWorkspaceId)
+        assertEquals("isolated-task", captured!!.workspaceTaskId)
     }
 
     // ---- 工具装配 ----

@@ -83,6 +83,7 @@ internal fun WorkspaceBasicPage(
     aptIndexRefresh: AptIndexRefresh?,
     aptIndexDetail: String?,
     onConfigureMirrors: () -> Unit,
+    isolationContent: @Composable () -> Unit = {},
 ) {
     val shellStatus = workspace?.shellStatus
     // 加载完成前按本地工作区展示
@@ -100,6 +101,7 @@ internal fun WorkspaceBasicPage(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (workspace?.isSsh() == false) item { isolationContent() }
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),

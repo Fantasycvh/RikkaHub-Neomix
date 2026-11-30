@@ -94,6 +94,10 @@ fun WorkspaceDetailPage(id: String) {
     val installProgress by vm.installProgress.collectAsStateWithLifecycle()
     val installError by vm.installError.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val isolatedTasks by vm.isolatedTasks.collectAsStateWithLifecycle()
+    val isolationBusy by vm.isolationBusy.collectAsStateWithLifecycle()
+    val isolationMessage by vm.isolationMessage.collectAsStateWithLifecycle()
+    val isolationPreview by vm.isolationPreview.collectAsStateWithLifecycle()
     val mirrorSpeeds by vm.mirrorSpeeds.collectAsStateWithLifecycle()
     val mirrorSetupRunning by vm.mirrorSetupRunning.collectAsStateWithLifecycle()
     val mirrorPicks by vm.mirrorPicks.collectAsStateWithLifecycle()
@@ -411,6 +415,15 @@ fun WorkspaceDetailPage(id: String) {
                     aptIndexRefresh = aptIndexRefresh,
                     aptIndexDetail = aptIndexDetail,
                     onConfigureMirrors = vm::configurePackageMirrors,
+                    isolationContent = {
+                        WorkspaceIsolationCard(isolatedTasks, isolationBusy, isolationMessage, isolationPreview,
+                            canCreate = state.workspace?.shellStatus == WorkspaceShellStatus.READY.name,
+                            onCreate = vm::createIsolatedTask, onPreview = vm::previewIsolatedTask,
+                            onMerge = { vm.mergeIsolatedTask(it) }, onRecover = { vm.mergeIsolatedTask(it, recover = true) },
+                            onDiscard = vm::discardIsolatedTask,
+                            onTerminal = { navController.navigate(Screen.WorkspaceTerminal(app.androidrik.rikkahub.data.repository.WorkspaceRepository.isolatedWorkspaceId(it))) },
+                            onDismissPreview = vm::dismissIsolationPreview)
+                    },
                 )
 
                 1 -> WorkspaceFileBrowser(

@@ -335,8 +335,8 @@ class WorkspaceFileSystem(
             block(stream.iterator().asSequence())
         }
 
-    private fun resolvePath(root: File, path: String): File {
-        root.mkdirs()
+    private fun resolvePath(root: File, path: String, createRoot: Boolean = true): File {
+        if (createRoot) root.mkdirs()
         val normalized = path
             .replace('\\', '/')
             .trim()
@@ -355,6 +355,7 @@ class WorkspaceFileSystem(
     }
 
     fun resolve(root: File, path: String): File = resolvePath(root, path)
+    fun identity(root: File, path: String): File = resolvePath(root, path, createRoot = false)
 
     private fun File.toEntry(root: File): WorkspaceFileEntry = WorkspaceFileEntry(
         path = relativePath(root),

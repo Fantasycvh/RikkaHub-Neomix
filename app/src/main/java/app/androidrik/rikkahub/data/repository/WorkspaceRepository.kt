@@ -4,6 +4,8 @@ import android.net.Uri
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
+import app.androidrik.ai.core.ToolResourceAccess
+import app.androidrik.rikkahub.data.ai.ToolResourceCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -66,6 +68,156 @@ class WorkspaceRepository(
     private val sshPool: SshConnectionPool,
 ) {
     private val mirrorConfigurator = PackageMirrorConfigurator()
+    private val fileAccess = ToolResourceCoordinator()
+    private class TerminalGroup(val access: AutoCloseable, var users: Int = 1)
+    private val terminalGroups = mutableMapOf<String, TerminalGroup>()
+    private val terminalAdmission = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
+    suspend fun listIsolatedTasks(id: String): List<app.androidrik.workspace.IsolatedWorkspaceTask> = withContext(Dispatchers.IO) {
+        val workspace = getById(id) ?: error("Workspace not found: $id")
+        require(!workspace.isSsh() && !id.startsWith(ISOLATED_ID_PREFIX)) { "Task isolation requires a main local workspace" }
+        manager.isolatedTasks.list(workspace.root)
+    }
+
+    suspend fun createIsolatedTask(id: String, name: String): app.androidrik.workspace.IsolatedWorkspaceTask {
+        val workspace = getById(id) ?: error("Workspace not found: $id")
+        require(!workspace.isSsh() && !id.startsWith(ISOLATED_ID_PREFIX)) { "Task isolation requires a main local workspace" }
+        withContext(Dispatchers.IO) { manager.isolatedTasks.withIdleWorkspace(workspace.root) {} }
+        return withFileAccess(ToolResourceAccess(reads = workspaceAccess(id).writes)) {
+            runInterruptible(Dispatchers.IO) {
+                require(workspace.extraBindMounts().all { it.source.isDirectory }) { "A workspace mount is unavailable" }
+                manager.isolatedTasks.create(id, workspace.root, name, manager.taskSourceMounts(workspace.extraBindMounts()))
+            }
+        }
+    }
+
+    suspend fun isolatedTaskWorkspace(id: String, taskId: String): String {
+        val parent = getById(id) ?: error("Workspace not found: $id")
+        val task = withContext(Dispatchers.IO) { manager.isolatedTasks.task(taskId) } ?: error("Isolated task not found: $taskId")
+        require(task.parentWorkspaceId == id && task.parentRoot == parent.root) { "Task belongs to a different workspace" }
+        return isolatedWorkspaceId(taskId)
+    }
+
+    suspend fun isolatedTaskDiff(id: String, taskId: String): List<app.androidrik.workspace.WorkspaceTaskChange> {
+        isolatedTaskWorkspace(id, taskId)
+        return runInterruptible(Dispatchers.IO) { manager.isolatedTasks.diff(taskId) }
+    }
+
+    suspend fun isolatedTaskPreview(id: String, taskId: String): String {
+        isolatedTaskWorkspace(id, taskId)
+        return runInterruptible(Dispatchers.IO) {
+            buildString {
+                for (change in manager.isolatedTasks.diff(taskId).take(100)) {
+                    appendLine("${change.path}: ${change.before?.kind ?: "absent"} → ${change.after?.kind ?: "absent"}")
+                    val before = manager.isolatedTasks.text(taskId, change.path, before = true)
+                    val after = manager.isolatedTasks.text(taskId, change.path, before = false)
+                    if (before != null || after != null) {
+                        appendLine(app.androidrik.rikkahub.utils.generateUnifiedDiff(before.orEmpty(), after.orEmpty(), change.path).orEmpty())
+                    }
+                    if (length >= 60_000) { appendLine("预览已截断，请查看任务文件。"); break }
+                }
+            }.take(65_000).ifBlank { "没有工作文件变更。" }
+        }
+    }
+
+    suspend fun mergeIsolatedTask(id: String, taskId: String): app.androidrik.workspace.WorkspaceTaskMergeResult {
+        isolatedTaskWorkspace(id, taskId)
+        val parent = getById(id) ?: error("Workspace not found: $id")
+        withContext(Dispatchers.IO) { manager.isolatedTasks.withIdleWorkspace(parent.root) {} }
+        var prepared: app.androidrik.workspace.WorkspaceIsolationStore.MergePlan? = null
+        return try {
+            val plan = runInterruptible(Dispatchers.IO) { manager.isolatedTasks.prepareMerge(taskId).also { prepared = it } }
+            withFileAccess(ToolResourceAccess(writes = setOf(fileResourceKey(id, WorkspaceManager.ROOTFS_WORKSPACE_DIR)))) {
+                runInterruptible(Dispatchers.IO) { manager.isolatedTasks.commitMerge(plan) }
+            }
+        } finally { withContext(NonCancellable + Dispatchers.IO) { prepared?.close() } }
+    }
+
+    suspend fun recoverIsolatedTask(id: String, taskId: String): app.androidrik.workspace.WorkspaceTaskMergeResult {
+        isolatedTaskWorkspace(id, taskId)
+        val parent = getById(id) ?: error("Workspace not found: $id")
+        withContext(Dispatchers.IO) { manager.isolatedTasks.withIdleWorkspace(parent.root) {} }
+        return withFileAccess(ToolResourceAccess(writes = setOf(fileResourceKey(id, WorkspaceManager.ROOTFS_WORKSPACE_DIR)))) {
+            runInterruptible(Dispatchers.IO) { manager.isolatedTasks.recover(taskId) }
+        }
+    }
+
+    suspend fun discardIsolatedTask(id: String, taskId: String) {
+        isolatedTaskWorkspace(id, taskId)
+        runInterruptible(Dispatchers.IO) { manager.isolatedTasks.discard(taskId) }
+    }
+
+    suspend fun acquireWorkspaceExecution(id: String): AutoCloseable {
+        val workspace = getById(id) ?: error("Workspace not found: $id")
+        var acquired: AutoCloseable? = null
+        return try {
+            runInterruptible(Dispatchers.IO) {
+                manager.isolatedTasks.acquireExecution(workspace.root).also {
+                    acquired = it
+                    if (idIsIsolated(id)) manager.isolatedTasks.refreshInputs(workspace.root)
+                }
+            }
+        } catch (error: Throwable) { acquired?.close(); throw error }
+    }
+
+    suspend fun terminalMounts(workspace: WorkspaceEntity): List<app.androidrik.workspace.WorkspaceBindMount> = withContext(Dispatchers.IO) {
+        if (idIsIsolated(workspace.id)) manager.isolatedTasks.mounts(workspace.root) else workspace.extraBindMounts()
+    }
+
+    /** Terminal tabs share a lease; AI file/shell calls wait until the last process exits. */
+    suspend fun acquireTerminalExecution(id: String): AutoCloseable {
+        val execution = acquireWorkspaceExecution(id)
+        try {
+            val admission = terminalAdmission.computeIfAbsent(id) { kotlinx.coroutines.sync.Mutex() }
+            admission.lock()
+            val group = try {
+                val existing = synchronized(terminalGroups) { terminalGroups[id]?.also { it.users++ } }
+                existing ?: TerminalGroup(fileAccess.acquire(workspaceAccess(id))).also {
+                    synchronized(terminalGroups) { terminalGroups[id] = it }
+                }
+            } finally { admission.unlock() }
+            val closed = java.util.concurrent.atomic.AtomicBoolean()
+            return AutoCloseable {
+                if (closed.compareAndSet(false, true)) {
+                    execution.close()
+                    val release = synchronized(terminalGroups) {
+                        group.users--
+                        if (group.users == 0) { terminalGroups.remove(id); true } else false
+                    }
+                    if (release) group.access.close()
+                }
+            }
+        } catch (error: Throwable) { execution.close(); throw error }
+    }
+
+    fun idIsIsolated(id: String): Boolean = id.startsWith(ISOLATED_ID_PREFIX)
+
+    suspend fun workspaceAccess(id: String): ToolResourceAccess {
+        val workspace = getById(id) ?: error("Workspace not found: $id")
+        if (workspace.isSsh()) return ToolResourceAccess(writes = setOf("ssh/$id"))
+        return withContext(Dispatchers.IO) {
+            val mounts = if (idIsIsolated(id)) manager.isolatedTasks.mounts(workspace.root)
+                else manager.taskSourceMounts(workspace.extraBindMounts())
+            val paths = listOf(manager.workspaceDir(workspace.root)) + mounts.map { it.source }
+            ToolResourceAccess(writes = paths.mapTo(mutableSetOf()) { "file/" + it.canonicalPath.replace('\\', '/') })
+        }
+    }
+
+    /** Canonical host identity also joins aliases and mounts shared by different workspaces. */
+    suspend fun fileResourceKey(id: String, path: String): String = withContext(Dispatchers.IO) {
+        val workspace = getById(id) ?: error("Workspace not found: $id")
+        if (workspace.isSsh()) {
+            "ssh/$id/" + java.nio.file.Paths.get(path).normalize().toString().replace('\\', '/').trimStart('/')
+        } else {
+            val file = manager.rootfsFileIdentity(workspace.root, path, workspace.extraBindMounts())
+            "file/" + file.canonicalPath.replace('\\', '/')
+        }
+    }
+
+    suspend fun <T> withFileAccess(
+        access: ToolResourceAccess,
+        block: suspend () -> T,
+    ): T = fileAccess.withAccess(access, block)
 
     fun listFlow(): Flow<List<WorkspaceEntity>> = dao.listFlow()
 
@@ -83,7 +235,7 @@ class WorkspaceRepository(
      */
     suspend fun diskSize(id: String, force: Boolean = false): Long? = withContext(Dispatchers.IO) {
         if (!force) diskSizeCache[id]?.let { return@withContext it }
-        val workspace = dao.getById(id) ?: return@withContext null
+        val workspace = getById(id) ?: return@withContext null
         if (workspace.type != WorkspaceType.LOCAL.name) return@withContext null
         // entity.root 是相对名（WorkspaceManager.workspaceDir = File(baseDir, root)），
         // 不能直接当路径用——直接 File(root).isDirectory 恒 false（真机实测踩过）
@@ -124,10 +276,19 @@ class WorkspaceRepository(
         }
     }
 
-    suspend fun getById(id: String): WorkspaceEntity? = dao.getById(id)
+    suspend fun getById(id: String): WorkspaceEntity? {
+        if (!id.startsWith(ISOLATED_ID_PREFIX)) return dao.getById(id)
+        val task = withContext(Dispatchers.IO) { manager.isolatedTasks.task(id.removePrefix(ISOLATED_ID_PREFIX)) } ?: return null
+        val parent = dao.getById(task.parentWorkspaceId) ?: return null
+        if (parent.root != task.parentRoot || parent.isSsh()) return null
+        return parent.copy(id = id, root = task.id, name = "${parent.name} / ${task.name}", storageMounts = "[]",
+            shellStatus = if (manager.hasRootfs(task.id)) WorkspaceShellStatus.READY.name else WorkspaceShellStatus.DISABLED.name)
+    }
 
     /** 任务中心：后台命令快照只有 root，跳工作区详情前用它反查 id。 */
-    suspend fun getByRoot(root: String): WorkspaceEntity? = withContext(Dispatchers.IO) { dao.getByRoot(root) }
+    suspend fun getByRoot(root: String): WorkspaceEntity? =
+        if (app.androidrik.workspace.WorkspaceIsolationStore.isTaskRoot(root)) getById(isolatedWorkspaceId(root))
+        else withContext(Dispatchers.IO) { dao.getByRoot(root) }
 
     suspend fun create(name: String): WorkspaceEntity {
         val id = Uuid.random().toString()
@@ -190,7 +351,7 @@ class WorkspaceRepository(
     }
 
     suspend fun rename(id: String, name: String): Boolean {
-        val workspace = dao.getById(id) ?: return false
+        val workspace = getById(id) ?: return false
         val finalName = name.trim().ifBlank { workspace.name }
         require(!isNameTaken(finalName, excludeId = id)) {
             "Workspace name already exists: $finalName"
@@ -212,7 +373,7 @@ class WorkspaceRepository(
 
     /** 设置工作区的单次读取上限（字节）；非正值忽略（用 `DEFAULT_MAX_READ_FILE_BYTES`） */
     suspend fun setMaxReadFileBytes(id: String, bytes: Long): Boolean {
-        val workspace = dao.getById(id) ?: return false
+        val workspace = getById(id) ?: return false
         if (bytes <= 0) return false
         dao.upsert(
             workspace.copy(
@@ -224,7 +385,7 @@ class WorkspaceRepository(
     }
 
     suspend fun setToolApproval(id: String, toolName: String, needsApproval: Boolean): Boolean {
-        val workspace = dao.getById(id) ?: return false
+        val workspace = getById(id) ?: return false
         val overrides = workspace.toolApprovalOverrides() + (toolName to needsApproval)
         dao.upsert(
             workspace.copy(
@@ -240,8 +401,9 @@ class WorkspaceRepository(
         url: String,
         onProgress: (RootfsInstallProgress) -> Unit = {},
     ): Boolean {
-        val workspace = dao.getById(id) ?: return false
+        val workspace = getById(id) ?: return false
         require(workspace.capabilities().rootfs) { "Rootfs is not available for ${workspace.type} workspaces" }
+        return withFileAccess(workspaceAccess(id)) {
         updateShellState(workspace, WorkspaceShellStatus.INSTALLING.name)
         try {
             // runInterruptible 让协程取消转成线程中断, 打断 install 内阻塞的下载/解压循环
@@ -269,7 +431,8 @@ class WorkspaceRepository(
         // 重新安装会换掉整个 rootfs，之前写进去的镜像配置随之消失，
         // 摘要不清空会让系统提示词继续告诉 AI「源已经配好」。
         clearPackageMirrors(workspace.id)
-        return true
+        true
+        }
     }
 
     /**
@@ -280,7 +443,7 @@ class WorkspaceRepository(
      * 因此结果里单独回传状态让 UI 区分。仅限本地 rootfs 工作区（SSH 工作区无 rootfs 可写）。
      */
     suspend fun configurePackageMirrors(id: String): PackageMirrorApplyResult {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         require(!workspace.isSsh()) { "Package mirrors are not available for SSH workspaces" }
         require(manager.hasRootfs(workspace.root)) { "Rootfs is not installed" }
         val outcome = mirrorConfigurator.configure(manager.linuxDir(workspace.root))
@@ -300,7 +463,7 @@ class WorkspaceRepository(
 
     /** 清除记录里的镜像源摘要（rootfs 里的配置文件保留，重新安装时会回到默认源）。 */
     suspend fun clearPackageMirrors(id: String) {
-        val workspace = dao.getById(id) ?: return
+        val workspace = getById(id) ?: return
         dao.upsert(
             workspace.copy(
                 packageMirrors = JsonInstant.encodeToString(PackageMirrorSetup()),
@@ -332,7 +495,7 @@ class WorkspaceRepository(
         area: WorkspaceStorageArea,
         path: String,
     ): List<WorkspaceFileEntry> = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: return@withContext emptyList()
+        val workspace = getById(id) ?: return@withContext emptyList()
         runInterruptible { backendOf(workspace).listFiles(area, path) }
     }
 
@@ -348,7 +511,7 @@ class WorkspaceRepository(
     ): List<WorkspaceFileEntry> = withContext(Dispatchers.IO) {
         val needle = query.trim().lowercase()
         if (needle.isEmpty()) return@withContext emptyList()
-        val workspace = dao.getById(id) ?: return@withContext emptyList()
+        val workspace = getById(id) ?: return@withContext emptyList()
         val backend = backendOf(workspace)
         val results = mutableListOf<WorkspaceFileEntry>()
         val pending = ArrayDeque<String>()
@@ -380,7 +543,7 @@ class WorkspaceRepository(
         pattern: String,
         path: String = "",
     ): List<WorkspaceFileEntry> = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: return@withContext emptyList()
+        val workspace = getById(id) ?: return@withContext emptyList()
         runInterruptible { manager.glob(workspace.root, pattern, path) }
     }
 
@@ -392,7 +555,7 @@ class WorkspaceRepository(
         ignoreCase: Boolean = true,
         includeGlob: String? = null,
     ): List<WorkspaceSearchMatch> = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: return@withContext emptyList()
+        val workspace = getById(id) ?: return@withContext emptyList()
         runInterruptible { manager.grep(workspace.root, query, path, regex, ignoreCase, includeGlob) }
     }
 
@@ -406,7 +569,14 @@ class WorkspaceRepository(
         path: String,
         text: String,
         overwrite: Boolean,
-    ): WorkspaceFileEntry = withBackend(id) { it.writeText(path, text, overwrite) }
+    ): WorkspaceFileEntry {
+        val absolute = (layout(id) ?: error("Workspace not found: $id"))
+            .absolutePath(WorkspaceStorageArea.FILES, path)
+        val key = fileResourceKey(id, absolute)
+        return withFileAccess(ToolResourceAccess(writes = setOf(key))) {
+            withBackend(id) { it.writeText(path, text, overwrite) }
+        }
+    }
 
     /**
      * 读取文本用于应用内预览/编辑, 支持两个存储区.
@@ -439,15 +609,18 @@ class WorkspaceRepository(
         destinationPath: String,
         fileName: String,
         inputStream: InputStream,
-    ): WorkspaceFileEntry = withBackend(id) {
+    ): WorkspaceFileEntry = withAreaMutation(id, area, listOf(destinationPath)) {
         it.importFile(area, destinationPath, fileName, inputStream)
     }
 
     suspend fun renameFile(id: String, area: WorkspaceStorageArea, path: String, name: String): WorkspaceFileEntry =
         withContext(Dispatchers.IO) {
-            val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+            val workspace = getById(id) ?: error("Workspace not found: $id")
             require(workspace.capabilities().localFiles) { "Rename is not available for ${workspace.type} workspaces" }
-            manager.renameFile(workspace.root, path, name, area)
+            val destination = path.substringBeforeLast('/', "").let { if (it.isBlank()) name else "$it/$name" }
+            withAreaMutation(id, area, listOf(path, destination)) {
+                manager.renameFile(workspace.root, path, name, area)
+            }
         }
 
     /** Sequential, per-item failures; cancellation is never converted into a failed item. */
@@ -491,7 +664,7 @@ class WorkspaceRepository(
      * 只有文件在本机的工作区才有真实路径；SSH 工作区由调用方按能力跳过。
      */
     suspend fun rootfsReadableFile(id: String, path: String): File = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         require(workspace.capabilities().localFiles) {
             "Local file access is not available for ${workspace.type} workspaces"
         }
@@ -510,7 +683,7 @@ class WorkspaceRepository(
         startLine: Long,
         limit: Int,
     ): RootfsLineWindow = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         if (workspace.capabilities().localFiles) {
             manager.ensureWorkspace(workspace.root)
             manager.readRootfsLineWindow(workspace.root, path, startLine, limit, workspace.extraBindMounts())
@@ -552,7 +725,7 @@ class WorkspaceRepository(
         id: String,
         path: String,
     ): Long? = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         if (!workspace.capabilities().localFiles) return@withContext null
         manager.ensureWorkspace(workspace.root)
         manager.rootfsFileMtime(workspace.root, path, workspace.extraBindMounts())
@@ -574,7 +747,7 @@ class WorkspaceRepository(
         basePath: String,
         selection: List<WorkspaceFileEntry>,
     ): Pair<Int, Long> = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         require(workspace.capabilities().localFiles) {
             "Batch export is not available for ${workspace.type} workspaces"
         }
@@ -601,7 +774,7 @@ class WorkspaceRepository(
         outputStream: OutputStream,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): WorkspaceBatchResult = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         require(workspace.capabilities().localFiles) {
             "Batch export is not available for ${workspace.type} workspaces"
         }
@@ -645,7 +818,7 @@ class WorkspaceRepository(
         openOutputStream: (Uri) -> OutputStream?,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): WorkspaceBatchResult = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         require(workspace.capabilities().localFiles) {
             "Batch export is not available for ${workspace.type} workspaces"
         }
@@ -697,7 +870,7 @@ class WorkspaceRepository(
         area: WorkspaceStorageArea,
         path: String,
         recursive: Boolean,
-    ): Boolean = withBackend(id) { it.deleteFile(area, path, recursive) }
+    ): Boolean = withAreaMutation(id, area, listOf(path)) { it.deleteFile(area, path, recursive) }
 
     suspend fun moveFile(
         id: String,
@@ -705,14 +878,16 @@ class WorkspaceRepository(
         target: String,
         overwrite: Boolean,
     ): WorkspaceFileEntry = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         require(workspace.capabilities().localFiles) { "Move is not available for ${workspace.type} workspaces" }
         manager.ensureWorkspace(workspace.root)
-        manager.moveFile(workspace.root, source, target, overwrite)
+        withAreaMutation(id, WorkspaceStorageArea.FILES, listOf(source, target)) {
+            manager.moveFile(workspace.root, source, target, overwrite)
+        }
     }
 
     suspend fun setShellCompatibilityMode(id: String, enabled: Boolean) {
-        val workspace = dao.getById(id) ?: return
+        val workspace = getById(id) ?: return
         require(workspace.capabilities().rootfs) {
             "Shell compatibility mode is not available for ${workspace.type} workspaces"
         }
@@ -724,7 +899,7 @@ class WorkspaceRepository(
      * 新加入的路径必须是可访问的目录, 已保存的路径不再校验, 这样 SD 卡拔出后仍能删除或修改其他条目。
      */
     suspend fun setStorageMounts(id: String, mounts: List<WorkspaceStorageMount>) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         require(workspace.capabilities().rootfs) { "Storage mounts are only available for local workspaces" }
         val savedPaths = workspace.storageMountList().mapTo(HashSet()) { it.path }
         val normalized = mounts
@@ -751,8 +926,19 @@ class WorkspaceRepository(
         cwd: String = "",
         timeoutMillis: Long = WorkspaceManager.DEFAULT_COMMAND_TIMEOUT_MS,
         stdin: ByteArray? = null,
+    ): WorkspaceCommandResult = withFileAccess(workspaceAccess(id)) {
+        executeFileCommand(id, command, cwd, timeoutMillis, stdin)
+    }
+
+    /** Only for built-in file tools which already own the precise file access lease. */
+    internal suspend fun executeFileCommand(
+        id: String,
+        command: String,
+        cwd: String = "",
+        timeoutMillis: Long = WorkspaceManager.DEFAULT_COMMAND_TIMEOUT_MS,
+        stdin: ByteArray? = null,
     ): WorkspaceCommandResult {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         // runInterruptible 让协程取消转化为线程中断，从而打断阻塞的 Process.waitFor 并杀掉进程
         return runInterruptible(Dispatchers.IO) {
             backendOf(workspace).executeCommand(command, cwd, timeoutMillis, stdin)
@@ -773,18 +959,25 @@ class WorkspaceRepository(
         owner: app.androidrik.workspace.ExecutionScope? = null,
         noticeTarget: app.androidrik.workspace.WorkspaceTaskNoticeTarget? = null,
     ): WorkspaceTaskSnapshot = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         require(workspace.capabilities().backgroundTasks) {
             "Background tasks are not available for ${workspace.type} workspaces"
         }
         manager.ensureWorkspace(workspace.root)
-        manager.startBackgroundCommand(
-            workspace.root, command, cwd,
-            shellCompatibilityMode = workspace.shellCompatibilityMode,
-            owner = owner,
-            noticeTarget = noticeTarget,
-            extraMounts = workspace.extraBindMounts(),
-        )
+        val access = fileAccess.acquire(workspaceAccess(id))
+        try {
+            manager.startBackgroundCommand(
+                workspace.root, command, cwd,
+                shellCompatibilityMode = workspace.shellCompatibilityMode,
+                owner = owner,
+                noticeTarget = noticeTarget,
+                extraMounts = workspace.extraBindMounts(),
+                onFinished = { access.close() },
+            )
+        } catch (error: Throwable) {
+            access.close()
+            throw error
+        }
     }
 
     /**
@@ -802,14 +995,14 @@ class WorkspaceRepository(
 
     /** 该工作空间的后台任务列表（内存态，只含本次进程启动后创建的）。 */
     suspend fun listBackgroundTasks(id: String): List<WorkspaceTaskSnapshot> = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: return@withContext emptyList()
+        val workspace = getById(id) ?: return@withContext emptyList()
         if (!workspace.capabilities().backgroundTasks) return@withContext emptyList()
         manager.backgroundTasks(workspace.root)
     }
 
     suspend fun getBackgroundTask(id: String, taskId: String): WorkspaceTaskSnapshot? =
         withContext(Dispatchers.IO) {
-            val workspace = dao.getById(id) ?: return@withContext null
+            val workspace = getById(id) ?: return@withContext null
             if (!workspace.capabilities().backgroundTasks) return@withContext null
             manager.backgroundTask(taskId)?.takeIf { it.root == workspace.root }
         }
@@ -826,7 +1019,7 @@ class WorkspaceRepository(
 
     suspend fun killBackgroundTask(id: String, taskId: String): WorkspaceKillResult =
         withContext(Dispatchers.IO) {
-            val workspace = dao.getById(id) ?: return@withContext WorkspaceKillResult.NOT_FOUND
+            val workspace = getById(id) ?: return@withContext WorkspaceKillResult.NOT_FOUND
             if (!workspace.capabilities().backgroundTasks) return@withContext WorkspaceKillResult.NOT_FOUND
             // 归属校验：只允许终止本工作空间的任务，避免跨工作空间误杀
             val task = manager.backgroundTask(taskId)
@@ -866,12 +1059,12 @@ class WorkspaceRepository(
     }
 
     /** 工作区在执行环境内的目录约定；工作区不存在时返回 null */
-    suspend fun layout(id: String): WorkspaceLayout? = dao.getById(id)?.let { workspace ->
+    suspend fun layout(id: String): WorkspaceLayout? = getById(id)?.let { workspace ->
         // 只需要目录约定, 不解密凭据也不建立连接
         if (workspace.isSsh()) {
             workspace.sshSettings()?.let { SshWorkspaceBackend.layoutOf(it.remoteDir) }
         } else {
-            manager.layout(workspace.extraBindMounts())
+            manager.layout(workspace.extraBindMounts(), workspace.root)
         }
     }
 
@@ -882,9 +1075,19 @@ class WorkspaceRepository(
         text: String,
         overwrite: Boolean,
     ): WorkspaceFileEntry {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        return runInterruptible(Dispatchers.IO) {
-            backendOf(workspace).writeAbsoluteText(path, text, overwrite)
+        val workspace = getById(id) ?: error("Workspace not found: $id")
+        val key = try {
+            fileResourceKey(id, path)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Some absolute Rootfs symlinks are only resolvable inside PRoot.
+            "file"
+        }
+        return withFileAccess(ToolResourceAccess(writes = setOf(key))) {
+            runInterruptible(Dispatchers.IO) {
+                backendOf(workspace).writeAbsoluteText(path, text, overwrite)
+            }
         }
     }
 
@@ -893,7 +1096,7 @@ class WorkspaceRepository(
         id: String,
         path: String,
     ): File? = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: return@withContext null
+        val workspace = getById(id) ?: return@withContext null
         runCatching { backendOf(workspace).localAbsoluteFile(path) }
             .getOrNull()
             ?.takeIf { it.isFile }
@@ -1027,7 +1230,7 @@ class WorkspaceRepository(
      * 中途放弃没有副作用；写操作被打断会留下写了一半的文件，走 [withBackend] 照常执行完。
      */
     private suspend fun <T> readFromBackend(id: String, block: (WorkspaceBackend) -> T): T {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        val workspace = getById(id) ?: error("Workspace not found: $id")
         return try {
             runInterruptible(Dispatchers.IO) { block(backendOf(workspace)) }
         } catch (e: Exception) {
@@ -1039,17 +1242,25 @@ class WorkspaceRepository(
 
     private suspend fun <T> withBackend(id: String, block: (WorkspaceBackend) -> T): T =
         withContext(Dispatchers.IO) {
-            val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-            block(backendOf(workspace))
+            val workspace = getById(id) ?: error("Workspace not found: $id")
+            manager.isolatedTasks.acquireExecution(workspace.root).use { block(backendOf(workspace)) }
         }
 
+    private suspend fun <T> withAreaMutation(
+        id: String, area: WorkspaceStorageArea, paths: List<String>, block: (WorkspaceBackend) -> T,
+    ): T {
+        val layout = layout(id) ?: error("Workspace not found: $id")
+        val keys = paths.map { fileResourceKey(id, layout.absolutePath(area, it)) }.toSet()
+        return withFileAccess(ToolResourceAccess(writes = keys)) { withBackend(id, block) }
+    }
+
     suspend fun delete(id: String): Boolean {
-        val workspace = dao.getById(id) ?: return false
-        dao.deleteById(id)
+        val workspace = getById(id) ?: return false
         withContext(Dispatchers.IO) {
             sshPool.close(id)
             manager.deleteWorkspace(workspace.root)
         }
+        dao.deleteById(id)
         diskSizeCache.remove(id)
         cleanupAssistantReferences(id)
         return true
@@ -1101,6 +1312,8 @@ class WorkspaceRepository(
     }
 
     companion object {
+        private const val ISOLATED_ID_PREFIX = "isolation:"
+        fun isolatedWorkspaceId(taskId: String): String = ISOLATED_ID_PREFIX + taskId
         private const val TAG = "WorkspaceRepository"
         private const val MAX_PREVIEW_BYTES = 512L * 1024
         private const val APT_INDEX_TIMEOUT_MS = 300_000L

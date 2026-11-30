@@ -12,6 +12,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.put
 import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.Tool
+import app.androidrik.ai.core.ToolResourceAccess
 import app.androidrik.ai.ui.DiffMetadata
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.toMetadata
@@ -33,6 +34,7 @@ import app.androidrik.workspace.WorkspaceTaskSnapshot
 import app.androidrik.workspace.WorkspaceTaskStatus
 import org.koin.java.KoinJavaComponent.getKoin
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 
 private const val SHELL_TIMEOUT_MAX_SECONDS = 600L
 
@@ -129,7 +131,7 @@ suspend fun createWorkspaceTools(
 
     val shellCwd = cwd?.let(layout::relativeToWorkspace)
 
-    return buildList {
+    val tools = buildList {
         add(
             createReadFileTool(
                 workspaceId, layout, ::needsApproval, workspaceRepository,
@@ -153,7 +155,57 @@ suspend fun createWorkspaceTools(
             add(createTaskStatusTool(workspaceId, ::needsApproval, workspaceRepository))
             add(createKillTaskTool(workspaceId, ::needsApproval, workspaceRepository))
         }
+    }.map { tool ->
+        val write = tool.name in setOf("workspace_write_file", "workspace_edit_file")
+        val directory = tool.name in setOf("workspace_glob", "workspace_grep")
+        val file = tool.name in setOf("workspace_read_file", "workspace_present_file")
+        if (!write && !directory && !file) {
+            if (workspaceRepository.idIsIsolated(workspaceId) && tool.name in setOf("workspace_shell", "workspace_run_background")) {
+                return@map tool.copy(resourceAccess = { workspaceRepository.workspaceAccess(workspaceId) })
+            }
+            return@map tool
+        }
+        val access: suspend (kotlinx.serialization.json.JsonElement) -> ToolResourceAccess = { args ->
+            val path = if (directory) {
+                args.jsonObject.string("path").orEmpty().ifBlank { layout.workspaceDir }.let {
+                    if (it.startsWith('/')) it else "${layout.workspaceDir}/$it"
+                }
+            } else args.jsonObject.absolutePath("path")
+            val key = try {
+                workspaceRepository.fileResourceKey(workspaceId, path)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Unresolvable Rootfs aliases must conflict with every local file access.
+                "file"
+            }
+            if (write) ToolResourceAccess(writes = setOf(key)) else ToolResourceAccess(reads = setOf(key))
+        }
+        tool.copy(
+            resourceAccess = access,
+            execute = { args ->
+                workspaceRepository.withFileAccess(access(args)) { tool.execute(args) }
+            },
+        )
+    }.map { tool ->
+        tool.copy(execute = { args ->
+            workspaceRepository.acquireWorkspaceExecution(workspaceId).use {
+                tool.execute(args).map { part ->
+                    if (part !is UIMessagePart.Text) part else {
+                        val content = runCatching { app.androidrik.rikkahub.utils.JsonInstant.parseToJsonElement(part.text) as? kotlinx.serialization.json.JsonObject }.getOrNull()
+                        if (content == null) part else part.copy(text = buildJsonObject {
+                            content.forEach { (key, value) -> put(key, value) }
+                            put("workspaceId", workspaceId)
+                        }.toString())
+                    }
+                }
+            }
+        })
     }
+    if (!capabilities.localFiles || workspaceRepository.idIsIsolated(workspaceId)) return tools
+    return withWorkspaceTaskSelection(tools, workspaceId, workspaceRepository) { taskWorkspace ->
+        createWorkspaceTools(taskWorkspace, workspaceRepository, cwd, turnOwner, noticeTarget)
+    } + createWorkspaceIsolationTool(workspaceId, workspaceRepository)
 }
 
 private val IMAGE_EXTENSIONS = setOf(
@@ -422,6 +474,7 @@ private fun createReadFileTool(
                         buildJsonObject {
                             put("path", path)
                             put("text", text)
+                            put("sha256", text.sha256())
                             // mtime 供后续 write_file 的 expectedMtimeMs 做冲突检测（读写闭环）
                             runCatching { workspaceRepository.rootfsFileMtime(workspaceId, path) }.getOrNull()
                                 ?.let { put("mtime", it) }
@@ -443,8 +496,9 @@ private fun createWriteFileTool(
     description = """
         Write a UTF-8 text file using the assistant's bound workspace Rootfs. Paths must be absolute inside Rootfs.
         Use /workspace for the workspace files area.
-        Concurrency guard: if the file changed on disk since the mtime you pass in `expectedMtimeMs` (e.g. another session wrote it),
-        the write is rejected with WRITE_CONFLICT unless you set force=true; pass force=true to overwrite deliberately.
+        Concurrency guard: pass `expectedSha256` from a full read to detect content changes, including same-timestamp writes.
+        Alternatively pass `expectedMtimeMs` to detect timestamp changes.
+        A stale write is rejected with WRITE_CONFLICT unless you set force=true to overwrite deliberately.
     """.trimIndent().replace("\n", " "),
     parameters = {
         InputSchema.Obj(
@@ -460,7 +514,11 @@ private fun createWriteFileTool(
                 })
                 put("expectedMtimeMs", buildJsonObject {
                     put("type", "integer")
-                    put("description", "Optional: mtime (ms) you believe the file currently has (from a previous read/write result). Write is rejected if it changed meanwhile.")
+                    put("description", "Optional: mtime (ms) from a previous read result. Write is rejected if it changed meanwhile.")
+                })
+                put("expectedSha256", buildJsonObject {
+                    put("type", "string")
+                    put("description", "SHA-256 returned by a full read. Rejects stale writes even when mtime is unchanged.")
                 })
                 put("force", buildJsonObject {
                     put("type", "boolean")
@@ -478,23 +536,36 @@ private fun createWriteFileTool(
         val overwrite = params["overwrite"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
         val expectedMtime = params["expectedMtimeMs"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
         val force = params["force"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+        val expectedHash = params.string("expectedSha256")
 
-        // 写冲突检测（Yuihub `f91d3b16` 同源）：调用方给了 expectedMtimeMs 且磁盘文件比它新
-        // ⇒ 有其它会话/编辑器写过；未显式 force 时拒绝并给出双方时间戳，避免并发双写
-        // 静默 last-writer-wins（子代理并行/用户同时开编辑器场景的兜底）
+        // The file lease spans these checks and publication. Deletion and older mtimes also conflict.
         if (expectedMtime != null && !force) {
-            val currentMtime = runCatching {
-                workspaceRepository.rootfsFileMtime(workspaceId, path)
-            }.getOrNull()
-            if (currentMtime != null && currentMtime > expectedMtime) {
+            val currentMtime = workspaceRepository.rootfsFileMtime(workspaceId, path)
+            if (currentMtime != expectedMtime) {
                 error(
                     "WRITE_CONFLICT: $path was modified by another session (disk mtime=$currentMtime, " +
                         "your expectedMtimeMs=$expectedMtime). Re-read the file and merge, or pass force=true to overwrite deliberately."
                 )
             }
         }
+        if (expectedHash != null && !force) {
+            require(expectedHash.matches(Regex("[0-9a-fA-F]{64}"))) { "expectedSha256 must be a SHA-256 hex digest" }
+            val current = try {
+                workspaceRepository.readTextInRootfs(workspaceId, path)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                throw IllegalStateException("WRITE_CONFLICT: cannot verify $path. Re-read the file before overwriting.", error)
+            }
+            require(current.sha256().equals(expectedHash, ignoreCase = true)) {
+                "WRITE_CONFLICT: $path content changed. Re-read the file and merge, or pass force=true to overwrite deliberately."
+            }
+        }
         val entry = workspaceRepository.writeTextInRootfs(workspaceId, path, text, overwrite)
-        listOf(UIMessagePart.Text(entry.toJson().toString()))
+        listOf(UIMessagePart.Text(buildJsonObject {
+            entry.toJson().forEach { (key, value) -> put(key, value) }
+            put("sha256", text.sha256())
+        }.toString()))
     },
 )
 
@@ -557,6 +628,7 @@ private fun createEditFileTool(
                     if (result.strategy != ExactReplacer.name) put("matchStrategy", result.strategy)
                     put("sizeBytes", entry.sizeBytes)
                     put("updatedAt", entry.updatedAt)
+                    put("sha256", result.updated.sha256())
                 }.toString(),
                 // diff 存入 metadata 供 UI 渲染 diff view, 不会随工具结果发送给 API
                 metadata = diff?.let { d -> DiffMetadata(diff = d).toMetadata() },
@@ -1051,28 +1123,17 @@ private suspend fun WorkspaceRepository.writeTextInRootfs(
     require(bytes.size <= MAX_ROOTFS_WRITE_BYTES) {
         "File content exceeds ${MAX_ROOTFS_WRITE_BYTES / 1024 / 1024}MB limit"
     }
-    val pathArg = path.shellQuote()
     val result = runRootfsCommand(
         workspaceId = workspaceId,
         action = "Write file",
-        command = """
-            if [ -e $pathArg ] && [ ${(!overwrite).shellFlag()} = 1 ]; then
-              printf '%s\n' ${"File already exists: $path".shellQuote()} >&2
-              exit 1
-            fi
-            if [ -e $pathArg ] && [ ! -f $pathArg ]; then
-              printf '%s\n' ${"Path is not a file: $path".shellQuote()} >&2
-              exit 1
-            fi
-            parent=${'$'}(dirname -- $pathArg) || exit 1
-            mkdir -p -- "${'$'}parent" || exit 1
-            cat > $pathArg || exit 1
-            ${statEntryCommand(path)}
-        """.trimIndent(),
+        command = app.androidrik.workspace.atomicWriteTextCommand(path, overwrite, statEntryCommand(path)),
         stdin = bytes,
     )
     return result.stdout.parseRootfsEntry()
 }
+
+private fun String.sha256(): String = MessageDigest.getInstance("SHA-256")
+    .digest(toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
 private suspend fun WorkspaceRepository.runRootfsCommand(
     workspaceId: String,
@@ -1080,7 +1141,7 @@ private suspend fun WorkspaceRepository.runRootfsCommand(
     command: String,
     stdin: ByteArray? = null,
 ): WorkspaceCommandResult {
-    val result = executeCommand(
+    val result = executeFileCommand(
         id = workspaceId,
         command = command,
         timeoutMillis = WorkspaceManager.DEFAULT_COMMAND_TIMEOUT_MS,
@@ -1152,8 +1213,6 @@ private fun String.rootfsName(): String =
 
 private fun String.shellQuote(): String =
     "'" + replace("'", "'\"'\"'") + "'"
-
-private fun Boolean.shellFlag(): Int = if (this) 1 else 0
 
 private fun JsonObjectBuilder.putPathProperty(required: Boolean) {
     put("path", buildJsonObject {

@@ -26,6 +26,8 @@ import java.net.SocketTimeoutException
 import java.util.Base64
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Semaphore
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -34,9 +36,9 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.locks.ReentrantLock
 
 /**
- * 一条 SSH 连接: 命令走 exec channel, 文件操作复用同一个 SFTP channel。
+ * 一条 SSH 连接: 命令走 exec channel, 文件操作租用有上限的独立 SFTP channel。
  *
- * Session 本身允许并发开多个 channel; SFTP channel 不是线程安全的, 由 [sftp] 串行化。
+ * Session 本身允许并发开多个 channel; 每个 SFTP channel 同时只交给一个操作。
  * 阻塞操作响应线程中断, 调用方可以用中断取消卡在网络上的操作。
  */
 internal class SshConnection private constructor(
@@ -47,9 +49,10 @@ internal class SshConnection private constructor(
     private val jumpSession: Session? = null,
     private val proxy: JumpChannelProxy? = null,
 ) : Closeable {
-    private val sftpLock = ReentrantLock()
-    private var sftpChannel: ChannelSftp? = null
+    private val sftpPermits = Semaphore(4, true)
+    private val idleSftpChannels = ConcurrentLinkedQueue<ChannelSftp>()
     private val ensuredDirs = ConcurrentHashMap.newKeySet<String>()
+    private val directoryLocks = ConcurrentHashMap<String, ReentrantLock>()
 
     val isConnected: Boolean
         get() = session.isConnected
@@ -60,22 +63,26 @@ internal class SshConnection private constructor(
     val shell: String by lazy { detectShell() }
 
     fun <T> sftp(block: (ChannelSftp) -> T): T {
-        // 可中断地等锁: 前一个操作卡在网络上时, 被取消的等待方能及时返回
-        sftpLock.lockInterruptibly()
+        sftpPermits.acquire()
+        var borrowed: ChannelSftp? = null
+        var reusable = true
         try {
-            val channel = sftpChannel?.takeIf { it.isConnected } ?: openSftpChannel().also { sftpChannel = it }
-            try {
-                return block(channel)
-            } catch (e: Exception) {
-                // 被打断的请求的回应可能稍后才到, 继续用这个 channel 会读到错位的回应, 关掉下次重开
-                if (e.isInterruption()) {
-                    channel.disconnect()
-                    sftpChannel = null
-                }
-                throw e
+            while (borrowed == null) {
+                val candidate = idleSftpChannels.poll() ?: break
+                if (candidate.isConnected) borrowed = candidate else candidate.disconnect()
             }
+            val channel = borrowed ?: openSftpChannel().also { borrowed = it }
+            return block(channel)
+        } catch (e: Exception) {
+            // An interrupted channel can still receive a late reply and must never be reused.
+            if (e.isInterruption()) reusable = false
+            throw e
         } finally {
-            sftpLock.unlock()
+            borrowed?.let { channel ->
+                if (reusable && channel.isConnected && session.isConnected) idleSftpChannels.offer(channel)
+                else channel.disconnect()
+            }
+            sftpPermits.release()
         }
     }
 
@@ -97,8 +104,15 @@ internal class SshConnection private constructor(
     /** 确保远程目录存在, 每条连接对同一目录只检查一次 */
     fun ensureDir(dir: String) {
         if (dir in ensuredDirs) return
-        sftp { it.mkdirs(dir) }
-        ensuredDirs += dir
+        val lock = directoryLocks.computeIfAbsent(dir) { ReentrantLock() }
+        lock.lockInterruptibly()
+        try {
+            if (dir in ensuredDirs) return
+            sftp { it.mkdirs(dir) }
+            ensuredDirs += dir
+        } finally {
+            lock.unlock()
+        }
     }
 
     fun exec(command: String, timeoutMillis: Long, stdin: ByteArray? = null): WorkspaceCommandResult {
@@ -163,8 +177,9 @@ internal class SshConnection private constructor(
         return SshShell(channel, input, output, this, onClose)
     }
 
-    // 不等 SFTP 锁: 断开 session 会关闭所有 channel, 卡住的 SFTP 操作随之失败并释放锁
+    // Disconnecting the session also closes borrowed channels without waiting for their IO.
     override fun close() {
+        while (true) (idleSftpChannels.poll() ?: break).disconnect()
         // 先断目标 session (会经 proxy 关 channel), 再断跳板; 无 jump 时与原行为完全一致
         if (jumpSession == null) {
             session.disconnect()
