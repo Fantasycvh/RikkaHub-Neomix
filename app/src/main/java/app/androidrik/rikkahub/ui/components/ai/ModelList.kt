@@ -193,6 +193,7 @@ fun ModelSelector(
     modifier: Modifier = Modifier,
     onlyIcon: Boolean = false,
     allowClear: Boolean = false,
+    onClear: (() -> Unit)? = null,
     /** 非空时在选择面板顶部提示一行（如「订阅对话只能在同一提供商内换模型」）。 */
     notice: String? = null,
     onSelect: (Model) -> Unit
@@ -235,7 +236,7 @@ fun ModelSelector(
             if (allowClear && model != null) {
                 IconButton(
                     onClick = {
-                        onSelect(Model())
+                        if (onClear != null) onClear() else onSelect(Model())
                     }
                 ) {
                     Icon(

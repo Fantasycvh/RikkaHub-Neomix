@@ -572,6 +572,7 @@ fun ScheduledTaskFormFields(
                         providers = providers,
                         type = ModelType.CHAT,
                         allowClear = true,
+                        onClear = { state.modelId = null },
                         onSelect = { state.modelId = it.id },
                     )
                 },

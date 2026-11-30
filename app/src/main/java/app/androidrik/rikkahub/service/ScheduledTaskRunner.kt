@@ -242,11 +242,9 @@ class ScheduledTaskRunner(
         // run 需要的字段），headless 定时任务没有「管理任务」的入口。
         val preset = SubagentPreset(
             name = assistant.name,
-            // 任务级模型绑定（批次 2）：任务带了 modelId 且可解析 → 覆盖助手绑定；
+            // 任务级模型绑定：只有仍存在的模型才能覆盖助手绑定；清除或删除后回退。
             // 否则跟随目标会话助手（与改动前逐位一致）。injected 模式不走这里，天然不受影响。
-            modelId = task.modelId?.takeIf { it.isNotBlank() }
-                ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-                ?: assistant.chatModelId,
+            modelId = settings.resolveScheduledTaskModelId(task.modelId, assistant.chatModelId),
             systemPrompt = assistant.systemPrompt,
             enableWebSearch = assistant.enableWebSearch,
             workspaceId = assistant.workspaceId,
