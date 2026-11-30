@@ -7,6 +7,7 @@ import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
+import app.androidrik.rikkahub.data.model.SshWorkspaceSettings
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.workspace.RootfsInstaller
@@ -14,6 +15,7 @@ import app.androidrik.workspace.WorkspaceCommandResult
 import app.androidrik.workspace.WorkspaceManager
 import app.androidrik.workspace.WorkspaceShellContext
 import app.androidrik.workspace.WorkspaceShellRunner
+import app.androidrik.workspace.WorkspaceType
 import app.androidrik.workspace.ssh.SshConnectionPool
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -35,6 +37,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -49,7 +52,7 @@ class WorkspaceToolConcurrencyTest {
     private lateinit var pool: SshConnectionPool
     private lateinit var appScope: AppScope
     private var beforeCommand: (String) -> Unit = {}
-    private val entity = WorkspaceEntity("test", "test", "root", createdAt = 0, updatedAt = 0)
+    private var entity = WorkspaceEntity("test", "test", "root", createdAt = 0, updatedAt = 0)
 
     @Before fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
@@ -94,6 +97,26 @@ class WorkspaceToolConcurrencyTest {
         (execute(args).first() as UIMessagePart.Text).text
     ).jsonObject
     private fun file(name: String) = File(manager.filesDir(entity.root), name)
+
+    @Test fun `local search finds files but SSH tools never search the local mirror`() = runBlocking {
+        file("a.txt").writeText("local-only content")
+        val localTools = tools()
+        assertTrue("workspace_glob" in localTools)
+        assertTrue("workspace_grep" in localTools)
+        assertEquals(1, repository.globFiles(entity.id, "*.txt").size)
+        assertEquals(1, repository.grepFiles(entity.id, "local-only").size)
+
+        entity = entity.copy(type = WorkspaceType.SSH.name, sshConfig = JsonInstant.encodeToString(
+            SshWorkspaceSettings(host = "example.invalid", username = "test", remoteDir = "/remote"),
+        ))
+        val sshTools = tools()
+        assertTrue("workspace_read_file" in sshTools)
+        assertTrue("workspace_shell" in sshTools)
+        assertFalse("workspace_glob" in sshTools)
+        assertFalse("workspace_grep" in sshTools)
+        assertTrue(runCatching { repository.globFiles(entity.id, "*.txt") }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { repository.grepFiles(entity.id, "local-only") }.exceptionOrNull() is IllegalArgumentException)
+    }
 
     @Test fun `two independently assembled tool sets edit the same file without losing updates`() = runBlocking {
         file("a.txt").writeText("one\ntwo\n")

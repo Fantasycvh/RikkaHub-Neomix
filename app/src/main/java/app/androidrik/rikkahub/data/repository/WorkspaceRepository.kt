@@ -544,6 +544,7 @@ class WorkspaceRepository(
         path: String = "",
     ): List<WorkspaceFileEntry> = withContext(Dispatchers.IO) {
         val workspace = getById(id) ?: return@withContext emptyList()
+        require(workspace.capabilities().localFiles) { "Local file search is not available for ${workspace.type} workspaces" }
         runInterruptible { manager.glob(workspace.root, pattern, path) }
     }
 
@@ -556,6 +557,7 @@ class WorkspaceRepository(
         includeGlob: String? = null,
     ): List<WorkspaceSearchMatch> = withContext(Dispatchers.IO) {
         val workspace = getById(id) ?: return@withContext emptyList()
+        require(workspace.capabilities().localFiles) { "Local file search is not available for ${workspace.type} workspaces" }
         runInterruptible { manager.grep(workspace.root, query, path, regex, ignoreCase, includeGlob) }
     }
 

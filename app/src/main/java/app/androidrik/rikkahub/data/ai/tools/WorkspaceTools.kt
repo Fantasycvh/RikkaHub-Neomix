@@ -140,8 +140,10 @@ suspend fun createWorkspaceTools(
         )
         // 只读检索工具（批次 5b）：FILES 区 Kotlin 实现，免 rootfs 镜像差异；
         // read_file 免审批的同一逻辑——搜索不该先过审批
-        add(createGlobTool(workspaceId, layout, ::needsApproval, workspaceRepository))
-        add(createGrepTool(workspaceId, layout, ::needsApproval, workspaceRepository))
+        if (capabilities.localFiles) {
+            add(createGlobTool(workspaceId, layout, ::needsApproval, workspaceRepository))
+            add(createGrepTool(workspaceId, layout, ::needsApproval, workspaceRepository))
+        }
         if (capabilities.fileWriteTools) {
             add(createWriteFileTool(workspaceId, layout, ::needsApproval, workspaceRepository))
             add(createEditFileTool(workspaceId, layout, ::needsApproval, workspaceRepository))
