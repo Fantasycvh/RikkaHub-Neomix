@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
 import android.content.Intent
+import android.content.Context
+import android.os.ParcelFileDescriptor
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -43,6 +45,16 @@ import kotlin.uuid.Uuid
 class GroupChatDeviceAcceptanceTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    private fun launchChat(context: Context, id: Uuid): ActivityScenario<RouteActivity> {
+        // Some OEMs deny a test process's background Activity start. Use an explicit shell
+        // foreground launch before ActivityScenario takes ownership, without changing ROM policy.
+        val command = "am start -W -n ${context.packageName}/app.androidrik.rikkahub.RouteActivity --es conversationId $id"
+        ParcelFileDescriptor.AutoCloseInputStream(
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
+        ).use { it.readBytes() }
+        return ActivityScenario.launch(Intent(context, RouteActivity::class.java).putExtra("conversationId", id.toString()))
+    }
+
     @Test fun verifyColdRestartAndMemberOrder() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -75,7 +87,7 @@ class GroupChatDeviceAcceptanceTest {
         try {
             store.update { it.copy(providers = listOf(provider), assistants = members, assistantId = members.first().id,
                 chatModelId = model.id, enableAutoTitle = false, enableSuggestion = false) }
-            activity = ActivityScenario.launch(Intent(context, RouteActivity::class.java).putExtra("conversationId", stored.id.toString()))
+            activity = launchChat(context, stored.id)
             compose.waitUntil(30_000) { compose.onAllNodesWithText("依次回复").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("依次回复").assertIsDisplayed()
             screenshot("cold-restart.png")
@@ -154,7 +166,7 @@ class GroupChatDeviceAcceptanceTest {
             event("private synthetic canaries seeded")
             val entry = withContext(Dispatchers.Main) { requireNotNull(chat.createTaskConversation(a.id, "验收入口")) }
             event("launching full RouteActivity")
-            activity = ActivityScenario.launch(Intent(context, RouteActivity::class.java).putExtra("conversationId", entry.toString()))
+            activity = launchChat(context, entry)
             compose.waitUntil(30_000) { compose.onAllNodesWithContentDescription("More").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("More").performClick()
             compose.onNodeWithText("新建多助手群聊").performClick()

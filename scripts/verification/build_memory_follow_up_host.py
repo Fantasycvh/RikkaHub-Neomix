@@ -4,11 +4,16 @@ Generated sources/manifest stay in build/. No production source sets or dependen
 The host deliberately uses plain Application through MemoryIsolationTestRunner.
 """
 from pathlib import Path
+import argparse
 import shutil
 import subprocess
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--native-host", action="store_true", help="Reuse the separate nativeverification app ID")
+    args = parser.parse_args()
+    target_package = "app.androidrik.rikkahub.nativeverification.debug" if args.native_host else "app.androidrik.rikkahub.backupverification.debug"
     root = Path(__file__).resolve().parents[2]
     scratch = root / "build/memory-follow-up/host"
     source = scratch / "src"
@@ -23,8 +28,8 @@ def main():
     manifest = (root / "app/src/debug/AndroidManifest.xml").read_text(encoding="utf-8")
     manifest = manifest.replace("</manifest>", '''
     <instrumentation android:name="app.androidrik.rikkahub.data.repository.MemoryIsolationTestRunner"
-        android:targetPackage="app.androidrik.rikkahub.backupverification.debug" />
-</manifest>''')
+        android:targetPackage="@TARGET@" />
+</manifest>'''.replace("@TARGET@", target_package))
     (scratch / "AndroidManifest.xml").write_text(manifest, encoding="utf-8")
     init = r'''
 gradle.beforeProject { project ->
@@ -44,7 +49,7 @@ gradle.beforeProject { project ->
 '''.replace("@SOURCE@", source.as_posix()).replace("@MANIFEST@", (scratch / "AndroidManifest.xml").as_posix())
     script = scratch / "host.init.gradle"
     script.write_text(init, encoding="utf-8")
-    subprocess.run([str(root / "gradlew.bat"), ":app:assembleDebug", "-PbackupIsolatedTests=true",
+    subprocess.run([str(root / "gradlew.bat"), ":app:assembleDebug", "-PnativeIsolatedTests=true" if args.native_host else "-PbackupIsolatedTests=true",
                     "--init-script", str(script), "--no-configuration-cache", "--offline",
                     "--max-workers=2", "--console=plain"], cwd=root, check=True)
 

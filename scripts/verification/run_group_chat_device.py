@@ -13,11 +13,10 @@ from pathlib import Path
 import subprocess
 import threading
 import time
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
-
-from run_workspace_deepseek_device import preference_blobs
 
 TARGET = "app.androidrik.rikkahub.nativeverification.debug"
 TEST = "app.androidrik.rikkahub.ui.pages.chat.GroupChatDeviceAcceptanceTest"
@@ -27,11 +26,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", required=True)
     parser.add_argument("--fixture", action="store_true")
+    parser.add_argument("--no-streaming", action="store_true", help="Use ADB push install for devices rejecting streamed installs")
     parser.add_argument("--source-package", default="app.androidrik.rikkahub.debug")
+    parser.add_argument("--output", help="Evidence root; defaults to build/group-chat/<serial>")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     mode = "fixture" if args.fixture else "live"
-    output = root / "build/group-chat" / mode
+    output = root / (args.output or f"build/group-chat/{args.serial}") / mode
     output.mkdir(parents=True, exist_ok=True)
     assert args.source_package != TARGET
 
@@ -41,21 +42,29 @@ def main():
     def source():
         return adb("exec-out", "run-as", args.source_package, "cat", "files/datastore/settings.preferences_pb", capture_output=True).stdout
 
-    original_settings = source()
-    provider = None
-    for blob in preference_blobs(original_settings):
-        try:
-            entries = json.loads(blob)
-        except (ValueError, UnicodeError):
-            continue
-        if isinstance(entries, list):
-            for entry in entries:
-                if isinstance(entry, dict) and urllib.parse.urlparse(entry.get("baseUrl", "")).hostname == "api.deepseek.com":
-                    if any(m.get("modelId") == "deepseek-flash" for m in entry.get("models", [])):
-                        provider = entry
-    assert provider is not None, "No existing official DeepSeek/deepseek-flash configuration"
+    original_settings = None
+    if args.fixture:
+        # Device/UI acceptance must also work on a fresh phone without a user profile or API key.
+        provider = {"type": "openai", "id": str(uuid.uuid4()), "name": "Local group acceptance",
+                    "baseUrl": "http://127.0.0.1", "apiKey": "fixture-only",
+                    "models": [{"id": str(uuid.uuid4()), "modelId": "group-fixture", "abilities": ["TOOL"]}]}
+    else:
+        from run_workspace_deepseek_device import preference_blobs
+        original_settings = source()
+        provider = None
+        for blob in preference_blobs(original_settings):
+            try:
+                entries = json.loads(blob)
+            except (ValueError, UnicodeError):
+                continue
+            if isinstance(entries, list):
+                for entry in entries:
+                    if isinstance(entry, dict) and urllib.parse.urlparse(entry.get("baseUrl", "")).hostname == "api.deepseek.com":
+                        if any(m.get("modelId") == "deepseek-flash" for m in entry.get("models", [])):
+                            provider = entry
+        assert provider is not None, "No existing official DeepSeek/deepseek-flash configuration"
     assert provider.get("type") == "openai"
-    model = next(m for m in provider["models"] if m.get("modelId") == "deepseek-flash")
+    model = provider["models"][0] if args.fixture else next(m for m in provider["models"] if m.get("modelId") == "deepseek-flash")
     assert not provider.get("customHeaders") and not model.get("customHeaders"), "Custom headers require separate review"
     keys = [e["key"] for e in provider.get("apiKeys", []) if e.get("enabled", True) and e.get("key")]
     if not keys:
@@ -133,16 +142,16 @@ def main():
                 else:
                     pieces = [text]
                 for piece in pieces:
-                    chunk = {"id": "fixture", "model": "deepseek-flash", "choices": [{"index": 0, "delta": {"content": piece}}]}
+                    chunk = {"id": "fixture", "model": payload.get("model"), "choices": [{"index": 0, "delta": {"content": piece}}]}
                     self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
                     self.wfile.flush()
                     if len(pieces) > 1:
                         time.sleep(.06)
-                final = {"id": "fixture", "model": "deepseek-flash", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+                final = {"id": "fixture", "model": payload.get("model"), "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
                 self.wfile.write(("data: " + json.dumps(final) + "\n\ndata: [DONE]\n\n").encode())
                 self.wfile.flush()
             else:
-                result = {"id": "fixture", "model": "deepseek-flash", "choices": [{"index": 0,
+                result = {"id": "fixture", "model": payload.get("model"), "choices": [{"index": 0,
                           "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
                 response = json.dumps(result).encode()
                 self.send_response(200)
@@ -162,14 +171,20 @@ def main():
     metadata = json.loads((root / "app/build/outputs/apk/debug/output-metadata.json").read_text())
     assert metadata["applicationId"] == TARGET, "Refusing a non-isolated APK"
     apk = root / "app/build/outputs/apk/debug/app-arm64-v8a-debug.apk"
-    adb("install", "-r", str(apk))
+    install_args = ["install"] + (["--no-streaming"] if args.no_streaming else [])
+    adb(*install_args, "-r", str(apk))
+    sdk = int(adb("shell", "getprop", "ro.build.version.sdk", capture_output=True, text=True).stdout.strip())
+    if sdk >= 33:
+        adb("shell", "pm", "grant", TARGET, "android.permission.POST_NOTIFICATIONS", capture_output=True)
     adb("reverse", f"tcp:{port}", f"tcp:{port}")
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    report = {"mode": mode, "testPackage": TARGET, "sourcePackage": args.source_package,
+    report = {"mode": mode, "serial": args.serial, "testPackage": TARGET,
+              "installMode": "push" if args.no_streaming else "streamed",
+              "sourcePackage": None if args.fixture else args.source_package, "sourceProfileAccessed": not args.fixture,
               "origin": "loopback fixture" if args.fixture else origin_url.hostname, "model": model["modelId"],
               "apkSha256": hashlib.sha256(apk.read_bytes()).hexdigest()}
     try:
-        adb("shell", "run-as", TARGET, "sh", "-c", "'umask 077; cat > files/group-model-provider.json'", input=config, capture_output=True)
+        adb("shell", "run-as", TARGET, "sh", "-c", "'umask 077; mkdir -p files; cat > files/group-model-provider.json'", input=config, capture_output=True)
         print(json.dumps({k: v for k, v in report.items() if k != "apkSha256"}), flush=True)
         with (output / "instrumentation.log").open("wb") as log:
             adb("shell", "am", "instrument", "-w", "-r", "-e", "class", TEST + "#createPointOrderStopRetryAndExport",
@@ -186,12 +201,13 @@ def main():
         adb("reverse", "--remove", f"tcp:{port}", capture_output=True)
         server.shutdown()
         server.server_close()
-        report["sourceSettingsUnchanged"] = hashlib.sha256(source()).digest() == hashlib.sha256(original_settings).digest()
+        report["sourceSettingsUnchanged"] = None if args.fixture else hashlib.sha256(source()).digest() == hashlib.sha256(original_settings).digest()
         report["requests"] = requests
         (output / "summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("PASS" if report.get("passed") else "FAIL; inspect instrumentation.log", flush=True)
     assert report.get("passed"), "Device acceptance failed"
-    assert report["sourceSettingsUnchanged"], "Source settings changed"
+    if not args.fixture:
+        assert report["sourceSettingsUnchanged"], "Source settings changed"
     assert requests and all(not r["hasPrivateContext"] and not r["hasTools"] and not r["hasSystemReminderOnForeignQuote"] for r in requests)
     assert all(r.get("status") == 200 or r.get("connectionClosed") for r in requests)
     assert [r["speaker"] for r in requests[-2:]] == ["A", "A"], "Stop/continue must not dispatch Bob between Alice's requests"

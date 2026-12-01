@@ -65,6 +65,9 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.Rule
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
+import android.os.ParcelFileDescriptor
 import org.junit.runner.RunWith
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
@@ -80,17 +83,26 @@ import java.util.Collections
 @RunWith(AndroidJUnit4::class)
 class MemoryFollowUpAcceptanceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val activityRule = ActivityScenarioRule<SketchTestHostActivity>(Intent(context, SketchTestHostActivity::class.java))
     @get:Rule val compose = AndroidComposeTestRule(
-        ActivityScenarioRule<SketchTestHostActivity>(Intent(context, SketchTestHostActivity::class.java)),
-    ) { rule ->
+        RuleChain.outerRule(object : ExternalResource() {
+            override fun before() {
+                val command = "am start -W -n ${context.packageName}/app.androidrik.rikkahub.SketchTestHostActivity"
+                ParcelFileDescriptor.AutoCloseInputStream(
+                    InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
+                ).use { it.readBytes() }
+            }
+        }).around(activityRule),
+    ) {
         var host: SketchTestHostActivity? = null
-        rule.scenario.onActivity { host = it }
+        activityRule.scenario.onActivity { host = it }
         requireNotNull(host)
     }
 
     @Test fun asksThenCompletesOnReplyAndSkipsResolvedOrWrongLibrary() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-        check(app.javaClass == Application::class.java && app.packageName == "app.androidrik.rikkahub.backupverification.debug")
+        check(app.javaClass == Application::class.java && app.packageName in setOf(
+            "app.androidrik.rikkahub.backupverification.debug", "app.androidrik.rikkahub.nativeverification.debug"))
         val database = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build()
         database.openHelper.writableDatabase.apply {
             execSQL("CREATE TABLE IF NOT EXISTS message_fts (text TEXT, node_id TEXT, message_id TEXT, conversation_id TEXT)")

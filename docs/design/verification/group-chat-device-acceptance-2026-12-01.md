@@ -2,6 +2,8 @@
 
 2026-12-01。设备 PJX110，序列号 `6c841f95`，Android 15。
 
+更换设备后的本地接口补验另见 [Xiaomi 群聊、记忆与跟进验收](group-memory-xiaomi-device-acceptance-2026-12-01.md)，不覆盖本页原始证据。
+
 ## 真机检查
 
 使用隔离应用 `app.androidrik.rikkahub.nativeverification.debug`，运行真实 Application、Koin、Room、
