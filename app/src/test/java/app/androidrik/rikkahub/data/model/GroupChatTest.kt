@@ -7,9 +7,14 @@ import app.androidrik.ai.ui.isGroupChatProjection
 import app.androidrik.ai.ui.isExternalNotice
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.VertexInteractionCheckpoint
 import app.androidrik.rikkahub.data.ai.transformers.transformGroupReply
+import app.androidrik.rikkahub.data.export.ConversationSerializer
+import app.androidrik.rikkahub.data.export.remapForImport
 import app.androidrik.rikkahub.service.MessageQueue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.uuid.Uuid
@@ -72,8 +77,10 @@ class GroupChatTest {
         val config = UpstreamConversationConfig(groupChat = GroupChatConfig(listOf(a, b)))
         assertEquals(config, Json.decodeFromString<UpstreamConversationConfig>(Json.encodeToString(config)))
         val message = UIMessage(role = MessageRole.ASSISTANT, groupSpeakerId = a.assistantId, groupSpeakerName = "original name",
-            parts = listOf(UIMessagePart.Text("reply")))
-        assertEquals(message, Json.decodeFromString<UIMessage>(Json.encodeToString(message)))
+            parts = listOf(UIMessagePart.Text("reply")),
+            createdAt = kotlinx.datetime.LocalDateTime(2026, 12, 1, 12, 0, 0))
+        val json = Json { encodeDefaults = true }
+        assertEquals(message, json.decodeFromString<UIMessage>(json.encodeToString(message)))
         assertNull(Json.decodeFromString<UIMessage>("""{"role":"assistant","parts":[]}""").groupSpeakerId)
     }
     @Test fun actualAssemblyDoesNotInjectPrivateMemoryAndKeepsForeignReplyQuoted() {
@@ -145,5 +152,164 @@ class GroupChatTest {
         queue.enqueue(listOf(UIMessagePart.Text("one round")), groupSpeakers = ids)
         ids.reverse()
         assertEquals(listOf(a.assistantId, b.assistantId), queue.takeNext()!!.groupSpeakers)
+    }
+
+    @Test fun v01CrossProviderReasoningSignaturesAndModelSwitchIsolation() {
+        val modelA1 = Uuid.random()
+        val modelA2 = Uuid.random()
+        val modelB = Uuid.random()
+        val aReplyWithSignature = UIMessage(
+            role = MessageRole.ASSISTANT,
+            modelId = modelA1,
+            modelNameSnapshot = "deepseek-v4.1-pro",
+            groupSpeakerId = a.assistantId,
+            groupSpeakerName = a.name,
+            parts = listOf(
+                UIMessagePart.Reasoning(
+                    reasoning = "ALICE_PRIVATE_COT_SECRET",
+                    metadata = buildJsonObject {
+                        put("thoughtSignature", "SIG_ALICE_001")
+                        put("signature", "ANTHROPIC_SIG_001")
+                    },
+                ),
+                UIMessagePart.Text("Alice public point"),
+            ),
+            vertexInteraction = VertexInteractionCheckpoint(
+                id = "vx-alice-1",
+                contextHash = "ctx-a",
+                inputHash = "in-a",
+                answerHash = "ans-a",
+                expiresAtMillis = Long.MAX_VALUE,
+            ),
+        )
+        val bReplyWithSignature = UIMessage(
+            role = MessageRole.ASSISTANT,
+            modelId = modelB,
+            modelNameSnapshot = "gemini-3.7-flash",
+            groupSpeakerId = b.assistantId,
+            groupSpeakerName = b.name,
+            parts = listOf(
+                UIMessagePart.Reasoning(
+                    reasoning = "BOB_PRIVATE_COT_SECRET",
+                    metadata = buildJsonObject {
+                        put("thoughtSignature", "SIG_BOB_002")
+                    },
+                ),
+                UIMessagePart.Text("Bob public point"),
+            ),
+            vertexInteraction = VertexInteractionCheckpoint(
+                id = "vx-bob-2",
+                contextHash = "ctx-b",
+                inputHash = "in-b",
+                answerHash = "ans-b",
+                expiresAtMillis = Long.MAX_VALUE,
+            ),
+        )
+        // When Bob speaks, Alice's reasoning, signatures, and vertexInteraction must never appear
+        val forBob = GroupChatContext(b, listOf(a, b)).project(listOf(aReplyWithSignature, bReplyWithSignature))
+        val projectedAlice = forBob[0]
+        assertEquals(MessageRole.USER, projectedAlice.role)
+        assertNull(projectedAlice.vertexInteraction)
+        assertTrue(projectedAlice.parts.none { it is UIMessagePart.Reasoning })
+        val aliceSerialized = Json.encodeToString(projectedAlice)
+        assertFalse(aliceSerialized.contains("ALICE_PRIVATE_COT_SECRET"))
+        assertFalse(aliceSerialized.contains("SIG_ALICE_001"))
+        assertFalse(aliceSerialized.contains("ANTHROPIC_SIG_001"))
+        assertFalse(aliceSerialized.contains("vx-alice-1"))
+        assertTrue(aliceSerialized.contains("Alice public point"))
+        // Bob's own message remains untouched
+        assertEquals(bReplyWithSignature, forBob[1])
+
+        // When Alice switches from modelA1 to modelA2 and speaks again, Alice's prior turn stays compatible while Bob's is isolated
+        val aSwitchedReply = UIMessage(
+            role = MessageRole.ASSISTANT,
+            modelId = modelA2,
+            modelNameSnapshot = "glm-5.3-flash",
+            groupSpeakerId = a.assistantId,
+            groupSpeakerName = a.name,
+            parts = listOf(UIMessagePart.Text("Alice after model switch")),
+        )
+        val forAliceAfterSwitch = GroupChatContext(a, listOf(a, b)).project(listOf(aReplyWithSignature, bReplyWithSignature, aSwitchedReply))
+        assertEquals(aReplyWithSignature, forAliceAfterSwitch[0])
+        assertEquals(MessageRole.USER, forAliceAfterSwitch[1].role)
+        assertNull(forAliceAfterSwitch[1].vertexInteraction)
+        assertFalse(Json.encodeToString(forAliceAfterSwitch[1]).contains("BOB_PRIVATE_COT_SECRET"))
+        assertFalse(Json.encodeToString(forAliceAfterSwitch[1]).contains("SIG_BOB_002"))
+        assertEquals(aSwitchedReply, forAliceAfterSwitch[2])
+    }
+
+    @Test fun v02ArchiveRoundTripPreservesMembersBranchesAndRefusesNameOnlyRebinding() {
+        val c = GroupChatMember(Uuid.random(), "Carol")
+        val group = GroupChatConfig(
+            members = listOf(b, a, c),
+            selectedSpeakerId = c.assistantId,
+            replyMode = GroupReplyMode.IN_ORDER,
+        )
+        val userNode = MessageNode(
+            messages = listOf(UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text("topic")))),
+        )
+        val branchA1 = UIMessage(
+            role = MessageRole.ASSISTANT,
+            groupSpeakerId = a.assistantId,
+            groupSpeakerName = "Alice Snapshot v1",
+            parts = listOf(UIMessagePart.Text("branch 1")),
+        )
+        val branchA2 = UIMessage(
+            role = MessageRole.ASSISTANT,
+            groupSpeakerId = a.assistantId,
+            groupSpeakerName = "Alice Snapshot v2",
+            parts = listOf(UIMessagePart.Text("branch 2")),
+        )
+        val replyNodeA = MessageNode(
+            parentId = userNode.id,
+            messages = listOf(branchA1, branchA2),
+            selectIndex = 1,
+        )
+        val replyNodeB = MessageNode(
+            parentId = replyNodeA.id,
+            messages = listOf(
+                UIMessage(
+                    role = MessageRole.ASSISTANT,
+                    groupSpeakerId = b.assistantId,
+                    groupSpeakerName = "Bob Snapshot",
+                    parts = listOf(UIMessagePart.Text("Bob follows branch 2")),
+                ),
+            ),
+        )
+        val original = Conversation(
+            assistantId = b.assistantId,
+            title = "V02 Archive Group",
+            messageNodes = listOf(userNode, replyNodeA, replyNodeB),
+            activeLeafNodeId = replyNodeB.id,
+            upstreamConfig = UpstreamConversationConfig(groupChat = group),
+        )
+
+        val json = ConversationSerializer.toJson(original)
+        val parsed = ConversationSerializer.parse(json)
+        val targetOwner = Uuid.random()
+        val imported = parsed.remapForImport(targetOwner)
+
+        // Conversation/node/message IDs remapped, but group membership, order, snapshots and branches preserved
+        assertNotEquals(original.id, imported.id)
+        assertEquals(targetOwner, imported.assistantId)
+        val importedGroup = requireNotNull(imported.groupChat)
+        assertEquals(listOf(b, a, c), importedGroup.members)
+        assertEquals(c.assistantId, importedGroup.selectedSpeakerId)
+        assertEquals(GroupReplyMode.IN_ORDER, importedGroup.replyMode)
+        assertEquals(3, imported.messageNodes.size)
+        val importedNodeA = imported.messageNodes[1]
+        assertEquals(1, importedNodeA.selectIndex)
+        assertEquals(2, importedNodeA.messages.size)
+        assertEquals(listOf("Alice Snapshot v1", "Alice Snapshot v2"), importedNodeA.messages.map { it.groupSpeakerName })
+        assertEquals(listOf(a.assistantId, a.assistantId), importedNodeA.messages.map { it.groupSpeakerId })
+        assertEquals("Bob Snapshot", imported.messageNodes[2].currentMessage.groupSpeakerName)
+        assertEquals(b.assistantId, imported.messageNodes[2].currentMessage.groupSpeakerId)
+
+        // Having another assistant with the SAME name ("Alice") but different UUID must NOT auto-bind
+        val sameNameImpostor = Assistant(id = Uuid.random(), name = a.name)
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            importedGroup.contextFor(a.assistantId, listOf(Assistant(id = b.assistantId, name = b.name), sameNameImpostor))
+        }
+        assertTrue(ex.message.orEmpty().contains("已删除"))
     }
 }

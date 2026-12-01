@@ -58,4 +58,29 @@ class MemoryStarLayoutTest {
         assertEquals(focus.y - 30f, moved.y, 0.001f)
         assertEquals(camera, camera.transform(focus, MemoryStarPoint(0f, 0f), Float.NaN, 360f, 480f))
     }
+
+    @Test fun `six hundred mixed memories keep distinct finite slots stable across filter and edits`() {
+        val records = (0 until 600).map { index ->
+            memory("scale-$index", MemoryKind.entries[index % 3])
+        }
+        val initial = reconcileMemoryStars(emptyMap(), records)
+        assertEquals(600, initial.size)
+        assertEquals(600, initial.values.toSet().size)
+        val points = initial.values.map(::memoryStarPosition)
+        assertEquals(600, points.toSet().size)
+        assertTrue(points.all { it.x.isFinite() && it.y.isFinite() })
+
+        // Filtering in UI uses the same full-store slots; deleting 50 and adding 25 preserves all surviving slots
+        val mutated = records.filterIndexed { index, _ -> index % 12 != 0 } +
+            (0 until 25).map { memory("scale-added-$it", MemoryKind.entries[it % 3]) }
+        val after = reconcileMemoryStars(initial, mutated)
+        records.filterIndexed { index, _ -> index % 12 != 0 }.forEach { surviving ->
+            assertEquals(initial[surviving.id], after[surviving.id])
+        }
+        assertEquals(mutated.size, after.values.toSet().size)
+
+        val fit = fitMemoryStars(points + MemoryKind.entries.map(::memoryStarHub), 360f, 640f)
+        assertTrue(fit.zoom in 0.025f..4f)
+        assertTrue(fit.x.isFinite() && fit.y.isFinite())
+    }
 }

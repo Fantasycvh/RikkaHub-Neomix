@@ -18,7 +18,10 @@ import androidx.work.WorkerParameters
 import androidx.work.ForegroundInfo
 import app.androidrik.rikkahub.KEEP_ALIVE_NOTIFICATION_CHANNEL_ID
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
+import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -110,6 +113,29 @@ class ScheduledTaskSweeperWorker(
  */
 internal data class PromptWorkPlan(val expedited: Boolean, val delayMs: Long)
 
+/**
+ * 计算单任务下一次唤醒的目标时刻（纯函数，可单测）。
+ *
+ * - 常规任务：沿用 `task.nextRunAt`，有显式 [deferredUntil]（如 `idleOnly` 遇忙退避）时取较大值；
+ * - 记忆跟进：若尚未过期且目标时刻落入免打扰窗口，推迟到下个允许时段起点（并受 `expiresAt` 封顶），
+ *   避免到点被免打扰拦下后每 5 秒空转唤醒；一旦到达或超过 `expiresAt`，保留原到期时刻以便尽快认领并记为过期。
+ */
+internal fun effectiveArmTarget(
+    task: ScheduledTaskEntity,
+    now: Long,
+    deferredUntil: Long? = null,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Long {
+    var target = maxOf(task.nextRunAt, deferredUntil ?: Long.MIN_VALUE)
+    val followUp = runCatching { task.memoryFollowUp() }.getOrNull() ?: return target
+    if (now >= followUp.expiresAt) return task.nextRunAt
+    val probe = maxOf(target, now)
+    if (probe < followUp.expiresAt && !followUp.allowsTime(probe, zone)) {
+        target = maxOf(target, followUp.nextAllowedTime(probe, zone))
+    }
+    return minOf(target, followUp.expiresAt)
+}
+
 internal fun promptWorkPlan(nextRunAt: Long, now: Long): PromptWorkPlan {
     val untilDue = nextRunAt - now
     return if (untilDue <= 0) {
@@ -187,14 +213,17 @@ class ScheduledTaskSweeperKeeper(private val context: Context) {
      * 单任务排程失败只记日志、不影响其余任务与调用方（历史事故：armPrompt 抛异常把
      * ViewModel 的 coroutine 打崩，用户看到「新建任务 → App 停止运行」）。
      */
-    suspend fun rearm(repository: ScheduledTaskRepository) {
+    suspend fun rearm(
+        repository: ScheduledTaskRepository,
+        deferredUntil: Map<String, Long> = emptyMap(),
+    ) {
         val tasks = repository.allTasks()
         val enabled = tasks.filter { it.enabled }
         reconcile(enabled.isNotEmpty())
         val now = System.currentTimeMillis()
         enabled.forEach { task ->
             try {
-                armPrompt(task.id, task.nextRunAt, now)
+                armPrompt(task.id, effectiveArmTarget(task, now, deferredUntil[task.id]), now)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

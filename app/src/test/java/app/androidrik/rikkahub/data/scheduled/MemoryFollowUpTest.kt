@@ -22,6 +22,25 @@ class MemoryFollowUpTest {
         assertTrue(binding.copy(startHour = 0, endHour = 24).allowsTime(at(23), zone))
     }
 
+    @Test fun `timezone switch re-evaluates quiet hours and computes next allowed instant without spinning`() {
+        val shanghai = ZoneId.of("Asia/Shanghai") // UTC+8
+        val auckland = ZoneId.of("Pacific/Auckland") // UTC+13 in Dec
+        // 2026-12-01 18:00 Asia/Shanghai == 2026-12-01 23:00 Pacific/Auckland
+        val instant = LocalDateTime.of(2026, 12, 1, 18, 0).atZone(shanghai).toInstant().toEpochMilli()
+        assertTrue(binding.allowsTime(instant, shanghai))
+        assertEquals(instant, binding.nextAllowedTime(instant, shanghai))
+        assertFalse(binding.allowsTime(instant, auckland))
+        val nextAllowedAuckland = LocalDateTime.of(2026, 12, 2, 9, 0).atZone(auckland).toInstant().toEpochMilli()
+        assertEquals(nextAllowedAuckland, binding.nextAllowedTime(instant, auckland))
+        // Early morning before startHour moves to same day startHour
+        val earlyMorning = LocalDateTime.of(2026, 12, 2, 6, 30).atZone(shanghai).toInstant().toEpochMilli()
+        val sameDayStart = LocalDateTime.of(2026, 12, 2, 9, 0).atZone(shanghai).toInstant().toEpochMilli()
+        assertEquals(sameDayStart, binding.nextAllowedTime(earlyMorning, shanghai))
+        // Next day quota reset lands on tomorrow's allowed window
+        val tomorrowStart = LocalDateTime.of(2026, 12, 2, 9, 0).atZone(shanghai).toInstant().toEpochMilli()
+        assertEquals(tomorrowStart, binding.nextDayAllowedTime(instant, shanghai))
+    }
+
     @Test fun `deleted completed cancelled converted and expired tasks never produce a question`() {
         assertNull(binding.skipReason(task, at(12)))
         assertNotNull(binding.skipReason(null, at(12)))

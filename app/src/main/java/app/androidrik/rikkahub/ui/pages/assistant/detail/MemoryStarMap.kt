@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -208,7 +210,10 @@ internal fun MemoryStarMap(
             selected?.let { memory ->
                 Card(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp), shape = appSkinRoundedShape(18f),
                     colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Text(memory.description.ifBlank { memory.content }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium)
                         if (memory.description.isNotBlank()) Text(memory.content, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -220,7 +225,10 @@ internal fun MemoryStarMap(
                                 MemoryTaskStatus.OPEN -> " · 未完成"; MemoryTaskStatus.DONE -> " · 已完成"; MemoryTaskStatus.DROPPED -> " · 已取消"
                             })
                         }, style = MaterialTheme.typography.labelMedium, color = colors.primary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             AppTextButton(onClick = { onOpen(memory) }) { Text("查看详情") }
                             AppTextButton(onClick = { selectedId = null }) { Text("收起") }
                             if (memory.kind == MemoryKind.TASK && memory.taskStatus == MemoryTaskStatus.OPEN) {

@@ -1,8 +1,15 @@
 package app.androidrik.rikkahub.service
 
+import app.androidrik.rikkahub.data.db.entity.ScheduleType
+import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
+import app.androidrik.rikkahub.data.scheduled.MemoryFollowUp
+import app.androidrik.rikkahub.data.scheduled.SchedulePayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * 闹钟触发时刻的纯函数（docs/design/design-scheduled-ai-tasks.md §六「触发层」）。
@@ -54,5 +61,53 @@ class ScheduledTaskAlarmTest {
             ScheduledTaskAlarmScheduler.alarmRequestCode(a),
             ScheduledTaskAlarmScheduler.alarmRequestCode(b),
         )
+    }
+
+    @Test
+    fun `quiet hours defer follow-up arm target to next allowed window and cap at expiresAt`() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val evening = LocalDateTime.of(2026, 12, 1, 21, 30).atZone(zone).toInstant().toEpochMilli()
+        val nextMorning = LocalDateTime.of(2026, 12, 2, 9, 0).atZone(zone).toInstant().toEpochMilli()
+        val expiresLater = LocalDateTime.of(2026, 12, 3, 9, 0).atZone(zone).toInstant().toEpochMilli()
+        val followUp = MemoryFollowUp("a", "s", "m", expiresLater, startHour = 9, endHour = 21)
+        val task = ScheduledTaskEntity(
+            id = followUp.taskId(),
+            conversationId = "conv",
+            title = "follow-up",
+            prompt = "",
+            scheduleType = ScheduleType.ONCE.name,
+            schedulePayload = SchedulePayload(runAt = evening - 60_000L, memoryFollowUp = followUp).encode(),
+            nextRunAt = evening - 60_000L,
+            missPolicy = app.androidrik.rikkahub.data.db.entity.MissPolicy.RUN_LATE.name,
+            idleOnly = true,
+            enabled = true,
+            createdAt = evening - 120_000L,
+        )
+        // Due during quiet hours -> arm at 09:00 next morning instead of now + 5s spin
+        val target = effectiveArmTarget(task, now = evening, zone = zone)
+        assertEquals(nextMorning, target)
+        assertTrue(ScheduledTaskAlarmScheduler.alarmTriggerAt(target, evening) > evening + 60_000L)
+
+        // If expiresAt is earlier than next morning, wake at expiresAt so it expires cleanly
+        val earlyExpiry = LocalDateTime.of(2026, 12, 2, 2, 0).atZone(zone).toInstant().toEpochMilli()
+        val expiringTask = task.copy(
+            schedulePayload = SchedulePayload(
+                runAt = evening - 60_000L,
+                memoryFollowUp = followUp.copy(expiresAt = earlyExpiry),
+            ).encode(),
+        )
+        assertEquals(earlyExpiry, effectiveArmTarget(expiringTask, now = evening, zone = zone))
+
+        // Already past expiresAt -> arm immediately (nextRunAt) so executor claims and marks expired
+        assertEquals(expiringTask.nextRunAt, effectiveArmTarget(expiringTask, now = earlyExpiry + 1_000L, zone = zone))
+
+        // Explicit quota/busy deferral pushes target forward without exceeding expiresAt
+        val busyUntil = evening + 15 * 60_000L
+        val daytime = LocalDateTime.of(2026, 12, 1, 14, 0).atZone(zone).toInstant().toEpochMilli()
+        val daytimeTask = task.copy(nextRunAt = daytime - 60_000L)
+        assertEquals(daytime + 15 * 60_000L, effectiveArmTarget(daytimeTask, now = daytime, deferredUntil = daytime + 15 * 60_000L, zone = zone))
+        assertEquals(nextMorning, effectiveArmTarget(task, now = evening, deferredUntil = busyUntil, zone = zone))
+        // Even during daytime, a future task scheduled into tonight's quiet hours is deferred to next morning
+        assertEquals(nextMorning, effectiveArmTarget(task, now = daytime, zone = zone))
     }
 }

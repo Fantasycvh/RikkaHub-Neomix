@@ -29,6 +29,21 @@ data class MemoryFollowUp(
     fun allowsTime(now: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean =
         Instant.ofEpochMilli(now).atZone(zone).hour in startHour until endHour
 
+    /** Next wall-clock instant >= [now] inside [startHour, endHour) in [zone]; returns [now] if already allowed. */
+    fun nextAllowedTime(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+        if (allowsTime(now, zone)) return now
+        val zdt = Instant.ofEpochMilli(now).atZone(zone)
+        val nextDate = if (zdt.hour < startHour) zdt.toLocalDate() else zdt.toLocalDate().plusDays(1)
+        return nextDate.atTime(startHour, 0).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    /** First allowed instant on the next calendar day in [zone] (used when today's quota is exhausted). */
+    fun nextDayAllowedTime(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+        val tomorrowStart = Instant.ofEpochMilli(now).atZone(zone)
+            .toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return nextAllowedTime(tomorrowStart, zone)
+    }
+
     fun taskId(): String = "memory-follow-up:$assistantId:$storeId:$memoryId"
 
     fun skipReason(memory: AssistantMemory?, now: Long): String? = when {

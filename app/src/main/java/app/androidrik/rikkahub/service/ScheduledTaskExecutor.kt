@@ -47,6 +47,7 @@ class ScheduledTaskExecutor(
         }
         Log.i(TAG, "$source: ${due.size} due")
         val now = System.currentTimeMillis()
+        val deferredUntil = mutableMapOf<String, Long>()
         for (task in due) {
             if (isStopped()) break
             val followUp = try { task.memoryFollowUp() } catch (cancelled: CancellationException) { throw cancelled }
@@ -56,11 +57,22 @@ class ScheduledTaskExecutor(
                     continue
                 }
             if (followUp != null && now < followUp.expiresAt) {
-                val dayStart = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
-                    .toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                if (!followUp.allowsTime(now) || taskRepository.successfulFollowUpsToday(followUp.assistantId, dayStart) >= 3) continue
+                val zone = java.time.ZoneId.systemDefault()
+                val dayStart = java.time.Instant.ofEpochMilli(now).atZone(zone)
+                    .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                if (!followUp.allowsTime(now, zone)) {
+                    deferredUntil[task.id] = minOf(followUp.nextAllowedTime(now, zone), followUp.expiresAt)
+                    continue
+                }
+                if (taskRepository.successfulFollowUpsToday(followUp.assistantId, dayStart) >= 3) {
+                    deferredUntil[task.id] = minOf(followUp.nextDayAllowedTime(now, zone), followUp.expiresAt)
+                    continue
+                }
                 val target = runCatching { Uuid.parse(task.conversationId) }.getOrNull()
-                if (target != null && chatService.ensureConversationLoaded(target) && chatService.memoryFollowUpBlocked(target)) continue
+                if (target != null && chatService.ensureConversationLoaded(target) && chatService.memoryFollowUpBlocked(target)) {
+                    deferredUntil[task.id] = minOf(now + FOLLOW_UP_BUSY_DEFER_MS, followUp.expiresAt)
+                    continue
+                }
             }
             // idle 门控（purrcat A4.1）：目标会话在生成中就本轮让路——**认领之前**，
             // 不动任何状态，下个触发点再试；超窗后的回退由 decideMiss 决定（§5.1）。
@@ -69,6 +81,8 @@ class ScheduledTaskExecutor(
                 targetModeOrDefault(task.targetMode) != TargetMode.NEW_EACH_RUN &&
                 isConversationBusy(task.conversationId)
             ) {
+                val busyUntil = now + IDLE_BUSY_DEFER_MS
+                deferredUntil[task.id] = followUp?.let { minOf(busyUntil, it.expiresAt) } ?: busyUntil
                 continue
             }
 
@@ -107,7 +121,7 @@ class ScheduledTaskExecutor(
         // 失败不向上抛：任务各自记了状态，周期兜底还在。收尾重新对齐唤醒（认领推进了
         // next_run_at，旧闹钟/旧唤醒作业都已过时；重排实现见 keeper）。
         try {
-            keeper.rearm(taskRepository)
+            keeper.rearm(taskRepository, deferredUntil)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -123,5 +137,7 @@ class ScheduledTaskExecutor(
 
     companion object {
         const val TAG = "ScheduledTaskExec"
+        private const val FOLLOW_UP_BUSY_DEFER_MS = 15 * 60_000L
+        private const val IDLE_BUSY_DEFER_MS = 2 * 60_000L
     }
 }

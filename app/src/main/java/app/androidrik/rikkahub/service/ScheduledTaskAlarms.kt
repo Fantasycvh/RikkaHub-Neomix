@@ -10,7 +10,15 @@ import android.util.Log
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
+import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.RouteActivity
+import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.koin.core.context.GlobalContext
 
 /**
  * 定时任务的**闹钟唤醒层**（docs/design/design-scheduled-ai-tasks.md §六「触发层」）。
@@ -37,8 +45,8 @@ class ScheduledTaskAlarmScheduler(private val context: Context) {
      * 三条投递路径，按「系统压制」的强弱排序（2026-10-30 真机实测决定）：
      *
      * 1. **闹钟档** `setAlarmClock`（主路径）：系统按「用户可见的闹钟」投递，Doze、应用待机
-     *    都不压制，**且不需要 `SCHEDULE_EXACT_ALARM`**。代价是状态栏会出现闹钟图标、系统
-     *    「下次闹钟」显示它——这是 Android 里唯一能稳定把后台进程叫醒的公开机制。
+     *    都不压制（Android 14+ 同样需要 `SCHEDULE_EXACT_ALARM` 授权，未授权时抛 SecurityException
+     *    并自动降级到下方档位）。代价是状态栏会出现闹钟图标、系统「下次闹钟」显示它。
      * 2. **精确档** `setExactAndAllowWhileIdle`：`setAlarmClock` 意外失败时退到这里（需要
      *    「闹钟和提醒」授权；真机实测即使授权，OnePlus 也会把 while-idle 闹钟放进 ~67s 的
      *    窗口里批处理，且 ROM 的「应用启动管理」仍可能拦掉广播投递）。
@@ -160,5 +168,45 @@ class ScheduledTaskAlarmReceiver : BroadcastReceiver() {
         const val TAG = "ScheduledTaskAlarm"
         const val ACTION_RUN = "app.androidrik.rikkahub.action.SCHEDULED_TASK_ALARM"
         const val EXTRA_TASK_ID = "task_id"
+    }
+}
+
+/**
+ * 系统重启 / 时区变化 / 墙钟调整后重排定时任务与跟进闹钟。
+ *
+ * 与 [MemoryTriggerBootReceiver] 同口径：先等 [RikkaHubApp.awaitBootReady] 再读 Koin，
+ * 避免冷启动广播早于换库与 Koin 启动导致崩溃；只重排闹钟，不在此处直接启动前台服务。
+ */
+class ScheduledTaskRescheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in HANDLED_ACTIONS) return
+        val app = context.applicationContext as? RikkaHubApp ?: return
+        val pending = goAsync()
+        val rearmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        rearmScope.launch {
+            try {
+                if (!app.awaitBootReady(timeoutMs = 8_000)) {
+                    Log.w(TAG, "reschedule skipped (${intent.action}): startup not Ready in time")
+                    return@launch
+                }
+                val koin = GlobalContext.get()
+                koin.get<ScheduledTaskSweeperKeeper>().rearm(koin.get<ScheduledTaskRepository>())
+                Log.i(TAG, "reschedule done (${intent.action})")
+            } catch (e: Exception) {
+                Log.w(TAG, "reschedule failed (${intent.action})", e)
+            } finally {
+                pending.finish()
+                rearmScope.cancel()
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "ScheduledTaskAlarm"
+        private val HANDLED_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED,
+        )
     }
 }
