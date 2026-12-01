@@ -12,6 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ImeLazyListAutoScroller(
@@ -24,13 +26,13 @@ fun ImeLazyListAutoScroller(
         snapshotFlow {
             ime.getBottom(localDensity)
         }.collect { keyboardHeight ->
-            if (keyboardHeight > 0) {
-                if (imeHeigh < keyboardHeight) {
+            // Snapshot apply notifications (including test interceptors) can resume a collector
+            // on an IO thread. LazyList scrolling may synchronously measure the Android owner.
+            withContext(Dispatchers.Main.immediate) {
+                if (keyboardHeight > 0) {
                     lazyListState.scrollBy((keyboardHeight - imeHeigh).toFloat())
-                } else {
-                    lazyListState.scrollBy((keyboardHeight - imeHeigh).toFloat())
+                    imeHeigh = keyboardHeight
                 }
-                imeHeigh = keyboardHeight
             }
         }
     }
