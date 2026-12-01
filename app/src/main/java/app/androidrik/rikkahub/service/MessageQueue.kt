@@ -8,6 +8,7 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.isEmptyInputMessage
 import app.androidrik.rikkahub.data.ai.LoopGateConfig
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.GroupTurnParameters
 import app.androidrik.rikkahub.data.model.localFileUrls
 import kotlin.uuid.Uuid
 
@@ -45,6 +46,7 @@ data class QueuedMessage(
     val allowPhoneUse: Boolean = true,
     /** Freeze intended group recipients at enqueue time, independently of later UI selection. */
     val groupSpeakers: List<Uuid> = emptyList(),
+    val groupParameters: List<GroupTurnParameters> = emptyList(),
 )
 
 data class MessageQueueState(
@@ -80,6 +82,7 @@ class MessageQueue {
         annotations: List<UIMessageAnnotation>,
         allowPhoneUse: Boolean = true,
         groupSpeakers: List<Uuid> = emptyList(),
+        groupParameters: List<GroupTurnParameters> = emptyList(),
     ) {
         if (parts.isEmptyInputMessage()) return
         mutableState.value = state.value.copy(messages = listOf(
@@ -89,6 +92,7 @@ class MessageQueue {
                 annotations = annotations.toList(),
                 allowPhoneUse = allowPhoneUse,
                 groupSpeakers = groupSpeakers.toList(),
+                groupParameters = groupParameters.toList(),
             )
         ) + state.value.messages)
     }
@@ -116,6 +120,7 @@ class MessageQueue {
         /** 见 [QueuedMessage.allowPhoneUse] */
         allowPhoneUse: Boolean = true,
         groupSpeakers: List<Uuid> = emptyList(),
+        groupParameters: List<GroupTurnParameters> = emptyList(),
     ) {
         if (parts.isEmptyInputMessage()) {
             reply?.complete(null)
@@ -131,6 +136,7 @@ class MessageQueue {
                 turnOwner = turnOwner,
                 allowPhoneUse = allowPhoneUse,
                 groupSpeakers = groupSpeakers.toList(),
+                groupParameters = groupParameters.toList(),
             ),
         )
     }

@@ -33,6 +33,8 @@ import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.contextFor
 import app.androidrik.rikkahub.data.model.forGroupChat
+import app.androidrik.rikkahub.data.model.resolveMember
+import app.androidrik.rikkahub.data.model.resolveGroupMember
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.MemoryRepository
 import app.androidrik.plugin.manager.PluginManager
@@ -254,15 +256,16 @@ internal class PromptInspectionController(
         val tokenStatsBefore = app.androidrik.common.tokenizer.TokenizerRegistry.cacheStats()
         try {
             val group = conversation.groupChat
-            val groupContext = group?.contextFor(group.selectedSpeakerId, settings.assistants)
+            val resolvedGroup = if (group != null) conversation.resolveGroupMember(settings) else null
+            val groupContext = resolvedGroup?.assistant?.groupChatContext
             val baseAssistant = settings.getAssistantById(group?.selectedSpeakerId ?: conversation.assistantId)
                 ?: settings.getCurrentAssistant()
             val configured = conversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant
-            val assistant = if (groupContext != null) configured.forGroupChat(groupContext)
-                else configured.forMemoryResume(conversation.currentMessages.lastOrNull(), conversation.memoryDisabled)
+            val assistant = resolvedGroup?.assistant
+                ?: configured.forMemoryResume(conversation.currentMessages.lastOrNull(), conversation.memoryDisabled)
             // `return@withPromptInspectionDispatcher`：helper 的 block 不是 inline lambda，
             // 不能用裸 `return null`。
-            val baseModel = settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
+            val baseModel = resolvedGroup?.model ?: settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
                 ?: return@withPromptInspectionDispatcher null
             val model = conversation.upstreamConfig?.applyToModel(baseModel) ?: baseModel
 

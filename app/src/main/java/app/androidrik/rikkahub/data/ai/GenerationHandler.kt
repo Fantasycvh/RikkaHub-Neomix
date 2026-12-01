@@ -596,12 +596,14 @@ class GenerationHandler(
         // 备用模型优先级：助手设置 > 全局默认（与主模型 chatModelId 的两级模式一致）
         // 优先级：助手级 > 全局级。助手级 ID 悬空（模型被删/重建导致 ID 失效）时
         // 回退到全局级——否则悬空的助手引用会遮蔽有效的全局配置（用户实测踩坑）。
-        val assistantFallbackModel = assistant.fallbackChatModelId?.let { settings.findModelById(it) }
+        val groupTurnParameters = assistant.groupChatContext?.parameters
+        val assistantFallbackModel = if (groupTurnParameters != null) groupTurnParameters.fallbackModelId?.let { settings.findModelById(it) }
+            else assistant.fallbackChatModelId?.let { settings.findModelById(it) }
         if (assistant.fallbackChatModelId != null && assistantFallbackModel == null) {
             Log.w(TAG, "assistant fallback model ${assistant.fallbackChatModelId} not found, trying global fallback")
         }
-        val fallbackModel = (assistantFallbackModel
-            ?: settings.fallbackChatModelId?.let { settings.findModelById(it) })
+        val fallbackModel = (if (groupTurnParameters != null) assistantFallbackModel else (assistantFallbackModel
+            ?: settings.fallbackChatModelId?.let { settings.findModelById(it) }))
             ?.let { if (assistant.groupChatContext != null) it.copy(tools = emptySet()) else it }
         if (fallbackModel == null &&
             (assistant.fallbackChatModelId != null || settings.fallbackChatModelId != null)
@@ -1858,6 +1860,10 @@ class GenerationHandler(
             if (e is CancellationException) throw e
             if (e is GenerationPartialFailureException) throw e
             if (fallbackModel != null && fallbackProviderImpl != null) {
+                val lockedProvider = assistant.groupChatContext?.providerLockId
+                require(lockedProvider == null || settings.providers.any { it.id == lockedProvider && it.models.any { candidate -> candidate.id == fallbackModel.id } }) {
+                    "该群成员的历史只能在原订阅提供商内继续，备用模型不属于该提供商"
+                }
                 Log.w(TAG, "primary model failed, fallback to ${fallbackModel.id}: ${e.message}")
                 runLoop(fallbackModel, fallbackProvider!!, fallbackProviderImpl)
             } else {
@@ -2031,9 +2037,19 @@ class GenerationHandler(
         debugKey?.let { PromptDebugState.recordRequest(it, requestMessages) }
 
         var messages: List<UIMessage> = messages
-        val reasoningPreset = resolveReasoningPreset(model, provider, assistant.reasoningPresetId)
+        val groupParameters = assistant.groupChatContext?.parameters
+        val reasoningPreset = when {
+            groupParameters?.modelId == model.id -> groupParameters.reasoningPreset
+            groupParameters?.fallbackModelId == model.id -> groupParameters.fallbackReasoningPreset
+            else -> resolveReasoningPreset(model, provider, assistant.reasoningPresetId)
+        }
+        val reasoningModel = when {
+            groupParameters?.modelId == model.id -> model.copy(reasoningOverride = groupParameters.reasoningMapping)
+            groupParameters?.fallbackModelId == model.id -> model.copy(reasoningOverride = groupParameters.fallbackReasoningMapping)
+            else -> model
+        }
         val params = TextGenerationParams(
-            model = model.withReasoningPreset(reasoningPreset),
+            model = reasoningModel.withReasoningPreset(reasoningPreset),
             temperature = assistant.temperature,
             topP = assistant.topP,
             maxTokens = assistant.maxTokens,

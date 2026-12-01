@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.model
 
 import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
@@ -11,7 +12,24 @@ import kotlinx.serialization.json.put
 import kotlin.uuid.Uuid
 
 @Serializable
-data class GroupChatMember(val assistantId: Uuid, val name: String)
+data class GroupChatMember(
+    val assistantId: Uuid,
+    val name: String,
+    val overrides: GroupMemberOverrides = GroupMemberOverrides(),
+)
+
+/** Null wrapper inherits; a present wrapper with null modelId explicitly uses the global default. */
+@Serializable
+data class GroupModelOverride(val modelId: Uuid? = null)
+
+@Serializable
+data class GroupReasoningOverride(val level: ReasoningLevel = ReasoningLevel.AUTO, val presetId: String? = null)
+
+@Serializable
+data class GroupMemberOverrides(
+    val model: GroupModelOverride? = null,
+    val reasoning: GroupReasoningOverride? = null,
+)
 
 @Serializable
 enum class GroupReplyMode { SELECTED, IN_ORDER }
@@ -57,7 +75,12 @@ fun List<UIMessage>.withGroupReplyPlaceholder(context: GroupChatContext, model: 
 )
 
 /** Request-local context. Only names and public group messages cross member boundaries. */
-data class GroupChatContext(val speaker: GroupChatMember, val members: List<GroupChatMember>) {
+data class GroupChatContext(
+    val speaker: GroupChatMember,
+    val members: List<GroupChatMember>,
+    val parameters: GroupTurnParameters? = null,
+    val providerLockId: Uuid? = null,
+) {
     fun instruction(): String = buildString {
         appendLine("You are speaking as exactly one participant in a shared group chat.")
         appendLine("Your identity: ${buildJsonObject { put("id", speaker.assistantId.toString()); put("name", speaker.name) }}")

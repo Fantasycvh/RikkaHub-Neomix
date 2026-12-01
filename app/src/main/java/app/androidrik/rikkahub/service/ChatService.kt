@@ -186,6 +186,12 @@ import app.androidrik.rikkahub.data.model.contextFor
 import app.androidrik.rikkahub.data.model.withGroupReplyPlaceholder
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.forGroupChat
+import app.androidrik.rikkahub.data.model.resolveMember
+import app.androidrik.rikkahub.data.model.resolveGroupMember
+import app.androidrik.rikkahub.data.model.capturePlan
+import app.androidrik.rikkahub.data.model.captureParameters
+import app.androidrik.rikkahub.data.model.GroupTurnParameters
+import app.androidrik.rikkahub.data.model.GroupMemberOverrides
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupChatMember
 import app.androidrik.rikkahub.data.model.AssistantMemory
@@ -686,8 +692,12 @@ class ChatService(
         updateConversationMetadata(conversationId,
             update = { current ->
                 require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
-                require(current.groupChat != null) { "请新建空白群聊，不会直接共享私聊历史" }
-                current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = config),
+                val existing = requireNotNull(current.groupChat) { "请新建空白群聊，不会直接共享私聊历史" }
+                // Roster controls do not own parameter fields; a stale frame must not undo a just-saved override.
+                val roster = config.copy(members = config.members.map { member ->
+                    existing.members.find { it.assistantId == member.assistantId }?.let { member.copy(overrides = it.overrides) } ?: member
+                })
+                current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = roster),
                     title = title?.trim()?.takeIf { it.isNotBlank() } ?: current.title)
             }, persist = { updated -> database.withTransaction {
                 conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig)
@@ -695,17 +705,41 @@ class ChatService(
             } })
     }
 
+    /** Field transform on latest metadata; never writes the sanitized runtime assistant to Settings. */
+    suspend fun updateGroupMemberOverrides(
+        conversationId: Uuid,
+        memberId: Uuid,
+        transform: (GroupMemberOverrides) -> GroupMemberOverrides,
+    ) {
+        val settings = awaitSettings()
+        updateConversationMetadata(conversationId, update = { current ->
+            val group = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
+            require(group.members.any { it.assistantId == memberId }) { "群成员已移除" }
+            val updated = group.copy(members = group.members.map { member ->
+                if (member.assistantId == memberId) member.copy(overrides = transform(member.overrides)) else member
+            })
+            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated)).also {
+                it.resolveGroupMember(settings, memberId)
+            }
+        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
+    }
+
+    private fun captureGroupParameters(session: ConversationSession): List<GroupTurnParameters> =
+        session.state.value.groupChat?.capturePlan(settingsStore.settingsFlow.value).orEmpty()
+
     /** Explicit user request without inventing a user message in the transcript. */
     fun requestGroupReply(conversationId: Uuid, speakerId: Uuid) {
         val session = getOrCreateSession(conversationId)
         synchronized(session) {
             require(session.state.value.groupChat?.members?.any { it.assistantId == speakerId } == true) { "发言者已不在群中" }
             require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请等待当前轮次结束" }
+            val currentSettings = settingsStore.settingsFlow.value
+            val parameters = if (currentSettings.init) null else requireNotNull(session.state.value.groupChat).captureParameters(currentSettings, speakerId)
             session.beginNewTurn()
             session.messageQueue.resume()
             val job = appScope.launch {
                 try {
-                    handleMessageComplete(conversationId, groupSpeakerId = speakerId)
+                    handleMessageComplete(conversationId, groupSpeakerId = speakerId, groupParameters = parameters)
                     _generationDoneFlow.emit(conversationId)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) { addError(failure, conversationId, title = "群聊发言失败") }
@@ -926,6 +960,7 @@ class ChatService(
                         annotations = annotations,
                         allowPhoneUse = allowPhoneUse,
                         groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
+                        groupParameters = captureGroupParameters(session),
                     )
                     dispatchNextQueuedMessage(conversationId)
                 }
@@ -955,6 +990,7 @@ class ChatService(
                                 annotations,
                                 allowPhoneUse = allowPhoneUse,
                                 groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
+                                groupParameters = captureGroupParameters(session),
                             )
                         }
                         stopGeneration(conversationId, reason = InterruptReason.QueueJumped, preserveTasks = true)
@@ -1022,6 +1058,7 @@ class ChatService(
                 turnOwner = turnOwner,
                 allowPhoneUse = allowPhoneUse,
                 groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
+                groupParameters = captureGroupParameters(session),
             )
             dispatchNextQueuedMessage(conversationId)
         }
@@ -1069,7 +1106,8 @@ class ChatService(
                 message.parts.any { it is UIMessagePart.Tool && it.isPending }
             }) { context.getString(R.string.chat_page_voice_tools_before_resume) }
             if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-            session.messageQueue.enqueue(listOf(UIMessagePart.Text(text)), reply = reply, groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty())
+            session.messageQueue.enqueue(listOf(UIMessagePart.Text(text)), reply = reply,
+                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(), groupParameters = captureGroupParameters(session))
             dispatchNextQueuedMessage(conversationId)
         }
         return reply
@@ -1241,13 +1279,16 @@ class ChatService(
                     if (group == null) handleMessageComplete(conversationId)
                     else {
                         val plan = queued.groupSpeakers.ifEmpty { group.replyPlan() }
+                        val parameters = queued.groupParameters.ifEmpty { plan.map { group.captureParameters(settings, it) } }
+                        require(parameters.map { it.assistantId } == plan) { "群聊轮次参数与成员顺序不匹配" }
                         runGroupReplyPlan(plan) { speaker ->
                             val errorsBefore = errors.value.filter { it.conversationId == conversationId }.toSet()
                             val previousReplyId = session.state.value.currentMessages.lastOrNull()?.id
                             session.thinkingGuard.reset()
                             session.toolLoopGuard.reset()
                             session.ruleEngine.reset()
-                            handleMessageComplete(conversationId, groupSpeakerId = speaker)
+                            handleMessageComplete(conversationId, groupSpeakerId = speaker,
+                                groupParameters = parameters.first { it.assistantId == speaker })
                             val last = session.state.value.currentMessages.lastOrNull()
                             errors.value.none { it.conversationId == conversationId && it !in errorsBefore } &&
                                 !session.messageQueue.state.value.paused && last?.finishIncomplete != true &&
@@ -1809,6 +1850,7 @@ class ChatService(
         /** 首轮续写/补救提示（手动「继续生成」用；见 [continueMessage]） */
         initialRecoveryHint: String? = null,
         groupSpeakerId: Uuid? = null,
+        groupParameters: GroupTurnParameters? = null,
     ) {
         val activeSession = getOrCreateSession(conversationId)
         activeSession.replyMessageId.value = null
@@ -1817,16 +1859,17 @@ class ChatService(
         val settings = awaitSettings()
         val initialConversation = getConversationFlow(conversationId).value
         val group = initialConversation.groupChat
-        val groupContext = group?.contextFor(groupSpeakerId ?: group.selectedSpeakerId, settings.assistants)
+        val resolvedGroup = if (group != null) initialConversation.resolveGroupMember(settings, groupSpeakerId ?: group.selectedSpeakerId, groupParameters) else null
+        val groupContext = resolvedGroup?.assistant?.groupChatContext
         val baseAssistant = if (groupContext != null) requireNotNull(settings.getAssistantById(groupContext.speaker.assistantId))
             else settings.getAssistantById(initialConversation.assistantId) ?: settings.getCurrentAssistant()
         val configuredAssistant = initialConversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant
-        val assistant = if (groupContext != null) configuredAssistant.forGroupChat(groupContext) else if (messageRange == null) {
+        val assistant = resolvedGroup?.assistant ?: if (messageRange == null) {
             configuredAssistant.forMemoryResume(initialConversation.currentMessages.lastOrNull(), initialConversation.memoryDisabled)
         } else {
             configuredAssistant
         }
-        val baseModel = settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
+        val baseModel = resolvedGroup?.model ?: settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
         if (baseModel == null) {
             // **不能静默 return**：这一轮的 job 会秒结、无错误、队列空，调用方（定时任务执行层）
             // 会把「什么都没发生」判成 OK，用户看到的就是「后台触发了却没有回复」。

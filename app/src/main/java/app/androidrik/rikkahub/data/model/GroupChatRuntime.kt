@@ -1,0 +1,112 @@
+package app.androidrik.rikkahub.data.model
+
+import app.androidrik.ai.core.ReasoningLevel
+import app.androidrik.ai.core.ReasoningPreset
+import app.androidrik.ai.core.ReasoningOverride
+import app.androidrik.ai.core.resolveReasoningOverride
+import app.androidrik.ai.core.resolveReasoningPreset
+import app.androidrik.ai.provider.Model
+import app.androidrik.ai.provider.ModelAbility
+import app.androidrik.ai.provider.ModelType
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.datastore.findModelById
+import app.androidrik.rikkahub.data.datastore.findProvider
+import app.androidrik.rikkahub.data.datastore.getAssistantById
+import app.androidrik.rikkahub.data.ai.openai.resolveSubscriptionProviderLock
+import kotlin.uuid.Uuid
+
+/** In-memory turn plan: references and reasoning scalars only, never a provider or credentials. */
+data class GroupTurnParameters(
+    val assistantId: Uuid,
+    val modelId: Uuid?,
+    val reasoningLevel: ReasoningLevel,
+    val reasoningPresetId: String?,
+    val reasoningPreset: ReasoningPreset?,
+    val requiresReasoningCapability: Boolean,
+    val problem: String? = null,
+    val reasoningMapping: ReasoningOverride = ReasoningOverride(),
+    val fallbackModelId: Uuid? = null,
+    val fallbackReasoningMapping: ReasoningOverride = ReasoningOverride(),
+    val fallbackReasoningPreset: ReasoningPreset? = null,
+)
+
+data class ResolvedGroupMember(val assistant: Assistant, val model: Model, val parameters: GroupTurnParameters)
+
+fun Conversation.groupProviderLock(settings: Settings, memberId: Uuid) = resolveSubscriptionProviderLock(
+    settings.providers, currentMessages.filter { it.groupSpeakerId == memberId }.mapNotNull { it.modelId },
+)
+
+/** Preserve each speaker's subscription-history boundary across every entry point. */
+fun Conversation.resolveGroupMember(settings: Settings, memberId: Uuid = requireNotNull(groupChat).selectedSpeakerId,
+    snapshot: GroupTurnParameters? = null): ResolvedGroupMember {
+    val resolved = requireNotNull(groupChat).resolveMember(settings, memberId, snapshot)
+    val lock = groupProviderLock(settings, memberId)
+    require(lock == null || lock.allows(resolved.model, settings.providers)) {
+        "该成员的历史包含订阅提供商专属内容，请选择同一提供商内的模型"
+    }
+    return resolved.copy(assistant = resolved.assistant.copy(groupChatContext =
+        requireNotNull(resolved.assistant.groupChatContext).copy(providerLockId = lock?.providerId)))
+}
+
+fun GroupChatConfig.captureParameters(settings: Settings, speakerId: Uuid): GroupTurnParameters {
+    val member = members.firstOrNull { it.assistantId == speakerId }
+    val assistant = settings.getAssistantById(speakerId)
+    val modelId = member?.overrides?.model?.let { it.modelId ?: settings.chatModelId }
+        ?: assistant?.chatModelId ?: settings.chatModelId
+    val model = settings.findModelById(modelId)
+    val reasoning = member?.overrides?.reasoning
+    val level = reasoning?.level ?: assistant?.reasoningLevel ?: ReasoningLevel.AUTO
+    val presetId = if (reasoning != null) reasoning.presetId else assistant?.reasoningPresetId
+    val preset = model?.let { resolveReasoningPreset(it, it.findProvider(settings.providers), presetId) }
+    val problem = when {
+        member == null -> "发言者已不在群中，请调整成员"
+        assistant == null -> "群成员已删除，请调整成员"
+        model == null -> "群成员的模型已删除或未配置，请调整本群参数"
+        model.type != ModelType.CHAT -> "群成员需要聊天模型，请调整本群参数"
+        model.findProvider(settings.providers) == null -> "群成员的模型提供商已删除"
+        presetId != null && preset == null -> "群成员的思考预设已删除或不适用于此模型，请调整本群参数"
+        reasoning != null && level !in listOf(ReasoningLevel.AUTO, ReasoningLevel.OFF) && ModelAbility.REASONING !in model.abilities ->
+            "群成员的模型不支持思考参数，请恢复沿用或选择支持思考的模型"
+        else -> null
+    }
+    val fallback = assistant?.fallbackChatModelId?.let { settings.findModelById(it) }
+        ?: settings.findModelById(settings.fallbackChatModelId)
+    fun mapping(target: Model?) = target?.let { resolveReasoningOverride(it, it.findProvider(settings.providers)) }
+        ?.copy(presets = emptyList()) ?: ReasoningOverride()
+    return GroupTurnParameters(speakerId, modelId, preset?.level ?: level, presetId, preset,
+        reasoning != null || model?.abilities?.contains(ModelAbility.REASONING) == true, problem,
+        mapping(model), fallback?.id, mapping(fallback), fallback?.let { resolveReasoningPreset(it, it.findProvider(settings.providers), presetId) })
+}
+
+fun GroupChatConfig.capturePlan(settings: Settings): List<GroupTurnParameters> =
+    if (settings.init) emptyList() else replyPlan().map { captureParameters(settings, it) }
+
+/** Shared by generation, preview and UI/budget. Missing explicit references never fall back. */
+fun GroupChatConfig.resolveMember(
+    settings: Settings,
+    speakerId: Uuid = selectedSpeakerId,
+    snapshot: GroupTurnParameters? = null,
+): ResolvedGroupMember {
+    val context = contextFor(speakerId, settings.assistants)
+    val parameters = snapshot ?: captureParameters(settings, speakerId)
+    require(parameters.assistantId == speakerId) { "群聊参数与发言者不匹配" }
+    require(parameters.problem == null) { parameters.problem.orEmpty() }
+    val model = requireNotNull(settings.findModelById(parameters.modelId)) { "群成员的模型已删除，请调整本群参数" }
+    require(model.type == ModelType.CHAT) { "群成员需要聊天模型" }
+    val provider = requireNotNull(model.findProvider(settings.providers)) { "群成员的模型提供商已删除" }
+    require(parameters.fallbackModelId == null || settings.findModelById(parameters.fallbackModelId)?.type == ModelType.CHAT) {
+        "本轮备用模型已删除或不再是聊天模型，请重新发起轮次"
+    }
+    require(parameters.reasoningPresetId == null || resolveReasoningPreset(model, provider, parameters.reasoningPresetId) != null) {
+        "群成员的思考预设已删除，请调整本群参数"
+    }
+    require(!parameters.requiresReasoningCapability || parameters.reasoningLevel in listOf(ReasoningLevel.AUTO, ReasoningLevel.OFF) || ModelAbility.REASONING in model.abilities) {
+        "群成员的模型不支持思考参数，请调整本群参数"
+    }
+    val assistant = requireNotNull(settings.getAssistantById(speakerId)).copy(
+        chatModelId = model.id,
+        reasoningLevel = parameters.reasoningLevel,
+        reasoningPresetId = parameters.reasoningPresetId,
+    ).forGroupChat(context.copy(parameters = parameters))
+    return ResolvedGroupMember(assistant, model.copy(tools = emptySet()), parameters)
+}
