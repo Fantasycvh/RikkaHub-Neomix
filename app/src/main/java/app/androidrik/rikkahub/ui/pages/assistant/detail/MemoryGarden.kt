@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,7 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
     val conversations by vm.followUpConversations.collectAsStateWithLifecycle()
     var view by rememberSaveable(storeId) { mutableStateOf("cards") }
     var filter by rememberSaveable(storeId) { mutableStateOf("all") }
+    val starStateHolder = rememberSaveableStateHolder()
     val search = rememberTextFieldState()
     var editing by remember(storeId) { mutableStateOf<AssistantMemory?>(null) }
     var following by remember(storeId) { mutableStateOf<AssistantMemory?>(null) }
@@ -115,9 +117,10 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
     }.sortedWith(compareByDescending<AssistantMemory> { it.isAnchor }.thenBy { it.displayOrder }.thenBy { it.sortKey })
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(view == "cards", { view = "cards" }, label = { Text("记忆卡片") })
             FilterChip(view == "timeline", { view = "timeline" }, label = { Text("变化时间线") })
+            FilterChip(view == "stars", { view = "stars" }, label = { Text("记忆星图") })
         }
         AppTextField(state = search, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             lineLimits = TextFieldLineLimits.SingleLine, placeholder = { Text("搜索记忆、主题或别名") })
@@ -145,6 +148,12 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
                         onDone = { change { vm.setMemoryTaskDone(storeId, memory, true) } },
                         onRuns = { followUps[memory.id]?.let { navController.navigate(Screen.SettingScheduledTaskRuns(it.id)) } })
                 }
+            }
+        } else if (view == "stars") {
+            starStateHolder.SaveableStateProvider("$storeId-stars") {
+                MemoryStarMap(storeId, memories, visible, "$filter:$query",
+                    onOpen = { editing = it }, onFollowUp = { following = it },
+                    onAdd = { editing = AssistantMemory(kind = MemoryKind.TASK) }, modifier = Modifier.weight(1f))
             }
         } else {
             val shown = timeline.filter { record ->
