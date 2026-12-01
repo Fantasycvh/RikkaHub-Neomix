@@ -59,6 +59,8 @@ adb shell am instrument -w -r -e class app.androidrik.rikkahub.data.ai.MemoryFol
 
 统一规划见 [后续扩展规划](design-companion-next-steps.md)：P01 跟进列表/日程、P02 时间与暂停操作、
 P03 有来源的跟进候选草稿、P04 授权的多次跟进与打扰控制、P05 群内公开事项跟进。
-以上尚未实现；既有通用定时任务和 AI 管理任务能力继续复用。真实语言闭环和后台时间边界的待补验证另列为 V03/V04。
+以上尚未实现；既有通用定时任务和 AI 管理任务能力继续复用。
+真实语言闭环和后台时间边界 V03/V04 已在 [补充验收](../verification/companion-v01-v05-device-acceptance-2026-12-01.md) 中按注明范围通过，
+并修复免打扰防自旋及重启/时间变化重排；其他 ROM 的调度表现仍不扩大宣称。
 
 新设备补验：2026-12-01 在 Xiaomi 23076RA4BC / Android 15 上复跑本地跟进与可视记忆闭环通过，见 [独立记录](../verification/group-memory-xiaomi-device-acceptance-2026-12-01.md)。

@@ -33,6 +33,8 @@
 
 统一规划见 [后续扩展规划](design-companion-next-steps.md)：M01 来源与证据展示、M02 人工关系边、
 M03 模型建议关系、M04 可切换布局及星图导出、M05 大库呈现与分页。
-这些尚未由本批分类星图实现；当前连线仍只表示类型归属。真机 TalkBack、较大字体和大量记忆体验另列为待验证项 V05。
+这些尚未由本批分类星图实现；当前连线仍只表示类型归属。
+V05 已在 [补充验收](../verification/companion-v01-v05-device-acceptance-2026-12-01.md) 中完成 PJX110 满载、大字体与 Android 无障碍树验证，
+并修复大字体卡片裁切；人工 TalkBack 朗读手势和低端机仍待补测。
 
 新设备补验：2026-12-01 在 Xiaomi 23076RA4BC / Android 15 上通过明暗主题、缩放切换、选点编辑、拖动及搜索检查，见 [独立记录](../verification/group-memory-xiaomi-device-acceptance-2026-12-01.md)。
