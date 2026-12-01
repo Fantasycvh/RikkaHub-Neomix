@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.messagesForRequest
+import app.androidrik.ai.ui.isGroupChatProjection
 import app.androidrik.ai.ui.isExternalNotice
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.data.datastore.Settings
@@ -158,7 +159,7 @@ private suspend fun List<UIMessage>.transformsCollectingVolatileSpans(
     collectAnnotations: Boolean = true,
 ): TransformedMessages {
     val inputChain = transformers.any { it is InputMessageTransformer }
-    val notices = if (inputChain) filter { it.isExternalNotice }.associateBy { it.id } else emptyMap()
+    val notices = if (inputChain) filter { it.isExternalNotice || it.isGroupChatProjection }.associateBy { it.id } else emptyMap()
     var result = this
     var spans: List<List<IntRange>> = List(result.size) { emptyList() }
     transformers.forEachIndexed { index, transformer ->
@@ -195,6 +196,14 @@ private suspend fun List<UIMessage>.transformsCollectingVolatileSpans(
     return TransformedMessages(if (inputChain) result.messagesForRequest() else result, spans)
 }
 
+/** Each participant may transform only the reply being generated, never an earlier speaker's text. */
+internal suspend fun List<UIMessage>.transformGroupReply(
+    assistant: Assistant,
+    transform: suspend (List<UIMessage>) -> List<UIMessage>,
+): List<UIMessage> = if (assistant.groupChatContext != null && size > 1) {
+    dropLast(1) + transform(listOf(last()))
+} else transform(this)
+
 suspend fun List<UIMessage>.visualTransforms(
     transformers: List<MessageTransformer>,
     context: Context,
@@ -203,13 +212,9 @@ suspend fun List<UIMessage>.visualTransforms(
     settings: Settings,
 ): List<UIMessage> {
     val ctx = TransformerContext(context, model, assistant, settings)
-    return transformers.fold(this) { acc, transformer ->
-        if (transformer is OutputMessageTransformer) {
-            transformer.visualTransform(ctx, acc)
-        } else {
-            acc
-        }
-    }
+    return transformGroupReply(assistant) { scoped -> transformers.fold(scoped) { acc, transformer ->
+        if (transformer is OutputMessageTransformer) transformer.visualTransform(ctx, acc) else acc
+    } }
 }
 
 /**
@@ -251,7 +256,7 @@ private suspend fun List<UIMessage>.applyStreamOutputChain(
 ): List<UIMessage> {
     var acc = this
     for (transformer in transformers) {
-        if (transformer.affectsOnlyLatestOnStream && acc.isNotEmpty()) {
+        if ((transformer.affectsOnlyLatestOnStream || ctx.assistant.groupChatContext != null) && acc.isNotEmpty()) {
             val tail = acc.last()
             val single = listOf(tail)
             val updated = if (visual) transformer.visualTransform(ctx, single) else transformer.transform(ctx, single)
@@ -278,11 +283,7 @@ suspend fun List<UIMessage>.onGenerationFinish(
     settings: Settings,
 ): List<UIMessage> {
     val ctx = TransformerContext(context, model, assistant, settings)
-    return transformers.fold(this) { acc, transformer ->
-        if (transformer is OutputMessageTransformer) {
-            transformer.onGenerationFinish(ctx, acc)
-        } else {
-            acc
-        }
-    }
+    return transformGroupReply(assistant) { scoped -> transformers.fold(scoped) { acc, transformer ->
+        if (transformer is OutputMessageTransformer) transformer.onGenerationFinish(ctx, acc) else acc
+    } }
 }

@@ -187,7 +187,7 @@ fun resolveExportModelLabel(
             providerName = providerName,
             modelName = modelName,
             modelId = model?.modelId,
-            assistantName = assistantName,
+            assistantName = message.groupSpeakerName ?: assistantName,
             date = message.createdAt.toExportLabelDate(),
             time = message.createdAt.toExportLabelTime(),
             tokens = message.usage?.toExportLabelTokens(),

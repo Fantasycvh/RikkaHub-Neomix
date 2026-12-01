@@ -136,7 +136,7 @@ class MemoryConsolidator(
         val conversations = conversationIds.mapNotNull { id ->
             if (extraction?.id == id) extraction else repository.loadConversation(id)
         }
-            .filter { it.assistantId in participantIds && !it.memoryDisabled }
+            .filter { it.assistantId in participantIds && !it.memoryDisabled && it.upstreamConfig?.groupChat == null }
         if (conversations.isEmpty() && !fullReview) return null
         val baselines = conversations.associate { it.id to repository.baselineOf(it, manual = manual) }
         val transcript = buildConsolidationTranscript(conversations, baselines,
@@ -296,7 +296,7 @@ class MemoryConsolidator(
             return null
         }
         val conversations = conversationIds.mapNotNull { repository.loadConversation(it) }
-            .filter { it.assistantId in active && !it.memoryDisabled }
+            .filter { it.assistantId in active && !it.memoryDisabled && it.upstreamConfig?.groupChat == null }
         val baselines = conversations.associate {
             it.id to repository.baselineOf(it, active.getValue(it.assistantId), ignoreSince = manual)
         }

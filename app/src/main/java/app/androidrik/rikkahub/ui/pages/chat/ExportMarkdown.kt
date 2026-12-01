@@ -58,6 +58,7 @@ internal suspend fun exportToMarkdown(
             // 消息时间戳（#2368）：全角色生效，同一份三级决议的 config
             val timestamp = resolveExportMessageTimestamp(message, resolvedConfig)
             val roleLine = StringBuilder(role)
+            if (message.role == MessageRole.ASSISTANT && message.groupSpeakerId != null) roleLine.append(" · ").append(message.groupSpeakerName ?: "群成员")
             if (label.isNotBlank()) {
                 roleLine.append(" (").append(label).append(")")
             }

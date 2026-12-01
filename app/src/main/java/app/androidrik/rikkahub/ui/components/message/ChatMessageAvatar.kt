@@ -66,6 +66,15 @@ fun ChatMessageAssistantAvatar(
     modifier: Modifier = Modifier,
 ) {
     val settings = LocalSettings.current
+    if (message.role == MessageRole.ASSISTANT && message.groupSpeakerId != null) {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            UIAvatar(name = message.groupSpeakerName.orEmpty(), value = assistant?.avatar ?: Avatar.Dummy,
+                loading = loading, modifier = Modifier.size(28.dp))
+            Text(message.groupSpeakerName ?: assistant?.name ?: "群成员", style = MaterialTheme.typography.labelLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        return
+    }
     val showIcon = settings.displaySetting.showModelIcon
     val useAssistantAvatar = assistant?.useAssistantAvatar == true
     // 模型/提供商被删除后 `model` 查不到，但消息上**存着当时的名称快照**（#1991 现象 A：

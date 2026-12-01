@@ -182,6 +182,12 @@ import app.androidrik.rikkahub.service.MessageQueueState
 import app.androidrik.rikkahub.data.model.localFileUrls
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.pendingToolCalls
+import app.androidrik.rikkahub.data.model.contextFor
+import app.androidrik.rikkahub.data.model.withGroupReplyPlaceholder
+import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.model.forGroupChat
+import app.androidrik.rikkahub.data.model.GroupChatConfig
+import app.androidrik.rikkahub.data.model.GroupChatMember
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.AssistantAffectScope
 import app.androidrik.rikkahub.data.model.MessageNode
@@ -655,6 +661,55 @@ class ChatService(
         }
     }
 
+    suspend fun createGroupConversation(title: String, memberIds: List<Uuid>): Uuid {
+        val settings = awaitSettings()
+        val members = memberIds.map { id ->
+            val member = requireNotNull(settings.getAssistantById(id)) { "群成员已删除，请重新选择" }
+            GroupChatMember(id, member.name.ifBlank { "未命名助手" })
+        }
+        val group = GroupChatConfig(members)
+        val conversation = Conversation.ofId(Uuid.random(), members.first().assistantId, newConversation = true).copy(
+            title = title.trim().ifBlank { "群聊 · ${members.joinToString("、") { it.name }}" },
+            memoryDisabled = true,
+            upstreamConfig = app.androidrik.rikkahub.data.model.UpstreamConversationConfig(groupChat = group),
+        )
+        conversationRepo.insertConversation(conversation)
+        updateConversation(conversation.id, conversation)
+        return conversation.id
+    }
+
+    suspend fun updateGroupChat(conversationId: Uuid, config: GroupChatConfig) {
+        val session = getOrCreateSession(conversationId)
+        require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
+        val settings = awaitSettings()
+        require(config.members.all { settings.getAssistantById(it.assistantId) != null }) { "请先移除已删除的助手" }
+        updateConversationMetadata(conversationId,
+            update = { current ->
+                require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
+                require(current.groupChat != null) { "请新建空白群聊，不会直接共享私聊历史" }
+                current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = config))
+            }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
+    }
+
+    /** Explicit user request without inventing a user message in the transcript. */
+    fun requestGroupReply(conversationId: Uuid, speakerId: Uuid) {
+        val session = getOrCreateSession(conversationId)
+        synchronized(session) {
+            require(session.state.value.groupChat?.members?.any { it.assistantId == speakerId } == true) { "发言者已不在群中" }
+            require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请等待当前轮次结束" }
+            session.beginNewTurn()
+            session.messageQueue.resume()
+            val job = appScope.launch {
+                try {
+                    handleMessageComplete(conversationId, groupSpeakerId = speakerId)
+                    _generationDoneFlow.emit(conversationId)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) { addError(failure, conversationId, title = "群聊发言失败") }
+            }
+            session.setJob(job)
+        }
+    }
+
     /**
      * 定时任务「专属新会话 / 每轮新建」用：按**指定助手**新建一条会话，返回它的 id。
      *
@@ -866,6 +921,7 @@ class ChatService(
                         answer,
                         annotations = annotations,
                         allowPhoneUse = allowPhoneUse,
+                        groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
                     )
                     dispatchNextQueuedMessage(conversationId)
                 }
@@ -894,6 +950,7 @@ class ChatService(
                                 answer,
                                 annotations,
                                 allowPhoneUse = allowPhoneUse,
+                                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
                             )
                         }
                         stopGeneration(conversationId, reason = InterruptReason.QueueJumped, preserveTasks = true)
@@ -960,6 +1017,7 @@ class ChatService(
                 loopGate = loopGate,
                 turnOwner = turnOwner,
                 allowPhoneUse = allowPhoneUse,
+                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
             )
             dispatchNextQueuedMessage(conversationId)
         }
@@ -1007,7 +1065,7 @@ class ChatService(
                 message.parts.any { it is UIMessagePart.Tool && it.isPending }
             }) { context.getString(R.string.chat_page_voice_tools_before_resume) }
             if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-            session.messageQueue.enqueue(listOf(UIMessagePart.Text(text)), reply = reply)
+            session.messageQueue.enqueue(listOf(UIMessagePart.Text(text)), reply = reply, groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty())
             dispatchNextQueuedMessage(conversationId)
         }
         return reply
@@ -1154,7 +1212,7 @@ class ChatService(
                     ?: settings.getCurrentAssistant()
                 val proactive = queued.annotations.filterIsInstance<UIMessageAnnotation.ScheduledTrigger>()
                     .any { it.proactive }
-                val processedContent = if (proactive) content else preprocessUserInputParts(content, assistant)
+                val processedContent = if (proactive || currentConversation.groupChat != null) content else preprocessUserInputParts(content, assistant)
 
                 // 添加消息：挂到**激活叶子**之下（树形分支 P1——不是列表尾，而是路径尾），
                 // 并把激活叶子推进到新节点（路径延伸）
@@ -1175,7 +1233,23 @@ class ChatService(
 
                 // 开始补全
                 if (answer) {
-                    handleMessageComplete(conversationId)
+                    val group = currentConversation.groupChat
+                    if (group == null) handleMessageComplete(conversationId)
+                    else {
+                        val plan = queued.groupSpeakers.ifEmpty { group.replyPlan() }
+                        runGroupReplyPlan(plan) { speaker ->
+                            val errorsBefore = errors.value.filter { it.conversationId == conversationId }.toSet()
+                            val previousReplyId = session.state.value.currentMessages.lastOrNull()?.id
+                            session.thinkingGuard.reset()
+                            session.toolLoopGuard.reset()
+                            session.ruleEngine.reset()
+                            handleMessageComplete(conversationId, groupSpeakerId = speaker)
+                            val last = session.state.value.currentMessages.lastOrNull()
+                            errors.value.none { it.conversationId == conversationId && it !in errorsBefore } &&
+                                !session.messageQueue.state.value.paused && last?.finishIncomplete != true &&
+                                last?.groupSpeakerId == speaker && last.id != previousReplyId && last.parts.any { it is UIMessagePart.Text && it.text.isNotBlank() }
+                        }
+                    }
                     if (queued.turnOwner?.startsWith("sched:") == true) bridgeScheduledMemoryApprovals(session, queued.turnOwner)
                 }
 
@@ -1365,6 +1439,7 @@ class ChatService(
                 // scope B（已收短路径）：全量基线（允许自动压缩），新回复开新子树。
                 handleMessageComplete(
                     conversationId,
+                    groupSpeakerId = if (conversation.groupChat != null) requireNotNull(conversation.pathNodes().getOrNull(replyNodeIndex)?.currentMessage?.groupSpeakerId) { "群聊回复缺少发言者身份" } else null,
                     messageRange = if (branchRoot) {
                         null
                     } else {
@@ -1413,6 +1488,7 @@ class ChatService(
 
                 handleMessageComplete(
                     conversationId,
+                    groupSpeakerId = if (conversation.groupChat != null) requireNotNull(last.groupSpeakerId) { "群聊回复缺少发言者身份" } else null,
                     initialRecoveryHint = if (isOutputLimitTruncation(last.finishReason)) {
                         CONTINUE_TRUNCATED_HINT
                     } else {
@@ -1728,6 +1804,7 @@ class ChatService(
         messageRange: ClosedRange<Int>? = null,
         /** 首轮续写/补救提示（手动「继续生成」用；见 [continueMessage]） */
         initialRecoveryHint: String? = null,
+        groupSpeakerId: Uuid? = null,
     ) {
         val activeSession = getOrCreateSession(conversationId)
         activeSession.replyMessageId.value = null
@@ -1735,10 +1812,12 @@ class ChatService(
         // 随机 chatModelId ⇒ 下面的模型解析必然失败（2026-10-30 定时任务真机事故）
         val settings = awaitSettings()
         val initialConversation = getConversationFlow(conversationId).value
-        val baseAssistant = settings.getAssistantById(initialConversation.assistantId)
-            ?: settings.getCurrentAssistant()
+        val group = initialConversation.groupChat
+        val groupContext = group?.contextFor(groupSpeakerId ?: group.selectedSpeakerId, settings.assistants)
+        val baseAssistant = if (groupContext != null) requireNotNull(settings.getAssistantById(groupContext.speaker.assistantId))
+            else settings.getAssistantById(initialConversation.assistantId) ?: settings.getCurrentAssistant()
         val configuredAssistant = initialConversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant
-        val assistant = if (messageRange == null) {
+        val assistant = if (groupContext != null) configuredAssistant.forGroupChat(groupContext) else if (messageRange == null) {
             configuredAssistant.forMemoryResume(initialConversation.currentMessages.lastOrNull(), initialConversation.memoryDisabled)
         } else {
             configuredAssistant
@@ -1785,7 +1864,7 @@ class ChatService(
             updateConversation(conversationId, initialConversation.copy(chatSuggestions = emptyList()))
 
             // memory tool
-            if (!model.abilities.contains(ModelAbility.TOOL)) {
+            if (groupContext == null && !model.abilities.contains(ModelAbility.TOOL)) {
                 if (useExternalWebSearch || mcpManager.getAllAvailableTools().isNotEmpty()) {
                     addError(
                         IllegalStateException(context.getString(R.string.tools_warning)),
@@ -1802,7 +1881,7 @@ class ChatService(
             // 再按发送窗口组装上下文。失败静默（不影响本次发送，limitContext 仍作兜底）。
             // 重生成历史消息时跳过（走完整轨迹，压缩不改变重生成语义）。
             val autoCompressAt = SystemClock.elapsedRealtime()
-            if (messageRange == null) {
+            if (messageRange == null && groupContext == null) {
                 maybeAutoCompress(conversationId, settings, model)
             }
 
@@ -1821,7 +1900,7 @@ class ChatService(
             val session = getOrCreateSession(conversationId)
             val memoriesAt = SystemClock.elapsedRealtime()
             // 提到局部变量只为一件事：**分段计时**（AppScope=Main，这一段全在主线程上）
-            val loadedMemories = if (conversation.memoryDisabled || assistant.memoryMode == MemoryMode.FILES) {
+            val loadedMemories = if (groupContext != null || conversation.memoryDisabled || assistant.memoryMode == MemoryMode.FILES) {
                 // 隐身对话：不加载记忆（注入侧另有 memoryDisabled 门控，这里省掉一次查询）
                 emptyList()
             } else {
@@ -1829,7 +1908,7 @@ class ChatService(
                 currentMemoriesFor(assistant)
             }
             val loadedMemoriesAt = SystemClock.elapsedRealtime()
-            val assembledTools = chatToolFactory.createTools(
+            val assembledTools = if (groupContext != null) emptyList() else chatToolFactory.createTools(
                 imageMessages = if (messageRange == null) conversation.requestWindowMessages() else
                     conversation.currentMessages.subList(messageRange.start, messageRange.endInclusive + 1),
                 settings = settings,
@@ -1898,7 +1977,7 @@ class ChatService(
             // 此后本会话内锚点怎么改都不再漂移（手动刷新点 = 记忆页的「固化为锚点」，
             // 见 refreshFrozenAnchorsForAssistant）。为什么值得这么做：L1 在 system（位置 0），
             // 它一变其后整段前缀全部重算——真机实测命中率 98% → 0%（设计稿 §2）。
-            val frozenAnchorIds = if (assistant.memoryMode == MemoryMode.ENTRIES) {
+            val frozenAnchorIds = if (groupContext == null && assistant.memoryMode == MemoryMode.ENTRIES) {
                 ensureFrozenAnchors(conversationId, conversation, loadedMemories)
             } else {
                 null
@@ -1914,8 +1993,11 @@ class ChatService(
             } else {
                 conversation.currentMessages
             }
-            // 真正续写助手消息才恢复 id；初始准备失败时不能遗留上一轮预览。
-            session.replyMessageId.value = promptMessages.lastOrNull()
+            val generationMessages = if (groupContext != null && initialRecoveryHint == null)
+                promptMessages.withGroupReplyPlaceholder(groupContext, model) else promptMessages
+            // Group members start a fresh reply even after an ASSISTANT tail. Track that new ID
+            // before its first token, so stopping the next member cannot interrupt the previous one.
+            session.replyMessageId.value = generationMessages.lastOrNull()
                 ?.takeIf { it.role == MessageRole.ASSISTANT }?.id
             // 新一轮生成：清掉上一轮遗留的「未确认回填」快照（见 ConversationSession.lastCommittedMessages）。
             // 不清的话，本轮若在**任何工具回填之前**被取消，停止路径会把上一轮的旧快照并进内存态。
@@ -2019,7 +2101,7 @@ class ChatService(
             // 与分支回退/候选替换互相干扰。本仓的重生成一律走 messageRange，故整体关掉
             // （轮前自动压缩同样已跳过，见上面的 maybeAutoCompress 调用处）。
             val midTurnCompress: (suspend (MidTurnCompressionRequest) -> MidTurnCompressionOutcome)? =
-                if (messageRange != null) null else compressMidTurn
+                if (messageRange != null || groupContext != null) null else compressMidTurn
             // ---- 输入超窗反应式兜底（design-context-boundaries-and-overflow-recovery §3.1）----
             // 判定/执行闭包：由 GenerationHandler 在 provider 报「上下文超限」且零增量时调用。
             // 检查点**立即落盘**（2026-11-21 拍板）：复用 midTurn 提交机制（快照回写 + NonCancellable），
@@ -2122,7 +2204,7 @@ class ChatService(
                             // 回写基线：**全量**消息（与 messageNodes 索引对齐，updateCurrentMessages 依赖此对齐）；
                             // 重生成历史时取指定范围。注意不要把「发送窗口」当基线——检查点合成消息会被误持久化，
                             // 且窗口与 messageNodes 索引错位会覆盖边界内的历史节点。
-                            messages = promptMessages,
+                            messages = generationMessages,
                             // 发送窗口：压缩时 = 检查点合成消息 + 边界后原文（design §4.1 三边界对齐）；
                             // 重生成历史时传 null（= 与 messages 相同）——保持原始轨迹，压缩不改变重生成语义。
                             // 传「可重算的窗口描述」而非冻结列表：生成循环内每步对 live messages 重算，
@@ -2136,7 +2218,7 @@ class ChatService(
                             // 中途自动压缩（上游 bcc649abc）：普通发送路径才启用，重生成一律 null（见闭包定义）。
                             midTurnCompress = midTurnCompress,
                             // 输入超窗反应式兜底（§3.1）：普通发送路径才启用，重生成一律 null（同款理由）
-                            contextOverflowRecover = if (messageRange != null) null else recoverContextOverflow,
+                            contextOverflowRecover = if (messageRange != null || groupContext != null) null else recoverContextOverflow,
                             // 压缩成功后检查点边界变了：窗口按会话内存态重算（压缩的提交段是同步写：
                             // updateConversationState 已生效，故这里一定拿得到新检查点）。null 时框架保留旧窗口。
                             refreshCompressionWindow = if (messageRange != null) {
@@ -2163,11 +2245,12 @@ class ChatService(
                             // 工具装配集中到 ChatToolFactory（记忆 + 搜索 + 本地 + 对话 + 工作区 + 技能 + MCP）；
                             // 已在上面取好并计时（assembledTools）
                             tools = assembledTools,
+                            maxSteps = if (groupContext != null) 1 else 256,
                             initialRecoveryHint = initialRecoveryHint,
                             // 已完成工具结果的**取消安全落点**（见 GenerationHandler 的 `onMessagesCommitted`）：
                             // emit 走 flow/flowOn，生成协程一被取消就送不到本方法的 collect 端
                             // ⇒ 把「已回填」的快照先记在 session 上，停止路径能补进内存态。
-                            consumeStepNotices = if (messageRange == null) ({ live -> if (session.backgroundTaskOwner == generationOwner) workspaceNoticeInbox.atStep(session, live) else live }) else null,
+                            consumeStepNotices = if (messageRange == null && groupContext == null) ({ live -> if (session.backgroundTaskOwner == generationOwner) workspaceNoticeInbox.atStep(session, live) else live }) else null,
                             onMessagesCommitted = { committed ->
                                 session.lastCommittedMessages.value = committed
                             },
@@ -2186,7 +2269,7 @@ class ChatService(
                             // tail synchronously before completion/stop cleanup persists the conversation.
                             val current = getConversationFlow(conversationId).value
                             updateConversationStreaming(conversationId, current.applyGenerationChunk(pending))
-                        }).onCompletion {
+                        }).onCompletion { completionCause ->
                             // 上游取消安全回调已经在 Flow 子协程退出前提交；先合入再清理空候选。
                             restoreInterruptedStream(session)
                             // 可能被取消了，或者意外结束，兜底更新
@@ -2204,7 +2287,7 @@ class ChatService(
                             val trimmed = session.replyMessageId.value
                                 ?.let { updatedConversation.withoutEmptyGenerationCandidate(it) }
                             updateConversation(conversationId, trimmed ?: updatedConversation)
-                            if (trimmed != null) {
+                            if (trimmed != null && (groupContext == null || completionCause !is CancellationException)) {
                                 addError(
                                     IllegalStateException(context.getString(R.string.chat_generation_empty_reply)),
                                     conversationId,
@@ -2492,10 +2575,10 @@ class ChatService(
                     Logging.log(TAG, "handleMessageComplete: save failed: $saveError")
                 }
 
-            launchAuxJob(conversationId, AuxJobRegistry.Kind.TITLE) {
+            if (groupContext == null) launchAuxJob(conversationId, AuxJobRegistry.Kind.TITLE) {
                 generateTitle(conversationId, finalConversation)
             }
-            launchAuxJob(conversationId, AuxJobRegistry.Kind.SUGGESTION) {
+            if (groupContext == null) launchAuxJob(conversationId, AuxJobRegistry.Kind.SUGGESTION) {
                 generateSuggestion(conversationId, finalConversation)
             }
         }
@@ -2809,6 +2892,7 @@ class ChatService(
         if (sessions[conversationId]?.state?.value?.isSparse == true) hydrateAll(conversationId)
         return withContext(Dispatchers.IO) {
             val conversation = getConversationFlow(conversationId).value
+            require(conversation.groupChat == null) { "群聊暂不支持压缩，请新建群聊继续" }
             // 只看发送窗口内的历史：边界前的旧内容已由 prior 检查点覆盖
             val effectiveWindow = conversation.compressionWindow()
             val window = effectiveWindow?.let { conversation.pathNodes().drop(it.boundaryIndex + 1) }
@@ -2939,6 +3023,7 @@ class ChatService(
         .getOrPut(conversationId) { Mutex() }
         .withLock {
             runCatching {
+        require(getConversationFlow(conversationId).value.groupChat == null) { "群聊暂不支持压缩，请新建群聊继续" }
         val settings = settingsStore.settingsFlow.first()
         // L1 已知密钥登记（Redactor §3.1）：供应商 keys + 两级 customHeaders 值。全量收集——
         // 历史里的密钥来源不限于当前助手（用户可能切换过助手/供应商后再压缩）。
@@ -3386,6 +3471,7 @@ class ChatService(
      * 仍要求 `autoCompressEnabled`（默认关）；生成中、已有任务时不触发。
      */
     private suspend fun maybePreCompress(conversationId: Uuid) {
+        if (getConversationFlow(conversationId).value.groupChat != null) return
         val settings = settingsStore.settingsFlow.first()
         if (!settings.autoCompressEnabled) return
         val session = sessions[conversationId] ?: return
@@ -3659,6 +3745,7 @@ class ChatService(
      * 生效面 = **不注入记忆（含清单层）+ 不装配记忆工具**（下一次请求起）。
      */
     suspend fun setConversationMemoryDisabled(conversationId: Uuid, disabled: Boolean) {
+        if (getConversationFlow(conversationId).value.groupChat != null && !disabled) return
         updateConversationMetadata(
             conversationId = conversationId,
             update = { it.copy(memoryDisabled = disabled) },
@@ -3819,6 +3906,7 @@ class ChatService(
      * @return 固化进去的**锚点条数**（给用户的作用面反馈；0 = 该会话此后不含锚点块）
      */
     suspend fun freezeAnchorsForConversation(conversationId: Uuid, assistantId: Uuid): Int {
+        if (getConversationFlow(conversationId).value.groupChat != null) return 0
         val settings = settingsStore.settingsFlow.first()
         val assistant = settings.getAssistantById(assistantId) ?: return 0
         if (assistant.memoryMode == MemoryMode.FILES) {
@@ -4087,7 +4175,7 @@ class ChatService(
         val settings = settingsStore.settingsFlow.first()
         val assistant = settings.getAssistantById(currentConversation.assistantId)
             ?: settings.getCurrentAssistant()
-        val processedParts = preprocessUserInputParts(parts, assistant)
+        val processedParts = if (currentConversation.groupChat != null) parts else preprocessUserInputParts(parts, assistant)
 
         val targetNode = currentConversation.messageNodes.firstOrNull { node ->
             node.messages.any { it.id == messageId }
@@ -4656,8 +4744,10 @@ class ChatService(
     private fun messageNodesWithInterruptionNotice(
         nodes: List<MessageNode>,
         preserveTasks: Boolean = false,
+        targetMessageId: Uuid? = null,
     ): List<MessageNode> {
-        val lastIndex = nodes.lastIndex
+        val lastIndex = if (targetMessageId == null) nodes.lastIndex
+            else nodes.indexOfFirst { it.currentMessage.id == targetMessageId }
         if (lastIndex < 0) return nodes
         val node = nodes[lastIndex]
         val selected = node.messages.getOrNull(node.selectIndex) ?: return nodes
@@ -4688,7 +4778,13 @@ class ChatService(
                 // 生成被打断：给半截回复追加**可见**提示（幂等）——否则回看时那段戛然而止的
                 // 回复看起来就像「卡住了」，用户无从判断是模型抽风、网络断了还是自己点了停止。
                 // 提示带 uiNotice 元数据 ⇒ 发请求前会被过滤掉，不污染模型上下文。
-                val withNotice = messageNodesWithInterruptionNotice(conversation.messageNodes, preserveTasks)
+                val withNotice = if (conversation.groupChat == null) {
+                    messageNodesWithInterruptionNotice(conversation.messageNodes, preserveTasks)
+                } else {
+                    conversation.groupInterruptionTarget(sessions[conversationId]?.replyMessageId?.value)
+                        ?.let { messageNodesWithInterruptionNotice(conversation.messageNodes, preserveTasks, it) }
+                        ?: conversation.messageNodes
+                }
                 saveConversation(
                     conversationId,
                     conversation.copy(

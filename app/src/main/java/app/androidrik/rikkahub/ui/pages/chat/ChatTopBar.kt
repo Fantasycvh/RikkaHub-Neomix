@@ -132,7 +132,8 @@ internal fun TopBar(
     onShowTreeView: () -> Unit,
     onNewChat: () -> Unit,
     onExport: () -> Unit,
-    onUpdateTitle: (String) -> Unit
+    onUpdateTitle: (String) -> Unit,
+    onCreateGroup: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -187,6 +188,10 @@ internal fun TopBar(
                         Icon(if (previewMode) HugeIcons.Cancel01 else HugeIcons.LeftToRightListBullet, null)
                     }
                 )
+                DropdownMenuItem(text = { Text("新建多助手群聊") }, onClick = {
+                    showMoreMenu = false
+                    onCreateGroup()
+                })
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.common_export)) },
                     onClick = {

@@ -43,6 +43,8 @@ data class QueuedMessage(
      * 随队列项走，避免「排在前面的 Web/定时任务轮次」影响下一轮。
      */
     val allowPhoneUse: Boolean = true,
+    /** Freeze intended group recipients at enqueue time, independently of later UI selection. */
+    val groupSpeakers: List<Uuid> = emptyList(),
 )
 
 data class MessageQueueState(
@@ -77,6 +79,7 @@ class MessageQueue {
         answer: Boolean,
         annotations: List<UIMessageAnnotation>,
         allowPhoneUse: Boolean = true,
+        groupSpeakers: List<Uuid> = emptyList(),
     ) {
         if (parts.isEmptyInputMessage()) return
         mutableState.value = state.value.copy(messages = listOf(
@@ -85,6 +88,7 @@ class MessageQueue {
                 answer = answer,
                 annotations = annotations.toList(),
                 allowPhoneUse = allowPhoneUse,
+                groupSpeakers = groupSpeakers.toList(),
             )
         ) + state.value.messages)
     }
@@ -111,6 +115,7 @@ class MessageQueue {
         turnOwner: String? = null,
         /** 见 [QueuedMessage.allowPhoneUse] */
         allowPhoneUse: Boolean = true,
+        groupSpeakers: List<Uuid> = emptyList(),
     ) {
         if (parts.isEmptyInputMessage()) {
             reply?.complete(null)
@@ -125,6 +130,7 @@ class MessageQueue {
                 loopGate = loopGate,
                 turnOwner = turnOwner,
                 allowPhoneUse = allowPhoneUse,
+                groupSpeakers = groupSpeakers.toList(),
             ),
         )
     }

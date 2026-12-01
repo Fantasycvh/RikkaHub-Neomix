@@ -155,6 +155,12 @@ fun ChatMessage(
     onEditReasoning: ((messageId: Uuid, reasoning: UIMessagePart.Reasoning, text: String) -> Unit)? = null,
 ) {
     val message = node.messages[node.safeSelectIndex]
+    val messageAssistant = if (message.groupSpeakerId != null) {
+        val actual = LocalSettings.current.assistants.find { it.id == message.groupSpeakerId }
+        (actual ?: Assistant(id = requireNotNull(message.groupSpeakerId))).copy(
+            name = message.groupSpeakerName ?: actual?.name.orEmpty(), useAssistantAvatar = true, workspaceId = null,
+        )
+    } else assistant
     val followUp = message.annotations.filterIsInstance<UIMessageAnnotation.ScheduledTrigger>().firstOrNull { it.proactive }
     if (followUp != null) {
         Surface(modifier = modifier.fillMaxWidth(), shape = appSkinRoundedShape(12f),
@@ -216,7 +222,7 @@ fun ChatMessage(
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
-    CompositionLocalProvider(LocalWorkspaceId provides assistant?.workspaceId?.toString(),
+    CompositionLocalProvider(LocalWorkspaceId provides messageAssistant?.workspaceId?.toString(),
         LocalChatTextGradient provides appearance.typography.gradient) {
     ChatMessageLayoutHost(
         layout = appearance.layout,
@@ -300,7 +306,7 @@ fun ChatMessage(
                     ChatMessageAssistantAvatar(
                         message = message,
                         model = model,
-                        assistant = assistant,
+                        assistant = messageAssistant,
                         loading = loading,
                         modifier = Modifier.weight(1f)
                     )
@@ -328,7 +334,7 @@ fun ChatMessage(
                         )
                     } else MessagePartsBlock(
                         messageId = message.id,
-                        assistant = assistant,
+                        assistant = messageAssistant,
                         role = message.role,
                         parts = message.parts,
                         annotations = message.annotations,
@@ -392,7 +398,7 @@ fun ChatMessage(
 
             EditedFilesList(
                 parts = message.parts,
-                assistant = assistant,
+                assistant = messageAssistant,
             )
 
             ProvideTextStyle(textStyle) {

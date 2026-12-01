@@ -30,6 +30,9 @@ import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
+import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.model.contextFor
+import app.androidrik.rikkahub.data.model.forGroupChat
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.MemoryRepository
 import app.androidrik.plugin.manager.PluginManager
@@ -250,17 +253,20 @@ internal class PromptInspectionController(
         val timing = app.androidrik.rikkahub.data.ai.PromptInspectionTiming()
         val tokenStatsBefore = app.androidrik.common.tokenizer.TokenizerRegistry.cacheStats()
         try {
-            val baseAssistant = settings.getAssistantById(conversation.assistantId)
+            val group = conversation.groupChat
+            val groupContext = group?.contextFor(group.selectedSpeakerId, settings.assistants)
+            val baseAssistant = settings.getAssistantById(group?.selectedSpeakerId ?: conversation.assistantId)
                 ?: settings.getCurrentAssistant()
-            val assistant = (conversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant)
-                .forMemoryResume(conversation.currentMessages.lastOrNull(), conversation.memoryDisabled)
+            val configured = conversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant
+            val assistant = if (groupContext != null) configured.forGroupChat(groupContext)
+                else configured.forMemoryResume(conversation.currentMessages.lastOrNull(), conversation.memoryDisabled)
             // `return@withPromptInspectionDispatcher`：helper 的 block 不是 inline lambda，
             // 不能用裸 `return null`。
             val baseModel = settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
                 ?: return@withPromptInspectionDispatcher null
             val model = conversation.upstreamConfig?.applyToModel(baseModel) ?: baseModel
 
-            val memories = if (conversation.memoryDisabled || assistant.memoryMode == MemoryMode.FILES) {
+            val memories = if (group != null || conversation.memoryDisabled || assistant.memoryMode == MemoryMode.FILES) {
                 // 与实发一致：隐身对话不加载记忆（预览也要显示「没有记忆段」）
                 emptyList()
             } else if (assistant.useGlobalMemory) {
@@ -269,7 +275,7 @@ internal class PromptInspectionController(
                 memoryRepository.getMemoriesOfAssistant(assistant.id.toString())
             }
             timing.mark("memories")
-            val tools = chatToolFactory.createTools(
+            val tools = if (group != null) emptyList() else chatToolFactory.createTools(
                 settings = settings,
                 assistant = assistant,
                 model = model,

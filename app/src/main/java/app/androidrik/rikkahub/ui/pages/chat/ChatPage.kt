@@ -121,6 +121,7 @@ import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.files.SkillManager
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.subtreeIdsOf
@@ -651,7 +652,7 @@ private fun ChatPageContent(
     val subscriptionProviderLock = remember(setting.providers, conversation) {
         resolveSubscriptionProviderLock(
             providers = setting.providers,
-            historyModelIds = conversation.currentMessages.mapNotNull { it.modelId },
+            historyModelIds = conversation.currentMessages.filter { conversation.groupChat == null || it.groupSpeakerId == assistant.id }.mapNotNull { it.modelId },
         )
     }
     // UI-only projection: never persist this whole settings object back to the global store.
@@ -666,6 +667,8 @@ private fun ChatPageContent(
     }
     var showFilesSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
+    var showGroupSheet by remember { mutableStateOf(false) }
+    var editingGroup by remember { mutableStateOf(false) }
     // 会话树视图（树形分支 P2 §7.3）：顶栏菜单入口；剪枝确认待办挂在页面级
     var showTreeSheet by remember { mutableStateOf(false) }
     var treePruneConfirmFor by remember { mutableStateOf<MessageNode?>(null) }
@@ -1099,6 +1102,17 @@ private fun ChatPageContent(
     // goal 连跑运行态（批次 1）：session 内存态，无活跃 session 时恒 null（dock 不显示）
     val goalRunState by vm.goalRunState.collectAsStateWithLifecycle()
 
+    if (showGroupSheet) GroupChatSheet(
+        assistants = setting.assistants,
+        initial = if (editingGroup) conversation.groupChat else null,
+        onDismiss = { showGroupSheet = false },
+        onSave = { title, config ->
+            if (editingGroup) vm.updateGroup(config) else {
+                val id = vm.createGroup(title, config)
+                navController.navigate(Screen.Chat(id = id.toString()))
+            }
+        },
+    )
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
 
     // 顶栏胶囊档（上游 b40d7a273）：消息滚到标题栏下方才淡入胶囊背景，
@@ -1146,7 +1160,8 @@ private fun ChatPageContent(
                     },
                     onUpdateTitle = {
                         vm.updateTitle(it)
-                    }
+                    },
+                    onCreateGroup = { editingGroup = false; showGroupSheet = true }
                 )
             },
             bottomBar = {
@@ -1182,6 +1197,18 @@ private fun ChatPageContent(
                         CompressBackgroundBar(progress = progress, onCancel = onCancel)
                     },
                 )
+                conversation.groupChat?.let { group ->
+                    GroupChatControls(group, setting.assistants, loadingJob != null || messageQueueState.messages.isNotEmpty(),
+                        onChange = { config -> scope.launch {
+                            try { vm.updateGroup(config) }
+                            catch (failure: Exception) { toaster.show(failure.message ?: "更新失败", type = ToastType.Error) }
+                        } },
+                        onReply = { id ->
+                            try { vm.requestGroupReply(id) }
+                            catch (failure: Exception) { toaster.show(failure.message ?: "发言失败", type = ToastType.Error) }
+                        },
+                        onManage = { editingGroup = true; showGroupSheet = true })
+                }
                 ChatInput(
                     state = inputState,
                     loading = loadingJob != null,
@@ -1192,8 +1219,8 @@ private fun ChatPageContent(
                     completionProviders = completionProviders,
                     onExecuteSlashCommand = ::executeSlashCommand,
                     contextUsage = contextUsage,
-                    onShowContextSheet = { showContextSheet = true },
-                    onShowCompressDialog = { showCompressDialog = true },
+                    onShowContextSheet = { if (conversation.groupChat == null) showContextSheet = true else toaster.show("群聊暂不支持压缩，请新建群聊继续") },
+                    onShowCompressDialog = { if (conversation.groupChat == null) showCompressDialog = true else toaster.show("群聊暂不支持压缩，请新建群聊继续") },
                     onCancelClick = {
                         vm.stopGeneration()
                     },
@@ -1201,7 +1228,7 @@ private fun ChatPageContent(
                     onToggleSearch = { enabled ->
                         vm.updateAssistantControls(assistant, assistant.copy(enableWebSearch = enabled))
                     },
-                    onUpdateBuiltInSearch = if (conversation.upstreamConfig != null) {
+                    onUpdateBuiltInSearch = if (conversation.upstreamConfig != null && conversation.groupChat == null) {
                         { enabled -> vm.setBuiltInSearch(enabled); Unit }
                     } else null,
                     // 会话内记忆入口（docs/design/design-memory-injection-tiering.md §8.3）。

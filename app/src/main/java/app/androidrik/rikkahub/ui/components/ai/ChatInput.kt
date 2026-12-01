@@ -370,7 +370,7 @@ fun ChatInput(
             type = ModelType.CHAT,
             onlyIcon = true,
         ) }
-        add { SearchPickerButton(
+        if (assistant.groupChatContext == null) add { SearchPickerButton(
             enableSearch = enableSearch,
             settings = settings,
             onToggleSearch = { enabled ->
@@ -403,7 +403,7 @@ fun ChatInput(
             ) }
         }
         // 会话配置盒入口（薄版交互 #7）：常规图标控件，不做手势隐藏入口（可发现性优先）
-        add { ToggleSurface(checked = false, onClick = { showConfigSheet = true }) {
+        if (assistant.groupChatContext == null) add { ToggleSurface(checked = false, onClick = { showConfigSheet = true }) {
             Row(
                 modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

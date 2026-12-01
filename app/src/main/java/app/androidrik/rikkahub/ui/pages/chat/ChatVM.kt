@@ -42,6 +42,10 @@ import app.androidrik.rikkahub.utils.DEFAULT_CONTEXT_LENGTH
 import app.androidrik.rikkahub.utils.effectiveContextLength
 import app.androidrik.rikkahub.data.export.ExportDisplayConfig
 import app.androidrik.rikkahub.data.files.FilesManager
+import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.model.GroupChatConfig
+import app.androidrik.rikkahub.data.model.GroupChatContext
+import app.androidrik.rikkahub.data.model.forGroupChat
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Avatar
 import app.androidrik.rikkahub.data.model.Conversation
@@ -71,7 +75,9 @@ import kotlin.uuid.Uuid
 private const val TAG = "ChatVM"
 
 internal fun Conversation.effectiveAssistant(settings: Settings): Assistant {
-    val base = settings.getAssistantById(assistantId) ?: settings.getCurrentAssistant()
+    val group = groupChat
+    val base = settings.getAssistantById(group?.selectedSpeakerId ?: assistantId) ?: if (group != null) Assistant(id = group.selectedSpeakerId, name = "已删除的群成员") else settings.getCurrentAssistant()
+    if (group != null) return base.forGroupChat(GroupChatContext(group.members.first { it.assistantId == group.selectedSpeakerId }, group.members))
     return upstreamConfig?.applyTo(base) ?: base
 }
 
@@ -101,6 +107,10 @@ class ChatVM(
     val conversation: StateFlow<Conversation> = chatService.getConversationFlow(_conversationId)
     val draftConversationIds: StateFlow<Set<Uuid>> = chatDraftStore.draftConversationIds
     var chatListInitialized by mutableStateOf(false) // 聊天列表是否已经滚动到底部
+
+    suspend fun createGroup(title: String, config: GroupChatConfig): Uuid = chatService.createGroupConversation(title, config.members.map { it.assistantId })
+    suspend fun updateGroup(config: GroupChatConfig) = chatService.updateGroupChat(_conversationId, config)
+    fun requestGroupReply(id: Uuid) = chatService.requestGroupReply(_conversationId, id)
 
     // 聊天输入状态 - 保存在 ViewModel 中避免 TransactionTooLargeException
     val inputState = ChatInputState()
@@ -321,6 +331,14 @@ class ChatVM(
 
     /** Controls render an effective assistant, so compare to that same baseline, not a stale global one. */
     fun updateAssistantControls(previous: Assistant, updated: Assistant): Job = viewModelScope.launch {
+        if (conversation.value.groupChat != null) {
+            // Group controls edit only this member's reasoning fields, never the sanitized projection.
+            settingsStore.update { settings -> settings.copy(assistants = settings.assistants.map { actual ->
+                if (actual.id == updated.id) actual.copy(reasoningLevel = updated.reasoningLevel,
+                    reasoningPresetId = updated.reasoningPresetId) else actual
+            }) }
+            return@launch
+        }
         if (conversation.value.upstreamConfig != null) {
             chatService.updateConversationUpstreamConfig(_conversationId) { config ->
                 config.withAssistantChanges(previous, updated)
@@ -350,6 +368,7 @@ class ChatVM(
     }
 
     fun setBuiltInSearch(enabled: Boolean) = viewModelScope.launch {
+        if (conversation.value.groupChat != null) return@launch
         chatService.updateConversationUpstreamConfig(_conversationId) { it.copy(builtInSearch = enabled) }
     }
 
@@ -370,7 +389,7 @@ class ChatVM(
     // 设置聊天模型
     fun setChatModel(assistant: Assistant, model: Model) {
         viewModelScope.launch {
-            if (conversation.value.upstreamConfig != null) {
+            if (conversation.value.upstreamConfig != null && conversation.value.groupChat == null) {
                 chatService.updateConversationUpstreamConfig(_conversationId) { it.copy(chatModelId = model.id) }
                 return@launch
             }

@@ -25,6 +25,9 @@ data class UIMessage(
         .toLocalDateTime(TimeZone.currentSystemDefault()),
     val finishedAt: LocalDateTime? = null,
     val modelId: Uuid? = null,
+    /** App-owned group identity. Model identity alone cannot distinguish two assistants using one model. */
+    val groupSpeakerId: Uuid? = null,
+    val groupSpeakerName: String? = null,
     /**
      * 生成该消息时所用模型/提供商的名称快照（token 统计按名称分组用）。
      *
@@ -735,6 +738,9 @@ private fun normalizeFinishReason(finishReason: String?): String? = finishReason
 /** 外部任务结果参与主请求，但不参与标题、建议等辅助生成。 */
 val UIMessage.isSubagentNotice: Boolean
     get() = annotations.any { it is UIMessageAnnotation.SubagentNotice }
+
+/** Request-only group dialogue is plain quoted USER data, never a system reminder. */
+val UIMessage.isGroupChatProjection: Boolean get() = groupSpeakerId != null && role != MessageRole.ASSISTANT
 
 val UIMessage.isExternalNotice: Boolean
     get() = isSubagentNotice || annotations.any { it is UIMessageAnnotation.ExternalNotice } ||

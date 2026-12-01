@@ -136,7 +136,7 @@ internal suspend fun exportToHtml(
         ).label
         // 消息时间戳（#2368）：全角色生效，同一份三级决议的 config
         val timestamp = resolveExportMessageTimestamp(message, resolvedConfig)
-        sb.append("<div class=\"role\">").append(roleLabel)
+        sb.append("<div class=\"role\">").append(roleLabel).append(if (message.role == MessageRole.ASSISTANT && message.groupSpeakerId != null) " · " + (message.groupSpeakerName ?: "群成员").escapeHtml() else "")
         if (label.isNotBlank()) {
             sb.append("<span class=\"model-label\">").append(label.escapeHtml()).append("</span>")
         }

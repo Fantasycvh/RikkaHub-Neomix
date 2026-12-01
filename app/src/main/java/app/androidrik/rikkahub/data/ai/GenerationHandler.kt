@@ -600,8 +600,9 @@ class GenerationHandler(
         if (assistant.fallbackChatModelId != null && assistantFallbackModel == null) {
             Log.w(TAG, "assistant fallback model ${assistant.fallbackChatModelId} not found, trying global fallback")
         }
-        val fallbackModel = assistantFallbackModel
-            ?: settings.fallbackChatModelId?.let { settings.findModelById(it) }
+        val fallbackModel = (assistantFallbackModel
+            ?: settings.fallbackChatModelId?.let { settings.findModelById(it) })
+            ?.let { if (assistant.groupChatContext != null) it.copy(tools = emptySet()) else it }
         if (fallbackModel == null &&
             (assistant.fallbackChatModelId != null || settings.fallbackChatModelId != null)
         ) {
@@ -741,7 +742,10 @@ class GenerationHandler(
                         onStreamInterrupted = { interrupted ->
                             val tail = interrupted.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
                             if (tail != null && onStreamInterrupted != null) {
-                                val tagged = listOf(tail.copy(memoryContext = memoryBinding))
+                                val tagged = listOf(tail.copy(memoryContext = memoryBinding,
+                                    groupSpeakerId = assistant.groupChatContext?.speaker?.assistantId ?: tail.groupSpeakerId,
+                                    groupSpeakerName = assistant.groupChatContext?.speaker?.name ?: tail.groupSpeakerName,
+                                ))
                                 val snapshot = runCatching {
                                     tagged.streamOutputTransforms(outputTransformers, context, targetModel, assistant, settings)
                                         .streamVisualTransforms(outputTransformers, context, targetModel, assistant, settings)
@@ -752,7 +756,14 @@ class GenerationHandler(
                                 onStreamInterrupted(snapshot)
                             }
                         },
-                        onUpdateMessages = { updated, coalescible ->
+                        onUpdateMessages = { rawUpdated, coalescible ->
+                            val updated = assistant.groupChatContext?.let { group ->
+                                val last = rawUpdated.lastOrNull()
+                                if (last?.role == MessageRole.ASSISTANT) rawUpdated.dropLast(1) + last.copy(
+                                    groupSpeakerId = group.speaker.assistantId, groupSpeakerName = group.speaker.name,
+                                    modelId = targetModel.id, modelNameSnapshot = targetModel.displayName, providerNameSnapshot = targetProvider.name,
+                                ) else rawUpdated
+                            } ?: rawUpdated
                             if (coalescible) sawRequestDelta = true
                             val last = updated.lastOrNull()
                             val tagged = if (last?.role == MessageRole.ASSISTANT) {
@@ -1232,6 +1243,7 @@ class GenerationHandler(
                 toolsToProcess = toolsToExecute(messages.last().getTools())
             }
 
+            check(assistant.groupChatContext == null || toolsToProcess.isEmpty()) { "群聊首版暂不支持工具调用" }
             // Handle tools (execute approved tools, handle denied tools)
             val executedTools = arrayListOf<UIMessagePart.Tool>()
             // **每完成一个工具就回填并 emit 一次**（不再攒到整批之后统一回填）：

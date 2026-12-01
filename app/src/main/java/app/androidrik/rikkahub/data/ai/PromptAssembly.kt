@@ -337,7 +337,8 @@ internal fun buildInternalMessagesWithPlan(
         if (report.windowCount > 0) observer(report)
     }
     val memoryBinding = memoryToolBinding ?: assistant.memoryContext(memoryDisabled)
-    val windowMessages = windowRaw.mapNotNull { it.withoutUiNotices().withMemoryToolHistoryFor(memoryBinding) }
+    val cleanWindow = windowRaw.mapNotNull { it.withoutUiNotices().withMemoryToolHistoryFor(memoryBinding) }
+    val windowMessages = assistant.groupChatContext?.project(cleanWindow) ?: cleanWindow
     timing?.mark("asm_window")
     // Capture query, time, tokenizer strategy, rendered texts and selection once for this request.
     val memoryPlan = if (assistant.enableMemory && !memoryDisabled && assistant.memoryMode == MemoryMode.FILES) {

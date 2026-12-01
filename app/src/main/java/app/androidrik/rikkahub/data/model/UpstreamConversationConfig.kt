@@ -27,8 +27,10 @@ data class UpstreamConversationConfig(
     val mcpServers: Set<Uuid> = emptySet(),
     val workspaceId: Uuid? = null,
     val enabledSkills: Set<String> = emptySet(),
+    /** Group members own their individual generation settings; the wrapper stores only the roster. */
+    val groupChat: GroupChatConfig? = null,
 ) {
-    fun applyTo(assistant: Assistant): Assistant = assistant.copy(
+    fun applyTo(assistant: Assistant): Assistant = if (groupChat != null) assistant else assistant.copy(
         chatModelId = chatModelId,
         reasoningLevel = reasoningLevel,
         reasoningPresetId = reasoningPresetId,
@@ -39,6 +41,7 @@ data class UpstreamConversationConfig(
     )
 
     fun applyToModel(model: Model): Model {
+        if (groupChat != null) return model.copy(tools = emptySet())
         val searchTool = if (model.modelId == DEEPSEEK_WEB_TOOLS_MODEL_ID) {
             BuiltInTools.DeepSeekWebSearch
         } else {

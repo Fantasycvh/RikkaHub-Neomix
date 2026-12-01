@@ -65,6 +65,8 @@ data class Assistant(
     val contextMessageLimit: Int = 0,
     val streamOutput: Boolean = true,
     val enableMemory: Boolean = false,
+    /** Request-local group context, never persisted as part of an assistant. */
+    @Transient val groupChatContext: GroupChatContext? = null,
     val memoryMode: MemoryMode = MemoryMode.ENTRIES,
     val useGlobalMemory: Boolean = false, // 使用全局共享记忆而非助手隔离记忆
     /**

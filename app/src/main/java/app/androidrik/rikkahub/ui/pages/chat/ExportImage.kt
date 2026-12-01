@@ -395,8 +395,7 @@ private fun ExportedChatMessage(
         resolveExportMessageTimestamp(message, messageDisplayConfig)
     }
     val showModelLabel = message.role == MessageRole.ASSISTANT &&
-        prevMessage?.role == MessageRole.USER &&
-        exportLabel.label.isNotBlank()
+        ((prevMessage?.role == MessageRole.USER && exportLabel.label.isNotBlank()) || message.groupSpeakerId != null)
     // 导出完整展示显式步骤；与聊天页共用正文归属规则，不根据工具位置猜测过程解说。
     val groupedParts = remember(message.parts, message.annotations, message.role) {
         message.readableExportParts().groupMessageParts(role = message.role)
@@ -521,7 +520,7 @@ private fun ExportedChatMessage(
                 )
 
                 Text(
-                    text = exportLabel.label,
+                    text = listOfNotNull(message.groupSpeakerName?.takeIf { message.groupSpeakerId != null }, exportLabel.label.takeIf { it.isNotBlank() }).joinToString(" · "),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
