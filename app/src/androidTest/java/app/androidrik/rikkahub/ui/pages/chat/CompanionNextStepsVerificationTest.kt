@@ -170,9 +170,9 @@ class CompanionNextStepsVerificationTest {
         val b = Assistant(name = "验收乙", chatModelId = modelB.id)
         val c = Assistant(name = "验收丙", chatModelId = modelA.id)
         val members = listOf(
-            GroupChatMember(b.id, b.name),
-            GroupChatMember(a.id, a.name),
-            GroupChatMember(c.id, c.name),
+            GroupChatMember(b.id, b.name, GroupMemberOverrides(GroupModelOverride(modelA.id), GroupReasoningOverride(ReasoningLevel.OFF))),
+            GroupChatMember(a.id, a.name, GroupMemberOverrides(reasoning = GroupReasoningOverride(ReasoningLevel.AUTO))),
+            GroupChatMember(c.id, c.name, GroupMemberOverrides(model = GroupModelOverride())),
         )
         val groupConfig = GroupChatConfig(
             members = members,

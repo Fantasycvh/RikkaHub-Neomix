@@ -171,12 +171,12 @@ class GroupChatDeviceAcceptanceTest {
             compose.onNodeWithContentDescription("More").performClick()
             compose.onNodeWithText("新建多助手群聊").performClick()
             val title = "群聊验收-$prefix-${System.currentTimeMillis()}"
-            compose.onNode(hasSetTextAction() and hasText("群聊名称（可选）")).performTextInput(title)
+            compose.onNodeWithTag("group_title").performTextInput(title)
             compose.onNodeWithText("＋ 验收甲").performClick()
             compose.onNodeWithText("＋ 验收乙").performClick()
             androidx.test.espresso.Espresso.closeSoftKeyboard()
             compose.onNodeWithText("创建群聊").performScrollTo().performClick()
-            id = withTimeout(15_000) { repo.getConversationsOfAssistant(a.id).first { rows -> rows.any { it.title == title } }.first { it.title == title }.id }
+            id = withTimeout(15_000) { repo.observeGroups().first { rows -> rows.any { it.title == title } }.first { it.title == title }.id }
             withTimeout(15_000) { chat.getConversationFlow(requireNotNull(id)).first { it.groupChat != null } }
             assertTrue(current().currentMessages.isEmpty())
             compose.onNodeWithText("点名回复").assertIsDisplayed()

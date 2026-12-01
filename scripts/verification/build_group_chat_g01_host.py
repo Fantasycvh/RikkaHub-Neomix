@@ -4,16 +4,11 @@ import shutil
 import subprocess
 
 
-def main():
+def build_host(suite, tests):
     root = Path(__file__).resolve().parents[2]
-    scratch = root / "build/group-chat-g01/host"
+    scratch = root / "build" / suite / "host"
     source = scratch / "src"
     source.mkdir(parents=True, exist_ok=True)
-    tests = (
-        "ui/pages/chat/GroupChatLifecycleDeviceTest.kt",
-        "ui/pages/chat/CompanionNextStepsVerificationTest.kt",
-        "data/db/migrations/Migration_86_87_Test.kt",
-    )
     for relative in tests:
         relative = Path("app/androidrik/rikkahub") / relative
         target = source / relative
@@ -46,6 +41,14 @@ gradle.beforeProject { project ->
     subprocess.run([str(root / "gradlew.bat"), ":app:assembleDebug", "-PnativeIsolatedTests=true",
                     "--init-script", str(script), "--no-configuration-cache", "--offline",
                     "--max-workers=2", "--console=plain"], cwd=root, check=True)
+
+
+def main():
+    build_host("group-chat-g01", (
+        "ui/pages/chat/GroupChatLifecycleDeviceTest.kt",
+        "ui/pages/chat/CompanionNextStepsVerificationTest.kt",
+        "data/db/migrations/Migration_86_87_Test.kt",
+    ))
 
 
 if __name__ == "__main__":
