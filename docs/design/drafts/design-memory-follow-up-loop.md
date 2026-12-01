@@ -1,6 +1,8 @@
 # 可视记忆与主动跟进：首批闭环
 
-实施范围：助手的条目记忆提供卡片、变化时间线与一次性跟进；群聊、星图和自主生成跟进事项留待后续设计。
+实施范围：助手的条目记忆提供卡片、变化时间线与一次性跟进。
+2026-12-01 状态更新：[记忆星图](design-memory-star-map.md)与[多助手群聊首版](design-group-chat.md)已在后续批次实现，
+不再是待实现项；自主生成跟进候选、重复跟进策略与群内跟进仍待设计。
 
 ## 用户路径
 
@@ -52,3 +54,9 @@ adb shell am instrument -w -r -e class app.androidrik.rikkahub.data.ai.MemoryFol
 ```
 
 安装前须核对 APK metadata 中的 application ID。测试宿主仅用于上述隔离包；重新执行普通 `:app:assembleDebug` 会恢复正常的 Debug 产物。
+
+## 后续扩展
+
+统一规划见 [后续扩展规划](design-companion-next-steps.md)：P01 跟进列表/日程、P02 时间与暂停操作、
+P03 有来源的跟进候选草稿、P04 授权的多次跟进与打扰控制、P05 群内公开事项跟进。
+以上尚未实现；既有通用定时任务和 AI 管理任务能力继续复用。真实语言闭环和后台时间边界的待补验证另列为 V03/V04。
