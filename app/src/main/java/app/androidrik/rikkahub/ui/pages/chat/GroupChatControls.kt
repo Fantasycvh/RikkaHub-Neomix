@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 internal fun GroupChatControls(
     group: GroupChatConfig, assistants: List<Assistant>, busy: Boolean,
     onChange: (GroupChatConfig) -> Unit, onReply: (Uuid) -> Unit, onManage: () -> Unit,
+    onParameters: () -> Unit = {},
 ) {
     Surface(tonalElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -37,7 +38,11 @@ internal fun GroupChatControls(
                     onClick = { onChange(group.copy(replyMode = GroupReplyMode.IN_ORDER)) }, label = { Text("依次回复") })
                 TextButton(enabled = !busy, onClick = { onReply(group.selectedSpeakerId) }) { Text("让 TA 发言") }
                 TextButton(enabled = !busy, onClick = onManage) { Text("成员") }
+                TextButton(onClick = onParameters) { Text("本群参数") }
             }
+            val overrides = group.members.first { it.assistantId == group.selectedSpeakerId }.overrides
+            Text("模型：${when { overrides.model == null -> "沿用助手"; overrides.model.modelId == null -> "全局默认"; else -> "仅本群" }} · 思考：${if (overrides.reasoning == null) "沿用助手" else "仅本群"}",
+                style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -83,7 +88,10 @@ internal fun GroupChatSheet(
                 saving = true
                 scope.launch {
                     try {
-                        val members = selected.map { id -> GroupChatMember(id, assistants.first { it.id == id }.name.ifBlank { "未命名助手" }) }
+                        val members = selected.map { id ->
+                            val name = assistants.first { it.id == id }.name.ifBlank { "未命名助手" }
+                            initial?.members?.find { it.assistantId == id }?.copy(name = name) ?: GroupChatMember(id, name)
+                        }
                         onSave(title.text.toString(), GroupChatConfig(members,
                             initial?.selectedSpeakerId?.takeIf { it in selected } ?: selected.first(), initial?.replyMode ?: GroupReplyMode.SELECTED))
                         onDismiss()

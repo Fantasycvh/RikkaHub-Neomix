@@ -669,6 +669,7 @@ private fun ChatPageContent(
     var showExportSheet by remember { mutableStateOf(false) }
     var showGroupSheet by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf(false) }
+    var groupParametersFor by remember { mutableStateOf<Uuid?>(null) }
     // 会话树视图（树形分支 P2 §7.3）：顶栏菜单入口；剪枝确认待办挂在页面级
     var showTreeSheet by remember { mutableStateOf(false) }
     var treePruneConfirmFor by remember { mutableStateOf<MessageNode?>(null) }
@@ -1102,6 +1103,10 @@ private fun ChatPageContent(
     // goal 连跑运行态（批次 1）：session 内存态，无活跃 session 时恒 null（dock 不显示）
     val goalRunState by vm.goalRunState.collectAsStateWithLifecycle()
 
+    groupParametersFor?.let { id -> conversation.groupChat?.takeIf { group -> group.members.any { it.assistantId == id } }?.let { group ->
+        GroupMemberSettingsSheet(setting, conversation, id, onDismiss = { groupParametersFor = null },
+            onSave = { vm.saveGroupMemberOverrides(id, it) })
+    } }
     if (showGroupSheet) GroupChatSheet(
         assistants = setting.assistants,
         initial = if (editingGroup) conversation.groupChat else null,
@@ -1210,7 +1215,8 @@ private fun ChatPageContent(
                             try { vm.requestGroupReply(id) }
                             catch (failure: Exception) { toaster.show(failure.message ?: "发言失败", type = ToastType.Error) }
                         },
-                        onManage = { editingGroup = true; showGroupSheet = true })
+                        onManage = { editingGroup = true; showGroupSheet = true },
+                        onParameters = { groupParametersFor = group.selectedSpeakerId })
                 }
                 ChatInput(
                     state = inputState,

@@ -32,6 +32,9 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.service.MessageQueueState
 import app.androidrik.rikkahub.service.QueuedMessage
+import app.androidrik.rikkahub.ui.context.LocalSettings
+import app.androidrik.rikkahub.data.datastore.findModelById
+import app.androidrik.rikkahub.data.datastore.getAssistantById
 import kotlin.uuid.Uuid
 
 /**
@@ -51,6 +54,7 @@ internal fun MessageQueuePanel(
     onMoveToFront: (Uuid) -> Unit = {},
 ) {
     var editing by remember { mutableStateOf<QueuedMessage?>(null) }
+    val settings = LocalSettings.current
     if (state.messages.isNotEmpty()) {
         Surface(
             shape = MaterialTheme.shapes.large,
@@ -90,22 +94,29 @@ internal fun MessageQueuePanel(
                             val fileLabel = stringResource(R.string.chat_message_queue_file)
                             val audioLabel = stringResource(R.string.chat_message_queue_audio)
                             val videoLabel = stringResource(R.string.chat_message_queue_video)
-                            Text(
-                                text = "${index + 1}. " + message.parts.joinToString(" ") {
-                                    when (it) {
-                                        is UIMessagePart.Text -> it.text
-                                        is UIMessagePart.Image -> imageLabel
-                                        is UIMessagePart.Document -> fileLabel
-                                        is UIMessagePart.Audio -> audioLabel
-                                        is UIMessagePart.Video -> videoLabel
-                                        else -> ""
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "${index + 1}. " + message.parts.joinToString(" ") {
+                                        when (it) {
+                                            is UIMessagePart.Text -> it.text
+                                            is UIMessagePart.Image -> imageLabel
+                                            is UIMessagePart.Document -> fileLabel
+                                            is UIMessagePart.Audio -> audioLabel
+                                            is UIMessagePart.Video -> videoLabel
+                                            else -> ""
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                message.groupParameters.forEach { parameters ->
+                                    val name = settings.getAssistantById(parameters.assistantId)?.name ?: "已删除成员"
+                                    val model = settings.findModelById(parameters.modelId)?.displayName ?: "模型已删除"
+                                    Text("本轮：$name · $model · ${parameters.reasoningPreset?.name ?: parameters.reasoningLevel.label()}",
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                             // 置顶 = 下一条就发它。已在队首（index == 0）时置灰并改文案，
                             // 避免点了没反应。编辑中的项不许置顶（与编辑/撤销同一保护）。
                             TextButton(
