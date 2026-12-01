@@ -2217,6 +2217,25 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 
 验证：`:app:compileDebugKotlin` + 全模块 `compileDebugKotlin` 绿、`:app:testDebugUnitTest` 绿。UI 类改动待真机验证（用户亲自跑）：悬浮球长时间聊天内存、短回复锚定置顶、shell 审批摘要、KB 切换模型后重建提示。
 
+## 2026-12-01 专项落地：IME 与回复锚定竞争（参考上游 `27f123daf`）
+
+用户指定先实施 IME 与锚定竞争部分。保留本仓 BOTTOM / ANCHOR_START / NONE 三态及「回复开头」锚点；借鉴上游滚动协调机制，不移植其用户消息置顶或 120dp 露出语义。
+
+- `ImeLazyListAutoScroller` 增加动态滚动许可；逻辑跳转待处理时不让 IME 补偿打断定位，ANCHOR_START 生成窗口内持有锚点时拦截收键盘的负向滚动。保留主线程调度。
+- 被拦截的帧以及完全收起的 0 高度帧仍更新高度基线，避免放行或再次弹出键盘时补滚旧距离。
+- 首次锚定、IME 和后续布局纠偏共享按会话/生成轮次/滚动模式重置的 `ReplyStartAnchorState`。用户拖动、主动消息跳转或主动贴底后交还视口；等待中的回复不再抢回定位。
+- 修复相邻状态问题：纠偏协程按新轮次状态重启，避免持有上一轮已释放的闩锁；启停与拖动状态纳入补白快照，生成结束即撤销补白。
+
+首轮验证：隔离包 `app.androidrik.rikkahub.nativeverification.debug` 构建通过；PJX110（Android 15 / API 35）设备运行 `AnchorReplyStartEffectTest` + `ImeReplyAnchorTest`，**6/6 通过**。后者用可控 IME 高度和同步缩放的真实 LazyColumn 视口逐帧验证收起至 0、被拦截高度不重放、动态许可更新、主动释放与下一轮重新锚定。
+
+**2026-12-02 追加完整聊天页真机验收（用户授权验收后提交）：**
+
+- 设备 PJX110，Android 15 / API 35，系统版本 `PJX110_15.0.0.500(CN01)`，真实输入法 Fcitx5。使用隔离 Debug 包中的正式 `RouteActivity`、ChatPage、输入框、Room、ChatService 和 OpenAI 流式传输；模型响应来自本机回环 SSE 夹具，无外部接口或用户凭据。
+- 真机重复验收发现相邻缺陷：BOTTOM 模式偶发把 IME 补偿引发的 `isScrollInProgress` 当成用户滚动，清掉贴底闩锁，后续输出停在旧位置。本轮补上 IME 滚动来源标记，跟随逻辑同时观察滚动开始/结束，不因 IME 补偿放弃跟随；手动拖动及主动跳转仍可接管。
+- 新增 `ImeChatPageDeviceAcceptanceTest`，实际触摸输入框/发送键、真实滑动列表、重开键盘。覆盖长用户输入 + 快速短回复、首字延迟 1200ms、流式增长不跟随、手动拖动后不抢视口、重开/收起键盘、下一轮恢复锚定，以及 BOTTOM 继续贴底 / NONE 保持阅读位置。
+- 最终 **9/9 设备测试通过**（原有 6 项 + 完整页面 3 项）。6 段显示帧记录共 **1544 帧**；快速、延迟和拖动后下一轮三个锚定场景均验证落定后的每一帧不再偏移，末段锚点波动 **0px**。已查看关键场景实际截图。此 ROM 的根 View IME inset 只报告 0/1069px 两个值，连续高度门控由可控 IME 回归补充覆盖，不把该端点采样当作连续 inset 动画证据。
+- 可复现命令：`python scripts/verification/build_ime_anchor_host.py`，随后 `python scripts/verification/run_ime_anchor_device.py --serial <device>`；脚本检查隔离 application ID 后才安装。最终日志、截图、逐帧 CSV、汇总位于 `build/ime-anchor-device/`。IME 审计 A=0、A'=0（其余为既有告警），脚本自测 **15/15 通过**，diff 检查通过。本次按用户授权本地提交，不推送。
+
 ## 关联
 
 [peer-apps-benchmark.md](peer-apps-benchmark.md)（A1 前台服务取舍/落地顺序基准）、[handoff-2026-09-04.md](handoff-2026-09-04.md)、[design-partial-failure-draft.md](design/completed/design-partial-failure-draft.md

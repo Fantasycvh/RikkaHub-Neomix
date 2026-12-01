@@ -10,10 +10,22 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import kotlinx.coroutines.flow.first
+
+/** Shared by IME compensation, the initial anchor and later layout correction. */
+internal class ReplyStartAnchorState {
+    var released by mutableStateOf(false)
+        private set
+
+    fun release() { released = true }
+
+    // Opening the IME may expose the input; closing it must not pull an owned anchor down.
+    fun allowsImeScroll(delta: Int): Boolean = released || delta > 0
+}
 
 /** Wait for this generation's reply and its render entry; a drag abandons this attempt. */
 @Composable
@@ -23,14 +35,15 @@ internal fun AnchorReplyStartEffect(
     loading: Boolean,
     dragging: Boolean,
     targetIndex: () -> Int,
+    released: Boolean = false,
     onAnchor: (Int) -> Unit,
 ) {
-    val dragged by rememberUpdatedState(dragging)
+    val abandoned by rememberUpdatedState(dragging || released)
     val target by rememberUpdatedState(targetIndex)
     val anchor by rememberUpdatedState(onAnchor)
     LaunchedEffect(conversationKey, generationKey, loading) {
         if (!loading) return@LaunchedEffect
-        val (cancelled, index) = snapshotFlow { dragged to target() }
+        val (cancelled, index) = snapshotFlow { abandoned to target() }
             .first { (dragging, index) -> dragging || index >= 0 }
         if (!cancelled) anchor(index)
     }
@@ -55,7 +68,7 @@ internal fun AnchorReplyStartEffect(
  * （[AnchorReplyStartEffect] 只在 loading 生效），生成结束清零交还自然布局，不引入
  * 上游「锚点常驻直到下一次发送」的常驻空白语义。
  *
- * [correctionEnabled] 闩锁：补白比内容慢一帧 + 程序化内容收缩的瞬态会让锚点短暂偏离
+ * [anchorState] 闩锁：补白比内容慢一帧 + 程序化内容收缩的瞬态会让锚点短暂偏离
  * 顶部，生成窗口内自动按回顶；用户一旦滚动（拖动/惯性经过 isScrollInProgress）即闩死
  * 到本次生成结束，锚点让位给用户自选视口。
  */
@@ -63,8 +76,8 @@ internal fun AnchorReplyStartEffect(
 internal fun rememberAnchorTailMinHeight(
     listState: LazyListState,
     enabled: Boolean,
-    generationKey: Any?,
     dragging: Boolean,
+    anchorState: ReplyStartAnchorState,
     anchorRowIndex: () -> Int,
     lastRowKey: Any,
     bottomKey: Any,
@@ -74,25 +87,26 @@ internal fun rememberAnchorTailMinHeight(
     val draggingState by rememberUpdatedState(dragging)
     val anchorRow by rememberUpdatedState(anchorRowIndex)
     val lastRow by rememberUpdatedState(lastRowKey)
-    val correctionEnabled = remember(generationKey) { mutableStateOf(true) }
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, anchorState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling) correctionEnabled.value = false
+            if (enabledState && scrolling) anchorState.release()
         }
     }
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, anchorState) {
         // 显式载体类型：Triple 在 collect 解构里 K2 推不出参数类型，级联到 offset/size 全红
-        snapshotFlow { AnchorTailSnapshot(listState.layoutInfo, anchorRow(), lastRow) }
+        snapshotFlow {
+            AnchorTailSnapshot(listState.layoutInfo, anchorRow(), lastRow, enabledState, draggingState, anchorState.released)
+        }
             .collect { snapshot ->
                 val info = snapshot.info
                 val anchorIndex = snapshot.anchorIndex
                 val lastKey = snapshot.lastKey
-                if (!enabledState) {
+                if (!snapshot.enabled) {
                     minHeight.intValue = 0
                     return@collect
                 }
                 // 拖动中冻结补白：不追着用户改布局，放手后按当前锚点重算
-                if (draggingState) return@collect
+                if (snapshot.dragging) return@collect
                 val items = info.visibleItemsInfo
                 if (items.isEmpty() || anchorIndex < 0) return@collect
                 val visibleHeight = info.viewportSize.height - info.beforeContentPadding - info.afterContentPadding
@@ -110,7 +124,7 @@ internal fun rememberAnchorTailMinHeight(
                     lastItem.offset - anchorItem.offset
                 }
                 minHeight.intValue = (visibleHeight - otherHeight).coerceAtLeast(0)
-                if (correctionEnabled.value && !listState.isScrollInProgress &&
+                if (!snapshot.released && !listState.isScrollInProgress &&
                     bottomItem != null && anchorItem.offset != 0
                 ) {
                     listState.requestScrollToItem(anchorIndex)
@@ -125,6 +139,9 @@ private data class AnchorTailSnapshot(
     val info: LazyListLayoutInfo,
     val anchorIndex: Int,
     val lastKey: Any,
+    val enabled: Boolean,
+    val dragging: Boolean,
+    val released: Boolean,
 )
 
 /** 末条消息行至少有 [minHeight] 高，多出来的空白在行下方。 */
