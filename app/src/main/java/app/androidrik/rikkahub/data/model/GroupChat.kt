@@ -35,6 +35,13 @@ data class GroupChatConfig(
 
 val Conversation.groupChat: GroupChatConfig? get() = upstreamConfig?.groupChat
 
+const val DIRECT_CONVERSATION_KIND = "direct"
+const val GROUP_CONVERSATION_KIND = "group"
+
+/** Derived SQL index value; the existing config remains the portable source of truth. */
+fun UpstreamConversationConfig?.conversationKind(): String =
+    if (this?.groupChat != null) GROUP_CONVERSATION_KIND else DIRECT_CONVERSATION_KIND
+
 fun GroupChatConfig.contextFor(speakerId: Uuid, assistants: List<Assistant>): GroupChatContext {
     require(members.any { it.assistantId == speakerId }) { "发言者已不在群中" }
     require(assistants.any { it.id == speakerId }) { "该助手已删除，请调整群成员" }

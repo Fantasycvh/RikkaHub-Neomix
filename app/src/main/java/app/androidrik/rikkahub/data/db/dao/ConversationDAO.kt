@@ -57,11 +57,28 @@ data class ConversationTitleRow(
 
 @Dao
 interface ConversationDAO {
+    @Query("""
+        SELECT id, assistant_id as assistantId, title, is_pinned as isPinned,
+            create_at as createAt, update_at as updateAt, folder_id as folderId,
+            last_message_at as lastMessageAt, upstream_config as upstreamConfig
+        FROM conversationentity
+        WHERE conversation_kind = 'group' AND hidden = 0 AND title LIKE '%' || :query || '%'
+          AND (:memberId IS NULL OR EXISTS (
+              SELECT 1 FROM json_each(upstream_config, '$.groupChat.members') member
+              WHERE json_extract(member.value, '$.assistantId') = :memberId
+          ))
+        ORDER BY $CONVERSATION_ORDER_BY_TIME
+    """)
+    fun getGroupConversationsPaging(query: String, memberId: String?): PagingSource<Int, LightConversationEntity>
+
+    @Query("SELECT * FROM conversationentity WHERE conversation_kind = 'group' AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY_TIME")
+    fun observeGroups(): Flow<List<ConversationEntity>>
+
     @Query("UPDATE ConversationEntity SET workspace_cwd = :cwd WHERE id = :id")
     suspend fun updateWorkspaceCwd(id: String, cwd: String)
 
-    @Query("UPDATE ConversationEntity SET upstream_config = :config WHERE id = :id")
-    suspend fun updateUpstreamConfig(id: String, config: String?)
+    @Query("UPDATE ConversationEntity SET upstream_config = :config, conversation_kind = :kind WHERE id = :id")
+    suspend fun updateUpstreamConfig(id: String, config: String?, kind: String)
 
     @Query("SELECT * FROM conversationentity WHERE hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
     fun getAll(): Flow<List<ConversationEntity>>
@@ -69,39 +86,39 @@ interface ConversationDAO {
     @Query("SELECT * FROM conversationentity WHERE hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
     fun getAllPaging(): PagingSource<Int, ConversationEntity>
 
-    @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
+    @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
     fun getConversationsOfAssistant(assistantId: String): Flow<List<ConversationEntity>>
 
     /** 只取标题：分叉会话时的序号避让不需要把整份会话（含节点 JSON）读出来。 */
-    @Query("SELECT title FROM conversationentity WHERE assistant_id = :assistantId AND hidden = 0")
+    @Query("SELECT title FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0")
     suspend fun getTitlesOfAssistant(assistantId: String): List<String>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt FROM conversationentity WHERE assistant_id = :assistantId AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
     fun getConversationsOfAssistantPaging(assistantId: String): PagingSource<Int, LightConversationEntity>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt FROM conversationentity WHERE assistant_id = :assistantId AND hidden = 0 AND folder_id = '' ORDER BY $CONVERSATION_ORDER_BY")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND folder_id = '' ORDER BY $CONVERSATION_ORDER_BY")
     fun getUnfiledConversationsOfAssistantPaging(assistantId: String): PagingSource<Int, LightConversationEntity>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt FROM conversationentity WHERE folder_id = :folderId AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE folder_id = :folderId AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
     fun getConversationsOfFolderPaging(folderId: String): PagingSource<Int, LightConversationEntity>
 
     // 定位入口只依赖可见会话的元数据，避免读取消息正文。
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt FROM conversationentity WHERE id = :id AND hidden = 0")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE id = :id AND hidden = 0")
     fun observeLightConversation(id: String): Flow<LightConversationEntity?>
 
-    @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY_TIME LIMIT :limit")
+    @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY_TIME LIMIT :limit")
     suspend fun getRecentConversationsOfAssistant(assistantId: String, limit: Int): List<ConversationEntity>
 
     @Query("SELECT * FROM conversationentity WHERE hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
     fun searchConversations(searchText: String): Flow<List<ConversationEntity>>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt FROM conversationentity WHERE hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
     fun searchConversationsPaging(searchText: String): PagingSource<Int, LightConversationEntity>
 
-    @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId AND hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
+    @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
     fun searchConversationsOfAssistant(assistantId: String, searchText: String): Flow<List<ConversationEntity>>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt FROM conversationentity WHERE assistant_id = :assistantId AND hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
     fun searchConversationsOfAssistantPaging(assistantId: String, searchText: String): PagingSource<Int, LightConversationEntity>
 
     @Query("SELECT * FROM conversationentity WHERE id = :id")
@@ -160,6 +177,7 @@ interface ConversationDAO {
             memory_disabled = :memoryDisabled,
             hidden = :hidden,
             upstream_config = :upstreamConfig,
+            conversation_kind = :conversationKind,
             last_message_at = COALESCE(:lastMessageAt, last_message_at),
             active_leaf_node_id = COALESCE(:activeLeafNodeId, active_leaf_node_id)
         WHERE id = :id
@@ -188,6 +206,7 @@ interface ConversationDAO {
         /** 隐藏会话（design-proactive-task-management.md §二）。直接赋值，语义同 memoryDisabled。 */
         hidden: Boolean,
         upstreamConfig: String?,
+        conversationKind: String,
         /**
          * 树形分支 P0：激活路径叶子节点 id。COALESCE 保原值（同 last_message_at）——
          * 元信息保存（无消息可算）传 null 时不抹掉库里的叶子指向。
@@ -320,10 +339,10 @@ interface ConversationDAO {
      *
      * @return 受影响的会话数（用来告诉用户这次固化的作用面有多大）
      */
-    @Query("UPDATE conversationentity SET frozen_anchors = :frozen WHERE assistant_id = :assistantId")
+    @Query("UPDATE conversationentity SET frozen_anchors = :frozen WHERE assistant_id = :assistantId AND conversation_kind = 'direct'")
     suspend fun updateFrozenAnchorsOfAssistant(assistantId: String, frozen: String?): Int
 
-    @Query("UPDATE conversationentity SET frozen_file_anchors = :frozen WHERE assistant_id = :assistantId")
+    @Query("UPDATE conversationentity SET frozen_file_anchors = :frozen WHERE assistant_id = :assistantId AND conversation_kind = 'direct'")
     suspend fun updateFrozenFileAnchorsOfAssistant(assistantId: String, frozen: String?): Int
 
     /** 自定义顺序：**唯一**的位置值写入点（见 [CONVERSATION_ORDER_BY] 与设计稿 §三.1）。 */
@@ -333,14 +352,14 @@ interface ConversationDAO {
     /** 恢复默认顺序：清空某档的全部位置值（回到按 `update_at` 的自动模式）。 */
     @Query(
         "UPDATE conversationentity SET sort_order = NULL " +
-            "WHERE assistant_id = :assistantId AND is_pinned = :isPinned"
+            "WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND is_pinned = :isPinned"
     )
     suspend fun clearSortOrder(assistantId: String, isPinned: Boolean)
 
     /** 某档位置值（升序，跳过 null）——分配"档位最前"/归一化时读现状。 */
     @Query(
         "SELECT sort_order FROM conversationentity " +
-            "WHERE assistant_id = :assistantId AND is_pinned = :isPinned AND sort_order IS NOT NULL " +
+            "WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND is_pinned = :isPinned AND sort_order IS NOT NULL " +
             "ORDER BY sort_order ASC" // guard-allow: order-helper（读位置值现状，不是列表排序）
     )
     suspend fun getSortOrders(assistantId: String, isPinned: Boolean): List<Long>
@@ -355,7 +374,7 @@ interface ConversationDAO {
 
     /** 某档的会话 id（按当前显示顺序）——首次物化/归一化时按它生成位置值。 */
     @Query(
-        "SELECT id FROM conversationentity WHERE assistant_id = :assistantId AND hidden = 0 AND is_pinned = :isPinned " +
+        "SELECT id FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND is_pinned = :isPinned " +
             "ORDER BY $CONVERSATION_ORDER_BY"
     )
     suspend fun getTierIds(assistantId: String, isPinned: Boolean): List<String>
@@ -369,7 +388,7 @@ interface ConversationDAO {
     @Query(
         "SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, " +
             "update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt " +
-            "FROM conversationentity WHERE assistant_id = :assistantId AND hidden = 0 AND folder_id = :folderId " +
+            "FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND folder_id = :folderId " +
             "ORDER BY $CONVERSATION_ORDER_BY"
     )
     fun getLightConversationsForOrdering(
@@ -380,21 +399,21 @@ interface ConversationDAO {
     /** 某档的 id → 位置值（拖拽提交时算中值用；只含已物化的行）。 */
     @Query(
         "SELECT id, sort_order AS sortOrder FROM conversationentity " +
-            "WHERE assistant_id = :assistantId AND is_pinned = :isPinned AND sort_order IS NOT NULL"
+            "WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND is_pinned = :isPinned AND sort_order IS NOT NULL"
     )
     suspend fun getTierOrderRows(assistantId: String, isPinned: Boolean): List<TierOrderRow>
 
     /** 观察某档是否已进入自定义顺序（UI 据此决定是否隐藏日期分组头、显示「恢复默认顺序」）。 */
     @Query(
         "SELECT EXISTS(SELECT 1 FROM conversationentity " +
-            "WHERE assistant_id = :assistantId AND is_pinned = :isPinned AND sort_order IS NOT NULL)"
+            "WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND is_pinned = :isPinned AND sort_order IS NOT NULL)"
     )
     fun observeTierMaterialized(assistantId: String, isPinned: Boolean): Flow<Boolean>
 
     /** 该档是否已进入自定义顺序（存在位置值 = 已物化）。 */
     @Query(
         "SELECT EXISTS(SELECT 1 FROM conversationentity " +
-            "WHERE assistant_id = :assistantId AND is_pinned = :isPinned AND sort_order IS NOT NULL)"
+            "WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND is_pinned = :isPinned AND sort_order IS NOT NULL)"
     )
     suspend fun isSortOrderMaterialized(assistantId: String, isPinned: Boolean): Boolean
 
@@ -429,10 +448,10 @@ interface ConversationDAO {
      * 换助手时**一并清空 folder_id**：文件夹是助手内分组，换了助手后原文件夹在新助手下不可见，
      * 留着归属会让会话在列表里「消失」。两条列一起更新，避免中间态。
      */
-    @Query("UPDATE conversationentity SET assistant_id = :assistantId, folder_id = '', frozen_file_anchors = NULL WHERE id = :id")
+    @Query("UPDATE conversationentity SET assistant_id = :assistantId, folder_id = '', frozen_file_anchors = NULL WHERE id = :id AND conversation_kind = 'direct'")
     suspend fun updateAssistantId(id: String, assistantId: String)
 
-    @Query("UPDATE conversationentity SET folder_id = :folderId WHERE id = :id")
+    @Query("UPDATE conversationentity SET folder_id = :folderId WHERE id = :id AND conversation_kind = 'direct'")
     suspend fun updateFolderId(id: String, folderId: String)
 
     @Query("UPDATE conversationentity SET folder_id = '' WHERE folder_id = :folderId")
@@ -448,7 +467,7 @@ interface ConversationDAO {
      * 过滤的列表（`getConversationsOfAssistant`）里**完全不可见**（无对应助手可选中），
      * 需要为其补一个助手才能重新看到。
      */
-    @Query("SELECT assistant_id AS assistantId, COUNT(*) AS count FROM conversationentity GROUP BY assistant_id")
+    @Query("SELECT assistant_id AS assistantId, COUNT(*) AS count FROM conversationentity WHERE conversation_kind = 'direct' GROUP BY assistant_id")
     suspend fun countByAssistant(): List<AssistantConversationCount>
 
     @Query(

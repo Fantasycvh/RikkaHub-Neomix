@@ -5,6 +5,8 @@ import kotlinx.datetime.toInstant
 import app.androidrik.rikkahub.data.db.entity.ConversationEntity
 import app.androidrik.rikkahub.data.export.ExportDisplayConfig
 import app.androidrik.rikkahub.data.model.CompressionSummary
+import app.androidrik.rikkahub.data.model.conversationKind
+import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.utils.JsonInstant
@@ -32,6 +34,7 @@ internal fun conversationToConversationEntity(conversation: Conversation): Conve
         createAt = conversation.createAt.toEpochMilli(),
         updateAt = conversation.updateAt.toEpochMilli(),
         assistantId = conversation.assistantId.toString(),
+        conversationKind = conversation.upstreamConfig.conversationKind(),
         chatSuggestions = JsonInstant.encodeToString(conversation.chatSuggestions),
         isPinned = conversation.isPinned,
         customSystemPrompt = conversation.customSystemPrompt ?: "",
@@ -39,7 +42,7 @@ internal fun conversationToConversationEntity(conversation: Conversation): Conve
         modeInjectionIds = encodeConversationInjectionIds(conversation.modeInjectionIds),
         lorebookIds = encodeConversationInjectionIds(conversation.lorebookIds),
         workspaceCwd = conversation.workspaceCwd ?: "",
-        folderId = conversation.folderId?.toString() ?: "",
+        folderId = if (conversation.upstreamConfig?.groupChat != null) "" else conversation.folderId?.toString().orEmpty(),
         memoryDisabled = conversation.memoryDisabled,
         hidden = conversation.hidden,
         frozenAnchors = conversation.frozenAnchors,
@@ -115,6 +118,7 @@ internal fun conversationSummaryToConversation(entity: LightConversationEntity):
         lastMessageAt = entity.lastMessageAt?.let(Instant::ofEpochMilli),
         messageNodes = emptyList(),
         folderId = entity.folderId.ifEmpty { null }?.let { Uuid.parse(it) },
+        upstreamConfig = UpstreamConversationConfig.fromLegacyJson(entity.upstreamConfig),
     )
 }
 

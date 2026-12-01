@@ -2,14 +2,17 @@ package app.androidrik.rikkahub.data.db.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity
+@Entity(indices = [Index(value = ["conversation_kind"])])
 data class ConversationEntity(
     @PrimaryKey
     val id: String,
     @ColumnInfo("assistant_id", defaultValue = "0950e2dc-9bd5-4801-afa3-aa887aa36b4e")
     val assistantId: String,
+    @ColumnInfo("conversation_kind", defaultValue = "'direct'")
+    val conversationKind: String = "direct",
     @ColumnInfo("title")
     val title: String,
     @ColumnInfo("nodes")

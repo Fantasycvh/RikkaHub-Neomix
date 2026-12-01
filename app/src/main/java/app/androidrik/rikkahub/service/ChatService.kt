@@ -641,13 +641,13 @@ class ChatService(
             // 覆盖内存会把半截内容静默抹掉（web 路由的消息/编辑/分叉/删除/分支切换等
             // 入口、以及重开会话页都会走到这里）。只保证 session 存在与「当前助手」
             // 指针，不覆盖内容；生成结束后再初始化会走下面的正常加载。
-            if (conversation != null) settingsStore.updateAssistant(conversation.assistantId)
+            if (conversation != null && conversation.groupChat == null) settingsStore.updateAssistant(conversation.assistantId)
             Log.i(TAG, "initializeConversation: $conversationId is generating, skip DB overwrite")
             return
         }
         if (conversation != null) {
             updateConversation(conversationId, conversation)
-            settingsStore.updateAssistant(conversation.assistantId)
+            if (conversation.groupChat == null) settingsStore.updateAssistant(conversation.assistantId)
         } else {
             // 新建对话, 并添加预设消息
             val currentSettings = settingsStore.settingsFlowRaw.first()
@@ -678,7 +678,7 @@ class ChatService(
         return conversation.id
     }
 
-    suspend fun updateGroupChat(conversationId: Uuid, config: GroupChatConfig) {
+    suspend fun updateGroupChat(conversationId: Uuid, config: GroupChatConfig, title: String? = null) {
         val session = getOrCreateSession(conversationId)
         require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
         val settings = awaitSettings()
@@ -687,8 +687,12 @@ class ChatService(
             update = { current ->
                 require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
                 require(current.groupChat != null) { "请新建空白群聊，不会直接共享私聊历史" }
-                current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = config))
-            }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
+                current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = config),
+                    title = title?.trim()?.takeIf { it.isNotBlank() } ?: current.title)
+            }, persist = { updated -> database.withTransaction {
+                conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig)
+                if (title != null) conversationRepo.updateTitle(conversationId, updated.title)
+            } })
     }
 
     /** Explicit user request without inventing a user message in the transcript. */
@@ -3978,7 +3982,7 @@ class ChatService(
         var skipped = 0
         for (id in ids) {
             val current = conversationRepo.getConversationById(id)
-            if (current == null || current.assistantId == targetAssistantId) {
+            if (current == null || current.groupChat != null || current.assistantId == targetAssistantId) {
                 skipped++
                 continue
             }
@@ -4010,6 +4014,8 @@ class ChatService(
      * 先改内存可确保这段窗口内的整对象保存也带上新 folderId。
      */
     suspend fun moveConversationToFolder(conversationId: Uuid, folderId: Uuid?) {
+        val current = sessions[conversationId]?.state?.value ?: conversationRepo.getConversationById(conversationId)
+        require(current?.groupChat == null) { "请在独立群聊列表中管理群聊" }
         if (sessions.containsKey(conversationId)) {
             updateConversationState(conversationId) { it.copy(folderId = folderId) }
         }

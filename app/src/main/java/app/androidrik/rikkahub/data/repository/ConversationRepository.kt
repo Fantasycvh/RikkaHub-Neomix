@@ -36,6 +36,8 @@ import app.androidrik.rikkahub.data.model.planOrderWrite
 import app.androidrik.rikkahub.data.model.OrderWrite
 import app.androidrik.rikkahub.data.model.desiredTierOrder
 import app.androidrik.rikkahub.data.model.placementOf
+import app.androidrik.rikkahub.data.model.conversationKind
+import app.androidrik.rikkahub.data.model.GROUP_CONVERSATION_KIND
 import app.androidrik.rikkahub.data.model.ConversationOrdering
 import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.Conversation
@@ -98,7 +100,17 @@ class ConversationRepository(
         conversationDAO.updateUpstreamConfig(
             conversationId.toString(),
             config?.let { JsonInstant.encodeToString(it) },
+            config.conversationKind(),
         )
+    }
+
+    fun getGroupConversationsPaging(query: String, memberId: Uuid?): Flow<PagingData<Conversation>> = Pager(
+        config = PagingConfig(pageSize = 30, initialLoadSize = 30, enablePlaceholders = false),
+        pagingSourceFactory = { conversationDAO.getGroupConversationsPaging(query, memberId?.toString()) },
+    ).flow.map { page -> page.map(::conversationSummaryToConversation) }
+
+    fun observeGroups(): Flow<List<Conversation>> = conversationDAO.observeGroups().map { rows ->
+        rows.map { conversationEntityToConversation(it, emptyList()) }
     }
 
     // 队列附件清理：判断某 file:// URL 是否仍被任何消息 JSON 引用（保守保留所有分支出现的 URL）
@@ -394,7 +406,7 @@ class ConversationRepository(
         database.withTransaction {
             // Check ownership and load the messages from the same snapshot if the conversation is moved.
             val entity = conversationDAO.getConversationById(uuid.toString()) ?: return@withTransaction null
-            if (entity.assistantId != assistantId.toString()) return@withTransaction null
+            if (entity.assistantId != assistantId.toString() || entity.conversationKind == GROUP_CONVERSATION_KIND) return@withTransaction null
             loadConversation(entity)
         }
 
@@ -780,6 +792,7 @@ class ConversationRepository(
                     memoryDisabled = entity.memoryDisabled,
                     hidden = entity.hidden,
                     upstreamConfig = entity.upstreamConfig,
+                    conversationKind = entity.conversationKind,
                     activeLeafNodeId = entity.activeLeafNodeId,
                 )
             }
@@ -1213,6 +1226,7 @@ data class LightConversationEntity(
     val folderId: String = "",
     /** 末尾消息的 createdAt（毫秒）；旧数据为 null，UI 回退 `updateAt`（见 ConversationEntity 注释） */
     val lastMessageAt: Long? = null,
+    val upstreamConfig: String? = null,
 )
 
 data class ConversationPageResult(

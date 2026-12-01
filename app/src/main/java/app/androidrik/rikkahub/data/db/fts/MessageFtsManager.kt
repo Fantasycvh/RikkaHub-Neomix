@@ -177,7 +177,7 @@ class MessageFtsManager(private val database: AppDatabase) {
         if (assistantIds != null && assistantIds.isEmpty()) return@withContext results
         val matchQuery = buildFtsMatchQuery(keyword, ::simpleQuery) ?: return@withContext results
         val assistantFilter = if (assistantIds != null) {
-            "AND conversation.assistant_id IN (${assistantIds.joinToString { "?" }})"
+            "AND conversation.conversation_kind = 'direct' AND conversation.assistant_id IN (${assistantIds.joinToString { "?" }})"
         } else {
             ""
         }
