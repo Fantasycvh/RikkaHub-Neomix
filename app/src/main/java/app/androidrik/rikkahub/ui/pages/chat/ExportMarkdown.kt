@@ -5,6 +5,7 @@ import java.time.LocalDateTime
 import androidx.compose.ui.text.buildAnnotatedString
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.rikkahub.data.export.readableExportParts
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.semanticRole
 import app.androidrik.ai.util.encodeBase64
@@ -64,7 +65,7 @@ internal suspend fun exportToMarkdown(
                 roleLine.append(" · *").append(timestamp).append("*")
             }
             append(roleLine.append(":\n\n").toString())
-            message.parts.forEach { part ->
+            message.readableExportParts().forEach { part ->
                 when (part) {
                     is UIMessagePart.Text -> {
                         append(part.text)

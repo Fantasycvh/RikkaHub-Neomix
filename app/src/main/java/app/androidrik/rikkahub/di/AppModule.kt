@@ -328,6 +328,7 @@ val appModule = module {
             subagentRunner = get(),
             mediaRunner = get(),
             skillManager = get(),
+            memoryRepository = get(),
         )
     }
 

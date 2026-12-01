@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.datastore.Settings
@@ -38,6 +39,20 @@ import app.androidrik.rikkahub.data.repository.MemoryProposalApplyResult
 import app.androidrik.rikkahub.data.repository.MemoryRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.service.ChatService
+import app.androidrik.rikkahub.data.repository.ConversationRepository
+import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
+import app.androidrik.rikkahub.data.scheduled.SchedulePayload
+import app.androidrik.rikkahub.data.scheduled.MemoryFollowUp
+import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
+import app.androidrik.rikkahub.data.db.entity.ScheduleType
+import app.androidrik.rikkahub.data.datastore.awaitLoaded
+import app.androidrik.rikkahub.data.datastore.getAssistantById
+import app.androidrik.rikkahub.data.datastore.findModelById
+import app.androidrik.rikkahub.data.model.MemoryKind
+import app.androidrik.rikkahub.data.model.MemoryMode
+import app.androidrik.ai.provider.ModelAbility
+import app.androidrik.rikkahub.service.ScheduledTaskSweeperKeeper
+import app.androidrik.rikkahub.service.ScheduledRunRegistry
 import kotlin.uuid.Uuid
 
 private const val TAG = "AssistantDetailVM"
@@ -69,6 +84,10 @@ class AssistantDetailVM(
      * （`SettingWebPage` 的端口/口令去抖补写）已验证的做法。
      */
     private val appScope: AppScope,
+    private val conversationRepository: ConversationRepository,
+    private val scheduledTasks: ScheduledTaskRepository,
+    private val scheduledKeeper: ScheduledTaskSweeperKeeper,
+    private val scheduledRuns: ScheduledRunRegistry,
 ) : ViewModel() {
     private val assistantId = Uuid.parse(id)
 
@@ -110,6 +129,49 @@ class AssistantDetailVM(
         .stateIn(
             scope = viewModelScope, started = SharingStarted.Eagerly, initialValue = emptyList()
         )
+
+    val memoryTimeline = assistant.flatMapLatest { memoryRepository.timeline(it.memoryId()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val memoryFollowUps = scheduledTasks.flowAll().map { tasks ->
+        tasks.filter { runCatching { it.memoryFollowUp()?.assistantId == id }.getOrDefault(false) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val followUpConversations = conversationRepository.getConversationsOfAssistant(assistantId)
+        .map { conversations -> conversations.filterNot { it.memoryDisabled } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    suspend fun scheduleMemoryFollowUp(storeId: String, memory: AssistantMemory, conversationId: Uuid,
+        runAt: Long, startHour: Int, endHour: Int) = appScope.async {
+        settingsStore.awaitLoaded()
+        val settings = settingsStore.settingsFlow.value
+        val current = requireNotNull(settings.getAssistantById(assistantId)) { "助手已删除" }
+        require(current.enableMemory && current.memoryMode == MemoryMode.ENTRIES && current.memoryId() == storeId) {
+            "请先开启该助手的条目记忆"
+        }
+        require(settings.findModelById(current.chatModelId ?: settings.chatModelId)?.abilities?.contains(ModelAbility.TOOL) == true) {
+            "请为助手选择支持工具的聊天模型"
+        }
+        require(chatService.ensureConversationLoaded(conversationId)) { "接收会话已删除" }
+        val conversation = chatService.getConversationFlow(conversationId).value
+        require(conversation.assistantId == assistantId && !conversation.memoryDisabled) { "接收会话不允许使用此记忆库" }
+        val latest = requireNotNull(memoryRepository.getMemoryInStore(storeId, memory.id)) { "记忆已删除" }
+        require(latest.kind == MemoryKind.TASK && latest.taskStatus == MemoryTaskStatus.OPEN) { "只能跟进未完成的待办" }
+        require(runAt > System.currentTimeMillis()) { "请选择未来的跟进时间" }
+        val followUp = MemoryFollowUp(id, storeId, memory.id, runAt + 48 * 60 * 60_000L, startHour, endHour)
+        require(scheduledRuns.activeRunIdOfTask(followUp.taskId()) == null) { "该事项正在跟进，请等待本轮结束后再安排" }
+        scheduledTasks.create(conversationId = conversationId.toString(),
+            assistantId = assistantId.toString(), title = "跟进 · ${latest.description.ifBlank { latest.content }.take(48)}",
+            prompt = "根据最新记忆对该事项发起一次简短跟进。", scheduleType = ScheduleType.ONCE,
+            payload = SchedulePayload(runAt = runAt, memoryFollowUp = followUp), idleOnly = true)
+        scheduledKeeper.rearm(scheduledTasks)
+    }.await()
+
+    suspend fun cancelMemoryFollowUp(taskId: String) = appScope.async {
+        require(scheduledTasks.byId(taskId)?.memoryFollowUp()?.assistantId == id) { "跟进不属于此助手" }
+        scheduledTasks.setEnabled(taskId, false)
+        scheduledKeeper.rearm(scheduledTasks)
+    }.await()
 
     /**
      * 做梦（V3）的状态：待整理轮数 / 是否在跑 / 上次结果（含**本次建议**，见决策 B）。

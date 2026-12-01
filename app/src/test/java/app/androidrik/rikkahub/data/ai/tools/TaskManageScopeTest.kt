@@ -13,6 +13,13 @@ import org.junit.Test
  * 判定是纯函数，直接覆盖生产逻辑（与 `memoryToolNeedsApproval` 同款测试纪律）。
  */
 class TaskManageScopeTest {
+    @Test fun `model cannot rearm a user authorized memory check in`() {
+        val binding = app.androidrik.rikkahub.data.scheduled.MemoryFollowUp("assistant-a", "library", "memory", 100_000L)
+        val followUp = task(createdBy = ScheduledTaskEntity.CREATED_BY_USER).copy(
+            schedulePayload = app.androidrik.rikkahub.data.scheduled.SchedulePayload(memoryFollowUp = binding).encode())
+        assertEquals("memory_follow_up_requires_user_scheduling", taskManageVerdict("enable", followUp, "assistant-a"))
+        assertNull(taskManageVerdict("disable", followUp, "assistant-a"))
+    }
 
     private fun task(
         assistantId: String = "assistant-a",

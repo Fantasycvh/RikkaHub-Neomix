@@ -13,6 +13,7 @@ import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.db.entity.TargetMode
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.scheduled.SchedulePayload
+import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
 import app.androidrik.rikkahub.utils.JsonInstantPretty
 import app.androidrik.rikkahub.utils.sendNotification
@@ -64,6 +65,7 @@ internal fun taskManageVerdict(
 ): String? = when {
     task == null -> "not_found"
     task.assistantId != assistantId -> "foreign_assistant"
+    action == "enable" && task.memoryFollowUp() != null -> "memory_follow_up_requires_user_scheduling"
     action == "delete" && task.createdBy != ScheduledTaskEntity.CREATED_BY_AI -> "user_task_delete_denied"
     else -> null
 }

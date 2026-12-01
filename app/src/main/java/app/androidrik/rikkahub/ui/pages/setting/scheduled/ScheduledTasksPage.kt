@@ -21,6 +21,7 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
@@ -251,6 +252,7 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
                                 Switch(
                                     checked = task.enabled,
                                     onCheckedChange = { vm.setEnabled(task.id, it) },
+                                    enabled = task.memoryFollowUp() == null || task.lastRunAt == null,
                                 )
                                 IconButton(onClick = { pendingDelete = task }) {
                                     Icon(

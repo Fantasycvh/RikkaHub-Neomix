@@ -11,7 +11,11 @@ sealed class UIMessageAnnotation {
     /** Preconfigured scheduled instruction, not a new statement from the user. */
     @Serializable
     @SerialName("scheduled_trigger")
-    data class ScheduledTrigger(val runId: String) : UIMessageAnnotation()
+    data class ScheduledTrigger(
+        val runId: String,
+        val proactive: Boolean = false,
+        val followUpTitle: String? = null,
+    ) : UIMessageAnnotation()
 
     @Serializable
     @SerialName("external_notice")

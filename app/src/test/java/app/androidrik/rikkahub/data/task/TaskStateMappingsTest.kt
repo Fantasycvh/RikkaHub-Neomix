@@ -94,6 +94,8 @@ class TaskStateMappingsTest {
 
     @Test
     fun `scheduled run statuses map and unfinished returns null`() {
+        assertEquals(TaskState.CANCELLED, TaskStateMappings.fromScheduledRun(TaskRunStatus.FOLLOW_UP_SKIPPED))
+        assertEquals(TaskState.CANCELLED, TaskStateMappings.fromScheduledRun(TaskRunStatus.FOLLOW_UP_DEFERRED))
         assertNull(TaskStateMappings.fromScheduledRun(null))
         assertNull(TaskStateMappings.fromScheduledRun("  "))
 

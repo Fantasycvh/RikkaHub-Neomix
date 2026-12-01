@@ -115,6 +115,7 @@ object TaskStateMappings {
         status == TaskRunStatus.FAILED -> TaskState.FAILED
         status == TaskRunStatus.TIMEOUT -> TaskState.TIMED_OUT
         status == TaskRunStatus.SKIPPED_MISSED -> TaskState.CANCELLED
+        status == TaskRunStatus.FOLLOW_UP_SKIPPED || status == TaskRunStatus.FOLLOW_UP_DEFERRED -> TaskState.CANCELLED
         status == TaskRunStatus.TARGET_GONE -> TaskState.FAILED
         status == TaskRunStatus.ASSISTANT_GONE -> TaskState.FAILED
         status == TaskRunStatus.CANCELLED -> TaskState.CANCELLED

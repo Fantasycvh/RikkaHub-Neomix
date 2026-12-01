@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.data.repository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import app.androidrik.rikkahub.data.db.dao.MemoryDAO
 import app.androidrik.rikkahub.data.db.dao.MemoryHistoryDAO
@@ -28,6 +29,16 @@ import org.junit.Test
  * - 兼容历史消息里的旧自增编号引用（纯数字回退）
  */
 class MemoryRepositoryTest {
+    @Test fun `timeline is library scoped and records status changes as before images`() = runBlocking {
+        val memory = repo.addMemory("a", "submit proposal", kind = MemoryKind.TASK)
+        repo.addMemory("b", "private other library")
+        repo.setTaskStatusInStore("a", memory.id, MemoryTaskStatus.DONE, expectedRevision = memory.revision)
+        val events = repo.timeline("a").first()
+        assertTrue(events.all { it.event.assistantId == "a" })
+        assertEquals("TASK_STATUS", events.first().event.operation)
+        assertEquals("open", events.first().snapshot.taskStatus)
+        assertEquals(MemoryTaskStatus.DONE, repo.getMemoryInStore("a", memory.id)!!.taskStatus)
+    }
 
     /** 最小内存 DAO：行为对齐 Room 实现（自增主键 + public_id 查询）。 */
     private class FakeMemoryDAO : MemoryDAO {
@@ -223,6 +234,9 @@ class MemoryRepositoryTest {
     }
 
     private class FakeHistoryDAO : MemoryHistoryDAO {
+        override fun timeline(storeId: String) = kotlinx.coroutines.flow.flow {
+            emit(rows.filter { it.assistantId == storeId }.sortedByDescending { it.id }.take(300))
+        }
         val rows = mutableListOf<MemoryHistoryEntity>()
         var failInsert = false
         private var nextId = 1L

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavKey
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.rikkahub.data.export.readableExportParts
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.isEmptyUIMessage
 import app.androidrik.ai.ui.semanticRole
@@ -397,8 +398,8 @@ private fun ExportedChatMessage(
         prevMessage?.role == MessageRole.USER &&
         exportLabel.label.isNotBlank()
     // 导出完整展示显式步骤；与聊天页共用正文归属规则，不根据工具位置猜测过程解说。
-    val groupedParts = remember(message.parts, message.role) {
-        message.parts.groupMessageParts(role = message.role)
+    val groupedParts = remember(message.parts, message.annotations, message.role) {
+        message.readableExportParts().groupMessageParts(role = message.role)
     }
     val messageContent: @Composable () -> Unit = {
         Column(

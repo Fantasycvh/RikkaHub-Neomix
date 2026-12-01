@@ -193,6 +193,9 @@ class MemoryProposalRepositoryTest {
     }
 
     private class FakeHistoryDAO : MemoryHistoryDAO {
+        override fun timeline(storeId: String) = kotlinx.coroutines.flow.flow {
+            emit(rows.filter { it.assistantId == storeId }.sortedByDescending { it.id }.take(300))
+        }
         val rows = mutableListOf<MemoryHistoryEntity>()
         var afterInsert: (() -> Unit)? = null
         override suspend fun insert(event: MemoryHistoryEntity): Long {

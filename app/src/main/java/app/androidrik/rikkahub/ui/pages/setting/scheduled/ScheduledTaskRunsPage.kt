@@ -146,6 +146,8 @@ fun ScheduledTaskRunsPage(
  */
 @Composable
 internal fun runStatusLabel(status: String): String = when (status) {
+    TaskRunStatus.FOLLOW_UP_SKIPPED -> "已跳过跟进"
+    TaskRunStatus.FOLLOW_UP_DEFERRED -> "已延后跟进"
     TaskRunStatus.OK -> stringResource(R.string.scheduled_task_run_ok)
     TaskRunStatus.FAILED -> stringResource(R.string.scheduled_task_run_failed)
     TaskRunStatus.TIMEOUT -> stringResource(R.string.scheduled_task_run_timeout)

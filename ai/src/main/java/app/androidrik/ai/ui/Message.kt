@@ -738,6 +738,7 @@ val UIMessage.isSubagentNotice: Boolean
 
 val UIMessage.isExternalNotice: Boolean
     get() = isSubagentNotice || annotations.any { it is UIMessageAnnotation.ExternalNotice } ||
+        annotations.any { it is UIMessageAnnotation.ScheduledTrigger && it.proactive } ||
         (parts.isNotEmpty() && parts.all { it is UIMessagePart.Notice })
 
 fun List<UIMessage>.messagesForAuxGeneration(): List<UIMessage> = expandNotices().filterNot { it.isExternalNotice }

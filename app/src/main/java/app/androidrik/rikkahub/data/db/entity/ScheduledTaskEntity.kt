@@ -152,6 +152,8 @@ object TaskRunStatus {
     const val FAILED = "FAILED"
     const val TIMEOUT = "TIMEOUT"
     const val SKIPPED_MISSED = "SKIPPED_MISSED"
+    const val FOLLOW_UP_SKIPPED = "FOLLOW_UP_SKIPPED"
+    const val FOLLOW_UP_DEFERRED = "FOLLOW_UP_DEFERRED"
     const val TARGET_GONE = "TARGET_GONE"
 
     /**

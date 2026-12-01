@@ -33,6 +33,13 @@ interface ScheduledTaskDAO {
     @Query("SELECT COUNT(*) FROM scheduled_tasks WHERE enabled = 1")
     suspend fun countEnabled(): Int
 
+    @Query("SELECT COUNT(*) FROM scheduled_task_runs WHERE task_id LIKE :prefix || '%' AND started_at >= :since AND (status = 'OK' OR status IS NULL)")
+    suspend fun countSuccessfulFollowUps(prefix: String, since: Long): Int
+
+    /** Only the claimed generation may rearm itself; never overwrite a newer user reschedule. */
+    @Query("UPDATE scheduled_tasks SET enabled = 1, next_run_at = :next WHERE id = :id AND enabled = 0 AND last_run_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :id)")
+    suspend fun deferFollowUp(id: String, runId: String, next: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ScheduledTaskEntity)
 
@@ -48,6 +55,9 @@ interface ScheduledTaskDAO {
 
     @Query("UPDATE scheduled_tasks SET enabled = :enabled WHERE id = :id")
     suspend fun setEnabled(id: String, enabled: Boolean)
+
+    @Query("UPDATE scheduled_tasks SET enabled = 1 WHERE id = :id AND last_run_at IS NULL")
+    suspend fun enableUnfiredFollowUp(id: String)
 
     /** 目标会话已删：任务自失效并写明原因（管理页可见，不是静默消失） */
     @Query("UPDATE scheduled_tasks SET enabled = 0, last_status = 'TARGET_GONE' WHERE id = :id")
@@ -77,6 +87,14 @@ interface ScheduledTaskDAO {
             "WHERE id = :id AND enabled = 1 AND next_run_at = :seen"
     )
     suspend fun claimOnce(id: String, seen: Long, claimedAt: Long): Int
+
+    /** A replacement grant can keep the same time while changing its recipient. Never claim its old snapshot. */
+    @Query("""
+        UPDATE scheduled_tasks SET enabled = 0, last_run_at = :claimedAt
+        WHERE id = :id AND enabled = 1 AND next_run_at = :seen AND created_at = :createdAt
+            AND schedule_payload = :payload AND conversation_id = :conversationId
+    """)
+    suspend fun claimFollowUp(id: String, seen: Long, createdAt: Long, payload: String, conversationId: String, claimedAt: Long): Int
 
     @Query("UPDATE scheduled_tasks SET last_status = :status WHERE id = :id")
     suspend fun recordStatus(id: String, status: String)

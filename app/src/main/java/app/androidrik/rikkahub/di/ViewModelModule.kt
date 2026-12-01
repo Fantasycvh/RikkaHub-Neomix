@@ -105,6 +105,10 @@ val viewModelModule = module {
             chatService = get(),
             memoryFiles = get(),
             appScope = get(),
+            conversationRepository = get(),
+            scheduledTasks = get(),
+            scheduledKeeper = get(),
+            scheduledRuns = get(),
         )
     }
     viewModelOf(::TranslatorVM)

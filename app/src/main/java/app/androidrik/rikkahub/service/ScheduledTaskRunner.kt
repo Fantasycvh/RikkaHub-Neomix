@@ -2,6 +2,10 @@ package app.androidrik.rikkahub.service
 
 import app.androidrik.rikkahub.data.scheduled.mediaGrant
 import app.androidrik.rikkahub.data.scheduled.isMediaTemplate
+import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
+import app.androidrik.rikkahub.data.scheduled.memoryFollowUpPrompt
+import app.androidrik.rikkahub.data.ai.memoryId
+import app.androidrik.rikkahub.data.model.MemoryMode
 
 import android.app.PendingIntent
 import android.content.Context
@@ -74,6 +78,7 @@ class ScheduledTaskRunner(
     private val subagentRunner: SubagentRunner,
     private val mediaRunner: ScheduledMediaRunner,
     private val skillManager: app.androidrik.rikkahub.data.files.SkillManager,
+    private val memoryRepository: app.androidrik.rikkahub.data.repository.MemoryRepository,
 ) {
     /**
      * 执行一个**已认领**的任务，返回落 `last_status` 的状态值。媒体任务完成持久化移交后返回 null。
@@ -171,7 +176,7 @@ class ScheduledTaskRunner(
             val settings = settingsStore.settingsFlow.value
             // P4b：headless 是可选路径，且依赖后台子代理的 notice 投递通道；任一条件不满足
             // 都退回历史行为（会话注入），而不是把任务记成成功/失败——回退必须是静默且完整的。
-            val headless = shouldUseHeadlessExecution(settingsLoaded, settings)
+            val headless = task.memoryFollowUp() == null && shouldUseHeadlessExecution(settingsLoaded, settings)
             if (settings.scheduledHeadlessEnabled && !headless) {
                 Log.w(
                     TAG,
@@ -349,14 +354,53 @@ class ScheduledTaskRunner(
         val taskModel = taskSettings.findModelById(taskAssistant?.chatModelId ?: taskSettings.chatModelId)
         val memoryAvailable = taskAssistant?.enableMemory == true && !taskConversation.memoryDisabled &&
             taskModel?.abilities?.contains(app.androidrik.ai.provider.ModelAbility.TOOL) == true
+        val followUp = task.memoryFollowUp()
+        val followUpMemory = followUp?.let { memoryRepository.getMemoryInStore(it.storeId, it.memoryId) }
+        if (followUp != null) {
+            val currentGrant = taskRepository.byId(task.id)
+            val now = System.currentTimeMillis()
+            val dayStart = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            if (now < followUp.expiresAt && (!followUp.allowsTime(now) || taskRepository.successfulFollowUpsToday(followUp.assistantId, dayStart) > 3)) {
+                taskRepository.finishRun(runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
+                taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
+                taskRepository.deferFollowUp(task.id, runId, now + 15 * 60_000L)
+                return TaskRunStatus.FOLLOW_UP_DEFERRED
+            }
+            val skip = when {
+                currentGrant == null || currentGrant.createdAt != task.createdAt ||
+                    currentGrant.schedulePayload != task.schedulePayload || currentGrant.conversationId != task.conversationId -> "跟进安排已被替换或删除"
+                taskAssistant?.id.toString() != followUp.assistantId -> "接收会话的助手已变更"
+                !memoryAvailable || taskAssistant?.memoryMode != MemoryMode.ENTRIES -> "该会话的条目记忆或工具不可用"
+                taskAssistant?.memoryId() != followUp.storeId -> "助手已切换记忆库"
+                else -> followUp.skipReason(followUpMemory, System.currentTimeMillis())
+            }
+            if (skip != null) {
+                taskRepository.finishWithEvidence(runId, TaskRunStatus.FOLLOW_UP_SKIPPED,
+                    app.androidrik.rikkahub.data.scheduled.RunEvidence("no_candidate", skip, "[]"))
+                taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_SKIPPED)
+                return TaskRunStatus.FOLLOW_UP_SKIPPED
+            }
+        }
         // 收尾闸门（purrcat A1，design-deliverable-gate.md §三.2）：任务声明了交付物
         // （deliverables 非空）才挂闸；null = 行为与过去逐位一致。
         val loopGate = buildTaskLoopGate(task, conversationId)
         // 归属令牌显式指定（P0.5）：取消入口只知道 runId，这一轮的令牌必须可被它反查；
         // 同时它决定本轮起的后台 shell 任务的 owner（轮取消时由 onTurnCancelled 一并收掉）。
         val turnOwner = scheduledRunTurnOwner(runId)
-        val resolvedPrompt = resolvePromptSkills(task.prompt)
-        chatService.sendMessage(
+        val resolvedPrompt = resolvePromptSkills(if (followUp != null) "" else task.prompt)
+        if (followUp != null) {
+            val sent = chatService.trySendMemoryFollowUp(conversationId,
+                memoryFollowUpPrompt(requireNotNull(followUpMemory)),
+                app.androidrik.ai.ui.UIMessageAnnotation.ScheduledTrigger(runId, proactive = true,
+                    followUpTitle = followUpMemory.description.ifBlank { followUpMemory.content }.take(100)), turnOwner)
+            if (!sent) {
+                taskRepository.finishRun(runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
+                taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.FOLLOW_UP_DEFERRED)
+                taskRepository.deferFollowUp(task.id, runId, System.currentTimeMillis() + 15 * 60_000L)
+                return TaskRunStatus.FOLLOW_UP_DEFERRED
+            }
+        } else chatService.sendMessage(
             conversationId,
             listOf(UIMessagePart.Text(buildTaskPrompt(resolvedPrompt.effectivePrompt, task.withGoal, conversationGoal, memoryAvailable))),
             annotations = listOf(app.androidrik.ai.ui.UIMessageAnnotation.ScheduledTrigger(runId)) + resolvedPrompt.invokedSkills,
@@ -436,7 +480,8 @@ class ScheduledTaskRunner(
             "runClaimed: task=${task.title} -> $status (quiesced=$quiesced, hasNewError=$hasNewError, " +
                 "producedReply=$producedReply)",
         )
-        taskRepository.recordStatus(task.id, status)
+        if (followUp != null) taskRepository.recordFollowUpStatus(task.id, runId, status)
+        else taskRepository.recordStatus(task.id, status)
         taskRepository.finishWithEvidence(runId, status,
             app.androidrik.rikkahub.data.scheduled.captureRunEvidence(runId, chatService.getConversationFlow(conversationId).value.currentMessages, memoryAvailable, task.deliverables),
             loopGate?.retries ?: 0)

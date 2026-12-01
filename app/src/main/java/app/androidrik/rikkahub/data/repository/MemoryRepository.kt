@@ -560,6 +560,13 @@ class MemoryRepository(
         }
     }
 
+    /** Bounded, library-scoped audit history; snapshots describe the state before each mutation. */
+    fun timeline(storeId: String): Flow<List<MemoryHistoryRecord>> = historyDAO.timeline(storeId).map { events ->
+        events.map { event ->
+            MemoryHistoryRecord(event, decodeSnapshot(event.snapshot, storeId, event.memoryId, event.publicId))
+        }
+    }
+
     suspend fun listTrash(storeId: String): List<MemoryTrashRecord> = transactions.run {
         trashDAO.list(storeId).map { tombstone ->
             MemoryTrashRecord(tombstone, decodeSnapshot(

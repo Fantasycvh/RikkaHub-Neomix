@@ -155,6 +155,18 @@ fun ChatMessage(
     onEditReasoning: ((messageId: Uuid, reasoning: UIMessagePart.Reasoning, text: String) -> Unit)? = null,
 ) {
     val message = node.messages[node.safeSelectIndex]
+    val followUp = message.annotations.filterIsInstance<UIMessageAnnotation.ScheduledTrigger>().firstOrNull { it.proactive }
+    if (followUp != null) {
+        Surface(modifier = modifier.fillMaxWidth(), shape = appSkinRoundedShape(12f),
+            color = MaterialTheme.colorScheme.tertiaryContainer) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("主动跟进", style = MaterialTheme.typography.labelLarge)
+                Text(followUp.followUpTitle.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                Text("来源：你安排的待跟进记忆", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        return
+    }
     val notice = message.annotations.filterIsInstance<UIMessageAnnotation.SubagentNotice>().firstOrNull()
     val externalNotice = message.annotations.filterIsInstance<UIMessageAnnotation.ExternalNotice>().firstOrNull()
     if (notice != null || externalNotice != null) {

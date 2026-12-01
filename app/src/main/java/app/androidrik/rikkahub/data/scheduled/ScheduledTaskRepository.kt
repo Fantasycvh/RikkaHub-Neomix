@@ -30,6 +30,11 @@ class ScheduledTaskRepository(
 
     suspend fun countEnabled(): Int = dao.countEnabled()
 
+    suspend fun successfulFollowUpsToday(assistantId: String, since: Long): Int =
+        dao.countSuccessfulFollowUps("memory-follow-up:$assistantId:", since)
+
+    suspend fun deferFollowUp(taskId: String, runId: String, next: Long) = dao.deferFollowUp(taskId, runId, next)
+
     suspend fun dueTasks(now: Long = clock()): List<ScheduledTaskEntity> = dao.due(now)
 
     suspend fun create(
@@ -54,9 +59,15 @@ class ScheduledTaskRepository(
         /** 任务级模型绑定（批次 2）：headless 执行覆盖助手 chatModelId；null = 跟随助手 */
         modelId: String? = null,
     ): ScheduledTaskEntity {
+        val followUp = payload.memoryFollowUp
+        require(followUp == null || (scheduleType == ScheduleType.ONCE && targetMode == TargetMode.EXISTING && mediaAction == null)) {
+            "Memory follow-ups must be one-shot conversation tasks"
+        }
         val now = clock()
         val entity = ScheduledTaskEntity(
-            id = Uuid.random().toString(),
+            // Rescheduling the same memory replaces its pending question instead of duplicating it.
+            id = followUp?.taskId()
+                ?: Uuid.random().toString(),
             conversationId = conversationId,
             targetMode = targetMode.name,
             assistantId = assistantId,
@@ -85,7 +96,17 @@ class ScheduledTaskRepository(
         return entity
     }
 
-    suspend fun setEnabled(id: String, enabled: Boolean) = dao.setEnabled(id, enabled)
+    suspend fun setEnabled(id: String, enabled: Boolean) {
+        if (enabled && dao.byId(id)?.memoryFollowUp() != null) dao.enableUnfiredFollowUp(id)
+        else dao.setEnabled(id, enabled)
+    }
+
+    suspend fun rejectInvalidPayload(task: ScheduledTaskEntity, source: String) {
+        if (dao.claimOnce(task.id, task.nextRunAt, clock()) != 1) return
+        val runId = startRun(task.id, source, task.conversationId.takeIf { it.isNotBlank() })
+        finishWithEvidence(runId, "FAILED", RunEvidence("no_candidate", "任务参数损坏，未执行；请重新安排。", "[]"))
+        recordStatus(task.id, "FAILED")
+    }
 
     suspend fun delete(id: String) {
         dao.deleteById(id)
@@ -115,7 +136,11 @@ class ScheduledTaskRepository(
         /** 任务级模型绑定（批次 2）；null = 跟随助手 */
         modelId: String? = null,
     ): Boolean = dao.editTask(id) { existing ->
-        val newPayload = payload.encode()
+        val followUp = SchedulePayload.decode(existing.schedulePayload).memoryFollowUp
+        require(followUp == null || (scheduleType == ScheduleType.ONCE && mediaAction == null)) {
+            "Memory follow-ups must remain one-shot conversation tasks"
+        }
+        val newPayload = payload.copy(memoryFollowUp = followUp?.copy(expiresAt = payload.runAt + 48 * 60 * 60_000L)).encode()
         val scheduleChanged = existing.scheduleType != scheduleType.name || existing.schedulePayload != newPayload
         existing.copy(
             title = title.trim(),
@@ -144,6 +169,10 @@ class ScheduledTaskRepository(
     suspend fun linkMediaSession(runId: String, sessionId: String) = dao.linkMediaSession(runId, sessionId)
 
     suspend fun recordMediaStatus(taskId: String, runId: String, status: String) =
+        dao.recordMediaStatus(taskId, runId, status)
+
+    /** A previous attempt must not overwrite a newly scheduled grant's status. */
+    suspend fun recordFollowUpStatus(taskId: String, runId: String, status: String) =
         dao.recordMediaStatus(taskId, runId, status)
 
     suspend fun markAssistantGone(id: String) = dao.markAssistantGone(id)
@@ -224,7 +253,9 @@ class ScheduledTaskRepository(
      * 返回是否抢到；抢到即已推进（ONCE 已禁用），调用方只管执行。
      */
     suspend fun claim(task: ScheduledTaskEntity, now: Long = clock()): Boolean {
-        val claimed = if (scheduleTypeOf(task) == ScheduleType.ONCE) {
+        val claimed = if (task.memoryFollowUp() != null) {
+            dao.claimFollowUp(task.id, task.nextRunAt, task.createdAt, task.schedulePayload, task.conversationId, now)
+        } else if (scheduleTypeOf(task) == ScheduleType.ONCE) {
             dao.claimOnce(task.id, task.nextRunAt, now)
         } else {
             val advanced = ScheduleMath.advance(

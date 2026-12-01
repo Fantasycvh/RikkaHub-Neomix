@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,6 +129,7 @@ fun AssistantMemoryPage(id: String) {
     val toaster = LocalToaster.current
     val storeId = assistant.memoryId()
     var showRecovery by remember(storeId, assistant.memoryMode) { mutableStateOf(false) }
+    var browseMemory by rememberSaveable(storeId) { mutableStateOf(true) }
     fun launchMemoryAction(action: suspend () -> Unit) {
         scope.launch {
             try {
@@ -175,6 +177,13 @@ fun AssistantMemoryPage(id: String) {
             key(storeId) {
                 AssistantFileMemoryContent(assistant, storeId, vm, showRecovery) { showRecovery = false }
             }
+        } else {
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(browseMemory, { browseMemory = true }, label = { Text("浏览记忆") })
+            FilterChip(!browseMemory, { browseMemory = false }, label = { Text("管理与设置") })
+        }
+        if (browseMemory) {
+            key(storeId) { MemoryGarden(assistant, memories, vm) }
         } else {
         AssistantMemoryContent(
             innerPadding = PaddingValues(),
@@ -270,6 +279,7 @@ fun AssistantMemoryPage(id: String) {
                 }
             },
         )
+        }
         }
       }
     }
@@ -1198,7 +1208,7 @@ internal fun memoryKindLabel(kind: MemoryKind): String = stringResource(when (ki
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MemoryDueDateEditor(dueAt: Long, onChange: (Long) -> Unit) {
+internal fun MemoryDueDateEditor(dueAt: Long, onChange: (Long) -> Unit) {
     var showPicker by remember { mutableStateOf(false) }
     val date = dueAt.takeIf { it > 0L }?.let {
         Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()

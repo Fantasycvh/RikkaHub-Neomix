@@ -181,6 +181,7 @@ import app.androidrik.rikkahub.service.QueuedMessage
 import app.androidrik.rikkahub.service.MessageQueueState
 import app.androidrik.rikkahub.data.model.localFileUrls
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.pendingToolCalls
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.AssistantAffectScope
 import app.androidrik.rikkahub.data.model.MessageNode
@@ -964,6 +965,35 @@ class ChatService(
         }
     }
 
+    /** Proactive turns never resume a stopped queue or compete with a user's draft. */
+    suspend fun memoryFollowUpBlocked(conversationId: Uuid): Boolean {
+        if (chatDraftStore?.get(conversationId)?.isEmpty == false) return true
+        val session = getOrCreateSession(conversationId)
+        return synchronized(session) { memoryFollowUpBlockedNow(session) }
+    }
+
+    private fun memoryFollowUpBlockedNow(session: ConversationSession): Boolean =
+        session.getJob() != null || session.submittingMessage != null ||
+            session.messageQueue.state.value.let { it.paused || it.messages.isNotEmpty() } ||
+            session.state.value.pendingToolCalls.isNotEmpty() ||
+            chatDraftStore?.getImmediate(session.id)?.isEmpty == false
+
+    fun trySendMemoryFollowUp(
+        conversationId: Uuid,
+        prompt: String,
+        annotation: UIMessageAnnotation.ScheduledTrigger,
+        turnOwner: String,
+    ): Boolean {
+        val session = getOrCreateSession(conversationId)
+        return synchronized(session) {
+            if (memoryFollowUpBlockedNow(session)) false else {
+                sendMessage(conversationId, listOf(UIMessagePart.Text(prompt)),
+                    annotations = listOf(annotation), turnOwner = turnOwner, allowPhoneUse = false)
+                true
+            }
+        }
+    }
+
     /** 语音模式：立即入队，返回的 Deferred 在本轮生成完成后 resolve 为新增的 assistant 文本。 */
     fun enqueueVoiceMessage(conversationId: Uuid, text: String): Deferred<String?> {
         val session = getOrCreateSession(conversationId)
@@ -1122,13 +1152,15 @@ class ChatService(
                 // 冷启动（尤其后台进程刚被拉起）时 settingsFlow 仍是 dummy：用 awaitSettings 等真实配置
                 val assistant = settings.getAssistantById(currentConversation.assistantId)
                     ?: settings.getCurrentAssistant()
-                val processedContent = preprocessUserInputParts(content, assistant)
+                val proactive = queued.annotations.filterIsInstance<UIMessageAnnotation.ScheduledTrigger>()
+                    .any { it.proactive }
+                val processedContent = if (proactive) content else preprocessUserInputParts(content, assistant)
 
                 // 添加消息：挂到**激活叶子**之下（树形分支 P1——不是列表尾，而是路径尾），
                 // 并把激活叶子推进到新节点（路径延伸）
                 val pathTailId = currentConversation.pathNodes().lastOrNull()?.id
                 val userNode = UIMessage(
-                    role = MessageRole.USER,
+                    role = if (proactive) MessageRole.SYSTEM else MessageRole.USER,
                     isSynthetic = queued.annotations.any { it is UIMessageAnnotation.ScheduledTrigger },
                     parts = processedContent,
                     // #1906：引用随队列项一起落地成注解（展开成请求文本在 QuoteTransformer）

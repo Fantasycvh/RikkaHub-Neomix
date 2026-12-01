@@ -12,6 +12,7 @@ import app.androidrik.rikkahub.ui.components.ui.AppButton as Button
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
+import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
 import app.androidrik.rikkahub.data.media.mediaModelCatalog
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import androidx.compose.material3.Icon
@@ -80,6 +81,7 @@ fun ScheduledTaskDetailPage(
         containerColor = CustomColors.topBarColors.containerColor,
     ) { innerPadding ->
         val current = task ?: return@GlassTopBarScaffold
+        val followUp = current.memoryFollowUp()
         val form = rememberScheduledTaskFormState(current)
         val mediaCatalog = LocalSettings.current.mediaModelCatalog()
         val uploadFingerprint by vm.uploadFingerprint.collectAsStateWithLifecycle()
@@ -113,7 +115,7 @@ fun ScheduledTaskDetailPage(
                     Text(stringResource(R.string.scheduled_task_view_last_conversation))
                 }
             }
-            if (current.createdBy == ScheduledTaskEntity.CREATED_BY_USER) {
+            if (followUp == null && current.createdBy == ScheduledTaskEntity.CREATED_BY_USER) {
                 ScheduledMediaFields(
                     form,
                     mediaCatalog,
@@ -128,12 +130,17 @@ fun ScheduledTaskDetailPage(
                 .firstOrNull { it.id == targetAssistantId }
                 ?.enabledSkills
                 .orEmpty()
-            ScheduledTaskFormFields(
+            if (followUp == null) ScheduledTaskFormFields(
                 form,
                 withGoalAvailable = !form.mediaTemplate && withGoalAvailable,
                 keepLastVisible = !form.mediaTemplate && keepLastVisible,
                 enabledSkills = targetEnabledSkills,
             )
+            else {
+                Text(current.title, style = MaterialTheme.typography.titleMedium)
+                Text("这是一次记忆跟进。请在助手的记忆卡片中调整时间和接收会话。", modifier = Modifier.padding(vertical = 12.dp))
+                TextButton(onClick = { navController.navigate(Screen.Chat(current.conversationId)) }) { Text("打开接收会话") }
+            }
             // 运行历史入口（P3）：列表摊到二级页（ScheduledTaskRunsPage），这里只留一行摘要——
             // 几十条历史塞在编辑表单中间既挤又喧宾夺主
             FormItem(
@@ -166,10 +173,11 @@ fun ScheduledTaskDetailPage(
             FormItem(
                 label = { Text(stringResource(R.string.scheduled_task_enabled)) },
                 tail = {
-                    Switch(checked = current.enabled, onCheckedChange = { vm.setEnabled(it) })
+                    Switch(checked = current.enabled, onCheckedChange = { vm.setEnabled(it) },
+                        enabled = followUp == null || current.lastRunAt == null)
                 },
             )
-            Button(
+            if (followUp == null) Button(
                 onClick = { vm.save(form, mediaAction) },
                 modifier = Modifier
                     .padding(16.dp)

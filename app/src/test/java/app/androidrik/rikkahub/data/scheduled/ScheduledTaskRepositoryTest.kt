@@ -51,6 +51,18 @@ class ScheduledTaskRepositoryTest {
 
         override suspend fun countEnabled(): Int = rows.values.count { it.enabled }
 
+        override suspend fun countSuccessfulFollowUps(prefix: String, since: Long): Int =
+            runs.values.count { it.taskId.startsWith(prefix) && it.startedAt >= since && (it.status == null || it.status == "OK") }
+
+        override suspend fun deferFollowUp(id: String, runId: String, next: Long): Int {
+            val task = rows[id] ?: return 0
+            val run = runs[runId] ?: return 0
+            if (task.enabled || run.taskId != id || (task.lastRunAt ?: Long.MAX_VALUE) > run.startedAt) return 0
+            rows[id] = task.copy(enabled = true, nextRunAt = next)
+            bump()
+            return 1
+        }
+
         override suspend fun upsert(entity: ScheduledTaskEntity) {
             rows[entity.id] = entity
             bump()
@@ -64,6 +76,10 @@ class ScheduledTaskRepositoryTest {
         override suspend fun setEnabled(id: String, enabled: Boolean) {
             rows[id] = rows[id]!!.copy(enabled = enabled)
             bump()
+        }
+
+        override suspend fun enableUnfiredFollowUp(id: String) {
+            rows[id]?.takeIf { it.lastRunAt == null }?.let { rows[id] = it.copy(enabled = true); bump() }
         }
 
         override suspend fun markTargetGone(id: String) {
@@ -95,6 +111,12 @@ class ScheduledTaskRepositoryTest {
             rows[id] = current.copy(enabled = false, lastRunAt = claimedAt)
             bump()
             return 1
+        }
+
+        override suspend fun claimFollowUp(id: String, seen: Long, createdAt: Long, payload: String, conversationId: String, claimedAt: Long): Int {
+            val row = rows[id] ?: return 0
+            if (row.createdAt != createdAt || row.schedulePayload != payload || row.conversationId != conversationId) return 0
+            return claimOnce(id, seen, claimedAt)
         }
 
         override suspend fun recordStatus(id: String, status: String) {
@@ -177,6 +199,53 @@ class ScheduledTaskRepositoryTest {
         ScheduledTaskRepository(dao, clock = { now })
 
     private var seedCounter = 0
+
+    @Test fun `old follow up snapshot cannot consume a replacement with a different recipient at the same time`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        val repo = repository(dao, 1000L)
+        val payload = SchedulePayload(runAt = 10_000L, memoryFollowUp = MemoryFollowUp("a", "s", "m", 100_000L))
+        val old = repo.create("old-recipient", "t", "p", ScheduleType.ONCE, payload)
+        val latest = repo.create("new-recipient", "t", "p", ScheduleType.ONCE, payload)
+        assertFalse(repo.claim(old, 10_000L))
+        assertTrue(repo.byId(latest.id)!!.enabled)
+        assertTrue(repo.claim(latest, 10_000L))
+    }
+
+    @Test fun `rescheduling a memory replaces its pending follow up and preserves library binding on edit`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        val repo = repository(dao, 1000L)
+        val binding = MemoryFollowUp("assistant", "library", "memory", 200_000_000L)
+        suspend fun create(at: Long) = repo.create("conversation", "Follow up", "placeholder", ScheduleType.ONCE,
+            SchedulePayload(runAt = at, memoryFollowUp = binding), idleOnly = true)
+        val first = create(10_000L)
+        val replacement = create(20_000L)
+        assertEquals(first.id, replacement.id)
+        assertEquals(1, repo.allTasks().size)
+        assertTrue(repo.update(first.id, "new title", "changed placeholder", ScheduleType.ONCE,
+            SchedulePayload(runAt = 30_000L), MissPolicy.RUN_LATE, true))
+        val edited = repo.byId(first.id)!!
+        assertEquals("library", edited.memoryFollowUp()!!.storeId)
+        assertEquals("memory", edited.memoryFollowUp()!!.memoryId)
+        assertEquals(30_000L, edited.nextRunAt)
+        assertTrue(runCatching { repo.update(first.id, "t", "p", ScheduleType.DAILY,
+            SchedulePayload(), MissPolicy.RUN_LATE, true) }.isFailure)
+    }
+
+    @Test fun `deferred check in cannot overwrite a newer user reschedule`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        val repo = repository(dao, 1000L)
+        val first = repo.create("conversation", "t", "p", ScheduleType.ONCE,
+            SchedulePayload(runAt = 2000L, memoryFollowUp = MemoryFollowUp("a", "s", "m", 100_000L)))
+        assertEquals(1, dao.claimOnce(first.id, first.nextRunAt, 2000L))
+        val runId = repo.startRun(first.id, "test", conversationId = first.conversationId, startedAt = 2001L)
+        assertEquals(1, repo.deferFollowUp(first.id, runId, 3000L))
+        assertEquals(3000L, repo.byId(first.id)!!.nextRunAt)
+        assertEquals(1, dao.claimOnce(first.id, 3000L, 3001L))
+        assertEquals(0, repo.deferFollowUp(first.id, runId, 9999L))
+        assertFalse(repo.byId(first.id)!!.enabled)
+        repo.setEnabled(first.id, true)
+        assertFalse("An already triggered one-shot grant cannot be re-enabled", repo.byId(first.id)!!.enabled)
+    }
 
     private suspend fun seed(
         dao: FakeScheduledTaskDAO,

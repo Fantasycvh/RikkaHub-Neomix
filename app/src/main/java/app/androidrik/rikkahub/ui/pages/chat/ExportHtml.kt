@@ -4,6 +4,7 @@ import android.content.Context
 import java.time.LocalDateTime
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.rikkahub.data.export.readableExportParts
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.semanticRole
 import app.androidrik.ai.util.encodeBase64
@@ -143,7 +144,7 @@ internal suspend fun exportToHtml(
             sb.append("<span class=\"message-time\">").append(timestamp.escapeHtml()).append("</span>")
         }
         sb.append("</div>\n")
-        message.parts.forEach { part ->
+        message.readableExportParts().forEach { part ->
             when (part) {
                 is UIMessagePart.Text -> {
                     sb.append(renderMarkdownWithTikz(context, part.text))

@@ -41,6 +41,8 @@ data class SchedulePayload(
      * 校验（表单报错 + 仓库拒绝），此处的非法值由 [ScheduleMath] 的 CRON 分支按坏数据兜底。
      */
     val cronExpression: String? = null,
+    /** A one-shot, user-authorized memory check-in. Kept in the existing versioned payload. */
+    val memoryFollowUp: MemoryFollowUp? = null,
 ) {
     /** DAILY 的全部时刻（当天分钟数，去重升序；含越界防御） */
     val dailyMinutes: List<Int>
@@ -56,6 +58,7 @@ data class SchedulePayload(
             runCatching { JsonInstant.decodeFromString<SchedulePayload>(json) }.getOrElse {
                 // A damaged random schedule must not silently turn into a fixed 08:00 schedule.
                 require(!json.contains("\"randomWindow\"")) { "Invalid random schedule payload" }
+                require(!json.contains("\"memoryFollowUp\"")) { "Invalid memory follow-up payload" }
                 SchedulePayload()
             }
     }

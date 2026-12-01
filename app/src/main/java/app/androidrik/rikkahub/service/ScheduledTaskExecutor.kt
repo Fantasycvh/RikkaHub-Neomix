@@ -9,6 +9,7 @@ import app.androidrik.rikkahub.data.db.entity.targetModeOrDefault
 import app.androidrik.rikkahub.data.scheduled.MissDecision
 import app.androidrik.rikkahub.data.scheduled.ScheduleMath
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
+import app.androidrik.rikkahub.data.scheduled.memoryFollowUp
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -48,10 +49,23 @@ class ScheduledTaskExecutor(
         val now = System.currentTimeMillis()
         for (task in due) {
             if (isStopped()) break
+            val followUp = try { task.memoryFollowUp() } catch (cancelled: CancellationException) { throw cancelled }
+                catch (invalid: Exception) {
+                    Log.w(TAG, "$source: invalid schedule payload for ${task.id}", invalid)
+                    taskRepository.rejectInvalidPayload(task, source)
+                    continue
+                }
+            if (followUp != null && now < followUp.expiresAt) {
+                val dayStart = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
+                    .toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                if (!followUp.allowsTime(now) || taskRepository.successfulFollowUpsToday(followUp.assistantId, dayStart) >= 3) continue
+                val target = runCatching { Uuid.parse(task.conversationId) }.getOrNull()
+                if (target != null && chatService.ensureConversationLoaded(target) && chatService.memoryFollowUpBlocked(target)) continue
+            }
             // idle 门控（purrcat A4.1）：目标会话在生成中就本轮让路——**认领之前**，
             // 不动任何状态，下个触发点再试；超窗后的回退由 decideMiss 决定（§5.1）。
             // 「每轮新建」没有存量会话可忙（新建的那条是本轮独占的），恒不触发门控。
-            if (task.idleOnly &&
+            if (task.idleOnly && !(followUp != null && now >= followUp.expiresAt) &&
                 targetModeOrDefault(task.targetMode) != TargetMode.NEW_EACH_RUN &&
                 isConversationBusy(task.conversationId)
             ) {
