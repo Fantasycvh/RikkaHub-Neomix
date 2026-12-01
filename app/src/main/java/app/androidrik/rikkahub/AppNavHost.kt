@@ -117,6 +117,10 @@ internal fun appEntryProvider(): (NavKey) -> NavEntry<NavKey> = entryProvider {
     )
                     }
 
+                    entry<Screen.GroupChats> {
+                        app.androidrik.rikkahub.ui.pages.chat.GroupChatsPage()
+                    }
+
                     entry<Screen.History> {
     HistoryPage()
                     }

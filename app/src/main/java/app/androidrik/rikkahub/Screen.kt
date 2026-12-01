@@ -28,6 +28,9 @@ sealed interface Screen : NavKey {
     data object History : Screen
 
     @Serializable
+    data object GroupChats : Screen
+
+    @Serializable
     data object Favorite : Screen
 
     @Serializable

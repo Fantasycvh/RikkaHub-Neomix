@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.pages.chat
 
 // 批次 7 拆出：TopBar + ContextUsageReadout 自 ChatPage.kt 拆出（同包，private→internal）
 
+import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -134,6 +135,8 @@ internal fun TopBar(
     onExport: () -> Unit,
     onUpdateTitle: (String) -> Unit,
     onCreateGroup: () -> Unit = {},
+    onOpenGroups: () -> Unit = {},
+    onGroupDetails: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -188,6 +191,8 @@ internal fun TopBar(
                         Icon(if (previewMode) HugeIcons.Cancel01 else HugeIcons.LeftToRightListBullet, null)
                     }
                 )
+                DropdownMenuItem(text = { Text("群聊列表") }, onClick = { showMoreMenu = false; onOpenGroups() })
+                if (conversation.groupChat != null) DropdownMenuItem(text = { Text("群聊详情") }, onClick = { showMoreMenu = false; onGroupDetails() })
                 DropdownMenuItem(text = { Text("新建多助手群聊") }, onClick = {
                     showMoreMenu = false
                     onCreateGroup()

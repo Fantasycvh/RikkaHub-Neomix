@@ -1105,9 +1105,10 @@ private fun ChatPageContent(
     if (showGroupSheet) GroupChatSheet(
         assistants = setting.assistants,
         initial = if (editingGroup) conversation.groupChat else null,
+        initialTitle = if (editingGroup) conversation.title else "",
         onDismiss = { showGroupSheet = false },
         onSave = { title, config ->
-            if (editingGroup) vm.updateGroup(config) else {
+            if (editingGroup) vm.updateGroup(config, title) else {
                 val id = vm.createGroup(title, config)
                 navController.navigate(Screen.Chat(id = id.toString()))
             }
@@ -1161,7 +1162,9 @@ private fun ChatPageContent(
                     onUpdateTitle = {
                         vm.updateTitle(it)
                     },
-                    onCreateGroup = { editingGroup = false; showGroupSheet = true }
+                    onCreateGroup = { editingGroup = false; showGroupSheet = true },
+                    onOpenGroups = { navController.navigate(Screen.GroupChats) },
+                    onGroupDetails = { editingGroup = true; showGroupSheet = true }
                 )
             },
             bottomBar = {

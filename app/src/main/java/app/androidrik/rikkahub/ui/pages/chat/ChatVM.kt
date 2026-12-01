@@ -109,7 +109,7 @@ class ChatVM(
     var chatListInitialized by mutableStateOf(false) // 聊天列表是否已经滚动到底部
 
     suspend fun createGroup(title: String, config: GroupChatConfig): Uuid = chatService.createGroupConversation(title, config.members.map { it.assistantId })
-    suspend fun updateGroup(config: GroupChatConfig) = chatService.updateGroupChat(_conversationId, config)
+    suspend fun updateGroup(config: GroupChatConfig, title: String? = null) = chatService.updateGroupChat(_conversationId, config, title)
     fun requestGroupReply(id: Uuid) = chatService.requestGroupReply(_conversationId, id)
 
     // 聊天输入状态 - 保存在 ViewModel 中避免 TransactionTooLargeException

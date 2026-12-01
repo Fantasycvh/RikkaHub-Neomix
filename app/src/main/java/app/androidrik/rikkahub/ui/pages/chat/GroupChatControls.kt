@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.data.model.*
 import kotlin.uuid.Uuid
@@ -46,8 +47,9 @@ internal fun GroupChatControls(
 internal fun GroupChatSheet(
     assistants: List<Assistant>, initial: GroupChatConfig?,
     onDismiss: () -> Unit, onSave: suspend (String, GroupChatConfig) -> Unit,
+    initialTitle: String = "",
 ) {
-    val title = rememberTextFieldState()
+    val title = rememberTextFieldState(initialTitle)
     var selected by remember { mutableStateOf(initial?.members?.map { it.assistantId }.orEmpty().filter { id -> assistants.any { it.id == id } }) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -57,7 +59,7 @@ internal fun GroupChatSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (initial == null) "新建多助手群聊" else "群聊成员与顺序", style = MaterialTheme.typography.titleLarge)
             Text("选择 2–8 位助手，共享新的群聊记录。各自沿用模型与设定；首版关闭私聊记忆、工具和自动压缩。", style = MaterialTheme.typography.bodySmall)
-            if (initial == null) OutlinedTextField(state = title, label = { Text("群聊名称（可选）") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(state = title, label = { Text(if (initial == null) "群聊名称（可选）" else "群聊名称") }, modifier = Modifier.fillMaxWidth().testTag("group_title"))
             selected.forEachIndexed { index, id ->
                 val member = assistants.find { it.id == id }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

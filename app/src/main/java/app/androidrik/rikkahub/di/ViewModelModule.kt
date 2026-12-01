@@ -5,6 +5,7 @@ import app.androidrik.rikkahub.ui.pages.assistant.detail.AssistantDetailVM
 import app.androidrik.rikkahub.ui.pages.assistant.detail.AssistantKnowledgeBaseVM
 import app.androidrik.rikkahub.ui.pages.backup.BackupVM
 import app.androidrik.rikkahub.ui.pages.chat.ChatDrawerVM
+import app.androidrik.rikkahub.ui.pages.chat.GroupChatsVM
 import app.androidrik.rikkahub.ui.pages.chat.ChatVM
 import app.androidrik.rikkahub.ui.pages.debug.DebugVM
 import app.androidrik.rikkahub.ui.pages.debug.PerfVM
@@ -55,6 +56,7 @@ val viewModelModule = module {
         )
     }
     viewModelOf(::ChatDrawerVM)
+    viewModelOf(::GroupChatsVM)
     viewModelOf(::SettingVM)
     viewModelOf(::SettingFilesVM)
     viewModelOf(::StorageVM)

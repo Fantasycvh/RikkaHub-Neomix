@@ -286,7 +286,7 @@ fun ChatDrawerContent(
     ) {
         if (!locateRequested) return@LaunchedEffect
         val target = currentSummary
-        if (target == null || target.id != current.id || target.assistantId != settings.assistantId ||
+        if (target == null || target.upstreamConfig?.groupChat != null || target.id != current.id || target.assistantId != settings.assistantId ||
             selectionMode || editOrderMode || showFilesPanel
         ) {
             locateRequested = false
@@ -432,6 +432,7 @@ fun ChatDrawerContent(
             }
 
             DrawerActions(navController = navController)
+            TextButton(onClick = { navController.navigate(Screen.GroupChats) }, modifier = Modifier.fillMaxWidth()) { Text("群聊") }
 
             // 助手绑定工作区时提供「会话 / 文件」面板切换
             if (boundWorkspaceId != null) {
@@ -511,6 +512,7 @@ fun ChatDrawerContent(
             if (!headerInList) drawerHeader()
 
             if (conversationPanelVisible && !selectionMode && !editOrderMode &&
+                currentSummary?.upstreamConfig?.groupChat == null &&
                 currentSummary?.id == current.id && currentSummary?.assistantId == settings.assistantId
             ) {
                 TextButton(
