@@ -299,6 +299,7 @@ class CompanionNextStepsVerificationTest {
             val imported = parsed.remapForImport(targetAssistantId = b.id)
             repo.insertConversation(imported)
             val reloaded = requireNotNull(repo.getConversationById(imported.id))
+            assertEquals("group", koin.get<AppDatabase>().conversationDao().getConversationById(imported.id.toString())!!.conversationKind)
             assertNotEquals(original.id, reloaded.id)
             assertEquals(groupConfig, reloaded.groupChat)
             assertEquals(listOf(b.id, a.id, c.id), reloaded.groupChat!!.members.map { it.assistantId })
@@ -351,6 +352,7 @@ class CompanionNextStepsVerificationTest {
                             reopenedDb.compressionCheckpointDao(), reopenedDb.messageFileRefDao(),
                         )
                         val restored = requireNotNull(reopenedRepo.getConversationById(original.id))
+                        assertEquals("group", reopenedDb.conversationDao().getConversationById(original.id.toString())!!.conversationKind)
                         assertEquals(groupConfig, restored.groupChat)
                         assertEquals(2, restored.messageNodes[1].messages.size)
                         assertEquals(1, restored.messageNodes[1].selectIndex)
@@ -386,6 +388,7 @@ class CompanionNextStepsVerificationTest {
                         runLanRound(lanAddr, left, right)
 
                         val syncedConv = requireNotNull(right.repository.getConversationById(original.id))
+                        assertEquals("group", right.database.conversationDao().getConversationById(original.id.toString())!!.conversationKind)
                         assertEquals(groupConfig, syncedConv.groupChat)
                         assertEquals(listOf(b.id, a.id, c.id), syncedConv.groupChat!!.members.map { it.assistantId })
                         assertEquals(listOf("验收乙", "验收甲", "验收丙"), syncedConv.groupChat!!.members.map { it.name })
