@@ -63,6 +63,8 @@ import kotlinx.coroutines.withContext
 import app.androidrik.rikkahub.GateTheme
 import app.androidrik.rikkahub.data.DataOperation
 import app.androidrik.rikkahub.data.DataOperationLock
+import app.androidrik.rikkahub.data.i18n.LanguagePackRuntime
+import app.androidrik.rikkahub.data.i18n.LanguagePackStore
 import app.androidrik.rikkahub.data.datastore.RecoverySettings
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
@@ -175,6 +177,29 @@ class SafeModeActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(stringResource(R.string.safe_mode_switch_assistant))
+                        }
+
+                        var languagePackResetDone by remember { mutableStateOf(false) }
+                        val hasExternalLanguagePack = remember(languagePackResetDone) {
+                            !languagePackResetDone &&
+                                LanguagePackStore.readActivePackId(this@SafeModeActivity) != null
+                        }
+                        if (hasExternalLanguagePack || languagePackResetDone) {
+                            OutlinedButton(
+                                onClick = {
+                                    LanguagePackRuntime.resetForSafeMode(this@SafeModeActivity)
+                                    languagePackResetDone = true
+                                },
+                                enabled = controlsEnabled && !languagePackResetDone,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (languagePackResetDone) R.string.safe_mode_reset_language_pack_done
+                                        else R.string.safe_mode_reset_language_pack,
+                                    )
+                                )
+                            }
                         }
 
                         if (repairFailed) {

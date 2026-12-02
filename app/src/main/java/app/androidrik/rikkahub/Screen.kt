@@ -138,6 +138,9 @@ sealed interface Screen : NavKey {
     data object SettingPreferencesNetwork : Screen
 
     @Serializable
+    data object SettingPreferencesLanguage : Screen
+
+    @Serializable
     data object SettingProvider : Screen
 
     @Serializable

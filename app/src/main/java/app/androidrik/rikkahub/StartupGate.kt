@@ -112,17 +112,13 @@ internal fun DowngradeDialogs(startupApp: RikkaHubApp) {
     if (quarantined != null) {
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("数据库已重建") },
+            title = { Text(stringResource(R.string.startup_downgrade_quarantined_title)) },
             text = {
-                Text(
-                    "检测到数据库来自更新版本的应用（schema v${quarantined.schemaVersion}），" +
-                        "本版本无法打开。已重建空白数据库，原数据已备份在本地；升级回对应版本后，" +
-                        "可在「设置 → 备份 → 降级数据恢复」中找回。",
-                )
+                Text(stringResource(R.string.startup_downgrade_quarantined_message, quarantined.schemaVersion))
             },
             confirmButton = {
                 TextButton(onClick = { startupApp.acknowledgeDowngradeNotice() }) {
-                    Text("知道了")
+                    Text(stringResource(R.string.startup_downgrade_acknowledge))
                 }
             },
         )
@@ -134,29 +130,28 @@ internal fun DowngradeDialogs(startupApp: RikkaHubApp) {
         .format(Date(entry.marker.quarantinedAt))
     // 失败信息内联展示（本层在 Toaster provider 之外；弹窗失败不关，内联比 toast 直观）
     var restoreError by remember { mutableStateOf<String?>(null) }
+    val unknownError = stringResource(R.string.startup_downgrade_unknown_error)
+    val baseMessage = stringResource(R.string.startup_downgrade_recoverable_message, backupDate, entry.marker.schemaVersion)
+    val errorSuffix = restoreError?.let { stringResource(R.string.startup_downgrade_restore_error_suffix, it) } ?: ""
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("发现降级前的数据备份") },
+        title = { Text(stringResource(R.string.startup_downgrade_recoverable_title)) },
         text = {
-            Text(
-                "检测到 $backupDate 备份的数据（schema v${entry.marker.schemaVersion}）。\n\n" +
-                    "恢复将覆盖当前全部数据，重启后生效。" +
-                    (restoreError?.let { "\n\n失败：$it" } ?: ""),
-            )
+            Text(baseMessage + errorSuffix)
         },
         confirmButton = {
             TextButton(onClick = {
                 scope.launch {
                     startupApp.restoreDowngradeEntry(entry).onFailure { e ->
-                        restoreError = e.message ?: "未知错误"
+                        restoreError = e.message ?: unknownError
                     }
                 }
-            }) { Text("恢复并重启") }
+            }) { Text(stringResource(R.string.startup_downgrade_restore_and_restart)) }
         },
         dismissButton = {
             TextButton(onClick = {
                 scope.launch { startupApp.dismissDowngradeEntry(entry) }
-            }) { Text("不再提示") }
+            }) { Text(stringResource(R.string.startup_downgrade_dont_ask_again)) }
         },
     )
 }

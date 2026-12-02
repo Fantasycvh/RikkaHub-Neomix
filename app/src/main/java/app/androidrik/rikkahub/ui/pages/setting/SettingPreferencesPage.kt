@@ -36,6 +36,9 @@ import app.androidrik.rikkahub.utils.plus
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import app.androidrik.rikkahub.ui.context.LocalSettings
+import app.androidrik.rikkahub.data.i18n.LanguagePackRuntime
+import com.composables.icons.lucide.Languages
+import com.composables.icons.lucide.Lucide
 
 @Composable
 fun SettingPreferencesPage() {
@@ -43,8 +46,11 @@ fun SettingPreferencesPage() {
     val navController = LocalNavController.current
     val settings = LocalSettings.current
     val skins by AppSkinRegistry.shared.skins.collectAsState()
+    val langSnapshot by LanguagePackRuntime.activeSnapshot.collectAsState()
     val skinName = skins.firstOrNull { it.id == settings.displaySetting.appSkinId }?.localizedName()
         ?: stringResource(R.string.app_skin_builtin_default)
+    val languageChipLabel = langSnapshot.pack?.nativeName
+        ?: stringResource(R.string.language_pack_builtin_label)
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
         topBar = {
@@ -139,6 +145,18 @@ fun SettingPreferencesPage() {
                         leadingContent = { AppSkinListItemIcon(HugeIcons.SmartPhone01, null) },
                         headlineContent = { Text(stringResource(R.string.setting_page_preferences_app_identity)) },
                         supportingContent = { Text(stringResource(R.string.setting_page_preferences_app_identity_desc)) },
+                    )
+                    item(
+                        onClick = { navController.navigate(Screen.SettingPreferencesLanguage) },
+                        leadingContent = { AppSkinListItemIcon(Lucide.Languages, null) },
+                        headlineContent = { Text(stringResource(R.string.setting_page_preferences_language)) },
+                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_language_desc)) },
+                        trailingValue = {
+                            CardGroupValueChip(
+                                languageChipLabel,
+                                emphasized = langSnapshot.pack != null,
+                            )
+                        },
                     )
                     item(
                         onClick = { navController.navigate(Screen.SettingPreferencesNetwork) },
