@@ -1,0 +1,16 @@
+{
+  "code_block": {
+    "clipboard_not_available": "Буфер обмена недоступен",
+    "copy_code": "Копировать код",
+    "copied": "Скопировано",
+    "copy": "Копировать",
+    "preview_code": "Предпросмотр кода",
+    "preview": "Предпросмотр",
+    "window_not_available": "Окно браузера недоступно",
+    "download_code": "Скачать код",
+    "download": "Скачать"
+  },
+  "markdown": {
+    "code_preview_title": "Предпросмотр: {{language}}"
+  }
+}

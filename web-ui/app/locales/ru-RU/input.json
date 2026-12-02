@@ -1,0 +1,118 @@
+{
+  "mcp": {
+    "title": "MCP",
+    "description": "Выберите MCP-серверы, доступные этому ассистенту",
+    "update_failed": "Не удалось обновить настройки MCP",
+    "unnamed_server": "Безымянный MCP-сервер",
+    "tools_enabled": "Включено инструментов: {{enabled}}/{{total}}",
+    "empty": "Нет доступных MCP-серверов"
+  },
+  "injection": {
+    "title": "Расширения",
+    "description": "Включите быстрые сообщения, инъекции режимов и Lorebook для текущего ассистента",
+    "update_failed": "Не удалось обновить расширения",
+    "tab_quickmessages": "Быстрые сообщения",
+    "tab_mode": "Инъекции режимов",
+    "tab_lorebook": "Lorebook",
+    "unnamed_mode": "Безымянная инъекция режима",
+    "unnamed_lorebook": "Безымянный Lorebook",
+    "unnamed_quickmessage": "Безымянное быстрое сообщение",
+    "disabled": "Отключено",
+    "empty_mode": "Нет инъекций режимов",
+    "empty_lorebook": "Нет Lorebook",
+    "empty_quickmessages": "Нет быстрых сообщений"
+  },
+  "reasoning": {
+    "title": "Рассуждение",
+    "description": "Настройте глубину и бюджет рассуждений для текущего ассистента",
+    "faster": "Быстрее",
+    "smarter": "Умнее",
+    "update_failed": "Не удалось обновить бюджет рассуждений",
+    "custom_budget": "Свой бюджет рассуждений",
+    "custom_budget_placeholder": "Введите бюджет токенов",
+    "invalid_integer": "Введите корректное целое число",
+    "apply": "Применить",
+    "examples": "Примеры: 0 (выкл.), -1 (авто), 1024, 16000, 32000",
+    "presets": {
+      "off": {
+        "label": "Выкл.",
+        "description": "Отключить рассуждение и отвечать напрямую."
+      },
+      "auto": {
+        "label": "Авто",
+        "description": "Позволить модели автоматически выбирать уровень рассуждений."
+      },
+      "low": {
+        "label": "Лёгкое",
+        "description": "Использовать небольшой объём рассуждений."
+      },
+      "medium": {
+        "label": "Среднее",
+        "description": "Использовать больше рассуждений при ответе."
+      },
+      "high": {
+        "label": "Глубокое",
+        "description": "Использовать расширенные рассуждения при ответе."
+      },
+      "xhigh": {
+        "label": "Сверхглубокое",
+        "description": "Использовать максимальный уровень рассуждений."
+      },
+      "max": {
+        "label": "Макс.",
+        "description": "Использовать максимальный бюджет рассуждений (32k)."
+      }
+    }
+  },
+  "model_list": {
+    "ability_tool": "Инструменты",
+    "ability_reasoning": "Рассуждение",
+    "select_model": "Выбрать модель",
+    "switch_model_failed": "Не удалось переключить модель",
+    "update_favorites_failed": "Не удалось обновить избранное",
+    "title": "Выбрать модель",
+    "description": "Переключить модель чата для этого ассистента",
+    "search_placeholder": "Поиск моделей",
+    "empty": "Нет доступных моделей",
+    "favorites": "Избранное"
+  },
+  "search": {
+    "default_service_label": "Поиск",
+    "update_search_failed": "Не удалось обновить веб-поиск",
+    "switch_service_failed": "Не удалось переключить поисковый сервис",
+    "update_builtin_failed": "Не удалось обновить встроенный поиск",
+    "title": "Веб-поиск",
+    "description": "Настройка веб-поиска и поисковых сервисов",
+    "builtin_title": "Встроенный поиск модели",
+    "builtin_desc": "Использовать встроенный поиск самой модели",
+    "web_title": "Веб-поиск",
+    "status_enabled": "Включено",
+    "status_disabled": "Отключено",
+    "unknown": "Неизвестно",
+    "empty": "Нет доступных поисковых сервисов",
+    "builtin_notice": "Включён встроенный поиск модели — настройки поисковых сервисов приложения не применяются."
+  },
+  "chat": {
+    "attachment_image": "Изображение",
+    "attachment_video": "Видео",
+    "attachment_audio": "Аудио",
+    "attachment_file": "Вложение",
+    "quick_message_default_title": "Быстрое сообщение",
+    "upload_failed": "Ошибка загрузки",
+    "send_failed": "Ошибка отправки",
+    "drop_to_upload": "Перетащите файлы сюда для загрузки",
+    "editing_tip": "Редактирование сообщения — отправка создаст новую ветку",
+    "cancel_edit": "Отменить редактирование",
+    "delete_attachment_failed": "Не удалось удалить вложение",
+    "upload_image": "Загрузить изображение",
+    "upload_document": "Загрузить документ",
+    "export_conversation": "Экспортировать чат в Markdown",
+    "export_conversation_with_reasoning": "Экспортировать чат в Markdown (с рассуждениями)",
+    "unsupported_file_skipped": "Пропущено файлов с неподдерживаемым форматом: {{count}}",
+    "placeholder_ready": "Введите сообщение...",
+    "placeholder_not_ready": "Сначала выберите чат",
+    "send_hint_enter": "Enter — отправить, Shift + Enter — новая строка",
+    "send_hint_newline": "Shift + Enter — отправить, Enter — новая строка",
+    "long_text_as_file": "Длинный текст преобразован во вложение"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "conversations": {
+    "meta": {
+      "title": "RikkaHub Web",
+      "description": "Веб-клиент RikkaHub"
+    },
+    "preview": {
+      "empty_message": "Пустое сообщение",
+      "image": "[Изображение]",
+      "video": "[Видео]",
+      "audio": "[Аудио]",
+      "document": "[Документ]",
+      "document_with_name": "[Документ] {{name}}",
+      "thinking": "[Рассуждение]",
+      "tool_call": "[Вызов инструмента]",
+      "tool_with_name": "[Инструмент] {{name}}"
+    },
+    "errors": {
+      "load_detail_failed": "Не удалось загрузить данные чата"
+    },
+    "empty_state": {
+      "select_title": "Выберите чат",
+      "select_description": "Выберите чат на боковой панели для просмотра сообщений",
+      "loading_title": "Загрузка...",
+      "loading_description": "Загрузка данных чата",
+      "error_title": "Ошибка загрузки",
+      "no_message_title": "Сообщений пока нет",
+      "no_message_description": "В этом чате пока нет сообщений"
+    },
+    "welcome_prompt": "Чем я могу помочь?",
+    "user": {
+      "default_name": "Пользователь"
+    },
+    "header": {
+      "select_conversation": "Выберите чат"
+    }
+  }
+}

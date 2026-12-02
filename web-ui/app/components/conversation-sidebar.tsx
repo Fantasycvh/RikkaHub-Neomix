@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { resolveSupportedLanguage, type SupportedLanguage } from "~/i18n";
 import { InfiniteScrollArea } from "~/components/extended/infinite-scroll-area";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -132,17 +133,19 @@ const COLOR_THEME_OPTIONS: Array<{
   },
 ];
 
-const LANGUAGE_OPTIONS = [
+const LANGUAGE_OPTIONS: ReadonlyArray<{ value: SupportedLanguage; label: string }> = [
   { value: "zh-CN", label: "简体中文" },
+  { value: "zh-TW", label: "繁體中文" },
   { value: "en-US", label: "English" },
-] as const;
+  { value: "ru-RU", label: "Русский" },
+];
 
 type ConversationListItem =
   | { type: "pinned-header" }
   | { type: "date-header"; date: string; label: string }
   | { type: "item"; conversation: ConversationListDto };
 
-function getDateLabel(date: dayjs.Dayjs, t: TFunction): string {
+function getDateLabel(date: dayjs.Dayjs, t: TFunction, locale?: string): string {
   const today = dayjs().startOf("day");
   const yesterday = today.subtract(1, "day");
 
@@ -151,7 +154,7 @@ function getDateLabel(date: dayjs.Dayjs, t: TFunction): string {
 
   const native = date.toDate();
   const sameYear = date.year() === today.year();
-  const formatter = new Intl.DateTimeFormat(undefined, {
+  const formatter = new Intl.DateTimeFormat(locale || undefined, {
     month: "short",
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),
@@ -162,6 +165,7 @@ function getDateLabel(date: dayjs.Dayjs, t: TFunction): string {
 function groupConversations(
   conversations: ConversationListDto[],
   t: TFunction,
+  locale?: string,
 ): ConversationListItem[] {
   const items: ConversationListItem[] = [];
   const pinned = conversations.filter((c) => c.isPinned);
@@ -179,7 +183,7 @@ function groupConversations(
     const date = dayjs(c.updateAt).startOf("day");
     const dateKey = date.format("YYYY-MM-DD");
     if (dateKey !== lastDate) {
-      items.push({ type: "date-header", date: dateKey, label: getDateLabel(date, t) });
+      items.push({ type: "date-header", date: dateKey, label: getDateLabel(date, t, locale) });
       lastDate = dateKey;
     }
     items.push({ type: "item", conversation: c });
@@ -556,15 +560,12 @@ const ConversationListRow = React.memo(
   },
 );
 
-function resolveLanguage(language: string): (typeof LANGUAGE_OPTIONS)[number]["value"] {
-  return language.startsWith("zh") ? "zh-CN" : "en-US";
-}
-
 function LanguageSwitcher() {
-  const { i18n } = useTranslation();
-  const currentLanguage = resolveLanguage(i18n.resolvedLanguage ?? i18n.language);
+  const { t, i18n } = useTranslation();
+  const currentLanguage = resolveSupportedLanguage(i18n.resolvedLanguage ?? i18n.language);
   const currentOption =
     LANGUAGE_OPTIONS.find((option) => option.value === currentLanguage) ?? LANGUAGE_OPTIONS[0];
+  const languageLabel = t("conversation_sidebar.language_label", { label: currentOption.label });
 
   return (
     <DropdownMenu>
@@ -574,14 +575,14 @@ function LanguageSwitcher() {
           size="icon-sm"
           className="text-foreground"
           type="button"
-          aria-label={`Language: ${currentOption.label}`}
-          title={`Language: ${currentOption.label}`}
+          aria-label={languageLabel}
+          title={languageLabel}
         >
           <Languages className="size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-40" side="top" align="end">
-        <DropdownMenuLabel>Language</DropdownMenuLabel>
+        <DropdownMenuLabel>{t("conversation_sidebar.language")}</DropdownMenuLabel>
         {LANGUAGE_OPTIONS.map((option) => {
           const selected = option.value === currentLanguage;
           return (
@@ -816,8 +817,8 @@ export const ConversationSidebar = React.memo(
     );
 
     const groupedItems = React.useMemo(
-      () => groupConversations(conversations, t),
-      [conversations, i18n.resolvedLanguage, t],
+      () => groupConversations(conversations, t, i18n.resolvedLanguage ?? i18n.language),
+      [conversations, i18n.language, i18n.resolvedLanguage, t],
     );
 
     const filteredAssistants = React.useMemo(() => {
