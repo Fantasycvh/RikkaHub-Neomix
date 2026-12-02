@@ -139,6 +139,8 @@ class MemoryConsolidationRepository(
         /** 触发配置（调用方已读则传入，免重复读 Settings）；TURN_N 判据与范围都来自它 */
         cfg: MemoryTriggerConfig? = null,
     ): PendingMemoryConversation? {
+        // Group public memory is independent, even when its conversation memory switch is enabled.
+        if (conversation.upstreamConfig?.groupChat != null) return null
         val memoryId = assistant.consolidationMemoryId()
         val fileStore = memoryId.fileConsolidationStoreId()
         if (!assistant.memoryConsolidationEnabled() &&

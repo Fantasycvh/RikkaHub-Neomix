@@ -31,6 +31,8 @@ data class GroupTurnParameters(
     val temperature: Float? = null,
     val topP: Float? = null,
     val maxTokens: Int? = null,
+    val allowedTools: Set<GroupToolCapability> = emptySet(),
+    val groupMemoryEnabled: Boolean = false,
 )
 
 internal fun groupGenerationParameterProblem(temperature: Float?, topP: Float?, maxTokens: Int?): String? = when {
@@ -48,14 +50,18 @@ fun Conversation.groupProviderLock(settings: Settings, memberId: Uuid) = resolve
 
 /** Preserve each speaker's subscription-history boundary across every entry point. */
 fun Conversation.resolveGroupMember(settings: Settings, memberId: Uuid = requireNotNull(groupChat).selectedSpeakerId,
-    snapshot: GroupTurnParameters? = null): ResolvedGroupMember {
-    val resolved = requireNotNull(groupChat).resolveMember(settings, memberId, snapshot)
+    snapshot: GroupTurnParameters? = null, speakerNameSnapshot: String? = null): ResolvedGroupMember {
+    val resolved = requireNotNull(groupChat).resolveMember(settings, memberId, snapshot, speakerNameSnapshot)
     val lock = groupProviderLock(settings, memberId)
     require(lock == null || lock.allows(resolved.model, settings.providers)) {
         "该成员的历史包含订阅提供商专属内容，请选择同一提供商内的模型"
     }
     return resolved.copy(assistant = resolved.assistant.copy(groupChatContext =
-        requireNotNull(resolved.assistant.groupChatContext).copy(providerLockId = lock?.providerId)))
+        requireNotNull(resolved.assistant.groupChatContext).copy(providerLockId = lock?.providerId,
+            conversationId = id, publicSources = if (resolved.assistant.groupChatContext!!.publicMemory.enabled &&
+                GroupToolCapability.MEMORY_WRITE in resolved.assistant.groupChatContext!!.allowedTools) groupPublicSources() else emptyList(),
+            publicMemory = requireNotNull(resolved.assistant.groupChatContext).publicMemory.let { it.copy(enabled = it.enabled && !memoryDisabled) },
+            memoryBudgetTokens = settings.memoryInjectBudgetTokens.coerceIn(0, 2000))))
 }
 
 fun GroupChatConfig.captureParameters(settings: Settings, speakerId: Uuid): GroupTurnParameters {
@@ -90,7 +96,7 @@ fun GroupChatConfig.captureParameters(settings: Settings, speakerId: Uuid): Grou
     return GroupTurnParameters(speakerId, modelId, preset?.level ?: level, presetId, preset,
         reasoning != null || model?.abilities?.contains(ModelAbility.REASONING) == true, problem,
         mapping(model), fallback?.id, mapping(fallback), fallback?.let { resolveReasoningPreset(it, it.findProvider(settings.providers), presetId) },
-        temperature, topP, maxTokens)
+        temperature, topP, maxTokens, toolsFor(speakerId).toSet(), memory.enabled)
 }
 
 fun GroupChatConfig.capturePlan(settings: Settings): List<GroupTurnParameters> =
@@ -101,8 +107,11 @@ fun GroupChatConfig.resolveMember(
     settings: Settings,
     speakerId: Uuid = selectedSpeakerId,
     snapshot: GroupTurnParameters? = null,
+    speakerNameSnapshot: String? = null,
 ): ResolvedGroupMember {
-    val context = contextFor(speakerId, settings.assistants)
+    val context = contextFor(speakerId, settings.assistants).let {
+        if (speakerNameSnapshot == null) it else it.copy(speaker = it.speaker.copy(name = speakerNameSnapshot))
+    }
     val parameters = snapshot ?: captureParameters(settings, speakerId)
     require(parameters.assistantId == speakerId) { "群聊参数与发言者不匹配" }
     require(parameters.problem == null) { parameters.problem.orEmpty() }
@@ -128,6 +137,8 @@ fun GroupChatConfig.resolveMember(
         temperature = parameters.temperature,
         topP = parameters.topP,
         maxTokens = parameters.maxTokens,
-    ).forGroupChat(context.copy(parameters = parameters))
+    ).forGroupChat(context.copy(parameters = parameters,
+        publicMemory = memory.copy(enabled = memory.enabled && parameters.groupMemoryEnabled),
+        allowedTools = parameters.allowedTools.intersect(toolsFor(speakerId))))
     return ResolvedGroupMember(assistant, model.copy(tools = emptySet()), parameters)
 }

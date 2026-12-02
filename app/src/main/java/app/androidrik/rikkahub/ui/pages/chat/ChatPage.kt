@@ -676,6 +676,8 @@ private fun ChatPageContent(
     var showGroupSheet by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf(false) }
     var groupParametersFor by remember { mutableStateOf<Uuid?>(null) }
+    var showGroupMemory by remember { mutableStateOf(false) }
+    var showGroupCapabilities by remember { mutableStateOf(false) }
     // 会话树视图（树形分支 P2 §7.3）：顶栏菜单入口；剪枝确认待办挂在页面级
     var showTreeSheet by remember { mutableStateOf(false) }
     var treePruneConfirmFor by remember { mutableStateOf<MessageNode?>(null) }
@@ -1113,6 +1115,11 @@ private fun ChatPageContent(
         GroupMemberSettingsSheet(setting, conversation, id, onDismiss = { groupParametersFor = null },
             onSave = { vm.saveGroupMemberOverrides(id, it) })
     } }
+    if (showGroupMemory && conversation.groupChat != null) GroupMemorySheet(conversation,
+        onDismiss = { showGroupMemory = false }, onChange = { vm.changeGroupMemory(it); Unit },
+        onRestore = { id, revision -> vm.restoreGroupMemory(id, revision) })
+    if (showGroupCapabilities) conversation.groupChat?.let { group -> GroupCapabilitiesSheet(group, setting.assistants,
+        onDismiss = { showGroupCapabilities = false }, onSave = { memory, allowed, members -> vm.saveGroupCapabilities(memory, allowed, members) }) }
     if (showGroupSheet) GroupChatSheet(
         assistants = setting.assistants,
         initial = if (editingGroup) conversation.groupChat else null,
@@ -1224,7 +1231,8 @@ private fun ChatPageContent(
                         onManage = { editingGroup = true; showGroupSheet = true },
                         onParameters = { groupParametersFor = group.selectedSpeakerId },
                         onCompress = { showCompressDialog = true },
-                        planLocked = compressionStates.containsKey(conversation.id))
+                        planLocked = compressionStates.containsKey(conversation.id),
+                        onMemory = { showGroupMemory = true }, onCapabilities = { showGroupCapabilities = true })
                 }
                 ChatInput(
                     state = inputState,

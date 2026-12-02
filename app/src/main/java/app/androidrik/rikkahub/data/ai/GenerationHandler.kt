@@ -765,6 +765,8 @@ class GenerationHandler(
                                 if (last?.role == MessageRole.ASSISTANT) rawUpdated.dropLast(1) + last.copy(
                                     groupSpeakerId = group.speaker.assistantId, groupSpeakerName = group.speaker.name,
                                     modelId = targetModel.id, modelNameSnapshot = targetModel.displayName, providerNameSnapshot = targetProvider.name,
+                                    parts = last.parts.map { part -> if (part is UIMessagePart.Tool)
+                                        app.androidrik.rikkahub.data.ai.tools.stampGroupToolEvidence(part, group) else part },
                                 ) else rawUpdated
                             } ?: rawUpdated
                             if (coalescible) sawRequestDelta = true
@@ -1246,7 +1248,9 @@ class GenerationHandler(
                 toolsToProcess = toolsToExecute(messages.last().getTools())
             }
 
-            check(assistant.groupChatContext == null || toolsToProcess.isEmpty()) { "群聊首版暂不支持工具调用" }
+            check(assistant.groupChatContext == null || toolsToProcess.all { call -> tools.any { it.name == call.toolName } }) {
+                "群聊返回了未授权的工具调用，已停止本轮"
+            }
             // Handle tools (execute approved tools, handle denied tools)
             val executedTools = arrayListOf<UIMessagePart.Tool>()
             // **每完成一个工具就回填并 emit 一次**（不再攒到整批之后统一回填）：
@@ -2040,7 +2044,7 @@ class GenerationHandler(
         var messages: List<UIMessage> = messages
         if (assistant.groupChatContext != null) {
             val reserve = assistant.maxTokens?.takeIf { it > 0 } ?: settings.toolContextBudget.effectiveReplyReserve
-            val input = groupRequestTokens(requestMessages)
+            val input = groupRequestTokens(requestMessages) + ToolSchemaSize.estimate(requestTools, provider, json)
             require(input.toLong() + reserve <= model.effectiveContextLength(settings).toLong()) {
                 "群聊实际请求超出该成员模型预算，已停止发言；请先压缩或调整模型"
             }

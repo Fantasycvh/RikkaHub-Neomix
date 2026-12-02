@@ -135,7 +135,7 @@ class GroupChatRuntimeTest {
         assertEquals(ReasoningLevel.LOW, settings.assistants.first().reasoningLevel)
         assertEquals(first.id, group.resolveMember(settings).model.id)
         val conversation = Conversation.ofId(Uuid.random(), alice.id).copy(upstreamConfig = UpstreamConversationConfig(groupChat = edited))
-        assertEquals(resolved.assistant, conversation.effectiveAssistant(settings))
+        assertEquals(conversation.resolveGroupMember(settings).assistant, conversation.effectiveAssistant(settings))
         assertEquals(alice, Conversation.ofId(Uuid.random(), alice.id).effectiveAssistant(settings))
         assertFalse(resolved.assistant.enableMemory)
         assertTrue(resolved.model.tools.isEmpty())

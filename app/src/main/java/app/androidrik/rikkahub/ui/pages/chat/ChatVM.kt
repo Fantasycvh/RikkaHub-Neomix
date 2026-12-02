@@ -130,6 +130,19 @@ class ChatVM(
     }.await()
     fun requestGroupReply(id: Uuid) = chatService.requestGroupReply(_conversationId, id)
 
+    suspend fun saveGroupCapabilities(memory: Boolean, allowed: Set<app.androidrik.rikkahub.data.model.GroupToolCapability>,
+        members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupToolCapability>>) = appScope.async {
+        chatService.updateGroupCapabilities(_conversationId, memory, allowed, members)
+    }.await()
+
+    internal suspend fun changeGroupMemory(change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange) = appScope.async {
+        chatService.changeGroupMemory(_conversationId, change)
+    }.await()
+
+    suspend fun restoreGroupMemory(id: Uuid, revision: Long?) = appScope.async {
+        chatService.restoreGroupMemory(_conversationId, id, revision)
+    }.await()
+
     suspend fun saveGroupMemberOverrides(id: Uuid, overrides: GroupMemberOverrides) = appScope.async {
         chatService.updateGroupMemberOverrides(_conversationId, id) { overrides }
     }.await()

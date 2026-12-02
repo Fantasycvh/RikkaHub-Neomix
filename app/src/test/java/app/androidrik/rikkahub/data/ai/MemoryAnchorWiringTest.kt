@@ -86,7 +86,7 @@ class MemoryAnchorWiringTest {
         val callIdx = service.indexOf("ensureFrozenAnchors(conversationId, conversation, loadedMemories)")
         assertTrue("会话开始必须冻结锚点快照（ensureFrozenAnchors）", callIdx >= 0)
         val branch = service.substringBefore("ensureFrozenAnchors(conversationId, conversation, loadedMemories)")
-        assertTrue(branch.trimEnd().endsWith("if (assistant.memoryMode == MemoryMode.ENTRIES) {"))
+        assertTrue("群聊不得冻结私聊记忆锚点", branch.trimEnd().endsWith("if (groupContext == null && assistant.memoryMode == MemoryMode.ENTRIES) {"))
 
         // 冻结必须发生在 generateText **之前**（否则首次请求用的是实时锚点，与库里的快照相差一轮）
         val generateIdx = service.indexOf("generationHandler.generateText(", callIdx)

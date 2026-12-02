@@ -278,7 +278,7 @@ internal class PromptInspectionController(
                 memoryRepository.getMemoriesOfAssistant(assistant.id.toString())
             }
             timing.mark("memories")
-            val tools = if (group != null) emptyList() else chatToolFactory.createTools(
+            val tools = chatToolFactory.createTools(
                 settings = settings,
                 assistant = assistant,
                 model = model,

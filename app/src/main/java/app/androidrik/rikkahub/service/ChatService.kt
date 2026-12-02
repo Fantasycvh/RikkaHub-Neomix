@@ -200,6 +200,8 @@ import app.androidrik.rikkahub.data.ai.compression.groupSummaryBody
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import app.androidrik.rikkahub.data.model.GroupMemberOverrides
+import app.androidrik.rikkahub.data.model.toolsFor
+import app.androidrik.rikkahub.data.model.groupPublicSources
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupChatMember
 import app.androidrik.rikkahub.data.model.AssistantMemory
@@ -703,9 +705,11 @@ class ChatService(
                 require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val existing = requireNotNull(current.groupChat) { "请新建空白群聊，不会直接共享私聊历史" }
                 // Roster controls do not own parameter fields; a stale frame must not undo a just-saved override.
-                val roster = config.copy(members = config.members.map { member ->
-                    existing.members.find { it.assistantId == member.assistantId }?.let { member.copy(overrides = it.overrides) } ?: member
-                })
+                val roster = existing.withMembers(config.members.map { member ->
+                    existing.members.find { it.assistantId == member.assistantId }?.let {
+                        member.copy(overrides = it.overrides, allowedTools = it.allowedTools)
+                    } ?: member.copy(allowedTools = emptySet())
+                }).copy(selectedSpeakerId = config.selectedSpeakerId, replyMode = config.replyMode, replyOrder = config.replyOrder)
                 current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = roster),
                     title = title?.trim()?.takeIf { it.isNotBlank() } ?: current.title)
             }, persist = { updated -> database.withTransaction {
@@ -737,6 +741,69 @@ class ChatService(
     private fun captureGroupParameters(session: ConversationSession): List<GroupTurnParameters> =
         session.state.value.groupChat?.capturePlan(settingsStore.settingsFlow.value).orEmpty()
 
+    /** Group-owned settings never accept an assistant/global memory-store ID or a private capability object. */
+    suspend fun updateGroupCapabilities(
+        conversationId: Uuid, memoryEnabled: Boolean,
+        allowed: Set<app.androidrik.rikkahub.data.model.GroupToolCapability>,
+        members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupToolCapability>>,
+    ) {
+        updateConversationMetadata(conversationId, update = { current ->
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            val group = requireNotNull(current.groupChat)
+            require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
+            val updated = group.copy(memory = group.memory.copy(enabled = memoryEnabled), allowedTools = allowed.toSet(),
+                members = group.members.map { it.copy(allowedTools = members[it.assistantId].orEmpty().toSet()) })
+            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated),
+                memoryDisabled = if (memoryEnabled != group.memory.enabled) !memoryEnabled else current.memoryDisabled)
+        }, persist = { updated -> database.withTransaction {
+            conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig)
+            conversationRepo.updateConversationMemoryDisabled(conversationId, updated.memoryDisabled)
+        } })
+    }
+
+    internal suspend fun changeGroupMemory(
+        conversationId: Uuid, change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange,
+        actor: app.androidrik.rikkahub.data.model.GroupChatContext? = null,
+    ): app.androidrik.rikkahub.data.model.GroupMemoryEntry? {
+        var result: app.androidrik.rikkahub.data.model.GroupMemoryEntry? = null
+        updateConversationMetadata(conversationId, update = { current ->
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            val group = requireNotNull(current.groupChat)
+            if (actor != null) {
+                val write = app.androidrik.rikkahub.data.model.GroupToolCapability.MEMORY_WRITE
+                require(actor.conversationId == current.id && group.memory.enabled && actor.publicMemory.enabled && !current.memoryDisabled)
+                require(write in actor.allowedTools && write in group.toolsFor(actor.speaker.assistantId)) { "群记忆写入权限已撤销" }
+                require(settingsStore.settingsFlow.value.getAssistantById(actor.speaker.assistantId) != null) { "记忆写入成员已删除" }
+                require(change.content == null || change.sourceMessageIds.isNotEmpty()) { "必须引用本群公开来源" }
+            }
+            val currentSources = current.groupPublicSources()
+            val sources = change.sourceMessageIds.distinct().map { id ->
+                val evidence = actor?.let { it.writeEvidence ?: it.publicSources }
+                if (actor != null) require(evidence.orEmpty().any { it.messageId == id }) { "来源不在本轮公开索引中" }
+                val source = requireNotNull(currentSources.find { it.messageId == id }
+                    ?: if (actor == null) group.memory.entries.find { it.id == change.id }?.sources?.find { it.messageId == id } else null) {
+                    "来源已不在本群当前分支，请重新提取"
+                }
+                if (actor != null) require(source == evidence.orEmpty().find { it.messageId == id }) { "公开来源已变化，请重新提取后审批" }
+                source
+            }
+            val bank = group.memory.change(change.id, change.content, change.expectedRevision, sources,
+                actor?.speaker?.assistantId, actor?.speaker?.name ?: "用户", System.currentTimeMillis())
+            result = if (change.content != null) bank.entries.last() else null
+            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(memory = bank)))
+        }, persist = { updated -> conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig) })
+        return result
+    }
+
+    suspend fun restoreGroupMemory(conversationId: Uuid, eventId: Uuid, expectedCurrentRevision: Long?) {
+        updateConversationMetadata(conversationId, update = { current ->
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            val group = requireNotNull(current.groupChat)
+            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(
+                memory = group.memory.restore(eventId, expectedCurrentRevision, System.currentTimeMillis()))))
+        }, persist = { updated -> conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig) })
+    }
+
     /** Selection can change for the next send while the active/queued rounds retain their frozen plans. */
     suspend fun updateGroupReplySelection(conversationId: Uuid, selection: GroupChatConfig) {
         updateConversationMetadata(conversationId, update = { current ->
@@ -765,7 +832,7 @@ class ChatService(
                     val settings = awaitSettings()
                     val turnParameters = parameters ?: requireNotNull(session.state.value.groupChat).captureParameters(settings, speakerId)
                     prepareGroupRound(conversationId, settings, listOf(turnParameters))
-                    handleMessageComplete(conversationId, groupSpeakerId = speakerId, groupParameters = turnParameters)
+                    runGroupRound(conversationId, GroupReplyRound(listOf(turnParameters)))
                     _generationDoneFlow.emit(conversationId)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) { addError(failure, conversationId, title = "群聊发言失败") }
@@ -1308,19 +1375,7 @@ class ChatService(
                         val parameters = queued.groupParameters.ifEmpty { plan.map { group.captureParameters(settings, it) } }
                         require(parameters.map { it.assistantId } == plan) { "群聊轮次参数与成员顺序不匹配" }
                         prepareGroupRound(conversationId, settings, parameters)
-                        runGroupReplyPlan(plan) { speaker ->
-                            val errorsBefore = errors.value.filter { it.conversationId == conversationId }.toSet()
-                            val previousReplyId = session.state.value.currentMessages.lastOrNull()?.id
-                            session.thinkingGuard.reset()
-                            session.toolLoopGuard.reset()
-                            session.ruleEngine.reset()
-                            handleMessageComplete(conversationId, groupSpeakerId = speaker,
-                                groupParameters = parameters.first { it.assistantId == speaker })
-                            val last = session.state.value.currentMessages.lastOrNull()
-                            errors.value.none { it.conversationId == conversationId && it !in errorsBefore } &&
-                                !session.messageQueue.state.value.paused && last?.finishIncomplete != true &&
-                                last?.groupSpeakerId == speaker && last.id != previousReplyId && last.parts.any { it is UIMessagePart.Text && it.text.isNotBlank() }
-                        }
+                        runGroupRound(conversationId, GroupReplyRound(parameters))
                     }
                     if (queued.turnOwner?.startsWith("sched:") == true) bridgeScheduledMemoryApprovals(session, queued.turnOwner)
                 }
@@ -1680,6 +1735,9 @@ class ChatService(
                     if (conversation.currentMessages.none { message ->
                             message.getTools().any { it.toolCallId == toolCallId && it.isPending }
                         }) return@afterPreviousGeneration
+                    val groupApprovalSpeaker = conversation.currentMessages.firstOrNull { message ->
+                        message.getTools().any { it.toolCallId == toolCallId }
+                    }?.groupSpeakerId
                     // Phone Use：批准 = 本轮后续动作也不再问；拒绝 = 本轮后续变更动作不再装配。
                     val phoneUseApproval = conversation.currentMessages.any { message ->
                         message.getTools().any {
@@ -1764,7 +1822,7 @@ class ChatService(
                         // β: yield 让出主线程，先让"批准状态更新 → Compose 重组"完成渲染，
                         // 再重启生成，避免状态更新与生成首帧双重组在同一帧竞争主线程（交互卡顿）
                         yield()
-                        handleMessageComplete(conversationId)
+                        resumeAfterGroupApproval(conversationId, groupApprovalSpeaker, approved && !skip)
                     }
 
                     _generationDoneFlow.emit(conversationId)
@@ -1855,6 +1913,7 @@ class ChatService(
                 }
                 if (approvedCount == 0) return@launch // 没有待批准工具，无需处理
 
+                val groupApprovalSpeaker = conversation.currentMessages.lastOrNull { message -> message.getTools().any { it.isPending } }?.groupSpeakerId
                 val updatedConversation = conversation.copy(messageNodes = updatedNodes)
                 withContext(Dispatchers.IO) {
                     saveConversation(conversationId, updatedConversation)
@@ -1863,7 +1922,7 @@ class ChatService(
                 // 批量批准后没有 pending，继续生成
                 // β: yield 让出主线程，先完成"批量批准状态 → 重组"渲染，再重启生成
                 yield()
-                handleMessageComplete(conversationId)
+                resumeAfterGroupApproval(conversationId, groupApprovalSpeaker)
                 _generationDoneFlow.emit(conversationId)
             } catch (e: Exception) {
                 addError(e, conversationId, title = context.getString(R.string.error_title_tool_approval))
@@ -1873,6 +1932,49 @@ class ChatService(
         session.setJob(job)
     }
 
+    private suspend fun runGroupRound(conversationId: Uuid, round: GroupReplyRound, resumeFirst: Boolean = false) {
+        val session = getOrCreateSession(conversationId)
+        session.groupReplyRound = round
+        var resume = resumeFirst
+        try {
+            while (session.groupReplyRound === round) {
+                currentCoroutineContext().ensureActive()
+                val parameters = round.current ?: break
+                val previousId = session.state.value.currentMessages.lastOrNull()?.id
+                val wasResume = resume
+                val before = errors.value.filter { it.conversationId == conversationId }.toSet()
+                if (!resume) {
+                    session.thinkingGuard.reset(); session.toolLoopGuard.reset(); session.ruleEngine.reset()
+                }
+                handleMessageComplete(conversationId, groupSpeakerId = parameters.assistantId,
+                    groupParameters = parameters, resumeGroupTools = resume)
+                resume = false
+                if (session.state.value.pendingToolCalls.isNotEmpty()) return
+                val last = session.state.value.currentMessages.lastOrNull()
+                val finalText = last?.parts?.lastOrNull() as? UIMessagePart.Text
+                if (session.messageQueue.state.value.paused || last?.finishIncomplete == true ||
+                    last?.groupSpeakerId != parameters.assistantId || (!wasResume && last.id == previousId) || finalText?.text.isNullOrBlank() ||
+                    errors.value.any { it.conversationId == conversationId && it !in before } || round.stopAfterCurrent) break
+                round.index++
+            }
+        } catch (error: Throwable) {
+            if (session.groupReplyRound === round) session.groupReplyRound = null
+            throw error
+        }
+        if (session.groupReplyRound === round) session.groupReplyRound = null
+    }
+
+    private suspend fun resumeAfterGroupApproval(conversationId: Uuid, speakerId: Uuid?, approved: Boolean = true) {
+        val session = getOrCreateSession(conversationId)
+        if (session.state.value.groupChat == null) { handleMessageComplete(conversationId); return }
+        requireNotNull(speakerId) { "群工具缺少发起成员，无法继续" }
+        val round = session.groupReplyRound?.takeIf { it.current?.assistantId == speakerId }
+        if (round != null) {
+            if (!approved) round.stopAfterCurrent = true
+            runGroupRound(conversationId, round, resumeFirst = true)
+        } else handleMessageComplete(conversationId, groupSpeakerId = speakerId, resumeGroupTools = true)
+    }
+
     private suspend fun handleMessageComplete(
         conversationId: Uuid,
         messageRange: ClosedRange<Int>? = null,
@@ -1880,6 +1982,7 @@ class ChatService(
         initialRecoveryHint: String? = null,
         groupSpeakerId: Uuid? = null,
         groupParameters: GroupTurnParameters? = null,
+        resumeGroupTools: Boolean = false,
     ) {
         val activeSession = getOrCreateSession(conversationId)
         activeSession.replyMessageId.value = null
@@ -1888,7 +1991,19 @@ class ChatService(
         val settings = awaitSettings()
         val initialConversation = getConversationFlow(conversationId).value
         val group = initialConversation.groupChat
-        val resolvedGroup = if (group != null) initialConversation.resolveGroupMember(settings, groupSpeakerId ?: group.selectedSpeakerId, groupParameters) else null
+        val pendingGroupSpeaker = initialConversation.currentMessages.lastOrNull()?.takeIf { message ->
+            message.role == MessageRole.ASSISTANT && message.getTools().any { !it.isExecuted }
+        }?.groupSpeakerId
+        val rawResolvedGroup = if (group != null) initialConversation.resolveGroupMember(settings,
+            groupSpeakerId ?: pendingGroupSpeaker ?: group.selectedSpeakerId, groupParameters,
+            speakerNameSnapshot = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.groupSpeakerName else null) else null
+        val resolvedGroup = rawResolvedGroup?.let { resolved ->
+            val context = requireNotNull(resolved.assistant.groupChatContext)
+            val memoryCall = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
+                ?.firstOrNull { it.toolName == "group_memory" && !it.isExecuted } else null
+            if (memoryCall == null) resolved else resolved.copy(assistant = resolved.assistant.copy(groupChatContext = context.copy(
+                writeEvidence = app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(memoryCall, context))))
+        }
         if (resolvedGroup != null) {
             require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
             // Multi-member sends already prepared the whole plan; this check never moves a boundary.
@@ -1923,7 +2038,9 @@ class ChatService(
         val model = if (scheduled) configuredModel.copy(tools = configuredModel.tools - BuiltInTools.ImageGeneration)
             else configuredModel
 
-        val senderName = if (assistant.useAssistantAvatar) {
+        val senderName = if (groupContext != null) {
+            "${initialConversation.title.ifBlank { "群聊" }} · ${groupContext.speaker.name}"
+        } else if (assistant.useAssistantAvatar) {
             assistant.name.ifEmpty { context.getString(R.string.assistant_page_default_assistant) }
         } else {
             model.displayName
@@ -1991,7 +2108,7 @@ class ChatService(
                 currentMemoriesFor(assistant)
             }
             val loadedMemoriesAt = SystemClock.elapsedRealtime()
-            val assembledTools = if (groupContext != null) emptyList() else chatToolFactory.createTools(
+            val assembledTools = chatToolFactory.createTools(
                 imageMessages = if (messageRange == null) conversation.requestWindowMessages() else
                     conversation.currentMessages.subList(messageRange.start, messageRange.endInclusive + 1),
                 settings = settings,
@@ -2047,6 +2164,13 @@ class ChatService(
                         title = "插件工具名称冲突，该插件的工具本轮未启用",
                     )
                 },
+                groupAccess = groupContext?.let { scope -> app.androidrik.rikkahub.data.ai.tools.GroupToolAccess(
+                    current = {
+                        require(settingsStore.settingsFlow.value.getAssistantById(scope.speaker.assistantId) != null) { "工具发起成员已删除" }
+                        session.state.value
+                    },
+                    writeMemory = { change -> changeGroupMemory(conversationId, change, scope) },
+                ) },
             )
             Log.i(
                 TAG,
@@ -2076,7 +2200,7 @@ class ChatService(
             } else {
                 conversation.currentMessages
             }
-            val generationMessages = if (groupContext != null && initialRecoveryHint == null)
+            val generationMessages = if (groupContext != null && initialRecoveryHint == null && !resumeGroupTools)
                 promptMessages.withGroupReplyPlaceholder(groupContext, model) else promptMessages
             // Group members start a fresh reply even after an ASSISTANT tail. Track that new ID
             // before its first token, so stopping the next member cannot interrupt the previous one.
@@ -2328,7 +2452,7 @@ class ChatService(
                             // 工具装配集中到 ChatToolFactory（记忆 + 搜索 + 本地 + 对话 + 工作区 + 技能 + MCP）；
                             // 已在上面取好并计时（assembledTools）
                             tools = assembledTools,
-                            maxSteps = if (groupContext != null) 1 else 256,
+                            maxSteps = if (groupContext != null) if (assembledTools.isEmpty()) 1 else 8 else 256,
                             initialRecoveryHint = initialRecoveryHint,
                             // 已完成工具结果的**取消安全落点**（见 GenerationHandler 的 `onMessagesCommitted`）：
                             // emit 走 flow/flowOn，生成协程一被取消就送不到本方法的 collect 端
@@ -3915,7 +4039,7 @@ class ChatService(
      * 生效面 = **不注入记忆（含清单层）+ 不装配记忆工具**（下一次请求起）。
      */
     suspend fun setConversationMemoryDisabled(conversationId: Uuid, disabled: Boolean) {
-        if (getConversationFlow(conversationId).value.groupChat != null && !disabled) return
+        if (getConversationFlow(conversationId).value.groupChat?.memory?.enabled == false && !disabled) return
         updateConversationMetadata(
             conversationId = conversationId,
             update = { it.copy(memoryDisabled = disabled) },
@@ -4822,6 +4946,7 @@ class ChatService(
         preserveTasks: Boolean = false,
     ) {
         val session = sessions[conversationId] ?: return
+        session.groupReplyRound = null
         session.phoneUseTurnBudget.closeDisplay()
         // 「停在工具审批上」也是被打断的一轮，但它**没有活跃 Job**（等用户决定时生成协程已经
         // 正常结束）⇒ 取消回调不会触发。这个状态要在收尾之前判定，收尾之后就看不到了。

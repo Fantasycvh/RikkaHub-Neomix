@@ -177,6 +177,7 @@ class ChatToolFactory(
         goalRun: GoalRunController? = null,
         /** goal 工具的目标文本持久化回调（`Conversation.goal` 单列，统一元数据入口）；null = 只改运行态 */
         onGoalPersist: (suspend (String?) -> Unit)? = null,
+        groupAccess: GroupToolAccess? = null,
     ): List<Tool> = createToolSegments(
         settings = settings,
         assistant = assistant,
@@ -192,6 +193,7 @@ class ChatToolFactory(
         imageMessages = imageMessages,
         goalRun = goalRun,
         onGoalPersist = onGoalPersist,
+        groupAccess = groupAccess,
     )
         .flatMap { it.tools }
 
@@ -242,7 +244,13 @@ class ChatToolFactory(
         /** goal 工具的目标文本持久化回调，见 [createTools] 同名参数 */
         onGoalPersist: (suspend (String?) -> Unit)? = null,
         workspaceOverrideId: String? = null,
+        groupAccess: GroupToolAccess? = null,
     ): List<ToolSegment> {
+        assistant.groupChatContext?.let { group ->
+            require(group.conversationId?.toString() == conversationId) { "群工具必须绑定当前群聊" }
+            if (app.androidrik.ai.provider.ModelAbility.TOOL !in model.abilities) return emptyList()
+            return createGroupToolSegments(settings, group, groupAccess, memoryDisabled)
+        }
         val segments = mutableListOf<ToolSegment>()
         if (settings.workspaceTaskNoticeEnabled && workspaceNoticeTarget?.allowWake == true && awaitBackgroundTasks != null) {
             segments += ToolSegment(ToolSource.Local, listOf(createAwaitBackgroundTasksTool(awaitBackgroundTasks)))

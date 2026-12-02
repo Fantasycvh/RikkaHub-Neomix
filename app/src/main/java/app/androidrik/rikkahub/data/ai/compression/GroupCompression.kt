@@ -19,6 +19,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
+import app.androidrik.rikkahub.data.ai.tools.createGroupToolSegments
+import app.androidrik.rikkahub.data.datastore.findProvider
+import app.androidrik.ai.provider.ModelAbility
+import app.androidrik.ai.util.ToolSchemaSize
+import app.androidrik.rikkahub.utils.JsonInstant
 
 const val GROUP_SUMMARY_FORMAT = "rikka.group-summary.v1"
 
@@ -96,8 +101,11 @@ fun groupRequestTokens(messages: List<UIMessage>): Int = estimateTokenCount(mess
 /** Actor-specific projection: another actor's provider usage is never a valid token anchor. */
 fun Conversation.groupContextBudget(settings: Settings, member: ResolvedGroupMember): GroupContextBudget {
     val assistant = member.assistant
-    val projected = requireNotNull(assistant.groupChatContext).project(requestWindowMessages())
-    val input = groupRequestTokens(projected) + estimateTokens(assistant.systemPrompt + customSystemPrompt.orEmpty())
+    val context = requireNotNull(assistant.groupChatContext)
+    val projected = context.project(requestWindowMessages())
+    val toolTokens = if (ModelAbility.TOOL in member.model.abilities) ToolSchemaSize.estimate(
+        createGroupToolSegments(settings, context, null).flatMap { it.tools }, member.model.findProvider(settings.providers), JsonInstant) else 0
+    val input = groupRequestTokens(projected) + estimateTokens(assistant.systemPrompt + customSystemPrompt.orEmpty()) + toolTokens
     val reply = member.groupReplyReserve(settings)
     return GroupContextBudget(member.model.effectiveContextLength(settings), input, reply)
 }

@@ -174,13 +174,16 @@ class CompanionNextStepsVerificationTest {
             GroupChatMember(a.id, a.name, GroupMemberOverrides(reasoning = GroupReasoningOverride(ReasoningLevel.AUTO))),
             GroupChatMember(c.id, c.name, GroupMemberOverrides(model = GroupModelOverride())),
         )
+        val memorySourceId = Uuid.random()
         val groupConfig = GroupChatConfig(
             members = members,
             selectedSpeakerId = c.id,
             replyMode = GroupReplyMode.IN_ORDER,
+            memory = GroupMemoryBank(enabled = true).change(null, "G05_PUBLIC_ARCHIVE：本群周末讨论读书会方案", null,
+                listOf(GroupMemorySource(memorySourceId, speakerName = "用户", quote = "请三位依次点评周末读书会方案")), null, "用户", 1),
         )
         val userNode = MessageNode(
-            messages = listOf(UIMessage.user("请三位依次点评周末读书会方案")),
+            messages = listOf(UIMessage.user("请三位依次点评周末读书会方案").copy(id = memorySourceId)),
         )
         val branchA0 = UIMessage(
             role = MessageRole.ASSISTANT,
@@ -312,7 +315,9 @@ class CompanionNextStepsVerificationTest {
             assertEquals("group", koin.get<AppDatabase>().conversationDao().getConversationById(imported.id.toString())!!.conversationKind)
             assertNotEquals(original.id, reloaded.id)
             assertEquals(groupCheckpoint.content, requireNotNull(reloaded.activeCompression()).content)
-            assertEquals(groupConfig, reloaded.groupChat)
+            assertEquals(imported.groupChat, reloaded.groupChat)
+            assertEquals(groupConfig.memory.entries.single().content, reloaded.groupChat!!.memory.entries.single().content)
+            assertEquals(reloaded.messageNodes.first().currentMessage.id, reloaded.groupChat!!.memory.entries.single().sources.single().messageId)
             assertEquals(listOf(b.id, a.id, c.id), reloaded.groupChat!!.members.map { it.assistantId })
             assertEquals(listOf("验收乙", "验收甲", "验收丙"), reloaded.groupChat!!.members.map { it.name })
             val reloadedNodeA = reloaded.messageNodes[1]

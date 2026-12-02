@@ -70,6 +70,7 @@ class ConversationSession(
 ) {
     // 待发消息队列（生成期间入队，当前轮次结束后自动派发）
     val messageQueue = MessageQueue()
+    @Volatile internal var groupReplyRound: GroupReplyRound? = null
 
     // 从队列取出到写入会话历史之间，附件仍需作为有效引用保留。
     @Volatile
@@ -239,6 +240,7 @@ class ConversationSession(
     var phoneUseDeniedForTurn: Boolean = false
 
     fun beginNewTurn(forcedTurnOwner: String? = null) {
+        groupReplyRound = null
         turnLoopGate = null
         externalNoticeRootScope = null
         lastScheduledMemoryState = null

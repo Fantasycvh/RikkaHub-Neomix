@@ -217,6 +217,20 @@ class MemoryConsolidationRepositoryTest {
         assertNull("隐身对话（不注入 + 不装配工具）也不该被整理", repository(listOf(assistant)).pendingOf(conversation))
     }
 
+    @Test fun `public group memory never enters private consolidation or extraction`() = runBlocking {
+        val assistant = Assistant(enableMemory = true, memoryConsolidationSince = millis(0))
+        val other = Assistant()
+        val group = app.androidrik.rikkahub.data.model.GroupChatConfig(listOf(
+            app.androidrik.rikkahub.data.model.GroupChatMember(assistant.id, "A"),
+            app.androidrik.rikkahub.data.model.GroupChatMember(other.id, "B")),
+            memory = app.androidrik.rikkahub.data.model.GroupMemoryBank(enabled = true))
+        val public = conversation(assistant, 1, memoryDisabled = false).copy(upstreamConfig =
+            app.androidrik.rikkahub.data.model.UpstreamConversationConfig(groupChat = group))
+        val repository = repository(listOf(assistant, other))
+        assertNull(repository.pendingOf(public))
+        assertNull(repository.pendingForExtraction(public))
+    }
+
     @Test
     fun `pendingOf returns null when the assistant is not in settings`() = runBlocking {
         val assistant = assistant()
