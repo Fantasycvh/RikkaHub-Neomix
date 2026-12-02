@@ -14,34 +14,34 @@ enum class BuiltinSlashCommand(
     NEW(
         commandName = "new",
         descriptionRes = R.string.slash_cmd_new_desc,
-        keywords = listOf("chat", "新建", "新对话", "новый", "чат"),
+        keywords = listOf("chat", "新建", "新对话"),
     ),
     COMPRESS(
         commandName = "compress",
         descriptionRes = R.string.slash_cmd_compress_desc,
         argumentHintRes = R.string.slash_cmd_compress_hint,
         acceptsArgument = true,
-        keywords = listOf("compact", "summary", "压缩", "总结", "сжать", "сжатие"),
+        keywords = listOf("compact", "summary", "压缩", "总结"),
     ),
     RETRY(
         commandName = "retry",
         descriptionRes = R.string.slash_cmd_retry_desc,
-        keywords = listOf("regenerate", "重试", "重生成", "повтор", "перегенерировать"),
+        keywords = listOf("regenerate", "重试", "重生成"),
     ),
     CONTINUE(
         commandName = "continue",
         descriptionRes = R.string.slash_cmd_continue_desc,
-        keywords = listOf("resume", "续写", "继续", "продолжить"),
+        keywords = listOf("resume", "续写", "继续"),
     ),
     FORK(
         commandName = "fork",
         descriptionRes = R.string.slash_cmd_fork_desc,
-        keywords = listOf("branch", "分叉", "分支", "ветка", "ответвить"),
+        keywords = listOf("branch", "分叉", "分支"),
     ),
     STOP(
         commandName = "stop",
         descriptionRes = R.string.slash_cmd_stop_desc,
-        keywords = listOf("cancel", "abort", "停止", "取消", "стоп", "отмена"),
+        keywords = listOf("cancel", "abort", "停止", "取消"),
     ),
     NOTE(
         commandName = "note",
@@ -49,22 +49,22 @@ enum class BuiltinSlashCommand(
         argumentHintRes = R.string.slash_cmd_note_hint,
         requiresArgument = true,
         acceptsArgument = true,
-        keywords = listOf("memo", "silent", "记录", "备忘", "不回复", "заметка"),
+        keywords = listOf("memo", "silent", "记录", "备忘", "不回复"),
     ),
     TREE(
         commandName = "tree",
         descriptionRes = R.string.slash_cmd_tree_desc,
-        keywords = listOf("branches", "会话树", "分支树", "дерево", "ветки"),
+        keywords = listOf("branches", "会话树", "分支树"),
     ),
     EXPORT(
         commandName = "export",
         descriptionRes = R.string.slash_cmd_export_desc,
-        keywords = listOf("share", "markdown", "导出", "分享", "экспорт", "поделиться"),
+        keywords = listOf("share", "markdown", "导出", "分享"),
     ),
     INSPECT(
         commandName = "inspect",
         descriptionRes = R.string.slash_cmd_inspect_desc,
-        keywords = listOf("prompt", "preview", "提示词", "预览", "检视", "промпт", "инспект"),
+        keywords = listOf("prompt", "preview", "提示词", "预览", "检视"),
     ),
     GOAL(
         commandName = "goal",
@@ -72,7 +72,7 @@ enum class BuiltinSlashCommand(
         argumentHintRes = R.string.slash_cmd_goal_hint,
         requiresArgument = true,
         acceptsArgument = true,
-        keywords = listOf("target", "目标", "长期目标", "цель"),
+        keywords = listOf("target", "目标", "长期目标"),
     );
 
     companion object {

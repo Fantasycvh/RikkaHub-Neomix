@@ -48,7 +48,6 @@
     "language_zh_cn": "简体中文",
     "language_zh_tw": "繁體中文",
     "language_en_us": "English",
-    "language_ru_ru": "Русский",
     "theme_mode": "色彩模式",
     "theme_mode_label": "色彩模式：{{label}}",
     "theme_color": "主題色",

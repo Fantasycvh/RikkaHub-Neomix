@@ -6,11 +6,6 @@ import enUSInput from "./locales/en-US/input.json";
 import enUSMarkdown from "./locales/en-US/markdown.json";
 import enUSMessage from "./locales/en-US/message.json";
 import enUSPage from "./locales/en-US/page.json";
-import ruRUCommon from "./locales/ru-RU/common.json";
-import ruRUInput from "./locales/ru-RU/input.json";
-import ruRUMarkdown from "./locales/ru-RU/markdown.json";
-import ruRUMessage from "./locales/ru-RU/message.json";
-import ruRUPage from "./locales/ru-RU/page.json";
 import zhCNCommon from "./locales/zh-CN/common.json";
 import zhCNInput from "./locales/zh-CN/input.json";
 import zhCNMarkdown from "./locales/zh-CN/markdown.json";
@@ -22,7 +17,7 @@ import zhTWMarkdown from "./locales/zh-TW/markdown.json";
 import zhTWMessage from "./locales/zh-TW/message.json";
 import zhTWPage from "./locales/zh-TW/page.json";
 
-export const SUPPORTED_LANGUAGES = ["zh-CN", "zh-TW", "en-US", "ru-RU"] as const;
+export const SUPPORTED_LANGUAGES = ["zh-CN", "zh-TW", "en-US"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
 function isSupportedLanguage(value: string | null | undefined): value is SupportedLanguage {
@@ -45,10 +40,6 @@ export function resolveSupportedLanguage(language?: string | null): SupportedLan
       return "zh-TW";
     }
     return "zh-CN";
-  }
-
-  if (normalized.startsWith("ru")) {
-    return "ru-RU";
   }
 
   return "en-US";
@@ -96,13 +87,6 @@ void i18n.use(initReactI18next).init({
       markdown: enUSMarkdown,
       message: enUSMessage,
       page: enUSPage,
-    },
-    "ru-RU": {
-      common: ruRUCommon,
-      input: ruRUInput,
-      markdown: ruRUMarkdown,
-      message: ruRUMessage,
-      page: ruRUPage,
     },
   },
   lng: initialLanguage,

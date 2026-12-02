@@ -48,7 +48,6 @@
     "language_zh_cn": "Chinese (Simplified)",
     "language_zh_tw": "Chinese (Traditional)",
     "language_en_us": "English",
-    "language_ru_ru": "Russian",
     "theme_mode": "Color mode",
     "theme_mode_label": "Color mode: {{label}}",
     "theme_color": "Theme color",
