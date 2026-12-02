@@ -777,36 +777,27 @@ private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
                 )
             },
         )
-        item(
+        formItem(
             headlineContent = { Text(stringResource(R.string.setting_page_guardrails_loop_guard)) },
             supportingContent = { Text(stringResource(R.string.setting_page_guardrails_loop_guard_desc)) },
-            trailingContent = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LoopGuardSensitivity.entries.forEach { level ->
-                        FilterChip(
-                            selected = sensitivity == level,
-                            enabled = settings.loopGuardEnabled,
-                            onClick = {
-                                vm.updateSettings { it.copy(loopGuardSensitivity = level.name) }
-                            },
-                            label = {
-                                Text(
-                                    when (level) {
-                                        LoopGuardSensitivity.STRICT -> stringResource(R.string.guard_sensitivity_strict)
-                                        LoopGuardSensitivity.STANDARD -> stringResource(R.string.guard_sensitivity_standard)
-                                        LoopGuardSensitivity.LOOSE -> stringResource(R.string.guard_sensitivity_loose)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            },
-                        )
+        ) {
+            SegmentedPill(
+                options = LoopGuardSensitivity.entries,
+                selectedOption = sensitivity,
+                onOptionSelected = { level ->
+                    vm.updateSettings { it.copy(loopGuardSensitivity = level.name) }
+                },
+                optionToString = { level ->
+                    when (level) {
+                        LoopGuardSensitivity.STRICT -> stringResource(R.string.guard_sensitivity_strict)
+                        LoopGuardSensitivity.STANDARD -> stringResource(R.string.guard_sensitivity_standard)
+                        LoopGuardSensitivity.LOOSE -> stringResource(R.string.guard_sensitivity_loose)
                     }
-                }
-            },
-        )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = settings.loopGuardEnabled,
+            )
+        }
         if (settings.loopGuardEnabled) {
             formItem {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -841,36 +832,27 @@ private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
                 )
             },
         )
-        item(
+        formItem(
             headlineContent = { Text(stringResource(R.string.setting_page_guardrails_rule_reminder_level)) },
             supportingContent = { Text(stringResource(R.string.setting_page_guardrails_rule_reminder_level_desc)) },
-            trailingContent = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RuleReminderSensitivity.entries.forEach { level ->
-                        FilterChip(
-                            selected = parseRuleReminderSensitivity(settings.ruleReminderSensitivity) == level,
-                            enabled = settings.ruleReminderEnabled,
-                            onClick = {
-                                vm.updateSettings(settings.copy(ruleReminderSensitivity = level.name))
-                            },
-                            label = {
-                                Text(
-                                    when (level) {
-                                        RuleReminderSensitivity.STRICT -> stringResource(R.string.guard_sensitivity_strict)
-                                        RuleReminderSensitivity.STANDARD -> stringResource(R.string.guard_sensitivity_standard)
-                                        RuleReminderSensitivity.LOOSE -> stringResource(R.string.guard_sensitivity_loose)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            },
-                        )
+        ) {
+            SegmentedPill(
+                options = RuleReminderSensitivity.entries,
+                selectedOption = parseRuleReminderSensitivity(settings.ruleReminderSensitivity),
+                onOptionSelected = { level ->
+                    vm.updateSettings { it.copy(ruleReminderSensitivity = level.name) }
+                },
+                optionToString = { level ->
+                    when (level) {
+                        RuleReminderSensitivity.STRICT -> stringResource(R.string.guard_sensitivity_strict)
+                        RuleReminderSensitivity.STANDARD -> stringResource(R.string.guard_sensitivity_standard)
+                        RuleReminderSensitivity.LOOSE -> stringResource(R.string.guard_sensitivity_loose)
                     }
-                }
-            },
-        )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = settings.ruleReminderEnabled,
+            )
+        }
         item(
             headlineContent = { Text(stringResource(R.string.setting_page_guardrails_turn_budget_chars)) },
             supportingContent = { Text(stringResource(R.string.setting_page_guardrails_turn_budget_chars_desc)) },

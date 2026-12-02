@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -25,11 +26,13 @@ fun <T> SegmentedPill(
     onOptionSelected: (T) -> Unit,
     optionToString: @Composable (T) -> String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     if (options.isEmpty()) return
 
     Row(
         modifier = modifier
+            .alpha(if (enabled) 1f else 0.38f)
             .selectableGroup()
             .clip(appSkinButtonShape(appSkinRoundedShape(24f)))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
@@ -49,6 +52,7 @@ fun <T> SegmentedPill(
                     )
                     .selectable(
                         selected = isSelected,
+                        enabled = enabled,
                         role = Role.RadioButton,
                         onClick = { if (!isSelected) onOptionSelected(option) },
                     )
