@@ -15,7 +15,7 @@ import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.ai.openai.resolveSubscriptionProviderLock
 import kotlin.uuid.Uuid
 
-/** In-memory turn plan: references and reasoning scalars only, never a provider or credentials. */
+/** In-memory turn plan: references and parameter values only, never a provider or credentials. */
 data class GroupTurnParameters(
     val assistantId: Uuid,
     val modelId: Uuid?,
@@ -28,7 +28,17 @@ data class GroupTurnParameters(
     val fallbackModelId: Uuid? = null,
     val fallbackReasoningMapping: ReasoningOverride = ReasoningOverride(),
     val fallbackReasoningPreset: ReasoningPreset? = null,
+    val temperature: Float? = null,
+    val topP: Float? = null,
+    val maxTokens: Int? = null,
 )
+
+internal fun groupGenerationParameterProblem(temperature: Float?, topP: Float?, maxTokens: Int?): String? = when {
+    temperature != null && (!temperature.isFinite() || temperature !in 0f..2f) -> "温度需要在 0–2 之间"
+    topP != null && (!topP.isFinite() || topP !in 0f..1f) -> "top-p 需要在 0–1 之间"
+    maxTokens != null && maxTokens <= 0 -> "输出上限需要是正整数"
+    else -> null
+}
 
 data class ResolvedGroupMember(val assistant: Assistant, val model: Model, val parameters: GroupTurnParameters)
 
@@ -58,6 +68,10 @@ fun GroupChatConfig.captureParameters(settings: Settings, speakerId: Uuid): Grou
     val level = reasoning?.level ?: assistant?.reasoningLevel ?: ReasoningLevel.AUTO
     val presetId = if (reasoning != null) reasoning.presetId else assistant?.reasoningPresetId
     val preset = model?.let { resolveReasoningPreset(it, it.findProvider(settings.providers), presetId) }
+    val overrides = member?.overrides
+    val temperature = if (overrides?.temperature != null) overrides.temperature.value else assistant?.temperature
+    val topP = if (overrides?.topP != null) overrides.topP.value else assistant?.topP
+    val maxTokens = if (overrides?.maxTokens != null) overrides.maxTokens.value else assistant?.maxTokens
     val problem = when {
         member == null -> "发言者已不在群中，请调整成员"
         assistant == null -> "群成员已删除，请调整成员"
@@ -67,7 +81,7 @@ fun GroupChatConfig.captureParameters(settings: Settings, speakerId: Uuid): Grou
         presetId != null && preset == null -> "群成员的思考预设已删除或不适用于此模型，请调整本群参数"
         reasoning != null && level !in listOf(ReasoningLevel.AUTO, ReasoningLevel.OFF) && ModelAbility.REASONING !in model.abilities ->
             "群成员的模型不支持思考参数，请恢复沿用或选择支持思考的模型"
-        else -> null
+        else -> groupGenerationParameterProblem(temperature, topP, maxTokens)
     }
     val fallback = assistant?.fallbackChatModelId?.let { settings.findModelById(it) }
         ?: settings.findModelById(settings.fallbackChatModelId)
@@ -75,7 +89,8 @@ fun GroupChatConfig.captureParameters(settings: Settings, speakerId: Uuid): Grou
         ?.copy(presets = emptyList()) ?: ReasoningOverride()
     return GroupTurnParameters(speakerId, modelId, preset?.level ?: level, presetId, preset,
         reasoning != null || model?.abilities?.contains(ModelAbility.REASONING) == true, problem,
-        mapping(model), fallback?.id, mapping(fallback), fallback?.let { resolveReasoningPreset(it, it.findProvider(settings.providers), presetId) })
+        mapping(model), fallback?.id, mapping(fallback), fallback?.let { resolveReasoningPreset(it, it.findProvider(settings.providers), presetId) },
+        temperature, topP, maxTokens)
 }
 
 fun GroupChatConfig.capturePlan(settings: Settings): List<GroupTurnParameters> =
@@ -91,6 +106,9 @@ fun GroupChatConfig.resolveMember(
     val parameters = snapshot ?: captureParameters(settings, speakerId)
     require(parameters.assistantId == speakerId) { "群聊参数与发言者不匹配" }
     require(parameters.problem == null) { parameters.problem.orEmpty() }
+    require(groupGenerationParameterProblem(parameters.temperature, parameters.topP, parameters.maxTokens) == null) {
+        groupGenerationParameterProblem(parameters.temperature, parameters.topP, parameters.maxTokens).orEmpty()
+    }
     val model = requireNotNull(settings.findModelById(parameters.modelId)) { "群成员的模型已删除，请调整本群参数" }
     require(model.type == ModelType.CHAT) { "群成员需要聊天模型" }
     val provider = requireNotNull(model.findProvider(settings.providers)) { "群成员的模型提供商已删除" }
@@ -107,6 +125,9 @@ fun GroupChatConfig.resolveMember(
         chatModelId = model.id,
         reasoningLevel = parameters.reasoningLevel,
         reasoningPresetId = parameters.reasoningPresetId,
+        temperature = parameters.temperature,
+        topP = parameters.topP,
+        maxTokens = parameters.maxTokens,
     ).forGroupChat(context.copy(parameters = parameters))
     return ResolvedGroupMember(assistant, model.copy(tools = emptySet()), parameters)
 }

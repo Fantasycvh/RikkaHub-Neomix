@@ -102,6 +102,19 @@ class GroupCompressionTest {
             c.resolveGroupMember(modified.copy(assistants = listOf(a, b.copy(maxTokens = 4096))), b.id)).fits)
     }
 
+    @Test fun groupOutputOverrideAndFrozenPlanDetermineReplyBudget() {
+        val edited = group.copy(members = group.members.map { if (it.assistantId == a.id)
+            it.copy(overrides = GroupMemberOverrides(maxTokens = GroupTokenLimitOverride(2048))) else it })
+        val c = conversation().copy(upstreamConfig = UpstreamConversationConfig(groupChat = edited))
+        val snapshot = edited.captureParameters(settings, a.id)
+        assertEquals(16000 - 2048, c.resolveGroupMember(settings, a.id).groupInputLimit(settings))
+        val reset = c.copy(upstreamConfig = UpstreamConversationConfig(groupChat = group))
+        assertEquals(16000 - 2048, reset.resolveGroupMember(settings, a.id, snapshot).groupInputLimit(settings))
+        assertEquals(16000 - 512, reset.resolveGroupMember(settings, a.id).groupInputLimit(settings))
+        val omitted = group.copy(members = group.members.map { it.copy(overrides = GroupMemberOverrides(maxTokens = GroupTokenLimitOverride())) })
+        assertEquals(settings.toolContextBudget.effectiveReplyReserve, omitted.resolveMember(settings).groupReplyReserve(settings))
+    }
+
     @Test fun foreignUsageCannotHideNewLongTextFromTheNextMember() {
         val c = conversation()
         val long = c.copy(messageNodes = c.messageNodes.mapIndexed { i, n -> if (i != 2) n else n.copy(messages = listOf(reply(b, "long ".repeat(20000)))) })

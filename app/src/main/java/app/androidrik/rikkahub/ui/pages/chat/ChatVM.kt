@@ -89,7 +89,8 @@ internal fun Conversation.effectiveAssistant(settings: Settings): Assistant {
     if (group != null) return runCatching { resolveGroupMember(settings).assistant }.getOrElse {
         val parameters = group.captureParameters(settings, group.selectedSpeakerId)
         base.copy(chatModelId = parameters.modelId, reasoningLevel = parameters.reasoningLevel,
-            reasoningPresetId = parameters.reasoningPresetId)
+            reasoningPresetId = parameters.reasoningPresetId, temperature = parameters.temperature,
+            topP = parameters.topP, maxTokens = parameters.maxTokens)
             .forGroupChat(GroupChatContext(group.members.first { it.assistantId == group.selectedSpeakerId }, group.members))
     }
     return upstreamConfig?.applyTo(base) ?: base

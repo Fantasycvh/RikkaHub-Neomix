@@ -36,6 +36,70 @@ class GroupChatRuntimeTest {
         if (it.assistantId == alice.id) it.copy(overrides = overrides) else it
     })
 
+    @Test fun generationParametersInheritOverrideAndOmitIndependently() {
+        val configured = settings.copy(assistants = listOf(alice.copy(temperature = 0.8f, topP = 0.9f, maxTokens = 512), bob))
+        val inherited = group.resolveMember(configured).assistant
+        assertEquals(0.8f, inherited.temperature)
+        assertEquals(0.9f, inherited.topP)
+        assertEquals(512, inherited.maxTokens)
+        val edited = withOverrides(GroupMemberOverrides(temperature = GroupFloatOverride(0f),
+            topP = GroupFloatOverride(), maxTokens = GroupTokenLimitOverride(1024)))
+        val resolved = edited.resolveMember(configured).assistant
+        assertEquals(0f, resolved.temperature)
+        assertNull(resolved.topP)
+        assertEquals(1024, resolved.maxTokens)
+        assertEquals(512, group.resolveMember(configured).assistant.maxTokens)
+        assertEquals(0.8f, configured.assistants.first().temperature)
+        val reset = withOverrides(GroupMemberOverrides()).resolveMember(configured).assistant
+        assertEquals(inherited, reset)
+    }
+
+    @Test fun explicitProviderDefaultsSurviveSerializationAndArchiveRemapping() {
+        val edited = withOverrides(GroupMemberOverrides(temperature = GroupFloatOverride(),
+            topP = GroupFloatOverride(1f), maxTokens = GroupTokenLimitOverride()))
+        val stored = JsonInstant.decodeFromString<GroupChatConfig>(JsonInstant.encodeToString(edited))
+        assertEquals(edited, stored)
+        assertNotNull(stored.members.first().overrides.temperature)
+        val configured = settings.copy(assistants = listOf(alice.copy(temperature = 1.2f, maxTokens = 999), bob))
+        assertNull(stored.resolveMember(configured).assistant.temperature)
+        assertNull(stored.resolveMember(configured).assistant.maxTokens)
+        val c = Conversation.ofId(Uuid.random(), alice.id).copy(upstreamConfig = UpstreamConversationConfig(groupChat = stored))
+        assertEquals(stored, ConversationSerializer.parse(ConversationSerializer.toJson(c)).remapForImport(bob.id).groupChat)
+    }
+
+    @Test fun queueFreezesInheritedAndExplicitGenerationValuesIncludingNull() {
+        val inheritedSettings = settings.copy(assistants = listOf(alice.copy(temperature = 0.4f, topP = 0.7f, maxTokens = 512), bob))
+        val edited = withOverrides(GroupMemberOverrides(topP = GroupFloatOverride()))
+        val snapshot = edited.captureParameters(inheritedSettings, alice.id)
+        val changed = settings.copy(assistants = listOf(alice.copy(temperature = 1.8f, topP = 1f, maxTokens = 4096), bob))
+        val queued = group.resolveMember(changed, alice.id, snapshot).assistant
+        assertEquals(0.4f, queued.temperature)
+        assertNull(queued.topP)
+        assertEquals(512, queued.maxTokens)
+        // Regenerate/continue without a snapshot deliberately use the current controls.
+        assertEquals(4096, group.resolveMember(changed).assistant.maxTokens)
+    }
+
+    @Test fun invalidGenerationValuesCannotReachDispatch() {
+        listOf(-0.1f, 2.1f, Float.NaN, Float.POSITIVE_INFINITY).forEach {
+            val edited = withOverrides(GroupMemberOverrides(temperature = GroupFloatOverride(it)))
+            assertNotNull(edited.captureParameters(settings, alice.id).problem)
+            assertThrows(IllegalArgumentException::class.java) { edited.resolveMember(settings) }
+        }
+        listOf(-0.1f, 1.1f, Float.NEGATIVE_INFINITY).forEach {
+            assertThrows(IllegalArgumentException::class.java) {
+                withOverrides(GroupMemberOverrides(topP = GroupFloatOverride(it))).resolveMember(settings)
+            }
+        }
+        listOf(0, -1).forEach {
+            assertThrows(IllegalArgumentException::class.java) {
+                withOverrides(GroupMemberOverrides(maxTokens = GroupTokenLimitOverride(it))).resolveMember(settings)
+            }
+        }
+        val valid = group.captureParameters(settings, alice.id)
+        assertThrows(IllegalArgumentException::class.java) { group.resolveMember(settings, alice.id, valid.copy(maxTokens = -1)) }
+    }
+
     @Test fun oldMembersInheritAssistantAndThenGlobalDefault() {
         val old = JsonInstant.decodeFromString<GroupChatConfig>("""{"members":[{"assistantId":"${alice.id}","name":"Alice"},{"assistantId":"${bob.id}","name":"Bob"}]}""")
         assertEquals(GroupMemberOverrides(), old.members.first().overrides)

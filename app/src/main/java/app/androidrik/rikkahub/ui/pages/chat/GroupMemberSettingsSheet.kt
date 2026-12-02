@@ -4,12 +4,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.core.reasoningPresets
 import app.androidrik.ai.provider.ModelAbility
@@ -40,14 +45,46 @@ internal fun GroupMemberSettingsSheet(
     val member = group.members.first { it.assistantId == memberId }
     val assistant = settings.getAssistantById(memberId)
     var overrides by remember(memberId) { mutableStateOf(member.overrides) }
+    var temperatureMode by rememberSaveable(memberId) { mutableStateOf(parameterMode(member.overrides.temperature, member.overrides.temperature?.value)) }
+    var topPMode by rememberSaveable(memberId) { mutableStateOf(parameterMode(member.overrides.topP, member.overrides.topP?.value)) }
+    var maxTokensMode by rememberSaveable(memberId) { mutableStateOf(parameterMode(member.overrides.maxTokens, member.overrides.maxTokens?.value)) }
+    val temperatureText = rememberTextFieldState((member.overrides.temperature?.value ?: assistant?.temperature)?.toString().orEmpty())
+    val topPText = rememberTextFieldState((member.overrides.topP?.value ?: assistant?.topP)?.toString().orEmpty())
+    val maxTokensText = rememberTextFieldState((member.overrides.maxTokens?.value ?: assistant?.maxTokens)?.toString().orEmpty())
+    val temperature = temperatureText.text.toString().toFloatOrNull()
+    val topP = topPText.text.toString().toFloatOrNull()
+    val maxTokens = maxTokensText.text.toString().toIntOrNull()
+    val inputProblem = when {
+        temperatureMode == GroupParameterMode.VALUE && temperature == null -> "请输入有效温度（0–2）"
+        topPMode == GroupParameterMode.VALUE && topP == null -> "请输入有效 top-p（0–1）"
+        maxTokensMode == GroupParameterMode.VALUE && maxTokens == null -> "请输入有效的正整数输出上限"
+        else -> null
+    }
+    val draftOverrides = overrides.copy(
+        temperature = when (temperatureMode) {
+            GroupParameterMode.INHERIT -> null
+            GroupParameterMode.DEFAULT -> GroupFloatOverride()
+            GroupParameterMode.VALUE -> GroupFloatOverride(temperature)
+        },
+        topP = when (topPMode) {
+            GroupParameterMode.INHERIT -> null
+            GroupParameterMode.DEFAULT -> GroupFloatOverride()
+            GroupParameterMode.VALUE -> GroupFloatOverride(topP)
+        },
+        maxTokens = when (maxTokensMode) {
+            GroupParameterMode.INHERIT -> null
+            GroupParameterMode.DEFAULT -> GroupTokenLimitOverride()
+            GroupParameterMode.VALUE -> GroupTokenLimitOverride(maxTokens)
+        },
+    )
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val edited = group.copy(members = group.members.map { if (it.assistantId == memberId) it.copy(overrides = overrides) else it })
+    val edited = group.copy(members = group.members.map { if (it.assistantId == memberId) it.copy(overrides = draftOverrides) else it })
     val parameters = edited.captureParameters(settings, memberId)
     val model = settings.findModelById(parameters.modelId)
     val lock = conversation.groupProviderLock(settings, memberId)
-    val problem = runCatching { conversation.copy(upstreamConfig = requireNotNull(conversation.upstreamConfig).copy(groupChat = edited))
+    val problem = inputProblem ?: runCatching { conversation.copy(upstreamConfig = requireNotNull(conversation.upstreamConfig).copy(groupChat = edited))
         .resolveGroupMember(settings, memberId) }.exceptionOrNull()?.message
     val saveFailedMsg = stringResource(R.string.group_member_params_save_failed)
     ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }) {
@@ -103,13 +140,27 @@ internal fun GroupMemberSettingsSheet(
                         onClick = { overrides = overrides.copy(reasoning = GroupReasoningOverride(preset.level, preset.id)) }, label = { Text(preset.name) }) }
                 }
             }
+            Text("生成参数 · 仅本群此成员", style = MaterialTheme.typography.titleMedium)
+            Text("沿用助手会跟随其后续设置；提供商默认不发送该参数。自定义请求体的同名字段仍按原有规则覆盖。", style = MaterialTheme.typography.bodySmall)
+            GroupParameterEditor("温度（0–2）", "temperature", temperatureMode, { temperatureMode = it },
+                temperatureText, assistant?.temperature?.toString(), saving)
+            GroupParameterEditor("top-p（0–1）", "top_p", topPMode, { topPMode = it },
+                topPText, assistant?.topP?.toString(), saving)
+            GroupParameterEditor("输出上限（tokens）", "max_tokens", maxTokensMode, { maxTokensMode = it },
+                maxTokensText, assistant?.maxTokens?.toString(), saving, integer = true)
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            TextButton(enabled = !saving, onClick = { overrides = GroupMemberOverrides(); failure = null }) { Text(stringResource(R.string.group_member_params_reset_all)) }
+            TextButton(enabled = !saving, onClick = {
+                overrides = GroupMemberOverrides()
+                temperatureMode = GroupParameterMode.INHERIT
+                topPMode = GroupParameterMode.INHERIT
+                maxTokensMode = GroupParameterMode.INHERIT
+                failure = null
+            }) { Text(stringResource(R.string.group_member_params_reset_all)) }
             Button(enabled = !saving && problem == null, modifier = Modifier.fillMaxWidth().testTag("group_parameters_save"), onClick = {
                 saving = true
                 scope.launch {
-                    try { onSave(overrides); onDismiss() }
+                    try { onSave(draftOverrides); onDismiss() }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (error: Exception) { failure = error.message ?: saveFailedMsg }
                     finally { saving = false }
@@ -117,4 +168,40 @@ internal fun GroupMemberSettingsSheet(
             }) { Text(stringResource(if (saving) R.string.group_sheet_saving else R.string.group_member_params_save_button)) }
         }
     }
+}
+
+private enum class GroupParameterMode { INHERIT, DEFAULT, VALUE }
+
+private fun parameterMode(wrapper: Any?, value: Any?): GroupParameterMode = when {
+    wrapper == null -> GroupParameterMode.INHERIT
+    value == null -> GroupParameterMode.DEFAULT
+    else -> GroupParameterMode.VALUE
+}
+
+/** All text editors remain mounted in the sheet's scrolling Column and own their editing state. */
+@Composable
+private fun GroupParameterEditor(
+    label: String, tag: String, mode: GroupParameterMode, onMode: (GroupParameterMode) -> Unit,
+    state: TextFieldState, inherited: String?, saving: Boolean, integer: Boolean = false,
+) {
+    Text(label, style = MaterialTheme.typography.titleSmall)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        GroupParameterMode.entries.forEach { choice ->
+            FilterChip(selected = mode == choice, enabled = !saving, onClick = { onMode(choice) },
+                modifier = Modifier.testTag("group_${tag}_${choice.name.lowercase()}_mode"), label = { Text(when (choice) {
+                    GroupParameterMode.INHERIT -> "沿用助手"
+                    GroupParameterMode.DEFAULT -> "提供商默认"
+                    GroupParameterMode.VALUE -> "本群指定"
+                }) })
+        }
+    }
+    OutlinedTextField(state = state, enabled = !saving && mode == GroupParameterMode.VALUE,
+        label = { Text(label) }, lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
+        keyboardOptions = KeyboardOptions(keyboardType = if (integer) KeyboardType.Number else KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth().testTag("group_${tag}_value"))
+    Text(when (mode) {
+        GroupParameterMode.INHERIT -> "当前沿用：${inherited ?: "提供商默认"}"
+        GroupParameterMode.DEFAULT -> if (integer) "不发送此参数；预算仍保留默认回复余量" else "不发送此参数"
+        GroupParameterMode.VALUE -> "仅影响本群的此成员"
+    }, style = MaterialTheme.typography.bodySmall)
 }

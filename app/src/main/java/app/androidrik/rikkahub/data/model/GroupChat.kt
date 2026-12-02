@@ -26,10 +26,20 @@ data class GroupModelOverride(val modelId: Uuid? = null)
 @Serializable
 data class GroupReasoningOverride(val level: ReasoningLevel = ReasoningLevel.AUTO, val presetId: String? = null)
 
+/** Missing wrapper inherits the assistant; a null value deliberately omits the request parameter. */
+@Serializable
+data class GroupFloatOverride(val value: Float? = null)
+
+@Serializable
+data class GroupTokenLimitOverride(val value: Int? = null)
+
 @Serializable
 data class GroupMemberOverrides(
     val model: GroupModelOverride? = null,
     val reasoning: GroupReasoningOverride? = null,
+    val temperature: GroupFloatOverride? = null,
+    val topP: GroupFloatOverride? = null,
+    val maxTokens: GroupTokenLimitOverride? = null,
 )
 
 @Serializable
