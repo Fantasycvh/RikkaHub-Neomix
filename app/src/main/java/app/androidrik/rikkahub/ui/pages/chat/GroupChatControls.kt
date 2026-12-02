@@ -19,6 +19,7 @@ internal fun GroupChatControls(
     group: GroupChatConfig, assistants: List<Assistant>, busy: Boolean,
     onChange: (GroupChatConfig) -> Unit, onReply: (Uuid) -> Unit, onManage: () -> Unit,
     onParameters: () -> Unit = {},
+    onCompress: () -> Unit = {},
 ) {
     Surface(tonalElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -39,6 +40,7 @@ internal fun GroupChatControls(
                 TextButton(enabled = !busy, onClick = { onReply(group.selectedSpeakerId) }) { Text("让 TA 发言") }
                 TextButton(enabled = !busy, onClick = onManage) { Text("成员") }
                 TextButton(onClick = onParameters) { Text("本群参数") }
+                TextButton(enabled = !busy, onClick = onCompress, modifier = Modifier.testTag("group_compress_open")) { Text("压缩历史") }
             }
             val overrides = group.members.first { it.assistantId == group.selectedSpeakerId }.overrides
             Text("模型：${when { overrides.model == null -> "沿用助手"; overrides.model.modelId == null -> "全局默认"; else -> "仅本群" }} · 思考：${if (overrides.reasoning == null) "沿用助手" else "仅本群"}",

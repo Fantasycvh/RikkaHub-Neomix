@@ -741,7 +741,8 @@ private fun ChatListNormal(
                         messageCount = activeCheckpoint.messageCount,
                         currentCount = liveMessageCount,
                         totalCount = activeCheckpoint.messageCount + liveMessageCount,
-                        summaryPreview = activeCheckpoint.content.lineSequence().firstOrNull().orEmpty(),
+                        summaryPreview = (app.androidrik.rikkahub.data.ai.compression.groupSummaryBody(activeCheckpoint.content)
+                            ?: activeCheckpoint.content).lineSequence().firstOrNull().orEmpty(),
                         expanded = showCompressedHistory,
                         onToggle = { showCompressedHistory = !showCompressedHistory },
                         onEditClick = if (activeCheckpoint.id != 0L && onUpdateCompressionSummary != null) {

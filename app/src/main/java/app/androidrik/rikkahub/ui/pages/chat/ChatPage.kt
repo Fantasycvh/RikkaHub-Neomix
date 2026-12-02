@@ -146,6 +146,10 @@ import app.androidrik.rikkahub.ui.components.ai.useCropLauncher
 import app.androidrik.rikkahub.utils.DEFAULT_CONTEXT_LENGTH
 import app.androidrik.rikkahub.utils.effectiveContextLength
 import app.androidrik.rikkahub.utils.estimateWindowTokens
+import app.androidrik.rikkahub.data.ai.compression.groupContextBudget
+import app.androidrik.rikkahub.data.ai.compression.groupInputLimit
+import app.androidrik.rikkahub.data.model.resolveGroupMember
+import app.androidrik.rikkahub.data.datastore.resolveCompressionModel
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionCamera
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
 import app.androidrik.rikkahub.ui.components.ui.permission.rememberPermissionState
@@ -334,6 +338,7 @@ fun ChatPage(
         ),
         currentChatModel,
         contextWindowTokens,
+        setting,
     ) {
         var lastComputedAt = 0L
         var job: Job? = null
@@ -342,7 +347,8 @@ fun ChatPage(
         fun compute(convo: Conversation) {
             job?.cancel()
             job = launch(Dispatchers.Default) {
-                val usedTokens = convo.estimateWindowTokens(currentChatModel)
+                val usedTokens = if (convo.groupChat == null) convo.estimateWindowTokens(currentChatModel) else
+                    runCatching { convo.groupContextBudget(setting, convo.resolveGroupMember(setting)).inputTokens }.getOrDefault(0)
                 value = ContextUsage(
                     usedTokens = usedTokens,
                     windowTokens = contextWindowTokens,
@@ -1206,7 +1212,7 @@ private fun ChatPageContent(
                     },
                 )
                 conversation.groupChat?.let { group ->
-                    GroupChatControls(group, setting.assistants, loadingJob != null || messageQueueState.messages.isNotEmpty(),
+                    GroupChatControls(group, setting.assistants, loadingJob != null || messageQueueState.messages.isNotEmpty() || compressionStates.containsKey(conversation.id),
                         onChange = { config -> scope.launch {
                             try { vm.updateGroup(config) }
                             catch (failure: Exception) { toaster.show(failure.message ?: "更新失败", type = ToastType.Error) }
@@ -1216,7 +1222,8 @@ private fun ChatPageContent(
                             catch (failure: Exception) { toaster.show(failure.message ?: "发言失败", type = ToastType.Error) }
                         },
                         onManage = { editingGroup = true; showGroupSheet = true },
-                        onParameters = { groupParametersFor = group.selectedSpeakerId })
+                        onParameters = { groupParametersFor = group.selectedSpeakerId },
+                        onCompress = { showCompressDialog = true })
                 }
                 ChatInput(
                     state = inputState,
@@ -1228,8 +1235,8 @@ private fun ChatPageContent(
                     completionProviders = completionProviders,
                     onExecuteSlashCommand = ::executeSlashCommand,
                     contextUsage = contextUsage,
-                    onShowContextSheet = { if (conversation.groupChat == null) showContextSheet = true else toaster.show("群聊暂不支持压缩，请新建群聊继续") },
-                    onShowCompressDialog = { if (conversation.groupChat == null) showCompressDialog = true else toaster.show("群聊暂不支持压缩，请新建群聊继续") },
+                    onShowContextSheet = { showContextSheet = true },
+                    onShowCompressDialog = { showCompressDialog = true },
                     onCancelClick = {
                         vm.stopGeneration()
                     },
@@ -1578,7 +1585,18 @@ private fun ChatPageContent(
         }
 
         // 压缩参数对话框：入口有两个（+ 菜单与容量面板），故渲染在页面级
-        if (showCompressDialog) {
+        if (showCompressDialog && conversation.groupChat != null) {
+            GroupCompressionSheet(
+                description = "摘要模型：${setting.resolveCompressionModel(currentChatModel)?.displayName ?: "未配置"}。本轮最小输入预算：" +
+                    runCatching { conversation.groupChat!!.replyPlan().minOf { conversation.resolveGroupMember(setting, it).groupInputLimit(setting) }.toString() }
+                        .getOrDefault("配置无效") + " token（已扣除回复保留量）。",
+                initialTarget = setting.autoCompressTargetTokens,
+                initialRetain = setting.autoCompressRetainPercent,
+                onPreview = { retain, keep -> vm.previewCompression(retain, keep) },
+                onConfirm = { prompt, target, retain, keep -> vm.handleCompressContext(prompt, target, retain, keep) },
+                onDismiss = { showCompressDialog = false },
+            )
+        } else if (showCompressDialog) {
             CompressContextDialog(
                 onDismiss = { showCompressDialog = false },
                 onConfirm = { additionalPrompt, targetTokens, retainRatio, keepRecentMessages, continueInNewWindow ->

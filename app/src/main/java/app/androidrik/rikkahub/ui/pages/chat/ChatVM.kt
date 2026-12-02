@@ -43,6 +43,8 @@ import app.androidrik.rikkahub.utils.effectiveContextLength
 import app.androidrik.rikkahub.data.export.ExportDisplayConfig
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.ai.compression.groupContextBudget
+import app.androidrik.rikkahub.data.ai.compression.groupInputLimit
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupChatContext
 import app.androidrik.rikkahub.data.model.forGroupChat
@@ -544,8 +546,7 @@ class ChatVM(
     ): CompressionPreview? {
         val currentSettings = settings.value
         val model = currentChatModel.value
-        val windowTokens = model?.effectiveContextLength(currentSettings)
-            ?: DEFAULT_CONTEXT_LENGTH
+        val windowTokens = compressionInputWindow(currentSettings, model)
         return chatService.previewCompressionPlan(
             conversationId = _conversationId,
             windowTokens = windowTokens,
@@ -568,8 +569,10 @@ class ChatVM(
     ) {
         val currentSettings = settings.value
         val model = currentChatModel.value
-        val windowTokens = model?.effectiveContextLength(currentSettings)
-            ?: DEFAULT_CONTEXT_LENGTH
+        val windowTokens = runCatching { compressionInputWindow(currentSettings, model) }.getOrElse {
+            chatService.addError(it, _conversationId)
+            return
+        }
         chatService.startManualCompression(
             ManualCompressionParams(
                 conversationId = _conversationId,
@@ -583,6 +586,13 @@ class ChatVM(
                 continueInNewWindow = continueInNewWindow,
             )
         )
+    }
+
+    private fun compressionInputWindow(settings: Settings, model: Model?): Int {
+        val current = conversation.value
+        val group = current.groupChat ?: return model?.effectiveContextLength(settings) ?: DEFAULT_CONTEXT_LENGTH
+        return group.replyPlan().minOf { id -> current.resolveGroupMember(settings, id).groupInputLimit(settings) }
+            .also { require(it > 0) { "成员模型窗口不足以保留回复预算" } }
     }
 
     /**

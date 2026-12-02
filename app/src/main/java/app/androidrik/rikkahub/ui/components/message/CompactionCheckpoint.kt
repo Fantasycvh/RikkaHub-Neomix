@@ -203,7 +203,9 @@ fun CompressionSummarySheet(
     val undoSuccessMsg = stringResource(R.string.compaction_undo_success)
     val undoFailedMsg = stringResource(R.string.compaction_undo_failed)
     // 痕迹附录与正文拆分：展示/编辑只针对可读正文，附录保存时原样拼回
-    val body = remember(summary.id, summary.content) { stripTraceSection(summary.content) }
+    val body = remember(summary.id, summary.content) {
+        app.androidrik.rikkahub.data.ai.compression.groupSummaryBody(summary.content) ?: stripTraceSection(summary.content)
+    }
     val traceSection = remember(summary.id, summary.content) { extractTraceSection(summary.content) }
     var editing by remember { mutableStateOf(false) }
     // 进入编辑态时快照一次正文作为 TextFieldState 初值；此后 state 是唯一权威（无回灌）
