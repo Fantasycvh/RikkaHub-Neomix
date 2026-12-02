@@ -406,6 +406,10 @@ data class Settings(
      * 用户可改可删；**没有墓碑机制**（与内置提供商不同），删掉不会自动回填。
      */
     val subagentPresets: List<SubagentPreset> = DEFAULT_SUBAGENT_PRESETS,
+    /** Active external language pack ID (null = use built-in system/app locale). */
+    val activeLanguagePackId: String? = null,
+    /** Built-in fallback locale code ("en", "zh", "zh-rTW") for missing keys in external packs. */
+    val languagePackFallbackBuiltin: String = "en",
 ) {
     /**
      * 全部注入条目的**扁平视图**（预设计算得出，不单独持久化）。

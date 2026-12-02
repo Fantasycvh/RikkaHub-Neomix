@@ -1,8 +1,23 @@
 import com.android.build.api.dsl.Packaging
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import java.io.File
 import java.io.FileInputStream
+import java.security.MessageDigest
 import java.util.Properties
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 
 plugins {
     alias(libs.plugins.android.application)
@@ -164,6 +179,202 @@ composeCompiler {
 tasks.register("buildAll") {
     dependsOn("assembleRelease", "bundleRelease")
     description = "Build both APK and AAB"
+}
+
+@CacheableTask
+abstract class GenerateI18nBaselineTask : DefaultTask() {
+    @get:Input
+    abstract val appVersionName: Property<String>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val appValuesFiles: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val searchValuesFiles: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val oauthValuesFiles: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val webLocaleFiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val modules = linkedMapOf(
+            "app" to parseModuleStrings(appValuesFiles.files.sortedBy { it.name }),
+            "search" to parseModuleStrings(searchValuesFiles.files.sortedBy { it.name }),
+            "oauth" to parseModuleStrings(oauthValuesFiles.files.sortedBy { it.name }),
+        )
+
+        val seenKeys = mutableMapOf<String, String>()
+        for ((moduleName, entries) in modules) {
+            for (key in entries.keys) {
+                val previous = seenKeys.put(key, moduleName)
+                require(previous == null) {
+                    "Duplicate translatable string key '$key' found in both '$previous' and '$moduleName'"
+                }
+            }
+        }
+
+        val canonicalForHash = StringBuilder()
+        for ((moduleName, entries) in modules) {
+            for ((key, value) in entries) {
+                canonicalForHash.append(moduleName).append('/').append(key).append('=').append(value).append('\n')
+            }
+        }
+        val baselineHash = "sha256:" + sha256Hex(canonicalForHash.toString())
+
+        val sb = StringBuilder(256 * 1024)
+        sb.append("{\n")
+        sb.append("  \"formatVersion\": 1,\n")
+        sb.append("  \"product\": \"rikkahub-neomix\",\n")
+        sb.append("  \"appVersionName\": ").append(jsonString(appVersionName.get())).append(",\n")
+        sb.append("  \"baselineHash\": ").append(jsonString(baselineHash)).append(",\n")
+        sb.append("  \"android\": {\n")
+        val moduleEntries = modules.entries.toList()
+        moduleEntries.forEachIndexed { mIdx, (moduleName, entries) ->
+            sb.append("    ").append(jsonString(moduleName)).append(": {\n")
+            val items = entries.entries.toList()
+            items.forEachIndexed { iIdx, (key, value) ->
+                val hash8 = sha256Hex(value).substring(0, 8)
+                sb.append("      ").append(jsonString(key)).append(": {\"text\": ")
+                    .append(jsonString(value)).append(", \"hash\": ").append(jsonString(hash8)).append("}")
+                if (iIdx < items.lastIndex) sb.append(',')
+                sb.append('\n')
+            }
+            sb.append("    }")
+            if (mIdx < moduleEntries.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append("  },\n")
+        sb.append("  \"web\": {\n")
+        val webFiles = webLocaleFiles.files.filter { it.isFile && it.extension == "json" }.sortedBy { it.name }
+        webFiles.forEachIndexed { wIdx, file ->
+            val ns = file.nameWithoutExtension
+            sb.append("    ").append(jsonString(ns)).append(": ").append(file.readText(Charsets.UTF_8).trim())
+            if (wIdx < webFiles.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append("  }\n")
+        sb.append("}\n")
+
+        val outFile = outputDir.get().asFile.resolve("i18n/baseline-en.json")
+        outFile.parentFile.mkdirs()
+        outFile.writeText(sb.toString(), Charsets.UTF_8)
+    }
+
+    private fun parseModuleStrings(files: List<File>): Map<String, String> {
+        val result = sortedMapOf<String, String>()
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            isExpandEntityReferences = false
+        }
+        for (file in files) {
+            if (!file.isFile || file.extension != "xml") continue
+            val doc = factory.newDocumentBuilder().parse(file)
+            val nodes = doc.getElementsByTagName("string")
+            for (i in 0 until nodes.length) {
+                val el = nodes.item(i) as? Element ?: continue
+                if (el.getAttribute("translatable").equals("false", ignoreCase = true)) continue
+                val name = el.getAttribute("name").trim()
+                if (name.isEmpty()) continue
+                result[name] = unescapeAndroidXmlString(el.textContent ?: "")
+            }
+        }
+        return result
+    }
+
+    private fun unescapeAndroidXmlString(raw: String): String {
+        val trimmed = raw.trim()
+        val unwrapped = if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+            trimmed.substring(1, trimmed.length - 1)
+        } else {
+            raw
+        }
+        val out = StringBuilder(unwrapped.length)
+        var i = 0
+        while (i < unwrapped.length) {
+            val ch = unwrapped[i]
+            if (ch == '\\' && i + 1 < unwrapped.length) {
+                when (val next = unwrapped[i + 1]) {
+                    'n' -> { out.append('\n'); i += 2 }
+                    't' -> { out.append('\t'); i += 2 }
+                    'r' -> { out.append('\r'); i += 2 }
+                    '\'', '"', '\\', '@', '?' -> { out.append(next); i += 2 }
+                    'u' -> {
+                        if (i + 5 < unwrapped.length) {
+                            val code = unwrapped.substring(i + 2, i + 6).toIntOrNull(16)
+                            if (code != null) {
+                                out.append(code.toChar())
+                                i += 6
+                                continue
+                            }
+                        }
+                        out.append(ch)
+                        i++
+                    }
+                    else -> { out.append(next); i += 2 }
+                }
+            } else {
+                out.append(ch)
+                i++
+            }
+        }
+        return out.toString()
+    }
+
+    private fun sha256Hex(text: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun jsonString(value: String): String {
+        val sb = StringBuilder(value.length + 2)
+        sb.append('"')
+        for (ch in value) {
+            when (ch) {
+                '"' -> sb.append("\\\"")
+                '\\' -> sb.append("\\\\")
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (ch.code < 0x20) {
+                    sb.append("\\u%04x".format(ch.code))
+                } else {
+                    sb.append(ch)
+                }
+            }
+        }
+        sb.append('"')
+        return sb.toString()
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val capName = variant.name.replaceFirstChar { it.uppercaseChar() }
+        val baselineTask = tasks.register<GenerateI18nBaselineTask>("generate${capName}I18nBaseline") {
+            appVersionName.set(android.defaultConfig.versionName ?: "0.0.0")
+            appValuesFiles.from(fileTree("src/main/res/values") { include("*.xml") })
+            searchValuesFiles.from(fileTree(rootProject.file("search/src/main/res/values")) { include("*.xml") })
+            oauthValuesFiles.from(fileTree(rootProject.file("oauth/src/main/res/values")) { include("*.xml") })
+            webLocaleFiles.from(fileTree(rootProject.file("web-ui/app/locales/en-US")) { include("*.json") })
+            outputDir.set(layout.buildDirectory.dir("generated/i18nBaseline/${variant.name}"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            baselineTask,
+            GenerateI18nBaselineTask::outputDir,
+        )
+    }
 }
 
 ksp {
