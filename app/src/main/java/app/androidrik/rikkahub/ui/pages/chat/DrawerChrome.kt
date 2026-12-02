@@ -25,6 +25,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -210,33 +211,31 @@ internal fun DrawerAction(
 
 @Composable
 internal fun DrawerPanelSwitcher(
-    showFiles: Boolean,
-    onSwitch: (Boolean) -> Unit,
+    selected: DrawerPanel,
+    hasFiles: Boolean,
+    onSwitch: (DrawerPanel) -> Unit,
 ) {
+    val panels = if (hasFiles) DrawerPanel.entries else listOf(DrawerPanel.CHATS, DrawerPanel.GROUPS)
     SingleChoiceSegmentedButtonRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
-        SegmentedButton(
-            selected = !showFiles,
-            onClick = { onSwitch(false) },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-        ) {
-            Text(
-                text = stringResource(R.string.chat_drawer_panel_chats),
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-        SegmentedButton(
-            selected = showFiles,
-            onClick = { onSwitch(true) },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-        ) {
-            Text(
-                text = stringResource(R.string.chat_drawer_panel_files),
-                style = MaterialTheme.typography.labelMedium,
-            )
+        panels.forEachIndexed { index, panel ->
+            SegmentedButton(
+                selected = selected == panel,
+                onClick = { onSwitch(panel) },
+                modifier = Modifier.testTag("drawer_tab_${panel.name.lowercase()}"),
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = panels.size),
+            ) {
+                Text(when (panel) {
+                    DrawerPanel.CHATS -> "聊天"
+                    DrawerPanel.GROUPS -> "群聊"
+                    DrawerPanel.FILES -> stringResource(R.string.chat_drawer_panel_files)
+                }, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }
+
+internal enum class DrawerPanel { CHATS, GROUPS, FILES }

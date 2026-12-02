@@ -48,6 +48,9 @@ class ChatDrawerVM(
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
+    internal val panel = savedStateHandle.getStateFlow("drawerPanel", DrawerPanel.CHATS.name)
+    internal fun selectPanel(value: DrawerPanel) { savedStateHandle["drawerPanel"] = value.name }
+
     private val assistantIdFlow = settingsStore.settingsFlow
         .map { it.assistantId }
         .distinctUntilChanged()

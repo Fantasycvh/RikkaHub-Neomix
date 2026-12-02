@@ -144,6 +144,8 @@ fun ChatDrawerContent(
 
     val activity = requireNotNull(androidx.activity.compose.LocalActivity.current as? ComponentActivity)
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
+    val groupsVm: GroupChatsVM = koinViewModel(viewModelStoreOwner = activity)
+    val panelName by drawerVm.panel.collectAsStateWithLifecycle()
 
     val conversations = drawerVm.conversations.collectAsLazyPagingItems()
     val folders by drawerVm.folders.collectAsStateWithLifecycle()
@@ -231,10 +233,15 @@ fun ChatDrawerContent(
     val bottomSheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
 
     // 抽屉面板：当前助手绑定工作区时提供「会话 / 文件」切换（文件段 = 工作区文件浏览）
-    val boundWorkspaceId = remember(settings.assistantId) { drawerVm.boundWorkspaceId }
-    var showFilesPanel by rememberSaveable { mutableStateOf(false) }
+    val boundWorkspaceId = drawerVm.boundWorkspaceId
+    val panel = DrawerPanel.entries.find { it.name == panelName } ?: DrawerPanel.CHATS
+    val showGroupsPanel = panel == DrawerPanel.GROUPS
+    val showFilesPanel = panel == DrawerPanel.FILES && boundWorkspaceId != null
+    LaunchedEffect(current.id, current.upstreamConfig?.groupChat != null) {
+        drawerVm.selectPanel(if (current.upstreamConfig?.groupChat != null) DrawerPanel.GROUPS else DrawerPanel.CHATS)
+    }
     LaunchedEffect(boundWorkspaceId) {
-        if (boundWorkspaceId == null) showFilesPanel = false
+        if (boundWorkspaceId == null && panel == DrawerPanel.FILES) drawerVm.selectPanel(DrawerPanel.CHATS)
     }
 
     // 文件面板状态（目录/搜索）
@@ -277,17 +284,17 @@ fun ChatDrawerContent(
     // 矮屏（手表、横屏手机）上顶部固定会把会话列表挤没，改为随会话列表一起滚动
     // （吸收上游 9ce1ae1 / #2164）
     val windowHeight = LocalWindowInfo.current.containerDpSize.height
-    val conversationPanelVisible = !(showFilesPanel && boundWorkspaceId != null)
+    val conversationPanelVisible = !showGroupsPanel && !(showFilesPanel && boundWorkspaceId != null)
     val headerInList = windowHeight < 640.dp && conversationPanelVisible && !editOrderMode
 
     LaunchedEffect(
         locateRequested, current.id, currentSummary, selectedFolderId,
-        settings.assistantId, headerInList, selectionMode, editOrderMode, showFilesPanel,
+        settings.assistantId, headerInList, selectionMode, editOrderMode, conversationPanelVisible,
     ) {
         if (!locateRequested) return@LaunchedEffect
         val target = currentSummary
         if (target == null || target.upstreamConfig?.groupChat != null || target.id != current.id || target.assistantId != settings.assistantId ||
-            selectionMode || editOrderMode || showFilesPanel
+            selectionMode || editOrderMode || !conversationPanelVisible
         ) {
             locateRequested = false
             return@LaunchedEffect
@@ -309,14 +316,14 @@ fun ChatDrawerContent(
         locateRequested = false
     }
 
-    LaunchedEffect(viewportRestore, deletingConversations, headerInList, selectionMode, editOrderMode, showFilesPanel, locateRequested) {
+    LaunchedEffect(viewportRestore, deletingConversations, headerInList, selectionMode, editOrderMode, conversationPanelVisible, locateRequested) {
         val restore = viewportRestore ?: return@LaunchedEffect
         if (locateRequested) {
             drawerVm.retainedScrollItems = emptyList()
             viewportRestore = null
             return@LaunchedEffect
         }
-        if (deletingConversations || editOrderMode || showFilesPanel) return@LaunchedEffect
+        if (deletingConversations || editOrderMode || !conversationPanelVisible) return@LaunchedEffect
         try {
             val ready = withTimeoutOrNull(30_000) {
                 snapshotFlow { conversations.itemSnapshotList to conversations.loadState.refresh }
@@ -337,9 +344,9 @@ fun ChatDrawerContent(
         viewportRestore = null
     }
 
-    LaunchedEffect(conversationListState, settings.assistantId, selectedFolderId) {
+    LaunchedEffect(conversationListState, settings.assistantId, selectedFolderId, conversationPanelVisible) {
         snapshotFlow {
-            if (viewportRestore != null || deletingConversations || editOrderMode || showFilesPanel) null
+            if (viewportRestore != null || deletingConversations || editOrderMode || !conversationPanelVisible) null
             else captureConversationScrollAnchor(
                 conversations.itemSnapshotList.items, conversationListState.layoutInfo.visibleItemsInfo,
             )?.takeIf {
@@ -432,15 +439,20 @@ fun ChatDrawerContent(
             }
 
             DrawerActions(navController = navController)
-            TextButton(onClick = { navController.navigate(Screen.GroupChats) }, modifier = Modifier.fillMaxWidth()) { Text("群聊") }
-
-            // 助手绑定工作区时提供「会话 / 文件」面板切换
-            if (boundWorkspaceId != null) {
-                DrawerPanelSwitcher(
-                    showFiles = showFilesPanel,
-                    onSwitch = { showFilesPanel = it },
-                )
-            }
+            DrawerPanelSwitcher(
+                selected = when {
+                    showFilesPanel && boundWorkspaceId != null -> DrawerPanel.FILES
+                    showGroupsPanel -> DrawerPanel.GROUPS
+                    else -> DrawerPanel.CHATS
+                },
+                hasFiles = boundWorkspaceId != null,
+                onSwitch = { panel ->
+                    exitSelectionMode()
+                    editOrderMode = false
+                    locateRequested = false
+                    drawerVm.selectPanel(panel)
+                },
+            )
 
             if (conversationPanelVisible) {
                 // 「排序」入口（设计稿 §四.1）：会话面板顶部，与文件夹条同层；多选模式下隐藏避免语义冲突
@@ -533,7 +545,10 @@ fun ChatDrawerContent(
                 }
             }
 
-            if (showFilesPanel && boundWorkspaceId != null) {
+            if (showGroupsPanel) {
+                GroupChatsContent(vm = groupsVm, modifier = Modifier.weight(1f), compact = true,
+                    currentId = current.id, onOpen = { navigateToChatPage(navController, it) })
+            } else if (showFilesPanel && boundWorkspaceId != null) {
                 WorkspaceFilesPanel(
                     workspaceId = boundWorkspaceId.toString(),
                     files = workspaceFiles,
@@ -743,31 +758,33 @@ fun ChatDrawerContent(
                 } // else：ConversationList（含多选操作条）
             } // else：会话面板（FolderBar + ConversationList）
 
-            // 助手选择器
-            AssistantPicker(
-                settings = settings,
-                onUpdateSettings = {
-                    val updateJob = vm.updateSettings(it)
-                    scope.launch {
-                        updateJob.join()
-                        val id = if (context.readBooleanPreference("create_new_conversation_on_start", true)) {
-                            Uuid.random()
-                        } else {
-                            repo.getConversationsOfAssistant(it.assistantId)
-                                .first()
-                                .firstOrNull()
-                                ?.id ?: Uuid.random()
+            // 私聊助手选择器不参与群列表筛选。
+            if (!showGroupsPanel) {
+                AssistantPicker(
+                    settings = settings,
+                    onUpdateSettings = {
+                        val updateJob = vm.updateSettings(it)
+                        scope.launch {
+                            updateJob.join()
+                            val id = if (context.readBooleanPreference("create_new_conversation_on_start", true)) {
+                                Uuid.random()
+                            } else {
+                                repo.getConversationsOfAssistant(it.assistantId)
+                                    .first()
+                                    .firstOrNull()
+                                    ?.id ?: Uuid.random()
+                            }
+                            navigateToChatPage(navigator = navController, chatId = id)
                         }
-                        navigateToChatPage(navigator = navController, chatId = id)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    onClickSetting = {
+                        val currentAssistantId = settings.assistantId
+                        navController.navigate(Screen.AssistantDetail(id = currentAssistantId.toString()))
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                onClickSetting = {
-                    val currentAssistantId = settings.assistantId
-                    navController.navigate(Screen.AssistantDetail(id = currentAssistantId.toString()))
-                }
-            )
+                )
 
+            }
             DrawerBottomActions(navController = navController)
         }
     }

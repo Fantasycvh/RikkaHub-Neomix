@@ -37,6 +37,15 @@ class GroupChatsVM(
 
     fun setQuery(value: String) { query.value = value; saved["groupQuery"] = value }
     fun selectMember(id: Uuid?) { member.value = id; saved["groupMember"] = id?.toString() }
+    fun scrollPosition(query: String, member: Uuid?): Pair<Int, Int> =
+        if (saved.get<String>("scrollQuery") == query && saved.get<String>("scrollMember") == member?.toString())
+            (saved.get<Int>("scrollIndex") ?: 0) to (saved.get<Int>("scrollOffset") ?: 0)
+        else 0 to 0
+
+    fun saveScrollPosition(query: String, member: Uuid?, index: Int, offset: Int) {
+        saved["scrollQuery"] = query; saved["scrollMember"] = member?.toString()
+        saved["scrollIndex"] = index; saved["scrollOffset"] = offset
+    }
     suspend fun create(title: String, config: GroupChatConfig): Uuid = appScope.async {
         chat.createGroupConversation(title, config.members.map { it.assistantId })
     }.await()
