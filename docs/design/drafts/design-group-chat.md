@@ -47,7 +47,7 @@ JSON 引用正文作为 user 数据发送，不传其他成员的思考、工具
 
 统一规划见 [后续扩展规划](design-companion-next-steps.md)：G01 独立收纳与群详情、G02 群内成员参数覆盖、
 G03 保留身份的压缩、G04 多成员点名、G05 独立群记忆、G06 群工具与工作区、G07 有界主持/发言策略。
-G01、G02 首批已实现，G03–G07 尚未实现。接下来依次推进 G03a 手动压缩、G03b 轮前自动压缩，其他参数覆盖后续增补。
+G01、G02 首批及 G03a/G03b 已实现，G04–G07 尚未实现。其他生成参数覆盖后续增补。
 跨提供商及备用模型组合、图片导出与归档恢复已在 [V01–V05 补充验收](../verification/companion-v01-v05-device-acceptance-2026-12-01.md) 中按注明范围通过，
 不与缺失功能混记。下一阶段见 [G01–G03 实施准备](design-group-chat-next-phase.md)。
 
@@ -65,5 +65,7 @@ G01、G02 首批已实现，G03–G07 尚未实现。接下来依次推进 G03a 
 详细范围和证据见 [真机验收记录](../verification/group-chat-device-acceptance-2026-12-01.md)。
 G01 的删除保护、独立分页列表、旧库迁移和恢复兼容性见 [G01 验收记录](../verification/group-chat-g01-device-acceptance-2026-12-01.md)。
 G02 的群内成员覆盖、统一解析、队列快照及真实接口检查见 [G02 验收记录](../verification/group-chat-g02-device-acceptance-2026-12-01.md)。
+G03 增加「压缩历史」面板和轮前自动压缩。摘要仅包含带身份的公开正文，原历史保留且可撤回；
+预算按本轮接收成员中最小可用窗口计算，成员间超窗则停止后续发言。详见 [G03 验收记录](../verification/group-chat-g03-device-acceptance-2026-12-02.md)。
 
 验证日志与 APK 保存在 `build/group-chat/`，安装包为 `Neomix-group-chat-debug.apk`。
