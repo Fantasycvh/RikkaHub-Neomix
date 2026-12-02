@@ -62,6 +62,18 @@ class LanguagePackTest {
                 translation = "Прогресс 50%",
             ) is PlaceholderValidator.ValidationResult.Valid,
         )
+        assertTrue(
+            PlaceholderValidator.validate(
+                source = "10% off",
+                translation = "10% off",
+            ) is PlaceholderValidator.ValidationResult.Valid,
+        )
+        assertTrue(
+            PlaceholderValidator.validate(
+                source = "10% off",
+                translation = "Скидка 10%",
+            ) is PlaceholderValidator.ValidationResult.Valid,
+        )
     }
 
     @Test

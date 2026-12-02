@@ -51,7 +51,7 @@ object LanguagePackRuntime {
     private data class WrapperCacheKey(
         val baseIdentity: Int,
         val revision: Long,
-        val configHash: Int,
+        val configuration: Configuration,
         val densityDpi: Int,
     )
 
@@ -194,15 +194,17 @@ object LanguagePackRuntime {
         while (rawResources is LanguagePackResources) rawResources = rawResources.baseResources
         val snapshot = _activeSnapshot.value
         val activePack = snapshot.pack ?: return rawResources
-        if (baseResources is LanguagePackResources && baseResources.revision == snapshot.revision &&
-            baseResources.configuration == rawResources.configuration
+        if (baseResources is LanguagePackResources &&
+            baseResources.revision == snapshot.revision &&
+            baseResources.configuration == rawResources.configuration &&
+            baseResources.displayMetrics.densityDpi == rawResources.displayMetrics.densityDpi
         ) {
             return baseResources
         }
         val key = WrapperCacheKey(
             baseIdentity = System.identityHashCode(rawResources),
             revision = snapshot.revision,
-            configHash = rawResources.configuration.hashCode(),
+            configuration = Configuration(rawResources.configuration),
             densityDpi = rawResources.displayMetrics.densityDpi,
         )
         lastWrapperPair?.let { (cachedKey, cachedRes) ->

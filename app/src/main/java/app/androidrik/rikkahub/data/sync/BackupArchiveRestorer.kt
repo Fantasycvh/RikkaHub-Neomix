@@ -9,6 +9,7 @@ import app.androidrik.rikkahub.data.datastore.migration.SettingsJsonMigrator
 import app.androidrik.rikkahub.data.files.FileFolders
 import app.androidrik.rikkahub.data.files.FileRefBackfillPending
 import app.androidrik.rikkahub.data.files.SkillPaths
+import app.androidrik.rikkahub.data.i18n.LanguagePackRuntime
 import app.androidrik.rikkahub.utils.fileSizeToString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -103,6 +104,7 @@ internal suspend fun restoreBackupArchive(
     var manifest: BackupManifest? = null
 
     var effectiveExcludedFileGroups: Set<BackupFileGroup> = emptySet()
+    var restoredLanguagePackFiles = false
     fun restoreUserFileEntry(zipIn: ZipInputStream, zipEntry: ZipEntry) {
         val bounded = boundedEntryStream(zipIn)
         val spec = backupFolderSpecFor(zipEntry.name)
@@ -113,6 +115,9 @@ internal suspend fun restoreBackupArchive(
                 BackupRestoreKind.FLAT -> restoreFlatEntry(context, bounded, zipEntry.name, spec.folder)
                 BackupRestoreKind.FONTS -> restoreFontEntry(context, bounded, zipEntry.name)
                 BackupRestoreKind.SKILLS -> restoreSkillEntry(context, bounded, zipEntry.name)
+            }
+            if (spec.folder == FileFolders.LANGUAGE_PACKS) {
+                restoredLanguagePackFiles = true
             }
             return
         }
@@ -316,6 +321,11 @@ internal suspend fun restoreBackupArchive(
                 Log.e(TAG, "restoreFromBackupFile: Failed to restore settings", e)
                 throw Exception("Failed to restore settings: ${e.message}")
             }
+        }
+
+        if (restoredLanguagePackFiles) {
+            runCatching { LanguagePackRuntime.reloadFromDisk(context) }
+                .onFailure { Log.w(TAG, "restoreFromBackupFile: failed to reload language packs", it) }
         }
 
         Log.i(TAG, "restoreFromBackupFile: completed")

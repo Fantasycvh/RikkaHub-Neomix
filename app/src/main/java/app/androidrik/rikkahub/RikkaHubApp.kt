@@ -32,6 +32,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import app.androidrik.rikkahub.data.DataOperation
@@ -337,17 +338,24 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         get<AppScope>().launch(Dispatchers.IO) {
             val settingsStore = get<SettingsStore>()
             if (LanguagePackStore.consumeSafeModeReset(this@RikkaHubApp)) {
-                runCatching { settingsStore.update { it.copy(activeLanguagePackId = null) } }
+                runCatching { settingsStore.clearActiveLanguagePackId() }
             }
-            settingsStore.settingsFlow.collect { s ->
-                if (!s.init) {
-                    LanguagePackRuntime.syncFromSettings(
-                        context = this@RikkaHubApp,
-                        activePackId = s.activeLanguagePackId,
-                        fallbackCode = s.languagePackFallbackBuiltin,
-                    )
+            // 使用 settingsFlowRaw 而非异步缓流的 settingsFlow，避免安全模式清零后旧快照短暂回灌重新启用坏包
+            settingsStore.settingsFlowRaw
+                .distinctUntilChanged { old, new ->
+                    old.init == new.init &&
+                        old.activeLanguagePackId == new.activeLanguagePackId &&
+                        old.languagePackFallbackBuiltin == new.languagePackFallbackBuiltin
                 }
-            }
+                .collect { s ->
+                    if (!s.init) {
+                        LanguagePackRuntime.syncFromSettings(
+                            context = this@RikkaHubApp,
+                            activePackId = s.activeLanguagePackId,
+                            fallbackCode = s.languagePackFallbackBuiltin,
+                        )
+                    }
+                }
         }
         // P2：逻辑对象快照恢复后 FTS 需要按当前数据重建（不阻塞 Ready，失败保留标记下轮重试）。
         rebuildSearchIndexIfPending()

@@ -91,15 +91,12 @@ object PlaceholderValidator {
     }
 
     fun validate(source: String, translation: String): ValidationResult {
-        val sourceSig = extractSignature(source).getOrElse {
-            // Non-formatted source string (e.g. contains bare "100%" without format arguments).
-            emptyMap()
-        }
+        val sourceSig = extractVerifiedSignature(source)
 
         if (sourceSig.isEmpty()) {
             // Unformatted source: translation is called via getString(id) without String.format.
-            // Only reject if translation unexpectedly introduces format specifiers like %s / %1$d.
-            val transSig = extractSignature(translation).getOrNull().orEmpty()
+            // Only reject if translation unexpectedly introduces real format specifiers like %s / %1$d.
+            val transSig = extractVerifiedSignature(translation)
             return if (transSig.isEmpty()) {
                 ValidationResult.Valid
             } else {
@@ -126,8 +123,32 @@ object PlaceholderValidator {
 
         // Dry-run real String.format with typed dummy args to catch invalid flag/precision combos
         // (e.g. "%.2d", "%+s", or platform formatter rejections).
-        val dummyArgs = Array<Any>(maxSourceIndex) { i ->
-            when (sourceSig[i + 1]) {
+        return try {
+            String.format(java.util.Locale.ROOT, translation, *buildDummyArgs(sourceSig, maxSourceIndex))
+            ValidationResult.Valid
+        } catch (e: Exception) {
+            ValidationResult.Invalid(e.message ?: "String.format dry-run failed")
+        }
+    }
+
+    /**
+     * Extracts format signature only if [text] is genuinely accepted by `String.format`.
+     * Plain UI strings like `"10% off"` accidentally match `% o` in regex (space flag + octal),
+     * which `java.util.Formatter` rejects — treating them as unformatted avoids false rejections.
+     */
+    private fun extractVerifiedSignature(text: String): Map<Int, ArgFamily> {
+        val sig = extractSignature(text).getOrNull().orEmpty()
+        if (sig.isEmpty()) return emptyMap()
+        val maxIdx = sig.keys.maxOrNull() ?: return emptyMap()
+        return runCatching {
+            String.format(java.util.Locale.ROOT, text, *buildDummyArgs(sig, maxIdx))
+            sig
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun buildDummyArgs(sig: Map<Int, ArgFamily>, maxIndex: Int): Array<Any> =
+        Array(maxIndex) { i ->
+            when (sig[i + 1]) {
                 ArgFamily.INT -> 42
                 ArgFamily.FLOAT -> 3.14
                 ArgFamily.CHAR -> 'a'
@@ -136,13 +157,6 @@ object PlaceholderValidator {
                 ArgFamily.STRING, null -> "sample"
             }
         }
-        return try {
-            String.format(java.util.Locale.ROOT, translation, *dummyArgs)
-            ValidationResult.Valid
-        } catch (e: Exception) {
-            ValidationResult.Invalid(e.message ?: "String.format dry-run failed")
-        }
-    }
 
     private fun conversionToFamily(conversion: String): ArgFamily? {
         if (conversion.length == 2 && (conversion[0] == 't' || conversion[0] == 'T')) {

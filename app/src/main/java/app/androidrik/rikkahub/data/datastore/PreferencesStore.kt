@@ -1241,6 +1241,23 @@ class SettingsStore(
         }
     }
 
+    /**
+     * 安全模式重置外置语言包后，直接原子移除 DataStore 里的 `active_language_pack_id`。
+     * 不走 `update { }`，避免启动极早期 `settingsFlow.value` 仍为 `Settings.dummy()`（`init = true`）
+     * 时被 `updateLocked` 静默丢弃导致坏包重新激活。
+     */
+    suspend fun clearActiveLanguagePackId() {
+        updateMutex.withLock {
+            dataStore.edit { preferences ->
+                preferences.remove(ACTIVE_LANGUAGE_PACK_ID)
+            }
+            val current = settingsFlow.value
+            if (!current.init && current.activeLanguagePackId != null) {
+                settingsFlow.value = current.copy(activeLanguagePackId = null)
+            }
+        }
+    }
+
     private suspend fun updateLocked(settings: Settings) {
         if(settings.init) {
             Log.w(TAG, "Cannot update dummy settings")
