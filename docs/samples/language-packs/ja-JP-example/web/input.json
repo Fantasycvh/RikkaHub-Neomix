@@ -1,0 +1,6 @@
+{
+  "mcp": {
+    "description": "このアシスタントで使用する MCP サーバーを選択",
+    "tools_enabled": "{{enabled}}/{{total}} 個のツールを有効化"
+  }
+}

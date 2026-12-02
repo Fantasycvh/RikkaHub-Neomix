@@ -1,0 +1,8 @@
+{
+  "conversations": {
+    "welcome_prompt": "どのようなご用件でしょうか？",
+    "empty_state": {
+      "select_title": "会話を選択"
+    }
+  }
+}

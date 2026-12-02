@@ -1,0 +1,8 @@
+{
+  "chat_message": {
+    "copy": "コピー"
+  },
+  "message_parts": {
+    "thinking_seconds": "{{seconds}} 秒間思考しました"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "formatVersion": 2,
+  "isPatch": true,
+  "product": "rikkahub-neomix",
+  "id": "ja-jp-example",
+  "locale": "ja-JP",
+  "nativeName": "日本語（サンプル）",
+  "englishName": "Japanese (example)",
+  "versionCode": 2,
+  "versionName": "1.1.0",
+  "author": "RikkaHub Neomix community example",
+  "description": "Incremental example: update one Android entry, add another, and update one Web entry.",
+  "baselineHash": "sha256:719ed45c7c3cefccc23f2ba8a4b70f9a132d48283be9b26f846c85ebfabe69fa",
+  "sourceHashes": {
+    "app/language_pack_import_btn": "9cdb86b8",
+    "app/language_pack_export_template_btn": "99c6cbf6"
+  }
+}

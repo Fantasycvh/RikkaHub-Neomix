@@ -1,0 +1,8 @@
+{
+  "cancel": "キャンセル",
+  "setting_page_preferences_language": "言語",
+  "language_pack_builtin_system_title": "内蔵（システム／アプリの言語に従う）",
+  "language_pack_import_btn": "言語パックを読み込む",
+  "language_pack_preview_author": "作成者: %1$s",
+  "language_pack_preview_version": "バージョン: %1$s（コード %2$d）"
+}

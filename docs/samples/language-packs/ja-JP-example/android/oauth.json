@@ -1,0 +1,5 @@
+{
+  "oauth_notification_channel_name": "OAuth 認証",
+  "oauth_notification_title": "OAuth 認証を実行中",
+  "oauth_notification_text": "ブラウザーからの認証コールバックを待機しています…"
+}

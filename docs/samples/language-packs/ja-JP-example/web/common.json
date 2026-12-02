@@ -1,0 +1,7 @@
+{
+  "conversation_sidebar": {
+    "new_conversation": "新しいチャット",
+    "today": "今日",
+    "language_label": "言語: {{label}}"
+  }
+}

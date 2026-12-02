@@ -1,0 +1,27 @@
+{
+  "formatVersion": 1,
+  "product": "rikkahub-neomix",
+  "id": "ja-jp-example",
+  "locale": "ja-JP",
+  "nativeName": "日本語（サンプル）",
+  "englishName": "Japanese (example)",
+  "direction": "ltr",
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "author": "RikkaHub Neomix community example",
+  "description": "Small Japanese example covering Android modules and all five Web namespaces.",
+  "baselineHash": "sha256:719ed45c7c3cefccc23f2ba8a4b70f9a132d48283be9b26f846c85ebfabe69fa",
+  "sourceHashes": {
+    "app/cancel": "19766ed6",
+    "app/setting_page_preferences_language": "a4fe6526",
+    "app/language_pack_builtin_system_title": "4168f329",
+    "app/language_pack_import_btn": "9cdb86b8",
+    "app/language_pack_preview_author": "eeb6a519",
+    "app/language_pack_preview_version": "a5d3af1a",
+    "search/click_to_get_api_key": "5cd80986",
+    "search/bing_desc": "986a4241",
+    "oauth/oauth_notification_channel_name": "d35c0d4b",
+    "oauth/oauth_notification_title": "95e82556",
+    "oauth/oauth_notification_text": "07d443ba"
+  }
+}

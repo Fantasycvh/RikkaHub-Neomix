@@ -12,6 +12,11 @@
   CI 发版流水线自 `beta.14` 起启用），签名为自签测试密钥、换密钥需卸载重装；
   各版发布说明原文存档在 [`releases/`](releases/)。
 
+## samples/ —— 可运行示例
+
+- [外置语言包](samples/language-packs/README.md)：日语基础包、同 ID 增量补丁、目录结构、字段说明与打包导入步骤。
+- [JSON 规则插件](samples/plugin-rules/README.md) / [JS 插件](samples/js-plugins/README.md)。
+
 ## design/ —— 设计类文档（三档）
 
 > **2026-11-14 整理**：已落地稿统一移入 `completed/`（84 篇）；`in-progress/` 保留有明确未完条目的稿；`drafts/` 保留评估/未立项稿。
