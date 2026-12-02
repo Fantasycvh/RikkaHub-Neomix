@@ -17,8 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.data.db.fts.SearchIndexRebuildSignal
 import app.androidrik.rikkahub.data.db.fts.SearchIndexRebuildState
@@ -52,9 +54,10 @@ fun SearchIndexRebuildBanner(content: @Composable () -> Unit) {
                 ) {
                     CircularProgressIndicator(modifier = Modifier.padding(2.dp))
                     Column {
-                        Text("正在重建搜索索引", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.search_index_rebuilding_title), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            if (current.total > 0) "${current.done} / ${current.total} 个会话" else "正在准备…",
+                            if (current.total > 0) stringResource(R.string.search_index_rebuilding_progress, current.done, current.total)
+                            else stringResource(R.string.search_index_rebuilding_preparing),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
@@ -75,7 +78,7 @@ fun SearchIndexRebuildBanner(content: @Composable () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("搜索索引重建失败", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.search_index_rebuild_failed_title), style = MaterialTheme.typography.titleSmall)
                         Text(
                             current.message,
                             style = MaterialTheme.typography.bodySmall,
@@ -84,7 +87,7 @@ fun SearchIndexRebuildBanner(content: @Composable () -> Unit) {
                     }
                     TextButton(onClick = {
                         (context.applicationContext as? RikkaHubApp)?.retrySearchIndexRebuild()
-                    }) { Text("重试") }
+                    }) { Text(stringResource(R.string.startup_restore_retry)) }
                 }
             }
             else -> Unit

@@ -436,6 +436,10 @@ class SettingsStore(
             preferences[LOG_TO_FILE_ENABLED] = settings.logToFileEnabled
             preferences[GLOBAL_PROXY] = JsonInstant.encodeToString(settings.globalProxy)
             preferences[GLOBAL_USER_AGENT] = settings.globalUserAgent
+            settings.activeLanguagePackId?.takeIf { it.isNotBlank() }?.let {
+                preferences[ACTIVE_LANGUAGE_PACK_ID] = it
+            } ?: preferences.remove(ACTIVE_LANGUAGE_PACK_ID)
+            preferences[LANGUAGE_PACK_FALLBACK_BUILTIN] = settings.languagePackFallbackBuiltin
             preferences[USAGE_DISPLAY_MODE] = settings.usageDisplayMode.name
             preferences[RECORD_REQUESTS_ENABLED] = settings.recordRequestsEnabled
             preferences[NOTICE_CARRIER] = settings.noticeCarrier.storageValue
@@ -660,6 +664,8 @@ class SettingsStore(
         // 全局代理（两层代理设计的全局兜底层）；结构化 JSON 存储
         val GLOBAL_PROXY = stringPreferencesKey("global_proxy")
         val GLOBAL_USER_AGENT = stringPreferencesKey("global_user_agent")
+        val ACTIVE_LANGUAGE_PACK_ID = stringPreferencesKey("active_language_pack_id")
+        val LANGUAGE_PACK_FALLBACK_BUILTIN = stringPreferencesKey("language_pack_fallback_builtin")
         // 订阅用量展示口径（已用 / 剩余）；只是展示层偏好，不改 ai 层语义
         val USAGE_DISPLAY_MODE = stringPreferencesKey("usage_display_mode")
         // 日志落盘（Log 页「导出到文件」开关；默认关，避免无谓写盘）
@@ -917,6 +923,8 @@ class SettingsStore(
                         JsonInstant.decodeFromString<GlobalProxySetting>(it)
                     } ?: GlobalProxySetting(),
                     globalUserAgent = preferences[GLOBAL_USER_AGENT] ?: "",
+                    activeLanguagePackId = preferences[ACTIVE_LANGUAGE_PACK_ID]?.takeIf { it.isNotBlank() },
+                    languagePackFallbackBuiltin = preferences[LANGUAGE_PACK_FALLBACK_BUILTIN] ?: "en",
                     usageDisplayMode = preferences[USAGE_DISPLAY_MODE]?.let {
                         runCatching { UsageDisplayMode.valueOf(it) }.getOrNull()
                     } ?: UsageDisplayMode.USED,
@@ -1230,6 +1238,23 @@ class SettingsStore(
         val key = RESETTABLE_LARGE_KEYS.find { it.name == keyName } ?: return
         updateMutex.withLock {
             dataStore.edit { preferences -> preferences.remove(key) }
+        }
+    }
+
+    /**
+     * 安全模式重置外置语言包后，直接原子移除 DataStore 里的 `active_language_pack_id`。
+     * 不走 `update { }`，避免启动极早期 `settingsFlow.value` 仍为 `Settings.dummy()`（`init = true`）
+     * 时被 `updateLocked` 静默丢弃导致坏包重新激活。
+     */
+    suspend fun clearActiveLanguagePackId() {
+        updateMutex.withLock {
+            dataStore.edit { preferences ->
+                preferences.remove(ACTIVE_LANGUAGE_PACK_ID)
+            }
+            val current = settingsFlow.value
+            if (!current.init && current.activeLanguagePackId != null) {
+                settingsFlow.value = current.copy(activeLanguagePackId = null)
+            }
         }
     }
 

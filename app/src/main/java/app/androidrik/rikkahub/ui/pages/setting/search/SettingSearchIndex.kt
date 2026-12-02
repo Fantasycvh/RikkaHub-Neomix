@@ -335,6 +335,13 @@ object SettingSearchIndex {
             keywords = listOf("通用", "general", "保活", "护栏")
         ),
         entry(
+            title = R.string.setting_page_preferences_language,
+            description = R.string.setting_page_preferences_language_desc,
+            route = Screen.SettingPreferencesLanguage,
+            pageTitle = R.string.setting_page_preferences,
+            keywords = listOf("语言", "语言包", "外置语言包", "翻译", "locale", "language", "i18n", "strings.xml", "yuyan")
+        ),
+        entry(
             title = R.string.setting_page_preferences_app_identity,
             route = Screen.SettingPreferencesAppIdentity,
             keywords = listOf("应用名", "显示名", "改名", "图标", "桌面", "快捷方式", "app name", "icon", "shortcut", "yingyongming")

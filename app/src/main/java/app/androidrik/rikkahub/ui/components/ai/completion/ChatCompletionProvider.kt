@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.components.ai.completion
 
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
 
@@ -54,11 +55,13 @@ data class ChatCompletionItem(
     val label: String,
     val insertText: String,
     val detail: String? = null,
+    @param:StringRes val detailRes: Int? = null,
     val icon: ImageVector? = null,
     val sortScore: Int = 0,
     val key: String = "$label:$insertText",
     val group: ChatCompletionGroup? = null,
     val badge: String? = null,
+    @param:StringRes val badgeRes: Int? = null,
     val effect: ChatCompletionEffect = ChatCompletionEffect.InsertText(insertText),
 )
 

@@ -186,7 +186,7 @@ private fun WorkspaceTerminalContent(
         color = Color(LocalAppSkin.current.skin.embedded.terminal.resolveColors(MaterialTheme.colorScheme).background),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Text("终端打开期间，AI 对此工作区的文件和命令操作会等待。并行工作请使用不同的隔离任务。",
+            Text(stringResource(R.string.workspace_terminal_lock_notice),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)

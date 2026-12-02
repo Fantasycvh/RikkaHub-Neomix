@@ -3,6 +3,7 @@ package app.androidrik.rikkahub
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
+import app.androidrik.common.i18n.withLocalizedResources
 import android.content.Intent
 import app.androidrik.rikkahub.ui.pages.share.handler.readSharedUris
 import android.os.Build
@@ -194,6 +195,13 @@ fun conversationIntent(context: Context, conversationId: String): Intent =
     }
 
 open class RouteActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withLocalizedResources())
+    }
+
+    override fun getResources(): android.content.res.Resources =
+        app.androidrik.rikkahub.data.i18n.LanguagePackRuntime.wrapResources(super.getResources())
+
     private val okHttpClient by inject<OkHttpClient>()
     private val settingsStore by inject<SettingsStore>()
     private val mediaCreationRepository by inject<MediaCreationRepository>()

@@ -7,7 +7,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.compression.CompressionPreview
 import kotlinx.coroutines.launch
 
@@ -31,41 +33,43 @@ internal fun GroupCompressionSheet(
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val valid = (target.toIntOrNull() ?: 0) in 256..16000 && (retain.toIntOrNull() ?: 0) in 5..90 && (keep.toIntOrNull() ?: -1) in 0..999
+    val nothingToCompressMsg = stringResource(R.string.group_compress_nothing_to_compress)
+    val previewFailedMsg = stringResource(R.string.group_compress_preview_failed)
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("压缩群公开历史", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.group_compress_title), style = MaterialTheme.typography.titleLarge)
             Text(description)
-            Text("只压缩公开正文并保留发言者身份，原消息和分支保留。检查点可撤回；生成或有待发消息时不可操作。")
-            OutlinedTextField(target, { target = it; preview = null }, label = { Text("摘要目标 token（256–16000）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(retain, { retain = it; preview = null }, label = { Text("保留窗口比例（5–90%）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(keep, { keep = it; preview = null }, label = { Text("至少保留最近消息数（0–999）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(prompt, { prompt = it }, label = { Text("附加摘要要求（可选）") }, modifier = Modifier.fillMaxWidth())
+            Text(stringResource(R.string.group_compress_desc))
+            OutlinedTextField(target, { target = it; preview = null }, label = { Text(stringResource(R.string.group_compress_target_tokens)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(retain, { retain = it; preview = null }, label = { Text(stringResource(R.string.group_compress_retain_percent)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(keep, { keep = it; preview = null }, label = { Text(stringResource(R.string.group_compress_keep_recent)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(prompt, { prompt = it }, label = { Text(stringResource(R.string.group_compress_extra_prompt)) }, modifier = Modifier.fillMaxWidth())
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = {
                 loading = true; problem = null
                 scope.launch {
                     try {
                         preview = onPreview(retain.toInt() / 100.0, keep.toInt())
-                        if (preview == null) problem = "没有可压缩内容，请调整保留量"
+                        if (preview == null) problem = nothingToCompressMsg
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (error: Exception) { problem = error.message ?: "无法预览压缩范围" }
+                    catch (error: Exception) { problem = error.message ?: previewFailedMsg }
                     finally { loading = false }
                 }
             }, enabled = valid && !loading, modifier = Modifier.testTag("group_compress_preview")) {
-                Text(if (loading) "正在预览…" else "预览范围")
+                Text(stringResource(if (loading) R.string.group_compress_previewing else R.string.group_compress_preview_button))
             }
             preview?.let {
-                Text("本次压缩 ${it.toCompressCount} 条（约 ${it.estimatedTokens} token），保留 ${it.keptCount} 条")
+                Text(stringResource(R.string.group_compress_preview_summary, it.toCompressCount, it.estimatedTokens, it.keptCount))
                 Text(it.firstSnippet, maxLines = 3)
                 Text(it.lastSnippet, maxLines = 3)
-                Text("范围以执行时为准；完成后显示实际估算节省量。")
+                Text(stringResource(R.string.group_compress_preview_note))
             }
             Button(onClick = {
                 onConfirm(prompt, target.toInt(), retain.toInt() / 100.0, keep.toInt())
                 onDismiss()
             }, enabled = valid && preview != null && !loading, modifier = Modifier.testTag("group_compress_confirm")) {
-                Text("开始压缩")
+                Text(stringResource(R.string.group_compress_start))
             }
         }
     }

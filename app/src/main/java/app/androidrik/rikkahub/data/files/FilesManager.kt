@@ -927,6 +927,8 @@ object FileFolders {
     /** Persistent, content-addressed bubble textures; ordinary attachment cleanup must not touch them. */
     const val BUBBLE_TEXTURES = "bubble-textures"
     const val SKIN_PACKAGES = "skin-packages"
+    /** External community language packs (`index.json` + `pack_<id>*.json`). */
+    const val LANGUAGE_PACKS = "language-packs"
 
     /**
      * 用户配置的**助手聊天背景**图。

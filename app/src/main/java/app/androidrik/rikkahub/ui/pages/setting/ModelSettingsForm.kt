@@ -205,7 +205,7 @@ internal fun ModelSettingsForm(
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = {
                                 if (providerContextLength != null) {
-                                    Text("提供商默认 ${formatContextLength(providerContextLength)}")
+                                    Text(stringResource(R.string.setting_model_provider_default_placeholder, formatContextLength(providerContextLength)))
                                 } else {
                                     Text(
                                         text = stringResource(
@@ -220,7 +220,7 @@ internal fun ModelSettingsForm(
                             supportingText = {
                                 Text(
                                     text = if (providerContextLength != null) {
-                                        "留空 = 使用提供商默认窗口。支持 256k / 1M"
+                                        stringResource(R.string.setting_model_provider_default_hint)
                                     } else {
                                         stringResource(R.string.setting_provider_page_context_length_hint)
                                     },

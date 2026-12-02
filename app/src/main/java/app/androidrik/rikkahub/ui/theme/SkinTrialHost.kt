@@ -5,7 +5,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.ui.components.ui.*
@@ -48,7 +50,10 @@ internal fun SkinTrialHost(content: @Composable () -> Unit,
                 AppSkinTheme(ResolvedAppSkin(), lightColorScheme()) {
                     Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().fillMaxWidth(), shadowElevation = 8.dp) {
                         Column(Modifier.padding(12.dp)) {
-                            Text(trial?.let { "试穿：${it.name} · 两分钟后自动撤销" } ?: "皮肤已应用，可撤销本次更改")
+                            Text(
+                                trial?.let { stringResource(R.string.skin_trial_active_banner, it.name) }
+                                    ?: stringResource(R.string.skin_trial_applied_banner)
+                            )
                             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                             Row {
                                 AppTextButton(enabled = !busy, onClick = {
@@ -60,7 +65,7 @@ internal fun SkinTrialHost(content: @Composable () -> Unit,
                                         catch (failure: Exception) { error = failure.message }
                                       }
                                     }
-                                }) { Text("撤销") }
+                                }) { Text(stringResource(R.string.skin_trial_undo)) }
                                 if (trial != null) AppButton(enabled = !busy, onClick = {
                                   val token = trial?.token
                                   scope.launch {
@@ -68,8 +73,8 @@ internal fun SkinTrialHost(content: @Composable () -> Unit,
                                     catch (cancelled: CancellationException) { throw cancelled }
                                     catch (failure: Exception) { error = failure.message }
                                   }
-                                }) { Text("确认应用") }
-                                else AppTextButton(enabled = !busy, onClick = { controller.dismissUndo() }) { Text("完成") }
+                                }) { Text(stringResource(R.string.skin_trial_confirm_apply)) }
+                                else AppTextButton(enabled = !busy, onClick = { controller.dismissUndo() }) { Text(stringResource(R.string.skin_trial_done)) }
                             }
                         }
                     }

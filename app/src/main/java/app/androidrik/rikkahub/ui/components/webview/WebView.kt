@@ -32,8 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 
 private const val TAG = "WebView"
@@ -201,7 +203,7 @@ fun WebView(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "预览渲染进程已重置",
+                        text = stringResource(R.string.webview_render_process_reset),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -211,7 +213,7 @@ fun WebView(
                             state.forceReload = true
                         },
                     ) {
-                        Text("重新加载")
+                        Text(stringResource(R.string.webview_reload_button))
                     }
                 }
             }

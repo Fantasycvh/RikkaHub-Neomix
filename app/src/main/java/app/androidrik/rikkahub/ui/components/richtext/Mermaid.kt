@@ -162,12 +162,12 @@ fun Mermaid(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Mermaid 图表",
+                        text = stringResource(R.string.mermaid_diagram_label),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = { manualRender = true }) {
-                        Text("点击渲染")
+                        Text(stringResource(R.string.mermaid_tap_to_render))
                     }
                 }
             }

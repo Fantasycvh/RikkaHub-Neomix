@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -174,7 +175,15 @@ fun RikkahubTheme(
         }
     }
 
+    val baseResources = androidx.compose.ui.platform.LocalResources.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val langPackSnapshot by app.androidrik.rikkahub.data.i18n.LanguagePackRuntime.activeSnapshot.collectAsState()
+    val localizedResources = remember(baseResources, langPackSnapshot.revision, configuration) {
+        app.androidrik.rikkahub.data.i18n.LanguagePackRuntime.wrapResources(baseResources)
+    }
+
     CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalResources provides localizedResources,
         LocalDarkMode provides darkTheme,
         LocalExtendColors provides extendColorsAdjusted,
         LocalUserBubbleColor provides userBubbleColor,

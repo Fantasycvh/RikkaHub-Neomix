@@ -7,7 +7,9 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
 import app.androidrik.rikkahub.ui.hooks.PERSISTED_TEXT_COMMIT_DEBOUNCE_MS
 
@@ -34,7 +36,10 @@ fun PersistedIntSetting(
         label = { Text(label) },
         isError = !valid,
         supportingText = {
-            Text(if (!valid) "请输入 ${range.first}～${range.last} 之间的整数" else description ?: "${range.first}～${range.last}")
+            Text(
+                if (!valid) stringResource(R.string.persisted_int_setting_range_error, range.first, range.last)
+                else description ?: "${range.first}～${range.last}",
+            )
         },
         inputTransformation = InputTransformation {
             if (length > 10 || !asCharSequence().all(Char::isDigit)) revertAllChanges()

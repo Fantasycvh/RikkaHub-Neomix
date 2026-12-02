@@ -228,11 +228,16 @@ internal fun DrawerPanelSwitcher(
                 modifier = Modifier.testTag("drawer_tab_${panel.name.lowercase()}"),
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = panels.size),
             ) {
-                Text(when (panel) {
-                    DrawerPanel.CHATS -> "聊天"
-                    DrawerPanel.GROUPS -> "群聊"
-                    DrawerPanel.FILES -> stringResource(R.string.chat_drawer_panel_files)
-                }, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    stringResource(
+                        when (panel) {
+                            DrawerPanel.CHATS -> R.string.chat_drawer_panel_chats
+                            DrawerPanel.GROUPS -> R.string.chat_drawer_panel_groups
+                            DrawerPanel.FILES -> R.string.chat_drawer_panel_files
+                        }
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                )
             }
         }
     }

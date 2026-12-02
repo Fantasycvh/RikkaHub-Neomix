@@ -338,7 +338,7 @@ fun MediaGenerationProviderConfigure(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
-                    text = "${model.modelId} · 高级参数",
+                    text = stringResource(R.string.setting_media_advanced_params_title, model.modelId),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 CustomHeaders(
@@ -444,7 +444,7 @@ private fun ModelRow(
                 singleLine = true,
             )
             IconButton(onClick = onAdvanced) {
-                Icon(HugeIcons.Settings02, contentDescription = "高级参数")
+                Icon(HugeIcons.Settings02, contentDescription = stringResource(R.string.setting_media_advanced_params_a11y))
             }
             IconButton(onClick = onDelete) {
                 Icon(HugeIcons.Delete01, stringResource(R.string.delete))
@@ -574,7 +574,7 @@ private fun MediaApiKeysEditor(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "多 Key（可选，优先于上方 API Key）",
+                text = stringResource(R.string.setting_media_multi_keys_title),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -582,7 +582,7 @@ private fun MediaApiKeysEditor(
             IconButton(onClick = { keyVisible = !keyVisible }) {
                 Icon(
                     if (keyVisible) HugeIcons.ViewOff else HugeIcons.View,
-                    contentDescription = if (keyVisible) "隐藏" else "显示",
+                    contentDescription = stringResource(if (keyVisible) R.string.setting_media_key_hide else R.string.setting_media_key_show),
                 )
             }
         }
@@ -603,7 +603,7 @@ private fun MediaApiKeysEditor(
                 IconButton(
                     onClick = { onChange(keys.filterIndexed { i, _ -> i != index }) },
                 ) {
-                    Icon(HugeIcons.Delete01, contentDescription = "删除")
+                    Icon(HugeIcons.Delete01, contentDescription = stringResource(R.string.delete))
                 }
             }
         }
@@ -611,7 +611,7 @@ private fun MediaApiKeysEditor(
             onClick = { onChange(keys + "") },
         ) {
             Icon(HugeIcons.Add01, contentDescription = null)
-            Text("添加 Key", modifier = Modifier.padding(start = 4.dp))
+            Text(stringResource(R.string.setting_media_add_key), modifier = Modifier.padding(start = 4.dp))
         }
     }
 }
@@ -643,7 +643,7 @@ private fun MediaProxyEditor(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "网络代理",
+            text = stringResource(R.string.setting_media_proxy_title),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -651,7 +651,16 @@ private fun MediaProxyEditor(
             options.forEachIndexed { index, option ->
                 SegmentedButton(
                     shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                    label = { Text(option.label) },
+                    label = {
+                        Text(
+                            when (option) {
+                                ProxyOption.Inherit -> stringResource(R.string.setting_media_proxy_inherit)
+                                ProxyOption.None -> stringResource(R.string.setting_preferences_chip_direct)
+                                ProxyOption.Http -> "HTTP"
+                                ProxyOption.Socks5 -> "SOCKS5"
+                            }
+                        )
+                    },
                     selected = selected == option,
                     onClick = { onChange(option.toDefaultProxy()) },
                 )
@@ -679,11 +688,11 @@ private fun MediaProxyEditor(
     }
 }
 
-private enum class ProxyOption(val label: String) {
-    Inherit("跟随全局"),
-    None("直连"),
-    Http("HTTP"),
-    Socks5("SOCKS5");
+private enum class ProxyOption {
+    Inherit,
+    None,
+    Http,
+    Socks5;
 
     fun toDefaultProxy(): ProviderProxy = when (this) {
         Inherit -> ProviderProxy.Inherit
@@ -711,7 +720,7 @@ private fun MediaProxyFields(
         OutlinedTextField(
             value = address,
             onValueChange = { onChange(build(addr = it.trim())) },
-            label = { Text("地址") },
+            label = { Text(stringResource(R.string.setting_media_proxy_address)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
         )
@@ -722,7 +731,7 @@ private fun MediaProxyFields(
                 portStr = it
                 it.toIntOrNull()?.let { p -> onChange(build(p = p)) }
             },
-            label = { Text("端口") },
+            label = { Text(stringResource(R.string.setting_media_proxy_port)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -730,14 +739,14 @@ private fun MediaProxyFields(
         OutlinedTextField(
             value = username,
             onValueChange = { onChange(build(user = it)) },
-            label = { Text("用户名（可选）") },
+            label = { Text(stringResource(R.string.setting_media_proxy_username)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
         )
         OutlinedTextField(
             value = password,
             onValueChange = { onChange(build(pass = it)) },
-            label = { Text("密码（可选）") },
+            label = { Text(stringResource(R.string.setting_media_proxy_password)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
         )

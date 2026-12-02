@@ -179,8 +179,8 @@ fun AssistantMemoryPage(id: String) {
             }
         } else {
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(browseMemory, { browseMemory = true }, label = { Text("浏览记忆") })
-            FilterChip(!browseMemory, { browseMemory = false }, label = { Text("管理与设置") })
+            FilterChip(browseMemory, { browseMemory = true }, label = { Text(stringResource(R.string.memory_page_tab_browse)) })
+            FilterChip(!browseMemory, { browseMemory = false }, label = { Text(stringResource(R.string.memory_page_tab_manage)) })
         }
         if (browseMemory) {
             key(storeId) { MemoryGarden(assistant, memories, vm) }

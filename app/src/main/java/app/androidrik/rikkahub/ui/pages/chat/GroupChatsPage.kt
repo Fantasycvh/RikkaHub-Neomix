@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
@@ -18,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.groupChat
@@ -35,8 +37,8 @@ import kotlin.uuid.Uuid
 @Composable
 fun GroupChatsPage(vm: GroupChatsVM = koinViewModel()) {
     val navigator = LocalNavController.current
-    Scaffold(topBar = { TopAppBar(title = { Text("群聊") }, navigationIcon = {
-        TextButton(onClick = { navigator.popBackStack() }) { Text("返回") }
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.group_chats_title)) }, navigationIcon = {
+        TextButton(onClick = { navigator.popBackStack() }) { Text(stringResource(R.string.back)) }
     }) }) { padding ->
         GroupChatsContent(vm, Modifier.fillMaxSize().padding(padding), onOpen = {
             navigator.navigate(Screen.Chat(it.toString()))
@@ -66,22 +68,23 @@ internal fun GroupChatsContent(
     DisposableEffect(search) { onDispose { vm.setQuery(search.text.toString()) } }
     var create by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Conversation?>(null) }
+    val actionFailedMsg = stringResource(R.string.group_chats_action_failed)
     fun action(block: suspend () -> Unit) { scope.launch {
         try { block() } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { toaster.show(failure.message ?: "操作失败，请重试") }
+        catch (failure: Exception) { toaster.show(failure.message ?: actionFailedMsg) }
     } }
     Column(modifier.fillMaxSize()) {
-        TextButton(onClick = { create = true }, modifier = Modifier.align(androidx.compose.ui.Alignment.End).testTag("group_create")) { Text("新建群聊") }
-        OutlinedTextField(state = search, label = { Text("搜索群名") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("group_search"))
+        TextButton(onClick = { create = true }, modifier = Modifier.align(androidx.compose.ui.Alignment.End).testTag("group_create")) { Text(stringResource(R.string.group_chats_create)) }
+        OutlinedTextField(state = search, label = { Text(stringResource(R.string.group_chats_search_label)) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("group_search"))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = member == null, onClick = { vm.selectMember(null) }, label = { Text("全部群聊") })
+            FilterChip(selected = member == null, onClick = { vm.selectMember(null) }, label = { Text(stringResource(R.string.group_chats_filter_all)) })
             members.forEach { option -> FilterChip(selected = member == option.assistantId,
                 onClick = { vm.selectMember(option.assistantId) }, label = { Text(option.name) }) }
         }
         if (groups.loadState.refresh is LoadState.Error) {
-            TextButton(onClick = { groups.retry() }) { Text("加载失败，点击重试") }
+            TextButton(onClick = { groups.retry() }) { Text(stringResource(R.string.group_chats_load_failed_retry)) }
         } else if (groups.itemCount == 0 && groups.loadState.refresh !is LoadState.Loading) {
-            Text("没有匹配的群聊。可新建群聊或调整筛选。", Modifier.padding(24.dp))
+            Text(stringResource(R.string.group_chats_empty_hint), Modifier.padding(24.dp))
         }
         key(member, query) {
             val position = remember { vm.scrollPosition(query, member) }
@@ -102,25 +105,33 @@ internal fun GroupChatsContent(
                             compact -> Color.Transparent
                             else -> MaterialTheme.colorScheme.surface
                         }),
-                        headlineContent = { Text(conversation.title.ifBlank { "未命名群聊" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        headlineContent = { Text(conversation.title.ifBlank { stringResource(R.string.group_chats_unnamed) }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Column {
-                            Text("群聊 · ${conversation.groupChat?.members?.size ?: 0} 位成员${if (conversation.isPinned) " · 已置顶" else ""}")
-                            Text(conversation.groupChat?.members.orEmpty().joinToString("、") { entry ->
-                                settings.assistants.find { it.id == entry.assistantId }?.name?.ifBlank { entry.name } ?: "${entry.name}（已删除）"
-                            }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val memberCount = conversation.groupChat?.members?.size ?: 0
+                            Text(
+                                stringResource(
+                                    if (conversation.isPinned) R.string.group_chats_meta_members_pinned else R.string.group_chats_meta_members,
+                                    memberCount,
+                                )
+                            )
+                            val memberNames = conversation.groupChat?.members.orEmpty().map { entry ->
+                                settings.assistants.find { it.id == entry.assistantId }?.name?.ifBlank { entry.name }
+                                    ?: stringResource(R.string.group_chats_member_deleted, entry.name)
+                            }.joinToString(", ")
+                            Text(memberNames, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         } }, trailingContent = { if (compact) Box {
-                            TextButton(onClick = { menu = true }) { Text("更多") }
+                            TextButton(onClick = { menu = true }) { Text(stringResource(R.string.group_chats_action_more)) }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text(if (conversation.isPinned) "取消置顶" else "置顶") }, onClick = { menu = false; action { vm.pin(conversation.id) } })
-                                DropdownMenuItem(text = { Text("详情") }, onClick = { menu = false; action { detail = vm.load(conversation.id) } })
+                                DropdownMenuItem(text = { Text(stringResource(if (conversation.isPinned) R.string.group_chats_action_unpin else R.string.group_chats_action_pin)) }, onClick = { menu = false; action { vm.pin(conversation.id) } })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.group_chats_action_details)) }, onClick = { menu = false; action { detail = vm.load(conversation.id) } })
                             }
                         } else Row {
-                            TextButton(onClick = { action { vm.pin(conversation.id) } }) { Text(if (conversation.isPinned) "取消置顶" else "置顶") }
-                            TextButton(onClick = { action { detail = vm.load(conversation.id) } }) { Text("详情") }
+                            TextButton(onClick = { action { vm.pin(conversation.id) } }) { Text(stringResource(if (conversation.isPinned) R.string.group_chats_action_unpin else R.string.group_chats_action_pin)) }
+                            TextButton(onClick = { action { detail = vm.load(conversation.id) } }) { Text(stringResource(R.string.group_chats_action_details)) }
                         } })
                 } }
                 if (groups.loadState.append is LoadState.Loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                if (groups.loadState.append is LoadState.Error) item { TextButton(onClick = { groups.retry() }) { Text("加载更多失败，重试") } }
+                if (groups.loadState.append is LoadState.Error) item { TextButton(onClick = { groups.retry() }) { Text(stringResource(R.string.group_chats_load_more_failed)) } }
             }
         }
     }

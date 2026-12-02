@@ -6,6 +6,8 @@ import android.accessibilityservice.AccessibilityService.ScreenshotResult
 import android.accessibilityservice.AccessibilityService.TakeScreenshotCallback
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.content.Context
+import app.androidrik.common.i18n.withLocalizedResources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Path
@@ -46,6 +48,10 @@ private const val JPEG_QUALITY = 80
  * 隐私边界：只读应用窗口，不读通知栏等系统窗口；密码框不返回文字。
  */
 class PhoneUseAccessibilityService : AccessibilityService() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withLocalizedResources())
+    }
+
     // 静态单例：服务可能早于 startKoin 绑定，不能走 Koin 解析
     private val manager: PhoneUseManager get() = PhoneUseManager.instance
     private val primaryController = DisplayController(this, null)

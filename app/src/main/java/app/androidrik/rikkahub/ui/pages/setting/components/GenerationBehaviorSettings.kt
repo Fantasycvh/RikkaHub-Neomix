@@ -9,8 +9,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.androidrik.ai.provider.RetrySetting
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
 import app.androidrik.rikkahub.ui.hooks.PERSISTED_TEXT_COMMIT_DEBOUNCE_MS
 
@@ -23,22 +25,22 @@ fun GenerationBehaviorSettings(
     onUpdate: ((RetrySetting) -> RetrySetting) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("等待上限与续写独立于失败重试开关。续写会再次发送上下文并产生费用。")
-        PersistedIntSetting("首段等待上限（秒）", setting.firstChunkTimeoutSeconds, 5..600, resetKey,
+        Text(stringResource(R.string.setting_gen_behavior_desc))
+        PersistedIntSetting(stringResource(R.string.setting_gen_behavior_first_chunk_label), setting.firstChunkTimeoutSeconds, 5..600, resetKey,
             onCommit = { value -> onUpdate { it.copy(firstChunkTimeoutSeconds = value) } },
-            description = "从请求开始到收到首个流事件，默认 300 秒。", debounceMillis = debounceMillis)
-        PersistedIntSetting("流中等待上限（秒）", setting.streamIdleTimeoutSeconds, 5..600, resetKey,
+            description = stringResource(R.string.setting_gen_behavior_first_chunk_desc), debounceMillis = debounceMillis)
+        PersistedIntSetting(stringResource(R.string.setting_gen_behavior_stream_idle_label), setting.streamIdleTimeoutSeconds, 5..600, resetKey,
             onCommit = { value -> onUpdate { it.copy(streamIdleTimeoutSeconds = value) } },
-            description = "收到流事件后，连续没有新事件的最长等待，默认 90 秒。", debounceMillis = debounceMillis)
-        BehaviorSwitch("断流后自动续写", setting.autoContinueOnIncomplete) { value ->
+            description = stringResource(R.string.setting_gen_behavior_stream_idle_desc), debounceMillis = debounceMillis)
+        BehaviorSwitch(stringResource(R.string.setting_gen_behavior_continue_incomplete), setting.autoContinueOnIncomplete) { value ->
             onUpdate { it.copy(autoContinueOnIncomplete = value) }
         }
-        BehaviorSwitch("达到输出上限后自动续写", setting.autoContinueOnLengthTruncation) { value ->
+        BehaviorSwitch(stringResource(R.string.setting_gen_behavior_continue_length), setting.autoContinueOnLengthTruncation) { value ->
             onUpdate { it.copy(autoContinueOnLengthTruncation = value) }
         }
-        PersistedIntSetting("每轮自动续写上限", setting.maxAutoContinuations, 0..20, resetKey,
+        PersistedIntSetting(stringResource(R.string.setting_gen_behavior_max_continuations_label), setting.maxAutoContinuations, 0..20, resetKey,
             onCommit = { value -> onUpdate { it.copy(maxAutoContinuations = value) } },
-            description = "两类续写共用此额度；0 关闭自动续写，手动继续仍可使用。", debounceMillis = debounceMillis)
+            description = stringResource(R.string.setting_gen_behavior_max_continuations_desc), debounceMillis = debounceMillis)
     }
 }
 

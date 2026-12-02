@@ -1,7 +1,7 @@
 package app.androidrik.rikkahub.service
 
 import android.app.PendingIntent
-import android.app.Service
+import app.androidrik.common.i18n.LocalizedService
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
@@ -29,7 +29,7 @@ import org.koin.core.component.inject
  * 另持 partial wakelock 保证 Doze/熄屏下模型调用不被断。执行委托
  * [MemoryTriggerScheduleManager.executeDueRun]：认领（推进槽位）→ 逐库 `runScheduled`。
  */
-class MemoryTriggerRunService : Service(), KoinComponent {
+class MemoryTriggerRunService : LocalizedService(), KoinComponent {
     private val manager: MemoryTriggerScheduleManager by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

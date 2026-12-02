@@ -138,8 +138,8 @@ fun ScheduledTaskDetailPage(
             )
             else {
                 Text(current.title, style = MaterialTheme.typography.titleMedium)
-                Text("这是一次记忆跟进。请在助手的记忆卡片中调整时间和接收会话。", modifier = Modifier.padding(vertical = 12.dp))
-                TextButton(onClick = { navController.navigate(Screen.Chat(current.conversationId)) }) { Text("打开接收会话") }
+                Text(stringResource(R.string.scheduled_task_followup_notice), modifier = Modifier.padding(vertical = 12.dp))
+                TextButton(onClick = { navController.navigate(Screen.Chat(current.conversationId)) }) { Text(stringResource(R.string.scheduled_task_open_target_chat)) }
             }
             // 运行历史入口（P3）：列表摊到二级页（ScheduledTaskRunsPage），这里只留一行摘要——
             // 几十条历史塞在编辑表单中间既挤又喧宾夺主

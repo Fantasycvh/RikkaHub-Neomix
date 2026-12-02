@@ -86,7 +86,7 @@ internal fun FullScreenEditor(
                 ) {
                     Row {
                         if (offerSegmented) TextButton(onClick = { segmented = true },
-                            modifier = Modifier.testTag("chat_segmented_open")) { Text("分段编辑") }
+                            modifier = Modifier.testTag("chat_segmented_open")) { Text(stringResource(R.string.chat_fullscreen_segmented_edit)) }
                         TextButton(
                             modifier = Modifier.testTag("chat_fullscreen_done"),
                             onClick = {

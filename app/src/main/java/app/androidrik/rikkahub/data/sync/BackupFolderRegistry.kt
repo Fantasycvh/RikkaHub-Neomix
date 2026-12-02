@@ -68,6 +68,7 @@ internal val BACKUP_FOLDER_SPECS: List<BackupFolderSpec> = listOf(
     BackupFolderSpec(FileFolders.AVATAR_FRAMES, recursive = false, restoreKind = BackupRestoreKind.FLAT, group = BackupFileGroup.PROFILE),
     BackupFolderSpec(FileFolders.BUBBLE_TEXTURES, recursive = false, restoreKind = BackupRestoreKind.FLAT, group = BackupFileGroup.PROFILE),
     BackupFolderSpec(FileFolders.SKIN_PACKAGES, recursive = false, restoreKind = BackupRestoreKind.FLAT, group = BackupFileGroup.PROFILE),
+    BackupFolderSpec(FileFolders.LANGUAGE_PACKS, recursive = false, restoreKind = BackupRestoreKind.FLAT, group = BackupFileGroup.PROFILE),
     BackupFolderSpec(FileFolders.FONTS, recursive = false, restoreKind = BackupRestoreKind.FONTS, group = BackupFileGroup.SKILLS_FONTS),
     BackupFolderSpec(FileFolders.SKILLS, recursive = true, restoreKind = BackupRestoreKind.SKILLS, group = BackupFileGroup.SKILLS_FONTS),
     BackupFolderSpec(FileFolders.MEDIA_CREATION, recursive = true, restoreKind = BackupRestoreKind.FLAT, group = BackupFileGroup.MEDIA),

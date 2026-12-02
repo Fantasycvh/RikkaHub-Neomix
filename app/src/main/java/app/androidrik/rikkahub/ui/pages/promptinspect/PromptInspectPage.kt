@@ -270,7 +270,10 @@ private fun SummaryCard(inspection: app.androidrik.rikkahub.data.ai.PromptInspec
             )
             if (inspection.omittedTransformers.isNotEmpty()) {
                 Text(
-                    text = "预览未执行：${inspection.omittedTransformers.joinToString("、")}。实际请求与 token 数可能不同。",
+                    text = stringResource(
+                        R.string.prompt_inspect_omitted_transformers,
+                        inspection.omittedTransformers.joinToString(", "),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

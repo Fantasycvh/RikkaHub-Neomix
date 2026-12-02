@@ -852,7 +852,7 @@ private fun ChatPageContent(
                 if (loadingJob != null) {
                     toaster.show(resources.getString(R.string.chat_vm_stop_generation_before_edit), type = ToastType.Error)
                 } else if (target == null) {
-                    toaster.show("当前没有可重新生成的消息", type = ToastType.Info)
+                    toaster.show(resources.getString(R.string.chat_toast_no_retry_target), type = ToastType.Info)
                 } else {
                     inputState.clearInput()
                     if (conversation.followingCount(target.id) > 0) {
@@ -871,7 +871,7 @@ private fun ChatPageContent(
                 if (loadingJob != null) {
                     toaster.show(resources.getString(R.string.chat_vm_stop_generation_before_edit), type = ToastType.Error)
                 } else if (!canContinue) {
-                    toaster.show("当前末条消息不支持继续生成", type = ToastType.Info)
+                    toaster.show(resources.getString(R.string.chat_toast_cannot_continue), type = ToastType.Info)
                 } else {
                     inputState.clearInput()
                     vm.continueMessage()
@@ -882,7 +882,7 @@ private fun ChatPageContent(
             BuiltinSlashCommand.FORK -> {
                 val target = conversation.currentMessages.lastOrNull()
                 if (target == null) {
-                    toaster.show("当前没有可分叉的消息", type = ToastType.Info)
+                    toaster.show(resources.getString(R.string.chat_toast_no_fork_target), type = ToastType.Info)
                 } else {
                     inputState.clearInput()
                     scope.launch {
@@ -897,7 +897,7 @@ private fun ChatPageContent(
                 when {
                     loadingJob != null -> vm.stopGeneration()
                     compressionStates.containsKey(conversation.id) -> vm.cancelManualCompression()
-                    else -> toaster.show("当前没有正在进行的生成或压缩", type = ToastType.Info)
+                    else -> toaster.show(resources.getString(R.string.chat_toast_nothing_to_stop), type = ToastType.Info)
                 }
             }
 
@@ -905,7 +905,7 @@ private fun ChatPageContent(
                 val attachments = inputState.messageContent
                 val chipSkills = inputState.pendingSkills
                 if (call.argument.isBlank() && attachments.isEmpty() && chipSkills.isEmpty()) {
-                    toaster.show("用法：/note <备忘内容>", type = ToastType.Info)
+                    toaster.show(resources.getString(R.string.chat_toast_note_usage), type = ToastType.Info)
                     return
                 }
                 val noteParts = if (call.argument.isBlank()) {
@@ -958,20 +958,20 @@ private fun ChatPageContent(
                     val currentGoal = conversation.goal?.takeIf { it.isNotBlank() }
                     toaster.show(
                         message = if (currentGoal != null) {
-                            "当前长期目标：$currentGoal（发送 /goal clear 清除）"
+                            resources.getString(R.string.chat_toast_goal_current, currentGoal)
                         } else {
-                            "用法：/goal <长期目标> 或 /goal clear"
+                            resources.getString(R.string.chat_toast_goal_usage)
                         },
                         type = ToastType.Info,
                     )
                 } else if (arg.equals("clear", ignoreCase = true) || arg.equals("off", ignoreCase = true)) {
                     inputState.clearInput()
                     vm.updateConversationGoal(null)
-                    toaster.show("已清除会话长期目标", type = ToastType.Success)
+                    toaster.show(resources.getString(R.string.chat_toast_goal_cleared), type = ToastType.Success)
                 } else {
                     inputState.clearInput()
                     vm.updateConversationGoal(arg)
-                    toaster.show("已更新会话长期目标", type = ToastType.Success)
+                    toaster.show(resources.getString(R.string.chat_toast_goal_updated), type = ToastType.Success)
                 }
             }
         }
@@ -1035,7 +1035,7 @@ private fun ChatPageContent(
                         if (parsed.call.command == BuiltinSlashCommand.NOTE) {
                             val noteArg = parsed.call.argument
                             if (noteArg.isBlank() && attachments.isEmpty() && chipSkills.isEmpty()) {
-                                toaster.show("用法：/note <备忘内容>", type = ToastType.Info)
+                                toaster.show(resources.getString(R.string.chat_toast_note_usage), type = ToastType.Info)
                                 return@launch
                             }
                             val noteParts = if (noteArg.isBlank()) {
@@ -1215,11 +1215,11 @@ private fun ChatPageContent(
                     GroupChatControls(group, setting.assistants, loadingJob != null || messageQueueState.messages.isNotEmpty() || compressionStates.containsKey(conversation.id),
                         onChange = { config -> scope.launch {
                             try { vm.updateGroup(config) }
-                            catch (failure: Exception) { toaster.show(failure.message ?: "更新失败", type = ToastType.Error) }
+                            catch (failure: Exception) { toaster.show(failure.message ?: resources.getString(R.string.chat_toast_group_update_failed), type = ToastType.Error) }
                         } },
                         onReply = { id ->
                             try { vm.requestGroupReply(id) }
-                            catch (failure: Exception) { toaster.show(failure.message ?: "发言失败", type = ToastType.Error) }
+                            catch (failure: Exception) { toaster.show(failure.message ?: resources.getString(R.string.chat_toast_group_reply_failed), type = ToastType.Error) }
                         },
                         onManage = { editingGroup = true; showGroupSheet = true },
                         onParameters = { groupParametersFor = group.selectedSpeakerId },
@@ -1369,23 +1369,23 @@ private fun ChatPageContent(
                 app.androidrik.rikkahub.ui.components.message.tools.LocalChatMediaReference provides { path, sourceRecordId ->
                     scope.launch {
                         if (inputState.isEditing()) {
-                            toaster.show("请先完成当前消息编辑")
+                            toaster.show(resources.getString(R.string.chat_toast_finish_editing_first))
                             return@launch
                         }
                         val copied = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             mediaFilesManager.createChatFilesByContents(listOf(android.net.Uri.fromFile(java.io.File(path))))
                         }
                         if (copied.isEmpty()) {
-                            toaster.show("无法读取参考图")
+                            toaster.show(resources.getString(R.string.chat_toast_reference_image_unreadable))
                         } else {
                             if (inputState.isEditing() || vm.conversation.value.id != conversation.id) {
-                                toaster.show("请先完成当前消息编辑")
+                                toaster.show(resources.getString(R.string.chat_toast_finish_editing_first))
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                     copied.forEach { uri -> java.io.File(requireNotNull(uri.path)).delete() }
                                 }
                             } else {
                                 inputState.addMediaReference(copied, sourceRecordId)
-                                toaster.show("已添加参考图，输入修改要求后发送")
+                                toaster.show(resources.getString(R.string.chat_toast_reference_image_added))
                             }
                         }
                     }
@@ -1586,10 +1586,14 @@ private fun ChatPageContent(
 
         // 压缩参数对话框：入口有两个（+ 菜单与容量面板），故渲染在页面级
         if (showCompressDialog && conversation.groupChat != null) {
+            val summaryModelLabel = setting.resolveCompressionModel(currentChatModel)?.displayName
+                ?: stringResource(R.string.group_compress_model_unset)
+            val invalidBudgetLabel = stringResource(R.string.group_compress_budget_invalid)
+            val minBudgetText = runCatching {
+                conversation.groupChat!!.replyPlan().minOf { conversation.resolveGroupMember(setting, it).groupInputLimit(setting) }.toString()
+            }.getOrDefault(invalidBudgetLabel)
             GroupCompressionSheet(
-                description = "摘要模型：${setting.resolveCompressionModel(currentChatModel)?.displayName ?: "未配置"}。本轮最小输入预算：" +
-                    runCatching { conversation.groupChat!!.replyPlan().minOf { conversation.resolveGroupMember(setting, it).groupInputLimit(setting) }.toString() }
-                        .getOrDefault("配置无效") + " token（已扣除回复保留量）。",
+                description = stringResource(R.string.group_compress_sheet_info, summaryModelLabel, minBudgetText),
                 initialTarget = setting.autoCompressTargetTokens,
                 initialRetain = setting.autoCompressRetainPercent,
                 onPreview = { retain, keep -> vm.previewCompression(retain, keep) },

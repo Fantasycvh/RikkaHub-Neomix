@@ -36,9 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.QuickMessage
 import app.androidrik.rikkahub.ui.components.ai.completion.ChatCompletionContext
 import app.androidrik.rikkahub.ui.components.ai.completion.ChatCompletionEffect
@@ -167,10 +169,12 @@ internal fun CompletionPopup(
                     if (group != null) {
                         item(key = "group:${group.name}") {
                             Text(
-                                text = when (group) {
-                                    ChatCompletionGroup.COMMAND -> "命令"
-                                    ChatCompletionGroup.SKILL -> "技能"
-                                },
+                                text = stringResource(
+                                    when (group) {
+                                        ChatCompletionGroup.COMMAND -> R.string.chat_completion_group_command
+                                        ChatCompletionGroup.SKILL -> R.string.chat_completion_group_skill
+                                    }
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -227,7 +231,8 @@ private fun CompletionPopupItemRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    item.badge?.let { badge ->
+                    val badgeText = item.badgeRes?.let { stringResource(it) } ?: item.badge
+                    badgeText?.let { badge ->
                         Surface(
                             shape = appSkinRoundedShape(8f),
                             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -241,7 +246,8 @@ private fun CompletionPopupItemRow(
                         }
                     }
                 }
-                item.detail?.let { detail ->
+                val detailText = item.detailRes?.let { stringResource(it) } ?: item.detail
+                detailText?.let { detail ->
                     Text(
                         text = detail,
                         style = MaterialTheme.typography.labelSmall,

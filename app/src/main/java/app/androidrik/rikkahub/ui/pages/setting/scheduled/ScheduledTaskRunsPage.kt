@@ -98,9 +98,9 @@ fun ScheduledTaskRunsPage(
                         )
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    if (run.mediaSessionId == null) Text("记忆同步：${memorySyncLabel(run.memorySyncStatus)}", style = MaterialTheme.typography.labelSmall)
+                    if (run.mediaSessionId == null) Text(stringResource(R.string.scheduled_task_run_memory_sync, memorySyncLabel(run.memorySyncStatus)), style = MaterialTheme.typography.labelSmall)
                     run.runSummary?.takeIf { it.isNotBlank() }?.let { summary ->
-                        Text("运行摘要（有界快照）", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.scheduled_task_run_summary_title), style = MaterialTheme.typography.labelSmall)
                         androidx.compose.foundation.text.selection.SelectionContainer {
                             Text(runCatching { (app.androidrik.rikkahub.utils.JsonInstant.parseToJsonElement(summary) as? kotlinx.serialization.json.JsonObject)
                                 ?.get("final_text")?.let { it as? kotlinx.serialization.json.JsonPrimitive }?.content ?: summary }.getOrDefault(summary),
@@ -146,8 +146,8 @@ fun ScheduledTaskRunsPage(
  */
 @Composable
 internal fun runStatusLabel(status: String): String = when (status) {
-    TaskRunStatus.FOLLOW_UP_SKIPPED -> "已跳过跟进"
-    TaskRunStatus.FOLLOW_UP_DEFERRED -> "已延后跟进"
+    TaskRunStatus.FOLLOW_UP_SKIPPED -> stringResource(R.string.scheduled_task_run_followup_skipped)
+    TaskRunStatus.FOLLOW_UP_DEFERRED -> stringResource(R.string.scheduled_task_run_followup_deferred)
     TaskRunStatus.OK -> stringResource(R.string.scheduled_task_run_ok)
     TaskRunStatus.FAILED -> stringResource(R.string.scheduled_task_run_failed)
     TaskRunStatus.TIMEOUT -> stringResource(R.string.scheduled_task_run_timeout)
@@ -187,18 +187,21 @@ private fun app.androidrik.rikkahub.data.db.entity.ScheduledTaskRunEntity.durati
     }
 }
 
-private fun memorySyncLabel(state: String): String = when (state) {
-    "saved" -> "已保存"
-    "writing" -> "正在写入"
-    "pending_approval" -> "等待审批"
-    "no_candidate" -> "已评估，无需写入"
-    "unassessed" -> "尚未评估，保留源会话"
-    "denied" -> "写入被拒绝"
-    "interrupted" -> "写入或审批已中断，需重新审阅"
-    "failed" -> "写入未完成"
-    "proposed" -> "仅生成提案，尚未应用"
-    "disabled" -> "记忆未启用"
-    "unsupported" -> "该执行方式不支持"
-    "capacity_blocked" -> "待审阅记录已达上限"
-    else -> "未验证，保留源会话"
-}
+@Composable
+private fun memorySyncLabel(state: String): String = stringResource(
+    when (state) {
+        "saved" -> R.string.scheduled_task_mem_saved
+        "writing" -> R.string.scheduled_task_mem_writing
+        "pending_approval" -> R.string.scheduled_task_mem_pending_approval
+        "no_candidate" -> R.string.scheduled_task_mem_no_candidate
+        "unassessed" -> R.string.scheduled_task_mem_unassessed
+        "denied" -> R.string.scheduled_task_mem_denied
+        "interrupted" -> R.string.scheduled_task_mem_interrupted
+        "failed" -> R.string.scheduled_task_mem_failed
+        "proposed" -> R.string.scheduled_task_mem_proposed
+        "disabled" -> R.string.scheduled_task_mem_disabled
+        "unsupported" -> R.string.scheduled_task_mem_unsupported
+        "capacity_blocked" -> R.string.scheduled_task_mem_capacity_blocked
+        else -> R.string.scheduled_task_mem_unverified
+    }
+)

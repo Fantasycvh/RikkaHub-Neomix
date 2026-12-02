@@ -287,6 +287,7 @@ private fun RevisionSection(
 ) {
     val appScope: AppScope = koinInject()
     val toaster = LocalToaster.current
+    val context = LocalContext.current
     val nav = LocalNavController.current
     val state = remember(pluginId) { mutableStateOf<app.androidrik.rikkahub.data.plugin.revision.PluginRevisionState?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -296,29 +297,30 @@ private fun RevisionSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("修订历史", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.plugin_revision_history_title), style = MaterialTheme.typography.titleSmall)
         val s = state.value
         if (s == null) {
-            Text("无修订记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.plugin_revision_history_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             s.draftSource?.let {
                 Text(
-                    "⚠ 有未提交的编辑草稿",
+                    stringResource(R.string.plugin_revision_unsaved_draft),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.tertiary,
                 )
             }
             s.revisions.asReversed().forEach { revision ->
                 val badge = when (revision.revisionNo) {
-                    s.activeRevisionNo -> "（当前生效）"
-                    s.lastGoodRevisionNo -> "（上一可用）"
+                    s.activeRevisionNo -> stringResource(R.string.plugin_revision_badge_active)
+                    s.lastGoodRevisionNo -> stringResource(R.string.plugin_revision_badge_last_good)
                     else -> ""
                 }
+                val precheck = stringResource(R.string.plugin_revision_precheck_label, if (revision.precheck.passed) "✓" else "✗")
                 Text(
                     "#${revision.revisionNo}$badge · ${revision.origin} · " +
                         java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
                             .format(java.util.Date(revision.createdAt)) +
-                        " · 预检${if (revision.precheck.passed) "✓" else "✗"}",
+                        " · $precheck",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (revision.revisionNo == s.activeRevisionNo) {
                         MaterialTheme.colorScheme.primary
@@ -330,7 +332,7 @@ private fun RevisionSection(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (editorScreen != null) {
                     TextButton(enabled = !busy, onClick = { nav.navigate(editorScreen) }) {
-                        Text("编辑修订")
+                        Text(stringResource(R.string.plugin_revision_edit))
                     }
                 }
                 TextButton(
@@ -340,16 +342,16 @@ private fun RevisionSection(
                         appScope.launch {
                             revert()
                                 .onSuccess {
-                                    toaster.show(message = "已回退到上一可用版本", type = ToastType.Success)
+                                    toaster.show(message = context.getString(R.string.plugin_revision_reverted_toast), type = ToastType.Success)
                                     state.value = loadRevisions()
                                 }
                                 .onFailure {
-                                    toaster.show(message = "回退失败: ${it.message}", type = ToastType.Error)
+                                    toaster.show(message = context.getString(R.string.plugin_revision_revert_failed_toast, it.message ?: ""), type = ToastType.Error)
                                 }
                             busy = false
                         }
                     },
-                ) { Text("回退到上一版") }
+                ) { Text(stringResource(R.string.plugin_revision_revert)) }
             }
         }
     }

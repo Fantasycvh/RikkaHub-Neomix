@@ -9,9 +9,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.ChatFontFamily
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.model.*
@@ -32,32 +34,36 @@ fun AppSkinSettings(display: DisplaySetting, onSelect: (String?) -> Unit,
     var editing by remember { mutableStateOf<AppSkin?>(null) }
     var packages by remember { mutableStateOf(false) }
     var candidate by remember(display.appSkinId) { mutableStateOf(display.appSkinId) }
-    CardGroup(title = { Text("应用皮肤") }) {
-        item(headlineContent = { Text("全局样式方案") }, supportingContent = {
+    val trialFullLabel = stringResource(R.string.setting_skin_trial_full_label)
+    val trialInstalledLabel = stringResource(R.string.setting_skin_trial_installed_label)
+    val trialEditingLabel = stringResource(R.string.setting_skin_trial_editing_label)
+    CardGroup(title = { Text(stringResource(R.string.setting_skin_section_title)) }) {
+        item(headlineContent = { Text(stringResource(R.string.setting_skin_global_preset_title)) }, supportingContent = {
             Column {
                 Select(options = listOf<String?>(null) + presets.map { it.id }, selectedOption = candidate,
                     onOptionSelected = { candidate = it }, optionToString = { id ->
-                        presets.firstOrNull { it.id == id }?.name ?: if (id == null) "跟随默认" else "方案不可用（已回退默认）"
+                        presets.firstOrNull { it.id == id }?.localizedName()
+                            ?: stringResource(if (id == null) R.string.setting_skin_follow_default else R.string.setting_skin_unavailable_fallback)
                     })
-                Text("控制全局字体、圆角和基础组件间距；配色继续沿用主题页，皮肤也可提供配色。")
-                Text("用户覆写会保留；聊天专属配置仍在下方设置。")
+                Text(stringResource(R.string.setting_skin_global_desc_1))
+                Text(stringResource(R.string.setting_skin_global_desc_2))
                 Row {
-                    AppTextButton(onClick = { editing = resolved.skin }) { Text("编辑全局样式") }
-                    AppTextButton(onClick = onClearOverrides, enabled = display.appSkinOverrides != AppSkinOverrides()) { Text("清除覆写") }
+                    AppTextButton(onClick = { editing = resolved.skin }) { Text(stringResource(R.string.setting_skin_edit_global)) }
+                    AppTextButton(onClick = onClearOverrides, enabled = display.appSkinOverrides != AppSkinOverrides()) { Text(stringResource(R.string.setting_skin_clear_overrides)) }
                 }
-                AppTextButton(onClick = onReset) { Text("恢复默认皮肤") }
-                AppTextButton(onClick = { onSelect(candidate) }) { Text("直接应用方案（保留覆写）") }
-                AppTextButton(onClick = { packages = true }) { Text("皮肤资源包") }
+                AppTextButton(onClick = onReset) { Text(stringResource(R.string.setting_skin_reset_default)) }
+                AppTextButton(onClick = { onSelect(candidate) }) { Text(stringResource(R.string.setting_skin_apply_keep_overrides)) }
+                AppTextButton(onClick = { packages = true }) { Text(stringResource(R.string.setting_skin_packages)) }
                 AppTextButton(onClick = {
                     val target = SkinSelection(candidate, AppSkinOverrides())
-                    SkinTrialController.shared.start(display, target, resolveAppSkin(target.applyTo(display)).skin, "整套皮肤（暂不使用用户覆写）")
-                }) { Text("试穿整套皮肤") }
+                    SkinTrialController.shared.start(display, target, resolveAppSkin(target.applyTo(display)).skin, trialFullLabel)
+                }) { Text(stringResource(R.string.setting_skin_try_full)) }
             }
         })
     }
     if (packages) SkinPackageManager(resolved.skin, display.appSkinId, { onSelect(it) }, { packages = false }, onTry = { id ->
         val target = SkinSelection(id, AppSkinOverrides())
-        SkinTrialController.shared.start(display, target, resolveAppSkin(target.applyTo(display)).skin, "已安装皮肤")
+        SkinTrialController.shared.start(display, target, resolveAppSkin(target.applyTo(display)).skin, trialInstalledLabel)
         packages = false
     })
     editing?.let { initial -> AppSkinEditor(initial, onTry = { value ->
@@ -69,7 +75,7 @@ fun AppSkinSettings(display: DisplaySetting, onSelect: (String?) -> Unit,
         } else {
             SkinSelection(null, AppSkinOverrides.from(value))
         }
-        controller.start(display, target, resolveAppSkin(target.applyTo(display)).skin, "编辑中的皮肤")
+        controller.start(display, target, resolveAppSkin(target.applyTo(display)).skin, trialEditingLabel)
         editing = null
     }, onSave = { value ->
         onEdit(initial, value); editing = null
@@ -92,21 +98,21 @@ internal fun AppSkinEditor(initial: AppSkin, onSave: (AppSkin) -> Unit, onDismis
                 draft = draft.copy(typography = draft.typography.copy(family = ChatFontFamily.CUSTOM,
                     customFontPath = imported.relativePath, customFontName = imported.displayName))
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { toaster.show("字体导入失败：${failure.message.orEmpty()}") }
+            catch (failure: Exception) { toaster.show(context.getString(R.string.setting_skin_font_import_failed, failure.message.orEmpty())) }
             finally { importing = false }
         }
     }
     ModalBottomSheet(onDismissRequest = { if (!importing) onDismiss() }) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("编辑全局样式", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.setting_skin_edit_global), style = MaterialTheme.typography.titleLarge)
             AppSkinTheme(ResolvedAppSkin(skin = draft), MaterialTheme.colorScheme) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(draft.spacing.groupItemDp.dp)) {
                     CardGroup {
-                        item(headlineContent = { Text("皮肤预览 · Preview") }, supportingContent = { Text("标题、正文、按钮和输入框共享同一份样式。") })
+                        item(headlineContent = { Text(stringResource(R.string.setting_skin_preview_title)) }, supportingContent = { Text(stringResource(R.string.setting_skin_preview_desc)) })
                         formItem {
-                            AppOutlinedTextField("输入框预览", {}, readOnly = true, modifier = Modifier.fillMaxWidth())
-                            AppButton(onClick = {}) { Text("示例按钮") }
+                            AppOutlinedTextField(stringResource(R.string.setting_skin_preview_input), {}, readOnly = true, modifier = Modifier.fillMaxWidth())
+                            AppButton(onClick = {}) { Text(stringResource(R.string.setting_skin_preview_button)) }
                         }
                     }
                 }
@@ -114,56 +120,60 @@ internal fun AppSkinEditor(initial: AppSkin, onSave: (AppSkin) -> Unit, onDismis
             SkinIconTileControls(draft.shapes) { draft = draft.copy(shapes = it) }
             SkinHeroControls(draft.hero, draft.shapes.continuous) { draft = draft.copy(hero = it) }
             // 一项一家：全局字体族在这里，聊天正文的字体族在「显示设置 · 聊天字体族」，同名区分
-            Text("全局字体族")
+            Text(stringResource(R.string.setting_skin_font_family))
             Select(options = ChatFontFamily.entries.filter { it != ChatFontFamily.CUSTOM || draft.typography.customFontPath.isNotBlank() },
                 selectedOption = draft.typography.family, onOptionSelected = { draft = draft.copy(typography = draft.typography.copy(family = it)) },
-                optionToString = { when (it) { ChatFontFamily.DEFAULT -> "系统字体"; ChatFontFamily.SERIF -> "衬线字体";
-                    ChatFontFamily.MONOSPACE -> "等宽字体"; ChatFontFamily.CUSTOM -> "自定义：${draft.typography.customFontName}" } })
-            AppTextButton(enabled = !importing, onClick = { fontPicker.launch(arrayOf("font/*", "application/octet-stream", "application/x-font-ttf", "application/x-font-opentype")) }) { Text("导入全局字体") }
-            Text("自定义字体保存在本机并参与完整备份；主题分享暂不携带字体文件。")
+                optionToString = { when (it) {
+                    ChatFontFamily.DEFAULT -> stringResource(R.string.setting_skin_font_system)
+                    ChatFontFamily.SERIF -> stringResource(R.string.setting_skin_font_serif)
+                    ChatFontFamily.MONOSPACE -> stringResource(R.string.setting_skin_font_monospace)
+                    ChatFontFamily.CUSTOM -> stringResource(R.string.setting_skin_font_custom, draft.typography.customFontName)
+                } })
+            AppTextButton(enabled = !importing, onClick = { fontPicker.launch(arrayOf("font/*", "application/octet-stream", "application/x-font-ttf", "application/x-font-opentype")) }) { Text(stringResource(R.string.setting_skin_import_font)) }
+            Text(stringResource(R.string.setting_skin_import_font_desc))
             Row {
-                Text("Expressive 排版")
+                Text(stringResource(R.string.setting_skin_expressive_typography))
                 Switch(draft.typography.expressive, onCheckedChange = { value ->
                     draft = draft.copy(typography = draft.typography.copy(expressive = value))
                 }) }
-            Text("标题和按钮使用 Google Sans Flex 的强调字阶（仅英文与数字生效，中文回退系统字体）。")
-            SkinSlider("字号比例", draft.typography.sizeRatio, 0.75f..1.5f) { value -> draft = draft.copy(typography = draft.typography.copy(sizeRatio = value)) }
-            SkinSlider("字距微调", draft.typography.letterSpacingSp, -0.5f..1f) { value -> draft = draft.copy(typography = draft.typography.copy(letterSpacingSp = value)) }
-            SkinSlider("字重微调", draft.typography.weightDelta.toFloat(), -200f..200f) { value -> draft = draft.copy(typography = draft.typography.copy(weightDelta = value.toInt())) }
-            Row { Text("等宽数字"); Switch(draft.typography.tabularNumerals, onCheckedChange = { value ->
+            Text(stringResource(R.string.setting_skin_expressive_typography_desc))
+            SkinSlider(stringResource(R.string.setting_skin_size_ratio), draft.typography.sizeRatio, 0.75f..1.5f) { value -> draft = draft.copy(typography = draft.typography.copy(sizeRatio = value)) }
+            SkinSlider(stringResource(R.string.setting_skin_letter_spacing), draft.typography.letterSpacingSp, -0.5f..1f) { value -> draft = draft.copy(typography = draft.typography.copy(letterSpacingSp = value)) }
+            SkinSlider(stringResource(R.string.setting_skin_weight_delta), draft.typography.weightDelta.toFloat(), -200f..200f) { value -> draft = draft.copy(typography = draft.typography.copy(weightDelta = value.toInt())) }
+            Row { Text(stringResource(R.string.setting_skin_tabular_numerals)); Switch(draft.typography.tabularNumerals, onCheckedChange = { value ->
                 draft = draft.copy(typography = draft.typography.copy(tabularNumerals = value)) }) }
-            Row { Text("等宽标签"); Switch(draft.typography.monoLabels, onCheckedChange = { value ->
+            Row { Text(stringResource(R.string.setting_skin_mono_labels)); Switch(draft.typography.monoLabels, onCheckedChange = { value ->
                 draft = draft.copy(typography = draft.typography.copy(monoLabels = value)) }) }
-            Text("等宽标签仅作用于 label 字阶，中文自动回退系统字体。")
-            SkinSlider("全局圆角", draft.shapes.largeDp, 0f..32f) { value -> draft = draft.copy(shapes = draft.shapes.copy(
+            Text(stringResource(R.string.setting_skin_mono_labels_desc))
+            SkinSlider(stringResource(R.string.setting_skin_global_radius), draft.shapes.largeDp, 0f..32f) { value -> draft = draft.copy(shapes = draft.shapes.copy(
                 extraSmallDp = value / 4, smallDp = value / 2, mediumDp = value * 0.75f, largeDp = value, extraLargeDp = value * 1.75f)) }
-            SkinSlider("卡片外圆角", draft.shapes.cardGroupOuterDp, 0f..48f) { value -> draft = draft.copy(shapes = draft.shapes.copy(cardGroupOuterDp = value)) }
-            SkinSlider("卡片内圆角", draft.shapes.cardGroupInnerDp, 0f..24f) { value -> draft = draft.copy(shapes = draft.shapes.copy(cardGroupInnerDp = value)) }
-            SkinSlider("输入框圆角", draft.shapes.inputDp, 0f..48f) { value -> draft = draft.copy(shapes = draft.shapes.copy(inputDp = value)) }
-            Row { Text("胶囊按钮"); Switch(draft.shapes.buttonDp == null, onCheckedChange = { value ->
+            SkinSlider(stringResource(R.string.setting_skin_card_outer_radius), draft.shapes.cardGroupOuterDp, 0f..48f) { value -> draft = draft.copy(shapes = draft.shapes.copy(cardGroupOuterDp = value)) }
+            SkinSlider(stringResource(R.string.setting_skin_card_inner_radius), draft.shapes.cardGroupInnerDp, 0f..24f) { value -> draft = draft.copy(shapes = draft.shapes.copy(cardGroupInnerDp = value)) }
+            SkinSlider(stringResource(R.string.setting_skin_input_radius), draft.shapes.inputDp, 0f..48f) { value -> draft = draft.copy(shapes = draft.shapes.copy(inputDp = value)) }
+            Row { Text(stringResource(R.string.setting_skin_pill_buttons)); Switch(draft.shapes.buttonDp == null, onCheckedChange = { value ->
                 draft = draft.copy(shapes = draft.shapes.copy(buttonDp = if (value) null else 16f))
             }) }
-            draft.shapes.buttonDp?.let { radius -> SkinSlider("按钮圆角", radius, 0f..48f) { value -> draft = draft.copy(shapes = draft.shapes.copy(buttonDp = value)) } }
-            SkinSlider("页面留白", draft.spacing.pageDp, 0f..32f) { value -> draft = draft.copy(spacing = draft.spacing.copy(pageDp = value)) }
-            SkinSlider("分区间距", draft.spacing.sectionDp, 0f..40f) { value -> draft = draft.copy(spacing = draft.spacing.copy(sectionDp = value)) }
-            SkinSlider("卡片间距", draft.spacing.groupItemDp, 0f..16f) { value -> draft = draft.copy(spacing = draft.spacing.copy(groupItemDp = value)) }
-            SkinSlider("表单水平留白", draft.spacing.formHorizontalDp, 8f..32f) { value -> draft = draft.copy(spacing = draft.spacing.copy(formHorizontalDp = value)) }
-            SkinSlider("表单垂直留白", draft.spacing.formVerticalDp, 4f..24f) { value -> draft = draft.copy(spacing = draft.spacing.copy(formVerticalDp = value, formGapDp = value)) }
+            draft.shapes.buttonDp?.let { radius -> SkinSlider(stringResource(R.string.setting_skin_button_radius), radius, 0f..48f) { value -> draft = draft.copy(shapes = draft.shapes.copy(buttonDp = value)) } }
+            SkinSlider(stringResource(R.string.setting_skin_page_padding), draft.spacing.pageDp, 0f..32f) { value -> draft = draft.copy(spacing = draft.spacing.copy(pageDp = value)) }
+            SkinSlider(stringResource(R.string.setting_skin_section_spacing), draft.spacing.sectionDp, 0f..40f) { value -> draft = draft.copy(spacing = draft.spacing.copy(sectionDp = value)) }
+            SkinSlider(stringResource(R.string.setting_skin_card_spacing), draft.spacing.groupItemDp, 0f..16f) { value -> draft = draft.copy(spacing = draft.spacing.copy(groupItemDp = value)) }
+            SkinSlider(stringResource(R.string.setting_skin_form_horizontal_padding), draft.spacing.formHorizontalDp, 8f..32f) { value -> draft = draft.copy(spacing = draft.spacing.copy(formHorizontalDp = value)) }
+            SkinSlider(stringResource(R.string.setting_skin_form_vertical_padding), draft.spacing.formVerticalDp, 4f..24f) { value -> draft = draft.copy(spacing = draft.spacing.copy(formVerticalDp = value, formGapDp = value)) }
             SkinGroupControls(draft) { draft = it }
             Select(options = AppSkinMotion.entries, selectedOption = draft.motion,
                 onOptionSelected = { draft = draft.copy(motion = it) }, optionToString = { when (it) {
-                    AppSkinMotion.EXPRESSIVE -> "灵动动效"
-                    AppSkinMotion.STANDARD -> "标准动效"
-                    AppSkinMotion.TOKENS -> "数值动效（仅方案预设携带）"
+                    AppSkinMotion.EXPRESSIVE -> stringResource(R.string.setting_skin_motion_expressive)
+                    AppSkinMotion.STANDARD -> stringResource(R.string.setting_skin_motion_standard)
+                    AppSkinMotion.TOKENS -> stringResource(R.string.setting_skin_motion_tokens)
                 } })
             SkinPanelsControls(draft) { draft = it }
             EmbeddedSkinControls(draft) { draft = it }
             SkinResourceControls(draft, { draft = it }, { importing = it }, enabled = !importing)
             if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (onTry != null) AppOutlinedButton(enabled = canApply, onClick = { onTry(draft.normalized()) }) { Text("跨页面试穿") }
-                AppTextButton(enabled = !importing, onClick = onDismiss) { Text("取消") }
-                AppButton(enabled = canApply, onClick = { onSave(draft.normalized()) }) { Text("保存") }
+                if (onTry != null) AppOutlinedButton(enabled = canApply, onClick = { onTry(draft.normalized()) }) { Text(stringResource(R.string.setting_skin_try_across_pages)) }
+                AppTextButton(enabled = !importing, onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+                AppButton(enabled = canApply, onClick = { onSave(draft.normalized()) }) { Text(stringResource(R.string.common_save)) }
             }
         }
     }
@@ -171,42 +181,43 @@ internal fun AppSkinEditor(initial: AppSkin, onSave: (AppSkin) -> Unit, onDismis
 
 @Composable
 internal fun SkinSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Text("$label：${"%.2f".format(value)}")
+    val sliderDesc = stringResource(R.string.setting_skin_slider_a11y, label)
+    Text("$label: ${"%.2f".format(value)}")
     Slider(value, onValueChange = onChange, valueRange = range,
-        modifier = Modifier.semantics { contentDescription = "皮肤 $label" })
+        modifier = Modifier.semantics { contentDescription = sliderDesc })
 }
 
 @Composable
 private fun SkinGroupControls(draft: AppSkin, onChange: (AppSkin) -> Unit) {
     val groups = draft.groups
-    Text("分组容器")
+    Text(stringResource(R.string.setting_skin_group_container))
     Select(options = AppSkinGroupStyle.entries, selectedOption = groups.style,
         onOptionSelected = { onChange(draft.copy(groups = groups.copy(style = it))) },
         optionToString = { when (it) {
-            AppSkinGroupStyle.FLAT -> "逐行卡片（现状）"
-            AppSkinGroupStyle.OUTLINED -> "整组线框"
-            AppSkinGroupStyle.INSET -> "分组底卡"
+            AppSkinGroupStyle.FLAT -> stringResource(R.string.setting_skin_group_flat)
+            AppSkinGroupStyle.OUTLINED -> stringResource(R.string.setting_skin_group_outlined)
+            AppSkinGroupStyle.INSET -> stringResource(R.string.setting_skin_group_inset)
         } })
     if (groups.style == AppSkinGroupStyle.FLAT) {
-        Text("逐行卡片沿用第一批形态；分隔线在整组形态下可用。")
+        Text(stringResource(R.string.setting_skin_group_flat_hint))
         return
     }
     Select(options = AppSkinDividerStyle.entries, selectedOption = groups.divider,
         onOptionSelected = { onChange(draft.copy(groups = groups.copy(divider = it))) },
         optionToString = { when (it) {
-            AppSkinDividerStyle.NONE -> "无分隔线"
-            AppSkinDividerStyle.FULL -> "通栏分隔线"
-            AppSkinDividerStyle.INSET -> "内缩分隔线"
+            AppSkinDividerStyle.NONE -> stringResource(R.string.setting_skin_divider_none)
+            AppSkinDividerStyle.FULL -> stringResource(R.string.setting_skin_divider_full)
+            AppSkinDividerStyle.INSET -> stringResource(R.string.setting_skin_divider_inset)
         } })
     if (groups.divider == AppSkinDividerStyle.INSET) {
-        SkinSlider("分隔线缩进", groups.dividerInsetDp, 0f..72f) { onChange(draft.copy(groups = groups.copy(dividerInsetDp = it))) }
+        SkinSlider(stringResource(R.string.setting_skin_divider_inset_dp), groups.dividerInsetDp, 0f..72f) { onChange(draft.copy(groups = groups.copy(dividerInsetDp = it))) }
     }
     if (groups.divider != AppSkinDividerStyle.NONE) {
-        SkinSlider("分隔线宽度", groups.dividerWidthDp, 0f..3f) { onChange(draft.copy(groups = groups.copy(dividerWidthDp = it))) }
+        SkinSlider(stringResource(R.string.setting_skin_divider_width), groups.dividerWidthDp, 0f..3f) { onChange(draft.copy(groups = groups.copy(dividerWidthDp = it))) }
     }
-    SkinSlider("容器描边", groups.borderWidthDp, 0f..3f) { onChange(draft.copy(groups = groups.copy(borderWidthDp = it))) }
-    SkinSlider("容器内边距", groups.containerPaddingDp, 0f..16f) { onChange(draft.copy(groups = groups.copy(containerPaddingDp = it))) }
+    SkinSlider(stringResource(R.string.setting_skin_container_border), groups.borderWidthDp, 0f..3f) { onChange(draft.copy(groups = groups.copy(borderWidthDp = it))) }
+    SkinSlider(stringResource(R.string.setting_skin_container_padding), groups.containerPaddingDp, 0f..16f) { onChange(draft.copy(groups = groups.copy(containerPaddingDp = it))) }
     AppOutlinedTextField(value = groups.containerColorHex.orEmpty(), onValueChange = { raw ->
         onChange(draft.copy(groups = groups.copy(containerColorHex = raw.ifBlank { null })))
-    }, label = { Text("容器底色（#RRGGBB，留空跟随主题）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+    }, label = { Text(stringResource(R.string.setting_skin_container_color_label)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
 }

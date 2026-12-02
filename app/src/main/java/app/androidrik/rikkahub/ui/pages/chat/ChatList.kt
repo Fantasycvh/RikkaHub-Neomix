@@ -726,7 +726,7 @@ private fun ChatListNormal(
                         contentAlignment = Alignment.Center,
                     ) {
                         TextButton(onClick = onLoadEarlierNodes) {
-                            Text("加载更早的 ${conversation.omittedNodeCount} 条消息")
+                            Text(stringResource(R.string.chat_list_load_earlier, conversation.omittedNodeCount))
                         }
                     }
                 }

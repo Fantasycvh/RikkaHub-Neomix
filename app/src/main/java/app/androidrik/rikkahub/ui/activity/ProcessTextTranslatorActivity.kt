@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.activity
 
 import android.content.Intent
+import android.content.Context
+import app.androidrik.common.i18n.withLocalizedResources
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -21,6 +23,13 @@ import kotlin.math.roundToInt
  * RouteActivity 只保留 ACTION_SEND 入口。
  */
 class ProcessTextTranslatorActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withLocalizedResources())
+    }
+
+    override fun getResources(): android.content.res.Resources =
+        app.androidrik.rikkahub.data.i18n.LanguagePackRuntime.wrapResources(super.getResources())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as RikkaHubApp

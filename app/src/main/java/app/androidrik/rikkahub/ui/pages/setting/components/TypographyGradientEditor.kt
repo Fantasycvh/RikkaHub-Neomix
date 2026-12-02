@@ -19,7 +19,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.AppearanceGradient
 import app.androidrik.rikkahub.ui.theme.toBrush
 import me.rerere.bettertext.text.BetterText
@@ -31,19 +33,19 @@ fun TypographyGradientEditor(initial: AppearanceGradient?, onSave: (AppearanceGr
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("正文字体渐变", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.setting_chat_appearance_typography_gradient), style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("启用渐变")
+                Text(stringResource(R.string.setting_typography_gradient_enable))
                 Switch(checked = enabled, onCheckedChange = { enabled = it })
             }
-            BetterText("渐变文字预览 · Gradient text", style = if (enabled)
+            BetterText(stringResource(R.string.setting_typography_gradient_preview), style = if (enabled)
                 MaterialTheme.typography.titleLarge.copy(brush = draft.normalized().toBrush())
                 else MaterialTheme.typography.titleLarge)
             if (enabled) GradientEditor(draft) { draft = it }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = onDismiss) { Text("取消") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
                 Button(enabled = !enabled || draft.colors.all { isAppearanceHex(it, false) },
-                    onClick = { onSave(if (enabled) draft.normalized() else null) }) { Text("保存") }
+                    onClick = { onSave(if (enabled) draft.normalized() else null) }) { Text(stringResource(R.string.common_save)) }
             }
         }
     }

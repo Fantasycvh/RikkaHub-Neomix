@@ -44,6 +44,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MemoryKind
 import app.androidrik.rikkahub.data.model.MemoryTaskStatus
@@ -126,13 +128,18 @@ internal fun MemoryStarMap(
     val labels = groups.associateWith { kind -> textMeasurer.measure(
         "${memoryKindLabel(kind)} · ${nodes.count { it.first.kind == kind }}", categoryStyle.copy(color = categoryColors.getValue(kind))) }
 
+    val canvasDesc = stringResource(R.string.memory_star_canvas_desc, visibleMemories.size)
+    val zoomStateDesc = stringResource(R.string.memory_star_zoom_state, (zoom * 100).toInt())
+    val zoomOutDesc = stringResource(R.string.memory_star_zoom_out)
+    val zoomInDesc = stringResource(R.string.memory_star_zoom_in)
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)
             .clip(appSkinRoundedShape(24f)).background(colors.surfaceContainerLow), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize().onSizeChanged { viewport = it }.testTag("memory-star-canvas")
                 .semantics {
-                    contentDescription = "记忆星图，${visibleMemories.size} 个记忆光点，可拖动和双指缩放，也可使用下方记忆列表"
-                    stateDescription = "缩放 ${(zoom * 100).toInt()}%"
+                    contentDescription = canvasDesc
+                    stateDescription = zoomStateDesc
                 }
                 .pointerInput(storeId, density) {
                     detectTransformGestures { centroid, pan, factor, _ ->
@@ -201,13 +208,20 @@ internal fun MemoryStarMap(
             FlowRow(Modifier.align(Alignment.TopEnd).padding(4.dp).background(colors.surfaceContainer.copy(alpha = 0.9f), appSkinRoundedShape(16f)), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AppTextButton(onClick = { move(camera.transform(MemoryStarPoint(width / 2, height / 2), MemoryStarPoint(0f, 0f), 1 / 1.5f, width, height)) },
-                    modifier = Modifier.semantics { contentDescription = "缩小星图" }) { Text("−") }
-                AppTextButton(onClick = { fit() }) { Text("全景") }
+                    modifier = Modifier.semantics { contentDescription = zoomOutDesc }) { Text("−") }
+                AppTextButton(onClick = { fit() }) { Text(stringResource(R.string.memory_star_fit_all)) }
                 AppTextButton(onClick = { move(camera.transform(MemoryStarPoint(width / 2, height / 2), MemoryStarPoint(0f, 0f), 1.5f, width, height)) },
-                    modifier = Modifier.semantics { contentDescription = "放大星图" }) { Text("＋") }
-                AppTextButton(onClick = onAdd) { Text("记下一件事") }
+                    modifier = Modifier.semantics { contentDescription = zoomInDesc }) { Text("＋") }
+                AppTextButton(onClick = onAdd) { Text(stringResource(R.string.memory_garden_editor_new_title)) }
             }
             selected?.let { memory ->
+                val kindLabel = memoryKindLabel(memory.kind)
+                val anchoredLabel = stringResource(R.string.memory_garden_tag_anchored)
+                val statusLabel = if (memory.kind == MemoryKind.TASK) when (memory.taskStatus) {
+                    MemoryTaskStatus.OPEN -> stringResource(R.string.memory_garden_task_open)
+                    MemoryTaskStatus.DONE -> stringResource(R.string.memory_garden_task_done)
+                    MemoryTaskStatus.DROPPED -> stringResource(R.string.memory_garden_task_dropped)
+                } else null
                 Card(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp), shape = appSkinRoundedShape(18f),
                     colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
                     Column(
@@ -219,29 +233,27 @@ internal fun MemoryStarMap(
                         if (memory.description.isNotBlank()) Text(memory.content, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall)
                         Text(buildString {
-                            append(memoryKindLabel(memory.kind))
-                            if (memory.isAnchor) append(" · 已固化")
-                            if (memory.kind == MemoryKind.TASK) append(when (memory.taskStatus) {
-                                MemoryTaskStatus.OPEN -> " · 未完成"; MemoryTaskStatus.DONE -> " · 已完成"; MemoryTaskStatus.DROPPED -> " · 已取消"
-                            })
+                            append(kindLabel)
+                            if (memory.isAnchor) append(" · ").append(anchoredLabel)
+                            if (statusLabel != null) append(" · ").append(statusLabel)
                         }, style = MaterialTheme.typography.labelMedium, color = colors.primary)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            AppTextButton(onClick = { onOpen(memory) }) { Text("查看详情") }
-                            AppTextButton(onClick = { selectedId = null }) { Text("收起") }
+                            AppTextButton(onClick = { onOpen(memory) }) { Text(stringResource(R.string.memory_star_view_detail)) }
+                            AppTextButton(onClick = { selectedId = null }) { Text(stringResource(R.string.memory_star_collapse)) }
                             if (memory.kind == MemoryKind.TASK && memory.taskStatus == MemoryTaskStatus.OPEN) {
-                                AppTextButton(onClick = { onFollowUp(memory) }) { Text("安排跟进") }
+                                AppTextButton(onClick = { onFollowUp(memory) }) { Text(stringResource(R.string.memory_garden_schedule_followup)) }
                             }
                         }
                     }
                 }
             }
-            if (nodes.isEmpty()) Text(if (memories.isEmpty()) "先记下一件事，让星图亮起来。" else "没有匹配的记忆。",
+            if (nodes.isEmpty()) Text(stringResource(if (memories.isEmpty()) R.string.memory_star_empty else R.string.memory_garden_no_match),
                 Modifier.padding(24.dp), color = colors.onSurfaceVariant)
         }
-        Text("连线表示分类归属 · 大小表示重要度\n拖动探索 · 双指缩放 · 外圈表示已固化", Modifier.padding(horizontal = 16.dp),
+        Text(stringResource(R.string.memory_star_legend), Modifier.padding(horizontal = 16.dp),
             style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(visibleMemories, key = { it.id }) { memory ->

@@ -41,16 +41,16 @@ fun KnowledgeBaseIndexingSheet(kb: KnowledgeBaseEntity, onDismiss: () -> Unit, o
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.setting_kb_indexing_title))
-            Text("按知识库保存。修改块长或重叠会使旧索引失效，需点击文档旁的重建按钮；不会自动调用模型。")
-            IndexNumber("分块长度（字符）", size, 64..8192)
-            IndexNumber("重叠长度（字符，最多为块长的一半）", overlap, 0..((parsedSize ?: 64).coerceIn(64, 8192) / 2))
-            IndexNumber("新导入文档的正文上限（字符）", maxChars, 1000..5000000)
-            Text("导入上限仅影响以后导入的文档；提高上限后，已截断的文档需重新导入。")
-            IndexNumber("每次嵌入请求的块数", batch, 1..100)
+            Text(stringResource(R.string.setting_kb_indexing_desc))
+            IndexNumber(stringResource(R.string.setting_kb_indexing_chunk_size), size, 64..8192)
+            IndexNumber(stringResource(R.string.setting_kb_indexing_chunk_overlap), overlap, 0..((parsedSize ?: 64).coerceIn(64, 8192) / 2))
+            IndexNumber(stringResource(R.string.setting_kb_indexing_import_max_chars), maxChars, 1000..5000000)
+            Text(stringResource(R.string.setting_kb_indexing_import_max_chars_desc))
+            IndexNumber(stringResource(R.string.setting_kb_indexing_batch_size), batch, 1..100)
             AppButton(enabled = valid, onClick = {
                 onApply(kb.copy(chunkSize = requireNotNull(parsedSize), chunkOverlap = requireNotNull(parsedOverlap),
                     importMaxChars = requireNotNull(parsedMax), embeddingBatchSize = requireNotNull(parsedBatch)))
-            }, modifier = Modifier.fillMaxWidth()) { Text("保存分块设置") }
+            }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.setting_kb_indexing_save)) }
         }
     }
 }

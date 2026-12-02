@@ -327,7 +327,7 @@ private fun <T> ImportSourceDialog(
                     val text = context.contentResolver.openInputStream(uri)?.use { stream ->
                         val bytes = stream.readBytes()
                         if (bytes.size > MAX_IMPORT_FILE_BYTES) {
-                            error = "文件超过 ${MAX_IMPORT_FILE_BYTES / 1024} KB 上限"
+                            error = context.getString(R.string.plugin_import_file_too_large, MAX_IMPORT_FILE_BYTES / 1024)
                             null
                         } else {
                             String(bytes, Charsets.UTF_8)
@@ -342,7 +342,7 @@ private fun <T> ImportSourceDialog(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    error = "读取文件失败: ${e.message}"
+                    error = context.getString(R.string.plugin_import_file_read_failed, e.message ?: "")
                 } finally {
                     loading = false
                 }

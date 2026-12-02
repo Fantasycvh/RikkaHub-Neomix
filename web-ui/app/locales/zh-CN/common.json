@@ -46,6 +46,7 @@
     "language": "语言",
     "language_label": "语言：{{label}}",
     "language_zh_cn": "简体中文",
+    "language_zh_tw": "繁體中文",
     "language_en_us": "English",
     "theme_mode": "颜色模式",
     "theme_mode_label": "颜色模式：{{label}}",

@@ -178,7 +178,7 @@ fun SettingFilesPage(filesManager: FilesManager = koinInject(), vm: SettingFiles
             .sortedByDescending { it.updateAt }
         ModalBottomSheet(onDismissRequest = { pendingConversationFile = null }) {
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                Text("所属会话", style = MaterialTheme.typography.titleMedium,
+                Text(stringResource(R.string.setting_files_conversations_sheet_title), style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
                 rows.forEach { row ->
                     ListItem(
@@ -258,7 +258,7 @@ fun SettingFilesPage(filesManager: FilesManager = koinInject(), vm: SettingFiles
                             !refsState.ready || conversationIds.isEmpty() -> null
                             conversationIds.size == 1 && firstConversationId != null ->
                                 refsState.titles[firstConversationId]?.title
-                            else -> "${conversationIds.size} 个会话"
+                            else -> stringResource(R.string.setting_files_conversations_count, conversationIds.size)
                         }
                         val onOpenConversation: (() -> Unit)? = when {
                             conversationLabel == null || firstConversationId == null -> null

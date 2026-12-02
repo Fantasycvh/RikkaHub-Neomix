@@ -10,8 +10,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.hooks.ChatInputState
 
 @Composable
@@ -26,19 +28,19 @@ internal fun SegmentedTextEditor(state: ChatInputState, onDone: () -> Unit, onCa
         Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             Column(Modifier.fillMaxSize().padding(12.dp)) {
                 Row {
-                    TextButton(onClick = onCancel) { Text("取消分段编辑") }
+                    TextButton(onClick = onCancel) { Text(stringResource(R.string.segmented_editor_cancel)) }
                     TextButton(onClick = {
                         focus.clearFocus(force = true)
                         if (session.owner == state.editingMessage && session.applyTo(state.textContent)) { state.segmentedDraft = null; onDone() }
                         else conflict = true
-                    }, modifier = Modifier.testTag("segmented_apply")) { Text("应用并返回") }
+                    }, modifier = Modifier.testTag("segmented_apply")) { Text(stringResource(R.string.segmented_editor_apply)) }
                 }
-                Text("第 ${session.index + 1} / ${session.pages.size} 段 · 修改应用后合并到全文")
-                if (conflict) Text("原文已在其他位置变化，请取消后重新打开。", color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.segmented_editor_page_indicator, session.index + 1, session.pages.size))
+                if (conflict) Text(stringResource(R.string.segmented_editor_conflict), color = MaterialTheme.colorScheme.error)
                 Row {
-                    TextButton(enabled = session.index > 0, onClick = { move { session.index-- } }) { Text("上一段") }
-                    TextButton(enabled = session.index < session.pages.lastIndex, onClick = { move { session.index++ } }) { Text("下一段") }
-                    TextButton(onClick = { move { session.insertPage() } }) { Text("插入空白段") }
+                    TextButton(enabled = session.index > 0, onClick = { move { session.index-- } }) { Text(stringResource(R.string.segmented_editor_prev)) }
+                    TextButton(enabled = session.index < session.pages.lastIndex, onClick = { move { session.index++ } }) { Text(stringResource(R.string.segmented_editor_next)) }
+                    TextButton(onClick = { move { session.insertPage() } }) { Text(stringResource(R.string.segmented_editor_insert_blank)) }
                 }
                 TextField(state = session.pages[session.index], modifier = Modifier.weight(1f).fillMaxWidth()
                     .testTag("segmented_input").focusRequester(requester))

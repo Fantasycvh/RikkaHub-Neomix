@@ -3,7 +3,7 @@ package app.androidrik.oauth
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
+import app.androidrik.common.i18n.LocalizedService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -20,7 +20,7 @@ import kotlin.time.Duration.Companion.seconds
 private const val TAG = "OAuthCallbackFgs"
 
 /** 在浏览器授权期间保持应用进程和 loopback callback server 活跃。 */
-class OAuthCallbackForegroundService : Service() {
+class OAuthCallbackForegroundService : LocalizedService() {
     private var isForeground = false
 
     override fun onBind(intent: Intent?): IBinder? = null

@@ -14,6 +14,7 @@ import app.androidrik.rikkahub.web.routes.conversationRoutes
 import app.androidrik.rikkahub.web.routes.eventsRoutes
 import app.androidrik.rikkahub.web.routes.filesRoutes
 import app.androidrik.rikkahub.web.routes.folderRoutes
+import app.androidrik.rikkahub.web.routes.localeRoutes
 import app.androidrik.rikkahub.web.routes.settingsRoutes
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -60,6 +61,7 @@ fun Application.configureWebApi(
     routing {
         route("/api") {
             webAuthRoutes(session)
+            localeRoutes(context)
             authenticate(WEB_AUTH_PROVIDER) {
                 aiIconRoutes(context)
                 conversationRoutes(chatService, conversationRepo, folderRepo, settingsStore)

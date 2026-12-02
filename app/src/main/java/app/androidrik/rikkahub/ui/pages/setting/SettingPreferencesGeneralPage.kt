@@ -127,6 +127,8 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                     "create_new_conversation_on_start",
                     true
                 )
+                val glassAdvancedTitle = stringResource(R.string.setting_general_input_glass_advanced_title)
+                val glassAdvancedHint = stringResource(R.string.setting_general_input_glass_advanced_hint)
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
                 ) {
@@ -200,9 +202,9 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                         )
                     }
                     item(
-                        headlineContent = { Text("生成时动效") },
+                        headlineContent = { Text(stringResource(R.string.setting_general_generation_animation_title)) },
                         supportingContent = {
-                            Text("新内容块淡入 + 正文和思维链高度平滑过渡。关闭可减少长回复生成时的开销。")
+                            Text(stringResource(R.string.setting_general_generation_animation_desc))
                         },
                         trailingContent = {
                             Switch(
@@ -214,8 +216,8 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                         },
                     )
                     item(
-                        headlineContent = { Text("长消息按需显示") },
-                        supportingContent = { Text("标准布局的长文只排版屏幕附近的区块，生成时也生效。关闭后使用完整正文显示。") },
+                        headlineContent = { Text(stringResource(R.string.setting_general_lazy_long_message_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_general_lazy_long_message_desc)) },
                         trailingContent = {
                             Switch(checked = displaySetting.enableLongMessageLazyRendering,
                                 onCheckedChange = { updateDisplaySetting(displaySetting.copy(enableLongMessageLazyRendering = it)) })
@@ -258,8 +260,8 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                     }
                     // 低频外观项收「高级」折叠段（默认收起；CardGroup 是 Column 实现，无 Lazy IME 坑）
                     advancedGroup(
-                        title = "输入栏与玻璃效果",
-                        hint = "低频外观项，默认收起",
+                        title = glassAdvancedTitle,
+                        hint = glassAdvancedHint,
                         expanded = glassAdvancedExpanded,
                         onToggle = { glassAdvancedExpanded = it },
                         highlighted = glassAdvancedHighlighted,
@@ -666,21 +668,33 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                 ) {
                     formItem {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("对所有助手生效，下次操作立即使用。加载较慢的设备可选择慢速。")
+                            Text(stringResource(R.string.setting_phone_use_speed_desc))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PhoneUseSpeed.entries.forEach { speed ->
                                     FilterChip(
                                         selected = settings.phoneUseSpeed == speed,
                                         onClick = { vm.updateSettings { it.copy(phoneUseSpeed = speed) } },
-                                        label = { Text(when (speed) {
-                                            PhoneUseSpeed.FAST -> "快速"
-                                            PhoneUseSpeed.STANDARD -> "标准"
-                                            PhoneUseSpeed.SLOW -> "慢速"
-                                        }) },
+                                        label = {
+                                            Text(
+                                                stringResource(
+                                                    when (speed) {
+                                                        PhoneUseSpeed.FAST -> R.string.setting_phone_use_speed_fast
+                                                        PhoneUseSpeed.STANDARD -> R.string.setting_phone_use_speed_standard
+                                                        PhoneUseSpeed.SLOW -> R.string.setting_phone_use_speed_slow
+                                                    }
+                                                )
+                                            )
+                                        },
                                     )
                                 }
                             }
-                            Text("操作后等待 ${settings.phoneUseSpeed.settleMillis}ms · 打开应用后等待 ${settings.phoneUseSpeed.openAppMillis}ms")
+                            Text(
+                                stringResource(
+                                    R.string.setting_phone_use_speed_timing,
+                                    settings.phoneUseSpeed.settleMillis,
+                                    settings.phoneUseSpeed.openAppMillis,
+                                )
+                            )
                         }
                     }
                 }
@@ -754,8 +768,8 @@ private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
         title = { Text(stringResource(R.string.setting_page_guardrails_title)) },
     ) {
         item(
-            headlineContent = { Text("工具重复检测（LoopGuard）") },
-            supportingContent = { Text("关闭后不因相同工具、相同参数重复而停止。聊天和子代理在下一次工具调用前生效，无需重启；修改配置后重新计数。") },
+            headlineContent = { Text(stringResource(R.string.setting_guardrails_loop_guard_toggle_title)) },
+            supportingContent = { Text(stringResource(R.string.setting_guardrails_loop_guard_toggle_desc)) },
             trailingContent = {
                 Switch(
                     checked = settings.loopGuardEnabled,
@@ -797,20 +811,20 @@ private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
             formItem {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PersistedIntSetting(
-                        label = "成功路径重复阈值",
+                        label = stringResource(R.string.setting_guardrails_loop_repeat_limit_label),
                         value = settings.loopGuardRepeatLimit,
                         range = 0..ToolCallLoopGuard.MAX_REPEAT_LIMIT,
                         resetKey = settings.init,
                         onCommit = { value -> vm.updateSettings { it.copy(loopGuardRepeatLimit = value) } },
-                        description = "0 跟随档位（严格 2 / 标准 3 / 宽松 6）。包含本次请求，达到阈值时在执行前停止；1 会拦住首次调用。",
+                        description = stringResource(R.string.setting_guardrails_loop_repeat_limit_desc),
                     )
                     PersistedIntSetting(
-                        label = "同一调用允许的失败次数",
+                        label = stringResource(R.string.setting_guardrails_loop_failure_limit_label),
                         value = settings.loopGuardFailureRepeatLimit,
                         range = 0..ToolCallLoopGuard.MAX_REPEAT_LIMIT,
                         resetKey = settings.init,
                         onCommit = { value -> vm.updateSettings { it.copy(loopGuardFailureRepeatLimit = value) } },
-                        description = "0 跟随档位（严格 3 / 标准 4 / 宽松 8）。达到失败次数后，下一次相同请求停止。统计窗口随自定义阈值扩大。",
+                        description = stringResource(R.string.setting_guardrails_loop_failure_limit_desc),
                     )
                 }
             }
@@ -976,8 +990,8 @@ private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
             },
         )
         item(
-            headlineContent = { Text("后台任务完成后自动处理") },
-            supportingContent = { Text("聊天中的子代理和后台命令立即返回任务 ID，模型可结束本轮等待，完成后在空闲时继续处理，可能产生额外费用。新消息优先；停止或暂停会阻止续跑；定时任务保持原有行为。") },
+            headlineContent = { Text(stringResource(R.string.setting_guardrails_bg_task_auto_resume_title)) },
+            supportingContent = { Text(stringResource(R.string.setting_guardrails_bg_task_auto_resume_desc)) },
             trailingContent = {
                 Switch(settings.workspaceTaskNoticeEnabled, { vm.updateSettings(settings.copy(workspaceTaskNoticeEnabled = it)) })
             },
@@ -992,37 +1006,28 @@ private fun GuardrailsSettingGroup(vm: SettingVM = koinViewModel()) {
                 )
             },
         )
-        item(
+        formItem(
             headlineContent = { Text(stringResource(R.string.setting_page_tool_schema_compact_title)) },
             supportingContent = { Text(stringResource(R.string.setting_page_tool_schema_compact_desc)) },
-            trailingContent = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    listOf(0, 1, 2).forEach { level ->
-                        FilterChip(
-                            selected = settings.toolSchemaCompactLevel == level,
-                            onClick = {
-                                vm.updateSettings(settings.copy(toolSchemaCompactLevel = level))
-                            },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        when (level) {
-                                            1 -> R.string.setting_page_tool_schema_compact_balanced
-                                            2 -> R.string.setting_page_tool_schema_compact_aggressive
-                                            else -> R.string.setting_page_tool_schema_compact_off
-                                        }
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            },
-                        )
-                    }
-                }
-            },
-        )
+        ) {
+            SegmentedPill(
+                options = listOf(0, 1, 2),
+                selectedOption = settings.toolSchemaCompactLevel,
+                onOptionSelected = { level ->
+                    vm.updateSettings(settings.copy(toolSchemaCompactLevel = level))
+                },
+                optionToString = { level ->
+                    stringResource(
+                        when (level) {
+                            1 -> R.string.setting_page_tool_schema_compact_balanced
+                            2 -> R.string.setting_page_tool_schema_compact_aggressive
+                            else -> R.string.setting_page_tool_schema_compact_off
+                        }
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

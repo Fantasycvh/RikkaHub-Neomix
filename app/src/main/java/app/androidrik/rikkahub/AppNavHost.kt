@@ -66,6 +66,7 @@ import app.androidrik.rikkahub.ui.pages.setting.SettingModelPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesAppIdentityPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesGeneralPage
+import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesLanguagePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesNetworkPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesNotificationPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesPage
@@ -267,6 +268,10 @@ internal fun appEntryProvider(): (NavKey) -> NavEntry<NavKey> = entryProvider {
 
                     entry<Screen.SettingPreferencesNetwork> {
     SettingPreferencesNetworkPage()
+                    }
+
+                    entry<Screen.SettingPreferencesLanguage> {
+    SettingPreferencesLanguagePage()
                     }
                     entry<Screen.SettingProvider> {
     SettingProviderPage()

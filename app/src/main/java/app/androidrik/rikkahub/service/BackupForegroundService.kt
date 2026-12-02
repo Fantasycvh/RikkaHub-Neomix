@@ -1,7 +1,7 @@
 package app.androidrik.rikkahub.service
 
 import android.app.Notification
-import android.app.Service
+import app.androidrik.common.i18n.LocalizedService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -23,7 +23,7 @@ private const val TAG = "BackupFgs"
  * 只借用通知展示与进程优先级；任务状态、进度、取消都由 coordinator 单点管理，
  * 服务被系统回收也不会让任务逻辑丢状态（进程还在就继续跑）。
  */
-class BackupForegroundService : Service(), KoinComponent {
+class BackupForegroundService : LocalizedService(), KoinComponent {
     companion object {
         const val NOTIFICATION_ID = 2004
 

@@ -932,7 +932,12 @@ internal fun ModelCard(
                                 type = if (model.customContextLength != null) TagType.INFO else TagType.DEFAULT,
                                 onClick = if (selecting) null else ({ showContextLengthConfig = true }),
                             ) {
-                                Text("上下文 ${formatContextLength(model.effectiveContextLength(globalContextLength, providerContextLength))}")
+                                Text(
+                                    stringResource(
+                                        R.string.setting_model_context_tag,
+                                        formatContextLength(model.effectiveContextLength(globalContextLength, providerContextLength)),
+                                    )
+                                )
                             }
                             if (!model.enabled) {
                                 Tag(type = TagType.WARNING) {

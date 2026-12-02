@@ -46,6 +46,7 @@
     "language": "Language",
     "language_label": "Language: {{label}}",
     "language_zh_cn": "Chinese (Simplified)",
+    "language_zh_tw": "Chinese (Traditional)",
     "language_en_us": "English",
     "theme_mode": "Color mode",
     "theme_mode_label": "Color mode: {{label}}",

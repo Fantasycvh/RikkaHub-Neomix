@@ -107,7 +107,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
     val webServerManager: WebServerManager = koinInject()
     val webServerState by webServerManager.state.collectAsStateWithLifecycle()
     val skins by AppSkinRegistry.shared.skins.collectAsState()
-    val activeSkinName = skins.firstOrNull { it.id == settings.displaySetting.appSkinId }?.name
+    val activeSkinName = skins.firstOrNull { it.id == settings.displaySetting.appSkinId }?.localizedName()
     val summaries = remember(settings, webServerState, activeSkinName) {
         resolveSettingHomeSummaries(
             settings = settings,

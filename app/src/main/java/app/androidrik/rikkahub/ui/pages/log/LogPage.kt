@@ -673,9 +673,10 @@ private fun CrashReportsCard() {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "崩溃报告", style = MaterialTheme.typography.titleMedium)
+                    Text(text = stringResource(R.string.log_page_crash_reports_title), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = if (crashFiles.isEmpty()) "没有崩溃记录" else "本地保留最近 ${crashFiles.size} 次",
+                        text = if (crashFiles.isEmpty()) stringResource(R.string.log_page_crash_reports_empty)
+                        else stringResource(R.string.log_page_crash_reports_count, crashFiles.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -713,8 +714,9 @@ private fun CrashReportsCard() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(text = file.name, style = MaterialTheme.typography.titleMedium)
+                val readFailedMsg = stringResource(R.string.log_page_crash_read_failed)
                 Text(
-                    text = runCatching { file.readText() }.getOrElse { it.message ?: "读取失败" },
+                    text = runCatching { file.readText() }.getOrElse { it.message ?: readFailedMsg },
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                 )
@@ -737,7 +739,7 @@ private fun CrashReportsCard() {
                         )
                     }
                 }) {
-                    Text("分享")
+                    Text(stringResource(R.string.log_page_crash_share))
                 }
                 Spacer(Modifier.height(16.dp))
             }

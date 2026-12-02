@@ -130,7 +130,7 @@ fun CompactionCheckpointRow(
             ) {
                 Icon(
                     imageVector = HugeIcons.Edit01,
-                    contentDescription = "编辑摘要",
+                    contentDescription = stringResource(R.string.compaction_summary_edit_a11y),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
@@ -231,6 +231,8 @@ fun CompressionSummarySheet(
         )
     }
 
+    val saveConflictMsg = stringResource(R.string.compaction_summary_save_conflict)
+    val copiedMsg = stringResource(R.string.compaction_summary_copied)
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = rememberBottomSheetState(
@@ -259,7 +261,7 @@ fun CompressionSummarySheet(
                             editing = false
                             editTarget = null
                         } else {
-                            toaster.show(message = "保存失败：摘要已被新的压缩替换，请重试")
+                            toaster.show(message = saveConflictMsg)
                         }
                     }
                 },
@@ -274,7 +276,7 @@ fun CompressionSummarySheet(
                     editing = true
                 },
                 onCopy = {
-                    toaster.show(message = "已复制摘要正文")
+                    toaster.show(message = copiedMsg)
                 },
                 onDelete = onDelete?.let { { showUndoConfirm = true } },
                 onClose = onDismissRequest,
@@ -341,7 +343,7 @@ private fun ViewSummaryContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = "压缩摘要",
+            text = stringResource(R.string.compaction_summary_title),
             style = MaterialTheme.typography.headlineSmall,
         )
 
@@ -364,7 +366,7 @@ private fun ViewSummaryContent(
 
         if (hasTrace) {
             Text(
-                text = "含压缩轨迹附录（重压缩接力用，不参与编辑与模型注入）",
+                text = stringResource(R.string.compaction_summary_trace_hint),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             )
@@ -394,7 +396,7 @@ private fun ViewSummaryContent(
             CopySummaryButton(body = body, onCopied = onCopy)
             AppTextButton(onClick = onEdit) {
                 Icon(HugeIcons.Edit01, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("编辑", modifier = Modifier.padding(start = 4.dp))
+                Text(stringResource(R.string.edit), modifier = Modifier.padding(start = 4.dp))
             }
         }
     }
@@ -414,7 +416,7 @@ private fun CopySummaryButton(
         onCopied()
     }) {
         Icon(HugeIcons.Copy01, contentDescription = null, modifier = Modifier.size(16.dp))
-        Text("复制", modifier = Modifier.padding(start = 4.dp))
+        Text(stringResource(R.string.compaction_summary_copy), modifier = Modifier.padding(start = 4.dp))
     }
 }
 
@@ -438,11 +440,11 @@ private fun EditSummaryContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = "编辑压缩摘要",
+            text = stringResource(R.string.compaction_summary_edit_title),
             style = MaterialTheme.typography.headlineSmall,
         )
         Text(
-            text = "摘要会随下次对话发送给模型；被压缩的原文与压缩范围不受影响",
+            text = stringResource(R.string.compaction_summary_edit_hint),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

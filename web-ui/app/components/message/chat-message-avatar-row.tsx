@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 
+import { resolveDisplayLocale } from "~/i18n";
+
 import { AIIcon } from "~/components/ui/ai-icon";
 import { UIAvatar } from "~/components/ui/ui-avatar";
 import { useSettingsStore } from "~/stores";
@@ -37,7 +39,10 @@ export function ChatMessageAvatarRow({
     return null;
   }
 
-  const createdAtLabel = formatMessageTimestamp(message.createdAt, i18n.language);
+  const createdAtLabel = formatMessageTimestamp(
+    message.createdAt,
+    resolveDisplayLocale(i18n.resolvedLanguage ?? i18n.language),
+  );
 
   if (message.role === "USER") {
     if (!displaySetting?.showUserAvatar) {
