@@ -12,11 +12,12 @@ def main():
     SCRATCH.mkdir(parents=True, exist_ok=True)
     source = SCRATCH / "src/app/androidrik/rikkahub/data/i18n"
     source.mkdir(parents=True, exist_ok=True)
-    test = ROOT / "scripts/verification/LanguagePackDeviceAcceptanceTest.kt"
-    (source / test.name).write_bytes(test.read_bytes())
+    for test in sorted((ROOT / "scripts/verification").glob("LanguagePack*AcceptanceTest.kt")):
+        (source / test.name).write_bytes(test.read_bytes())
     manifest = (ROOT / "app/src/debug/AndroidManifest.xml").read_text(encoding="utf-8")
     manifest = manifest.replace("</application>", '''
       <activity android:name="app.androidrik.rikkahub.data.i18n.LanguagePackAcceptanceActivity"
+          android:configChanges="keyboardHidden|orientation|screenSize"
           android:exported="true" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
       <service android:name="app.androidrik.rikkahub.data.i18n.LanguagePackAcceptanceService" android:exported="false" />
     </application>''')

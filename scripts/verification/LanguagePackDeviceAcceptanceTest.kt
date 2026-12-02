@@ -82,19 +82,32 @@ import kotlin.uuid.Uuid
 class LanguagePackAcceptanceActivity : ComponentActivity() {
     companion object {
         @Volatile var visibleResources: Resources? = null
+        @Volatile var lastCreatedDocumentUri: android.net.Uri? = null
         var pageMode by mutableStateOf("language")
     }
     override fun getResources(): Resources = LanguagePackRuntime.wrapResources(super.getResources())
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase.withLocalizedResources())
     }
+    private var lastCreateDocumentRequestCode: Int = -1
     override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
         // Keep the real SAF picker, but start in the directory containing this run's fixtures.
-        if (intent.action == Intent.ACTION_OPEN_DOCUMENT) {
+        if (intent.action == Intent.ACTION_OPEN_DOCUMENT || intent.action == Intent.ACTION_CREATE_DOCUMENT) {
+            if (intent.action == Intent.ACTION_CREATE_DOCUMENT) {
+                lastCreateDocumentRequestCode = requestCode
+                lastCreatedDocumentUri = null
+            }
             intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
                 DocumentsContract.buildRootUri("com.android.providers.downloads.documents", "downloads"))
         }
         super.startActivityForResult(intent, requestCode, options)
+    }
+    @Deprecated("Observer only")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == lastCreateDocumentRequestCode && resultCode == RESULT_OK) {
+            lastCreatedDocumentUri = data?.data
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
