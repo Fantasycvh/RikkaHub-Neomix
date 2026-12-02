@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setting_generation_behavior_title">Тайм-ауты генерации и продолжение</string>
+    <string name="setting_phone_use_speed_title">Скорость управления телефоном</string>
+    <string name="setting_memory_inject_budget_title">Бюджет внедрения памяти</string>
+    <string name="assistant_image_tool_limits_title">Лимиты генерации изображений</string>
+    <string name="setting_tool_context_budget_title">Бюджет вывода инструментов и контекста</string>
+    <string name="setting_memory_consolidation_budget_title">Бюджет консолидации памяти</string>
+    <string name="setting_kb_indexing_title">Настройки фрагментации и индексации</string>
+</resources>

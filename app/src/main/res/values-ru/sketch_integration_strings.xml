@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sketch">Набросок</string>
+    <string name="sketch_draw_on_image">Рисовать на изображении</string>
+    <string name="sketch_save_failed">Не удалось сохранить набросок</string>
+</resources>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sketch_dialog_undo">Отменить</string>
+    <string name="sketch_dialog_redo">Повторить</string>
+    <string name="sketch_dialog_clear">Очистить</string>
+    <string name="sketch_dialog_eraser">Ластик</string>
+    <string name="sketch_dialog_discard_title">Удалить набросок?</string>
+    <string name="sketch_dialog_discard_message">Ваш рисунок будет утерян.</string>
+    <string name="sketch_dialog_custom_color">Свой цвет</string>
+    <string name="sketch_dialog_paper">Холст</string>
+    <string name="sketch_dialog_paper_auto">По экрану</string>
+    <string name="sketch_dialog_choose_image">Выбрать изображение</string>
+    <string name="sketch_dialog_remove_image">Удалить изображение</string>
+    <string name="sketch_dialog_image_load_failed">Не удалось загрузить изображение</string>
+    <string name="sketch_dialog_export_failed">Не удалось экспортировать изображение</string>
+    <string name="sketch_dialog_brush_pen">Ручка</string>
+    <string name="sketch_dialog_brush_marker">Маркер</string>
+    <string name="sketch_dialog_brush_highlighter">Текстовыделитель</string>
+    <string name="sketch_dialog_brush_dashed">Пунктирная линия</string>
+    <string name="sketch_dialog_brush_calligraphy">Каллиграфическая кисть</string>
+    <string name="sketch_dialog_brush_flat">Плоское перо</string>
+    <string name="sketch_dialog_text">Текст</string>
+    <string name="sketch_dialog_select">Выделение</string>
+</resources>
