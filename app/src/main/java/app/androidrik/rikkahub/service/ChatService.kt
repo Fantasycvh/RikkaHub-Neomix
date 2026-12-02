@@ -707,8 +707,8 @@ class ChatService(
                 // Roster controls do not own parameter fields; a stale frame must not undo a just-saved override.
                 val roster = existing.withMembers(config.members.map { member ->
                     existing.members.find { it.assistantId == member.assistantId }?.let {
-                        member.copy(overrides = it.overrides, allowedTools = it.allowedTools, mcpGrants = it.mcpGrants)
-                    } ?: member.copy(allowedTools = emptySet(), mcpGrants = emptySet())
+                        member.copy(overrides = it.overrides, allowedTools = it.allowedTools, mcpGrants = it.mcpGrants, skillGrants = it.skillGrants)
+                    } ?: member.copy(allowedTools = emptySet(), mcpGrants = emptySet(), skillGrants = emptySet())
                 }).copy(selectedSpeakerId = config.selectedSpeakerId, replyMode = config.replyMode, replyOrder = config.replyOrder)
                 current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = roster),
                     title = title?.trim()?.takeIf { it.isNotBlank() } ?: current.title)
@@ -781,6 +781,31 @@ class ChatService(
                 it.copy(mcpGrants = members[it.assistantId].orEmpty().toSet())
             })
             current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated))
+        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
+    }
+
+    suspend fun updateGroupSkillGrants(conversationId: Uuid,
+        grants: Set<app.androidrik.rikkahub.data.model.GroupSkillGrant>,
+        members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupSkillGrant>>,
+    ) {
+        val requested = grants + members.values.flatten()
+        require(requested.size <= 16 * 9) { "技能授权过多" }
+        val available = requested.associateWith {
+            try { chatToolFactory.readGroupSkill(it.name)?.grant == it }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { false }
+        }
+        updateConversationMetadata(conversationId, update = { current ->
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            val group = requireNotNull(current.groupChat)
+            require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
+            fun validate(added: Set<app.androidrik.rikkahub.data.model.GroupSkillGrant>) {
+                require(added.all { available[it] == true }) { "技能缺失、过大或内容已变化，请重新授权" }
+            }
+            validate(grants - group.skillGrants)
+            group.members.forEach { validate(members[it.assistantId].orEmpty() - it.skillGrants) }
+            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(skillGrants = grants.toSet(),
+                members = group.members.map { it.copy(skillGrants = members[it.assistantId].orEmpty().toSet()) })))
         }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
     }
 
@@ -2023,7 +2048,7 @@ class ChatService(
         val resolvedGroup = rawResolvedGroup?.let { resolved ->
             val context = requireNotNull(resolved.assistant.groupChatContext)
             if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
-                ?.filter { !it.isExecuted && it.toolName.startsWith("gmcp_") }?.forEach {
+                ?.filter { !it.isExecuted && (it.toolName.startsWith("gmcp_") || it.toolName == "group_use_skill") }?.forEach {
                     app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(it, context)
                 }
             val memoryCall = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()

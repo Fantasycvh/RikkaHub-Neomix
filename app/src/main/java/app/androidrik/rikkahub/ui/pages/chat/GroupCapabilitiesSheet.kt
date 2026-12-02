@@ -25,6 +25,7 @@ internal fun GroupCapabilitiesSheet(
     group: GroupChatConfig, assistants: List<Assistant>, onDismiss: () -> Unit,
     onSave: suspend (Boolean, Set<GroupToolCapability>, Map<Uuid, Set<GroupToolCapability>>) -> Unit,
     onOpenMcp: () -> Unit = {},
+    onOpenSkills: () -> Unit = {},
 ) {
     var memoryEnabled by remember { mutableStateOf(group.memory.enabled) }
     var allowed by remember { mutableStateOf(group.allowedTools) }
@@ -72,13 +73,16 @@ internal fun GroupCapabilitiesSheet(
                     }
                 }
             }
-            Text("搜索使用已配置的搜索服务；不可用时不提供工具。每位成员每次续跑最多 8 步；写入按序执行。技能、工作区和设备操作继续关闭。", style = MaterialTheme.typography.bodySmall)
+            Text("搜索使用已配置的搜索服务；不可用时不提供工具。每位成员每次续跑最多 8 步；写入按序执行。技能需另行授权，不继承工作区或设备操作。", style = MaterialTheme.typography.bodySmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("group_capabilities_save"), onClick = {
                 save(onDismiss)
             }) { Text(if (saving) "正在保存" else "保存群权限") }
             TextButton(enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("group_mcp_open"), onClick = { save(onOpenMcp) }) {
                 Text("保存并管理 MCP 工具授权")
+            }
+            TextButton(enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("group_skills_open"), onClick = { save(onOpenSkills) }) {
+                Text("保存并管理群技能")
             }
         }
     }

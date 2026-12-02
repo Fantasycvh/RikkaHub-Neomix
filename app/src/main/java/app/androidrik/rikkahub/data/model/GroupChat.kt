@@ -19,6 +19,7 @@ data class GroupChatMember(
     val overrides: GroupMemberOverrides = GroupMemberOverrides(),
     val allowedTools: Set<GroupToolCapability> = emptySet(),
     val mcpGrants: Set<GroupMcpGrant> = emptySet(),
+    val skillGrants: Set<GroupSkillGrant> = emptySet(),
 )
 
 /** Null wrapper inherits; a present wrapper with null modelId explicitly uses the global default. */
@@ -58,8 +59,10 @@ data class GroupChatConfig(
     val memory: GroupMemoryBank = GroupMemoryBank(),
     val allowedTools: Set<GroupToolCapability> = emptySet(),
     val mcpGrants: Set<GroupMcpGrant> = emptySet(),
+    val skillGrants: Set<GroupSkillGrant> = emptySet(),
 ) {
     init {
+        require(skillGrants.size <= GROUP_SKILL_MAX_GRANTS && members.all { it.skillGrants.size <= GROUP_SKILL_MAX_GRANTS })
         require(mcpGrants.size <= GROUP_MCP_MAX_GRANTS && members.all { it.mcpGrants.size <= GROUP_MCP_MAX_GRANTS })
         require(members.size in 2..8) { "群聊需要 2–8 位助手" }
         require(members.map { it.assistantId }.distinct().size == members.size) { "群成员不能重复" }
@@ -122,6 +125,7 @@ data class GroupChatContext(
     val memoryBudgetTokens: Int = 1200,
     val mcpGrants: Set<GroupMcpGrant> = emptySet(),
     val mcpLabels: Map<String, String> = emptyMap(),
+    val skillGrants: Set<GroupSkillGrant> = emptySet(),
 ) {
     fun instruction(): String = buildString {
         appendLine("You are speaking as exactly one participant in a shared group chat.")
@@ -135,7 +139,9 @@ data class GroupChatContext(
         appendLine("Do not invent another participant's reply or claim to have accessed private information.")
     }
 
-    fun project(messages: List<UIMessage>): List<UIMessage> = messages.mapNotNull { message ->
+    fun project(messages: List<UIMessage>): List<UIMessage> = messages.map { message -> message.copy(
+        annotations = message.annotations.filterNot { it is app.androidrik.ai.ui.UIMessageAnnotation.InvokedSkill })
+    }.mapNotNull { message ->
         if (message.isRequestCheckpoint()) UIMessage(
             id = message.id, role = MessageRole.USER, isSynthetic = true,
             // Request-only recipient marker protects this shared data from templates/reminder promotion.

@@ -33,6 +33,7 @@ import app.androidrik.rikkahub.data.image.ImageGenerationUpdate
 import app.androidrik.rikkahub.data.image.resolveImageGenerationModel
 import app.androidrik.rikkahub.data.files.SkillInstaller
 import app.androidrik.rikkahub.data.files.SkillManager
+import app.androidrik.rikkahub.data.files.groupPackage
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
@@ -134,6 +135,10 @@ class ChatToolFactory(
     private val subagentDispatcher: () -> SubagentDispatcher? = { null },
     private val memoryFiles: MemoryFileRepository? = null,
 ) {
+    internal suspend fun readGroupSkill(name: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        skillManager.groupPackage(name)
+    }
+
     /**
      * 装配本次生成的完整工具集（[createToolSegments] 的扁平视图）。
      *
@@ -249,7 +254,7 @@ class ChatToolFactory(
         assistant.groupChatContext?.let { group ->
             require(group.conversationId?.toString() == conversationId) { "群工具必须绑定当前群聊" }
             if (app.androidrik.ai.provider.ModelAbility.TOOL !in model.abilities) return emptyList()
-            return createGroupToolSegments(settings, group, groupAccess, memoryDisabled) { grant, args, authorize ->
+            return createGroupToolSegments(settings, group, groupAccess, memoryDisabled, skillReader = ::readGroupSkill) { grant, args, authorize ->
                 mcpManager.callTool(grant.serverId, grant.toolName, args, grant, authorize)
             }
         }
