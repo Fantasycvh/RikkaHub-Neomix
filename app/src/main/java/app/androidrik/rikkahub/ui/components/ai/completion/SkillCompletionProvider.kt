@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.components.ai.completion
 
 import androidx.compose.ui.text.TextRange
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.files.SkillManager
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.WandSparkles
@@ -60,7 +61,7 @@ internal class SkillCompletionProvider(
                     sortScore = tierBoost + nameScore,
                     key = "$id:${skill.name}",
                     group = ChatCompletionGroup.SKILL,
-                    badge = if (isEnabled) null else "临时",
+                    badgeRes = if (isEnabled) null else R.string.skill_completion_badge_temporary,
                     effect = effect,
                 )
             }

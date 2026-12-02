@@ -231,7 +231,8 @@ private fun CompletionPopupItemRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    item.badge?.let { badge ->
+                    val badgeText = item.badgeRes?.let { stringResource(it) } ?: item.badge
+                    badgeText?.let { badge ->
                         Surface(
                             shape = appSkinRoundedShape(8f),
                             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -245,7 +246,8 @@ private fun CompletionPopupItemRow(
                         }
                     }
                 }
-                item.detail?.let { detail ->
+                val detailText = item.detailRes?.let { stringResource(it) } ?: item.detail
+                detailText?.let { detail ->
                     Text(
                         text = detail,
                         style = MaterialTheme.typography.labelSmall,

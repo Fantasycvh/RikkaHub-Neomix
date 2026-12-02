@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.components.ai.completion
 
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
+import app.androidrik.rikkahub.R
 import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.FilePen
 import com.composables.icons.lucide.ListChecks
@@ -78,12 +79,12 @@ internal class SlashCommandCompletionProvider(
             ChatCompletionItem(
                 label = "/${cmd.commandName}",
                 insertText = if (cmd.requiresArgument) "/${cmd.commandName} " else "",
-                detail = cmd.description,
+                detailRes = cmd.descriptionRes,
                 icon = cmd.icon(),
                 sortScore = matchScore + boost,
                 key = "$id:${cmd.commandName}",
                 group = ChatCompletionGroup.COMMAND,
-                badge = cmd.argumentHint,
+                badgeRes = cmd.argumentHintRes,
                 effect = effect,
             )
         }
@@ -97,16 +98,16 @@ internal class SlashCommandCompletionProvider(
                 ChatCompletionItem(
                     label = if (arg.isBlank()) "/compress" else "/compress $arg",
                     insertText = "",
-                    detail = if (arg.isBlank()) {
-                        "打开上下文压缩参数框（继续输入要求则直接后台压缩）"
+                    detailRes = if (arg.isBlank()) {
+                        R.string.slash_cmd_compress_arg_empty_detail
                     } else {
-                        "按当前默认配置直接后台压缩"
+                        R.string.slash_cmd_compress_arg_direct_detail
                     },
                     icon = cmd.icon(),
                     sortScore = 100,
                     key = "$id:compress:exec",
                     group = ChatCompletionGroup.COMMAND,
-                    badge = if (arg.isBlank()) "弹窗" else "直压",
+                    badgeRes = if (arg.isBlank()) R.string.slash_cmd_badge_dialog else R.string.slash_cmd_badge_direct,
                     effect = ChatCompletionEffect.ExecuteCommand(SlashCommandCall(cmd, arg)),
                 ),
             )
@@ -117,12 +118,12 @@ internal class SlashCommandCompletionProvider(
                         ChatCompletionItem(
                             label = "/goal clear",
                             insertText = "",
-                            detail = "清除当前会话的长期目标",
+                            detailRes = R.string.slash_cmd_goal_clear_detail,
                             icon = cmd.icon(),
                             sortScore = 110,
                             key = "$id:goal:clear",
                             group = ChatCompletionGroup.COMMAND,
-                            badge = "清除",
+                            badgeRes = R.string.slash_cmd_badge_clear,
                             effect = ChatCompletionEffect.ExecuteCommand(SlashCommandCall(cmd, "clear")),
                         ),
                     )
@@ -132,12 +133,12 @@ internal class SlashCommandCompletionProvider(
                         ChatCompletionItem(
                             label = "/goal $arg",
                             insertText = "",
-                            detail = "设为当前会话长期目标并持久化",
+                            detailRes = R.string.slash_cmd_goal_set_detail,
                             icon = cmd.icon(),
                             sortScore = 100,
                             key = "$id:goal:set",
                             group = ChatCompletionGroup.COMMAND,
-                            badge = "保存",
+                            badgeRes = R.string.slash_cmd_badge_save,
                             effect = ChatCompletionEffect.ExecuteCommand(SlashCommandCall(cmd, arg)),
                         ),
                     )
@@ -151,12 +152,12 @@ internal class SlashCommandCompletionProvider(
                     ChatCompletionItem(
                         label = "/note $arg",
                         insertText = "",
-                        detail = "仅追加到对话历史，不触发模型回复",
+                        detailRes = R.string.slash_cmd_note_send_detail,
                         icon = cmd.icon(),
                         sortScore = 100,
                         key = "$id:note:send",
                         group = ChatCompletionGroup.COMMAND,
-                        badge = "不回复",
+                        badgeRes = R.string.slash_cmd_badge_no_reply,
                         effect = ChatCompletionEffect.ExecuteCommand(SlashCommandCall(cmd, arg)),
                     ),
                 )

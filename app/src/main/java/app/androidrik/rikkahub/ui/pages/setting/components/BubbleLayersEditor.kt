@@ -13,7 +13,9 @@ import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.files.*
 import app.androidrik.rikkahub.data.model.*
 import app.androidrik.rikkahub.ui.components.message.ChatBubbleSurface
@@ -58,7 +60,7 @@ fun BubbleLayersEditor(title: String, initial: ChatBubble, onSave: (ChatBubble) 
             busy = true
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { toaster.show("操作失败：${failure.message.orEmpty()}") }
+            catch (failure: Exception) { toaster.show(context.getString(R.string.setting_bubble_op_failed, failure.message.orEmpty())) }
             finally { busy = false }
         }
     }
@@ -86,7 +88,7 @@ fun BubbleLayersEditor(title: String, initial: ChatBubble, onSave: (ChatBubble) 
             withContext(Dispatchers.IO) {
                 context.contentResolver.openOutputStream(uri)?.use { it.write(data) } ?: error("无法保存材质包")
             }
-            toaster.show("材质包已保存")
+            toaster.show(context.getString(R.string.setting_bubble_pkg_saved))
         }
     }
     val stack = requireNotNull(draft.stack)
@@ -103,42 +105,51 @@ fun BubbleLayersEditor(title: String, initial: ChatBubble, onSave: (ChatBubble) 
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             ChatBubbleSurface(draft.normalized(), MaterialTheme.colorScheme.primaryContainer) {
-                Text("聊天气泡预览 · Preview", Modifier.padding(8.dp))
+                Text(stringResource(R.string.setting_bubble_preview_text), Modifier.padding(8.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = !busy, onClick = { materialPicker.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("导入材质包") }
+                TextButton(enabled = !busy, onClick = { materialPicker.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text(stringResource(R.string.setting_bubble_import_pkg)) }
                 TextButton(enabled = !busy && valid, onClick = {
                     runOperation {
                         val bytes = withContext(Dispatchers.IO) { store.exportMaterial(draft) }
                         pendingExport = bytes
                         exportPicker.launch("bubble-material.neomix.zip")
                     }
-                }) { Text("导出材质包") }
+                }) { Text(stringResource(R.string.setting_bubble_export_pkg)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("显示气泡背景")
+                Text(stringResource(R.string.setting_bubble_show_bg))
                 Switch(checked = draft.visible, onCheckedChange = { draft = draft.copy(visible = it) })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("玻璃背景")
+                Text(stringResource(R.string.setting_bubble_glass_bg))
                 Switch(checked = stack.glass, onCheckedChange = { value -> alterStack { it.copy(glass = value) } })
             }
-            if (stack.glass) Text(if (staticGlass) "此槽位使用静态透光效果。" else "玻璃采样聊天背景；此处预览和图片导出使用静态透光效果。")
-            Text("图层：${stack.layers.size}/${BubbleStack.MAX_LAYERS}（后面的图层绘制在上方）")
+            if (stack.glass) Text(stringResource(if (staticGlass) R.string.setting_bubble_glass_static_hint else R.string.setting_bubble_glass_live_hint))
+            Text(stringResource(R.string.setting_bubble_layers_header, stack.layers.size, BubbleStack.MAX_LAYERS))
             stack.layers.forEachIndexed { index, layer -> key(layer.id) {
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${index + 1}. ${layer.kind.layerLabel()}", style = MaterialTheme.typography.titleSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Switch(checked = layer.enabled, onCheckedChange = { enabled -> change(layer.id) { it.copy(enabled = enabled) } })
-                            TextButton(enabled = index > 0, onClick = { move(layer.id, -1) }) { Text("上移") }
-                            TextButton(enabled = index < stack.layers.lastIndex, onClick = { move(layer.id, 1) }) { Text("下移") }
-                            TextButton(onClick = { alterStack { current -> current.copy(layers = current.layers.filterNot { it.id == layer.id }) } }) { Text("删除") }
+                            TextButton(enabled = index > 0, onClick = { move(layer.id, -1) }) { Text(stringResource(R.string.group_sheet_move_up)) }
+                            TextButton(enabled = index < stack.layers.lastIndex, onClick = { move(layer.id, 1) }) { Text(stringResource(R.string.setting_bubble_move_down)) }
+                            TextButton(onClick = { alterStack { current -> current.copy(layers = current.layers.filterNot { it.id == layer.id }) } }) { Text(stringResource(R.string.delete)) }
                         }
                         Select(options = BubbleBlend.entries, selectedOption = layer.blend,
                             onOptionSelected = { blend -> change(layer.id) { it.copy(blend = blend) } },
-                            optionToString = { when (it) { BubbleBlend.NORMAL -> "正常"; BubbleBlend.MULTIPLY -> "正片叠底"; BubbleBlend.SCREEN -> "滤色"; BubbleBlend.OVERLAY -> "叠加" } })
-                        Text("图层不透明度：${(layer.opacity * 100).toInt()}%")
+                            optionToString = {
+                                stringResource(
+                                    when (it) {
+                                        BubbleBlend.NORMAL -> R.string.setting_bubble_blend_normal
+                                        BubbleBlend.MULTIPLY -> R.string.setting_bubble_blend_multiply
+                                        BubbleBlend.SCREEN -> R.string.setting_bubble_blend_screen
+                                        BubbleBlend.OVERLAY -> R.string.setting_bubble_blend_overlay
+                                    }
+                                )
+                            })
+                        Text(stringResource(R.string.setting_bubble_layer_opacity, (layer.opacity * 100).toInt()))
                         Slider(layer.opacity, onValueChange = { value -> change(layer.id) { it.copy(opacity = value) } })
                         BubbleLayerControls(layer, busy, store, selectTexture = {
                             selectingLayer = layer.id; imagePicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
@@ -152,13 +163,13 @@ fun BubbleLayersEditor(title: String, initial: ChatBubble, onSave: (ChatBubble) 
                 alterStack { current -> if (current.layers.size >= BubbleStack.MAX_LAYERS) current else
                     current.copy(layers = current.layers + BubbleLayer(kind = newKind,
                         opacity = if (newKind == BubbleLayerKind.TEXTURE) 0.35f else 1f)) }
-            }) { Text("添加图层") }
-            Text("整体不透明度：${(draft.opacity * 100).toInt()}%")
+            }) { Text(stringResource(R.string.setting_bubble_add_layer)) }
+            Text(stringResource(R.string.setting_bubble_overall_opacity, (draft.opacity * 100).toInt()))
             Slider(draft.opacity, onValueChange = { draft = draft.copy(opacity = it) })
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") }
-                Button(enabled = valid && !busy, onClick = { onSave(draft.normalized()) }) { Text("保存") }
+                TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+                Button(enabled = valid && !busy, onClick = { onSave(draft.normalized()) }) { Text(stringResource(R.string.common_save)) }
             }
         }
     }
@@ -168,44 +179,66 @@ fun BubbleLayersEditor(title: String, initial: ChatBubble, onSave: (ChatBubble) 
 private fun BubbleLayerControls(layer: BubbleLayer, busy: Boolean, store: BubbleTextureStore,
     selectTexture: () -> Unit, update: ((BubbleLayer) -> BubbleLayer) -> Unit) {
     when (layer.kind) {
-        BubbleLayerKind.SOLID -> AppearanceColorField("颜色（留空跟随主题）", layer.colorHex) { value -> update { it.copy(colorHex = value) } }
+        BubbleLayerKind.SOLID -> AppearanceColorField(stringResource(R.string.setting_bubble_solid_color), layer.colorHex) { value -> update { it.copy(colorHex = value) } }
         BubbleLayerKind.GRADIENT -> GradientEditor(layer.gradient) { value -> update { it.copy(gradient = value) } }
         BubbleLayerKind.PATTERN -> {
             Select(options = BubblePatternKind.entries, selectedOption = layer.pattern.kind,
                 onOptionSelected = { value -> update { it.copy(pattern = it.pattern.copy(kind = value)) } },
-                optionToString = { when (it) { BubblePatternKind.DOTS -> "圆点"; BubblePatternKind.GRID -> "网格"; BubblePatternKind.STRIPES -> "斜纹" } })
-            AppearanceColorField("图案颜色（留空自动选择）", layer.pattern.colorHex) { value -> update { it.copy(pattern = it.pattern.copy(colorHex = value)) } }
-            Text("图案间距：${layer.pattern.spacingDp.toInt()} dp")
+                optionToString = {
+                    stringResource(
+                        when (it) {
+                            BubblePatternKind.DOTS -> R.string.setting_bubble_pattern_dots
+                            BubblePatternKind.GRID -> R.string.setting_bubble_pattern_grid
+                            BubblePatternKind.STRIPES -> R.string.setting_bubble_pattern_stripes
+                        }
+                    )
+                })
+            AppearanceColorField(stringResource(R.string.setting_bubble_pattern_color), layer.pattern.colorHex) { value -> update { it.copy(pattern = it.pattern.copy(colorHex = value)) } }
+            Text(stringResource(R.string.setting_bubble_pattern_spacing, layer.pattern.spacingDp.toInt()))
             Slider(layer.pattern.spacingDp, valueRange = 4f..64f, onValueChange = { value -> update { it.copy(pattern = it.pattern.copy(spacingDp = value)) } })
-            Text("图案强度：${(layer.pattern.opacity * 100).toInt()}%")
+            Text(stringResource(R.string.setting_bubble_pattern_opacity, (layer.pattern.opacity * 100).toInt()))
             Slider(layer.pattern.opacity, onValueChange = { value -> update { it.copy(pattern = it.pattern.copy(opacity = value)) } })
         }
         BubbleLayerKind.NOISE -> {
-            Text("颗粒强度：${(layer.noise.strength * 100).toInt()}%")
+            Text(stringResource(R.string.setting_bubble_noise_strength, (layer.noise.strength * 100).toInt()))
             Slider(layer.noise.strength, onValueChange = { value -> update { it.copy(noise = it.noise.copy(strength = value)) } })
         }
         BubbleLayerKind.SHADER -> BubbleShaderControls(layer.shader) { value -> update { it.copy(shader = value) } }
         BubbleLayerKind.TEXTURE -> {
             val exists = layer.texture.assetId?.let { store.file(it)?.isFile } == true
-            Text(if (exists) "已选择图片纹理" else "请选择纹理图片（PNG / JPEG / WebP）")
-            TextButton(enabled = !busy, onClick = selectTexture) { Text(if (exists) "更换图片" else "导入图片") }
+            Text(stringResource(if (exists) R.string.setting_bubble_texture_selected else R.string.setting_bubble_texture_pick_hint))
+            TextButton(enabled = !busy, onClick = selectTexture) { Text(stringResource(if (exists) R.string.setting_bubble_texture_replace else R.string.setting_bubble_texture_import)) }
             Select(options = BubbleTextureMode.entries, selectedOption = layer.texture.mode,
                 onOptionSelected = { value -> update { it.copy(texture = it.texture.copy(mode = value)) } },
-                optionToString = { when (it) { BubbleTextureMode.TILE -> "平铺"; BubbleTextureMode.MIRROR -> "镜像平铺"; BubbleTextureMode.COVER -> "铺满" } })
+                optionToString = {
+                    stringResource(
+                        when (it) {
+                            BubbleTextureMode.TILE -> R.string.setting_bubble_texture_tile
+                            BubbleTextureMode.MIRROR -> R.string.setting_bubble_texture_mirror
+                            BubbleTextureMode.COVER -> R.string.setting_bubble_texture_cover
+                        }
+                    )
+                })
             if (layer.texture.mode != BubbleTextureMode.COVER) {
-                Text("纹理宽度：${layer.texture.sizeDp.toInt()} dp")
+                Text(stringResource(R.string.setting_bubble_texture_width, layer.texture.sizeDp.toInt()))
                 Slider(layer.texture.sizeDp, valueRange = 8f..512f, onValueChange = { value -> update { it.copy(texture = it.texture.copy(sizeDp = value)) } })
             }
-            Text("水平偏移：${layer.texture.offsetXDp.toInt()} dp")
+            Text(stringResource(R.string.setting_bubble_texture_offset_x, layer.texture.offsetXDp.toInt()))
             Slider(layer.texture.offsetXDp, valueRange = -2048f..2048f, onValueChange = { value -> update { it.copy(texture = it.texture.copy(offsetXDp = value)) } })
-            Text("垂直偏移：${layer.texture.offsetYDp.toInt()} dp")
+            Text(stringResource(R.string.setting_bubble_texture_offset_y, layer.texture.offsetYDp.toInt()))
             Slider(layer.texture.offsetYDp, valueRange = -2048f..2048f, onValueChange = { value -> update { it.copy(texture = it.texture.copy(offsetYDp = value)) } })
         }
     }
 }
 
-private fun BubbleLayerKind.layerLabel(): String = when (this) {
-    BubbleLayerKind.SOLID -> "纯色"; BubbleLayerKind.GRADIENT -> "渐变"; BubbleLayerKind.PATTERN -> "图案"
-    BubbleLayerKind.NOISE -> "颗粒噪声"; BubbleLayerKind.TEXTURE -> "图片纹理"
-    BubbleLayerKind.SHADER -> "内置 Shader"
-}
+@Composable
+private fun BubbleLayerKind.layerLabel(): String = stringResource(
+    when (this) {
+        BubbleLayerKind.SOLID -> R.string.setting_bubble_material_solid
+        BubbleLayerKind.GRADIENT -> R.string.setting_bubble_material_gradient
+        BubbleLayerKind.PATTERN -> R.string.setting_bubble_material_pattern
+        BubbleLayerKind.NOISE -> R.string.setting_bubble_material_noise
+        BubbleLayerKind.TEXTURE -> R.string.setting_bubble_kind_texture
+        BubbleLayerKind.SHADER -> R.string.setting_bubble_kind_shader
+    }
+)

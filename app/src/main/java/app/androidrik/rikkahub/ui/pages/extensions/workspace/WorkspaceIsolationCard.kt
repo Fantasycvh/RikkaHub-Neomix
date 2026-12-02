@@ -8,8 +8,10 @@ import androidx.compose.material3.*
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.workspace.IsolatedWorkspaceTask
 
 @Composable
@@ -22,57 +24,61 @@ internal fun WorkspaceIsolationCard(
     var confirmation by remember { mutableStateOf<Pair<IsolatedWorkspaceTask, String>?>(null) }
     Card(modifier = Modifier.fillMaxWidth(), colors = app.androidrik.rikkahub.ui.theme.CustomColors.cardColorsOnSurfaceContainer) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("隔离任务", style = MaterialTheme.typography.titleMedium)
-            Text("每个任务使用独立副本，可并行运行。副本包含运行环境和挂载，占用额外存储；合并仅回写工作文件。", style = MaterialTheme.typography.bodySmall)
-            Text("任务副本不携带 Git 元数据。", style = MaterialTheme.typography.bodySmall)
-            Text("临时副本不参与备份和设备同步；需要保留的产物请先合并或导出。", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.workspace_isolation_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.workspace_isolation_desc), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.workspace_isolation_no_git), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.workspace_isolation_no_backup), style = MaterialTheme.typography.bodySmall)
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            TextButton(onClick = onCreate, enabled = canCreate && !busy) { Text("创建独立任务") }
-            if (!canCreate) Text("安装 Rootfs 后可创建任务。", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onCreate, enabled = canCreate && !busy) { Text(stringResource(R.string.workspace_isolation_create)) }
+            if (!canCreate) Text(stringResource(R.string.workspace_isolation_need_rootfs), style = MaterialTheme.typography.bodySmall)
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             for (task in tasks) {
                 HorizontalDivider()
                 val active = task.state == IsolatedWorkspaceTask.ACTIVE
                 val recovery = task.state == IsolatedWorkspaceTask.RECOVERY_REQUIRED
-                val state = when (task.state) {
-                    IsolatedWorkspaceTask.ACTIVE -> "待合并"
-                    IsolatedWorkspaceTask.MERGED -> "已合并"
-                    IsolatedWorkspaceTask.RECOVERY_REQUIRED -> "合并中断，需恢复"
-                    else -> "未完成"
-                }
+                val state = stringResource(when (task.state) {
+                    IsolatedWorkspaceTask.ACTIVE -> R.string.workspace_isolation_state_active
+                    IsolatedWorkspaceTask.MERGED -> R.string.workspace_isolation_state_merged
+                    IsolatedWorkspaceTask.RECOVERY_REQUIRED -> R.string.workspace_isolation_state_recovery
+                    else -> R.string.workspace_isolation_state_incomplete
+                })
                 Text("${task.name} · $state", style = MaterialTheme.typography.titleSmall)
                 SelectionContainer { Text(task.id, style = MaterialTheme.typography.labelSmall) }
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { onPreview(task.id) }, enabled = !busy && task.state != IsolatedWorkspaceTask.INITIALIZING) { Text("查看差异") }
-                    TextButton(onClick = { onTerminal(task.id) }, enabled = active && !busy) { Text("任务终端") }
-                    TextButton(onClick = { confirmation = task to "merge" }, enabled = active && !busy) { Text("合并") }
-                    if (recovery) TextButton(onClick = { confirmation = task to "recover" }, enabled = !busy) { Text("恢复主工作区") }
-                    TextButton(onClick = { confirmation = task to "discard" }, enabled = !busy && !recovery) { Text("丢弃副本") }
+                    TextButton(onClick = { onPreview(task.id) }, enabled = !busy && task.state != IsolatedWorkspaceTask.INITIALIZING) { Text(stringResource(R.string.workspace_isolation_view_diff)) }
+                    TextButton(onClick = { onTerminal(task.id) }, enabled = active && !busy) { Text(stringResource(R.string.workspace_isolation_terminal)) }
+                    TextButton(onClick = { confirmation = task to "merge" }, enabled = active && !busy) { Text(stringResource(R.string.workspace_isolation_merge)) }
+                    if (recovery) TextButton(onClick = { confirmation = task to "recover" }, enabled = !busy) { Text(stringResource(R.string.workspace_isolation_recover)) }
+                    TextButton(onClick = { confirmation = task to "discard" }, enabled = !busy && !recovery) { Text(stringResource(R.string.workspace_isolation_discard)) }
                 }
             }
         }
     }
     confirmation?.let { (task, action) ->
-        val title = when (action) { "merge" -> "合并任务变更？"; "recover" -> "恢复中断前的工作文件？"; else -> "丢弃任务副本？" }
+        val title = stringResource(when (action) {
+            "merge" -> R.string.workspace_isolation_merge_title
+            "recover" -> R.string.workspace_isolation_recover_title
+            else -> R.string.workspace_isolation_discard_title
+        })
         AlertDialog(onDismissRequest = { confirmation = null }, title = { Text(title) },
             text = { Text(when (action) {
-                "merge" -> "将「${task.name}」的工作文件变更合并到主工作区。冲突时保留原文件；请先关闭两边终端并结束任务进程。"
-                "recover" -> "根据保留的基线撤销未完成的合并。发现后来修改过的文件时会停止恢复并报告冲突。"
-                else -> "将删除「${task.name}」的全部副本，包括尚未合并的修改和产物。主工作区不受影响。"
+                "merge" -> stringResource(R.string.workspace_isolation_merge_desc, task.name)
+                "recover" -> stringResource(R.string.workspace_isolation_recover_desc)
+                else -> stringResource(R.string.workspace_isolation_discard_desc, task.name)
             }) },
             confirmButton = { TextButton(onClick = {
                 confirmation = null
                 when (action) { "merge" -> onMerge(task.id); "recover" -> onRecover(task.id); else -> onDiscard(task.id) }
-            }) { Text("确认") } },
-            dismissButton = { TextButton(onClick = { confirmation = null }) { Text("取消") } })
+            }) { Text(stringResource(R.string.confirm)) } },
+            dismissButton = { TextButton(onClick = { confirmation = null }) { Text(stringResource(R.string.cancel)) } })
     }
     preview?.let {
-        AlertDialog(onDismissRequest = onDismissPreview, title = { Text("工作文件差异") },
+        AlertDialog(onDismissRequest = onDismissPreview, title = { Text(stringResource(R.string.workspace_isolation_diff_title)) },
             text = { SelectionContainer {
                 Text(it, modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodySmall)
             } },
-            confirmButton = { TextButton(onClick = onDismissPreview) { Text("关闭") } })
+            confirmButton = { TextButton(onClick = onDismissPreview) { Text(stringResource(R.string.close)) } })
     }
 }

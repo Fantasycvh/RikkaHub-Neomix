@@ -85,18 +85,18 @@ fun AssistantImagePage(id: String) {
             CardGroup(title = { Text(stringResource(R.string.assistant_image_tool_limits_title)) }) {
                 formItem {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("对会话内生图工具生效。待处理或提交结果不明的媒体任务也占用生成次数，避免重复计费。")
+                        Text(stringResource(R.string.assistant_image_tool_limits_desc))
                         val limits = assistant.imageToolSettings
-                        PersistedIntSetting("单次最多图片数", limits.maxImagesPerCall, 1..4, assistant.id,
+                        PersistedIntSetting(stringResource(R.string.assistant_image_max_images_per_call), limits.maxImagesPerCall, 1..4, assistant.id,
                             onCommit = { value -> vm.updateImageToolSettings { it.copy(maxImagesPerCall = value) } })
-                        PersistedIntSetting("每轮最多生成次数", limits.maxGenerationsPerTurn, 1..20, assistant.id,
+                        PersistedIntSetting(stringResource(R.string.assistant_image_max_generations_per_turn), limits.maxGenerationsPerTurn, 1..20, assistant.id,
                             onCommit = { value -> vm.updateImageToolSettings { it.copy(maxGenerationsPerTurn = value) } })
-                        PersistedIntSetting("每轮最多尝试次数（含失败）", limits.maxAttemptsPerTurn, 1..60, assistant.id,
+                        PersistedIntSetting(stringResource(R.string.assistant_image_max_attempts_per_turn), limits.maxAttemptsPerTurn, 1..60, assistant.id,
                             onCommit = { value -> vm.updateImageToolSettings { it.copy(maxAttemptsPerTurn = value) } },
-                            description = "生效时至少允许生成次数那么多次尝试；当前 ${limits.effectiveMaxAttempts} 次。")
-                        PersistedIntSetting("工具等待上限（秒）", limits.timeoutSeconds, 15..600, assistant.id,
+                            description = stringResource(R.string.assistant_image_max_attempts_desc, limits.effectiveMaxAttempts))
+                        PersistedIntSetting(stringResource(R.string.assistant_image_timeout_seconds), limits.timeoutSeconds, 15..600, assistant.id,
                             onCommit = { value -> vm.updateImageToolSettings { it.copy(timeoutSeconds = value) } },
-                            description = "媒体任务提交成功后继续在后台生成，此上限不会取消已提交的任务。")
+                            description = stringResource(R.string.assistant_image_timeout_desc))
                     }
                 }
             }

@@ -419,7 +419,7 @@ fun ScheduledTaskFormFields(
                 OutlinedTextField(
                     value = state.cronText,
                     onValueChange = { state.cronText = it },
-                    label = { Text("CRON 表达式（分 时 日 月 周）") },
+                    label = { Text(stringResource(R.string.scheduled_task_cron_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii,
@@ -430,7 +430,7 @@ fun ScheduledTaskFormFields(
                 )
                 if (state.cronText.isNotBlank() && !state.cronValid) {
                     Text(
-                        "表达式无法解析——五段格式（分 时 日 月 周），支持 * , - / 数字",
+                        stringResource(R.string.scheduled_task_cron_invalid),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -440,9 +440,9 @@ fun ScheduledTaskFormFields(
             else -> Unit
         }
         if (state.type == ScheduleType.DAILY) {
-            FormItem(label = { Text("每日随机时间窗") }) {
+            FormItem(label = { Text(stringResource(R.string.scheduled_task_random_daily_title)) }) {
                 Switch(state.randomDaily, { state.randomDaily = it })
-                if (state.randomDaily) Text("起点含、终点不含；窗口不跨零点。系统可能延迟执行，错过时不会集中补齐当天次数。")
+                if (state.randomDaily) Text(stringResource(R.string.scheduled_task_random_daily_desc))
             }
         }
         // ONCE/DAILY/WEEKLY 都要时刻；INTERVAL 只看间隔；CRON 由表达式自含时刻
@@ -483,18 +483,18 @@ fun ScheduledTaskFormFields(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(state.randomEndHourText,
                     { state.randomEndHourText = it.filter(Char::isDigit).take(2) },
-                    label = { Text("窗口终点（时）") }, singleLine = true,
+                    label = { Text(stringResource(R.string.scheduled_task_window_end_hour)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 OutlinedTextField(state.randomEndMinuteText,
                     { state.randomEndMinuteText = it.filter(Char::isDigit).take(2) },
-                    label = { Text("窗口终点（分）") }, singleLine = true,
+                    label = { Text(stringResource(R.string.scheduled_task_window_end_minute)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 OutlinedTextField(state.randomCountText,
                     { state.randomCountText = it.filter(Char::isDigit).take(2) },
-                    label = { Text("每日次数") }, singleLine = true,
+                    label = { Text(stringResource(R.string.scheduled_task_daily_count)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
             }
-            Text("上方时、分为窗口起点；次数 1–20，且不超过窗口分钟数。建议窗口长度至少为次数 × 30 分钟。")
+            Text(stringResource(R.string.scheduled_task_random_window_hint))
         }
         if (state.type == ScheduleType.DAILY && !state.randomDaily) {
             state.extraTimes.forEachIndexed { index, pair ->
@@ -564,8 +564,8 @@ fun ScheduledTaskFormFields(
             val settingsStore: SettingsStore = koinInject()
             val providers = settingsStore.settingsFlow.collectAsStateWithLifecycle().value.providers
             FormItem(
-                label = { Text("执行模型") },
-                description = { Text("仅后台（headless）执行生效；注入到会话的执行跟随会话助手。留空跟随助手绑定。") },
+                label = { Text(stringResource(R.string.scheduled_task_exec_model_label)) },
+                description = { Text(stringResource(R.string.scheduled_task_exec_model_desc)) },
                 content = {
                     ModelSelector(
                         modelId = state.modelId,
@@ -605,7 +605,7 @@ fun ScheduledTaskFormFields(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Text("记忆跟随助手与会话设置。普通执行的记忆写入沿用审批，可从通知或会话卡片批准；headless 执行不支持记忆同步。提示词只作引导，未保存到记忆的内容仍可能随自动清理消失。")
+        Text(stringResource(R.string.scheduled_task_memory_footer_hint))
         // 交付物契约（design-deliverable-gate.md）：每行一个相对 workspace 根的路径；
         // 留空 = 不设闸（默认）。放在表单尾部：它是进阶字段，不是排周期的必经之路。
         if (!state.mediaTemplate) OutlinedTextField(

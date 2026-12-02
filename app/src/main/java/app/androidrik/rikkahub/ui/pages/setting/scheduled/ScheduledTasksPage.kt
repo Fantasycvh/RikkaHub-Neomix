@@ -309,7 +309,12 @@ private fun scheduleDescription(task: ScheduledTaskEntity): String {
 
         ScheduleType.DAILY -> {
             payload.randomWindow?.let { window ->
-                return "每天随机 · ${formatTime(window.startMinute / 60, window.startMinute % 60)}–${if (window.endMinute == 1440) "24:00" else formatTime(window.endMinute / 60, window.endMinute % 60)} · ${window.slotsPerDay} 次"
+                return stringResource(
+                    R.string.scheduled_task_random_daily_summary,
+                    formatTime(window.startMinute / 60, window.startMinute % 60),
+                    if (window.endMinute == 1440) "24:00" else formatTime(window.endMinute / 60, window.endMinute % 60),
+                    window.slotsPerDay,
+                )
             }
             // 多时段（P2）：展示全部时刻（去重升序），单时刻时与旧形态一致
             stringResource(R.string.scheduled_task_type_daily) + " · " +
@@ -329,7 +334,7 @@ private fun scheduleDescription(task: ScheduledTaskEntity): String {
             stringResource(R.string.scheduled_task_type_interval, payload.intervalMinutes)
 
         ScheduleType.CRON ->
-            "CRON · " + payload.cronExpression.orEmpty().ifBlank { "表达式缺失" }
+            "CRON · " + payload.cronExpression.orEmpty().ifBlank { stringResource(R.string.scheduled_task_cron_missing) }
     }
 }
 

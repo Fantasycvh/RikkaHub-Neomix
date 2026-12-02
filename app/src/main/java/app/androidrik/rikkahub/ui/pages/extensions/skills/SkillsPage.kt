@@ -164,19 +164,19 @@ fun SkillsPage() {
             item(key = "skill-updates") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { vm.checkUpdates() }, enabled = !busy && skills.any { it.source != null }) { Text("检查全部更新") }
-                        TextButton(onClick = { confirmBatch = true }, enabled = !busy && updates.values.any { it.changes.any }) { Text("更新全部") }
+                        TextButton(onClick = { vm.checkUpdates() }, enabled = !busy && skills.any { it.source != null }) { Text(stringResource(R.string.skills_check_all_updates)) }
+                        TextButton(onClick = { confirmBatch = true }, enabled = !busy && updates.values.any { it.changes.any }) { Text(stringResource(R.string.skills_update_all)) }
                         if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                     TextButton(onClick = { showAutoCheckSettings = true }) {
-                        Text(if (autoCheckSettings.enabled) "自动检查：已开启" else "自动检查：已关闭")
+                        Text(stringResource(if (autoCheckSettings.enabled) R.string.skills_auto_check_on else R.string.skills_auto_check_off))
                     }
                     if (cachedChecks.isNotEmpty()) {
-                        Text("已记录 ${cachedChecks.values.count { it.available }} 个可用更新 · ${cachedChecks.values.count { it.error != null }} 个检查失败",
+                        Text(stringResource(R.string.skills_cached_checks_summary, cachedChecks.values.count { it.available }, cachedChecks.values.count { it.error != null }),
                             style = MaterialTheme.typography.bodySmall)
                     }
                     if (backups.isNotEmpty()) {
-                        TextButton(onClick = { showBackups = true }, enabled = !busy) { Text("导出更新前备份（${backups.size}）") }
+                        TextButton(onClick = { showBackups = true }, enabled = !busy) { Text(stringResource(R.string.skills_export_pre_update_backups, backups.size)) }
                     }
                 }
             }
@@ -236,11 +236,12 @@ fun SkillsPage() {
                         onDelete = { if (!busy) deleteTarget = skill },
                         enabled = !busy,
                         status = updateErrors[skill.name] ?: updates[skill.name]?.let {
-                            (if (it.changes.any) it.changes.toString() else "来源内容无更新") +
-                                (if (it.localChanges.any) "；本地有修改" else "")
+                            (if (it.changes.any) it.changes.toString() else stringResource(R.string.skills_status_no_remote_changes)) +
+                                (if (it.localChanges.any) stringResource(R.string.skills_status_local_changes_suffix) else "")
                         } ?: cachedChecks[skill.name]?.let { cached ->
                             val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(cached.checkedAt))
-                            (cached.error?.let { "检查失败：$it" } ?: if (cached.available) "发现可用更新，请检查并确认" else "上次检查无更新") + " · $time"
+                            (cached.error?.let { stringResource(R.string.skills_status_check_failed, it) }
+                                ?: stringResource(if (cached.available) R.string.skills_status_update_available else R.string.skills_status_last_check_up_to_date)) + " · $time"
                         },
                         canUpdate = updates[skill.name]?.let { it.changes.any || it.localChanges.any } == true,
                         onCheck = { vm.checkUpdates(skill.name) },
@@ -257,26 +258,26 @@ fun SkillsPage() {
             val permission = app.androidrik.rikkahub.ui.components.ui.permission.rememberNotificationPermissionState()
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("自动检查技能更新", style = MaterialTheme.typography.titleLarge)
-                Text("每日检查已绑定 GitHub 来源的技能。后台只检查并提醒，点击更新后再确认应用；系统省电策略可能延后执行。")
-                SkillAutoCheckToggle("开启每日检查", autoCheckSettings.enabled) { enabled ->
+                Text(stringResource(R.string.skills_auto_check_sheet_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.skills_auto_check_sheet_desc))
+                SkillAutoCheckToggle(stringResource(R.string.skills_auto_check_enable), autoCheckSettings.enabled) { enabled ->
                     vm.configureAutoCheck { it.copy(enabled = enabled) }
                 }
-                SkillAutoCheckToggle("仅限非计费网络", autoCheckSettings.unmeteredOnly) { enabled ->
+                SkillAutoCheckToggle(stringResource(R.string.skills_auto_check_unmetered), autoCheckSettings.unmeteredOnly) { enabled ->
                     vm.configureAutoCheck { it.copy(unmeteredOnly = enabled) }
                 }
-                SkillAutoCheckToggle("有更新时通知", autoCheckSettings.notifications) { enabled ->
+                SkillAutoCheckToggle(stringResource(R.string.skills_auto_check_notify), autoCheckSettings.notifications) { enabled ->
                     vm.configureAutoCheck { it.copy(notifications = enabled) }
                 }
                 if (autoCheckSettings.enabled && autoCheckSettings.notifications && permission != null && !permission.allPermissionsGranted) {
                     app.androidrik.rikkahub.ui.components.ui.permission.NotificationPermissionCard(permission)
                 }
-                Text("关闭通知不影响检查，结果会保留在本页。", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.skills_auto_check_notify_hint), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = {
                     context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
-                }) { Text("系统通知设置") }
-                TextButton(onClick = { showAutoCheckSettings = false }, modifier = Modifier.align(Alignment.End)) { Text("完成") }
+                }) { Text(stringResource(R.string.skills_auto_check_system_notif)) }
+                TextButton(onClick = { showAutoCheckSettings = false }, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.conversation_order_done)) }
             }
         }
     }
@@ -338,9 +339,9 @@ fun SkillsPage() {
 
     sourceTarget?.let { target ->
         ImportSkillDialog(
-            title = "绑定 ${target.name} 的来源",
-            description = "填入包含该技能 SKILL.md 的 GitHub 目录链接。绑定只记录来源，保留现有文件；随后可检查差异并选择更新。",
-            confirmLabel = "绑定来源",
+            title = stringResource(R.string.skills_bind_source_title, target.name),
+            description = stringResource(R.string.skills_bind_source_desc),
+            confirmLabel = stringResource(R.string.skills_bind_source_confirm),
             initialUrl = target.source?.url.orEmpty(),
             onDismiss = { sourceTarget = null },
             onConfirm = { url ->
@@ -351,37 +352,37 @@ fun SkillsPage() {
     updateTarget?.let { plan ->
         AlertDialog(
             onDismissRequest = { updateTarget = null },
-            title = { Text("更新 ${plan.name}") },
+            title = { Text(stringResource(R.string.skills_update_single_title, plan.name)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(plan.changes.toString())
-                    Text("更新到 ${plan.remote.commit.take(12)}，同步替换全部技能文件。")
-                    if (plan.localChanges.any) Text("检测到本地修改：${plan.localChanges}。确认后先保存完整 ZIP 备份，再覆盖本地内容；备份可在此页导出并重新导入恢复。")
+                    Text(stringResource(R.string.skills_update_single_commit, plan.remote.commit.take(12)))
+                    if (plan.localChanges.any) Text(stringResource(R.string.skills_update_single_local_warning, plan.localChanges.toString()))
                 }
             },
             confirmButton = { TextButton(onClick = {
                 updateTarget = null
                 vm.updateSkills(listOf(plan), overwriteLocal = true) { toaster.show(it) }
-            }) { Text(if (plan.localChanges.any) "备份后覆盖" else "更新") } },
-            dismissButton = { TextButton(onClick = { updateTarget = null }) { Text("取消") } },
+            }) { Text(stringResource(if (plan.localChanges.any) R.string.skills_update_backup_and_overwrite else R.string.skills_update_confirm)) } },
+            dismissButton = { TextButton(onClick = { updateTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     if (confirmBatch) {
         AlertDialog(
             onDismissRequest = { confirmBatch = false },
-            title = { Text("更新全部技能") },
-            text = { Text("将更新 ${updates.values.count { it.changes.any && !it.localChanges.any }} 个技能，跳过 ${updates.values.count { it.changes.any && it.localChanges.any }} 个有本地修改的技能。失败项目可单独重试。") },
+            title = { Text(stringResource(R.string.skills_update_all_title)) },
+            text = { Text(stringResource(R.string.skills_update_all_desc, updates.values.count { it.changes.any && !it.localChanges.any }, updates.values.count { it.changes.any && it.localChanges.any })) },
             confirmButton = { TextButton(onClick = {
                 confirmBatch = false
                 vm.updateSkills(updates.values.filter { it.changes.any }, overwriteLocal = false) { toaster.show(it) }
-            }) { Text("更新") } },
-            dismissButton = { TextButton(onClick = { confirmBatch = false }) { Text("取消") } },
+            }) { Text(stringResource(R.string.skills_update_confirm)) } },
+            dismissButton = { TextButton(onClick = { confirmBatch = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     if (showBackups) {
         ModalBottomSheet(onDismissRequest = { showBackups = false }) {
             LazyColumn(Modifier.fillMaxWidth().padding(16.dp)) {
-                item { Text("更新前备份", style = MaterialTheme.typography.titleLarge) }
+                item { Text(stringResource(R.string.skills_pre_update_backups_title), style = MaterialTheme.typography.titleLarge) }
                 items(backups, key = { it }) { path ->
                     TextButton(onClick = {
                         exportPath = path
@@ -462,13 +463,13 @@ private fun SkillCard(
                     )
                 }
                 if (!skill.builtin) {
-                    Text(skill.source?.let { "${it.repo.owner}/${it.repo.repo} · ${it.repo.branch}" } ?: "未绑定来源", style = MaterialTheme.typography.labelSmall)
+                    Text(skill.source?.let { "${it.repo.owner}/${it.repo.repo} · ${it.repo.branch}" } ?: stringResource(R.string.skills_source_unbound), style = MaterialTheme.typography.labelSmall)
                     if (status != null) Text(status, style = MaterialTheme.typography.bodySmall)
                     FlowRow {
-                        TextButton(onClick = onSource, enabled = enabled) { Text("来源") }
+                        TextButton(onClick = onSource, enabled = enabled) { Text(stringResource(R.string.skills_action_source)) }
                         if (skill.source != null) {
-                            TextButton(onClick = onCheck, enabled = enabled) { Text("检查") }
-                            if (canUpdate) TextButton(onClick = onUpdate, enabled = enabled) { Text("更新") }
+                            TextButton(onClick = onCheck, enabled = enabled) { Text(stringResource(R.string.skills_action_check)) }
+                            if (canUpdate) TextButton(onClick = onUpdate, enabled = enabled) { Text(stringResource(R.string.skills_update_confirm)) }
                         }
                     }
                 }

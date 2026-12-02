@@ -28,10 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.AppScope
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.plugin.js.JsPluginInstaller
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.context.LocalNavController
@@ -75,11 +77,11 @@ fun PluginEditorPage(pluginId: String) {
         try {
             val definition = app.androidrik.rikkahub.data.plugin.js.JsPluginManifest.parse(text)
                 .getOrElse {
-                    errorText = "清单解析失败: ${it.message}"
+                    errorText = context.getString(R.string.plugin_editor_manifest_parse_failed, it.message ?: "")
                     return
                 }
             if (definition.id != pluginId) {
-                errorText = "不能修改插件 id（${definition.id} ≠ $pluginId）"
+                errorText = context.getString(R.string.plugin_editor_id_immutable, definition.id, pluginId)
                 return
             }
             installer.installOrUpdate(
@@ -88,7 +90,7 @@ fun PluginEditorPage(pluginId: String) {
                 origin = app.androidrik.rikkahub.data.plugin.revision.RevisionOrigin.EDITOR,
             )
                 .onSuccess {
-                    toaster.show(message = "修订已激活", type = ToastType.Success)
+                    toaster.show(message = context.getString(R.string.plugin_editor_activated_toast), type = ToastType.Success)
                     nav.popBackStack()
                 }
                 .onFailure { errorText = it.message }
@@ -100,7 +102,7 @@ fun PluginEditorPage(pluginId: String) {
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text("编辑修订") },
+                title = { Text(stringResource(R.string.plugin_revision_edit)) },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
                 colors = pageGlassTopBarColors(CustomColors.topBarColors),
@@ -110,14 +112,14 @@ fun PluginEditorPage(pluginId: String) {
                         onClick = {
                             appScope.launch {
                                 installer.saveDraft(pluginId, source)
-                                toaster.show(message = "草稿已保存", type = ToastType.Success)
+                                toaster.show(message = context.getString(R.string.plugin_editor_draft_saved_toast), type = ToastType.Success)
                             }
                         },
-                    ) { Text("存草稿") }
+                    ) { Text(stringResource(R.string.plugin_editor_save_draft)) }
                     TextButton(
                         enabled = !busy && !source.isNullOrBlank(),
                         onClick = { appScope.launch { submit() } },
-                    ) { Text("提交预检") }
+                    ) { Text(stringResource(R.string.plugin_editor_submit_precheck)) }
                 },
             )
         },
@@ -149,7 +151,7 @@ fun PluginEditorPage(pluginId: String) {
                     enabled = !busy,
                     minLines = 24,
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = MaterialTheme.typography.bodySmall.fontSize),
-                    supportingText = { Text("提交 = 预检 → 激活新代次；失败不影响当前生效版本", style = MaterialTheme.typography.labelSmall) },
+                    supportingText = { Text(stringResource(R.string.plugin_editor_supporting_hint), style = MaterialTheme.typography.labelSmall) },
                 )
             }
         }
