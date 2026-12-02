@@ -10,6 +10,7 @@
     "test:latex": "tsx app/components/markdown/latex-environments.test.mts",
     "test:web-auth": "tsx app/services/web-auth.test.mts",
     "test:web-files": "tsx app/lib/files.test.mts",
+    "test:i18n": "tsx app/i18n.test.mts",
     "lint": "oxlint app --fix",
     "fmt": "oxfmt app",
     "fmt:check": "oxfmt app --check"

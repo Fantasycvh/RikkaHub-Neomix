@@ -125,7 +125,7 @@ object LanguagePackRuntime {
     ): InstalledLanguagePack {
         val base = rawBaseContext ?: context.applicationContext ?: context
         val localStore = store ?: LanguagePackStore(base).also { store = it }
-        val installed = localStore.installOrUpdate(preview)
+        val installed = localStore.installOrUpdate(preview, getBaseline(base))
         val currentlyActive = LanguagePackStore.readActivePackId(base)
         if (activate) {
             LanguagePackStore.writeActivePackId(base, installed.id)
@@ -135,7 +135,7 @@ object LanguagePackRuntime {
         if (activate || currentlyActive == installed.id) {
             reloadFromDiskInternal(base, localStore)
         } else {
-            _installedPacks.value = localStore.listInstalled()
+            _installedPacks.value = localStore.listInstalled(getBaseline(base))
         }
         return installed
     }
@@ -151,7 +151,7 @@ object LanguagePackRuntime {
             LanguagePackStore.writeActivePackId(base, null)
             reloadFromDiskInternal(base, localStore)
         } else {
-            _installedPacks.value = localStore.listInstalled()
+            _installedPacks.value = localStore.listInstalled(getBaseline(base))
         }
         return true
     }
@@ -170,7 +170,7 @@ object LanguagePackRuntime {
     fun loadAndroidStrings(context: Context, packId: String): Map<String, String> {
         val base = rawBaseContext ?: context.applicationContext ?: context
         val localStore = store ?: LanguagePackStore(base).also { store = it }
-        return localStore.loadAndroidStrings(packId).orEmpty()
+        return localStore.loadValidatedAndroidStrings(packId, getBaseline(base))
     }
 
     fun listWebPacks(context: Context): List<InstalledLanguagePack> {
@@ -238,7 +238,8 @@ object LanguagePackRuntime {
     }
 
     private fun reloadFromDiskInternal(base: Context, localStore: LanguagePackStore) {
-        val installed = localStore.listInstalled()
+        val baseline = getBaseline(base)
+        val installed = localStore.listInstalled(baseline)
         _installedPacks.value = installed
 
         val activeId = LanguagePackStore.readActivePackId(base)
@@ -246,7 +247,7 @@ object LanguagePackRuntime {
         val activePack = activeId?.let { id -> installed.firstOrNull { it.id == id } }
 
         val overrides = if (activePack != null) {
-            val strings = localStore.loadAndroidStrings(activePack.id).orEmpty()
+            val strings = localStore.loadValidatedAndroidStrings(activePack.id, baseline)
             compileIdOverrides(base, strings)
         } else {
             SparseArray(0)

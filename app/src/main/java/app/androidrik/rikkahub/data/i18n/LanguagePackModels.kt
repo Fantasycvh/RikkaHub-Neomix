@@ -2,8 +2,11 @@ package app.androidrik.rikkahub.data.i18n
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import java.util.Locale
 
 const val LANGUAGE_PACK_FORMAT_VERSION = 1
+// Older clients must reject patches rather than install them as complete replacements.
+const val LANGUAGE_PACK_PATCH_FORMAT_VERSION = 2
 const val LANGUAGE_PACK_PRODUCT = "rikkahub-neomix"
 const val LANGUAGE_PACK_BASELINE_ASSET = "i18n/baseline-en.json"
 
@@ -15,7 +18,17 @@ const val MAX_LANGUAGE_PACK_ZIP_ENTRIES = 32
 const val MAX_INSTALLED_LANGUAGE_PACKS = 32
 
 val LANGUAGE_PACK_ID_REGEX = Regex("^[a-z0-9][a-z0-9._-]{1,63}$")
-val BCP47_LOCALE_REGEX = Regex("^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$")
+private val LANGUAGE_TAG_REGEX = Regex(
+    "^[A-Za-z]{2,8}(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?" +
+        "(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*" +
+        "(?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*(?:-[xX](?:-[A-Za-z0-9]{1,8})+)?$",
+)
+
+internal fun canonicalLanguagePackLocale(value: String): String {
+    val tag = value.trim()
+    require(LANGUAGE_TAG_REGEX.matches(tag)) { "Invalid BCP-47 locale='$value'" }
+    return Locale.Builder().setLanguageTag(tag).build().toLanguageTag()
+}
 
 enum class LanguagePackFallback(val code: String) {
     EN("en"),
@@ -74,6 +87,7 @@ data class LanguagePackManifest(
     val baselineHash: String = "",
     val minAppVersionName: String = "",
     val sourceHashes: Map<String, String> = emptyMap(),
+    val isPatch: Boolean = false,
 )
 
 @Serializable
@@ -124,6 +138,8 @@ data class LanguagePackPreview(
     val outdatedKeys: List<String>,
     val ignoredCount: Int,
     val existingInstalled: InstalledLanguagePack? = null,
+    /** Normalized resource-name -> source hash, including empty hashes for unknown legacy sources. */
+    val sourceHashes: Map<String, String> = emptyMap(),
 ) {
     val validCount: Int get() = validAndroidStrings.size
     val skippedCount: Int get() = invalidDetails.size

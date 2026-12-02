@@ -38,6 +38,22 @@ object LanguagePackCodec {
         return json.decodeFromString<I18nBaseline>(text)
     }
 
+    /** Bound the very first SAF read, before buffering a ZIP or an XML document in memory. */
+    fun readImportDocument(input: InputStream): ByteArray {
+        val prefix = ByteArrayOutputStream(2)
+        repeat(2) {
+            val byte = input.read()
+            if (byte >= 0) prefix.write(byte)
+        }
+        val head = prefix.toByteArray()
+        val zip = head.size == 2 && head[0] == 0x50.toByte() && head[1] == 0x4b.toByte()
+        return readBoundedBytes(
+            java.io.SequenceInputStream(ByteArrayInputStream(head), input),
+            if (zip) MAX_LANGUAGE_PACK_ZIP_BYTES else MAX_LANGUAGE_PACK_JSON_BYTES,
+            if (zip) "Language pack ZIP" else "strings.xml",
+        )
+    }
+
     fun parseZipPackage(
         input: InputStream,
         baseline: I18nBaseline,
@@ -91,10 +107,11 @@ object LanguagePackCodec {
         }
 
         val manifestRaw = requireNotNull(manifestBytes) { "Missing manifest.json in language pack" }
-        val manifest = json.decodeFromString<LanguagePackManifest>(manifestRaw.toString(Charsets.UTF_8))
+        val decodedManifest = json.decodeFromString<LanguagePackManifest>(manifestRaw.toString(Charsets.UTF_8))
+        val manifest = decodedManifest.copy(locale = canonicalLanguagePackLocale(decodedManifest.locale))
         validateManifest(manifest)
 
-        require(androidFiles.isNotEmpty() || webFiles.isNotEmpty()) {
+        require(androidFiles.isNotEmpty() || webFiles.isNotEmpty() || manifest.isPatch) {
             "Language pack contains no android/*.json or web/*.json translation files"
         }
 
@@ -132,10 +149,7 @@ object LanguagePackCodec {
         existingLookup: (String) -> InstalledLanguagePack? = { null },
     ): Result<LanguagePackPreview> = runCatching {
         val rawBytes = readBoundedBytes(input, MAX_LANGUAGE_PACK_JSON_BYTES, "strings.xml")
-        val normalizedLocale = locale.trim()
-        require(BCP47_LOCALE_REGEX.matches(normalizedLocale)) {
-            "Invalid BCP-47 language code: $normalizedLocale"
-        }
+        val normalizedLocale = canonicalLanguagePackLocale(locale)
         val cleanNativeName = nativeName.trim()
         require(cleanNativeName.isNotEmpty()) { "Display name cannot be empty" }
 
@@ -253,7 +267,8 @@ object LanguagePackCodec {
         }
 
         val patchManifest = LanguagePackManifest(
-            formatVersion = LANGUAGE_PACK_FORMAT_VERSION,
+            formatVersion = LANGUAGE_PACK_PATCH_FORMAT_VERSION,
+            isPatch = true,
             product = LANGUAGE_PACK_PRODUCT,
             id = installed.id,
             locale = installed.locale,
@@ -283,7 +298,7 @@ object LanguagePackCodec {
         }
     }
 
-    private fun buildValidatedPreview(
+    internal fun buildValidatedPreview(
         manifest: LanguagePackManifest,
         rawAndroidStrings: Map<String, String>,
         webNamespaces: Map<String, JsonObject>,
@@ -301,6 +316,7 @@ object LanguagePackCodec {
         val validStrings = linkedMapOf<String, String>()
         val invalidDetails = mutableListOf<InvalidKeyDetail>()
         val outdatedKeys = mutableListOf<String>()
+        val sourceHashes = linkedMapOf<String, String>()
         var ignoredCount = 0
 
         for ((key, value) in rawAndroidStrings) {
@@ -318,7 +334,11 @@ object LanguagePackCodec {
                 is PlaceholderValidator.ValidationResult.Valid -> {
                     validStrings[key] = value
                     val recordedHash = manifest.sourceHashes["$module/$key"] ?: manifest.sourceHashes[key]
-                    if (recordedHash != null && !recordedHash.equals(baseEntry.hash, ignoreCase = true)) {
+                        ?: if (manifest.baselineHash.isBlank() || manifest.baselineHash == baseline.baselineHash) {
+                            baseEntry.hash
+                        } else ""
+                    sourceHashes[key] = recordedHash
+                    if (!recordedHash.equals(baseEntry.hash, ignoreCase = true)) {
                         outdatedKeys += key
                     }
                 }
@@ -337,12 +357,14 @@ object LanguagePackCodec {
             outdatedKeys = outdatedKeys,
             ignoredCount = ignoredCount,
             existingInstalled = existingInstalled,
+            sourceHashes = sourceHashes,
         )
     }
 
     private fun validateManifest(manifest: LanguagePackManifest) {
-        require(manifest.formatVersion == LANGUAGE_PACK_FORMAT_VERSION) {
-            "Unsupported language pack formatVersion=${manifest.formatVersion} (expected $LANGUAGE_PACK_FORMAT_VERSION)"
+        val expectedVersion = if (manifest.isPatch) LANGUAGE_PACK_PATCH_FORMAT_VERSION else LANGUAGE_PACK_FORMAT_VERSION
+        require(manifest.formatVersion == expectedVersion) {
+            "Unsupported language pack formatVersion=${manifest.formatVersion} (expected $expectedVersion)"
         }
         require(manifest.product == LANGUAGE_PACK_PRODUCT) {
             "Incompatible product='${manifest.product}' (expected '$LANGUAGE_PACK_PRODUCT')"
@@ -350,9 +372,7 @@ object LanguagePackCodec {
         require(!manifest.id.startsWith("builtin:") && LANGUAGE_PACK_ID_REGEX.matches(manifest.id)) {
             "Invalid language pack id='${manifest.id}'"
         }
-        require(BCP47_LOCALE_REGEX.matches(manifest.locale.trim())) {
-            "Invalid BCP-47 locale='${manifest.locale}'"
-        }
+        canonicalLanguagePackLocale(manifest.locale)
         require(manifest.nativeName.trim().isNotEmpty()) {
             "Language pack nativeName cannot be blank"
         }
@@ -372,7 +392,7 @@ object LanguagePackCodec {
         val buf = ByteArray(16 * 1024)
         var total = 0L
         while (true) {
-            val read = input.read(buf)
+            val read = input.read(buf, 0, minOf(buf.size.toLong(), maxBytes - total + 1).toInt())
             if (read <= 0) break
             total += read
             require(total <= maxBytes) { "$label exceeds size limit ($maxBytes bytes)" }

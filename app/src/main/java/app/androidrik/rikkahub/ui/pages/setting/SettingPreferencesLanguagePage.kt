@@ -120,7 +120,7 @@ fun SettingPreferencesLanguagePage() {
         uiScope.launch {
             try {
                 val rawBytes = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    context.contentResolver.openInputStream(uri)?.use(LanguagePackCodec::readImportDocument)
                 } ?: throw IllegalStateException("Cannot open selected file")
 
                 val isZip = rawBytes.size >= 2 && rawBytes[0] == 0x50.toByte() && rawBytes[1] == 0x4B.toByte()

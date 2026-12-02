@@ -165,7 +165,12 @@ export function resolveDisplayLocale(language?: string | null): string {
   if (isExternalLanguageKey(language)) {
     const id = language!.slice(EXTERNAL_PACK_PREFIX.length);
     const meta = externalPacksSnapshot.find((p) => p.id === id);
-    return meta?.locale || "en-US";
+    try {
+      return Intl.getCanonicalLocales(meta?.locale || "en-US")[0] || "en-US";
+    } catch {
+      // Packs installed by older clients and restored backups may contain invalid tags.
+      return "en-US";
+    }
   }
   return resolveSupportedLanguage(language);
 }

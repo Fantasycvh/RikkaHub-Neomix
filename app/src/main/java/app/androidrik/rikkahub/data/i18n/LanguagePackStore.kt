@@ -43,12 +43,19 @@ class LanguagePackStore(
         return File(rootDir, "pack_$packId.web.json")
     }
 
+    private fun sourceHashesFile(packId: String): File {
+        require(LANGUAGE_PACK_ID_REGEX.matches(packId)) { "Invalid pack id: $packId" }
+        return File(rootDir, "source_hashes_$packId.json")
+    }
+
     @Synchronized
-    fun listInstalled(): List<InstalledLanguagePack> {
+    fun listInstalled(baseline: I18nBaseline? = null): List<InstalledLanguagePack> {
         if (!indexFile.isFile) return emptyList()
         return runCatching {
             val raw = AtomicFile(indexFile).readFully().toString(Charsets.UTF_8)
-            json.decodeFromString<LanguagePackIndex>(raw).packs
+            json.decodeFromString<LanguagePackIndex>(raw).packs.map { record ->
+                if (baseline == null) record else summarize(record, validateInstalled(record, baseline))
+            }
         }.onFailure {
             Log.w(TAG, "Failed to read language pack index", it)
         }.getOrDefault(emptyList())
@@ -59,22 +66,40 @@ class LanguagePackStore(
         listInstalled().firstOrNull { it.id == packId }
 
     @Synchronized
-    fun installOrUpdate(preview: LanguagePackPreview): InstalledLanguagePack {
+    fun installOrUpdate(preview: LanguagePackPreview, baseline: I18nBaseline): InstalledLanguagePack {
         rootDir.mkdirs()
         val current = listInstalled().toMutableList()
         val existingIdx = current.indexOfFirst { it.id == preview.manifest.id }
+        val existing = current.getOrNull(existingIdx)
+        require(!preview.manifest.isPatch || existing != null) {
+            "Install the original language pack before importing its patch"
+        }
         if (existingIdx < 0) {
             require(current.size < MAX_INSTALLED_LANGUAGE_PACKS) {
                 "Maximum number of installed language packs reached ($MAX_INSTALLED_LANGUAGE_PACKS)"
             }
         }
 
+        val oldStrings = if (preview.manifest.isPatch) loadAndroidStrings(preview.manifest.id).orEmpty() else emptyMap()
+        val hashes = if (preview.manifest.isPatch && existing != null) {
+            sourceHashesFor(existing, baseline, oldStrings.keys) + preview.sourceHashes
+        } else preview.sourceHashes
+        val merged = LanguagePackCodec.buildValidatedPreview(
+            manifest = preview.manifest.copy(sourceHashes = hashes),
+            rawAndroidStrings = oldStrings + preview.validAndroidStrings,
+            webNamespaces = if (preview.manifest.isPatch) {
+                mergeWebNamespaces(loadWebNamespaces(preview.manifest.id).orEmpty(), preview.webNamespaces)
+            } else preview.webNamespaces,
+            baseline = baseline,
+            existingInstalled = existing,
+        )
         val androidFile = androidPackFile(preview.manifest.id)
-        writeAtomicText(androidFile, json.encodeToString(preview.validAndroidStrings))
+        writeAtomicText(androidFile, json.encodeToString(merged.validAndroidStrings))
+        writeAtomicText(sourceHashesFile(preview.manifest.id), json.encodeToString(merged.sourceHashes))
 
         val webFile = webPackFile(preview.manifest.id)
-        if (preview.webNamespaces.isNotEmpty()) {
-            writeAtomicText(webFile, json.encodeToString(preview.webNamespaces))
+        if (merged.webNamespaces.isNotEmpty()) {
+            writeAtomicText(webFile, json.encodeToString(merged.webNamespaces))
         } else if (webFile.exists()) {
             webFile.delete()
         }
@@ -91,15 +116,15 @@ class LanguagePackStore(
             description = preview.manifest.description.trim(),
             fallbackBuiltin = LanguagePackFallback.fromCode(preview.manifest.fallbackBuiltin).code,
             baselineHash = preview.manifest.baselineHash,
-            validCount = preview.validCount,
+            validCount = merged.validCount,
             totalCount = preview.totalBaselineCount,
-            skippedCount = preview.skippedCount,
-            outdatedCount = preview.outdatedCount,
+            skippedCount = preview.skippedCount + merged.skippedCount,
+            outdatedCount = merged.outdatedCount,
             ignoredCount = preview.ignoredCount,
-            hasWebUi = preview.webNamespaces.isNotEmpty(),
-            webNamespaceCount = preview.webNamespaces.size,
-            invalidKeys = preview.invalidDetails.map { "${it.key}: ${it.reason}" }.take(200),
-            outdatedKeys = preview.outdatedKeys.take(500),
+            hasWebUi = merged.webNamespaces.isNotEmpty(),
+            webNamespaceCount = merged.webNamespaces.size,
+            invalidKeys = (preview.invalidDetails + merged.invalidDetails).map { "${it.key}: ${it.reason}" }.distinct().take(200),
+            outdatedKeys = merged.outdatedKeys,
             installedAtMillis = System.currentTimeMillis(),
         )
 
@@ -121,8 +146,73 @@ class LanguagePackStore(
         writeAtomicText(indexFile, json.encodeToString(LanguagePackIndex(packs = current)))
         runCatching { androidPackFile(packId).delete() }
         runCatching { webPackFile(packId).delete() }
+        runCatching { sourceHashesFile(packId).delete() }
         return true
     }
+
+    /** Revalidate against this APK's baseline without destroying the stored translations. */
+    fun loadValidatedAndroidStrings(packId: String, baseline: I18nBaseline): Map<String, String> {
+        val record = findInstalled(packId) ?: return emptyMap()
+        return validateInstalled(record, baseline).validAndroidStrings
+    }
+
+    private fun validateInstalled(record: InstalledLanguagePack, baseline: I18nBaseline): LanguagePackPreview {
+        val strings = loadAndroidStrings(record.id).orEmpty()
+        return LanguagePackCodec.buildValidatedPreview(
+            manifest = LanguagePackManifest(
+                id = record.id,
+                locale = record.locale,
+                nativeName = record.nativeName,
+                baselineHash = record.baselineHash,
+                sourceHashes = sourceHashesFor(record, baseline, strings.keys),
+            ),
+            rawAndroidStrings = strings,
+            webNamespaces = emptyMap(),
+            baseline = baseline,
+            existingInstalled = record,
+        )
+    }
+
+    private fun sourceHashesFor(
+        record: InstalledLanguagePack,
+        baseline: I18nBaseline,
+        keys: Set<String>,
+    ): Map<String, String> {
+        val stored = runCatching {
+            json.decodeFromString<Map<String, String>>(AtomicFile(sourceHashesFile(record.id)).readFully().toString(Charsets.UTF_8))
+        }.getOrDefault(emptyMap())
+        return keys.associateWith { key ->
+            stored[key] ?: if (record.baselineHash.isNotBlank() && record.baselineHash == baseline.baselineHash &&
+                key !in record.outdatedKeys
+            ) baseline.allAndroidEntries[key]?.hash.orEmpty() else ""
+        }
+    }
+
+    private fun summarize(record: InstalledLanguagePack, preview: LanguagePackPreview): InstalledLanguagePack = record.copy(
+        validCount = preview.validCount,
+        totalCount = preview.totalBaselineCount,
+        skippedCount = record.skippedCount + preview.skippedCount,
+        ignoredCount = record.ignoredCount + preview.ignoredCount,
+        outdatedCount = preview.outdatedCount,
+        outdatedKeys = preview.outdatedKeys,
+        invalidKeys = (record.invalidKeys + preview.invalidDetails.map { "${it.key}: ${it.reason}" }).distinct().take(200),
+    )
+
+    private fun mergeWebNamespaces(
+        existing: Map<String, JsonObject>,
+        patch: Map<String, JsonObject>,
+    ): Map<String, JsonObject> = existing.toMutableMap().apply {
+        for ((ns, content) in patch) put(ns, mergeWebObject(existing[ns] ?: JsonObject(emptyMap()), content))
+    }
+
+    private fun mergeWebObject(existing: JsonObject, patch: JsonObject): JsonObject = JsonObject(
+        existing.toMutableMap().apply {
+            for ((key, value) in patch) {
+                val old = existing[key]
+                put(key, if (old is JsonObject && value is JsonObject) mergeWebObject(old, value) else value)
+            }
+        },
+    )
 
     fun loadAndroidStrings(packId: String): Map<String, String>? {
         val file = runCatching { androidPackFile(packId) }.getOrNull() ?: return null

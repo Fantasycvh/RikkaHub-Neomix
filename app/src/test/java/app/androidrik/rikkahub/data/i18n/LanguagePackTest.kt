@@ -1,17 +1,22 @@
 package app.androidrik.rikkahub.data.i18n
 
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -266,7 +271,7 @@ class LanguagePackTest {
             "web/common.json" to """{"welcome": "Добро пожаловать"}""",
         )
         val preview = LanguagePackCodec.parseZipPackage(ByteArrayInputStream(zipBytes), baseline).getOrThrow()
-        val installed = store.installOrUpdate(preview)
+        val installed = store.installOrUpdate(preview, baseline)
         assertEquals("ru-ru-community", installed.id)
         assertTrue(installed.hasWebUi)
         assertEquals(1, store.listInstalled().size)
@@ -293,6 +298,160 @@ class LanguagePackTest {
         assertTrue(store.listInstalled().isEmpty())
         assertNull(store.loadAndroidStrings("ru-ru-community"))
         assertNull(store.loadWebNamespaces("ru-ru-community"))
+    }
+
+    @Test
+    fun `SAF reads stop at the size limit before buffering an oversized document`() {
+        for (zip in listOf(false, true)) {
+            val limit = if (zip) MAX_LANGUAGE_PACK_ZIP_BYTES else MAX_LANGUAGE_PACK_JSON_BYTES
+            var consumed = 0L
+            val input = object : InputStream() {
+                override fun read(): Int {
+                    val pos = consumed++
+                    return if (zip && pos == 0L) 'P'.code else if (zip && pos == 1L) 'K'.code else 0
+                }
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    b.fill(0, off, off + len)
+                    consumed += len
+                    return len
+                }
+            }
+            assertThrows(IllegalArgumentException::class.java) { LanguagePackCodec.readImportDocument(input) }
+            assertEquals(limit + 1, consumed)
+        }
+        val small = "<resources/>".toByteArray()
+        assertTrue(small.contentEquals(LanguagePackCodec.readImportDocument(ByteArrayInputStream(small))))
+    }
+
+    @Test
+    fun `exported patches preserve existing translations and web namespaces on reimport`() {
+        val baseline = sampleBaseline()
+        val store = LanguagePackStore(tempFolder.newFolder())
+        val web = mapOf("common" to buildJsonObject { put("welcome", JsonPrimitive("Привет")) })
+        val installed = store.installOrUpdate(preview(mapOf("hello" to "Здравствуйте"), web = web), baseline)
+        val out = ByteArrayOutputStream()
+        LanguagePackCodec.writeMissingPatchZip(baseline, installed, store.loadValidatedAndroidStrings(installed.id, baseline), out)
+        val patch = LanguagePackCodec.parseZipPackage(ByteArrayInputStream(out.toByteArray()), baseline).getOrThrow()
+        assertTrue(patch.manifest.isPatch)
+        assertEquals(LANGUAGE_PACK_PATCH_FORMAT_VERSION, patch.manifest.formatVersion)
+        assertFalse("hello" in patch.validAndroidStrings)
+        val updated = store.installOrUpdate(patch, baseline)
+        assertEquals("Здравствуйте", store.loadAndroidStrings(installed.id)?.get("hello"))
+        assertEquals(4, updated.validCount)
+        assertEquals(web, store.loadWebNamespaces(installed.id))
+        assertTrue(updated.hasWebUi)
+    }
+
+    @Test
+    fun `patches merge nested web keys and complete packages still replace their contents`() {
+        val baseline = sampleBaseline()
+        val store = LanguagePackStore(tempFolder.newFolder())
+        val first = Json.parseToJsonElement("""{"nested":{"keep":"old","change":"v1"}}""") as JsonObject
+        val patch = Json.parseToJsonElement("""{"nested":{"change":"v2"}}""") as JsonObject
+        store.installOrUpdate(preview(mapOf("hello" to "Hello RU"), web = mapOf("common" to first)), baseline)
+        store.installOrUpdate(preview(emptyMap(), patch = true, web = mapOf("common" to patch)), baseline)
+        assertEquals(
+            Json.parseToJsonElement("""{"nested":{"keep":"old","change":"v2"}}"""),
+            store.loadWebNamespaces("test-ru")?.get("common"),
+        )
+        store.installOrUpdate(preview(mapOf("plain_pct" to "50% RU")), baseline)
+        assertFalse("hello" in store.loadAndroidStrings("test-ru").orEmpty())
+        assertNull(store.loadWebNamespaces("test-ru"))
+        assertThrows(IllegalArgumentException::class.java) {
+            LanguagePackStore(tempFolder.newFolder()).installOrUpdate(preview(emptyMap(), patch = true), baseline)
+        }
+    }
+
+    @Test
+    fun `upgrades refresh coverage outdated hashes and placeholder validity after reopening store`() {
+        val baseline = sampleBaseline()
+        val dir = tempFolder.newFolder()
+        LanguagePackStore(dir).installOrUpdate(preview(mapOf(
+            "hello" to "Привет",
+            "plain_pct" to "50% RU",
+            "count_items" to "%1\$s %2\$d",
+        )), baseline)
+        val upgraded = baseline.copy(
+            baselineHash = "sha256:upgraded",
+            android = baseline.android + ("app" to (baseline.android.getValue("app") + mapOf(
+                "hello" to BaselineEntry("Hello again", "new-hello"),
+                "count_items" to BaselineEntry("Names %1\$s %2\$s", "new-count"),
+                "new_key" to BaselineEntry("New key", "new-key"),
+            ))),
+        )
+        val reopened = LanguagePackStore(dir)
+        val record = reopened.listInstalled(upgraded).single()
+        assertEquals(5, record.totalCount)
+        assertEquals(2, record.validCount)
+        assertEquals(1, record.skippedCount)
+        assertEquals(listOf("hello"), record.outdatedKeys)
+        val strings = reopened.loadValidatedAndroidStrings(record.id, upgraded)
+        assertFalse("count_items" in strings)
+        val out = ByteArrayOutputStream()
+        LanguagePackCodec.writeMissingPatchZip(upgraded, record, strings, out)
+        val patch = LanguagePackCodec.parseZipPackage(ByteArrayInputStream(out.toByteArray()), upgraded).getOrThrow()
+        assertEquals(setOf("hello", "count_items", "new_key", "search_title"), patch.validAndroidStrings.keys)
+    }
+
+    @Test
+    fun `legacy packs without hashes conservatively flag unknown sources`() {
+        val dir = tempFolder.newFolder()
+        val record = InstalledLanguagePack(id = "test-ru", locale = "ru-RU", nativeName = "Test", baselineHash = "old")
+        java.io.File(dir, "index.json").writeText(Json.encodeToString(LanguagePackIndex(packs = listOf(record))))
+        java.io.File(dir, "pack_test-ru.json").writeText("""{"hello":"Привет"}""")
+        val installed = LanguagePackStore(dir).listInstalled(sampleBaseline()).single()
+        assertEquals(listOf("hello"), installed.outdatedKeys)
+    }
+
+    @Test
+    fun `all outdated keys are retained beyond the old 500 key display limit`() {
+        val baseline = I18nBaseline(baselineHash = "new", android = mapOf("app" to (1..600).associate {
+            "key_$it" to BaselineEntry("Value $it", "new-$it")
+        }))
+        val manifest = LanguagePackManifest(id = "many-keys", locale = "ru-RU", nativeName = "Test", baselineHash = "old")
+        val candidate = LanguagePackCodec.buildValidatedPreview(manifest, (1..600).associate { "key_$it" to "RU $it" }, emptyMap(), baseline, null)
+        val store = LanguagePackStore(tempFolder.newFolder())
+        assertEquals(600, store.installOrUpdate(candidate, baseline).outdatedKeys.size)
+        val record = store.listInstalled(baseline).single()
+        val out = ByteArrayOutputStream()
+        LanguagePackCodec.writeMissingPatchZip(baseline, record, store.loadValidatedAndroidStrings(record.id, baseline), out)
+        assertEquals(600, LanguagePackCodec.parseZipPackage(ByteArrayInputStream(out.toByteArray()), baseline).getOrThrow().validCount)
+    }
+
+    @Test
+    fun `ZIP and XML imports reject malformed locale tags and canonicalize valid tags`() {
+        for (locale in listOf("en-12", "en-US-US", "en--US", "ja_JP")) {
+            val bytes = buildZip(
+                "manifest.json" to """{"id":"bad-locale","locale":"$locale","nativeName":"Test"}""",
+                "android/app.json" to """{"hello":"Test"}""",
+            )
+            assertTrue(locale, LanguagePackCodec.parseZipPackage(ByteArrayInputStream(bytes), sampleBaseline()).isFailure)
+            assertTrue(locale, LanguagePackCodec.parseStandaloneAndroidXml(
+                ByteArrayInputStream("<resources><string name=\"hello\">Test</string></resources>".toByteArray()),
+                locale, "Test", "", sampleBaseline(),
+            ).isFailure)
+        }
+        assertEquals("ru-RU", canonicalLanguagePackLocale("RU-ru"))
+        assertEquals("zh-Hant-TW", canonicalLanguagePackLocale("zh-hant-tw"))
+        assertEquals("es-419", canonicalLanguagePackLocale("es-419"))
+        assertEquals("en-US-u-ca-gregory", canonicalLanguagePackLocale("en-US-u-ca-gregory"))
+    }
+
+    private fun preview(
+        strings: Map<String, String>,
+        patch: Boolean = false,
+        web: Map<String, JsonObject> = emptyMap(),
+    ): LanguagePackPreview {
+        val manifest = LanguagePackManifest(
+            id = "test-ru", locale = "ru-RU", nativeName = "Test RU",
+            formatVersion = if (patch) LANGUAGE_PACK_PATCH_FORMAT_VERSION else LANGUAGE_PACK_FORMAT_VERSION,
+            isPatch = patch,
+        )
+        val entries = listOf(
+            "manifest.json" to Json.encodeToString(manifest),
+            "android/app.json" to Json.encodeToString(strings),
+        ) + web.map { (ns, content) -> "web/$ns.json" to Json.encodeToString(content) }
+        return LanguagePackCodec.parseZipPackage(ByteArrayInputStream(buildZip(*entries.toTypedArray())), sampleBaseline()).getOrThrow()
     }
 
     private fun buildZip(vararg entries: Pair<String, String>): ByteArray {
