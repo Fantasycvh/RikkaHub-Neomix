@@ -18,6 +18,7 @@ data class GroupChatMember(
     val name: String,
     val overrides: GroupMemberOverrides = GroupMemberOverrides(),
     val allowedTools: Set<GroupToolCapability> = emptySet(),
+    val mcpGrants: Set<GroupMcpGrant> = emptySet(),
 )
 
 /** Null wrapper inherits; a present wrapper with null modelId explicitly uses the global default. */
@@ -56,8 +57,10 @@ data class GroupChatConfig(
     val replyOrder: List<Uuid> = emptyList(),
     val memory: GroupMemoryBank = GroupMemoryBank(),
     val allowedTools: Set<GroupToolCapability> = emptySet(),
+    val mcpGrants: Set<GroupMcpGrant> = emptySet(),
 ) {
     init {
+        require(mcpGrants.size <= GROUP_MCP_MAX_GRANTS && members.all { it.mcpGrants.size <= GROUP_MCP_MAX_GRANTS })
         require(members.size in 2..8) { "群聊需要 2–8 位助手" }
         require(members.map { it.assistantId }.distinct().size == members.size) { "群成员不能重复" }
         require(members.any { it.assistantId == selectedSpeakerId }) { "发言者必须是群成员" }
@@ -117,6 +120,8 @@ data class GroupChatContext(
     val writeEvidence: List<GroupMemorySource>? = null,
     val allowedTools: Set<GroupToolCapability> = emptySet(),
     val memoryBudgetTokens: Int = 1200,
+    val mcpGrants: Set<GroupMcpGrant> = emptySet(),
+    val mcpLabels: Map<String, String> = emptyMap(),
 ) {
     fun instruction(): String = buildString {
         appendLine("You are speaking as exactly one participant in a shared group chat.")

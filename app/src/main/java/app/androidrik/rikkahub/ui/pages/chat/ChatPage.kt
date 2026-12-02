@@ -678,6 +678,7 @@ private fun ChatPageContent(
     var groupParametersFor by remember { mutableStateOf<Uuid?>(null) }
     var showGroupMemory by remember { mutableStateOf(false) }
     var showGroupCapabilities by remember { mutableStateOf(false) }
+    var showGroupMcp by remember { mutableStateOf(false) }
     // 会话树视图（树形分支 P2 §7.3）：顶栏菜单入口；剪枝确认待办挂在页面级
     var showTreeSheet by remember { mutableStateOf(false) }
     var treePruneConfirmFor by remember { mutableStateOf<MessageNode?>(null) }
@@ -1119,7 +1120,10 @@ private fun ChatPageContent(
         onDismiss = { showGroupMemory = false }, onChange = { vm.changeGroupMemory(it); Unit },
         onRestore = { id, revision -> vm.restoreGroupMemory(id, revision) })
     if (showGroupCapabilities) conversation.groupChat?.let { group -> GroupCapabilitiesSheet(group, setting.assistants,
-        onDismiss = { showGroupCapabilities = false }, onSave = { memory, allowed, members -> vm.saveGroupCapabilities(memory, allowed, members) }) }
+        onDismiss = { showGroupCapabilities = false }, onSave = { memory, allowed, members -> vm.saveGroupCapabilities(memory, allowed, members) },
+        onOpenMcp = { showGroupCapabilities = false; showGroupMcp = true }) }
+    if (showGroupMcp) conversation.groupChat?.let { group -> GroupMcpCapabilitiesSheet(group, setting.assistants, setting.mcpServers,
+        onDismiss = { showGroupMcp = false }, onSave = { grants, members -> vm.saveGroupMcpGrants(grants, members) }) }
     if (showGroupSheet) GroupChatSheet(
         assistants = setting.assistants,
         initial = if (editingGroup) conversation.groupChat else null,

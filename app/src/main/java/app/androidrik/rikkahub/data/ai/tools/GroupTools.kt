@@ -21,33 +21,36 @@ internal data class GroupMemoryChange(
 internal data class GroupToolAccess(
     val current: suspend () -> Conversation,
     val writeMemory: suspend (GroupMemoryChange) -> GroupMemoryEntry?,
+    val settings: (() -> Settings)? = null,
 )
 
 private const val GROUP_TOOL_SCOPE = "groupToolScopeV1"
 
 /** First-token stamping is independent of partially streamed arguments and survives approval/cold restart. */
 internal fun stampGroupToolEvidence(tool: UIMessagePart.Tool, context: GroupChatContext): UIMessagePart.Tool {
-    if (tool.toolName != "group_memory" || tool.metadata?.containsKey(GROUP_TOOL_SCOPE) == true) return tool
+    if ((tool.toolName != "group_memory" && context.mcpGrants.none { it.functionName() == tool.toolName }) || tool.metadata?.containsKey(GROUP_TOOL_SCOPE) == true) return tool
     return tool.copy(metadata = JsonObject(tool.metadata.orEmpty() + (GROUP_TOOL_SCOPE to buildJsonObject {
         put("conversation_id", context.conversationId?.toString()); put("speaker_id", context.speaker.assistantId.toString())
-        put("sources", JsonInstant.encodeToJsonElement(context.publicSources))
-    })))
+        put("sources", JsonInstant.encodeToJsonElement(if (tool.toolName == "group_memory") context.publicSources else emptyList()))
+    }) + context.mcpLabels[tool.toolName]?.let { mapOf("groupMcpLabel" to JsonPrimitive(it)) }.orEmpty()))
 }
 
 internal fun restoreGroupToolEvidence(tool: UIMessagePart.Tool, context: GroupChatContext): List<GroupMemorySource> {
-    val binding = requireNotNull(tool.metadata?.get(GROUP_TOOL_SCOPE)?.jsonObject) { "群记忆来源快照缺失，请重新请求" }
+    val binding = requireNotNull(tool.metadata?.get(GROUP_TOOL_SCOPE)?.jsonObject) { "群工具归属快照缺失，请重新请求" }
     require(binding["conversation_id"]?.jsonPrimitive?.content == context.conversationId?.toString() &&
-        binding["speaker_id"]?.jsonPrimitive?.content == context.speaker.assistantId.toString()) { "群记忆调用归属不匹配，请重新请求" }
+        binding["speaker_id"]?.jsonPrimitive?.content == context.speaker.assistantId.toString()) { "群工具调用归属不匹配，请重新请求" }
     return JsonInstant.decodeFromJsonElement<List<GroupMemorySource>>(binding.getValue("sources"))
 }
 
-internal fun createGroupToolSegments(settings: Settings, context: GroupChatContext, access: GroupToolAccess?, memoryDisabled: Boolean = false): List<ToolSegment> = buildList {
+internal fun createGroupToolSegments(settings: Settings, context: GroupChatContext, access: GroupToolAccess?, memoryDisabled: Boolean = false,
+    mcpCall: GroupMcpInvoker? = null): List<ToolSegment> = buildList {
     if (context.publicMemory.enabled && !memoryDisabled)
         add(ToolSegment(ToolSource.Memory, listOf(createGroupMemoryTool(context, access))))
     if (GroupToolCapability.TIME in context.allowedTools)
         add(ToolSegment(ToolSource.Local, listOf(buildTimeInfoTool().forGroupScope(context, access, GroupToolCapability.TIME))))
     if (GroupToolCapability.WEB_SEARCH in context.allowedTools)
         add(ToolSegment(ToolSource.Search, createSearchTools(settings).map { it.forGroupScope(context, access, GroupToolCapability.WEB_SEARCH) }))
+    addAll(createGroupMcpSegments(settings, context, access, mcpCall))
 }
 
 internal suspend fun requireGroupToolAccess(

@@ -707,8 +707,8 @@ class ChatService(
                 // Roster controls do not own parameter fields; a stale frame must not undo a just-saved override.
                 val roster = existing.withMembers(config.members.map { member ->
                     existing.members.find { it.assistantId == member.assistantId }?.let {
-                        member.copy(overrides = it.overrides, allowedTools = it.allowedTools)
-                    } ?: member.copy(allowedTools = emptySet())
+                        member.copy(overrides = it.overrides, allowedTools = it.allowedTools, mcpGrants = it.mcpGrants)
+                    } ?: member.copy(allowedTools = emptySet(), mcpGrants = emptySet())
                 }).copy(selectedSpeakerId = config.selectedSpeakerId, replyMode = config.replyMode, replyOrder = config.replyOrder)
                 current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = roster),
                     title = title?.trim()?.takeIf { it.isNotBlank() } ?: current.title)
@@ -759,6 +759,29 @@ class ChatService(
             conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig)
             conversationRepo.updateConversationMemoryDisabled(conversationId, updated.memoryDisabled)
         } })
+    }
+
+    suspend fun updateGroupMcpGrants(conversationId: Uuid,
+        grants: Set<app.androidrik.rikkahub.data.model.GroupMcpGrant>,
+        members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupMcpGrant>>,
+    ) {
+        updateConversationMetadata(conversationId, update = { current ->
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            val group = requireNotNull(current.groupChat)
+            require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
+            val servers = settingsStore.settingsFlow.value.mcpServers
+            fun validate(added: Set<app.androidrik.rikkahub.data.model.GroupMcpGrant>) {
+                require(added.all { app.androidrik.rikkahub.data.model.availableGroupMcpTools(servers, setOf(it)).size == 1 }) {
+                    "MCP 工具或服务已变化，请重新打开后授权"
+                }
+            }
+            validate(grants - group.mcpGrants)
+            group.members.forEach { validate(members[it.assistantId].orEmpty() - it.mcpGrants) }
+            val updated = group.copy(mcpGrants = grants.toSet(), members = group.members.map {
+                it.copy(mcpGrants = members[it.assistantId].orEmpty().toSet())
+            })
+            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated))
+        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
     }
 
     internal suspend fun changeGroupMemory(
@@ -1999,6 +2022,10 @@ class ChatService(
             speakerNameSnapshot = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.groupSpeakerName else null) else null
         val resolvedGroup = rawResolvedGroup?.let { resolved ->
             val context = requireNotNull(resolved.assistant.groupChatContext)
+            if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
+                ?.filter { !it.isExecuted && it.toolName.startsWith("gmcp_") }?.forEach {
+                    app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(it, context)
+                }
             val memoryCall = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
                 ?.firstOrNull { it.toolName == "group_memory" && !it.isExecuted } else null
             if (memoryCall == null) resolved else resolved.copy(assistant = resolved.assistant.copy(groupChatContext = context.copy(
@@ -2170,6 +2197,7 @@ class ChatService(
                         session.state.value
                     },
                     writeMemory = { change -> changeGroupMemory(conversationId, change, scope) },
+                    settings = { settingsStore.settingsFlow.value },
                 ) },
             )
             Log.i(
@@ -2881,6 +2909,7 @@ class ChatService(
         val lastMessage = lastNode.currentMessage
         val updatedMessage = lastMessage.finishPendingTools { tool ->
             retainedSubagentToolResult(tool, retainedRuns) ?: retainedWorkspaceToolResult(tool, retainedShellTasks)
+                ?: currentConversation.groupChat?.let { interruptedGroupMcpTool(tool, reason) }
                 ?: cancelToolByUser(tool, reason)
         }
         if (updatedMessage == lastMessage) {

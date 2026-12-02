@@ -249,7 +249,9 @@ class ChatToolFactory(
         assistant.groupChatContext?.let { group ->
             require(group.conversationId?.toString() == conversationId) { "群工具必须绑定当前群聊" }
             if (app.androidrik.ai.provider.ModelAbility.TOOL !in model.abilities) return emptyList()
-            return createGroupToolSegments(settings, group, groupAccess, memoryDisabled)
+            return createGroupToolSegments(settings, group, groupAccess, memoryDisabled) { grant, args, authorize ->
+                mcpManager.callTool(grant.serverId, grant.toolName, args, grant, authorize)
+            }
         }
         val segments = mutableListOf<ToolSegment>()
         if (settings.workspaceTaskNoticeEnabled && workspaceNoticeTarget?.allowWake == true && awaitBackgroundTasks != null) {

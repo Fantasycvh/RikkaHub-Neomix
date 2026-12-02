@@ -26,6 +26,7 @@ import app.androidrik.rikkahub.data.event.AppEventBus
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.files.saveUploadFromBytes
 import app.androidrik.rikkahub.utils.JsonInstant
+import app.androidrik.rikkahub.data.model.GroupMcpGrant
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
@@ -108,9 +109,10 @@ class McpManager(
             }
     }
 
-    suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject): List<UIMessagePart> {
+    suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject, expectedGroupGrant: GroupMcpGrant? = null,
+        beforeCall: (suspend () -> Unit)? = null): List<UIMessagePart> {
         val result = try {
-            sessionRegistry.callTool(serverId, toolName, args)
+            sessionRegistry.callTool(serverId, toolName, args, expectedGroupGrant, beforeCall)
         } catch (e: CancellationException) {
             throw e
         } catch (e: McpClientUnavailableException) {

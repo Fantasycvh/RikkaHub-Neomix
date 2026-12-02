@@ -37,6 +37,9 @@ import kotlinx.serialization.json.JsonObject
 import app.androidrik.ai.core.InputSchema
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.model.GroupMcpGrant
+import app.androidrik.rikkahub.data.model.availableGroupMcpTools
+import app.androidrik.rikkahub.data.model.matchesGroupGrant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -139,7 +142,8 @@ internal class McpSessionRegistry(
         }
     }
 
-    suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject): CallToolResult {
+    suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject, expectedGroupGrant: GroupMcpGrant? = null,
+        beforeCall: (suspend () -> Unit)? = null): CallToolResult {
         val session = sessions[serverId]
             ?: throw McpClientUnavailableException("No MCP session for server $serverId")
         val freshConfig = oauthCoordinator.ensureFreshToken(session.config)
@@ -151,6 +155,14 @@ internal class McpSessionRegistry(
         val sdkClient = session.client
             ?: throw McpClientUnavailableException("MCP client $serverId is not connected")
         val config = session.connectedConfig ?: session.config
+        if (expectedGroupGrant != null) {
+            require(expectedGroupGrant.serverId == serverId && expectedGroupGrant.toolName == toolName &&
+                config.matchesGroupGrant(expectedGroupGrant) &&
+                availableGroupMcpTools(settingsStore.settingsFlow.value.mcpServers, setOf(expectedGroupGrant)).size == 1) {
+                "MCP 连接或工具定义与群授权不匹配，请重新授权"
+            }
+        }
+        beforeCall?.invoke()
         Log.i(TAG, "Calling tool $toolName on $serverId (${config.commonOptions.name})")
         return try {
             sdkClient.callTool(

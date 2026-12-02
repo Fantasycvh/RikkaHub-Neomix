@@ -135,6 +135,11 @@ class ChatVM(
         chatService.updateGroupCapabilities(_conversationId, memory, allowed, members)
     }.await()
 
+    suspend fun saveGroupMcpGrants(grants: Set<app.androidrik.rikkahub.data.model.GroupMcpGrant>,
+        members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupMcpGrant>>) = appScope.async {
+        chatService.updateGroupMcpGrants(_conversationId, grants, members)
+    }.await()
+
     internal suspend fun changeGroupMemory(change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange) = appScope.async {
         chatService.changeGroupMemory(_conversationId, change)
     }.await()

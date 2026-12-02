@@ -24,6 +24,7 @@ internal fun GroupToolCapability.label(): String = when (this) {
 internal fun GroupCapabilitiesSheet(
     group: GroupChatConfig, assistants: List<Assistant>, onDismiss: () -> Unit,
     onSave: suspend (Boolean, Set<GroupToolCapability>, Map<Uuid, Set<GroupToolCapability>>) -> Unit,
+    onOpenMcp: () -> Unit = {},
 ) {
     var memoryEnabled by remember { mutableStateOf(group.memory.enabled) }
     var allowed by remember { mutableStateOf(group.allowedTools) }
@@ -31,6 +32,15 @@ internal fun GroupCapabilitiesSheet(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    fun save(after: () -> Unit) {
+        saving = true
+        scope.launch {
+            try { onSave(memoryEnabled, allowed, memberTools); after() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { error = failure.message ?: "保存失败" }
+            finally { saving = false }
+        }
+    }
     ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)
             .testTag("group_capabilities_sheet"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -62,17 +72,14 @@ internal fun GroupCapabilitiesSheet(
                     }
                 }
             }
-            Text("搜索使用已配置的搜索服务；不可用时不提供工具。每位成员每次续跑最多 8 步；写入按序执行。MCP、技能、工作区和设备操作不在本批开放范围。", style = MaterialTheme.typography.bodySmall)
+            Text("搜索使用已配置的搜索服务；不可用时不提供工具。每位成员每次续跑最多 8 步；写入按序执行。技能、工作区和设备操作继续关闭。", style = MaterialTheme.typography.bodySmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("group_capabilities_save"), onClick = {
-                saving = true
-                scope.launch {
-                    try { onSave(memoryEnabled, allowed, memberTools); onDismiss() }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (failure: Exception) { error = failure.message ?: "保存失败" }
-                    finally { saving = false }
-                }
+                save(onDismiss)
             }) { Text(if (saving) "正在保存" else "保存群权限") }
+            TextButton(enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("group_mcp_open"), onClick = { save(onOpenMcp) }) {
+                Text("保存并管理 MCP 工具授权")
+            }
         }
     }
 }

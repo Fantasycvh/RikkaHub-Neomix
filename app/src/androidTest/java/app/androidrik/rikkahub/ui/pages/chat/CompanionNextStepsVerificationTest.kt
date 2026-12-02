@@ -175,8 +175,10 @@ class CompanionNextStepsVerificationTest {
             GroupChatMember(c.id, c.name, GroupMemberOverrides(model = GroupModelOverride())),
         )
         val memorySourceId = Uuid.random()
+        val mcpGrant = GroupMcpGrant(Uuid.random(), "archive_fixture", "f".repeat(64))
         val groupConfig = GroupChatConfig(
-            members = members,
+            members = members.map { it.copy(mcpGrants = setOf(mcpGrant)) },
+            mcpGrants = setOf(mcpGrant),
             selectedSpeakerId = c.id,
             replyMode = GroupReplyMode.IN_ORDER,
             memory = GroupMemoryBank(enabled = true).change(null, "G05_PUBLIC_ARCHIVE：本群周末讨论读书会方案", null,
@@ -316,6 +318,8 @@ class CompanionNextStepsVerificationTest {
             assertNotEquals(original.id, reloaded.id)
             assertEquals(groupCheckpoint.content, requireNotNull(reloaded.activeCompression()).content)
             assertEquals(imported.groupChat, reloaded.groupChat)
+            assertTrue(reloaded.groupChat!!.mcpGrants.isEmpty())
+            assertTrue(reloaded.groupChat!!.members.all { it.mcpGrants.isEmpty() })
             assertEquals(groupConfig.memory.entries.single().content, reloaded.groupChat!!.memory.entries.single().content)
             assertEquals(reloaded.messageNodes.first().currentMessage.id, reloaded.groupChat!!.memory.entries.single().sources.single().messageId)
             assertEquals(listOf(b.id, a.id, c.id), reloaded.groupChat!!.members.map { it.assistantId })
