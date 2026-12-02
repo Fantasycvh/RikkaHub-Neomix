@@ -4,6 +4,8 @@ import dayjs from "dayjs";
 import { Circle, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { resolveDisplayLocale } from "~/i18n";
+
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -193,7 +195,7 @@ export function ConversationSearchButton({ onSelect }: ConversationSearchButtonP
                         {item.title || t("conversation_search.unnamed_conversation")}
                       </span>
                       <span className="shrink-0 text-xs text-muted-foreground">
-                        {formatRelativeTime(item.updateAt, t, i18n.resolvedLanguage ?? i18n.language)}
+                        {formatRelativeTime(item.updateAt, t, resolveDisplayLocale(i18n.resolvedLanguage ?? i18n.language))}
                       </span>
                     </div>
                     <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">

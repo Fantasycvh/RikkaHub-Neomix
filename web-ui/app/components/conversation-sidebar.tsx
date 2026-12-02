@@ -26,7 +26,16 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { resolveSupportedLanguage, type SupportedLanguage } from "~/i18n";
+import {
+  ensureAndChangeLanguage,
+  externalLanguageKey,
+  getExternalLanguages,
+  isExternalLanguageKey,
+  resolveDisplayLocale,
+  resolveSupportedLanguage,
+  subscribeExternalLanguages,
+  type SupportedLanguage,
+} from "~/i18n";
 import { InfiniteScrollArea } from "~/components/extended/infinite-scroll-area";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -561,10 +570,22 @@ const ConversationListRow = React.memo(
 
 function LanguageSwitcher() {
   const { t, i18n } = useTranslation();
-  const currentLanguage = resolveSupportedLanguage(i18n.resolvedLanguage ?? i18n.language);
-  const currentOption =
-    LANGUAGE_OPTIONS.find((option) => option.value === currentLanguage) ?? LANGUAGE_OPTIONS[0];
-  const languageLabel = t("conversation_sidebar.language_label", { label: currentOption.label });
+  const externalPacks = React.useSyncExternalStore(
+    subscribeExternalLanguages,
+    getExternalLanguages,
+    () => [],
+  );
+  const rawLanguage = i18n.resolvedLanguage ?? i18n.language;
+  const currentLanguage = isExternalLanguageKey(rawLanguage)
+    ? rawLanguage
+    : resolveSupportedLanguage(rawLanguage);
+  const currentExternal = isExternalLanguageKey(currentLanguage)
+    ? externalPacks.find((p) => externalLanguageKey(p.id) === currentLanguage)
+    : undefined;
+  const currentLabel =
+    currentExternal?.nativeName ??
+    (LANGUAGE_OPTIONS.find((option) => option.value === currentLanguage) ?? LANGUAGE_OPTIONS[0]).label;
+  const languageLabel = t("conversation_sidebar.language_label", { label: currentLabel });
 
   return (
     <DropdownMenu>
@@ -580,7 +601,7 @@ function LanguageSwitcher() {
           <Languages className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-40" side="top" align="end">
+      <DropdownMenuContent className="w-44" side="top" align="end">
         <DropdownMenuLabel>{t("conversation_sidebar.language")}</DropdownMenuLabel>
         {LANGUAGE_OPTIONS.map((option) => {
           const selected = option.value === currentLanguage;
@@ -588,7 +609,7 @@ function LanguageSwitcher() {
             <DropdownMenuItem
               key={option.value}
               onClick={() => {
-                void i18n.changeLanguage(option.value);
+                void ensureAndChangeLanguage(option.value);
               }}
             >
               <span className="flex-1">{option.label}</span>
@@ -596,6 +617,26 @@ function LanguageSwitcher() {
             </DropdownMenuItem>
           );
         })}
+        {externalPacks.length > 0 ? (
+          <>
+            <DropdownMenuSeparator />
+            {externalPacks.map((pack) => {
+              const value = externalLanguageKey(pack.id);
+              const selected = value === currentLanguage;
+              return (
+                <DropdownMenuItem
+                  key={value}
+                  onClick={() => {
+                    void ensureAndChangeLanguage(value);
+                  }}
+                >
+                  <span className="flex-1 truncate">{pack.nativeName}</span>
+                  <Check className={selected ? "size-4" : "size-4 opacity-0"} />
+                </DropdownMenuItem>
+              );
+            })}
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -816,7 +857,7 @@ export const ConversationSidebar = React.memo(
     );
 
     const groupedItems = React.useMemo(
-      () => groupConversations(conversations, t, i18n.resolvedLanguage ?? i18n.language),
+      () => groupConversations(conversations, t, resolveDisplayLocale(i18n.resolvedLanguage ?? i18n.language)),
       [conversations, i18n.language, i18n.resolvedLanguage, t],
     );
 
