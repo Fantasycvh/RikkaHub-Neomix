@@ -1,7 +1,7 @@
 package app.androidrik.rikkahub.service
 
 import android.app.PendingIntent
-import android.app.Service
+import app.androidrik.common.i18n.LocalizedService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -44,7 +44,7 @@ import org.koin.core.component.inject
  * 执行本身完全委托 [ScheduledTaskExecutor]——与 WorkManager 兜底入口共享同一套
  * 「查到期 → 认领 → 执行 → 重排」语义，因此重复唤醒（闹钟与兜底作业同时触发）不会重复执行。
  */
-class ScheduledTaskRunService : Service(), KoinComponent {
+class ScheduledTaskRunService : LocalizedService(), KoinComponent {
     private val executor: ScheduledTaskExecutor by inject()
 
     /** P0.5 定时取消：通知动作只有 runId，靠注册表反查并取消本轮的 generation Job */

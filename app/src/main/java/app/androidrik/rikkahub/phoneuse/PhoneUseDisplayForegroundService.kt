@@ -2,7 +2,7 @@ package app.androidrik.rikkahub.phoneuse
 
 import android.app.Notification
 import android.app.PendingIntent
-import android.app.Service
+import app.androidrik.common.i18n.LocalizedService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -27,7 +27,7 @@ private const val TAG = "PhoneUseDisplayFgs"
  * - 使用 `START_NOT_STICKY`：进程死亡后 Display 已随 owner binder 消亡，不重整防孤儿通知；
  * - 不挂 WifiLock（虚拟屏走 binder + ImageReader，不经网络）。
  */
-class PhoneUseDisplayForegroundService : Service() {
+class PhoneUseDisplayForegroundService : LocalizedService() {
 
     companion object {
         const val ACTION_START = "app.androidrik.rikkahub.action.PHONE_USE_DISPLAY_START"

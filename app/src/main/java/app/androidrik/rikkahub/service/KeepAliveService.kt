@@ -2,7 +2,7 @@ package app.androidrik.rikkahub.service
 
 import android.app.Notification
 import android.app.PendingIntent
-import android.app.Service
+import app.androidrik.common.i18n.LocalizedService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -37,7 +37,7 @@ private const val TAG = "KeepAliveService"
  * 开关存储：SharedPreferences("rikkahub.preferences") 的 keep_alive 键，
  * 与其他设备本地行为开关共用同一偏好文件（不进 Settings 数据类，无需备份/同步）。
  */
-class KeepAliveService : Service() {
+class KeepAliveService : LocalizedService() {
 
     companion object {
         const val ACTION_START = "app.androidrik.rikkahub.action.KEEP_ALIVE_START"

@@ -1,9 +1,17 @@
 package app.androidrik.rikkahub
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Resources
+import android.content.res.Configuration
+import android.view.Display
+import androidx.annotation.RequiresApi
+import app.androidrik.common.i18n.withLocalizedResources
 import android.os.Build
+import app.androidrik.rikkahub.data.i18n.LanguagePackRuntime
+import app.androidrik.rikkahub.data.i18n.LanguagePackStore
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.foundation.ComposeFoundationFlags
@@ -134,7 +142,7 @@ sealed interface StartupState {
     data class Failed(val message: String, val canRetry: Boolean) : StartupState
 }
 
-class RikkaHubApp : Application() {
+class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResourcesProvider {
     @Volatile
     var crashRecoveryPending: Boolean = false
         private set
@@ -150,6 +158,42 @@ class RikkaHubApp : Application() {
 
     @Volatile
     private var memoryTrimController: BackgroundMemoryTrimController? = null
+
+    override fun attachBaseContext(base: Context) {
+        // ActivityThread's receiver dispatch casts Application.baseContext to ContextImpl.
+        // Preserve that framework-owned base and wrap only the contexts derived from it.
+        super.attachBaseContext(base)
+        if (!isIsolatedProcess()) {
+            runCatching { LanguagePackRuntime.init(base) }
+                .onFailure { Log.w(TAG, "LanguagePackRuntime init failed", it) }
+        }
+    }
+
+    override fun getResources(): Resources {
+        val base = super.getResources()
+        return if (isIsolatedProcess()) base else LanguagePackRuntime.wrapResources(base)
+    }
+
+    override fun localizeResources(base: Resources): Resources =
+        if (isIsolatedProcess()) base else LanguagePackRuntime.wrapResources(base)
+
+    override fun createConfigurationContext(overrideConfiguration: Configuration): Context =
+        super.createConfigurationContext(overrideConfiguration).withLocalizedResources(this)
+
+    override fun createDisplayContext(display: Display): Context =
+        super.createDisplayContext(display).withLocalizedResources(this)
+
+    @RequiresApi(30)
+    override fun createWindowContext(type: Int, options: android.os.Bundle?): Context =
+        super.createWindowContext(type, options).withLocalizedResources(this)
+
+    @RequiresApi(31)
+    override fun createWindowContext(display: Display, type: Int, options: android.os.Bundle?): Context =
+        super.createWindowContext(display, type, options).withLocalizedResources(this)
+
+    @RequiresApi(30)
+    override fun createAttributionContext(attributionTag: String?): Context =
+        super.createAttributionContext(attributionTag).withLocalizedResources(this)
 
     override fun onCreate() {
         super.onCreate()
@@ -289,6 +333,22 @@ class RikkaHubApp : Application() {
             } else emptyList(),
         )
         _startupState.value = StartupState.Ready
+        // 同步外置语言包设置（含安全模式重置与备份恢复后的状态对齐）
+        get<AppScope>().launch(Dispatchers.IO) {
+            val settingsStore = get<SettingsStore>()
+            if (LanguagePackStore.consumeSafeModeReset(this@RikkaHubApp)) {
+                runCatching { settingsStore.update { it.copy(activeLanguagePackId = null) } }
+            }
+            settingsStore.settingsFlow.collect { s ->
+                if (!s.init) {
+                    LanguagePackRuntime.syncFromSettings(
+                        context = this@RikkaHubApp,
+                        activePackId = s.activeLanguagePackId,
+                        fallbackCode = s.languagePackFallbackBuiltin,
+                    )
+                }
+            }
+        }
         // P2：逻辑对象快照恢复后 FTS 需要按当前数据重建（不阻塞 Ready，失败保留标记下轮重试）。
         rebuildSearchIndexIfPending()
         // 文件→会话关联表存量回填（design-file-conversation-link.md §4.4）：不阻塞 Ready，

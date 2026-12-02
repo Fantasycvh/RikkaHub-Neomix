@@ -1,7 +1,7 @@
 package app.androidrik.rikkahub.service
 
 import android.app.PendingIntent
-import android.app.Service
+import app.androidrik.common.i18n.LocalizedService
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -55,7 +55,7 @@ internal fun shouldReleaseForegroundAfterState(
     else -> hasError
 }
 
-class WebServerService : Service() {
+class WebServerService : LocalizedService() {
 
     companion object {
         const val ACTION_START = "app.androidrik.rikkahub.action.WEB_SERVER_START"

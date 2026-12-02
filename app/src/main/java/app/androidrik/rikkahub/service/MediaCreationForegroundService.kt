@@ -1,7 +1,7 @@
 package app.androidrik.rikkahub.service
 
 import android.app.PendingIntent
-import android.app.Service
+import app.androidrik.common.i18n.LocalizedService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -23,7 +23,7 @@ private const val TAG = "MediaCreationFgs"
  *
  * 任务本身由 [MediaCreationService] 持有，这里只提供前台服务的生命周期。
  */
-class MediaCreationForegroundService : Service() {
+class MediaCreationForegroundService : LocalizedService() {
     companion object {
         private const val ACTION_ACQUIRE = "app.androidrik.rikkahub.action.MEDIA_CREATION_ACQUIRE"
         private const val ACTION_RELEASE = "app.androidrik.rikkahub.action.MEDIA_CREATION_RELEASE"
