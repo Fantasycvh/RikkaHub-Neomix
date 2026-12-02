@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.theme
 
+import androidx.annotation.StringRes
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.data.model.ChatLayout
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,10 +36,19 @@ data class ChatLayoutSlots(
 interface ChatLayoutRenderer {
     val id: String
     val name: String
+    @get:StringRes val nameRes: Int? get() = null
     @Composable fun Render(context: ChatLayoutContext, slots: ChatLayoutSlots)
 }
 
-data class ChatLayoutEntry(val id: String, val name: String, val renderer: ChatLayoutRenderer)
+data class ChatLayoutEntry(
+    val id: String,
+    val name: String,
+    val renderer: ChatLayoutRenderer,
+    @StringRes val nameRes: Int? = renderer.nameRes,
+) {
+    @Composable
+    fun localizedName(): String = nameRes?.let { stringResource(it) } ?: name
+}
 
 class ChatLayoutRegistry {
     private val contributions = linkedMapOf<String, List<ChatLayoutEntry>>()
@@ -118,7 +130,8 @@ fun ChatMessageLayoutHost(
 
 private object StandardChatLayout : ChatLayoutRenderer {
     override val id = "standard"
-    override val name = "标准"
+    override val name = "Standard"
+    override val nameRes = R.string.chat_layout_builtin_standard
     @Composable override fun Render(context: ChatLayoutContext, slots: ChatLayoutSlots) {
         Column(Modifier.fillMaxWidth(),
             horizontalAlignment = if (context.isUser && context.layout.userAlignEnd) Alignment.End else Alignment.Start,
@@ -130,7 +143,8 @@ private object StandardChatLayout : ChatLayoutRenderer {
 
 private object SidebarChatLayout : ChatLayoutRenderer {
     override val id = "sidebar"
-    override val name = "侧栏"
+    override val name = "Sidebar"
+    override val nameRes = R.string.chat_layout_builtin_sidebar
     @Composable override fun Render(context: ChatLayoutContext, slots: ChatLayoutSlots) {
         if (!context.layout.showHeader) {
             StandardChatLayout.Render(context, slots)
@@ -149,7 +163,8 @@ private object SidebarChatLayout : ChatLayoutRenderer {
 
 private object CardChatLayout : ChatLayoutRenderer {
     override val id = "card"
-    override val name = "卡片"
+    override val name = "Card"
+    override val nameRes = R.string.chat_layout_builtin_card
     @Composable override fun Render(context: ChatLayoutContext, slots: ChatLayoutSlots) {
         Surface(shape = appSkinRoundedShape(16f), color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {

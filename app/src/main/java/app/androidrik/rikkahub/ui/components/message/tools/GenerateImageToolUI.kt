@@ -100,7 +100,7 @@ object GenerateImageToolUI : ToolUIRenderer {
     override fun title(context: ToolUIContext): String {
         val lookup = liveRecord(context)
         val record = lookup.record
-        if (lookup.requested && lookup.loaded && record == null && lookup.galleryPaths.isEmpty() && parseGeneratedImagePaths(context.content).isEmpty()) return "未找到创作记录"
+        if (lookup.requested && lookup.loaded && record == null && lookup.galleryPaths.isEmpty() && parseGeneratedImagePaths(context.content).isEmpty()) return stringResource(R.string.image_tool_record_not_found)
         if (record == null && lookup.galleryPaths.isNotEmpty()) return stringResource(R.string.chat_message_image_tool_title, lookup.galleryPaths.size)
         if (record != null) return record.status.label
         val persistedStatus = ((context.content as? kotlinx.serialization.json.JsonObject)?.get("status") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
@@ -120,7 +120,7 @@ object GenerateImageToolUI : ToolUIRenderer {
         val lookup = liveRecord(context)
         val record = lookup.record
         if (lookup.requested && lookup.loaded && record == null && lookup.galleryPaths.isEmpty() && parseGeneratedImagePaths(context.content).isEmpty()) {
-            Text("未找到创作记录", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.image_tool_record_not_found), style = MaterialTheme.typography.bodySmall)
             return
         }
         val reference = LocalChatMediaReference.current
@@ -136,15 +136,15 @@ object GenerateImageToolUI : ToolUIRenderer {
         }
 
         if (record != null) {
-            if (record.status.isActive) Text("媒体任务在后台继续；停止聊天回复不会取消生成。", style = MaterialTheme.typography.bodySmall)
+            if (record.status.isActive) Text(stringResource(R.string.image_tool_bg_running_hint), style = MaterialTheme.typography.bodySmall)
             if (record.status == MediaCreationStatus.SUBMIT_UNKNOWN) Text(
-                "提交结果待确认，可能已经计费。请打开创作记录核对后再决定是否重新提交。",
+                stringResource(R.string.image_tool_submit_unknown_hint),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
             )
             if (record.status == MediaCreationStatus.FAILED) Text(record.error.orEmpty(), style = MaterialTheme.typography.bodySmall)
             Row {
-                AppTextButton(onClick = { nav.navigate(Screen.MediaCreation(record.sessionId.toString())) }) { Text("打开创作记录") }
-                if (record.status.isActive) AppTextButton(onClick = { scope.launch { service.cancel(record.id) } }) { Text("停止等待") }
+                AppTextButton(onClick = { nav.navigate(Screen.MediaCreation(record.sessionId.toString())) }) { Text(stringResource(R.string.image_tool_open_records)) }
+                if (record.status.isActive) AppTextButton(onClick = { scope.launch { service.cancel(record.id) } }) { Text(stringResource(R.string.image_tool_stop_waiting)) }
             }
         }
         if (paths.isEmpty()) return
@@ -169,7 +169,7 @@ object GenerateImageToolUI : ToolUIRenderer {
                         .clip(appSkinRoundedShape(12f)),
                     contentScale = ContentScale.Crop,
                 )
-                if (reference != null) AppTextButton(onClick = { reference(path, record?.id?.toString()) }) { Text("作为参考图继续编辑") }
+                if (reference != null) AppTextButton(onClick = { reference(path, record?.id?.toString()) }) { Text(stringResource(R.string.image_tool_edit_as_reference)) }
                 }
             }
         }
@@ -203,13 +203,13 @@ object GenerateImageToolUI : ToolUIRenderer {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(text = prompt, style = MaterialTheme.typography.bodyMedium)
-            if (lookup.requested && lookup.loaded && record == null) Text("未找到创作记录；已有图片仍可查看或继续编辑。")
+            if (lookup.requested && lookup.loaded && record == null) Text(stringResource(R.string.image_tool_record_missing_images_ok))
             if (record != null) {
                 Text(record.status.label)
                 AppTextButton(onClick = {
                     onDismissRequest()
                     nav.navigate(Screen.MediaCreation(record.sessionId.toString()))
-                }) { Text("打开创作记录") }
+                }) { Text(stringResource(R.string.image_tool_open_records)) }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

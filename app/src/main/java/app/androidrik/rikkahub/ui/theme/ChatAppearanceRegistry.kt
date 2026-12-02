@@ -1,12 +1,15 @@
 package app.androidrik.rikkahub.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.res.stringResource
 import app.androidrik.plugin.api.RikkaPlugin
 import app.androidrik.plugin.manager.PluginLifecycleObserver
 import app.androidrik.plugin.manager.PluginManager
 import app.androidrik.plugin.manager.PluginResources
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.builtinSkinChatLink
 import app.androidrik.rikkahub.data.model.AppearanceGradient
@@ -17,7 +20,15 @@ import app.androidrik.rikkahub.data.model.ChatBubbleGeometry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class ChatAppearancePreset(val id: String, val name: String, val appearance: ChatAppearance)
+data class ChatAppearancePreset(
+    val id: String,
+    val name: String,
+    val appearance: ChatAppearance,
+    @StringRes val nameRes: Int? = null,
+) {
+    @Composable
+    fun localizedName(): String = nameRes?.let { stringResource(it) } ?: name
+}
 
 /** Native plugin extension, deliberately in UI like PluginToolUIRendererProvider. */
 interface PluginChatAppearanceProvider : RikkaPlugin {
@@ -63,33 +74,36 @@ class ChatAppearanceRegistry {
 
 /** 内置聊天外观方案：与第三轮皮肤档位（[builtinSkinChatLink]）配套，应用皮肤时联动选择。 */
 val builtinChatAppearancePresets = listOf(
-    ChatAppearancePreset("glass", "现代旗舰（玻璃气泡）", ChatAppearance(
+    ChatAppearancePreset("glass", "Modern Flagship (Glass Bubbles)", ChatAppearance(
         userBubble = ChatBubble(material = BubbleMaterial.GLASS,
             geometry = ChatBubbleGeometry(radiusDp = 18f, tailCornerDp = 5f,
                 paddingHorizontalDp = 12f, paddingVerticalDp = 9f)),
         assistantBubble = ChatBubble(
             geometry = ChatBubbleGeometry(radiusDp = 18f,
                 paddingHorizontalDp = 12f, paddingVerticalDp = 9f)),
-    )),
-    ChatAppearancePreset("paper", "纸质感（平铺阅读）", ChatAppearance(
+    ), R.string.chat_appearance_builtin_glass),
+    ChatAppearancePreset("paper", "Paper (Flat Reading)", ChatAppearance(
         userBubble = ChatBubble(colorHex = "#EBDFC9",
             geometry = ChatBubbleGeometry(radiusDp = 14f, tailCornerDp = 5f,
                 paddingHorizontalDp = 13f, paddingVerticalDp = 9f)),
         assistantBubble = ChatBubble(visible = false)),
+        R.string.chat_appearance_builtin_paper,
     ),
-    ChatAppearancePreset("engineering", "工程感（平铺）", ChatAppearance(
+    ChatAppearancePreset("engineering", "Engineering (Flat)", ChatAppearance(
         userBubble = ChatBubble(
             geometry = ChatBubbleGeometry(radiusDp = 8f, tailCornerDp = 3f,
                 paddingHorizontalDp = 12f, paddingVerticalDp = 8f)),
         assistantBubble = ChatBubble(visible = false)),
+        R.string.chat_appearance_builtin_engineering,
     ),
-    ChatAppearancePreset("ios", "iOS 风（平铺）", ChatAppearance(
+    ChatAppearancePreset("ios", "iOS Style (Flat)", ChatAppearance(
         userBubble = ChatBubble(
             geometry = ChatBubbleGeometry(radiusDp = 18f, tailCornerDp = 6f,
                 paddingHorizontalDp = 12f, paddingVerticalDp = 8f)),
         assistantBubble = ChatBubble(visible = false)),
+        R.string.chat_appearance_builtin_ios,
     ),
-    ChatAppearancePreset("premium-dark", "浅蓝（渐变气泡）", ChatAppearance(
+    ChatAppearancePreset("premium-dark", "Sky Blue (Gradient Bubbles)", ChatAppearance(
         userBubble = ChatBubble(
             material = BubbleMaterial.GRADIENT,
             gradient = AppearanceGradient(listOf("#2A6687", "#173D58")),
@@ -99,7 +113,7 @@ val builtinChatAppearancePresets = listOf(
             ),
         ),
         assistantBubble = ChatBubble(visible = false),
-    )),
+    ), R.string.chat_appearance_builtin_premium_dark),
 )
 
 fun resolveChatAppearance(

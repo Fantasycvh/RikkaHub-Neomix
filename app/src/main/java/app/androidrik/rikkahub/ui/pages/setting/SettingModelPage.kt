@@ -232,20 +232,20 @@ private fun ModelSettingsPage(
             CardGroup(title = { Text(stringResource(R.string.setting_memory_inject_budget_title)) }) {
                 formItem {
                     PersistedIntSetting(
-                        label = "每次请求的记忆预算（token）",
+                        label = stringResource(R.string.setting_model_memory_inject_budget_label),
                         value = settings.memoryInjectBudgetTokens,
                         range = 0..262144,
                         resetKey = settings.init,
                         onCommit = { value -> vm.updateSettings { it.copy(memoryInjectBudgetTokens = value) } },
-                        description = "默认 8000；0 关闭自动记忆注入，记忆库仍保留。此项不控制后台记忆整理。",
+                        description = stringResource(R.string.setting_model_memory_inject_budget_desc),
                     )
                 }
             }
             MemoryConsolidationBudgetSettingsCard(settings, vm)
-            CardGroup(title = { Text("对话后记忆归纳") }) {
+            CardGroup(title = { Text(stringResource(R.string.setting_model_memory_extraction_title)) }) {
                 item(
-                    headlineContent = { Text("空闲两分钟后归纳") },
-                    supportingContent = { Text("每个会话独立提取新记忆，可与定期做梦同时启用。沿用助手的整理开关和审批设置。") },
+                    headlineContent = { Text(stringResource(R.string.setting_model_memory_extraction_idle_title)) },
+                    supportingContent = { Text(stringResource(R.string.setting_model_memory_extraction_idle_desc)) },
                     trailingContent = {
                         Switch(settings.memoryExtraction.enabled, { enabled ->
                             vm.updateSettings { current -> current.copy(memoryExtraction = current.memoryExtraction.copy(enabled = enabled)) }
@@ -255,18 +255,18 @@ private fun ModelSettingsPage(
                 if (settings.memoryExtraction.enabled) {
                     item {
                         ModelSettingItem(
-                            title = "归纳模型",
-                            description = "未指定时跟随最后一轮回复的实际模型",
+                            title = stringResource(R.string.setting_model_memory_extraction_model_title),
+                            description = stringResource(R.string.setting_model_memory_extraction_model_desc),
                             modelId = settings.memoryExtraction.modelId,
                             providers = settings.providers,
-                            emptyText = "跟随最后一轮模型",
+                            emptyText = stringResource(R.string.setting_model_memory_extraction_model_empty),
                             onSelect = { model -> vm.updateSettings { current -> current.copy(memoryExtraction = current.memoryExtraction.copy(modelId = model.id)) } },
                             onClear = { vm.updateSettings { current -> current.copy(memoryExtraction = current.memoryExtraction.copy(modelId = null)) } },
                         )
                     }
                     item(
-                        headlineContent = { Text("尝试复用 Prompt Cache") },
-                        supportingContent = { Text("实验功能，跟随模型时可复用 OpenAI 兼容请求的前缀。缓存不可用时使用增量归纳，实际命中量见用量统计。") },
+                        headlineContent = { Text(stringResource(R.string.setting_model_memory_extraction_cache_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_model_memory_extraction_cache_desc)) },
                         trailingContent = {
                             Switch(settings.memoryExtraction.reusePromptCache, { enabled ->
                                 vm.updateSettings { current -> current.copy(memoryExtraction = current.memoryExtraction.copy(reusePromptCache = enabled)) }
@@ -422,14 +422,14 @@ private fun ModelCardScaleSetting(
     settings: Settings,
     vm: SettingVM,
 ) {
-    CardGroup(title = { Text("模型卡片大小") }) {
+    CardGroup(title = { Text(stringResource(R.string.setting_model_card_scale_title)) }) {
         item {
             Column(
                 modifier = Modifier.padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SliderSettingField(
-                    label = "模型选择弹窗卡片",
+                    label = stringResource(R.string.setting_model_card_scale_picker),
                     value = (settings.displaySetting.modelPickerCardScale * 100).roundToInt(),
                     range = MODEL_CARD_SCALE_PERCENT_RANGE,
                     resetKey = settings.init,
@@ -444,7 +444,7 @@ private fun ModelCardScaleSetting(
                     },
                 )
                 SliderSettingField(
-                    label = "模型管理页卡片",
+                    label = stringResource(R.string.setting_model_card_scale_manage),
                     value = (settings.displaySetting.modelManageCardScale * 100).roundToInt(),
                     range = MODEL_CARD_SCALE_PERCENT_RANGE,
                     resetKey = settings.init,
@@ -459,7 +459,7 @@ private fun ModelCardScaleSetting(
                     },
                 )
                 SliderSettingField(
-                    label = "添加模型弹窗卡片",
+                    label = stringResource(R.string.setting_model_card_scale_add),
                     value = (settings.displaySetting.modelAddCardScale * 100).roundToInt(),
                     range = MODEL_CARD_SCALE_PERCENT_RANGE,
                     resetKey = settings.init,
@@ -474,7 +474,7 @@ private fun ModelCardScaleSetting(
                     },
                 )
                 SliderSettingField(
-                    label = "提供商列表卡片",
+                    label = stringResource(R.string.setting_model_card_scale_provider),
                     value = (settings.displaySetting.providerCardScale * 100).roundToInt(),
                     range = MODEL_CARD_SCALE_PERCENT_RANGE,
                     resetKey = settings.init,
@@ -503,14 +503,14 @@ private fun ContextImageLimitSetting(
     settings: Settings,
     vm: SettingVM,
 ) {
-    CardGroup(title = { Text("上下文图片") }) {
+    CardGroup(title = { Text(stringResource(R.string.setting_model_context_images_title)) }) {
         item {
             Column(
                 modifier = Modifier.padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 NumericSettingField(
-                    label = "图片保留张数（0 = 不淘汰）",
+                    label = stringResource(R.string.setting_model_context_images_limit_label),
                     value = settings.contextImageLimit,
                     range = CONTEXT_IMAGE_LIMIT_RANGE,
                     resetKey = settings.init,
@@ -519,8 +519,7 @@ private fun ContextImageLimitSetting(
                     },
                 )
                 Text(
-                    text = "长会话里更早的图片会在发送时移出上下文，替换为带路径的占位文本；" +
-                        "模型需要时可通过 view_image 工具把图片取回。不影响聊天记录里的原图。",
+                    text = stringResource(R.string.setting_model_context_images_limit_desc),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -825,11 +824,15 @@ private fun ContextLengthOverrideSetting(
     val typedText = inputState.text.toString()
     val isInvalid = typedText.isNotBlank() && parseContextLengthInput(typedText) == null
     val overrideTitle = stringResource(R.string.setting_model_page_context_length_override)
+    val overrideHint = stringResource(
+        if (settings.contextLengthOverride == null) R.string.setting_model_context_override_hint_default
+        else R.string.setting_model_context_override_hint_overridden
+    )
     CardGroup {
         // 低频项收「高级」折叠段（默认收起；CardGroup 是 Column 实现，无 Lazy IME 坑）
         advancedGroup(
             title = overrideTitle,
-            hint = if (settings.contextLengthOverride == null) "跟随模型默认" else "已覆盖",
+            hint = overrideHint,
             expanded = expanded,
             onToggle = onExpandedChange,
             highlighted = highlighted,

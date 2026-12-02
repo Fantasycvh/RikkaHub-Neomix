@@ -128,9 +128,10 @@ internal fun ReasoningOverrideSettings(
         OutlinedButton(onClick = {
             draft = override ?: ReasoningOverride()
             editing = true
-        }) { Text("配置思考档位（${override?.presets?.size ?: 0} 个自定义）") }
+        }) { Text(stringResource(R.string.setting_reasoning_presets_button, override?.presets?.size ?: 0)) }
     }
     if (editing) {
+        val nextPresetDefaultName = stringResource(R.string.setting_reasoning_preset_default_name, draft.presets.size + 1)
         ModalBottomSheet(onDismissRequest = { editing = false }) {
             Column(
                 modifier = Modifier.fillMaxWidth().imePadding()
@@ -139,13 +140,13 @@ internal fun ReasoningOverrideSettings(
             ) {
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 LegacyReasoningOverrideFields(
-                    title = "通用覆盖",
-                    description = "保留原有配置；选择自定义档位时使用该档位自己的参数。",
+                    title = stringResource(R.string.setting_reasoning_general_override_title),
+                    description = stringResource(R.string.setting_reasoning_general_override_desc),
                     override = draft,
                     onUpdate = { draft = it ?: ReasoningOverride() },
                 )
-                Text("自定义档位", style = MaterialTheme.typography.titleMedium)
-                Text("每个档位独立保存名称、effort 和 token 预算。基础强度决定 API 的思考模式；参数留空则使用该基础强度的内置映射。模型与提供商的自定义档位均可在聊天中选择。")
+                Text(stringResource(R.string.setting_reasoning_custom_presets_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.setting_reasoning_custom_presets_desc))
                 draft.presets.forEach { preset ->
                     key(preset.id) {
                         ReasoningPresetFields(
@@ -162,17 +163,17 @@ internal fun ReasoningOverrideSettings(
                     }
                 }
                 OutlinedButton(onClick = {
-                    draft = draft.copy(presets = draft.presets + ReasoningPreset(name = "自定义 ${draft.presets.size + 1}"))
-                }) { Text("+ 添加档位") }
+                    draft = draft.copy(presets = draft.presets + ReasoningPreset(name = nextPresetDefaultName))
+                }) { Text(stringResource(R.string.setting_reasoning_preset_add)) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = { editing = false }) { Text("取消") }
+                    TextButton(onClick = { editing = false }) { Text(stringResource(R.string.common_cancel)) }
                     TextButton(onClick = {
                         val saved = draft.copy(presets = draft.presets.map {
                             it.copy(name = it.name.trim(), effort = it.effort?.trim()?.ifBlank { null })
                         })
                         onUpdate(saved.takeUnless { it == ReasoningOverride() })
                         editing = false
-                    }, enabled = draft.presets.all { it.name.isNotBlank() }) { Text("保存") }
+                    }, enabled = draft.presets.all { it.name.isNotBlank() }) { Text(stringResource(R.string.common_save)) }
                 }
             }
         }
@@ -190,12 +191,12 @@ private fun ReasoningPresetFields(
             OutlinedTextField(
                 value = preset.name,
                 onValueChange = { onUpdate(preset.copy(name = it)) },
-                label = { Text("档位名称") },
+                label = { Text(stringResource(R.string.setting_reasoning_preset_name_label)) },
                 isError = preset.name.isBlank(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text("基础强度", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.setting_reasoning_preset_base_level), style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReasoningLevel.entries.filter { it != ReasoningLevel.OFF && it != ReasoningLevel.AUTO }.forEach { level ->
                     FilterChip(selected = preset.level == level,
@@ -206,7 +207,7 @@ private fun ReasoningPresetFields(
             OutlinedTextField(
                 value = preset.effort.orEmpty(),
                 onValueChange = { onUpdate(preset.copy(effort = it.takeIf { value -> value.isNotBlank() })) },
-                label = { Text("effort（如 low、high、max）") },
+                label = { Text(stringResource(R.string.setting_reasoning_preset_effort_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -228,13 +229,13 @@ private fun ReasoningPresetFields(
                         }
                     }
                 },
-                label = { Text("Token 预算（留空使用内置映射）") },
+                label = { Text(stringResource(R.string.setting_reasoning_preset_budget_label)) },
                 isError = presetBudgetInvalid,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            TextButton(onClick = onDelete) { Text("删除档位") }
+            TextButton(onClick = onDelete) { Text(stringResource(R.string.setting_reasoning_preset_delete)) }
         }
     }
 }

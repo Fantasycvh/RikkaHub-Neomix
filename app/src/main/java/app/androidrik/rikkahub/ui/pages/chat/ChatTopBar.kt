@@ -191,9 +191,9 @@ internal fun TopBar(
                         Icon(if (previewMode) HugeIcons.Cancel01 else HugeIcons.LeftToRightListBullet, null)
                     }
                 )
-                DropdownMenuItem(text = { Text("群聊列表") }, onClick = { showMoreMenu = false; onOpenGroups() })
-                if (conversation.groupChat != null) DropdownMenuItem(text = { Text("群聊详情") }, onClick = { showMoreMenu = false; onGroupDetails() })
-                DropdownMenuItem(text = { Text("新建多助手群聊") }, onClick = {
+                DropdownMenuItem(text = { Text(stringResource(R.string.chat_topbar_group_list)) }, onClick = { showMoreMenu = false; onOpenGroups() })
+                if (conversation.groupChat != null) DropdownMenuItem(text = { Text(stringResource(R.string.chat_topbar_group_details)) }, onClick = { showMoreMenu = false; onGroupDetails() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.chat_topbar_new_group)) }, onClick = {
                     showMoreMenu = false
                     onCreateGroup()
                 })

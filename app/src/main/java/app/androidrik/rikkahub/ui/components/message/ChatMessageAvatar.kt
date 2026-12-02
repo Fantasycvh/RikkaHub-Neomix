@@ -70,7 +70,7 @@ fun ChatMessageAssistantAvatar(
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             UIAvatar(name = message.groupSpeakerName.orEmpty(), value = assistant?.avatar ?: Avatar.Dummy,
                 loading = loading, modifier = Modifier.size(28.dp))
-            Text(message.groupSpeakerName ?: assistant?.name ?: "群成员", style = MaterialTheme.typography.labelLarge,
+            Text(message.groupSpeakerName ?: assistant?.name ?: stringResource(R.string.chat_message_group_member_fallback), style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         return

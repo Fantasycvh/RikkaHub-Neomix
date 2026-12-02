@@ -129,7 +129,7 @@ fun SettingKnowledgeBaseDetailPage(
                         OutlinedButton(onClick = { showIndexingSettings = true }, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.setting_kb_indexing_title))
                         }
-                        Text("块长 ${current.chunkSize} · 重叠 ${current.chunkOverlap} · 每批 ${current.embeddingBatchSize} 块")
+                        Text(stringResource(R.string.setting_kb_indexing_summary, current.chunkSize, current.chunkOverlap, current.embeddingBatchSize))
                     }
                 }
             }

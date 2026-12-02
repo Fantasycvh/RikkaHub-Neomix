@@ -166,9 +166,9 @@ fun ChatMessage(
         Surface(modifier = modifier.fillMaxWidth(), shape = appSkinRoundedShape(12f),
             color = MaterialTheme.colorScheme.tertiaryContainer) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("主动跟进", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.chat_message_proactive_followup), style = MaterialTheme.typography.labelLarge)
                 Text(followUp.followUpTitle.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                Text("来源：你安排的待跟进记忆", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.chat_message_proactive_source), style = MaterialTheme.typography.labelSmall)
             }
         }
         return
@@ -183,7 +183,10 @@ fun ChatMessage(
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (externalNotice != null) {
-                    if (externalNotice.source == "subagent") "子代理结果" else "后台命令结果"
+                    stringResource(
+                        if (externalNotice.source == "subagent") R.string.chat_message_external_subagent_result
+                        else R.string.chat_message_external_command_result
+                    )
                 } else stringResource(R.string.subagent_notice_title, notice!!.runIds.size), style = MaterialTheme.typography.titleSmall)
                 SelectionContainer {
                     Text(message.parts.mapNotNull { when(it) { is UIMessagePart.Text -> it.text; is UIMessagePart.Notice -> it.text; else -> null } }.joinToString("\n"),
@@ -321,7 +324,7 @@ fun ChatMessage(
         },
         body = {
             ProvideTextStyle(textStyle) {
-                if (slice == ChatMessageSlice.Preparing) Text("正在加载正文…", style = MaterialTheme.typography.bodySmall)
+                if (slice == ChatMessageSlice.Preparing) Text(stringResource(R.string.chat_message_loading_body), style = MaterialTheme.typography.bodySmall)
                 else if (slice != ChatMessageSlice.Translation) {
                     if (message.role == MessageRole.ASSISTANT && message.parts.isEmptyUIMessage()) {
                         // #2317 体验层：空候选不再渲染成「整条消失」——给一行占位说明。
@@ -545,15 +548,15 @@ private fun MessageTextContent(
                 }
                 if (markdownSlice?.preview != null && !expanded) {
                     Column {
-                        Text("超长内容已折叠", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.chat_message_long_collapsed_title), style = MaterialTheme.typography.labelLarge)
                         Row {
-                            TextButton(onClick = { onReadFullText?.invoke() }) { Text("查看完整原文") }
-                            TextButton(onClick = { expanded = true }) { Text("展开完整排版") }
+                            TextButton(onClick = { onReadFullText?.invoke() }) { Text(stringResource(R.string.chat_message_long_view_raw)) }
+                            TextButton(onClick = { expanded = true }) { Text(stringResource(R.string.chat_message_long_expand_formatted)) }
                         }
                         me.rerere.bettertext.text.BetterText(markdownSlice.preview, style = LocalTextStyle.current, maxLines = 64)
                     }
                 } else {
-                    if (markdownSlice?.preview != null) TextButton(onClick = { expanded = false }) { Text("折叠超长内容") }
+                    if (markdownSlice?.preview != null) TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.chat_message_long_collapse)) }
                     MarkdownBlock(documentKey = documentKey, content = content, renderUnit = markdownSlice?.unit,
                         renderDocument = prepared, onClickCitation = onClickCitation, streaming = loading,
                         blockFadeIn = loading && settings.enableGenerationSizeAnimation,

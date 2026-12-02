@@ -50,9 +50,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.util.fastForEach
 import com.composables.icons.lucide.ChevronDown
@@ -384,7 +386,7 @@ private fun CardGroupListItem(
             ),
         overlineContent = item.overlineContent,
         supportingContent = if (head != null) {
-            { Text(head.hint ?: "${head.memberCount} 项") }
+            { Text(head.hint ?: stringResource(R.string.card_group_advanced_item_count, head.memberCount)) }
         } else item.supportingContent,
         leadingContent = item.leadingContent,
         trailingContent = trailing,

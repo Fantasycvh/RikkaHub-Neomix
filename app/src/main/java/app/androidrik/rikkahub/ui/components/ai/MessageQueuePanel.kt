@@ -111,10 +111,19 @@ internal fun MessageQueuePanel(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 message.groupParameters.forEach { parameters ->
-                                    val name = settings.getAssistantById(parameters.assistantId)?.name ?: "已删除成员"
-                                    val model = settings.findModelById(parameters.modelId)?.displayName ?: "模型已删除"
-                                    Text("本轮：$name · $model · ${parameters.reasoningPreset?.name ?: parameters.reasoningLevel.label()}",
-                                        style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    val name = settings.getAssistantById(parameters.assistantId)?.name ?: stringResource(R.string.chat_queue_deleted_member)
+                                    val model = settings.findModelById(parameters.modelId)?.displayName ?: stringResource(R.string.chat_queue_deleted_model)
+                                    Text(
+                                        stringResource(
+                                            R.string.chat_queue_turn_summary,
+                                            name,
+                                            model,
+                                            parameters.reasoningPreset?.name ?: parameters.reasoningLevel.label(),
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                             // 置顶 = 下一条就发它。已在队首（index == 0）时置灰并改文案，

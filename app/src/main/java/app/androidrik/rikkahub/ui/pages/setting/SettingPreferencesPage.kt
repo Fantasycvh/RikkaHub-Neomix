@@ -43,7 +43,8 @@ fun SettingPreferencesPage() {
     val navController = LocalNavController.current
     val settings = LocalSettings.current
     val skins by AppSkinRegistry.shared.skins.collectAsState()
-    val skinName = skins.firstOrNull { it.id == settings.displaySetting.appSkinId }?.name ?: "默认"
+    val skinName = skins.firstOrNull { it.id == settings.displaySetting.appSkinId }?.localizedName()
+        ?: stringResource(R.string.app_skin_builtin_default)
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
         topBar = {
@@ -82,7 +83,14 @@ fun SettingPreferencesPage() {
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Sun01, null) },
                         headlineContent = { Text(stringResource(R.string.setting_page_preferences_theme)) },
                         supportingContent = { Text(stringResource(R.string.setting_page_preferences_theme_desc)) },
-                        trailingValue = { CardGroupValueChip(if (settings.dynamicColor) "动态色" else "固定主题") },
+                        trailingValue = {
+                            CardGroupValueChip(
+                                stringResource(
+                                    if (settings.dynamicColor) R.string.setting_preferences_chip_dynamic_color
+                                    else R.string.setting_preferences_chip_fixed_theme
+                                )
+                            )
+                        },
                     )
                     item(
                         onClick = { navController.navigate(Screen.SettingPreferencesNotification) },
@@ -91,7 +99,13 @@ fun SettingPreferencesPage() {
                         supportingContent = { Text(stringResource(R.string.setting_page_preferences_notification_desc)) },
                         trailingValue = {
                             CardGroupValueChip(
-                                if (settings.displaySetting.enableNotificationOnMessageGeneration) "已开启" else "已关闭",
+                                stringResource(
+                                    if (settings.displaySetting.enableNotificationOnMessageGeneration) {
+                                        R.string.setting_preferences_chip_enabled
+                                    } else {
+                                        R.string.setting_preferences_chip_disabled
+                                    }
+                                ),
                                 emphasized = settings.displaySetting.enableNotificationOnMessageGeneration,
                             )
                         },
@@ -102,7 +116,15 @@ fun SettingPreferencesPage() {
                         headlineContent = { Text(stringResource(R.string.setting_page_preferences_general)) },
                         supportingContent = { Text(stringResource(R.string.setting_page_preferences_general_desc)) },
                         trailingValue = {
-                            CardGroupValueChip(if (settings.displaySetting.sendOnEnter) "回车发送" else "回车换行")
+                            CardGroupValueChip(
+                                stringResource(
+                                    if (settings.displaySetting.sendOnEnter) {
+                                        R.string.setting_preferences_chip_enter_to_send
+                                    } else {
+                                        R.string.setting_preferences_chip_enter_newline
+                                    }
+                                )
+                            )
                         },
                     )
                     item(
@@ -125,7 +147,13 @@ fun SettingPreferencesPage() {
                         supportingContent = { Text(stringResource(R.string.setting_page_preferences_network_desc)) },
                         trailingValue = {
                             CardGroupValueChip(
-                                if (settings.globalProxy.isConfigured) "已配置" else "直连",
+                                stringResource(
+                                    if (settings.globalProxy.isConfigured) {
+                                        R.string.setting_preferences_chip_configured
+                                    } else {
+                                        R.string.setting_preferences_chip_direct
+                                    }
+                                ),
                                 emphasized = settings.globalProxy.isConfigured,
                             )
                         },

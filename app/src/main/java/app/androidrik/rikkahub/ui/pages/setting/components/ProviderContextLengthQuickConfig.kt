@@ -46,23 +46,26 @@ internal fun ProviderContextLengthQuickConfig(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FormItem(
-                label = { Text("快捷配置 · 上下文窗口") },
+                label = { Text(stringResource(R.string.setting_context_quick_title)) },
                 description = {
-                    Text("统一设置该提供商下模型的默认窗口，模型单独设置优先。点击页面的保存按钮生效。")
+                    Text(stringResource(R.string.setting_context_quick_provider_desc))
                 },
             )
             Text(
                 text = when {
-                    provider.contextLengthOverride != null -> "当前统一覆盖：${formatContextLength(provider.contextLengthOverride)}"
-                    else -> "当前：跟随各模型内置或全局默认"
+                    provider.contextLengthOverride != null -> stringResource(
+                        R.string.setting_context_quick_provider_current_override,
+                        formatContextLength(provider.contextLengthOverride),
+                    )
+                    else -> stringResource(R.string.setting_context_quick_provider_current_default)
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
             key(provider.id) {
                 ContextLengthQuickConfigEditor(
                     value = provider.contextLengthOverride,
-                    applyLabel = "应用到提供商",
-                    resetLabel = "跟随模型内置值",
+                    applyLabel = stringResource(R.string.setting_context_quick_apply_provider),
+                    resetLabel = stringResource(R.string.setting_context_quick_reset_model_builtin),
                     applyOnEdit = true,
                     onApply = { tokens ->
                         onEdit(provider.copyProvider(contextLengthOverride = tokens))
@@ -97,17 +100,20 @@ internal fun ModelContextLengthQuickConfigSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FormItem(
-                label = { Text("快捷配置 · 上下文窗口") },
+                label = { Text(stringResource(R.string.setting_context_quick_title)) },
                 description = { Text(model.displayName) },
             )
             Text(
-                "默认窗口：${formatContextLength(model.copy(customContextLength = null).effectiveContextLength(globalDefault, providerDefault))}",
+                stringResource(
+                    R.string.setting_context_quick_default_window,
+                    formatContextLength(model.copy(customContextLength = null).effectiveContextLength(globalDefault, providerDefault)),
+                ),
                 style = MaterialTheme.typography.bodySmall,
             )
             ContextLengthQuickConfigEditor(
                 value = model.customContextLength,
                 applyLabel = stringResource(R.string.confirm),
-                resetLabel = "跟随提供商 / 模型默认",
+                resetLabel = stringResource(R.string.setting_context_quick_reset_provider_or_model),
                 onApply = {
                     onApply(it)
                     onDismiss()
@@ -155,14 +161,16 @@ private fun ContextLengthQuickConfigEditor(
             }
         },
         label = { Text(stringResource(R.string.setting_provider_page_context_length)) },
-        placeholder = { Text("例如 256k / 1M / 262144") },
+        placeholder = { Text(stringResource(R.string.setting_context_quick_placeholder)) },
         supportingText = {
             Text(
-                when {
-                    invalid -> "请输入 1 至 100000000 之间的 Token 数，支持 k / M"
-                    applyOnEdit -> "留空可恢复默认值，点击页面保存后生效"
-                    else -> "留空并确认可恢复默认值"
-                },
+                stringResource(
+                    when {
+                        invalid -> R.string.setting_context_quick_invalid
+                        applyOnEdit -> R.string.setting_context_quick_clear_save_hint
+                        else -> R.string.setting_context_quick_clear_confirm_hint
+                    }
+                ),
             )
         },
         isError = invalid,

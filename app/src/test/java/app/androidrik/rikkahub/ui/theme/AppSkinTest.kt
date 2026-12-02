@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.theme
 
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.ChatFontFamily
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.builtinSkinChatLink
@@ -148,7 +149,8 @@ class AppSkinTest {
 
     @Test fun `light blue registers palette tiles hero and a detachable chat preset`() {
         val preset = builtInAppSkins.first { it.id == "builtin.premium-dark" }
-        assertEquals("浅蓝", preset.name)
+        assertEquals("Sky Blue", preset.name)
+        assertEquals(R.string.app_skin_builtin_premium_dark, preset.nameRes)
         assertEquals(8, builtInAppSkins.size)
         assertEquals(AppSkinIconTile(), preset.skin.shapes.iconTile)
         assertTrue(preset.skin.shapes.continuous)

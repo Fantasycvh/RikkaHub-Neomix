@@ -9,7 +9,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.*
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
@@ -29,22 +31,35 @@ internal fun GroupChatControls(
                     FilterChip(selected = group.selectedSpeakerId == member.assistantId,
                         enabled = !busy && actual != null,
                         onClick = { onChange(group.copy(selectedSpeakerId = member.assistantId)) },
-                        label = { Text(actual?.name?.ifBlank { member.name } ?: "${member.name}（已删除）") })
+                        label = { Text(actual?.name?.ifBlank { member.name } ?: stringResource(R.string.group_chats_member_deleted, member.name)) })
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = group.replyMode == GroupReplyMode.SELECTED, enabled = !busy,
-                    onClick = { onChange(group.copy(replyMode = GroupReplyMode.SELECTED)) }, label = { Text("点名回复") })
+                    onClick = { onChange(group.copy(replyMode = GroupReplyMode.SELECTED)) }, label = { Text(stringResource(R.string.group_controls_reply_selected)) })
                 FilterChip(selected = group.replyMode == GroupReplyMode.IN_ORDER, enabled = !busy,
-                    onClick = { onChange(group.copy(replyMode = GroupReplyMode.IN_ORDER)) }, label = { Text("依次回复") })
-                TextButton(enabled = !busy, onClick = { onReply(group.selectedSpeakerId) }) { Text("让 TA 发言") }
-                TextButton(enabled = !busy, onClick = onManage) { Text("成员") }
-                TextButton(onClick = onParameters) { Text("本群参数") }
-                TextButton(enabled = !busy, onClick = onCompress, modifier = Modifier.testTag("group_compress_open")) { Text("压缩历史") }
+                    onClick = { onChange(group.copy(replyMode = GroupReplyMode.IN_ORDER)) }, label = { Text(stringResource(R.string.group_controls_reply_in_order)) })
+                TextButton(enabled = !busy, onClick = { onReply(group.selectedSpeakerId) }) { Text(stringResource(R.string.group_controls_prompt_speak)) }
+                TextButton(enabled = !busy, onClick = onManage) { Text(stringResource(R.string.group_controls_members)) }
+                TextButton(onClick = onParameters) { Text(stringResource(R.string.group_controls_parameters)) }
+                TextButton(enabled = !busy, onClick = onCompress, modifier = Modifier.testTag("group_compress_open")) { Text(stringResource(R.string.group_controls_compress)) }
             }
             val overrides = group.members.first { it.assistantId == group.selectedSpeakerId }.overrides
-            Text("模型：${when { overrides.model == null -> "沿用助手"; overrides.model.modelId == null -> "全局默认"; else -> "仅本群" }} · 思考：${if (overrides.reasoning == null) "沿用助手" else "仅本群"}",
-                style = MaterialTheme.typography.labelSmall)
+            val modelScopeLabel = stringResource(
+                when {
+                    overrides.model == null -> R.string.group_controls_scope_inherit
+                    overrides.model.modelId == null -> R.string.group_controls_scope_global_default
+                    else -> R.string.group_controls_scope_group_only
+                }
+            )
+            val reasoningScopeLabel = stringResource(
+                if (overrides.reasoning == null) R.string.group_controls_scope_inherit
+                else R.string.group_controls_scope_group_only
+            )
+            Text(
+                stringResource(R.string.group_controls_summary_line, modelScopeLabel, reasoningScopeLabel),
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
     }
 }
@@ -61,47 +76,60 @@ internal fun GroupChatSheet(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val unnamedAssistant = stringResource(R.string.group_sheet_unnamed_assistant)
+    val deletedAssistant = stringResource(R.string.group_sheet_deleted_assistant)
+    val saveFailedMsg = stringResource(R.string.group_sheet_save_failed)
     ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (initial == null) "新建多助手群聊" else "群聊成员与顺序", style = MaterialTheme.typography.titleLarge)
-            Text("选择 2–8 位助手，共享新的群聊记录。各自沿用模型与设定；首版关闭私聊记忆、工具和自动压缩。", style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(state = title, label = { Text(if (initial == null) "群聊名称（可选）" else "群聊名称") }, modifier = Modifier.fillMaxWidth().testTag("group_title"))
+            Text(stringResource(if (initial == null) R.string.chat_topbar_new_group else R.string.group_sheet_edit_title), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.group_sheet_desc), style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(state = title, label = { Text(stringResource(if (initial == null) R.string.group_sheet_name_optional else R.string.group_sheet_name_label)) }, modifier = Modifier.fillMaxWidth().testTag("group_title"))
             selected.forEachIndexed { index, id ->
                 val member = assistants.find { it.id == id }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${index + 1}. ${member?.name?.ifBlank { "未命名助手" } ?: "已删除的助手"}", Modifier.weight(1f).padding(vertical = 12.dp))
+                    Text("${index + 1}. ${member?.name?.ifBlank { unnamedAssistant } ?: deletedAssistant}", Modifier.weight(1f).padding(vertical = 12.dp))
                     TextButton(enabled = !saving && index > 0, onClick = {
                         selected = selected.toMutableList().apply { add(index - 1, removeAt(index)) }
-                    }) { Text("上移") }
-                    TextButton(enabled = !saving, onClick = { selected = selected - id }) { Text("移除") }
+                    }) { Text(stringResource(R.string.group_sheet_move_up)) }
+                    TextButton(enabled = !saving, onClick = { selected = selected - id }) { Text(stringResource(R.string.group_sheet_remove)) }
                 }
             }
             assistants.filter { it.id !in selected }.forEach { assistant ->
                 TextButton(enabled = !saving && selected.size < 8, onClick = { selected = selected + assistant.id }) {
-                    Text("＋ ${assistant.name.ifBlank { "未命名助手" }}")
+                    Text("＋ ${assistant.name.ifBlank { unnamedAssistant }}")
                 }
             }
-            if (assistants.size < 2) Text("请先在助手列表中创建至少两位助手。", color = MaterialTheme.colorScheme.tertiary)
+            if (assistants.size < 2) Text(stringResource(R.string.group_sheet_need_two_assistants), color = MaterialTheme.colorScheme.tertiary)
             if (initial?.members?.any { member -> assistants.none { it.id == member.assistantId } } == true)
-                Text("已删除的助手将从成员列表移除，历史发言仍会保留。", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.group_sheet_deleted_member_hint), style = MaterialTheme.typography.bodySmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(enabled = !saving && selected.size in 2..8, onClick = {
                 saving = true
                 scope.launch {
                     try {
                         val members = selected.map { id ->
-                            val name = assistants.first { it.id == id }.name.ifBlank { "未命名助手" }
+                            val name = assistants.first { it.id == id }.name.ifBlank { unnamedAssistant }
                             initial?.members?.find { it.assistantId == id }?.copy(name = name) ?: GroupChatMember(id, name)
                         }
                         onSave(title.text.toString(), GroupChatConfig(members,
                             initial?.selectedSpeakerId?.takeIf { it in selected } ?: selected.first(), initial?.replyMode ?: GroupReplyMode.SELECTED))
                         onDismiss()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (failure: Exception) { error = failure.message ?: "保存失败" }
+                    catch (failure: Exception) { error = failure.message ?: saveFailedMsg }
                     finally { saving = false }
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "保存中…" else if (initial == null) "创建群聊" else "保存") }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    stringResource(
+                        when {
+                            saving -> R.string.group_sheet_saving
+                            initial == null -> R.string.group_sheet_create_button
+                            else -> R.string.common_save
+                        }
+                    )
+                )
+            }
         }
     }
 }

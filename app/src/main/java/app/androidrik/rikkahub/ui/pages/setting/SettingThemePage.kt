@@ -155,7 +155,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                 withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("无法保存主题包") }
                 toaster.show(exportSuccessMsg, type = ToastType.Success)
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { toaster.show("主题包保存失败：${failure.message.orEmpty()}") }
+            catch (failure: Exception) { toaster.show(context.getString(R.string.setting_theme_archive_save_failed, failure.message.orEmpty())) }
         }
     }
     val openThemeArchive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -170,7 +170,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                 importedThemeJson = themeJson.encodeToString(ThemeSnapshot.serializer(), snapshot)
                 showImportDialog = true
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { toaster.show("主题包读取失败：${failure.message.orEmpty()}") }
+            catch (failure: Exception) { toaster.show(context.getString(R.string.setting_theme_archive_read_failed, failure.message.orEmpty())) }
             finally { archiveBusy = false }
         }
     }
@@ -198,7 +198,12 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
         ) {
             item(key = "theme_texture_archive") {
                 TextButton(enabled = !archiveBusy, onClick = { openThemeArchive.launch(arrayOf("application/zip", "application/octet-stream")) }) {
-                    Text(if (archiveBusy) "正在读取主题包…" else "导入主题包（含图片纹理）")
+                    Text(
+                        stringResource(
+                            if (archiveBusy) R.string.setting_theme_archive_importing
+                            else R.string.setting_theme_archive_import_button
+                        )
+                    )
                 }
             }
             if (settings.dynamicColor) {
@@ -320,7 +325,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                                         toaster.show(exportSuccessMsg, type = ToastType.Success)
                                     }
                                 } catch (cancelled: CancellationException) { throw cancelled }
-                                catch (failure: Exception) { pendingThemeArchive = null; toaster.show("主题导出失败：${failure.message.orEmpty()}") }
+                                catch (failure: Exception) { pendingThemeArchive = null; toaster.show(context.getString(R.string.setting_theme_archive_export_failed, failure.message.orEmpty())) }
                                 finally { archiveBusy = false }
                             }
                         },

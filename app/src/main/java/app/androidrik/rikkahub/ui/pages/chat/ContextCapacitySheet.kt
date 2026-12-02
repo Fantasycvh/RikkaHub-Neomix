@@ -103,7 +103,10 @@ fun ContextCapacitySheet(
 
         if (!capacity?.omittedTransformers.isNullOrEmpty()) {
             Text(
-                text = "本地估算未执行：${capacity!!.omittedTransformers.joinToString("、")}。实际请求与 token 数可能不同。",
+                text = stringResource(
+                    R.string.context_capacity_omitted_transformers,
+                    capacity!!.omittedTransformers.joinToString(", "),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

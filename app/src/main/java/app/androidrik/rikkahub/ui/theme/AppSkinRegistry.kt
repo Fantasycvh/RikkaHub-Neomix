@@ -1,10 +1,13 @@
 package app.androidrik.rikkahub.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.stringResource
 import app.androidrik.plugin.api.RikkaPlugin
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.ChatFontFamily
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.TopBarChromeStyle
@@ -13,7 +16,15 @@ import app.androidrik.rikkahub.data.model.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class AppSkinPreset(val id: String, val name: String, val skin: AppSkin)
+data class AppSkinPreset(
+    val id: String,
+    val name: String,
+    val skin: AppSkin,
+    @StringRes val nameRes: Int? = null,
+) {
+    @Composable
+    fun localizedName(): String = nameRes?.let { stringResource(it) } ?: name
+}
 
 interface PluginAppSkinProvider : RikkaPlugin {
     val appSkins: List<AppSkinPreset> get() = emptyList()
@@ -79,32 +90,32 @@ fun rememberAppSkin(display: DisplaySetting): ResolvedAppSkin {
 }
 
 val builtInAppSkins = listOf(
-    AppSkinPreset("builtin.default", "默认", AppSkin()),
-    AppSkinPreset("builtin.compact", "紧凑", AppSkin(
+    AppSkinPreset("builtin.default", "Default", AppSkin(), R.string.app_skin_builtin_default),
+    AppSkinPreset("builtin.compact", "Compact", AppSkin(
         shapes = AppSkinShapes(cardGroupOuterDp = 12f, cardGroupInnerDp = 2f, buttonDp = 12f, inputDp = 8f),
         spacing = AppSkinSpacing(sectionDp = 10f, formHorizontalDp = 12f, formVerticalDp = 8f, formGapDp = 8f),
-        motion = AppSkinMotion.STANDARD)),
-    AppSkinPreset("builtin.reading", "舒展阅读", AppSkin(
+        motion = AppSkinMotion.STANDARD), R.string.app_skin_builtin_compact),
+    AppSkinPreset("builtin.reading", "Spacious Reading", AppSkin(
         typography = AppSkinTypography(sizeRatio = 1.1f),
         shapes = AppSkinShapes(cardGroupOuterDp = 28f, cardGroupInnerDp = 8f, buttonDp = 24f, inputDp = 16f),
-        spacing = AppSkinSpacing(pageDp = 12f, sectionDp = 20f, groupItemDp = 4f, formVerticalDp = 16f, formGapDp = 16f))),
+        spacing = AppSkinSpacing(pageDp = 12f, sectionDp = 20f, groupItemDp = 4f, formVerticalDp = 16f, formGapDp = 16f)), R.string.app_skin_builtin_reading),
     // 第三轮档位：气质档 = 完整 token 组合（palette + typography + shapes + spacing + motion）
-    AppSkinPreset("builtin.squircle", "现代旗舰", AppSkin(
+    AppSkinPreset("builtin.squircle", "Modern Flagship", AppSkin(
         typography = AppSkinTypography(expressive = true),
         shapes = AppSkinShapes(extraSmallDp = 8f, smallDp = 12f, mediumDp = 18f, largeDp = 24f, extraLargeDp = 32f,
             cardGroupOuterDp = 28f, cardGroupInnerDp = 6f, buttonDp = 28f, inputDp = 18f, continuous = true),
         spacing = AppSkinSpacing(pageDp = 12f, sectionDp = 18f),
-        motion = AppSkinMotion.EXPRESSIVE)),
-    AppSkinPreset("builtin.paper", "纸质感", AppSkin(
+        motion = AppSkinMotion.EXPRESSIVE), R.string.app_skin_builtin_squircle),
+    AppSkinPreset("builtin.paper", "Paper", AppSkin(
         typography = AppSkinTypography(family = ChatFontFamily.SERIF, sizeRatio = 1.05f),
         shapes = AppSkinShapes(extraSmallDp = 4f, smallDp = 6f, mediumDp = 10f, largeDp = 14f, extraLargeDp = 20f,
             cardGroupOuterDp = 18f, cardGroupInnerDp = 4f, buttonDp = 12f, inputDp = 10f),
         spacing = AppSkinSpacing(pageDp = 12f, sectionDp = 20f, groupItemDp = 4f, formVerticalDp = 14f, formGapDp = 16f),
         motion = AppSkinMotion.STANDARD,
-        palette = CustomTheme(id = "builtin.paper.palette", name = "纸质感",
-            primaryColorArgb = 0xFFA0522D, paletteStyle = ThemePaletteStyle.NEUTRAL))),
+        palette = CustomTheme(id = "builtin.paper.palette", name = "Paper",
+            primaryColorArgb = 0xFFA0522D, paletteStyle = ThemePaletteStyle.NEUTRAL)), R.string.app_skin_builtin_paper),
     // 第二批档位：分组容器形态 + 排版细项（工程感 = 冷灰线框；iOS 风 = inset 分组底卡）
-    AppSkinPreset("builtin.engineering", "工程感", AppSkin(
+    AppSkinPreset("builtin.engineering", "Engineering", AppSkin(
         typography = AppSkinTypography(sizeRatio = 0.98f, letterSpacingSp = 0.05f, tabularNumerals = true, monoLabels = true),
         shapes = AppSkinShapes(extraSmallDp = 2f, smallDp = 4f, mediumDp = 6f, largeDp = 8f, extraLargeDp = 12f,
             cardGroupOuterDp = 10f, cardGroupInnerDp = 0f, buttonDp = 6f, inputDp = 6f),
@@ -115,9 +126,9 @@ val builtInAppSkins = listOf(
         drawer = AppSkinDrawer(panel = AppSkinPanel(radiusDp = 0f, borderWidthDp = 1f), item = AppSkinPanel(radiusDp = 6f)),
         groups = AppSkinGroups(style = AppSkinGroupStyle.OUTLINED, divider = AppSkinDividerStyle.FULL,
             dividerWidthDp = 1f, borderWidthDp = 1f),
-        palette = CustomTheme(id = "builtin.engineering.palette", name = "工程感",
-            primaryColorArgb = 0xFF55606B, paletteStyle = ThemePaletteStyle.NEUTRAL))),
-    AppSkinPreset("builtin.ios", "iOS 风", AppSkin(
+        palette = CustomTheme(id = "builtin.engineering.palette", name = "Engineering",
+            primaryColorArgb = 0xFF55606B, paletteStyle = ThemePaletteStyle.NEUTRAL)), R.string.app_skin_builtin_engineering),
+    AppSkinPreset("builtin.ios", "iOS Style", AppSkin(
         typography = AppSkinTypography(letterSpacingSp = -0.05f),
         shapes = AppSkinShapes(extraSmallDp = 8f, smallDp = 10f, mediumDp = 12f, largeDp = 16f, extraLargeDp = 22f,
             cardGroupOuterDp = 16f, cardGroupInnerDp = 16f, buttonDp = null, inputDp = 12f, continuous = true),
@@ -128,9 +139,9 @@ val builtInAppSkins = listOf(
         drawer = AppSkinDrawer(panel = AppSkinPanel(radiusDp = 0f), item = AppSkinPanel(radiusDp = 10f)),
         groups = AppSkinGroups(style = AppSkinGroupStyle.INSET, divider = AppSkinDividerStyle.INSET,
             dividerInsetDp = 56f, dividerWidthDp = 0.5f),
-        palette = CustomTheme(id = "builtin.ios.palette", name = "iOS 风",
-            primaryColorArgb = 0xFF0A84FF, paletteStyle = ThemePaletteStyle.FIDELITY))),
-    AppSkinPreset("builtin.premium-dark", "浅蓝", AppSkin(
+        palette = CustomTheme(id = "builtin.ios.palette", name = "iOS Style",
+            primaryColorArgb = 0xFF0A84FF, paletteStyle = ThemePaletteStyle.FIDELITY)), R.string.app_skin_builtin_ios),
+    AppSkinPreset("builtin.premium-dark", "Sky Blue", AppSkin(
         shapes = AppSkinShapes(
             extraSmallDp = 8f, smallDp = 12f, mediumDp = 16f, largeDp = 20f, extraLargeDp = 28f,
             cardGroupOuterDp = 22f, cardGroupInnerDp = 4f,
@@ -157,9 +168,9 @@ val builtInAppSkins = listOf(
             darkGradient = AppearanceGradient(listOf("#16344F", "#245979", "#356985")),
         ),
         palette = CustomTheme(
-            id = "builtin.premium-dark.palette", name = "浅蓝",
+            id = "builtin.premium-dark.palette", name = "Sky Blue",
             primaryColorArgb = 0xFF22678E, secondaryColorArgb = 0xFF4B7086, tertiaryColorArgb = 0xFF4E899F,
             paletteStyle = ThemePaletteStyle.TONAL_SPOT, contrastLevel = 0.0,
         ),
-    )),
+    ), R.string.app_skin_builtin_premium_dark),
 )

@@ -258,7 +258,7 @@ fun ReasoningPicker(
                 )
 
                 if (presets.isNotEmpty()) {
-                    Text("自定义档位", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.setting_reasoning_custom_presets_title), style = MaterialTheme.typography.titleSmall)
                 }
                 presets.forEach { preset ->
                     FilterChip(
