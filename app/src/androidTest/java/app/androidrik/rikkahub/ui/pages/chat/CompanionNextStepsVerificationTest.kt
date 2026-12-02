@@ -225,7 +225,7 @@ class CompanionNextStepsVerificationTest {
                 ),
             ),
         )
-        val original = Conversation(
+        var original = Conversation(
             assistantId = b.id,
             title = "V02群聊导出与恢复验收",
             messageNodes = listOf(userNode, nodeA, nodeB, nodeC),
@@ -292,15 +292,26 @@ class CompanionNextStepsVerificationTest {
             activity.close()
             activity = null
 
+            val groupCheckpoint = repo.addCompressionCheckpoint(app.androidrik.rikkahub.data.model.CompressionSummary(
+                conversationId = original.id,
+                content = app.androidrik.rikkahub.data.ai.compression.groupSummaryEnvelope(
+                    "User request: compare books; 甲 favors discussion, 乙 manages time; next: shared notes.", original.currentMessages, ""),
+                messageCount = 2, boundaryNodeId = original.pathNodes()[1].id.toString(),
+                areaFingerprint = original.areaFingerprintFor(1),
+            ))
+            original = original.copy(compressionSummaries = listOf(groupCheckpoint))
+
             // --- V02-B: JSON/ZIP archive round-trip + missing assistant without name rebinding ---
             val packed = packConversationArchive(context, original, ConversationSerializer.export(original))
             val unpacked = requireNotNull(unpackConversationArchive(packed.bytes)) { "Failed to unpack conversation archive" }
             val parsed = ConversationSerializer.parse(unpacked.json)
             val imported = parsed.remapForImport(targetAssistantId = b.id)
             repo.insertConversation(imported)
+            imported.compressionSummaries.forEach { repo.addCompressionCheckpoint(it) }
             val reloaded = requireNotNull(repo.getConversationById(imported.id))
             assertEquals("group", koin.get<AppDatabase>().conversationDao().getConversationById(imported.id.toString())!!.conversationKind)
             assertNotEquals(original.id, reloaded.id)
+            assertEquals(groupCheckpoint.content, requireNotNull(reloaded.activeCompression()).content)
             assertEquals(groupConfig, reloaded.groupChat)
             assertEquals(listOf(b.id, a.id, c.id), reloaded.groupChat!!.members.map { it.assistantId })
             assertEquals(listOf("验收乙", "验收甲", "验收丙"), reloaded.groupChat!!.members.map { it.name })
@@ -333,6 +344,7 @@ class CompanionNextStepsVerificationTest {
                     src.settings.update { it.copy(providers = listOf(provider), assistants = listOf(a, b, c), assistantId = b.id) }
                     src.settings.settingsFlow.first { it.assistants.any { x -> x.id == a.id } }
                     src.repository.insertConversation(original)
+                    original.compressionSummaries.forEach { src.repository.addCompressionCheckpoint(it) }
 
                     val backupZip = src.backupEngine.prepareBackupFile(listOf(BackupItem.DATABASE))
                     assertTrue(backupZip.isFile && backupZip.length() > 0)
@@ -352,6 +364,7 @@ class CompanionNextStepsVerificationTest {
                             reopenedDb.compressionCheckpointDao(), reopenedDb.messageFileRefDao(),
                         )
                         val restored = requireNotNull(reopenedRepo.getConversationById(original.id))
+                        assertEquals(groupCheckpoint.content, requireNotNull(restored.activeCompression()).content)
                         assertEquals("group", reopenedDb.conversationDao().getConversationById(original.id.toString())!!.conversationKind)
                         assertEquals(groupConfig, restored.groupChat)
                         assertEquals(2, restored.messageNodes[1].messages.size)
@@ -384,10 +397,12 @@ class CompanionNextStepsVerificationTest {
                         left.settings.update { it.copy(providers = listOf(provider), assistants = listOf(a, b, c), assistantId = b.id) }
                         left.settings.settingsFlow.first { it.assistants.any { x -> x.id == a.id } }
                         left.repository.insertConversation(original)
+                        original.compressionSummaries.forEach { left.repository.addCompressionCheckpoint(it) }
 
                         runLanRound(lanAddr, left, right)
 
                         val syncedConv = requireNotNull(right.repository.getConversationById(original.id))
+                        assertEquals(groupCheckpoint.content, requireNotNull(syncedConv.activeCompression()).content)
                         assertEquals("group", right.database.conversationDao().getConversationById(original.id.toString())!!.conversationKind)
                         assertEquals(groupConfig, syncedConv.groupChat)
                         assertEquals(listOf(b.id, a.id, c.id), syncedConv.groupChat!!.members.map { it.assistantId })
