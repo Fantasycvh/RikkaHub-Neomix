@@ -191,6 +191,14 @@ import app.androidrik.rikkahub.data.model.resolveGroupMember
 import app.androidrik.rikkahub.data.model.capturePlan
 import app.androidrik.rikkahub.data.model.captureParameters
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
+import app.androidrik.rikkahub.data.ai.compression.publicGroupMessages
+import app.androidrik.rikkahub.data.ai.compression.groupSummaryEnvelope
+import app.androidrik.rikkahub.data.ai.compression.GROUP_COMPRESS_INSTRUCTION
+import app.androidrik.rikkahub.data.ai.compression.groupContextBudget
+import app.androidrik.rikkahub.data.ai.compression.editGroupSummary
+import app.androidrik.rikkahub.data.ai.compression.groupSummaryBody
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import app.androidrik.rikkahub.data.model.GroupMemberOverrides
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupChatMember
@@ -692,6 +700,7 @@ class ChatService(
         updateConversationMetadata(conversationId,
             update = { current ->
                 require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val existing = requireNotNull(current.groupChat) { "请新建空白群聊，不会直接共享私聊历史" }
                 // Roster controls do not own parameter fields; a stale frame must not undo a just-saved override.
                 val roster = config.copy(members = config.members.map { member ->
@@ -713,6 +722,7 @@ class ChatService(
     ) {
         val settings = awaitSettings()
         updateConversationMetadata(conversationId, update = { current ->
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
             val group = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
             require(group.members.any { it.assistantId == memberId }) { "群成员已移除" }
             val updated = group.copy(members = group.members.map { member ->
@@ -733,13 +743,17 @@ class ChatService(
         synchronized(session) {
             require(session.state.value.groupChat?.members?.any { it.assistantId == speakerId } == true) { "发言者已不在群中" }
             require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请等待当前轮次结束" }
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
             val currentSettings = settingsStore.settingsFlow.value
             val parameters = if (currentSettings.init) null else requireNotNull(session.state.value.groupChat).captureParameters(currentSettings, speakerId)
             session.beginNewTurn()
             session.messageQueue.resume()
             val job = appScope.launch {
                 try {
-                    handleMessageComplete(conversationId, groupSpeakerId = speakerId, groupParameters = parameters)
+                    val settings = awaitSettings()
+                    val turnParameters = parameters ?: requireNotNull(session.state.value.groupChat).captureParameters(settings, speakerId)
+                    prepareGroupRound(conversationId, settings, listOf(turnParameters))
+                    handleMessageComplete(conversationId, groupSpeakerId = speakerId, groupParameters = turnParameters)
                     _generationDoneFlow.emit(conversationId)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) { addError(failure, conversationId, title = "群聊发言失败") }
@@ -1211,7 +1225,7 @@ class ChatService(
     private fun dispatchNextQueuedMessage(conversationId: Uuid): Job? {
         val session = sessions[conversationId] ?: return null
         synchronized(session) {
-            if (session.getJob() != null || session.state.value.currentMessages.any { message ->
+            if ((session.state.value.groupChat != null && manualCompressRegistry.isActive(conversationId)) || session.getJob() != null || session.state.value.currentMessages.any { message ->
                     message.parts.any { it is UIMessagePart.Tool && it.isPending }
                 }) return null
             val next = session.messageQueue.takeNext() ?: return null
@@ -1281,6 +1295,7 @@ class ChatService(
                         val plan = queued.groupSpeakers.ifEmpty { group.replyPlan() }
                         val parameters = queued.groupParameters.ifEmpty { plan.map { group.captureParameters(settings, it) } }
                         require(parameters.map { it.assistantId } == plan) { "群聊轮次参数与成员顺序不匹配" }
+                        prepareGroupRound(conversationId, settings, parameters)
                         runGroupReplyPlan(plan) { speaker ->
                             val errorsBefore = errors.value.filter { it.conversationId == conversationId }.toSet()
                             val previousReplyId = session.state.value.currentMessages.lastOrNull()?.id
@@ -1446,6 +1461,7 @@ class ChatService(
         scope: RegenerateScope = RegenerateScope.INCLUDE_FOLLOWING,
     ) {
         val session = getOrCreateSession(conversationId)
+        if (groupCompressionBlocksHistory(session)) return
         session.getJob()?.cancel()
         // 重新生成：上一轮的标题/建议在飞请求一并作废（连点不再叠并发、不白烧 token）
         auxJobs.cancelAll(conversationId)
@@ -1516,6 +1532,7 @@ class ChatService(
      */
     fun continueMessage(conversationId: Uuid) {
         val session = getOrCreateSession(conversationId)
+        if (groupCompressionBlocksHistory(session)) return
         session.getJob()?.cancel()
         // 续写是用户发起的**新一轮尝试**（与重生成同理）：护栏额度重置 + 换新归属令牌。
         // 必须在 launch 之前同步执行（`setJob` 注册取消回调时要捕获令牌，见 beginNewTurn）。
@@ -1860,6 +1877,13 @@ class ChatService(
         val initialConversation = getConversationFlow(conversationId).value
         val group = initialConversation.groupChat
         val resolvedGroup = if (group != null) initialConversation.resolveGroupMember(settings, groupSpeakerId ?: group.selectedSpeakerId, groupParameters) else null
+        if (resolvedGroup != null) {
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            // Multi-member sends already prepared the whole plan; this check never moves a boundary.
+            if (messageRange == null) require(withContext(Dispatchers.Default) {
+                initialConversation.groupContextBudget(settings, resolvedGroup).fits
+            }) { "该成员的上下文已超出模型预算，请先压缩或调整本群模型；剩余成员未启动" }
+        }
         val groupContext = resolvedGroup?.assistant?.groupChatContext
         val baseAssistant = if (groupContext != null) requireNotNull(settings.getAssistantById(groupContext.speaker.assistantId))
             else settings.getAssistantById(initialConversation.assistantId) ?: settings.getCurrentAssistant()
@@ -2939,11 +2963,15 @@ class ChatService(
         if (sessions[conversationId]?.state?.value?.isSparse == true) hydrateAll(conversationId)
         return withContext(Dispatchers.IO) {
             val conversation = getConversationFlow(conversationId).value
-            require(conversation.groupChat == null) { "群聊暂不支持压缩，请新建群聊继续" }
             // 只看发送窗口内的历史：边界前的旧内容已由 prior 检查点覆盖
             val effectiveWindow = conversation.compressionWindow()
-            val window = effectiveWindow?.let { conversation.pathNodes().drop(it.boundaryIndex + 1) }
+            val rawWindow = effectiveWindow?.let { conversation.pathNodes().drop(it.boundaryIndex + 1) }
                 ?: conversation.pathNodes()
+            val window = if (conversation.groupChat == null) rawWindow else rawWindow.map { node ->
+                node.copy(messages = publicGroupMessages(listOf(node.currentMessage)).ifEmpty {
+                    listOf(UIMessage.user(""))
+                }, selectIndex = 0)
+            }
             val budget = (windowTokens * retainRatio.coerceIn(0.05, 0.9)).toInt()
             val plan = if (midTurn && compressAll) {
                 // 中途压缩：不保留尾部（判据见 compressToCheckpoint 参数注释）
@@ -3066,12 +3094,21 @@ class ChatService(
          * 自动/中途/恢复路径仅 Log（§3.3）。估算失败不阻断压缩结果（回调不触发）。
          */
         onSavings: ((CompressionSavings) -> Unit)? = null,
+        /** Internal round-start path; group mid-turn compression remains disabled. */
+        groupRoundStart: Boolean = false,
     ): Result<CompressionSummary?> = compressionMutexes
         .getOrPut(conversationId) { Mutex() }
         .withLock {
             runCatching {
-        require(getConversationFlow(conversationId).value.groupChat == null) { "群聊暂不支持压缩，请新建群聊继续" }
-        val settings = settingsStore.settingsFlow.first()
+        val groupCompression = getConversationFlow(conversationId).value.groupChat != null
+        if (groupCompression) {
+            require(!midTurn) { "群聊只允许在轮次开始前压缩" }
+            if (!groupRoundStart) {
+                val session = getOrCreateSession(conversationId)
+                require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息，再压缩本群" }
+            }
+        }
+        val settings = awaitSettings()
         // L1 已知密钥登记（Redactor §3.1）：供应商 keys + 两级 customHeaders 值。全量收集——
         // 历史里的密钥来源不限于当前助手（用户可能切换过助手/供应商后再压缩）。
         val credentials = collectCredentials(settings.providers, settings.assistants)
@@ -3105,10 +3142,16 @@ class ChatService(
             compressAll = compressAll,
         )
         // 完成报告的「前」值：压缩前的发送窗口占用（与 maybeAutoCompress 触发判断同估算器）
-        windowTokensBefore = conversation.estimateWindowTokens(model)
+        windowTokensBefore = withContext(Dispatchers.Default) {
+            if (groupCompression) conversation.groupContextBudget(settings, conversation.resolveGroupMember(settings)).inputTokens
+            else conversation.estimateWindowTokens(model)
+        }
         if (!plan.shouldCompress) return@runCatching null  // 无可压缩内容（非错误）
 
-        val messagesToCompress = plan.toCompress.map { it.currentMessage }.messagesForAuxGeneration()
+        val messagesToCompress = plan.toCompress.map { it.currentMessage }.let {
+            if (groupCompression) it.filter { message -> message.parts.any { part -> part is UIMessagePart.Text && part.text.isNotBlank() } }
+            else it.messagesForAuxGeneration()
+        }
         if (messagesToCompress.isEmpty()) return@runCatching null
         onProgress(CompressionProgress(CompressionProgressStage.PREPARING))
         val priorSummary = conversation.displayCompression()?.content.orEmpty()
@@ -3149,7 +3192,9 @@ class ChatService(
                 )
                 buildString {
                     append(
-                        settings.compressPrompt.applyPlaceholders(
+                        if (groupCompression) "$GROUP_COMPRESS_INSTRUCTION\nTarget tokens: $targetTokens; language: $localeName\n" +
+                            "Additional context / previous summary:\n$additional\nPublic source records:\n${redactedContent.text}"
+                        else settings.compressPrompt.applyPlaceholders(
                             "content" to redactedContent.text,
                             "target_tokens" to targetTokens.toString(),
                             "additional_context" to additional,
@@ -3189,7 +3234,7 @@ class ChatService(
             }
         }
         var latestRollingResult: RollingCompressionResult? = null
-        val refineModel = settings.resolveCompressionRefineModel(followModel)
+        val refineModel = if (groupCompression) null else settings.resolveCompressionRefineModel(followModel)
         val refineProvider = refineModel?.findProvider(settings.providers)
         val refineProviderHandler = if (refineModel != null && refineProvider != null) {
             if (refineModel.id == model.id && refineProvider.id == provider.id) {
@@ -3295,13 +3340,14 @@ class ChatService(
             Log.w(TAG, "compressToCheckpoint fell to tier=${ladder.tier} for $conversationId (coverage gate / upstream failure)")
         }
         val combined = ladder.summary
+        require(!groupCompression || ladder.tier != CompressionTier.TRUNCATED) { "群聊摘要生成失败或覆盖不足，未写入检查点，请重试" }
         // D296 判据（本仓落地）：摘要正文由模型「写」，本段工具/文件/媒体痕迹由代码「抄」。
         // 模型看不到被压掉的原文，摘要里漏掉的路径/句柄压完就再也回不去；附录是纯确定性提取，
         // 不调模型、不幻觉。**覆盖率闸已在阶梯里跑完**（分母 sourceText 只含原文正文），
         // 附录在此之后才拼上，不参与「硬事实逐字命中」判据；附录 token 超过摘要目标 1/4
         // 时整节不接（草稿正文永远优先，见 CompressionTraces.attachTraceSection）。
         val checkpointBody = withContext(Dispatchers.IO) {
-            attachTraceSection(
+            if (groupCompression) groupSummaryEnvelope(combined, messagesToCompress, priorSummary) else attachTraceSection(
                 summary = combined,
                 priorSummary = priorSummary,
                 messages = messagesToCompress,
@@ -3347,11 +3393,15 @@ class ChatService(
 
         // 轨迹只追加：落库新检查点（含自增 id），清理更早的检查点行（摘要已合并）
         suspend fun commit(): CompressionSummary {
+            if (groupCompression) {
+                currentCoroutineContext().ensureActive()
+                require(getConversationFlow(conversationId).value.areaFingerprintFor(boundaryIndex) == areaFingerprint) { "群聊历史已变化，未写入过时摘要，请重新压缩" }
+            }
             var saved = conversationRepo.addCompressionCheckpoint(checkpoint)
             conversationRepo.trimCompressionCheckpoints(conversationId)
             // 阶段 6（默认关）：物理清理被摘要覆盖的前缀节点行与搜索索引。清理会按保留子树
             // 重写检查点指纹，并把内存态同步收窄为稀疏窗口——否则内存里仍是已删除的正文。
-            val prune = if (settings.pruneCompressedPrefix) {
+            val prune = if (settings.pruneCompressedPrefix && !groupCompression) {
                 conversationRepo.pruneCompressedPrefix(
                     conversationId = conversationId,
                     boundaryNodeId = boundaryNode.id,
@@ -3379,12 +3429,17 @@ class ChatService(
         // 中途压缩跑在**生成任务**里：取消可能恰好插在「落库」与「内存态」之间，那会留下
         // DB 有检查点而内存态没有（或反之）的错位，整轮的发送窗口与 UI 对不上。只把这段
         // 毫秒级提交包进 NonCancellable，摘要的网络请求保持可取消（用户点停止要能立刻停）。
-        val saved = if (midTurn) withContext(NonCancellable) { commit() } else commit()
+        currentCoroutineContext().ensureActive()
+        val saved = if (midTurn || groupCompression) withContext(NonCancellable) { commit() } else commit()
         noticeRequests.trySend(Unit)
         // 完成报告（#4 轻量版）：前后同口径估算（estimateWindowTokens，usage 优先 + 本地兜底）；
         // 估算失败不阻断压缩结果。savedTokens 为 0 时如实报（§3.2：窗口减少与检查点写入是独立信号）
         runCatching {
-            val afterTokens = getConversationFlow(conversationId).value.estimateWindowTokens(model)
+            val latest = getConversationFlow(conversationId).value
+            val afterTokens = withContext(Dispatchers.Default) {
+                if (groupCompression) latest.groupContextBudget(settings, latest.resolveGroupMember(settings)).inputTokens
+                else latest.estimateWindowTokens(model)
+            }
             CompressionSavings(beforeTokens = windowTokensBefore, afterTokens = afterTokens)
         }.onSuccess { savings ->
             Log.i(
@@ -3414,7 +3469,14 @@ class ChatService(
         summaryId: Long,
         content: String,
     ): Boolean {
-        val updated = conversationRepo.updateCompressionCheckpointContent(summaryId, content)
+        val session = sessions[conversationId]
+        if (session?.state?.value?.groupChat != null &&
+            (session.getJob() != null || session.messageQueue.state.value.messages.isNotEmpty() || manualCompressRegistry.isActive(conversationId))) return false
+        val storedContent = if (session?.state?.value?.groupChat != null) {
+            val existing = session.state.value.compressionSummaries.firstOrNull { it.id == summaryId } ?: return false
+            editGroupSummary(existing.content, groupSummaryBody(content) ?: content)
+        } else content
+        val updated = conversationRepo.updateCompressionCheckpointContent(summaryId, storedContent)
         if (!updated) {
             Log.w(TAG, "compression summary #$summaryId no longer exists (conv=$conversationId)")
             return false
@@ -3422,7 +3484,7 @@ class ChatService(
         updateConversationState(conversationId) { latest ->
             latest.copy(
                 compressionSummaries = latest.compressionSummaries.map {
-                    if (it.id == summaryId) it.copy(content = content) else it
+                    if (it.id == summaryId) it.copy(content = storedContent) else it
                 }
             )
         }
@@ -3449,7 +3511,8 @@ class ChatService(
     ): Boolean = compressionMutexes
         .getOrPut(conversationId) { Mutex() }
         .withLock {
-            if (sessions[conversationId]?.isGenerating == true) {
+            if (sessions[conversationId]?.isGenerating == true ||
+                (sessions[conversationId]?.state?.value?.groupChat != null && sessions[conversationId]?.messageQueue?.state?.value?.messages?.isNotEmpty() == true)) {
                 Log.w(TAG, "deleteCompressionCheckpoint rejected: generation in progress (conv=$conversationId)")
                 return@withLock false
             }
@@ -3477,6 +3540,41 @@ class ChatService(
      * - 失败/无可压缩内容时静默（不打断发送；`limitContext` 仍是同步兜底）
      * - 占用估算复用 [estimateWindowTokens]（usage 优先 + 本地兜底），与 UI 进度条同源
      */
+    private suspend fun prepareGroupRound(
+        conversationId: Uuid,
+        settings: Settings,
+        parameters: List<GroupTurnParameters>,
+    ) {
+        val conversation = getConversationFlow(conversationId).value
+        val members = parameters.map { conversation.resolveGroupMember(settings, it.assistantId, it) }
+        val budgets = withContext(Dispatchers.Default) { members.map { conversation.groupContextBudget(settings, it) } }
+        val tightest = budgets.indices.minByOrNull { budgets[it].inputLimit } ?: return
+        val budget = budgets[tightest]
+        require(budget.inputLimit > 0) { "成员模型窗口不足以保留回复预算，请调整模型或回复长度" }
+        if (settings.autoCompressEnabled && budgets.any {
+                it.inputTokens.toLong() * 100 >= it.inputLimit.toLong() * settings.autoCompressThresholdPercent
+            }) {
+            val session = getOrCreateSession(conversationId)
+            val previous = session.processingStatus.value
+            session.processingStatus.value = "正在压缩群公开历史"
+            try {
+                compressToCheckpoint(
+                    conversationId = conversationId,
+                    windowTokens = budget.inputLimit,
+                    targetTokens = minOf(settings.autoCompressTargetTokens, (budget.inputLimit / 4).coerceAtLeast(1)),
+                    retainRatio = settings.autoCompressRetainPercent / 100.0,
+                    followModel = members[tightest].model,
+                    groupRoundStart = true,
+                ).getOrThrow()
+            } finally { session.processingStatus.value = previous }
+        }
+        currentCoroutineContext().ensureActive()
+        val latest = getConversationFlow(conversationId).value
+        require(withContext(Dispatchers.Default) { members.all { latest.groupContextBudget(settings, it).fits } }) {
+            "群聊上下文仍超出本轮成员模型预算，未启动发言；请减少保留量、调整摘要或模型"
+        }
+    }
+
     private suspend fun maybeAutoCompress(
         conversationId: Uuid,
         settings: Settings,
@@ -3563,6 +3661,12 @@ class ChatService(
      * 任务结束（完成/取消/失败）由 [ManualCompressionRegistry] 自动注销并清理进度状态。
      */
     fun startManualCompression(params: ManualCompressionParams) {
+        val session = getOrCreateSession(params.conversationId)
+        if (session.state.value.groupChat != null &&
+            (session.getJob() != null || session.messageQueue.state.value.messages.isNotEmpty())) {
+            addError(IllegalStateException("请先停止生成并处理待发消息，再压缩本群"), params.conversationId)
+            return
+        }
         // 幂等（§4.1）：同会话同参数且任务在飞 → 不重复起任务
         if (manualCompressRegistry.isDuplicateOfActive(params.conversationId, params)) return
         lateinit var job: Job
@@ -3572,12 +3676,19 @@ class ChatService(
             }
         }
         manualCompressRegistry.replace(params.conversationId, job, params)
+        job.invokeOnCompletion { appScope.launch { dispatchNextQueuedMessage(params.conversationId) } }
         job.start()
     }
 
     /** 取消后台压缩任务并收起进度状态（提示条取消按钮） */
     fun cancelManualCompression(conversationId: Uuid) {
         manualCompressRegistry.cancel(conversationId)
+    }
+
+    private fun groupCompressionBlocksHistory(session: ConversationSession): Boolean {
+        if (session.state.value.groupChat == null || !manualCompressRegistry.isActive(session.id)) return false
+        addError(IllegalStateException("请等待本群压缩完成或先取消压缩"), session.id)
+        return true
     }
 
     /** 手动压缩任务体：原 VM.handleCompressContext 的执行/fork/报错逻辑平移（§4.5） */

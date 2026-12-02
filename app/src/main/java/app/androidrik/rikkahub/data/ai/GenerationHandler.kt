@@ -95,6 +95,7 @@ import app.androidrik.ai.util.ToolSchemaSize
 import app.androidrik.rikkahub.utils.estimateTokenCount
 import app.androidrik.rikkahub.utils.estimateTokens
 import app.androidrik.rikkahub.utils.effectiveContextLength
+import app.androidrik.rikkahub.data.ai.compression.groupRequestTokens
 import java.util.Locale
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -2037,6 +2038,13 @@ class GenerationHandler(
         debugKey?.let { PromptDebugState.recordRequest(it, requestMessages) }
 
         var messages: List<UIMessage> = messages
+        if (assistant.groupChatContext != null) {
+            val reserve = assistant.maxTokens?.takeIf { it > 0 } ?: settings.toolContextBudget.effectiveReplyReserve
+            val input = groupRequestTokens(requestMessages)
+            require(input.toLong() + reserve <= model.effectiveContextLength(settings).toLong()) {
+                "群聊实际请求超出该成员模型预算，已停止发言；请先压缩或调整模型"
+            }
+        }
         val groupParameters = assistant.groupChatContext?.parameters
         val reasoningPreset = when {
             groupParameters?.modelId == model.id -> groupParameters.reasoningPreset
