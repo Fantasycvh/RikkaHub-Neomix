@@ -234,6 +234,64 @@ class LanguagePackExtendedAcceptanceTest {
         File(output, fileName).writeText(results.toString(2))
     }
 
+    @Test
+    fun reviewFixesRegression() {
+        check(context.packageName == ACCEPTANCE_PKG)
+        check(runBlocking { app.awaitBootReady(40_000) })
+        val dir = File(context.cacheDir, "language-pack-review-${System.nanoTime()}").apply { mkdirs() }
+        val baseline = I18nBaseline(baselineHash = "review-v1", android = mapOf("app" to mapOf(
+            "hello" to BaselineEntry("Hello", "hello-v1"),
+            "count" to BaselineEntry("Count %d", "count-v1"),
+        )))
+        val results = JSONArray()
+        fun rec(name: String, pass: Boolean) {
+            results.put(JSONObject().put("case", name).put("pass", pass))
+            writeSuiteResults("review-fixes.json", results)
+            check(pass) { "Failed review regression: $name" }
+        }
+        try {
+            val store = LanguagePackStore(dir)
+            val bytes = buildSyntheticZip("review-ru", "ru-RU", "Review", 1,
+                mapOf("hello" to "Привет"), mapOf("common" to JSONObject().put("welcome", "Привет Web")), baseline)
+            val installed = store.installOrUpdate(LanguagePackCodec.parseZipPackage(ByteArrayInputStream(bytes), baseline).getOrThrow(), baseline)
+            val out = ByteArrayOutputStream()
+            LanguagePackCodec.writeMissingPatchZip(baseline, installed, store.loadValidatedAndroidStrings(installed.id, baseline), out)
+            val patch = LanguagePackCodec.parseZipPackage(ByteArrayInputStream(out.toByteArray()), baseline).getOrThrow()
+            store.installOrUpdate(patch, baseline)
+            rec("patch-reimport-preserves-android-and-web", patch.manifest.isPatch &&
+                store.loadAndroidStrings(installed.id)?.get("hello") == "Привет" &&
+                store.loadAndroidStrings(installed.id)?.containsKey("count") == true &&
+                store.loadWebNamespaces(installed.id)?.containsKey("common") == true)
+
+            val upgraded = baseline.copy(baselineHash = "review-v2", android = mapOf("app" to mapOf(
+                "hello" to BaselineEntry("Hello again", "hello-v2"),
+                "count" to BaselineEntry("Count %s", "count-v2"),
+                "new_key" to BaselineEntry("New", "new-v2"),
+            )))
+            val reopened = LanguagePackStore(dir)
+            val refreshed = reopened.listInstalled(upgraded).single()
+            val upgradedOut = ByteArrayOutputStream()
+            LanguagePackCodec.writeMissingPatchZip(upgraded, refreshed,
+                reopened.loadValidatedAndroidStrings(installed.id, upgraded), upgradedOut)
+            val upgradedPatch = LanguagePackCodec.parseZipPackage(ByteArrayInputStream(upgradedOut.toByteArray()), upgraded).getOrThrow()
+            rec("baseline-upgrade-revalidates-after-reopen", refreshed.totalCount == 3 && refreshed.validCount == 1 &&
+                refreshed.outdatedKeys == listOf("hello") && refreshed.skippedCount == 1 &&
+                upgradedPatch.validAndroidStrings.keys == setOf("hello", "count", "new_key"))
+
+            val malformed = buildSyntheticZip("review-bad", "en-12", "Bad locale", 1, mapOf("hello" to "Test"), baseline = baseline)
+            rec("reject-invalid-locale", LanguagePackCodec.parseZipPackage(ByteArrayInputStream(malformed), baseline).isFailure)
+            var consumed = 0L
+            val oversized = object : java.io.InputStream() {
+                override fun read(): Int { consumed++; return 0 }
+                override fun read(b: ByteArray, off: Int, len: Int): Int { b.fill(0, off, off + len); consumed += len; return len }
+            }
+            val bounded = runCatching { LanguagePackCodec.readImportDocument(oversized) }
+            rec("bound-initial-document-read", bounded.isFailure && consumed == MAX_LANGUAGE_PACK_JSON_BYTES + 1)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun findLatestDownloadByPrefix(prefix: String, afterEpochSec: Long): Pair<Uri, String>? {
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
@@ -455,7 +513,10 @@ class LanguagePackExtendedAcceptanceTest {
         compose.runOnIdle { LanguagePackAcceptanceActivity.pageMode = "language" }
         compose.waitUntil(15_000) { LanguagePackAcceptanceActivity.visibleResources != null }
 
-        val origNight = runShell("cmd uimode night")
+        // Preserve automatic/custom modes too. Refuse to mutate a mode we cannot restore.
+        val origNight = Regex("""(?m)^Night mode: (yes|no|auto|custom_schedule|custom_bedtime)\s*$""")
+            .find(runShell("cmd uimode night"))?.groupValues?.get(1)
+            ?: error("Cannot read the original night mode; refusing to change device configuration")
         val origFontScale = runShell("settings get system font_scale").ifBlank { "1.0" }
         val origAccelRot = runShell("settings get system accelerometer_rotation").ifBlank { "1" }
         val origUserRot = runShell("settings get system user_rotation").ifBlank { "0" }
@@ -518,15 +579,18 @@ class LanguagePackExtendedAcceptanceTest {
             }
         } finally {
             runCatching { runShell("settings put system font_scale ${if (origFontScale == "null") "1.0" else origFontScale}") }
-            runCatching {
-                val restoreNight = if (origNight.contains("yes", ignoreCase = true)) "yes" else "no"
-                runShell("cmd uimode night $restoreNight")
+            val nightRestored = runCatching {
+                val restored = runShell("cmd uimode night $origNight")
+                check(restored.lineSequence().any { it.trim() == "Night mode: $origNight" }) {
+                    "Failed to restore night mode $origNight: $restored"
+                }
             }
             runCatching { runShell("settings put system user_rotation ${if (origUserRot == "null") "0" else origUserRot}") }
             runCatching { runShell("settings put system accelerometer_rotation ${if (origAccelRot == "null") "1" else origAccelRot}") }
             runBlocking { store.update { it.copy(activeLanguagePackId = null) } }
             LanguagePackRuntime.setActivePack(context, null)
             LanguagePackRuntime.deletePack(context, "lpqa-matrix-ru")
+            nightRestored.getOrThrow()
         }
         check((0 until results.length()).all { results.getJSONObject(it).getBoolean("pass") }) {
             "Config matrix failed: $results"

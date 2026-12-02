@@ -16,7 +16,7 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--skip-install", action="store_true")
     parser.add_argument("--reset-profile", action="store_true")
-    parser.add_argument("--only", choices=["all", "safemode", "xml", "matrix", "backup-oauth"], default="all")
+    parser.add_argument("--only", choices=["all", "safemode", "xml", "matrix", "backup-oauth", "review-fixes"], default="all")
     args = parser.parse_args()
     OUTPUT.mkdir(parents=True, exist_ok=True)
 
@@ -91,6 +91,9 @@ def main():
 
     if args.only in ("all", "matrix"):
         run_test(f"{base_ext}#configMatrix", "ext-config-matrix", 240)
+
+    if args.only in ("all", "review-fixes"):
+        run_test(f"{base_ext}#reviewFixesRegression", "review-fixes", 150)
 
     if args.only in ("all", "backup-oauth"):
         run_test(f"{base_ext}#backupRestoreAndOAuthFlow", "ext-backup-oauth", 240)
