@@ -125,6 +125,9 @@ class ChatVM(
 
     suspend fun createGroup(title: String, config: GroupChatConfig): Uuid = chatService.createGroupConversation(title, config.members.map { it.assistantId })
     suspend fun updateGroup(config: GroupChatConfig, title: String? = null) = chatService.updateGroupChat(_conversationId, config, title)
+    suspend fun updateGroupReplySelection(config: GroupChatConfig) = appScope.async {
+        chatService.updateGroupReplySelection(_conversationId, config)
+    }.await()
     fun requestGroupReply(id: Uuid) = chatService.requestGroupReply(_conversationId, id)
 
     suspend fun saveGroupMemberOverrides(id: Uuid, overrides: GroupMemberOverrides) = appScope.async {

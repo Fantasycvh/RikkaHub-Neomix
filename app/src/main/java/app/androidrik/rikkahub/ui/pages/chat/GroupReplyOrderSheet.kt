@@ -1,0 +1,62 @@
+package app.androidrik.rikkahub.ui.pages.chat
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.GroupChatConfig
+import kotlin.uuid.Uuid
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun GroupReplyOrderSheet(
+    group: GroupChatConfig, assistants: List<Assistant>, onDismiss: () -> Unit,
+    onSave: (List<Uuid>) -> Unit, locked: Boolean,
+) {
+    var selected by rememberSaveable { mutableStateOf(group.replyOrder.ifEmpty { group.replyPlan() }.map { it.toString() }) }
+    val ids = selected.map { Uuid.parse(it) }
+    val valid = ids.isNotEmpty() && ids.all { id -> group.members.any { it.assistantId == id } && assistants.any { it.id == id } }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)
+            .testTag("group_reply_order_sheet"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("选择发言成员与顺序", style = MaterialTheme.typography.titleLarge)
+            Text("下一次发送时按此顺序各回复一次；之后继续沿用，直到你调整。不会改变群成员排序或已入队轮次。")
+            selected.forEachIndexed { index, raw ->
+                key(raw) {
+                    val id = Uuid.parse(raw)
+                    val member = group.members.find { it.assistantId == id }
+                    val actual = assistants.find { it.id == id }
+                    val name = actual?.name?.ifBlank { "未命名助手" } ?: "${member?.name ?: "已移除成员"}（已删除）"
+                    Column(Modifier.fillMaxWidth()) {
+                        Text("${index + 1}. $name", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(enabled = !locked && index > 0, modifier = Modifier.testTag("group_order_up_$id"), onClick = {
+                                selected = selected.toMutableList().apply { add(index - 1, removeAt(index)) }
+                            }) { Text("上移") }
+                            TextButton(enabled = !locked && index < selected.lastIndex, modifier = Modifier.testTag("group_order_down_$id"), onClick = {
+                                selected = selected.toMutableList().apply { add(index + 1, removeAt(index)) }
+                            }) { Text("下移") }
+                            TextButton(enabled = !locked, modifier = Modifier.testTag("group_order_remove_$id"), onClick = { selected = selected - raw }) { Text("移除") }
+                        }
+                    }
+                }
+            }
+            group.members.filter { it.assistantId !in ids }.forEach { member ->
+                val actual = assistants.find { it.id == member.assistantId }
+                TextButton(enabled = !locked && actual != null, modifier = Modifier.testTag("group_order_add_${member.assistantId}"),
+                    onClick = { selected = selected + member.assistantId.toString() }) {
+                    Text("＋ ${actual?.name?.ifBlank { member.name } ?: "${member.name}（已删除）"}")
+                }
+            }
+            if (!valid) Text("请至少选择一位仍在群中的可用助手", color = MaterialTheme.colorScheme.error)
+            Button(enabled = !locked && valid, onClick = { onSave(ids) },
+                modifier = Modifier.fillMaxWidth().testTag("group_order_save")) { Text("应用发言顺序") }
+        }
+    }
+}

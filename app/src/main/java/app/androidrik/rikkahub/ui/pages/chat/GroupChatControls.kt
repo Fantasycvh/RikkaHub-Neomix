@@ -22,26 +22,31 @@ internal fun GroupChatControls(
     onChange: (GroupChatConfig) -> Unit, onReply: (Uuid) -> Unit, onManage: () -> Unit,
     onParameters: () -> Unit = {},
     onCompress: () -> Unit = {},
+    planLocked: Boolean = false,
 ) {
+    var choosingReplyOrder by remember { mutableStateOf(false) }
     Surface(tonalElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            if (group.replyMode == GroupReplyMode.CUSTOM) Text("当前成员（参数与单独发言）", style = MaterialTheme.typography.labelSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 group.members.forEach { member ->
                     val actual = assistants.find { it.id == member.assistantId }
                     FilterChip(selected = group.selectedSpeakerId == member.assistantId,
-                        enabled = !busy && actual != null,
+                        enabled = !planLocked && actual != null,
                         onClick = { onChange(group.copy(selectedSpeakerId = member.assistantId)) },
                         label = { Text(actual?.name?.ifBlank { member.name } ?: stringResource(R.string.group_chats_member_deleted, member.name)) })
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = group.replyMode == GroupReplyMode.SELECTED, enabled = !busy,
+                FilterChip(selected = group.replyMode == GroupReplyMode.SELECTED, enabled = !planLocked,
                     onClick = { onChange(group.copy(replyMode = GroupReplyMode.SELECTED)) }, label = { Text(stringResource(R.string.group_controls_reply_selected)) })
-                FilterChip(selected = group.replyMode == GroupReplyMode.IN_ORDER, enabled = !busy,
+                FilterChip(selected = group.replyMode == GroupReplyMode.IN_ORDER, enabled = !planLocked,
                     onClick = { onChange(group.copy(replyMode = GroupReplyMode.IN_ORDER)) }, label = { Text(stringResource(R.string.group_controls_reply_in_order)) })
+                FilterChip(selected = group.replyMode == GroupReplyMode.CUSTOM, enabled = !planLocked,
+                    onClick = { choosingReplyOrder = true }, label = { Text("多成员点名") }, modifier = Modifier.testTag("group_reply_custom"))
                 TextButton(enabled = !busy, onClick = { onReply(group.selectedSpeakerId) }) { Text(stringResource(R.string.group_controls_prompt_speak)) }
                 TextButton(enabled = !busy, onClick = onManage) { Text(stringResource(R.string.group_controls_members)) }
-                TextButton(onClick = onParameters) { Text(stringResource(R.string.group_controls_parameters)) }
+                TextButton(onClick = onParameters, modifier = Modifier.testTag("group_parameters_open")) { Text(stringResource(R.string.group_controls_parameters)) }
                 TextButton(enabled = !busy, onClick = onCompress, modifier = Modifier.testTag("group_compress_open")) { Text(stringResource(R.string.group_controls_compress)) }
             }
             val overrides = group.members.first { it.assistantId == group.selectedSpeakerId }.overrides
@@ -60,8 +65,20 @@ internal fun GroupChatControls(
                 stringResource(R.string.group_controls_summary_line, modelScopeLabel, reasoningScopeLabel),
                 style = MaterialTheme.typography.labelSmall,
             )
+            if (group.replyMode == GroupReplyMode.CUSTOM) {
+                Text("下一次发送：" + group.replyPlan().joinToString(" → ") { id ->
+                    assistants.find { it.id == id }?.name?.ifBlank { "未命名助手" }
+                        ?: "${group.members.first { it.assistantId == id }.name}（已删除）"
+                }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("group_reply_order_summary"))
+            }
+            if (busy) Text("选择调整只影响之后发送的消息，已入队轮次保持原计划", style = MaterialTheme.typography.labelSmall)
         }
     }
+    if (choosingReplyOrder) GroupReplyOrderSheet(group, assistants,
+        onDismiss = { choosingReplyOrder = false }, onSave = { order ->
+            onChange(group.copy(replyMode = GroupReplyMode.CUSTOM, replyOrder = order))
+            choosingReplyOrder = false
+        }, locked = planLocked)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,8 +129,7 @@ internal fun GroupChatSheet(
                             val name = assistants.first { it.id == id }.name.ifBlank { unnamedAssistant }
                             initial?.members?.find { it.assistantId == id }?.copy(name = name) ?: GroupChatMember(id, name)
                         }
-                        onSave(title.text.toString(), GroupChatConfig(members,
-                            initial?.selectedSpeakerId?.takeIf { it in selected } ?: selected.first(), initial?.replyMode ?: GroupReplyMode.SELECTED))
+                        onSave(title.text.toString(), initial?.withMembers(members) ?: GroupChatConfig(members))
                         onDismiss()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (failure: Exception) { error = failure.message ?: saveFailedMsg }

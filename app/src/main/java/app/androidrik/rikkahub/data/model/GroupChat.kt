@@ -43,7 +43,7 @@ data class GroupMemberOverrides(
 )
 
 @Serializable
-enum class GroupReplyMode { SELECTED, IN_ORDER }
+enum class GroupReplyMode { SELECTED, IN_ORDER, CUSTOM }
 
 /** Shared conversation configuration; member prompts and private histories are never copied here. */
 @Serializable
@@ -51,15 +51,32 @@ data class GroupChatConfig(
     val members: List<GroupChatMember>,
     val selectedSpeakerId: Uuid = requireNotNull(members.firstOrNull()) { "群聊需要 2–8 位助手" }.assistantId,
     val replyMode: GroupReplyMode = GroupReplyMode.SELECTED,
+    /** Custom next-turn recipients, independent of roster order and the parameter editor's member. */
+    val replyOrder: List<Uuid> = emptyList(),
 ) {
     init {
         require(members.size in 2..8) { "群聊需要 2–8 位助手" }
         require(members.map { it.assistantId }.distinct().size == members.size) { "群成员不能重复" }
         require(members.any { it.assistantId == selectedSpeakerId }) { "发言者必须是群成员" }
+        require(replyOrder.distinct().size == replyOrder.size) { "本轮发言者不能重复" }
+        require(replyOrder.all { id -> members.any { it.assistantId == id } }) { "本轮发言者必须是群成员" }
+        require(replyMode != GroupReplyMode.CUSTOM || replyOrder.isNotEmpty()) { "请至少选择一位发言者" }
     }
 
-    fun replyPlan(): List<Uuid> = if (replyMode == GroupReplyMode.SELECTED) listOf(selectedSpeakerId)
-        else members.map { it.assistantId }
+    fun replyPlan(): List<Uuid> = when (replyMode) {
+        GroupReplyMode.SELECTED -> listOf(selectedSpeakerId)
+        GroupReplyMode.IN_ORDER -> members.map { it.assistantId }
+        GroupReplyMode.CUSTOM -> replyOrder.toList()
+    }
+
+    /** Roster edits retain custom ordering; removing every selected recipient returns to single-speaker mode. */
+    fun withMembers(updated: List<GroupChatMember>): GroupChatConfig {
+        val order = replyOrder.filter { id -> updated.any { it.assistantId == id } }
+        return copy(members = updated,
+            selectedSpeakerId = selectedSpeakerId.takeIf { id -> updated.any { it.assistantId == id } } ?: updated.first().assistantId,
+            replyMode = if (replyMode == GroupReplyMode.CUSTOM && order.isEmpty()) GroupReplyMode.SELECTED else replyMode,
+            replyOrder = order)
+    }
 }
 
 val Conversation.groupChat: GroupChatConfig? get() = upstreamConfig?.groupChat

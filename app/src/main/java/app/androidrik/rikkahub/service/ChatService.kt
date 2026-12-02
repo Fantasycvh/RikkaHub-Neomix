@@ -737,6 +737,18 @@ class ChatService(
     private fun captureGroupParameters(session: ConversationSession): List<GroupTurnParameters> =
         session.state.value.groupChat?.capturePlan(settingsStore.settingsFlow.value).orEmpty()
 
+    /** Selection can change for the next send while the active/queued rounds retain their frozen plans. */
+    suspend fun updateGroupReplySelection(conversationId: Uuid, selection: GroupChatConfig) {
+        updateConversationMetadata(conversationId, update = { current ->
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            val latest = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
+            // Deliberately copy no roster or member parameters from the UI snapshot.
+            val updated = latest.copy(selectedSpeakerId = selection.selectedSpeakerId,
+                replyMode = selection.replyMode, replyOrder = selection.replyOrder.toList())
+            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated))
+        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
+    }
+
     /** Explicit user request without inventing a user message in the transcript. */
     fun requestGroupReply(conversationId: Uuid, speakerId: Uuid) {
         val session = getOrCreateSession(conversationId)

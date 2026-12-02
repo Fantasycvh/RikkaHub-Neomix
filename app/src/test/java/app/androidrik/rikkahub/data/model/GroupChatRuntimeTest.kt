@@ -80,6 +80,16 @@ class GroupChatRuntimeTest {
         assertEquals(4096, group.resolveMember(changed).assistant.maxTokens)
     }
 
+    @Test fun customPlanCapturesOnlySelectedRecipientsInSpecifiedOrder() {
+        val configured = group.copy(replyMode = GroupReplyMode.CUSTOM, replyOrder = listOf(bob.id, alice.id))
+        val plan = configured.capturePlan(settings)
+        assertEquals(listOf(bob.id, alice.id), plan.map { it.assistantId })
+        assertEquals(listOf(second.id, first.id), plan.map { it.modelId })
+        val onlyBob = configured.copy(replyOrder = listOf(bob.id))
+        assertEquals(listOf(bob.id), onlyBob.capturePlan(settings.copy(assistants = listOf(bob))).map { it.assistantId })
+        assertNull(onlyBob.capturePlan(settings.copy(assistants = listOf(bob))).single().problem)
+    }
+
     @Test fun invalidGenerationValuesCannotReachDispatch() {
         listOf(-0.1f, 2.1f, Float.NaN, Float.POSITIVE_INFINITY).forEach {
             val edited = withOverrides(GroupMemberOverrides(temperature = GroupFloatOverride(it)))

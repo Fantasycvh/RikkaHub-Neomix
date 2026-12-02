@@ -1214,7 +1214,7 @@ private fun ChatPageContent(
                 conversation.groupChat?.let { group ->
                     GroupChatControls(group, setting.assistants, loadingJob != null || messageQueueState.messages.isNotEmpty() || compressionStates.containsKey(conversation.id),
                         onChange = { config -> scope.launch {
-                            try { vm.updateGroup(config) }
+                            try { vm.updateGroupReplySelection(config) }
                             catch (failure: Exception) { toaster.show(failure.message ?: resources.getString(R.string.chat_toast_group_update_failed), type = ToastType.Error) }
                         } },
                         onReply = { id ->
@@ -1223,7 +1223,8 @@ private fun ChatPageContent(
                         },
                         onManage = { editingGroup = true; showGroupSheet = true },
                         onParameters = { groupParametersFor = group.selectedSpeakerId },
-                        onCompress = { showCompressDialog = true })
+                        onCompress = { showCompressDialog = true },
+                        planLocked = compressionStates.containsKey(conversation.id))
                 }
                 ChatInput(
                     state = inputState,

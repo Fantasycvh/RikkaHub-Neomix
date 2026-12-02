@@ -22,6 +22,48 @@ import kotlin.uuid.Uuid
 class GroupChatTest {
     private val a = GroupChatMember(Uuid.random(), "Alice")
     private val b = GroupChatMember(Uuid.random(), "Bob")
+    @Test fun customRecipientsUseTheirOwnOrderWithoutChangingRosterOrSelectedMember() {
+        val c = GroupChatMember(Uuid.random(), "Carol")
+        val group = GroupChatConfig(listOf(a, b, c), selectedSpeakerId = a.assistantId,
+            replyMode = GroupReplyMode.CUSTOM, replyOrder = listOf(c.assistantId, b.assistantId))
+        assertEquals(listOf(c.assistantId, b.assistantId), group.replyPlan())
+        assertEquals(listOf(a, b, c), group.members)
+        assertEquals(listOf(a.assistantId), group.copy(replyMode = GroupReplyMode.SELECTED).replyPlan())
+        assertEquals(listOf(a.assistantId, b.assistantId, c.assistantId), group.copy(replyMode = GroupReplyMode.IN_ORDER).replyPlan())
+        assertThrows(IllegalArgumentException::class.java) { group.copy(replyOrder = emptyList()) }
+        assertThrows(IllegalArgumentException::class.java) { group.copy(replyOrder = listOf(b.assistantId, b.assistantId)) }
+        assertThrows(IllegalArgumentException::class.java) { group.copy(replyOrder = listOf(Uuid.random())) }
+    }
+
+    @Test fun rosterEditsPruneRemovedRecipientsAndNeverAddNewOnesToCustomPlan() {
+        val c = GroupChatMember(Uuid.random(), "Carol")
+        val d = GroupChatMember(Uuid.random(), "Dana")
+        val group = GroupChatConfig(listOf(a, b, c), replyMode = GroupReplyMode.CUSTOM,
+            replyOrder = listOf(c.assistantId, b.assistantId))
+        assertEquals(listOf(c.assistantId, b.assistantId), group.withMembers(listOf(c, b, a)).replyPlan())
+        val edited = group.withMembers(listOf(a, c, d))
+        assertEquals(listOf(c.assistantId), edited.replyPlan())
+        assertEquals(GroupReplyMode.CUSTOM, edited.replyMode)
+        val removedAll = group.withMembers(listOf(a, d))
+        assertEquals(GroupReplyMode.SELECTED, removedAll.replyMode)
+        assertEquals(listOf(a.assistantId), removedAll.replyPlan())
+        assertTrue(removedAll.replyOrder.isEmpty())
+    }
+
+    @Test fun customOrderSurvivesArchiveAndQueueEditingButDoesNotFollowLaterSelection() {
+        val group = GroupChatConfig(listOf(a, b), replyMode = GroupReplyMode.CUSTOM,
+            replyOrder = listOf(b.assistantId, a.assistantId))
+        val c = Conversation.ofId(Uuid.random(), a.assistantId).copy(upstreamConfig = UpstreamConversationConfig(groupChat = group))
+        assertEquals(group, ConversationSerializer.parse(ConversationSerializer.toJson(c)).remapForImport(b.assistantId).groupChat)
+        val queue = MessageQueue()
+        queue.enqueue(listOf(UIMessagePart.Text("question")), groupSpeakers = group.replyPlan())
+        val id = queue.state.value.messages.single().id
+        queue.beginEdit(id)
+        queue.finishEdit(id, listOf(UIMessagePart.Text("edited")))
+        val later = group.copy(replyOrder = listOf(a.assistantId))
+        assertEquals(listOf(a.assistantId), later.replyPlan())
+        assertEquals(listOf(b.assistantId, a.assistantId), queue.takeNext()!!.groupSpeakers)
+    }
     @Test fun validatesMembersAndPlansOneOrderedRound() {
         val group = GroupChatConfig(listOf(a, b))
         assertEquals(listOf(a.assistantId), group.replyPlan())
