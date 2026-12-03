@@ -22,13 +22,14 @@ internal data class GroupToolAccess(
     val current: suspend () -> Conversation,
     val writeMemory: suspend (GroupMemoryChange) -> GroupMemoryEntry?,
     val settings: (() -> Settings)? = null,
+    val exists: (suspend () -> Boolean)? = null,
 )
 
 private const val GROUP_TOOL_SCOPE = "groupToolScopeV1"
 
 /** First-token stamping is independent of partially streamed arguments and survives approval/cold restart. */
 internal fun stampGroupToolEvidence(tool: UIMessagePart.Tool, context: GroupChatContext): UIMessagePart.Tool {
-    if ((tool.toolName != "group_memory" && tool.toolName != "group_use_skill" && context.mcpGrants.none { it.functionName() == tool.toolName }) || tool.metadata?.containsKey(GROUP_TOOL_SCOPE) == true) return tool
+    if ((tool.toolName !in setOf("group_memory", "group_use_skill", "group_workspace") && context.mcpGrants.none { it.functionName() == tool.toolName }) || tool.metadata?.containsKey(GROUP_TOOL_SCOPE) == true) return tool
     return tool.copy(metadata = JsonObject(tool.metadata.orEmpty() + (GROUP_TOOL_SCOPE to buildJsonObject {
         put("conversation_id", context.conversationId?.toString()); put("speaker_id", context.speaker.assistantId.toString())
         put("sources", JsonInstant.encodeToJsonElement(if (tool.toolName == "group_memory") context.publicSources else emptyList()))
@@ -44,6 +45,7 @@ internal fun restoreGroupToolEvidence(tool: UIMessagePart.Tool, context: GroupCh
 
 internal fun createGroupToolSegments(settings: Settings, context: GroupChatContext, access: GroupToolAccess?, memoryDisabled: Boolean = false,
     skillReader: (suspend (String) -> app.androidrik.rikkahub.data.files.GroupSkillPackage?)? = null,
+    workspace: app.androidrik.rikkahub.data.files.GroupWorkspaceStore? = null,
     mcpCall: GroupMcpInvoker? = null): List<ToolSegment> = buildList {
     if (context.publicMemory.enabled && !memoryDisabled)
         add(ToolSegment(ToolSource.Memory, listOf(createGroupMemoryTool(context, access))))
@@ -53,6 +55,8 @@ internal fun createGroupToolSegments(settings: Settings, context: GroupChatConte
         add(ToolSegment(ToolSource.Search, createSearchTools(settings).map { it.forGroupScope(context, access, GroupToolCapability.WEB_SEARCH) }))
     addAll(createGroupMcpSegments(settings, context, access, mcpCall))
     if (context.skillGrants.isNotEmpty()) add(ToolSegment(ToolSource.Skills, createGroupSkillTools(context, access, skillReader)))
+    if (context.workspaceEnabled && context.workspacePermissions.isNotEmpty())
+        add(ToolSegment(ToolSource.Workspace, createGroupWorkspaceTools(context, access, workspace)))
 }
 
 internal suspend fun requireGroupToolAccess(

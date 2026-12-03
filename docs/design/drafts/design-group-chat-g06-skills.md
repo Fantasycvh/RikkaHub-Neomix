@@ -1,6 +1,6 @@
 # G06 群技能
 
-日期：2026-12-03。基线：`ad0e4c8c0c`、`94da8247ac`。本批实现群技能只读使用；独立群工作区另批实施。
+日期：2026-12-03。基线：`ad0e4c8c0c`、`94da8247ac`。实现提交：`ddec4bb72a`。本批实现群技能只读使用；独立群工作区见 [下一批记录](design-group-chat-g06-workspace.md)。
 
 ## 设计与边界
 
@@ -21,3 +21,5 @@
 证据目录 `build/group-chat-g06-skills/`，包括 `unit.log`、`jvm-summary.json`、`native-build.log`、`device.log`、`mcp-regression.log`、输入审计与隔离包 `files/group-g06-skills/` 下的持久化快照及捕获请求。复现入口为 `scripts/verification/build_group_chat_g06_skills_host.py` 和 `GroupSkillDeviceTest#groupSkillPermissionsReferencesUpdatesAndPrivateIsolation`。
 
 未覆盖线上模型、超大技能库性能、非文本参考资源、人工 TalkBack、Release/R8 或跨设备实际技能文件传输。归档新会话授权重置由 JVM 和实体机路径覆盖；未专门重跑包含技能文件的整库备份恢复，不将配置引用持久化等同于技能文件已跨设备同步。
+
+两批最终设备结果见 [综合验收记录](../verification/group-chat-g06-skills-workspace-device-acceptance-2026-12-03.md)。

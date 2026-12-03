@@ -40,11 +40,12 @@ import kotlin.uuid.Uuid
 class GroupSkillDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
     private suspend fun pump(check: suspend () -> Boolean) = withTimeout(40_000) { while (!check()) { compose.mainClock.advanceTimeBy(64); delay(10) } }
-    private class Fixture : AutoCloseable {
+    internal class Fixture : AutoCloseable {
         private val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
         val port get() = server.localPort
         @Volatile var stage = "read"
         @Volatile var gate: CountDownLatch? = null
+        @Volatile var customCall: ((String) -> Pair<String, JsonObject>)? = null
         private var closed = false
         val requests = CopyOnWriteArrayList<JsonObject>()
         init { thread(isDaemon = true) { while (!closed) {
@@ -69,9 +70,10 @@ class GroupSkillDeviceTest {
                         putJsonObject("message") { put("role", "assistant")
                             if (!tool) put("content", "GROUP_SKILL_FINAL_$who") else { put("content", JsonNull)
                                 putJsonArray("tool_calls") { add(buildJsonObject { put("id", "skill-${Uuid.random()}"); put("type", "function")
-                                    putJsonObject("function") { put("name", "group_use_skill"); put("arguments", buildJsonObject {
+                                    val override = customCall?.invoke(active)
+                                    putJsonObject("function") { put("name", override?.first ?: "group_use_skill"); put("arguments", (override?.second ?: buildJsonObject {
                                         put("name", if (active == "foreign") "g06-private-skill" else "g06-public-skill"); put("path", "reference.txt")
-                                    }.toString()) }
+                                    }).toString()) }
                                 }) }
                             }
                         }

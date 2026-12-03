@@ -25,6 +25,7 @@ internal fun GroupChatControls(
     planLocked: Boolean = false,
     onMemory: () -> Unit = {},
     onCapabilities: () -> Unit = {},
+    onWorkspace: () -> Unit = {},
 ) {
     var choosingReplyOrder by remember { mutableStateOf(false) }
     Surface(tonalElevation = 2.dp) {
@@ -52,6 +53,7 @@ internal fun GroupChatControls(
                 TextButton(enabled = !busy, onClick = onCompress, modifier = Modifier.testTag("group_compress_open")) { Text(stringResource(R.string.group_controls_compress)) }
                 TextButton(onClick = onMemory, modifier = Modifier.testTag("group_memory_open")) { Text("群记忆") }
                 TextButton(onClick = onCapabilities, modifier = Modifier.testTag("group_capabilities_open")) { Text("群工具权限") }
+                TextButton(onClick = onWorkspace, modifier = Modifier.testTag("group_workspace_open")) { Text("群工作区") }
             }
             val overrides = group.members.first { it.assistantId == group.selectedSpeakerId }.overrides
             val modelScopeLabel = stringResource(

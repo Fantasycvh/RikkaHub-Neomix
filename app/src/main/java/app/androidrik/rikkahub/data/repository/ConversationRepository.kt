@@ -83,6 +83,7 @@ class ConversationRepository(
     private val fileRefSync by lazy {
         FileRefSync(messageNodeDAO, messageFileRefDAO, filesManager.getFilesDir())
     }
+    private val groupWorkspaceFiles by lazy { app.androidrik.rikkahub.data.files.GroupWorkspaceStore(java.io.File(filesManager.getFilesDir(), "workspaces")) }
 
     // 批次 9 拆出的两个存储：Koin 不动，仓库内部组装（调用面保持原样）。
     private val checkpointStore = CompressionCheckpointStore(checkpointDAO)
@@ -897,6 +898,7 @@ class ConversationRepository(
             pendingUndoDrafts.remove(conversation.id)
             val draftUris = removedDraft?.referencedLocalFileUrls().orEmpty().map { Uri.parse(it) }
             deleteFilesWithReferenceCheck(fullConversation.files + draftUris)
+            groupWorkspaceFiles.delete(conversation.id) { !conversationDAO.existsById(conversation.id.toString()) }
         } else if (propagatedAt == null && removedDraft != null) {
             pendingUndoDrafts[conversation.id] = removedDraft
         }
@@ -934,6 +936,7 @@ class ConversationRepository(
         val draftUris = pendingUndoDrafts.remove(conversation.id)
             ?.referencedLocalFileUrls().orEmpty().map { Uri.parse(it) }
         deleteFilesWithReferenceCheck(conversation.files + draftUris)
+        groupWorkspaceFiles.delete(conversation.id) { !conversationDAO.existsById(conversation.id.toString()) }
     }
 
     /** 删除这些节点的收藏，节点从会话里移除后调用（#2299 同构） */

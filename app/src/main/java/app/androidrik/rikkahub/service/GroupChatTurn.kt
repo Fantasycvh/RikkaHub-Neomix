@@ -28,6 +28,15 @@ internal fun interruptedGroupMcpTool(tool: UIMessagePart.Tool, reason: Interrupt
         "${reason.approvalReason.substringBefore('，')}；MCP 调用可能已开始，停止不能撤销服务端操作，请确认结果"))
 }
 
+internal fun interruptedGroupFileTool(tool: UIMessagePart.Tool, reason: InterruptReason): UIMessagePart.Tool? {
+    if (tool.toolName != "group_workspace" || tool.approvalState != ToolApprovalState.Approved || tool.isExecuted) return null
+    return tool.copy(output = listOf(UIMessagePart.Text(buildJsonObject {
+        put("status", reason.toolStatus)
+        put("error", reason.toolOutputError + " The file operation may have committed. Read the current file version; do not replay automatically.")
+    }.toString())), approvalState = ToolApprovalState.Denied(
+        "${reason.approvalReason.substringBefore('，')}；文件操作可能已提交，请刷新工作区确认结果"))
+}
+
 /** A member awaiting its first token must not mark the preceding member's finished reply. */
 internal fun Conversation.groupInterruptionTarget(replyId: Uuid?): Uuid? = replyId?.takeIf { id ->
     currentMessages.any { it.id == id && it.role == MessageRole.ASSISTANT && it.groupSpeakerId != null }

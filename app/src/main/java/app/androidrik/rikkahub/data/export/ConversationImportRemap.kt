@@ -79,7 +79,8 @@ fun Conversation.remapForImport(targetAssistantId: Uuid): Conversation {
         workspaceCwd = null,
         upstreamConfig = upstreamConfig?.let { config -> config.copy(groupChat = groupChat?.let { group ->
             group.copy(memory = group.memory.remapSources(messageIdMap), allowedTools = emptySet(), mcpGrants = emptySet(), skillGrants = emptySet(),
-                members = group.members.map { it.copy(allowedTools = emptySet(), mcpGrants = emptySet(), skillGrants = emptySet()) })
+                workspaceEnabled = false, workspacePermissions = emptySet(),
+                members = group.members.map { it.copy(allowedTools = emptySet(), mcpGrants = emptySet(), skillGrants = emptySet(), workspacePermissions = emptySet()) })
         }) },
         // 按消息的导出显示覆盖键是 messageId：消息 id 全部换新 ⇒ 键必须跟着换，
         // 匹配不到原消息的悬空键直接丢弃（否则导入后会残留永远不生效的配置）

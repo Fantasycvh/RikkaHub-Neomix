@@ -23,4 +23,12 @@ class GroupMcpInterruptionTest {
         assertTrue(requireNotNull(interruptedGroupMcpTool(approved, InterruptReason.QueueJumped))
             .approvalState.toString().contains("插队发送"))
     }
+
+    @Test fun approvedFileCancellationDoesNotClaimThatAnAtomicCommitWasRolledBack() {
+        val file = approved.copy(toolName = "group_workspace")
+        val result = requireNotNull(interruptedGroupFileTool(file, InterruptReason.UserCancelled))
+        assertTrue((result.approvalState as ToolApprovalState.Denied).reason.contains("可能已提交"))
+        assertTrue(result.output.toString().contains("do not replay automatically"))
+        assertNull(interruptedGroupFileTool(file.copy(approvalState = ToolApprovalState.Pending), InterruptReason.UserCancelled))
+    }
 }

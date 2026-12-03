@@ -35,6 +35,8 @@ data class GroupTurnParameters(
     val groupMemoryEnabled: Boolean = false,
     val mcpGrants: Set<GroupMcpGrant> = emptySet(),
     val skillGrants: Set<GroupSkillGrant> = emptySet(),
+    val workspaceEnabled: Boolean = false,
+    val workspacePermissions: Set<GroupWorkspacePermission> = emptySet(),
 )
 
 internal fun groupGenerationParameterProblem(temperature: Float?, topP: Float?, maxTokens: Int?): String? = when {
@@ -98,7 +100,8 @@ fun GroupChatConfig.captureParameters(settings: Settings, speakerId: Uuid): Grou
     return GroupTurnParameters(speakerId, modelId, preset?.level ?: level, presetId, preset,
         reasoning != null || model?.abilities?.contains(ModelAbility.REASONING) == true, problem,
         mapping(model), fallback?.id, mapping(fallback), fallback?.let { resolveReasoningPreset(it, it.findProvider(settings.providers), presetId) },
-        temperature, topP, maxTokens, toolsFor(speakerId).toSet(), memory.enabled, mcpFor(speakerId).toSet(), skillsFor(speakerId).toSet())
+        temperature, topP, maxTokens, toolsFor(speakerId).toSet(), memory.enabled, mcpFor(speakerId).toSet(), skillsFor(speakerId).toSet(),
+        workspaceEnabled, workspaceFor(speakerId).toSet())
 }
 
 fun GroupChatConfig.capturePlan(settings: Settings): List<GroupTurnParameters> =
@@ -144,6 +147,8 @@ fun GroupChatConfig.resolveMember(
         allowedTools = parameters.allowedTools.intersect(toolsFor(speakerId)),
         mcpGrants = parameters.mcpGrants.intersect(mcpFor(speakerId)),
         skillGrants = parameters.skillGrants.intersect(skillsFor(speakerId)),
+        workspaceEnabled = workspaceEnabled && parameters.workspaceEnabled,
+        workspacePermissions = parameters.workspacePermissions.intersect(workspaceFor(speakerId)),
         mcpLabels = availableGroupMcpTools(settings.mcpServers, parameters.mcpGrants.intersect(mcpFor(speakerId))).associate { (server, tool) ->
             server.groupGrant(tool).functionName() to "MCP · ${server.commonOptions.name} · ${tool.name}"
         }))

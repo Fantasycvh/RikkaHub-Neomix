@@ -20,6 +20,7 @@ data class GroupChatMember(
     val allowedTools: Set<GroupToolCapability> = emptySet(),
     val mcpGrants: Set<GroupMcpGrant> = emptySet(),
     val skillGrants: Set<GroupSkillGrant> = emptySet(),
+    val workspacePermissions: Set<GroupWorkspacePermission> = emptySet(),
 )
 
 /** Null wrapper inherits; a present wrapper with null modelId explicitly uses the global default. */
@@ -60,6 +61,8 @@ data class GroupChatConfig(
     val allowedTools: Set<GroupToolCapability> = emptySet(),
     val mcpGrants: Set<GroupMcpGrant> = emptySet(),
     val skillGrants: Set<GroupSkillGrant> = emptySet(),
+    val workspaceEnabled: Boolean = false,
+    val workspacePermissions: Set<GroupWorkspacePermission> = emptySet(),
 ) {
     init {
         require(skillGrants.size <= GROUP_SKILL_MAX_GRANTS && members.all { it.skillGrants.size <= GROUP_SKILL_MAX_GRANTS })
@@ -126,6 +129,8 @@ data class GroupChatContext(
     val mcpGrants: Set<GroupMcpGrant> = emptySet(),
     val mcpLabels: Map<String, String> = emptyMap(),
     val skillGrants: Set<GroupSkillGrant> = emptySet(),
+    val workspaceEnabled: Boolean = false,
+    val workspacePermissions: Set<GroupWorkspacePermission> = emptySet(),
 ) {
     fun instruction(): String = buildString {
         appendLine("You are speaking as exactly one participant in a shared group chat.")

@@ -135,6 +135,7 @@ class ChatToolFactory(
     private val subagentDispatcher: () -> SubagentDispatcher? = { null },
     private val memoryFiles: MemoryFileRepository? = null,
 ) {
+    internal val groupWorkspaces = app.androidrik.rikkahub.data.files.GroupWorkspaceStore(java.io.File(filesDirPath, "workspaces"))
     internal suspend fun readGroupSkill(name: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         skillManager.groupPackage(name)
     }
@@ -254,7 +255,9 @@ class ChatToolFactory(
         assistant.groupChatContext?.let { group ->
             require(group.conversationId?.toString() == conversationId) { "群工具必须绑定当前群聊" }
             if (app.androidrik.ai.provider.ModelAbility.TOOL !in model.abilities) return emptyList()
-            return createGroupToolSegments(settings, group, groupAccess, memoryDisabled, skillReader = ::readGroupSkill) { grant, args, authorize ->
+            return createGroupToolSegments(settings, group, groupAccess?.copy(exists = {
+                conversationRepository.existsConversationById(requireNotNull(group.conversationId))
+            }), memoryDisabled, skillReader = ::readGroupSkill, workspace = groupWorkspaces) { grant, args, authorize ->
                 mcpManager.callTool(grant.serverId, grant.toolName, args, grant, authorize)
             }
         }

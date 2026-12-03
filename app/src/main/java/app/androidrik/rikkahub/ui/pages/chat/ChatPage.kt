@@ -680,6 +680,7 @@ private fun ChatPageContent(
     var showGroupCapabilities by remember { mutableStateOf(false) }
     var showGroupMcp by remember { mutableStateOf(false) }
     var showGroupSkills by remember { mutableStateOf(false) }
+    var showGroupWorkspace by remember { mutableStateOf(false) }
     // 会话树视图（树形分支 P2 §7.3）：顶栏菜单入口；剪枝确认待办挂在页面级
     var showTreeSheet by remember { mutableStateOf(false) }
     var treePruneConfirmFor by remember { mutableStateOf<MessageNode?>(null) }
@@ -1132,6 +1133,10 @@ private fun ChatPageContent(
         onDismiss = { showGroupMcp = false }, onSave = { grants, members -> vm.saveGroupMcpGrants(grants, members) }) }
     if (showGroupSkills) conversation.groupChat?.let { group -> GroupSkillCapabilitiesSheet(group, setting.assistants, skillManager,
         onDismiss = { showGroupSkills = false }, onSave = { grants, members -> vm.saveGroupSkillGrants(grants, members) }) }
+    if (showGroupWorkspace && conversation.groupChat != null) GroupWorkspaceSheet(conversation, setting.assistants,
+        onDismiss = { showGroupWorkspace = false }, onPermissions = { enabled, permissions, members -> vm.saveGroupWorkspacePermissions(enabled, permissions, members) },
+        onList = { vm.listGroupWorkspaceFiles() }, onRead = { vm.readGroupWorkspaceFile(it) },
+        onWrite = { path, content, hash -> vm.writeGroupWorkspaceFile(path, content, hash); Unit }, onExport = { vm.exportGroupWorkspace(it) })
     if (showGroupSheet) GroupChatSheet(
         assistants = setting.assistants,
         initial = if (editingGroup) conversation.groupChat else null,
@@ -1244,7 +1249,7 @@ private fun ChatPageContent(
                         onParameters = { groupParametersFor = group.selectedSpeakerId },
                         onCompress = { showCompressDialog = true },
                         planLocked = compressionStates.containsKey(conversation.id),
-                        onMemory = { showGroupMemory = true }, onCapabilities = { showGroupCapabilities = true })
+                        onMemory = { showGroupMemory = true }, onCapabilities = { showGroupCapabilities = true }, onWorkspace = { showGroupWorkspace = true })
                 }
                 ChatInput(
                     state = inputState,

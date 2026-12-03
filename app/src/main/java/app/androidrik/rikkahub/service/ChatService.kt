@@ -707,8 +707,9 @@ class ChatService(
                 // Roster controls do not own parameter fields; a stale frame must not undo a just-saved override.
                 val roster = existing.withMembers(config.members.map { member ->
                     existing.members.find { it.assistantId == member.assistantId }?.let {
-                        member.copy(overrides = it.overrides, allowedTools = it.allowedTools, mcpGrants = it.mcpGrants, skillGrants = it.skillGrants)
-                    } ?: member.copy(allowedTools = emptySet(), mcpGrants = emptySet(), skillGrants = emptySet())
+                        member.copy(overrides = it.overrides, allowedTools = it.allowedTools, mcpGrants = it.mcpGrants, skillGrants = it.skillGrants,
+                            workspacePermissions = it.workspacePermissions)
+                    } ?: member.copy(allowedTools = emptySet(), mcpGrants = emptySet(), skillGrants = emptySet(), workspacePermissions = emptySet())
                 }).copy(selectedSpeakerId = config.selectedSpeakerId, replyMode = config.replyMode, replyOrder = config.replyOrder)
                 current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = roster),
                     title = title?.trim()?.takeIf { it.isNotBlank() } ?: current.title)
@@ -808,6 +809,31 @@ class ChatService(
                 members = group.members.map { it.copy(skillGrants = members[it.assistantId].orEmpty().toSet()) })))
         }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
     }
+
+    suspend fun updateGroupWorkspacePermissions(conversationId: Uuid, enabled: Boolean,
+        permissions: Set<app.androidrik.rikkahub.data.model.GroupWorkspacePermission>,
+        members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupWorkspacePermission>>,
+    ) {
+        updateConversationMetadata(conversationId, update = { current ->
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            val group = requireNotNull(current.groupChat)
+            require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
+            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(
+                workspaceEnabled = enabled, workspacePermissions = permissions.toSet(), members = group.members.map {
+                    it.copy(workspacePermissions = members[it.assistantId].orEmpty().toSet())
+                })))
+        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
+    }
+
+    private suspend fun requireGroupFileOwner(id: Uuid) {
+        require(getConversationFlow(id).value.groupChat != null && conversationRepo.existsConversationById(id)) { "群聊不存在" }
+    }
+    suspend fun listGroupWorkspaceFiles(id: Uuid) = chatToolFactory.groupWorkspaces.list(id) { requireGroupFileOwner(id) }
+    suspend fun readGroupWorkspaceFile(id: Uuid, path: String) = chatToolFactory.groupWorkspaces.read(id, path) { requireGroupFileOwner(id) }
+    suspend fun writeGroupWorkspaceFile(id: Uuid, path: String, content: String?, expected: String?) =
+        chatToolFactory.groupWorkspaces.write(id, path, content, expected) { requireGroupFileOwner(id) }
+    suspend fun exportGroupWorkspace(id: Uuid, output: java.io.OutputStream) =
+        chatToolFactory.groupWorkspaces.export(id, output) { requireGroupFileOwner(id) }
 
     internal suspend fun changeGroupMemory(
         conversationId: Uuid, change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange,
@@ -2048,7 +2074,7 @@ class ChatService(
         val resolvedGroup = rawResolvedGroup?.let { resolved ->
             val context = requireNotNull(resolved.assistant.groupChatContext)
             if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
-                ?.filter { !it.isExecuted && (it.toolName.startsWith("gmcp_") || it.toolName == "group_use_skill") }?.forEach {
+                ?.filter { !it.isExecuted && (it.toolName.startsWith("gmcp_") || it.toolName in setOf("group_use_skill", "group_workspace")) }?.forEach {
                     app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(it, context)
                 }
             val memoryCall = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
@@ -2935,6 +2961,7 @@ class ChatService(
         val updatedMessage = lastMessage.finishPendingTools { tool ->
             retainedSubagentToolResult(tool, retainedRuns) ?: retainedWorkspaceToolResult(tool, retainedShellTasks)
                 ?: currentConversation.groupChat?.let { interruptedGroupMcpTool(tool, reason) }
+                ?: currentConversation.groupChat?.let { interruptedGroupFileTool(tool, reason) }
                 ?: cancelToolByUser(tool, reason)
         }
         if (updatedMessage == lastMessage) {

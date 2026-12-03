@@ -145,6 +145,19 @@ class ChatVM(
         chatService.updateGroupSkillGrants(_conversationId, grants, members)
     }.await()
 
+    suspend fun saveGroupWorkspacePermissions(enabled: Boolean, permissions: Set<app.androidrik.rikkahub.data.model.GroupWorkspacePermission>,
+        members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupWorkspacePermission>>) = appScope.async {
+        chatService.updateGroupWorkspacePermissions(_conversationId, enabled, permissions, members)
+    }.await()
+    suspend fun listGroupWorkspaceFiles() = chatService.listGroupWorkspaceFiles(_conversationId)
+    suspend fun readGroupWorkspaceFile(path: String) = chatService.readGroupWorkspaceFile(_conversationId, path)
+    suspend fun writeGroupWorkspaceFile(path: String, content: String?, expected: String?) = appScope.async {
+        chatService.writeGroupWorkspaceFile(_conversationId, path, content, expected)
+    }.await()
+    suspend fun exportGroupWorkspace(output: java.io.OutputStream) = appScope.async {
+        chatService.exportGroupWorkspace(_conversationId, output)
+    }.await()
+
     internal suspend fun changeGroupMemory(change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange) = appScope.async {
         chatService.changeGroupMemory(_conversationId, change)
     }.await()

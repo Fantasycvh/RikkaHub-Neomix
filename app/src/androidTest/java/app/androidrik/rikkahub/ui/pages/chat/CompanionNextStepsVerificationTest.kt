@@ -59,6 +59,7 @@ import app.androidrik.rikkahub.data.export.remapForImport
 import app.androidrik.rikkahub.data.export.unpackConversationArchive
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.model.*
+import app.androidrik.rikkahub.data.files.GroupWorkspaceStore
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.FilesRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
@@ -176,9 +177,11 @@ class CompanionNextStepsVerificationTest {
         )
         val memorySourceId = Uuid.random()
         val mcpGrant = GroupMcpGrant(Uuid.random(), "archive_fixture", "f".repeat(64))
+        val skillGrant = GroupSkillGrant("archive-fixture", "e".repeat(64))
         val groupConfig = GroupChatConfig(
-            members = members.map { it.copy(mcpGrants = setOf(mcpGrant)) },
+            members = members.map { it.copy(mcpGrants = setOf(mcpGrant), skillGrants = setOf(skillGrant), workspacePermissions = GroupWorkspacePermission.entries.toSet()) },
             mcpGrants = setOf(mcpGrant),
+            skillGrants = setOf(skillGrant), workspaceEnabled = true, workspacePermissions = GroupWorkspacePermission.entries.toSet(),
             selectedSpeakerId = c.id,
             replyMode = GroupReplyMode.IN_ORDER,
             memory = GroupMemoryBank(enabled = true).change(null, "G05_PUBLIC_ARCHIVE：本群周末讨论读书会方案", null,
@@ -320,6 +323,8 @@ class CompanionNextStepsVerificationTest {
             assertEquals(imported.groupChat, reloaded.groupChat)
             assertTrue(reloaded.groupChat!!.mcpGrants.isEmpty())
             assertTrue(reloaded.groupChat!!.members.all { it.mcpGrants.isEmpty() })
+            assertTrue(reloaded.groupChat!!.skillGrants.isEmpty())
+            assertFalse(reloaded.groupChat!!.workspaceEnabled)
             assertEquals(groupConfig.memory.entries.single().content, reloaded.groupChat!!.memory.entries.single().content)
             assertEquals(reloaded.messageNodes.first().currentMessage.id, reloaded.groupChat!!.memory.entries.single().sources.single().messageId)
             assertEquals(listOf(b.id, a.id, c.id), reloaded.groupChat!!.members.map { it.assistantId })
@@ -355,11 +360,13 @@ class CompanionNextStepsVerificationTest {
                     src.repository.insertConversation(original)
                     original.compressionSummaries.forEach { src.repository.addCompressionCheckpoint(it) }
 
-                    val backupZip = src.backupEngine.prepareBackupFile(listOf(BackupItem.DATABASE))
+                    GroupWorkspaceStore(File(src.app.filesDir, "workspaces"))
+                        .write(original.id, "group-backup.md", "GROUP_WORKSPACE_BACKUP_CANARY", null)
+                    val backupZip = src.backupEngine.prepareBackupFile(listOf(BackupItem.DATABASE, BackupItem.WORKSPACE_FILES))
                     assertTrue(backupZip.isFile && backupZip.length() > 0)
 
                     // Restore onto dst (OVERWRITE)
-                    dst.backupEngine.restoreFromBackupFile(backupZip, listOf(BackupItem.DATABASE), RestoreMode.OVERWRITE)
+                    dst.backupEngine.restoreFromBackupFile(backupZip, listOf(BackupItem.DATABASE, BackupItem.WORKSPACE_FILES), RestoreMode.OVERWRITE)
                     assertTrue(PendingRestoreStore.hasPending(dst.app.filesDir))
                     dst.database.close()
                     val dstDbFile = dst.app.getDatabasePath(AppDatabase.NAME)
@@ -376,6 +383,8 @@ class CompanionNextStepsVerificationTest {
                         assertEquals(groupCheckpoint.content, requireNotNull(restored.activeCompression()).content)
                         assertEquals("group", reopenedDb.conversationDao().getConversationById(original.id.toString())!!.conversationKind)
                         assertEquals(groupConfig, restored.groupChat)
+                        assertEquals("GROUP_WORKSPACE_BACKUP_CANARY", GroupWorkspaceStore(File(dst.app.filesDir, "workspaces"))
+                            .read(original.id, "group-backup.md").content)
                         assertEquals(2, restored.messageNodes[1].messages.size)
                         assertEquals(1, restored.messageNodes[1].selectIndex)
                         assertEquals(listOf("验收甲旧快照", "验收甲"), restored.messageNodes[1].messages.map { it.groupSpeakerName })
@@ -419,7 +428,9 @@ class CompanionNextStepsVerificationTest {
                         assertEquals(2, syncedConv.messageNodes[1].messages.size)
                         assertEquals(1, syncedConv.messageNodes[1].selectIndex)
                         assertEquals(listOf("验收甲旧快照", "验收甲"), syncedConv.messageNodes[1].messages.map { it.groupSpeakerName })
-                        val rightAssistants = right.settings.settingsFlow.first { it.assistants.any { x -> x.id == a.id } }.assistants
+                        val rightAssistants = withTimeout(10_000) { right.settings.settingsFlow.first {
+                            it.assistants.map { x -> x.id }.containsAll(listOf(a.id, b.id, c.id))
+                        }.assistants }
                         assertTrue(rightAssistants.map { it.id }.containsAll(listOf(a.id, b.id, c.id)))
                         // Missing member with same-name impostor check
                         assertThrows(IllegalArgumentException::class.java) {
