@@ -279,6 +279,8 @@ data class DisplaySetting(
     val phoneUseTargetMode: PhoneUseTargetMode = PhoneUseTargetMode.AUTO,
     val codeBlockAutoWrap: Boolean = false,
     val codeBlockAutoCollapse: Boolean = false,
+    /** Default for closed HTML/SVG blocks; per-block choices and the automatic WebView cap still apply. */
+    val codeBlockAutoPreview: Boolean = true,
     val showLineNumbers: Boolean = false,
     val ttsOnlyReadQuoted: Boolean = false,
     val ttsOnlyReadOutsideBrackets: Boolean = false,

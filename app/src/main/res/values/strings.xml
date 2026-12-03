@@ -4514,4 +4514,6 @@ Not counted here: the encoded size of images/documents (their count is shown ins
     <string name="language_pack_notice_scope">External language packs only replace UI text and do not change model output language or system dialogs.</string>
     <string name="safe_mode_reset_language_pack">Reset external language pack</string>
     <string name="safe_mode_reset_language_pack_done">External language pack disabled</string>
+    <string name="setting_display_page_code_block_auto_preview_title">HTML / SVG 自动预览</string>
+    <string name="setting_display_page_code_block_auto_preview_desc">关闭后默认显示源码，仍可在代码块中手动切换预览</string>
 </resources>

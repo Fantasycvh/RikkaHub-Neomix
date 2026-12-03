@@ -818,6 +818,15 @@ object SettingSearchIndex {
             section = R.string.setting_page_message_display_settings
         ),
         entry(
+            title = R.string.setting_display_page_code_block_auto_preview_title,
+            description = R.string.setting_display_page_code_block_auto_preview_desc,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
+            section = R.string.setting_page_code_display_settings,
+            advancedSection = SettingAdvancedSection.UI_CODE_DISPLAY,
+            keywords = listOf("HTML", "SVG", "自动预览", "源码", "auto preview", "source code"),
+        ),
+        entry(
             title = R.string.setting_display_page_code_block_auto_wrap_title,
             description = R.string.setting_display_page_code_block_auto_wrap_desc,
             route = Screen.SettingPreferencesUI,

@@ -2246,6 +2246,14 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 - **持久回归**：在 `ImeChatPageDeviceAcceptanceTest` 增加四条回到底部路径。每条先向上阅读并接收一批新输出，断言消息 ID 与未裁剪像素偏移不变；再回到底部，接收第二批输出，断言新尾部可见。将帧坐标改为未裁剪的 `positionInRoot`，避免顶端裁剪把不同阅读位置都记为 0 而造成假稳定。
 - **验证结果**：隔离构建成功，PJX110 真机 **13/13 通过**（原有 9 项 + 手势/下一项/音量键/到底按钮 4 项），已查看三条原失败路径恢复跟随后的实际截图。IME 审计 A=0、A'=0，其余为告警；审计脚本自测 **15/15 通过**，`git diff --check` 通过。复现脚本仍为 `scripts/verification/build_ime_anchor_host.py`、`scripts/verification/run_ime_anchor_device.py`；最终日志、截图和逐帧 CSV 位于 `build/ime-anchor-device/`。本轮按用户授权本地提交，不推送。
 
+## 2026-12-03 #2402 专项落地：HTML / SVG 默认预览选择
+
+- 在「界面偏好设置 → 代码显示」的高级分组增加「HTML / SVG 自动预览」开关，并纳入设置搜索（HTML / SVG / 自动预览 / 源码）。默认开启，保持本仓既有行为；关闭后默认源码，每个代码块仍可手动切换内联预览或打开完整预览。
+- `DisplaySetting.codeBlockAutoPreview` 随设置持久化、备份恢复；旧配置缺少该字段时默认开启。仅影响闭合的 HTML / SVG 代码块，不改变 Mermaid / TikZ 行为。保留单块显式选择及现有自动 WebView 并发上限 2；关闭全局自动预览会释放对应自动名额。
+- JVM 定向测试 **4/4 通过**：旧配置兼容、Preferences 与备份往返，以及现有名额注册表两项回归。
+- 23076RA4BC / Android 15（API 35）实体机，隔离 Debug 包 `app.androidrik.rikkahub.nativeverification.debug`，生产 `HighlightCodeBlock` + 实际 Android WebView **3/3 通过**：全局开关即时释放/重新申请名额且保持上限；源码默认下 HTML / SVG 手动切换及显式选择保留；未闭合块等待闭合、其他语言仍显示源码。MIUI 拦截 ActivityScenario 后改用 shell 启动隔离宿主，未依赖设备权限调整。
+- 可复现：`python -B scripts/verification/build_code_preview_host.py`，随后 `python -B scripts/verification/run_code_preview_device.py --serial <device>`；构建及运行日志位于 `build/code-preview-host.log`、`build/code-preview/device/instrumentation.log`。本轮按用户授权本地提交，不推送。
+
 ## 关联
 
 [peer-apps-benchmark.md](peer-apps-benchmark.md)（A1 前台服务取舍/落地顺序基准）、[handoff-2026-09-04.md](handoff-2026-09-04.md)、[design-partial-failure-draft.md](design/completed/design-partial-failure-draft.md

@@ -141,7 +141,9 @@ fun HighlightCodeBlock(
     val normalizedLanguage = remember(language) { language.lowercase() }
     val canInlinePreview = completeCodeBlock && normalizedLanguage in PREVIEWABLE_LANGUAGES
     var previewOverride by remember(canInlinePreview, code, normalizedLanguage) { mutableStateOf<Boolean?>(null) }
-    val autoPreview = rememberAutoInlineWebViewSlot(canInlinePreview && previewOverride != false)
+    val autoPreview = rememberAutoInlineWebViewSlot(
+        canInlinePreview && settings.displaySetting.codeBlockAutoPreview && previewOverride != false
+    )
     val previewMode = previewOverride ?: autoPreview
 
     var isExpanded by remember(settings.displaySetting.codeBlockAutoCollapse) {
