@@ -31,7 +31,7 @@
 
 ## ✨ 本项目定制功能
 
-外置语言包的制作与导入示例见 [语言包目录与文件结构](docs/samples/language-packs/README.md)。
+外置语言包的制作与导入示例见 [语言包目录与文件结构](docs/samples/language-packs/README.md)（[English](docs/samples/language-packs/README.en.md)）。
 
 在继承上游全部能力的基础上，本项目做了以下定制。
 

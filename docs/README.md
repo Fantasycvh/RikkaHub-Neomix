@@ -14,7 +14,7 @@
 
 ## samples/ —— 可运行示例
 
-- [外置语言包](samples/language-packs/README.md)：日语基础包、同 ID 增量补丁、目录结构、字段说明与打包导入步骤。
+- [外置语言包](samples/language-packs/README.md)（[English](samples/language-packs/README.en.md)）：日语基础包、同 ID 增量补丁、目录结构、字段说明与打包导入步骤。
 - [JSON 规则插件](samples/plugin-rules/README.md) / [JS 插件](samples/js-plugins/README.md)。
 
 ## design/ —— 设计类文档（三档）

@@ -1,5 +1,7 @@
 # 外置语言包示例
 
+中文 | [English](README.en.md)
+
 这里提供可打包导入的日语小样，演示文件结构、Android 格式占位符、Web 插值及同 ID 增量更新。它只翻译少量词条，未提供的 Android 词条按应用语言页选择的内置语言回退，Web 词条按 Web 自身的回退规则显示。
 
 示例放在 `docs/samples/`，与规则插件、JS 插件示例并列；它面向语言包作者，不参与 APK 资源编译。制作完整翻译时，建议先在应用的「设置 → 偏好设置 → 语言」导出当前版本的英文模板，再参考这里编辑。
@@ -9,6 +11,7 @@
 ```text
 docs/samples/language-packs/
 ├── README.md                         # 本说明，不放入语言包 ZIP
+├── README.en.md                      # 英文说明，不放入语言包 ZIP
 ├── ja-JP-example/                    # 基础包：格式 1，11 条 Android 译文
 │   ├── manifest.json
 │   ├── android/
