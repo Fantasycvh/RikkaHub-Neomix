@@ -50,7 +50,7 @@ def main():
     (output / "frame-summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(log[-9000:])
     print(json.dumps(summary, indent=2))
-    if result.returncode != 0 or "OK (9 tests)" not in log:
+    if result.returncode != 0 or "OK (13 tests)" not in log:
         raise SystemExit("Device acceptance failed; see " + str(output / "instrumentation.log"))
 
 

@@ -2236,6 +2236,16 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 - 最终 **9/9 设备测试通过**（原有 6 项 + 完整页面 3 项）。6 段显示帧记录共 **1544 帧**；快速、延迟和拖动后下一轮三个锚定场景均验证落定后的每一帧不再偏移，末段锚点波动 **0px**。已查看关键场景实际截图。此 ROM 的根 View IME inset 只报告 0/1069px 两个值，连续高度门控由可控 IME 回归补充覆盖，不把该端点采样当作连续 inset 动画证据。
 - 可复现命令：`python scripts/verification/build_ime_anchor_host.py`，随后 `python scripts/verification/run_ime_anchor_device.py --serial <device>`；脚本检查隔离 application ID 后才安装。最终日志、截图、逐帧 CSV、汇总位于 `build/ime-anchor-device/`。IME 审计 A=0、A'=0（其余为既有告警），脚本自测 **15/15 通过**，diff 检查通过。本次按用户授权本地提交，不推送。
 
+## 2026-12-03 #2404/#2405 专项验证与 #2405 修复
+
+先验证后按用户指令修复 #2405。本仓验证基于 `8bc13462da`，使用 PJX110 / Android 15、隔离 Debug 包、正式 ChatPage 和本机回环 SSE 响应，不使用外部模型或用户凭据。
+
+- **#2404 本机未复现**：生成中切后台再返回，短回复锚定、主动阅读历史、BOTTOM、NONE 四种场景符合设置。短回复与主动阅读的消息 ID/像素偏移保持不变；BOTTOM 对后台新增内容继续贴底，NONE 保留原阅读位置。临时专项探针与原始证据位于 `build/issue2404-2405/`。
+- **#2405 确认残留**：BOTTOM 模式下，手势、“下一项”、音量翻页回到旧尾部后，新内容仍停在旧视口；双箭头“到底”按钮对照正常。原因是旧跟随闩锁仅在 `dragging && isAtBottom()` 同时成立时恢复，指针松开、惯性阶段和程序化翻页可能重新清掉跟随意图。
+- **修复**：显式记录用户滚动待决状态，观察拖动状态及滚动结束，按最终位置恢复/暂停跟随。音量键及前后项翻页在执行前登记待决状态，覆盖同一帧内结束、观察不到 `isScrollInProgress=true` 的短滚动。保留最近一次用户视口位置和抵底状态，避免刚抵达旧尾部时的输出增长被误判为用户再次离开。IME 补偿与普通布局增长不改变跟随意图；ANCHOR_START / NONE 语义保持原样。
+- **持久回归**：在 `ImeChatPageDeviceAcceptanceTest` 增加四条回到底部路径。每条先向上阅读并接收一批新输出，断言消息 ID 与未裁剪像素偏移不变；再回到底部，接收第二批输出，断言新尾部可见。将帧坐标改为未裁剪的 `positionInRoot`，避免顶端裁剪把不同阅读位置都记为 0 而造成假稳定。
+- **验证结果**：隔离构建成功，PJX110 真机 **13/13 通过**（原有 9 项 + 手势/下一项/音量键/到底按钮 4 项），已查看三条原失败路径恢复跟随后的实际截图。IME 审计 A=0、A'=0，其余为告警；审计脚本自测 **15/15 通过**，`git diff --check` 通过。复现脚本仍为 `scripts/verification/build_ime_anchor_host.py`、`scripts/verification/run_ime_anchor_device.py`；最终日志、截图和逐帧 CSV 位于 `build/ime-anchor-device/`。本轮按用户授权本地提交，不推送。
+
 ## 关联
 
 [peer-apps-benchmark.md](peer-apps-benchmark.md)（A1 前台服务取舍/落地顺序基准）、[handoff-2026-09-04.md](handoff-2026-09-04.md)、[design-partial-failure-draft.md](design/completed/design-partial-failure-draft.md

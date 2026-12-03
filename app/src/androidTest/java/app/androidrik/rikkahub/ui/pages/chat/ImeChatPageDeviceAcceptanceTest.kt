@@ -86,8 +86,9 @@ class ImeChatPageDeviceAcceptanceTest {
         compose.waitForIdle()
     }
 
-    private class Plan(val delayMs: Long = 0, val long: Boolean = false) {
+    private class Plan(val delayMs: Long = 0, val long: Boolean = false, secondGrowth: Boolean = false) {
         val append = CountDownLatch(1)
+        val appendAgain = if (secondGrowth) CountDownLatch(1) else null
         val finish = CountDownLatch(1)
     }
 
@@ -140,6 +141,10 @@ class ImeChatPageDeviceAcceptanceTest {
                                 chunk("IME_ACCEPTANCE_REPLY\n\n" + if (plan.long) (1..30).joinToString("\n\n") { n -> "Initial paragraph $n for reading and manual scrolling." } else "A short streamed reply.")
                                 plan.append.await()
                                 chunk("\n\n" + (1..35).joinToString("\n\n") { n -> "Appended paragraph $n keeps the stream growing below the viewport." })
+                                plan.appendAgain?.let { gate ->
+                                    gate.await()
+                                    chunk("\n\n" + (36..70).joinToString("\n\n") { n -> "Further paragraph $n verifies resumed bottom following." })
+                                }
                                 plan.finish.await()
                                 writer.write("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
                                 writer.flush()
@@ -152,7 +157,7 @@ class ImeChatPageDeviceAcceptanceTest {
         override fun close() {
             closed = true
             server.close()
-            synchronized(active) { active.forEach { it.append.countDown(); it.finish.countDown() } }
+            synchronized(active) { active.forEach { it.append.countDown(); it.appendAgain?.countDown(); it.finish.countDown() } }
         }
     }
 
@@ -166,7 +171,7 @@ class ImeChatPageDeviceAcceptanceTest {
             val rows = mutableListOf<Pair<String, Float>>()
             fun visit(node: SemanticsNode) {
                 val tag = node.config.getOrNull(SemanticsProperties.TestTag)
-                if (tag?.startsWith("chat_row:") == true && node.boundsInRoot.height > 0) rows += tag to node.boundsInRoot.top
+                if (tag?.startsWith("chat_row:") == true && node.boundsInRoot.height > 0) rows += tag to node.positionInRoot.y
                 node.children.forEach(::visit)
             }
             runCatching { visit(root) }
@@ -186,7 +191,7 @@ class ImeChatPageDeviceAcceptanceTest {
 
     private fun imeHeight(decor: View) = ViewCompat.getRootWindowInsets(decor)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
 
-    private suspend fun withChat(mode: ChatListScrollMode, block: suspend (Uuid, View, StreamFixture) -> Unit) {
+    private suspend fun withChat(mode: ChatListScrollMode, volumePaging: Boolean = false, block: suspend (Uuid, View, StreamFixture) -> Unit) {
         ready()
         val store = koin.get<SettingsStore>()
         val repo = koin.get<ConversationRepository>()
@@ -205,7 +210,8 @@ class ImeChatPageDeviceAcceptanceTest {
         try {
             store.update { it.copy(providers = listOf(provider), assistants = listOf(assistant), assistantId = assistant.id,
                 chatModelId = model.id, fastModelId = model.id, fallbackChatModelId = null, enableAutoTitle = false, enableSuggestion = false,
-                displaySetting = it.displaySetting.copy(chatListScrollMode = mode)) }
+                displaySetting = it.displaySetting.copy(chatListScrollMode = mode,
+                    showMessageJumper = true, enableVolumeKeyScroll = volumePaging)) }
             store.settingsFlow.first { it.assistantId == assistant.id }
             repo.insertConversation(conversation)
             shell("am start -W -n ${context.packageName}/app.androidrik.rikkahub.RouteActivity --es conversationId ${conversation.id}")
@@ -323,4 +329,87 @@ class ImeChatPageDeviceAcceptanceTest {
             }
         }
     }
+
+    private enum class ReturnPath { FINGER, NEXT_ITEM, VOLUME, BOTTOM_BUTTON }
+
+    private fun readingPosition(): Pair<String?, Float?> {
+        var first: SemanticsNode? = null
+        fun visit(node: SemanticsNode) {
+            if (first != null) return
+            if (node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("chat_row:") == true && node.boundsInRoot.height > 0) {
+                first = node
+            } else node.children.forEach(::visit)
+        }
+        visit(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+        return first?.config?.getOrNull(SemanticsProperties.TestTag) to first?.positionInRoot?.y
+    }
+
+    private fun tailVisible(marker: String) = runCatching {
+        compose.onNodeWithText(marker, substring = true).isDisplayed()
+    }.getOrDefault(false)
+
+    private suspend fun tapPager(resource: Int) {
+        compose.onNodeWithContentDescription(context.getString(resource)).performClick()
+        pumpUi(500)
+    }
+
+    private suspend fun fingerToBottom() {
+        var previous = readingPosition()
+        var unchanged = 0
+        repeat(24) {
+            compose.onNodeWithTag("chat_list").performTouchInput {
+                swipeUp(startY = height * .75f, endY = height * .25f, durationMillis = 180)
+            }
+            pumpUi(160)
+            val current = readingPosition()
+            unchanged = if (current == previous) unchanged + 1 else 0
+            previous = current
+            if (unchanged >= 2 && tailVisible("Appended paragraph 35")) return
+        }
+        assertTrue("Finger never reached the old tail", tailVisible("Appended paragraph 35"))
+    }
+
+    private suspend fun verifyBottomReturn(path: ReturnPath) {
+        withChat(ChatListScrollMode.BOTTOM, volumePaging = true) { id, decor, server ->
+            val name = "bottom-return-${path.name.lowercase()}"
+            val plan = Plan(long = true, secondGrowth = true)
+            val frames = sendWithIme(id, decor, server, plan, name)
+            try {
+                compose.onNodeWithTag("chat_list").performTouchInput {
+                    swipeDown(startY = height * .25f, endY = height * .8f, durationMillis = 300)
+                }
+                pumpUi(300)
+                val paused = readingPosition()
+                plan.append.countDown()
+                pumpUi(800)
+                val afterGrowth = readingPosition()
+                assertEquals("Output stole the selected reading message", paused.first, afterGrowth.first)
+                assertTrue("Output moved the selected reading offset", abs(requireNotNull(paused.second) - requireNotNull(afterGrowth.second)) <= 3)
+                assertFalse("Reading history unexpectedly resumed following", tailVisible("Appended paragraph 35"))
+                screenshot("$name-paused")
+
+                when (path) {
+                    ReturnPath.FINGER -> fingerToBottom()
+                    ReturnPath.NEXT_ITEM -> repeat(5) { tapPager(app.androidrik.rikkahub.R.string.scroll_down_one) }
+                    ReturnPath.VOLUME -> repeat(24) { shell("input keyevent 25"); pumpUi(80) }
+                    ReturnPath.BOTTOM_BUTTON -> tapPager(app.androidrik.rikkahub.R.string.chat_page_scroll_to_bottom)
+                }
+                pumpUi(500)
+                assertTrue("Navigation did not reach the old tail", tailVisible("Appended paragraph 35"))
+                screenshot("$name-returned")
+                requireNotNull(plan.appendAgain).countDown()
+                pumpUi(1000)
+                screenshot("$name-resumed")
+                assertTrue("$path reached the bottom but did not resume following", tailVisible("Further paragraph 70"))
+            } finally {
+                frames.stop(name)
+                plan.append.countDown(); plan.appendAgain?.countDown(); plan.finish.countDown()
+            }
+        }
+    }
+
+    @Test fun fingerReturnToBottomResumesFollowing() = runBlocking { verifyBottomReturn(ReturnPath.FINGER) }
+    @Test fun nextItemReturnToBottomResumesFollowing() = runBlocking { verifyBottomReturn(ReturnPath.NEXT_ITEM) }
+    @Test fun volumeReturnToBottomResumesFollowing() = runBlocking { verifyBottomReturn(ReturnPath.VOLUME) }
+    @Test fun bottomButtonReturnResumesFollowing() = runBlocking { verifyBottomReturn(ReturnPath.BOTTOM_BUTTON) }
 }
