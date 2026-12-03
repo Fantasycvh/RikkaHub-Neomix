@@ -28,9 +28,12 @@ internal fun GroupChatControls(
     onWorkspace: () -> Unit = {},
 ) {
     var choosingReplyOrder by remember { mutableStateOf(false) }
+    var discussionSheetMode by remember { mutableStateOf<GroupReplyMode?>(null) }
     Surface(tonalElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-            if (group.replyMode == GroupReplyMode.CUSTOM) Text("当前成员（参数与单独发言）", style = MaterialTheme.typography.labelSmall)
+            if (group.replyMode in setOf(GroupReplyMode.CUSTOM, GroupReplyMode.ROUND_ROBIN, GroupReplyMode.MODERATED)) {
+                Text("当前成员（参数与单独发言）", style = MaterialTheme.typography.labelSmall)
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 group.members.forEach { member ->
                     val actual = assistants.find { it.id == member.assistantId }
@@ -47,6 +50,10 @@ internal fun GroupChatControls(
                     onClick = { onChange(group.copy(replyMode = GroupReplyMode.IN_ORDER)) }, label = { Text(stringResource(R.string.group_controls_reply_in_order)) })
                 FilterChip(selected = group.replyMode == GroupReplyMode.CUSTOM, enabled = !planLocked,
                     onClick = { choosingReplyOrder = true }, label = { Text("多成员点名") }, modifier = Modifier.testTag("group_reply_custom"))
+                FilterChip(selected = group.replyMode == GroupReplyMode.ROUND_ROBIN, enabled = !planLocked,
+                    onClick = { discussionSheetMode = GroupReplyMode.ROUND_ROBIN }, label = { Text("有界轮询") }, modifier = Modifier.testTag("group_reply_round_robin"))
+                FilterChip(selected = group.replyMode == GroupReplyMode.MODERATED, enabled = !planLocked,
+                    onClick = { discussionSheetMode = GroupReplyMode.MODERATED }, label = { Text("主持人") }, modifier = Modifier.testTag("group_reply_moderated"))
                 TextButton(enabled = !busy, onClick = { onReply(group.selectedSpeakerId) }) { Text(stringResource(R.string.group_controls_prompt_speak)) }
                 TextButton(enabled = !busy, onClick = onManage) { Text(stringResource(R.string.group_controls_members)) }
                 TextButton(onClick = onParameters, modifier = Modifier.testTag("group_parameters_open")) { Text(stringResource(R.string.group_controls_parameters)) }
@@ -77,6 +84,28 @@ internal fun GroupChatControls(
                         ?: "${group.members.first { it.assistantId == id }.name}（已删除）"
                 }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("group_reply_order_summary"))
             }
+            if (group.replyMode == GroupReplyMode.ROUND_ROBIN || group.replyMode == GroupReplyMode.MODERATED) {
+                val d = group.discussion
+                val b = d.budget
+                val budgetText = "上限 ${b.maxTurns} 发言 / ${b.maxRequests} 请求 / ${formatCompactTokens(b.maxTotalTokens)} Token / ${b.maxDurationSeconds}s"
+                val summaryText = if (group.replyMode == GroupReplyMode.ROUND_ROBIN) {
+                    val names = d.effectiveParticipants(group.members).joinToString(" → ") { id ->
+                        assistants.find { it.id == id }?.name?.ifBlank { "未命名助手" }
+                            ?: "${group.members.first { it.assistantId == id }.name}（已删除）"
+                    }
+                    "下一次发送：轮询 ${d.roundRobinCycles} 轮（$names）· $budgetText"
+                } else {
+                    val modId = d.effectiveModeratorId(group.members)
+                    val modName = assistants.find { it.id == modId }?.name?.ifBlank { "未命名助手" }
+                        ?: "${group.members.first { it.assistantId == modId }.name}（已删除）"
+                    val modFlags = buildList {
+                        add(if (d.moderatorCanSpeak) "可发言" else "仅调度")
+                        if (d.moderatorClosingSummary) add("可总结")
+                    }.joinToString("·")
+                    "下一次发送：主持人 $modName（$modFlags）· $budgetText"
+                }
+                Text(summaryText, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("group_discussion_summary"))
+            }
             if (busy) Text("选择调整只影响之后发送的消息，已入队轮次保持原计划", style = MaterialTheme.typography.labelSmall)
         }
     }
@@ -85,6 +114,19 @@ internal fun GroupChatControls(
             onChange(group.copy(replyMode = GroupReplyMode.CUSTOM, replyOrder = order))
             choosingReplyOrder = false
         }, locked = planLocked)
+    discussionSheetMode?.let { targetMode ->
+        GroupDiscussionSheet(
+            group = group,
+            assistants = assistants,
+            initialMode = targetMode,
+            onDismiss = { discussionSheetMode = null },
+            onSave = { mode, discussion ->
+                onChange(group.copy(replyMode = mode, discussion = discussion))
+                discussionSheetMode = null
+            },
+            locked = planLocked,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

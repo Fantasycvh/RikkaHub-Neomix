@@ -28,6 +28,7 @@ import app.androidrik.rikkahub.data.ai.PhoneUseTurnBudget
 import app.androidrik.rikkahub.data.ai.WorkspaceTurnBudget
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.GroupDiscussionState
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.uuid.Uuid
 
@@ -71,6 +72,8 @@ class ConversationSession(
     // 待发消息队列（生成期间入队，当前轮次结束后自动派发）
     val messageQueue = MessageQueue()
     @Volatile internal var groupReplyRound: GroupReplyRound? = null
+    @Volatile internal var groupDiscussionSession: GroupDiscussionSession? = null
+    val groupDiscussionState = MutableStateFlow<GroupDiscussionState?>(null)
 
     // 从队列取出到写入会话历史之间，附件仍需作为有效引用保留。
     @Volatile
@@ -241,6 +244,8 @@ class ConversationSession(
 
     fun beginNewTurn(forcedTurnOwner: String? = null) {
         groupReplyRound = null
+        groupDiscussionSession = null
+        groupDiscussionState.value = null
         turnLoopGate = null
         externalNoticeRootScope = null
         lastScheduledMemoryState = null

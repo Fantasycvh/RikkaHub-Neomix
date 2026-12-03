@@ -991,6 +991,14 @@ class ChatVM(
     val goalRunState: StateFlow<GoalRunController.State?> =
         chatService.observeGoalRunState(_conversationId)
 
+    /** G07 群聊讨论运行态：用于状态栏实时展示发言进度、预算、决策理由与停止/关闭操作。 */
+    val groupDiscussionState: StateFlow<app.androidrik.rikkahub.data.model.GroupDiscussionState?> =
+        chatService.observeGroupDiscussionState(_conversationId)
+
+    fun dismissGroupDiscussionState() {
+        chatService.dismissGroupDiscussionState(_conversationId)
+    }
+
     fun toggleMessageFavorite(node: MessageNode) {
         viewModelScope.launch {
             val currentlyFavorited = favoriteRepository.isNodeFavorited(_conversationId, node.id)

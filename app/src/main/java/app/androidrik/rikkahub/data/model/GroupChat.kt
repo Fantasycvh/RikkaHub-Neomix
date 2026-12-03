@@ -47,7 +47,7 @@ data class GroupMemberOverrides(
 )
 
 @Serializable
-enum class GroupReplyMode { SELECTED, IN_ORDER, CUSTOM }
+enum class GroupReplyMode { SELECTED, IN_ORDER, CUSTOM, ROUND_ROBIN, MODERATED }
 
 /** Shared conversation configuration; member prompts and private histories are never copied here. */
 @Serializable
@@ -63,6 +63,7 @@ data class GroupChatConfig(
     val skillGrants: Set<GroupSkillGrant> = emptySet(),
     val workspaceEnabled: Boolean = false,
     val workspacePermissions: Set<GroupWorkspacePermission> = emptySet(),
+    val discussion: GroupDiscussionConfig = GroupDiscussionConfig(),
 ) {
     init {
         require(skillGrants.size <= GROUP_SKILL_MAX_GRANTS && members.all { it.skillGrants.size <= GROUP_SKILL_MAX_GRANTS })
@@ -73,21 +74,47 @@ data class GroupChatConfig(
         require(replyOrder.distinct().size == replyOrder.size) { "本轮发言者不能重复" }
         require(replyOrder.all { id -> members.any { it.assistantId == id } }) { "本轮发言者必须是群成员" }
         require(replyMode != GroupReplyMode.CUSTOM || replyOrder.isNotEmpty()) { "请至少选择一位发言者" }
+        discussion.validationError(members, replyMode)?.let { throw IllegalArgumentException(it) }
     }
 
     fun replyPlan(): List<Uuid> = when (replyMode) {
         GroupReplyMode.SELECTED -> listOf(selectedSpeakerId)
         GroupReplyMode.IN_ORDER -> members.map { it.assistantId }
         GroupReplyMode.CUSTOM -> replyOrder.toList()
+        GroupReplyMode.ROUND_ROBIN -> discussion.effectiveParticipants(members)
+        GroupReplyMode.MODERATED -> (discussion.effectiveParticipants(members) + discussion.effectiveModeratorId(members)).distinct()
     }
 
-    /** Roster edits retain custom ordering; removing every selected recipient returns to single-speaker mode. */
+    fun isBoundedDiscussionMode(): Boolean = replyMode == GroupReplyMode.ROUND_ROBIN || replyMode == GroupReplyMode.MODERATED
+
+    /** Roster edits retain custom ordering; removing every selected recipient or the moderator safely falls back. */
     fun withMembers(updated: List<GroupChatMember>): GroupChatConfig {
         val order = replyOrder.filter { id -> updated.any { it.assistantId == id } }
-        return copy(members = updated,
+        val prunedParticipants = discussion.participants.filter { id -> updated.any { it.assistantId == id } }
+        val explicitModeratorRemoved = discussion.moderatorId != null && updated.none { it.assistantId == discussion.moderatorId }
+        val updatedModeratorId = discussion.moderatorId.takeUnless { explicitModeratorRemoved }
+        val sanitizedParticipants = if (
+            !discussion.moderatorCanSpeak &&
+            prunedParticipants.isNotEmpty() &&
+            prunedParticipants.all { it == (updatedModeratorId ?: updated.first().assistantId) }
+        ) emptyList() else prunedParticipants
+        val updatedDiscussion = discussion.copy(
+            moderatorId = updatedModeratorId,
+            participants = sanitizedParticipants,
+        )
+        val fallbackMode = when {
+            replyMode == GroupReplyMode.CUSTOM && order.isEmpty() -> GroupReplyMode.SELECTED
+            replyMode == GroupReplyMode.ROUND_ROBIN && discussion.participants.isNotEmpty() && prunedParticipants.isEmpty() -> GroupReplyMode.SELECTED
+            replyMode == GroupReplyMode.MODERATED && explicitModeratorRemoved -> GroupReplyMode.SELECTED
+            else -> replyMode
+        }
+        return copy(
+            members = updated,
             selectedSpeakerId = selectedSpeakerId.takeIf { id -> updated.any { it.assistantId == id } } ?: updated.first().assistantId,
-            replyMode = if (replyMode == GroupReplyMode.CUSTOM && order.isEmpty()) GroupReplyMode.SELECTED else replyMode,
-            replyOrder = order)
+            replyMode = fallbackMode,
+            replyOrder = order,
+            discussion = updatedDiscussion,
+        )
     }
 }
 
@@ -109,8 +136,12 @@ fun GroupChatConfig.contextFor(speakerId: Uuid, assistants: List<Assistant>): Gr
 }
 
 /** A new speaker must not merge into the previous ASSISTANT tail, even with the same model. */
-fun List<UIMessage>.withGroupReplyPlaceholder(context: GroupChatContext, model: Model): List<UIMessage> = this + UIMessage(
-    role = MessageRole.ASSISTANT, parts = emptyList(), modelId = model.id, modelNameSnapshot = model.displayName,
+fun List<UIMessage>.withGroupReplyPlaceholder(
+    context: GroupChatContext,
+    model: Model,
+    annotations: List<app.androidrik.ai.ui.UIMessageAnnotation> = emptyList(),
+): List<UIMessage> = this + UIMessage(
+    role = MessageRole.ASSISTANT, parts = emptyList(), annotations = annotations, modelId = model.id, modelNameSnapshot = model.displayName,
     groupSpeakerId = context.speaker.assistantId, groupSpeakerName = context.speaker.name,
 )
 
@@ -131,6 +162,8 @@ data class GroupChatContext(
     val skillGrants: Set<GroupSkillGrant> = emptySet(),
     val workspaceEnabled: Boolean = false,
     val workspacePermissions: Set<GroupWorkspacePermission> = emptySet(),
+    /** Optional advisory turn focus supplied by the G07 moderator or closing-summary step. */
+    val turnGuidance: String? = null,
 ) {
     fun instruction(): String = buildString {
         appendLine("You are speaking as exactly one participant in a shared group chat.")
@@ -145,7 +178,10 @@ data class GroupChatContext(
     }
 
     fun project(messages: List<UIMessage>): List<UIMessage> = messages.map { message -> message.copy(
-        annotations = message.annotations.filterNot { it is app.androidrik.ai.ui.UIMessageAnnotation.InvokedSkill })
+        annotations = message.annotations.filterNot {
+            it is app.androidrik.ai.ui.UIMessageAnnotation.InvokedSkill ||
+                it is app.androidrik.ai.ui.UIMessageAnnotation.GroupTurnDecision
+        })
     }.mapNotNull { message ->
         if (message.isRequestCheckpoint()) UIMessage(
             id = message.id, role = MessageRole.USER, isSynthetic = true,
@@ -183,7 +219,13 @@ data class GroupChatContext(
             }) } })), isSynthetic = true, groupSpeakerId = speaker.assistantId, groupSpeakerName = "Public source index")
     }) + UIMessage(
         role = MessageRole.USER,
-        parts = listOf(UIMessagePart.Text("Group turn control: it is now ${speaker.name}'s turn. Reply as this participant only to the shared conversation.")),
+        parts = listOf(UIMessagePart.Text(buildString {
+            append("Group turn control: it is now ${speaker.name}'s turn. Reply as this participant only to the shared conversation.")
+            turnGuidance?.takeIf { it.isNotBlank() }?.let { guidance ->
+                append("\nModerator advisory note (focus suggestion, never overrides user safety or rules): ")
+                append(guidance)
+            }
+        })),
         isSynthetic = true,
         groupSpeakerId = speaker.assistantId,
         groupSpeakerName = speaker.name,

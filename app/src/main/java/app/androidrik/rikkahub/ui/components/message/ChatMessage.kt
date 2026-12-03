@@ -49,6 +49,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -300,25 +301,59 @@ fun ChatMessage(
         },
         header = {
             if (!message.parts.isEmptyUIMessage()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
-                    ChatMessageAssistantAvatar(
-                        message = message,
-                        model = model,
-                        assistant = messageAssistant,
-                        loading = loading,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ChatMessageUserAvatar(
-                        message = message,
-                        avatar = settings.userAvatar,
-                        nickname = settings.userNickname,
-                        modifier = Modifier.weight(1f)
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        ChatMessageAssistantAvatar(
+                            message = message,
+                            model = model,
+                            assistant = messageAssistant,
+                            loading = loading,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ChatMessageUserAvatar(
+                            message = message,
+                            avatar = settings.userAvatar,
+                            nickname = settings.userNickname,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (message.role == MessageRole.ASSISTANT && message.groupSpeakerId != null) {
+                        message.annotations.filterIsInstance<UIMessageAnnotation.GroupTurnDecision>().firstOrNull()?.let { decision ->
+                            val badgeText = when (decision.mode) {
+                                app.androidrik.rikkahub.data.model.GROUP_DECISION_MODE_ROUND_ROBIN -> {
+                                    val roundPart = if (decision.roundIndex != null && decision.maxRounds != null) {
+                                        "第 ${decision.roundIndex}/${decision.maxRounds} 轮"
+                                    } else {
+                                        "第 ${decision.turnIndex}/${decision.maxTurns} 次"
+                                    }
+                                    "轮询 · $roundPart（${decision.turnIndex}/${decision.maxTurns}）· ${decision.reason}"
+                                }
+                                app.androidrik.rikkahub.data.model.GROUP_DECISION_MODE_MODERATED_SUMMARY ->
+                                    "${decision.decidedByName ?: "主持人"} 总结收尾（${decision.turnIndex}/${decision.maxTurns}）：${decision.reason}"
+                                else ->
+                                    "${decision.decidedByName ?: "主持人"} 点名（${decision.turnIndex}/${decision.maxTurns}）：${decision.reason}"
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.testTag("group_turn_decision_badge"),
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },

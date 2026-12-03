@@ -82,8 +82,13 @@ class UsageRecorder(
     private val scope: CoroutineScope,
 ) {
     /** 包一层 provider，其余能力（embedding / 图片 / 余额）原样透传。 */
-    fun <T : ProviderSetting> wrap(provider: Provider<T>, tag: UsageTag): Provider<T> =
-        UsageRecordingProvider(provider, tag)
+    fun <T : ProviderSetting> wrap(
+        provider: Provider<T>,
+        tag: UsageTag,
+        onRequestFinished: ((TokenUsage?) -> Unit)? = null,
+        requestObserver: ProviderRequestObserver? = null,
+    ): Provider<T> =
+        UsageRecordingProvider(observeProviderRequests(provider, requestObserver), tag, onRequestFinished)
 
     /**
      * 记一行**按页计费**的 OCR 流水（DeepSeek 适配备料 03 §2.5）。
@@ -202,13 +207,22 @@ class UsageRecorder(
     private inner class UsageRecordingProvider<T : ProviderSetting>(
         private val delegate: Provider<T>,
         private val tag: UsageTag,
+        private val onRequestFinished: ((TokenUsage?) -> Unit)? = null,
     ) : Provider<T> by delegate {
         override suspend fun generateText(
             providerSetting: T,
             messages: List<UIMessage>,
             params: TextGenerationParams,
-        ): TextGenerationResult = delegate.generateText(providerSetting, messages, params).also { result ->
-            result.usage?.let { record(tag, providerSetting, params, it) }
+        ): TextGenerationResult {
+            var usage: TokenUsage? = null
+            return try {
+                delegate.generateText(providerSetting, messages, params).also { result ->
+                    usage = result.usage
+                    result.usage?.let { record(tag, providerSetting, params, it) }
+                }
+            } finally {
+                onRequestFinished?.invoke(usage)
+            }
         }
 
         override suspend fun streamText(
@@ -229,6 +243,7 @@ class UsageRecorder(
                     }
                 } finally {
                     usage?.let { record(tag, providerSetting, params, it) }
+                    onRequestFinished?.invoke(usage)
                 }
             }
         }

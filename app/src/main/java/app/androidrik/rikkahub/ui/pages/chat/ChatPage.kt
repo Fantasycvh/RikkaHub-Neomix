@@ -1117,6 +1117,7 @@ private fun ChatPageContent(
 
     // goal 连跑运行态（批次 1）：session 内存态，无活跃 session 时恒 null（dock 不显示）
     val goalRunState by vm.goalRunState.collectAsStateWithLifecycle()
+    val groupDiscussionState by vm.groupDiscussionState.collectAsStateWithLifecycle()
 
     groupParametersFor?.let { id -> conversation.groupChat?.takeIf { group -> group.members.any { it.assistantId == id } }?.let { group ->
         GroupMemberSettingsSheet(setting, conversation, id, onDismiss = { groupParametersFor = null },
@@ -1216,6 +1217,7 @@ private fun ChatPageContent(
                     compressionStates[conversation.id],
                     planTodos,
                     goalRunState,
+                    groupDiscussionState,
                 ) {
                     resolveChatStatusDock(
                         pendingInteractionCount = pendingInteractionCount,
@@ -1223,6 +1225,7 @@ private fun ChatPageContent(
                         compressionProgress = compressionStates[conversation.id],
                         todos = planTodos,
                         goalRun = goalRunState,
+                        groupDiscussion = groupDiscussionState,
                     )
                 }
                 ChatStatusDock(
@@ -1234,6 +1237,8 @@ private fun ChatPageContent(
                     renderCompressionBar = { progress, onCancel ->
                         CompressBackgroundBar(progress = progress, onCancel = onCancel)
                     },
+                    onStopGroupDiscussion = { vm.stopGeneration() },
+                    onDismissGroupDiscussion = { vm.dismissGroupDiscussionState() },
                 )
                 conversation.groupChat?.let { group ->
                     GroupChatControls(group, setting.assistants, loadingJob != null || messageQueueState.messages.isNotEmpty() || compressionStates.containsKey(conversation.id),

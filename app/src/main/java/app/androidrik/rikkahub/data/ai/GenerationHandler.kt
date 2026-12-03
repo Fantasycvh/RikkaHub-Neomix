@@ -584,12 +584,15 @@ class GenerationHandler(
         memoryToolBinding: String? = null,
         /** True 时已落位的流式助手消息后续增量仅发射单条 `isDelta = true` 快照，由调用方按 id 合并。 */
         emitIncrementalUpdates: Boolean = false,
+        /** 每次底层提供商请求结束（含重试与备用模型尝试）时的真实请求与用量观察回调。 */
+        onProviderRequestFinished: ((TokenUsage?) -> Unit)? = null,
+        requestObserver: ProviderRequestObserver? = null,
     ): Flow<GenerationChunk> = flow {
         val phoneUseDisplay = if (tools.any { it.name == PHONE_USE_TOOL_NAME }) {
             phoneUseBudget.pinDisplay(settings.displaySetting.phoneUseTargetMode)
         } else null
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
-        val providerImpl = usageRecorder.wrap(providerManager.getProviderByType(provider), usageTag)
+        val providerImpl = usageRecorder.wrap(providerManager.getProviderByType(provider), usageTag, onProviderRequestFinished, requestObserver)
 
         // 跨 provider 轻量降级（fallback 模型链）：主模型整体不可用时切备用模型重跑整轮。
         // 仅限"零输出失败"（重试耗尽后仍无可见内容）——半截输出（GenerationPartialFailureException）
@@ -614,7 +617,7 @@ class GenerationHandler(
         }
         val fallbackProvider = fallbackModel?.findProvider(settings.providers)
         val fallbackProviderImpl = fallbackProvider?.let {
-            usageRecorder.wrap(providerManager.getProviderByType(it), usageTag)
+            usageRecorder.wrap(providerManager.getProviderByType(it), usageTag, onProviderRequestFinished, requestObserver)
         }
 
         var committedNoticeMessages: List<UIMessage>? = null

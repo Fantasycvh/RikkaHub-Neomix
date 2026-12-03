@@ -93,4 +93,21 @@ sealed class UIMessageAnnotation {
     data class InjectionSources(
         val entryIds: List<Uuid>,
     ) : UIMessageAnnotation()
+
+    /**
+     * G07 群聊讨论调度说明：记录该条助手回复为何由本成员发言（轮询轮次或主持人决策理由）。
+     * 仅作展示与持久化回溯，不进入提供商消息正文，对请求字节零影响。
+     */
+    @Serializable
+    @SerialName("group_turn_decision")
+    data class GroupTurnDecision(
+        val mode: String,
+        val turnIndex: Int,
+        val maxTurns: Int,
+        val roundIndex: Int? = null,
+        val maxRounds: Int? = null,
+        val reason: String,
+        val decidedById: Uuid? = null,
+        val decidedByName: String? = null,
+    ) : UIMessageAnnotation()
 }

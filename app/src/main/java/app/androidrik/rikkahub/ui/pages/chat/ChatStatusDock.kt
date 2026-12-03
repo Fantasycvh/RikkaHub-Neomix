@@ -36,7 +36,12 @@ import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.compression.CompressionProgress
 import app.androidrik.rikkahub.data.ai.tools.local.TodoEntry
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.GroupDiscussionPhase
+import app.androidrik.rikkahub.data.model.GroupDiscussionState
+import app.androidrik.rikkahub.data.model.GroupReplyMode
+import app.androidrik.rikkahub.data.model.formatCompactTokens
 import app.androidrik.rikkahub.data.model.pathNodes
+import androidx.compose.ui.platform.testTag
 import app.androidrik.rikkahub.ui.components.message.PlanBar
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
@@ -47,6 +52,9 @@ import kotlin.uuid.Uuid
 internal sealed interface ChatStatusDockItem {
     data class PendingInteraction(val count: Int, val targetNodeId: Uuid) : ChatStatusDockItem
     data class Compressing(val progress: CompressionProgress) : ChatStatusDockItem
+
+    /** G07 群聊有界讨论状态（轮询/主持人模式，运行态在 session 内存，进程重启即清空） */
+    data class GroupDiscussion(val state: GroupDiscussionState) : ChatStatusDockItem
 
     /** goal 连跑（批次 1）：运行态在 session 内存（GoalRunController），进程重启即消失 */
     data class GoalRunning(val state: GoalRunController.State) : ChatStatusDockItem
@@ -86,6 +94,7 @@ internal fun resolveChatStatusDock(
     compressionProgress: CompressionProgress?,
     todos: List<TodoEntry>,
     goalRun: GoalRunController.State? = null,
+    groupDiscussion: GroupDiscussionState? = null,
 ): ChatStatusDockModel {
     val items = buildList {
         if (pendingInteractionCount > 0 && pendingTargetNodeId != null) {
@@ -93,6 +102,9 @@ internal fun resolveChatStatusDock(
         }
         if (compressionProgress != null) {
             add(ChatStatusDockItem.Compressing(compressionProgress))
+        }
+        if (groupDiscussion != null) {
+            add(ChatStatusDockItem.GroupDiscussion(groupDiscussion))
         }
         if (goalRun != null) {
             add(ChatStatusDockItem.GoalRunning(goalRun))
@@ -110,6 +122,8 @@ internal fun ChatStatusDock(
     onJumpToPending: (Uuid) -> Unit,
     onCancelCompression: () -> Unit,
     renderCompressionBar: @Composable (CompressionProgress, () -> Unit) -> Unit,
+    onStopGroupDiscussion: () -> Unit = {},
+    onDismissGroupDiscussion: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val primary = model.primary ?: return
@@ -158,6 +172,8 @@ internal fun ChatStatusDock(
                             onJumpToPending = onJumpToPending,
                             onCancelCompression = onCancelCompression,
                             renderCompressionBar = renderCompressionBar,
+                            onStopGroupDiscussion = onStopGroupDiscussion,
+                            onDismissGroupDiscussion = onDismissGroupDiscussion,
                         )
                     }
                 }
@@ -168,6 +184,8 @@ internal fun ChatStatusDock(
             onJumpToPending = onJumpToPending,
             onCancelCompression = onCancelCompression,
             renderCompressionBar = renderCompressionBar,
+            onStopGroupDiscussion = onStopGroupDiscussion,
+            onDismissGroupDiscussion = onDismissGroupDiscussion,
         )
     }
 }
@@ -178,6 +196,8 @@ private fun ChatStatusDockEntry(
     onJumpToPending: (Uuid) -> Unit,
     onCancelCompression: () -> Unit,
     renderCompressionBar: @Composable (CompressionProgress, () -> Unit) -> Unit,
+    onStopGroupDiscussion: () -> Unit,
+    onDismissGroupDiscussion: () -> Unit,
 ) {
     when (item) {
         is ChatStatusDockItem.PendingInteraction -> PendingInteractionBar(
@@ -185,8 +205,81 @@ private fun ChatStatusDockEntry(
             onView = { onJumpToPending(item.targetNodeId) },
         )
         is ChatStatusDockItem.Compressing -> renderCompressionBar(item.progress, onCancelCompression)
+        is ChatStatusDockItem.GroupDiscussion -> GroupDiscussionBar(
+            state = item.state,
+            onStop = onStopGroupDiscussion,
+            onDismiss = onDismissGroupDiscussion,
+        )
         is ChatStatusDockItem.GoalRunning -> GoalRunningBar(state = item.state)
         is ChatStatusDockItem.Plan -> PlanBar(todos = item.todos)
+    }
+}
+
+@Composable
+private fun GroupDiscussionBar(
+    state: GroupDiscussionState,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val modeLabel = if (state.mode == GroupReplyMode.MODERATED) "主持人讨论" else "有界轮询"
+    val title = when {
+        !state.active -> "$modeLabel 已结束 · ${state.stopReason?.label ?: "已完成"}"
+        state.mode == GroupReplyMode.ROUND_ROBIN && state.currentRound != null && state.maxRounds != null ->
+            "$modeLabel · 第 ${state.currentRound}/${state.maxRounds} 轮（${state.turnsCompleted}/${state.maxTurns}）"
+        else -> "$modeLabel · 已发言 ${state.turnsCompleted}/${state.maxTurns}"
+    }
+    val phaseDetail = when {
+        !state.active -> state.stopDetail ?: state.stopReason?.label.orEmpty()
+        state.phase == GroupDiscussionPhase.ROUTING -> state.lastDecisionReason ?: "主持人正在决定下一位发言者…"
+        state.phase == GroupDiscussionPhase.COMPRESSING -> "正在检查/压缩群公开历史以适配下一位成员…"
+        state.phase == GroupDiscussionPhase.AWAITING_APPROVAL ->
+            "等待工具审批（活跃计时已暂停）· ${state.currentSpeakerName ?: "当前成员"}"
+        else -> buildString {
+            state.currentSpeakerName?.let { append("正在由「$it」发言") }
+            state.lastDecisionReason?.takeIf { it.isNotBlank() }?.let { reason ->
+                if (isNotEmpty()) append("：")
+                append(reason)
+            }
+        }
+    }
+    val budgetSummary = "请求 ${state.requestsUsed}/${state.maxRequests} · Token ${formatCompactTokens(state.tokensUsed)}/${formatCompactTokens(state.maxTotalTokens)} · ${state.elapsedSeconds}/${state.maxDurationSeconds}s"
+    Surface(
+        color = if (state.active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (state.active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .testTag("group_discussion_status_bar"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = budgetSummary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (phaseDetail.isNotBlank()) {
+                    Text(
+                        text = phaseDetail,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (state.active) {
+                TextButton(
+                    onClick = onStop,
+                    modifier = Modifier.testTag("group_discussion_stop"),
+                ) { Text("停止") }
+            } else {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("group_discussion_dismiss"),
+                ) { Text("关闭") }
+            }
+        }
     }
 }
 

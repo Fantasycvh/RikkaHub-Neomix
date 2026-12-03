@@ -8,6 +8,8 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.isEmptyInputMessage
 import app.androidrik.rikkahub.data.ai.LoopGateConfig
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.GroupDiscussionConfig
+import app.androidrik.rikkahub.data.model.GroupReplyMode
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
 import app.androidrik.rikkahub.data.model.localFileUrls
 import kotlin.uuid.Uuid
@@ -44,9 +46,11 @@ data class QueuedMessage(
      * 随队列项走，避免「排在前面的 Web/定时任务轮次」影响下一轮。
      */
     val allowPhoneUse: Boolean = true,
-    /** Freeze intended group recipients at enqueue time, independently of later UI selection. */
+    /** Freeze intended group recipients and discussion policy at enqueue time, independently of later UI selection. */
     val groupSpeakers: List<Uuid> = emptyList(),
     val groupParameters: List<GroupTurnParameters> = emptyList(),
+    val groupReplyMode: GroupReplyMode? = null,
+    val groupDiscussion: GroupDiscussionConfig? = null,
 )
 
 data class MessageQueueState(
@@ -83,6 +87,8 @@ class MessageQueue {
         allowPhoneUse: Boolean = true,
         groupSpeakers: List<Uuid> = emptyList(),
         groupParameters: List<GroupTurnParameters> = emptyList(),
+        groupReplyMode: GroupReplyMode? = null,
+        groupDiscussion: GroupDiscussionConfig? = null,
     ) {
         if (parts.isEmptyInputMessage()) return
         mutableState.value = state.value.copy(messages = listOf(
@@ -93,6 +99,8 @@ class MessageQueue {
                 allowPhoneUse = allowPhoneUse,
                 groupSpeakers = groupSpeakers.toList(),
                 groupParameters = groupParameters.toList(),
+                groupReplyMode = groupReplyMode,
+                groupDiscussion = groupDiscussion,
             )
         ) + state.value.messages)
     }
@@ -121,6 +129,8 @@ class MessageQueue {
         allowPhoneUse: Boolean = true,
         groupSpeakers: List<Uuid> = emptyList(),
         groupParameters: List<GroupTurnParameters> = emptyList(),
+        groupReplyMode: GroupReplyMode? = null,
+        groupDiscussion: GroupDiscussionConfig? = null,
     ) {
         if (parts.isEmptyInputMessage()) {
             reply?.complete(null)
@@ -137,6 +147,8 @@ class MessageQueue {
                 allowPhoneUse = allowPhoneUse,
                 groupSpeakers = groupSpeakers.toList(),
                 groupParameters = groupParameters.toList(),
+                groupReplyMode = groupReplyMode,
+                groupDiscussion = groupDiscussion,
             ),
         )
     }

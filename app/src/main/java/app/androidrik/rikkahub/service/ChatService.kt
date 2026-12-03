@@ -204,6 +204,14 @@ import app.androidrik.rikkahub.data.model.toolsFor
 import app.androidrik.rikkahub.data.model.groupPublicSources
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupChatMember
+import app.androidrik.rikkahub.data.model.GroupDiscussionConfig
+import app.androidrik.rikkahub.data.model.GroupDiscussionPhase
+import app.androidrik.rikkahub.data.model.GroupDiscussionState
+import app.androidrik.rikkahub.data.model.GroupDiscussionStopReason
+import app.androidrik.rikkahub.data.model.GroupReplyMode
+import app.androidrik.rikkahub.data.model.buildModeratorPromptMessages
+import app.androidrik.ai.core.TokenUsage
+import app.androidrik.rikkahub.utils.estimateTokenCount
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.AssistantAffectScope
 import app.androidrik.rikkahub.data.model.MessageNode
@@ -224,7 +232,6 @@ import app.androidrik.rikkahub.web.BadRequestException
 import app.androidrik.rikkahub.web.NotFoundException
 import app.androidrik.rikkahub.utils.applyPlaceholders
 import java.time.Instant
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -710,7 +717,12 @@ class ChatService(
                         member.copy(overrides = it.overrides, allowedTools = it.allowedTools, mcpGrants = it.mcpGrants, skillGrants = it.skillGrants,
                             workspacePermissions = it.workspacePermissions)
                     } ?: member.copy(allowedTools = emptySet(), mcpGrants = emptySet(), skillGrants = emptySet(), workspacePermissions = emptySet())
-                }).copy(selectedSpeakerId = config.selectedSpeakerId, replyMode = config.replyMode, replyOrder = config.replyOrder)
+                }).copy(
+                    selectedSpeakerId = config.selectedSpeakerId,
+                    replyMode = config.replyMode,
+                    replyOrder = config.replyOrder,
+                    discussion = config.discussion,
+                )
                 current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = roster),
                     title = title?.trim()?.takeIf { it.isNotBlank() } ?: current.title)
             }, persist = { updated -> database.withTransaction {
@@ -884,8 +896,12 @@ class ChatService(
             require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
             val latest = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
             // Deliberately copy no roster or member parameters from the UI snapshot.
-            val updated = latest.copy(selectedSpeakerId = selection.selectedSpeakerId,
-                replyMode = selection.replyMode, replyOrder = selection.replyOrder.toList())
+            val updated = latest.copy(
+                selectedSpeakerId = selection.selectedSpeakerId,
+                replyMode = selection.replyMode,
+                replyOrder = selection.replyOrder.toList(),
+                discussion = selection.discussion,
+            )
             current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated))
         }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
     }
@@ -1128,6 +1144,8 @@ class ChatService(
                         allowPhoneUse = allowPhoneUse,
                         groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
                         groupParameters = captureGroupParameters(session),
+                        groupReplyMode = session.state.value.groupChat?.replyMode,
+                        groupDiscussion = session.state.value.groupChat?.discussion,
                     )
                     dispatchNextQueuedMessage(conversationId)
                 }
@@ -1158,6 +1176,8 @@ class ChatService(
                                 allowPhoneUse = allowPhoneUse,
                                 groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
                                 groupParameters = captureGroupParameters(session),
+                                groupReplyMode = session.state.value.groupChat?.replyMode,
+                                groupDiscussion = session.state.value.groupChat?.discussion,
                             )
                         }
                         stopGeneration(conversationId, reason = InterruptReason.QueueJumped, preserveTasks = true)
@@ -1226,6 +1246,8 @@ class ChatService(
                 allowPhoneUse = allowPhoneUse,
                 groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
                 groupParameters = captureGroupParameters(session),
+                groupReplyMode = session.state.value.groupChat?.replyMode,
+                groupDiscussion = session.state.value.groupChat?.discussion,
             )
             dispatchNextQueuedMessage(conversationId)
         }
@@ -1273,8 +1295,14 @@ class ChatService(
                 message.parts.any { it is UIMessagePart.Tool && it.isPending }
             }) { context.getString(R.string.chat_page_voice_tools_before_resume) }
             if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-            session.messageQueue.enqueue(listOf(UIMessagePart.Text(text)), reply = reply,
-                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(), groupParameters = captureGroupParameters(session))
+            session.messageQueue.enqueue(
+                listOf(UIMessagePart.Text(text)),
+                reply = reply,
+                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
+                groupParameters = captureGroupParameters(session),
+                groupReplyMode = session.state.value.groupChat?.replyMode,
+                groupDiscussion = session.state.value.groupChat?.discussion,
+            )
             dispatchNextQueuedMessage(conversationId)
         }
         return reply
@@ -1445,11 +1473,31 @@ class ChatService(
                     val group = currentConversation.groupChat
                     if (group == null) handleMessageComplete(conversationId)
                     else {
-                        val plan = queued.groupSpeakers.ifEmpty { group.replyPlan() }
-                        val parameters = queued.groupParameters.ifEmpty { plan.map { group.captureParameters(settings, it) } }
+                        val effectiveMode = queued.groupReplyMode ?: group.replyMode
+                        val effectiveDiscussion = queued.groupDiscussion ?: group.discussion
+                        val effectiveGroup = group.copy(replyMode = effectiveMode, discussion = effectiveDiscussion)
+                        val plan = queued.groupSpeakers.ifEmpty { effectiveGroup.replyPlan() }
+                        val parameters = queued.groupParameters.ifEmpty { plan.map { effectiveGroup.captureParameters(settings, it) } }
                         require(parameters.map { it.assistantId } == plan) { "群聊轮次参数与成员顺序不匹配" }
-                        prepareGroupRound(conversationId, settings, parameters)
-                        runGroupRound(conversationId, GroupReplyRound(parameters))
+                        if (effectiveMode == GroupReplyMode.ROUND_ROBIN || effectiveMode == GroupReplyMode.MODERATED) {
+                            val liveRoster = group.members.map { member ->
+                                settings.getAssistantById(member.assistantId)?.let {
+                                    member.copy(name = it.name.ifBlank { "未命名助手" })
+                                } ?: member
+                            }
+                            val discussionSession = GroupDiscussionSession(
+                                mode = effectiveMode,
+                                config = effectiveDiscussion,
+                                roster = liveRoster,
+                                parametersByMember = parameters.associateBy { it.assistantId },
+                                clockMs = { SystemClock.elapsedRealtime() },
+                                accountProviderRequestsLive = true,
+                            )
+                            runGroupDiscussionTurn(conversationId, discussionSession, resumeFirst = false)
+                        } else {
+                            prepareGroupRound(conversationId, settings, parameters)
+                            runGroupRound(conversationId, GroupReplyRound(parameters))
+                        }
                     }
                     if (queued.turnOwner?.startsWith("sched:") == true) bridgeScheduledMemoryApprovals(session, queued.turnOwner)
                 }
@@ -2038,10 +2086,303 @@ class ChatService(
         if (session.groupReplyRound === round) session.groupReplyRound = null
     }
 
+    private suspend fun runGroupDiscussionTurn(
+        conversationId: Uuid,
+        discussion: GroupDiscussionSession,
+        resumeFirst: Boolean,
+    ) {
+        val session = getOrCreateSession(conversationId)
+        session.groupDiscussionSession = discussion
+        val requestObserver = GroupDiscussionRequestObserver(discussion.ledger) {
+            if (session.groupDiscussionSession === discussion) {
+                session.groupDiscussionState.value = session.groupDiscussionState.value?.copy(
+                    requestsUsed = discussion.ledger.requestsUsed,
+                    tokensUsed = discussion.ledger.tokensUsed,
+                    elapsedSeconds = discussion.ledger.elapsedSeconds,
+                )
+            }
+        }
+        try {
+            val outcome = runGroupDiscussion(
+                session = discussion,
+                resumeFirst = resumeFirst,
+                prepareContext = {
+                    prepareGroupRound(
+                        conversationId, awaitSettings(), discussion.parametersByMember.values.toList(),
+                        requestObserver = requestObserver,
+                    )
+                },
+                onStateChanged = { state ->
+                    if (session.groupDiscussionSession === discussion) {
+                        session.groupDiscussionState.value = state
+                    }
+                },
+                ensureContextFits = { speakerParams, canCompress ->
+                    ensureGroupDiscussionMemberContextFits(conversationId, speakerParams, canCompress, requestObserver)
+                },
+                routeModerator = { moderatorParams, eligibleCandidates, correctionHint ->
+                    callGroupDiscussionModerator(
+                        conversationId = conversationId,
+                        discussion = discussion,
+                        moderatorParams = moderatorParams,
+                        eligibleCandidates = eligibleCandidates,
+                        correctionHint = correctionHint,
+                        requestObserver = requestObserver,
+                    )
+                },
+                speakMember = { speakerParams, decision, guidance, resumeTools, maxSteps ->
+                    executeGroupDiscussionSpeakerTurn(
+                        conversationId = conversationId,
+                        speakerParams = speakerParams,
+                        decision = decision,
+                        guidance = guidance,
+                        resumeTools = resumeTools,
+                        maxSteps = maxSteps,
+                        requestObserver = requestObserver,
+                    )
+                },
+            )
+            if (!outcome.active && session.groupDiscussionSession === discussion) {
+                session.groupDiscussionSession = null
+            }
+        } catch (error: Throwable) {
+            if (session.groupDiscussionSession === discussion) {
+                discussion.ledger.pauseClock()
+                discussion.finished = true
+                session.groupDiscussionState.value = discussion.snapshot(
+                    phase = GroupDiscussionPhase.FINISHED,
+                    active = false,
+                    speakerName = null,
+                    stopReason = if (error is CancellationException) GroupDiscussionStopReason.USER_STOPPED else GroupDiscussionStopReason.MEMBER_ERROR,
+                    stopDetail = error.message,
+                )
+                session.groupDiscussionSession = null
+            }
+            throw error
+        }
+    }
+
+    private suspend fun ensureGroupDiscussionMemberContextFits(
+        conversationId: Uuid,
+        speakerParams: GroupTurnParameters,
+        canCompress: Boolean,
+        requestObserver: app.androidrik.rikkahub.data.ai.ProviderRequestObserver,
+    ): GroupContextCheckOutcome {
+        val settings = awaitSettings()
+        val conversation = getConversationFlow(conversationId).value
+        val resolved = runCatching {
+            conversation.resolveGroupMember(settings, speakerParams.assistantId, speakerParams)
+        }.getOrElse { failure ->
+            return GroupContextCheckOutcome.Overflow(failure.message ?: "无法解析发言成员配置")
+        }
+        val budget = withContext(Dispatchers.Default) {
+            conversation.groupContextBudget(settings, resolved)
+        }
+        if (budget.inputLimit <= 0) {
+            return GroupContextCheckOutcome.Overflow("成员模型窗口不足以保留回复预算，请调整模型或回复长度")
+        }
+        val shouldCompress = settings.autoCompressEnabled && (
+            !budget.fits ||
+                budget.inputTokens.toLong() * 100 >= budget.inputLimit.toLong() * settings.autoCompressThresholdPercent
+            )
+        if (!shouldCompress) {
+            return if (budget.fits) GroupContextCheckOutcome.Fits
+            else GroupContextCheckOutcome.Overflow("该成员的上下文已超出模型预算，请先压缩或调整本群模型")
+        }
+        if (!canCompress) {
+            return if (budget.fits) GroupContextCheckOutcome.Fits
+            else GroupContextCheckOutcome.Overflow("剩余预算不足以执行压缩且上下文已超限")
+        }
+        val session = getOrCreateSession(conversationId)
+        val previous = session.processingStatus.value
+        session.processingStatus.value = "正在压缩群公开历史"
+        val result = try {
+            compressToCheckpoint(
+                conversationId = conversationId,
+                windowTokens = budget.inputLimit,
+                targetTokens = minOf(settings.autoCompressTargetTokens, (budget.inputLimit / 4).coerceAtLeast(1)),
+                retainRatio = settings.autoCompressRetainPercent / 100.0,
+                followModel = resolved.model,
+                groupRoundStart = true,
+                requestObserver = requestObserver,
+            )
+        } finally {
+            session.processingStatus.value = previous
+        }
+        if (result.isFailure) {
+            val err = result.exceptionOrNull()
+            if (err is CancellationException) throw err
+            return if (budget.fits) GroupContextCheckOutcome.Fits
+            else GroupContextCheckOutcome.Overflow(err?.message ?: "轮间群历史压缩失败")
+        }
+        val latest = getConversationFlow(conversationId).value
+        val fitsAfter = withContext(Dispatchers.Default) { latest.groupContextBudget(settings, resolved).fits }
+        if (!fitsAfter) {
+            return GroupContextCheckOutcome.Overflow("群聊上下文压缩后仍超出成员模型预算，已停止讨论")
+        }
+        // Every actual compression attempt has already been charged, including failed attempts.
+        return GroupContextCheckOutcome.Compressed(0, 0)
+    }
+
+    private suspend fun callGroupDiscussionModerator(
+        conversationId: Uuid,
+        discussion: GroupDiscussionSession,
+        moderatorParams: GroupTurnParameters,
+        eligibleCandidates: List<Uuid>,
+        correctionHint: String?,
+        requestObserver: app.androidrik.rikkahub.data.ai.ProviderRequestObserver,
+    ): GroupModeratorCallOutcome {
+        val settings = awaitSettings()
+        val conversation = getConversationFlow(conversationId).value
+        val resolvedModerator = runCatching {
+            conversation.resolveGroupMember(settings, moderatorParams.assistantId, moderatorParams)
+        }.getOrElse { failure ->
+            return GroupModeratorCallOutcome.Failed(failure.message ?: "无法解析主持人配置", requestsUsed = 0)
+        }
+        val provider = resolvedModerator.model.findProvider(settings.providers)
+            ?: return GroupModeratorCallOutcome.Failed("主持人的模型提供商已删除", requestsUsed = 0)
+        val groupContext = requireNotNull(resolvedModerator.assistant.groupChatContext)
+        val promptMessages = withContext(Dispatchers.Default) {
+            buildModeratorPromptMessages(
+                moderator = groupContext.speaker,
+                members = discussion.roster,
+                eligibleCandidateIds = eligibleCandidates,
+                windowMessages = conversation.requestWindowMessages(),
+                publicMemory = groupContext.publicMemory,
+                memoryBudgetTokens = groupContext.memoryBudgetTokens,
+                turnsCompleted = discussion.ledger.turnsCompleted,
+                maxTurns = discussion.effectiveMaxTurns,
+                requestsUsed = discussion.ledger.requestsUsed,
+                maxRequests = discussion.config.budget.maxRequests,
+                tokensUsed = discussion.ledger.tokensUsed,
+                maxTotalTokens = discussion.config.budget.maxTotalTokens,
+                elapsedSeconds = discussion.ledger.elapsedSeconds,
+                maxDurationSeconds = discussion.config.budget.maxDurationSeconds,
+                recentSpeakers = discussion.recentSpeakers,
+                correctionHint = correctionHint,
+            )
+        }
+        val estimatedInput = withContext(Dispatchers.Default) { estimateTokenCount(promptMessages) }
+        val modWindow = resolvedModerator.model.effectiveContextLength(settings)
+        if (estimatedInput + 256 > modWindow) {
+            return GroupModeratorCallOutcome.Failed("主持人上下文已超出模型窗口，已终止讨论", requestsUsed = 0)
+        }
+
+        val session = getOrCreateSession(conversationId)
+        val previousStatus = session.processingStatus.value
+        session.processingStatus.value = "主持人「${groupContext.speaker.name}」正在决定下一位发言者"
+        return try {
+            val providerHandler = usageRecorder.wrap(
+                providerManager.getProviderByType(provider),
+                UsageTag(UsageSource.CHAT, assistantId = moderatorParams.assistantId, conversationId = conversationId),
+                requestObserver = requestObserver,
+            )
+            val result = withContext(Dispatchers.IO) {
+                providerHandler.generateText(
+                    providerSetting = provider,
+                    messages = promptMessages,
+                    params = backgroundTextGenerationParams(
+                        model = resolvedModerator.model,
+                        reasoningLevel = resolvedModerator.parameters.reasoningLevel,
+                    ).copy(sessionId = conversationId.toString()),
+                )
+            }
+            val rawText = result.message.toText().orEmpty()
+            GroupModeratorCallOutcome.Success(rawText = rawText, tokensUsed = 0)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "Group moderator routing failed for $conversationId", failure)
+            GroupModeratorCallOutcome.Failed(
+                detail = failure.message?.takeIf { it.isNotBlank() } ?: "主持人请求失败",
+                requestsUsed = 0,
+                tokensUsed = 0,
+            )
+        } finally {
+            session.processingStatus.value = previousStatus
+        }
+    }
+
+    private suspend fun executeGroupDiscussionSpeakerTurn(
+        conversationId: Uuid,
+        speakerParams: GroupTurnParameters,
+        decision: UIMessageAnnotation.GroupTurnDecision,
+        guidance: String?,
+        resumeTools: Boolean,
+        maxSteps: Int,
+        requestObserver: app.androidrik.rikkahub.data.ai.ProviderRequestObserver,
+    ): GroupMemberTurnOutcome {
+        val session = getOrCreateSession(conversationId)
+        val previousId = session.state.value.currentMessages.lastOrNull()?.id
+        val beforeErrors = errors.value.filter { it.conversationId == conversationId }.toSet()
+        if (!resumeTools) {
+            session.thinkingGuard.reset()
+            session.toolLoopGuard.reset()
+            session.ruleEngine.reset()
+        }
+        try {
+            handleMessageComplete(
+                conversationId = conversationId,
+                groupSpeakerId = speakerParams.assistantId,
+                groupParameters = speakerParams,
+                resumeGroupTools = resumeTools,
+                groupDecisionAnnotation = decision,
+                groupTurnGuidance = guidance,
+                groupMaxStepsOverride = maxSteps,
+                groupRequestObserver = requestObserver,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            addError(failure, conversationId, title = "群聊发言失败")
+            return GroupMemberTurnOutcome.Failed(
+                detail = failure.message ?: "成员发言失败",
+                requestsUsed = 0,
+                tokensUsed = 0,
+            )
+        }
+        currentCoroutineContext().ensureActive()
+        val currentConv = session.state.value
+        val last = currentConv.currentMessages.lastOrNull()
+        // Production accounting happens per provider attempt rather than once per logical tool loop.
+        val reqs = 0
+        val tokens = 0
+        if (currentConv.pendingToolCalls.isNotEmpty()) {
+            return GroupMemberTurnOutcome.PendingApproval(requestsUsed = reqs, tokensUsed = tokens)
+        }
+        val finalText = last?.parts?.lastOrNull() as? UIMessagePart.Text
+        val newError = errors.value.firstOrNull { it.conversationId == conversationId && it !in beforeErrors }
+        if (session.messageQueue.state.value.paused ||
+            last?.finishIncomplete == true ||
+            last?.groupSpeakerId != speakerParams.assistantId ||
+            (!resumeTools && last.id == previousId) ||
+            finalText?.text.isNullOrBlank() ||
+            newError != null
+        ) {
+            val detail = when {
+                newError != null -> newError.error.message?.takeIf { it.isNotBlank() } ?: newError.title ?: "成员发言发生错误"
+                last?.finishIncomplete == true -> "成员回复因连接中断未完成"
+                finalText?.text.isNullOrBlank() -> "成员未返回有效正文"
+                else -> "成员回复未能正常完成"
+            }
+            return GroupMemberTurnOutcome.Failed(detail = detail, requestsUsed = reqs, tokensUsed = tokens)
+        }
+        return GroupMemberTurnOutcome.Completed(requestsUsed = reqs, tokensUsed = tokens)
+    }
+
     private suspend fun resumeAfterGroupApproval(conversationId: Uuid, speakerId: Uuid?, approved: Boolean = true) {
         val session = getOrCreateSession(conversationId)
         if (session.state.value.groupChat == null) { handleMessageComplete(conversationId); return }
         requireNotNull(speakerId) { "群工具缺少发起成员，无法继续" }
+        val discussion = session.groupDiscussionSession?.takeIf { it.currentSpeaker?.assistantId == speakerId }
+        if (discussion != null) {
+            if (!approved) {
+                discussion.stopAfterCurrent = true
+                discussion.stopAfterCurrentReason = GroupDiscussionStopReason.TOOL_DENIED
+            }
+            runGroupDiscussionTurn(conversationId, discussion, resumeFirst = true)
+            return
+        }
         val round = session.groupReplyRound?.takeIf { it.current?.assistantId == speakerId }
         if (round != null) {
             if (!approved) round.stopAfterCurrent = true
@@ -2057,6 +2398,10 @@ class ChatService(
         groupSpeakerId: Uuid? = null,
         groupParameters: GroupTurnParameters? = null,
         resumeGroupTools: Boolean = false,
+        groupDecisionAnnotation: UIMessageAnnotation.GroupTurnDecision? = null,
+        groupTurnGuidance: String? = null,
+        groupMaxStepsOverride: Int? = null,
+        groupRequestObserver: app.androidrik.rikkahub.data.ai.ProviderRequestObserver? = null,
     ) {
         val activeSession = getOrCreateSession(conversationId)
         activeSession.replyMessageId.value = null
@@ -2072,15 +2417,18 @@ class ChatService(
             groupSpeakerId ?: pendingGroupSpeaker ?: group.selectedSpeakerId, groupParameters,
             speakerNameSnapshot = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.groupSpeakerName else null) else null
         val resolvedGroup = rawResolvedGroup?.let { resolved ->
-            val context = requireNotNull(resolved.assistant.groupChatContext)
+            val baseContext = requireNotNull(resolved.assistant.groupChatContext)
+            val context = if (groupTurnGuidance.isNullOrBlank()) baseContext else baseContext.copy(turnGuidance = groupTurnGuidance)
             if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
                 ?.filter { !it.isExecuted && (it.toolName.startsWith("gmcp_") || it.toolName in setOf("group_use_skill", "group_workspace", "group_shell")) }?.forEach {
                     app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(it, context)
                 }
             val memoryCall = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
                 ?.firstOrNull { it.toolName == "group_memory" && !it.isExecuted } else null
-            if (memoryCall == null) resolved else resolved.copy(assistant = resolved.assistant.copy(groupChatContext = context.copy(
-                writeEvidence = app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(memoryCall, context))))
+            val enrichedContext = if (memoryCall == null) context else context.copy(
+                writeEvidence = app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(memoryCall, context),
+            )
+            resolved.copy(assistant = resolved.assistant.copy(groupChatContext = enrichedContext))
         }
         if (resolvedGroup != null) {
             require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
@@ -2280,7 +2628,8 @@ class ChatService(
                 conversation.currentMessages
             }
             val generationMessages = if (groupContext != null && initialRecoveryHint == null && !resumeGroupTools)
-                promptMessages.withGroupReplyPlaceholder(groupContext, model) else promptMessages
+                promptMessages.withGroupReplyPlaceholder(groupContext, model, annotations = listOfNotNull(groupDecisionAnnotation))
+            else promptMessages
             // Group members start a fresh reply even after an ASSISTANT tail. Track that new ID
             // before its first token, so stopping the next member cannot interrupt the previous one.
             session.replyMessageId.value = generationMessages.lastOrNull()
@@ -2531,7 +2880,10 @@ class ChatService(
                             // 工具装配集中到 ChatToolFactory（记忆 + 搜索 + 本地 + 对话 + 工作区 + 技能 + MCP）；
                             // 已在上面取好并计时（assembledTools）
                             tools = assembledTools,
-                            maxSteps = if (groupContext != null) if (assembledTools.isEmpty()) 1 else 8 else 256,
+                            maxSteps = if (groupContext != null) {
+                                val baseSteps = if (assembledTools.isEmpty()) 1 else 8 + if (resumeGroupTools) 1 else 0
+                                minOf(baseSteps, groupMaxStepsOverride ?: baseSteps).coerceAtLeast(1)
+                            } else 256,
                             initialRecoveryHint = initialRecoveryHint,
                             // 已完成工具结果的**取消安全落点**（见 GenerationHandler 的 `onMessagesCommitted`）：
                             // emit 走 flow/flowOn，生成协程一被取消就送不到本方法的 collect 端
@@ -2550,6 +2902,7 @@ class ChatService(
                                 conversationId = conversationId,
                             ),
                             emitIncrementalUpdates = true,
+                            requestObserver = groupRequestObserver,
                         ).coalesceMessageUpdates(onUndelivered = { pending ->
                             // Cancellation can interrupt a 50ms display window. Preserve its complete
                             // tail synchronously before completion/stop cleanup persists the conversation.
@@ -2791,6 +3144,9 @@ class ChatService(
             }
             // 兜底取消 Live Update 通知（生成开始前失败时 onCompletion 不会执行）
             appEventBus.tryEmit(AppEvent.ChatGenerationEnded(conversationId, senderName, null))
+
+            // Budget cancellation must reach the discussion driver even though the parent Job is still active.
+            if (groupRequestObserver != null && it is CancellationException) throw it
 
             if (it is GenerationPartialFailureException) {
                 // #1812：半截输出失败 → 保留为草稿候选并立即落库。
@@ -3313,6 +3669,9 @@ class ChatService(
         onSavings: ((CompressionSavings) -> Unit)? = null,
         /** Internal round-start path; group mid-turn compression remains disabled. */
         groupRoundStart: Boolean = false,
+        /** Optional callback invoked after each compression provider request finishes. */
+        onRequestFinished: ((TokenUsage?) -> Unit)? = null,
+        requestObserver: app.androidrik.rikkahub.data.ai.ProviderRequestObserver? = null,
     ): Result<CompressionSummary?> = compressionMutexes
         .getOrPut(conversationId) { Mutex() }
         .withLock {
@@ -3339,6 +3698,8 @@ class ChatService(
         val providerHandler = usageRecorder.wrap(
             providerManager.getProviderByType(provider),
             UsageTag(UsageSource.COMPRESSION, conversationId = conversationId),
+            onRequestFinished = onRequestFinished,
+            requestObserver = requestObserver,
         )
         // 中途压缩：先把生成器的权威快照写回内存态，**紧接着**读回（两步之间无挂起点）。
         // 这样摘要的数据源就是本批工具全部回填后的内容，不会撞上 coalescer 迟到的旧快照；
@@ -3460,6 +3821,8 @@ class ChatService(
                 usageRecorder.wrap(
                     providerManager.getProviderByType(refineProvider),
                     UsageTag(UsageSource.COMPRESSION, conversationId = conversationId),
+                    onRequestFinished = onRequestFinished,
+                    requestObserver = requestObserver,
                 )
             }
         } else {
@@ -3761,6 +4124,7 @@ class ChatService(
         conversationId: Uuid,
         settings: Settings,
         parameters: List<GroupTurnParameters>,
+        requestObserver: app.androidrik.rikkahub.data.ai.ProviderRequestObserver? = null,
     ) {
         val conversation = getConversationFlow(conversationId).value
         val members = parameters.map { conversation.resolveGroupMember(settings, it.assistantId, it) }
@@ -3782,6 +4146,7 @@ class ChatService(
                     retainRatio = settings.autoCompressRetainPercent / 100.0,
                     followModel = members[tightest].model,
                     groupRoundStart = true,
+                    requestObserver = requestObserver,
                 ).getOrThrow()
             } finally { session.processingStatus.value = previous }
         }
@@ -4057,6 +4422,17 @@ class ChatService(
      */
     fun observeGoalRunState(conversationId: Uuid): StateFlow<GoalRunController.State?> =
         sessions[conversationId]?.goalRun?.state ?: MutableStateFlow(null)
+
+    /** G07 群聊讨论运行态（仅内存，重启清空，用于 ChatStatusDock 实时进度与停止/结束说明）。 */
+    fun observeGroupDiscussionState(conversationId: Uuid): StateFlow<GroupDiscussionState?> =
+        getOrCreateSession(conversationId).groupDiscussionState.asStateFlow()
+
+    fun dismissGroupDiscussionState(conversationId: Uuid) {
+        val session = sessions[conversationId] ?: return
+        if (session.groupDiscussionState.value?.active == false) {
+            session.groupDiscussionState.value = null
+        }
+    }
 
     /**
      * 切换会话置顶状态。
@@ -5028,6 +5404,19 @@ class ChatService(
     ) {
         val session = sessions[conversationId] ?: return
         session.groupReplyRound = null
+        val activeDiscussion = session.groupDiscussionSession
+        session.groupDiscussionSession = null
+        if (activeDiscussion != null && !activeDiscussion.finished) {
+            activeDiscussion.ledger.pauseClock()
+            activeDiscussion.finished = true
+            session.groupDiscussionState.value = activeDiscussion.snapshot(
+                phase = GroupDiscussionPhase.FINISHED,
+                active = false,
+                speakerName = null,
+                stopReason = GroupDiscussionStopReason.USER_STOPPED,
+                stopDetail = GroupDiscussionStopReason.USER_STOPPED.label,
+            )
+        }
         session.phoneUseTurnBudget.closeDisplay()
         // 「停在工具审批上」也是被打断的一轮，但它**没有活跃 Job**（等用户决定时生成协程已经
         // 正常结束）⇒ 取消回调不会触发。这个状态要在收尾之前判定，收尾之后就看不到了。
