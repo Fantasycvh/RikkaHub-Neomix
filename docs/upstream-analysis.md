@@ -2270,6 +2270,33 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 - 23076RA4BC / Android 15（API 35）实体机，隔离 Debug 包 `app.androidrik.rikkahub.nativeverification.debug`，生产 `HighlightCodeBlock` + 实际 Android WebView **3/3 通过**：全局开关即时释放/重新申请名额且保持上限；源码默认下 HTML / SVG 手动切换及显式选择保留；未闭合块等待闭合、其他语言仍显示源码。MIUI 拦截 ActivityScenario 后改用 shell 启动隔离宿主，未依赖设备权限调整。
 - 可复现：`python -B scripts/verification/build_code_preview_host.py`，随后 `python -B scripts/verification/run_code_preview_device.py --serial <device>`；构建及运行日志位于 `build/code-preview-host.log`、`build/code-preview/device/instrumentation.log`。本轮按用户授权本地提交，不推送。
 
+## 2026-12-04 peer 全量复检（14 来源，克隆迁出后的首轮）
+
+距 11-28 全量轮 6 天。本轮 peer 仓已全部迁到 `F:\build\projects` 下的独立克隆（见「只读调研克隆的存放位置」节），本仓 `.git` 不再承载 peer 对象；各仓就地 `git fetch`，对比锚点仍用 11-28 那轮记录的 HEAD。
+
+| 来源 | 锚点 → HEAD | 新增 | 判决摘要 |
+|---|---|---|---|
+| **dsh-go** | `c4b6f481` → `5f2321a14`（12-03） | 363（fp） | **候选 1（P2）：Phone Use 截图无像素级敏感遮蔽**（`98ffd708f` + `9d0927eae`）。本仓 `screenshot` 把整张屏幕像素直接交给模型（`PhoneUseTool.kt:406` 只 `hidingOverlays { screenshot() }` + `saveScreenshot`，无任何 redact），而本仓脱敏管线 `Redactor` 只覆盖文本；注释自己也写「像素会发给模型服务商」。dsh-go 的做法是 OCR 定位验证码/密码矩形→用 Canvas `drawRect` 把对应像素涂灰（`LocalOcrVisual.redactions` + `ScreenShooter` 的 ARGB_8888 可变位图直绘），只在找不到框时才整图 omit。**数据泄漏面，P2**。记账 1：工具审批无空闲超时——dsh-go `505608fbb` 把手机任务审批保留 30 分钟空闲后释放（`Decision.TIMEOUT` 语义明确「用户未回应」≠ 拒绝），本仓 `ToolApprovalState` 无超时，生图/长任务审批可永久挂住。其余 80 条 `fix(phone)`/29 条 `feat(phone)`/companion/feel/pet 属手机操作域，不适用 |
+| **purrcat** | `502d465` → `2e72ab0e`（12-03，v1.2.0） | 128 | 候选 0；已有等价 1：压缩边界在时间线可见（`1f4ef7a7` + `1fd87fc9` 归档压缩前历史）——本仓 `CompactionCheckpointRow` 折叠行「已压缩 N 条」+ 展开原文 + 计数行（#2294）已覆盖同判据。记账 2：`18f185b2` 混合检索里「强 FTS 命中不被低相似度向量分淹没」——本仓 RAG 是纯 cosine（`RagRepository.kt:379`）无 FTS 混合，属特性非 bug，需 DB 改动，观察级；`6125db9a` 压缩 handoff 摘要持久化（本仓压缩摘要已可编辑并随检查点落库，等价）。其余 evolve/plugin-marker/genui/desktop-installer 域外 |
+| **NMoi** | `1c374470` → `9525af9`（12-03） | 71（D444–D498） | **已有等价（本仓更强）**：D493/D494/D496 三轮「真词表接进估算器 → 判据与切点同一估算器 → 词表随包带」——本仓 `TokenizerRegistry` 是 DeepSeek 官方词表字节级 BPE（`RikkaHubApp.kt:558` 后台预热 + `TokenCountDiskCache` 持久计数缓存 + 预热期字符启发式兜底），`ContextBudgetPlanner`/`CompressionPlanner` 全部走同一 `estimateTokens`（`ContextLength.kt:89/134`）。NMoi 才刚换 1017 词表、还把 cl100k 退役；本仓早已是官方词表 + 磁盘缓存。记账 ~6：D472 世界书作者注释/示例消息四种 AN/EM 落点（本仓 lorebook 无 AN/EM 位置位——若做 ST 兼容可参考）；D473 `{{outlet::名字}}` 具名出口宏；D471 换库失败回滚「旧库先留着」（本仓 DowngradeQuarantineStore 同族）；D484 7z 8 线程并行；D476 备份页转圈；D475 设置独立路由。其余 kelivo 导入/Kelivo 供应商导入/PTY 终端域外 |
+| **BiliPai** | `5e17eea67` → `61801a5cc`（12-03，v0.11.5） | 69 | 候选 0；记账 ~3：`a2907141e` 左右侧悬浮导航竖栏+首页顶栏自适应（本仓导航形态不同，观察）；`c2d2adc93` 全转场预设真半径背景模糊（本仓 haze 门控层已有等价）；`71ff597d3`/`5af898042` 冷启动预热首个可见视频（本仓无视频域）。其余折叠屏铰链/播放器/播客/投屏/评论点赞/媒体3 域外 |
+| **OpenHands** | `4adc3d6d0` → `9e276ba43`（12-03，1.48.0） | 62 | 候选 0；记账 2：`840fad0a3` 长 GFM 表格线性解析（8000 行表格流式每帧重解析的 quadratic；本仓用 bettertext Kotlin `TableCard`，不是 remark-gfm，需实测本仓长表格流式开销后再定，列观察）；`e53082b2b` diff-viewer 空 gutter 菜单存活的清理（本仓 DiffView 可对照）。其余 automations/factories/cloud/enterprise/deps 域外 |
+| **SDK** | `cf8158bc2` → `8c182e7b0`（12-03，v1.66.0） | 40 | **已有等价（本仓更强）**：`77df19434` #7161「压缩时跳过仍在等确认的 action」——本仓 `midTurnCompressionPlan`（`CompressionPlanner.kt:254`）遇到首个 `hasUnfinishedToolCalls()`（待审批/执行中/结果未回写）节点起**整批保留**，外加 `alignCutIndex` 处理 `ToolCall`/`ToolResult` 骑线回退，判据比上游「切到第一个 pending 之前的最后一个 manipulation index」更细，且有单测。记账 2：`484543940` settings.json 不可读时 fail-closed；`9f5fada63` 启动中到达的 pause 不能丢。其余 deps/model 名单域外 |
+| **billion-context** | `5a17dedd0e` → `202f50e34`（12-03） | 177 | 候选 0（本仓不适用），但**记录一条高价值事故**：`34fea80d6` #8193——压缩失败回执本身占上下文，2729 条消息的会话里「压前沿→太小→滑窗」循环 37 分钟、146 次 gate 失败、每次回执 300–500 tok，上下文从 144.8k 涨到 262k 后撞窗口 400 死会话；断路器拦住循环的同时也把唯一的紧急逃生口焊死了。本仓对照：`CompressionLadder` C0→C4 阶梯的最后 C4 是确定性截断、**必然成功**，不存在「压缩 API 反复被拒」的失败闭环；`decideMidTurnCompression` 的 `replyAlreadyTried` 也保证同一条回复只试一次。**风险面主要是「失败诊断文本是否进上下文」**——本仓失败走 Log + 退档，不把诊断写进消息流，故不立项，列观察。其余 egress op-log/store lanes 域外 |
+| **archify** | `b42e7d7fd7` → `3dccf8168`（12-01，v3.3.4） | 208 | 候选 0；全是 GEO/SEO 营销线 + code-analysis/atlas 站点 + release manifest，不适用 |
+| **kelivo** | `ae246a09` → `f5e785a15`（12-03，1.3.8） | 95 | 候选 0；已有等价 2：`984fcc4f5` 备份可选 ChaCha20-Poly1305 加密——本仓 `EncryptedBackupZip` 已是 zip4j AES（只缺算法选择，无必要改）；`79d9cbf89` 生成图片回复内存 bound——本仓 `sanitizeBase64ImageParts`（base64 转本地文件不落库）+ `FilesManager` 4096px 采样解码 + `MediaCreationFiles` 同款 bounds 解码。记账 2：`314b5a5ac` 消息级 token 用量重设计（本仓 `UsageRecorder`/`ContextUsageRingButton` 已有 usage 台账，UI 形态不同）；`f622e5fe8` 跨 text part 的 Markdown 连续性（本仓 BetterMarkdown 按 part 渲染，多 part 边界断裂是共性观察）。其余 iOS/macOS/Windows installer/桌面 pin 按钮域外 |
+| **SillyTavern** | `c96a1d0c6`（staging，1.19.1） | **0** | 零新增（staging 仍停在 11-21） |
+| **Miffan** | `39e3f23b0`（11-27，4.10.6） | **0** | 零新增（锚点即 HEAD） |
+| **agentd** | `eb554bfa9`（10-14） | **0** | 零新增（连续六轮，仓库停更） |
+| **senera / Yuihub / bigeye** | HEAD | **0** | 三者零新增（senera 1.21.3、Yuihub 3.0.1、bigeye 仍 `a67fab1`） |
+
+### 本轮候选池
+
+1. **P2｜Phone Use 截图像素级敏感遮蔽**（~半天）：dsh-go `98ffd708f` 判据可移植——OCR/无障碍节点定位到验证码、密码、令牌矩形后，在交给模型前把这些矩形涂黑（找不到框就整图 omit 并告知模型），而不是本仓现在「整张原图直发」。本仓宿主现成：`PhoneUseTool.kt:406` 的 `screenshot` 分支 + `Redactor` 已有敏感词/凭据识别层可复用为「框定位」的语义输入。**这条与既有脱敏管线（文本侧已实施）互补，缺口在图像侧。**
+2. **P3｜工具审批空闲超时**（~2 小时）：dsh-go `505608fbb` 的 30 分钟语义——超时给模型「用户未回应，未执行」的明确回执，不当成拒绝。本仓 `ToolApprovalState` 无超时。
+3. **观察｜本仓长表格流式解析开销**：OpenHands `840fad0a3` 的判据是「一个 8000 行表格是一整块，流式回复每帧重解析 → quadratic」。本仓 bettertext 是 Kotlin 实现，需先实测长表格流式帧耗时再决定是否立项，不做无证据移植。
+4. **观察｜压缩失败闭环风险**：billion-context `34fea80d6` 事故的形态在本仓不成立（C4 必然收敛），但「失败诊断不进上下文」这条不变量值得在压缩改动时守住——建议后续给 `CompressionLadder` 失败路径补一条断言/测试。
+
 ## 关联
 
 [peer-apps-benchmark.md](peer-apps-benchmark.md)（A1 前台服务取舍/落地顺序基准）、[handoff-2026-09-04.md](handoff-2026-09-04.md)、[design-partial-failure-draft.md](design/completed/design-partial-failure-draft.md
