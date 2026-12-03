@@ -56,5 +56,7 @@ adb -s 6c841f95 shell am force-stop app.androidrik.rikkahub.nativeverification.d
 - 主持字段形状矩阵覆盖 action/reason/next_speaker_id/focus 的对象、数组、null、布尔、数值；全部返回解析错误，非法输出仅纠正一次，意外异常会发布结束状态。
 - PJX110 隔离包新增真机用例 `actualRetriesRespectRequestCapAndInflightStreamStopsAtActiveDeadline` 通过（仪器用例 16.764 秒）：开启重试及备用模型、请求预算为 1 时服务端仅收到一次失败请求；持续未结束的流式响应在 15,158ms 被取消，停止原因为 `DURATION_LIMIT_REACHED`，没有启动第二位成员或额外重试。
 - IME 审计 A/A' 为零，审计脚本自测 15/15 通过；普通 Debug 构建通过，并核验包名为 `app.androidrik.rikkahub.debug`、arm64、无 instrumentation 入口。隔离 APK 另存于 `build/review-g07/native/g07-fixes-arm64.apk`。
-- 原有 UI 主用例本次尝试因设备安全锁屏，未能取得 Compose 界面而提前退出；已请求解锁，UI 与 force-stop 冷启复测待继续。本节不将该尝试计为通过，也不替代上方原始验收记录。
-- 本次本地日志：`build/review-g07/fix-regression.log`、`fix-device-budget.log`、`fix-device-main.log`、`fix-normal-build.log`。
+- 原有 UI 主用例首次尝试因设备安全锁屏，未能取得 Compose 界面而提前退出；该次尝试不计为通过。用户解锁后，针对提交 `77dca74119` 对应的隔离包复测通过：UI 主用例 22.879 秒，覆盖轮询配置校验/发言顺序/决策标签、主持纠错与总结、Token 阈值截断、异常字段纠错上限、状态栏停止、成员错误阻断、JSON 归档与 Activity 重建。
+- UI 主用例完成后执行 `am force-stop`，确认目标进程已退出，再单独运行冷启动用例，4.569 秒通过：群配置与消息逐项一致，策略摘要与决策标签重新渲染，讨论运行态为空且没有自动续跑。隔离包内 `passed` 与 `restart-passed` 标记均核验通过。
+- 测试前确认 PJX110 已解锁；期间临时启用 USB 充电常亮，结束后恢复原值 `0` 并核验，最终 force-stop 隔离验收包。日常应用及其数据未改变。
+- 本次本地日志：`build/review-g07/fix-regression.log`、`fix-device-budget.log`、`fix-device-main.log`（首次锁屏失败）、`fix-device-main-unlocked.log`、`fix-device-cold-unlocked.log`、`fix-normal-build.log`。本次截图：`build/review-g07/unlocked-g07-round-robin-sheet.png`、`unlocked-g07-cold-restart.png`；通过标记同步导出为 `unlocked-passed`、`unlocked-restart-passed`。
