@@ -2196,6 +2196,22 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 | solab | `72d28b149` → HEAD | **0** | 零新增 |
 | agentd | `eb554bfa9`（10-13） | **0** | 零新增（连续五轮） |
 
+#### 只读调研克隆的存放位置（2026-12-03 迁移）
+
+以前调研仓是直接 `git fetch` 进本仓 `.git` 的（`ssh-fresh/*`、`ro-*` 命名空间），把 `.git` 撑到 2.5GB 且分支数离谱。5 个来源已全部迁到各自的独立克隆，本仓对应 ref 已删除（回收后 `.git` 1.1GB、fsck 零错误）：
+
+| 来源 | 本地路径 | 迁移后状态 |
+|---|---|---|
+| archify | `F:\build\projects\archify` | 249 分支 + main 已更到 `3dccf8168`（12-01，调研点 `b42e7d7fd7` 在历史内） |
+| billion-context | `F:\build\projects\billion-context` | 2072 分支，master 已更到 `331b0417b`（12-03，调研点 `5a17dedd0e` 在历史内） |
+| 华灯（huadeng） | `F:\build\projects\rikkahub-sillytavern-android` | 沿用既有克隆；`origin/huadeng` 更到 `e5006f36c`（11-26），本地 `huadeng` 保留上游 force-push 前的老历史孤本 |
+| Miffan | `F:\build\projects\Miffan` | 38 分支，master 已更到 `39e3f23b0`（11-27，4.10.6，调研点 `45dc6e941` 在历史内） |
+| agentd | `F:\build\projects\agentd` | 2 分支，main 仍为 `eb554bfa9`（10-14，仓库停更；调研锚点即 HEAD） |
+
+后续调研直接到上述目录 `git fetch`，不要再往本仓拉。**新 peer 一律独立克隆到 `F:\build\projects\<名字>`。**本仓现只剩 `origin` + `upstream` + `upstream-fresh`（上游自身快照）三类 ref。
+
+**迁移踩坑记录**：①从 shallow 源仓向新仓 fetch 必须带 `--update-shallow`，否则静默只成 4 个 ref 并报 `shallow roots are not allowed to be updated`；②中断的 clone 会留下 0 字节 `index.lock` 且无 `.git/index`，清锁 + `git reset --hard` 即可恢复，不必重新下载；③`git gc` 后 `fsck` 若报大量 `Could not read <sha> from object database for commit-graph`，是陈旧 commit-graph 缓存而非对象损坏——删 `objects/info/commit-graphs` 后 `git commit-graph write --reachable` 重建即归零。
+
 ### 本轮候选池（按优先级）
 
 1. **悬浮球 dropShadow 缓存 OOM**（P2，在场活 bug，~半天）：上游 `b2b4eca6a` 逐字同构移植（`morphingDropShadow` = drawBehind + 直接 DropShadowPainter），本仓唯一站点 ChatFloatingContent.kt:160。
