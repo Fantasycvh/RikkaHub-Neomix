@@ -48,7 +48,7 @@ internal fun GroupWorkspaceSheet(conversation: Conversation, assistants: List<As
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp).testTag("group_workspace_sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("独立群工作区", style = MaterialTheme.typography.titleLarge)
-            Text("文件属于本群，所有成员使用同一群文件空间，但需分别授权。不会连接成员私聊工作区，也不挂载应用目录；本批仅文件操作，不含 Shell、终端、网络执行或后台任务。")
+            Text("文件属于本群，所有成员使用同一群文件空间，但需分别授权。不会连接成员私聊工作区，也不挂载应用目录；Shell 另行授权，在独立系统进程中执行，通过标准输入/输出对接群文件，无工作目录挂载、终端或后台任务。")
             if (creating || editing != null) key(editing?.path ?: "new-group-file") {
                 GroupFileEditor(editing, busy, onCancel = { editing = null; creating = false }, onSave = { path, content, hash ->
                     run { onWrite(path, content, hash); files = onList(); editing = null; creating = false; notice = "文件已保存" }
@@ -61,8 +61,8 @@ internal fun GroupWorkspaceSheet(conversation: Conversation, assistants: List<As
                 Text("关闭 AI 访问保留已有文件，用户仍可管理。模型写入/编辑/删除逐次审批，并检查文件 sha256 版本。", style = MaterialTheme.typography.bodySmall)
                 GroupWorkspacePermission.entries.forEach { permission ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (permission == GroupWorkspacePermission.READ) "读取、浏览与检索" else "写入、编辑与删除", Modifier.weight(1f))
-                        Switch(checked = permission in permissions, enabled = !busy, modifier = Modifier.testTag("group_workspace_allow_${permission.name}"),
+                        Text(when (permission) { GroupWorkspacePermission.READ -> "读取、浏览与检索"; GroupWorkspacePermission.WRITE -> "写入、编辑与删除"; GroupWorkspacePermission.SHELL -> "隔离系统 Shell（逐次审批）" }, Modifier.weight(1f))
+                        Switch(checked = permission in permissions, enabled = !busy && (permission != GroupWorkspacePermission.SHELL || android.os.Build.VERSION.SDK_INT >= 29), modifier = Modifier.testTag("group_workspace_allow_${permission.name}"),
                             onCheckedChange = { permissions = if (it) permissions + permission else permissions - permission })
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -75,6 +75,7 @@ internal fun GroupWorkspaceSheet(conversation: Conversation, assistants: List<As
                         }
                     }
                 }
+                Text("Shell 需要 Android 10+：支持系统 sh、管道和 Toybox；每次均需批准，最长 60 秒。只通过已授权的群文件输入/输出；输出成功且完整才按版本写回。不提供 Linux 软件包、Python、联网或可写工作目录。", style = MaterialTheme.typography.bodySmall)
                 Button(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("group_workspace_save_permissions"), onClick = {
                     run { onPermissions(enabled, permissions, members); notice = "工作区授权已保存" }
                 }) { Text("保存工作区授权") }

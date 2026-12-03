@@ -2074,7 +2074,7 @@ class ChatService(
         val resolvedGroup = rawResolvedGroup?.let { resolved ->
             val context = requireNotNull(resolved.assistant.groupChatContext)
             if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
-                ?.filter { !it.isExecuted && (it.toolName.startsWith("gmcp_") || it.toolName in setOf("group_use_skill", "group_workspace")) }?.forEach {
+                ?.filter { !it.isExecuted && (it.toolName.startsWith("gmcp_") || it.toolName in setOf("group_use_skill", "group_workspace", "group_shell")) }?.forEach {
                     app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(it, context)
                 }
             val memoryCall = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()

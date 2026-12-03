@@ -256,6 +256,7 @@ val appModule = module {
             // 依赖窄接口而非具体 Runner，见下方 single<SubagentDispatcher> 的绑定。
             subagentDispatcher = { get<SubagentDispatcher>() },
             memoryFiles = get(),
+            groupShellExecutor = app.androidrik.rikkahub.service.GroupShellClient(get()).let { client -> { request -> client.execute(request) } },
         )
     }
 

@@ -104,7 +104,7 @@ private const val TAG = "RikkaHubApp"
 
 /** isolatedProcess 里的 Service（uid 99000+ 段，无大多系统服务）识别 */
 private fun isIsolatedProcess(): Boolean =
-    android.os.Process.myUid() >= 99000
+    android.os.Process.myUid() % 100000 in 99000..99999
 
 const val CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID = "chat_completed"
 const val CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID = "chat_live_update"

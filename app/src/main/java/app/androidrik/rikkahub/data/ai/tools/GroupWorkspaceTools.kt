@@ -8,11 +8,11 @@ import app.androidrik.rikkahub.data.model.*
 import kotlinx.serialization.json.*
 
 internal fun createGroupWorkspaceTools(context: GroupChatContext, access: GroupToolAccess?, store: GroupWorkspaceStore?): List<Tool> {
-    if (!context.workspaceEnabled || context.workspacePermissions.isEmpty()) return emptyList()
+    if (!context.workspaceEnabled || context.workspacePermissions.none { it != GroupWorkspacePermission.SHELL }) return emptyList()
     val actions = buildList {
         if (GroupWorkspacePermission.READ in context.workspacePermissions) addAll(listOf("list", "read", "search"))
         if (GroupWorkspacePermission.WRITE in context.workspacePermissions) addAll(listOf("write", "delete"))
-        if (context.workspacePermissions.containsAll(GroupWorkspacePermission.entries)) add("edit")
+        if (context.workspacePermissions.containsAll(setOf(GroupWorkspacePermission.READ, GroupWorkspacePermission.WRITE))) add("edit")
     }
     return listOf(Tool(name = "group_workspace", description = """
         Work only in THIS group's independent file space. Relative paths only; no shell, mounts or assistant workspaces.

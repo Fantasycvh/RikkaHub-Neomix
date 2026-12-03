@@ -61,7 +61,7 @@ class GroupWorkspaceDeviceTest {
         val provider: ProviderSetting = ProviderSetting.OpenAI(name = "Group files loopback", apiKey = "fixture-only", baseUrl = "http://127.0.0.1:${fixture.port}/v1", models = listOf(model))
         val a = Assistant(name = "文件甲", chatModelId = model.id, streamOutput = false, systemPrompt = "GROUP_SKILL_PERSONA_A", workspaceId = Uuid.parse(privateWorkspace.id))
         val b = a.copy(id = Uuid.random(), name = "文件乙", systemPrompt = "GROUP_SKILL_PERSONA_B")
-        val permissions = GroupWorkspacePermission.entries.toSet(); var expected = ""
+        val permissions = setOf(GroupWorkspacePermission.READ, GroupWorkspacePermission.WRITE); var expected = ""
         var id: Uuid? = null; var second: Uuid? = null; var activity: ActivityScenario<RouteActivity>? = null
         fun current() = chat.getConversationFlow(requireNotNull(id)).value
         suspend fun idle() = pump { chat.getGenerationJobStateFlow(requireNotNull(id)).first() == null }

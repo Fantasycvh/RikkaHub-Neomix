@@ -23,3 +23,5 @@
 ## 验证与后续
 
 507 项 JVM 测试、实体机页面及模型审批、文件版本冲突、私聊/跨群隔离、ZIP 导出、删除撤销、冷启和真实备份恢复均通过，见 [综合验收记录](../verification/group-chat-g06-skills-workspace-device-acceptance-2026-12-03.md)。Shell、任意二进制文件、文件 ZIP 导入/冲突合并、跨设备文件同步和大容量文件管理不在本批范围。
+
+后续批次已增加 [隔离系统 Shell](design-group-chat-g06-shell.md)：独立 UID、逐次审批、标准输入/输出文件通道；不改变本文件首批的文件空间边界，不复用私聊 Rootfs。

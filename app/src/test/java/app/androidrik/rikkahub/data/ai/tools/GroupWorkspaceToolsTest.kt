@@ -81,9 +81,9 @@ class GroupWorkspaceToolsTest {
     }
 
     @Test fun toolGrantsAreExplicitWritesAlwaysApproveAndRevocationOrDeletionBlocksCapturedTools() = runBlocking {
-        val store = GroupWorkspaceStore(temp.newFolder()); val a = GroupChatMember(Uuid.random(), "A", workspacePermissions = GroupWorkspacePermission.entries.toSet())
+        val store = GroupWorkspaceStore(temp.newFolder()); val a = GroupChatMember(Uuid.random(), "A", workspacePermissions = setOf(GroupWorkspacePermission.READ, GroupWorkspacePermission.WRITE))
         val b = GroupChatMember(Uuid.random(), "B")
-        val group = GroupChatConfig(listOf(a, b), workspaceEnabled = true, workspacePermissions = GroupWorkspacePermission.entries.toSet())
+        val group = GroupChatConfig(listOf(a, b), workspaceEnabled = true, workspacePermissions = setOf(GroupWorkspacePermission.READ, GroupWorkspacePermission.WRITE))
         var c = Conversation.ofId(Uuid.random(), a.assistantId).copy(upstreamConfig = UpstreamConversationConfig(groupChat = group)); var exists = true
         val ctx = GroupChatContext(a, listOf(a, b), conversationId = c.id, workspaceEnabled = true, workspacePermissions = group.workspaceFor(a.assistantId))
         val access = GroupToolAccess(current = { c }, writeMemory = { error("No private memory") }, exists = { exists })
@@ -108,8 +108,8 @@ class GroupWorkspaceToolsTest {
         val model = Model(modelId = "fixture", abilities = listOf(ModelAbility.TOOL)); val privateId = Uuid.random()
         val a = Assistant(name = "A", chatModelId = model.id, workspaceId = privateId); val b = a.copy(id = Uuid.random())
         val settings = Settings(assistants = listOf(a, b), providers = listOf(ProviderSetting.OpenAI(models = listOf(model))), chatModelId = model.id)
-        val group = GroupChatConfig(listOf(GroupChatMember(a.id, "A", workspacePermissions = GroupWorkspacePermission.entries.toSet()), GroupChatMember(b.id, "B")),
-            workspaceEnabled = true, workspacePermissions = GroupWorkspacePermission.entries.toSet())
+        val group = GroupChatConfig(listOf(GroupChatMember(a.id, "A", workspacePermissions = setOf(GroupWorkspacePermission.READ, GroupWorkspacePermission.WRITE)), GroupChatMember(b.id, "B")),
+            workspaceEnabled = true, workspacePermissions = setOf(GroupWorkspacePermission.READ, GroupWorkspacePermission.WRITE))
         val frozen = group.copy(workspaceEnabled = false).captureParameters(settings, a.id)
         assertFalse(group.resolveMember(settings, a.id, frozen).assistant.groupChatContext!!.workspaceEnabled)
         assertNull(group.resolveMember(settings, a.id).assistant.workspaceId); assertEquals(privateId, settings.assistants.first().workspaceId)

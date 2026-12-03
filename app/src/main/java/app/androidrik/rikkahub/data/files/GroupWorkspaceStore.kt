@@ -79,6 +79,13 @@ internal class GroupWorkspaceStore(private val base: File) {
         val content = bytes(target(id, path)); val result = GroupFileSnapshot(path, text(content), content.hash())
         authorize(); result
     }
+    suspend fun checkWriteVersion(id: Uuid, path: String, expectedSha256: String?, authorize: suspend () -> Unit = {}) = locked(id, authorize) {
+        val file = target(id, path)
+        require(if (file.exists()) expectedSha256 != null && bytes(file).hash() == expectedSha256 else expectedSha256 == null) {
+            "输出文件已变化，请重新读取版本；新建不能覆盖已有文件"
+        }
+        authorize()
+    }
     suspend fun search(id: Uuid, query: String, authorize: suspend () -> Unit = {}): List<Pair<String, String>> = locked(id, authorize) {
         require(query.isNotBlank() && query.length <= 200)
         val result = entries(id).mapNotNull { entry ->

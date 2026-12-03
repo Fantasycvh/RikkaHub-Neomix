@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
 
 @Serializable
-enum class GroupWorkspacePermission { READ, WRITE }
+enum class GroupWorkspacePermission { READ, WRITE, SHELL }
 
 fun GroupChatConfig.workspaceFor(id: Uuid): Set<GroupWorkspacePermission> =
     workspacePermissions.intersect(members.firstOrNull { it.assistantId == id }?.workspacePermissions.orEmpty())

@@ -462,6 +462,8 @@
         android:name="android.accessibilityservice"
         android:resource="@xml/phone_use_accessibility" />
     </service>
+    <service android:name=".service.GroupShellService" android:exported="false"
+      android:isolatedProcess="true" android:process=":group_shell" />
   </application>
 
 </manifest>

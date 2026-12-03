@@ -29,7 +29,7 @@ internal fun interruptedGroupMcpTool(tool: UIMessagePart.Tool, reason: Interrupt
 }
 
 internal fun interruptedGroupFileTool(tool: UIMessagePart.Tool, reason: InterruptReason): UIMessagePart.Tool? {
-    if (tool.toolName != "group_workspace" || tool.approvalState != ToolApprovalState.Approved || tool.isExecuted) return null
+    if (tool.toolName !in setOf("group_workspace", "group_shell") || tool.approvalState != ToolApprovalState.Approved || tool.isExecuted) return null
     return tool.copy(output = listOf(UIMessagePart.Text(buildJsonObject {
         put("status", reason.toolStatus)
         put("error", reason.toolOutputError + " The file operation may have committed. Read the current file version; do not replay automatically.")
