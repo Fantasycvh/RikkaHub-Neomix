@@ -1,0 +1,282 @@
+{
+  "v86": "0.5.494",
+  "downloads": {
+    "v86-0.5.494.tgz": {
+      "url": "https://registry.npmjs.org/v86/-/v86-0.5.494.tgz",
+      "bytes": 4220301,
+      "sha256": "dca62ce13eed80cb3733251103c3770d3ef6e778bdff73cde429b885efef95d4"
+    },
+    "seabios.bin": {
+      "url": "https://raw.githubusercontent.com/copy/v86/3d290f2fcdde31e41a70374fc87fc6ba19bc6849/bios/seabios.bin",
+      "bytes": 131072,
+      "sha256": "73e3f359102e3a9982c35fce98eb7cd08f18303ac7f1ba6ebfbe6cdc1c244d98"
+    },
+    "vgabios.bin": {
+      "url": "https://raw.githubusercontent.com/copy/v86/3d290f2fcdde31e41a70374fc87fc6ba19bc6849/bios/vgabios.bin",
+      "bytes": 36352,
+      "sha256": "a4bc0d80cc3ca028c73dafa8fee396b8d054ce87ebd8abfbd31b06b437607880"
+    },
+    "bzimage.bin": {
+      "url": "https://i.copy.sh/buildroot-bzimage68.bin",
+      "bytes": 10068480,
+      "sha256": "507a759c70ab7a490a233be454d0b5b88bc667956a410b531cb4edc091e2eb1c"
+    },
+    "alpine-minirootfs-3.22.8-x86.tar.gz": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86/alpine-minirootfs-3.22.8-x86.tar.gz",
+      "bytes": 3482553,
+      "sha256": "8e30123124a53fde96125d4c45818f1c20adfcc32c7de7bfb0e3bc7c1b4d8f6e"
+    },
+    "libssl3-3.5.10-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/libssl3-3.5.10-r0.apk",
+      "bytes": 403347,
+      "sha256": "a344eca7686252671eef2ff4b21aade36da6608b0541bc1cfca15c44c2c585fe"
+    },
+    "libexpat-2.11.0-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/libexpat-2.11.0-r0.apk",
+      "bytes": 68034,
+      "sha256": "d4782f2ca6e4f2894ce282f4b0bb2f9be627a2981f630944d7ce1f09e5ca4e46"
+    },
+    "musl-1.2.5-r13.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/musl-1.2.5-r13.apk",
+      "bytes": 413687,
+      "sha256": "3e13bc32b4a00673c3f44e139a8eb24bf4abf0ebd57a97dc060216906daf9d73"
+    },
+    "libbz2-1.0.8-r6.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/libbz2-1.0.8-r6.apk",
+      "bytes": 33790,
+      "sha256": "bdd77af63b97e79714d1ff0baa8ca08c18098b7987f24f11b52d9f11ba1bcadd"
+    },
+    "libffi-3.8.2-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/libffi-3.8.2-r0.apk",
+      "bytes": 17278,
+      "sha256": "466663a38c32ab2922f280cc02ac1b32777809a9d07e356374b6d8b5300597eb"
+    },
+    "gdbm-1.24-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/gdbm-1.24-r0.apk",
+      "bytes": 35176,
+      "sha256": "5776e9586fc0520f2029cd77e8acbdd21ee586867eb518f71e90fe45d2454960"
+    },
+    "xz-libs-5.8.4-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/xz-libs-5.8.4-r0.apk",
+      "bytes": 134159,
+      "sha256": "8cfdd002358b780c35087176edf8f03ad302a20efc7139c91bd710fe0ebec6ff"
+    },
+    "mpdecimal-4.0.1-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/mpdecimal-4.0.1-r0.apk",
+      "bytes": 85247,
+      "sha256": "487e6264a7c2371f991e5924c4c12e9329e94e0f648ba0598a718694489a8ece"
+    },
+    "libcrypto3-3.5.10-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/libcrypto3-3.5.10-r0.apk",
+      "bytes": 1793823,
+      "sha256": "1ff35d7686161abc46749aba4e4f99d89c1358fc68ed9ec6cb172ee6da3084ba"
+    },
+    "libgcc-14.2.0-r6.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/libgcc-14.2.0-r6.apk",
+      "bytes": 101125,
+      "sha256": "a34b11774b5129374540676551071c60486a40ff507812d001a144ae44ffd7ea"
+    },
+    "libpanelw-6.5_p20250503-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/libpanelw-6.5_p20250503-r0.apk",
+      "bytes": 6061,
+      "sha256": "99d7af1e225dc199179f892b577f8ac74d7b7a3da08cd7bc7450fd838c8f8361"
+    },
+    "libncursesw-6.5_p20250503-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/libncursesw-6.5_p20250503-r0.apk",
+      "bytes": 161908,
+      "sha256": "b1262e30c3eb0c9a9b74dba4f33c36ca37e33c4a060429af22f371236bfd4d61"
+    },
+    "ncurses-terminfo-base-6.5_p20250503-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/ncurses-terminfo-base-6.5_p20250503-r0.apk",
+      "bytes": 21767,
+      "sha256": "3264426877964e0ac55488ede6313e907d3663f831008b45fa27c95d60ac34b8"
+    },
+    "zlib-1.4-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/zlib-1.4-r0.apk",
+      "bytes": 56060,
+      "sha256": "3187c43aff6b53707f57a3f377763ff1ab2884b8cc7c3c02f0a517b2406e39a9"
+    },
+    "readline-8.2.13-r1.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/readline-8.2.13-r1.apk",
+      "bytes": 121511,
+      "sha256": "29e35b5876481d0d1d4f60fdfdbd59a0c974d86e6355f7c38ea85518645ada6b"
+    },
+    "libstdc++-14.2.0-r6.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/libstdc++-14.2.0-r6.apk",
+      "bytes": 1026724,
+      "sha256": "009297e8c8a9a9ed12518cce15fe07d0274de7146bf20e363b2f132e083c6ec6"
+    },
+    "ca-certificates-20261020-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/ca-certificates-20261020-r0.apk",
+      "bytes": 129820,
+      "sha256": "37be6f4877b12f46445ddb7e925bfd9e4e39e5ac348c8cfe709c5828d219f0f9"
+    },
+    "busybox-binsh-1.37.0-r21.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/busybox-binsh-1.37.0-r21.apk",
+      "bytes": 1565,
+      "sha256": "a714213a4b755e2418c4445d36cfc616fe2934c650a72109146a20926113d1a1"
+    },
+    "sqlite-libs-3.49.2-r1.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/sqlite-libs-3.49.2-r1.apk",
+      "bytes": 916774,
+      "sha256": "8f02658fa7fb60a4d25b8a167fbd140bd58ea26d2d56f8ef15d8c16b3d1e6447"
+    },
+    "busybox-1.37.0-r21.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/busybox-1.37.0-r21.apk",
+      "bytes": 509026,
+      "sha256": "0102025e39871aa89bba42dd9ef0ade9925decabfb530f106853575febf082fc"
+    },
+    "bash-5.2.37-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/bash-5.2.37-r0.apk",
+      "bytes": 457140,
+      "sha256": "6a139a0072d450d3428b15798268871fbae2934a0c71b38784af9dc7b2d4e9c1"
+    },
+    "python3-3.12.16-r0.apk": {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86/python3-3.12.16-r0.apk",
+      "bytes": 8325445,
+      "sha256": "8993da23e323df238eb5c5fc18d51ad0db5bcfc2b9b4d59cee8af995c10b01b1"
+    }
+  },
+  "packages": [
+    {
+      "P": "python3",
+      "V": "3.12.16-r0",
+      "L": "PSF-2.0"
+    },
+    {
+      "P": "libssl3",
+      "V": "3.5.10-r0",
+      "L": "Apache-2.0"
+    },
+    {
+      "P": "libcrypto3",
+      "V": "3.5.10-r0",
+      "L": "Apache-2.0"
+    },
+    {
+      "P": "musl",
+      "V": "1.2.5-r13",
+      "L": "MIT"
+    },
+    {
+      "P": "libexpat",
+      "V": "2.11.0-r0",
+      "L": "MIT"
+    },
+    {
+      "P": "libbz2",
+      "V": "1.0.8-r6",
+      "L": "bzip2-1.0.6"
+    },
+    {
+      "P": "libffi",
+      "V": "3.8.2-r0",
+      "L": "MIT"
+    },
+    {
+      "P": "gdbm",
+      "V": "1.24-r0",
+      "L": "GPL-3.0-or-later"
+    },
+    {
+      "P": "xz-libs",
+      "V": "5.8.4-r0",
+      "L": "GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later"
+    },
+    {
+      "P": "mpdecimal",
+      "V": "4.0.1-r0",
+      "L": "BSD-2-Clause"
+    },
+    {
+      "P": "libgcc",
+      "V": "14.2.0-r6",
+      "L": "GPL-2.0-or-later AND LGPL-2.1-or-later"
+    },
+    {
+      "P": "libstdc++",
+      "V": "14.2.0-r6",
+      "L": "GPL-2.0-or-later AND LGPL-2.1-or-later"
+    },
+    {
+      "P": "libncursesw",
+      "V": "6.5_p20250503-r0",
+      "L": "X11"
+    },
+    {
+      "P": "ncurses-terminfo-base",
+      "V": "6.5_p20250503-r0",
+      "L": "X11"
+    },
+    {
+      "P": "libpanelw",
+      "V": "6.5_p20250503-r0",
+      "L": "X11"
+    },
+    {
+      "P": "readline",
+      "V": "8.2.13-r1",
+      "L": "GPL-3.0-or-later"
+    },
+    {
+      "P": "sqlite-libs",
+      "V": "3.49.2-r1",
+      "L": "blessing"
+    },
+    {
+      "P": "zlib",
+      "V": "1.4-r0",
+      "L": "Zlib"
+    },
+    {
+      "P": "ca-certificates",
+      "V": "20261020-r0",
+      "L": "MPL-2.0 AND MIT"
+    },
+    {
+      "P": "busybox-binsh",
+      "V": "1.37.0-r21",
+      "L": "GPL-2.0-only"
+    },
+    {
+      "P": "busybox",
+      "V": "1.37.0-r21",
+      "L": "GPL-2.0-only"
+    },
+    {
+      "P": "bash",
+      "V": "5.2.37-r0",
+      "L": "GPL-3.0-or-later"
+    }
+  ],
+  "outputs": {
+    "bzimage.bin": {
+      "bytes": 10068480,
+      "sha256": "507a759c70ab7a490a233be454d0b5b88bc667956a410b531cb4edc091e2eb1c"
+    },
+    "initrd.bin": {
+      "bytes": 15614071,
+      "sha256": "9ebb78a7ffec8c5cb93c2b142e5ac8986f03a9bc6af3fdc047892837b1948912"
+    },
+    "libv86.js": {
+      "bytes": 360207,
+      "sha256": "512855811e6888bc85dbd3d7a3b0b54f28232d9eb0ec7252bd9f01cc60691d04"
+    },
+    "LICENSE": {
+      "bytes": 1306,
+      "sha256": "3f61ba65e3215b09ef264ba8d777d73c19644309fbb705967634eb5147e500a0"
+    },
+    "seabios.bin": {
+      "bytes": 131072,
+      "sha256": "73e3f359102e3a9982c35fce98eb7cd08f18303ac7f1ba6ebfbe6cdc1c244d98"
+    },
+    "v86.wasm": {
+      "bytes": 1994187,
+      "sha256": "89743e8a7cceb91f8a702b0bd84b975711e7feacff7803f577cde3cb4087502a"
+    },
+    "vgabios.bin": {
+      "bytes": 36352,
+      "sha256": "a4bc0d80cc3ca028c73dafa8fee396b8d054ce87ebd8abfbd31b06b437607880"
+    }
+  }
+}

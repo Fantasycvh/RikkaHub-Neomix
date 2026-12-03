@@ -50,7 +50,7 @@ G05/G06 后续已增加独立公开群记忆，以及双层许可下的内置搜
 统一规划见 [后续扩展规划](design-companion-next-steps.md)：G01 独立收纳与群详情、G02 群内成员参数覆盖、
 G03 保留身份的压缩、G04 多成员点名、G05 独立群记忆、G06 群工具与工作区、G07 有界主持/发言策略。
 G01–G04 已实现；G02 的温度、top-p 和输出上限已补齐，G04 支持子集点名与独立顺序。
-实现语义和本批验收见 [G02/G04 实施记录](design-group-chat-g02-g04.md)。G05 及 G06 内置工具首批已实现，见 [G05/G06 实施记录](design-group-chat-g05-g06.md)；MCP 见 [后续实施记录](design-group-chat-g06-mcp.md)，技能与独立文件空间见 [两批验收](../verification/group-chat-g06-skills-workspace-device-acceptance-2026-12-03.md)。隔离系统 Shell 已补充标准输入/输出通道；完整 Linux、跨设备文件同步和 G07 仍待实现。
+实现语义和本批验收见 [G02/G04 实施记录](design-group-chat-g02-g04.md)。G05 及 G06 内置工具首批已实现，见 [G05/G06 实施记录](design-group-chat-g05-g06.md)；MCP 见 [后续实施记录](design-group-chat-g06-mcp.md)，技能与独立文件空间见 [两批验收](../verification/group-chat-g06-skills-workspace-device-acceptance-2026-12-03.md)。隔离系统 Shell 已补充标准输入/输出通道；[本地 Linux/Python/受控联网原型](design-group-chat-g06-local-linux-prototype.md)已验证，正式接入、跨设备文件同步和 G07 仍待实现。
 跨提供商及备用模型组合、图片导出与归档恢复已在 [V01–V05 补充验收](../verification/companion-v01-v05-device-acceptance-2026-12-01.md) 中按注明范围通过，
 不与缺失功能混记。下一阶段见 [G01–G03 实施准备](design-group-chat-next-phase.md)。
 

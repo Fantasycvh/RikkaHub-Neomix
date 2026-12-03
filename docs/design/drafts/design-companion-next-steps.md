@@ -46,7 +46,7 @@ G02 已补齐本群模型/思考、温度、top-p、maxTokens 覆盖，修改不
 | G03 | 已实现，范围见验收记录 | 群公开摘要、空闲手动压缩、按本轮成员最小预算的轮前自动压缩；复用原检查点 | 摘要输入隔离、分支/撤回、旧回复重试、续写、失败/停止和恢复见 [G03 验收记录](../verification/group-chat-g03-device-acceptance-2026-12-02.md) |
 | G04 | 已实现并验收 | 多成员点名、选择子集与独立顺序，保留一位/全员模式；生成中可调整之后发送的选择 | 入队冻结成员、顺序与参数；停止/失败不启动后续成员；每次执行指定的一轮；[G02/G04 验收](../verification/group-chat-g02-g04-device-acceptance-2026-12-02.md) |
 | G05 | 首批已实现并验收 | 会话独立公开记忆、人工管理、带公开来源且需审批的模型写入、版本检查与变化恢复；不做后台自动提取 | 私聊/全局记忆隔离、来源变更拒绝、冷启、归档/备份/LAN 往返见 [G05/G06 验收](../verification/group-chat-g05-g06-device-acceptance-2026-12-03.md) |
-| G06 | 内置工具、MCP、群技能、文件空间及隔离系统 Shell 已实现 | 群及成员许可取交集；MCP 逐工具审批；技能按包指纹只读；群文件按会话隔离、读写分权、写入审批及 SHA-256 冲突保护；系统 Shell 经 stdin/stdout 对接群文件；完整 Linux/后台任务/文件同步待做 | 内置工具见 [G05/G06 验收](../verification/group-chat-g05-g06-device-acceptance-2026-12-03.md)，MCP 见 [MCP 验收](../verification/group-chat-g06-mcp-device-acceptance-2026-12-03.md)，技能和文件空间见 [两批验收](../verification/group-chat-g06-skills-workspace-device-acceptance-2026-12-03.md)，Shell 见 [实施与边界](design-group-chat-g06-shell.md) 和 [真机验收](../verification/group-chat-g06-shell-device-acceptance-2026-12-03.md)；接口均使用设备本地受控 fixture，不扩大为线上模型/第三方 MCP 验收 |
+| G06 | 内置工具、MCP、群技能、文件空间及隔离系统 Shell 已实现 | 群及成员许可取交集；MCP 逐工具审批；技能按包指纹只读；群文件按会话隔离、读写分权、写入审批及 SHA-256 冲突保护；系统 Shell 经 stdin/stdout 对接群文件；本地 Linux/Python/受控联网已通过原型验证，正式接入/后台任务/文件同步待做 | 内置工具见 [G05/G06 验收](../verification/group-chat-g05-g06-device-acceptance-2026-12-03.md)，MCP 见 [MCP 验收](../verification/group-chat-g06-mcp-device-acceptance-2026-12-03.md)，技能和文件空间见 [两批验收](../verification/group-chat-g06-skills-workspace-device-acceptance-2026-12-03.md)，Shell 见 [实施与边界](design-group-chat-g06-shell.md) 和 [真机验收](../verification/group-chat-g06-shell-device-acceptance-2026-12-03.md)；[本地 Linux 原型](design-group-chat-g06-local-linux-prototype.md)另含真实公网 HTTPS 验证，尚未开放模型入口；聊天模型接口均使用设备本地受控 fixture，不扩大为线上模型/第三方 MCP 验收 |
 | G07 | 在 G03 与预算设计后 | 可切换的主持人、轮询或受控自由发言模式 | 轮数、总请求/费用/时长有上限，能解释下一位为何发言；停止终止整个讨论，错误不触发无限互相唤醒 |
 
 实施依赖与约束：
@@ -54,7 +54,7 @@ G02 已补齐本群模型/思考、温度、top-p、maxTokens 覆盖，修改不
 - G02 先确定覆盖配置的持久化方式和优先级，避免把当前 UI 的临时助手投影写回全局助手。
 - G03 先完成“用户—成员—分支—压缩边界”的映射；不能直接移除当前群聊压缩禁用检查就算完成。
 - G05 已确定群公开范围、来源记录及备份/同步映射；未来自动提取或更多记忆类型仍须沿用隔离规则。私聊历史工具不向群开放。
-- G06 内置工具、MCP、技能与文件空间使用专用装配和双层许可，不复用成员私聊的整套工具权限。MCP 复用现有账号与连接，不代表新增群专属远程账号。群 Shell 使用独立 UID 与单次审批，通过文本流对接群文件；不复用私聊 PRoot 或共享挂载，完整 Linux 和后台任务仍待扩展。
+- G06 内置工具、MCP、技能与文件空间使用专用装配和双层许可，不复用成员私聊的整套工具权限。MCP 复用现有账号与连接，不代表新增群专属远程账号。群 Shell 使用独立 UID 与单次审批，通过文本流对接群文件；不复用私聊 PRoot 或共享挂载，Linux/Python 与受控联网原型已验证，正式接入与后台任务仍待扩展。
 - G07 首版建议先做有界主持/轮询，再评估自由抢话；“自由发言”不等同于无限轮次。工具与群记忆不是开启主持模式的必要前提。
 - 群 UI 继续保留手动点名和依次回复，新增策略由用户切换。
 
@@ -102,7 +102,7 @@ M02/M03 若新增持久化数据，需要一起设计备份恢复与 LAN 同步�
 2. G01 生命周期、G02 群内参数、G03 手动/自动压缩与 G04 子集/顺序已完成；后续随受影响路径回归，不再列为待实现项。
 3. 并行候选方向是 P01/P02 的跟进管理、M01 的来源展示；它们不依赖开启群记忆或工具。
 4. 再按实际需求选择 P03/P04、M02/M04/M05，不把全部候选合成一次大改。
-5. G05 首批、G06 内置工具、MCP、群技能、独立文件空间及隔离系统 Shell 已完成；完整 Linux、文件同步、P05 和 G07 仍须明确权限与预算；M03 也需先有可审阅的关系数据。
+5. G05 首批、G06 内置工具、MCP、群技能、独立文件空间及隔离系统 Shell 已完成；Linux 原型正式接入、文件同步、P05 和 G07 仍须明确权限与预算；M03 也需先有可审阅的关系数据。
 
 ## 六、每项完成时回填
 

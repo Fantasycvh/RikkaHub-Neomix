@@ -31,3 +31,5 @@
 验收脚本：`scripts/verification/build_group_chat_g06_shell_host.py`；设备测试：`GroupShellDeviceTest`；逻辑回归：`GroupShellToolsTest`。设备、结果和未覆盖范围见 [真机验收记录](../verification/group-chat-g06-shell-device-acceptance-2026-12-03.md)。
 
 完整 Linux 文件系统、Python/包管理、网络授权、交互终端、持久后台任务以及跨设备文件同步仍属后续阶段。扩展应使用可独立验证的运行环境与权限模型，不能通过回退到同 UID PRoot 绕过本批隔离。
+
+2026-12-03 后续已完成 [手机本地 Linux/Python 与受控联网原型验证](design-group-chat-g06-local-linux-prototype.md)。这是独立验收原型，尚未接入正式群聊；系统 `group_shell` 仍保持本文件定义的执行范围。
