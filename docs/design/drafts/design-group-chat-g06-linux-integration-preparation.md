@@ -56,4 +56,6 @@
 - 网络批次：区分设备本地 fixture、真实公网 HTTPS 和真实聊天模型接口，分别记录，不互相替代覆盖声明。
 - 提交按上述功能边界拆分；每批同步实现状态、验证结果、未覆盖范围与产物信息。
 
-本次仅完成准备清单；没有修改生产代码、生成镜像、安装应用或启动设备测试。现有 `docs/design/drafts/design-phoneuse-display-keepalive.md` 与 `gradlew-wsl` 保持原样。
+初版准备清单形成时尚未修改生产代码、生成镜像或启动设备测试。随后用户要求“暂存后继续”，本机已完成独立 UID WebView 与进程外 JavaScriptSandbox 的候选验证：前者无法初始化，后者可运行真实 Linux/Python，最终两次就绪约 32.5/34.4 秒，停止和新客体文件隔离通过。详见 [运行器候选验证](../verification/group-chat-g06-linux-runtime-candidate-2026-12-04.md)。生产执行器与镜像管理仍未接入。
+
+现有 `docs/design/drafts/design-phoneuse-display-keepalive.md` 与 `gradlew-wsl` 保持原样。
