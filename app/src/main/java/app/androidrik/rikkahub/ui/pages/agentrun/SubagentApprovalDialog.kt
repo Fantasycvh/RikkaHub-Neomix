@@ -18,6 +18,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.SubagentApprovalQueue
+import app.androidrik.rikkahub.ui.components.message.tools.localizedToolDisplayName
 
 /** 全局前台入口；通知、详情页和弹窗共享队列，答复或超时后自动移除。 */
 @Composable
@@ -34,7 +35,7 @@ fun SubagentApprovalDialog() {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.agent_run_approval_hint))
-                Text(request.tool.toolName, style = MaterialTheme.typography.labelLarge)
+                Text(localizedToolDisplayName(request.tool.toolName), style = MaterialTheme.typography.labelLarge)
                 Text(request.tool.input.ifBlank { "{}" }, style = MaterialTheme.typography.bodySmall)
             }
         },

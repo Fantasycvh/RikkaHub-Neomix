@@ -47,6 +47,7 @@ import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
+import app.androidrik.rikkahub.ui.components.message.tools.localizedToolDisplayName
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.plus
 import me.rerere.hugeicons.HugeIcons
@@ -242,7 +243,7 @@ private fun ApprovalCard(
             tools.forEach { tool ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = tool.toolName,
+                        text = localizedToolDisplayName(tool.toolName),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Text(
@@ -377,7 +378,7 @@ private fun TranscriptMessageCard(message: UIMessage) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "⚙ ${part.toolName}",
+                                text = "⚙ ${localizedToolDisplayName(part.toolName)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (part.isExecuted) {
                                     MaterialTheme.colorScheme.onSurfaceVariant

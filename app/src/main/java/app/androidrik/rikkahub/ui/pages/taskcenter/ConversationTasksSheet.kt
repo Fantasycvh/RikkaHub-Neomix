@@ -36,6 +36,7 @@ import app.androidrik.rikkahub.data.task.TaskKey
 import app.androidrik.rikkahub.service.ChatService
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalToaster
+import app.androidrik.rikkahub.ui.components.message.tools.localizedToolDisplayName
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
@@ -88,13 +89,23 @@ fun ConversationTasksContent(
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         TaskRow(branch.task, onOpen = { onOpen((branch.task.key as TaskKey.Agent).runId) },
                             onCancel = { onCancel(branch.task.key) })
-                        if (branch.tools.isNotEmpty()) Text(
-                            stringResource(R.string.conversation_tasks_tools, branch.tools.joinToString(" → ")),
-                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (branch.tools.isNotEmpty()) {
+                            val labels = mutableListOf<String>()
+                            for (toolName in branch.tools) {
+                                labels += localizedToolDisplayName(toolName)
+                            }
+                            Text(
+                                stringResource(R.string.conversation_tasks_tools, labels.joinToString(" → ")),
+                                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         branch.approvals.forEach { request ->
                             Column {
                                 Text(
-                                    stringResource(R.string.conversation_tasks_pending_approval, request.tool.toolName),
+                                    stringResource(
+                                        R.string.conversation_tasks_pending_approval,
+                                        localizedToolDisplayName(request.tool.toolName),
+                                    ),
                                     style = MaterialTheme.typography.labelLarge)
                                 Text(request.tool.input.take(1000), style = MaterialTheme.typography.bodySmall,
                                     maxLines = 6, overflow = TextOverflow.Ellipsis)

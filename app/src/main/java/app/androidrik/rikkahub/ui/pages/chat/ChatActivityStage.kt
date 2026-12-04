@@ -10,6 +10,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.ui.components.message.tools.ToolUIContext
 import app.androidrik.rikkahub.ui.components.message.tools.ToolUIRegistry
+import app.androidrik.rikkahub.ui.components.message.tools.localizedToolDisplayName
 import androidx.compose.ui.res.stringResource
 
 /**
@@ -69,7 +70,7 @@ internal fun rememberChatActivityStage(
 
             is UIMessagePart.ServerTool ->
                 if (part.status == ServerToolStatus.IN_PROGRESS) {
-                    return stringResource(R.string.chat_server_tool_running, part.toolName)
+                    return stringResource(R.string.chat_server_tool_running, localizedToolDisplayName(part.toolName))
                 } else {
                     continue
                 }

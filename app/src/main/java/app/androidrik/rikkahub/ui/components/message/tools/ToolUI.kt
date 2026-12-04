@@ -75,8 +75,15 @@ interface ToolUIRenderer {
 
     /** 折叠步骤的标题 */
     @Composable
-    fun title(context: ToolUIContext): String =
-        stringResource(R.string.chat_message_tool_call_generic, context.tool.toolName)
+    fun title(context: ToolUIContext): String {
+        val rawName = context.tool.toolName
+        val displayName = localizedToolDisplayName(rawName)
+        return when (resolveToolDisplayName(rawName)) {
+            is ToolDisplayNameSpec.Resource -> displayName
+            is ToolDisplayNameSpec.Mcp, is ToolDisplayNameSpec.Raw ->
+                stringResource(R.string.chat_message_tool_call_generic, displayName)
+        }
+    }
 
     /** 步骤展开时是否显示内联摘要 */
     fun hasSummary(context: ToolUIContext): Boolean = false
@@ -227,7 +234,10 @@ fun DefaultToolPreview(
         }
         FormItem(
             label = {
-                Text(stringResource(R.string.chat_message_tool_call_label, context.tool.toolName))
+                val rawName = context.tool.toolName
+                val displayName = localizedToolDisplayName(rawName)
+                val labelName = if (displayName != rawName) "$displayName ($rawName)" else rawName
+                Text(stringResource(R.string.chat_message_tool_call_label, labelName))
             }
         ) {
             HighlightCodeBlock(

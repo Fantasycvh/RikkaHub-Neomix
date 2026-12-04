@@ -76,6 +76,9 @@ import app.androidrik.rikkahub.data.export.resolveExportModelLabel
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.ui.components.message.ChatMessageNarrationStep
 import app.androidrik.rikkahub.ui.components.message.ChatMessageServerToolStep
+import app.androidrik.rikkahub.ui.components.message.tools.ToolDisplayNameSpec
+import app.androidrik.rikkahub.ui.components.message.tools.localizedToolDisplayName
+import app.androidrik.rikkahub.ui.components.message.tools.resolveToolDisplayName
 import app.androidrik.rikkahub.ui.components.message.MessagePartBlock
 import app.androidrik.rikkahub.ui.components.message.ThinkingStep
 import app.androidrik.rikkahub.ui.components.message.groupMessageParts
@@ -617,7 +620,14 @@ private fun ChainOfThoughtScope.ExportedToolStep(
         }
 
         "scrape_web" -> stringResource(R.string.chat_message_tool_scrape_web)
-        else -> stringResource(R.string.chat_message_tool_call_generic, tool.toolName)
+        else -> {
+            val displayName = localizedToolDisplayName(tool.toolName)
+            when (resolveToolDisplayName(tool.toolName)) {
+                is ToolDisplayNameSpec.Resource -> displayName
+                is ToolDisplayNameSpec.Mcp, is ToolDisplayNameSpec.Raw ->
+                    stringResource(R.string.chat_message_tool_call_generic, displayName)
+            }
+        }
     }
     ControlledChainOfThoughtStep(
         expanded = true,

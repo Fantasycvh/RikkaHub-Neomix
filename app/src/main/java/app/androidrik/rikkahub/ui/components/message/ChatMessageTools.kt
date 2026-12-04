@@ -79,6 +79,7 @@ import app.androidrik.rikkahub.ui.components.message.tools.DefaultToolPreview
 import app.androidrik.rikkahub.ui.components.message.tools.ToolApprovalPreview
 import app.androidrik.rikkahub.ui.components.message.tools.ToolUIContext
 import app.androidrik.rikkahub.ui.components.message.tools.ToolUIRegistry
+import app.androidrik.rikkahub.ui.components.message.tools.localizedToolDisplayName
 import app.androidrik.rikkahub.ui.components.message.tools.hasToolApprovalPreview
 import app.androidrik.rikkahub.ui.components.richtext.ZoomableAsyncImage
 import app.androidrik.rikkahub.ui.components.ui.ChainOfThoughtScope
@@ -123,11 +124,12 @@ fun ChainOfThoughtScope.ChatMessageServerToolStep(tool: UIMessagePart.ServerTool
             }
         },
         label = {
+            val displayName = localizedToolDisplayName(tool.toolName)
             Text(
                 text = when {
-                    running -> stringResource(R.string.chat_server_tool_running, tool.toolName)
-                    failed -> stringResource(R.string.chat_server_tool_failed, tool.toolName)
-                    else -> stringResource(R.string.chat_server_tool_done, tool.toolName)
+                    running -> stringResource(R.string.chat_server_tool_running, displayName)
+                    failed -> stringResource(R.string.chat_server_tool_failed, displayName)
+                    else -> stringResource(R.string.chat_server_tool_done, displayName)
                 },
                 style = MaterialTheme.typography.titleSmall,
                 color = if (failed) {

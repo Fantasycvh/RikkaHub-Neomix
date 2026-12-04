@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.floating
 
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import app.androidrik.rikkahub.ui.components.message.tools.localizedToolDisplayName
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
@@ -404,7 +405,7 @@ private fun PendingToolCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = if (isAskUser) stringResource(R.string.floating_chat_ask_user)
-                else stringResource(R.string.floating_chat_tool_request, tool.toolName.substringAfterLast("__")),
+                else stringResource(R.string.floating_chat_tool_request, localizedToolDisplayName(tool.toolName)),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
