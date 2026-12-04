@@ -407,6 +407,7 @@ dependencies {
         exclude(group = "com.termux.termux-app", module = "terminal-emulator")
     }
     implementation(libs.guava.listenablefuture)
+    implementation("androidx.javascriptengine:javascriptengine:1.1.1")
 
     // Compose
     implementation(libs.androidx.activity.compose)

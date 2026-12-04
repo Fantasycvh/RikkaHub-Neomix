@@ -1,0 +1,71 @@
+[
+  {
+    "fingerprint": "ffe0e8feca8b044d93c0bef0777c8e994164afe3cb025eda87623421e0c95d49",
+    "manifest": {
+      "format": 1,
+      "id": "alpine-3.22.8-linux-6.12.120-python-3.12.16-v1",
+      "displayName": "Alpine 3.22.8 · Linux 6.12.120 · Python 3.12.16",
+      "kernel": "6.12.120-0-virt",
+      "python": "3.12.16",
+      "engine": "v86-0.5.494",
+      "memoryMiB": 256,
+      "files": [
+        {
+          "name": "NOTICE.txt",
+          "bytes": 134196,
+          "sha256": "66b04d91423ab3d209f6a03a84fd7583a3dd6f2fa3926edbb4d8a78c2a92f75e"
+        },
+        {
+          "name": "bzimage.bin",
+          "bytes": 7717376,
+          "sha256": "c95a3ca3b1f0c902db8da017ba6266d2fad91fb6ffaf885dfc3708c33ed3606a"
+        },
+        {
+          "name": "initrd.bin",
+          "bytes": 15613479,
+          "sha256": "9874c32b8add7d9158922ffc9c877441d5f7ad398ee3deb870f114d7a9e06934"
+        },
+        {
+          "name": "kernel-APKBUILD.txt",
+          "bytes": 13330,
+          "sha256": "f6639be9205458f901de33afe4e92b53342668baa5b2d29cdf684e06a3bcf0b2"
+        },
+        {
+          "name": "kernel.config",
+          "bytes": 145007,
+          "sha256": "566ce1055e4b09b553ec7acfbf5127bb4a30a0453ad1586896a8f29ab64ed193"
+        },
+        {
+          "name": "libv86.js",
+          "bytes": 360207,
+          "sha256": "512855811e6888bc85dbd3d7a3b0b54f28232d9eb0ec7252bd9f01cc60691d04"
+        },
+        {
+          "name": "seabios.bin",
+          "bytes": 131072,
+          "sha256": "73e3f359102e3a9982c35fce98eb7cd08f18303ac7f1ba6ebfbe6cdc1c244d98"
+        },
+        {
+          "name": "sources.json",
+          "bytes": 18509,
+          "sha256": "0dd653b991dd2c1202d0cf24d2b78edb5883fcd4f0cabe4155cc43dfe466e98f"
+        },
+        {
+          "name": "v86-LICENSE.txt",
+          "bytes": 1306,
+          "sha256": "3f61ba65e3215b09ef264ba8d777d73c19644309fbb705967634eb5147e500a0"
+        },
+        {
+          "name": "v86.wasm",
+          "bytes": 1994187,
+          "sha256": "89743e8a7cceb91f8a702b0bd84b975711e7feacff7803f577cde3cb4087502a"
+        },
+        {
+          "name": "vgabios.bin",
+          "bytes": 36352,
+          "sha256": "a4bc0d80cc3ca028c73dafa8fee396b8d054ce87ebd8abfbd31b06b437607880"
+        }
+      ]
+    }
+  }
+]
