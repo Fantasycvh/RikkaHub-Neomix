@@ -29,17 +29,22 @@ private const val GROUP_TOOL_SCOPE = "groupToolScopeV1"
 
 /** First-token stamping is independent of partially streamed arguments and survives approval/cold restart. */
 internal fun stampGroupToolEvidence(tool: UIMessagePart.Tool, context: GroupChatContext): UIMessagePart.Tool {
-    if ((tool.toolName !in setOf("group_memory", "group_use_skill", "group_workspace", "group_shell") && context.mcpGrants.none { it.functionName() == tool.toolName }) || tool.metadata?.containsKey(GROUP_TOOL_SCOPE) == true) return tool
+    if ((tool.toolName !in setOf("group_memory", "group_use_skill", "group_workspace", "group_shell", "group_linux") && context.mcpGrants.none { it.functionName() == tool.toolName }) || tool.metadata?.containsKey(GROUP_TOOL_SCOPE) == true) return tool
     return tool.copy(metadata = JsonObject(tool.metadata.orEmpty() + (GROUP_TOOL_SCOPE to buildJsonObject {
         put("conversation_id", context.conversationId?.toString()); put("speaker_id", context.speaker.assistantId.toString())
+        if (tool.toolName == "group_linux") put("linux_image_id", context.linuxImageId)
         put("sources", JsonInstant.encodeToJsonElement(if (tool.toolName == "group_memory") context.publicSources else emptyList()))
-    }) + context.mcpLabels[tool.toolName]?.let { mapOf("groupMcpLabel" to JsonPrimitive(it)) }.orEmpty()))
+    }) + context.mcpLabels[tool.toolName]?.let { mapOf("groupMcpLabel" to JsonPrimitive(it)) }.orEmpty() +
+        if (tool.toolName == "group_linux") mapOf("groupLinuxLabel" to JsonPrimitive("群 Linux / Python")) else emptyMap()))
 }
 
 internal fun restoreGroupToolEvidence(tool: UIMessagePart.Tool, context: GroupChatContext): List<GroupMemorySource> {
     val binding = requireNotNull(tool.metadata?.get(GROUP_TOOL_SCOPE)?.jsonObject) { "群工具归属快照缺失，请重新请求" }
     require(binding["conversation_id"]?.jsonPrimitive?.content == context.conversationId?.toString() &&
         binding["speaker_id"]?.jsonPrimitive?.content == context.speaker.assistantId.toString()) { "群工具调用归属不匹配，请重新请求" }
+    if (tool.toolName == "group_linux") require(binding["linux_image_id"]?.jsonPrimitive?.contentOrNull == context.linuxImageId && context.linuxImageId != null) {
+        "Linux 镜像版本与原审批不一致，请重新请求"
+    }
     return JsonInstant.decodeFromJsonElement<List<GroupMemorySource>>(binding.getValue("sources"))
 }
 
@@ -47,6 +52,8 @@ internal fun createGroupToolSegments(settings: Settings, context: GroupChatConte
     skillReader: (suspend (String) -> app.androidrik.rikkahub.data.files.GroupSkillPackage?)? = null,
     workspace: app.androidrik.rikkahub.data.files.GroupWorkspaceStore? = null,
     shellExecutor: GroupShellExecutor? = null,
+    linuxExecutor: app.androidrik.rikkahub.service.GroupLinuxExecutor? = null,
+    linuxImageLabel: ((String) -> String?)? = null,
     mcpCall: GroupMcpInvoker? = null): List<ToolSegment> = buildList {
     if (context.publicMemory.enabled && !memoryDisabled)
         add(ToolSegment(ToolSource.Memory, listOf(createGroupMemoryTool(context, access))))
@@ -57,7 +64,8 @@ internal fun createGroupToolSegments(settings: Settings, context: GroupChatConte
     addAll(createGroupMcpSegments(settings, context, access, mcpCall))
     if (context.skillGrants.isNotEmpty()) add(ToolSegment(ToolSource.Skills, createGroupSkillTools(context, access, skillReader)))
     if (context.workspaceEnabled && context.workspacePermissions.isNotEmpty())
-        add(ToolSegment(ToolSource.Workspace, createGroupWorkspaceTools(context, access, workspace) + createGroupShellTools(context, access, workspace, shellExecutor)))
+        add(ToolSegment(ToolSource.Workspace, createGroupWorkspaceTools(context, access, workspace) + createGroupShellTools(context, access, workspace, shellExecutor) +
+            createGroupLinuxTools(context, access, workspace, linuxExecutor, linuxImageLabel)))
 }
 
 internal suspend fun requireGroupToolAccess(

@@ -287,7 +287,8 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
         },
         label = {
             Text(
-                text = (tool.metadata?.get("groupMcpLabel") as? JsonPrimitive)?.contentOrNull?.take(300) ?: memoryLabel ?: renderer.title(context),
+                text = (tool.metadata?.get("groupMcpLabel") as? JsonPrimitive)?.contentOrNull?.take(300)
+                    ?: (tool.metadata?.get("groupLinuxLabel") as? JsonPrimitive)?.contentOrNull?.take(300) ?: memoryLabel ?: renderer.title(context),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.shimmer(isLoading = loading),

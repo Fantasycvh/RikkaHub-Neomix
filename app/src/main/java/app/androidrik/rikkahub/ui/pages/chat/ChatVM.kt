@@ -150,6 +150,13 @@ class ChatVM(
         chatService.updateGroupWorkspacePermissions(_conversationId, enabled, permissions, members)
     }.await()
     suspend fun listGroupWorkspaceFiles() = chatService.listGroupWorkspaceFiles(_conversationId)
+    suspend fun groupLinuxImages() = chatService.groupLinuxImages()
+    suspend fun installGroupLinuxImage(input: java.io.InputStream) = chatService.installGroupLinuxImage(input)
+    suspend fun removeGroupLinuxImage(image: String) = chatService.removeGroupLinuxImage(image)
+    suspend fun groupLinuxImageInfo(image: String) = chatService.groupLinuxImageInfo(image)
+    suspend fun selectGroupLinuxImage(image: String?) = appScope.async {
+        chatService.selectGroupLinuxImage(_conversationId, image)
+    }.await()
     suspend fun readGroupWorkspaceFile(path: String) = chatService.readGroupWorkspaceFile(_conversationId, path)
     suspend fun writeGroupWorkspaceFile(path: String, content: String?, expected: String?) = appScope.async {
         chatService.writeGroupWorkspaceFile(_conversationId, path, content, expected)

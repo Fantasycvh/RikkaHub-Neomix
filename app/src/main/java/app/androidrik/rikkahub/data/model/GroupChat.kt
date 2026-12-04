@@ -64,9 +64,11 @@ data class GroupChatConfig(
     val workspaceEnabled: Boolean = false,
     val workspacePermissions: Set<GroupWorkspacePermission> = emptySet(),
     val discussion: GroupDiscussionConfig = GroupDiscussionConfig(),
+    val linuxImageId: String? = null,
 ) {
     init {
         require(skillGrants.size <= GROUP_SKILL_MAX_GRANTS && members.all { it.skillGrants.size <= GROUP_SKILL_MAX_GRANTS })
+        require(linuxImageId == null || linuxImageId.matches(Regex("[a-f0-9]{64}"))) { "Linux 镜像版本无效" }
         require(mcpGrants.size <= GROUP_MCP_MAX_GRANTS && members.all { it.mcpGrants.size <= GROUP_MCP_MAX_GRANTS })
         require(members.size in 2..8) { "群聊需要 2–8 位助手" }
         require(members.map { it.assistantId }.distinct().size == members.size) { "群成员不能重复" }
@@ -164,6 +166,7 @@ data class GroupChatContext(
     val workspacePermissions: Set<GroupWorkspacePermission> = emptySet(),
     /** Optional advisory turn focus supplied by the G07 moderator or closing-summary step. */
     val turnGuidance: String? = null,
+    val linuxImageId: String? = null,
 ) {
     fun instruction(): String = buildString {
         appendLine("You are speaking as exactly one participant in a shared group chat.")

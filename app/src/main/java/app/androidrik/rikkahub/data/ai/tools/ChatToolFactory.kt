@@ -135,6 +135,8 @@ class ChatToolFactory(
     private val subagentDispatcher: () -> SubagentDispatcher? = { null },
     private val memoryFiles: MemoryFileRepository? = null,
     internal val groupShellExecutor: GroupShellExecutor? = null,
+    internal val groupLinuxImages: app.androidrik.rikkahub.data.files.GroupLinuxImageStore? = null,
+    internal val groupLinuxExecutor: app.androidrik.rikkahub.service.GroupLinuxExecutor? = null,
 ) {
     internal val groupWorkspaces = app.androidrik.rikkahub.data.files.GroupWorkspaceStore(java.io.File(filesDirPath, "workspaces"))
     internal suspend fun readGroupSkill(name: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -258,7 +260,8 @@ class ChatToolFactory(
             if (app.androidrik.ai.provider.ModelAbility.TOOL !in model.abilities) return emptyList()
             return createGroupToolSegments(settings, group, groupAccess?.copy(exists = {
                 conversationRepository.existsConversationById(requireNotNull(group.conversationId))
-            }), memoryDisabled, skillReader = ::readGroupSkill, workspace = groupWorkspaces, shellExecutor = groupShellExecutor) { grant, args, authorize ->
+            }), memoryDisabled, skillReader = ::readGroupSkill, workspace = groupWorkspaces, shellExecutor = groupShellExecutor,
+                linuxExecutor = groupLinuxExecutor, linuxImageLabel = { id -> runCatching { groupLinuxImages?.entry(id)?.manifest?.displayName }.getOrNull() }) { grant, args, authorize ->
                 mcpManager.callTool(grant.serverId, grant.toolName, args, grant, authorize)
             }
         }

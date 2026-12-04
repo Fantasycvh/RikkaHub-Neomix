@@ -21,6 +21,14 @@ import org.junit.Test
 import kotlin.uuid.Uuid
 
 class GroupChatRuntimeTest {
+    @Test fun linuxImageSelectionIsFrozenAndNeverFallsBackToANewerSelection() {
+        val first = group.copy(linuxImageId = "a".repeat(64))
+        val captured = first.captureParameters(settings, alice.id)
+        val changed = first.copy(linuxImageId = "b".repeat(64))
+        assertEquals("a".repeat(64), changed.resolveMember(settings, alice.id, captured).assistant.groupChatContext?.linuxImageId)
+        val noImage = group.captureParameters(settings, alice.id)
+        assertNull(changed.resolveMember(settings, alice.id, noImage).assistant.groupChatContext?.linuxImageId)
+    }
     private val preset = ReasoningPreset(id = "focus", name = "Focus", level = ReasoningLevel.HIGH, effort = "custom-focus", budgetTokens = 4321)
     private val first = Model(modelId = "one", abilities = listOf(ModelAbility.REASONING),
         reasoningOverride = ReasoningOverride(effort = "legacy", budgetTokens = 2345, presets = listOf(preset)))

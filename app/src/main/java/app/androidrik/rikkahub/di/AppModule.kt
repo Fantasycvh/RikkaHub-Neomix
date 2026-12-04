@@ -43,6 +43,14 @@ import app.androidrik.tts.provider.TTSManager
 import org.koin.dsl.module
 
 val appModule = module {
+    single {
+        val context = get<Context>()
+        val catalog = context.assets.open("group-linux/catalog.json").bufferedReader().use {
+            Json.decodeFromString<List<app.androidrik.rikkahub.data.files.LinuxImageCatalogEntry>>(it.readText())
+        }
+        app.androidrik.rikkahub.data.files.GroupLinuxImageStore(java.io.File(context.noBackupFilesDir, "group-linux/images"), catalog)
+    }
+    single { app.androidrik.rikkahub.service.GroupLinuxRuntime(get(), get()) }
     single<Json> { JsonInstant }
 
     single {
@@ -257,6 +265,8 @@ val appModule = module {
             subagentDispatcher = { get<SubagentDispatcher>() },
             memoryFiles = get(),
             groupShellExecutor = app.androidrik.rikkahub.service.GroupShellClient(get()).let { client -> { request -> client.execute(request) } },
+            groupLinuxImages = get(),
+            groupLinuxExecutor = get<app.androidrik.rikkahub.service.GroupLinuxRuntime>().let { runtime -> { request -> runtime.execute(request) } },
         )
     }
 

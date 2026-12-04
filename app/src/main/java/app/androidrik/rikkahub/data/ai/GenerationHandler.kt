@@ -1251,8 +1251,23 @@ class GenerationHandler(
                 toolsToProcess = toolsToExecute(messages.last().getTools())
             }
 
-            check(assistant.groupChatContext == null || toolsToProcess.all { call -> tools.any { it.name == call.toolName } }) {
-                "群聊返回了未授权的工具调用，已停止本轮"
+            if (assistant.groupChatContext != null && toolsToProcess.any { call -> tools.none { it.name == call.toolName } }) {
+                // Permission may have been revoked during approval. End this entire batch without executing
+                // any call, but commit terminal receipts instead of leaving Approved/Auto calls unresolved.
+                val reason = "群工具权限已撤销或本轮不可用，已停止本轮；请重新授权后重新请求"
+                val committed = withContext(NonCancellable) {
+                    val last = messages.last()
+                    messages = messages.dropLast(1) + last.copy(parts = last.parts.map { part ->
+                        if (part is UIMessagePart.Tool && !part.isExecuted) part.copy(
+                            approvalState = ToolApprovalState.Denied(reason),
+                            output = listOf(UIMessagePart.Text(json.encodeToString(buildJsonObject { put("error", reason) }))),
+                        ) else part
+                    })
+                    onMessagesCommitted?.invoke(messages)
+                    messages
+                }
+                emit(GenerationChunk.Messages(committed))
+                break
             }
             // Handle tools (execute approved tools, handle denied tools)
             val executedTools = arrayListOf<UIMessagePart.Tool>()

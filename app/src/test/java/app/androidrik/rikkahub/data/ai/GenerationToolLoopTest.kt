@@ -65,6 +65,35 @@ import kotlin.uuid.Uuid
  */
 class GenerationToolLoopTest {
     @Test
+    fun `group unavailable batch is denied and committed without invoking any tool`() {
+        val a = app.androidrik.rikkahub.data.model.GroupChatMember(Uuid.random(), "A")
+        val b = app.androidrik.rikkahub.data.model.GroupChatMember(Uuid.random(), "B")
+        val assistant = Assistant(chatModelId = model.id).copy(groupChatContext =
+            app.androidrik.rikkahub.data.model.GroupChatContext(a, listOf(a, b)))
+        var executions = 0
+        val safe = tool("safe") { executions++; listOf(UIMessagePart.Text("must not execute")) }
+        val provider = ScriptedProvider { _, _ -> toolCallStep(toolCall("private", "private_tool"), toolCall("safe", "safe")) }
+        val result = runGeneration(provider, listOf(safe), assistant = assistant).last().last()
+        assertEquals(0, executions)
+        assertEquals(1, provider.calls.get())
+        assertTrue(result.getTools().all { it.isExecuted && it.approvalState is ToolApprovalState.Denied })
+
+        val mixedProvider = ScriptedProvider { _, _ -> toolCallStep(toolCall("private", "private_tool"), toolCall("pending", "safe")) }
+        val mixed = runGeneration(mixedProvider, listOf(tool("safe", needsApproval = true) { executions++; emptyList() }),
+            assistant = assistant).last().last()
+        assertEquals(0, executions)
+        assertEquals(1, mixedProvider.calls.get())
+        assertTrue(mixed.getTools().all { it.isExecuted && it.approvalState is ToolApprovalState.Denied })
+
+        val neverCalled = ScriptedProvider { _, _ -> error("Revoked approval must not make a model request") }
+        val resumed = runGeneration(neverCalled, emptyList(), messages = listOf(UIMessage.user("hi"),
+            UIMessage(role = MessageRole.ASSISTANT, parts = listOf(toolCall("old", "group_linux").copy(approvalState = ToolApprovalState.Approved)))),
+            assistant = assistant).last().last()
+        assertEquals(0, neverCalled.calls.get())
+        assertTrue(resumed.getTools().single().isExecuted)
+        assertTrue(resumed.getTools().single().approvalState is ToolApprovalState.Denied)
+    }
+    @Test
     fun `provider first-chunk timeout overrides the global value at runtime`() = runBlocking {
         val provider = stallingProvider()
         val settings = Settings(

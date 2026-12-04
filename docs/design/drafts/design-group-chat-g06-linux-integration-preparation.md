@@ -1,6 +1,6 @@
 # G06 本地 Linux 正式接入：实施准备
 
-日期：2026-12-04。核对基线：`708b8d1ef6`。用户已选择继续“G06 本地 Linux 正式接入”。本文整理现有规划、代码入口与验收准备，不代表生产 Linux 模式已经开放，也不冻结尚未研究的运行架构。
+日期：2026-12-04。核对基线：`708b8d1ef6`。用户已选择继续“G06 本地 Linux 正式接入”。本文保留最初准备时的差距清单；后续已实现离线镜像安装与群 Linux 工具，当前行为以 [正式接入设计](design-group-chat-g06-linux.md) 为准，网络、持久磁盘与后续资源验证仍按独立阶段推进。
 
 ## 目标与既有约束
 
@@ -26,7 +26,7 @@
 
 上表 Kotlin 路径相对 `app/src/main/java/app/androidrik/rikkahub/`；设备测试路径相对 `app/src/`。
 
-## 先解决的已知差距
+## 准备时的已知差距（历史快照）
 
 - 镜像安装、删除、损坏恢复、版本冻结及生产分发入口尚未实现。
 - 原型采用 v86/i686、256 MiB 客体内存及 Linux 6.8.12。需要研究内核更新、可重建源码和许可材料；不能把固定旧版本直接认定为正式发布基线。
@@ -56,6 +56,6 @@
 - 网络批次：区分设备本地 fixture、真实公网 HTTPS 和真实聊天模型接口，分别记录，不互相替代覆盖声明。
 - 提交按上述功能边界拆分；每批同步实现状态、验证结果、未覆盖范围与产物信息。
 
-初版准备清单形成时尚未修改生产代码、生成镜像或启动设备测试。随后用户要求“暂存后继续”，本机已完成独立 UID WebView 与进程外 JavaScriptSandbox 的候选验证：前者无法初始化，后者可运行真实 Linux/Python，最终两次就绪约 32.5/34.4 秒，停止和新客体文件隔离通过。详见 [运行器候选验证](../verification/group-chat-g06-linux-runtime-candidate-2026-12-04.md)。生产执行器与镜像管理仍未接入。
+初版准备清单形成时尚未修改生产代码、生成镜像或启动设备测试。随后用户要求“暂存后继续”，本机已完成独立 UID WebView 与进程外 JavaScriptSandbox 的候选验证：前者无法初始化，后者可运行真实 Linux/Python，最终两次就绪约 32.5/34.4 秒，停止和新客体文件隔离通过。详见 [运行器候选验证](../verification/group-chat-g06-linux-runtime-candidate-2026-12-04.md)。这些耗时属于旧候选镜像，不能作为更新后 6.12.120 内核的性能结论。生产镜像管理、临时客体运行器与群工具已由后续实现接通，详情见 [正式接入设计](design-group-chat-g06-linux.md) 和 [验收记录](../verification/group-chat-g06-linux-integration-2026-12-04.md)。
 
 现有 `docs/design/drafts/design-phoneuse-display-keepalive.md` 与 `gradlew-wsl` 保持原样。

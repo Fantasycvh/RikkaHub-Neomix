@@ -23,6 +23,7 @@ internal fun GroupWorkspaceSheet(conversation: Conversation, assistants: List<As
     onPermissions: suspend (Boolean, Set<GroupWorkspacePermission>, Map<Uuid, Set<GroupWorkspacePermission>>) -> Unit,
     onList: suspend () -> List<GroupFileEntry>, onRead: suspend (String) -> GroupFileSnapshot,
     onWrite: suspend (String, String?, String?) -> Unit, onExport: suspend (OutputStream) -> Unit,
+    onLinuxImages: () -> Unit,
 ) {
     val group = requireNotNull(conversation.groupChat); val context = LocalContext.current
     var enabled by remember { mutableStateOf(group.workspaceEnabled) }
@@ -61,7 +62,7 @@ internal fun GroupWorkspaceSheet(conversation: Conversation, assistants: List<As
                 Text("关闭 AI 访问保留已有文件，用户仍可管理。模型写入/编辑/删除逐次审批，并检查文件 sha256 版本。", style = MaterialTheme.typography.bodySmall)
                 GroupWorkspacePermission.entries.forEach { permission ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(when (permission) { GroupWorkspacePermission.READ -> "读取、浏览与检索"; GroupWorkspacePermission.WRITE -> "写入、编辑与删除"; GroupWorkspacePermission.SHELL -> "隔离系统 Shell（逐次审批）" }, Modifier.weight(1f))
+                        Text(when (permission) { GroupWorkspacePermission.READ -> "读取、浏览与检索"; GroupWorkspacePermission.WRITE -> "写入、编辑与删除"; GroupWorkspacePermission.SHELL -> "隔离系统 Shell（逐次审批）"; GroupWorkspacePermission.LINUX -> "Linux / Python（逐次审批）" }, Modifier.weight(1f))
                         Switch(checked = permission in permissions, enabled = !busy && (permission != GroupWorkspacePermission.SHELL || android.os.Build.VERSION.SDK_INT >= 29), modifier = Modifier.testTag("group_workspace_allow_${permission.name}"),
                             onCheckedChange = { permissions = if (it) permissions + permission else permissions - permission })
                     }
@@ -75,7 +76,8 @@ internal fun GroupWorkspaceSheet(conversation: Conversation, assistants: List<As
                         }
                     }
                 }
-                Text("Shell 需要 Android 10+：支持系统 sh、管道和 Toybox；每次均需批准，最长 60 秒。只通过已授权的群文件输入/输出；输出成功且完整才按版本写回。不提供 Linux 软件包、Python、联网或可写工作目录。", style = MaterialTheme.typography.bodySmall)
+                Text("系统 Shell 需要 Android 10+，最长 60 秒。Linux / Python 使用另行安装的镜像与独立沙箱，需群及成员分别授权；临时文件不保留，默认不联网。文件输入/输出还需读写授权，成功且完整才按版本写回。", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = onLinuxImages, enabled = !busy, modifier = Modifier.testTag("group_linux_images_open")) { Text("管理 Linux 镜像") }
                 Button(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("group_workspace_save_permissions"), onClick = {
                     run { onPermissions(enabled, permissions, members); notice = "工作区授权已保存" }
                 }) { Text("保存工作区授权") }

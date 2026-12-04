@@ -840,6 +840,19 @@ class ChatService(
     private suspend fun requireGroupFileOwner(id: Uuid) {
         require(getConversationFlow(id).value.groupChat != null && conversationRepo.existsConversationById(id)) { "群聊不存在" }
     }
+    suspend fun groupLinuxImages() = requireNotNull(chatToolFactory.groupLinuxImages).states()
+    suspend fun installGroupLinuxImage(input: java.io.InputStream) = requireNotNull(chatToolFactory.groupLinuxImages).install(input)
+    suspend fun removeGroupLinuxImage(image: String) = requireNotNull(chatToolFactory.groupLinuxImages).remove(image)
+    suspend fun groupLinuxImageInfo(image: String) = requireNotNull(chatToolFactory.groupLinuxImages).withInstalled(image) {
+        it.read("sources.json").decodeToString() + "\n\n" + it.read("NOTICE.txt").decodeToString()
+    }
+    suspend fun selectGroupLinuxImage(conversationId: Uuid, image: String?) {
+        if (image != null) requireNotNull(chatToolFactory.groupLinuxImages).withInstalled(image) { }
+        updateConversationMetadata(conversationId, update = { current ->
+            val group = requireNotNull(current.groupChat)
+            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(linuxImageId = image)))
+        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
+    }
     suspend fun listGroupWorkspaceFiles(id: Uuid) = chatToolFactory.groupWorkspaces.list(id) { requireGroupFileOwner(id) }
     suspend fun readGroupWorkspaceFile(id: Uuid, path: String) = chatToolFactory.groupWorkspaces.read(id, path) { requireGroupFileOwner(id) }
     suspend fun writeGroupWorkspaceFile(id: Uuid, path: String, content: String?, expected: String?) =
@@ -2420,7 +2433,7 @@ class ChatService(
             val baseContext = requireNotNull(resolved.assistant.groupChatContext)
             val context = if (groupTurnGuidance.isNullOrBlank()) baseContext else baseContext.copy(turnGuidance = groupTurnGuidance)
             if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
-                ?.filter { !it.isExecuted && (it.toolName.startsWith("gmcp_") || it.toolName in setOf("group_use_skill", "group_workspace", "group_shell")) }?.forEach {
+                ?.filter { !it.isExecuted && (it.toolName.startsWith("gmcp_") || it.toolName in setOf("group_use_skill", "group_workspace", "group_shell", "group_linux")) }?.forEach {
                     app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(it, context)
                 }
             val memoryCall = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()

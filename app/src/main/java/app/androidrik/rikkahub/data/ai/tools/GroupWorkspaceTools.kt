@@ -8,7 +8,7 @@ import app.androidrik.rikkahub.data.model.*
 import kotlinx.serialization.json.*
 
 internal fun createGroupWorkspaceTools(context: GroupChatContext, access: GroupToolAccess?, store: GroupWorkspaceStore?): List<Tool> {
-    if (!context.workspaceEnabled || context.workspacePermissions.none { it != GroupWorkspacePermission.SHELL }) return emptyList()
+    if (!context.workspaceEnabled || context.workspacePermissions.none { it == GroupWorkspacePermission.READ || it == GroupWorkspacePermission.WRITE }) return emptyList()
     val actions = buildList {
         if (GroupWorkspacePermission.READ in context.workspacePermissions) addAll(listOf("list", "read", "search"))
         if (GroupWorkspacePermission.WRITE in context.workspacePermissions) addAll(listOf("write", "delete"))
