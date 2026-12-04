@@ -33,7 +33,7 @@
 
 统一规划见 [后续扩展规划](design-companion-next-steps.md)：M01 来源与证据展示、M02 人工关系边、
 M03 模型建议关系、M04 可切换布局及星图导出、M05 大库呈现与分页。
-这些尚未由本批分类星图实现；当前连线仍只表示类型归属。
+2026-12-04 已补充 M01 已有审计和适用范围展示，见 [本批实现](design-proactive-memory-extension.md)；没有新增原聊天来源采集或补造历史来源。M02–M05 仍待后续，当前连线仍只表示类型归属。
 V05 已在 [补充验收](../verification/companion-v01-v05-device-acceptance-2026-12-01.md) 中完成 PJX110 满载、大字体与 Android 无障碍树验证，
 并修复大字体卡片裁切；人工 TalkBack 朗读手势和低端机仍待补测。
 

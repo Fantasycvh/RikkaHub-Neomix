@@ -81,6 +81,7 @@ internal fun MemoryStarMap(
     focusKey: String,
     onOpen: (AssistantMemory) -> Unit,
     onFollowUp: (AssistantMemory) -> Unit,
+    onEvidence: (AssistantMemory) -> Unit = onOpen,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -242,6 +243,7 @@ internal fun MemoryStarMap(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             AppTextButton(onClick = { onOpen(memory) }) { Text(stringResource(R.string.memory_star_view_detail)) }
+                            AppTextButton(onClick = { onEvidence(memory) }) { Text("来源与变化") }
                             AppTextButton(onClick = { selectedId = null }) { Text(stringResource(R.string.memory_star_collapse)) }
                             if (memory.kind == MemoryKind.TASK && memory.taskStatus == MemoryTaskStatus.OPEN) {
                                 AppTextButton(onClick = { onFollowUp(memory) }) { Text(stringResource(R.string.memory_garden_schedule_followup)) }

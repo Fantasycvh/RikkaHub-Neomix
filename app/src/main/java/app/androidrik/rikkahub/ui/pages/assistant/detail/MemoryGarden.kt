@@ -108,6 +108,7 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
     val search = rememberTextFieldState()
     var editing by remember(storeId) { mutableStateOf<AssistantMemory?>(null) }
     var following by remember(storeId) { mutableStateOf<AssistantMemory?>(null) }
+    var evidence by remember(storeId) { mutableStateOf<AssistantMemory?>(null) }
     var linkOpened by rememberSaveable(initialMemoryId, expectedStoreId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -163,6 +164,7 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
                 }
                 items(visible, key = { it.id }) { memory ->
                     MemoryGardenCard(memory, followUps[memory.id], onOpen = { editing = memory },
+                        onEvidence = { evidence = memory },
                         onFollowUp = { following = memory },
                         onDone = { change { vm.setMemoryTaskDone(storeId, memory, true) } },
                         onRuns = { followUps[memory.id]?.let { navController.navigate(Screen.SettingScheduledTaskRuns(it.id)) } })
@@ -172,6 +174,7 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
             starStateHolder.SaveableStateProvider("$storeId-stars") {
                 MemoryStarMap(storeId, memories, visible, "$filter:$query",
                     onOpen = { editing = it }, onFollowUp = { following = it },
+                    onEvidence = { evidence = it },
                     onAdd = { editing = AssistantMemory(kind = MemoryKind.TASK) }, modifier = Modifier.weight(1f))
             }
         } else {
@@ -191,11 +194,14 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
         }
     }
     editing?.let { memory -> key(storeId, memory.id) {
-        MemoryGardenEditor(memory, onDismiss = { editing = null },
+        MemoryGardenEditor(memory, onDismiss = { editing = null }, onEvidence = { editing = null; evidence = memory },
             onFollowUp = { editing = null; following = memory }) { updated ->
             if (updated.id.isBlank()) vm.addMemory(updated, storeId) else vm.updateMemory(storeId, updated)
             editing = null
         }
+    } }
+    evidence?.let { memory -> key(storeId, memory.id) {
+        MemoryEvidenceSheet(storeId, memory, onDismiss = { evidence = null }) { vm.memoryEvidence(storeId, memory.id) }
     } }
     following?.let { memory -> key(storeId, memory.id) {
         MemoryFollowUpSheet(memory, followUps[memory.id], conversations, onDismiss = { following = null },
@@ -228,7 +234,7 @@ private fun MemoryGardenOverview(memories: List<AssistantMemory>, onAdd: () -> U
 
 @Composable
 private fun MemoryGardenCard(memory: AssistantMemory, task: ScheduledTaskEntity?, onOpen: () -> Unit,
-    onFollowUp: () -> Unit, onDone: () -> Unit, onRuns: () -> Unit) {
+    onEvidence: () -> Unit, onFollowUp: () -> Unit, onDone: () -> Unit, onRuns: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val open = memory.kind == MemoryKind.TASK && memory.taskStatus == MemoryTaskStatus.OPEN
     val kindText = memoryKindText(memory.kind)
@@ -252,6 +258,7 @@ private fun MemoryGardenCard(memory: AssistantMemory, task: ScheduledTaskEntity?
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             Text(stringResource(R.string.memory_garden_card_meta, memoryDate(memory.updatedAt), memory.chatReadCount),
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            AppTextButton(onClick = onEvidence, modifier = Modifier.testTag("memory_evidence_${memory.id}")) { Text("来源与变化") }
             if (open) {
                 followUpLabel(task)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.primary) }
                 if (memory.dueAt > 0) Text(stringResource(R.string.memory_garden_due_at, memoryDate(memory.dueAt)), style = MaterialTheme.typography.labelSmall)
@@ -304,7 +311,7 @@ private fun MemoryTimelineCard(record: MemoryHistoryRecord, onOpen: (() -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MemoryGardenEditor(memory: AssistantMemory, onDismiss: () -> Unit,
+private fun MemoryGardenEditor(memory: AssistantMemory, onDismiss: () -> Unit, onEvidence: () -> Unit,
     onFollowUp: () -> Unit, onSave: suspend (AssistantMemory) -> Unit) {
     val content = rememberTextFieldState(memory.content)
     val description = rememberTextFieldState(memory.description)
@@ -328,10 +335,11 @@ private fun MemoryGardenEditor(memory: AssistantMemory, onDismiss: () -> Unit,
             Text(stringResource(R.string.memory_garden_editor_hint), style = MaterialTheme.typography.bodySmall)
             val clean = content.text.toString() == memory.content && description.text.toString() == memory.description && kind == memory.kind && dueAt == memory.dueAt
             if (memory.id.isNotBlank()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTextButton(enabled = clean && !saving, onClick = onEvidence) { Text("来源与变化") }
                 if (memory.kind == MemoryKind.TASK && memory.taskStatus == MemoryTaskStatus.OPEN)
                     AppTextButton(enabled = clean && !saving, onClick = onFollowUp) { Text("安排 / 调整跟进") }
             }
-            if (!clean) Text("保存修改后可安排跟进。", style = MaterialTheme.typography.bodySmall)
+            if (!clean) Text("保存修改后可查看证据或安排跟进。", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppTextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.cancel)) }
                 AppButton(enabled = !saving && content.text.isNotBlank(), onClick = {

@@ -145,6 +145,11 @@ class AssistantDetailVM(
             .also { requireMemoryLibrary(storeId) }
     }
 
+    suspend fun memoryEvidence(storeId: String, memoryId: String): List<app.androidrik.rikkahub.data.repository.MemoryHistoryRecord> {
+        requireMemoryLibrary(storeId)
+        return memoryRepository.listHistory(storeId, memoryId).also { requireMemoryLibrary(storeId) }
+    }
+
     val memoryFollowUps = scheduledTasks.flowAll().map { tasks ->
         tasks.filter { runCatching { it.memoryFollowUp()?.assistantId == id }.getOrDefault(false) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
