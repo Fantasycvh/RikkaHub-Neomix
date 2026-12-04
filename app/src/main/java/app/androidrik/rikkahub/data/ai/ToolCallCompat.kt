@@ -123,7 +123,7 @@ private val DSML_TRAILING_PARTIAL_TAG_RE = Regex(
 private val ATTR_NAME_RE = Regex("""\bname\s*=\s*(?:"([^"]+)"|'([^']+)')""")
 private val ATTR_STRING_RE = Regex("""\bstring\s*=\s*(?:"([^"]+)"|'([^']+)')""")
 
-private val CODE_FENCE_LINE_RE = Regex("""^\s{0,3}(`{3,}|~{3,})""")
+private val CODE_FENCE_LINE_RE = Regex("""^ {0,3}(?:(?:[-+*]|\d+[.)])[ \t]+)?(`{3,}|~{3,})""")
 
 internal data class DsmlExtractionResult(
     val message: UIMessage,
@@ -131,51 +131,87 @@ internal data class DsmlExtractionResult(
 )
 
 /**
- * 找出文本中位于 Markdown 围栏代码块（``` / ~~~）之外的字符区间。
- * 代码块内引用的 DSML 示例不会被解析、清理或流式遮蔽。
+ * 共享的协议边界扫描：代码示例不参与解析、清理或流式遮蔽。
+ * 一旦在代码外遇到 DSML 调用，整体跳过其内容；参数中的 Markdown 是数据，
+ * 不能再开启代码块并把这个调用切成几段。未完成调用也整体保留给流式遮蔽。
  */
 internal fun findNonCodeBlockSpans(text: String): List<IntRange> {
     if (text.isEmpty()) return emptyList()
-    if (!text.contains("```") && !text.contains("~~~")) {
-        return listOf(0 until text.length)
+    val spans = mutableListOf<IntRange>()
+    var openSpanStart = 0
+    var cursor = 0
+
+    fun excludeThrough(endExclusive: Int) {
+        if (cursor > openSpanStart) spans += openSpanStart until cursor
+        cursor = endExclusive
+        openSpanStart = cursor
     }
 
-    val spans = mutableListOf<IntRange>()
-    var inFence = false
-    var fenceChar = '\u0000'
-    var fenceLen = 0
-    var openSpanStart = 0
-
-    var pos = 0
-    while (pos < text.length) {
-        val nl = text.indexOf('\n', pos)
-        val lineEnd = if (nl == -1) text.length else nl + 1
-        val lineWithoutNewline = text.substring(pos, if (nl == -1) text.length else nl).trimEnd('\r')
-
-        val fenceMatch = CODE_FENCE_LINE_RE.find(lineWithoutNewline)
-        if (!inFence) {
-            if (fenceMatch != null) {
-                if (pos > openSpanStart) {
-                    spans += openSpanStart until pos
-                }
-                val marker = fenceMatch.groupValues[1]
-                fenceChar = marker[0]
-                fenceLen = marker.length
-                inFence = true
+    while (cursor < text.length) {
+        if (cursor == 0 || text[cursor - 1] == '\n') {
+            val newline = text.indexOf('\n', cursor)
+            val lineEnd = if (newline == -1) text.length else newline + 1
+            val line = text.substring(cursor, lineEnd).trimEnd('\r', '\n')
+            // 保守排除缩进代码和引用行；它们都可能包含可运行的协议示例。
+            if (line.startsWith('\t') || line.startsWith("    ") || line.trimStart(' ').startsWith('>')) {
+                excludeThrough(lineEnd)
+                continue
             }
-        } else {
-            val trimmed = lineWithoutNewline.trim()
-            if (trimmed.length >= fenceLen && trimmed.all { it == fenceChar }) {
-                inFence = false
-                openSpanStart = lineEnd
+            val fence = CODE_FENCE_LINE_RE.find(line)?.groupValues?.get(1)
+            if (fence != null) {
+                var blockEnd = lineEnd
+                while (blockEnd < text.length) {
+                    val nextNewline = text.indexOf('\n', blockEnd)
+                    val nextEnd = if (nextNewline == -1) text.length else nextNewline + 1
+                    val closing = text.substring(blockEnd, nextEnd).trim()
+                    blockEnd = nextEnd
+                    if (closing.length >= fence.length && closing.all { it == fence[0] }) break
+                }
+                excludeThrough(blockEnd)
+                continue
             }
         }
-        pos = lineEnd
-    }
 
-    if (!inFence && openSpanStart < text.length) {
-        spans += openSpanStart until text.length
+        if (text[cursor] == '<') {
+            val call = DSML_WRAPPER_RE.matchAt(text, cursor) ?: DSML_INVOKE_RE.matchAt(text, cursor)
+            if (call != null) {
+                cursor = call.range.last + 1
+                continue
+            }
+            if (DSML_UNCLOSED_OPEN_RE.matchesAt(text, cursor)) {
+                cursor = text.length
+                continue
+            }
+        }
+        if (text[cursor] == '`') {
+            val delimiterStart = cursor
+            var runEnd = cursor + 1
+            while (runEnd < text.length && text[runEnd] == '`') runEnd++
+            val delimiterLength = runEnd - delimiterStart
+            var codeEnd = text.length
+            var next = runEnd
+            while (next < text.length) {
+                val tick = text.indexOf('`', next)
+                if (tick == -1) break
+                var tickEnd = tick + 1
+                while (tickEnd < text.length && text[tickEnd] == '`') tickEnd++
+                if (tickEnd - tick == delimiterLength) {
+                    codeEnd = tickEnd
+                    break
+                }
+                next = tickEnd
+            }
+            // 未闭合反引号也不执行：流式生成时它仍可能成为一个完整代码示例。
+            excludeThrough(codeEnd)
+            continue
+        }
+        if (text[cursor] == '\\' && cursor + 1 < text.length && text[cursor + 1] in "`<\\") {
+            excludeThrough(cursor + 2)
+            continue
+        }
+        cursor++
     }
+    if (openSpanStart < text.length) spans += openSpanStart until text.length
     return spans
 }
 
@@ -196,7 +232,7 @@ private fun extractAttrValue(regex: Regex, attrs: String): String? {
 }
 
 /**
- * 从单段文本（自动跳过围栏代码块）解析 DSML 格式的工具调用。
+ * 从单段文本（自动跳过 Markdown 代码示例）解析 DSML 格式的工具调用。
  */
 internal fun parseDsmlToolCalls(
     text: String,
@@ -247,13 +283,14 @@ internal fun parseDsmlToolCalls(
  */
 internal fun stripDsmlBlocks(text: String): String {
     if (!text.contains("DSML")) return text
-    return transformNonCodeSegments(text) { segment ->
+    val stripped = transformNonCodeSegments(text) { segment ->
         if (!segment.contains("DSML")) segment
         else segment
             .replace(DSML_WRAPPER_RE, "")
             .replace(DSML_INVOKE_RE, "")
             .replace(DSML_ORPHAN_WRAPPER_TAG_RE, "")
-    }.trim()
+    }
+    return if (stripped == text) text else stripped.trimEnd()
 }
 
 /**
@@ -294,7 +331,8 @@ internal fun maskStreamingDsmlText(text: String): String {
     if (cursor < text.length) {
         sb.append(text, cursor, text.length)
     }
-    return sb.toString().trimEnd()
+    val masked = sb.toString()
+    return if (masked == text) text else masked.trimEnd()
 }
 
 /**

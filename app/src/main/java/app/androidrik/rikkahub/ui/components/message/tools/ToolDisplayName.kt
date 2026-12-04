@@ -18,12 +18,18 @@ internal sealed interface ToolDisplayNameSpec {
         val server: String?,
         val rawTool: String,
         @StringRes val toolResId: Int? = null,
-    ) : ToolDisplayNameSpec
+        val disambiguator: String? = null,
+    ) : ToolDisplayNameSpec {
+        fun label(toolLabel: String = rawTool): String = buildString {
+            if (server != null) append("$server / ")
+            append(toolLabel)
+            if (disambiguator != null) append(" [$disambiguator]")
+        }
+    }
 
     data class Raw(val label: String) : ToolDisplayNameSpec
 }
 
-private val HEX_FALLBACK_SEGMENT_RE = Regex("^x[0-9a-f]{4,}$")
 private val GROUP_MCP_SUFFIX_RE = Regex("_[0-9a-f]{6,}$")
 
 private val TOOL_DISPLAY_NAME_RES: Map<String, Int> = mapOf(
@@ -125,11 +131,10 @@ internal fun resolveToolDisplayName(toolName: String): ToolDisplayNameSpec {
         if (sep > 0 && sep + 2 < rest.length) {
             val server = rest.substring(0, sep)
             val rawTool = rest.substring(sep + 2)
-            // 纯中文服务器名被 McpNameSanitizer 编码为 x<hex>，展示时隐藏无意义编码
-            val readableServer = server.takeUnless { HEX_FALLBACK_SEGMENT_RE.matches(it) }
+            // 编码也代表来源身份。无法可靠反解时保留，避免同名工具的审批混淆。
             val mappedRes = lookupDisplayNameRes(rawTool.lowercase())
             return ToolDisplayNameSpec.Mcp(
-                server = readableServer,
+                server = server,
                 rawTool = rawTool,
                 toolResId = mappedRes,
             )
@@ -138,13 +143,16 @@ internal fun resolveToolDisplayName(toolName: String): ToolDisplayNameSpec {
 
     // 群聊 MCP 工具名：gmcp_{tool}_{hash}
     if (trimmed.startsWith("gmcp_")) {
-        val stripped = trimmed.removePrefix("gmcp_").replace(GROUP_MCP_SUFFIX_RE, "")
+        val suffix = GROUP_MCP_SUFFIX_RE.find(trimmed)?.value
+        val stripped = trimmed.removePrefix("gmcp_").removeSuffix(suffix.orEmpty())
         if (stripped.isNotEmpty()) {
             val mappedRes = lookupDisplayNameRes(stripped.lowercase())
             return ToolDisplayNameSpec.Mcp(
                 server = null,
                 rawTool = stripped,
                 toolResId = mappedRes,
+                // hash 同时绑定服务器、工具和授权版本，不能仅按前几个字符截短。
+                disambiguator = suffix?.removePrefix("_"),
             )
         }
     }
@@ -160,7 +168,7 @@ fun localizedToolDisplayName(toolName: String): String = when (val spec = resolv
     is ToolDisplayNameSpec.Resource -> stringResource(spec.resId)
     is ToolDisplayNameSpec.Mcp -> {
         val toolLabel = spec.toolResId?.let { stringResource(it) } ?: spec.rawTool
-        if (spec.server != null) "${spec.server} / $toolLabel" else toolLabel
+        spec.label(toolLabel)
     }
     is ToolDisplayNameSpec.Raw -> spec.label
 }
@@ -172,7 +180,7 @@ fun Context.localizedToolDisplayName(toolName: String): String = when (val spec 
     is ToolDisplayNameSpec.Resource -> getString(spec.resId)
     is ToolDisplayNameSpec.Mcp -> {
         val toolLabel = spec.toolResId?.let { getString(it) } ?: spec.rawTool
-        if (spec.server != null) "${spec.server} / $toolLabel" else toolLabel
+        spec.label(toolLabel)
     }
     is ToolDisplayNameSpec.Raw -> spec.label
 }

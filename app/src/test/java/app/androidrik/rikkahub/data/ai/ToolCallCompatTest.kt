@@ -218,6 +218,128 @@ class ToolCallCompatTest {
         assertNotEquals(first[0].toolCallId, second[0].toolCallId)
     }
 
+    @Test
+    fun `preserves DSML examples in inline indented and quoted code`() {
+        val call = """<｜DSML｜invoke name="clipboard_tool"><｜DSML｜parameter name="action" string="true">write</｜DSML｜parameter><｜DSML｜parameter name="text" string="true">example</｜DSML｜parameter></｜DSML｜invoke>"""
+        val examples = listOf(
+            "Example: `$call`",
+            "Example: ``$call``",
+            "    $call",
+            "\t$call",
+            "> $call",
+            "- ```xml\n$call\n```",
+            "\\$call",
+        )
+        for (example in examples) {
+            assertTrue(example, parseDsmlToolCalls(example, setOf("clipboard_tool")).isEmpty())
+            assertEquals(example, stripDsmlBlocks(example))
+            assertEquals(example, maskStreamingDsmlText(example))
+            val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text(example)))
+            assertNull(extractDsmlToolCallsFromMessage(message, setOf("clipboard_tool")))
+        }
+        val inline = "Example: ``$call``"
+        for (end in 1..inline.length) {
+            val prefix = inline.take(end)
+            assertEquals("stream prefix $end", prefix, maskStreamingDsmlText(prefix))
+        }
+    }
+
+    @Test
+    fun `DSML parameters containing markdown remain opaque to code detection`() {
+        val contents = "# README\n```kotlin\nprintln(`value`)\n```\n\n    indented text\n> quote\n~~~xml\n<tag/>\n~~~"
+        val invoke = """<｜DSML｜invoke name="workspace_write_file">
+<｜DSML｜parameter name="path" string="true">/workspace/README.md</｜DSML｜parameter>
+<｜DSML｜parameter name="text" string="true">$contents</｜DSML｜parameter>
+</｜DSML｜invoke>"""
+        for (payload in listOf(invoke, "<｜DSML｜function_calls>\n$invoke\n</｜DSML｜function_calls>")) {
+            val calls = parseDsmlToolCalls(payload, setOf("workspace_write_file"))
+            assertEquals(1, calls.size)
+            assertEquals(contents, JsonInstant.parseToJsonElement(calls.single().input).jsonObject.getValue("text").jsonPrimitive.content)
+            assertEquals("", stripDsmlBlocks(payload))
+            // 参数内的围栏未闭合时也不能把协议标记泄漏到 UI。
+            for (end in 1..payload.length) {
+                val masked = maskStreamingDsmlText(payload.take(end))
+                assertFalse("stream prefix $end: $masked", masked.contains("DSML"))
+            }
+        }
+        val example = "Example: `$invoke`"
+        val mixed = "$example\n\n$invoke\nDone."
+        val calls = parseDsmlToolCalls(mixed, setOf("workspace_write_file"))
+        assertEquals(1, calls.size)
+        assertEquals("$example\n\n\nDone.", stripDsmlBlocks(mixed))
+        assertEquals(stripDsmlBlocks(mixed), maskStreamingDsmlText(mixed))
+    }
+
+    @Test
+    fun `generation never executes a DSML inline code example`() = runBlocking {
+        var executions = 0
+        val tool = Tool(
+            name = "clipboard_tool",
+            description = "Write clipboard",
+            parameters = { InputSchema.Obj(JsonObject(emptyMap())) },
+            execute = { executions++; listOf(UIMessagePart.Text("written")) },
+        )
+        val example = """Example: `<｜DSML｜invoke name="clipboard_tool"><｜DSML｜parameter name="action" string="true">write</｜DSML｜parameter></｜DSML｜invoke>`"""
+        val provider = ScriptedProvider { index, _ ->
+            val text = if (index == 0) example else "Done"
+            listOf(StreamChunk.TextStart("t$index"), StreamChunk.TextDelta("t$index", text), StreamChunk.TextEnd("t$index"), StreamChunk.Finish("stop"))
+        }
+        val emitted = mutableListOf<List<UIMessage>>()
+        handler(provider).generateText(
+            settings = Settings(providers = listOf(providerSetting), chatModelId = model.id),
+            model = model,
+            messages = listOf(UIMessage.user("Explain the syntax without running it")),
+            assistant = Assistant(chatModelId = model.id),
+            tools = listOf(tool),
+        ).collect { if (it is GenerationChunk.Messages) emitted += it.messages }
+        assertEquals(0, executions)
+        assertEquals(1, provider.calls.get())
+        assertEquals(example, emitted.last().last().toText())
+        assertTrue(emitted.last().last().getTools().isEmpty())
+    }
+
+    @Test
+    fun `generation writes exact markdown from a DSML parameter`() = runBlocking {
+        val contents = "# README\n```kotlin\nprintln(1)\n```\n"
+        var written: String? = null
+        val tool = Tool(
+            name = "workspace_write_file",
+            description = "Write a file",
+            parameters = { InputSchema.Obj(JsonObject(emptyMap())) },
+            execute = { args ->
+                written = args.jsonObject.getValue("text").jsonPrimitive.content
+                listOf(UIMessagePart.Text("written"))
+            },
+        )
+        val payload = """<｜DSML｜function_calls>
+<｜DSML｜invoke name="workspace_write_file">
+<｜DSML｜parameter name="path" string="true">/workspace/README.md</｜DSML｜parameter>
+<｜DSML｜parameter name="text" string="true">$contents</｜DSML｜parameter>
+</｜DSML｜invoke>
+</｜DSML｜function_calls>"""
+        val provider = ScriptedProvider { index, _ ->
+            val text = if (index == 0) payload else "Done"
+            buildList {
+                add(StreamChunk.TextStart("t$index"))
+                text.chunked(7).forEach { add(StreamChunk.TextDelta("t$index", it)) }
+                add(StreamChunk.TextEnd("t$index"))
+                add(StreamChunk.Finish("stop"))
+            }
+        }
+        val emitted = mutableListOf<List<UIMessage>>()
+        handler(provider).generateText(
+            settings = Settings(providers = listOf(providerSetting), chatModelId = model.id),
+            model = model,
+            messages = listOf(UIMessage.user("Write a README with a code example")),
+            assistant = Assistant(chatModelId = model.id),
+            tools = listOf(tool),
+        ).collect { if (it is GenerationChunk.Messages) emitted += it.messages }
+        assertEquals(contents, written)
+        assertEquals(2, provider.calls.get())
+        assertTrue(emitted.last().last().getTools().single().isExecuted)
+        assertTrue(emitted.none { snapshot -> snapshot.any { msg -> msg.parts.filterIsInstance<UIMessagePart.Text>().any { it.text.contains("DSML") } } })
+    }
+
     // ── 流式遮蔽 ──
 
     @Test

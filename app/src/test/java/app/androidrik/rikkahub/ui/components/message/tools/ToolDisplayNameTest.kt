@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.components.message.tools
 
 import app.androidrik.rikkahub.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class ToolDisplayNameTest {
@@ -44,7 +45,7 @@ class ToolDisplayNameTest {
     }
 
     @Test
-    fun `formats MCP and group MCP tool names while hiding hex-sanitized server names`() {
+    fun `formats MCP and group MCP tool names while preserving source identities`() {
         assertEquals(
             ToolDisplayNameSpec.Mcp(server = "github", rawTool = "create_issue", toolResId = null),
             resolveToolDisplayName("mcp__github__create_issue"),
@@ -58,13 +59,26 @@ class ToolDisplayNameTest {
             resolveToolDisplayName("mcp__exa__web_search"),
         )
         assertEquals(
-            ToolDisplayNameSpec.Mcp(server = null, rawTool = "get_weather", toolResId = null),
+            ToolDisplayNameSpec.Mcp(server = "x9ad85fb75730", rawTool = "get_weather", toolResId = null),
             resolveToolDisplayName("mcp__x9ad85fb75730__get_weather"),
         )
         assertEquals(
-            ToolDisplayNameSpec.Mcp(server = null, rawTool = "create_issue", toolResId = null),
+            ToolDisplayNameSpec.Mcp(server = null, rawTool = "create_issue", toolResId = null, disambiguator = "a1b2c3d4"),
             resolveToolDisplayName("gmcp_create_issue_a1b2c3d4"),
         )
+    }
+
+    @Test
+    fun `MCP approval labels distinguish Chinese servers and group grants`() {
+        val first = resolveToolDisplayName("mcp__x75325de55177__delete_file") as ToolDisplayNameSpec.Mcp
+        val second = resolveToolDisplayName("mcp__x4e595de55177__delete_file") as ToolDisplayNameSpec.Mcp
+        assertNotEquals(first.label(), second.label())
+        assertEquals("x75325de55177 / delete_file", first.label())
+        val firstGroup = resolveToolDisplayName("gmcp_delete_file_11111111111111111111111111111111") as ToolDisplayNameSpec.Mcp
+        val secondGroup = resolveToolDisplayName("gmcp_delete_file_11111111111111111111111111111112") as ToolDisplayNameSpec.Mcp
+        assertNotEquals(firstGroup.label(), secondGroup.label())
+        assertEquals("delete_file [11111111111111111111111111111111]", firstGroup.label())
+        assertEquals("删除文件 [11111111111111111111111111111111]", firstGroup.label("删除文件"))
     }
 
     @Test
