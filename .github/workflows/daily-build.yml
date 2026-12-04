@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
       build_cache:
-        description: '启用构建缓存（跨 run 复用，--build-cache）'
+        description: '启用 Gradle 任务产物缓存（测试及打包，跨 run 复用；依赖缓存始终开启）'
         type: boolean
         default: false
 
@@ -66,6 +66,8 @@ jobs:
     needs: check
     if: needs.check.outputs.should_build == 'true'
     runs-on: ubuntu-latest
+    env:
+      GRADLE_CACHE_FLAG: ${{ inputs.build_cache && '--build-cache' || '--no-build-cache' }}
     permissions:
       contents: write   # 发布 Release 需要写权限
 
@@ -100,20 +102,32 @@ jobs:
         working-directory: web-ui
         run: pnpm install --frozen-lockfile
 
-      - name: Gradle cache
+      - name: Gradle dependency cache
         uses: actions/cache@v6
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-*
             ~/.gradle/wrapper
+          # 按一级子项归档后排除任务产物，避免归档父目录时把排除项再次打包。
           # key 只收口到真正决定 Gradle 环境的文件（wrapper 版本/依赖目录/JVM/根脚本）：
           # app/build.gradle.kts 的 versionCode/versionName 随发版必变，旧模式 `**/*.gradle*`
           # 把它算进 key ⇒ 每次发版缓存全冷、强制重下 Gradle 发行包（2026-11-08 daily
           # build 因此两连挂：bump 改 key → 冷缓存 → gradle-9.6.0-bin.zip 下载 504）。
           # restore-keys 前缀兜底：新 key 冷启动时捡回最近一份旧缓存，不再裸下载。
-          key: ${{ runner.os }}-gradle-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'gradle/gradle-daemon-jvm.properties', 'settings.gradle.kts', 'build.gradle.kts') }}
+          key: ${{ runner.os }}-gradle-deps-v2-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'gradle/gradle-daemon-jvm.properties', 'settings.gradle.kts', 'build.gradle.kts') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-
+            ${{ runner.os }}-gradle-deps-v2-
+
+      - name: Gradle task output cache
+        if: ${{ inputs.build_cache }}
+        uses: actions/cache@v6
+        with:
+          path: ~/.gradle/caches/build-cache-*
+          # 缓存不可覆盖：每次运行（含重跑）保存新快照，按环境前缀恢复最近一份。
+          key: ${{ runner.os }}-gradle-build-v1-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'gradle/gradle-daemon-jvm.properties', 'settings.gradle.kts', 'build.gradle.kts') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-build-v1-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'gradle/gradle-daemon-jvm.properties', 'settings.gradle.kts', 'build.gradle.kts') }}-
 
       - name: Prepare build files
         env:
@@ -153,22 +167,18 @@ jobs:
           chmod +x gradlew
           python3 -B -m unittest discover -s scripts -p test_verify_r8_output.py
           python3 -B -m unittest discover -s scripts -p test_verify_native_16kb.py
-          ./gradlew :app:testDebugUnitTest --tests 'app.androidrik.rikkahub.r8.*' \
+          ./gradlew :app:testDebugUnitTest --tests 'app.androidrik.rikkahub.r8.*' "$GRADLE_CACHE_FLAG" \
             -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
             --max-workers=2
 
       - name: Gradle Build
-        env:
-          BUILD_CACHE: ${{ inputs.build_cache }}
         run: |
           chmod +x gradlew
-          # 构建缓存默认关（陈旧输出风险），勾选 build_cache 输入才启用跨 run 复用
-          cache_flag=""
-          if [ "$BUILD_CACHE" = "true" ]; then cache_flag="--build-cache"; fi
+          echo "Gradle task output cache: $GRADLE_CACHE_FLAG"
           # 公开仓库免费 runner 上限 4c/16G：按 gradle.properties 的 -Xmx8g 叠上 Kotlin
           # daemon + R8 worker 会顶满内存导致 runner 失联（2026-11-23 run 45056322871，
           # 51 分钟后 "lost communication"）。压到 6G 堆 + 2 worker 换稳定性。
-          ./gradlew assembleRelease $cache_flag \
+          ./gradlew assembleRelease "$GRADLE_CACHE_FLAG" \
             -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
             --max-workers=2
 

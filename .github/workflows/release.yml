@@ -57,20 +57,22 @@ jobs:
         working-directory: web-ui
         run: pnpm install --frozen-lockfile
 
-      - name: Gradle cache
+      - name: Gradle dependency cache
         uses: actions/cache@v6
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-*
             ~/.gradle/wrapper
+          # 与 Daily Build 共用依赖缓存，但不归档 Gradle 任务产物。
           # key 只收口到真正决定 Gradle 环境的文件（wrapper 版本/依赖目录/JVM/根脚本）：
           # app/build.gradle.kts 的 versionCode/versionName 随发版必变，旧模式 `**/*.gradle*`
           # 把它算进 key ⇒ 每次发版缓存全冷、强制重下 Gradle 发行包（2026-11-08 daily
           # build 因此两连挂：bump 改 key → 冷缓存 → gradle-9.6.0-bin.zip 下载 504）。
           # restore-keys 前缀兜底：新 key 冷启动时捡回最近一份旧缓存，不再裸下载。
-          key: ${{ runner.os }}-gradle-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'gradle/gradle-daemon-jvm.properties', 'settings.gradle.kts', 'build.gradle.kts') }}
+          key: ${{ runner.os }}-gradle-deps-v2-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'gradle/gradle-daemon-jvm.properties', 'settings.gradle.kts', 'build.gradle.kts') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-
+            ${{ runner.os }}-gradle-deps-v2-
 
       - name: Prepare signing
         env:
@@ -128,7 +130,7 @@ jobs:
           chmod +x gradlew
           python3 -B -m unittest discover -s scripts -p test_verify_r8_output.py
           python3 -B -m unittest discover -s scripts -p test_verify_native_16kb.py
-          ./gradlew :app:testDebugUnitTest --tests 'app.androidrik.rikkahub.r8.*' \
+          ./gradlew :app:testDebugUnitTest --tests 'app.androidrik.rikkahub.r8.*' --no-build-cache \
             -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
             --max-workers=2
 
@@ -137,7 +139,7 @@ jobs:
           chmod +x gradlew
           # 同 daily-build：4c/16G runner 上压堆与 worker 数，防 R8 阶段内存顶满失联
           # （2026-11-23 run 45056322871）
-          ./gradlew assembleRelease \
+          ./gradlew assembleRelease --no-build-cache \
             -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
             --max-workers=2
 
