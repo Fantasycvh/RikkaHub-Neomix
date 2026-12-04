@@ -255,9 +255,9 @@ arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；beta.7 �
 
 ## 🛠️ 构建指南
 
-环境要求：
+环境要求(见ci)：
 
-- **JDK 21+**（本地验证 **21**；CI 用 17。`sourceCompatibility` / `jvmTarget` 为 **17**）
+- **JDK 21+**
 - **AGP 9.3.1** / **Gradle 9.5**（wrapper 已入库，`gradlew` 自带）
 - **Android SDK Platform 37** + **Build-Tools 37.0.0**（`compileSdk`/`targetSdk` 均为 37；平台 37 需在 `sdkmanager` 里勾选，可能与稳定通道不同步）
 - **Android NDK + CMake 3.22.1**（`workspace` 模块用 CMake 编 `termux_pty` / `workspace` 原生库；NDK 未指定版本，用 AGP 默认版本即可）
