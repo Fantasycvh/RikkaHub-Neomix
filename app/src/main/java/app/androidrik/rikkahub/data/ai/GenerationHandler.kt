@@ -830,7 +830,12 @@ class GenerationHandler(
                                 assistant = assistant,
                                 settings = settings
                             )
-                            val tail = visualMessages.lastOrNull()
+                            val displayMessages = if (toolsInternal.isNotEmpty()) {
+                                maskStreamingDsmlInMessages(visualMessages)
+                            } else {
+                                visualMessages
+                            }
+                            val tail = displayMessages.lastOrNull()
                             if (emitIncrementalUpdates && tail != null && tail.role == MessageRole.ASSISTANT) {
                                 val alreadyEmitted = tail.id in emittedAssistantIds
                                 if (alreadyEmitted && coalescible) {
@@ -845,7 +850,7 @@ class GenerationHandler(
                                     emittedAssistantIds += tail.id
                                     emit(
                                         GenerationChunk.Messages(
-                                            messages = visualMessages,
+                                            messages = displayMessages,
                                             coalescible = coalescible && alreadyEmitted,
                                             isDelta = false,
                                         )
@@ -854,7 +859,7 @@ class GenerationHandler(
                             } else {
                                 emit(
                                     GenerationChunk.Messages(
-                                        visualMessages,
+                                        displayMessages,
                                         coalescible = coalescible,
                                     )
                                 )
@@ -1007,6 +1012,45 @@ class GenerationHandler(
                     finishedAt = Clock.System.now()
                         .toLocalDateTime(TimeZone.currentSystemDefault())
                 )
+                // 工具调用兼容（别名归一化 + DSML 文本工具调用兜底）：
+                // 放在 thinkingGuard / 空回复补救 / 审批闸门之前，使提取出的工具完整走齐
+                // 记忆绑定、群聊证据戳、审批与护栏链路，且对无工具/正常 function calling 零开销。
+                if (toolsInternal.isNotEmpty()) {
+                    val availableToolNames = toolsInternal.mapTo(HashSet()) { it.name }
+                    val lastAssistant = messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
+                    if (lastAssistant != null) {
+                        var compatAssistant = normalizeToolCallAliases(lastAssistant, availableToolNames)
+                        val dsmlResult = extractDsmlToolCallsFromMessage(
+                            message = compatAssistant,
+                            availableTools = availableToolNames,
+                        )
+                        if (dsmlResult != null) {
+                            Log.w(TAG, "Parsed ${dsmlResult.extractedTools.size} DSML tool calls from text output")
+                            compatAssistant = dsmlResult.message
+                        }
+                        if (compatAssistant !== lastAssistant) {
+                            val group = assistant.groupChatContext
+                            val stampedParts = compatAssistant.parts.map { part ->
+                                if (part is UIMessagePart.Tool && !part.isExecuted) {
+                                    var stamped = part
+                                    if (isMemoryTool(stamped.toolName) && stamped.memoryContext == null) {
+                                        stamped = stamped.copy(memoryContext = memoryBinding)
+                                    }
+                                    if (group != null) {
+                                        stamped = app.androidrik.rikkahub.data.ai.tools.stampGroupToolEvidence(stamped, group)
+                                    }
+                                    stamped
+                                } else {
+                                    part
+                                }
+                            }
+                            messages = messages.dropLast(1) + compatAssistant.copy(
+                                memoryContext = compatAssistant.memoryContext ?: memoryBinding,
+                                parts = stampedParts,
+                            )
+                        }
+                    }
+                }
                 emit(GenerationChunk.Messages(messages))
 
                 // 思考退化护栏（家族第四员）：调用内已断流，或本步属于「纯思考 / 复述上一步」的连续计数
