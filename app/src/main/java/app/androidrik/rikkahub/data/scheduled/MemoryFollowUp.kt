@@ -22,19 +22,26 @@ data class MemoryFollowUp(
 ) {
     init {
         require(assistantId.isNotBlank() && storeId.isNotBlank() && memoryId.isNotBlank())
-        require(startHour in 0..23 && endHour in 1..24 && startHour < endHour)
+        require(startHour in 0..23 && endHour in 0..24 && startHour != endHour)
         require(expiresAt > 0)
     }
 
-    fun allowsTime(now: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean =
-        Instant.ofEpochMilli(now).atZone(zone).hour in startHour until endHour
+    fun allowsTime(now: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        val hour = Instant.ofEpochMilli(now).atZone(zone).hour
+        return if (startHour < endHour) hour in startHour until endHour else hour >= startHour || hour < endHour
+    }
 
     /** Next wall-clock instant >= [now] inside [startHour, endHour) in [zone]; returns [now] if already allowed. */
     fun nextAllowedTime(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
         if (allowsTime(now, zone)) return now
         val zdt = Instant.ofEpochMilli(now).atZone(zone)
-        val nextDate = if (zdt.hour < startHour) zdt.toLocalDate() else zdt.toLocalDate().plusDays(1)
-        return nextDate.atTime(startHour, 0).atZone(zone).toInstant().toEpochMilli()
+        // Include both offsets at an overlap; skip a spring-forward window that does not exist.
+        return (0L..3L).flatMap { day ->
+            val local = zdt.toLocalDate().plusDays(day).atTime(startHour, 0)
+            val offsets = zone.rules.getValidOffsets(local)
+            if (offsets.isEmpty()) listOf(local.atZone(zone).toInstant().toEpochMilli())
+            else offsets.map { local.toInstant(it).toEpochMilli() }
+        }.filter { it >= now && allowsTime(it, zone) }.minOrNull() ?: error("没有可用的跟进时窗")
     }
 
     /** First allowed instant on the next calendar day in [zone] (used when today's quota is exhausted). */

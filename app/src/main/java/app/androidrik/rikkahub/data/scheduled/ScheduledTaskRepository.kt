@@ -97,8 +97,30 @@ class ScheduledTaskRepository(
     }
 
     suspend fun setEnabled(id: String, enabled: Boolean) {
-        if (enabled && dao.byId(id)?.memoryFollowUp() != null) dao.enableUnfiredFollowUp(id)
-        else dao.setEnabled(id, enabled)
+        dao.editTask(id) { task ->
+            val grant = runCatching { task.memoryFollowUp() }.getOrNull()
+            when {
+                grant == null -> task.copy(enabled = enabled)
+                enabled -> if (task.lastRunAt == null) task.copy(enabled = true, lastStatus = null) else task
+                // Invalidate a worker that has already claimed this grant, including its delayed rearm.
+                else -> task.copy(enabled = false, lastStatus = app.androidrik.rikkahub.data.db.entity.TaskRunStatus.CANCELLED,
+                    createdAt = maxOf(clock(), task.createdAt + 1, (task.lastRunAt ?: 0) + 1))
+            }
+        }
+    }
+
+    /** Explicit user postponement, serialized with claims. A consumed or paused grant cannot be reused. */
+    suspend fun postponeFollowUp(id: String, delayMillis: Long): Boolean = dao.editTask(id) { task ->
+        require(delayMillis in 60_000L..24 * 60 * 60_000L)
+        val payload = SchedulePayload.decode(task.schedulePayload)
+        val grant = requireNotNull(payload.memoryFollowUp) { "不是记忆跟进任务" }
+        require(grant.taskId() == task.id && grant.assistantId == task.assistantId)
+        require(task.scheduleType == ScheduleType.ONCE.name && task.targetMode == TargetMode.EXISTING.name)
+        val now = clock()
+        require(task.enabled && task.lastRunAt == null && now < grant.expiresAt) { "任务已暂停、触发或过期，请从事项重新安排" }
+        val next = Math.addExact(maxOf(now, task.nextRunAt), delayMillis)
+        task.copy(nextRunAt = next, createdAt = maxOf(now, task.createdAt + 1),
+            schedulePayload = payload.copy(runAt = next, memoryFollowUp = grant.copy(expiresAt = Math.addExact(next, 48 * 60 * 60_000L))).encode())
     }
 
     suspend fun rejectInvalidPayload(task: ScheduledTaskEntity, source: String) {

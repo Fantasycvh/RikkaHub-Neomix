@@ -11,6 +11,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
+import app.androidrik.rikkahub.data.scheduled.FollowUpTaskEntry
+import app.androidrik.rikkahub.data.scheduled.FollowUpStatus
+import app.androidrik.rikkahub.data.scheduled.followUpAgenda
+import app.androidrik.rikkahub.data.scheduled.followUpStatus
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -75,6 +83,13 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     // 删除是永久的（任务 + 排程），列表里点一下垃圾桶就删太容易误触，先弹确认
     var pendingDelete by remember { mutableStateOf<ScheduledTaskEntity?>(null) }
+    var followUpOnly by rememberSaveable { mutableStateOf(false) }
+    var agenda by rememberSaveable { mutableStateOf(false) }
+    var assistantFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var statusFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    val followUps = tasks.map(FollowUpTaskEntry::from).filter { it.binding != null }
+    val groups = if (followUpOnly) followUpAgenda(tasks, assistantFilter, statusFilter?.let(FollowUpStatus::valueOf)) else emptyMap()
+    val visibleTasks = if (followUpOnly) groups.values.flatten().map { it.task } else tasks
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -203,11 +218,43 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
                     )
                 }
             }
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!followUpOnly, { followUpOnly = false }, label = { Text("全部任务 ${tasks.size}") })
+                    FilterChip(followUpOnly, { followUpOnly = true }, label = { Text("记忆跟进 ${followUps.size}") })
+                }
+                if (followUpOnly) {
+                    Text("待发 ${followUps.count { it.task.enabled }} · 已暂停 ${followUps.count { followUpStatus(it.task) == FollowUpStatus.PAUSED }} · 已发问 ${followUps.count { followUpStatus(it.task) == FollowUpStatus.ASKED }}")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(assistantFilter == null, { assistantFilter = null }, label = { Text("全部助手") })
+                        followUps.map { requireNotNull(it.binding).assistantId }.distinct().forEach { id ->
+                            FilterChip(assistantFilter == id, { assistantFilter = id }, label = { Text(assistantNames[id] ?: "已删除的助手") })
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(statusFilter == null, { statusFilter = null }, label = { Text("全部状态") })
+                        FollowUpStatus.entries.forEach { status -> FilterChip(statusFilter == status.name,
+                            { statusFilter = status.name }, label = { Text(followUpStatusText(status)) }) }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(!agenda, { agenda = false }, label = { Text("列表") })
+                        FilterChip(agenda, { agenda = true }, label = { Text("按日期查看") })
+                    }
+                    Text("按系统时区显示原计划；免打扰、会话忙闲与后台限制可能延后实际发问。", style = MaterialTheme.typography.bodySmall)
+                    if (visibleTasks.isEmpty()) Text("没有符合筛选条件的跟进")
+                }
+            }
             CardGroup(
                 // 曲面屏两侧的曲率区会吃掉贴边内容，比其它设置页的 8dp 再宽一档
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                tasks.forEach { task ->
+                visibleTasks.forEachIndexed { index, task ->
+                    val entry = FollowUpTaskEntry.from(task)
+                    if (followUpOnly && agenda) {
+                        val date = Instant.ofEpochMilli(task.nextRunAt).atZone(ZoneId.systemDefault()).toLocalDate()
+                        val previous = visibleTasks.getOrNull(index - 1)?.let { Instant.ofEpochMilli(it.nextRunAt).atZone(ZoneId.systemDefault()).toLocalDate() }
+                        if (date != previous) item(headlineContent = { Text(date.toString(), style = MaterialTheme.typography.titleMedium) })
+                    }
                     item(
                         onClick = {
                             navController.navigate(Screen.SettingScheduledTaskDetail(task.id))
@@ -235,16 +282,17 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = scheduleDescription(task),
+                                    text = if (entry.invalid) "任务参数损坏，请删除或重新安排" else scheduleDescription(task),
                                     style = MaterialTheme.typography.labelSmall,
                                 )
-                                task.lastStatus?.let { status ->
+                                task.lastStatus?.takeIf { entry.binding == null }?.let { status ->
                                     Text(
                                         text = statusLabel(status),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = LocalContentColor.current.copy(alpha = 0.6f),
                                     )
                                 }
+                                key(task.id) { FollowUpTaskActions(entry, vm) }
                             }
                         },
                         trailingContent = {
@@ -252,7 +300,7 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
                                 Switch(
                                     checked = task.enabled,
                                     onCheckedChange = { vm.setEnabled(task.id, it) },
-                                    enabled = task.memoryFollowUp() == null || task.lastRunAt == null,
+                                    enabled = if (entry.invalid) task.enabled else entry.binding == null || task.lastRunAt == null,
                                 )
                                 IconButton(onClick = { pendingDelete = task }) {
                                     Icon(

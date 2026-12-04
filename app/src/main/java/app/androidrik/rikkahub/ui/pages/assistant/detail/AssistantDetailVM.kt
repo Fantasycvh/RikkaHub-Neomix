@@ -133,6 +133,18 @@ class AssistantDetailVM(
     val memoryTimeline = assistant.flatMapLatest { memoryRepository.timeline(it.memoryId()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private suspend fun requireMemoryLibrary(storeId: String) {
+        settingsStore.awaitLoaded()
+        val current = requireNotNull(settingsStore.settingsFlow.value.getAssistantById(assistantId)) { "助手已删除" }
+        require(current.memoryMode == MemoryMode.ENTRIES && current.memoryId() == storeId) { "助手已切换记忆模式或记忆库" }
+    }
+
+    suspend fun memoryLink(storeId: String, memoryId: String): AssistantMemory {
+        requireMemoryLibrary(storeId)
+        return requireNotNull(memoryRepository.getMemoryInStore(storeId, memoryId)) { "原事项已删除或不在此记忆库" }
+            .also { requireMemoryLibrary(storeId) }
+    }
+
     val memoryFollowUps = scheduledTasks.flowAll().map { tasks ->
         tasks.filter { runCatching { it.memoryFollowUp()?.assistantId == id }.getOrDefault(false) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

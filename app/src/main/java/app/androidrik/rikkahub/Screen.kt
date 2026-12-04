@@ -46,7 +46,7 @@ sealed interface Screen : NavKey {
     data class AssistantPrompt(val id: String) : Screen
 
     @Serializable
-    data class AssistantMemory(val id: String) : Screen
+    data class AssistantMemory(val id: String, val memoryId: String? = null, val storeId: String? = null) : Screen
 
     @Serializable
     data class AssistantRequest(val id: String) : Screen

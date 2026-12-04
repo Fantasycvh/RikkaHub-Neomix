@@ -113,7 +113,7 @@ import org.koin.core.parameter.parametersOf
 
 
 @Composable
-fun AssistantMemoryPage(id: String) {
+fun AssistantMemoryPage(id: String, initialMemoryId: String? = null, expectedStoreId: String? = null) {
     val vm: AssistantDetailVM = koinViewModel(
         parameters = {
             parametersOf(id)
@@ -183,7 +183,7 @@ fun AssistantMemoryPage(id: String) {
             FilterChip(!browseMemory, { browseMemory = false }, label = { Text(stringResource(R.string.memory_page_tab_manage)) })
         }
         if (browseMemory) {
-            key(storeId) { MemoryGarden(assistant, memories, vm) }
+            key(storeId) { MemoryGarden(assistant, memories, vm, initialMemoryId, expectedStoreId) }
         } else {
         AssistantMemoryContent(
             innerPadding = PaddingValues(),

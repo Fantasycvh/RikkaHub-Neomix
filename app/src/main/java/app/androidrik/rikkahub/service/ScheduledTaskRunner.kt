@@ -505,7 +505,9 @@ class ScheduledTaskRunner(
      */
     private suspend fun finishCancelled(task: ScheduledTaskEntity, runId: String): String {
         Log.i(TAG, "runClaimed: task=${task.title} -> ${TaskRunStatus.CANCELLED} (stopped by user)")
-        taskRepository.recordStatus(task.id, TaskRunStatus.CANCELLED)
+        if (runCatching { task.memoryFollowUp() }.getOrNull() != null)
+            taskRepository.recordFollowUpStatus(task.id, runId, TaskRunStatus.CANCELLED)
+        else taskRepository.recordStatus(task.id, TaskRunStatus.CANCELLED)
         val row = taskRepository.runById(runId)
         val conversation = row?.conversationId?.let { id -> runCatching { Uuid.parse(id) }.getOrNull() }
             ?.let { conversationRepository.getConversationById(it) }

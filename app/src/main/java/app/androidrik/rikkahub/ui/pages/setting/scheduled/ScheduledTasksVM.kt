@@ -39,6 +39,7 @@ class ScheduledTasksVM(
     private val settingsStore: SettingsStore,
     private val chatService: ChatService,
     private val assetStore: ScheduledMediaAssetStore,
+    private val appScope: app.androidrik.rikkahub.AppScope,
 ) : ViewModel() {
     val tasks = taskRepository.flowAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -178,6 +179,11 @@ class ScheduledTasksVM(
             taskRepository.setEnabled(id, enabled)
             sweeperKeeper.rearm(taskRepository)
         }
+    }
+
+    suspend fun postponeFollowUp(id: String) = kotlinx.coroutines.withContext(appScope.coroutineContext) {
+        check(taskRepository.postponeFollowUp(id, 60 * 60_000L)) { "任务已删除" }
+        sweeperKeeper.rearm(taskRepository)
     }
 
     fun delete(id: String) {

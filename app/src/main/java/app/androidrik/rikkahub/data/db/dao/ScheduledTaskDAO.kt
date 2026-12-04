@@ -37,7 +37,7 @@ interface ScheduledTaskDAO {
     suspend fun countSuccessfulFollowUps(prefix: String, since: Long): Int
 
     /** Only the claimed generation may rearm itself; never overwrite a newer user reschedule. */
-    @Query("UPDATE scheduled_tasks SET enabled = 1, next_run_at = :next WHERE id = :id AND enabled = 0 AND last_run_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :id)")
+    @Query("UPDATE scheduled_tasks SET enabled = 1, next_run_at = :next WHERE id = :id AND enabled = 0 AND created_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :id) AND last_run_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :id)")
     suspend fun deferFollowUp(id: String, runId: String, next: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -102,6 +102,7 @@ interface ScheduledTaskDAO {
     @Query("""
         UPDATE scheduled_tasks SET last_status = :status WHERE id = :taskId AND last_run_at <=
         (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :taskId)
+        AND created_at <= (SELECT started_at FROM scheduled_task_runs WHERE id = :runId AND task_id = :taskId)
     """)
     suspend fun recordMediaStatus(taskId: String, runId: String, status: String)
 

@@ -147,7 +147,7 @@ internal fun appEntryProvider(): (NavKey) -> NavEntry<NavKey> = entryProvider {
                     }
 
                     entry<Screen.AssistantMemory> { key ->
-    AssistantMemoryPage(key.id)
+    AssistantMemoryPage(key.id, key.memoryId, key.storeId)
                     }
 
                     entry<Screen.SettingMemoryTrigger> {

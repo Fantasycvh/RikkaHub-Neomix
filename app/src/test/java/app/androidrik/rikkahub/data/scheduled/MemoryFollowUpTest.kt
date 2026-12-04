@@ -55,7 +55,33 @@ class MemoryFollowUpTest {
         assertEquals(payload, SchedulePayload.decode(payload.encode()))
         assertNull(SchedulePayload.decode("{\"runAt\":123}").memoryFollowUp)
         assertTrue(runCatching { SchedulePayload.decode("{\"memoryFollowUp\":{\"memoryId\":\"m\"}}") }.isFailure)
-        assertTrue(runCatching { binding.copy(startHour = 21, endHour = 9) }.isFailure)
+        assertTrue(runCatching { binding.copy(startHour = 9, endHour = 9) }.isFailure)
+    }
+
+    @Test fun `overnight windows and daily quota reset use the allowed part of the next day`() {
+        val overnight = binding.copy(startHour = 21, endHour = 7)
+        assertTrue(overnight.allowsTime(at(21), zone))
+        assertTrue(overnight.allowsTime(at(0), zone))
+        assertFalse(overnight.allowsTime(at(7), zone))
+        assertFalse(overnight.allowsTime(at(20), zone))
+        assertEquals(at(21), overnight.nextAllowedTime(at(7), zone))
+        assertEquals(at(0) + 24 * 60 * 60_000L, overnight.nextDayAllowedTime(at(22), zone))
+        assertTrue(overnight.copy(endHour = 0).allowsTime(at(23), zone))
+        assertFalse(overnight.copy(endHour = 0).allowsTime(at(0), zone))
+        assertEquals(overnight, SchedulePayload.decode(SchedulePayload(memoryFollowUp = overnight).encode()).memoryFollowUp)
+    }
+
+    @Test fun `DST gaps skip a nonexistent window while overlaps remain allowed`() {
+        val ny = ZoneId.of("America/New_York")
+        fun local(text: String) = LocalDateTime.parse(text).atZone(ny).toInstant().toEpochMilli()
+        val gap = binding.copy(startHour = 2, endHour = 3)
+        assertEquals(local("2026-03-09T02:00"), gap.nextAllowedTime(local("2026-03-08T01:00"), ny))
+        val shifted = binding.copy(startHour = 2, endHour = 4)
+        assertEquals(local("2026-03-08T03:00"), shifted.nextAllowedTime(local("2026-03-08T01:00"), ny))
+        val overlap = binding.copy(startHour = 1, endHour = 2)
+        val repeated = LocalDateTime.parse("2026-11-01T01:30").atZone(ny).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+        assertTrue(overlap.allowsTime(repeated, ny))
+        assertEquals(repeated, overlap.nextAllowedTime(repeated, ny))
     }
 
     @Test fun `question includes explicit first revision and quotes memory content as data`() {

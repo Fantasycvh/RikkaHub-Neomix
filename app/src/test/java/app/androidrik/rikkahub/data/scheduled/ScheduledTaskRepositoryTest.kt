@@ -28,6 +28,38 @@ import org.junit.Test
  * + 真机验证兜底。若日后引入 Robolectric，应把本文件的 FAKE 换成 in-memory Room。
  */
 class ScheduledTaskRepositoryTest {
+    @Test fun `user pause prevents an already claimed worker from rearming its grant`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        val repo = ScheduledTaskRepository(dao) { 3000L }
+        val grant = MemoryFollowUp("a", "s", "m", 100_000L)
+        val task = repo.create("c", "t", "p", ScheduleType.ONCE, SchedulePayload(runAt = 4000, memoryFollowUp = grant), assistantId = "a")
+        assertTrue(repo.claim(task, 4000))
+        val run = repo.startRun(task.id, "test", conversationId = "c", startedAt = 4000)
+        repo.setEnabled(task.id, false)
+        assertEquals(0, repo.deferFollowUp(task.id, run, 5000))
+        assertFalse(repo.byId(task.id)!!.enabled)
+        repo.setEnabled(task.id, true)
+        assertFalse(repo.byId(task.id)!!.enabled)
+    }
+    @Test fun `postpone preserves one grant and rejects stale claims paused consumed and expired tasks`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        val repo = ScheduledTaskRepository(dao) { 1000L }
+        val grant = MemoryFollowUp("a", "s", "m", 100_000L)
+        val before = repo.create(conversationId = "c", assistantId = "a", title = "follow", prompt = "question", scheduleType = ScheduleType.ONCE,
+            payload = SchedulePayload(runAt = 10_000L, memoryFollowUp = grant))
+        assertTrue(repo.postponeFollowUp(before.id, 60_000))
+        val after = repo.byId(before.id)!!
+        assertEquals(70_000L, after.nextRunAt)
+        assertEquals(before.id, after.id)
+        assertEquals(grant.copy(expiresAt = 70_000L + 48 * 60 * 60_000L), after.memoryFollowUp())
+        assertEquals(0, dao.claimFollowUp(before.id, before.nextRunAt, before.createdAt, before.schedulePayload, before.conversationId, 1000))
+        dao.rows[before.id] = after.copy(enabled = false)
+        assertTrue(runCatching { repo.postponeFollowUp(before.id, 60_000) }.isFailure)
+        dao.rows[before.id] = after.copy(lastRunAt = 900)
+        assertTrue(runCatching { repo.postponeFollowUp(before.id, 60_000) }.isFailure)
+        dao.rows[before.id] = before.copy(schedulePayload = SchedulePayload(runAt = 10_000, memoryFollowUp = grant.copy(expiresAt = 999)).encode())
+        assertTrue(runCatching { repo.postponeFollowUp(before.id, 60_000) }.isFailure)
+    }
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
 
     private fun millis(date: String): Long =
@@ -57,7 +89,7 @@ class ScheduledTaskRepositoryTest {
         override suspend fun deferFollowUp(id: String, runId: String, next: Long): Int {
             val task = rows[id] ?: return 0
             val run = runs[runId] ?: return 0
-            if (task.enabled || run.taskId != id || (task.lastRunAt ?: Long.MAX_VALUE) > run.startedAt) return 0
+            if (task.enabled || run.taskId != id || task.createdAt > run.startedAt || (task.lastRunAt ?: Long.MAX_VALUE) > run.startedAt) return 0
             rows[id] = task.copy(enabled = true, nextRunAt = next)
             bump()
             return 1
@@ -148,7 +180,8 @@ class ScheduledTaskRepositoryTest {
 
         override suspend fun recordMediaStatus(taskId: String, runId: String, status: String) {
             val run = runs[runId] ?: return
-            if (run.taskId == taskId) recordStatus(taskId, status)
+            val task = rows[taskId] ?: return
+            if (run.taskId == taskId && task.createdAt <= run.startedAt && (task.lastRunAt ?: Long.MAX_VALUE) <= run.startedAt) recordStatus(taskId, status)
         }
         override suspend fun updateMemoryEvidence(id: String, state: String, receipts: String) { runs[id] = runs[id]!!.copy(memorySyncStatus = state, memoryReceipts = receipts); bump() }
         override suspend fun updateMemorySync(id: String, state: String) { runs[id] = runs[id]!!.copy(memorySyncStatus = state); bump() }
