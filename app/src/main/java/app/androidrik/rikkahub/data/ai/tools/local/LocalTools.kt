@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.PowerManager
 import app.androidrik.ai.core.TOOL_NO_APPROVAL
 import app.androidrik.ai.core.Tool
+import app.androidrik.rikkahub.data.ai.collectCredentials
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.event.AppEventBus
 import app.androidrik.rikkahub.data.files.FileFolders
@@ -59,6 +60,13 @@ class LocalTools(
                 settingsStore.settingsFlow.value.displaySetting.phoneUseTargetMode
             },
             speed = { settingsStore.settingsFlow.value.phoneUseSpeed },
+            intentEnabled = {
+                settingsStore.settingsFlow.value.displaySetting.phoneUseIntentEnabled
+            },
+            redactionCredentials = {
+                val current = settingsStore.settingsFlow.value
+                collectCredentials(current.providers, current.assistants)
+            },
             saveScreenshot = { bytes ->
                 // 截图可能含敏感屏幕内容：落独立目录，不进备份（见 FileFolders.PHONE_USE）
                 filesManager.createChatFilesByByteArrays(

@@ -27,8 +27,10 @@ import app.androidrik.rikkahub.data.datastore.PhoneUseTargetMode
 import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
 import app.androidrik.rikkahub.phoneuse.PhoneController
 import app.androidrik.rikkahub.phoneuse.PhoneElement
+import app.androidrik.rikkahub.phoneuse.PhoneIntentExtraValue
 import app.androidrik.rikkahub.phoneuse.PhoneKey
 import app.androidrik.rikkahub.phoneuse.PhoneScreen
+import app.androidrik.rikkahub.phoneuse.PhoneUseIntentPolicy
 import app.androidrik.rikkahub.phoneuse.PhoneUseManager
 import app.androidrik.rikkahub.phoneuse.PhoneUseDisplayCloseReason
 import app.androidrik.rikkahub.phoneuse.PhoneUseDisplayTarget
@@ -130,6 +132,10 @@ internal fun buildPhoneUseTool(
     /** 操作目标模式（仅用于请求面：DEVICE 时不暴露虚拟屏专属动作） */
     targetMode: () -> PhoneUseTargetMode = { PhoneUseTargetMode.AUTO },
     speed: () -> PhoneUseSpeed = { PhoneUseSpeed.STANDARD },
+    /** 是否允许调用白名单公开 Intent（#2410，默认关闭） */
+    intentEnabled: () -> Boolean = { false },
+    /** 用于截图像素级脱敏的已知凭据集合（来自供应商与助手配置） */
+    redactionCredentials: () -> Set<String> = { emptySet() },
 ): Tool {
     val session = PhoneUseSession(
         ownPackageName,
@@ -141,6 +147,8 @@ internal fun buildPhoneUseTool(
         isDeviceLocked,
         userBlockedPackages,
         speed,
+        intentEnabled,
+        redactionCredentials,
     )
     return Tool(
         name = PHONE_USE_TOOL_NAME,
@@ -152,6 +160,8 @@ internal fun buildPhoneUseTool(
             Coordinates are on a $GRID x $GRID grid: (0,0) is the top-left of the screen and ($GRID,$GRID) the bottom-right,
             in both the element list and screenshots.
             Use screenshot only when the element list is not enough (images, canvas, games, custom views).
+            Sensitive regions in screenshots (passwords, verification codes, credentials) are automatically masked out;
+            if a secret value cannot be reliably located, the screenshot is omitted for privacy.
             Neomix cannot be operated. If the control screen is empty or shows Neomix, use open_app.
             Payment and banking apps are blocked: you cannot open, read or operate them. If a task ends up in one,
             press back or home and tell the user to finish that step themselves.
@@ -162,12 +172,16 @@ internal fun buildPhoneUseTool(
             // 只反映「有效目标」：DEVICE 模式下即使屏在跑也不暴露 open_url/list_recent
             val virtualDisplay = targetMode() != PhoneUseTargetMode.DEVICE &&
                 PhoneUseVirtualDisplays.current.value != null
+            val exposeIntent = !virtualDisplay && intentEnabled()
             InputSchema.Obj(
                 properties = buildJsonObject {
                     put("action", buildJsonObject {
                         put("type", "string")
                         put("enum", buildJsonArray {
                             ACTIONS.forEach { add(it) }
+                            if (exposeIntent) {
+                                add("intent")
+                            }
                             if (virtualDisplay) {
                                 add("open_url")
                                 add("list_recent")
@@ -182,8 +196,14 @@ internal fun buildPhoneUseTool(
                                 "type: replace the text of an input field ('element', or the focused field) with 'text'. " +
                                 "press: press 'key'. open_app: launch an app by 'app' (name or package). " +
                                 "list_apps: list installed apps. wait: wait 'seconds' for loading." +
-                                if (virtualDisplay) " open_url: open an HTTP(S) 'url' in the browser named by 'app' on the virtual display." +
-                                    " list_recent: list apps with tasks on the virtual display, most recent first (use open_app to switch)." else ""
+                                (if (exposeIntent) {
+                                    " intent: fire an allowlisted public Android Intent (e.g. SET_ALARM, SET_TIMER, VIEW, SEND, DIAL, safe settings) " +
+                                        "with 'intent_action', optional 'intent_data', 'intent_package', 'intent_type', and 'extras'."
+                                } else "") +
+                                (if (virtualDisplay) {
+                                    " open_url: open an HTTP(S) 'url' in the browser named by 'app' on the virtual display." +
+                                        " list_recent: list apps with tasks on the virtual display, most recent first (use open_app to switch)."
+                                } else "")
                         )
                     })
                     put("element", buildJsonObject {
@@ -212,6 +232,33 @@ internal fun buildPhoneUseTool(
                         put("type", "string")
                         put("description", if (virtualDisplay) "App name or package for open_app or open_url" else "App name or package name for open_app")
                     })
+                    if (exposeIntent) {
+                        put("intent_action", buildJsonObject {
+                            put("type", "string")
+                            put(
+                                "description",
+                                "Allowlisted Android Intent action (e.g. android.intent.action.SET_ALARM, " +
+                                    "android.intent.action.SET_TIMER, android.intent.action.VIEW, " +
+                                    "android.intent.action.SEND, android.intent.action.DIAL, android.settings.WIFI_SETTINGS)"
+                            )
+                        })
+                        put("intent_data", buildJsonObject {
+                            put("type", "string")
+                            put("description", "Optional URI for intent (https/http/tel/mailto/geo/deep link; file/content/intent schemes blocked)")
+                        })
+                        put("intent_package", buildJsonObject {
+                            put("type", "string")
+                            put("description", "Optional target package name for intent (blocked apps and Neomix are rejected)")
+                        })
+                        put("intent_type", buildJsonObject {
+                            put("type", "string")
+                            put("description", "Optional MIME type for intent (e.g. text/plain for SEND)")
+                        })
+                        put("extras", buildJsonObject {
+                            put("type", "object")
+                            put("description", "Optional key-value extras map (booleans, numbers, strings, or primitive arrays)")
+                        })
+                    }
                     if (virtualDisplay) put("url", buildJsonObject {
                         put("type", "string")
                         put("description", "Full HTTP(S) URL for open_url")
@@ -240,6 +287,8 @@ private class PhoneUseSession(
     private val isDeviceLocked: () -> Boolean,
     private val userBlockedPackages: () -> Set<String>,
     private val speed: () -> PhoneUseSpeed,
+    private val intentEnabled: () -> Boolean,
+    private val redactionCredentials: () -> Set<String>,
 ) {
     // 元素编号和坐标换算都以模型最后看到的那份为准；别的会话插进来操作后要丢弃
     private var lastScreen: PhoneScreen? = null
@@ -406,21 +455,78 @@ private class PhoneUseSession(
             "screenshot" -> {
                 ensureOperable(controller)
                 val screen = capture(controller)
-                val bytes = try {
-                    hidingOverlays(controller) { controller.screenshot(SCREENSHOT_MAX_SIDE) }
+                val result = try {
+                    hidingOverlays(controller) {
+                        controller.captureRedactedScreenshot(SCREENSHOT_MAX_SIDE, redactionCredentials())
+                    }
                 } catch (e: Exception) {
                     // 受限应用的防截图会以 FLAG_SECURE/空窗口形式失败：给针对性说明，别让模型反复试
                     screen.restrictedMessage(RestrictionKind.SCREENSHOT)?.let { throw IllegalStateException(it) }
                     throw e
                 }
-                listOf(
-                    UIMessagePart.Image(url = saveScreenshot(bytes)),
-                    UIMessagePart.Text(
-                        "Screenshot of ${screen.appName()}. Locate points on a $GRID x $GRID grid: " +
-                            "x = horizontal position / image width * $GRID, y = vertical position / image height * $GRID." +
-                            if (screen.truncated) " Some elements were omitted from the element list." else ""
-                    ),
-                )
+                val bytes = result.bytes
+                if (bytes == null) {
+                    val reason = result.omittedReason
+                        ?: "Screenshot omitted for privacy because a sensitive field value could not be reliably located."
+                    text("$reason Use observe or ask the user to complete this step themselves.")
+                } else {
+                    val redactionNote = if (result.redactedRegions > 0) {
+                        " Redacted ${result.redactedRegions} sensitive region(s) (password/verification code/credential) in this screenshot."
+                    } else {
+                        ""
+                    }
+                    listOf(
+                        UIMessagePart.Image(url = saveScreenshot(bytes)),
+                        UIMessagePart.Text(
+                            "Screenshot of ${screen.appName()}. Locate points on a $GRID x $GRID grid: " +
+                                "x = horizontal position / image width * $GRID, y = vertical position / image height * $GRID." +
+                                redactionNote +
+                                if (screen.truncated) " Some elements were omitted from the element list." else ""
+                        ),
+                    )
+                }
+            }
+
+            "intent" -> {
+                check(!controller.isVirtual) {
+                    "intent is only available on the physical device, not on the Phone Use virtual display."
+                }
+                check(intentEnabled()) {
+                    "Phone Use intent action is disabled. Ask the user to enable \"Allow public intents\" in Assistant > Local tools > Phone Use settings."
+                }
+                val blocked = blockedPackages()
+                val request = PhoneUseIntentPolicy.validateAndParse(params, ownPackageName, blocked)
+                val result = hidingOverlays(controller) {
+                    controller.fireIntent(request, ownPackageName, blocked)
+                }
+                if (result.blockedPackage != null) {
+                    error(
+                        result.reason
+                            ?: "${result.blockedPackage} is blocked for safety. Tell the user to do this step themselves."
+                    )
+                }
+                val metaJson = buildJsonObject {
+                    put("fired", result.fired)
+                    if (result.resolvedActivity != null) {
+                        put("resolvedActivity", result.resolvedActivity)
+                    } else {
+                        put("resolvedActivity", JsonPrimitive(null as String?))
+                    }
+                    result.reason?.let { put("reason", it) }
+                }.toString()
+                if (!result.fired) {
+                    text("$metaJson\nIntent was not handled; fall back to open_app and UI interaction if needed.")
+                } else {
+                    lastScreen = null
+                    lastDescribedScreen = null
+                    val skipUi = (request.extras["android.intent.extra.alarm.SKIP_UI"] as? PhoneIntentExtraValue.BoolValue)?.value == true
+                    delay(if (skipUi) speed().settleMillis else speed().openAppMillis)
+                    if (skipUi && isSelfInForeground()) {
+                        text(metaJson)
+                    } else {
+                        text("$metaJson\n" + describeCurrent(controller, forceFull = true))
+                    }
+                }
             }
 
             "tap", "long_press" -> {

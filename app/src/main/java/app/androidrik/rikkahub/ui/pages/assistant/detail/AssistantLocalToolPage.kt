@@ -423,6 +423,30 @@ private fun AssistantLocalToolContent(
                         }
                     )
                     item(
+                        headlineContent = {
+                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_intent_title))
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_intent_desc))
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.displaySetting.phoneUseIntentEnabled,
+                                onCheckedChange = { enabled ->
+                                    coroutineScope.launch {
+                                        settingsStore.update { current ->
+                                            current.copy(
+                                                displaySetting = current.displaySetting.copy(
+                                                    phoneUseIntentEnabled = enabled,
+                                                )
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    )
+                    item(
                         onClick = { showPhoneUseBlockedApps = true },
                         headlineContent = {
                             Text(stringResource(R.string.assistant_page_local_tools_phone_use_blocked_apps_title))

@@ -60,6 +60,19 @@ data class PhoneApp(val packageName: String, val label: String)
 enum class PhoneKey { BACK, HOME, RECENTS, NOTIFICATIONS, ENTER }
 
 /**
+ * Result of capturing a Phone Use screenshot after applying pixel-level sensitive redaction.
+ *
+ * - [bytes] is null when [omittedReason] is non-null (a secret label was detected whose value
+ *   region could not be reliably located, so the whole image is omitted rather than risking leakage).
+ * - [redactedRegions] counts how many sensitive regions were irreversibly masked out of the pixels.
+ */
+data class PhoneScreenshotResult(
+    val bytes: ByteArray?,
+    val redactedRegions: Int = 0,
+    val omittedReason: String? = null,
+)
+
+/**
  * 操作手机的底层能力，坐标都是屏幕像素。
  * 由 [PhoneUseAccessibilityService] 提供；Android 11 以下与无服务时不可用。
  */
@@ -77,6 +90,15 @@ interface PhoneController {
 
     /** JPEG 截图，长边不超过 [maxSide] */
     suspend fun screenshot(maxSide: Int): ByteArray
+
+    /**
+     * 截图并对敏感区域（密码框/验证码/已知密钥等）进行像素级不可逆涂抹。
+     * 默认实现直通 [screenshot] 以保持测试替身兼容；真实无障碍实现会覆写此方法。
+     */
+    suspend fun captureRedactedScreenshot(
+        maxSide: Int,
+        credentials: Set<String> = emptySet(),
+    ): PhoneScreenshotResult = PhoneScreenshotResult(bytes = screenshot(maxSide))
 
     /** 起点和终点相同时是点击，[durationMs] 决定是轻点还是长按 */
     suspend fun gesture(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean
@@ -96,6 +118,19 @@ interface PhoneController {
         error("list_recent is only available on the Phone Use virtual display.")
 
     fun openApp(packageName: String): Boolean
+
+    /**
+     * 调用已通过白名单与安全校验的公开 Android Intent（#2410）。
+     * 仅实体手机支持，虚拟屏与未覆写的测试替身默认返回未触发。
+     */
+    fun fireIntent(
+        request: PhoneIntentRequest,
+        ownPackageName: String,
+        blockedPackages: Set<String>,
+    ): PhoneIntentResult = PhoneIntentResult(
+        fired = false,
+        reason = "Intent action is not supported on this controller.",
+    )
 }
 
 /**

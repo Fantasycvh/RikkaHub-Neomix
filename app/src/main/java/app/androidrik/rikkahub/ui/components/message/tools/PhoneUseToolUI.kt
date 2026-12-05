@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.tools.local.PHONE_USE_TOOL_NAME
+import app.androidrik.rikkahub.phoneuse.PhoneUseIntentPolicy
 import app.androidrik.rikkahub.utils.getStringContent
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Camera01
@@ -37,7 +38,7 @@ object PhoneUseToolUI : ToolUIRenderer {
             "swipe" -> HugeIcons.SwipeRight01
             "scroll" -> HugeIcons.ScrollVertical
             "type" -> HugeIcons.Keyboard
-            "open_app", "open_url" -> HugeIcons.Rocket01
+            "open_app", "open_url", "intent" -> HugeIcons.Rocket01
             "list_apps" -> HugeIcons.GridView
             "wait" -> HugeIcons.Hourglass
             else -> HugeIcons.SmartPhone01
@@ -97,6 +98,11 @@ object PhoneUseToolUI : ToolUIRenderer {
                 ?: stringResource(R.string.chat_message_tool_phone_use_open_app)
 
             "open_url" -> args.getStringContent("app")?.let { "Open link in $it" } ?: "Open link"
+
+            "intent" -> args.getStringContent("intent_action")
+                ?.let { PhoneUseIntentPolicy.shortActionName(it) }
+                ?.let { stringResource(R.string.chat_message_tool_phone_use_intent_action, it) }
+                ?: stringResource(R.string.chat_message_tool_phone_use_intent)
 
             "list_apps" -> stringResource(R.string.chat_message_tool_phone_use_list_apps)
             // 不传 seconds 时工具等 2 秒

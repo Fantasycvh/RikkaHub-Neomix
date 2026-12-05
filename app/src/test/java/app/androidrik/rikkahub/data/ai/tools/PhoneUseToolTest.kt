@@ -13,8 +13,11 @@ import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
 import app.androidrik.rikkahub.phoneuse.PhoneApp
 import app.androidrik.rikkahub.phoneuse.PhoneController
 import app.androidrik.rikkahub.phoneuse.PhoneElement
+import app.androidrik.rikkahub.phoneuse.PhoneIntentRequest
+import app.androidrik.rikkahub.phoneuse.PhoneIntentResult
 import app.androidrik.rikkahub.phoneuse.PhoneKey
 import app.androidrik.rikkahub.phoneuse.PhoneScreen
+import app.androidrik.rikkahub.phoneuse.PhoneScreenshotResult
 import app.androidrik.rikkahub.phoneuse.PhoneUseDisplayCloseReason
 import app.androidrik.rikkahub.phoneuse.PhoneUseManager
 import app.androidrik.rikkahub.phoneuse.PhoneUseVirtualDisplay
@@ -46,6 +49,8 @@ class PhoneUseToolTest {
     private var checkedInSystem = false
     private var targetMode = PhoneUseTargetMode.AUTO
     private var speed = PhoneUseSpeed.STANDARD
+    private var intentEnabled = false
+    private var redactionCredentials = emptySet<String>()
     private val savedScreenshots = mutableListOf<ByteArray>()
     private val tool: Tool = buildPhoneUseTool(
         ownPackageName = "app.androidrik.rikkahub",
@@ -59,6 +64,8 @@ class PhoneUseToolTest {
         isSelfInForeground = { selfInForeground },
         targetMode = { targetMode },
         speed = { speed },
+        intentEnabled = { intentEnabled },
+        redactionCredentials = { redactionCredentials },
     )
 
     private suspend fun call(build: JsonObjectBuilder.() -> Unit): String =
@@ -99,6 +106,7 @@ class PhoneUseToolTest {
         assertTrue(approval("swipe"))
         assertTrue(approval("open_app", "app" to "Demo"))
         assertTrue(approval("open_url", "app" to "Demo", "url" to "https://example.com/"))
+        assertTrue(approval("intent", "intent_action" to "android.intent.action.SET_ALARM"))
         assertTrue(approval("press", "key" to "back"))
         // 半截 JSON / 未知动作按最严格处理
         assertTrue(phoneUseActionNeedsApproval(Json.parseToJsonElement("{}")))
@@ -612,6 +620,128 @@ class PhoneUseToolTest {
         }
     }
 
+    // ---- #2410 intent 动作与截图像素级敏感遮蔽 ----
+
+    @Test
+    fun `intent action is hidden and rejected while disabled, and advertised when enabled on physical device`() = runTest {
+        fun advertisedActions(): List<String> =
+            (tool.parameters() as InputSchema.Obj).properties["action"]!!.jsonObject["enum"]!!
+                .jsonArray.map { it.jsonPrimitive.content }
+
+        manager.attach(controller)
+        intentEnabled = false
+        assertFalse(advertisedActions().contains("intent"))
+        val disabledErr = runCatching {
+            call {
+                put("action", "intent")
+                put("intent_action", "android.intent.action.SET_ALARM")
+            }
+        }.exceptionOrNull()
+        assertTrue(disabledErr!!.message!!.contains("disabled"))
+
+        intentEnabled = true
+        assertTrue(advertisedActions().contains("intent"))
+
+        controller.nextIntentResult = PhoneIntentResult(
+            fired = true,
+            resolvedActivity = "com.google.android.deskclock/.DeskClock",
+        )
+        val output = call {
+            put("action", "intent")
+            put("intent_action", "android.intent.action.SET_ALARM")
+            put("extras", buildJsonObject {
+                put("android.intent.extra.alarm.HOUR", 7)
+                put("android.intent.extra.alarm.MINUTES", 30)
+                put("android.intent.extra.alarm.SKIP_UI", true)
+            })
+        }
+        assertTrue(output.contains("\"fired\":true"))
+        assertTrue(output.contains("com.google.android.deskclock/.DeskClock"))
+        assertEquals(1, controller.firedIntents.size)
+        assertEquals("android.intent.action.SET_ALARM", controller.firedIntents.single().action)
+    }
+
+    @Test
+    fun `intent returns fired=false without crashing when no handler exists, and rejects blocked targets`() = runTest {
+        manager.attach(controller)
+        intentEnabled = true
+
+        controller.nextIntentResult = PhoneIntentResult(
+            fired = false,
+            resolvedActivity = null,
+            reason = "No exported activity can handle android.intent.action.SHOW_TIMERS.",
+        )
+        val notFoundOut = call {
+            put("action", "intent")
+            put("intent_action", "android.intent.action.SHOW_TIMERS")
+        }
+        assertTrue(notFoundOut.contains("\"fired\":false"))
+        assertTrue(notFoundOut.contains("fall back"))
+
+        // Resolved target hits blocklist -> hard error
+        controller.nextIntentResult = PhoneIntentResult(
+            fired = false,
+            blockedPackage = "com.eg.android.AlipayGphone",
+            reason = "com.eg.android.AlipayGphone is blocked for safety.",
+        )
+        val blockedErr = runCatching {
+            call {
+                put("action", "intent")
+                put("intent_action", "android.intent.action.VIEW")
+                put("intent_data", "alipays://platformapi/startapp")
+            }
+        }.exceptionOrNull()
+        assertTrue(blockedErr!!.message!!.contains("blocked"))
+    }
+
+    @Test
+    fun `intent is rejected on virtual display`() = runTest {
+        manager.attach(controller)
+        intentEnabled = true
+        val display = FakeVirtualDisplay(FakeController(manager, isVirtual = true))
+        assertTrue(PhoneUseVirtualDisplays.attach(display))
+        try {
+            val err = runCatching {
+                withContext(PhoneUseTurnBudget().pinDisplay()) {
+                    call {
+                        put("action", "intent")
+                        put("intent_action", "android.intent.action.SET_ALARM")
+                    }
+                }
+            }.exceptionOrNull()
+            assertTrue(err!!.message!!.contains("physical device"))
+        } finally {
+            display.close()
+        }
+    }
+
+    @Test
+    fun `screenshot passes credentials, reports redacted regions, and omits image when unlocatable secret`() = runTest {
+        manager.attach(controller)
+        redactionCredentials = setOf("secret-api-key-123456")
+
+        controller.nextScreenshotResult = PhoneScreenshotResult(
+            bytes = byteArrayOf(9, 8, 7),
+            redactedRegions = 2,
+        )
+        val redactedParts = tool.execute(buildJsonObject { put("action", "screenshot") })
+        assertEquals(1, redactedParts.filterIsInstance<UIMessagePart.Image>().size)
+        assertEquals(setOf("secret-api-key-123456"), controller.lastRedactionCredentials)
+        val redactedText = redactedParts.filterIsInstance<UIMessagePart.Text>().single().text
+        assertTrue(redactedText.contains("Redacted 2 sensitive region(s)"))
+
+        savedScreenshots.clear()
+        controller.nextScreenshotResult = PhoneScreenshotResult(
+            bytes = null,
+            omittedReason = "Detected a sensitive field label whose value region could not be located.",
+        )
+        val omittedParts = tool.execute(buildJsonObject { put("action", "screenshot") })
+        assertTrue(omittedParts.filterIsInstance<UIMessagePart.Image>().isEmpty())
+        assertTrue(savedScreenshots.isEmpty())
+        val omittedText = omittedParts.filterIsInstance<UIMessagePart.Text>().single().text
+        assertTrue(omittedText.contains("could not be located"))
+    }
+
     private class FakeVirtualDisplay(override val controller: FakeController) : PhoneUseVirtualDisplay {
         override val id = 23
         override val apps = controller.listApps()
@@ -672,7 +802,11 @@ class PhoneUseToolTest {
         val actingDuringGesture = mutableListOf<Boolean>()
         val keys = mutableListOf<PhoneKey>()
         val opened = mutableListOf<String>()
+        val firedIntents = mutableListOf<PhoneIntentRequest>()
+        var nextIntentResult = PhoneIntentResult(fired = true, resolvedActivity = "com.demo/.Main")
         var screenshotException: Exception? = null
+        var nextScreenshotResult: PhoneScreenshotResult? = null
+        var lastRedactionCredentials: Set<String> = emptySet()
 
         override fun visiblePackages(): Set<String> = screen.packages
 
@@ -680,6 +814,15 @@ class PhoneUseToolTest {
 
         override suspend fun screenshot(maxSide: Int): ByteArray =
             screenshotException?.let { throw it } ?: byteArrayOf(1, 2, 3)
+
+        override suspend fun captureRedactedScreenshot(
+            maxSide: Int,
+            credentials: Set<String>,
+        ): PhoneScreenshotResult {
+            lastRedactionCredentials = credentials
+            screenshotException?.let { throw it }
+            return nextScreenshotResult ?: PhoneScreenshotResult(bytes = byteArrayOf(1, 2, 3))
+        }
 
         override suspend fun gesture(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean {
             gestures += listOf(fromX, fromY, toX, toY)
@@ -710,6 +853,15 @@ class PhoneUseToolTest {
         override fun openApp(packageName: String): Boolean {
             opened += packageName
             return true
+        }
+
+        override fun fireIntent(
+            request: PhoneIntentRequest,
+            ownPackageName: String,
+            blockedPackages: Set<String>,
+        ): PhoneIntentResult {
+            firedIntents += request
+            return nextIntentResult
         }
     }
 }

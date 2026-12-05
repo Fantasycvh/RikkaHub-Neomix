@@ -5,15 +5,21 @@ import android.accessibilityservice.AccessibilityService.GestureResultCallback
 import android.accessibilityservice.AccessibilityService.ScreenshotResult
 import android.accessibilityservice.AccessibilityService.TakeScreenshotCallback
 import android.accessibilityservice.GestureDescription
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import app.androidrik.common.i18n.withLocalizedResources
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -207,10 +213,19 @@ private class DisplayController(
     private fun AccessibilityNodeInfo.ownLabel(): String {
         // 密码框的 text 可能是明文，也可能是掩码；一律不交给模型
         if (isPassword) return ""
-        return text?.toString()?.takeIf { it.isNotBlank() }
+        val raw = text?.toString()?.takeIf { it.isNotBlank() }
             ?: contentDescription?.toString()?.takeIf { it.isNotBlank() }
             ?: hintText?.toString()?.takeIf { it.isNotBlank() }
             ?: ""
+        if (raw.isEmpty()) return ""
+        return PhoneUseScreenshotRedactor.sanitizeElementLabel(
+            rawLabel = raw,
+            isPassword = isPassword,
+            editable = isEditable,
+            hintText = hintText?.toString(),
+            contentDescription = contentDescription?.toString(),
+            resourceId = viewIdResourceName,
+        )
     }
 
     private fun AccessibilityNodeInfo.descendantLabels(): List<String> {
@@ -253,9 +268,25 @@ private class DisplayController(
 
     // ---- 截图 ----
 
+    private data class CapturedBitmap(
+        val bitmap: Bitmap,
+        val windowOrigin: PixelRect,
+    )
+
     @RequiresApi(Build.VERSION_CODES.R)
     override suspend fun screenshot(maxSide: Int): ByteArray {
-        val bitmap = try {
+        val result = captureRedactedScreenshot(maxSide, emptySet())
+        return result.bytes ?: throw IllegalStateException(
+            result.omittedReason ?: "Screenshot omitted for privacy.",
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    override suspend fun captureRedactedScreenshot(
+        maxSide: Int,
+        credentials: Set<String>,
+    ): PhoneScreenshotResult {
+        val captured = try {
             takeScreenshot()
         } catch (e: ScreenshotIntervalException) {
             // 系统限制了两次截图的最小间隔
@@ -263,51 +294,154 @@ private class DisplayController(
             takeScreenshot()
         }
         return withContext(Dispatchers.Default) {
-            val ratio = maxSide.toFloat() / maxOf(bitmap.width, bitmap.height)
-            val scaled = if (ratio < 1f) {
-                bitmap.scale((bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt())
-            } else {
-                bitmap
+            val sensitiveNodes = collectSensitiveNodes()
+            val plan = PhoneUseScreenshotRedactor.planRedactions(
+                nodes = sensitiveNodes,
+                windowOrigin = captured.windowOrigin,
+                bitmapWidth = captured.bitmap.width,
+                bitmapHeight = captured.bitmap.height,
+                credentials = credentials,
+            )
+            if (plan.omitImage) {
+                captured.bitmap.recycle()
+                return@withContext PhoneScreenshotResult(
+                    bytes = null,
+                    redactedRegions = 0,
+                    omittedReason = plan.omitReason,
+                )
             }
-            if (scaled !== bitmap) bitmap.recycle()
+
+            // 在缩放前直接销毁原图像素，避免双线性缩放把敏感像素泄漏到边缘
+            val workingBitmap = if (plan.maskRects.isNotEmpty()) {
+                val mutable = if (captured.bitmap.isMutable) {
+                    captured.bitmap
+                } else {
+                    val copy = captured.bitmap.copy(Bitmap.Config.ARGB_8888, true)
+                    captured.bitmap.recycle()
+                    copy ?: error("Failed to allocate mutable bitmap for screenshot redaction.")
+                }
+                val canvas = Canvas(mutable)
+                val maskPaint = Paint().apply {
+                    color = Color.rgb(64, 64, 64)
+                    style = Paint.Style.FILL
+                }
+                for (rect in plan.maskRects) {
+                    canvas.drawRect(
+                        rect.left.toFloat(),
+                        rect.top.toFloat(),
+                        rect.right.toFloat(),
+                        rect.bottom.toFloat(),
+                        maskPaint,
+                    )
+                }
+                mutable
+            } else {
+                captured.bitmap
+            }
+
+            val ratio = maxSide.toFloat() / maxOf(workingBitmap.width, workingBitmap.height)
+            val scaled = if (ratio < 1f) {
+                workingBitmap.scale((workingBitmap.width * ratio).toInt(), (workingBitmap.height * ratio).toInt())
+            } else {
+                workingBitmap
+            }
+            if (scaled !== workingBitmap) workingBitmap.recycle()
             val bytes = ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
                 .toByteArray()
             scaled.recycle()
-            bytes
+            PhoneScreenshotResult(
+                bytes = bytes,
+                redactedRegions = plan.maskRects.size,
+                omittedReason = null,
+            )
         }
+    }
+
+    /**
+     * 遍历当前应用窗口的完整无障碍节点树（不受 MAX_ELEMENTS=150 截断限制），
+     * 用于在截图发送前定位所有密码框、验证码与已知密钥的屏幕坐标。
+     */
+    private fun collectSensitiveNodes(): List<SensitiveNodeSnapshot> {
+        val roots = targetRoots()
+        if (roots.isEmpty()) return emptyList()
+        val result = mutableListOf<SensitiveNodeSnapshot>()
+        val maxNodes = 2_000
+        fun visit(node: AccessibilityNodeInfo) {
+            if (result.size >= maxNodes) return
+            if (node.isVisibleToUser) {
+                val rect = Rect().also(node::getBoundsInScreen)
+                val pixelRect = PixelRect(rect.left, rect.top, rect.right, rect.bottom)
+                if (!pixelRect.isEmpty) {
+                    val hasInfo = node.isPassword ||
+                        node.isEditable ||
+                        !node.text.isNullOrBlank() ||
+                        !node.contentDescription.isNullOrBlank() ||
+                        !node.hintText.isNullOrBlank() ||
+                        !node.viewIdResourceName.isNullOrBlank()
+                    if (hasInfo) {
+                        result += SensitiveNodeSnapshot(
+                            bounds = pixelRect,
+                            text = node.text?.toString(),
+                            contentDescription = node.contentDescription?.toString(),
+                            hintText = node.hintText?.toString(),
+                            resourceId = node.viewIdResourceName,
+                            isPassword = node.isPassword,
+                            editable = node.isEditable,
+                            clickable = node.isClickable,
+                        )
+                    }
+                }
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let(::visit)
+            }
+        }
+        roots.forEach(::visit)
+        return result
     }
 
     private class ScreenshotIntervalException : IllegalStateException("Screenshot requested too frequently.")
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private suspend fun takeScreenshot(): Bitmap {
+    private suspend fun takeScreenshot(): CapturedBitmap {
+        val size = screenSize()
+        val fullOrigin = PixelRect(0, 0, size.x, size.y)
         // Android 14+ 只截最上层应用窗口：通知栏、系统弹窗不进图
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val window = applicationWindows().firstOrNull()
                 ?: error("No app window to capture.")
+            val windowBounds = Rect().also(window::getBoundsInScreen)
             val bitmap = awaitScreenshot { callback ->
                 service.takeScreenshotOfWindow(window.id, service.mainExecutor, callback)
             }
-            if (!isVirtual) return bitmap
+            if (!isVirtual) {
+                val origin = if (windowBounds.width() > 0 && windowBounds.height() > 0) {
+                    PixelRect(windowBounds.left, windowBounds.top, windowBounds.right, windowBounds.bottom)
+                } else {
+                    fullOrigin
+                }
+                return CapturedBitmap(bitmap, origin)
+            }
             return withContext(Dispatchers.Default) {
-                val size = screenSize()
-                if (bitmap.width == size.x && bitmap.height == size.y) return@withContext bitmap
+                if (bitmap.width == size.x && bitmap.height == size.y) {
+                    return@withContext CapturedBitmap(bitmap, fullOrigin)
+                }
                 // ColorOS can launch an activity in a floating window on the secondary display.
                 // Keep screenshot coordinates in the same space as accessibility bounds and taps.
-                val bounds = Rect().also(window::getBoundsInScreen)
                 val fullFrame = Bitmap.createBitmap(size.x, size.y, Bitmap.Config.ARGB_8888)
-                Canvas(fullFrame).drawBitmap(bitmap, null, bounds, null)
+                Canvas(fullFrame).drawBitmap(bitmap, null, windowBounds, null)
                 bitmap.recycle()
-                fullFrame
+                CapturedBitmap(fullFrame, fullOrigin)
             }
         }
         // Android 11–13 只能整屏；通知栏展开时系统窗口会一起进图，直接拒绝
         check(targetWindows().none { it.type == AccessibilityWindowInfo.TYPE_SYSTEM && it.isFocused }) {
             "A system window (such as the notification shade) is open. Close it before taking a screenshot."
         }
-        return awaitScreenshot { callback ->
+        val bitmap = awaitScreenshot { callback ->
             service.takeScreenshot(displayId, service.mainExecutor, callback)
         }
+        return CapturedBitmap(bitmap, fullOrigin)
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -465,4 +599,120 @@ private class DisplayController(
         service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return true
     }
+
+    override fun fireIntent(
+        request: PhoneIntentRequest,
+        ownPackageName: String,
+        blockedPackages: Set<String>,
+    ): PhoneIntentResult {
+        if (isVirtual) {
+            return PhoneIntentResult(
+                fired = false,
+                reason = "intent is only available on the physical device, not on the Phone Use virtual display.",
+            )
+        }
+        val intent = buildAndroidIntent(request)
+        val pm = service.packageManager
+        val defaultTarget = resolveActivityInfo(pm, intent)?.toResolvedTarget()
+        val candidates = queryActivityInfos(pm, intent).map { it.toResolvedTarget() }
+
+        when (
+            val verdict = PhoneUseIntentPolicy.validateResolvedTargets(
+                request = request,
+                defaultTarget = defaultTarget,
+                candidateTargets = candidates,
+                ownPackageName = ownPackageName,
+                blockedPackages = blockedPackages,
+            )
+        ) {
+            is IntentTargetVerdict.Blocked -> {
+                val reason = if (verdict.isSelf) {
+                    "This app itself cannot be targeted by intent."
+                } else {
+                    "${verdict.packageName} is blocked for safety. Tell the user to do this step themselves."
+                }
+                return PhoneIntentResult(
+                    fired = false,
+                    blockedPackage = verdict.packageName,
+                    reason = reason,
+                )
+            }
+            is IntentTargetVerdict.NotFound -> {
+                return PhoneIntentResult(
+                    fired = false,
+                    resolvedActivity = null,
+                    reason = verdict.reason,
+                )
+            }
+            is IntentTargetVerdict.Allowed -> {
+                return try {
+                    service.startActivity(intent)
+                    PhoneIntentResult(
+                        fired = true,
+                        resolvedActivity = verdict.resolvedActivity,
+                    )
+                } catch (e: ActivityNotFoundException) {
+                    PhoneIntentResult(
+                        fired = false,
+                        resolvedActivity = null,
+                        reason = "No activity found to handle ${request.action}.",
+                    )
+                } catch (e: SecurityException) {
+                    PhoneIntentResult(
+                        fired = false,
+                        resolvedActivity = null,
+                        reason = "System denied launching ${request.action} (missing permission or non-exported component).",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun buildAndroidIntent(request: PhoneIntentRequest): Intent = Intent(request.action).apply {
+        val uri = request.dataUri?.let(Uri::parse)
+        when {
+            uri != null && request.mimeType != null -> setDataAndType(uri, request.mimeType)
+            uri != null -> data = uri
+            request.mimeType != null -> type = request.mimeType
+        }
+        request.packageName?.let { setPackage(it) }
+        request.extras.forEach { (key, value) ->
+            when (value) {
+                is PhoneIntentExtraValue.BoolValue -> putExtra(key, value.value)
+                is PhoneIntentExtraValue.IntValue -> putExtra(key, value.value)
+                is PhoneIntentExtraValue.LongValue -> putExtra(key, value.value)
+                is PhoneIntentExtraValue.FloatValue -> putExtra(key, value.value)
+                is PhoneIntentExtraValue.DoubleValue -> putExtra(key, value.value)
+                is PhoneIntentExtraValue.StringValue -> putExtra(key, value.value)
+                is PhoneIntentExtraValue.IntListValue -> putIntegerArrayListExtra(key, ArrayList(value.values))
+                is PhoneIntentExtraValue.StringListValue -> putExtra(key, value.values.toTypedArray())
+            }
+        }
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolveActivityInfo(pm: PackageManager, intent: Intent): ResolveInfo? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+        } else {
+            pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+
+    @Suppress("DEPRECATION")
+    private fun queryActivityInfos(pm: PackageManager, intent: Intent): List<ResolveInfo> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(
+                intent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+            )
+        } else {
+            pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+
+    private fun ResolveInfo.toResolvedTarget(): ResolvedIntentTarget = ResolvedIntentTarget(
+        packageName = activityInfo.packageName,
+        className = activityInfo.name,
+        exported = activityInfo.exported,
+    )
 }

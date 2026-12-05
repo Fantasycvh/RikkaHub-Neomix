@@ -43,6 +43,8 @@
     tools:ignore="ProtectedPermissions" />
   <uses-permission android:name="android.permission.READ_CALENDAR" />
   <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+  <!-- Phone Use intent 动作（#2410）：调用系统时钟设定闹钟/计时器需要该普通权限 -->
+  <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
   <!--
     TTS 朗读浮窗（FloatingX）：系统级 overlay 需要「显示在其他应用上层」。
     此前一直漏声明 ⇒ Settings.canDrawOverlays 恒为 false，TTS 浮窗实际从未显示过。
@@ -69,6 +71,52 @@
     <intent>
       <action android:name="android.intent.action.MAIN" />
       <category android:name="android.intent.category.HOME" />
+    </intent>
+    <!-- Phone Use 公开 Intent 解析（#2410，Android 11+ 包可见性） -->
+    <intent>
+      <action android:name="android.intent.action.SET_ALARM" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SET_TIMER" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SHOW_ALARMS" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SHOW_TIMERS" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <data android:scheme="https" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <data android:scheme="http" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SEND" />
+      <data android:mimeType="*/*" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SENDTO" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.DIAL" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.INSERT" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.EDIT" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.WEB_SEARCH" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SEARCH" />
+    </intent>
+    <intent>
+      <action android:name="android.settings.SETTINGS" />
     </intent>
   </queries>
 

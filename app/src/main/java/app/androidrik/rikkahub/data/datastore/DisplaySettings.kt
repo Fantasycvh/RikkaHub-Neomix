@@ -285,6 +285,8 @@ data class DisplaySetting(
     val phoneUseBlockedPackages: Set<String> = emptySet(),
     /** Phone Use 操作目标；每轮生成开始时解析并冻结（见 [PhoneUseTargetMode]）。 */
     val phoneUseTargetMode: PhoneUseTargetMode = PhoneUseTargetMode.AUTO,
+    /** 允许 Phone Use 调用白名单内的公开 Intent（#2410，默认关闭）。 */
+    val phoneUseIntentEnabled: Boolean = false,
     val codeBlockAutoWrap: Boolean = false,
     val codeBlockAutoCollapse: Boolean = false,
     /** Default for closed HTML/SVG blocks; per-block choices and the automatic WebView cap still apply. */

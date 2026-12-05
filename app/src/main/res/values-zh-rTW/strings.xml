@@ -3367,6 +3367,8 @@
   <string name="assistant_page_local_tools_phone_use_target_device_display_running">虛擬螢幕正在執行，但目前目標為實體手機，不會被使用。</string>
   <string name="assistant_page_local_tools_phone_use_approval_title">每輪首次操作前確認</string>
   <string name="assistant_page_local_tools_phone_use_approval_desc">關閉後 AI 會直接操作手機；懸浮視窗仍會顯示目前動作。</string>
+  <string name="assistant_page_local_tools_phone_use_intent_title">允許呼叫公開 Intent</string>
+  <string name="assistant_page_local_tools_phone_use_intent_desc">允許在實體手機上呼叫白名單內的公開 Intent（如設鬧鐘、計時器、分享、連結與一般設定）；支付/銀行與被封鎖應用仍受保護。</string>
   <string name="assistant_page_local_tools_phone_use_blocked_apps_title">被封鎖的應用</string>
   <string name="assistant_page_local_tools_phone_use_blocked_apps_desc">支付/銀行類始終被封鎖；可在此追加套件名稱。</string>
   <string name="assistant_page_local_tools_phone_use_blocked_apps_count">已新增 %1$d 個</string>
@@ -3401,6 +3403,8 @@
   <string name="chat_message_tool_phone_use_press_enter">按 Enter 鍵</string>
   <string name="chat_message_tool_phone_use_open_app">開啟應用</string>
   <string name="chat_message_tool_phone_use_open_app_name">開啟應用：%1$s</string>
+  <string name="chat_message_tool_phone_use_intent">執行 Intent</string>
+  <string name="chat_message_tool_phone_use_intent_action">執行 Intent：%1$s</string>
   <string name="chat_message_tool_phone_use_list_apps">列出應用</string>
   <string name="chat_message_tool_phone_use_wait">等待 %1$s 秒</string>
   <string name="chat_message_tool_allow_turn">允許本輪</string>

@@ -3369,6 +3369,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="assistant_page_local_tools_phone_use_target_device_display_running">A virtual display is running but will not be used while the target is this device.</string>
   <string name="assistant_page_local_tools_phone_use_approval_title">Ask before the first action each turn</string>
   <string name="assistant_page_local_tools_phone_use_approval_desc">When off, the AI acts without confirmation. The floating window still shows what it is doing.</string>
+  <string name="assistant_page_local_tools_phone_use_intent_title">Allow public intents</string>
+  <string name="assistant_page_local_tools_phone_use_intent_desc">Allow calling allowlisted public Android Intents (alarms, timers, sharing, links, common settings) on this device. Blocked apps remain protected.</string>
   <string name="assistant_page_local_tools_phone_use_blocked_apps_title">Blocked apps</string>
   <string name="assistant_page_local_tools_phone_use_blocked_apps_desc">Payment and banking apps are always blocked. Add more package names here.</string>
   <string name="assistant_page_local_tools_phone_use_blocked_apps_count">%1$d added</string>
@@ -3403,6 +3405,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chat_message_tool_phone_use_press_enter">Press Enter</string>
   <string name="chat_message_tool_phone_use_open_app">Open app</string>
   <string name="chat_message_tool_phone_use_open_app_name">Open app: %1$s</string>
+  <string name="chat_message_tool_phone_use_intent">Run Intent</string>
+  <string name="chat_message_tool_phone_use_intent_action">Run Intent: %1$s</string>
   <string name="chat_message_tool_phone_use_list_apps">List apps</string>
   <string name="chat_message_tool_phone_use_wait">Wait %1$s seconds</string>
   <string name="chat_message_tool_allow_turn">Allow this turn</string>
