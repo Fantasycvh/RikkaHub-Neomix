@@ -76,10 +76,13 @@ class SkillManager(
      * 此时直接按旧列表删掉就会误删刚写好的内容。
      */
     suspend fun deleteInvalidSkillDir(dirName: String): Boolean = withContext(Dispatchers.IO) {
-        val dir = SkillPaths.resolveSkillDir(getSkillsDir(), dirName) ?: return@withContext false
-        if (!dir.isDirectory) return@withContext false
-        if (parseSkillDir(dir, builtin = false).isSuccess) return@withContext false
-        dir.deleteRecursively()
+        // 与安装/保存共用事务锁，避免校验后安装提交的新目录被旧清理操作删除。
+        synchronized(this@SkillManager) {
+            val dir = SkillPaths.resolveSkillDir(getSkillsDir(), dirName) ?: return@synchronized false
+            if (!dir.isDirectory) return@synchronized false
+            if (parseSkillDir(dir, builtin = false).isSuccess) return@synchronized false
+            dir.deleteRecursively()
+        }
     }
 
     private fun listBuiltinSkills(): List<SkillMetadata> {

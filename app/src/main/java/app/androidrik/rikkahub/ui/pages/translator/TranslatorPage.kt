@@ -176,7 +176,7 @@ fun TranslatorPage(vm: TranslatorVM = koinViewModel()) {
                                     context.getString(R.string.clipboard_read_unavailable),
                                     type = ToastType.Warning,
                                 )
-                            } else {
+                            } else if (text.isNotEmpty()) {
                                 vm.updateInputText(text)
                             }
                         }
