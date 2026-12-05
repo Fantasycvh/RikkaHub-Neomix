@@ -1,5 +1,6 @@
 [versions]
 agp = "9.4.0"
+asm = "9.9"
 dom4j = "2.2.0"
 bettertext = "v0.1.6"
 kotlin = "2.4.20"
@@ -75,6 +76,7 @@ ink = "1.1.0-alpha10"
 [libraries]
 salt-ui = { module = "io.github.moriafly:salt-ui", version.ref = "saltUi" }
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
+asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
 kotlin-compose-gradle-plugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

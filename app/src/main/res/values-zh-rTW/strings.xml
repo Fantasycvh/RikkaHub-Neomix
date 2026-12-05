@@ -484,6 +484,7 @@
   <string name="chat_message_tool_call_title">工具調用</string>
   <string name="chat_message_tool_clipboard_read">讀取剪貼簿</string>
   <string name="chat_message_tool_clipboard_write">寫入剪貼簿</string>
+  <string name="clipboard_read_unavailable">無法讀取剪貼簿（系統已拒絕存取）</string>
   <string name="chat_message_tool_create_memory">創建了記憶</string>
   <string name="chat_message_tool_delete_memory">刪除了記憶</string>
   <string name="chat_message_tool_file_memory">檔案記憶</string>

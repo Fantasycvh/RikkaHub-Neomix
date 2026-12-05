@@ -24,6 +24,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    // Compose 库内的剪贴板读取不兜底，被系统拒绝时会崩在输入框上，打包阶段织入降级处理。
+    id("rikkahub.clipboard.guard")
     alias(libs.plugins.baselineprofile)
 }
 

@@ -31,15 +31,25 @@ import java.io.OutputStream
 private const val TAG = "ContextUtil"
 
 /**
- * Read clipboard data as text
+ * Read clipboard data as text, or null when the platform refuses the read.
+ *
+ * Android can refuse a clipboard read (app op denied, background focus, work profile, some OEM
+ * builds) — a refusal must degrade to "no text" here instead of throwing into the caller.
  */
-fun Context.readClipboardText(): String {
+fun Context.readClipboardTextOrNull(): String? = runCatching {
     val clipboardManager =
         getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-    val clip = clipboardManager.primaryClip ?: return ""
-    val item = clip.getItemAt(0) ?: return ""
-    return item.text.toString()
-}
+    val clip = clipboardManager.primaryClip ?: return@runCatching ""
+    val item = clip.getItemAt(0) ?: return@runCatching ""
+    item.text?.toString() ?: ""
+}.onFailure {
+    Log.w(TAG, "readClipboardText: clipboard read refused by platform", it)
+}.getOrNull()
+
+/**
+ * Read clipboard data as text; a refused read is indistinguishable from an empty clipboard.
+ */
+fun Context.readClipboardText(): String = readClipboardTextOrNull() ?: ""
 
 /**
  * 发起添加群流程

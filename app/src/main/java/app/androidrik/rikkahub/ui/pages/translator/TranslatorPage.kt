@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +71,7 @@ import app.androidrik.rikkahub.ui.components.ai.ModelSelector
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.utils.getText
+import app.androidrik.rikkahub.utils.readClipboardTextOrNull
 import app.androidrik.rikkahub.utils.toLocalDateTime
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Clipboard
@@ -89,6 +91,7 @@ fun TranslatorPage(vm: TranslatorVM = koinViewModel()) {
     val history by vm.history.collectAsStateWithLifecycle()
     val clipboard = LocalClipboard.current
     val toaster = LocalToaster.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
@@ -166,8 +169,15 @@ fun TranslatorPage(vm: TranslatorVM = koinViewModel()) {
                 FilledTonalButton(
                     onClick = {
                         scope.launch {
-                            clipboard.getClipEntry()?.clipData?.getText()?.let {
-                                vm.updateInputText(it)
+                            val text = context.readClipboardTextOrNull()
+                            if (text == null) {
+                                // Platform refused the read: say so instead of doing nothing.
+                                toaster.show(
+                                    context.getString(R.string.clipboard_read_unavailable),
+                                    type = ToastType.Warning,
+                                )
+                            } else {
+                                vm.updateInputText(text)
                             }
                         }
                     }

@@ -188,13 +188,16 @@ internal class WorkspaceTerminalSessionClient(
     }
 
     override fun onPasteTextFromClipboard(session: TerminalSession) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val text = clipboard.primaryClip
-            ?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)
-            ?.coerceToText(context)
-            ?.toString()
-            ?: return
+        // A refused read (Android 13+ app op / background focus / OEM switch) must be a no-op,
+        // not a crash inside the terminal's paste action.
+        val text = runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.primaryClip
+                ?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)
+                ?.coerceToText(context)
+                ?.toString()
+        }.getOrNull() ?: return
         val bytes = text.toByteArray()
         session.write(bytes, 0, bytes.size)
     }

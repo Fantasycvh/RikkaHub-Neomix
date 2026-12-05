@@ -13,6 +13,12 @@
             android:name="app.androidrik.rikkahub.SketchTestHostActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <!-- debug 探针：在 READ_CLIPBOARD 被拒时长按输入框，验证选择菜单/粘贴项不崩（配合 build-logic 的剪贴板兜底插桩）。 -->
+        <activity
+            android:name="app.androidrik.rikkahub.probe.PasteMenuProbeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 
 </manifest>

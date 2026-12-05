@@ -11,7 +11,7 @@ import kotlinx.serialization.json.put
 import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.ui.UIMessagePart
-import app.androidrik.rikkahub.utils.readClipboardText
+import app.androidrik.rikkahub.utils.readClipboardTextOrNull
 import app.androidrik.rikkahub.utils.writeClipboardText
 
 internal fun buildClipboardTool(context: Context): Tool = Tool(
@@ -48,8 +48,16 @@ internal fun buildClipboardTool(context: Context): Tool = Tool(
         val action = params["action"]?.jsonPrimitive?.contentOrNull ?: error("action is required")
         when (action) {
             "read" -> {
+                val text = context.readClipboardTextOrNull()
                 val payload = buildJsonObject {
-                    put("text", context.readClipboardText())
+                    if (text == null) {
+                        // Platform refused the read (Android 13+ app op / background focus / OEM
+                        // privacy switch). Report it instead of pretending the clipboard is empty.
+                        put("text", "")
+                        put("error", "clipboard_unavailable")
+                    } else {
+                        put("text", text)
+                    }
                 }
                 listOf(UIMessagePart.Text(payload.toString()))
             }
