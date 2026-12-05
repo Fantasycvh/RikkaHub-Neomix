@@ -63,6 +63,7 @@ import app.androidrik.rikkahub.data.datastore.LiquidGlassReadabilityMode
 import app.androidrik.rikkahub.data.datastore.TopBarChromeStyle
 import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
 import androidx.compose.foundation.layout.FlowRow
+import app.androidrik.rikkahub.ui.pages.setting.components.AppLockSettingGroup
 import app.androidrik.rikkahub.ui.pages.setting.components.GenerationBehaviorSettings
 import app.androidrik.rikkahub.ui.pages.setting.components.ToolContextBudgetSettingsCard
 import app.androidrik.rikkahub.service.KeepAliveService
@@ -701,6 +702,10 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
             }
 
             ToolContextBudgetSettingsCard(settings, vm)
+            AppLockSettingGroup(
+                appLock = settings.appLock,
+                onUpdate = { transform -> vm.updateSettings { it.copy(appLock = transform(it.appLock)) } },
+            )
             KeepAliveSettingGroup()
 
             CardGroup(

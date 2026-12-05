@@ -209,6 +209,12 @@ fun DisplaySetting.migrateScrollMode(): DisplaySetting = if (
     chatListScrollMode == ChatListScrollMode.BOTTOM && !enableAutoScroll
 ) copy(chatListScrollMode = ChatListScrollMode.NONE) else this
 
+const val MIN_UI_SCALE = 0.85f
+const val MAX_UI_SCALE = 1.25f
+
+fun coerceUiScale(scale: Float): Float =
+    if (scale.isFinite()) scale.coerceIn(MIN_UI_SCALE, MAX_UI_SCALE) else 1.0f
+
 @Serializable
 data class DisplaySetting(
     val chatAppearanceDetails: ChatAppearanceDetails = ChatAppearanceDetails(),
@@ -259,6 +265,8 @@ data class DisplaySetting(
     val modelAddCardScale: Float = 1.0f,
     /** 提供商列表卡片缩放（0.75–1.5），作用于 ProviderItem 整卡。 */
     val providerCardScale: Float = 1.0f,
+    /** 全局界面缩放（0.85–1.25），在根部覆写 LocalDensity 实现整应用 dp 密度等比缩放。 */
+    val uiScale: Float = 1.0f,
     val fontSizeRatio: Float = 1.0f,
     val enableMessageGenerationHapticEffect: Boolean = false,
     /**

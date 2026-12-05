@@ -62,7 +62,11 @@ import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
 import app.androidrik.rikkahub.ui.pages.setting.search.rememberAdvancedRevealHighlight
 import app.androidrik.rikkahub.data.datastore.ChatFontFamily
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
+import app.androidrik.rikkahub.data.datastore.MAX_UI_SCALE
+import app.androidrik.rikkahub.data.datastore.MIN_UI_SCALE
 import app.androidrik.rikkahub.data.datastore.UsageDisplayMode
+import app.androidrik.rikkahub.data.datastore.coerceUiScale
+import kotlin.math.roundToInt
 import app.androidrik.rikkahub.data.files.FileFolders
 import app.androidrik.rikkahub.data.files.FileUtils
 import app.androidrik.rikkahub.ui.components.nav.BackButton
@@ -841,6 +845,69 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                                                     }
                                                 )
                                             },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+
+            item(key = "global_ui_scale") {
+                val persistedScale = coerceUiScale(displaySetting.uiScale)
+                var draftScale by remember(persistedScale) { mutableStateOf(persistedScale) }
+                val uiScalePresets = listOf(0.85f, 1.0f, 1.15f, 1.25f)
+                CardGroup(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    title = { Text("界面缩放") },
+                ) {
+                    item(
+                        headlineContent = { Text("全局界面缩放") },
+                        trailingValue = { CardGroupValueChip("${(draftScale * 100f).roundToInt()}%") },
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("调整全局界面密度比例（85%–125%），松手后即时生效")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Slider(
+                                        value = draftScale,
+                                        onValueChange = { raw ->
+                                            draftScale = ((raw * 20f).roundToInt() / 20f)
+                                                .let(::coerceUiScale)
+                                        },
+                                        onValueChangeFinished = {
+                                            val committed = coerceUiScale(draftScale)
+                                            updateDisplaySetting { current -> current.copy(uiScale = committed) }
+                                        },
+                                        valueRange = MIN_UI_SCALE..MAX_UI_SCALE,
+                                        steps = 7,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (persistedScale != 1.0f) {
+                                        TextButton(
+                                            onClick = {
+                                                draftScale = 1.0f
+                                                updateDisplaySetting { current -> current.copy(uiScale = 1.0f) }
+                                            },
+                                        ) {
+                                            Text("重置")
+                                        }
+                                    }
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    uiScalePresets.forEach { preset ->
+                                        val selected = (draftScale * 100f).roundToInt() == (preset * 100f).roundToInt()
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                draftScale = preset
+                                                updateDisplaySetting { current -> current.copy(uiScale = preset) }
+                                            },
+                                            label = { Text("${(preset * 100f).roundToInt()}%") },
                                         )
                                     }
                                 }

@@ -410,6 +410,8 @@ data class Settings(
     val activeLanguagePackId: String? = null,
     /** Built-in fallback locale code ("en", "zh", "zh-rTW") for missing keys in external packs. */
     val languagePackFallbackBuiltin: String = "en",
+    /** 本地应用锁设置（PIN 哈希 + 退后台超时 + 系统锁屏验证开关；属设备态，不随跨设备备份迁移）。 */
+    val appLock: app.androidrik.rikkahub.security.AppLockSetting = app.androidrik.rikkahub.security.AppLockSetting(),
 ) {
     /**
      * 全部注入条目的**扁平视图**（预设计算得出，不单独持久化）。

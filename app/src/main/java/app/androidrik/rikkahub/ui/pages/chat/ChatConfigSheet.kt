@@ -8,7 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +18,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.ui.components.ai.ReasoningScale
+import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowRight01
@@ -45,7 +45,7 @@ fun ChatConfigSheet(
     onCompress: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    AppModalBottomSheet(onDismissRequest = onDismiss) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()

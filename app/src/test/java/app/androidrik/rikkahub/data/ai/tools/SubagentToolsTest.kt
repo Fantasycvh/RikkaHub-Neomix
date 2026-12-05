@@ -41,7 +41,8 @@ class SubagentToolsTest {
             }
         }
         val tool = createSubagentTools(listOf(SubagentPreset(name = "worker")), dispatcher,
-            "parent", enableBackgroundSubagent = false, autoResume = true).single()
+            "parent", enableBackgroundSubagent = false, autoResume = true)
+            .first { it.name == SUBAGENT_DISPATCH_TOOL_NAME }
         val result = tool.execute(buildJsonObject { put("name", "worker"); put("goal", "work") })
         assertTrue(dispatched)
         assertTrue((result.single() as UIMessagePart.Text).text.contains("await_background_tasks"))
@@ -58,7 +59,7 @@ class SubagentToolsTest {
         segment(ToolSource.Workspace, "workspace_read_file"),
         segment(ToolSource.SkillInstall, "install_skill"),
         segment(ToolSource.McpServer("calendar"), "mcp_calendar_create_event"),
-        segment(ToolSource.Subagent, SUBAGENT_DISPATCH_TOOL_NAME),
+        segment(ToolSource.Subagent, SUBAGENT_DISPATCH_TOOL_NAME, SUBAGENT_LIST_TOOL_NAME),
     )
 
     private fun preset(
@@ -157,9 +158,12 @@ class SubagentToolsTest {
         val presets = listOf(preset("research").copy(executionMode =
             app.androidrik.rikkahub.data.model.SubagentExecutionMode.BACKGROUND))
         val args = buildJsonObject { put("name", "research"); put("goal", "find evidence") }
-        createSubagentTools(presets, dispatcher, "parent", false).single().execute(args)
-        createSubagentTools(presets, dispatcher, null, true).single().execute(args)
-        val accepted = createSubagentTools(presets, dispatcher, "parent", true).single().execute(args)
+        createSubagentTools(presets, dispatcher, "parent", false)
+            .first { it.name == SUBAGENT_DISPATCH_TOOL_NAME }.execute(args)
+        createSubagentTools(presets, dispatcher, null, true)
+            .first { it.name == SUBAGENT_DISPATCH_TOOL_NAME }.execute(args)
+        val accepted = createSubagentTools(presets, dispatcher, "parent", true)
+            .first { it.name == SUBAGENT_DISPATCH_TOOL_NAME }.execute(args)
         assertEquals(2, awaited)
         assertEquals(1, background)
         val text = (accepted.single() as UIMessagePart.Text).text
@@ -208,7 +212,8 @@ class SubagentToolsTest {
             }
         }
         val tool = createSubagentTools(listOf(preset("research")), dispatcher, "parent",
-            dispatchContext = { SubagentDispatchContext(parentTools.toSet(), "turn:parent", workspace) }).single()
+            dispatchContext = { SubagentDispatchContext(parentTools.toSet(), "turn:parent", workspace) })
+            .first { it.name == SUBAGENT_DISPATCH_TOOL_NAME }
         parentTools += "plugin_last_assembled"
         tool.execute(buildJsonObject {
             args("research").jsonObject.forEach { (key, value) -> put(key, value) }
@@ -229,10 +234,12 @@ class SubagentToolsTest {
 
     @Test
     fun `schema requires name and goal and lists the dispatch names`() {
-        val tool = createSubagentTools(
+        val tools = createSubagentTools(
             presets = listOf(preset("research"), preset("digest")),
             dispatcher = dispatcher { _, _, _, _ -> null },
-        ).single()
+        )
+        assertEquals(setOf(SUBAGENT_DISPATCH_TOOL_NAME, SUBAGENT_LIST_TOOL_NAME), tools.map { it.name }.toSet())
+        val tool = tools.first { it.name == SUBAGENT_DISPATCH_TOOL_NAME }
 
         assertEquals(SUBAGENT_DISPATCH_TOOL_NAME, tool.name)
         val schema = tool.parameters() as InputSchema.Obj
@@ -269,7 +276,7 @@ class SubagentToolsTest {
                 preset("review").copy(requireApproval = true),
             ),
             dispatcher = dispatcher { _, _, _, _ -> null },
-        ).single()
+        ).first { it.name == SUBAGENT_DISPATCH_TOOL_NAME }
 
         assertFalse(tool.needsApproval(args("research")))
         assertFalse(tool.needsApproval(args("RESEARCH")))
@@ -290,7 +297,7 @@ class SubagentToolsTest {
             presets = presets,
             dispatcher = dispatcher,
             parentConversationId = parentConversationId,
-        ).single()
+        ).first { it.name == SUBAGENT_DISPATCH_TOOL_NAME }
         tool.execute(args).filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
     }
 
@@ -431,5 +438,36 @@ class SubagentToolsTest {
 
         assertNotNull(thrown)
         assertFalse("must not reach the runner with a blank goal", dispatched)
+    }
+
+    @Test
+    fun `list_agents returns preset metadata, supports query filtering, and never requires approval`() = runBlocking {
+        val tools = createSubagentTools(
+            presets = listOf(
+                preset("research").copy(description = "Deep web investigation", enableWebSearch = true),
+                preset("review").copy(description = "Code reviewer", requireApproval = true, allowedTools = emptySet()),
+            ),
+            dispatcher = dispatcher { _, _, _, _ -> null },
+        )
+        val listTool = tools.first { it.name == SUBAGENT_LIST_TOOL_NAME }
+        assertFalse(listTool.needsApproval(buildJsonObject {}))
+
+        val allOutput = (listTool.execute(buildJsonObject {}).single() as UIMessagePart.Text).text
+        assertTrue(allOutput.contains("\"count\":2"))
+        assertTrue(allOutput.contains("\"name\":\"research\""))
+        assertTrue(allOutput.contains("\"name\":\"review\""))
+        assertTrue(allOutput.contains("\"allowed_tools_mode\":\"none\""))
+
+        val filtered = (listTool.execute(buildJsonObject { put("query", "reviewer") }).single() as UIMessagePart.Text).text
+        assertTrue(filtered.contains("\"count\":1"))
+        assertTrue(filtered.contains("\"name\":\"review\""))
+        assertFalse(filtered.contains("\"name\":\"research\""))
+    }
+
+    @Test
+    fun `list_agents is excluded from nested subagent envelope and run tool catalog`() {
+        assertFalse(SUBAGENT_LIST_TOOL_NAME in resolveSubagentEnvelope(segments, setOf(SUBAGENT_LIST_TOOL_NAME)))
+        assertFalse(SUBAGENT_LIST_TOOL_NAME in resolveSubagentEnvelope(segments, null))
+        assertFalse(SUBAGENT_LIST_TOOL_NAME in runToolCatalog(segments))
     }
 }

@@ -57,6 +57,7 @@ import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.ai.DEFAULT_LOREBOOK_BUDGET_TOKENS
 import app.androidrik.rikkahub.data.ai.DEFAULT_MEMORY_BUDGET_TOKENS
 import app.androidrik.rikkahub.data.ai.MEMORY_CONSOLIDATION_SYSTEM_PROMPT
+import app.androidrik.rikkahub.data.ai.MemoryTriggerConfig
 import app.androidrik.rikkahub.data.ai.compression.DEFAULT_AUTO_COMPRESS_RETAIN_PERCENT
 import app.androidrik.rikkahub.data.files.DEFAULT_EXPORT_RETENTION_DAYS
 import app.androidrik.rikkahub.data.export.ExportDisplayConfig
@@ -67,6 +68,7 @@ import app.androidrik.rikkahub.data.model.ImportSourceRecord
 import app.androidrik.rikkahub.data.ai.compression.DEFAULT_AUTO_COMPRESS_THRESHOLD_PERCENT
 import app.androidrik.rikkahub.data.ai.mcp.McpServerConfig
 import app.androidrik.rikkahub.data.sync.BackupItem
+import app.androidrik.rikkahub.data.sync.BackupScope
 import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_COMPRESS_PROMPT
 import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_OCR_PROMPT
 import app.androidrik.mediagen.provider.MediaGenerationProviderSetting
@@ -299,6 +301,7 @@ class SettingsStore(
                 preferences[MEMORY_CONSOLIDATION_REASONING] = JsonInstant.encodeToString(it)
             } ?: preferences.remove(MEMORY_CONSOLIDATION_REASONING)
             preferences[MEMORY_CONSOLIDATION_PROMPT] = settings.memoryConsolidationPrompt
+            preferences[MEMORY_TRIGGER_CONFIG] = JsonInstant.encodeToString(settings.memoryTriggerConfig)
             settings.titleModelId?.let {
                 preferences[TITLE_MODEL] = it.toString()
             } ?: preferences.remove(TITLE_MODEL)
@@ -325,6 +328,7 @@ class SettingsStore(
             preferences[OCR_DEEPSEEK_MAX_PAGES] = settings.ocrDeepSeekMaxPages
             preferences[COMPRESS_MODEL] = settings.compressModelId?.toString() ?: ""
             preferences[COMPRESS_PROMPT] = settings.compressPrompt
+            preferences[TOOL_SCHEMA_COMPACT_LEVEL] = settings.toolSchemaCompactLevel
 
             preferences[PROVIDERS] = JsonInstant.encodeToString(corrected.providers)
             preferences.writeRemovedIds(REMOVED_BUILTIN_PROVIDERS, settings.removedBuiltInProviderIds)
@@ -350,6 +354,7 @@ class SettingsStore(
             preferences[S3_CONFIG] = JsonInstant.encodeToString(settings.s3Config)
             preferences[UPLOAD_S3_CONFIG] = JsonInstant.encodeToString(settings.uploadS3Config)
             preferences[BACKUP_ITEMS] = JsonInstant.encodeToString(settings.backupItems)
+            preferences[BACKUP_SCOPE] = JsonInstant.encodeToString(settings.backupScope)
             preferences[MEDIA_GENERATION_PROVIDERS] =
                 JsonInstant.encodeToString(settings.mediaGenerationProviders)
             preferences[TTS_PROVIDERS] = JsonInstant.encodeToString(settings.ttsProviders)
@@ -429,6 +434,7 @@ class SettingsStore(
             preferences[KILL_SHELL_TASKS_ON_RUN_CANCEL] = settings.killShellTasksOnRunCancel
             preferences[SCHEDULED_HEADLESS_ENABLED] = settings.scheduledHeadlessEnabled
             preferences[SUBAGENT_PRESETS] = JsonInstant.encodeToString(settings.subagentPresets)
+            preferences[APP_LOCK] = JsonInstant.encodeToString(settings.appLock)
         }
         // 版本号
         val VERSION = intPreferencesKey("data_version")
@@ -643,6 +649,12 @@ class SettingsStore(
         val GLOBAL_USER_AGENT = stringPreferencesKey("global_user_agent")
         val ACTIVE_LANGUAGE_PACK_ID = stringPreferencesKey("active_language_pack_id")
         val LANGUAGE_PACK_FALLBACK_BUILTIN = stringPreferencesKey("language_pack_fallback_builtin")
+        // 记忆整理触发配置 / 工具 schema 压缩档位 / 备份范围（由 SettingsFieldGuardTest 守卫持久化接线）
+        val MEMORY_TRIGGER_CONFIG = stringPreferencesKey("memory_trigger_config")
+        val TOOL_SCHEMA_COMPACT_LEVEL = intPreferencesKey("tool_schema_compact_level")
+        val BACKUP_SCOPE = stringPreferencesKey("backup_scope")
+        // 本地应用锁设置（设备态，见 BackupPortability）
+        val APP_LOCK = stringPreferencesKey("app_lock")
         // 订阅用量展示口径（已用 / 剩余）；只是展示层偏好，不改 ai 层语义
         val USAGE_DISPLAY_MODE = stringPreferencesKey("usage_display_mode")
         // 日志落盘（Log 页「导出到文件」开关；默认关，避免无谓写盘）
@@ -723,6 +735,9 @@ class SettingsStore(
                         ?.let { runCatching { JsonInstant.decodeFromString<ReasoningLevel>(it) }.getOrNull() },
                     memoryConsolidationPrompt = preferences[MEMORY_CONSOLIDATION_PROMPT]
                         ?: MEMORY_CONSOLIDATION_SYSTEM_PROMPT,
+                    memoryTriggerConfig = preferences[MEMORY_TRIGGER_CONFIG]?.let { raw ->
+                        runCatching { JsonInstant.decodeFromString<MemoryTriggerConfig>(raw) }.getOrNull()
+                    } ?: MemoryTriggerConfig(),
                     titleModelId = preferences[TITLE_MODEL]?.let { Uuid.parse(it) },
                     translateModeId = preferences[TRANSLATE_MODEL]?.let { Uuid.parse(it) }
                         ?: DEFAULT_AUTO_MODEL_ID,
@@ -823,6 +838,10 @@ class SettingsStore(
                     backupItems = preferences[BACKUP_ITEMS]?.let {
                         JsonInstant.decodeFromString<List<BackupItem>>(it)
                     } ?: DEFAULT_BACKUP_ITEMS,
+                    backupScope = preferences[BACKUP_SCOPE]?.let { raw ->
+                        runCatching { JsonInstant.decodeFromString<BackupScope>(raw) }.getOrNull()
+                    } ?: BackupScope(),
+                    toolSchemaCompactLevel = (preferences[TOOL_SCHEMA_COMPACT_LEVEL] ?: 0).coerceIn(0, 2),
                     ttsProviders = ttsProvidersLoad.items,
                     mediaGenerationProviders = decodePolymorphicListLeniently(
                         raw = preferences[MEDIA_GENERATION_PROVIDERS],
@@ -964,6 +983,11 @@ class SettingsStore(
                     subagentPresets = preferences[SUBAGENT_PRESETS]?.let {
                         JsonInstant.decodeFromString<List<SubagentPreset>>(it)
                     } ?: DEFAULT_SUBAGENT_PRESETS,
+                    appLock = preferences[APP_LOCK]?.let { raw ->
+                        runCatching {
+                            JsonInstant.decodeFromString<app.androidrik.rikkahub.security.AppLockSetting>(raw)
+                        }.getOrNull()
+                    } ?: app.androidrik.rikkahub.security.AppLockSetting(),
                 )
             }
             .map {

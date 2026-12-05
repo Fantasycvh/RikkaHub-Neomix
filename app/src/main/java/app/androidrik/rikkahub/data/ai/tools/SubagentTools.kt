@@ -1,7 +1,9 @@
 package app.androidrik.rikkahub.data.ai.tools
 
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -20,6 +22,13 @@ import app.androidrik.rikkahub.data.model.capabilityLabels
  * 命名与 `use_skill` / `workspace_shell` 同款：动词 + 宾语，让模型一眼看出是"把活派出去"。
  */
 const val SUBAGENT_DISPATCH_TOOL_NAME = "dispatch_subagent"
+
+/**
+ * 按需列举可用子代理预设的只读工具名。
+ *
+ * 与 [SUBAGENT_DISPATCH_TOOL_NAME] 一起归属 [ToolSource.Subagent]，并在子代理嵌套信封中同步剔除。
+ */
+const val SUBAGENT_LIST_TOOL_NAME = "list_agents"
 
 /**
  * 预设的**能力开关覆盖的工具来源**（[ChatToolFactory] 的段名）。
@@ -128,7 +137,12 @@ internal fun resolveSubagentEnvelope(
         assembled.intersect(allowedTools)
     }
     return (parentToolEnvelope?.let { allowed.intersect(it) } ?: allowed) -
-        setOf(SUBAGENT_DISPATCH_TOOL_NAME, "ask_user", app.androidrik.ai.core.DEFERRED_TOOL_SEARCH_TOOL_NAME)
+        setOf(
+            SUBAGENT_DISPATCH_TOOL_NAME,
+            SUBAGENT_LIST_TOOL_NAME,
+            "ask_user",
+            app.androidrik.ai.core.DEFERRED_TOOL_SEARCH_TOOL_NAME,
+        )
 }
 
 /**
@@ -142,6 +156,7 @@ internal fun runToolCatalog(segments: List<ToolSegment>): List<String> =
         .map { it.name }
         .filter {
             it != SUBAGENT_DISPATCH_TOOL_NAME &&
+                it != SUBAGENT_LIST_TOOL_NAME &&
                 it != "ask_user" &&
                 it != app.androidrik.ai.core.DEFERRED_TOOL_SEARCH_TOOL_NAME
         }
@@ -246,8 +261,98 @@ fun createSubagentTools(
                 }
                 listOf(UIMessagePart.Text(formatSubagentResult(result, autoResume)))
             },
-        )
+        ),
+        Tool(
+            name = SUBAGENT_LIST_TOOL_NAME,
+            description = "List available subagent presets with their descriptions, execution modes, timeout limits, approval requirements, and capabilities.",
+            parameters = {
+                InputSchema.Obj(
+                    properties = buildJsonObject {
+                        put(
+                            "query",
+                            buildJsonObject {
+                                put("type", "string")
+                                put(
+                                    "description",
+                                    "Optional case-insensitive filter matched against subagent name, description, or capabilities.",
+                                )
+                            },
+                        )
+                    },
+                    required = emptyList(),
+                )
+            },
+            needsApproval = { false },
+            execute = { args ->
+                val query = args.jsonObject["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                listOf(
+                    UIMessagePart.Text(
+                        formatSubagentList(
+                            presets = presets,
+                            query = query,
+                            enableBackgroundSubagent = enableBackgroundSubagent,
+                            autoResume = autoResume,
+                        )
+                    )
+                )
+            },
+        ),
     )
+}
+
+/**
+ * `list_agents` 工具的结构化 JSON 输出（纯函数）。
+ */
+internal fun formatSubagentList(
+    presets: List<SubagentPreset>,
+    query: String = "",
+    enableBackgroundSubagent: Boolean = false,
+    autoResume: Boolean = false,
+): String {
+    val needle = query.trim().lowercase()
+    val filtered = if (needle.isEmpty()) {
+        presets
+    } else {
+        presets.filter { preset ->
+            preset.name.lowercase().contains(needle) ||
+                preset.description.lowercase().contains(needle) ||
+                preset.capabilityLabels().any { it.lowercase().contains(needle) }
+        }
+    }
+    return buildJsonObject {
+        put("count", JsonPrimitive(filtered.size))
+        put(
+            "agents",
+            buildJsonArray {
+                filtered.forEach { preset ->
+                    val mode = if (autoResume || (enableBackgroundSubagent &&
+                            preset.executionMode == app.androidrik.rikkahub.data.model.SubagentExecutionMode.BACKGROUND)
+                    ) "background" else "blocking"
+                    val allowedToolsMode = when {
+                        preset.allowedTools == null -> "capability_switches"
+                        preset.allowedTools.isEmpty() -> "none"
+                        else -> "explicit"
+                    }
+                    add(
+                        buildJsonObject {
+                            put("name", JsonPrimitive(preset.name))
+                            put("description", JsonPrimitive(preset.description))
+                            put("execution_mode", JsonPrimitive(mode))
+                            put("require_approval", JsonPrimitive(preset.requireApproval))
+                            put("timeout_seconds", JsonPrimitive(preset.timeoutSeconds))
+                            put("allowed_tools_mode", JsonPrimitive(allowedToolsMode))
+                            put(
+                                "capabilities",
+                                buildJsonArray {
+                                    preset.capabilityLabels().forEach { add(JsonPrimitive(it)) }
+                                },
+                            )
+                        }
+                    )
+                }
+            },
+        )
+    }.toString()
 }
 
 /**

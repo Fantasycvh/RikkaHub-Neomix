@@ -44,12 +44,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
@@ -65,9 +66,11 @@ import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
 import kotlinx.coroutines.launch
 import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.datastore.coerceUiScale
 import app.androidrik.rikkahub.data.db.DatabaseMigrationTracker
 import app.androidrik.rikkahub.data.db.MigrationState
 import app.androidrik.rikkahub.data.event.AppEvent
+import app.androidrik.rikkahub.ui.components.security.AppLockGate
 import app.androidrik.rikkahub.data.event.AppEventBus
 import app.androidrik.rikkahub.data.repository.MediaCreationRepository
 import app.androidrik.rikkahub.service.MediaCreationForegroundService
@@ -455,8 +458,18 @@ open class RouteActivity : ComponentActivity() {
         }
         val pageActiveDecorator = rememberPageVisualWorkNavEntryDecorator<NavKey>(topContentKeyState)
 
+        val baseDensity = LocalDensity.current
+        val effectiveUiScale = coerceUiScale(settings.displaySetting.uiScale)
+        val scaledDensity = remember(baseDensity, effectiveUiScale) {
+            Density(
+                density = baseDensity.density * effectiveUiScale,
+                fontScale = baseDensity.fontScale,
+            )
+        }
+
         SharedTransitionLayout {
             CompositionLocalProvider(
+                LocalDensity provides scaledDensity,
                 LocalNavController provides Navigator(backStack),
                 LocalSharedTransitionScope provides this,
                 LocalSettings provides settings,
@@ -473,6 +486,7 @@ open class RouteActivity : ComponentActivity() {
                     showCloseButton = true,
                 )
                 TTSController()
+                AppLockGate(setting = settings.appLock) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -561,6 +575,7 @@ open class RouteActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
                 }
             }
         }
