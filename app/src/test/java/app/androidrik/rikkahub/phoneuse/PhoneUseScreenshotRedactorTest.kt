@@ -377,4 +377,90 @@ class PhoneUseScreenshotRedactorTest {
         // Wrapper TextInputLayout (60,400,1020,560) subsumes child EditText, and root (0,0,1080,2400) is NOT masked
         assertEquals(listOf(PixelRect(60, 400, 1020, 560)), plan.maskRects)
     }
+
+    @Test
+    fun `harmless password actions do not mask ordinary adjacent inputs`() {
+        val plan = PhoneUseScreenshotRedactor.planRedactions(
+            nodes = listOf(
+                SensitiveNodeSnapshot(
+                    bounds = PixelRect(60, 300, 360, 380),
+                    text = "密码登录",
+                    clickable = true,
+                ),
+                SensitiveNodeSnapshot(
+                    bounds = PixelRect(60, 440, 1000, 580),
+                    text = "13800138000",
+                    hintText = "手机号",
+                    resourceId = "com.demo:id/phone_input",
+                    editable = true,
+                ),
+            ),
+            windowOrigin = fullOrigin,
+            bitmapWidth = 1080,
+            bitmapHeight = 2400,
+            paddingPx = 0,
+        )
+        assertFalse(plan.omitImage)
+        assertTrue(plan.maskRects.isEmpty())
+    }
+
+    @Test
+    fun `explicit password prompts mask adjacent inputs without sensitive metadata`() {
+        for (prompt in listOf("请输入密码", "Enter password", "Enter PIN")) {
+            val inputBounds = PixelRect(60, 440, 1000, 580)
+            val plan = PhoneUseScreenshotRedactor.planRedactions(
+                nodes = listOf(
+                    SensitiveNodeSnapshot(
+                        bounds = PixelRect(60, 300, 360, 380),
+                        text = prompt,
+                    ),
+                    SensitiveNodeSnapshot(
+                        bounds = inputBounds,
+                        text = "plain-text-password",
+                        isPassword = false,
+                        editable = true,
+                    ),
+                ),
+                windowOrigin = fullOrigin,
+                bitmapWidth = 1080,
+                bitmapHeight = 2400,
+                paddingPx = 0,
+            )
+            assertFalse("Expected image for $prompt", plan.omitImage)
+            assertEquals("Expected adjacent password input for $prompt", listOf(inputBounds), plan.maskRects)
+        }
+    }
+
+    @Test
+    fun `sanitizeElementLabel removes inline static verification and password values`() {
+        val inlineSecrets = listOf(
+            "您的验证码为 482910，5分钟内有效",
+            "482910 is your GitHub authentication code",
+            "重置密码成功，临时密码：Abcd1234",
+        )
+        for (rawLabel in inlineSecrets) {
+            assertEquals(
+                "",
+                PhoneUseScreenshotRedactor.sanitizeElementLabel(
+                    rawLabel = rawLabel,
+                    isPassword = false,
+                    editable = false,
+                    hintText = null,
+                    contentDescription = null,
+                    resourceId = null,
+                ),
+            )
+        }
+        assertEquals(
+            "获取验证码",
+            PhoneUseScreenshotRedactor.sanitizeElementLabel(
+                rawLabel = "获取验证码",
+                isPassword = false,
+                editable = false,
+                hintText = null,
+                contentDescription = null,
+                resourceId = null,
+            ),
+        )
+    }
 }

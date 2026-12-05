@@ -357,8 +357,9 @@ internal object PhoneUseIntentPolicy {
 
         fun isForbidden(pkg: String): Boolean = pkg == ownPackageName || pkg in blockedPackages
 
-        // 1. Direct default target check (skip Android / mainline / OEM ResolverActivity & ChooserActivity)
-        if (effectiveDefault != null && !isSystemResolver(effectiveDefault) && isForbidden(effectiveDefault.packageName)) {
+        // 1. Direct default target check. A forbidden package stays forbidden even if its
+        // activity is named like an Android/OEM ResolverActivity or ChooserActivity.
+        if (effectiveDefault != null && isForbidden(effectiveDefault.packageName)) {
             return IntentTargetVerdict.Blocked(
                 packageName = effectiveDefault.packageName,
                 isSelf = effectiveDefault.packageName == ownPackageName,

@@ -272,6 +272,30 @@ class PhoneUseIntentPolicyTest {
     }
 
     @Test
+    fun `post-resolution rejects forbidden defaults with resolver-like class names`() {
+        val req = PhoneIntentRequest(action = "android.intent.action.SEND", mimeType = "text/plain")
+        for (forbiddenPkg in listOf(ownPkg, "com.tencent.mm")) {
+            val forbiddenDefault = ResolvedIntentTarget(
+                packageName = forbiddenPkg,
+                className = ".ShareResolverActivity",
+                exported = true,
+            )
+            val verdict = PhoneUseIntentPolicy.validateResolvedTargets(
+                request = req,
+                defaultTarget = forbiddenDefault,
+                candidateTargets = listOf(
+                    forbiddenDefault,
+                    ResolvedIntentTarget("com.coloros.note", ".ShareNote", exported = true),
+                ),
+                ownPackageName = ownPkg,
+                blockedPackages = blocked,
+            )
+            assertTrue("Expected $forbiddenPkg default to be rejected", verdict is IntentTargetVerdict.Blocked)
+            assertEquals(forbiddenPkg, (verdict as IntentTargetVerdict.Blocked).packageName)
+        }
+    }
+
+    @Test
     fun `handles Android 13-15 com_android_intentresolver properly`() {
         val req = PhoneIntentRequest(action = "android.intent.action.SHOW_TIMERS")
         // Bare mainline resolver with 0 exported candidates -> NotFound (never false-positive Allowed)

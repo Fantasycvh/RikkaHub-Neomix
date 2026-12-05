@@ -164,6 +164,13 @@ internal object PhoneUseScreenshotRedactor {
         "enter pin", "enter code",
     )
 
+    // Unlike navigation/actions, these labels explicitly describe the field below/next to them.
+    // Keep generic adjacent editable fields masked even without password flags or sensitive metadata.
+    private val EXPLICIT_INPUT_PROMPT_PHRASES: List<String> = listOf(
+        "请输入密码", "输入密码", "请输入验证码", "输入验证码",
+        "enter password", "enter verification code", "enter otp", "enter pin", "enter code",
+    )
+
     private val ORDINARY_BUTTONS: Set<String> = setOf(
         "继续", "下一步", "上一步", "返回", "取消", "确定", "确认", "完成", "关闭", "登录", "登陆", "注册",
         "显示", "隐藏", "查看", "复制", "保存", "重试", "刷新", "应用", "跳过", "是", "否", "连接", "断开",
@@ -223,19 +230,7 @@ internal object PhoneUseScreenshotRedactor {
                 STRONG_DISPLAY_SECRET_LABEL_REGEX.containsMatchIn(rawText)
 
             // 4a. Check inline value in the same node (either after OR before any matched label)
-            val inlineMatched = matches.anyIndexed { pos, match ->
-                val prevEnd = if (pos > 0) matches[pos - 1].range.last + 1 else 0
-                val head = rawText.substring(prevEnd, match.range.first)
-                val end = matches.getOrNull(pos + 1)?.range?.first ?: rawText.length
-                val tail = rawText.substring(match.range.last + 1, end)
-                val code = CODE_LABEL_REGEX.matches(match.value)
-                if (code) {
-                    INLINE_CODE_AFTER_LABEL_REGEX.containsMatchIn(tail) ||
-                        INLINE_CODE_BEFORE_LABEL_REGEX.containsMatchIn(head)
-                } else {
-                    hasInlineSecretValue(tail)
-                }
-            }
+            val inlineMatched = hasInlineSecret(rawText, matches)
             if (inlineMatched) {
                 if (!node.bounds.isEmpty) {
                     screenRects += node.bounds
@@ -255,6 +250,12 @@ internal object PhoneUseScreenshotRedactor {
                 labelIndex = index,
                 labelRect = node.bounds,
                 expectCode = isCodeLabel,
+                // Navigation/actions (e.g. "密码登录") may sit next to an ordinary phone/account
+                // field. Explicit input prompts (e.g. "请输入密码") must keep masking their adjacent
+                // editable field even when that field has no sensitive metadata or password type.
+                requireSensitiveInputMetadata = harmlessActionOrPrompt &&
+                    !isCodeLabel &&
+                    !isExplicitInputPrompt(rawText),
                 nodes = nodes,
                 windowWidth = windowOrigin.width,
             )
@@ -296,6 +297,22 @@ internal object PhoneUseScreenshotRedactor {
         return ScreenshotRedactionPlan(maskRects = mapped, omitImage = false)
     }
 
+    /** Detects an inline secret displayed after or before a secret label. */
+    private fun hasInlineSecret(rawText: String, matches: List<MatchResult>): Boolean =
+        matches.anyIndexed { pos, match ->
+            val prevEnd = if (pos > 0) matches[pos - 1].range.last + 1 else 0
+            val head = rawText.substring(prevEnd, match.range.first)
+            val end = matches.getOrNull(pos + 1)?.range?.first ?: rawText.length
+            val tail = rawText.substring(match.range.last + 1, end)
+            val code = CODE_LABEL_REGEX.matches(match.value)
+            if (code) {
+                INLINE_CODE_AFTER_LABEL_REGEX.containsMatchIn(tail) ||
+                    INLINE_CODE_BEFORE_LABEL_REGEX.containsMatchIn(head)
+            } else {
+                hasInlineSecretValue(tail)
+            }
+        }
+
     /**
      * Text-side label guard aligned with screenshot redaction so `observe` does not leak
      * registered credentials or values inside non-`isPassword` OTP/secret input fields.
@@ -310,6 +327,9 @@ internal object PhoneUseScreenshotRedactor {
         credentials: Set<String> = emptySet(),
     ): String {
         if (isPassword || rawLabel.isEmpty()) return ""
+        // Match the screenshot-side Layer 4 rule: static SMS/banner text must not reach the
+        // model merely because it is rendered in a non-editable accessibility node.
+        if (hasInlineSecret(rawLabel, SECRET_LABEL_REGEX.findAll(rawLabel).toList())) return ""
         if (editable && isSensitiveFieldMetadata(hintText, contentDescription, resourceId)) {
             val trimmedHint = hintText?.trim().orEmpty()
             return if (trimmedHint.isNotEmpty() && rawLabel.trim() == trimmedHint) rawLabel else ""
@@ -396,6 +416,11 @@ internal object PhoneUseScreenshotRedactor {
         return NON_SECRET_ACTION_PHRASES.any { phrase -> normalized.contains(phrase) }
     }
 
+    private fun isExplicitInputPrompt(text: String): Boolean {
+        val normalized = text.trim().lowercase()
+        return EXPLICIT_INPUT_PROMPT_PHRASES.any { phrase -> normalized.contains(phrase) }
+    }
+
     private fun hasInlineSecretValue(tail: String): Boolean {
         val prefixMatch = VALUE_PREFIX_REGEX.find(tail) ?: return false
         val prefix = prefixMatch.value
@@ -418,6 +443,7 @@ internal object PhoneUseScreenshotRedactor {
         labelIndex: Int,
         labelRect: PixelRect,
         expectCode: Boolean,
+        requireSensitiveInputMetadata: Boolean,
         nodes: List<SensitiveNodeSnapshot>,
         windowWidth: Int,
     ): List<Int> {
@@ -426,7 +452,11 @@ internal object PhoneUseScreenshotRedactor {
         val maxSiblingHeight = max(labelRect.height * 4, 280)
 
         fun isCandidateText(node: SensitiveNodeSnapshot): Boolean {
-            if (node.isPassword || node.editable) return true
+            if (node.isPassword) return true
+            if (node.editable) {
+                return !requireSensitiveInputMetadata ||
+                    isSensitiveFieldMetadata(node.hintText, node.contentDescription, node.resourceId)
+            }
             // Reject enclosing layout containers or giant wrappers whose contentDescription
             // would otherwise score rowOverlap = 1.0 and black out unrelated screen regions.
             if (node.bounds.containsRect(labelRect) || node.bounds.height > maxSiblingHeight) {
@@ -446,7 +476,14 @@ internal object PhoneUseScreenshotRedactor {
         val nestedInputs = nodes.indices.filter { idx ->
             idx != labelIndex &&
                 !nodes[idx].bounds.isEmpty &&
-                (nodes[idx].editable || nodes[idx].isPassword) &&
+                (nodes[idx].isPassword ||
+                    (nodes[idx].editable &&
+                        (!requireSensitiveInputMetadata ||
+                            isSensitiveFieldMetadata(
+                                nodes[idx].hintText,
+                                nodes[idx].contentDescription,
+                                nodes[idx].resourceId,
+                            )))) &&
                 labelRect.containsRect(nodes[idx].bounds)
         }
         if (nestedInputs.isNotEmpty()) return nestedInputs
