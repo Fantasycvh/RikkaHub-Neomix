@@ -710,6 +710,47 @@ class WorkspaceBackgroundTasksTest {
         }
     }
 
+    @Test
+    fun `launcherOverride runs external tasks without touching local logs and supports scope kill`() {
+        val defaultLauncher = FakeLauncher()
+        val externalLauncher = FakeLauncher().apply {
+            enqueue(stdout = "remote stdout line", stderr = "remote stderr line")
+        }
+        val registry = WorkspaceTaskRegistry(defaultLauncher)
+        val nonExistentDir = File(System.getProperty("java.io.tmpdir"), "ssh-no-local-dir-${System.nanoTime()}")
+        val ctx = WorkspaceShellContext(
+            root = "ssh-root",
+            command = "make build",
+            cwd = "sub",
+            filesDir = nonExistentDir,
+            linuxDir = nonExistentDir,
+            tempDir = nonExistentDir,
+            workingDir = nonExistentDir,
+            timeoutMillis = 0L,
+            stdin = null,
+        )
+        val turn = ExecutionScope.turn("ssh-turn-1")
+
+        val started = registry.start(
+            context = ctx,
+            owner = turn,
+            launcherOverride = externalLauncher,
+            writeLocalLogs = false,
+        )
+
+        assertTrue("default launcher must not be called", defaultLauncher.startedProcesses.isEmpty())
+        assertEquals(1, externalLauncher.startedProcesses.size)
+        assertEquals("remote stdout line", started.stdout)
+        assertEquals("remote stderr line", started.stderr)
+        assertNull(started.stdoutLogPath)
+        assertNull(started.stderrLogPath)
+        assertFalse("writeLocalLogs=false must not create local filesDir", nonExistentDir.exists())
+        assertEquals(1, registry.list("ssh-root").size)
+
+        assertEquals(1, registry.killByScope(turn))
+        assertEquals(WorkspaceTaskStatus.KILLED, awaitFinished(registry, started.id).status)
+    }
+
     /** 假 `/proc`：只提供孤儿扫描需要的 pid/ppid/cmdline。 */
     private class FakeProcFs(
         private val nodes: List<ProcNode>,

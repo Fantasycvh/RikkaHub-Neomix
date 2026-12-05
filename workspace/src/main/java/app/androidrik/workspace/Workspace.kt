@@ -36,8 +36,8 @@ enum class WorkspaceType(val capabilities: WorkspaceCapabilities) {
             rootfs = false,
             terminal = true,
             localFiles = false,
-            fileWriteTools = false,
-            backgroundTasks = false,
+            fileWriteTools = true,
+            backgroundTasks = true,
         )
     ),
 }
@@ -52,7 +52,7 @@ data class WorkspaceCapabilities(
     val localFiles: Boolean,
     /** AI 可以用写文件、编辑文件工具直接写入；否则只能经 shell 修改文件 */
     val fileWriteTools: Boolean,
-    /** fork 独有：工作区后台任务（只对本地 PRoot 有意义） */
+    /** 支持工作区后台任务（本地 PRoot 与远程 SSH 均可用） */
     val backgroundTasks: Boolean,
 )
 

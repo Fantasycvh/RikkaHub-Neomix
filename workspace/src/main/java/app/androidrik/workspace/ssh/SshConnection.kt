@@ -16,6 +16,7 @@ import com.jcraft.jsch.UserInfo
 import app.androidrik.workspace.StreamCollector
 import app.androidrik.workspace.StreamWriter
 import app.androidrik.workspace.WorkspaceCommandResult
+import app.androidrik.workspace.shellQuote
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -160,6 +161,24 @@ internal class SshConnection private constructor(
         } finally {
             channel.disconnect()
         }
+    }
+
+    /** 在非 PTY 的 exec channel 里启动后台命令，立即关闭 stdin 并返回流与控制句柄。 */
+    fun openBackgroundExec(command: String): SshBackgroundExec {
+        val channel = openChannel { session.openChannel("exec") as ChannelExec }
+        channel.setCommand(command)
+        // 输入流必须在 connect 之前取, 否则开头的输出会丢
+        val stdoutStream = channel.inputStream
+        val stderrStream = channel.extInputStream
+        channel.connectExec()
+        // 后台命令不接受交互式 stdin，立即发送 EOF
+        runCatching { channel.outputStream.close() }
+        return SshBackgroundExec(
+            channel = channel,
+            stdoutStream = stdoutStream,
+            stderrStream = stderrStream,
+            connection = this,
+        )
     }
 
     /** 在带 PTY 的 exec channel 里运行 [command], [onClose] 在 shell 关闭时调用 */
@@ -467,6 +486,42 @@ internal class SshConnection private constructor(
                 )
             }
         }
+    }
+}
+
+/** 后台运行中的 SSH exec channel 句柄：stdout/stderr 分流、支持信号终止与连接态观测。 */
+internal class SshBackgroundExec(
+    private val channel: ChannelExec,
+    val stdoutStream: InputStream,
+    val stderrStream: InputStream,
+    private val connection: SshConnection,
+) {
+    val isClosed: Boolean get() = channel.isClosed
+    val exitStatus: Int get() = channel.exitStatus
+    val isConnected: Boolean get() = connection.isConnected
+
+    fun kill() {
+        runCatching { channel.sendSignal("TERM") }
+        runCatching { channel.sendSignal("KILL") }
+        runCatching { channel.disconnect() }
+    }
+
+    fun disconnect() {
+        runCatching { channel.disconnect() }
+    }
+
+    /**
+     * 尽力清理忽略 SSH signal 请求的远端残留进程：按本任务唯一 marker 匹配并发送 KILL。
+     * 仅在连接仍存活且 marker 非空时尝试，失败静默忽略（不阻断终止返回）。
+     */
+    fun tryRemoteMarkerKill(marker: String) {
+        if (marker.isBlank() || !connection.isConnected) return
+        val cleanupCmd = buildString {
+            append("marker=").append(marker.shellQuote()).append("; ")
+            append("if command -v pkill >/dev/null 2>&1; then pkill -KILL -f -- \"\$marker\" >/dev/null 2>&1 || true; ")
+            append("else ps -eo pid=,args= 2>/dev/null | awk -v m=\"\$marker\" 'index(\$0, m) > 0 && index(\$0, \"awk\") == 0 { print \$1 }' | xargs -r kill -KILL >/dev/null 2>&1 || true; fi")
+        }
+        runCatching { connection.exec(cleanupCmd, timeoutMillis = 2_000L, stdin = null) }
     }
 }
 

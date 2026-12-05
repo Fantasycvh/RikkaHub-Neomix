@@ -742,16 +742,11 @@ class WorkspaceRepository(
      */
     suspend fun rootfsShell(id: String): String = readFromBackend(id) { it.shell() }
 
-    /** Rootfs 内文件的最后修改时间（毫秒）；不存在或不是文件时返回 null（写入冲突检测用） */
+    /** 环境内文件的最后修改时间（毫秒）；不存在或不是文件时返回 null（本地与 SSH 均支持写入冲突检测） */
     suspend fun rootfsFileMtime(
         id: String,
         path: String,
-    ): Long? = withContext(Dispatchers.IO) {
-        val workspace = getById(id) ?: error("Workspace not found: $id")
-        if (!workspace.capabilities().localFiles) return@withContext null
-        manager.ensureWorkspace(workspace.root)
-        manager.rootfsFileMtime(workspace.root, path, workspace.extraBindMounts())
-    }
+    ): Long? = readFromBackend(id) { it.absoluteFileMtime(path) }
 
     /** 按 Rootfs 内绝对路径导出文件内容, 支持 /workspace、bind mount 与 Rootfs 内部路径 */
     suspend fun exportRootfsFile(
@@ -985,6 +980,17 @@ class WorkspaceRepository(
         require(workspace.capabilities().backgroundTasks) {
             "Background tasks are not available for ${workspace.type} workspaces"
         }
+        if (workspace.isSsh()) {
+            val sshBackend = backendOf(workspace) as SshWorkspaceBackend
+            return@withContext manager.startExternalBackgroundCommand(
+                root = workspace.root,
+                command = command,
+                cwd = cwd,
+                launcher = sshBackend.backgroundLauncher(),
+                owner = owner,
+                noticeTarget = noticeTarget,
+            )
+        }
         manager.ensureWorkspace(workspace.root)
         val access = fileAccess.acquire(workspaceAccess(id))
         try {
@@ -1111,14 +1117,13 @@ class WorkspaceRepository(
         )
     }
 
-    /** 按环境内绝对路径写入文本；本地工作区在 Rootfs 内执行 shell 写入。 */
+    /** 按环境内绝对路径写入文本；本地工作区在 Rootfs 内执行 shell 写入，SSH 工作区经 SFTP 写入。 */
     suspend fun writeAbsoluteText(
         id: String,
         path: String,
         text: String,
         overwrite: Boolean,
     ): WorkspaceFileEntry {
-        val workspace = getById(id) ?: error("Workspace not found: $id")
         val key = try {
             fileResourceKey(id, path)
         } catch (cancelled: CancellationException) {
@@ -1128,9 +1133,24 @@ class WorkspaceRepository(
             "file"
         }
         return withFileAccess(ToolResourceAccess(writes = setOf(key))) {
-            runInterruptible(Dispatchers.IO) {
-                backendOf(workspace).writeAbsoluteText(path, text, overwrite)
-            }
+            writeAbsoluteTextUnderLease(id, path, text, overwrite)
+        }
+    }
+
+    /** Only for built-in file tools which already own the precise file access lease (avoids non-reentrant lock deadlock). */
+    internal suspend fun writeAbsoluteTextUnderLease(
+        id: String,
+        path: String,
+        text: String,
+        overwrite: Boolean,
+    ): WorkspaceFileEntry {
+        val workspace = getById(id) ?: error("Workspace not found: $id")
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        require(bytes.size <= MAX_ABSOLUTE_WRITE_BYTES) {
+            "File content exceeds ${MAX_ABSOLUTE_WRITE_BYTES / 1024 / 1024}MB limit"
+        }
+        return runInterruptible(Dispatchers.IO) {
+            backendOf(workspace).writeAbsoluteText(path, text, overwrite)
         }
     }
 
@@ -1300,8 +1320,12 @@ class WorkspaceRepository(
     suspend fun delete(id: String): Boolean {
         val workspace = getById(id) ?: return false
         withContext(Dispatchers.IO) {
+            // 先按 root 终止仍在运行的后台任务（SSH 任务需在关闭连接池前发出终止信号）
+            manager.killBackgroundTasks(workspace.root)
             sshPool.close(id)
-            manager.deleteWorkspace(workspace.root)
+            if (!workspace.isSsh()) {
+                manager.deleteWorkspace(workspace.root)
+            }
         }
         dao.deleteById(id)
         diskSizeCache.remove(id)
@@ -1359,6 +1383,7 @@ class WorkspaceRepository(
         fun isolatedWorkspaceId(taskId: String): String = ISOLATED_ID_PREFIX + taskId
         private const val TAG = "WorkspaceRepository"
         private const val MAX_PREVIEW_BYTES = 512L * 1024
+        private const val MAX_ABSOLUTE_WRITE_BYTES = 2 * 1024 * 1024
         private const val APT_INDEX_TIMEOUT_MS = 300_000L
         private const val MAX_ERROR_DETAIL_CHARS = 300
 

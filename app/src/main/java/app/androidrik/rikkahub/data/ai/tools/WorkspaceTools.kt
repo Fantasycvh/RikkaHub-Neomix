@@ -148,15 +148,15 @@ suspend fun createWorkspaceTools(
             add(createGrepTool(workspaceId, layout, ::needsApproval, workspaceRepository, pathMasker))
         }
         if (capabilities.fileWriteTools) {
-            add(createWriteFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, pathMasker))
-            add(createEditFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, pathMasker))
+            add(createWriteFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker))
+            add(createEditFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker))
         }
         if (capabilities.localFiles) {
             add(createPresentFileTool(workspaceId, ::needsApproval, workspaceRepository, pathMasker))
         }
         add(createShellTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, blockRules, pathMasker))
         if (capabilities.backgroundTasks) {
-            add(createRunBackgroundTool(workspaceId, ::needsApproval, workspaceRepository, shellCwd, turnOwner, noticeTarget, blockRules, pathMasker))
+            add(createRunBackgroundTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, turnOwner, noticeTarget, blockRules, pathMasker))
             add(createTaskStatusTool(workspaceId, ::needsApproval, workspaceRepository))
             add(createKillTaskTool(workspaceId, ::needsApproval, workspaceRepository))
         }
@@ -532,20 +532,27 @@ private fun createWriteFileTool(
     layout: WorkspaceLayout,
     needsApproval: (String) -> Boolean,
     workspaceRepository: WorkspaceRepository,
+    rootfs: Boolean = true,
     pathMasker: WorkspacePathMasker = WorkspacePathMasker(),
 ) = Tool(
     name = "workspace_write_file",
-    description = """
-        Write a UTF-8 text file using the assistant's bound workspace Rootfs. Paths must be absolute inside Rootfs.
-        Use /workspace for the workspace files area.
-        Concurrency guard: pass `expectedSha256` from a full read to detect content changes, including same-timestamp writes.
-        Alternatively pass `expectedMtimeMs` to detect timestamp changes.
-        A stale write is rejected with WRITE_CONFLICT unless you set force=true to overwrite deliberately.
-    """.trimIndent().replace("\n", " "),
+    description = buildString {
+        val displayWorkspaceDir = pathMasker.maskPath(layout.workspaceDir)
+        if (rootfs) {
+            append("Write a UTF-8 text file using the assistant's bound workspace Rootfs. Paths must be absolute inside Rootfs. ")
+            append("Use $displayWorkspaceDir for the workspace files area. ")
+        } else {
+            append("Write a UTF-8 text file on the remote machine of the assistant's bound SSH workspace over SFTP. ")
+            append("Paths must be absolute (or ~/... home-relative) on the remote host; the workspace directory is $displayWorkspaceDir. ")
+        }
+        append("Concurrency guard: pass `expectedSha256` from a full read to detect content changes, including same-timestamp writes. ")
+        append("Alternatively pass `expectedMtimeMs` to detect timestamp changes. ")
+        append("A stale write is rejected with WRITE_CONFLICT unless you set force=true to overwrite deliberately.")
+    },
     parameters = {
         InputSchema.Obj(
             properties = buildJsonObject {
-                putPathProperty(required = true)
+                putPathProperty(layout, required = true)
                 put("text", buildJsonObject {
                     put("type", "string")
                     put("description", "UTF-8 text content to write")
@@ -603,7 +610,7 @@ private fun createWriteFileTool(
                 "WRITE_CONFLICT: $path content changed. Re-read the file and merge, or pass force=true to overwrite deliberately."
             }
         }
-        val entry = workspaceRepository.writeTextInRootfs(workspaceId, path, text, overwrite)
+        val entry = workspaceRepository.writeAbsoluteTextUnderLease(workspaceId, path, text, overwrite)
         listOf(UIMessagePart.Text(buildJsonObject {
             entry.toJson().forEach { (key, value) -> put(key, value) }
             put("sha256", text.sha256())
@@ -616,19 +623,26 @@ private fun createEditFileTool(
     layout: WorkspaceLayout,
     needsApproval: (String) -> Boolean,
     workspaceRepository: WorkspaceRepository,
+    rootfs: Boolean = true,
     pathMasker: WorkspacePathMasker = WorkspacePathMasker(),
 ) = Tool(
     name = "workspace_edit_file",
-    description = """
-        Edit a UTF-8 text file using the assistant's bound workspace Rootfs. Paths must be absolute inside Rootfs.
-        Use /workspace for the workspace files area.
-        Provide old_text and new_text. By default old_text must occur exactly once; set replace_all=true to replace every occurrence.
-        If no exact match is found, whitespace-tolerant line matching is attempted automatically.
-    """.trimIndent().replace("\n", " "),
+    description = buildString {
+        val displayWorkspaceDir = pathMasker.maskPath(layout.workspaceDir)
+        if (rootfs) {
+            append("Edit a UTF-8 text file using the assistant's bound workspace Rootfs. Paths must be absolute inside Rootfs. ")
+            append("Use $displayWorkspaceDir for the workspace files area. ")
+        } else {
+            append("Edit a UTF-8 text file on the remote machine of the assistant's bound SSH workspace over SFTP. ")
+            append("Paths must be absolute (or ~/... home-relative) on the remote host; the workspace directory is $displayWorkspaceDir. ")
+        }
+        append("Provide old_text and new_text. By default old_text must occur exactly once; set replace_all=true to replace every occurrence. ")
+        append("If no exact match is found, whitespace-tolerant line matching is attempted automatically.")
+    },
     parameters = {
         InputSchema.Obj(
             properties = buildJsonObject {
-                putPathProperty(required = true)
+                putPathProperty(layout, required = true)
                 put("old_text", buildJsonObject {
                     put("type", "string")
                     put("description", "Exact text to replace")
@@ -661,7 +675,7 @@ private fun createEditFileTool(
         } catch (e: IllegalArgumentException) {
             error("${e.message} (path: $path)")
         }
-        val entry = workspaceRepository.writeTextInRootfs(workspaceId, path, result.updated, overwrite = true)
+        val entry = workspaceRepository.writeAbsoluteTextUnderLease(workspaceId, path, result.updated, overwrite = true)
         val diff = generateUnifiedDiff(original, result.updated, entry.path)
         listOf(
             UIMessagePart.Text(
@@ -758,7 +772,7 @@ private fun createShellTool(
                 append("Defaults to '$defaultCwd'. ")
             }
             append("Commands run with the SSH user's real permissions on that machine, outside any sandbox. ")
-            append("Use this tool to create and modify files (quoted heredocs, sed, patch or short scripts), since no file write or edit tools are available.")
+            append("Prefer workspace_write_file and workspace_edit_file for creating or editing files.")
         }
     },
     parameters = {
@@ -852,9 +866,11 @@ private fun createShellTool(
  */
 private fun createRunBackgroundTool(
     workspaceId: String,
+    layout: WorkspaceLayout,
     needsApproval: (String) -> Boolean,
     workspaceRepository: WorkspaceRepository,
     defaultCwd: String? = null,
+    rootfs: Boolean = true,
     turnOwner: ExecutionScope? = null,
     noticeTarget: app.androidrik.workspace.WorkspaceTaskNoticeTarget? = null,
     blockRules: List<ShellCommandBlockRule> = emptyList(),
@@ -862,7 +878,12 @@ private fun createRunBackgroundTool(
 ) = Tool(
     name = "workspace_run_background",
     description = buildString {
-        append("Start a shell command in the assistant's bound workspace Rootfs **in the background** and return a task id immediately. ")
+        val displayWorkspaceDir = pathMasker.maskPath(layout.workspaceDir)
+        if (rootfs) {
+            append("Start a shell command in the assistant's bound workspace Rootfs **in the background** and return a task id immediately. ")
+        } else {
+            append("Start a shell command on the remote machine of the assistant's bound SSH workspace **in the background** and return a task id immediately. ")
+        }
         append("The command keeps running after this answer; its output is NOT included here, so a chatty command cannot flood the context window. ")
         if (noticeTarget?.deliveryEnabled == true && noticeTarget.allowWake) {
             append("Completion will resume this conversation automatically when idle. Do independent work, then call await_background_tasks to finish this reply. Do not poll, sleep, or relaunch accepted work. ")
@@ -871,10 +892,15 @@ private fun createRunBackgroundTool(
         }
         append("Use this for long builds, downloads or training scripts; use workspace_shell when you need the output in this same turn. ")
         append("Interactive commands are NOT supported (stdin is closed, so anything prompting for input fails immediately) - run those with workspace_shell or the terminal. ")
-        append("A task is stopped automatically when it exceeds its time limit, and the full output is written to ")
-        append("/workspace/.tasks/<taskId>.stdout.log and .stderr.log inside the workspace, so use workspace_read_file if the reported tail is not enough. ")
-        append("The workspace files area is mounted at /workspace. ")
-        append(SANDBOX_INTERPRETER_NOTE)
+        if (rootfs) {
+            append("A task is stopped automatically when it exceeds its time limit, and the full output is written to ")
+            append("$displayWorkspaceDir/.tasks/<taskId>.stdout.log and .stderr.log inside the workspace, so use workspace_read_file if the reported tail is not enough. ")
+            append("The workspace files area is mounted at $displayWorkspaceDir. ")
+            append(SANDBOX_INTERPRETER_NOTE)
+        } else {
+            append("A task is stopped automatically when it exceeds its time limit; inspect its recent stdout/stderr tail with workspace_task_status. ")
+            append("The workspace directory is $displayWorkspaceDir. Commands run with the SSH user's real permissions on that machine, outside any sandbox.")
+        }
     },
     parameters = {
         InputSchema.Obj(
@@ -888,9 +914,9 @@ private fun createRunBackgroundTool(
                     put(
                         "description",
                         if (!defaultCwd.isNullOrBlank()) {
-                            "Working directory relative to the workspace files root. Defaults to '$defaultCwd'."
+                            "Working directory relative to ${if (rootfs) "the workspace files root" else "the workspace directory"}. Defaults to '$defaultCwd'."
                         } else {
-                            "Working directory relative to the workspace files root. Defaults to root."
+                            "Working directory relative to ${if (rootfs) "the workspace files root" else "the workspace directory"}. Defaults to root."
                         }
                     )
                 })
@@ -918,7 +944,7 @@ private fun createRunBackgroundTool(
             error(formatBlockedCommandMessage(hit))
         }
         val rawCwd = params.string("cwd")?.let(pathMasker::expandPath) ?: defaultCwd.orEmpty()
-        val cwd = rawCwd.removePrefix("/workspace/").removePrefix("/workspace")
+        val cwd = layout.relativeToWorkspace(rawCwd)
         val task = workspaceRepository.startBackgroundCommand(workspaceId, command, cwd, owner = turnOwner, noticeTarget = noticeTarget)
         listOf(
             UIMessagePart.Text(
@@ -1193,84 +1219,8 @@ private suspend fun WorkspaceRepository.readImageInRootfs(
     )
 }
 
-private suspend fun WorkspaceRepository.writeTextInRootfs(
-    workspaceId: String,
-    path: String,
-    text: String,
-    overwrite: Boolean,
-): WorkspaceFileEntry {
-    // rootfs 写路径（shell cat >）曾绕过 WorkspaceFileSystem 的 2MB require，超大内容直接灌入
-    val bytes = text.toByteArray(Charsets.UTF_8)
-    require(bytes.size <= MAX_ROOTFS_WRITE_BYTES) {
-        "File content exceeds ${MAX_ROOTFS_WRITE_BYTES / 1024 / 1024}MB limit"
-    }
-    val result = runRootfsCommand(
-        workspaceId = workspaceId,
-        action = "Write file",
-        command = app.androidrik.workspace.atomicWriteTextCommand(path, overwrite, statEntryCommand(path)),
-        stdin = bytes,
-    )
-    return result.stdout.parseRootfsEntry()
-}
-
 private fun String.sha256(): String = MessageDigest.getInstance("SHA-256")
     .digest(toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-
-private suspend fun WorkspaceRepository.runRootfsCommand(
-    workspaceId: String,
-    action: String,
-    command: String,
-    stdin: ByteArray? = null,
-): WorkspaceCommandResult {
-    val result = executeFileCommand(
-        id = workspaceId,
-        command = command,
-        timeoutMillis = WorkspaceManager.DEFAULT_COMMAND_TIMEOUT_MS,
-        stdin = stdin,
-    )
-    if (result.timedOut) {
-        error("$action timed out")
-    }
-    if (result.exitCode != 0) {
-        val message = result.stderr.ifBlank { result.stdout }.trim()
-        error(if (message.isBlank()) "$action failed with exit code ${result.exitCode}" else message)
-    }
-    if (result.truncated) {
-        error("$action output is too large")
-    }
-    return result
-}
-
-private fun statEntryCommand(path: String): String {
-    val pathArg = path.shellQuote()
-    return """
-        if [ -d $pathArg ]; then entry_type=d; else entry_type=f; fi
-        entry_size=${'$'}(stat -c '%s' -- $pathArg) || exit 1
-        entry_mtime=${'$'}(stat -c '%Y' -- $pathArg) || exit 1
-        printf '%s\0%s\0%s\0%s\0' "${'$'}entry_type" "${'$'}entry_size" "${'$'}entry_mtime" $pathArg
-    """.trimIndent()
-}
-
-private fun String.parseRootfsEntry(): WorkspaceFileEntry =
-    parseRootfsEntries().singleOrNull() ?: error("Invalid file metadata output")
-
-private fun String.parseRootfsEntries(): List<WorkspaceFileEntry> {
-    val fields = split('\u0000').dropLastWhile { it.isEmpty() }
-    require(fields.size % 4 == 0) { "Invalid file metadata output" }
-    return fields.chunked(4).map { chunk ->
-        val type = chunk[0]
-        val size = chunk[1].toLongOrNull() ?: error("Invalid file size: ${chunk[1]}")
-        val updatedAt = (chunk[2].toLongOrNull() ?: error("Invalid file mtime: ${chunk[2]}")) * 1_000L
-        val path = chunk[3]
-        WorkspaceFileEntry(
-            path = path,
-            name = path.rootfsName(),
-            isDirectory = type == "d",
-            sizeBytes = size,
-            updatedAt = updatedAt,
-        )
-    }
-}
 
 private fun kotlinx.serialization.json.JsonObject.absolutePath(
     name: String,

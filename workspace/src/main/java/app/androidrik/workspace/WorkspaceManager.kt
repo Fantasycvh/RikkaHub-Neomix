@@ -479,6 +479,45 @@ class WorkspaceManager(
     }
 
     /**
+     * 使用外部启动器（例如 SSH 后台启动器）在统一任务注册表中启动后台命令。
+     * 不创建或访问本地工作区目录，不写入本地 `.tasks/` 日志，同时复用并发上限、30 分钟看门狗、
+     * 任务中心状态流、按 scope 取消与完成唤醒通知链路。
+     */
+    fun startExternalBackgroundCommand(
+        root: String,
+        command: String,
+        cwd: String = "",
+        launcher: WorkspaceTaskLauncher,
+        owner: ExecutionScope? = null,
+        noticeTarget: WorkspaceTaskNoticeTarget? = null,
+        onFinished: () -> Unit = {},
+    ): WorkspaceTaskSnapshot {
+        requireValidRoot(root)
+        val registry = backgroundTaskRegistry
+            ?: error("Background tasks are not configured for this workspace manager")
+        val placeholderDir = File(baseDir, root)
+        val context = WorkspaceShellContext(
+            root = root,
+            command = command,
+            cwd = cwd,
+            filesDir = placeholderDir,
+            linuxDir = placeholderDir,
+            tempDir = placeholderDir,
+            workingDir = placeholderDir,
+            timeoutMillis = 0L,
+            stdin = null,
+        )
+        return registry.start(
+            context = context,
+            owner = owner,
+            onFinished = onFinished,
+            noticeTarget = noticeTarget,
+            launcherOverride = launcher,
+            writeLocalLogs = false,
+        )
+    }
+
+    /**
      * 给 shell 上下文租赁挂载表（审计 #19/#20）：只读挂载（/upload）先经
      * [ReadOnlyMountSnapshots.prepareLeased] 换成私有快照（readOnly=false 下发，runner 的
      * `require(!readOnly)` 才能通过），并持有这些代的引用计数直到命令/任务结束。

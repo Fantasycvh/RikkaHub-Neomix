@@ -99,14 +99,15 @@ class SshConnectionPool(
     }
 
     /**
-     * 在 [id] 对应的连接上打开交互式 shell, shell 关闭前一直占用这条连接。
-     * 只在 channel 没打开 (请求尚未发出) 时重连重试一次。
+     * 在 [id] 对应的连接上打开长生命周期资源（交互式 shell 或后台命令），
+     * 直到调用 `onClose` 前一直占用该连接，避免空闲清理提前断开。
+     * 只在 channel 没打开（请求尚未发出）时重连重试一次。
      */
-    internal fun openShell(
+    internal fun <T> openLeased(
         id: String,
         config: SshConnectionConfig,
-        open: (SshConnection, onClose: () -> Unit) -> SshShell,
-    ): SshShell {
+        open: (SshConnection, onClose: () -> Unit) -> T,
+    ): T {
         val pooled = acquire(id, config)
         return try {
             open(pooled.connection, pooled::release)
@@ -126,6 +127,16 @@ class SshConnectionPool(
             }
         }
     }
+
+    /**
+     * 在 [id] 对应的连接上打开交互式 shell, shell 关闭前一直占用这条连接。
+     * 只在 channel 没打开 (请求尚未发出) 时重连重试一次。
+     */
+    internal fun openShell(
+        id: String,
+        config: SshConnectionConfig,
+        open: (SshConnection, onClose: () -> Unit) -> SshShell,
+    ): SshShell = openLeased(id, config, open)
 
     /** 连接池里 [id] 是否有可用连接, 供测试观察空闲断开 */
     internal fun isConnected(id: String): Boolean = connections[id]?.connection?.isConnected == true

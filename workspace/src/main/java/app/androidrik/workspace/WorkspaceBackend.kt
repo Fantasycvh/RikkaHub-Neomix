@@ -43,6 +43,9 @@ interface WorkspaceBackend {
 
     fun absoluteFileSize(path: String): Long
 
+    /** 按环境内绝对路径读取文件最后修改时间（毫秒）；不存在或不是普通文件时返回 null */
+    fun absoluteFileMtime(path: String): Long? = null
+
     fun exportAbsoluteFile(path: String, outputStream: OutputStream)
 
     /** 按环境内绝对路径写入 UTF-8 文本，父目录不存在时自动创建；返回的条目 path 为绝对路径 */

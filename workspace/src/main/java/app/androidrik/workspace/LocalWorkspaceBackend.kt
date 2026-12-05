@@ -62,6 +62,11 @@ class LocalWorkspaceBackend(
         return manager.rootfsFileSize(root, path, extraMounts)
     }
 
+    override fun absoluteFileMtime(path: String): Long? {
+        manager.ensureWorkspace(root)
+        return manager.rootfsFileMtime(root, path, extraMounts)
+    }
+
     override fun exportAbsoluteFile(path: String, outputStream: OutputStream) {
         manager.ensureWorkspace(root)
         manager.exportRootfsFile(root, path, outputStream, extraMounts)

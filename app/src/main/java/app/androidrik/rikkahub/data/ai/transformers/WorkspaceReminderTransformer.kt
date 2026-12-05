@@ -279,8 +279,10 @@ private fun buildSshWorkspacePrompt(
     appendShellLine(shell)
     appendLine("- Available tools:")
     appendLine("  - `workspace_read_file`: read file contents.")
+    appendLine("  - `workspace_write_file` / `workspace_edit_file`: create files or make targeted edits directly over SFTP.")
     appendLine("  - `workspace_shell`: run shell commands on the remote machine (defaults to the workspace directory).")
-    appendLine("- There are no file write or edit tools in this workspace. Create and modify files with `workspace_shell`, for example a quoted heredoc (`cat > file <<'EOF'`) for new content, or `sed`, `patch` or a short script for targeted edits. Prefer targeted edits over rewriting whole files.")
+    appendLine("  - `workspace_run_background` / `workspace_task_status` / `workspace_kill_task`: run long-running commands in the background on the remote machine, inspect their stdout/stderr tail, or stop them.")
+    appendLine("- Prefer `workspace_edit_file` for targeted edits over rewriting whole files, and use `workspace_run_background` for long builds, downloads, or scripts that should not block this turn.")
     if (!displayCwd.isNullOrBlank()) {
         appendLine("- Current working directory: `$displayCwd`. Use this as the default context for file operations and shell commands.")
     }

@@ -381,8 +381,8 @@ class WorkspaceTaskRegistry(
         @Volatile
         var stderrLogPath: String? = null
 
-        /** 日志文件的宿主路径，用于淘汰任务时一并删除。 */
-        lateinit var logFiles: WorkspaceTaskLogs
+        /** 日志文件的宿主路径，用于淘汰任务时一并删除（SSH 等无本地日志的任务为 null）。 */
+        var logFiles: WorkspaceTaskLogs? = null
 
         @Volatile
         var handle: WorkspaceBackgroundHandle? = null
@@ -446,6 +446,8 @@ class WorkspaceTaskRegistry(
         owner: ExecutionScope? = null,
         onFinished: (() -> Unit)? = null,
         noticeTarget: WorkspaceTaskNoticeTarget? = null,
+        launcherOverride: WorkspaceTaskLauncher? = null,
+        writeLocalLogs: Boolean = true,
     ): WorkspaceTaskSnapshot {
         // 释放回调必须**恰好**调用一次：成功路径由 reaper 线程 finally 调用，启动失败路径在返回前
         // 调用（两条路径互斥，这里再用 AtomicBoolean 兜底重复/并发调用）。
@@ -481,7 +483,7 @@ class WorkspaceTaskRegistry(
                 scope = owner,
                 noticeTarget = noticeTarget,
             ).apply {
-                logFiles = taskLogsFor(context.filesDir, id)
+                logFiles = if (writeLocalLogs) taskLogsFor(context.filesDir, id) else null
             }
             tasks[id] = entry
             // 新任务进入任务表：立刻发一版，任务中心不用等一次轮询才看见"开始跑了"
@@ -489,11 +491,15 @@ class WorkspaceTaskRegistry(
         }
 
         // 过期日志清理放在锁外：只是目录列举 + 删除，不影响任务表；每个新任务顺带清一次即可
-        runCatching { pruneTaskLogs(context.filesDir, logRetentionMillis, now()) }
+        if (writeLocalLogs) {
+            runCatching { pruneTaskLogs(context.filesDir, logRetentionMillis, now()) }
+        }
 
-        // 启动在锁外：launch 会做进程创建等重操作，不应占着注册表锁
+        // 启动在锁外：launch 会做进程创建/网络建连等重操作，不应占着注册表锁
+        val activeLauncher = launcherOverride ?: launcher
+        val launchLogs = entry.logFiles ?: taskLogsFor(context.filesDir, entry.id)
         val handle = try {
-            launcher.launch(context, entry.marker, entry.logFiles, entry.stdout, entry.stderr)
+            activeLauncher.launch(context, entry.marker, launchLogs, entry.stdout, entry.stderr)
         } catch (e: Exception) {
             entry.stderr.append("启动失败: ${e.javaClass.simpleName}: ${e.message}")
             null
@@ -677,9 +683,11 @@ class WorkspaceTaskRegistry(
             for (index in 0 until excess) {
                 val evicted = tasks.remove(finished[index].id) ?: continue
                 // 日志与被淘汰的任务同寿：任务表都不再引用它们了，留着只会占磁盘
-                runCatching {
-                    evicted.logFiles.stdout.delete()
-                    evicted.logFiles.stderr.delete()
+                evicted.logFiles?.let { logs ->
+                    runCatching {
+                        logs.stdout.delete()
+                        logs.stderr.delete()
+                    }
                 }
             }
         }

@@ -2,7 +2,13 @@ package app.androidrik.workspace.ssh
 
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.KeyPair
+import app.androidrik.workspace.WorkspaceConfig
+import app.androidrik.workspace.WorkspaceShellContext
 import app.androidrik.workspace.WorkspaceStorageArea
+import app.androidrik.workspace.WorkspaceTaskLauncher
+import app.androidrik.workspace.WorkspaceTaskRegistry
+import app.androidrik.workspace.WorkspaceTaskStatus
+import app.androidrik.workspace.WorkspaceType
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory
 import org.apache.sshd.server.SshServer
 import org.apache.sshd.server.auth.password.PasswordAuthenticator
@@ -654,6 +660,142 @@ class SshWorkspaceBackendTest {
         assertEquals(null, exitCode.get())
         assertTrue(shell.connectionLost)
         shell.close()
+    }
+
+    @Test
+    fun sshCapabilitiesEnableWriteToolsAndBackgroundTasks() {
+        val caps = WorkspaceType.SSH.capabilities
+        assertTrue(caps.fileWriteTools)
+        assertTrue(caps.backgroundTasks)
+        assertTrue(caps.terminal)
+        assertFalse(caps.rootfs)
+        assertFalse(caps.localFiles)
+    }
+
+    @Test
+    fun absoluteFileMtimeAndWriteLimitOverSftp() {
+        val smallBackend = SshWorkspaceBackend(
+            pool = pool,
+            id = WORKSPACE_ID,
+            config = trustedConfig(),
+            workspaceConfig = WorkspaceConfig(maxWriteBytes = 16),
+        )
+        val path = "$remoteDirPath/mtime-test.txt"
+        assertEquals(null, smallBackend.absoluteFileMtime(path))
+
+        val written = smallBackend.writeAbsoluteText(path, "hello", overwrite = false)
+        assertEquals(path, written.path)
+        assertEquals(5L, written.sizeBytes)
+        val mtime = smallBackend.absoluteFileMtime(path)
+        assertNotNull(mtime)
+        assertTrue(mtime!! > 0L)
+        // Directory mtime is ignored (null)
+        assertEquals(null, smallBackend.absoluteFileMtime(remoteDirPath))
+        // Overwrite=false rejects existing file
+        assertThrows(IllegalArgumentException::class.java) {
+            smallBackend.writeAbsoluteText(path, "second", overwrite = false)
+        }
+        // Oversized payload rejected before hitting SFTP
+        assertThrows(IllegalArgumentException::class.java) {
+            smallBackend.writeAbsoluteText(path, "0123456789abcdefg", overwrite = true)
+        }
+    }
+
+    @Test
+    fun buildBackgroundRemoteCommandQuotesMarkerDirAndCommand() {
+        val cmd = SshWorkspaceBackend.buildBackgroundRemoteCommand(
+            shell = "/bin/bash",
+            marker = "rikkahub-task-abc123",
+            workingDir = "/home/user/my dir",
+            command = "echo 'hi there' && sleep 1",
+        )
+        assertTrue(cmd.contains("'rikkahub-task-abc123'"))
+        assertTrue(cmd.contains("'/home/user/my dir'"))
+        assertTrue(cmd.contains("'/bin/bash'"))
+        assertTrue(cmd.contains("eval"))
+    }
+
+    private fun unusedLauncher(): WorkspaceTaskLauncher = object : WorkspaceTaskLauncher {
+        override fun launch(
+            context: WorkspaceShellContext,
+            marker: String,
+            logs: app.androidrik.workspace.WorkspaceTaskLogs,
+            stdout: app.androidrik.workspace.TailBuffer,
+            stderr: app.androidrik.workspace.TailBuffer,
+        ) = error("default launcher unused")
+    }
+
+    @Test
+    fun backgroundCommandRunsCapturesTailAndReleasesConnection() {
+        assumePosixShell()
+        SshConnectionPool(idleTimeoutMillis = 150, sweepIntervalMillis = 30).use { bgPool ->
+            val backend = backend(pool = bgPool)
+            val registry = WorkspaceTaskRegistry(
+                launcher = unusedLauncher(),
+                maxLifetimeMillis = 30_000,
+            )
+            val placeholder = tempFolder.newFolder("unused-ssh-dir")
+            val ctx = WorkspaceShellContext(
+                root = WORKSPACE_ID,
+                command = "echo bg-out; echo bg-err >&2; exit 0",
+                cwd = "",
+                filesDir = placeholder,
+                linuxDir = placeholder,
+                tempDir = placeholder,
+                workingDir = placeholder,
+                timeoutMillis = 0L,
+                stdin = null,
+            )
+            val started = registry.start(
+                context = ctx,
+                launcherOverride = backend.backgroundLauncher(),
+                writeLocalLogs = false,
+            )
+            assertTrue(waitUntil(5_000) { registry.snapshot(started.id)?.isRunning == false })
+            val finished = registry.snapshot(started.id)!!
+            assertEquals(WorkspaceTaskStatus.EXITED, finished.status)
+            assertEquals(0, finished.exitCode)
+            assertTrue(finished.stdout.contains("bg-out"))
+            assertTrue(finished.stderr.contains("bg-err"))
+            assertEquals(null, finished.stdoutLogPath)
+            assertEquals(null, finished.stderrLogPath)
+            assertFalse("SSH background task must not create local .tasks dir", File(placeholder, ".tasks").exists())
+            // Lease released: idle connection closes cleanly
+            assertTrue(waitUntil(5_000) { !bgPool.isConnected(WORKSPACE_ID) })
+        }
+    }
+
+    @Test
+    fun backgroundCommandCanBeKilledAndReleasesConnection() {
+        assumePosixShell()
+        SshConnectionPool(idleTimeoutMillis = 150, sweepIntervalMillis = 30).use { bgPool ->
+            val backend = backend(pool = bgPool)
+            val registry = WorkspaceTaskRegistry(
+                launcher = unusedLauncher(),
+                maxLifetimeMillis = 30_000,
+            )
+            val placeholder = tempFolder.newFolder("unused-ssh-kill")
+            val ctx = WorkspaceShellContext(
+                root = WORKSPACE_ID,
+                command = "sleep 30",
+                cwd = "",
+                filesDir = placeholder,
+                linuxDir = placeholder,
+                tempDir = placeholder,
+                workingDir = placeholder,
+                timeoutMillis = 0L,
+                stdin = null,
+            )
+            val started = registry.start(
+                context = ctx,
+                launcherOverride = backend.backgroundLauncher(),
+                writeLocalLogs = false,
+            )
+            assertTrue(registry.snapshot(started.id)!!.isRunning)
+            assertEquals(app.androidrik.workspace.WorkspaceKillResult.KILLED, registry.kill(started.id))
+            assertEquals(WorkspaceTaskStatus.KILLED, registry.snapshot(started.id)!!.status)
+            assertTrue(waitUntil(5_000) { !bgPool.isConnected(WORKSPACE_ID) })
+        }
     }
 
     private fun sweeperThreads(): Set<Thread> =

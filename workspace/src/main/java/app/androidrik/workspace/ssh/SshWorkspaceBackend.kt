@@ -3,12 +3,18 @@ package app.androidrik.workspace.ssh
 import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.SftpATTRS
 import com.jcraft.jsch.SftpException
+import app.androidrik.workspace.TailBuffer
 import app.androidrik.workspace.WorkspaceBackend
+import app.androidrik.workspace.WorkspaceBackgroundHandle
 import app.androidrik.workspace.WorkspaceCommandResult
 import app.androidrik.workspace.WorkspaceConfig
 import app.androidrik.workspace.WorkspaceFileEntry
 import app.androidrik.workspace.WorkspaceLayout
+import app.androidrik.workspace.WorkspaceShellContext
 import app.androidrik.workspace.WorkspaceStorageArea
+import app.androidrik.workspace.WorkspaceTaskLauncher
+import app.androidrik.workspace.WorkspaceTaskLogs
+import app.androidrik.workspace.pumpText
 import app.androidrik.workspace.shellQuote
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -16,6 +22,9 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 远程 SSH 主机上的工作区: 文件走 SFTP, 命令走 exec channel。
@@ -132,6 +141,17 @@ class SshWorkspaceBackend(
         }
     }
 
+    override fun absoluteFileMtime(path: String): Long? {
+        val file = normalizeAbsolute(path)
+        return pool.use(id, config, retry = true) { connection ->
+            connection.sftp { sftp ->
+                sftp.statOrNull(file)
+                    ?.takeIf { it.isReg }
+                    ?.let { (it.mTime.toLong() and 0xFFFFFFFFL) * 1_000L }
+            }
+        }
+    }
+
     override fun exportAbsoluteFile(path: String, outputStream: OutputStream) {
         val file = normalizeAbsolute(path)
         pool.use(id, config, retry = false) { connection ->
@@ -140,10 +160,14 @@ class SshWorkspaceBackend(
     }
 
     override fun writeAbsoluteText(path: String, text: String, overwrite: Boolean): WorkspaceFileEntry {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        require(bytes.size <= workspaceConfig.maxWriteBytes) {
+            "Content is too large to write: ${bytes.size} bytes"
+        }
         val file = normalizeAbsolute(path)
         return pool.use(id, config, retry = false) { connection ->
             connection.sftp { sftp ->
-                sftp.writeBytes(file, text.toByteArray(Charsets.UTF_8), overwrite, path)
+                sftp.writeBytes(file, bytes, overwrite, path)
                     .toEntry(file, file.fileName())
             }
         }
@@ -196,6 +220,112 @@ class SshWorkspaceBackend(
             connection.openShell(remoteCommand, columns, rows, onClose)
         }
 
+    /**
+     * 构造 SSH 后台命令启动器，接入统一 [app.androidrik.workspace.WorkspaceTaskRegistry]。
+     *
+     * 运行期间持有 [SshConnectionPool] 连接租约（防止空闲清理提前断连），输出实时泵入 [TailBuffer]；
+     * 不在远端仓库写入 `.tasks/` 日志文件，避免污染用户远端工作目录（如 git working tree）。
+     */
+    fun backgroundLauncher(): WorkspaceTaskLauncher = object : WorkspaceTaskLauncher {
+        override fun launch(
+            context: WorkspaceShellContext,
+            marker: String,
+            logs: WorkspaceTaskLogs,
+            stdout: TailBuffer,
+            stderr: TailBuffer,
+        ): WorkspaceBackgroundHandle {
+            val workingDir = normalizeAbsolute(layout.absolutePath(WorkspaceStorageArea.FILES, context.cwd))
+            val leased = pool.openLeased(id, config) { connection, onClose ->
+                connection.ensureDir(workspaceDir)
+                val remoteCommand = buildBackgroundRemoteCommand(
+                    shell = connection.shell,
+                    marker = marker,
+                    workingDir = workingDir,
+                    command = context.command,
+                )
+                val exec = connection.openBackgroundExec(remoteCommand)
+                exec to onClose
+            }
+            val (exec, onClose) = leased
+            val released = AtomicBoolean(false)
+            val killed = AtomicBoolean(false)
+            val killSignal = CountDownLatch(1)
+            fun releaseOnce() {
+                if (released.compareAndSet(false, true)) {
+                    exec.disconnect()
+                    onClose()
+                }
+            }
+
+            val outThread = Thread {
+                pumpText(exec.stdoutStream, stdout)
+            }.apply {
+                isDaemon = true
+                name = "ssh-task-out-$marker"
+                start()
+            }
+            val errThread = Thread {
+                pumpText(exec.stderrStream, stderr)
+            }.apply {
+                isDaemon = true
+                name = "ssh-task-err-$marker"
+                start()
+            }
+
+            return object : WorkspaceBackgroundHandle {
+                override val stdoutLogPath: String? = null
+                override val stderrLogPath: String? = null
+
+                override fun kill() {
+                    if (!killed.compareAndSet(false, true)) return
+                    exec.kill()
+                    killSignal.countDown()
+                    // 部分 sshd 忽略 SSH signal 请求：异步按唯一 marker 补杀远端残留进程，随后释放租约
+                    Thread {
+                        try {
+                            exec.tryRemoteMarkerKill(marker)
+                        } finally {
+                            releaseOnce()
+                        }
+                    }.apply {
+                        isDaemon = true
+                        name = "ssh-task-kill-$marker"
+                        start()
+                    }
+                }
+
+                override fun awaitExit(timeoutMillis: Long): Int? {
+                    val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis.coerceAtLeast(0L))
+                    while (!exec.isClosed && !killed.get()) {
+                        val remainingNanos = deadlineNanos - System.nanoTime()
+                        if (remainingNanos <= 0L) return null
+                        val waitMs = TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceIn(1L, BACKGROUND_POLL_INTERVAL_MS)
+                        if (killSignal.await(waitMs, TimeUnit.MILLISECONDS)) break
+                    }
+                    if (!exec.isClosed && !killed.get()) return null
+                    // 等待输出泵线程把尾部字节刷入 TailBuffer，确保终态快照完整
+                    runCatching { outThread.join(1_000L) }
+                    runCatching { errThread.join(1_000L) }
+                    val exitStatus = exec.exitStatus
+                    val connected = exec.isConnected
+                    if (!killed.get()) {
+                        releaseOnce()
+                    }
+                    if (killed.get()) {
+                        return if (exitStatus >= 0) exitStatus else -1
+                    }
+                    if (!connected && exitStatus < 0) {
+                        if (stderr.snapshot().text.isBlank()) {
+                            stderr.append("SSH connection lost")
+                        }
+                        return null
+                    }
+                    return exitStatus
+                }
+            }
+        }
+    }
+
     /** 文件区操作前确保远程工作目录存在, 和本地工作区自动创建目录的行为一致 */
     private fun <T> withSftp(area: WorkspaceStorageArea, retry: Boolean, block: (ChannelSftp) -> T): T =
         pool.use(id, config, retry) { connection ->
@@ -222,6 +352,8 @@ class SshWorkspaceBackend(
         path.removePrefix(areaRoot(area)).trimStart('/')
 
     companion object {
+        private const val BACKGROUND_POLL_INTERVAL_MS = 25L
+
         /** 不需要连接即可得到的目录约定, 供界面展示路径使用 */
         fun layoutOf(remoteDir: String): WorkspaceLayout {
             val workspaceDir = normalizeAbsolute(remoteDir)
@@ -230,6 +362,26 @@ class SshWorkspaceBackend(
                 writableRoots = listOf(workspaceDir, "/tmp"),
             )
         }
+
+        /** 构造带任务唯一 marker（argv0 = `$0`）的远端后台命令封装，供执行与单测共用。 */
+        internal fun buildBackgroundRemoteCommand(
+            shell: String,
+            marker: String,
+            workingDir: String,
+            command: String,
+        ): String = listOf(
+            "env",
+            "CI=true",
+            "NO_COLOR=1",
+            "PAGER=cat",
+            shell,
+            "-l",
+            "-c",
+            "cd -- \"\$1\" && eval \"\$2\"",
+            marker,
+            workingDir,
+            command,
+        ).joinToString(" ") { it.shellQuote() }
     }
 
     private fun ChannelSftp.requireStat(path: String, displayPath: String): SftpATTRS =
