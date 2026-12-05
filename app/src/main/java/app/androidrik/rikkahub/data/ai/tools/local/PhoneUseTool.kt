@@ -521,8 +521,12 @@ private class PhoneUseSession(
                     lastDescribedScreen = null
                     val skipUi = (request.extras["android.intent.extra.alarm.SKIP_UI"] as? PhoneIntentExtraValue.BoolValue)?.value == true
                     delay(if (skipUi) speed().settleMillis else speed().openAppMillis)
-                    if (skipUi && isSelfInForeground()) {
-                        text(metaJson)
+                    if (isSelfInForeground()) {
+                        if (skipUi) {
+                            text(metaJson)
+                        } else {
+                            text("$metaJson\nIntent dispatched; Neomix remains in the foreground.")
+                        }
                     } else {
                         text("$metaJson\n" + describeCurrent(controller, forceFull = true))
                     }
@@ -608,7 +612,7 @@ private class PhoneUseSession(
     }
 
     private suspend fun capture(controller: PhoneController): PhoneScreen =
-        controller.captureScreen().also { lastScreen = it }
+        controller.captureScreen(redactionCredentials()).also { lastScreen = it }
 
     // 本应用在前台时不操作：模型不能替用户点自己的工具审批，也不该改动应用设置
     private suspend fun ensureNotSelf(controller: PhoneController) {

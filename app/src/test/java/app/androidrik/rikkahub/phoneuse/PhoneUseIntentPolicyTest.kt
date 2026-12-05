@@ -222,4 +222,80 @@ class PhoneUseIntentPolicyTest {
             verdict,
         )
     }
+
+    @Test
+    fun `blocks package URI scheme and APP_PACKAGE extras targeting own or blocked apps, and coerces stringified alarm extras`() {
+        val pkgSchemeErr = runCatching {
+            PhoneUseIntentPolicy.validateAndParse(
+                buildJsonObject {
+                    put("intent_action", "android.intent.action.VIEW")
+                    put("intent_data", "package:$ownPkg")
+                },
+                ownPkg,
+                blocked,
+            )
+        }.exceptionOrNull()
+        assertTrue(pkgSchemeErr != null && pkgSchemeErr.message!!.contains("blocked"))
+
+        for (forbiddenPkg in listOf(ownPkg, "com.eg.android.AlipayGphone")) {
+            val extraPkgErr = runCatching {
+                PhoneUseIntentPolicy.validateAndParse(
+                    buildJsonObject {
+                        put("intent_action", "android.settings.APP_NOTIFICATION_SETTINGS")
+                        put("extras", buildJsonObject {
+                            put("android.provider.extra.APP_PACKAGE", forbiddenPkg)
+                        })
+                    },
+                    ownPkg,
+                    blocked,
+                )
+            }.exceptionOrNull()
+            assertTrue("Expected $forbiddenPkg in APP_PACKAGE to be rejected", extraPkgErr != null)
+        }
+
+        // Stringified AlarmClock integers/booleans are coerced to proper types
+        val coerced = PhoneUseIntentPolicy.validateAndParse(
+            buildJsonObject {
+                put("intent_action", "android.intent.action.SET_ALARM")
+                put("extras", buildJsonObject {
+                    put("android.intent.extra.alarm.HOUR", "7")
+                    put("android.intent.extra.alarm.MINUTES", "30")
+                    put("android.intent.extra.alarm.SKIP_UI", "true")
+                })
+            },
+            ownPkg,
+            blocked,
+        )
+        assertEquals(PhoneIntentExtraValue.IntValue(7), coerced.extras["android.intent.extra.alarm.HOUR"])
+        assertEquals(PhoneIntentExtraValue.IntValue(30), coerced.extras["android.intent.extra.alarm.MINUTES"])
+        assertEquals(PhoneIntentExtraValue.BoolValue(true), coerced.extras["android.intent.extra.alarm.SKIP_UI"])
+    }
+
+    @Test
+    fun `handles Android 13-15 com_android_intentresolver properly`() {
+        val req = PhoneIntentRequest(action = "android.intent.action.SHOW_TIMERS")
+        // Bare mainline resolver with 0 exported candidates -> NotFound (never false-positive Allowed)
+        val emptyVerdict = PhoneUseIntentPolicy.validateResolvedTargets(
+            request = req,
+            defaultTarget = ResolvedIntentTarget("com.android.intentresolver", "com.android.intentresolver.ResolverActivity", exported = true),
+            candidateTargets = emptyList(),
+            ownPackageName = ownPkg,
+            blockedPackages = blocked,
+        )
+        assertTrue(emptyVerdict is IntentTargetVerdict.NotFound)
+
+        // Mainline resolver with 1 allowed + 1 blocked candidate -> reports the allowed candidate
+        val sendReq = PhoneIntentRequest(action = "android.intent.action.SEND", mimeType = "text/plain")
+        val singleAllowed = PhoneUseIntentPolicy.validateResolvedTargets(
+            request = sendReq,
+            defaultTarget = ResolvedIntentTarget("com.android.intentresolver", "com.android.intentresolver.ChooserActivity", exported = true),
+            candidateTargets = listOf(
+                ResolvedIntentTarget("com.tencent.mm", ".ShareUI", exported = true),
+                ResolvedIntentTarget("com.coloros.note", ".ShareNote", exported = true),
+            ),
+            ownPackageName = ownPkg,
+            blockedPackages = blocked,
+        )
+        assertEquals(IntentTargetVerdict.Allowed("com.coloros.note/.ShareNote"), singleAllowed)
+    }
 }

@@ -248,4 +248,133 @@ class PhoneUseScreenshotRedactorTest {
         assertFalse(redacted.contains("sk-proj-"))
         assertTrue(redacted.contains("<redacted"))
     }
+
+    @Test
+    fun `harmless action substrings do not bypass real inline or adjacent secret values`() {
+        // 1. SMS containing "发送验证码" + real code
+        val smsPlan = PhoneUseScreenshotRedactor.planRedactions(
+            nodes = listOf(
+                SensitiveNodeSnapshot(
+                    bounds = PixelRect(40, 120, 1040, 220),
+                    text = "已向您发送验证码 482910，请勿泄露",
+                ),
+                SensitiveNodeSnapshot(
+                    bounds = PixelRect(40, 260, 1040, 360),
+                    text = "重置密码成功，临时密码：Abcd1234",
+                ),
+            ),
+            windowOrigin = fullOrigin,
+            bitmapWidth = 1080,
+            bitmapHeight = 2400,
+            paddingPx = 0,
+        )
+        assertFalse(smsPlan.omitImage)
+        assertEquals(2, smsPlan.maskRects.size)
+
+        // 2. Header "请输入验证码" above 6 non-editable single-digit boxes
+        val otpBoxesPlan = PhoneUseScreenshotRedactor.planRedactions(
+            nodes = listOf(
+                SensitiveNodeSnapshot(bounds = PixelRect(60, 300, 420, 370), text = "请输入验证码"),
+                SensitiveNodeSnapshot(bounds = PixelRect(60, 420, 150, 520), text = "4"),
+                SensitiveNodeSnapshot(bounds = PixelRect(180, 420, 270, 520), text = "8"),
+                SensitiveNodeSnapshot(bounds = PixelRect(300, 420, 390, 520), text = "2"),
+                SensitiveNodeSnapshot(bounds = PixelRect(420, 420, 510, 520), text = "9"),
+                SensitiveNodeSnapshot(bounds = PixelRect(540, 420, 630, 520), text = "1"),
+                SensitiveNodeSnapshot(bounds = PixelRect(660, 420, 750, 520), text = "0"),
+            ),
+            windowOrigin = fullOrigin,
+            bitmapWidth = 1080,
+            bitmapHeight = 2400,
+            paddingPx = 0,
+        )
+        assertFalse(otpBoxesPlan.omitImage)
+        assertEquals(6, otpBoxesPlan.maskRects.size)
+    }
+
+    @Test
+    fun `masks pre-label codes, bracketed codes, and omits clickable banners with unlocatable values`() {
+        val inlineVariants = PhoneUseScreenshotRedactor.planRedactions(
+            nodes = listOf(
+                SensitiveNodeSnapshot(
+                    bounds = PixelRect(40, 100, 1000, 180),
+                    text = "482910 is your GitHub authentication code",
+                ),
+                SensitiveNodeSnapshot(
+                    bounds = PixelRect(40, 220, 1000, 300),
+                    text = "【美团】839201（登录验证码，5分钟内有效）",
+                ),
+                SensitiveNodeSnapshot(
+                    bounds = PixelRect(40, 340, 1000, 420),
+                    text = "您的验证码是【918273】",
+                ),
+            ),
+            windowOrigin = fullOrigin,
+            bitmapWidth = 1080,
+            bitmapHeight = 2400,
+            paddingPx = 0,
+        )
+        assertFalse(inlineVariants.omitImage)
+        assertEquals(3, inlineVariants.maskRects.size)
+
+        // Clickable card showing a secret label whose value is drawn on canvas -> must still omit
+        val clickableSecret = PhoneUseScreenshotRedactor.planRedactions(
+            nodes = listOf(
+                SensitiveNodeSnapshot(
+                    bounds = PixelRect(40, 200, 1000, 360),
+                    text = "动态码：",
+                    clickable = true,
+                ),
+            ),
+            windowOrigin = fullOrigin,
+            bitmapWidth = 1080,
+            bitmapHeight = 2400,
+        )
+        assertTrue(clickableSecret.omitImage)
+    }
+
+    @Test
+    fun `detects visible-password inputType variations, merges pre-post plans, and ignores giant wrapper containers`() {
+        // TYPE_CLASS_TEXT (0x1) | TYPE_TEXT_VARIATION_VISIBLE_PASSWORD (0x90)
+        assertTrue(PhoneUseScreenshotRedactor.isPasswordInputType(0x01 or 0x90))
+        // TYPE_CLASS_TEXT (0x1) | TYPE_TEXT_VARIATION_WEB_PASSWORD (0xe0)
+        assertTrue(PhoneUseScreenshotRedactor.isPasswordInputType(0x01 or 0xe0))
+        // TYPE_CLASS_NUMBER (0x2) | TYPE_NUMBER_VARIATION_PASSWORD (0x10)
+        assertTrue(PhoneUseScreenshotRedactor.isPasswordInputType(0x02 or 0x10))
+        // Ordinary text / number inputs
+        assertFalse(PhoneUseScreenshotRedactor.isPasswordInputType(0x01))
+        assertFalse(PhoneUseScreenshotRedactor.isPasswordInputType(0x02))
+
+        val pre = ScreenshotRedactionPlan(maskRects = listOf(PixelRect(10, 10, 100, 50)))
+        val post = ScreenshotRedactionPlan(maskRects = listOf(PixelRect(10, 200, 100, 250)))
+        assertEquals(2, PhoneUseScreenshotRedactor.mergePlans(pre, post).maskRects.size)
+        val omitted = ScreenshotRedactionPlan(maskRects = emptyList(), omitImage = true, omitReason = "secret")
+        assertTrue(PhoneUseScreenshotRedactor.mergePlans(pre, omitted).omitImage)
+
+        // Giant root wrapper should NOT be matched as same-row value, while nested EditText in TextInputLayout IS masked
+        val nodes = listOf(
+            SensitiveNodeSnapshot(
+                bounds = PixelRect(0, 0, 1080, 2400),
+                contentDescription = "Main screen container",
+            ),
+            SensitiveNodeSnapshot(
+                bounds = PixelRect(60, 400, 1020, 560),
+                text = "密码",
+            ),
+            SensitiveNodeSnapshot(
+                bounds = PixelRect(80, 440, 1000, 540),
+                text = "myPlainVisiblePass",
+                editable = true,
+            ),
+        )
+        val plan = PhoneUseScreenshotRedactor.planRedactions(
+            nodes = nodes,
+            windowOrigin = fullOrigin,
+            bitmapWidth = 1080,
+            bitmapHeight = 2400,
+            paddingPx = 0,
+        )
+        assertFalse(plan.omitImage)
+        // Wrapper TextInputLayout (60,400,1020,560) subsumes child EditText, and root (0,0,1080,2400) is NOT masked
+        assertEquals(listOf(PixelRect(60, 400, 1020, 560)), plan.maskRects)
+    }
 }

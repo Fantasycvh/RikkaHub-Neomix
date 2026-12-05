@@ -18,7 +18,6 @@ sealed interface PhoneIntentExtraValue {
     data class BoolValue(val value: Boolean) : PhoneIntentExtraValue
     data class IntValue(val value: Int) : PhoneIntentExtraValue
     data class LongValue(val value: Long) : PhoneIntentExtraValue
-    data class FloatValue(val value: Float) : PhoneIntentExtraValue
     data class DoubleValue(val value: Double) : PhoneIntentExtraValue
     data class StringValue(val value: String) : PhoneIntentExtraValue
     data class IntListValue(val values: List<Int>) : PhoneIntentExtraValue
@@ -114,12 +113,13 @@ internal object PhoneUseIntentPolicy {
         "android.settings.NFC_SETTINGS",
     )
 
-    /** Schemes that can leak private files, bypass action allowlists, or trigger script execution. */
+    /** Schemes that can leak private files, target app details, bypass allowlists, or run scripts. */
     val BLOCKED_SCHEMES: Set<String> = setOf(
         "content",
         "file",
         "intent",
         "android-app",
+        "package",
         "javascript",
         "data",
         "blob",
@@ -135,6 +135,24 @@ internal object PhoneUseIntentPolicy {
         "android.intent.extra.CHOOSER_TARGETS",
         "android.intent.extra.REPLACEMENT_EXTRAS",
         "android.intent.extra.CHOSEN_COMPONENT_INTENT_SENDER",
+    )
+
+    /** Extra keys that identify a target package (e.g. for APP_NOTIFICATION_SETTINGS) and must obey blocklists. */
+    private val PACKAGE_TARGET_EXTRA_KEYS: Set<String> = setOf(
+        "android.provider.extra.APP_PACKAGE",
+        "app_package",
+        "android.intent.extra.PACKAGE_NAME",
+    )
+
+    private val COERCE_INT_EXTRA_KEYS: Set<String> = setOf(
+        "android.intent.extra.alarm.HOUR",
+        "android.intent.extra.alarm.MINUTES",
+        "android.intent.extra.alarm.LENGTH",
+    )
+
+    private val COERCE_BOOL_EXTRA_KEYS: Set<String> = setOf(
+        "android.intent.extra.alarm.SKIP_UI",
+        "android.intent.extra.alarm.VIBRATE",
     )
 
     private val SAFE_WEB_SCHEMES: Set<String> = setOf("http", "https")
@@ -184,7 +202,7 @@ internal object PhoneUseIntentPolicy {
             emptyMap()
         } else {
             val obj = extrasElement as? JsonObject ?: error("extras must be a JSON object.")
-            parseExtras(obj)
+            parseExtras(obj, ownPackageName, blockedPackages)
         }
 
         val resolvedMimeType = mimeType ?: if (action == "android.intent.action.SEND" && dataUri == null) {
@@ -225,7 +243,11 @@ internal object PhoneUseIntentPolicy {
         }
     }
 
-    private fun parseExtras(obj: JsonObject): Map<String, PhoneIntentExtraValue> {
+    private fun parseExtras(
+        obj: JsonObject,
+        ownPackageName: String,
+        blockedPackages: Set<String>,
+    ): Map<String, PhoneIntentExtraValue> {
         require(obj.size <= MAX_EXTRAS) { "Too many intent extras (max $MAX_EXTRAS)." }
         val result = LinkedHashMap<String, PhoneIntentExtraValue>(obj.size)
         for ((key, value) in obj) {
@@ -235,7 +257,21 @@ internal object PhoneUseIntentPolicy {
             require(key !in BLOCKED_EXTRA_KEYS) {
                 "Intent extra '$key' is blocked for safety."
             }
-            result[key] = parseExtraValue(key, value)
+            val parsed = parseExtraValue(key, value)
+            if (key in PACKAGE_TARGET_EXTRA_KEYS || key.lowercase() in PACKAGE_TARGET_EXTRA_KEYS) {
+                val targetPkg = (parsed as? PhoneIntentExtraValue.StringValue)?.value?.trim()
+                    ?: error("Extra '$key' must be a valid package name string.")
+                require(PACKAGE_NAME_REGEX.matches(targetPkg)) {
+                    "Invalid package name in extra '$key': '$targetPkg'."
+                }
+                check(targetPkg != ownPackageName) {
+                    "This app itself cannot be targeted via extra '$key'."
+                }
+                check(targetPkg !in blockedPackages) {
+                    "$targetPkg is blocked for safety. Tell the user to do this step themselves."
+                }
+            }
+            result[key] = parsed
         }
         return result
     }
@@ -247,7 +283,17 @@ internal object PhoneUseIntentPolicy {
                 require(text.length <= MAX_EXTRA_STRING_LENGTH) {
                     "Extra '$key' exceeds max string length ($MAX_EXTRA_STRING_LENGTH)."
                 }
-                PhoneIntentExtraValue.StringValue(text)
+                // Models frequently stringify numeric/boolean AlarmClock extras ("7", "true");
+                // Android Clock's getIntExtra / getBooleanExtra silently ignores String extras.
+                when {
+                    key in COERCE_INT_EXTRA_KEYS ->
+                        text.trim().toIntOrNull()?.let { PhoneIntentExtraValue.IntValue(it) }
+                            ?: error("Extra '$key' expects an integer, got '$text'.")
+                    key in COERCE_BOOL_EXTRA_KEYS ->
+                        text.trim().toBooleanStrictOrNull()?.let { PhoneIntentExtraValue.BoolValue(it) }
+                            ?: error("Extra '$key' expects a boolean, got '$text'.")
+                    else -> PhoneIntentExtraValue.StringValue(text)
+                }
             } else {
                 val bool = value.booleanOrNull
                 val intVal = value.intOrNull
@@ -311,8 +357,8 @@ internal object PhoneUseIntentPolicy {
 
         fun isForbidden(pkg: String): Boolean = pkg == ownPackageName || pkg in blockedPackages
 
-        // 1. Direct default target check (skip Android system chooser/resolver package "android")
-        if (effectiveDefault != null && effectiveDefault.packageName != "android" && isForbidden(effectiveDefault.packageName)) {
+        // 1. Direct default target check (skip Android / mainline / OEM ResolverActivity & ChooserActivity)
+        if (effectiveDefault != null && !isSystemResolver(effectiveDefault) && isForbidden(effectiveDefault.packageName)) {
             return IntentTargetVerdict.Blocked(
                 packageName = effectiveDefault.packageName,
                 isSelf = effectiveDefault.packageName == ownPackageName,
@@ -331,11 +377,8 @@ internal object PhoneUseIntentPolicy {
             }
         }
 
-        // 3. No exported handlers at all
+        // 3. No exported handlers at all (never treat a bare system resolver stub as a valid target)
         if (exportedCandidates.isEmpty()) {
-            if (effectiveDefault != null && effectiveDefault.packageName != "android") {
-                return IntentTargetVerdict.Allowed("${effectiveDefault.packageName}/${effectiveDefault.className}")
-            }
             return IntentTargetVerdict.NotFound("No exported activity can handle ${request.action}.")
         }
 
@@ -350,7 +393,7 @@ internal object PhoneUseIntentPolicy {
         }
 
         val chosen = when {
-            effectiveDefault != null && effectiveDefault.packageName != "android" ->
+            effectiveDefault != null && !isSystemResolver(effectiveDefault) ->
                 "${effectiveDefault.packageName}/${effectiveDefault.className}"
             allowedCandidates.size == 1 ->
                 "${allowedCandidates.single().packageName}/${allowedCandidates.single().className}"
@@ -360,6 +403,14 @@ internal object PhoneUseIntentPolicy {
                 "${allowedCandidates.first().packageName}/${allowedCandidates.first().className}"
         }
         return IntentTargetVerdict.Allowed(chosen)
+    }
+
+    internal fun isSystemResolver(target: ResolvedIntentTarget): Boolean {
+        if (target.packageName == "android" || target.packageName == "com.android.intentresolver") {
+            return true
+        }
+        val simpleClass = target.className.substringAfterLast('.')
+        return simpleClass.endsWith("ResolverActivity") || simpleClass.endsWith("ChooserActivity")
     }
 
     /** Short display name for tool UI (e.g. `android.intent.action.SET_ALARM` -> `SET_ALARM`). */

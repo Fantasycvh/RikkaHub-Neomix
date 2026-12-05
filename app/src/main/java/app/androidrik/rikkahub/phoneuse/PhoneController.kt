@@ -88,6 +88,9 @@ interface PhoneController {
     /** 读取当前屏幕上的元素，不包含本应用自己的悬浮窗 */
     suspend fun captureScreen(): PhoneScreen
 
+    /** 读取当前屏幕上的元素并对已登记凭据与敏感输入框做脱敏 */
+    suspend fun captureScreen(credentials: Set<String>): PhoneScreen = captureScreen()
+
     /** JPEG 截图，长边不超过 [maxSide] */
     suspend fun screenshot(maxSide: Int): ByteArray
 

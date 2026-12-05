@@ -40,6 +40,11 @@ data class PixelRect(
         val b = min(bottom, other.bottom)
         return if (r > l && b > t) PixelRect(l, t, r, b) else null
     }
+
+    fun containsRect(other: PixelRect): Boolean =
+        !isEmpty && !other.isEmpty &&
+            left <= other.left && top <= other.top &&
+            right >= other.right && bottom >= other.bottom
 }
 
 /**
@@ -118,16 +123,32 @@ internal object PhoneUseScreenshotRedactor {
     )
 
     // Verification code value: 4–8 digits (optionally separated by spaces/hyphens)
-    private val CODE_VALUE_REGEX = Regex("""^\p{Nd}(?:[\p{Zs}\t-]*\p{Nd}){3,7}$""")
+    private val CODE_VALUE_REGEX = Regex("""^(?:G-)?\p{Nd}(?:[\p{Zs}\t-]*\p{Nd}){3,7}$""", RegexOption.IGNORE_CASE)
     // Single-digit OTP cell (e.g. 6 separate boxes each holding "4")
     private val SINGLE_DIGIT_CELL_REGEX = Regex("""^\p{Nd}$""")
+    // Code appearing AFTER the label in the same node, e.g. "验证码：482910", "您的验证码是【482910】", "Code: (G-123456)"
     private val INLINE_CODE_AFTER_LABEL_REGEX = Regex(
-        """^[\s:：=]*(?:为|是|is)?[\s:：=]*\p{Nd}(?:[\p{Zs}\t-]*\p{Nd}){3,7}(?![\p{Zs}\t-]*\p{Nd})""",
+        """^[\s:：=【\[（("']*?(?:为|是|is)?[\s:：=【\[（("']*?(?:G-)?\p{Nd}(?:[\p{Zs}\t-]*\p{Nd}){3,7}(?![\p{Zs}\t-]*\p{Nd})""",
         RegexOption.IGNORE_CASE,
     )
-    private val VALUE_PREFIX_REGEX = Regex("""^[\s:：=]*(?:为|是|is)?[\s:：=]*""", RegexOption.IGNORE_CASE)
+    // Code appearing BEFORE the label in the same node, e.g. "482910 is your verification code", "【美团】482910（登录验证码）"
+    private val INLINE_CODE_BEFORE_LABEL_REGEX = Regex(
+        """(?<![\p{Nd}-])(?:G-)?\p{Nd}(?:[\p{Zs}\t-]*\p{Nd}){3,7}(?!\s*[年月日号秒分时元%])[\s】\]）)"'，,。.;；:：-]*(?:是|为|is)?[\s（(【\["']*[\p{L}\p{N}\s_-]{0,20}$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val VALUE_PREFIX_REGEX = Regex("""^[\s:：=【\[（("']*?(?:为|是|is)?[\s:：=【\[（("']*""", RegexOption.IGNORE_CASE)
     private val COLON_SUFFIX_REGEX = Regex("""[:：=]\s*$""")
     private val PASSWORD_DOTS_REGEX = Regex("""[•●·∙⋅＊*]{2,}""")
+
+    // Android android.text.InputType constants (kept Android-free for JVM unit tests)
+    private const val INPUT_TYPE_MASK_CLASS = 0x0000000f
+    private const val INPUT_TYPE_CLASS_TEXT = 0x00000001
+    private const val INPUT_TYPE_CLASS_NUMBER = 0x00000002
+    private const val INPUT_TYPE_MASK_VARIATION = 0x00000ff0
+    private const val INPUT_TYPE_TEXT_VARIATION_PASSWORD = 0x00000080
+    private const val INPUT_TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 0x00000090
+    private const val INPUT_TYPE_TEXT_VARIATION_WEB_PASSWORD = 0x000000e0
+    private const val INPUT_TYPE_NUMBER_VARIATION_PASSWORD = 0x00000010
 
     // Harmless action buttons / navigation items containing words like 密码 or 验证码
     private val NON_SECRET_ACTION_PHRASES: List<String> = listOf(
@@ -182,29 +203,38 @@ internal object PhoneUseScreenshotRedactor {
             }
         }
 
-        // Layer 4: Static secret labels + inline or adjacent values (dsh-go 98ffd708f)
+        // Layer 4: Static secret labels + inline or adjacent values (dsh-go 98ffd708f).
+        // IMPORTANT: Do NOT skip 4a/4b on harmless action phrases ("发送验证码", "请输入验证码", "重置密码"),
+        // because real SMS/banners ("已向您发送验证码 482910") or OTP box headers ("请输入验证码" above 6 cells)
+        // contain those exact substrings. Only use harmless-phrase suppression at 4c when no value exists.
         for ((index, node) in nodes.withIndex()) {
             if (index in maskedNodeIndices) continue
             val rawText = node.text?.trim().orEmpty().ifEmpty { node.contentDescription?.trim().orEmpty() }
             if (rawText.isEmpty()) continue
-            if (isHarmlessActionOrPrompt(rawText)) continue
 
             val matches = SECRET_LABEL_REGEX.findAll(rawText).toList()
             if (matches.isEmpty()) continue
 
+            val harmlessActionOrPrompt = isHarmlessActionOrPrompt(rawText)
             val isCodeLabel = matches.any { CODE_LABEL_REGEX.matches(it.value) }
             val hasColonHint = COLON_SUFFIX_REGEX.containsMatchIn(rawText)
             val isStrongDisplayLabel = isCodeLabel ||
                 hasColonHint ||
                 STRONG_DISPLAY_SECRET_LABEL_REGEX.containsMatchIn(rawText)
 
-            // 4a. Check inline value in the same node after any matched label
+            // 4a. Check inline value in the same node (either after OR before any matched label)
             val inlineMatched = matches.anyIndexed { pos, match ->
+                val prevEnd = if (pos > 0) matches[pos - 1].range.last + 1 else 0
+                val head = rawText.substring(prevEnd, match.range.first)
                 val end = matches.getOrNull(pos + 1)?.range?.first ?: rawText.length
                 val tail = rawText.substring(match.range.last + 1, end)
                 val code = CODE_LABEL_REGEX.matches(match.value)
-                if (code) INLINE_CODE_AFTER_LABEL_REGEX.containsMatchIn(tail)
-                else hasInlineSecretValue(tail)
+                if (code) {
+                    INLINE_CODE_AFTER_LABEL_REGEX.containsMatchIn(tail) ||
+                        INLINE_CODE_BEFORE_LABEL_REGEX.containsMatchIn(head)
+                } else {
+                    hasInlineSecretValue(tail)
+                }
             }
             if (inlineMatched) {
                 if (!node.bounds.isEmpty) {
@@ -216,9 +246,9 @@ internal object PhoneUseScreenshotRedactor {
                 continue
             }
 
-            // 4b. Search adjacent value nodes (same row right, or directly below)
+            // 4b. Search adjacent value nodes (nested input, same row right, or directly below)
             if (node.bounds.isEmpty) {
-                if (isStrongDisplayLabel) omitImage = true
+                if (isStrongDisplayLabel && !harmlessActionOrPrompt) omitImage = true
                 continue
             }
             val adjacentValues = findAdjacentValueNodes(
@@ -229,8 +259,10 @@ internal object PhoneUseScreenshotRedactor {
                 windowWidth = windowOrigin.width,
             )
             if (adjacentValues.isNotEmpty()) {
-                screenRects += node.bounds
-                maskedNodeIndices += index
+                if (!harmlessActionOrPrompt) {
+                    screenRects += node.bounds
+                    maskedNodeIndices += index
+                }
                 for (valueIdx in adjacentValues) {
                     val valueBounds = nodes[valueIdx].bounds
                     if (!valueBounds.isEmpty) {
@@ -238,9 +270,9 @@ internal object PhoneUseScreenshotRedactor {
                         maskedNodeIndices += valueIdx
                     }
                 }
-            } else if (isStrongDisplayLabel && !node.clickable) {
-                // Strong secret display label whose value could not be located in the a11y tree:
-                // omit the whole image instead of leaking an unlocated pixel region.
+            } else if (isStrongDisplayLabel && !harmlessActionOrPrompt) {
+                // Strong secret display label whose value could not be located in the a11y tree
+                // (even if the banner/card itself is clickable): omit the whole image rather than leaking.
                 omitImage = true
             }
         }
@@ -284,6 +316,36 @@ internal object PhoneUseScreenshotRedactor {
         }
         val redacted = Redactor.redact(rawLabel, credentials)
         return if (redacted.counts.isEmpty()) rawLabel else redacted.text
+    }
+
+    /**
+     * Detects password variations on `AccessibilityNodeInfo.inputType`, including
+     * `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD` when the user taps "show password" (where `isPassword` flips to false).
+     */
+    fun isPasswordInputType(inputType: Int): Boolean {
+        val cls = inputType and INPUT_TYPE_MASK_CLASS
+        val variation = inputType and INPUT_TYPE_MASK_VARIATION
+        return when (cls) {
+            INPUT_TYPE_CLASS_TEXT ->
+                variation == INPUT_TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == INPUT_TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                    variation == INPUT_TYPE_TEXT_VARIATION_WEB_PASSWORD
+            INPUT_TYPE_CLASS_NUMBER ->
+                variation == INPUT_TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
+    }
+
+    /** Merges pre-capture and post-capture redaction plans to close the screenshot TOCTOU window. */
+    fun mergePlans(first: ScreenshotRedactionPlan, second: ScreenshotRedactionPlan): ScreenshotRedactionPlan {
+        if (first.omitImage) return first
+        if (second.omitImage) return second
+        if (second.maskRects.isEmpty()) return first
+        if (first.maskRects.isEmpty()) return second
+        return ScreenshotRedactionPlan(
+            maskRects = deduplicate(first.maskRects + second.maskRects),
+            omitImage = false,
+        )
     }
 
     internal fun isSensitiveFieldMetadata(
@@ -361,9 +423,15 @@ internal object PhoneUseScreenshotRedactor {
     ): List<Int> {
         val maxRightGap = max((windowWidth * 0.55f).toInt(), labelRect.height * 10)
         val maxBelowGap = max((labelRect.height * 3.5f).toInt(), 200)
+        val maxSiblingHeight = max(labelRect.height * 4, 280)
 
         fun isCandidateText(node: SensitiveNodeSnapshot): Boolean {
             if (node.isPassword || node.editable) return true
+            // Reject enclosing layout containers or giant wrappers whose contentDescription
+            // would otherwise score rowOverlap = 1.0 and black out unrelated screen regions.
+            if (node.bounds.containsRect(labelRect) || node.bounds.height > maxSiblingHeight) {
+                return false
+            }
             val text = node.text?.trim().orEmpty().ifEmpty { node.contentDescription?.trim().orEmpty() }
             if (text.isEmpty()) return false
             if (SECRET_LABEL_REGEX.containsMatchIn(text)) return false
@@ -373,6 +441,15 @@ internal object PhoneUseScreenshotRedactor {
                 isPlausibleSecretValue(text)
             }
         }
+
+        // 0. Nested editable/password input inside a wrapper label (e.g. Material TextInputLayout)
+        val nestedInputs = nodes.indices.filter { idx ->
+            idx != labelIndex &&
+                !nodes[idx].bounds.isEmpty &&
+                (nodes[idx].editable || nodes[idx].isPassword) &&
+                labelRect.containsRect(nodes[idx].bounds)
+        }
+        if (nestedInputs.isNotEmpty()) return nestedInputs
 
         // 1. Same-row right candidates
         val sameRow = mutableListOf<Int>()

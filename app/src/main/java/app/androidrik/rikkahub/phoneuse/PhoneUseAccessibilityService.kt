@@ -131,7 +131,9 @@ private class DisplayController(
     private fun List<AccessibilityNodeInfo>.packages(): Set<String> =
         mapNotNullTo(mutableSetOf()) { it.packageName?.toString() }
 
-    override suspend fun captureScreen(): PhoneScreen = withContext(Dispatchers.Default) {
+    override suspend fun captureScreen(): PhoneScreen = captureScreen(emptySet())
+
+    override suspend fun captureScreen(credentials: Set<String>): PhoneScreen = withContext(Dispatchers.Default) {
         val size = screenSize()
         val screenBounds = Rect(0, 0, size.x, size.y)
         val roots = targetRoots()
@@ -139,19 +141,24 @@ private class DisplayController(
         val collected = mutableListOf<AccessibilityNodeInfo>()
         var truncated = false
 
-        fun visit(node: AccessibilityNodeInfo, absorbed: Boolean) {
+        fun visit(node: AccessibilityNodeInfo, absorbed: Boolean, inheritedHint: String?) {
             if (elements.size >= MAX_ELEMENTS) {
                 truncated = true
                 return
             }
+            val effectiveHint = node.hintText?.toString()?.takeIf { it.isNotBlank() } ?: inheritedHint
+            // TextInputLayout 常把“密码/验证码”写在容器 text 或 hintText 上，向下传给内部无 hint 的 EditText
+            val childInheritedHint = effectiveHint
+                ?: if (!node.isEditable) node.text?.toString()?.takeIf { it.isNotBlank() } else null
             var childrenAbsorbed = absorbed
             if (node.isVisibleToUser) {
                 val bounds = Rect().also(node::getBoundsInScreen)
+                val passwordLike = node.isPassword || PhoneUseScreenshotRedactor.isPasswordInputType(node.inputType)
                 val interactive = node.isClickable || node.isLongClickable || node.isEditable ||
                     node.isScrollable || node.isCheckable
-                var label = node.ownLabel()
+                var label = node.ownLabel(effectiveHint, passwordLike, credentials)
                 if (label.isEmpty() && node.isClickable) {
-                    label = node.descendantLabels().joinToString(" ")
+                    label = node.descendantLabels(childInheritedHint, credentials).joinToString(" ")
                     // 文字已经算进这个容器了，子节点里的纯文字不再单独列一遍
                     childrenAbsorbed = label.isNotEmpty()
                 }
@@ -172,16 +179,16 @@ private class DisplayController(
                         scrollable = node.isScrollable,
                         checked = if (node.isCheckable) node.isChecked else null,
                         focused = node.isEditable && node.isFocused,
-                        password = node.isPassword,
+                        password = passwordLike,
                     )
                     collected += node
                 }
             }
             for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { visit(it, childrenAbsorbed) }
+                node.getChild(i)?.let { visit(it, childrenAbsorbed, childInheritedHint) }
             }
         }
-        roots.forEach { visit(it, absorbed = false) }
+        roots.forEach { visit(it, absorbed = false, inheritedHint = null) }
         nodes = collected
 
         val topPackage = roots.firstOrNull()?.packageName?.toString()
@@ -210,9 +217,13 @@ private class DisplayController(
             .filter { it.packageName != service.packageName }
     }
 
-    private fun AccessibilityNodeInfo.ownLabel(): String {
-        // 密码框的 text 可能是明文，也可能是掩码；一律不交给模型
-        if (isPassword) return ""
+    private fun AccessibilityNodeInfo.ownLabel(
+        effectiveHint: String?,
+        passwordLike: Boolean,
+        credentials: Set<String>,
+    ): String {
+        // 密码框（含点开小眼睛后的 VISIBLE_PASSWORD）一律不交给模型
+        if (passwordLike) return ""
         val raw = text?.toString()?.takeIf { it.isNotBlank() }
             ?: contentDescription?.toString()?.takeIf { it.isNotBlank() }
             ?: hintText?.toString()?.takeIf { it.isNotBlank() }
@@ -220,27 +231,35 @@ private class DisplayController(
         if (raw.isEmpty()) return ""
         return PhoneUseScreenshotRedactor.sanitizeElementLabel(
             rawLabel = raw,
-            isPassword = isPassword,
+            isPassword = false,
             editable = isEditable,
-            hintText = hintText?.toString(),
+            hintText = effectiveHint,
             contentDescription = contentDescription?.toString(),
             resourceId = viewIdResourceName,
+            credentials = credentials,
         )
     }
 
-    private fun AccessibilityNodeInfo.descendantLabels(): List<String> {
+    private fun AccessibilityNodeInfo.descendantLabels(
+        inheritedHint: String?,
+        credentials: Set<String>,
+    ): List<String> {
         val labels = mutableListOf<String>()
-        fun collect(node: AccessibilityNodeInfo) {
+        fun collect(node: AccessibilityNodeInfo, parentHint: String?) {
             for (i in 0 until node.childCount) {
                 if (labels.size >= MAX_LABEL_PARTS) return
                 val child = node.getChild(i) ?: continue
                 // 可点击的子节点自己会单独列出
                 if (child.isClickable) continue
-                child.ownLabel().takeIf { it.isNotEmpty() }?.let(labels::add)
-                collect(child)
+                val hint = child.hintText?.toString()?.takeIf { it.isNotBlank() } ?: parentHint
+                val nextParentHint = hint
+                    ?: if (!child.isEditable) child.text?.toString()?.takeIf { it.isNotBlank() } else null
+                val passwordLike = child.isPassword || PhoneUseScreenshotRedactor.isPasswordInputType(child.inputType)
+                child.ownLabel(hint, passwordLike, credentials).takeIf { it.isNotEmpty() }?.let(labels::add)
+                collect(child, nextParentHint)
             }
         }
-        collect(this)
+        collect(this, inheritedHint)
         return labels
     }
 
@@ -286,6 +305,10 @@ private class DisplayController(
         maxSide: Int,
         credentials: Set<String>,
     ): PhoneScreenshotResult {
+        // 在截图前先采一次节点树，与截图后节点树取并集，关闭截图期间 Toast 消失/页面滚动的 TOCTOU 窗口
+        val preCaptureNodes = withContext(Dispatchers.Default) {
+            runCatching { collectSensitiveNodes() }.getOrDefault(emptyList())
+        }
         val captured = try {
             takeScreenshot()
         } catch (e: ScreenshotIntervalException) {
@@ -294,66 +317,88 @@ private class DisplayController(
             takeScreenshot()
         }
         return withContext(Dispatchers.Default) {
-            val sensitiveNodes = collectSensitiveNodes()
-            val plan = PhoneUseScreenshotRedactor.planRedactions(
-                nodes = sensitiveNodes,
-                windowOrigin = captured.windowOrigin,
-                bitmapWidth = captured.bitmap.width,
-                bitmapHeight = captured.bitmap.height,
-                credentials = credentials,
-            )
-            if (plan.omitImage) {
-                captured.bitmap.recycle()
-                return@withContext PhoneScreenshotResult(
-                    bytes = null,
-                    redactedRegions = 0,
-                    omittedReason = plan.omitReason,
+            var currentBitmap: Bitmap? = captured.bitmap
+            try {
+                val postCaptureNodes = collectSensitiveNodes()
+                val rawBitmap = checkNotNull(currentBitmap)
+                val prePlan = PhoneUseScreenshotRedactor.planRedactions(
+                    nodes = preCaptureNodes,
+                    windowOrigin = captured.windowOrigin,
+                    bitmapWidth = rawBitmap.width,
+                    bitmapHeight = rawBitmap.height,
+                    credentials = credentials,
                 )
-            }
-
-            // 在缩放前直接销毁原图像素，避免双线性缩放把敏感像素泄漏到边缘
-            val workingBitmap = if (plan.maskRects.isNotEmpty()) {
-                val mutable = if (captured.bitmap.isMutable) {
-                    captured.bitmap
-                } else {
-                    val copy = captured.bitmap.copy(Bitmap.Config.ARGB_8888, true)
-                    captured.bitmap.recycle()
-                    copy ?: error("Failed to allocate mutable bitmap for screenshot redaction.")
-                }
-                val canvas = Canvas(mutable)
-                val maskPaint = Paint().apply {
-                    color = Color.rgb(64, 64, 64)
-                    style = Paint.Style.FILL
-                }
-                for (rect in plan.maskRects) {
-                    canvas.drawRect(
-                        rect.left.toFloat(),
-                        rect.top.toFloat(),
-                        rect.right.toFloat(),
-                        rect.bottom.toFloat(),
-                        maskPaint,
+                val postPlan = PhoneUseScreenshotRedactor.planRedactions(
+                    nodes = postCaptureNodes,
+                    windowOrigin = captured.windowOrigin,
+                    bitmapWidth = rawBitmap.width,
+                    bitmapHeight = rawBitmap.height,
+                    credentials = credentials,
+                )
+                val plan = PhoneUseScreenshotRedactor.mergePlans(prePlan, postPlan)
+                if (plan.omitImage) {
+                    return@withContext PhoneScreenshotResult(
+                        bytes = null,
+                        redactedRegions = 0,
+                        omittedReason = plan.omitReason,
                     )
                 }
-                mutable
-            } else {
-                captured.bitmap
-            }
 
-            val ratio = maxSide.toFloat() / maxOf(workingBitmap.width, workingBitmap.height)
-            val scaled = if (ratio < 1f) {
-                workingBitmap.scale((workingBitmap.width * ratio).toInt(), (workingBitmap.height * ratio).toInt())
-            } else {
-                workingBitmap
+                // 在缩放前直接销毁原图像素，避免双线性缩放把敏感像素泄漏到边缘
+                val workingBitmap = if (plan.maskRects.isNotEmpty()) {
+                    val mutable = if (rawBitmap.isMutable) {
+                        rawBitmap
+                    } else {
+                        val copy = rawBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                            ?: error("Failed to allocate mutable bitmap for screenshot redaction.")
+                        rawBitmap.recycle()
+                        currentBitmap = copy
+                        copy
+                    }
+                    val canvas = Canvas(mutable)
+                    val maskPaint = Paint().apply {
+                        color = Color.rgb(64, 64, 64)
+                        style = Paint.Style.FILL
+                    }
+                    for (rect in plan.maskRects) {
+                        canvas.drawRect(
+                            rect.left.toFloat(),
+                            rect.top.toFloat(),
+                            rect.right.toFloat(),
+                            rect.bottom.toFloat(),
+                            maskPaint,
+                        )
+                    }
+                    mutable
+                } else {
+                    rawBitmap
+                }
+
+                val ratio = maxSide.toFloat() / maxOf(workingBitmap.width, workingBitmap.height)
+                val scaled = if (ratio < 1f) {
+                    val next = workingBitmap.scale(
+                        (workingBitmap.width * ratio).toInt().coerceAtLeast(1),
+                        (workingBitmap.height * ratio).toInt().coerceAtLeast(1),
+                    )
+                    if (next !== workingBitmap) {
+                        workingBitmap.recycle()
+                        currentBitmap = next
+                    }
+                    next
+                } else {
+                    workingBitmap
+                }
+                val bytes = ByteArrayOutputStream().also {
+                    scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it)
+                }.toByteArray()
+                PhoneScreenshotResult(
+                    bytes = bytes,
+                    redactedRegions = plan.maskRects.size,
+                    omittedReason = null,
+                )
+            } finally {
+                currentBitmap?.takeIf { !it.isRecycled }?.recycle()
             }
-            if (scaled !== workingBitmap) workingBitmap.recycle()
-            val bytes = ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
-                .toByteArray()
-            scaled.recycle()
-            PhoneScreenshotResult(
-                bytes = bytes,
-                redactedRegions = plan.maskRects.size,
-                omittedReason = null,
-            )
         }
     }
 
@@ -366,26 +411,30 @@ private class DisplayController(
         if (roots.isEmpty()) return emptyList()
         val result = mutableListOf<SensitiveNodeSnapshot>()
         val maxNodes = 2_000
-        fun visit(node: AccessibilityNodeInfo) {
+        fun visit(node: AccessibilityNodeInfo, inheritedHint: String?) {
             if (result.size >= maxNodes) return
+            val effectiveHint = node.hintText?.toString()?.takeIf { it.isNotBlank() } ?: inheritedHint
+            val childInheritedHint = effectiveHint
+                ?: if (!node.isEditable) node.text?.toString()?.takeIf { it.isNotBlank() } else null
             if (node.isVisibleToUser) {
                 val rect = Rect().also(node::getBoundsInScreen)
                 val pixelRect = PixelRect(rect.left, rect.top, rect.right, rect.bottom)
                 if (!pixelRect.isEmpty) {
-                    val hasInfo = node.isPassword ||
+                    val passwordLike = node.isPassword || PhoneUseScreenshotRedactor.isPasswordInputType(node.inputType)
+                    val hasInfo = passwordLike ||
                         node.isEditable ||
                         !node.text.isNullOrBlank() ||
                         !node.contentDescription.isNullOrBlank() ||
-                        !node.hintText.isNullOrBlank() ||
+                        !effectiveHint.isNullOrBlank() ||
                         !node.viewIdResourceName.isNullOrBlank()
                     if (hasInfo) {
                         result += SensitiveNodeSnapshot(
                             bounds = pixelRect,
                             text = node.text?.toString(),
                             contentDescription = node.contentDescription?.toString(),
-                            hintText = node.hintText?.toString(),
+                            hintText = effectiveHint,
                             resourceId = node.viewIdResourceName,
-                            isPassword = node.isPassword,
+                            isPassword = passwordLike,
                             editable = node.isEditable,
                             clickable = node.isClickable,
                         )
@@ -393,10 +442,10 @@ private class DisplayController(
                 }
             }
             for (i in 0 until node.childCount) {
-                node.getChild(i)?.let(::visit)
+                node.getChild(i)?.let { visit(it, childInheritedHint) }
             }
         }
-        roots.forEach(::visit)
+        roots.forEach { visit(it, inheritedHint = null) }
         return result
     }
 
@@ -681,7 +730,6 @@ private class DisplayController(
                 is PhoneIntentExtraValue.BoolValue -> putExtra(key, value.value)
                 is PhoneIntentExtraValue.IntValue -> putExtra(key, value.value)
                 is PhoneIntentExtraValue.LongValue -> putExtra(key, value.value)
-                is PhoneIntentExtraValue.FloatValue -> putExtra(key, value.value)
                 is PhoneIntentExtraValue.DoubleValue -> putExtra(key, value.value)
                 is PhoneIntentExtraValue.StringValue -> putExtra(key, value.value)
                 is PhoneIntentExtraValue.IntListValue -> putIntegerArrayListExtra(key, ArrayList(value.values))

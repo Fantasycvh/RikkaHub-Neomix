@@ -1,12 +1,17 @@
 package app.androidrik.rikkahub.ui.components.message.tools
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.tools.local.PHONE_USE_TOOL_NAME
 import app.androidrik.rikkahub.phoneuse.PhoneUseIntentPolicy
 import app.androidrik.rikkahub.utils.getStringContent
+import kotlinx.serialization.json.JsonObject
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Camera01
 import me.rerere.hugeicons.stroke.GridView
@@ -113,6 +118,41 @@ object PhoneUseToolUI : ToolUIRenderer {
 
             else -> generic
         }
+    }
+
+    override fun hasSummary(context: ToolUIContext): Boolean =
+        intentSummaryText(context) != null
+
+    @Composable
+    override fun Summary(context: ToolUIContext) {
+        val summary = intentSummaryText(context) ?: return
+        Text(
+            text = summary,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+
+    /** 审批可见性守恒：标题把 intent 简化为短动作名后，目标包名、URI 与 extras 必须在摘要中可见 */
+    internal fun intentSummaryText(context: ToolUIContext): String? {
+        val args = context.arguments
+        if (args.getStringContent("action") != "intent") return null
+        val parts = buildList {
+            args.getStringContent("intent_package")?.takeIf { it.isNotBlank() }?.let { add("package=$it") }
+            args.getStringContent("intent_data")?.takeIf { it.isNotBlank() }?.let { add("data=$it") }
+            args.getStringContent("intent_type")?.takeIf { it.isNotBlank() }?.let { add("type=$it") }
+            val extras = (args as? JsonObject)?.get("extras") as? JsonObject
+            if (extras != null && extras.isNotEmpty()) {
+                val formatted = extras.entries.joinToString(", ") { (k, v) ->
+                    "${k.substringAfterLast('.')}=$v"
+                }
+                add("extras={$formatted}")
+            }
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
     /** 点击目标：优先元素编号，否则网格坐标 */

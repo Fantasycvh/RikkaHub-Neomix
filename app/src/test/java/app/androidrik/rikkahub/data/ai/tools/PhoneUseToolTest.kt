@@ -24,6 +24,8 @@ import app.androidrik.rikkahub.phoneuse.PhoneUseVirtualDisplay
 import app.androidrik.rikkahub.phoneuse.PhoneUseVirtualDisplays
 import app.androidrik.rikkahub.phoneuse.isAccessibilityServiceListed
 import app.androidrik.rikkahub.phoneuse.shouldNotifyUser
+import app.androidrik.rikkahub.ui.components.message.tools.PhoneUseToolUI
+import app.androidrik.rikkahub.ui.components.message.tools.ToolUIContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -742,6 +744,54 @@ class PhoneUseToolTest {
         assertTrue(omittedText.contains("could not be located"))
     }
 
+    @Test
+    fun `observe forwards redaction credentials, intent handles foreground self cleanly, and ToolUI exposes intent summary`() = runTest {
+        manager.attach(controller)
+        redactionCredentials = setOf("registered-token-abcdef12")
+        call { put("action", "observe") }
+        assertEquals(setOf("registered-token-abcdef12"), controller.lastCaptureCredentials)
+
+        // When target activity finishes immediately so Neomix stays in foreground without SKIP_UI
+        intentEnabled = true
+        selfInForeground = true
+        controller.nextIntentResult = PhoneIntentResult(
+            fired = true,
+            resolvedActivity = "com.google.android.deskclock/.HandleSetAlarm",
+        )
+        val out = call {
+            put("action", "intent")
+            put("intent_action", "android.intent.action.SET_ALARM")
+        }
+        assertTrue(out.contains("\"fired\":true"))
+        assertTrue(out.contains("Neomix remains in the foreground"))
+        assertFalse(out.contains("No elements found"))
+
+        // Approval visibility conservation: PhoneUseToolUI exposes target URI, package, and extras
+        val args = buildJsonObject {
+            put("action", "intent")
+            put("intent_action", "android.intent.action.DIAL")
+            put("intent_data", "tel:10086")
+            put("intent_package", "com.android.dialer")
+            put("extras", buildJsonObject { put("android.intent.extra.alarm.HOUR", 7) })
+        }
+        val uiCtx = ToolUIContext(
+            tool = UIMessagePart.Tool(
+                toolCallId = "call-1",
+                toolName = "phone_use",
+                input = args.toString(),
+                output = emptyList(),
+            ),
+            arguments = args,
+            content = null,
+            loading = false,
+        )
+        assertTrue(PhoneUseToolUI.hasSummary(uiCtx))
+        val summary = PhoneUseToolUI.intentSummaryText(uiCtx)!!
+        assertTrue(summary.contains("package=com.android.dialer"))
+        assertTrue(summary.contains("data=tel:10086"))
+        assertTrue(summary.contains("HOUR=7"))
+    }
+
     private class FakeVirtualDisplay(override val controller: FakeController) : PhoneUseVirtualDisplay {
         override val id = 23
         override val apps = controller.listApps()
@@ -807,10 +857,16 @@ class PhoneUseToolTest {
         var screenshotException: Exception? = null
         var nextScreenshotResult: PhoneScreenshotResult? = null
         var lastRedactionCredentials: Set<String> = emptySet()
+        var lastCaptureCredentials: Set<String> = emptySet()
 
         override fun visiblePackages(): Set<String> = screen.packages
 
         override suspend fun captureScreen(): PhoneScreen = screen
+
+        override suspend fun captureScreen(credentials: Set<String>): PhoneScreen {
+            lastCaptureCredentials = credentials
+            return screen
+        }
 
         override suspend fun screenshot(maxSide: Int): ByteArray =
             screenshotException?.let { throw it } ?: byteArrayOf(1, 2, 3)
