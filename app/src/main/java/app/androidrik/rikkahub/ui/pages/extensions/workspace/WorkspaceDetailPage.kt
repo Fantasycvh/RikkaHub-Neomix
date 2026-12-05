@@ -406,6 +406,7 @@ fun WorkspaceDetailPage(id: String) {
                     onKillTask = vm::killTask,
                     onInstallRootfs = { showInstallDialog = true },
                     onToolApprovalChange = vm::setToolApproval,
+                    onShellBlockRulesChange = vm::setShellBlockRules,
                     onMaxReadBytesChange = vm::setMaxReadFileBytes,
                     onShellCompatibilityModeChange = vm::setShellCompatibilityMode,
                     onStorageMountsChange = vm::setStorageMounts,

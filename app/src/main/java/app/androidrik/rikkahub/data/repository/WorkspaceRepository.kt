@@ -396,6 +396,26 @@ class WorkspaceRepository(
         return true
     }
 
+    suspend fun setShellBlockRules(
+        id: String,
+        rules: List<app.androidrik.rikkahub.data.ai.tools.ShellCommandBlockRule>,
+    ): Boolean {
+        val workspace = getById(id) ?: return false
+        val normalized = rules.map { rule ->
+            val trimmedPattern = rule.pattern.trim()
+            val error = app.androidrik.rikkahub.data.ai.tools.validateShellBlockRule(trimmedPattern, rule.kind)
+            require(error == null) { error ?: "Invalid block rule" }
+            rule.copy(pattern = trimmedPattern, note = rule.note.trim())
+        }
+        dao.upsert(
+            workspace.copy(
+                shellBlockRules = JsonInstant.encodeToString(normalized),
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+        return true
+    }
+
     suspend fun installRootfs(
         id: String,
         url: String,
@@ -1068,6 +1088,27 @@ class WorkspaceRepository(
         } else {
             manager.layout(workspace.extraBindMounts(), workspace.root)
         }
+    }
+
+    /** 构造工作区双向路径掩盖器（无网络阻塞；SSH 自动从远端目录推断 $HOME，本地掩盖宿主机私有前缀与 /root）。 */
+    internal fun pathMasker(
+        workspace: WorkspaceEntity,
+        layout: WorkspaceLayout,
+    ): app.androidrik.rikkahub.data.ai.tools.WorkspacePathMasker {
+        if (workspace.isSsh()) {
+            return app.androidrik.rikkahub.data.ai.tools.buildWorkspacePathMasker(
+                workspace = workspace,
+                layout = layout,
+            )
+        }
+        val hostWorkspaceDir = runCatching { manager.workspaceDir(workspace.root) }.getOrNull()
+        val appFilesDir = hostWorkspaceDir?.parentFile?.parentFile
+        return app.androidrik.rikkahub.data.ai.tools.buildWorkspacePathMasker(
+            workspace = workspace,
+            layout = layout,
+            hostWorkspaceDir = hostWorkspaceDir,
+            appDataDir = appFilesDir,
+        )
     }
 
     /** 按环境内绝对路径写入文本；本地工作区在 Rootfs 内执行 shell 写入。 */

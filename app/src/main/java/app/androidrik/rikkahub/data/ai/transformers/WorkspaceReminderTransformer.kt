@@ -41,6 +41,7 @@ class WorkspaceReminderTransformer(
         val layout = workspaceRepository.layout(workspaceId) ?: return messages
 
         val prompt = if (workspace.isSsh()) {
+            val masker = workspaceRepository.pathMasker(workspace, layout)
             val environment = remoteEnvironments.get(workspaceId, workspace.sshConfig) {
                 // shell 探测需要连接, 失败时不再读发行版, 以免再等一次超时
                 RemoteEnvironment(
@@ -49,15 +50,16 @@ class WorkspaceReminderTransformer(
                 )
             }.getOrElse { e ->
                 Log.w("WorkspaceReminder", "Workspace unreachable: $workspaceId", e)
-                return messages.withPrompt(buildUnreachablePrompt(workspace, layout, e))
+                return messages.withPrompt(buildUnreachablePrompt(workspace, layout, masker, e))
             }
-            buildSshWorkspacePrompt(workspace, layout, environment.shell, environment.distro, ctx.workspaceCwd)
+            buildSshWorkspacePrompt(workspace, layout, masker, environment.shell, environment.distro, ctx.workspaceCwd)
         } else {
+            val masker = workspaceRepository.pathMasker(workspace, layout)
             buildWorkspacePrompt(
                 workspace = workspace,
                 shell = workspaceRepository.rootfsShell(workspaceId),
                 distro = readDistroName(workspaceId),
-                cwd = ctx.workspaceCwd,
+                cwd = ctx.workspaceCwd?.let(masker::maskPath),
             ) + buildAgentsPrompt(workspaceId, ctx.workspaceCwd) +
                 buildPackageMirrorPrompt(workspace.packageMirrorSetup())
         }
@@ -258,15 +260,18 @@ private fun buildWorkspacePrompt(
 private fun buildSshWorkspacePrompt(
     workspace: WorkspaceEntity,
     layout: WorkspaceLayout,
+    masker: app.androidrik.rikkahub.data.ai.tools.WorkspacePathMasker,
     shell: String,
     distro: String?,
     cwd: String?,
 ): String = buildString {
     val address = workspace.sshSettings()?.let { "${it.username}@${it.host}" } ?: "the remote host"
+    val displayWorkspaceDir = masker.maskPath(layout.workspaceDir)
+    val displayCwd = cwd?.let(masker::maskPath)
     appendLine("<workspace>")
     appendLine("You have access to a persistent remote workspace named \"${workspace.name}\" on a real machine, reached over SSH as `$address`.")
-    appendLine("- The workspace directory is `${layout.workspaceDir}`. Use it as your working directory; files written there persist across turns of this conversation.")
-    appendLine("- All paths passed to workspace tools must be absolute paths on the remote machine (for example `${layout.workspaceDir}/notes.md`).")
+    appendLine("- The workspace directory is `$displayWorkspaceDir`. Use it as your working directory; files written there persist across turns of this conversation.")
+    appendLine("- All paths passed to workspace tools must be absolute paths (or `~/...` home-relative paths) on the remote machine (for example `$displayWorkspaceDir/notes.md`).")
     appendLine("- This is not a sandbox: commands run with the SSH user's real permissions and can affect other data and services on the machine. Avoid destructive or system-wide changes unless the user asks for them.")
     if (distro != null) {
         appendLine("- The remote operating system is $distro.")
@@ -276,20 +281,27 @@ private fun buildSshWorkspacePrompt(
     appendLine("  - `workspace_read_file`: read file contents.")
     appendLine("  - `workspace_shell`: run shell commands on the remote machine (defaults to the workspace directory).")
     appendLine("- There are no file write or edit tools in this workspace. Create and modify files with `workspace_shell`, for example a quoted heredoc (`cat > file <<'EOF'`) for new content, or `sed`, `patch` or a short script for targeted edits. Prefer targeted edits over rewriting whole files.")
-    if (!cwd.isNullOrBlank()) {
-        appendLine("- Current working directory: `$cwd`. Use this as the default context for file operations and shell commands.")
+    if (!displayCwd.isNullOrBlank()) {
+        appendLine("- Current working directory: `$displayCwd`. Use this as the default context for file operations and shell commands.")
     }
     append("</workspace>")
 }
 
-private fun buildUnreachablePrompt(workspace: WorkspaceEntity, layout: WorkspaceLayout, error: Throwable): String =
+private fun buildUnreachablePrompt(
+    workspace: WorkspaceEntity,
+    layout: WorkspaceLayout,
+    masker: app.androidrik.rikkahub.data.ai.tools.WorkspacePathMasker,
+    error: Throwable,
+): String =
     buildString {
         val address = workspace.sshSettings()?.let { "${it.username}@${it.host}" }
+        val displayWorkspaceDir = masker.maskPath(layout.workspaceDir)
+        val maskedError = error.message?.let(masker::maskText)
         appendLine("<workspace>")
         appendLine(
             "You are bound to a workspace named \"${workspace.name}\"" +
                 (address?.let { " on `$it`" } ?: "") +
-                " with directory `${layout.workspaceDir}`, but it is currently unreachable: ${error.message}"
+                " with directory `$displayWorkspaceDir`, but it is currently unreachable: $maskedError"
         )
         appendLine("- Workspace tools will fail until the connection is restored. If the user asks you to work in the workspace, tell them it is unreachable.")
         append("</workspace>")

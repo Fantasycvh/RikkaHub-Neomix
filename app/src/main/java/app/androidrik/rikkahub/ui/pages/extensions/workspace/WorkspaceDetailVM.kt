@@ -434,6 +434,20 @@ class WorkspaceDetailVM(
         }
     }
 
+    fun setShellBlockRules(rules: List<app.androidrik.rikkahub.data.ai.tools.ShellCommandBlockRule>) {
+        viewModelScope.launch {
+            try {
+                val workspace = state.value.workspace ?: return@launch
+                repository.setShellBlockRules(workspace.id, rules)
+                loadWorkspace()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _installError.value = error.message ?: "Failed to save shell block rules"
+            }
+        }
+    }
+
     // Shell 兼容模式（上游 03246406）：开关只落库，新开的终端/命令生效；已有终端需重开
     fun setShellCompatibilityMode(enabled: Boolean) {
         viewModelScope.launch {

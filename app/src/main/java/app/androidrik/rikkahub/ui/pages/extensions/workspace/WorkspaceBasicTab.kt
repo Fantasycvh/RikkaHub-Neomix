@@ -16,19 +16,28 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import app.androidrik.rikkahub.ui.components.ui.AppButton as Button
+import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +47,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.tools.NETWORK_BLOCK_RULE_PRESET
+import app.androidrik.rikkahub.data.ai.tools.ShellBlockRuleKind
+import app.androidrik.rikkahub.data.ai.tools.ShellCommandBlockRule
 import app.androidrik.rikkahub.data.ai.tools.resolveWorkspaceToolApproval
+import app.androidrik.rikkahub.data.ai.tools.validateShellBlockRule
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Trash2
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.repository.AptIndexRefresh
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
@@ -74,6 +90,7 @@ internal fun WorkspaceBasicPage(
     onKillTask: (String) -> Unit,
     onInstallRootfs: () -> Unit,
     onToolApprovalChange: (String, Boolean) -> Unit,
+    onShellBlockRulesChange: (List<ShellCommandBlockRule>) -> Unit = {},
     onMaxReadBytesChange: (Long) -> Unit,
     onShellCompatibilityModeChange: (Boolean) -> Unit,
     onStorageMountsChange: (List<WorkspaceStorageMount>) -> Unit,
@@ -239,6 +256,13 @@ internal fun WorkspaceBasicPage(
                 workspace = workspace,
                 onToolApprovalChange = onToolApprovalChange,
                 onMaxReadBytesChange = onMaxReadBytesChange,
+            )
+        }
+
+        item {
+            WorkspaceShellBlockRulesCard(
+                workspace = workspace,
+                onRulesChange = onShellBlockRulesChange,
             )
         }
     }
@@ -680,6 +704,190 @@ internal fun WorkspaceToolApprovalCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun WorkspaceShellBlockRulesCard(
+    workspace: WorkspaceEntity?,
+    onRulesChange: (List<ShellCommandBlockRule>) -> Unit,
+) {
+    val rules = remember(workspace?.shellBlockRules) { workspace?.shellBlockRuleList().orEmpty() }
+    var showAddDialog by remember { mutableStateOf(false) }
+    val hasNetworkPreset = rules.any { it.id == NETWORK_BLOCK_RULE_PRESET.id }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CustomColors.cardColorsOnSurfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Shell Command Block Rules",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Block matching shell commands before approval (glob or regex).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = { showAddDialog = true },
+                    enabled = workspace != null,
+                ) {
+                    Icon(Lucide.Plus, contentDescription = "Add block rule")
+                }
+            }
+
+            if (!hasNetworkPreset) {
+                FilterChip(
+                    selected = false,
+                    onClick = { onRulesChange(rules + NETWORK_BLOCK_RULE_PRESET) },
+                    label = { Text("+ Block network CLI (curl/wget/ssh/nc)") },
+                    enabled = workspace != null,
+                )
+            }
+
+            if (rules.isEmpty()) {
+                Text(
+                    text = "No block rules configured.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                rules.forEach { rule ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "[${rule.kind.name}] ${rule.pattern}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (rule.note.isNotBlank()) {
+                                Text(
+                                    text = rule.note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = rule.enabled,
+                            onCheckedChange = { enabled ->
+                                onRulesChange(rules.map { if (it.id == rule.id) it.copy(enabled = enabled) else it })
+                            },
+                            enabled = workspace != null,
+                        )
+                        IconButton(
+                            onClick = { onRulesChange(rules.filterNot { it.id == rule.id }) },
+                            enabled = workspace != null,
+                        ) {
+                            Icon(Lucide.Trash2, contentDescription = "Delete block rule")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        var kind by remember { mutableStateOf(ShellBlockRuleKind.GLOB) }
+        var pattern by remember { mutableStateOf("") }
+        var note by remember { mutableStateOf("") }
+        val validationError = remember(pattern, kind) {
+            if (pattern.isEmpty()) null else validateShellBlockRule(pattern, kind)
+        }
+
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            title = { Text("Add Shell Block Rule") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ShellBlockRuleKind.entries.forEach { entry ->
+                            FilterChip(
+                                selected = kind == entry,
+                                onClick = { kind = entry },
+                                label = { Text(entry.name) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = pattern,
+                        onValueChange = { pattern = it },
+                        label = { Text(if (kind == ShellBlockRuleKind.GLOB) "Glob pattern (e.g. curl *)" else "Regex pattern") },
+                        isError = validationError != null,
+                        supportingText = validationError?.let { msg -> { Text(msg) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = { Text("Note (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = pattern.trim()
+                        if (validateShellBlockRule(trimmed, kind) == null) {
+                            onRulesChange(
+                                rules + ShellCommandBlockRule(
+                                    pattern = trimmed,
+                                    kind = kind,
+                                    enabled = true,
+                                    note = note.trim(),
+                                )
+                            )
+                            showAddDialog = false
+                        }
+                    },
+                    enabled = pattern.isNotBlank() && validationError == null,
+                ) {
+                    Text(stringResource(R.string.confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 }
 

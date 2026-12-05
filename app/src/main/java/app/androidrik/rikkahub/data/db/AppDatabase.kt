@@ -102,7 +102,7 @@ import app.androidrik.rikkahub.utils.JsonInstant
         MessageFileRefEntity::class,
         LanConversationTombstoneEntity::class,
     ],
-    version = 87,
+    version = 88,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -256,6 +256,8 @@ import app.androidrik.rikkahub.utils.JsonInstant
         // 83→84：memoryentity 加 aliases（NOT NULL DEFAULT '[]'，记忆别名召回——批次 3）
         AutoMigration(from = 83, to = 84),
         AutoMigration(from = 85, to = 86),
+        // 87→88：workspaces 加 shell_block_rules（NOT NULL DEFAULT '[]'，工作区命令拦截规则 glob/regex）
+        AutoMigration(from = 87, to = 88),
         // 84→85 手写（Migration_84_85）：RAG 文档加 source 列 + 向量列 JSON→BLOB 回填（批次 4）
     ]
 )
@@ -321,7 +323,7 @@ abstract class AppDatabase : RoomDatabase() {
          * 双保险防再犯：SchemaVersionConsistencyTest 在编译期拿 schemas/ 最新 JSON 对账；
          * RikkaHubApp 启动哨兵在运行时拿 Room 真实开库版本兜底。
          */
-        const val SCHEMA_VERSION = 87
+        const val SCHEMA_VERSION = 88
     }
 }
 

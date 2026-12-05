@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import app.androidrik.rikkahub.data.ai.tools.ShellCommandBlockRule
 import app.androidrik.rikkahub.data.model.SshWorkspaceSettings
 import app.androidrik.rikkahub.data.model.WorkspaceStorageMount
 import app.androidrik.rikkahub.utils.JsonInstant
@@ -68,6 +69,9 @@ data class WorkspaceEntity(
     // 挂载进 Rootfs 的共享存储目录 (WorkspaceStorageMount 列表的 JSON), 只对本地工作区生效
     @ColumnInfo("storage_mounts", defaultValue = "[]")
     val storageMounts: String = "[]",
+    // 工作区 Shell 命令拦截规则（List<ShellCommandBlockRule> 的 JSON，支持 glob / regex），默认空列表
+    @ColumnInfo("shell_block_rules", defaultValue = "[]")
+    val shellBlockRules: String = "[]",
 ) {
     fun isSsh(): Boolean = type == WorkspaceType.SSH.name
 
@@ -88,6 +92,10 @@ data class WorkspaceEntity(
 
     fun storageMountList(): List<WorkspaceStorageMount> = runCatching {
         JsonInstant.decodeFromString<List<WorkspaceStorageMount>>(storageMounts)
+    }.getOrDefault(emptyList())
+
+    fun shellBlockRuleList(): List<ShellCommandBlockRule> = runCatching {
+        JsonInstant.decodeFromString<List<ShellCommandBlockRule>>(shellBlockRules)
     }.getOrDefault(emptyList())
 
     /** 叠加在全局挂载表之后的工作区自有挂载; 共享存储目录在 Rootfs 内挂到同一路径 */
