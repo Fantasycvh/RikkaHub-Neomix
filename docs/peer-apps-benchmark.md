@@ -26,6 +26,8 @@
 
 > **2026-11-28 全量克隆同步**：上游 5 提交（候选 6：P2 悬浮球 dropShadow 阴影缓存 OOM 在场活 bug + P3×5 KB 嵌入切换重建/shell description/锚定补白/NMoi 变更卡片/终端 IME 排查）；16 来源复检（NMoi 150/BiliPai 55/PurrCat 32/华灯 20/dsh-Go fp 260/OpenHands 134/SDK 112/kelivo 6/Miffan 12/ST 18/BC 829/archify 857 抽样；bigeye/Yuihub/senera/solab/rikkahub-agent/agentd 六源零新增）；已有等价 ~10（中途落库 2s 流式检查点强于上游 30s 工具边界、WebRequestSecurity 覆盖 DNS rebinding 防护等）；销账 7（前两轮复核项全清）。判决见 [peer-verdicts §十一](peer-verdicts-2026-11-08.md) 与 [upstream-analysis 11-28 节](upstream-analysis.md)。
 
+> **2026-12-05 新增 #19 L3Hub**：同源 fork 全量面首轮（增量 `e5f7e196..594e33367`，764 提交；相对上游 3.3.3 +12.3 万行）。候选 14 项（P2×2：Shell 命令分档免审批、多态列表逐条宽容解码；P3×12），已有等价 10 类，不跟 9 类；另记 10 条判据与 6 条负面样本（UI 框架两周四换后回滚、守卫加了又删、文档漂移）。权限三档与备份互通是本仓在审设计的对照件；子代理线沿用 11-02 决议。本轮**只评不施**。原文 [`l3hub.md`](references/other%20projects/l3hub.md)。
+
 **怎么读这份文档**：
 
 1. 要**做事** → 直接看 §三「落地顺序与状态」（唯一口径的当前状态）。
@@ -59,6 +61,7 @@
 | 16 | OpenHands（OpenHands 主仓 + software-agent-sdk） | TS 前端 + Python SDK 的开源 Agent 宿主；本仓克隆专看**上下文管理 / 净化** | 源码（双仓） | 2026-11-18 | **架构同构互证不搬**（View/事件重放 ≈ 本仓检查点 + 稀疏加载）；可借三件防线：压缩边界原子单元守卫（P2）、溢出反应式压缩兜底（P2）、结构化摘要模板（P3） | [openhands.md](references/other%20projects/openhands.md) |
 | 17 | Cuplivo | Kelivo 社区 fork（Flutter 多端 LLM 客户端）；本仓只看**局域网同步**与本地副本 | 源码 | 2026-11-25 | **双向对称同步的整套形态**：证书指纹即身份、PIN/二维码配对、确定性合并计划（无方向性）、内容寻址差集、分段续传与预算；**已落地** `data/sync/lan/`，另补了会话墓碑与冲突分支 | [cuplivo-kelivo.md](references/other%20projects/cuplivo-kelivo.md) |
 | 18 | Kelivo | Flutter 多端 LLM 客户端（Cuplivo / SoLab 的上游） | 源码 | 2026-11-25 | **本地副本的产品口径**：resume 延迟检查、N 份 + 上周/上月留存、容量上限、整包备份模型；**已落地** `data/sync/localsnapshot/`（Android 侧改为 SAF 目录 + 加密 zip）。此前仅作「SoLab 底座」备注级跟踪，本轮升为正式台账源 | [cuplivo-kelivo.md](references/other%20projects/cuplivo-kelivo.md) |
+| 19 | L3Hub（AndyerNotFound/L3Hub-RikkaHub-Fork-WFadnf） | 同源 RikkaHub fork，对外名 L3Hub，靠独立 applicationId 与原版共存；相对上游 3.3.3 +12.3 万行，本机不编译、Termux 直推 master | 源码（文档全量 + 候选项回 HEAD 源码核实） | 2026-12-05（子代理线另有 11-02 专项） | **同源 fork 里体量最大；真缺口不多但都在点上**：Shell 命令分档免审批（P2）、多态列表逐条宽容解码（P2）、拦截命令规则、SSH 写工具/后台命令、ProviderGuard、轮中引导；权限三档与备份互通是在审设计的对照件；UI 框架两周四换后回滚是负面样本 | [l3hub.md](references/other%20projects/l3hub.md) |
 
 > **2026-11-03 增量**：14 个应用全部做了一轮新增提交评估（各文件末新增「2026-11-03 增量」节，Miffan 为其首轮增量）；本轮判定吸收 9 / 候选 19 / 已有等价 27 / 补记判据 11；**P1 八项已实现**（2026-11-03），其余未动。
 >
@@ -191,6 +194,7 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 | —（按 §六 新约定直接入 §一 #14） | Miffan 划词翻译评估（2026-10-31） | [miffan.md](references/other%20projects/miffan.md) |
 | —（按 §六 新约定直接入 §一 #15） | dsh-Go 评估（2026-11-06，固定提交 `cf2f7c86`） | [dsh-go.md](references/other%20projects/dsh-go.md) |
 | —（按 §六 新约定直接入 §一 #16） | OpenHands 上下文管理/净化评估（2026-11-18，双仓基准 `9590adf0a` + `06f643ca4`） | [openhands.md](references/other%20projects/openhands.md) |
+| —（按 §六 新约定直接入 §一 #19） | L3Hub 全量面评估（2026-12-05，HEAD `594e33367`；子代理线见 [design-agent-task-runtime §二](design/in-progress/design-agent-task-runtime.md)） | [l3hub.md](references/other%20projects/l3hub.md) |
 | —（独立成文，未纳入本次拆分） | PurrCat 借鉴评估（2026-10-30） | [purrcat-analysis.md](purrcat-analysis.md) |
 
 **编号为什么是乱的**：原文按评估时间追加，`§11.4` 是插进 bigeye 序列里的另一个应用、`§十` 从未存在、`§六`/`§七` 的小节号与 `§6.x`/`§7.x` 混用。拆分时**保留原编号**（便于旧引用与提交历史对账），不做重排。

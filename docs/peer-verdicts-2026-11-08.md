@@ -473,3 +473,46 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 - **空检索返回最近缓存条目而非空手**（PurrCat `a277d2e`，诚实空态族反向：空≠零信息）。
 - **回归修复的适用范围按开关收窄**（BC `571426984c`，regression-conservative scoping）。
 - **删除差异要 occurrence-aware，不产生幽灵**（BC `7904d44c05`，节点差集钩子同族）。
+
+## 十二、2026-12-05 新增来源 #19 L3Hub 全量面评估（只评不施）
+
+> 对象：`AndyerNotFound/L3Hub-RikkaHub-Fork-WFadnf`（独立克隆 `F:\build\projects\L3Hub-RikkaHub-Fork-WFadnf`，HEAD `594e33367`，2026-12-02）。范围：`e5f7e196..594e33367` 增量 764 提交 + 全部功能域；子代理线沿用 [design-agent-task-runtime §二](design/in-progress/design-agent-task-runtime.md) 的 11-02 决议（只学投递协议，已落地，不变）。证据级别：文档全量（FORK.md 1736 行 + fork-features.md 906 行）+ **候选项逐一回 HEAD 源码** + 本仓 grep / 读文件取证；未合并的约 40 条分支未评，未装机。明细见 [l3hub.md](references/other%20projects/l3hub.md)。
+
+总评：**候选 14（P2×2 + P3×12）/ 已有等价 10 类 / 不跟 9 类 / 判据 10 / 负面样本 6**。
+
+### 12.1 候选池（按建议顺序，均未实施、待拍板）
+
+1. **多态列表逐条宽容解码**（P2，~2–3 小时）：fork `SettingsFields.kt:82 decodeListLenient` + `SettingsLenientDecodeTest`；本仓 `PreferencesStore.kt:776` 整体解码，一条未知提供商 `type` 即整份设置解码失败、启动卡死。只取逐条解码，「失败退回默认值」不跟。
+2. **Shell 命令分档免审批**（P2，~0.5–1 天）：fork `WorkspaceCommandPolicy`（167 行纯函数 + 单测）READ_ONLY 免审批 / DANGEROUS 强制确认 / 不确定一律审批；本仓只有布尔覆盖（`WorkspaceTools.kt:109`）。同时关掉 NMoi ③「命令内容级判定」与 PurrCat blocked-first 两条旧挂账的放行半边。
+3. **SSH 凭据解不开时清理**（P3，~2–3 小时）→ **SSH 写工具 + 后台命令**（P3，~1–2 天；本仓 `Workspace.kt:33-42` 两位为 false，后端 `writeText` 已有）。
+4. **工作区拦截命令规则**（glob/regex，P3，~0.5 天）。
+5. **ProviderGuard 请求调度**（RPM/TPM/时间窗/定时锁定，P3）→ **费用估算 + 余额预警**（P3）。
+6. 需拍板：**轮中引导**（合成工具调用注入，P3）、**截断被上下文挤占→压缩重试一次**（P3，先确认真实样本）、**工作区路径掩盖 `~/`**（P3）、**联网隔离 seccomp**（P3，产品决定）。
+7. 小件：设置字段守卫测试（轻量版）、Sheet 统一退场、`list_agents`、应用内语言 / 应用锁 / 界面缩放 / 显示模式。
+
+### 12.2 对照件（不是候选）
+
+- **权限三档**：在审的 `design-session-permission-modes.md`（会话级 PLAN/GUARDED/FULL）可对照 fork 已上线的两层实现（助手级 `ExecutionPermission` + 工作区级每工具 `WorkspaceToolMode`）：FULL 不重新启用被关闭的工具；未知值解码为 DISABLED；三态复用 `tool_approvals` 列不升 DB。
+- **备份互通**：fork 的原版兼容导出把库降到原版版本号；本仓 DB 85 对上游差距更大，只列观察。
+
+### 12.3 本轮修正的既有结论
+
+- 11-28 轮把「workspace 变更卡片」判为已有等价（本仓 `EditedFilesList`）——fork 自己在 11-23 把这张卡片连同撤销功能删了（`6a5b08a1d`）。本仓判定不变，但记一笔：同题实现方已放弃。
+- 「恢复备份改写附件路径」初看像头号缺口（`resolveInFilesDir` 越界返回 null），回恢复链路核实后是**已有等价**（`LegacyBackupConverter.pathRewrites`）——再次印证「0 命中不等于缺口，先查换名实现」。
+
+### 12.4 判据记账（进 §二 口径的增量）
+
+- 权限放行不等于重新启用：全自动档只跳过审批，关闭项保持关闭；未知枚举值落到最严一档。
+- 不确定即审批；危险项不受用户免审批设置影响。
+- 合成载体不注册成真工具（声明了反而诱导调用）；短 id 规避 provider 长度上限；同一条消息里 id 不得重复。
+- 隔离设施失败关闭：装不上、自检不过就拒绝启动。
+- 未知数据不得判死刑：多态列表逐条解码。
+- 合并恢复只动用户维护的集合；水位回退 2 秒宁多勿漏；同设备中转不压缩。
+- 官方实现优先于自写（11-24 删自写按压形变插值，M3 对 `CornerBasedShape` 本就会做）。
+
+### 12.5 负面样本与方法论教训
+
+- UI 框架两周四换（Miuix → ImageToolbox → Kelivo 规格层 → SaltUI + Decompose）后「以上游为底本收口」回滚；文件行数闸门加入 CI 三天后移除（无提交说明）；本地推理提供商、本轮改动卡片加了又删；「修编译失败」提交密集。
+- **文档先行 + 本机不编译的仓库，评估必须逐条回 HEAD 源码**：本轮又抓到一处漂移（FORK.md 11-16 的 `AnimatedModalBottomSheet` / `SheetMotion.kt` 已被 SaltUI 迁移替换，HEAD 无此文件）。
+- 提交信息是 GBK 双重编码时，`git log` 直接读是乱码，用 `.encode('gbk').decode('utf-8')` 转码；`cut -c` 会截坏多字节字符导致整段输出被按 GBK 解码成乱码，截断用 awk `substr`。
+- 上游提示：fork 12-02 合并的上游 3.3.3（`17739023e`）超出本仓同步点 `c08d72003` 共 12 个提交，需另起上游同步轮。

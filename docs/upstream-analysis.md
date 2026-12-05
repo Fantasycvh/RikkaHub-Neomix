@@ -2,6 +2,8 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.20 (323)`（预发布，2026-11-11 发）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
+> **同步点（2026-12-05 更新）**：已评估到上游 **`496c6311d3`**（版本号已 bump 到 `3.3.4`），`c08d72003` 之后共 **19 提交**（逐条见「2026-12-05 同步」）；issue 扫描到 **#2420**。本轮**只评不施**：候选 4（P2 Realtime 听写末段丢失 + P3 节点 JSON 坏行隔离 / Gemini xhigh / MCP `instructions`）；已有等价：提交侧 4（草稿持久化 / 图片长边 / `conversation_search` 限助手 / Google 模型列表），issue 侧 5（#2415 / #2394 / #2396 / #2398 / #2419）；发送后滚动三连已由 12-01 / 12-03 专项覆盖。勘误：11-24 节「#2382 不适用」判错。
+
 > **同步点（2026-11-18 更新）**：已评估到上游 **`41d77f1ed`**（2026-11-17），`bfac2440c` 之后共 **2 提交**（逐条见「2026-11-18 同步评估」）。**候选 2（均 P3、只评不施）**：`63a5192d8` 消息概览标出压缩点（本仓 ChatListPreview 有同构宿主，增量 = 压缩点卡片 + 摘要入搜索）、`41d77f1ed` 快速入门页（onboarding 线，若跟只取通用引导思路与未配置模型提示卡，DeepSeek tab 不跟——本仓导入线已更强）。peer 侧同轮判决见 [peer-verdicts §十](peer-verdicts-2026-11-08.md)。
 
 > **同步点（2026-11-14 更新）**：已评估到上游 **`64452581d`**（tag `3.2.0`），`90269e39d` 之后共 **5 提交**（逐条见「2026-11-14 同步评估」）；issue 扫描维持 #2312。**唯一吸收候选 `c1c3c4d12`（message_node 复合索引）已当日落地**（fork `0bf49eed4`，DB 68→69）；`66149047e` 不跟、`3adeba476` 等价、Phone Use 两件不适用；**#2271（Mistral 422）确认关闭——本仓修复与上游语义一致，挂账销账**。peer 侧同轮评估见 [peer-verdicts §七](peer-verdicts-2026-11-08.md)。**同日晚复查：`upstream/master` 仍为 `64452581d`，无新增提交**（全量 peer 复检见 [peer-verdicts §八](peer-verdicts-2026-11-08.md)。**2026-11-15 本仓独立修复两条上游相关项**：#2317 空候选整条消失（75e669636，含落库前拦截空回复）与 Gemini 独立 `thoughtSignature` part 容忍 + 禁用签名推理编辑（d6f8140d1，判据 #14「不改写带签名产出块」同族的容错面）；上游侧无新增提交。）
@@ -2207,6 +2209,7 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 | 华灯（huadeng） | `F:\build\projects\rikkahub-sillytavern-android` | 沿用既有克隆；`origin/huadeng` 更到 `e5006f36c`（11-26），本地 `huadeng` 保留上游 force-push 前的老历史孤本 |
 | Miffan | `F:\build\projects\Miffan` | 38 分支，master 已更到 `39e3f23b0`（11-27，4.10.6，调研点 `45dc6e941` 在历史内） |
 | agentd | `F:\build\projects\agentd` | 2 分支，main 仍为 `eb554bfa9`（10-14，仓库停更；调研锚点即 HEAD） |
+| L3Hub（AndyerNotFound 同源 fork） | `F:\build\projects\L3Hub-RikkaHub-Fork-WFadnf` | 独立完整克隆，master `594e33367`（12-02，已合上游 3.3.3）。旧的部分克隆 `F:\build\projects\fork-l3hub` 停在 `e5f7e196`（11-02），已过期。提交信息是 GBK 双重编码，读 log 需转码（见 [l3hub.md](references/other%20projects/l3hub.md) 附） |
 
 后续调研直接到上述目录 `git fetch`，不要再往本仓拉。**新 peer 一律独立克隆到 `F:\build\projects\<名字>`。**本仓现只剩 `origin` + `upstream` + `upstream-fresh`（上游自身快照）三类 ref。
 
@@ -2296,6 +2299,55 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 2. **P3｜工具审批空闲超时**（~2 小时）：dsh-go `505608fbb` 的 30 分钟语义——超时给模型「用户未回应，未执行」的明确回执，不当成拒绝。本仓 `ToolApprovalState` 无超时。
 3. **观察｜本仓长表格流式解析开销**：OpenHands `840fad0a3` 的判据是「一个 8000 行表格是一整块，流式回复每帧重解析 → quadratic」。本仓 bettertext 是 Kotlin 实现，需先实测长表格流式帧耗时再决定是否立项，不做无证据移植。
 4. **观察｜压缩失败闭环风险**：billion-context `34fea80d6` 事故的形态在本仓不成立（C4 必然收敛），但「失败诊断不进上下文」这条不变量值得在压缩改动时守住——建议后续给 `CompressionLadder` 失败路径补一条断言/测试。
+
+## 2026-12-05 同步（`c08d72003..496c6311d3`，19 新提交，版本号到 3.3.4；issues #2390–#2420）
+
+> 距 11-28 轮 7 天。期间本仓只做过三次专项落地（12-01 IME 与回复锚定竞争、12-03 #2405、12-03 #2402），没有完整同步轮，所以本轮锚点仍是 `c08d72003`。fetch：`upstream` 远端直连 HTTPS 一次通过（`upstream/master` = `496c6311d3`）。19 条里 10 条是文档 / 版本号 / i18n / 仓库内 agent 技能文件，9 条功能性。总评：**候选 2（P2×1 + P3×1）/ 已有等价 4 / 已专项处理 1 / 其余 10 条不适用**；issues 另出候选 2。
+
+| 提交 | 实质 | 判定 |
+|---|---|---|
+| `7f0a050436` | **OpenAI Realtime 听写停止时提交音频并等待最终转写**（Closes #2382）：llama.cpp 等无服务端 VAD 的自建后端只转写客户端 commit 的音频，原来停止时固定等 500ms 就断开，最后一段永远拿不到结果。现在停止时先发 `input_audio_buffer.commit`，等「提交得到答复且所有轮次转写完成」（上限 5 秒）再关连接；停止阶段的错误（如 `commit_empty`）不再报错。核心是可单测的 `PendingTranscription` 状态机 + `PendingTranscriptionTest` | **候选 P2（在场缺口）**。本仓 [OpenAIRealtimeASRController.kt:115-132](../speech/src/main/java/app/androidrik/asr/providers/OpenAIRealtimeASRController.kt#L115) 的 `stop()` 正是修复前写法（取消录音 → `delay(500)` → `close`），从不发 commit。**更正 11-24 结论**：当时判「本仓 ASR 未走 realtime WS 路径，暂不适用」是错的——本仓 9 月已吸收上游 `580e05d604` 的一部分（`f34d0980be`，只取了 voiceTurn 事件接入）。移植需手工适配（本仓事件分发是旧结构，没有 `input_audio_buffer.committed` 分支），~1–2 小时含状态机单测；顺带可补 `580e05d604` 当时没取的「过期 webSocket 事件丢弃」守卫 |
+| `6e709e04a2` | **Gemini 支持 xhigh 推理档**：`useThinkingLevel` 分支里 `XHIGH, MAX -> thinkingLevel "xhigh"`（+`GoogleThinkingConfigTest`） | **候选 P3（在场缺口，~5 行）**。本仓枚举已有 `XHIGH`（[Reasoning.kt](../ai/src/main/java/app/androidrik/ai/core/Reasoning.kt)），但 [GoogleProvider.kt:440-443](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt#L440) 仍是上游改动前的同一段：`else -> "high" // HIGH, XHIGH`——用户选 XHIGH 时 Gemini 3/4 实际发出 `high`。本仓无 `MAX` 档，只需加一个分支 + 测试 |
+| `463ac23c72` | **按会话持久化输入草稿**（Closes #2393）：`filesDir/chat_drafts/<id>.json`，停顿 300ms 保存、离开补写、清空即删；编辑草稿恢复时原消息已删或已变就退出编辑；删会话连带删草稿并通知仍打开的页面；回不去的未落库新会话草稿离开即丢；启动清理 7 天未动的草稿 | **已有等价（独立实现，本仓早一天）**：`0f20960e7d`（11-29），`data/draft/ChatDraftStore.kt`（300ms 防抖、`onConversationDeleted` 广播、`reconcileDeletedEditingTarget` 编辑目标被删的调和）。策略差异两条，非缺口：本仓按条数上限裁旧（`trimOldestLocked`），上游按 7 天清理；本仓在编辑目标被删且用户已改写时保留附件转普通草稿，上游只留文字和新附件 |
+| `27f123dafd` `17739023ec` `dfcf07dcba` | **发送后滚动方式三连**：`27f123dafd` 修 IME 收起与置顶滚动相互打断、用户消息超 120dp 只露底部、量不到回复时留一屏空白；`17739023ec` 把自动滚动开关改成「发送后」二选一（置顶我的消息 / 跟随回复，#2405）；`dfcf07dcba` 默认改回跟随回复 | **已专项处理**：12-01 借鉴 `27f123dafd` 的滚动协调机制落地（`ImeLazyListAutoScroller` 动态许可 + `ReplyStartAnchorState`，真机 1544 帧 0px 漂移），12-03 修本仓 #2405。保留本仓三态与「回复开头」锚点，**不移植**用户消息置顶 / 120dp 露出语义。上游默认值两次摇摆后回到「跟随回复」，与本仓默认 BOTTOM 口径一致。web-ui 的设置类型变更不适用 |
+| `a45e436749` | 发送图片长边上限降到 8000px（Fixes #2391：OpenAI 单边 8192 限制，历史图片每轮回传，一张超限图让整个会话每次 400） | **已有等价（更严）**：[AttachmentLimits.kt](../ai/src/main/java/app/androidrik/ai/util/AttachmentLimits.kt) `IMAGE_MAX_DIMENSION = 4096` + `IMAGE_MAX_PIXELS = 4M`，[FileEncoder.kt:205](../ai/src/main/java/app/androidrik/ai/util/FileEncoder.kt#L205) 两个上限同时生效 |
+| `562b9427d8` | `conversation_search` 只搜当前助手（Fixes #2372） | **已有等价**：[ConversationTools.kt:100](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/ConversationTools.kt#L100) `searchMessagesForAssistant(assistantId, query)`。#2372 观察项正式关闭 |
+| `496c6311d3` | Google 模型列表缺 `supportedGenerationMethods` 时 `!!` 抛 NPE，整个列表获取失败 | **已有等价**：[ModelCatalog.kt:212](../ai/src/main/java/app/androidrik/ai/provider/ModelCatalog.kt#L212) 安全转换，缺字段记为不可用条目而不是崩溃 |
+| 其余 10 条 | README 赞助商 ×4、版本号 ×3（3.3.2 / 3.3.3 / 3.3.4）、泰语 i18n、清理注释、移除仓库内 agent 技能文件 | 不适用 |
+
+### 上游 issues 扫描（#2390–#2420 共 31 个编号，实存 27 条；#2392 / #2397 / #2406 / #2407 为已删除条目，2026-12-05 经 API 复核）
+
+- **#2418**（打开超长会话必崩：`message_node.messages` 反序列化失败）→ **候选 P3（防御）**。上游未定位根因（无维护者评论），现象是存储的 JSON 在某条工具输出文本处语法断裂。本仓写路径全是 kotlinx 序列化、不会自己产出坏 JSON，但**读路径的坏行隔离只覆盖 `IllegalStateException` / `SQLiteBlobTooBigException`**（[ConversationNodeStore.kt:98-110](../app/src/main/java/app/androidrik/rikkahub/data/repository/ConversationNodeStore.kt#L98)），JSON 解码 `toMessageNode` 在 try 之外（`:113`）——导入的上游或别家备份若带进坏节点，打开会话即抛。修法：把 `SerializationException` 纳入现有单行收窄隔离，~1–2 小时。
+- **#2411**（把 MCP 服务端 `instructions` 转发给模型）→ **候选 P3**（~2–3 小时）。本仓 MCP 客户端是自研（`McpManager` / `McpSessionRegistry` + 两个 transport），`data/ai/mcp/` 下 `instructions` 0 命中。上游也未实现。
+- **#2403**（更严格的工作区安全选项：禁访问外部目录 / 拦截命令 / 隔断网络 / 路径屏蔽）→ 观察。措辞与 [L3Hub](references/other%20projects/l3hub.md) 安全 Tab 的四个开关逐项对应，说明这不是个别需求——给 L3Hub 候选「拦截命令规则 / 联网隔离 / 路径掩盖」各加一票。
+- **#2416**（内嵌预览，正文附外链分支 `LongLongSol/rikkahub@pr/inline-preview`）→ **观察**。外链是个 39 文件 +3605/−726 的实质改写（2 提交，12-04），作者自述「未运行 Gradle、未上设备」。三条判据值得对照本仓内联预览：① **API 31–32 上硬件加速 WebView 滚出视口时的原生崩溃路径**（RenderThread 仍持有已录制的 Chromium draw functor，崩溃不进 Kotlin 处理器；它的修法是首帧前切 `LAYER_TYPE_SOFTWARE` + 一次性释放 + 延迟 destroy）——本仓 [WebView.kt](../app/src/main/java/app/androidrik/rikkahub/ui/components/webview/WebView.kt) 有 `onRenderProcessGone` 但没有任何 `setLayerType` 分支，手头真机都是 Android 15，无法验证；② 文档驱动高度（ResizeObserver 经桥接上报）对比本仓固定高度；③「`isReleased` 先行置位，清理抛异常时永不 destroy」——本仓 destroy 包在 `runCatching` 里，不受影响。
+- **#2412**（特定 4.14 内核 + Android 17 上工作区 shell 对任何外部二进制都挂起）→ 观察（同病）。根因在 proot 的 `clone(2)` 重试循环，报告者实测兼容模式也不管用，上游未修。本仓同为 proot 5.1.107.96，等上游修法。
+- **#2408 / #2409**（硅基流动 + DeepSeek-V4-Pro：正文被渲染进思考框）→ 观察。本仓 `7400f1f94`（仅转换完整闭合的思考标签）处理的是同族问题，是否覆盖此例需实测样本。
+- **#2415**（release 构建把完整响应体写 logcat）→ **已有等价**：本仓 `ResponseAPI` 日志全走 [LogRedaction.kt](../ai/src/main/java/app/androidrik/ai/util/LogRedaction.kt) 的摘要（`chars=N` / 事件类型），不输出内容。
+- **#2394**（助手按 ID 读历史会话）→ 已有等价（`createReadConversationTool`，限当前助手）。
+- **#2396**（按需加载 MCP 工具定义）→ 已有等价（`559e1a1e16` 原生延迟工具加载）。
+- **#2398**（Scheduled AI Tasks）→ 已有等价。
+- **#2419**（自定义主题指定气泡色）→ 已有等价（`ChatAppearance.kt:147` `userBubbleColorHex` / `assistantBubbleColorHex`）。
+- **#2399**（HTTPS WebDAV + 应用内导入自签证书）→ 已有等价一半：本仓 WebDAV 走系统信任，自签证书可装成用户 CA（11-10 已落地信任用户 CA）；应用内导入 / 指纹固定没有，观察。
+- **#2390**（思考开关随机失效）、**#2401**（缓存一直 2.0k）→ 维护者判非 bug（前者是 DeepSeek 自行决定是否思考，后者只影响 UI 显示）。
+- **#2391 / #2393 / #2395 / #2400 / #2402 / #2404 / #2405** → 已由上表提交或本仓专项关闭。
+- **#2410**（phone_use 增加 intent 动作）→ 观察（本仓无此动作，产品决定）。
+- **#2413**（应用内文档跳转错）→ 不适用（本仓无应用内文档）。
+- **#2414**（Android 17 上选择光标漂移、与顶栏和键盘重叠）→ 观察（需 Android 17 真机）。
+- **#2417**（展开思考内容后持续掉帧，Android 10）→ 观察；本仓 `fe0aad06f2` 已做思维链降载，未在低端机复测。
+- **#2420**（空标题）→ 无内容。
+
+### 本轮候选池（按优先级，均未实施、待拍板）
+
+1. **Realtime 听写停止时提交音频并等待最终转写**（P2，~1–2 小时）：上游 `7f0a050436`，手工适配 + 移植 `PendingTranscriptionTest`。
+2. **节点 JSON 解码失败纳入坏行隔离**（P3，~1–2 小时）：#2418 引出的防御项，复用现有单行收窄机制。
+3. **Gemini xhigh 推理档**（P3，~5 行 + 测试）：上游 `6e709e04a2`。
+4. **MCP `instructions` 转发**（P3，~2–3 小时）：#2411。
+
+### 勘误
+
+- 11-24 节「#2382 … 本仓 speech 模块 ASR 未走 realtime WS 路径，暂不适用」**判错**：本仓有 `OpenAIRealtimeASRController`（`f34d0980be`，9 月），且带同一个末段丢失的缺陷。
+- #2372（`conversation_search` 跨助手串台）观察项关闭。
 
 ## 关联
 
