@@ -2,7 +2,7 @@
 
 > 首发于 2026-11-08 轮（NMoi-Agent 173 提交 + BiliPai 108 提交增量评估），2026-11-08 起扩展为**跨项目历史教训与判据的常设总集**：把各评估台账中可迁移的判据、负面样本、方法论规则精简提炼汇总于此。
 > 细节与证据回查源台账：[peer-apps-benchmark.md](peer-apps-benchmark.md)（总索引）、[upstream-analysis.md](upstream-analysis.md)、[references/other projects/](references/other%20projects/) 各文档。
-> 维护约定：每轮增量评估的**新增候选判决**进 §五；通用判据沉淀进 §二（标日期）；教训进 §三。
+> 维护约定：每轮增量评估的**新增候选判决**进当轮章节（§五 为 11-08 首发轮，§六 起按日期编号）；通用判据沉淀进 §二（标日期）；教训进 §三。
 > 执行约定：用户拍板跟哪条 → 实施 → 真机验证；本地提交可自主做，**推送/发版等明确授权**（AGENTS.md 强制规则）。
 
 ## 一、跨项目同证判据（多家独立得出，置信最高）
@@ -29,12 +29,20 @@
 - 世界书扫描窗口含 assistant 消息与思考文本（NMoi lorebook.rs:199）——本仓是否含思考待核（2026-11-08 新）。
 - 压缩摘要**机械携带**本段工具/文件痕迹与媒体句柄：可重取句柄（URL/fileId/fileUri）机械追加进摘要块、穿过折叠/合并/蒸馏，绝不靠模型自觉；本仓摘要输入只取 Text/Notice（`Message.kt:222-231`），折叠区图片/文档进摘要器前即被丢弃（NMoi D296 / billion-context `d126087ab`，2026-11-10 候选）。
 - web/App 统计行 token 口径：取**最后一次** step 的 usage，不累加；`lastUsage`/`contextTokens` 落进 UIMessage（upstream `921427f95`，2026-11-10 候选 P2）。
+- 自动压缩必须加「刚压过 / 已有 checkpoint」闸门：只看占用率会在压缩后尾部仍满时立刻再压一次 → 双份前缀失效 + 两次摘要调用（本仓 `design-auto-compaction.md` 2026-10-17 评估）。
+- 上下文占用必须压缩感知：压缩后 `usage.promptTokens` 仍是压缩前全量（显示虚高），须按检查点 `createdAt` 判陈旧并回退本地估算；估算对象是发送窗口 `requestWindowMessages()` 而非全量历史（本仓 `5434b070` / 2026-09-16）。
+- token 统计口径必须显式声明：全分支求和是「花费账本」，按 `json_each.key = select_index` 过滤才是「对话规模」；模型/提供商名存**快照**而非 id，防删除重建裂成两行（本仓 `d92ecb0e` / 2026-09-12）。
+- 注入落点成本分档：改写 system（`BEFORE/AFTER_SYSTEM_PROMPT`）⇒ 整段前缀全废；`TOP_OF_CHAT` 废大半；`BOTTOM_OF_CHAT`/`AT_DEPTH` 只废后缀——缓存优先时一律选尾部注入（本仓 2026-09-14 #1542 评估；上游 #1630 尾部注入 DeepSeek 命中 0%→75.2% 旁证）。
 
 ### B. 压缩与读回
 - 压缩按节点 ID **不删原文只换视图**；压缩后读回以 CompactionCheckpoint 指纹、编辑消息自动失效（rikkahub-agent §二.3 / yuihub §四.7）。
 - 世界书注入带 SourceTag 进档位白名单不降级（NMoi session.rs:536）（2026-11-08 新）。
 - 折叠对账**分级**：直接 ID 多数存活 = 部分丢失，不做「有缺即全量」的二次决策；压缩产物不得保留可调用形状（relocate v2 载体）；「淘汰清单条数上限」是陷阱——>64 张图永远压不到预算下会无限重试，必须另设字节/条数双维硬顶（billion-context #5745/#5968/#5470，2026-11-10 记账）。
 - 一轮中途也要能压缩：长 agent run 只有轮前压缩 + 工具循环优雅停止，循环层压不住上下文（upstream `bcc649abc`，2026-11-10 候选 P2）。
+- 压缩检查点的合成消息绝不能当回写基线：`generateText` 的 `messages` 必须传全量（与 messageNodes 索引对齐），provider 上下文另走 `windowMessages`，否则每个节点被追加「后文副本」、`selectIndex` 被改指副本（本仓 `15142509` / 2026-09-13）。
+- 检查点清洗判据不能用 `isSynthetic`：该字段 `@Transient`，持久化后读回恒 false；只能用合成消息的文本前导语（本仓 `15142509` / 2026-09-13）。
+- 区域指纹必须含「选中消息 id」：只拼节点 id 会漏检「原地替换选中候选」；指纹是纯函数 ⇒ 失效可逆（切回原分支即恢复）（本仓 `d3d25c1f` 2026-09-13 / `8387fd9cd` 2026-11-15，DB v72）。
+- 摘要提示词必须结构化并强制保留精确路径/命令/错误串/标识符——自由文本摘要会把这些丢光（本仓 `ea4d997f` / 2026-09-13）。
 
 ### C. 工具与执行
 - 重复读路由：同路径未变 → 掩码占位 ~10tok，变了 → 截断+差异计数（NMoi router.rs:167，判据沉淀进 design-tool-output-budget.md）。
@@ -44,6 +52,11 @@
 - native/MCP 挂死 = 永久不可用 → **串行门 + 熔断**；失败调用须 forget（solab §二.6 / LoopGuard）。
 - 上下文图片清单 + 淘汰 + View-Image 回取：清单 20/硬顶 100、临时额度活到下次思考结束、模型可把被淘汰的图拉回（NMoi images.rs）（2026-11-08 候选 C1）。
 - 工具超时/轮数边界：真正的边界是上下文/取消/上游，轮数 0=无上限（NMoi e38fc29）。
+- 后台入口（WorkManager 冷启动）不能读 `settingsFlow.value`：加载前是 `Settings.dummy()`，`findModelById(...) ?: return` 会静默返回且任务记 OK——执行前须 `awaitLoaded()` + `ensureConversationLoaded()`（本仓 `design-scheduled-ai-tasks.md` rev3 / 2026-10-30 真机事故）。
+- 「无异常」不是成功：后台/定时任务的成功判定必须有**产出证据**（必须新增 assistant 消息），失败要可见（错误卡），不能用「job 正常结束」代替（同上）。
+- 取消生成必须回收进程句柄：`workspace_run_background` 曾丢弃 taskId 留孤儿进程继续吃 CPU/联网/写文件且 UI 无法终止（本仓 2026-10-18 changelog）。
+- 工具装配顺序是契约：`ChatToolFactory` 迁移时保持顺序不变——Claude `promptCaching` 断点打在最后一个工具上（本仓 `4f7feea6` / 2026-09-14）。
+- 群聊工具授权用「定义指纹 + 双层许可 + 实时撤权」，连接刷新后必须重新鉴权；排队上限与持久化归属同样要测（本仓 `group-chat-g06-mcp-device-acceptance-2026-12-03.md`）。
 
 ### D. 审批与安全
 - **previewToken 参数指纹审批**——防「批准 A 执行 B」（solab §二.3）。
@@ -56,6 +69,10 @@
 - 能力生产线 = 沙盒起草 + 同一校验器双跑 + 人工审批 + 版本回滚（purrcat §3.3）。
 - 用户显式档位被源级/模型级配置静默覆盖 → 必须显式提示冲突（bigeye：思考档位被 extra_body 覆盖；本仓 `Request.kt:115-135` `mergeCustomBody` 同构，2026-11-10 候选）。
 - 「接口没报错」≠ 字段生效：探活不得替用户定档；默认档 = 删记录而非只不传字段（bigeye，2026-11-10）。
+- 风控/违禁类 403 必须先于「key 轮换」判定排除（网关常包成 IOException）：否则白旋转 key 额度，用 `CONTENT_BLOCKED_MARKERS` 前置（本仓 `1853b349` / 2026-09-14）。
+- 审批分档按 action：`create` 追加式可放行、`edit/delete` 不可逆须审批；未知/缺失 action 按更严档兜底（本仓 `c06c69cd` / 2026-09-14）。
+- 审批预览必须从**实际写入路径**读原文，不能读另一份内存副本或另一条解析链（本仓 `21b651f1e3`）。
+- 可写挂载判定用最长前缀匹配 + 挂载失效显式报错，防 `..`/前缀绕过；能力不可用时明确拒绝（本仓 `5c37aa595` 2026-11-17；`101ea9cad1` 补 shell 拒绝保持与参数保守分类）。
 
 ### E. 存储与备份
 - **迁移前留 `.v<旧版本>.bak` 副本 + 迁移函数可重执行**（NMoi 65e13bf/D260 duplicate column 真机教训）（2026-11-08 候选 C4）。
@@ -68,6 +85,16 @@
 - 附件落**会话私有目录**、删会话清目录；库只存路径 BLOB 懒迁移（NMoi D216）。
 - 生成产物入库必须 CI 重建 + `git diff --exit-code` 比对并 pin LF；更优解是产物不入库、构建期生成（purrcat，2026-11-10）。
 - 应用内安装/更新回执：dispatch 完成 / Activity resume / CLI 确认**都不算安装成功**，必须核对实际安装包+签名集+version+摘要；未知结果不自动重试、不重建命令/路径重放（dsh-go §7.2，2026-11-10 记账）。
+- 恢复整库文件必须：先复制到目标目录 → `appDatabase.close()`（WAL checkpoint）→ 删陈旧 `-wal/-shm` → 同目录 rename；否则残留 WAL 会回放盖掉刚恢复的数据（「恢复成功但聊天记录没变」），且恢复后必须重启（本仓 `f320628a` / 2026-09-14）。
+- `Settings` 新字段必须补 PreferencesStore 三件套（key/读/写）——漏了 UI 能选、重启即丢；`Assistant` 对象字段则随 `@Serializable` 自动持久化，两类不可混（本仓 `settings-persistence-trio` / 2026-09-09）。
+- 启动早期 `updateLocked` 的 `if (settings.init) return` 会静默吞写；消费 `safe_mode_reset` 这类一次性标志前必须先等加载完成（本仓外置语言包验收 2026-12-02）。
+- 增量保存签名必须含内容（id + select_index + messages）：只比 id 会漏掉「编辑」（id 不变、候选与 selectIndex 变）⇒ 编辑丢失；节点列表为空时不得触碰节点表（本仓 `8e629daa` / 2026-09-13）。
+- 导出/落盘一律原子写（临时文件 + fsync + rename），禁止「先删旧再写新」——同名文件写入失败会毁掉前一份（本仓 `6160af12` / 2026-09-16）。
+- 导出「成功」≠ 面板弹出：`ACTION_SEND` 无结果回调，必须走 SAF `CreateDocument` 的真实结果；取消 = 中止后续破坏性操作；「清场」与「续作」共用一个状态时顺序即语义（本仓 `6160af12` / 2026-09-16）。
+- 打包/恢复的目录→前缀映射两侧必须同源派生，并在能直测产物的层级写测试；根路径校验正则的字符类若含 `.` 会放行 `.`/`..`（目录逃逸，`c6c5d32f` / 2026-09-13）。
+- 删除附件前做引用计数（fork/多会话共享文件不误删）；导出 TTL 清理后必须对账 `managed_files`，否则留悬空记录（本仓 `0e755fecc9` 2026-11-15 / `a98e8ad5a`）。
+- 手写迁移必须用「旧数据 + 新校验」验：历史列类型/空值问题只有在旧库迁移后才暴露（本仓 `b66d168fc3` 旧知识库向量列迁移类型校验）。
+- 解码失败的节点要保留拓扑再隐藏：不可读节点需在聊天路径/导出/ID remap/DB 重载/LAN 同步全程保留占位，不能直接丢（本仓 `2db1dfec58` / 2026-12）。
 
 ### F. UI / 玻璃 / 动效 / 输入
 - 液态玻璃门控层三件（SDK 分级 / 前后台 gate / hazeSourceCompat）+ 可读性一等设置——**✅ 已落地 2026-10-31**；ReduceMotion + VisualWorkPolicy——**✅ 已落地 `3254e33b0`**（bilipai.md）。
@@ -82,6 +109,14 @@
 - **材质配方与采样源不得同批改**：同批改则回归无法二分归因（BiliPai 当日互为逆提交整体回滚，2026-11-10）。
 - 模态预测返回：手势只作预览（≤25%），完成回调可被业务校验拒绝 → 必须复位 `isCompleting` 与可交互外观（BiliPai `e763dcedb`，2026-11-10 候选 P3）。
 - 第三方库内崩溃只能在构建期兜底（ASM 补丁 fail-closed：目标签名/方法缺失即构建失败，不许静默失效）（BiliPai `371166ba2`，2026-11-10 记账）。
+- 设置类文本域写穿回灌的修法：`rememberTextFieldState` 只初始化一次 + 250 ms 去抖**单向写出** + `onDispose` 补写 + 提交走 `AppScope` 字段级 transform；判据：**写盘频率无害，回灌才是病灶**（本仓 `1808d418f` 2026-11-12 → `eded3a3f0b`/`72497eeec1` 2026-11-13）。
+- 长表单/多字段禁止内联在 Lazy item；AlertDialog 放多字段必须 `verticalScroll + imePadding`，且 `imePadding` 要在 `verticalScroll` 之前（视口侧）（本仓 `cb449b30c9`/`9868c59627`；审计 `audit_ime_trap.py`）。
+- 静态 IME 审计要能阻断：A/A' 命中即失败，豁免清单带 count、超量仍阻断，新增违规禁止加豁免（本仓 `scripts/ime_trap_exceptions.json`）。
+- Lazy item `key` 必须是持久化稳定 id，禁用 `content.hashCode()`（内容一变即重建 → 焦点丢失 + 动画抖动）。
+- M3 `ListItem` 的 `supportingContent` 只渲染第一个直接子节点：多块内容必须 `Column {}` 包一层，条件行不能与主控件平级（本仓 `d3212c913`）。
+- 代码生成/截取必须按括号深度计数：配对括号截取错位会注册空表 → 启动即崩 `Unknown screen`（本仓 `design-longfile-split-refactoring.md`）。
+- Activity 侧 `by inject` 不要解析 Compose 层才初始化的类型（`AppScope` 早期解析抛 `NoDefinitionFound` → 进安全模式）（本仓 `design-plugin-dev-revision-channel.md`）。
+- 第三方渲染器必须真机实测特性支持面：AndroidSVG 不支持 `<marker>`/`dominant-baseline`/`context-stroke`，按 SVG 规范写会「图形能出、箭头文本全挂」（本仓 TikZ 2026-08-14 多次返工，见 `tikz-rendering-tectonic-postmortem.md`）。
 
 ### G. 模型与生成
 - 显式 `tool_choice:"auto"`（tools 非空必发）+ 零字流退回非流式重发一次（已有正文不重发）——**✅ 第一件已落地 `064a8b772`**（NMoi e3cbed8 / ddd2860，bigeye llm.py:983 同证）。
@@ -92,6 +127,13 @@
 - **错误字符串清单不可作重试判据**：网关换措辞即退化成 0 次重试；用状态码/异常类型分流，只对实测文案补清单，致命额度/鉴权先行拦截（bigeye 同坑三轮，2026-11-10）。
 - 截断/预算恢复必须**改参数**（放大 max_tokens 或换缓存 key）并留结构化停因（`termination_kind`/`stop_reason`）；严格思考源续写须回传 reasoning_content（bigeye，2026-11-10）。
 - Claude 流式签名是 **delta 累加**不是覆盖；非流式相邻 thinking 同签名才合并，否则保 metadata（upstream `e1667163c`，2026-11-10 候选 P2）。
+- 内置搜索与外挂搜索必须去重：`enableWebSearch && BuiltInTools.Search !in model.tools`，否则原生搜索与客户端搜索同时下发（浪费 schema 预算 + 可能冲突）（本仓 `fb5254b9` / 2026-09-14）。
+- 端点判定禁止 URL 子串 `contains`：`baseUrl.contains("x.ai")` 命中 `max.ai` 等中转域名 ⇒ 静默丢分辨率参数；必须按 host 边界解析（本仓 2026-10 changelog）。
+- 记忆注入查询必须显式 `ORDER BY`：无排序 = SQLite rowid = 取最旧 60 条，最新记忆反而进不去（本仓 `0c3a6bbc` / 2026-09-14）。
+- 落库前拦截空回复：空候选会让整条消息消失并丢失分支切换箭头，必须在写入前拒绝并保留占位（本仓 `75e669636` / 2026-11-15）。
+- 供应商签名块容错：允许独立 `thoughtSignature` 等空 part，且**签名推理块禁止编辑回传**；验签失败显式降级（本仓 `d6f8140d11`）。
+- 生图/媒体兜底：模型未显式选择时按助手/全局默认解析，禁止空 id 直发；`size`/`quality` 按端点能力过滤而非静默丢弃，MIME 判定需 `0xFF` 掩码（本仓 `5c0316b39f`/`9925b2e642` / 2026-11）。
+- 大图解码两段式（先读 bounds 再采样），OOM 时暂停队列并给可读错误，而不是整批失败（本仓 `a49bea58c3` / 2026-11）。
 
 ### H. 评估与流程方法论
 - 已吸收判定用**代码等价核对**，禁用 merge-base 判祖先（手工直套恒误报）；「判已被上游推翻」才是 merge-base 合法用法（upstream §注意点 1/12）。
@@ -102,8 +144,23 @@
 - 「不做」清单本身就是资产（PB §4.3 含 10 条已明确不做方向）。
 - 大改挂「观察期触发点」：语义接受 / 实测症状出现才升级，不预先动手。
 - **静态红线脚本必须接进 CI 才算门禁**（AGENTS.md 写了跑法但没人跑 = 不存在）；测试按目录自动 marker、挂起用例带任务号且总数设上限；功能下线同一次改动删净（代码+用例+fixture+spec+文档）（purrcat `6a95539`，2026-11-10 候选 P1）。
+- 「文档标已落地」≠ 承诺项全做到：收尾要逐条比对设计稿的明细承诺，不能只看提交存在与状态行（本仓 2026-09-16 changelog）。
+- 逻辑单测全绿 ≠ 功能可用：新 UI 必须真机点开「只在特定数据形态下才渲染」的分支（`prompt_debug_diverged_at` 少传一个实参真机崩，2026-10-04）。
+- JVM 测试全绿也不能替代真实样本：PPTX 纯图片/空页这类结论取决于「真机抽出来是什么」（本仓 2026-10 changelog）。
+- 注释声明的行为必须用测试钉住：`filter + when` 组合最易产生三处同款死代码（本仓 `b5b57c41` / 2026-10-05）。
+- 排障先怀疑插桩本身：诊断日志 `json.encodeToString(body)` 曾是真凶，R8 keep 与 `-dontobfuscate` 两次误诊均已回退（本仓 2026-10 changelog）。
+- 度量结论必须带产生条件：先问「这批数据在什么状态下产生」，结论写成「样本内成立」并标条件（本仓 2026-10-17）。
+- 用户给的复现假设要验证不能照着改：先取原始数据逐字节 `repr` 再定因，用合成字符串复现会自坑（本仓 2026-10-05）。
+- 恢复路径上的 `require()` 不变量会被历史坏状态反复触发——清洗 saved state 比加断言更对（本仓 2026-10-04 nav3 补投返回）。
+- 守卫脚本必须先剥注释再断言，否则被自身注释里的关键字误红（本仓 2026-10-15）。
+- 发布链的坑都是「顺序/身份」：draft 一律 `--target <40 位 SHA>`（分支名 target 会解析成 `untagged-…`）；改 notes 会重置 `tag_name`，固定「资产 → notes → PATCH tag_name+target」；`gh` 不带 `--repo` 会猜成上游（本仓 2026-09-17 / 10-04 / 10-21）。
+- 构建产物必须先清 outputs 再打，否则同一 versionCode 出现两份内容（本仓 2026-10-06）。
+- 脚本化改代码的边界：用 python 拼多行 Kotlin 字符串会展开 `\n`（三次命中），多行/注解敏感文件一律用编辑工具（本仓 2026-10 changelog）。
+- 上游构建环境修复不是「改配置即可」：换 JVM 会翻出被钉死环境掩盖的测试不稳（本仓 2026-10-13）。
 
 ## 三、历史教训与负面样本（每家一条承重的）
+
+> 外部项目各一条见下表；本仓自证教训见 §三.1（2026-12-05 从 changelog / 设计稿 / 验证记录 / 提交信息提炼）。
 
 | 项目 | 教训 |
 |---|---|
@@ -124,7 +181,35 @@
 | BiliPai | 硬件位图坑族（判据见 §F，已转正）；敢全 App 铺玻璃是因为**先有门控层和测试才铺的，顺序不能反** |
 | upstream | cherry-pick 硬阻塞族：宿主不同构不可移植（db4982283 TTS/eb530b0ff 公式走上游新 MarkdownParser；c9a159a5c DB 迁移撞号+回归存量）；本仓常已有更强修复（9cb72482f 双防线 vs 4af510624）——判定前先搜本仓历史 |
 
-## 四、当前挂账快照（2026-11-14 更新）
+### 三.1 本仓自证教训（2026-08 ~ 2026-12，从 changelog / 设计稿 / 验证记录 / 提交提炼）
+
+> 只收**同一坑踩过两次以上、或真机事故级**的条目；判据原文见 §二 对应分组。
+
+| 主题 | 承重教训 |
+|---|---|
+| 输入与 Compose | 同一个坑连踩五次才收敛：宿主拓扑（稳定 key / 常驻宿主 / insets 顺序）全治完，真凶仍是「异步持久态回灌活跃编辑框」——**写盘频率无害，回灌才是病灶**（`1808d418f`，AGENTS.md 规则 4） |
+| 输入与 Compose | `ListItem.supportingContent` 只渲染第一个直接子节点：条件行与主控件平级会被静默丢弃，多块内容必须 `Column {}`（`d3212c913`） |
+| 输入与 Compose | 代码生成/截取必须按括号深度计数：错位会注册空表 → 启动即崩 `Unknown screen`（`design-longfile-split-refactoring.md`） |
+| 数据与迁移 | 守护不变量不如清洗坏状态：恢复路径上的 `require(isNotEmpty())` 必被历史坏数据打中（nav3 补投返回，2026-10-04） |
+| 数据与迁移 | 增量保存签名必须含内容（id + select_index + messages）：只比 id 会静默吞掉「编辑」（`8e629daa`） |
+| 数据与迁移 | 恢复整库文件前必须关 Room 并删 `-wal/-shm`：残留 WAL 回放会把刚恢复的数据盖回旧库（`f320628a`） |
+| 存储与设置 | Settings 三件套（key/读/写）漏一件 = UI 能选、重启即丢；dummy 期写入被 `if (settings.init) return` 静默吞掉（`settings-persistence-trio`；2026-12-02 语言包验收） |
+| 备份与文件 | 「先删旧再写新」+ 无结果回调的分享 = 一次失败即消失、假成功；正解 = 原子写 + SAF 真实结果 + 「先续作后清场」顺序（`6160af12`） |
+| 备份与文件 | 附件删除必须引用计数；导出 TTL 清理后必须对账 `managed_files`（`0e755fecc9` / `a98e8ad5a`） |
+| 备份与文件 | 目录→前缀映射两侧不同源派生、单测只测业务不测产物 ⇒ `images/` 落进 `skills/`（2026-10-04） |
+| 工具与运行时 | 后台冷启动读 `settingsFlow.value` 拿到 dummy → `findModelById ?: return` 静默返回且任务显示 OK；**成功必须有产出证据**（`design-scheduled-ai-tasks.md` rev3 / 2026-10-30） |
+| 工具与运行时 | 取消生成不回收 taskId = 孤儿进程继续跑且用户无法终止（2026-10-18） |
+| 工具与运行时 | 工具装配顺序是缓存契约（最后一个工具是 Claude 断点），重构必须保序（`4f7feea6`） |
+| 审批与安全 | 审批预览要读**实际写入路径**的原文；风控 403 必须先于 key 轮换排除（`21b651f1e3` / `1853b349`） |
+| 压缩与缓存 | 替换式压缩在压缩瞬间废掉整段前缀；没有「刚压过」闸门会连压两次——省 token 与保缓存是必须显式取舍的一对（`design-auto-compaction.md` 2026-10-17） |
+| 压缩与缓存 | token/usage 口径必须声明且压缩感知：全分支求和是花费账本，压缩后旧 usage 是虚高（`d92ecb0e` / `5434b070`） |
+| 生成与协议 | 端点判定禁止 URL 子串 `contains`；注入查询必须显式 `ORDER BY`；空回复必须落库前拦截（`x.ai` 事故 / `0c3a6bbc` / `75e669636`） |
+| 测试与验收 | 逻辑单测全绿 ≠ 可用：新 UI 要在真机点开「特定数据形态才渲染」的分支；JVM 绿也不能替代真实样本（2026-10-04 / 10-13） |
+| 测试与验收 | 注释声明的行为必须有测试钉住——三处同款死代码正是 `filter + when`（`b5b57c41`） |
+| 流程与发布 | 发布链的坑都是「顺序/身份」：draft target 用完整 SHA、改 notes 重置 `tag_name`、同 versionCode 两份内容、`gh` 猜上游 repo（2026-09-17 ~ 10-21） |
+| 流程与文档 | 「文档标已落地」≠ 承诺项全做到，收尾要逐条比对设计稿明细；排障先证伪观测手段（诊断日志自身曾是真凶）（2026-09-16 / 2026-10） |
+
+## 四、当前挂账快照（2026-12-05 更新）
 
 - upstream 同步点 `64452581d`（**3.2.0**，11-10/11-11/11-14 三轮评毕）；**#2271 Mistral 422 挂账正式关闭**（本仓独立修复与上游 d3ef8174b 语义一致）；上游侧未推送差 ≈1419+；**推送/发版等授权**。
 - upstream 挂账：任务完成主动通知模型（Notice/收件箱协议，唯一实质缺口）· ~~#2271 Mistral 422~~（**2026-11-14 关闭**：本仓独立修复与上游 d3ef8174b 语义一致，见 §七）· #2304 SSH workspace 待复现 · `ae599e8d7` 磁盘编码缓存增强。
@@ -133,6 +218,8 @@
 - **2026-11-10 同步**：upstream 同步点 `8a837b27e`（issue 扫描到 #2310）；peer 侧 NMoi 到 `92585e8`、BiliPai 到 `05c4e2ac5`、PurrCat 到 `7cd7134`、Miffan 远端 `11b8fb55b`、billion-context `4dea18ea`、dsh-Go `8f31b2e`；仍然只评不施。**新增两个本仓实证项**：CI 零测试门禁（purrcat F1）、3 个 .so 未 16 KB 页对齐（dsh-Go 引出的静态核验）。候选池见 §六。
 - **2026-11-14 晚全量克隆同步**：15 个来源全部复检（上游 0 新）；候选池刷新见 §八.1（5 条，P3 为主）；**「921427f95 lastUsage 旧账」销账**（本仓 `GenerationHandler` 双口径已覆盖）。
 - **2026-11-17 全量克隆同步**：上游 14 提交（3.3.0，候选 5，见 upstream-analysis 11-17 节）；peer 侧 NMoi 24 / BiliPai ~50 / PurrCat ~36 / dsh-Go ~80（v1.1.0）/ 华灯 ~15 / SillyTavern ~30 / billion-context ~50（抽样）/ archify 7（GEO 营销线）；Miffan + bigeye/Yuihub/senera/SoLab/rikkahub-agent/agentd **零新增**。判决汇总见 §九。fetch 方式变更：https 代理全挂，本轮全部走 SSH。
+- **2026-11-28 全量克隆同步**：上游 5 提交（候选 6：P2 悬浮球阴影缓存 OOM + P3×5）；16 来源复检，已有等价 ~10、销账 7；判决见 §十一。
+- **2026-12-05 新增来源 #19 L3Hub + 上游同步**：L3Hub 764 提交全量面（候选 14 / 等价 10 类 / 不跟 9 类），其中大部分候选**当日落地**（见 §12.1 回写）；上游同步到 `496c6311d3`（3.3.4，19 提交，候选 4 只评不施）。挂账只剩：任务完成主动通知模型（Notice/收件箱协议）、#2304 SSH workspace 复现、`ae599e8d7` 磁盘编码缓存增强、11-28 P2 悬浮球阴影缓存 OOM，以及 L3Hub 未拍板小件。
 
 ## 五、本轮增量判决（2026-11-08：NMoi 173 提交 + BiliPai 108 提交）
 
@@ -481,6 +568,8 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 总评：**候选 14（P2×2 + P3×12）/ 已有等价 10 类 / 不跟 9 类 / 判据 10 / 负面样本 6**。
 
 ### 12.1 候选池（按建议顺序，均未实施、待拍板）
+
+> **2026-12-05 落地回写**：第 1/2/3/4/5 项、第 6 项的「轮中引导 / 截断超窗压缩重试 / 路径掩盖」、第 7 项的 `list_agents` / 应用锁 / UI 缩放 / 设置字段守卫 / Sheet 统一退场均已落地（`2defc143d1`、`80a7bf684b`、`c700abf3d4`、`77a460298c`、`e8724fb8db`、`b21e2fe7f1`、`101ea9cad1`）；**未做只剩联网隔离 seccomp**（产品决定）。下文保留评估当时的原始候选描述。
 
 1. **多态列表逐条宽容解码**（P2，~2–3 小时）：fork `SettingsFields.kt:82 decodeListLenient` + `SettingsLenientDecodeTest`；本仓 `PreferencesStore.kt:776` 整体解码，一条未知提供商 `type` 即整份设置解码失败、启动卡死。只取逐条解码，「失败退回默认值」不跟。
 2. **Shell 命令分档免审批**（P2，~0.5–1 天）：fork `WorkspaceCommandPolicy`（167 行纯函数 + 单测）READ_ONLY 免审批 / DANGEROUS 强制确认 / 不确定一律审批；本仓只有布尔覆盖（`WorkspaceTools.kt:109`）。同时关掉 NMoi ③「命令内容级判定」与 PurrCat blocked-first 两条旧挂账的放行半边。

@@ -1,6 +1,6 @@
 # 同类应用借鉴评估（索引 + 汇总）
 
-> **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.20`（323）（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
+> **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
 > 生成时间：2026-08-28（Yuihub 记忆机制评估 2026-09-14 补，见 [`yuihub.md`](references/other%20projects/yuihub.md)）
 > **2026-10-30 按应用拆分**：正文（每个应用的评估原文）迁至 [`docs/references/other projects/`](references/other%20projects/)，本页只保留**索引、跨应用章节与汇总分析**。拆分只重排位置，正文逐字保留（仅 4 处链接按新位置修正了相对路径）；每个应用文件头部标注了它对应原 §几。
@@ -88,6 +88,8 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 
 > 这是**唯一口径的落地状态表**。各应用文件里的「建议顺序 / 待排期」多为评估当时的原文存档，冲突时以本表为准。
 
+> **2026-12-05 增量（L3Hub #19）**：本轮两项 P2 已当天落地——**Shell 命令分档免审批**（`80a7bf684b`：分档审批 + 命令阻止规则 + 双向路径脱敏）、**多态列表逐条宽容解码**（`2defc143d1`）；同批还落了 SSH 写工具/后台命令（`c700abf3d4`）、ProviderGuard 限流/锁与费用估算（`77a460298c`）、轮中引导与超窗自动压缩（`e8724fb8db`）。其余 P3 候选与判据只评不施，见 [`l3hub.md`](references/other%20projects/l3hub.md)。
+
 > **落地状态（2026-10-02 复核，2026-10-12 更新）**：① 终端多 Tab **已落地**（`86cd6a70`）；② 的 **ContextBudgetPlanner 已落地**（`f821181c`），终端 URL 点击仍待做；③ LoopGuard/AgentRun 账本 **已落地**（`15a4dc8c`/`4adcda07`）；④ WifiLock **已落地**（`935f8b97`）+ LoopGuard 已落地；⑤ 的 seed 迁移 + dry-run 审批 **已落地**（`2d30c528`）、**schema 三档缩水版也已落地（`8bf348d0` + `05571808`，10-06）⇒ 本行「仍待排期」已过期**；⑥ MCP host 仍是真·未立项（其前置后台任务三件套已就绪）；⑦ 记忆打分已落地（`91d88551`）；⑧ **记忆提取管道 + 整理器已落地**（见 [`yuihub.md` §4.4](references/other%20projects/yuihub.md) 末复核），不再是「未立项」。
 
 | # | 来源 | 内容 | 成本 |
@@ -138,7 +140,7 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 
 **三档证据，不混用**：
 
-- `源码`：8 个（rikkahub-agent、SoLab、Yuihub、SillyTavern、华灯、bigeye、NMoi-Agent、PurrCat —— 其中 bigeye 是逐模块精读 8410 行、Yuihub 是四批增量同步）。
+- `源码`：12 个（rikkahub-agent、SoLab、Yuihub、SillyTavern、华灯、bigeye、NMoi-Agent、PurrCat、OpenHands、Cuplivo、Kelivo、L3Hub —— 其中 bigeye 是逐模块精读 8410 行、Yuihub 是四批增量同步）。
 - `远端`：4 个（senera、agentd、billion-context、archify）——**结论一律限定在「机制/判据」层面，不当实现细节依据**。
 - `文档+源码抽样`：1 个（dsh-Go，2026-11-06）——全量读其 30 篇设计文档 + 用户指南，按源码目录核对关键实现；**未安装、未真机，运行期行为不背书**。
 - `二手`：零星出现（如 `design-subagent-context.md` 里的 rikkahub-agent 子代理三层结构），文内已显式标「属二手，未逐行核对」。

@@ -1,6 +1,6 @@
 # docs —— 文档索引
 
-分两层：**设计类文档**在 [`design/`](design/)（按 `completed/` 已落地 → `in-progress/` 进行中 → `drafts/` 评估稿三档归档），**规划/记录/调研类文档**在本目录。
+分两层：**设计类文档**在 [`design/`](design/)（按 `completed/` 已落地 → `in-progress/` 进行中 → `drafts/` 评估/规划/未归档三档存放），**规划/记录/调研类文档**在本目录。
 
 ## ⚠️ 阅读约定
 
@@ -19,39 +19,44 @@
 
 ## design/ —— 设计类文档（三档）
 
-> **2026-11-14 整理**：已落地稿统一移入 `completed/`（84 篇）；`in-progress/` 保留有明确未完条目的稿；`drafts/` 保留评估/未立项稿。
-> 每篇头部状态行为该稿口径的真相源；目录归属只反映整理时点的状态。
+> **2026-11-14 整理，2026-12-05 按代码与各稿状态行复核**：`in-progress/` 保留「有明确未完条目」的稿（12 篇）；`drafts/` 是评估/规划/已实施但尚未归档的混合区（42 篇）；`completed/` 为已落地归档（83 篇 + 1 套专题目录）。
+> 每篇头部状态行为该稿口径的真相源；目录归属只反映整理时点的状态——**drafts 里大量稿件已实施**（见下方分组注记），不要按目录名判断是否上线。
 
-### design/in-progress/（进行中，8 篇）
+### design/in-progress/（进行中，12 篇）
 
 | 文档 | 内容 |
 |---|---|
 | [`design-agent-task-runtime.md`](design/in-progress/design-agent-task-runtime.md) | Agent 任务运行时：P0/P0.5/P1a/P1b/P3/P4a/P4b 已落地，**P2 嵌套派发待启动**（同时接管 design-subagent-context Phase 3） |
-| [`design-conversation-lazy-load.md`](design/in-progress/design-conversation-lazy-load.md) | 会话懒加载/稀疏加载：**阶段 1–11 已全部实施**（2026-11-15，DB v72）；待决问题 1（窗口预算）/4（触底加载形态）未决 |
+| [`design-chat-media-creation.md`](design/in-progress/design-chat-media-creation.md) | 会话内媒体创作：图片生成 + 参考图编辑**已实现**（2026-11-28），视频工具留作后续扩展 |
+| [`design-context-boundaries-and-overflow-recovery.md`](design/in-progress/design-context-boundaries-and-overflow-recovery.md) | 上下文安全切点与输入超窗恢复：**定稿待实施**（2026-11-21 拍板）——对应台账 §三 #19/#20 |
 | [`design-context-purification.md`](design/in-progress/design-context-purification.md) | 上下文净化 rev8：P0 已随 beta.12 发布（观察期中），P1 暂缓（结构性） |
+| [`design-conversation-lazy-load.md`](design/in-progress/design-conversation-lazy-load.md) | 会话懒加载/稀疏加载：**阶段 1–11 已全部实施**（2026-11-15）；待决问题 1（窗口预算）/4（触底加载形态）未决 |
 | [`design-memory-consolidation-trigger.md`](design/in-progress/design-memory-consolidation-trigger.md) | 记忆整理触发器 rev4：P0+P1+cron 已落地；子代理执行/MONTHLY 缓做 |
 | [`design-memory-recycle-bin.md`](design/in-progress/design-memory-recycle-bin.md) | 记忆回收站：阶段 1/2/4 已落地（`1a910c620`）；**阶段 3 过期 sweep 未实现** |
-| [`design-multi-pass-compression.md`](design/in-progress/design-multi-pass-compression.md) | 多步压缩 rev3：C3→C2→C4+覆盖率闸已落地；滚动摘要/精炼未实现 |
+| [`design-multi-pass-compression.md`](design/in-progress/design-multi-pass-compression.md) | 多步压缩：二期主线（滚动摘要/精炼遍/token 预算分块）已落地（2026-11-27）；**第 3 步语义分段暂缓** |
+| [`design-redaction-pipeline.md`](design/in-progress/design-redaction-pipeline.md) | 脱敏管线：**定稿已实施**（2026-11-21）——压缩请求侧密钥再脱敏 + 导出/备份侧内容脱敏 |
 | [`design-storage-management.md`](design/in-progress/design-storage-management.md) | 缓存管理：Phase 1+2 已实现并真机验证；**Phase 3 部分** |
 | [`design-subagent-context.md`](design/in-progress/design-subagent-context.md) | 子代理上下文信封：Phase 1+2 已落地；Phase 3+ 由 agent-task-runtime P2 接续 |
+| [`design-unified-media-generation.md`](design/in-progress/design-unified-media-generation.md) | 统一媒体生成：入口/模型目录/按任务授权/定时模板直跑/能力下沉 M1–M3 已落地；厂商按请求 ID 对账实弹与后续阶段待做 |
 
-### design/drafts/（评估稿 / 未立项，9 篇）
+### design/drafts/（评估 / 规划 / 未归档，42 篇）
 
-| 文档 | 内容 |
+> **状态提醒**：本目录不是「全未实施」。群聊 G01–G07、主动消息与记忆星图、工具输出预算二/三期、UI 第三轮与皮肤二/三批、手动压缩后台化等**均已实施**（部分仅剩终验，证据在 [`design/verification/`](design/verification/)），只是尚未归档到 `completed/`；是否上线以各稿头部状态行为准。
+
+| 主题 | 文档 |
 |---|---|
-| [`design-ui-overhaul-research.md`](design/drafts/design-ui-overhaul-research.md) | UI 改造调研稿（dsh-go 补析 §10）：A+G+D/C/B/I/F 七方向已于 2026-11-14 落地；第三轮 M1–M4 已于 2026-11-15 实施（正式稿见下），本稿归档为调研底稿 |
-| [`design-ui-round3-skins-geometry-motion.md`](design/drafts/design-ui-round3-skins-geometry-motion.md) | UI 第三轮：皮肤档位/气泡几何 v2/IA 三件/motion tokens——**M1+M2+M3/M4 已全部实施并提交**（dee8c09ce/eb2a675e0/cd26f2596）；挂账 = 设备颜色模式恢复深色真机验证 |
-| [`design-skins-batch2-engineering-ios.md`](design/drafts/design-skins-batch2-engineering-ios.md) | 皮肤第二批「工程感 / iOS 风」+ 分组容器形态：**M1–M3 已实施**（0d4262cf9），M4 真机验收中 |
-| [`design-deepseek-export-import.md`](design/drafts/design-deepseek-export-import.md) | DeepSeek 官方导出包导入：**implemented**（88e5718da；11-16 加固 `599be9044` 前置判重/逐会话落库隔离/导入互斥），待真机全量导入验证 |
-| [`design-workspace-external-directories.md`](design/drafts/design-workspace-external-directories.md) | 工作区「访问外部指定目录」：LIVE/SNAPSHOT 两档——**共享存储挂载已按上游轻量方案落地**（`5c37aa595` 吸收 fab0c077d，仅 LIVE 档、限 `/storage`；本稿 SAF/快照重方案保持未实施，留档备查） |
-| [`design-dshgo-kotlin-migration-assessment.md`](design/drafts/design-dshgo-kotlin-migration-assessment.md) | dsh-go → Kotlin 迁移评估：插件设计重构先行、引擎托管独立立项；**评估稿，未立项** |
-| [`design-history-tools-and-delta-emit.md`](design/drafts/design-history-tools-and-delta-emit.md) | 历史检索工具族 + 增量发送：**草案（暂不实现）**；若重启需先复核 §B.1（树语义重构已改变前提） |
-| [`design-tool-output-budget.md`](design/drafts/design-tool-output-budget.md) | 工具输出预算：阶段 1 变体已落地（`_meta` 完整性声明）；阶段 2/3 未做 |
-| [`design-thinking-guard-rewrite-fix.md`](design/drafts/design-thinking-guard-rewrite-fix.md) | 思维链退化护栏续写修复：**占位草稿（未展开、未动代码）** |
+| **群聊（12 篇）** | [`design-group-chat.md`](design/drafts/design-group-chat.md)（首版，已实现并真机验收）、[`design-group-chat-next-phase.md`](design/drafts/design-group-chat-next-phase.md)（G01–G03 已实现）、[`g02-g04`](design/drafts/design-group-chat-g02-g04.md)、[`g05-g06`](design/drafts/design-group-chat-g05-g06.md)、[`g06-mcp`](design/drafts/design-group-chat-g06-mcp.md)、[`g06-shell`](design/drafts/design-group-chat-g06-shell.md)、[`g06-skills`](design/drafts/design-group-chat-g06-skills.md)、[`g06-workspace`](design/drafts/design-group-chat-g06-workspace.md)、[`g06-local-linux-prototype`](design/drafts/design-group-chat-g06-local-linux-prototype.md)、[`g06-linux-integration-preparation`](design/drafts/design-group-chat-g06-linux-integration-preparation.md)、[`g06-linux`](design/drafts/design-group-chat-g06-linux.md)、[`design-group-chat-g07.md`](design/drafts/design-group-chat-g07.md) |
+| **主动消息 / 记忆视图（5 篇）** | [`design-companion-next-steps.md`](design/drafts/design-companion-next-steps.md)（后续扩展规划，未完成项总入口）、[`design-memory-star-map.md`](design/drafts/design-memory-star-map.md)（已实现）、[`design-memory-follow-up-loop.md`](design/drafts/design-memory-follow-up-loop.md)（已实现）、[`design-proactive-memory-extension-preparation.md`](design/drafts/design-proactive-memory-extension-preparation.md)、[`design-proactive-memory-extension.md`](design/drafts/design-proactive-memory-extension.md)（P01/P02/M01 已实现） |
+| **备份 / 同步（1 篇）** | [`design-backup-overhaul-local-snapshot-lan-sync.md`](design/drafts/design-backup-overhaul-local-snapshot-lan-sync.md)（局域网双向同步 + 本地自动备份，已落地） |
+| **压缩 / 上下文 / 工具（5 篇）** | [`design-compression-confirm.md`](design/drafts/design-compression-confirm.md)（已实现）、[`design-manual-compress-background.md`](design/drafts/design-manual-compress-background.md)（已实现）、[`design-tool-output-budget.md`](design/drafts/design-tool-output-budget.md)（阶段 1–3 已落地）、[`design-deepseek-deferred-tool-loading.md`](design/drafts/design-deepseek-deferred-tool-loading.md)（已拍板、实施中）、[`design-history-tools-and-delta-emit.md`](design/drafts/design-history-tools-and-delta-emit.md)（草案，暂不实现） |
+| **UI / 皮肤 / 导航（7 篇）** | [`design-ui-overhaul-research.md`](design/drafts/design-ui-overhaul-research.md)（调研底稿，已落地）、[`design-ui-round3-skins-geometry-motion.md`](design/drafts/design-ui-round3-skins-geometry-motion.md)（M1–M4 已实施）、[`design-skins-batch2-engineering-ios.md`](design/drafts/design-skins-batch2-engineering-ios.md)（M1–M3 已实施，M4 验收中）、[`design-skins-batch3-premium-dark.md`](design/drafts/design-skins-batch3-premium-dark.md)（M1–M3 已接入，M4 待验收）、[`design-saltui-spike.md`](design/drafts/design-saltui-spike.md)（隔离 spike 已实现）、[`design-skin-chat-binding.md`](design/drafts/design-skin-chat-binding.md)（M1+M2 已实施真机验证）、[`design-nav-stats.md`](design/drafts/design-nav-stats.md)（M1 已提交 + R8 keepnames 修复） |
+| **工作区 / 权限 / Phone Use / 16 KB（5 篇）** | [`design-workspace-external-directories.md`](design/drafts/design-workspace-external-directories.md)（轻量共享存储挂载已落地，SAF/快照重方案留档）、[`design-session-permission-modes.md`](design/drafts/design-session-permission-modes.md)（待评审）、[`design-native-16kb-alignment.md`](design/drafts/design-native-16kb-alignment.md)（P1–P3 已实施，arm64 16 KB 终验待完成）、[`design-phoneuse-display-keepalive.md`](design/drafts/design-phoneuse-display-keepalive.md)（draft 待实施）、[`design-phoneuse-target-mode.md`](design/drafts/design-phoneuse-target-mode.md)（已实施，待真机验证） |
+| **数据 / 导入 / 迁移（3 篇）** | [`design-deepseek-export-import.md`](design/drafts/design-deepseek-export-import.md)（已实现，待真机全量导入验证）、[`design-conversation-batch-assistant-migration.md`](design/drafts/design-conversation-batch-assistant-migration.md)（草案）、[`design-file-conversation-link.md`](design/drafts/design-file-conversation-link.md)（Phase A+B 已实施并真机验证） |
+| **评估 / 未立项（4 篇）** | [`design-dshgo-kotlin-migration-assessment.md`](design/drafts/design-dshgo-kotlin-migration-assessment.md)（未立项）、[`design-minechat-round2-adoption.md`](design/drafts/design-minechat-round2-adoption.md)（draft 待实施）、[`design-interface-convergence-round2.md`](design/drafts/design-interface-convergence-round2.md)（三项已实施）、[`design-thinking-guard-rewrite-fix.md`](design/drafts/design-thinking-guard-rewrite-fix.md)（占位草稿） |
 
 > 另：**DeepSeek Tool API 适配**整套已移入 [`design/completed/deepseek-tools-api-adapt/`](design/completed/deepseek-tools-api-adapt/README.md)（P0+P1+P1b+P2 已于 2026-11-14 落地；唯一挂账 = OCR DEEPSEEK 后端图片入口实弹闭环）。
 
-### design/completed/（已落地归档，84 篇）
+### design/completed/（已落地归档，83 篇 + 1 套专题目录）
 
 > 均已实施（多数含实施记录与验证链接）；此处按主题分组列索引，细节以各稿头部状态行为准。
 
@@ -82,16 +87,17 @@
 | [`handoff-2026-09-04.md`](handoff-2026-09-04.md) | 开发交接：**待办全量盘点（§三，最新真相源）**、现状快照、验证习惯、发布流程（§二.2 = 2026-10-22 起的「带资产发布」现行定式） |
 | [`upstream-analysis.md`](upstream-analysis.md) | 上游逐条评估记录与「吸收 / 不吸收」结论 |
 | [`ui-simplification-proposal.md`](ui-simplification-proposal.md) | UI 复杂度证据基线（**改前快照**；改后状态见 design-ui-yuihub-inspired §7） |
-| [`peer-apps-benchmark.md`](peer-apps-benchmark.md) | 同类客户端 / 竞品调研：**索引 + 跨应用汇总**（落地状态表、五条通用判据、不做清单、章节号对照）；**每个应用的评估原文在 [`references/other projects/`](references/other%20projects/)**（14 个文件，2026-10-30 拆分；2026-11-03 全量增量；2026-11-06 增 #15 dsh-Go） |
-| [`peer-verdicts-2026-11-08.md`](peer-verdicts-2026-11-08.md) | peer 增量轮判决汇总（§六 11-10 轮、§七 11-14 轮、§九 11-17 轮） |
+| [`peer-apps-benchmark.md`](peer-apps-benchmark.md) | 同类客户端 / 竞品调研：**索引 + 跨应用汇总**（落地状态表、五条通用判据、不做清单、章节号对照）；**每个应用的评估原文在 [`references/other projects/`](references/other%20projects/)**（17 个文件 / 19 个应用，2026-10-30 拆分；后续增量：11-03 全量、11-06 #15 dsh-Go、11-18 #16 OpenHands、11-25 #17/#18 Cuplivo+Kelivo、12-05 #19 L3Hub） |
+| [`peer-verdicts-2026-11-08.md`](peer-verdicts-2026-11-08.md) | peer 增量轮判决与判据总集（§一/§二 常设判据与教训；§六 起为 11-10 / 11-14 / 11-14 晚 / 11-17 / 11-18 / 11-28 / 12-05 各轮判决；§四 为挂账快照） |
 | [`purrcat-analysis.md`](purrcat-analysis.md) | PurrCat（桌面 Python Agent 宿主）借鉴评估：**A1 收尾闸门 / A3 交付物契约 / A4.1 idle 门控 / A4.2 会话级目标已落地，A2 能力生产线未动工**（2026-11-03 回写）；含三项建议与去重清单 |
 | [`tikz-rendering-tectonic-postmortem.md`](tikz-rendering-tectonic-postmortem.md) | TikZ 渲染链复盘（native Tectonic + mupdf SVG 桥、字体 bundle）；配套 [`../tools/tex-poc/`](../tools/tex-poc/) |
 | [`PLUGIN_SYSTEM_DESIGN_DRAFT.md`](PLUGIN_SYSTEM_DESIGN_DRAFT.md) | 插件系统最初调研底稿（借鉴 BiliPai；**已落地，现行稿见 design/completed/design-plugin-composable-runtime.md**，本文不再维护） |
 | [`bug-audit-2026-10-27.md`](bug-audit-2026-10-27.md) | bug 审计快照（已分 6 批落地修复，存档） |
 | [`deepseek-endpoint-notes-2026-10-28.md`](deepseek-endpoint-notes-2026-10-28.md) | DeepSeek 端点行为实测记录（证据时效留档） |
 | [`references/chat-generation-pipeline.md`](references/chat-generation-pipeline.md) | 上游：对话生成管线说明 |
-| [`references/other projects/`](references/other%20projects/) | 同类应用评估**原文**（按应用一文件）：rikkahub-agent / SoLab / Yuihub / SillyTavern / senera / 华灯 / agentd / bigeye / billion-context / archify / NMoi-Agent / BiliPai / Miffan / dsh-Go；索引入口见 `peer-apps-benchmark.md` |
-| [`releases/`](releases/) | **发布说明存档**（按 tag 存 release 正文原文；`1.0.28-beta.7` 起带 arm64-v8a APK，含 SHA-256 与签名指纹；最新见 [`1.0.28-beta.22.md`](releases/1.0.28-beta.22.md)，索引见 [`releases/README.md`](releases/README.md)） |
+| [`references/other projects/`](references/other%20projects/) | 同类应用评估**原文**（按应用一文件）：rikkahub-agent / SoLab / Yuihub / SillyTavern / senera / 华灯 / agentd / bigeye / billion-context / archify / NMoi-Agent / BiliPai / Miffan / dsh-Go / OpenHands / Cuplivo+Kelivo / L3Hub；索引入口见 `peer-apps-benchmark.md` |
+| [`releases/`](releases/) | **发布说明存档**（按 tag 存 release 正文原文；`1.0.28-beta.7` 起带 arm64-v8a APK，含 SHA-256 与签名指纹；最新见 [`1.0.28-beta.27.md`](releases/1.0.28-beta.27.md)，索引见 [`releases/README.md`](releases/README.md)） |
+| [`design/verification/`](design/verification/) | **实施 / 真机验收记录**（46 篇，按 `主题-日期.md` 命名；设计稿状态行里的「验证」多指向此目录，含群聊 G01–G07、外置语言包、16 KB 对齐、会话拓扑等 2026-12 记录） |
 | `icon.png` / `img/` / `sponsors/` / `donate.png` | 上游：README 用图与赞助素材 |
 
 > 内部审计类记录（`turbo-*`）**未随本仓发布**；`roadmap.md` 等文中以「内部记录（未随本仓发布）」指代。
@@ -103,11 +109,11 @@
 
 | 文档 | 待办/状态最新刷新 | 说明 |
 |---|---|---|
-| `handoff-2026-09-04.md` | **2026-11-17**（§〇 快照 → beta.22 (326)/DB 75） | **待办的第一真相源**；§三.1 表内**未划掉**的才是未完成项——长文本里的「YYYY-MM-DD 评估，未实现」多为**存档**，不代表当前状态 |
-| `roadmap.md` | **2026-11-17**（头部快照刷新；§八 日志索引） | §八 只保留**日志索引 + 追加约定**（最新条目见 `changelog/2026-11.md`）；§一~§七 的规划判断**可能已被日志推翻**，冲突时以 `changelog/` + handoff §三 为准 |
-| `changelog/2026-11.md` | **2026-11-17**（最后一条） | 逐日落地日志（**只追加**，最新月份文件为准）；查某功能全过程按关键词全文搜 `changelog/`，不要只看某月 |
-| `peer-apps-benchmark.md` | **2026-11-17**（§九判决，peer-verdicts；上轮 2026-11-14） | 本页**只剩索引与汇总**：落地状态看「§三」（原 §五，唯一口径）；各应用评估原文已迁 `references/other projects/`；11-17 轮明细见 peer-verdicts §九与各台账当日节 |
-| `upstream-analysis.md` | **2026-11-17**（同步点 `bfac2440c`，tag `3.3.0`） | 已评估到上游 `bfac2440c`；issue 扫描至 #2335；候选中 fab0c077d/27976e4da/cfb7d9613 三件已于 11-17 落地（5c37aa595/8a5d2f241），DeepSeek TTS/ASR 与 trace 补测两件 P3 随缘；**下次同步从 `bfac2440c` 往后取** |
+| `handoff-2026-09-04.md` | **2026-12-05**（§〇 快照 → beta.27 (331)/DB 88） | **待办的第一真相源**，但 **§三.1 表最后逐项回核是 2026-11-17**，此后未见回写；11-19~12-05 的落地以 `design/` 各稿状态行 + `design/verification/` 为准（`changelog/` 仅记到 11-18），§三 顶部已加口径横幅 |
+| `roadmap.md` | **2026-12-05**（头部快照刷新；§八 日志索引） | §八 只保留**日志索引 + 追加约定**（最新条目见 `changelog/2026-11.md`）；§一~§七 的规划判断**可能已被日志推翻**，冲突时以 `changelog/` + handoff §三 为准 |
+| `changelog/2026-11.md` | **2026-11-18**（最后一条） | 逐日落地日志（**只追加**），2026-11 共 44 条；**2026-12 尚未建账**，12-01 起落地见 `design/` 各稿状态行与 `design/verification/` |
+| `peer-apps-benchmark.md` | **2026-12-05**（§十一 11-28 判决 + 12-05 L3Hub #19/上游同步轮） | 本页**只剩索引与汇总**：落地状态看「§三」（唯一口径）；各应用评估原文已迁 `references/other projects/`；12-05 明细见 peer-verdicts §十二与 `l3hub.md` |
+| `upstream-analysis.md` | **2026-12-05**（同步点 `496c6311d3`，上游 `3.3.4`） | 已评估到上游 `496c6311d3`；issue 扫描至 #2420；本轮只评不施，候选 4 条（逐条见「2026-12-05 同步」） |
 | `purrcat-analysis.md` | **2026-11-03**（状态回写；原评估 2026-10-30） | 全篇为**评估原文**；**A1/A3/A4.1/A4.2 已落地，A2 仍空**；引用第三方项目的说法一律标注「自述」并附源码核验 |
 
 > **一条教训（2026-10-12）**：`handoff` §三 表头曾写「2026-10-05 复核」，但 10-05 之后落地的 4 项

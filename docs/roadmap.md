@@ -6,16 +6,18 @@
 > [后续扩展规划](design/drafts/design-companion-next-steps.md)，各实现文档也已添加对应入口。
 > 下文相关早期取舍作为历史评估保留，该专项当前状态以上述规划及其链接的实现/验收记录为准。
 
-> **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.22 (326)`（预发布线）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；**自 `beta.14` 起 tag 触发的 CI 发版流水线已启用**）。
+> **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布线）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；**自 `beta.14` 起 tag 触发的 CI 发版流水线已启用**）。
 
 > 记录 RikkaHub Neomix 的后续规划方向 + 逐日落地日志。
 > **状态说明**：本文档混合「已落地」与「规划中」两类内容——各章节标题/状态行标注实时状态，
 > **不要以「均为规划」理解本篇**；最完整的逐日落地日志见 [`changelog/`](changelog/)（§八 只保留索引与追加约定）。
 >
-> **本仓现状（RikkaHub Neomix）**：当前版本 `1.0.28-beta.22 (326)`（见 `app/build.gradle.kts`，数据库版本 75），稳定版仍是 `v1.0.27`；
-> 预发布 tag `1.0.28-beta.1`…`beta.22` 均已发行（自 `beta.1` 起不带 `v`），其中 `beta.1`…`beta.4` 在 GitHub 上标记为
-> prerelease，`beta.5` 按用户要求改为**正式 release**，`beta.6`…`beta.22` 沿用（因此 `releases/latest` 现指向 `beta.22`）。
+> **本仓现状（RikkaHub Neomix，2026-12-05 复核）**：当前版本 `1.0.28-beta.27 (331)`（见 `app/build.gradle.kts`，数据库版本 88），稳定版仍是 `v1.0.27`；
+> 预发布 tag `1.0.28-beta.1`…`beta.27` 均已发行（自 `beta.1` 起不带 `v`），其中 `beta.1`…`beta.4` 在 GitHub 上标记为
+> prerelease，`beta.5` 按用户要求改为**正式 release**，`beta.6`…`beta.27` 沿用（因此 `releases/latest` 现指向 `beta.27`）。
 > **`1.0.28-beta.7` 是首个带预编译资产的版本**（`Neomix-1.0.28-beta.7-arm64-v8a.apk`，仅 arm64-v8a）；此前各版均仅 tag、无资产。
+> **12-01 起的落地**（多助手群聊 G01–G07、主动消息与记忆星图、外置社区语言包、ProviderGuard/应用锁/UI 缩放、DSML 工具回退等）记录在
+> `design/drafts/` 各稿状态行与 `design/verification/`，**`changelog/` 尚未建 2026-12 文件**；本篇 §一~§七 的早期取舍仍作历史评估保留。
 > 下文中出现的 `v1.0.x` / `Latest` / release / tag / versionCode 递增等内容，均为**私有开发仓时期的发布记录**，
 > 作为开发历史保留，**不代表本仓的发布状态**。
 ---
@@ -28,9 +30,12 @@
 
 ### 高价值（建议未来实现）
 
-#### 1. QuickJS 插件系统（~~核心~~ **确定不做**）🚫
+#### 1. QuickJS 插件系统（原判「确定不做」，**2026-10 已推翻并落地**）
 
 > **决策（2026-08-14）**：经架构评估后确定**不做**。理由：本 fork 已有 `eval_javascript`（AI 现场写 JS 执行，最灵活）、MCP（外部工具服务）、Skill（指令扩展）、Workspace（任意执行环境）四类机制，QuickJS 插件系统的核心增量（预打包复用 + 声明式 schema + 用户配置 + 可分发）仅对第三方生态/复杂配置有价值，对私有自用项目锦上添花、工程成本不匹配。详见 `changelog/`（原 §八）。
+>
+> **⚠️ 该决策已于 2026-10 被推翻**：插件系统（JSON 规则插件 + JS 单文件沙箱插件 + 能力声明/逐项授权）随 `1.0.28-beta.7` 落地，现行稿见
+> [`design/completed/design-plugin-composable-runtime.md`](design/completed/design-plugin-composable-runtime.md)；下文为当时的评估存档。
 
 - ~~**橘瓣实现**~~：完整插件框架 `plugin/` 目录——`PluginSandbox`（QuickJS 沙箱）、`PluginLoader`、`PluginManager`、`PluginUI`（声明式 UI + WebView）、`PluginToolProvider`（工具注册）、`PluginScanner`（发现）
 - ~~**插件形态**~~：`manifest.json`（声明 tools/配置/模板）+ `main.js`（`exports.xxx` 实现工具），zip 打包导入
@@ -607,8 +612,11 @@ data class ApiKeyEntry(
 |---|---|---|---|
 | 2026-08 | 2026-08-12 ～ 2026-08-17 | 44 | [`changelog/2026-08.md`](changelog/2026-08.md) |
 | 2026-09 | 2026-09-06 ～ 2026-09-28 | 97 | [`changelog/2026-09.md`](changelog/2026-09.md) |
-| 2026-10 | 2026-10-01 ～ 2026-10-28 | 196 | [`changelog/2026-10.md`](changelog/2026-10.md) |
-| 2026-11 | 2026-11-01 起 | 1 | [`changelog/2026-11.md`](changelog/2026-11.md) |
+| 2026-10 | 2026-10-01 ～ 2026-10-31 | 198 | [`changelog/2026-10.md`](changelog/2026-10.md) |
+| 2026-11 | 2026-11-01 ～ 2026-11-18 | 44 | [`changelog/2026-11.md`](changelog/2026-11.md) |
+
+> **缺口（2026-12-05 核对）**：`changelog/` 最后记账到 **2026-11-18**；11-19 ~ 12-05 的落地尚未按月建账（**2026-12 文件不存在**）。
+> 该窗口的落地请查 `design/drafts/` 各稿状态行与 `design/verification/`（群聊 G01–G07、主动消息/记忆星图、外置语言包、16 KB 对齐等）。
 
 **新增日志的约定**
 

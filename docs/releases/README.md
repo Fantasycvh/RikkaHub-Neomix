@@ -6,14 +6,14 @@ GitHub 上的权威出处：[Releases](https://github.com/Fantasycvh/RikkaHub-Ne
 | 版本 | 日期 | 资产 |
 |---|---|---|
 | [`1.0.28-beta.27.md`](1.0.28-beta.27.md) | 2026-12-04 | ✅ arm64-v8a APK（67,254,678 B，随附 `mapping.txt.gz`） |
-| [`1.0.28-beta.26.md`](1.0.28-beta.26.md) | 2026-11-28 | ⏳ 待 CI 构建后回填 |
+| [`1.0.28-beta.26.md`](1.0.28-beta.26.md) | 2026-11-28 | ✅ arm64-v8a APK（64,586,481 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.25.md`](1.0.28-beta.25.md) | 2026-11-22 | ✅ arm64-v8a APK（64,246,388 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.24.md`](1.0.28-beta.24.md) | 2026-11-21 | ✅ arm64-v8a APK（64,183,442 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.23.md`](1.0.28-beta.23.md) | 2026-11-18 | ✅ arm64-v8a APK（64,089,390 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.22.md`](1.0.28-beta.22.md) | 2026-11-15 | ✅ arm64-v8a APK（63,990,686 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.21.md`](1.0.28-beta.21.md) | 2026-11-15 | ✅ arm64-v8a APK（63,903,638 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.20.md`](1.0.28-beta.20.md) | 2026-11-11 | ✅ arm64-v8a APK（61,308,394 B，随附 `mapping.txt.gz`） |
-| [`1.0.28-beta.19.md`](1.0.28-beta.19.md) | 2026-11-08 | ⏳ 待 CI 构建后回填 |
+| [`1.0.28-beta.19.md`](1.0.28-beta.19.md) | 2026-11-08 | ✅ arm64-v8a APK（60,986,138 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.18.md`](1.0.28-beta.18.md) | 2026-11-07 | ✅ arm64-v8a APK（60,912,002 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.17.md`](1.0.28-beta.17.md) | 2026-11-03 | ✅ arm64-v8a APK（60,706,538 B；随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.16.md`](1.0.28-beta.16.md) | 2026-11-02 | ✅ arm64-v8a APK（60,877,202 B） |
@@ -34,4 +34,4 @@ GitHub 上的权威出处：[Releases](https://github.com/Fantasycvh/RikkaHub-Ne
   证书 SHA-256 `D1:5B:69:3A:20:10:B2:EE:5F:78:F3:A6:EE:D0:A1:57:E0:74:B4:B2:0F:47:6E:C3:1F:5C:91:74:D9:4E:EC:78`
   （与 `beta.1` 起同一把；CI 发版流水线有固定指纹验签闸）⇒ 可覆盖升级；**换密钥需卸载重装**。
 - 每次发布后在说明里给出 **SHA-256**，并用 GitHub API 回读资产 `digest` 与本地产物比对。
-- 本表按 `docs/handoff-2026-09-04.md` 的发版流程登记；`beta.8`…`beta.14` 为 2026-10-31 补登，`beta.15`/`beta.16` 于 2026-11-03 一并补登。
+- 本表按 `docs/handoff-2026-09-04.md` 的发版流程登记；`beta.8`…`beta.14` 为 2026-10-31 补登，`beta.15`/`beta.16` 于 2026-11-03 一并补登，`beta.19`/`beta.26` 于 2026-12-05 按存档大小补登（原占位「待回填」已过期）。

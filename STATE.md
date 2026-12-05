@@ -34,17 +34,25 @@
 
 ## Module Structure
 
-- **app**: Main application module with UI, ViewModels, and core logic
+以 `settings.gradle.kts` 为准，当前 Gradle 模块：
+
+- **app**: Main application module with UI, ViewModels, and core logic（`app:baselineprofile` 为附带模块）
 - **ai**: AI SDK abstraction layer for different providers (OpenAI, Google, Anthropic)
 - **common**: Common utilities and extensions
 - **document**: Document parsing module for handling PDF, DOCX, PPTX, and EPUB files
-- **highlight**: Code syntax highlighting implementation
+- **bettertext-text** / **bettertext-markdown**: BetterText 富文本与 Markdown/LaTeX 渲染库
 - **material3**: Material color utility extensions used by the app UI
 - **search**: Search functionality SDK for multiple providers (Exa, Tavily, Zhipu, Bing, Brave, SearXNG, and others)
 - **speech**: Speech module for TTS and ASR implementations
 - **web**: Embedded web server module that provides Ktor server startup function and hosts static frontend build files (
   built from web-ui/ React project)
 - **workspace**: Sandboxed per-workspace file system and shell execution environment exposed to the AI as tools.
+- **terminal**: Terminal emulator core (from termux-app) with local PRoot and SSH transports
+- **plugin-api** / **plugin-manager**: 实验性插件的 API 契约与装载/生命周期管理
+- **mediagen**: 统一媒体生成（图片/视频）适配层
+- **oauth**: OAuth 订阅登录支持
+
+> `locale-tui/`、`tools/`、`web-ui/`、`scripts/` 是工具/前端/脚本目录，不是 Gradle 模块；已删除的 `highlight` 模块由 `bettertext-*` 取代。
 
 ## Concepts
 
