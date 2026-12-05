@@ -30,6 +30,8 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 - **common**: Common utilities and extensions
 - **document**: Document parsing module for handling PDF, DOCX, PPTX, and EPUB files
 - **material3**: Material color utility extensions used by the app UI
+- **bettertext-text**: Custom text layout/rendering engine (`me.rerere.bettertext.text`) used by chat bubbles and rich text.
+- **bettertext-markdown**: Markdown parsing, render-document and streaming block parser (`me.rerere.bettertext.markdown`).
 - **search**: Search functionality SDK for multiple providers (Exa, Tavily, Zhipu, Bing, Brave, SearXNG, and others)
 - **speech**: Speech module for TTS and ASR implementations
 - **web**: Embedded web server module that provides Ktor server startup function and hosts static frontend build files (
@@ -39,6 +41,11 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
   binary compatible with the `terminal-view` aar). `TerminalSession` runs over a `TerminalTransport`: local PRoot
   terminals use `LocalPtyTransport`, SSH workspaces use the app's `SshTerminalTransport`. Origin and local changes are
   listed in terminal/README.md.
+- **plugin-api**: Plugin contract (`RikkaPlugin`, capability manifest) that third-party plugin packages compile against.
+- **plugin-manager**: Plugin discovery, load/unload lifecycle, state and resource resolution.
+- **mediagen**: Unified media-generation execution layer (image/video providers, model catalog, per-request task bookkeeping).
+- **oauth**: OAuth loopback callback server, foreground callback service and shared HTTP client used by provider authentication.
+- **app:baselineprofile**: Baseline Profile / Macrobenchmark generation module (nested under `app`, not a top-level feature module).
 
 ### Key Technologies
 
@@ -84,57 +91,77 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 
 ## Development Guidelines
 
-### TextField Host Rules（IME 输入陷阱，历史四连击的防回归规范）
+### TextField Host Rules (IME input traps — anti-regression rules after four historical incidents)
 
-> 本仓已四次踩同一个坑族（`4d2938da6` item key 内容哈希 / `d50d7aeaf` AlertDialog 表单抖动 /
-> `9bc2d58f4` LazyColumn item 视口裁剪 / compress 对话框反复返工）。TextField 的宿主必须是
-> **滚动容器里常驻的稳定节点**，规则：
+> This repository has fallen into the same family of traps four times (`4d2938da6` item key derived
+> from content hash / `d50d7aeaf` AlertDialog form jitter / `9bc2d58f4` LazyColumn item viewport
+> clipping / repeated rework of the compress dialog). A TextField host must be a **stable node that
+> persists inside the scroll container**. Rules:
 >
-> 1. Lazy item 的 `key` 必须用**稳定 id**（持久化字段），禁止 `content.hashCode()`——内容每变
->    一次 key 就变，该行被销毁重建：焦点丢失（IME 收起）+ animateItem 抖动。
-> 2. **长表单/多字段编辑禁止内联在 Lazy item 里**。键盘弹起收缩视口，焦点字段被裁出列表 →
->    item 销毁重建 → 输入状态丢失、IME 收起再弹（逐字符回退、光标漂移）。一律改用
->    ModalBottomSheet（`Column+verticalScroll` 子项常驻）或整页。注意：本仓 `CardGroup` 是
->    **Column 实现**（`item(headlineContent=…)` 是自家 DSL，非 LazyListScope），天然免疫此坑——
->    表单优先用 CardGroup。
-> 3. AlertDialog 放多字段表单：对话框窗口不与 IME insets 协调，内容高于可见区会被遮挡且
->    「滚动到光标」引发整体抖动。内容必须 `verticalScroll + imePadding`；字段多到需要滚动
->    就升级为 sheet 或整页。
-> 4. **状态流向单向**（借鉴 BiliPai `0125561e6`，台账 bilipai.md 2026-11-08 增量候选 2；
->    与上面 1–3 的宿主拓扑规范互补，管的是状态流不是宿主）：`TextFieldState`/编辑器内部
->    状态是**编辑态唯一权威**，VM/数据层字段只是它的投影——`snapshotFlow { text }` 单向
->    同步出去；程序化回填必须**先比较、后 `setTextAndPlaceCursorAtEnd`（或等价 API）**，
->    绝不向活跃 IME 会话回写。本仓历史坑「input text 丢字符」「整对象写丢更新」即同族病。
+> 1. A Lazy item's `key` must be a **stable id** (a persisted field). `content.hashCode()` is
+>    forbidden — the key changes every time the content changes, so the row is destroyed and
+>    recreated: focus is lost (IME dismisses) plus `animateItem` jitter.
+> 2. **Long forms / multi-field editing must never be inlined inside a Lazy item.** When the
+>    keyboard appears it shrinks the viewport, the focused field is clipped out of the list →
+>    the item is destroyed and recreated → input state is lost and the IME dismisses then reopens
+>    (character-by-character rollback, cursor drift). Always use a ModalBottomSheet (children stay
+>    alive via `Column + verticalScroll`) or a full page instead. Note: this repository's
+>    `CardGroup` is a **Column implementation** (`item(headlineContent = …)` is its own DSL, not
+>    LazyListScope), so it is naturally immune to this trap — prefer CardGroup for forms.
+> 3. Multi-field forms inside an AlertDialog: the dialog window does not coordinate with IME
+>    insets, so content taller than the visible area gets covered, and "scroll to cursor" makes the
+>    whole dialog jitter. The content must use `verticalScroll + imePadding`; once there are enough
+>    fields to require scrolling, upgrade to a sheet or a full page.
+> 4. **Unidirectional state flow** (borrowed from BiliPai `0125561e6`; ledger bilipai.md, 2026-11-08
+>    incremental candidate 2; complementary to the host-topology rules 1–3 above — this one governs
+>    state flow, not the host): `TextFieldState` / the editor's internal state is the **single
+>    source of truth for edit state**; VM / data-layer fields are merely its projection — sync
+>    outward one-way via `snapshotFlow { text }`. Programmatic backfill must **compare first, then
+>    call `setTextAndPlaceCursorAtEnd` (or an equivalent API)**; never write back into an active IME
+>    session. This repository's historical bugs "input text drops characters" and "whole-object
+>    write loses updates" belong to the same family.
 >
->    **2026-11-12 第五次定案（assistant 设置页输入框抖动的真身）**：设置类文本域若把
->    `value =` 直接绑**异步持久态投影**（`SettingsStore.settingsFlow` / Room Flow / VM StateFlow
->    的解码结果），又在 `onValueChange` 里每字符 `copy` 写回，就会「落盘后旧值再回灌」活跃
->    编辑框——Compose 会重置内部编辑态（组合打断 / 光标回跳），中文 IME 尤其明显。真机 A/B
->    （PJX110，120ms/字符注入 `a..j`）：写穿回灌的助手名称框得到 `bcdefghija`（25 字符整串
->    注入只剩 `aabbxec`）；同设备改用 `rememberTextFieldState` 的提示词框、本地 `EditState` 的
->    新建 sheet 均完整。规范做法 = **本地权威 + 单向去抖写出 + 离开页面补写**，统一用
->    `ui/hooks/PersistedTextFieldState.kt` 的
->    `rememberPersistedTextFieldState(value, onCommit, resetKey = 实体 id)`；`onCommit` 必须走
->    取消安全的 scope（页面级 `AppScope`），数据层用字段级 `settingsStore.update { }` transform，
->    禁止「读 `settings.value` → 改整对象 → 写回」的锁外快照写。VM 侧提交通道也要用与进程同寿命的
->    `AppScope`（`AssistantDetailVM`/`SettingVM`/`BackupVM`/`KnowledgeBaseDetailVM` 均已注入），
->    否则离页补写会被 `viewModelScope.onCleared` 取消，最后几个字符静默丢失。残留清单与迁移记录：
->    `.tmp/audit-ime/stateflow-audit.md` 附录 C 的 48 处高风险已于 2026-11-12/13 分两批全部迁移，
->    未清的存量项见 `docs/design/verification/ime-stateflow-migration-2026-11-13.md`。
+>    **2026-11-12 fifth ruling (the real cause of the assistant settings page input jitter)**: if a
+>    settings-style text field binds `value =` directly to an **asynchronous persisted-state
+>    projection** (the decoded result of `SettingsStore.settingsFlow` / a Room Flow / a VM
+>    StateFlow) and also `copy`-writes back on every character in `onValueChange`, the old value is
+>    fed back into the active editor after the write lands — Compose then resets its internal edit
+>    state (composition interrupted / cursor jumps back), which is especially visible with the
+>    Chinese IME. On-device A/B (PJX110, injecting `a..j` at 120 ms per character): the
+>    write-through-feedback assistant name field produced `bcdefghija` (a 25-character whole-string
+>    injection left only `aabbxec`), while the prompt field using `rememberTextFieldState` and the
+>    new-item sheet using a local `EditState` on the same device were both intact. The canonical
+>    approach = **local authority + one-way debounced write-out + write-back on leaving the page**,
+>    uniformly via `rememberPersistedTextFieldState(value, onCommit, resetKey = entity id)` in
+>    `ui/hooks/PersistedTextFieldState.kt`; `onCommit` must run in a cancellation-safe scope (a
+>    page-level `AppScope`), and the data layer must use a field-level
+>    `settingsStore.update { }` transform — the out-of-lock snapshot write of "read
+>    `settings.value` → modify the whole object → write back" is forbidden. The VM-side commit
+>    channel must also use an `AppScope` with the same lifetime as the process
+>    (`AssistantDetailVM` / `SettingVM` / `BackupVM` / `KnowledgeBaseDetailVM` all have it
+>    injected); otherwise the write-back on leaving the page is cancelled by
+>    `viewModelScope.onCleared` and the last few characters are silently lost. Outstanding list and
+>    migration record: the 48 high-risk sites in appendix C of
+>    `.tmp/audit-ime/stateflow-audit.md` were all migrated in two batches on 2026-11-12/13; see
+>    `docs/design/verification/ime-stateflow-migration-2026-11-13.md` for what remains.
 >
-> 回归审计：`python scripts/audit_ime_trap.py`（A/A' 类命中即失败；B/C/D/E 仅告警——E 是
-> 写穿回灌启发式，D 是 `imePadding` 必须在 `verticalScroll` 之前/视口侧）。A' 存量豁免在
-> `scripts/ime_trap_exceptions.json`，**新增违规禁止加豁免**。自测：
-> `python -B scripts/test_audit_ime_trap.py`。
+> Regression audit: `python scripts/audit_ime_trap.py` (any A/A' hit fails the run; B/C/D/E only
+> warn — E is the write-through-feedback heuristic, D is `imePadding` having to come before
+> `verticalScroll` / on the viewport side). A' legacy exemptions live in
+> `scripts/ime_trap_exceptions.json`; **new violations must not be exempted**. Self-test:
+> `python -B scripts/test_audit_ime_trap.py`.
 
-### ListItem supportingContent Slot（条件内容静默丢失陷阱）
+### ListItem supportingContent Slot (silent loss of conditional content)
 
-> `CardGroup` 的 `item(supportingContent = …)` 最终进 M3 `ListItem`，该槽位**只渲染第一个直接
-> 子节点**：在 `FlowRow`/`SegmentedPill` 之后同级再写 `when`/`if` 条件行，条件行会被静默丢弃
-> （标题与第一子节点正常、状态更新正常，唯独条件内容永不出现——`d3212c913` 的头像框/思维链
-> 「编辑参数」入口即此坑，真机排查良久）。
+> `CardGroup`'s `item(supportingContent = …)` ultimately feeds the M3 `ListItem`, and that slot
+> **renders only the first direct child**: writing a `when` / `if` conditional row as a sibling
+> after a `FlowRow` / `SegmentedPill` causes the conditional row to be silently dropped (the title
+> and first child render fine, state updates fine, but the conditional content never appears —
+> the avatar frame / chain-of-thought "edit parameters" entry point in `d3212c913` was exactly this
+> trap, and it took a long on-device investigation).
 >
-> 规则：支持内容有多块时一律 `Column { … }` 包一层；条件行不要与主控件平级直接挂在槽位上。
+> Rule: whenever the supporting content has multiple blocks, always wrap it in a `Column { … }`;
+> never hang a conditional row directly on the slot at the same level as the main control.
 
 ### UI Development
 

@@ -30,11 +30,19 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 - **common**: Common utilities and extensions
 - **document**: Document parsing module for handling PDF, DOCX, PPTX, and EPUB files
 - **material3**: Material color utility extensions used by the app UI
+- **bettertext-text**: Custom text layout/rendering engine (`me.rerere.bettertext.text`) used by chat bubbles and rich text.
+- **bettertext-markdown**: Markdown parsing, render-document and streaming block parser (`me.rerere.bettertext.markdown`).
 - **search**: Search functionality SDK for multiple providers (Exa, Tavily, Zhipu, Bing, Brave, SearXNG, and others)
 - **speech**: Speech module for TTS and ASR implementations
 - **web**: Embedded web server module that provides Ktor server startup function and hosts static frontend build files (
   built from web-ui/ React project)
 - **workspace**: Sandboxed per-workspace file system and shell execution environment exposed to the AI as tools.
+- **terminal**: Terminal emulator core (termux `terminal-emulator`) running over `TerminalTransport` (local PRoot / SSH).
+- **plugin-api**: Plugin contract (`RikkaPlugin`, capability manifest) that third-party plugin packages compile against.
+- **plugin-manager**: Plugin discovery, load/unload lifecycle, state and resource resolution.
+- **mediagen**: Unified media-generation execution layer (image/video providers, model catalog, per-request task bookkeeping).
+- **oauth**: OAuth loopback callback server, foreground callback service and shared HTTP client used by provider authentication.
+- **app:baselineprofile**: Baseline Profile / Macrobenchmark generation module (nested under `app`).
 
 ### Key Technologies
 
