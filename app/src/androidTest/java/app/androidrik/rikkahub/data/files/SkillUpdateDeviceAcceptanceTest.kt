@@ -209,7 +209,7 @@ class SkillUpdateDeviceAcceptanceTest {
         pass("Editing after check rejects stale overwrite on real storage")
 
         // Remove only the synthetic skill to prepare the batch scenario.
-        manager.deleteSkill("demo")
+        manager.findSkill("demo")?.let { manager.deleteSkill(it) }
         fixture.ref = "a".repeat(40)
         service.install(fixture.url("clean")).getOrThrow()
         service.install(fixture.url("dirty")).getOrThrow()

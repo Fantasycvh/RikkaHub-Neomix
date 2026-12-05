@@ -49,15 +49,25 @@ class SkillInstaller(
 
         // ---- 内容校验（纯逻辑，可单测） ----
 
-        /** 校验 skill 名称/内容合法性；合法返回 null，否则返回错误信息 */
+        /**
+         * 校验 skill 名称/内容合法性；合法返回 null，否则返回错误信息。
+         *
+         * 规则与 [SkillValidator] 共用（同一套分级），这里只额外拦「正文为空」——
+         * 空正文的技能装进去没有任何价值。名称先 trim：这条链路本来就会用 trim 后的名字建目录。
+         */
         fun validateSkillContent(name: String, description: String, content: String): String? {
-            val trimmedName = name.trim()
-            if (trimmedName.isBlank()) return "缺少 name 字段"
-            if (description.isBlank()) return "缺少 description 字段"
             if (content.isBlank()) return "技能内容为空"
-            if (trimmedName.contains('/') || trimmedName.contains('\\')) return "技能名不能包含路径分隔符"
-            if (trimmedName == "." || trimmedName == "..") return "非法技能名"
-            return null
+            return SkillValidator.validateFields(name.trim(), description)?.toDeveloperMessage()
+        }
+
+        /** 面向模型/日志的可读错误（UI 走 SkillValidationError.messageRes 的本地化文案） */
+        private fun SkillValidationError.toDeveloperMessage(): String = when (this) {
+            SkillValidationError.MissingName -> "缺少 name 字段"
+            SkillValidationError.NameHasSurroundingWhitespace -> "技能名不能以空白字符开头或结尾"
+            SkillValidationError.NameTooLong -> "技能名过长（最多 ${SkillValidator.MAX_NAME_LENGTH} 个字符）"
+            SkillValidationError.NameStartsWithDot -> "技能名不能以点开头"
+            SkillValidationError.NameHasInvalidChars -> "技能名不能包含路径分隔符或控制字符"
+            SkillValidationError.MissingDescription -> "缺少 description 字段"
         }
 
         /**

@@ -60,21 +60,37 @@ class SkillManager(
 
     fun findSkill(name: String): SkillMetadata? = listSkills().firstOrNull { it.name == name }
 
+    /**
+     * 列出用户技能目录下无法识别为技能的目录（空目录、缺 SKILL.md、frontmatter 不全、读盘失败）。
+     *
+     * 这类目录不会出现在 [listSkills] 里。用户在 App 外（工作区 / 文件管理器）直接往
+     * `/skills/` 放东西时很容易留下它们，没有入口就永远清不掉，还会占着目录名。
+     * 内置技能目录不参与——它由 APK 解压产生，缺少条目属于打包问题，不该让用户去删。
+     */
+    fun listInvalidSkillDirs(): List<InvalidSkillDir> = listInvalidSkillDirsIn(getSkillsDir())
+
+    /**
+     * 删除一个无效技能目录。
+     *
+     * 删除前再解析一次：列表展示期间用户可能已经把目录补全成有效技能，
+     * 此时直接按旧列表删掉就会误删刚写好的内容。
+     */
+    suspend fun deleteInvalidSkillDir(dirName: String): Boolean = withContext(Dispatchers.IO) {
+        val dir = SkillPaths.resolveSkillDir(getSkillsDir(), dirName) ?: return@withContext false
+        if (!dir.isDirectory) return@withContext false
+        if (parseSkillDir(dir, builtin = false).isSuccess) return@withContext false
+        dir.deleteRecursively()
+    }
+
     private fun listBuiltinSkills(): List<SkillMetadata> {
         ensureBuiltinSkillsExtracted()
         return listSkillsIn(getBuiltinSkillsDir(), builtin = true)
     }
 
     private fun listSkillsIn(root: File, builtin: Boolean): List<SkillMetadata> {
-        return root.listFiles()
-            // 跳过隐藏目录（原子写入的 staging/backup 残留形如 .name.staging.N.tmp）
-            ?.filter { it.isDirectory && !it.name.startsWith(".") }
-            ?.mapNotNull { dir ->
-                val skillFile = dir.resolve("SKILL.md")
-                if (!skillFile.exists()) return@mapNotNull null
-                parseSkillFile(skillFile, dir, builtin)
-            }
-            ?: emptyList()
+        return skillDirsIn(root).mapNotNull { dir ->
+            parseSkillDir(dir, builtin).getOrNull()
+        }
     }
 
     fun readSkillBody(skillName: String): String? {
@@ -98,16 +114,21 @@ class SkillManager(
             return null
         }
         val skillDir = resolveSkillDir(name) ?: return null
-        return parseSkillFile(skillDir.resolve("SKILL.md"), skillDir)
+        return parseSkillDir(skillDir).getOrNull()
     }
 
-    suspend fun deleteSkill(name: String): Boolean = withContext(Dispatchers.IO) {
-        val skillDir = resolveSkillDir(name) ?: return@withContext false
-        // 目录不存在时 deleteRecursively 也返回 true，需提前拦截，避免误清理（内置技能的）启用状态
-        if (!skillDir.exists()) return@withContext false
-        val deleted = synchronized(this@SkillManager) { skillDir.deleteRecursively() }
-        // 删除的是覆盖内置技能的同名用户技能时，内置技能会重新生效，保留启用状态
-        if (deleted && listBuiltinSkills().none { it.name == name }) {
+    /**
+     * 删除技能。
+     *
+     * 按技能**实际所在的目录**删除，而不是拿 frontmatter 的 name 拼路径：在工作区里直接创建、
+     * 复制或改过 name 的技能，目录名可能和 name 不一致，按 name 拼会找不到目录（表现为「删不掉」）。
+     * 删除的是覆盖内置技能的同名用户技能时，内置技能会重新生效，保留启用状态。
+     */
+    suspend fun deleteSkill(skill: SkillMetadata): Boolean = withContext(Dispatchers.IO) {
+        val name = skill.name
+        val deleted = synchronized(this@SkillManager) { deleteSkillDir(getSkillsDir(), skill) }
+        // 还有同名技能（被覆盖的内置技能或另一个同名用户技能）会继续生效，保留启用状态
+        if (deleted && listSkills().none { it.name == name }) {
             settingsStore.update { settings ->
                 settings.copy(
                     assistants = settings.assistants.map { assistant ->
@@ -179,6 +200,14 @@ class SkillManager(
 
     @Synchronized
     fun saveSkillFileBytesAtomically(skillName: String, files: Map<String, ByteArray>): Boolean {
+        val skillMd = files["SKILL.md"] ?: return false
+        // 目录名必须和 SKILL.md 的 name 一致，否则写完后按 name 找不到目录：
+        // 技能会「消失」在列表外，只能当无效目录清理掉。所有整目录写入（安装/导入/AI 保存/更新）
+        // 都会经过这里，是拦住目录名漂移的最后一道闸。
+        if (SkillValidator.validate(skillMd.toString(Charsets.UTF_8)).getOrNull() != skillName) {
+            Log.w(TAG, "saveSkillFileBytesAtomically: Invalid SKILL.md for $skillName")
+            return false
+        }
         val skillsDir = getSkillsDir()
         val targetDir = resolveSkillDir(skillName) ?: return false
         val stagingDir = createTempSkillDir(skillsDir, skillName, "staging") ?: return false
@@ -261,32 +290,6 @@ class SkillManager(
             }
         }
         return null
-    }
-
-    private fun parseSkillFile(skillFile: File, skillDir: File, builtin: Boolean = false): SkillMetadata? {
-        return runCatching {
-            val content = skillFile.readText()
-            val frontmatter = SkillFrontmatterParser.parse(content)
-            val name = frontmatter["name"]?.takeIf { it.isNotBlank() } ?: return null
-            val description = frontmatter["description"]?.takeIf { it.isNotBlank() } ?: return null
-            SkillMetadata(
-                name = name,
-                description = description,
-                compatibility = frontmatter["compatibility"],
-                // #1901：分类是 SKILL.md 里的手写可选字段；纯标量故 `.get` 即可读到
-                // （issue 正文给的块式 `tags:` 列表用 `.get` 会读到 null，故标签不在本次范围）
-                category = frontmatter["category"]?.takeIf { it.isNotBlank() },
-                skillDir = skillDir,
-                builtin = builtin,
-                source = if (builtin) null else runCatching {
-                    val receipt = skillDir.resolve(SKILL_SOURCE_FILE)
-                    if (receipt.isFile && receipt.length() <= 512 * 1024) SkillSource.decode(receipt.readBytes()) else null
-                }.getOrNull(),
-            )
-        }.getOrElse {
-            Log.w(TAG, "parseSkillFile: Failed to parse ${skillFile.absolutePath}", it)
-            null
-        }
     }
 
     /**

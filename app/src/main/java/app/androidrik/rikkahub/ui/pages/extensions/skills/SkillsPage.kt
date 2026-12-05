@@ -62,15 +62,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.rikkahub.R
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.Alert01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Download01
 import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.hugeicons.stroke.MoreVertical
 import me.rerere.hugeicons.stroke.Puzzle
+import app.androidrik.rikkahub.data.files.InvalidSkillDir
+import app.androidrik.rikkahub.data.files.InvalidSkillReason
 import app.androidrik.rikkahub.data.files.SkillCategoryFilter
-import app.androidrik.rikkahub.data.files.SkillFrontmatterParser
 import app.androidrik.rikkahub.data.files.SkillUpdatePlan
 import app.androidrik.rikkahub.data.files.SkillMetadata
+import app.androidrik.rikkahub.data.files.SkillValidationException
+import app.androidrik.rikkahub.data.files.SkillValidator
 import app.androidrik.rikkahub.data.files.filterSkills
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.components.ai.SkillCategoryFilterSaver
@@ -88,6 +92,7 @@ fun SkillsPage() {
     val navController = LocalNavController.current
     val vm = koinViewModel<SkillsVM>()
     val skills by vm.skills.collectAsStateWithLifecycle()
+    val invalidSkillDirs by vm.invalidSkillDirs.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val updates by vm.updates.collectAsStateWithLifecycle()
     val updateErrors by vm.updateErrors.collectAsStateWithLifecycle()
@@ -109,6 +114,7 @@ fun SkillsPage() {
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var showImportDialog by rememberSaveable { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<SkillMetadata?>(null) }
+    var invalidDeleteTarget by remember { mutableStateOf<InvalidSkillDir?>(null) }
     // #1901：搜索 + 单分类（纯前端过滤，不改数据）
     var query by rememberSaveable { mutableStateOf("") }
     var categoryFilter by rememberSaveable(stateSaver = SkillCategoryFilterSaver) {
@@ -116,6 +122,12 @@ fun SkillsPage() {
     }
     val filteredSkills = remember(skills, query, categoryFilter) {
         skills.filterSkills(query = query, category = categoryFilter)
+    }
+    // 无效目录不是技能，没有分类可筛；只在搜索时按目录名过滤，避免用户搜不到自己的垃圾目录
+    val filteredInvalidSkillDirs = remember(invalidSkillDirs, query) {
+        val keyword = query.trim()
+        if (keyword.isEmpty()) invalidSkillDirs
+        else invalidSkillDirs.filter { it.dirName.contains(keyword, ignoreCase = true) }
     }
     val backupExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val path = exportPath
@@ -247,6 +259,17 @@ fun SkillsPage() {
                         onCheck = { vm.checkUpdates(skill.name) },
                         onUpdate = { updateTarget = updates[skill.name] },
                         onSource = { sourceTarget = skill },
+                    )
+                }
+            }
+
+            // 空目录、缺少 SKILL.md 等无法识别的目录不会出现在技能列表里，单独列出供清理
+            if (filteredInvalidSkillDirs.isNotEmpty()) {
+                item(key = "invalid_skill_dirs") {
+                    InvalidSkillDirsCard(
+                        dirs = filteredInvalidSkillDirs,
+                        enabled = !busy,
+                        onDelete = { invalidDeleteTarget = it },
                     )
                 }
             }
@@ -400,12 +423,108 @@ fun SkillsPage() {
         confirmText = stringResource(R.string.delete),
         dismissText = stringResource(R.string.cancel),
         onConfirm = {
-            deleteTarget?.let { vm.deleteSkill(it.name) }
+            deleteTarget?.let { vm.deleteSkill(it) }
             deleteTarget = null
         },
         onDismiss = { deleteTarget = null },
     ) {
         Text(stringResource(R.string.skills_page_delete_message, deleteTarget?.name ?: ""))
+    }
+
+    RikkaConfirmDialog(
+        show = invalidDeleteTarget != null,
+        title = stringResource(R.string.skills_page_delete_dir_title),
+        confirmText = stringResource(R.string.delete),
+        dismissText = stringResource(R.string.cancel),
+        onConfirm = {
+            invalidDeleteTarget?.let { vm.deleteInvalidSkillDir(it.dirName) }
+            invalidDeleteTarget = null
+        },
+        onDismiss = { invalidDeleteTarget = null },
+    ) {
+        Text(stringResource(R.string.skills_page_delete_dir_message, invalidDeleteTarget?.dirName.orEmpty()))
+    }
+}
+
+@Composable
+private fun invalidSkillReasonText(reason: InvalidSkillReason): String = stringResource(
+    when (reason) {
+        InvalidSkillReason.MissingSkillMd -> R.string.skills_page_invalid_reason_missing_skill_md
+        InvalidSkillReason.MissingName -> R.string.skills_page_invalid_reason_missing_name
+        InvalidSkillReason.MissingDescription -> R.string.skills_page_invalid_reason_missing_description
+        InvalidSkillReason.ReadFailed -> R.string.skills_page_invalid_reason_read_failed
+    }
+)
+
+/**
+ * 「无法识别的文件夹」分组。
+ *
+ * 这些目录是用户在 App 外往 /skills/ 放东西留下的（空目录、写了一半的 SKILL.md），
+ * 进不了技能列表也删不掉，必须给一个明确的出口；删除按钮只删目录，不动任何有效技能。
+ */
+@Composable
+private fun InvalidSkillDirsCard(
+    dirs: List<InvalidSkillDir>,
+    enabled: Boolean,
+    onDelete: (InvalidSkillDir) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CustomColors.cardColorsOnSurfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.skills_page_invalid_dirs_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            dirs.forEach { dir ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.Alert01,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = dir.dirName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = invalidSkillReasonText(dir.reason),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { onDelete(dir) }, enabled = enabled) {
+                        Icon(
+                            imageVector = HugeIcons.Delete01,
+                            contentDescription = stringResource(R.string.delete),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -565,10 +684,11 @@ private fun AddSkillDialog(
 ) {
     var content by rememberSaveable { mutableStateOf("") }
 
-    val name = remember(content) {
-        SkillFrontmatterParser.parse(content)["name"]?.trim() ?: ""
-    }
-    val nameError = content.isNotBlank() && name.isBlank()
+    // 与导入/AI 保存共用同一套校验：这里提前把「装进去也看不到」的名字挡在对话框里
+    val validation = remember(content) { SkillValidator.validate(content) }
+    val name = validation.getOrNull()
+    val validationError = (validation.exceptionOrNull() as? SkillValidationException)?.error
+    val nameError = content.isNotBlank() && name == null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -586,10 +706,10 @@ private fun AddSkillDialog(
                 },
                 supportingText = {
                     if (nameError) Text(
-                        stringResource(R.string.skills_page_name_error),
+                        validationError?.localizedText().orEmpty(),
                         color = MaterialTheme.colorScheme.error
                     )
-                    else if (name.isNotBlank()) Text(stringResource(R.string.skills_page_skill_name, name))
+                    else if (name != null) Text(stringResource(R.string.skills_page_skill_name, name))
                     else Text(stringResource(R.string.skills_page_paste_hint))
                 },
                 isError = nameError,
@@ -601,8 +721,8 @@ private fun AddSkillDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(name, content) },
-                enabled = name.isNotBlank() && !nameError,
+                onClick = { name?.let { onConfirm(it, content) } },
+                enabled = name != null,
             ) {
                 Text(stringResource(R.string.skills_page_save))
             }

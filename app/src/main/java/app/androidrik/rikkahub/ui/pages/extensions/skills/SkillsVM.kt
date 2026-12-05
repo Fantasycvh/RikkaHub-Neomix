@@ -15,12 +15,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.files.FileUtils
-import app.androidrik.rikkahub.data.files.SkillFrontmatterParser
+import app.androidrik.rikkahub.data.files.InvalidSkillDir
 import app.androidrik.rikkahub.data.files.SkillManager
 import app.androidrik.rikkahub.data.files.SkillInstaller
 import app.androidrik.rikkahub.data.files.SkillUpdateService
 import app.androidrik.rikkahub.data.files.SkillUpdatePlan
 import app.androidrik.rikkahub.data.files.SkillMetadata
+import app.androidrik.rikkahub.data.files.SkillValidationException
+import app.androidrik.rikkahub.data.files.SkillValidator
 import kotlin.collections.iterator
 
 /** 单个 zip 条目最大未压缩大小（技能文件通常 <1MB，32MB 覆盖一切合法场景） */
@@ -37,6 +39,10 @@ class SkillsVM(
     private val skillInstaller by lazy { SkillInstaller(skillManager) }
     private val _skills = MutableStateFlow<List<SkillMetadata>>(emptyList())
     val skills = _skills.asStateFlow()
+
+    /** 无法识别为技能的目录（空目录、缺 SKILL.md、frontmatter 不全），单独列出供用户清理 */
+    private val _invalidSkillDirs = MutableStateFlow<List<InvalidSkillDir>>(emptyList())
+    val invalidSkillDirs = _invalidSkillDirs.asStateFlow()
 
     val backgroundChecks = updateMonitor?.state ?: MutableStateFlow(app.androidrik.rikkahub.data.files.SkillUpdateCheckState())
     val autoCheckSettings = updateMonitor?.configuration ?: MutableStateFlow(app.androidrik.rikkahub.data.files.SkillUpdateCheckSettings())
@@ -82,7 +88,7 @@ class SkillsVM(
         viewModelScope.launch {
             try {
                 updater.attach(name, url).onSuccess {
-                    _skills.value = withContext(Dispatchers.IO) { skillManager.listSkills() }
+                    withContext(Dispatchers.IO) { refreshSkills() }
                     _updates.value -= name
                     _updateErrors.value -= name
                     updateMonitor?.invalidate(name)
@@ -114,7 +120,7 @@ class SkillsVM(
                         _updateErrors.value += plan.name to (it.message ?: "更新失败")
                     }
                 }
-                _skills.value = withContext(Dispatchers.IO) { loadBackups(); skillManager.listSkills() }
+                withContext(Dispatchers.IO) { loadBackups(); refreshSkills() }
                 onResult("已更新 $updated 个，跳过本地修改 $skipped 个，失败 $failed 个")
             } finally { _busy.value = false }
         }
@@ -140,11 +146,22 @@ class SkillsVM(
     private fun loadSkills() {
         viewModelScope.launch(Dispatchers.IO) {
             loadBackups()
-            _skills.value = skillManager.listSkills()
+            refreshSkills()
             updateMonitor?.refresh()
             _updates.value = emptyMap()
             _updateErrors.value = emptyMap()
         }
+    }
+
+    /**
+     * 技能列表与无效目录一次性刷新。
+     *
+     * 两者必须同时更新：删掉无效目录后若只刷技能列表，清理入口会继续显示已删除的目录；
+     * 而导入/保存/删除技能也可能让某个目录从无效变为有效，反之亦然。
+     */
+    private fun refreshSkills() {
+        _skills.value = skillManager.listSkills()
+        _invalidSkillDirs.value = skillManager.listInvalidSkillDirs()
     }
 
     fun saveSkill(name: String, content: String, onResult: (Boolean) -> Unit) {
@@ -154,7 +171,7 @@ class SkillsVM(
             try {
                 val result = skillManager.saveSkill(name, content)
                 loadBackups()
-                _skills.value = skillManager.listSkills()
+                refreshSkills()
                 updateMonitor?.refresh()
                 _updates.value = emptyMap()
                 _updateErrors.value = emptyMap()
@@ -165,18 +182,30 @@ class SkillsVM(
         }
     }
 
-    fun deleteSkill(name: String) {
+    fun deleteSkill(skill: SkillMetadata) {
         if (_busy.value) return
         _busy.value = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                skillManager.deleteSkill(name)
-                updateMonitor?.invalidate(name)
+                skillManager.deleteSkill(skill)
+                updateMonitor?.invalidate(skill.name)
                 loadBackups()
-                _skills.value = skillManager.listSkills()
+                refreshSkills()
                 updateMonitor?.refresh()
                 _updates.value = emptyMap()
                 _updateErrors.value = emptyMap()
+            } finally { _busy.value = false }
+        }
+    }
+
+    /** 删除无法识别为技能的目录；删除后立即重扫，避免列表残留 */
+    fun deleteInvalidSkillDir(dirName: String) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                skillManager.deleteInvalidSkillDir(dirName)
+                refreshSkills()
             } finally { _busy.value = false }
         }
     }
@@ -203,7 +232,7 @@ class SkillsVM(
                 }
 
                 loadBackups()
-                _skills.value = skillManager.listSkills()
+                refreshSkills()
                 updateMonitor?.refresh()
                 _updates.value = emptyMap()
                 _updateErrors.value = emptyMap()
@@ -224,7 +253,7 @@ class SkillsVM(
                 skillInstaller.installFromGitHub(repoUrl)
                     .onSuccess { skill ->
                         loadBackups()
-                        _skills.value = skillManager.listSkills()
+                        refreshSkills()
                         updateMonitor?.refresh()
                         _updates.value = emptyMap()
                         _updateErrors.value = emptyMap()
@@ -239,16 +268,20 @@ class SkillsVM(
 
     private fun importSkillMarkdown(bytes: ByteArray): List<String> {
         val content = bytes.toString(Charsets.UTF_8)
-        val frontmatter = SkillFrontmatterParser.parse(content)
-        val name = frontmatter["name"]?.trim()
-        if (name.isNullOrBlank()) {
-            error(context.getString(R.string.skills_page_skill_md_missing_name))
-        }
-        if (frontmatter["description"].isNullOrBlank()) {
-            error(context.getString(R.string.skills_page_skill_md_missing_description))
-        }
+        val name = SkillValidator.validate(content).getOrElse { error(invalidFormatMessage("SKILL.md", it)) }
         val saved = skillManager.saveSkill(name, content) ?: error(context.getString(R.string.skills_page_save_failed))
         return listOf(saved.name)
+    }
+
+    /**
+     * 导入失败时把校验分级翻成用户能看懂的文案。
+     *
+     * 路径是必需的：zip 里可能有多个 SKILL.md，只说「缺少 name 字段」用户不知道该修哪一个。
+     */
+    private fun invalidFormatMessage(path: String, error: Throwable): String {
+        val reason = (error as? SkillValidationException)?.error?.localized(context)
+            ?: error.message.orEmpty()
+        return context.getString(R.string.skills_page_import_error_invalid_format, path, reason)
     }
 
     private fun importSkillsFromZip(bytes: ByteArray): List<String> {
@@ -298,14 +331,8 @@ class SkillsVM(
         for (skillMdPath in skillMdPaths) {
             val skillContent = files[skillMdPath]?.toString(Charsets.UTF_8)
                 ?: error(context.getString(R.string.skills_page_read_failed_path, skillMdPath))
-            val frontmatter = SkillFrontmatterParser.parse(skillContent)
-            val name = frontmatter["name"]?.trim()
-            if (name.isNullOrBlank()) {
-                error(context.getString(R.string.skills_page_skill_md_missing_name_path, skillMdPath))
-            }
-            if (frontmatter["description"].isNullOrBlank()) {
-                error(context.getString(R.string.skills_page_skill_md_missing_description_path, skillMdPath))
-            }
+            val name = SkillValidator.validate(skillContent)
+                .getOrElse { error(invalidFormatMessage(skillMdPath, it)) }
 
             val basePath = skillMdPath.substringBeforeLast('/', missingDelimiterValue = "")
             val skillFiles = LinkedHashMap<String, ByteArray>()

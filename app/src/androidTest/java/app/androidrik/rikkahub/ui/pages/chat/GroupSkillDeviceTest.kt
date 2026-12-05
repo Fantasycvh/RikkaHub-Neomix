@@ -160,7 +160,10 @@ class GroupSkillDeviceTest {
             File(out, "passed").writeText("PASS UI dual skill grants; real file reads; member/private isolation; live revoke/content change; symlink rejection; import reset")
         } finally {
             fixture.close(); id?.let { withContext(Dispatchers.Main) { chat.stopGeneration(it) } }; activity?.close()
-            manager.deleteSkill("g06-public-skill"); manager.deleteSkill("g06-private-skill"); store.update { before }
+            listOf("g06-public-skill", "g06-private-skill").forEach { name ->
+                manager.findSkill(name)?.let { manager.deleteSkill(it) }
+            }
+            store.update { before }
             File(out, "requests.json").writeText(JsonArray(fixture.requests.toList()).toString())
         }
     }
