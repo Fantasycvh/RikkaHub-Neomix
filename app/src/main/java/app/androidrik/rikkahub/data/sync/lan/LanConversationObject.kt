@@ -4,6 +4,7 @@ import app.androidrik.rikkahub.data.export.collectAttachmentUrls
 import app.androidrik.rikkahub.data.export.rewriteAttachmentUrls
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.healMissingParents
+import app.androidrik.rikkahub.data.model.nodesForInsertion
 import app.androidrik.rikkahub.utils.normalizeGeneratedImagePath
 import app.androidrik.rikkahub.utils.normalizeLocalFileUrl
 import kotlinx.coroutines.currentCoroutineContext
@@ -145,8 +146,13 @@ private fun validateLanConversation(conversation: Conversation) {
         conversation.frozenFileAnchors == null && conversation.modeInjectionIds.isEmpty() && conversation.lorebookIds.isEmpty() &&
         conversation.exportDisplayConfig == null && conversation.exportDisplayOverrides.isEmpty())
     val seen = hashSetOf<kotlin.uuid.Uuid>()
-    conversation.messageNodes.forEachIndexed { index, node ->
+    val bodyIds = hashSetOf<kotlin.uuid.Uuid>()
+    conversation.messageNodes.forEach { node ->
         require(node.messages.isNotEmpty() && node.selectIndex in node.messages.indices)
+        require(node.id !in conversation.missingNodeParents)
+        require(bodyIds.add(node.id))
+    }
+    conversation.nodesForInsertion().forEachIndexed { index, node ->
         require(if (index == 0) node.parentId == null else node.parentId in seen)
         require(seen.add(node.id))
     }

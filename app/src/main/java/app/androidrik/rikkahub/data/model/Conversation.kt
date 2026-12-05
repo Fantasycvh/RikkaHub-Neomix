@@ -188,7 +188,16 @@ data class Conversation(
      * 全量补齐（[ChatService.hydrateAll]）会换回不带摘要的对象，模式自动退出。
      */
     @Transient
-    val nodeSummaries: List<NodeSummary> = emptyList()
+    val nodeSummaries: List<NodeSummary> = emptyList(),
+    /**
+     * 加载期因损坏/超限而被跳过的节点拓扑（nodeId → parentId，null 表示该坏节点本身是根）。
+     *
+     * 与 [nodeSummaries] 独立：不触发 [isSparse]，仅供 [ConversationPathIndex] 在父链遍历
+     * 遇到缺失正文的节点时跨过去继续向上回溯，避免父链断裂回退全量而把旁支混入当前上下文。
+     *
+     * 随导出/备份/同步序列化；导入新会话时以空正文节点持久化拓扑，读取时仍过滤正文。
+     */
+    val missingNodeParents: Map<Uuid, Uuid?> = emptyMap(),
 ) {
     /**
      * 激活路径索引（阶段 1 性能优化）：每个 [Conversation] 实例只构建一次父索引与路径。
@@ -198,7 +207,7 @@ data class Conversation(
      * `docs/design/in-progress/design-conversation-lazy-load.md` §七。
      */
     internal val pathIndex: ConversationPathIndex by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        ConversationPathIndex(messageNodes, activeLeafNodeId, nodeSummaries)
+        ConversationPathIndex(messageNodes, activeLeafNodeId, nodeSummaries, missingNodeParents)
     }
 
     /** 是否稀疏加载（摘要全量、正文只有窗口）。 */

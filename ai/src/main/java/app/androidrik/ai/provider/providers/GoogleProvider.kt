@@ -440,7 +440,9 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                                 val thinkingLevel = override?.effort ?: when (params.reasoningLevel) {
                                     ReasoningLevel.LOW -> "low"
                                     ReasoningLevel.MEDIUM -> "medium"
-                                    else -> "high" // HIGH, XHIGH
+                                    ReasoningLevel.HIGH -> "high"
+                                    ReasoningLevel.XHIGH, ReasoningLevel.MAX ->
+                                        if (ModelRegistry.GEMINI_XHIGH_SERIES.match(params.model.modelId)) "xhigh" else "high"
                                 }
                                 put("thinkingLevel", thinkingLevel)
                             } else {

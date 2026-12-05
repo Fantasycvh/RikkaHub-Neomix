@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.ai.tools
 
 import app.androidrik.ai.core.Tool
+import app.androidrik.rikkahub.data.ai.mcp.formatMcpServerInstructionsPrompt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -49,6 +50,8 @@ internal data class McpToolEntry(
     val schemaTokens: Int,
     /** 组装好的原生工具（原生档直接进 schema 用） */
     val nativeTool: Tool,
+    /** 服务端在 initialize 阶段返回的 instructions（可选） */
+    val serverInstructions: String? = null,
 )
 
 /** 拆分结果：原生档照旧进 schema；折叠档由元工具替代。 */
@@ -135,4 +138,24 @@ internal fun promoteExplicitlyAllowed(
     explicitlyAllowedToolNames: Set<String>,
 ): Pair<List<McpToolEntry>, List<McpToolEntry>> =
     collapsed.partition { it.functionName in explicitlyAllowedToolNames }
+
+/**
+ * 为「全部工具均被折叠进 `get_tool_map`」的 MCP 服务器组装 instructions 文本：
+ * 已有原生/提升工具的服务器会经原生工具自带的 `systemPrompt` 转发，此处跳过避免重复。
+ */
+internal fun buildCollapsedMcpInstructionsPrompt(
+    nativeAndPromoted: List<McpToolEntry>,
+    collapsed: List<McpToolEntry>,
+): String {
+    val nativeServerIds = nativeAndPromoted.mapTo(HashSet()) { it.serverId }
+    return collapsed
+        .asSequence()
+        .filter { it.serverId !in nativeServerIds }
+        .distinctBy { it.serverId }
+        .mapNotNull { entry ->
+            formatMcpServerInstructionsPrompt(entry.serverName, entry.serverInstructions)
+                .takeIf { it.isNotEmpty() }
+        }
+        .joinToString("\n")
+}
 

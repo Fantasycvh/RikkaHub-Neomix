@@ -43,6 +43,7 @@ fun Conversation.remapForImport(targetAssistantId: Uuid): Conversation {
     // 的节点在树形下不可能——父恒先于子创建——但两遍制对畸形文件同样安全），再改写引用。
     val nodeIdMap = mutableMapOf<Uuid, Uuid>()
     messageNodes.forEach { node -> nodeIdMap[node.id] = Uuid.random() }
+    missingNodeParents.keys.forEach { id -> nodeIdMap.putIfAbsent(id, Uuid.random()) }
     // #1906：引用指向 messageId，而这里**每个消息 id 都要换新** ⇒ 必须先建全量映射
     // 再改写引用。两遍扫描是必要的：引用可以指向「后面才出现」的消息（前向引用），
     // 单遍边生成边查表会漏掉这一类。映射覆盖**全部候选**消息（不只是 selectIndex 选中的），
@@ -74,6 +75,9 @@ fun Conversation.remapForImport(targetAssistantId: Uuid): Conversation {
         messageNodes = newNodeNodes,
         // 激活叶子跟着换；指向节点集之外（畸形/被剪）时置 null ⇒ pathNodes 线性回退
         activeLeafNodeId = activeLeafNodeId?.let { nodeIdMap[it] },
+        missingNodeParents = missingNodeParents.map { (id, parentId) ->
+            nodeIdMap.getValue(id) to parentId?.let { nodeIdMap[it] }
+        }.toMap(),
         // 源环境的归属/路径不继承（见上：悬空的 folderId 会让会话在抽屉里消失）
         folderId = null,
         workspaceCwd = null,

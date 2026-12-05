@@ -34,6 +34,7 @@ import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
+import app.androidrik.ai.registry.ModelRegistry
 import app.androidrik.ai.provider.providers.PartGroup
 import app.androidrik.ai.provider.providers.asDowngradedSystemMessage
 import app.androidrik.ai.provider.providers.groupPartsByToolBoundary
@@ -418,9 +419,9 @@ internal class InteractionsAPI(
             else -> resolveReasoningOverride(params.model, providerSetting)?.effort ?: when (params.reasoningLevel) {
                 ReasoningLevel.LOW -> "low"
                 ReasoningLevel.MEDIUM -> "medium"
+                ReasoningLevel.HIGH -> "high"
                 ReasoningLevel.XHIGH, ReasoningLevel.MAX ->
-                    if (params.model.modelId == "gemini-4-hydrogen") "xhigh" else "high"
-                else -> "high"
+                    if (ModelRegistry.GEMINI_XHIGH_SERIES.match(params.model.modelId)) "xhigh" else "high"
             }
         }
 

@@ -59,17 +59,32 @@ class GoogleProviderReasoningConfigTest {
     }
 
     @Test
-    fun `gemini 4 走 thinkingLevel 而不是 thinkingBudget`() {
+    fun `gemini 4 走 thinkingLevel 并仅对支持模型发 xhigh`() {
         assertThinkingLevel("gemini-4-pro", ReasoningLevel.OFF, "minimal")
         assertThinkingLevel("gemini-4-flash", ReasoningLevel.LOW, "low")
+        assertThinkingLevel("gemini-4-neon", ReasoningLevel.MEDIUM, "medium")
         assertThinkingLevel("gemini-4-flash", ReasoningLevel.HIGH, "high")
+
+        // 仅 Hydrogen / Neon 支持 xhigh
+        assertThinkingLevel("gemini-4-hydrogen", ReasoningLevel.XHIGH, "xhigh")
+        assertThinkingLevel("gemini-4-hydrogen-preview", ReasoningLevel.MAX, "xhigh")
+        assertThinkingLevel("gemini-4-neon", ReasoningLevel.XHIGH, "xhigh")
+        assertThinkingLevel("gemini-4-neon", ReasoningLevel.MAX, "xhigh")
+
+        // Carbon / Argon 与其他未声明支持 xhigh 的 Gemini 4 保持 high
+        assertThinkingLevel("gemini-4-carbon", ReasoningLevel.XHIGH, "high")
+        assertThinkingLevel("gemini-4-carbon", ReasoningLevel.MAX, "high")
+        assertThinkingLevel("gemini-4-argon", ReasoningLevel.XHIGH, "high")
+        assertThinkingLevel("gemini-4-argon", ReasoningLevel.MAX, "high")
         assertThinkingLevel("gemini-4-pro-preview-20260101", ReasoningLevel.XHIGH, "high")
     }
 
     @Test
-    fun `gemini 3 系列行为不变`() {
+    fun `gemini 3 系列行为不变且不支持 xhigh`() {
         assertThinkingLevel("gemini-3-pro", ReasoningLevel.OFF, "minimal")
         assertThinkingLevel("gemini-3-flash", ReasoningLevel.MEDIUM, "medium")
+        assertThinkingLevel("gemini-3-flash", ReasoningLevel.XHIGH, "high")
+        assertThinkingLevel("gemini-3-pro", ReasoningLevel.MAX, "high")
     }
 
     @Test
@@ -81,6 +96,14 @@ class GoogleProviderReasoningConfigTest {
         val low = thinkingConfig("gemini-2.5-flash", ReasoningLevel.LOW)
         assertEquals(ReasoningLevel.LOW.budgetTokens, low?.get("thinkingBudget")?.jsonPrimitive?.int)
         assertNull(low?.get("thinkingLevel"))
+
+        val xhigh = thinkingConfig("gemini-2.5-pro", ReasoningLevel.XHIGH)
+        assertEquals(ReasoningLevel.XHIGH.budgetTokens, xhigh?.get("thinkingBudget")?.jsonPrimitive?.int)
+        assertNull(xhigh?.get("thinkingLevel"))
+
+        val max = thinkingConfig("gemini-2.5-pro", ReasoningLevel.MAX)
+        assertEquals(ReasoningLevel.MAX.budgetTokens, max?.get("thinkingBudget")?.jsonPrimitive?.int)
+        assertNull(max?.get("thinkingLevel"))
     }
 
     @Test

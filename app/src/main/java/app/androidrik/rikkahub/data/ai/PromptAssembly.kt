@@ -181,9 +181,14 @@ internal fun buildSystemBlocks(
             blocks += SystemBlock(SystemBlockSource.MEMORY, content = plan.disciplineText, separatorAfter = "")
         }
     }
-    // 工具prompt
+    // 工具prompt（同一 MCP 服务器的多个工具共享同一段 server instructions，去重避免重复注入；
+    // 空白 prompt 保持逐工具占位的既有逐字节契约，不参与去重）
+    val emittedToolPrompts = HashSet<String>()
     tools.forEach { tool ->
-        blocks += SystemBlock(SystemBlockSource.TOOL, content = tool.systemPrompt(model, messages))
+        val prompt = tool.systemPrompt(model, messages)
+        if (prompt.isBlank() || emittedToolPrompts.add(prompt)) {
+            blocks += SystemBlock(SystemBlockSource.TOOL, content = prompt)
+        }
     }
     // TikZ 渲染提示（启用时引导模型以闭合 $$...$$ 块输出图表，触发 MathBlock 渲染）。
     // 注意：必须是原始字符串——普通字符串里 $$ 会被 Kotlin 转义成单个 $，模型将收到错误指令。

@@ -109,6 +109,9 @@ internal class McpSessionRegistry(
 
     fun getClient(configId: Uuid): Client? = sessions[configId]?.client
 
+    fun getServerInstructions(configId: Uuid): String? =
+        normalizeMcpServerInstructions(sessions[configId]?.client?.serverInstructions)
+
     fun getStatus(configId: Uuid): Flow<McpStatus> = statusStore.get(configId)
 
     fun reconcile(configs: List<McpServerConfig>) {
@@ -328,15 +331,24 @@ internal class McpSessionRegistry(
         connectionConfig: McpServerConfig,
     ): McpServerConfig {
         val serverTools = sdkClient.listTools().tools
-        Log.i(TAG, "Synced ${serverTools.size} tools from ${connectionConfig.id}")
+        val serverInstructions = normalizeMcpServerInstructions(sdkClient.serverInstructions)
+        Log.i(
+            TAG,
+            "Synced ${serverTools.size} tools from ${connectionConfig.id}" +
+                if (serverInstructions != null) " (instructions=${serverInstructions.length} chars)" else "",
+        )
         var updatedConfig = connectionConfig
         settingsStore.update { old ->
             old.copy(
                 mcpServers = old.mcpServers.map { storedConfig ->
                     if (storedConfig.id != connectionConfig.id) return@map storedConfig
                     val tools = mergeTools(storedConfig.commonOptions.tools, serverTools)
-                    storedConfig.clone(commonOptions = storedConfig.commonOptions.copy(tools = tools))
-                        .also { updatedConfig = it }
+                    storedConfig.clone(
+                        commonOptions = storedConfig.commonOptions.copy(
+                            tools = tools,
+                            instructions = serverInstructions,
+                        )
+                    ).also { updatedConfig = it }
                 }
             )
         }

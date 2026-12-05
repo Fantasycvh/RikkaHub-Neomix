@@ -39,6 +39,7 @@ internal class ConversationPathIndex(
     private val rawNodes: List<MessageNode>,
     private val activeLeafNodeId: Uuid?,
     private val summaries: List<NodeSummary> = emptyList(),
+    private val missingNodeParents: Map<Uuid, Uuid?> = emptyMap(),
 ) {
     private val healedNodes: List<MessageNode> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         rawNodes.healMissingParents()
@@ -55,22 +56,8 @@ internal class ConversationPathIndex(
             // 摘要只覆盖打开时的快照；本轮新生成/写入的尾部节点不在摘要里，按创建序追加。
             val extras = healedNodes.filter { it.id !in known }
             return@lazy (summaryPathIds(summaries, leafId).mapNotNull { byId[it] } + extras)
-                .ifEmpty { null }
         }
-        val nodes = healedNodes
-        val byId = HashMap<Uuid, MessageNode>(nodes.size)
-        nodes.forEach { byId[it.id] = it }
-        val visited = HashSet<Uuid>()
-        val out = ArrayList<MessageNode>()
-        var current = byId[leafId] ?: return@lazy null
-        while (true) {
-            if (!visited.add(current.id)) return@lazy null // 环防御
-            out.add(current)
-            val parentId = current.parentId ?: break
-            current = byId[parentId] ?: return@lazy null // 父链断裂
-        }
-        out.reverse()
-        out
+        healedNodes.pathToLeaf(leafId, missingNodeParents)
     }
 
     fun activePath(): List<MessageNode> {
@@ -114,22 +101,67 @@ fun Conversation.withHealedTreeMeta(): Conversation {
 
 /**
  * root→[leafId] 的路径（树遍历）。
- * 叶子缺失 / 父链断裂 / 环 ⇒ 返回 null——调用方回退全量，绝不抛异常拖垮整个会话。
+ *
+ * 遇到 [missingNodeParents] 中记录的缺失正文节点时，跳过该节点并沿其父指针继续向上回溯，
+ * 防止单个坏行导致父链断裂并回退全量列表（进而混入旁支）。
+ * 若完整路径均无可读正文，返回空列表；这仍然是成功遍历，不能回退到其他分支。
+ * 真正的叶子缺失 / 父链断裂 / 环 ⇒ 返回 null——调用方回退全量，绝不抛异常拖垮整个会话。
  */
-fun List<MessageNode>.pathToLeaf(leafId: Uuid): List<MessageNode>? {
+fun List<MessageNode>.pathToLeaf(
+    leafId: Uuid,
+    missingNodeParents: Map<Uuid, Uuid?> = emptyMap(),
+): List<MessageNode>? {
     val byId = HashMap<Uuid, MessageNode>(size)
     forEach { byId[it.id] = it }
     val path = ArrayList<MessageNode>()
     val visited = HashSet<Uuid>()
-    var current = byId[leafId] ?: return null
-    while (true) {
-        if (!visited.add(current.id)) return null // 环防御
-        path.add(current)
-        val parentId = current.parentId ?: break
-        current = byId[parentId] ?: return null // 父链断裂
+    var currentId: Uuid? = leafId
+    while (currentId != null) {
+        if (!visited.add(currentId)) return null // 环防御
+        val node = byId[currentId]
+        if (node != null) {
+            path.add(node)
+            currentId = node.parentId
+        } else if (currentId in missingNodeParents) {
+            currentId = missingNodeParents[currentId]
+        } else {
+            return null // 父链断裂
+        }
     }
     path.reverse()
     return path
+}
+
+/**
+ * 新会话导入/同步落库时补存缺失节点的空正文占位，父节点先于子节点。
+ * 仅用于完整快照的插入；正常增量保存不调用，避免覆盖原库中仍可恢复的损坏正文。
+ * 占位在 ConversationEntityMapper 中过滤并还原为 missingNodeParents，不参与显示或发送。
+ */
+internal fun Conversation.nodesForInsertion(): List<MessageNode> {
+    if (missingNodeParents.isEmpty()) return messageNodes
+    val nodesById = messageNodes.healMissingParents().associateBy { it.id }
+    val result = ArrayList<MessageNode>(nodesById.size + missingNodeParents.size)
+    val added = HashSet<Uuid>()
+    for (id in nodesById.keys + missingNodeParents.keys) {
+        val chain = ArrayList<MessageNode>()
+        val visiting = HashSet<Uuid>()
+        var currentId: Uuid? = id
+        while (currentId != null && currentId !in added) {
+            require(visiting.add(currentId)) { "Cycle in missing node topology" }
+            val node = nodesById[currentId] ?: if (currentId in missingNodeParents) {
+                MessageNode(id = currentId, parentId = missingNodeParents[currentId], messages = emptyList())
+            } else {
+                error("Missing node topology for $currentId")
+            }
+            chain.add(node)
+            currentId = node.parentId
+        }
+        for (node in chain.asReversed()) {
+            added.add(node.id)
+            result.add(node)
+        }
+    }
+    return result
 }
 
 /** 节点 id → 子节点列表（一次建索引，供剪枝/分支落点复用）。 */
@@ -225,6 +257,7 @@ fun Conversation.mergeGenerationMessages(messages: List<UIMessage>): Conversatio
             } else {
                 // 规则 3：超出路径，新建节点链在上一落点之下
                 val parent = lastLandedNodeId ?: path.lastOrNull()?.id
+                    ?: activeLeafNodeId?.takeIf { it in missingNodeParents }
                 val newNode = message.toMessageNode().copy(parentId = parent)
                 val list = newNodes ?: healedNodes.toMutableList().also { newNodes = it }
                 list.add(newNode)

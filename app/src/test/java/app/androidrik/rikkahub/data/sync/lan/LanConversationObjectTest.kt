@@ -6,6 +6,7 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.export.collectAttachmentUrls
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.utils.JsonInstant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -19,6 +20,43 @@ import kotlin.uuid.Uuid
 
 class LanConversationObjectTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `missing topology does not allow duplicate readable node IDs in LAN snapshots`() = runBlocking {
+        val root = MessageNode(messages = listOf(UIMessage.user("root")))
+        val missing = Uuid.random()
+        val leaf = MessageNode(parentId = missing, messages = listOf(UIMessage.user("leaf")))
+        val original = Conversation(
+            assistantId = Uuid.random(), messageNodes = listOf(root, leaf, leaf), activeLeafNodeId = leaf.id,
+            missingNodeParents = mapOf(missing to root.id),
+        )
+        val capture = captureLanConversation(original, temp.newFolder(), temp.newFile(), JsonInstant)
+        materializeLanConversation(capture.manifest, temp.newFolder(), JsonInstant) { capture.objectFiles[it] }
+        Unit
+    }
+
+    @Test
+    fun `missing root and active leaf topology survive LAN transfer without mixing sibling branches`() = runBlocking {
+        val root = Uuid.random()
+        val badLeaf = Uuid.random()
+        val active = MessageNode(parentId = root, messages = listOf(UIMessage.user("active")))
+        val side = MessageNode(parentId = root, messages = listOf(UIMessage.user("side")))
+        for (leafParent in listOf(active.id, root)) {
+            val original = Conversation(
+                assistantId = Uuid.random(), messageNodes = listOf(active, side), activeLeafNodeId = badLeaf,
+                missingNodeParents = mapOf(root to null, badLeaf to leafParent),
+            )
+            val objectFile = temp.newFile()
+            val capture = captureLanConversation(original, temp.newFolder(), objectFile, JsonInstant)
+            val imported = materializeLanConversation(capture.manifest, temp.newFolder(), JsonInstant) { digest ->
+                capture.objectFiles[digest]
+            }
+            assertEquals(original.missingNodeParents, imported.missingNodeParents)
+            assertEquals(original.pathNodes().map { it.id }, imported.pathNodes().map { it.id })
+            assertEquals(capture.manifest.sha256,
+                captureLanConversation(imported, temp.newFolder(), temp.newFile(), JsonInstant).manifest.sha256)
+        }
+    }
 
     @Test
     fun `portable conversation keeps branch and referenced file across device roots`() = runBlocking {

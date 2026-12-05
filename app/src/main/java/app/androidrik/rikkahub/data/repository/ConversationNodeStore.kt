@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteBlobTooBigException
 import android.util.Log
 import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerializationException
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.data.db.AppDatabase
@@ -56,6 +57,18 @@ internal fun List<MessageNode>.repairLegacyCheckpointCandidates(): List<MessageN
     }
 }
 
+internal interface NodeStoreTransactionRunner {
+    suspend fun <T> run(block: suspend () -> T): T
+}
+
+/**
+ * 全量加载结果：可解码节点 + 被跳过坏行的拓扑（nodeId → parentId），供路径遍历跨过缺失正文。
+ */
+internal data class LoadedMessageNodes(
+    val nodes: List<MessageNode>,
+    val missingNodeParents: Map<Uuid, Uuid?> = emptyMap(),
+)
+
 /**
  * 消息节点的分页加载与增量保存（批次 9 从 [ConversationRepository] 拆出）。
  *
@@ -66,17 +79,35 @@ internal fun List<MessageNode>.repairLegacyCheckpointCandidates(): List<MessageN
 internal class ConversationNodeStore(
     private val messageNodeDAO: MessageNodeDAO,
     private val favoriteDAO: FavoriteDAO,
-    private val database: AppDatabase,
+    private val transactionRunner: NodeStoreTransactionRunner,
 ) {
-    internal suspend fun loadMessageNodes(conversationId: String): List<MessageNode> {
+    constructor(
+        messageNodeDAO: MessageNodeDAO,
+        favoriteDAO: FavoriteDAO,
+        database: AppDatabase,
+    ) : this(
+        messageNodeDAO = messageNodeDAO,
+        favoriteDAO = favoriteDAO,
+        transactionRunner = object : NodeStoreTransactionRunner {
+            override suspend fun <T> run(block: suspend () -> T): T = database.withTransaction(block)
+        },
+    )
+
+    internal suspend fun loadMessageNodes(conversationId: String): List<MessageNode> =
+        loadMessageNodesWithTopology(conversationId).nodes
+
+    internal suspend fun loadMessageNodesWithTopology(conversationId: String): LoadedMessageNodes {
         val startNs = System.nanoTime()
         val favoriteNodeIds = favoriteDAO
             .getFavoriteNodeIdsOfConversation(conversationId)
             .mapNotNull { runCatching { Uuid.parse(it) }.getOrNull() }
             .toSet()
 
-        return database.withTransaction {
+        return transactionRunner.run {
             val nodes = mutableListOf<MessageNode>()
+            val missingNodeParents = LinkedHashMap<Uuid, Uuid?>()
+            var previousRowId: Uuid? = null
+            var hasCursorSkippedRow = false
             var offset = 0
             var pageSize = 64
             // 读失败（单节点 messages 超出 cursor 窗口等）：先收窄到单行把坏行隔离出来，
@@ -89,6 +120,7 @@ internal class ConversationNodeStore(
                     pageSize = 1
                 } else {
                     Log.w(TAG, "loadMessageNodes: skip unreadable node row at offset=$offset (conv=$conversationId)")
+                    hasCursorSkippedRow = true
                     offset += 1
                 }
             }
@@ -109,8 +141,22 @@ internal class ConversationNodeStore(
                     continue
                 }
                 if (page.isEmpty()) break
+                // 单行 JSON 解码 / UUID 解析失败（#2418）：只隔离当前坏行，不拖垮整页好节点，
+                // 同时保留其 (id → parentId) 拓扑，避免路径遍历在坏行处断链回退全量而混入旁支。
                 page.forEach { entity ->
-                    nodes.add(entity.toMessageNode(favoriteNodeIds))
+                    val decoded = entity.toMessageNodeOrNull(favoriteNodeIds, conversationId)
+                    if (decoded != null) {
+                        nodes.add(decoded)
+                        previousRowId = decoded.id
+                    } else {
+                        val badId = runCatching { Uuid.parse(entity.id) }.getOrNull()
+                        if (badId != null) {
+                            val badParent = entity.parentId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+                                ?: previousRowId
+                            missingNodeParents[badId] = badParent
+                            previousRowId = badId
+                        }
+                    }
                 }
                 offset += page.size
                 if (pageSize == 1) {
@@ -118,10 +164,22 @@ internal class ConversationNodeStore(
                     pageSize = 64
                 }
             }
+            // 游标跳过超大行时未拿到该行实体：回查不读 messages 列的摘要表补齐缺失行拓扑
+            if (hasCursorSkippedRow) {
+                val loadedIds = nodes.mapTo(HashSet()) { it.id }
+                loadNodeSummaries(conversationId).forEach { summary ->
+                    if (summary.id !in loadedIds) {
+                        missingNodeParents.putIfAbsent(summary.id, summary.parentId)
+                    }
+                }
+            }
             // 自愈早期压缩 bug 造成的跨节点候选副本（详见 repairCorruptedCandidates）；
             // healMissingParents：给 P0 惰性回填未触达的 null 父行按创建序补前驱
             // （P1 起 parentId 权威，显式父一律保留不覆写——树形分支不能被掰回线性）
-            nodes.repairLegacyCheckpointCandidates().healMissingParents()
+            LoadedMessageNodes(
+                nodes = nodes.repairLegacyCheckpointCandidates().healMissingParents(),
+                missingNodeParents = missingNodeParents,
+            )
         }.also { loaded ->
             // 耗时埋点：打开会话、列表加载都经过这里。
             // 触发窗口化的阈值（2026-09-20 实测修正，design-auto-compaction 附录 A §5.2）：
@@ -129,7 +187,7 @@ internal class ConversationNodeStore(
             // 但 16MB 的要 1706ms。故判据 = 单会话 >1MB 字节量、或此日志 >300ms。
             // 字节量可直接查：SELECT SUM(LENGTH(messages)) FROM message_node GROUP BY conversation_id
             val ms = (System.nanoTime() - startNs) / 1_000_000
-            Log.i(TAG, "loadMessageNodes: ${loaded.size} nodes in ${ms}ms (conv=$conversationId)")
+            Log.i(TAG, "loadMessageNodes: ${loaded.nodes.size} nodes in ${ms}ms (conv=$conversationId)")
         }
     }
 
@@ -190,15 +248,43 @@ internal class ConversationNodeStore(
             .getFavoriteNodeIdsOfConversation(conversationId)
             .mapNotNull { runCatching { Uuid.parse(it) }.getOrNull() }
             .toSet()
-        return database.withTransaction {
+        return transactionRunner.run {
+            val result = LinkedHashMap<Uuid, MessageNode>(nodeIds.size)
             nodeIds
                 .map { it.toString() }
                 .chunked(SQLITE_VARIABLE_LIMIT)
-                .flatMap { chunk -> messageNodeDAO.getNodesByIds(chunk) }
-                .associate { entity ->
-                    val node = entity.toMessageNode(favoriteNodeIds)
-                    node.id to node
+                .forEach { chunk ->
+                    val entities = loadNodesByIdsWithIsolation(conversationId, chunk)
+                    entities.forEach { entity ->
+                        entity.toMessageNodeOrNull(favoriteNodeIds, conversationId)?.let { node ->
+                            result[node.id] = node
+                        }
+                    }
                 }
+            result
+        }
+    }
+
+    private suspend fun loadNodesByIdsWithIsolation(
+        conversationId: String,
+        ids: List<String>,
+    ): List<MessageNodeEntity> = try {
+        messageNodeDAO.getNodesByIds(ids)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IllegalStateException) {
+        if (ids.size <= 1) {
+            Log.w(TAG, "loadNodeBodies: skip unreadable node row id=${ids.firstOrNull()} (conv=$conversationId)", e)
+            emptyList()
+        } else {
+            ids.flatMap { singleId -> loadNodesByIdsWithIsolation(conversationId, listOf(singleId)) }
+        }
+    } catch (e: SQLiteBlobTooBigException) {
+        if (ids.size <= 1) {
+            Log.w(TAG, "loadNodeBodies: skip oversized node row id=${ids.firstOrNull()} (conv=$conversationId)", e)
+            emptyList()
+        } else {
+            ids.flatMap { singleId -> loadNodesByIdsWithIsolation(conversationId, listOf(singleId)) }
         }
     }
 
@@ -215,7 +301,7 @@ internal class ConversationNodeStore(
             .toSet()
         return messageNodeDAO
             .getNodesBefore(conversationId, beforeIndex, limit)
-            .map { it.toMessageNode(favoriteNodeIds) }
+            .mapNotNull { it.toMessageNodeOrNull(favoriteNodeIds, conversationId) }
             .asReversed()
     }
 
@@ -308,6 +394,19 @@ internal fun computeNodeDiff(
 
 /** SQLite `IN (...)` 的保守分批上限（老版本变量上限 999）。 */
 private const val SQLITE_VARIABLE_LIMIT = 500
+
+internal fun MessageNodeEntity.toMessageNodeOrNull(
+    favoriteNodeIds: Set<Uuid>,
+    conversationId: String = this.conversationId,
+): MessageNode? = try {
+    toMessageNode(favoriteNodeIds)
+} catch (e: SerializationException) {
+    Log.w(TAG, "skip corrupted node row id=$id index=$nodeIndex (conv=$conversationId): ${e.message}", e)
+    null
+} catch (e: IllegalArgumentException) {
+    Log.w(TAG, "skip invalid node row id=$id index=$nodeIndex (conv=$conversationId): ${e.message}", e)
+    null
+}
 
 private fun MessageNodeEntity.toMessageNode(favoriteNodeIds: Set<Uuid>): MessageNode {
     val nodeId = Uuid.parse(id)

@@ -42,6 +42,7 @@ import app.androidrik.rikkahub.data.model.ConversationOrdering
 import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.data.model.nodesForInsertion
 import app.androidrik.rikkahub.data.model.buildConversationLoadWindow
 import app.androidrik.rikkahub.data.model.summaryPathIds
 import app.androidrik.rikkahub.data.model.prefixPruneCandidates
@@ -124,8 +125,8 @@ class ConversationRepository(
     }
 
     /** 委托到节点存储（批次 9 拆出，见 [ConversationNodeStore]）。 */
-    private suspend fun loadMessageNodes(conversationId: String): List<MessageNode> =
-        nodeStore.loadMessageNodes(conversationId)
+    private suspend fun loadMessageNodesWithTopology(conversationId: String): LoadedMessageNodes =
+        nodeStore.loadMessageNodesWithTopology(conversationId)
 
     private suspend fun saveMessageNodes(
         conversationId: String,
@@ -164,8 +165,13 @@ class ConversationRepository(
             limit = limit
         ).map { entity ->
             if (loadNodes) {
-                val nodes = loadMessageNodes(entity.id)
-                conversationEntityToConversation(entity, nodes, loadCompressionSummaries(entity.id))
+                val loaded = loadMessageNodesWithTopology(entity.id)
+                conversationEntityToConversation(
+                    entity,
+                    loaded.nodes,
+                    loadCompressionSummaries(entity.id),
+                    loaded.missingNodeParents,
+                )
             } else {
                 conversationEntityToConversation(entity, emptyList())
             }
@@ -412,8 +418,13 @@ class ConversationRepository(
         }
 
     private suspend fun loadConversation(entity: ConversationEntity): Conversation {
-        val nodes = loadMessageNodes(entity.id)
-        val conversation = conversationEntityToConversation(entity, nodes, loadCompressionSummaries(entity.id))
+        val loaded = loadMessageNodesWithTopology(entity.id)
+        val conversation = conversationEntityToConversation(
+            entity,
+            loaded.nodes,
+            loadCompressionSummaries(entity.id),
+            loaded.missingNodeParents,
+        )
         val media = mediaCreationRepository ?: return conversation
         return app.androidrik.rikkahub.data.media.materializeChatMediaSnapshot(conversation, media::getRecord, resolveOutput = { record, index, output ->
             val gallery = media.resolve(app.androidrik.rikkahub.data.media.chatMediaGalleryPath(record.id, index, output))
@@ -465,8 +476,15 @@ class ConversationRepository(
             val entity = conversationDAO.getConversationById(uuid.toString()) ?: return@withContext null
             val summaries = nodeStore.loadNodeSummaries(entity.id)
             val checkpoints = loadCompressionSummaries(entity.id)
-            suspend fun fullLoad(): Conversation =
-                conversationEntityToConversation(entity, loadMessageNodes(entity.id), checkpoints)
+            suspend fun fullLoad(): Conversation {
+                val loaded = loadMessageNodesWithTopology(entity.id)
+                return conversationEntityToConversation(
+                    entity,
+                    loaded.nodes,
+                    checkpoints,
+                    loaded.missingNodeParents,
+                )
+            }
             if (summaries.isEmpty() || checkpoints.isEmpty()) return@withContext fullLoad()
             val leafId = entity.activeLeafNodeId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
             val boundaryId = checkpoints.last().boundaryNodeId
@@ -618,7 +636,7 @@ class ConversationRepository(
                 null
             }
             conversationDAO.insert(entity.copy(sortOrder = sortOrder))
-            saveMessageNodes(id, conversation.messageNodes)
+            saveMessageNodes(id, conversation.nodesForInsertion())
             // 撤销恢复/会话导入走这里：insertConversation = 全量保存语义，关联一并重建
             syncFileRefsOnSave(conversation, emptyList())
             if (deletedAt != null) tombstones.clear(id)
@@ -635,12 +653,14 @@ class ConversationRepository(
         val deletedAt = tombstones.time(id)
         require(deletedAt == null || incoming.updateAt.toEpochMilli() >= deletedAt)
         if (deletedAt != null) tombstones.clear(id)
-        val incomingNodes = incoming.messageNodes.healMissingParents()
+        val incomingNodes = incoming.nodesForInsertion().healMissingParents()
         val receivedIds = incomingNodes.map { it.id }
         receivedIds.map(Uuid::toString).chunked(500).forEach { chunk ->
             require(messageNodeDAO.getNodesByIds(chunk).all { it.conversationId == id }) { "LAN node belongs to another conversation" }
         }
-        val obsolete = previous?.messageNodes.orEmpty().map { it.id }.toSet() - receivedIds.toSet()
+        val previousIds = previous?.let { it.messageNodes.map { node -> node.id }.toSet() + it.missingNodeParents.keys }
+            .orEmpty()
+        val obsolete = previousIds - receivedIds.toSet()
         if (previous == null) {
             insertConversation(incoming)
         } else {
@@ -964,8 +984,12 @@ class ConversationRepository(
             val total = allIds.size
             allIds.forEachIndexed { index, id ->
                 val entity = conversationDAO.getConversationById(id) ?: return@forEachIndexed
-                val nodes = loadMessageNodes(entity.id)
-                val conversation = conversationEntityToConversation(entity, nodes)
+                val loaded = loadMessageNodesWithTopology(entity.id)
+                val conversation = conversationEntityToConversation(
+                    entity,
+                    loaded.nodes,
+                    missingNodeParents = loaded.missingNodeParents,
+                )
                 messageFtsManager.indexConversation(conversation, incremental = false)
                 onProgress(index + 1, total)
             }

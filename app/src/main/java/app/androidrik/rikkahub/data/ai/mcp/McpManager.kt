@@ -95,6 +95,14 @@ class McpManager(
 
     fun getClient(config: McpServerConfig): Client? = sessionRegistry.getClient(config.id)
 
+    fun getServerInstructions(serverId: Uuid): String? =
+        sessionRegistry.getServerInstructions(serverId)
+            ?: settingsStore.settingsFlow.value.mcpServers
+                .find { it.id == serverId }
+                ?.commonOptions
+                ?.instructions
+                ?.let(::normalizeMcpServerInstructions)
+
     fun getStatus(config: McpServerConfig): Flow<McpStatus> = sessionRegistry.getStatus(config.id)
 
     fun getAllAvailableTools(): List<Triple<Uuid, String, McpTool>> {

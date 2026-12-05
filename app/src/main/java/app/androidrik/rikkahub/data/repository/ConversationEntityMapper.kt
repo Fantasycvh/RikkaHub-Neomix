@@ -75,11 +75,23 @@ internal fun conversationEntityToConversation(
     conversationEntity: ConversationEntity,
     messageNodes: List<MessageNode>,
     compressionSummaries: List<CompressionSummary> = emptyList(),
+    missingNodeParents: Map<Uuid, Uuid?> = emptyMap(),
 ): Conversation {
+    val nonEmptyNodes = messageNodes.filter { it.messages.isNotEmpty() }
+    val effectiveMissingParents = if (nonEmptyNodes.size == messageNodes.size) {
+        missingNodeParents
+    } else {
+        buildMap {
+            putAll(missingNodeParents)
+            messageNodes.forEach { node ->
+                if (node.messages.isEmpty()) putIfAbsent(node.id, node.parentId)
+            }
+        }
+    }
     return Conversation(
         id = Uuid.parse(conversationEntity.id),
         title = conversationEntity.title,
-        messageNodes = messageNodes.filter { it.messages.isNotEmpty() },
+        messageNodes = nonEmptyNodes,
         compressionSummaries = compressionSummaries,
         createAt = Instant.ofEpochMilli(conversationEntity.createAt),
         updateAt = Instant.ofEpochMilli(conversationEntity.updateAt),
@@ -104,6 +116,7 @@ internal fun conversationEntityToConversation(
             ?: emptyMap(),
         activeLeafNodeId = conversationEntity.activeLeafNodeId
             ?.let { runCatching { Uuid.parse(it) }.getOrNull() },
+        missingNodeParents = effectiveMissingParents,
     )
 }
 

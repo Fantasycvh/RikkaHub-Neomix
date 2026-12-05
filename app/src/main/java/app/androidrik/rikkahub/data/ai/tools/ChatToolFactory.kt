@@ -22,6 +22,7 @@ import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.ai.mcp.McpNameSanitizer
+import app.androidrik.rikkahub.data.ai.mcp.formatMcpServerInstructionsPrompt
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.ai.tools.local.LocalTools
 import app.androidrik.rikkahub.data.ai.tools.local.buildGoalCompleteTool
@@ -506,10 +507,18 @@ class ChatToolFactory(
                 toolName = tool.name,
                 used = usedToolNames,
             )
+            val serverInstructions = mcpManager.getServerInstructions(serverId)
+                ?: settings.mcpServers.find { it.id == serverId }?.commonOptions?.instructions
+            val instructionsPrompt = formatMcpServerInstructionsPrompt(serverName, serverInstructions)
             val nativeTool = Tool(
                 name = functionName,
                 description = tool.description ?: "",
                 parameters = { tool.inputSchema },
+                systemPrompt = if (instructionsPrompt.isEmpty()) {
+                    { _, _ -> "" }
+                } else {
+                    { _, _ -> instructionsPrompt }
+                },
                 needsApproval = { tool.needsApproval },
                 executionTimeoutMillis = mcpTimeoutMillis,
                 execute = { mcpManager.callTool(serverId, tool.name, it.jsonObject) },
@@ -526,6 +535,7 @@ class ChatToolFactory(
                 needsApproval = tool.needsApproval,
                 schemaTokens = ToolSchemaSize.estimate(nativeTool, providerTypeForMcp, json),
                 nativeTool = nativeTool,
+                serverInstructions = serverInstructions,
             )
         }
         val dynamicLoading = settings.mcpDynamicSchemaLoading && !mcpUsesNativeDeferred
@@ -546,6 +556,10 @@ class ChatToolFactory(
 
         // 折叠档：get_tool_map（有什么、参数长什么样）+ mcp_tool_call（桥，JSON 串传参）
         if (dynamicLoading && collapsed.isNotEmpty()) {
+            val collapsedInstructionsPrompt = buildCollapsedMcpInstructionsPrompt(
+                nativeAndPromoted = split.native + promoted,
+                collapsed = collapsed,
+            )
             segments += ToolSegment(
                 ToolSource.McpDynamic,
                 listOf(
@@ -557,6 +571,11 @@ class ChatToolFactory(
                             Call `mcp_tool_call` with a name from this map to execute one.
                         """.trimIndent(),
                         parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
+                        systemPrompt = if (collapsedInstructionsPrompt.isEmpty()) {
+                            { _, _ -> "" }
+                        } else {
+                            { _, _ -> collapsedInstructionsPrompt }
+                        },
                         needsApproval = TOOL_NO_APPROVAL,
                         execute = {
                             listOf(

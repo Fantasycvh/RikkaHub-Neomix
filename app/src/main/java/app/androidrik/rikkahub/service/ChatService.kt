@@ -1467,6 +1467,7 @@ class ChatService(
                 // 添加消息：挂到**激活叶子**之下（树形分支 P1——不是列表尾，而是路径尾），
                 // 并把激活叶子推进到新节点（路径延伸）
                 val pathTailId = currentConversation.pathNodes().lastOrNull()?.id
+                    ?: currentConversation.activeLeafNodeId?.takeIf { it in currentConversation.missingNodeParents }
                 val userNode = UIMessage(
                     role = if (proactive) MessageRole.SYSTEM else MessageRole.USER,
                     isSynthetic = queued.annotations.any { it is UIMessageAnnotation.ScheduledTrigger },

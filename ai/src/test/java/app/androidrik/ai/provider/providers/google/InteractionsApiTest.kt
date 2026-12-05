@@ -1,6 +1,7 @@
 package app.androidrik.ai.provider.providers.google
 
 import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.core.Tool
 import app.androidrik.common.http.CustomBody
 import app.androidrik.common.http.CustomHeader
@@ -81,6 +82,40 @@ class InteractionsApiTest {
         assertNull(body["background"])
         assertNull(body["previous_interaction_id"])
         assertEquals(JsonPrimitive("low"), body["generation_config"]?.jsonObject?.get("thinking_level"))
+    }
+
+    @Test
+    fun `thinking level maps xhigh only for models that support it`() {
+        fun levelFor(modelId: String, level: ReasoningLevel): String? {
+            val body = api.buildRequestBody(
+                vertex,
+                listOf(UIMessage.user("Test")),
+                TextGenerationParams(
+                    model = Model(modelId = modelId, abilities = listOf(ModelAbility.REASONING)),
+                    reasoningLevel = level,
+                ),
+                stream = false,
+            )
+            return body["generation_config"]?.jsonObject?.get("thinking_level")?.jsonPrimitive?.content
+        }
+
+        assertNull(levelFor("gemini-4-neon", ReasoningLevel.AUTO))
+        assertEquals("low", levelFor("gemini-4-neon", ReasoningLevel.OFF))
+        assertEquals("low", levelFor("gemini-4-neon", ReasoningLevel.LOW))
+        assertEquals("medium", levelFor("gemini-4-neon", ReasoningLevel.MEDIUM))
+        assertEquals("high", levelFor("gemini-4-neon", ReasoningLevel.HIGH))
+        assertEquals("xhigh", levelFor("gemini-4-neon", ReasoningLevel.XHIGH))
+        assertEquals("xhigh", levelFor("gemini-4-neon", ReasoningLevel.MAX))
+        assertEquals("xhigh", levelFor("gemini-4-hydrogen", ReasoningLevel.XHIGH))
+        assertEquals("xhigh", levelFor("gemini-4-hydrogen", ReasoningLevel.MAX))
+
+        // Gemini 3 与 Gemini 4 Carbon / Argon 不支持 xhigh，保持 high
+        assertEquals("high", levelFor("gemini-4-carbon", ReasoningLevel.XHIGH))
+        assertEquals("high", levelFor("gemini-4-carbon", ReasoningLevel.MAX))
+        assertEquals("high", levelFor("gemini-4-argon", ReasoningLevel.XHIGH))
+        assertEquals("high", levelFor("gemini-4-argon", ReasoningLevel.MAX))
+        assertEquals("high", levelFor("gemini-3-pro", ReasoningLevel.XHIGH))
+        assertEquals("high", levelFor("gemini-3-flash", ReasoningLevel.MAX))
     }
 
     @Test

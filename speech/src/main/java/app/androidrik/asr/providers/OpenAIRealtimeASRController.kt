@@ -10,18 +10,20 @@ import android.media.MediaRecorder
 import android.util.Base64
 import android.util.Log
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import app.androidrik.asr.ASRController
 import app.androidrik.asr.ASRProviderSetting
 import app.androidrik.asr.ASRState
@@ -39,6 +41,37 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "OpenAIRealtimeASR"
 private const val MAX_WEBSOCKET_QUEUE_BYTES = 100_000L
+private const val FINAL_TRANSCRIPT_TIMEOUT_MS = 5_000L
+private const val COMMIT_EMPTY_ERROR = "input_audio_buffer_commit_empty"
+
+/**
+ * Transcription work the server still owes us.
+ *
+ * [awaitingCommit] is true between sending the final `input_audio_buffer.commit` and the server
+ * answering it; [items] are turns not yet completed. With server VAD, auto commits keep arriving
+ * while the final commit is in flight, so only a committed item without a preceding speech_stopped
+ * ([vadStoppedItems]) answers it. Without server VAD there are no auto commits, so a completed
+ * transcript can answer it too, for backends that never send a committed event.
+ */
+internal data class PendingTranscription(
+    val awaitingCommit: Boolean = false,
+    val items: Set<String> = emptySet(),
+    val serverVad: Boolean = false,
+    val vadStoppedItems: Set<String> = emptySet(),
+) {
+    val isSettled: Boolean get() = !awaitingCommit && items.isEmpty()
+
+    fun committed(itemId: String) = copy(
+        awaitingCommit = awaitingCommit && itemId in vadStoppedItems,
+        items = items + itemId,
+        vadStoppedItems = vadStoppedItems - itemId,
+    )
+
+    fun finished(itemId: String) = copy(
+        awaitingCommit = awaitingCommit && serverVad,
+        items = items - itemId,
+    )
+}
 
 class OpenAIRealtimeASRController(
     private val context: Context,
@@ -56,6 +89,7 @@ class OpenAIRealtimeASRController(
     private var onTranscriptChange: ((String) -> Unit)? = null
     private val completedTranscripts = Collections.synchronizedList(mutableListOf<String>())
     private val partialTranscripts = ConcurrentHashMap<String, String>()
+    private val pending = MutableStateFlow(PendingTranscription())
 
     override fun start(onTranscriptChange: (String) -> Unit) {
         if (state.value.isRecording) return
@@ -71,6 +105,7 @@ class OpenAIRealtimeASRController(
         this.onTranscriptChange = onTranscriptChange
         completedTranscripts.clear()
         partialTranscripts.clear()
+        pending.value = PendingTranscription()
         _state.update {
             ASRState(
                 status = ASRStatus.Connecting,
@@ -85,22 +120,28 @@ class OpenAIRealtimeASRController(
 
         webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (this@OpenAIRealtimeASRController.webSocket !== webSocket) return
                 webSocket.send(provider.sessionUpdateEvent().toString())
                 _state.update { it.copy(status = ASRStatus.Listening, errorMessage = null) }
                 startRecorder(provider, webSocket)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (this@OpenAIRealtimeASRController.webSocket !== webSocket) return
                 handleServerEvent(text)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (this@OpenAIRealtimeASRController.webSocket !== webSocket) return
                 Log.e(TAG, "Realtime ASR websocket failed", t)
+                pending.value = PendingTranscription()
                 releaseRecorder()
                 setError(t.message ?: "ASR websocket failed")
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (this@OpenAIRealtimeASRController.webSocket !== webSocket) return
+                pending.value = PendingTranscription()
                 releaseRecorder()
                 _state.update {
                     it.copy(
@@ -113,13 +154,24 @@ class OpenAIRealtimeASRController(
     }
 
     override fun stop() {
-        recorderJob?.cancel()
+        val recorder = recorderJob
+        recorder?.cancel()
         releaseRecorder()
         val socket = webSocket
         if (socket != null) {
+            if (state.value.status == ASRStatus.Stopping) return
             _state.update { it.copy(status = ASRStatus.Stopping) }
             scope.launch {
-                delay(500)
+                // Make sure no audio frame is appended after the final commit.
+                recorder?.join()
+                // Backends without server VAD (e.g. llama.cpp) only transcribe what the client commits;
+                // with server VAD this flushes the unfinished turn, or is answered with a commit-empty error.
+                pending.update { it.copy(awaitingCommit = true) }
+                socket.send(JSONObject().put("type", "input_audio_buffer.commit").toString())
+                val settled = withTimeoutOrNull(FINAL_TRANSCRIPT_TIMEOUT_MS) {
+                    pending.first { it.isSettled }
+                }
+                if (settled == null) Log.w(TAG, "Timed out waiting for the final transcript")
                 socket.close(1000, "stop")
                 if (webSocket === socket) {
                     webSocket = null
@@ -137,8 +189,14 @@ class OpenAIRealtimeASRController(
     }
 
     override fun dispose() {
-        stop()
+        recorderJob?.cancel()
+        releaseRecorder()
+        pending.value = PendingTranscription()
+        val socket = webSocket
+        webSocket = null
         scope.cancel()
+        socket?.close(1000, "dispose")
+        _state.update { it.copy(status = ASRStatus.Idle) }
     }
 
     @SuppressLint("MissingPermission")
@@ -187,9 +245,13 @@ class OpenAIRealtimeASRController(
                         throw IllegalStateException("AudioRecord read error: $read")
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Audio recording failed", e)
-                setError(e.message ?: "Audio recording failed")
+                if (isActive) {
+                    Log.e(TAG, "Audio recording failed", e)
+                    setError(e.message ?: "Audio recording failed")
+                }
             } finally {
                 releaseRecorder()
             }
@@ -204,17 +266,27 @@ class OpenAIRealtimeASRController(
 
         when (val type = event.optString("type")) {
             "input_audio_buffer.speech_started" -> {
-                _state.update { it.copy(voiceTurn = it.voiceTurn.started(event.optString("item_id"))) }
+                val id = event.optString("item_id")
+                pending.update { it.copy(serverVad = true) }
+                _state.update { it.copy(voiceTurn = it.voiceTurn.started(id)) }
             }
 
             "input_audio_buffer.speech_stopped" -> {
-                _state.update { it.copy(voiceTurn = it.voiceTurn.stopped(event.optString("item_id"))) }
+                val id = event.optString("item_id")
+                pending.update { it.copy(serverVad = true, vadStoppedItems = it.vadStoppedItems + id) }
+                _state.update { it.copy(voiceTurn = it.voiceTurn.stopped(id)) }
+            }
+
+            "input_audio_buffer.committed" -> {
+                val itemId = event.optString("item_id", "default")
+                pending.update { it.committed(itemId) }
             }
 
             "conversation.item.input_audio_transcription.delta" -> {
                 val itemId = event.optString("item_id", "default")
                 val delta = event.optString("delta")
                 if (delta.isNotEmpty()) {
+                    pending.update { it.copy(items = it.items + itemId) }
                     partialTranscripts[itemId] = (partialTranscripts[itemId] ?: "") + delta
                     publishTranscript()
                 }
@@ -223,17 +295,34 @@ class OpenAIRealtimeASRController(
             "conversation.item.input_audio_transcription.completed" -> {
                 val itemId = event.optString("item_id", "default")
                 val transcript = event.optString("transcript").trim()
-                partialTranscripts.remove(itemId)
                 _state.update { it.copy(voiceTurn = it.voiceTurn.completed(itemId, transcript)) }
+                pending.update { it.finished(itemId) }
+                partialTranscripts.remove(itemId)
                 if (transcript.isNotEmpty()) {
                     completedTranscripts.add(transcript)
                 }
                 publishTranscript()
             }
 
+            "conversation.item.input_audio_transcription.failed" -> {
+                val itemId = event.optString("item_id", "default")
+                pending.update { it.finished(itemId) }
+                setError(event.optJSONObject("error")?.optString("message") ?: "ASR transcription failed")
+            }
+
             "error" -> {
                 val error = event.optJSONObject("error")
-                setError(error?.optString("message") ?: "ASR realtime error")
+                val message = error?.optString("message") ?: "ASR realtime error"
+                if (state.value.status == ASRStatus.Stopping) {
+                    // The final commit was rejected, e.g. server VAD already committed everything.
+                    // Whatever was transcribed so far is kept; there is nothing more to wait for.
+                    if (error?.optString("code") != COMMIT_EMPTY_ERROR) {
+                        Log.w(TAG, "Realtime error while stopping: $message")
+                    }
+                    pending.update { it.copy(awaitingCommit = false) }
+                } else {
+                    setError(message)
+                }
             }
 
             else -> {

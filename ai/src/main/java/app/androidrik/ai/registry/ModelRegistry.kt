@@ -185,6 +185,26 @@ object ModelRegistry {
         toolReasoningAbility()
     }
 
+    val GEMINI_4_HYDROGEN = defineModel {
+        tokens("gemini", "4", "hydrogen")
+        visionInput()
+        toolReasoningAbility()
+    }
+
+    val GEMINI_4_NEON = defineModel {
+        tokens("gemini", "4", "neon")
+        visionInput()
+        toolReasoningAbility()
+    }
+
+    /**
+     * 支持 `thinkingLevel = "xhigh"` 的 Gemini 模型族（官方支持表仅 Hydrogen / Neon 支持 xhigh；
+     * Gemini 3 系列与 Gemini 4 Carbon / Argon 等其余模型最高仅支持 high）。
+     */
+    val GEMINI_XHIGH_SERIES = defineGroup {
+        add(GEMINI_4_HYDROGEN, GEMINI_4_NEON)
+    }
+
     val GEMINI_FLASH_LATEST = defineModel {
         exact("gemini-flash-latest")
         visionInput()

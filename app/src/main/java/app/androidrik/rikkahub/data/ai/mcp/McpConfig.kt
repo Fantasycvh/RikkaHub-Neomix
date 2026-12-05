@@ -13,6 +13,8 @@ data class McpCommonOptions(
     val tools: List<McpTool> = emptyList(),
     val oauth: McpOAuthState? = null,
     val clientCertificate: McpClientCertificate = McpClientCertificate(),
+    /** 服务端在 MCP initialize 握手中返回的 instructions（可选），用于向模型传达工具使用指导。 */
+    val instructions: String? = null,
 )
 
 /**
