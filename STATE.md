@@ -52,7 +52,7 @@
 - **mediagen**: 统一媒体生成（图片/视频）适配层
 - **oauth**: OAuth 订阅登录支持
 
-> `locale-tui/`、`tools/`、`web-ui/`、`scripts/` 是工具/前端/脚本目录，不是 Gradle 模块；已删除的 `highlight` 模块由 `bettertext-*` 取代。
+> `tools/`、`web-ui/`、`scripts/` 是工具/前端/脚本目录，不是 Gradle 模块；已删除的 `highlight` 模块由 `bettertext-*` 取代。
 
 ## Concepts
 
@@ -99,4 +99,4 @@
 - Page-specific strings should use page prefix (e.g., `setting_page_`)
 - If the user does not explicitly request localization, prioritize implementing functionality without considering
   localization. (e.g `Text("Hello world")`)
-- For `locale-tui` operations, use the `locale-tui-localization` skill.
+- For Compose performance work, use the `jetpack-compose-performance` skill; for releases, use the `publish-release` skill (both synced from upstream on 2026-12-05). The `locale-tui` tool, its `locale-tui-localization` skill, and the `.claude/skills/` mirror were removed the same day to align with upstream's layout (upstream keeps skills only under `.agents/skills/`). Localization is now manual across `values/`, `values-zh/`, `values-zh-rTW/`; upstream's `i18n-localization` skill was not synced because it depends on the `tools/i18n` Bun CLI, which this repo does not have.

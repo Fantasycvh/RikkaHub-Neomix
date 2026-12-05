@@ -108,4 +108,6 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
   localization. (e.g `Text("Hello world")`)
 - If the user explicitly requests localization, all languages should be supported.
 - English(en) is the default language. Chinese(zh) and Traditional Chinese(zh-rTW) are supported.
-- When localization is needed, use the `locale-tui-localization` skill for managing string resources.
+- When localization is needed, add keys to `values/strings.xml` (English) and translate them manually in `values-zh/strings.xml` and `values-zh-rTW/strings.xml`.
+- When diagnosing or optimizing Compose UI performance, use the `jetpack-compose-performance` skill (aligned with upstream).
+- When publishing a release, use the `publish-release` skill (adapted to this repo's CI-driven release flow; no Play track).
