@@ -220,46 +220,23 @@ internal data class SearchServicesLoadResult(
 internal fun loadSearchServices(raw: String?, storedSelected: Int): SearchServicesLoadResult {
     val fallback = SearchServicesLoadResult(listOf(SearchServiceOptions.DEFAULT), 0)
     if (raw == null) return fallback
-    val filtered = runCatching { filterRetiredSearchServices(raw, storedSelected) }.getOrNull()
-        ?: return fallback
-    if (filtered.isEmpty) return fallback
-    val decoded = runCatching {
-        JsonInstant.decodeFromString<List<SearchServiceOptions>>(filtered.json)
-    }.getOrNull() ?: return fallback
-    if (decoded.isEmpty()) return fallback
-    return SearchServicesLoadResult(
-        services = decoded,
-        selected = SettingsStore.sanitizeSearchServiceSelected(filtered.selected, decoded.size),
-    )
-}
-
-/** [filterRetiredSearchServices] 的产物：剩余元素的 JSON 文本 + 左移后的索引。 */
-private data class RetainedSearchServices(
-    val json: String,
-    val selected: Int,
-    val isEmpty: Boolean,
-)
-
-/**
- * 从原始 JSON 里剔除 [RETIRED_SEARCH_SERVICE_TYPES] 的元素。
- * 解析失败（非 JSON 数组）返回 null，由 [loadSearchServices] 回退默认值。
- */
-private fun filterRetiredSearchServices(raw: String, storedSelected: Int): RetainedSearchServices? {
-    val array = JsonInstant.parseToJsonElement(raw) as? JsonArray ?: return null
     var removedBeforeSelected = 0
-    val kept = buildList {
-        array.forEachIndexed { index, element ->
-            if (element.isRetiredSearchService()) {
-                if (index < storedSelected) removedBeforeSelected++
-            } else {
-                add(element)
-            }
-        }
-    }
-    return RetainedSearchServices(
-        json = JsonArray(kept).toString(),
-        selected = storedSelected - removedBeforeSelected,
-        isEmpty = kept.isEmpty(),
+    val decoded = decodePolymorphicListLeniently(
+        raw = raw,
+        serializer = SearchServiceOptions.serializer(),
+        fieldName = "searchServices",
+        shouldSkip = { it.isRetiredSearchService() },
+        onElementOutcome = { index, kept ->
+            if (!kept && index < storedSelected) removedBeforeSelected++
+        },
+    )
+    if (!decoded.isValidArray || decoded.items.isEmpty()) return fallback
+    return SearchServicesLoadResult(
+        services = decoded.items,
+        selected = SettingsStore.sanitizeSearchServiceSelected(
+            storedSelected - removedBeforeSelected,
+            decoded.items.size,
+        ),
     )
 }
 
@@ -712,6 +689,18 @@ class SettingsStore(
                     raw = preferences[SEARCH_SERVICES],
                     storedSelected = preferences[SEARCH_SELECTED] ?: 0,
                 )
+                val ttsProvidersLoad = decodePolymorphicListLeniently(
+                    raw = preferences[TTS_PROVIDERS],
+                    serializer = TTSProviderSetting.serializer(),
+                    fieldName = "ttsProviders",
+                )
+                val asrProvidersLoad = decodePolymorphicListLeniently(
+                    raw = preferences[ASR_PROVIDERS],
+                    serializer = ASRProviderSetting.serializer(),
+                    fieldName = "asrProviders",
+                )
+                val rawSelectedTtsId = preferences[SELECTED_TTS_PROVIDER]
+                val rawSelectedAsrId = preferences[SELECTED_ASR_PROVIDER]
                 Settings(
                     catalogAutoRefresh = preferences[CATALOG_AUTO_REFRESH] ?: false,
                     skillUpdateChecks = preferences[SKILL_UPDATE_CHECKS]?.let { JsonInstant.decodeFromString(it) }
@@ -773,7 +762,11 @@ class SettingsStore(
                     assistantTags = preferences[ASSISTANT_TAGS]?.let {
                         JsonInstant.decodeFromString(it)
                     } ?: emptyList(),
-                    providers = JsonInstant.decodeFromString(preferences[PROVIDERS] ?: "[]"),
+                    providers = decodePolymorphicListLeniently(
+                        raw = preferences[PROVIDERS],
+                        serializer = ProviderSetting.serializer(),
+                        fieldName = "providers",
+                    ).items,
                     removedBuiltInProviderIds = preferences.readRemovedIds(REMOVED_BUILTIN_PROVIDERS),
                     removedTtsProviderIds = preferences.readRemovedIds(REMOVED_TTS_PROVIDERS),
                     removedAssistantIds = preferences.readRemovedIds(REMOVED_ASSISTANTS),
@@ -806,9 +799,11 @@ class SettingsStore(
                     } ?: SearchCommonOptions(),
                     // 索引随剔除元素左移并 clamp（见 loadSearchServices）；不能直接读原始值
                     searchServiceSelected = searchServicesLoad.selected,
-                    mcpServers = preferences[MCP_SERVERS]?.let {
-                        JsonInstant.decodeFromString(it)
-                    } ?: emptyList(),
+                    mcpServers = decodePolymorphicListLeniently(
+                        raw = preferences[MCP_SERVERS],
+                        serializer = McpServerConfig.serializer(),
+                        fieldName = "mcpServers",
+                    ).items,
                     mcpDynamicSchemaLoading = preferences[MCP_DYNAMIC_SCHEMA_LOADING] != false,
                     nativeDeferredToolLoading = preferences[NATIVE_DEFERRED_TOOL_LOADING] != false,
                     deferredToolScopes = preferences[DEFERRED_TOOL_SCOPES]?.let { raw ->
@@ -828,19 +823,25 @@ class SettingsStore(
                     backupItems = preferences[BACKUP_ITEMS]?.let {
                         JsonInstant.decodeFromString<List<BackupItem>>(it)
                     } ?: DEFAULT_BACKUP_ITEMS,
-                    ttsProviders = preferences[TTS_PROVIDERS]?.let {
-                        JsonInstant.decodeFromString(it)
-                    } ?: emptyList(),
-                    mediaGenerationProviders = preferences[MEDIA_GENERATION_PROVIDERS]?.let {
-                        JsonInstant.decodeFromString<List<MediaGenerationProviderSetting>>(it)
-                    } ?: emptyList(),
-                    selectedTTSProviderId = preferences[SELECTED_TTS_PROVIDER]?.let { Uuid.parse(it) }
-                        ?: DEFAULT_SYSTEM_TTS_ID,
+                    ttsProviders = ttsProvidersLoad.items,
+                    mediaGenerationProviders = decodePolymorphicListLeniently(
+                        raw = preferences[MEDIA_GENERATION_PROVIDERS],
+                        serializer = MediaGenerationProviderSetting.serializer(),
+                        fieldName = "mediaGenerationProviders",
+                    ).items,
+                    selectedTTSProviderId = if (rawSelectedTtsId in ttsProvidersLoad.droppedIds) {
+                        DEFAULT_SYSTEM_TTS_ID
+                    } else {
+                        rawSelectedTtsId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+                            ?: DEFAULT_SYSTEM_TTS_ID
+                    },
                     defaultTTSPlaybackSpeed = preferences[DEFAULT_TTS_PLAYBACK_SPEED]?.coerceIn(0.5f, 2.0f) ?: 1.0f,
-                    asrProviders = preferences[ASR_PROVIDERS]?.let {
-                        JsonInstant.decodeFromString(it)
-                    } ?: emptyList(),
-                    selectedASRProviderId = preferences[SELECTED_ASR_PROVIDER]?.let { Uuid.parse(it) },
+                    asrProviders = asrProvidersLoad.items,
+                    selectedASRProviderId = if (rawSelectedAsrId in asrProvidersLoad.droppedIds) {
+                        null
+                    } else {
+                        rawSelectedAsrId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+                    },
                     // 预设容器：新 key 优先；**旧 key 作回退**（把旧扁平列表包成一个预设），
                     // 老用户原地可用、无需迁移器。写入只落新 key。
                     // 解码后跑种子迁移（peer ⑤①）：内置条目的未改动旧副本自动升级到最新版。
