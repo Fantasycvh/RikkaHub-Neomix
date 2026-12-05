@@ -266,6 +266,25 @@ class ConversationSession(
         turnRevision.value++
     }
 
+    /**
+     * 群聊「单个发言者的一轮」的护栏清零。
+     *
+     * 为什么不能复用 [beginNewTurn]：群聊里**一个用户轮**包含多位发言者，循环靠
+     * [groupReplyRound] / [groupDiscussionSession] 判断是否继续；对每位发言者调用
+     * [beginNewTurn] 会当场清掉组的轮次状态，并换新后台任务归属令牌（前一位发言者起的
+     * 后台任务会在下一位开始时失去归属）。所以这里只清**回复级**护栏——它们衡量的正是
+     * 「单个发言者的一次回复」的重复下发 / 思考空转，跨发言者累计会误伤后来者。
+     *
+     * 刻意**不**清用户轮级的额度：[workspaceTurnBudget]、[phoneUseTurnBudget]、
+     * [goalRun] 属于整个用户轮（一次群聊发言序列是同一轮），由 [beginNewTurn] 负责。
+     * 审批续跑也不清：那是同一位发言者同一轮的第二次 `generateText`。
+     */
+    internal fun beginGroupSpeakerTurn() {
+        toolLoopGuard.reset()
+        thinkingGuard.reset()
+        ruleEngine.reset()
+    }
+
     // 生成任务（内聚在 session 中）
     private val _generationJob = MutableStateFlow<Job?>(null)
     val generationJob: StateFlow<Job?> = _generationJob.asStateFlow()

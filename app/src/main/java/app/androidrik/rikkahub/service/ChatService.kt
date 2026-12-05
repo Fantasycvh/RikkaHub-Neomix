@@ -2128,7 +2128,8 @@ class ChatService(
                 val wasResume = resume
                 val before = errors.value.filter { it.conversationId == conversationId }.toSet()
                 if (!resume) {
-                    session.thinkingGuard.reset(); session.toolLoopGuard.reset(); session.ruleEngine.reset()
+                    // 单个发言者的回复级护栏：不能走 beginNewTurn（会清掉组轮次状态并换令牌）
+                    session.beginGroupSpeakerTurn()
                 }
                 handleMessageComplete(conversationId, groupSpeakerId = parameters.assistantId,
                     groupParameters = parameters, resumeGroupTools = resume)
@@ -2378,9 +2379,8 @@ class ChatService(
         val previousId = session.state.value.currentMessages.lastOrNull()?.id
         val beforeErrors = errors.value.filter { it.conversationId == conversationId }.toSet()
         if (!resumeTools) {
-            session.thinkingGuard.reset()
-            session.toolLoopGuard.reset()
-            session.ruleEngine.reset()
+            // 同上：发言者轮边界只清回复级护栏，用户轮状态与归属令牌保持不动
+            session.beginGroupSpeakerTurn()
         }
         try {
             handleMessageComplete(

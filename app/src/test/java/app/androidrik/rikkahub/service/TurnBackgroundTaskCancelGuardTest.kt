@@ -67,6 +67,10 @@ class TurnBackgroundTaskCancelGuardTest {
      * 若某个调用点又自己写回 `session.toolLoopGuard.reset()` 那四行，它会**编译通过、
      * 行为看起来也对**，但后台任务归属不会换新 ⇒ 那一轮的取消会把上一轮的任务一起杀掉。
      * 这类漏项只能在源码层拦住。
+     *
+     * 群聊的「单个发言者轮」是唯一的例外：它只清回复级护栏、**不**换归属令牌（一次群聊
+     * 发言序列属于同一个用户轮），所以走 session 上的 [ConversationSession.beginGroupSpeakerTurn]
+     * 而不是 `beginNewTurn`。例外也必须留在 session 里，否则同样的漏项会在群聊路径重演。
      */
     @Test
     fun `turn boundaries only go through beginNewTurn`() {
@@ -78,8 +82,18 @@ class TurnBackgroundTaskCancelGuardTest {
             service.countOccurrences("session.toolLoopGuard.reset()"),
         )
         assertEquals(
-            "beginNewTurn 的调用点应恰好四处：队列派发、重新生成、继续生成、工作区 Notice 续跑",
-            4,
+            "群聊发言者轮也不许直接 reset 单个护栏——统一走 session.beginGroupSpeakerTurn()",
+            0,
+            Regex("""session\.(ruleEngine|thinkingGuard|toolLoopGuard|workspaceTurnBudget)\.reset\(\)""")
+                .findAll(service).count(),
+        )
+        assertTrue(
+            "群聊发言者轮边界必须留在 session（否则护栏清单会与 beginNewTurn 漂移）",
+            service.countOccurrences("session.beginGroupSpeakerTurn()") >= 2,
+        )
+        assertEquals(
+            "beginNewTurn 的调用点应恰好五处：队列派发、重新生成、继续生成、工作区 Notice 续跑、群成员点名回复",
+            5,
             // P0.5 起队列派发那条带归属令牌参数（session.beginNewTurn(queued.turnOwner)），
             // 故只匹配签名前缀，不限定无参形式。
             service.countOccurrences("session.beginNewTurn("),

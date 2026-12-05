@@ -26,13 +26,15 @@ class RuleReminderWiringTest {
 
     private fun source(relative: String): String = File(srcRoot(), relative).readText()
 
-    /** 截出 `beginNewTurn(...)` 的函数体（「轮」边界的唯一实现）。 */
-    private fun resetEntryBody(sessionSrc: String): String {
-        val start = sessionSrc.indexOf("fun beginNewTurn(")
-        check(start >= 0) { "ConversationSession 里找不到 beginNewTurn()" }
+    /** 截出某个函数的函数体（4 空格缩进的无嵌套语句块）。 */
+    private fun sessionFunBody(sessionSrc: String, signature: String): String {
+        val start = sessionSrc.indexOf(signature)
+        check(start >= 0) { "ConversationSession 里找不到 $signature" }
         val end = sessionSrc.indexOf("\n    }", start)
         return sessionSrc.substring(start, if (end < 0) sessionSrc.length else end)
     }
+
+    private fun resetEntryBody(sessionSrc: String): String = sessionFunBody(sessionSrc, "fun beginNewTurn(")
 
     private val handler = "app/androidrik/rikkahub/data/ai/GenerationHandler.kt"
     private val chatService = "app/androidrik/rikkahub/service/ChatService.kt"
@@ -84,7 +86,6 @@ class RuleReminderWiringTest {
         )
     }
 
-    /** reset 必须与护栏家族同处：少一处就会把上一轮的效果窗口/已提醒标记带进新一轮。 */
     /**
      * reset 必须与护栏家族同处：少一处就会把上一轮的效果窗口/已提醒标记带进新一轮。
      *
@@ -92,10 +93,15 @@ class RuleReminderWiringTest {
      * （它同时还换新「本轮后台任务归属令牌」，见 `TurnBackgroundTaskCancelGuardTest`）。
      * 于是断言从「数各处 reset 的条数」改成两段：①ChatService 里不许再直接 reset 单个护栏
      * ——那会让边界重新分裂成几份，有的换令牌、有的不换；②`beginNewTurn` 必须覆盖家族全体。
+     *
+     * 2026-12-05：群聊出现第二种轮边界——「单个发言者的一轮」。它不是用户轮（不换归属令牌、
+     * 不清组状态），但回复级护栏同样必须按发言者清零，否则上一位发言者的重复记录会误伤下一位。
+     * 入口是 `ConversationSession.beginGroupSpeakerTurn()`，断言随之扩到第二处。
      */
     @Test
     fun `session engine is reset wherever the guard family is reset`() {
         val src = source(chatService)
+        val sessionSrc = source(session)
         // P0.5 起队列派发那条边界带归属令牌参数 ⇒ 匹配签名前缀，不限定无参形式
         val turnBoundaries = Regex("""session\.beginNewTurn\(""").findAll(src).count()
         assertTrue("没有任何轮边界调用 ⇒ 跨轮残留", turnBoundaries >= 3)
@@ -105,7 +111,7 @@ class RuleReminderWiringTest {
             Regex("""session\.(ruleEngine|thinkingGuard|toolLoopGuard|workspaceTurnBudget)\.reset\(\)""")
                 .findAll(src).count(),
         )
-        val begin = resetEntryBody(source(session))
+        val begin = resetEntryBody(sessionSrc)
         for (required in listOf(
             "toolLoopGuard.reset()",
             "workspaceTurnBudget.reset()",
@@ -113,6 +119,23 @@ class RuleReminderWiringTest {
             "ruleEngine.reset()",
         )) {
             assertTrue("beginNewTurn 漏了 $required ⇒ 该护栏跨轮残留：$begin", required in begin)
+        }
+
+        // 群聊发言者轮：回复级护栏按发言者清零；workspace/phoneUse 是用户轮级额度，刻意不清
+        assertTrue(
+            "群聊发言者轮必须走 session.beginGroupSpeakerTurn()（否则边界又分裂成直接 reset）",
+            "session.beginGroupSpeakerTurn()" in src,
+        )
+        val groupTurn = sessionFunBody(sessionSrc, "fun beginGroupSpeakerTurn(")
+        for (required in listOf(
+            "toolLoopGuard.reset()",
+            "thinkingGuard.reset()",
+            "ruleEngine.reset()",
+        )) {
+            assertTrue(
+                "beginGroupSpeakerTurn 漏了 $required ⇒ 群聊换人后护栏跨发言者残留：$groupTurn",
+                required in groupTurn,
+            )
         }
     }
 
@@ -208,7 +231,12 @@ class RuleReminderWiringTest {
     fun `settings page exposes the switch and the levels`() {
         val src = source("app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt")
         assertTrue("设置页没有开关", src.contains("settings.copy(ruleReminderEnabled = it)"))
-        assertTrue("设置页没有档位选择", src.contains("settings.copy(ruleReminderSensitivity = level.name)"))
+        // 2026-12 起档位写入走 `vm.updateSettings { it.copy(...) }`，不再持有 settings 局部变量；
+        // 断言语义不变（开关能改档位），只放宽接收者写法，避免把 lambda 重构误判成功能丢失。
+        assertTrue(
+            "设置页没有档位选择",
+            Regex("""\.copy\(ruleReminderSensitivity = level\.name\)""").containsMatchIn(src),
+        )
         assertTrue("没用上既有档位枚举", src.contains("RuleReminderSensitivity.entries"))
     }
 }
