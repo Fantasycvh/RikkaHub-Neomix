@@ -73,12 +73,12 @@ ChatMessage { id(会话内自增int), parent_id|null, role(USER|ASSISTANT), stat
 
 ## 三、现有管线与挂接点
 
-备份页导入已有 4 种格式（[ImportFormat.kt](../../app/src/main/java/app/androidrik/rikkahub/ui/pages/backup/ImportFormat.kt)）：LOCAL_BACKUP / CONVERSATION / CHATBOX / CHERRY_STUDIO，UI 卡片由 `ImportFormatSpecs` 描述符自动渲染。新增一种格式 = 加一个枚举值 + 一个 spec + 一个解析分支。
+备份页导入已有 4 种格式（[ImportFormat.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/backup/ImportFormat.kt)）：LOCAL_BACKUP / CONVERSATION / CHATBOX / CHERRY_STUDIO，UI 卡片由 `ImportFormatSpecs` 描述符自动渲染。新增一种格式 = 加一个枚举值 + 一个 spec + 一个解析分支。
 
 最贴近的对齐对象是 **CHATBOX**（多会话、归属指定助手、流式解析）：
 
-- [ChatboxImporter.importStreaming](../../app/src/main/java/app/androidrik/rikkahub/data/sync/importer/ChatboxImporter.kt#L98-L133)：`onConversation` 逐会话回调，由调用方落库；
-- [BackupVM.restoreFromChatBox](../../app/src/main/java/app/androidrik/rikkahub/ui/pages/backup/BackupVM.kt#L571-L617)：`existsConversationById` 去重 + `insertConversation` 逐会话插入 + 结果统计。
+- [ChatboxImporter.importStreaming](../../../app/src/main/java/app/androidrik/rikkahub/data/sync/importer/ChatboxImporter.kt#L98-L133)：`onConversation` 逐会话回调，由调用方落库；
+- [BackupVM.restoreFromChatBox](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/backup/BackupVM.kt#L571-L617)：`existsConversationById` 去重 + `insertConversation` 逐会话插入 + 结果统计。
 
 ## 四、架构与文件级改动
 
@@ -196,7 +196,7 @@ RikkaHub 树形分支（design-conversation-tree-branching.md）以 `parentId` �
 
 | 源数据 | 丢弃点 | 计数 | 完成提示文案（zh） |
 |---|---|---|---|
-| `READ_LINK.results[].signature` | [DeepSeekImporter](../../app/src/main/java/app/androidrik/rikkahub/data/sync/importer/DeepSeekImporter.kt) `ReadLink` 分支：signature 永不落库；开启「保留搜索轨迹」时也只留 `title`/`url` 纯文本 | `droppedReadLinks`（READ_LINK 块数，**与搜索轨迹开关无关**） | 「N 个网页阅读结果仅保留标题/链接：正文依赖 DeepSeek 服务端签名，无法跨端还原。」 |
+| `READ_LINK.results[].signature` | [DeepSeekImporter](../../../app/src/main/java/app/androidrik/rikkahub/data/sync/importer/DeepSeekImporter.kt) `ReadLink` 分支：signature 永不落库；开启「保留搜索轨迹」时也只留 `title`/`url` 纯文本 | `droppedReadLinks`（READ_LINK 块数，**与搜索轨迹开关无关**） | 「N 个网页阅读结果仅保留标题/链接：正文依赖 DeepSeek 服务端签名，无法跨端还原。」 |
 | `accumulated_token_usage > 0` 的消息 | 不写入 `UIMessage.usage`（保持 null）；统计页不显示导入会话的历史用量 | `droppedTokenUsageMessages`（仅统计**保留下来**的消息，失败轮已整条丢弃不重复计） | 「N 条消息的历史 token 用量已丢弃：用量统计不包含导入的会话。」 |
 
 补充约定：

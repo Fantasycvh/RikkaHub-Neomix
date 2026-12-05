@@ -120,7 +120,7 @@ USER_CONTEXT / TASK_TRACKING（**强约束保留任务 ID 与状态**）/ COMPLE
 
 - #1/#2/#3 已随两笔本地提交落地（`470253ee4` 阶段一安全切点+守卫六、`e8b9a1fed` 阶段二溢出恢复+#3 搭车），单测全量绿；**真机验证已收官（2026-11-21 debug 包）**：溢出恢复 mock 全链路实弹（400→压缩→checkpoint→重试→savings 3817t→回复落库）、遗留配对+prune 实弹（removed 9/13、配对不变量成立、会话完好）。实施记录与语义定案见设计稿 [`design-context-boundaries-and-overflow-recovery.md`](../../design/in-progress/design-context-boundaries-and-overflow-recovery.md) §7/§8。
 - #5 关闭登记（2026-11-21）：判已有等价，不移植——计量圆环/80% 变红/容量面板/压缩入口四要素本仓已在位且真机可见；OpenHands 双阈值里的 danger 第二色属外观微调，明确不取（需要时单议）。
-- #6 已立项 [`design-redaction-pipeline.md`](../../design/drafts/design-redaction-pipeline.md)（与 NMoi 待办④ 合并），拍板：标记块约定+高置信正则白名单混合、仅压缩 prompt 侧、合并立项。
+- #6 已立项 [`design-redaction-pipeline.md`](../../design/in-progress/design-redaction-pipeline.md)（与 NMoi 待办④ 合并），拍板：标记块约定+高置信正则白名单混合、仅压缩 prompt 侧、合并立项。
 - 溢出判据落地时对照过 SDK `classifier.py`（`LONG_PROMPT_PATTERNS` 8 条全量移植）；`MALFORMED_HISTORY_PATTERNS` 存档于 `GenerationErrorPolicy.kt` 注释不进 v1。
 - #4 轻量版已实施（同日第四笔提交）：完成报告 = 手动压缩 toast + 轮前失败可见 + 全路径节省量 Log；三态中的「timeout 判失败」判已有等价（手动压缩是直接 suspend 调用，失败本来就抛）。
 - #6 已实施（同日第三笔提交）：`Redactor` 判定层 + 压缩侧双落点 + 导出三出口 + Web API 三端点；NMoi 待办④（内容级脱敏，仅导出/备份）随之收官——两线合并结算。

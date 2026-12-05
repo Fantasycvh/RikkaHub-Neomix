@@ -1,6 +1,11 @@
 # 超长文件拆分重构台账（分析稿）
 
 > 状态：批次 1–10 与 11a–11d 已全部实施并真机验证（2026-11-07，ba2688b02 等），本文归档为执行态记录
+> **2026-12-05 复核（重要）**：拆分本身仍有效（头部 15 个文件里 8 个仍低于拆分后水位），但 **6 个回涨**，
+> `ChatService.kt` 已从 3518 反超到 **5719 行**；另新增 14 个本文未覆盖的达标文件（含 3 个 `web-ui/` tsx）。
+> **本文所有行数是 2026-11-07 基线的快照，不要当作现状**——现况见周度盘点
+> [`design/verification/longfile-audit-2026-12-05.md`](../verification/longfile-audit-2026-12-05.md)
+> 与 `python scripts/audit_longfile.py`；裁决记录在 `scripts/longfile_decisions.json`。
 > 日期：2026-11-07
 > 基线：e9041d57d（1.0.28-beta.18 回填后）
 > 数据来源：全仓 800+ 行 Kotlin 文件盘点（54 个，排除 vendored material-color-utilities 与测试后约 40 个）+ 四路子代理对头部文件的内部分析 + 943 个历史 fix 提交的模式提炼（§6）

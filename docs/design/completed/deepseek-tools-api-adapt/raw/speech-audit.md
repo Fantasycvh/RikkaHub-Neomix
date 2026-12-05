@@ -308,7 +308,7 @@ data class DeepSeek(
 | `duration_ms` 返回 | 可用于日志/估算计费 | 存进 `Log.i` 或 `ASRState` 之外；无 UI 消费点 |
 
 **multipart 发送方式**（本仓唯一范例在 `ai` 模块）：
-- `ai/src/main/java/app/androidrik/ai/provider/providers/OpenAIProvider.kt:318-355`：`MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("image", file.name, bytes.toRequestBody(mediaType))`
+- `ai/src/main/java/app/androidrik/ai/tools/ocr/DeepSeekOcrClient.kt:100-101`：`MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart(...)`（本文原引 `OpenAIProvider.kt:318-355`，该文件现仅 208 行且已无 multipart 代码，行号随重构漂移）
 - DeepSeek 需 `addFormDataPart("file", "audio.wav", wavBytes.toRequestBody("audio/wav".toMediaType()))`；
 - **[事实]** `speech` 模块目前**没有** multipart 代码（全仓 grep `MultipartBody` 仅 `ai` 与 `ai` 测试）；`okhttp` 已在 `speech/build.gradle.kts` 依赖里，无需加库。
 - 音频来源：**不是文件**，是 `AudioRecord` 内存缓冲（`ByteArrayOutputStream`），无需经过磁盘/格式转换（不做 mp3/opus 编码）。**[未知]** 是否接受 `Content-Type: audio/wav` 之外的类型或 filename 有无要求——按文档字段名 `file` 传即可。
@@ -430,5 +430,5 @@ data class DeepSeek(
 
 **共享**
 - `common/.../settings/Enableable.kt:34-80`；`common/.../http/Request.kt:10-29`；`common/.../http/SSE.kt`
-- 全局 OkHttp：`app/.../di/DataSourceModule.kt:244-300`；multipart 范例：`ai/.../OpenAIProvider.kt:318-355`；mockwebserver 依赖：`ai/build.gradle.kts:59` + `gradle/libs.versions.toml:129`
+- 全局 OkHttp：`app/.../di/DataSourceModule.kt:244-300`；multipart 范例：`ai/.../tools/ocr/DeepSeekOcrClient.kt:100-101`；mockwebserver 依赖：`ai/build.gradle.kts:59` + `gradle/libs.versions.toml:129`
 - 设置 JSON：`app/.../utils/Json.kt:9-18`（默认 `type` 判别字段）

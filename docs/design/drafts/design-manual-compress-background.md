@@ -26,7 +26,7 @@ CompressContextDialog (ChatPage.kt:1011)
 ```
 
 - `compressToCheckpoint`：ChatService 内已有，跑在调用方协程（即 VM scope）
-- `mergeCompressedConversation`（[ChatServiceModels.kt:72](../../app/src/main/java/app/androidrik/rikkahub/service/ChatServiceModels.kt#L72)）：已解决「压缩期间新消息被快照覆盖丢失」——按 latest 合并、保留快照之后追加的节点
+- `mergeCompressedConversation`（[ChatServiceModels.kt:72](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatServiceModels.kt#L72)）：已解决「压缩期间新消息被快照覆盖丢失」——按 latest 合并、保留快照之后追加的节点
 - `compressionMutexes`：同会话压缩串行化（后台预压缩/手动/自动互斥）
 - `auxJobs`（AuxJobRegistry）：同会话同类型单飞注册表，AppScope 寿命——标题/建议生成已用此模式
 - 自动压缩/预压缩链路（`maybeAutoCompress`/`preCompressJobs`）**本稿不动**

@@ -7,10 +7,10 @@
 
 保留增量备份的理由（已核对代码）：它已经提供了双向同步最贵的两块底座——
 
-- [BackupObjectStore.kt](file:///f:/build/projects/RikkaHub-Neomix/app/src/main/java/app/androidrik/rikkahub/data/sync/repo/BackupObjectStore.kt#L23-L79)：
+- [BackupObjectStore.kt](../../../app/src/main/java/app/androidrik/rikkahub/data/sync/repo/BackupObjectStore.kt#L23-L79)：
   `listChildren/stat/statFresh/missingKeysFresh/get/put/delete/ensureDir` + `destinationId`，
   已有 SAF / WebDAV / S3 三个实现。
-- [BackupSnapshotManifest.kt](file:///f:/build/projects/RikkaHub-Neomix/app/src/main/java/app/androidrik/rikkahub/data/sync/repo/BackupSnapshotManifest.kt#L40-L105)：
+- [BackupSnapshotManifest.kt](../../../app/src/main/java/app/androidrik/rikkahub/data/sync/repo/BackupSnapshotManifest.kt#L40-L105)：
   内容寻址 `v3/objects/<sha256>`、清单 `v3/snapshots/<id>.json.gz`、完成标记 `<id>.complete.json`、
   `deviceId/dbVersion/formatVersion`，以及 P2 稳定逻辑键 `conversation:<uuid>`（会话没变就不重传）。
 

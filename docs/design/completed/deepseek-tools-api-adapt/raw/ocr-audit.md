@@ -2,7 +2,7 @@
 
 > 性质：**只读审计 + 适配材料草稿**。审计过程未修改任何源码、未提交、未外发。
 > 基线：本仓当前工作树（2026-11-13）。路径均相对仓库根。
-> 配套资料：`docs/design/drafts/deepseek-tools-api-adapt/01-api-reference.md`（API 摘编，本文引用其 §4/§7，不重复抄表）。
+> 配套资料：`docs/design/completed/deepseek-tools-api-adapt/01-api-reference.md`（API 摘编，本文引用其 §4/§7，不重复抄表）。
 > 约定：`[未知]` 表示本轮审计未验证/无法从代码确认；`[待确认]` 表示有代码证据但需要真机或上游文档确认。
 
 ---
@@ -347,7 +347,7 @@ if (json["error"] != null) throw ...                   // HTTP 200 也可能是�
 
 | 事实 | 证据 |
 |---|---|
-| 计费：¥1.5 / 1,000 页（$0.225），按**成功识别的 `page_count`**；失败/超时不收费；客户端断开不取消已开始的识别 | `docs/design/drafts/deepseek-tools-api-adapt/01-api-reference.md` §4/:145-147、§7/:227 |
+| 计费：¥1.5 / 1,000 页（$0.225），按**成功识别的 `page_count`**；失败/超时不收费；客户端断开不取消已开始的识别 | `docs/design/completed/deepseek-tools-api-adapt/01-api-reference.md` §4/:145-147、§7/:227 |
 | `usage` 字段仅供参考、不参与计费 | 01 §4/:135 |
 | 仓内记账只有 token 三列，无页数/金额 | `UsageRecordEntity.kt:49-54` |
 | 零 token 行会被丢弃 | `UsageRecorder.kt:91` |
@@ -459,7 +459,7 @@ if (json["error"] != null) throw ...                   // HTTP 200 也可能是�
 | 100 MiB 上限 | `ai/src/main/java/app/androidrik/ai/util/AttachmentLimits.kt:11-18` |
 | PDF 渲染仅 TikZ | `tikz/PdfToBitmap.kt:5,14,26-34`；`tikz/TectonicNative.kt:17`；`ui/components/richtext/TikzJax.kt:56,72,228` |
 | 扫描件 notice（工具路径） | `data/ai/tools/ReadFileWindow.kt:80-124` |
-| 共享 OkHttp / 代理 | `di/DataSourceModule.kt:244-303`；`ai/src/main/java/app/androidrik/ai/util/ProxyUtils.kt:24-59`；`common/src/main/java/app/androidrik/common/http/Request.kt:11` |
+| 共享 OkHttp / 代理 | `di/DataSourceModule.kt:244-303`；`common/src/main/java/app/androidrik/common/http/ProxySupport.kt`（原 `ai/.../util/ProxyUtils.kt` 已于 `5d6bae8fd7` 随共享类型下沉 common 而移除）；`common/src/main/java/app/androidrik/common/http/Request.kt:11` |
 | 内置 DeepSeek provider（Key 复用） | `data/datastore/DefaultProviders.kt:111-122` |
 | 现有测试 | `app/src/test/java/app/androidrik/rikkahub/data/ai/transformers/OcrTransformerTest.kt:14-49`；`.../TransformerChainRegistryTest.kt:34,68,97` |
 | DB 版本 | `data/db/AppDatabase.kt:96`（`version = 68`） |

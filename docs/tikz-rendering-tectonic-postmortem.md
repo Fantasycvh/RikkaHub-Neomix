@@ -235,7 +235,7 @@ const pdf = engine.pdf();
 
 复盘后 fork 内长出了当前主线（未回退，持续演进）：
 
-- `app/src/main/java/app/androidrik/rikkahub/tikz/TikzRenderer.kt`（~1200 行）：**纯 Kotlin TikZ 子集解析器**，TikZ 源码 → SVG 字符串。覆盖 MVP 子集：`node/coordinate/draw/circle/rectangle/grid/arc/plot/cycle`、`to[bend]`、`.. controls ..`、极坐标/命名坐标/锚点、三种箭头、`fill/thick/dashed/rounded corners`、`tikzcd` 交换图，中文文本原样输出。
+- `app/src/main/java/app/androidrik/rikkahub/tikz/TikzRenderer.kt`（~1200 行，**已于 `f658a4799e` 随第①级遗留代码清理移除**，本节保留为复盘原文）：**纯 Kotlin TikZ 子集解析器**，TikZ 源码 → SVG 字符串。覆盖 MVP 子集：`node/coordinate/draw/circle/rectangle/grid/arc/plot/cycle`、`to[bend]`、`.. controls ..`、极坐标/命名坐标/锚点、三种箭头、`fill/thick/dashed/rounded corners`、`tikzcd` 交换图，中文文本原样输出。
 - `ui/components/richtext/TikzJax.kt`（文件名为历史遗留）：TikzRenderer → SVG → AndroidSVG → Picture → Compose Canvas **纯矢量**绘制；无 WebView/wasm/JS；SVG 字符串同时作为导出产物。
 - 防线内建：`MAX_SVG_PIXELS = 20_000`、`MAX_PLOT_ABS = 5_000`（对应第五节崩溃问题的修复，commit `cc5d8497`/`643f8adc`）。
 

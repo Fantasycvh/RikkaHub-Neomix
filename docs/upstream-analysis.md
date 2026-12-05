@@ -1032,7 +1032,7 @@ prompt/size/数量/参考图定下了，先按它硬编码即可；真要走 med
 
 > **2026-11-01 复审（结论变更）**：上述「缺的底座」评估成立，但**不必走 #2186 这条重路线**——上游 Draft PR [#1752](https://github.com/rikkahub/rikkahub/pull/1752)（+1389/−94）、二次修改版 `Lin-chpin/rikkahub-Jude`、`Inonvation/rikkahub` 已给出「设备授权登录塞进 OpenAI Provider」的实现：不需要 `oauth` 模块、loopback 回调服务器、前台服务，也不需要新 provider 子类型与 Streaming 重构；设备码端点已于 2026-11-01 用 curl 实测可用（`usercode` 200 / 轮询 403 pending）。落地设计与逐文件拆解见 **`docs/design/completed/design-codex-subscription-login.md`**（估 5–7 人日、~1.5k 行；#2186 的 `CODEX_CAPABILITIES`、`parseCodexModels`、`parseCodexUsage` 仍作为请求体与额度语义的正确性参考）。
 >
-> **2026-11-01 追加（用户决定走全量路线）**：设备码方案已落地并通过 debug/release 真机验证；随后用户选择**路线 A：全量对齐上游 #2186 架构**。可行性、依赖拓扑（前置 `#1648` 流式重构）、迁移风险与 P0–P5 分期见 **`docs/design/drafts/design-upstream-oauth-port.md`**（估 18–25 人日）。
+> **2026-11-01 追加（用户决定走全量路线）**：设备码方案已落地并通过 debug/release 真机验证；随后用户选择**路线 A：全量对齐上游 #2186 架构**。可行性、依赖拓扑（前置 `#1648` 流式重构）、迁移风险与 P0–P5 分期见 **`docs/design/completed/design-upstream-oauth-port.md`**（估 18–25 人日）。
 
 ## 2026-10-20 专项吸收：用量统计流水（上游 `5a90c0548`）
 
@@ -2096,7 +2096,7 @@ part 展开后置。随机调度独立实施，子代理默认不续跑；旧随
 |---|---|---|
 | `2435dbdf4` | bump 3.3.1 | 不适用（版本号） |
 | `2d93676e4` | **安全模式页支持导出/导入备份**（Closes #2361）：崩溃进不去主界面时在安全模式页导出完整备份（设置/聊天记录/附件）或导入覆盖后重启生效；**Room 打不开库（迁移失败/降级安装）时改为只读打开库文件直接拍快照，保留盘上 schema 版本，恢复时再走迁移** | **候选 P2**。本仓 `SafeModeActivity` 目前只有清超大设置。可移植判据：① 安全模式页加导出/导入入口复用 `BackupManager`；② 「只读拍快照绕过 Room 迁移失败」是关键判据——本仓 BackupManager 依赖正常打开 Room，迁移失败场景同样兜不住 |
-| `fbfb9926f` | Google 模型列表缺 displayName 时回退 modelId（原来 `!!` 让整个列表解析失败） | **已有等价**：本仓模型目录走 [ModelCatalog.kt](../app/src/main/java/app/androidrik/ai/provider/ModelCatalog.kt#L214) `catalogString("displayName") ?: id`，天然兜底，无 `!!` 炸点 |
+| `fbfb9926f` | Google 模型列表缺 displayName 时回退 modelId（原来 `!!` 让整个列表解析失败） | **已有等价**：本仓模型目录走 [ModelCatalog.kt](../ai/src/main/java/app/androidrik/ai/provider/ModelCatalog.kt#L214) `catalogString("displayName") ?: id`，天然兜底，无 `!!` 炸点 |
 | `48a68f873` | 模型名最多显示两行 | **已有等价**：本仓 #2320 已改 `ModelList` maxLines=2（2026-11-15） |
 | `b7cf74ddc` | **PhoneUse：识别被系统停掉的无障碍服务并提示重开**（#2353）：ColorOS 等划掉最近任务会停服务但设置仍显示开启；区分「没开」与「勾选但服务未运行」，工具调用时最多等 2 秒连接，仍未连上提示关掉重开+最近任务锁定+允许自启动；本地工具页红字/开关按两种状态分别显示，从系统设置返回时重查 | **候选 P2 → 已落地（2026-11-28/29 核实，另一会话实施）**：PhoneController.kt:131-「勾选了不代表服务在运行」状态区分已落 | 本仓 PhoneUse 同构存在；判据与上游逐字对齐（状态区分 + 等待窗口 + 引导文案 + resume 重查） |
 

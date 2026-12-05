@@ -3,7 +3,7 @@
 > 状态：**M1–M3 已接入（2026-11-24），M4 待验收；工具链升级已独立完成，SaltUI 仅形成隔离 spike 方案**
 > 日期：2026-11-24
 > 配色：**低饱和浅蓝系**（按用户要求由初版深蓝紫修订）
-> 视觉稿：[`原型/RikkaHub-UI第三批-高级感视觉对比稿.html`](../../../原型/RikkaHub-UI第三批-高级感视觉对比稿.html)
+> 视觉稿：`原型/RikkaHub-UI第三批-高级感视觉对比稿.html`（**原型目录属私有开发仓产物，未随本仓发布**，仅作出处记录）
 > 上游：[UI 改造调研](design-ui-overhaul-research.md)、[第三轮几何/动效皮肤](design-ui-round3-skins-geometry-motion.md)、[第二批工程感/iOS 风](design-skins-batch2-engineering-ios.md)、[SaltUI 隔离 spike 方案](design-saltui-spike.md)
 > 约束沿用 AGENTS.md：皮肤 token 契约、IME 宿主规范、`supportingContent` 单子节点坑、长文本增量渲染、AMOLED 与低版本效果回落。
 > 两稿合并后的实施准备见 [§13](#13-结合-ui-改造调研的实施准备)。

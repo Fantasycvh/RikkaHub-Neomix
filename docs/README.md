@@ -5,6 +5,12 @@
 ## ⚠️ 阅读约定
 
 - 本仓由私有开发仓的成果重建：**提交短哈希已重映射**为本仓历史里的对应提交；映射不上说明该提交未随本仓发布。
+- `changelog/`（逐日落地日志）与 `docs/references/turbo-*`（内部审计）**是「删掉」而不是「没来过」**：两者都曾随本仓提交，
+  `changelog/` 于 **2026-12-05 `c588a888d5`**（`docs: refresh project records and remove changelog`）整目录移除，
+  `turbo-*` 于 **2026-10-11 `cbc6ef75a2`**（`docs: 只保留设计类文档…`）移除。内容完整留在 git 历史里，按需取：
+  `git show c588a888d5^:docs/changelog/2026-11.md`、`git show cbc6ef75a2^:docs/references/turbo-bugs-audit.md`。
+  因此文中这两类引用按「历史索引」读，**当前工作树没有对应文件是预期状态——不是待修的死链，也不要再写成「未随本仓发布」**。
+  逐日口径的替代真相源 = `design/` 各稿状态行 + `design/verification/`。
 - 形如 `<work>` / `<device>` / `<tmp>` 的尖括号串是路径与设备信息的占位符。
 - 引用**上游**的内容（issue/PR 编号、上游 commit 哈希）可直接在 [`rikkahub/rikkahub`](https://github.com/rikkahub/rikkahub) 查看。
 - 涉及**发布**的段落（`v1.0.x` / `Latest` / tag / versionCode 递增 / `gh release` 流程）属**私有开发仓时期的历史记录**；
@@ -82,8 +88,8 @@
 
 | 文档 | 内容 |
 |---|---|
-| [`roadmap.md`](roadmap.md) | 规划方向 + 「不做」决策与理由（§八 起为**日志索引**；逐日落地日志已按月迁至 [`changelog/`](changelog/)） |
-| [`changelog/`](changelog/) | **逐日落地日志**（2026-08-12 起，按月一文件、只追加）：做了什么 / 提交短哈希 / 验证状态 / 暂缓理由；检索方式见 roadmap §八 |
+| [`roadmap.md`](roadmap.md) | 规划方向 + 「不做」决策与理由（§八 起为**日志索引**；逐日落地日志原按月存于 `changelog/`，该目录 **2026-12-05 已移除**，内容在 git 历史） |
+| `changelog/`（**2026-12-05 已移除**） | **逐日落地日志**（2026-08-12 起，按月一文件、只追加）：做了什么 / 提交短哈希 / 验证状态 / 暂缓理由；现仅存于 git 历史（`git show c588a888d5^:docs/changelog/…`），检索方式见 roadmap §八 |
 | [`handoff-2026-09-04.md`](handoff-2026-09-04.md) | 开发交接：**待办全量盘点（§三，最新真相源）**、现状快照、验证习惯、发布流程（§二.2 = 2026-10-22 起的「带资产发布」现行定式） |
 | [`upstream-analysis.md`](upstream-analysis.md) | 上游逐条评估记录与「吸收 / 不吸收」结论 |
 | [`ui-simplification-proposal.md`](ui-simplification-proposal.md) | UI 复杂度证据基线（**改前快照**；改后状态见 design-ui-yuihub-inspired §7） |
@@ -97,10 +103,10 @@
 | [`references/chat-generation-pipeline.md`](references/chat-generation-pipeline.md) | 上游：对话生成管线说明 |
 | [`references/other projects/`](references/other%20projects/) | 同类应用评估**原文**（按应用一文件）：rikkahub-agent / SoLab / Yuihub / SillyTavern / senera / 华灯 / agentd / bigeye / billion-context / archify / NMoi-Agent / BiliPai / Miffan / dsh-Go / OpenHands / Cuplivo+Kelivo / L3Hub；索引入口见 `peer-apps-benchmark.md` |
 | [`releases/`](releases/) | **发布说明存档**（按 tag 存 release 正文原文；`1.0.28-beta.7` 起带 arm64-v8a APK，含 SHA-256 与签名指纹；最新见 [`1.0.28-beta.27.md`](releases/1.0.28-beta.27.md)，索引见 [`releases/README.md`](releases/README.md)） |
-| [`design/verification/`](design/verification/) | **实施 / 真机验收记录**（46 篇，按 `主题-日期.md` 命名；设计稿状态行里的「验证」多指向此目录，含群聊 G01–G07、外置语言包、16 KB 对齐、会话拓扑等 2026-12 记录） |
+| [`design/verification/`](design/verification/) | **实施 / 真机验收记录**（47 篇，按 `主题-日期.md` 命名；设计稿状态行里的「验证」多指向此目录，含群聊 G01–G07、外置语言包、16 KB 对齐、会话拓扑等 2026-12 记录）。其中 [`longfile-audit-2026-12-05.md`](design/verification/longfile-audit-2026-12-05.md) 是**周度超长文件盘点**的首份基线（脚本 `scripts/audit_longfile.py`） |
 | `icon.png` / `img/` / `sponsors/` / `donate.png` | 上游：README 用图与赞助素材 |
 
-> 内部审计类记录（`turbo-*`）**未随本仓发布**；`roadmap.md` 等文中以「内部记录（未随本仓发布）」指代。
+> 内部审计类记录 `docs/references/turbo-*` 已于 2026-10-11（`cbc6ef75a2`）移除，内容在 git 历史（`git show cbc6ef75a2^:docs/references/turbo-bugs-audit.md`）。
 
 ## 🕒 文档新鲜度（盘点待办前先看这里）
 
@@ -110,13 +116,14 @@
 | 文档 | 待办/状态最新刷新 | 说明 |
 |---|---|---|
 | `handoff-2026-09-04.md` | **2026-12-05**（§〇 快照 → beta.27 (331)/DB 88） | **待办的第一真相源**，但 **§三.1 表最后逐项回核是 2026-11-17**，此后未见回写；11-19~12-05 的落地以 `design/` 各稿状态行 + `design/verification/` 为准（`changelog/` 仅记到 11-18），§三 顶部已加口径横幅 |
-| `roadmap.md` | **2026-12-05**（头部快照刷新；§八 日志索引） | §八 只保留**日志索引 + 追加约定**（最新条目见 `changelog/2026-11.md`）；§一~§七 的规划判断**可能已被日志推翻**，冲突时以 `changelog/` + handoff §三 为准 |
-| `changelog/2026-11.md` | **2026-11-18**（最后一条） | 逐日落地日志（**只追加**），2026-11 共 44 条；**2026-12 尚未建账**，12-01 起落地见 `design/` 各稿状态行与 `design/verification/` |
+| `roadmap.md` | **2026-12-05**（头部快照刷新；§八 日志索引） | §八 只保留**日志索引 + 检索约定**（日志文件已于 2026-12-05 移除，最新条目用 `git show c588a888d5^:docs/changelog/2026-11.md` 取）；§一~§七 的规划判断**可能已被日志推翻**，冲突时以日志（git 历史）+ handoff §三 为准 |
+| `changelog/2026-11.md`（已移除） | **2026-11-18**（最后一条） | 逐日落地日志（**只追加**），2026-11 共 44 条；2026-12-05 随 `c588a888d5` 整目录移除，**2026-12 从未建账**，12-01 起落地见 `design/` 各稿状态行与 `design/verification/` |
 | `peer-apps-benchmark.md` | **2026-12-05**（§十一 11-28 判决 + 12-05 L3Hub #19/上游同步轮） | 本页**只剩索引与汇总**：落地状态看「§三」（唯一口径）；各应用评估原文已迁 `references/other projects/`；12-05 明细见 peer-verdicts §十二与 `l3hub.md` |
 | `upstream-analysis.md` | **2026-12-05**（同步点 `496c6311d3`，上游 `3.3.4`） | 已评估到上游 `496c6311d3`；issue 扫描至 #2420；本轮只评不施，候选 4 条（逐条见「2026-12-05 同步」） |
 | `purrcat-analysis.md` | **2026-11-03**（状态回写；原评估 2026-10-30） | 全篇为**评估原文**；**A1/A3/A4.1/A4.2 已落地，A2 仍空**；引用第三方项目的说法一律标注「自述」并附源码核验 |
+| `design/verification/longfile-audit-*.md` | **每周一份**（最新 2026-12-05） | 周度超长文件盘点快照（阈值 800 行）；**行数只在当周有效**，现况一律以 `python scripts/audit_longfile.py` 为准，裁决记录在 `scripts/longfile_decisions.json` |
 
 > **一条教训（2026-10-12）**：`handoff` §三 表头曾写「2026-10-05 复核」，但 10-05 之后落地的 4 项
-> （`read_conversation`、记忆整理器、MCP schema 分层加载、启停抽象化）仍挂在表内，且与 `changelog/`（原 `roadmap` §八）的
+> （`read_conversation`、记忆整理器、MCP schema 分层加载、启停抽象化）仍挂在表内，且与 `changelog/`（原 `roadmap` §八，现仅存于 git 历史）的
 > 「已落地」记录**互相矛盾**。**盘点待办必须用代码事实（`git log -S` / 符号是否存在）逐项回核**，
 > 不能照抄表头日期，也不能只看一处——同一份文档里两处可能一旧一新。
