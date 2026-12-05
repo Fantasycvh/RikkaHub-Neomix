@@ -18,6 +18,8 @@ import app.androidrik.ai.ui.isExternalNotice
 import app.androidrik.ai.ui.semanticRole
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.AssistantAffectScope
+import app.androidrik.rikkahub.data.model.AssistantRegex
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.mergeGenerationMessages
 import app.androidrik.rikkahub.data.model.pathNodes
@@ -109,6 +111,10 @@ class MidTurnSteeringTest {
     @Test
     fun `steering between tool step and next step lands as formal USER node and continues in new assistant reply`() {
         val queue = MessageQueue()
+        val assistant = Assistant(chatModelId = model.id, regexes = listOf(
+            AssistantRegex(Uuid.random(), findRegex = "bug", replaceString = "缺陷",
+                affectingScope = setOf(AssistantAffectScope.USER)),
+        ))
         val echoTool = Tool(
             name = "echo_tool",
             description = "echo",
@@ -135,10 +141,10 @@ class MidTurnSteeringTest {
                 settings = Settings(providers = listOf(providerSetting), chatModelId = model.id),
                 model = model,
                 messages = listOf(initialUser),
-                assistant = Assistant(chatModelId = model.id),
+                assistant = assistant,
                 tools = listOf(echoTool),
                 consumeMidTurnSteering = { live ->
-                    appendMidTurnSteeringMessages(live, queue.takeSteering())
+                    appendMidTurnSteeringMessages(live, queue.takeSteering(), assistant)
                 },
             ).collect { chunk ->
                 if (chunk is GenerationChunk.Messages) {
@@ -154,7 +160,7 @@ class MidTurnSteeringTest {
         // 第二步模型收到的上下文必须包含正式 USER 引导消息
         assertTrue(
             provider.seenRequests[1].any {
-                it.role == MessageRole.USER && it.toText() == "先别重构，直接修 bug"
+                it.role == MessageRole.USER && it.toText() == "先别重构，直接修 缺陷"
             },
         )
 
@@ -165,7 +171,7 @@ class MidTurnSteeringTest {
             finalMessages.map { it.role },
         )
         val steerMsg = finalMessages[2]
-        assertEquals("先别重构，直接修 bug", steerMsg.toText())
+        assertEquals("先别重构，直接修 缺陷", steerMsg.toText())
         assertEquals(MessageRole.USER, steerMsg.semanticRole)
         assertFalse(steerMsg.isContextCheckpoint)
         assertFalse(steerMsg.isExternalNotice)
@@ -204,7 +210,7 @@ class MidTurnSteeringTest {
                 messages = listOf(UIMessage.user("介绍一下")),
                 assistant = Assistant(chatModelId = model.id),
                 consumeMidTurnSteering = { live ->
-                    appendMidTurnSteeringMessages(live, queue.takeSteering())
+                    appendMidTurnSteeringMessages(live, queue.takeSteering(), Assistant())
                 },
             ).collect { chunk ->
                 if (chunk is GenerationChunk.Messages) snapshots += chunk.messages
@@ -239,7 +245,7 @@ class MidTurnSteeringTest {
                 assistant = Assistant(chatModelId = model.id),
                 maxSteps = 1,
                 consumeMidTurnSteering = { live ->
-                    appendMidTurnSteeringMessages(live, queue.takeSteering())
+                    appendMidTurnSteeringMessages(live, queue.takeSteering(), Assistant())
                 },
             ).collect { chunk ->
                 if (chunk is GenerationChunk.Messages) snapshots += chunk.messages

@@ -1317,9 +1317,11 @@ class ChatService(
         ) {
             return@withContext live
         }
+        val settings = awaitSettings()
+        val assistant = settings.getAssistantById(session.state.value.assistantId) ?: settings.getCurrentAssistant()
         val steering = session.messageQueue.takeSteering()
         if (steering.isEmpty()) return@withContext live
-        val updated = appendMidTurnSteeringMessages(live, steering)
+        val updated = appendMidTurnSteeringMessages(live, steering, assistant)
         val merged = session.state.value.mergeGenerationMessages(updated)
         updateConversationStreaming(session.id, merged)
         session.replyMessageId.value = null
@@ -1673,24 +1675,6 @@ class ChatService(
             onLimit = { addError(IllegalStateException("Scheduled memory approval limit reached"), session.id,
                 title = context.getString(R.string.error_title_generation)) },
         )
-    }
-
-    private fun preprocessUserInputParts(parts: List<UIMessagePart>, assistant: Assistant): List<UIMessagePart> {
-        return parts.map { part ->
-            when (part) {
-                is UIMessagePart.Text -> {
-                    part.copy(
-                        text = part.text.replaceRegexes(
-                            assistant = assistant,
-                            scope = AssistantAffectScope.USER,
-                            visual = false
-                        ).take(MAX_USER_INPUT_CHARS)
-                    )
-                }
-
-                else -> part
-            }
-        }
     }
 
     // ---- 重新生成消息 ----
@@ -5712,14 +5696,24 @@ internal fun Conversation.withRestoredToolOutputs(committed: List<UIMessage>): C
 internal fun appendMidTurnSteeringMessages(
     live: List<UIMessage>,
     steering: List<QueuedMessage>,
+    assistant: Assistant,
 ): List<UIMessage> {
     if (steering.isEmpty()) return live
     val steeringMessages = steering.map { queued ->
         UIMessage(
             role = MessageRole.USER,
-            parts = queued.parts.toList(),
+            parts = preprocessUserInputParts(queued.parts, assistant),
             annotations = queued.annotations.toList(),
         )
     }
     return live + steeringMessages
 }
+
+/** Apply submission-time USER transforms once, for both ordinary and steering messages. */
+internal fun preprocessUserInputParts(parts: List<UIMessagePart>, assistant: Assistant): List<UIMessagePart> =
+    parts.map { part ->
+        if (part is UIMessagePart.Text) part.copy(
+            text = part.text.replaceRegexes(assistant, scope = AssistantAffectScope.USER, visual = false)
+                .take(MAX_USER_INPUT_CHARS)
+        ) else part
+    }

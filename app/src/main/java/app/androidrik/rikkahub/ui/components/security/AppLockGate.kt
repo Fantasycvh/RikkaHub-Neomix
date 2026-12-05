@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +55,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.ShieldCheck
 
 /**
- * 根级应用锁闸门：覆盖在主导航内容之上，负责冷启动锁定与前后台超时重新锁定。
+ * 根级应用锁闸门：锁定时卸载业务内容及其独立 Dialog 窗口，保留可保存的页面状态。
  */
 @Composable
 fun AppLockGate(
@@ -108,8 +109,8 @@ fun AppLockGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val contentState = rememberSaveableStateHolder()
     Box(modifier = Modifier.fillMaxSize()) {
-        content()
         if (locked && setting.isActive) {
             AppLockScreenOverlay(
                 setting = setting,
@@ -120,6 +121,8 @@ fun AppLockGate(
                     publishSession()
                 },
             )
+        } else {
+            contentState.SaveableStateProvider("app-content") { content() }
         }
     }
 }

@@ -98,6 +98,39 @@ class WorkspaceToolConcurrencyTest {
     ).jsonObject
     private fun file(name: String) = File(manager.filesDir(entity.root), name)
 
+    @Test fun `removing a captured deny rule cannot execute an unapproved shell call`() = runBlocking {
+        for (name in listOf("workspace_shell", "workspace_run_background")) {
+            entity = entity.copy(shellBlockRules = JsonInstant.encodeToString(listOf(ShellCommandBlockRule(pattern = "printf *"))))
+            val tool = tools().getValue(name)
+            val args = buildJsonObject { put("command", "printf blocked") }
+            assertFalse(tool.needsApproval(args))
+            entity = entity.copy(shellBlockRules = "[]")
+            var executed = false
+            beforeCommand = { executed = true }
+            val failure = runCatching { tool.execute(args) }.exceptionOrNull()
+            assertTrue(failure?.message.orEmpty(), failure?.message.orEmpty().contains("Command blocked"))
+            assertFalse(executed)
+            assertTrue(tools().getValue(name).needsApproval(buildJsonObject { put("command", "rm -v example") }))
+        }
+    }
+
+    @Test fun `read edit and write preserve literal home paths in source files`() = runBlocking {
+        val original = "config=/root/project\n"
+        file("config.txt").writeText(original)
+        val tools = tools()
+        val read = tools.getValue("workspace_read_file").call(buildJsonObject { put("path", "/workspace/config.txt") })
+        val text = read.getValue("text").jsonPrimitive.content
+        assertEquals(original, text)
+        tools.getValue("workspace_edit_file").call(buildJsonObject {
+            put("path", "/workspace/config.txt"); put("old_text", text); put("new_text", text + "edited\n")
+        })
+        assertEquals(original + "edited\n", file("config.txt").readText())
+        tools.getValue("workspace_write_file").call(buildJsonObject { put("path", "/workspace/copy.txt"); put("text", text) })
+        assertEquals(original, file("copy.txt").readText())
+        val grep = tools.getValue("workspace_grep").call(buildJsonObject { put("query", "config=") })
+        assertTrue(grep.toString().contains("/root/project"))
+    }
+
     @Test fun `approval preview reads the same absolute file as the write tool`() = runBlocking {
         file("config.json").writeText("actual original")
         file("workspace/config.json").apply { parentFile?.mkdirs(); writeText("wrong original") }

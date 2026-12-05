@@ -66,7 +66,7 @@ internal fun extractShellCommandSegments(command: String): List<String> {
 private const val MAX_RECURSION_DEPTH = 4
 
 private val ENV_ASSIGNMENT_REGEX = Regex("^[A-Za-z_][A-Za-z0-9_]*=.*")
-private val DANGEROUS_ENV_VARS = setOf("LD_PRELOAD", "LD_AUDIT", "BASH_ENV", "ENV", "PROMPT_COMMAND", "IFS")
+private val DANGEROUS_ENV_VARS = setOf("LD_PRELOAD", "LD_AUDIT", "BASH_ENV", "ENV", "PROMPT_COMMAND", "IFS", "RIPGREP_CONFIG_PATH")
 private val STANDARD_BIN_PREFIXES = listOf("/bin/", "/usr/bin/", "/usr/local/bin/", "/sbin/", "/usr/sbin/")
 private val DANGEROUS_REDIRECT_PREFIXES = listOf("/dev/", "/etc/", "/proc/", "/sys/", "/boot/", "/bin/", "/sbin/", "/usr/", "/lib/")
 private val SAFE_REDIRECT_TARGETS = setOf("/dev/null", "/dev/stdout", "/dev/stderr")
@@ -228,12 +228,21 @@ private fun classifyKnownCommand(cmd: String, args: List<String>, depth: Int): S
         "fd" -> classifyFd(args, depth)
         "git" -> classifyGit(args)
         "tar" -> classifyTar(args)
+        // These utilities also have write/execute modes. Unknown forms must not inherit
+        // the generic read-only exemption merely from their executable name.
+        "xxd", "file", "tree", "date", "hostname" -> ShellCommandRisk.NEEDS_APPROVAL
+        "uniq" -> classifyUniq(args)
+        "rg", "ag", "ack" -> if (args.any {
+            it.substringBefore('=') in setOf("--pre", "--hostname-bin", "--pager")
+        }) ShellCommandRisk.DANGEROUS else ShellCommandRisk.READ_ONLY
         "rsync" -> if (args.any { it == "--delete" || it.startsWith("--delete-") || it == "--remove-source-files" }) {
             ShellCommandRisk.DANGEROUS
         } else {
             ShellCommandRisk.NEEDS_APPROVAL
         }
-        "sort" -> if (args.any { it == "-o" || it.startsWith("-o") || it == "--output" || it.startsWith("--output=") }) {
+        "sort" -> if (args.any { it.substringBefore('=') == "--compress-program" }) {
+            ShellCommandRisk.DANGEROUS
+        } else if (args.any { it == "-o" || it.startsWith("-o") || it == "--output" || it.startsWith("--output=") }) {
             ShellCommandRisk.NEEDS_APPROVAL
         } else {
             ShellCommandRisk.READ_ONLY
@@ -260,14 +269,44 @@ private fun classifyKnownCommand(cmd: String, args: List<String>, depth: Int): S
 }
 
 private fun classifyCommandBuiltin(args: List<String>, depth: Int): ShellCommandRisk {
-    if (args.any { it == "-v" || it == "-V" }) return ShellCommandRisk.READ_ONLY
     var i = 0
-    while (i < args.size && (args[i] == "-p" || args[i] == "--")) i++
+    var query = false
+    while (i < args.size && args[i].startsWith("-")) {
+        val option = args[i++]
+        if (option == "--") break
+        if (option.length < 2 || option.drop(1).any { it !in "pvV" }) return ShellCommandRisk.NEEDS_APPROVAL
+        query = query || option.any { it == 'v' || it == 'V' }
+    }
+    if (query) return ShellCommandRisk.READ_ONLY
     if (i >= args.size) return ShellCommandRisk.NEEDS_APPROVAL
     return classifySegment(
         ParsedSegment(args.subList(i, args.size), pipedInto = false, hasWriteRedirection = false, hasDangerousRedirection = false, hasHeredoc = false),
         depth + 1,
     )
+}
+
+private fun classifyUniq(args: List<String>): ShellCommandRisk {
+    var positionalCount = 0
+    var options = true
+    var i = 0
+    while (i < args.size) {
+        val arg = args[i++]
+        when {
+            options && arg == "--" -> options = false
+            options && arg in setOf("-f", "-s", "-w", "--skip-fields", "--skip-chars", "--check-chars") -> {
+                if (i >= args.size) return ShellCommandRisk.NEEDS_APPROVAL
+                i++
+            }
+            options && arg.startsWith("--") -> if (
+                arg.substringBefore('=') !in setOf("--count", "--repeated", "--all-repeated", "--unique", "--ignore-case", "--zero-terminated", "--group", "--skip-fields", "--skip-chars", "--check-chars", "--help", "--version")
+            ) return ShellCommandRisk.NEEDS_APPROVAL
+            options && arg.startsWith("-") && arg != "-" -> if (
+                !arg.drop(1).all { it in "cduiDz" } && !Regex("-[fsw]\\d+").matches(arg)
+            ) return ShellCommandRisk.NEEDS_APPROVAL
+            else -> positionalCount++
+        }
+    }
+    return if (positionalCount <= 1) ShellCommandRisk.READ_ONLY else ShellCommandRisk.NEEDS_APPROVAL
 }
 
 private fun classifyEnvWrapper(args: List<String>, depth: Int): ShellCommandRisk {
@@ -410,6 +449,7 @@ private fun classifyGit(args: List<String>): ShellCommandRisk {
             tok in setOf("--version", "-v", "--help", "-h") && i == args.lastIndex ->
                 return if (hasConfigOverride) ShellCommandRisk.NEEDS_APPROVAL else ShellCommandRisk.READ_ONLY
             tok == "-c" || tok == "--config-env" -> { hasConfigOverride = true; i += 2 }
+            tok.startsWith("-c") || tok.startsWith("--config-env=") -> { hasConfigOverride = true; i++ }
             tok in setOf("-C", "--git-dir", "--work-tree", "--namespace") -> i += 2
             else -> i++
         }
@@ -436,6 +476,7 @@ private fun classifyGit(args: List<String>): ShellCommandRisk {
     }
     if (isDangerous) return ShellCommandRisk.DANGEROUS
     if (hasConfigOverride) return ShellCommandRisk.NEEDS_APPROVAL
+    if (subArgs.any { it == "--output" || it.startsWith("--output=") }) return ShellCommandRisk.NEEDS_APPROVAL
 
     val isReadOnly = when (sub) {
         in GIT_READ_ONLY_SUBCOMMANDS -> true
@@ -466,7 +507,9 @@ private fun classifyGit(args: List<String>): ShellCommandRisk {
 }
 
 private fun classifyTar(args: List<String>): ShellCommandRisk {
-    if (args.any { it.startsWith("--to-command") || it.startsWith("--checkpoint-action") }) {
+    if (args.any { it.startsWith("--to-command") || it.startsWith("--checkpoint-action") ||
+            it.startsWith("--use-compress-program") || it.startsWith("--rsh-command") ||
+            (it.startsWith("-") && !it.startsWith("--") && 'I' in it) }) {
         return ShellCommandRisk.DANGEROUS
     }
     val hasList = args.any { it == "--list" || (it.startsWith("-") && !it.startsWith("--") && 't' in it) }

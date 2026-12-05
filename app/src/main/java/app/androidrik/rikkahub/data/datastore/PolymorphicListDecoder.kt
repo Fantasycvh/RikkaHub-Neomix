@@ -26,7 +26,7 @@ internal data class LenientListDecodeResult<T>(
  * - 空/null：返回空列表（[LenientListDecodeResult.isValidArray] = true）；
  * - 非 JSON 数组或整体语法损坏：记告警并返回空列表（`isValidArray = false`），不抛异常阻塞启动；
  * - 单条元素解码失败（未知 `@SerialName`、缺失必填字段、非法值等）：仅跳过该条并记录下标与
- *   `type` 字段（绝不输出原始 JSON，避免 apiKey/token 泄露到日志），其余合法条目照常保留。
+ *   异常类别（不输出异常消息、type 或原始 JSON，避免 apiKey/token 泄露），其余合法条目照常保留。
  */
 internal fun <T> decodePolymorphicListLeniently(
     raw: String?,
@@ -35,19 +35,20 @@ internal fun <T> decodePolymorphicListLeniently(
     json: Json = JsonInstant,
     shouldSkip: (JsonElement) -> Boolean = { false },
     onElementOutcome: ((index: Int, kept: Boolean) -> Unit)? = null,
+    onWarning: (String) -> Unit = { Log.w(TAG, it) },
 ): LenientListDecodeResult<T> {
     if (raw.isNullOrBlank()) return LenientListDecodeResult(emptyList())
 
     val array = try {
         json.parseToJsonElement(raw) as? JsonArray
     } catch (e: SerializationException) {
-        Log.w(TAG, "Failed to parse $fieldName JSON array: ${e.message}")
+        onWarning("Failed to parse $fieldName JSON array (${e.javaClass.simpleName})")
         return LenientListDecodeResult(emptyList(), isValidArray = false)
     } catch (e: IllegalArgumentException) {
-        Log.w(TAG, "Failed to parse $fieldName JSON array: ${e.message}")
+        onWarning("Failed to parse $fieldName JSON array (${e.javaClass.simpleName})")
         return LenientListDecodeResult(emptyList(), isValidArray = false)
     } ?: run {
-        Log.w(TAG, "Expected JSON array for $fieldName")
+        onWarning("Expected JSON array for $fieldName")
         return LenientListDecodeResult(emptyList(), isValidArray = false)
     }
 
@@ -68,14 +69,12 @@ internal fun <T> decodePolymorphicListLeniently(
         } catch (e: SerializationException) {
             droppedCount++
             element.extractStringField("id")?.let(droppedIds::add)
-            val type = element.extractStringField("type") ?: "<unknown>"
-            Log.w(TAG, "Skipped undecodable $fieldName[$index] (type=$type): ${e.message}")
+            onWarning("Skipped undecodable $fieldName[$index] (${e.javaClass.simpleName})")
             onElementOutcome?.invoke(index, false)
         } catch (e: IllegalArgumentException) {
             droppedCount++
             element.extractStringField("id")?.let(droppedIds::add)
-            val type = element.extractStringField("type") ?: "<unknown>"
-            Log.w(TAG, "Skipped invalid $fieldName[$index] (type=$type): ${e.message}")
+            onWarning("Skipped invalid $fieldName[$index] (${e.javaClass.simpleName})")
             onElementOutcome?.invoke(index, false)
         }
     }

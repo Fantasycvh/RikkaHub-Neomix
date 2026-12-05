@@ -224,7 +224,7 @@ suspend fun createWorkspaceTools(
                         if (content == null) {
                             part.copy(text = outputMasker.maskText(part.text))
                         } else {
-                            val maskedObj = outputMasker.maskJsonElement(content) as kotlinx.serialization.json.JsonObject
+                            val maskedObj = outputMasker.maskToolResult(tool.name, content)
                             part.copy(text = buildJsonObject {
                                 maskedObj.forEach { (key, value) -> put(key, value) }
                                 put("workspaceId", workspaceId)
@@ -832,7 +832,7 @@ private fun createShellTool(
         val params = it.jsonObject
         val command = params.string("command") ?: error("command is required")
         val liveRules = workspaceRepository.getById(workspaceId)?.shellBlockRuleList() ?: blockRules
-        matchShellBlockRule(command, liveRules)?.let { hit ->
+        matchShellBlockRuleAtExecution(command, blockRules, liveRules)?.let { hit ->
             error(formatBlockedCommandMessage(hit))
         }
         val rawCwd = params.string("cwd")?.let(pathMasker::expandPath) ?: defaultCwd.orEmpty()
@@ -940,7 +940,7 @@ private fun createRunBackgroundTool(
         val params = it.jsonObject
         val command = params.string("command") ?: error("command is required")
         val liveRules = workspaceRepository.getById(workspaceId)?.shellBlockRuleList() ?: blockRules
-        matchShellBlockRule(command, liveRules)?.let { hit ->
+        matchShellBlockRuleAtExecution(command, blockRules, liveRules)?.let { hit ->
             error(formatBlockedCommandMessage(hit))
         }
         val rawCwd = params.string("cwd")?.let(pathMasker::expandPath) ?: defaultCwd.orEmpty()

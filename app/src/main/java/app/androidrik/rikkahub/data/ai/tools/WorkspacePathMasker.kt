@@ -102,6 +102,22 @@ internal data class WorkspacePathMasker(
             is JsonArray -> JsonArray(element.map { maskJsonElement(it) })
         }
     }
+
+    /** Source text must round-trip through edit/write unchanged. Mask metadata only. */
+    fun maskToolResult(toolName: String, result: JsonObject): JsonObject {
+        val masked = maskJsonElement(result) as JsonObject
+        return when (toolName) {
+            "workspace_read_file" -> JsonObject(masked + result.filterKeys { it == "text" })
+            "workspace_grep" -> {
+                val matches = result["matches"] as? JsonArray ?: return masked
+                JsonObject(masked + ("matches" to JsonArray(matches.map { match ->
+                    val obj = match as? JsonObject ?: return@map maskJsonElement(match)
+                    JsonObject((maskJsonElement(obj) as JsonObject) + obj.filterKeys { it == "text" })
+                })))
+            }
+            else -> masked
+        }
+    }
 }
 
 private val UNIX_HOME_REGEX = Regex("^(/home/[^/]+|/Users/[^/]+)(/.*)?$")

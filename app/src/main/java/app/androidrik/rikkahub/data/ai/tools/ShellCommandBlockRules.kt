@@ -116,3 +116,12 @@ internal fun formatBlockedCommandMessage(match: ShellCommandBlockMatch): String 
     val noteSuffix = match.rule.note.trim().takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
     return "Command blocked by workspace rule [${match.rule.kind.name.lowercase()}: ${match.rule.pattern}]$noteSuffix"
 }
+
+/** A call denied before approval stays denied even if settings change before execution.
+ * Newly added rules apply immediately; removals apply when tools are rebuilt. */
+internal fun matchShellBlockRuleAtExecution(
+    command: String?,
+    capturedRules: List<ShellCommandBlockRule>,
+    currentRules: List<ShellCommandBlockRule>,
+): ShellCommandBlockMatch? =
+    matchShellBlockRule(command, capturedRules) ?: matchShellBlockRule(command, currentRules)
