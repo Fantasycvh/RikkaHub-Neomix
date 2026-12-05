@@ -251,4 +251,52 @@ class MessageQueueTest {
         queue.resume()
         assertEquals("恢复后先发被置顶的那条", text("second"), queue.takeNext()!!.parts)
     }
+
+    @Test
+    fun `takeSteering pops only ready steering items in FIFO order and preserves normal queued items`() {
+        val queue = MessageQueue()
+        queue.enqueue(text("normal-1"))
+        queue.enqueue(text("steer-1"), steer = true)
+        queue.enqueue(text("normal-2"))
+        queue.enqueue(text("steer-2"), steer = true)
+
+        val consumed = queue.takeSteering()
+        assertEquals(listOf(text("steer-1"), text("steer-2")), consumed.map { it.parts })
+        assertEquals(listOf(text("normal-1"), text("normal-2")), queue.state.value.messages.map { it.parts })
+        assertTrue(queue.takeSteering().isEmpty())
+    }
+
+    @Test
+    fun `takeSteering skips paused queue, editing items, send-without-answer, and voice reply waiters`() {
+        val queue = MessageQueue()
+        queue.enqueue(text("steer-edit"), steer = true)
+        queue.enqueue(text("steer-no-answer"), answer = false, steer = true)
+        queue.enqueue(text("steer-voice"), reply = CompletableDeferred(), steer = true)
+        queue.enqueue(text("steer-ready"), steer = true)
+
+        val editId = queue.state.value.messages.first().id
+        queue.beginEdit(editId)
+        queue.pause()
+        assertTrue("paused queue must not dispense steering", queue.takeSteering().isEmpty())
+
+        queue.resume()
+        val consumed = queue.takeSteering()
+        assertEquals(listOf(text("steer-ready")), consumed.map { it.parts })
+        assertEquals(3, queue.state.value.messages.size)
+    }
+
+    @Test
+    fun `setSteer promotes and demotes eligible queued messages`() {
+        val queue = MessageQueue()
+        queue.enqueue(text("queued"))
+        val id = queue.state.value.messages.single().id
+
+        assertTrue(queue.setSteer(id, true))
+        assertTrue(queue.state.value.messages.single().steer)
+        assertFalse("already true is a no-op", queue.setSteer(id, true))
+
+        assertTrue(queue.setSteer(id, false))
+        assertFalse(queue.state.value.messages.single().steer)
+        assertTrue(queue.takeSteering().isEmpty())
+    }
 }

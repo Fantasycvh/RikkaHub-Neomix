@@ -10,6 +10,39 @@ import app.androidrik.ai.ui.isOutputLimitTruncation
 const val CONTINUE_LIMIT = 3
 
 /**
+ * 撞输出上限且输入上下文占比达到该阈值（80%）时，判定为「被上下文挤占导致的截断」，
+ * 触发一次自动压缩历史后重试/续写。
+ */
+const val TRUNCATION_CONTEXT_SQUEEZE_PERCENT = 80
+
+/**
+ * 判断本次长度截断是否由上下文窗口被输入挤占引起，需要先压缩较早历史再重试（单次生成内最多 1 次）。
+ *
+ * 与 [autoContinueHintFor] 的分工：
+ * - 普通撞输出上限（输入占比 < 80%）：受输出配额限制而非上下文挤占，仍按用户设置
+ *   `autoContinueOnLengthTruncation` 决定是否直接续写；
+ * - 上下文挤占截断（输入占比 ≥ 80% 且 `isOutputLimitTruncation`）：直接续写大概率继续撞窗或再次截断，
+ *   应先压缩较早历史腾出窗口，再重试/续写 1 次。
+ */
+fun shouldCompressAndRetryOnTruncation(
+    finishIncomplete: Boolean,
+    finishReason: String?,
+    usedServerTool: Boolean,
+    inputTokens: Int,
+    windowTokens: Int,
+    alreadyCompressedOnTruncation: Boolean,
+    thresholdPercent: Int = TRUNCATION_CONTEXT_SQUEEZE_PERCENT,
+): Boolean {
+    if (alreadyCompressedOnTruncation) return false
+    if (finishIncomplete) return false
+    if (usedServerTool) return false
+    if (!isOutputLimitTruncation(finishReason)) return false
+    if (windowTokens <= 0 || inputTokens <= 0) return false
+    val clampedThreshold = thresholdPercent.coerceIn(1, 100)
+    return inputTokens.toLong() * 100L >= windowTokens.toLong() * clampedThreshold.toLong()
+}
+
+/**
  * 续写决策（纯函数，便于单测固定策略）：
  * 给出「这次输出不完整时，是否自动续写、用哪条提示」，null = 不续写。
  *

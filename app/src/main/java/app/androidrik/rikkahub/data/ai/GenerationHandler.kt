@@ -44,6 +44,7 @@ import app.androidrik.ai.core.withReasoningPreset
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.core.ToolResourceAccess
+import app.androidrik.ai.ui.finishReasoning
 import app.androidrik.ai.core.shouldEndTurn
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.core.accumulateRound
@@ -134,6 +135,14 @@ enum class MidTurnCompressionOutcome {
     Failed,
 }
 
+/** 触发反应式压缩恢复的原因。 */
+enum class ContextOverflowRecoveryTrigger {
+    /** Provider 返回确定性上下文超限错误（零增量） */
+    INPUT_OVERFLOW_ERROR,
+    /** 响应因输出长度截断（finishReason=length 等）且输入上下文占比达到阈值（≥80%） */
+    LENGTH_TRUNCATION_SQUEEZED,
+}
+
 /**
  * 输入超窗恢复的请求快照（见 [GenerationHandler.generateText] 的 `contextOverflowRecover` 参数）。
  *
@@ -150,8 +159,10 @@ data class ContextOverflowRecoveryRequest(
     val modelId: Uuid,
     /** 失败请求所用模型的有效窗口（含全局覆盖口径，与上下文闸对齐——§3.2 预算口径统一） */
     val windowTokens: Int,
-    /** 原始错误消息（诊断；已截断风险由调用方处理） */
+    /** 原始错误消息或截断诊断信息（已截断风险由调用方处理） */
     val errorMessage: String?,
+    /** 触发原因：默认输入超窗错误；也可由上下文挤占型长度截断触发 */
+    val trigger: ContextOverflowRecoveryTrigger = ContextOverflowRecoveryTrigger.INPUT_OVERFLOW_ERROR,
 )
 
 /**
@@ -574,6 +585,12 @@ class GenerationHandler(
         onStreamInterrupted: ((List<UIMessage>) -> Unit)? = null,
         consumeStepNotices: (suspend (List<UIMessage>) -> List<UIMessage>)? = null,
         /**
+         * 轮中引导消费钩子：在安全步骤边界（一批工具执行完毕且无待审批后，或文本回复自然结束前）调用。
+         * 有待引导消息时，调用方将其落为正式 USER 消息并追加到入参列表尾部返回；无待引导消息时原样返回入参。
+         * 默认 null：无头 run、重生成与群聊不启用。
+         */
+        consumeMidTurnSteering: (suspend (List<UIMessage>) -> List<UIMessage>)? = null,
+        /**
          * 用量流水的归属标记（来源 / 助手 / 会话）。
          *
          * 本类是所有 provider 请求的唯一出口（聊天 / 子代理 / 记忆整理都经由它），因此流水在这里
@@ -683,6 +700,41 @@ class GenerationHandler(
             var planWrittenThisTurn = false
             // 已通过全量包建过节点/候选的助手消息 id；后续可合并增量对这些 id 仅发单条 delta。
             val emittedAssistantIds = mutableSetOf<Uuid>()
+
+            /**
+             * 在安全步骤边界消费轮中引导消息：将前序助手回复收尾（结束推理并落 stepCount），
+             * 追加正式 USER 引导消息节点，重置本段落步数与恢复计数，随后由下一步继续生成。
+             */
+            suspend fun tryConsumeMidTurnSteering(): Boolean {
+                val consume = consumeMidTurnSteering ?: return false
+                val base = messages.withoutTrailingEmptyAssistantForRequest()
+                val finalizedBase = base.lastOrNull()
+                    ?.takeIf { it.role == MessageRole.ASSISTANT }
+                    ?.let { lastAssistant ->
+                        val finished = lastAssistant.finishReasoning().let { msg ->
+                            if (stepsExecuted > 1) msg.copy(stepCount = stepsExecuted) else msg
+                        }
+                        if (finished == lastAssistant) base else base.dropLast(1) + finished
+                    } ?: base
+                val updated = consume(finalizedBase)
+                if (updated == finalizedBase || updated.size <= finalizedBase.size) return false
+                messages = updated
+                committedNoticeMessages = updated
+                stepsExecuted = 0
+                visibleAnswerRecovered = false
+                autoContinuations = 0
+                pendingRecoveryHint = null
+                overflowRecoveryTried = false
+                loopGuard.reset()
+                thinkingGuard.reset()
+                onMessagesCommitted?.invoke(messages)
+                emit(GenerationChunk.Messages(messages))
+                Log.i(
+                    TAG,
+                    "streamText: consumed ${updated.size - finalizedBase.size} mid-turn steering message(s)",
+                )
+                return true
+            }
 
             for (stepIndex in 0 until maxSteps) {
                 Log.i(TAG, "streamText: start step #$stepIndex (${targetModel.id})")
@@ -1115,6 +1167,81 @@ class GenerationHandler(
                         }
                     // Safety refusals are explicit outcomes, not invitations to resend the prompt.
                     if (isContentFilterTruncation(last?.finishReason)) break
+                    // DeepSeek 内置 web tools 官方约束（配料 01 §8 W10）：用过内置工具的回复
+                    // **不能续写**（续写请求 400）。本轮出现过 ServerTool 时直接放弃自动续写与截断压缩重试。
+                    val usedServerTool = last?.parts?.any { it is UIMessagePart.ServerTool } == true
+                    // 截断被上下文挤占时自动压缩重试（最多 1 次，与输入超窗恢复共用一次性旗标）：
+                    // 响应撞输出上限（finishReason=length 等）且输入上下文占比 ≥ 80% 时，先压缩较早历史
+                    // （保留当前用户轮保护区），刷新窗口后再续写/补答一次。放在空回复补救之前，避免
+                    // 思考把剩余预算耗尽导致空正文截断时，未压缩就盲目重试再次截断。
+                    if (contextOverflowRecover != null && !overflowRecoveryTried) {
+                        val truncationWindowTokens = targetModel.effectiveContextLength(settings)
+                        val reportedPromptTokens = last?.usage?.promptTokens?.takeIf { it > 0 } ?: 0
+                        val truncationInputTokens = if (reportedPromptTokens > 0) {
+                            reportedPromptTokens
+                        } else {
+                            val activeWindowMessages = window?.applyTo(messages) ?: messages
+                            val requestInputMessages = if (activeWindowMessages.lastOrNull()?.id == last?.id) {
+                                activeWindowMessages.dropLast(1)
+                            } else {
+                                activeWindowMessages
+                            }
+                            runCatching {
+                                estimateTokenCount(requestInputMessages) + overheadTokens.coerceAtLeast(0)
+                            }.getOrDefault(0)
+                        }
+                        if (
+                            shouldCompressAndRetryOnTruncation(
+                                finishIncomplete = last?.finishIncomplete == true,
+                                finishReason = last?.finishReason,
+                                usedServerTool = usedServerTool,
+                                inputTokens = truncationInputTokens,
+                                windowTokens = truncationWindowTokens,
+                                alreadyCompressedOnTruncation = overflowRecoveryTried,
+                            )
+                        ) {
+                            overflowRecoveryTried = true
+                            Log.w(
+                                TAG,
+                                "streamText: length truncation squeezed by context " +
+                                    "($truncationInputTokens/$truncationWindowTokens tokens, " +
+                                    "finishReason=${last?.finishReason}), attempting compression recovery",
+                            )
+                            val recovered = try {
+                                contextOverflowRecover(
+                                    ContextOverflowRecoveryRequest(
+                                        messages = messages,
+                                        stepsExecuted = stepsExecuted,
+                                        modelId = targetModel.id,
+                                        windowTokens = truncationWindowTokens,
+                                        errorMessage = "finish_reason=${last?.finishReason} " +
+                                            "($truncationInputTokens/$truncationWindowTokens input tokens)",
+                                        trigger = ContextOverflowRecoveryTrigger.LENGTH_TRUNCATION_SQUEEZED,
+                                    )
+                                )
+                            } catch (recoveryError: CancellationException) {
+                                throw recoveryError
+                            } catch (recoveryError: Throwable) {
+                                Log.w(TAG, "streamText: truncation overflow recovery failed", recoveryError)
+                                false
+                            }
+                            if (recovered) {
+                                window = refreshCompressionWindow?.invoke() ?: window
+                                pendingRecoveryHint = if (hasVisibleOutput) {
+                                    CONTINUE_TRUNCATED_HINT
+                                } else {
+                                    visibleAnswerRecovered = true
+                                    VISIBLE_ANSWER_RECOVERY_HINT
+                                }
+                                Log.i(
+                                    TAG,
+                                    "streamText: truncation overflow recovery committed a checkpoint, " +
+                                        "retrying with compressed context",
+                                )
+                                continue
+                            }
+                        }
+                    }
                     if (!hasVisibleOutput && !visibleAnswerRecovered) {
                         visibleAnswerRecovered = true
                         pendingRecoveryHint = VISIBLE_ANSWER_RECOVERY_HINT
@@ -1131,9 +1258,6 @@ class GenerationHandler(
                     // - 撞输出上限（finishReason=length 等）：模型确实写满了配额，续写多半是
                     //   用户想要的长文；但连烧 3 轮的成本由用户承担 ⇒ **默认只提示、由用户手动继续**
                     //   （设置里可开自动，见 RetrySetting.autoContinueOnLengthTruncation）。
-                    // DeepSeek 内置 web tools 官方约束（配料 01 §8 W10）：用过内置工具的回复
-                    // **不能续写**（续写请求 400）。本轮出现过 ServerTool 时直接放弃自动续写。
-                    val usedServerTool = last?.parts?.any { it is UIMessagePart.ServerTool } == true
                     val continuationSettings = provider.retryOption ?: settings.retrySetting
                     val continueHint = if (usedServerTool) {
                         null
@@ -1193,6 +1317,11 @@ class GenerationHandler(
                         loopGuard.reset()
                         messages = messages + UIMessage.user(completionEvidenceHint)
                         emit(GenerationChunk.Messages(messages))
+                        continue
+                    }
+                    // 轮中引导（非工具自然出口）：模型刚完成文本输出且用户在流式期间发出了引导消息时，
+                    // 将引导落为正式 USER 节点后直接进入下一步继续生成（优先于自治 goal 连跑）。
+                    if (stepIndex < maxSteps - 1 && tryConsumeMidTurnSteering()) {
                         continue
                     }
                     // goal 连跑（批次 1）：**唯一自然出口**上的受控自唤醒。护栏/闸门/上限之外
@@ -1908,14 +2037,22 @@ class GenerationHandler(
                     MidTurnCompressionOutcome.NotNeeded -> Unit
                 }
             }
+
+            // 轮中引导（工具步之后）：所有工具结果已回填且无待审批，消费待引导消息落为正式 USER 节点，
+            // 下一步基于该用户指导继续生成，不打断已完成工作。
+            if (stepIndex < maxSteps - 1) {
+                tryConsumeMidTurnSteering()
+            }
         }
 
         // 轮级步数（上游 660b5d65f 面）：落在最后一条 assistant 消息上，>1 时统计行显示徽标。
         // 审批恢复是新一次 runLoop ⇒ 各自计数；取消中途不落。
         if (stepsExecuted > 1) {
-            val lastMessage = messages.last()
-            messages = messages.dropLast(1) + lastMessage.copy(stepCount = stepsExecuted)
-            emit(GenerationChunk.Messages(messages))
+            val lastMessage = messages.lastOrNull()
+            if (lastMessage?.role == MessageRole.ASSISTANT) {
+                messages = messages.dropLast(1) + lastMessage.copy(stepCount = stepsExecuted)
+                emit(GenerationChunk.Messages(messages))
+            }
         }
         }
 

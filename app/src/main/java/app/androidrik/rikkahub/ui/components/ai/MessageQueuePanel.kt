@@ -46,12 +46,16 @@ internal fun MessageQueuePanel(
     state: MessageQueueState,
     /** AI 反问/审批待答：队列被 pending 闸堵住不派发，头部给出可见提示（design-ask-user-interrupt §3.3） */
     waitingForInteraction: Boolean = false,
+    loading: Boolean = false,
+    showSteerAction: Boolean = false,
     onRemove: (Uuid) -> Unit,
     onBeginEdit: (Uuid) -> QueuedMessage?,
     onFinishEdit: (Uuid, List<UIMessagePart>?) -> Unit,
     onResume: () -> Unit,
     /** 把某条挪到队首（下一条就发它）；只改队列顺序，不打断当前轮次。 */
     onMoveToFront: (Uuid) -> Unit = {},
+    /** 切换某条待发消息的「轮中引导」标记（下一步边界立即介入）。 */
+    onToggleSteer: (Uuid, Boolean) -> Unit = { _, _ -> },
 ) {
     var editing by remember { mutableStateOf<QueuedMessage?>(null) }
     val settings = LocalSettings.current
@@ -96,7 +100,9 @@ internal fun MessageQueuePanel(
                             val videoLabel = stringResource(R.string.chat_message_queue_video)
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = "${index + 1}. " + message.parts.joinToString(" ") {
+                                    text = "${index + 1}. " +
+                                        (if (message.steer) "[引导] " else "") +
+                                        message.parts.joinToString(" ") {
                                         when (it) {
                                             is UIMessagePart.Text -> it.text
                                             is UIMessagePart.Image -> imageLabel
@@ -124,6 +130,14 @@ internal fun MessageQueuePanel(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                }
+                            }
+                            if (loading && showSteerAction && message.answer && message.reply == null) {
+                                TextButton(
+                                    enabled = !message.isEditing,
+                                    onClick = { onToggleSteer(message.id, !message.steer) },
+                                ) {
+                                    Text(if (message.steer) "转排队" else "引导")
                                 }
                             }
                             // 置顶 = 下一条就发它。已在队首（index == 0）时置灰并改文案，

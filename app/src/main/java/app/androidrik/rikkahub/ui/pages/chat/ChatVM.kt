@@ -529,6 +529,18 @@ class ChatVM(
         chatService.sendRetainingTasks(_conversationId, content, annotations = annotations)
     }
 
+    /** 轮中引导：当前生成中发出引导消息，在下一个安全步骤边界落为正式 USER 节点并继续生成。 */
+    fun handleMessageSendSteering(
+        content: List<UIMessagePart>,
+        annotations: List<UIMessageAnnotation> = emptyList(),
+    ) {
+        if (content.isEmptyInputMessage()) return
+        chatService.sendSteeringMessage(_conversationId, content, annotations = annotations)
+    }
+
+    fun setQueuedMessageSteer(messageId: Uuid, steer: Boolean) =
+        chatService.setQueuedMessageSteer(_conversationId, messageId, steer)
+
     // ---- 消息队列（发送不打断生成：入队等当前轮次结束后自动派发） ----
 
     val messageQueue: StateFlow<MessageQueueState> = chatService.getMessageQueueFlow(_conversationId)

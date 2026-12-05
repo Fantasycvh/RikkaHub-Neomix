@@ -200,6 +200,8 @@ fun ChatInput(
      */
     onInterruptSendClick: () -> Unit = {},
     onRetainTasksSendClick: () -> Unit = {},
+    showSteerSend: Boolean = false,
+    onSteerSendClick: () -> Unit = {},
     hasPendingInteraction: Boolean = false,
     messageQueue: MessageQueueState = MessageQueueState(),
     onRemoveQueuedMessage: (Uuid) -> Unit = {},
@@ -207,6 +209,7 @@ fun ChatInput(
     onFinishEditQueuedMessage: (Uuid, List<UIMessagePart>?) -> Unit = { _, _ -> },
     /** 把某条待发消息置顶（下一条就发它）；只改顺序，不打断当前轮次。 */
     onMoveQueuedMessageToFront: (Uuid) -> Unit = {},
+    onToggleQueuedMessageSteer: (Uuid, Boolean) -> Unit = { _, _ -> },
     onResumeMessageQueue: () -> Unit = {},
     onStartVoiceMode: (() -> Unit)? = null,
     voiceState: VoiceSessionState = VoiceSessionState(),
@@ -520,11 +523,14 @@ fun ChatInput(
                         // （design-ask-user-interrupt §3.3；此前文本模式静默滞留，
                         // 与语音模式的显式报错不对称）
                         waitingForInteraction = hasPendingInteraction,
+                        loading = loading,
+                        showSteerAction = showSteerSend,
                         onRemove = onRemoveQueuedMessage,
                         onBeginEdit = onBeginEditQueuedMessage,
                         onFinishEdit = onFinishEditQueuedMessage,
                         onResume = onResumeMessageQueue,
                         onMoveToFront = onMoveQueuedMessageToFront,
+                        onToggleSteer = onToggleQueuedMessageSteer,
                     )
 
                     // #1906：待发引用预览（可取消）。放队列面板之后、输入行之前——
@@ -579,14 +585,26 @@ fun ChatInput(
                     )
 
                     AnimatedVisibility(visible = (loading || hasPendingInteraction) && !state.isEditing() && state.canSend() && !asrState.isRecording) {
-                        TextButton(
-                            modifier = Modifier.testTag("chat_retain_tasks_send"),
-                            onClick = {
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                                onRetainTasksSendClick()
-                            },
-                        ) { Text(stringResource(R.string.chat_retain_tasks_and_send)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (loading && showSteerSend) {
+                                TextButton(
+                                    modifier = Modifier.testTag("chat_steer_send"),
+                                    onClick = {
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                        onSteerSendClick()
+                                    },
+                                ) { Text("轮中引导") }
+                            }
+                            TextButton(
+                                modifier = Modifier.testTag("chat_retain_tasks_send"),
+                                onClick = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    onRetainTasksSendClick()
+                                },
+                            ) { Text(stringResource(R.string.chat_retain_tasks_and_send)) }
+                        }
                     }
 
                     Row(

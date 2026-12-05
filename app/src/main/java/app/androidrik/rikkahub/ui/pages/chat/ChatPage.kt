@@ -1363,11 +1363,19 @@ private fun ChatPageContent(
                             chatListScrollController.scrollToBottomAfter(conversation.currentMessages.lastOrNull()?.id)
                         }
                     },
+                    showSteerSend = conversation.groupChat == null,
+                    onSteerSendClick = {
+                        submitMessage { content, annotations ->
+                            vm.handleMessageSendSteering(content, annotations)
+                            chatListScrollController.scrollToBottomAfter(conversation.currentMessages.lastOrNull()?.id)
+                        }
+                    },
                     messageQueue = messageQueueState,
                     onRemoveQueuedMessage = vm::removeQueuedMessage,
                     onBeginEditQueuedMessage = vm::beginEditQueuedMessage,
                     onFinishEditQueuedMessage = { id, parts -> vm.finishEditQueuedMessage(id, parts) },
                     onMoveQueuedMessageToFront = vm::moveQueuedMessageToFront,
+                    onToggleQueuedMessageSteer = vm::setQueuedMessageSteer,
                     onResumeMessageQueue = vm::resumeMessageQueue,
                     voiceState = voiceState,
                     onStartVoiceMode = startVoiceMode,

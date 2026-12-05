@@ -51,6 +51,11 @@ data class QueuedMessage(
     val groupParameters: List<GroupTurnParameters> = emptyList(),
     val groupReplyMode: GroupReplyMode? = null,
     val groupDiscussion: GroupDiscussionConfig? = null,
+    /**
+     * 轮中引导标记：为 true 时在当前生成轮次的下一个安全步骤边界消费，
+     * 落为正式 USER 消息节点并在下一步继续生成；若当前轮次已结束则退化为常规队首派发。
+     */
+    val steer: Boolean = false,
 )
 
 data class MessageQueueState(
@@ -131,6 +136,7 @@ class MessageQueue {
         groupParameters: List<GroupTurnParameters> = emptyList(),
         groupReplyMode: GroupReplyMode? = null,
         groupDiscussion: GroupDiscussionConfig? = null,
+        steer: Boolean = false,
     ) {
         if (parts.isEmptyInputMessage()) {
             reply?.complete(null)
@@ -149,8 +155,41 @@ class MessageQueue {
                 groupParameters = groupParameters.toList(),
                 groupReplyMode = groupReplyMode,
                 groupDiscussion = groupDiscussion,
+                steer = steer,
             ),
         )
+    }
+
+    /**
+     * 取出所有就绪的「轮中引导」消息（保持入队顺序），供活跃生成循环在下一步边界落为正式 USER 节点。
+     * 队列暂停、编辑中、不触发回复或带语音观察者的项不在此处消费。
+     */
+    @Synchronized
+    fun takeSteering(): List<QueuedMessage> {
+        val current = state.value
+        if (current.paused) return emptyList()
+        val steering = current.messages.filter {
+            it.steer && !it.isEditing && it.answer && it.reply == null
+        }
+        if (steering.isEmpty()) return emptyList()
+        val steeringIds = steering.mapTo(HashSet()) { it.id }
+        mutableState.value = current.copy(
+            messages = current.messages.filterNot { it.id in steeringIds },
+        )
+        return steering
+    }
+
+    /** 切换队列中某条消息的「轮中引导」标记；编辑中、不回复或语音观察项不可切换。 */
+    @Synchronized
+    fun setSteer(id: Uuid, steer: Boolean): Boolean {
+        val current = state.value.messages
+        val target = current.find { it.id == id } ?: return false
+        if (target.isEditing || !target.answer || target.reply != null) return false
+        if (target.steer == steer) return false
+        mutableState.value = state.value.copy(
+            messages = current.map { if (it.id == id) it.copy(steer = steer) else it },
+        )
+        return true
     }
 
     /**

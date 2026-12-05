@@ -1,7 +1,9 @@
 package app.androidrik.rikkahub.data.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -125,6 +127,94 @@ class ContinuationPolicyTest {
                 finishReason = "length",
                 autoContinueOnLengthTruncation = false,
                 alreadyContinued = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun `truncation context squeeze triggers at or above 80 percent input ratio`() {
+        assertTrue(
+            shouldCompressAndRetryOnTruncation(
+                finishIncomplete = false,
+                finishReason = "length",
+                usedServerTool = false,
+                inputTokens = 8_000,
+                windowTokens = 10_000,
+                alreadyCompressedOnTruncation = false,
+            ),
+        )
+        assertTrue(
+            shouldCompressAndRetryOnTruncation(
+                finishIncomplete = false,
+                finishReason = "MAX_TOKENS",
+                usedServerTool = false,
+                inputTokens = 92_000,
+                windowTokens = 100_000,
+                alreadyCompressedOnTruncation = false,
+            ),
+        )
+        assertFalse(
+            shouldCompressAndRetryOnTruncation(
+                finishIncomplete = false,
+                finishReason = "length",
+                usedServerTool = false,
+                inputTokens = 7_999,
+                windowTokens = 10_000,
+                alreadyCompressedOnTruncation = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `truncation context squeeze respects one-shot cap, server tool, finish reason, and unknown window`() {
+        assertFalse(
+            shouldCompressAndRetryOnTruncation(
+                finishIncomplete = false,
+                finishReason = "length",
+                usedServerTool = false,
+                inputTokens = 9_000,
+                windowTokens = 10_000,
+                alreadyCompressedOnTruncation = true,
+            ),
+        )
+        assertFalse(
+            shouldCompressAndRetryOnTruncation(
+                finishIncomplete = false,
+                finishReason = "length",
+                usedServerTool = true,
+                inputTokens = 9_000,
+                windowTokens = 10_000,
+                alreadyCompressedOnTruncation = false,
+            ),
+        )
+        assertFalse(
+            shouldCompressAndRetryOnTruncation(
+                finishIncomplete = true,
+                finishReason = "length",
+                usedServerTool = false,
+                inputTokens = 9_000,
+                windowTokens = 10_000,
+                alreadyCompressedOnTruncation = false,
+            ),
+        )
+        assertFalse(
+            shouldCompressAndRetryOnTruncation(
+                finishIncomplete = false,
+                finishReason = "stop",
+                usedServerTool = false,
+                inputTokens = 9_500,
+                windowTokens = 10_000,
+                alreadyCompressedOnTruncation = false,
+            ),
+        )
+        assertFalse(
+            shouldCompressAndRetryOnTruncation(
+                finishIncomplete = false,
+                finishReason = "length",
+                usedServerTool = false,
+                inputTokens = 9_500,
+                windowTokens = 0,
+                alreadyCompressedOnTruncation = false,
             ),
         )
     }

@@ -1266,6 +1266,70 @@ class ChatService(
         }
     }
 
+    /**
+     * 轮中引导：入队并标记为 `steer = true`。
+     * - 当前正在生成时，活跃生成循环会在下一个安全步骤边界将其落为正式 USER 消息节点并继续生成；
+     * - 若当前已无活跃生成（例如刚结束的竞态窗口），则由 [dispatchNextQueuedMessage] 立即按常规发送。
+     */
+    fun sendSteeringMessage(
+        conversationId: Uuid,
+        content: List<UIMessagePart>,
+        annotations: List<UIMessageAnnotation> = emptyList(),
+        allowPhoneUse: Boolean = true,
+    ) {
+        if (content.isEmptyInputMessage()) return
+        val session = getOrCreateSession(conversationId)
+        synchronized(session) {
+            if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
+            session.messageQueue.enqueue(
+                parts = content,
+                answer = true,
+                annotations = annotations,
+                allowPhoneUse = allowPhoneUse,
+                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
+                groupParameters = captureGroupParameters(session),
+                groupReplyMode = session.state.value.groupChat?.replyMode,
+                groupDiscussion = session.state.value.groupChat?.discussion,
+                steer = true,
+            )
+            dispatchNextQueuedMessage(conversationId)
+        }
+    }
+
+    /** 切换待发队列中某条消息的「轮中引导」状态。 */
+    fun setQueuedMessageSteer(conversationId: Uuid, messageId: Uuid, steer: Boolean) {
+        sessions[conversationId]?.messageQueue?.setSteer(messageId, steer)
+    }
+
+    /**
+     * 在安全步骤边界消费轮中引导消息，合并并立即持久化为正式 USER 消息节点。
+     * 返回追加后的 live 消息列表；无待引导消息或状态不满足时原样返回 [live]。
+     */
+    private suspend fun consumeMidTurnSteeringAtStep(
+        session: ConversationSession,
+        generationOwner: String,
+        live: List<UIMessage>,
+    ): List<UIMessage> = withContext(Dispatchers.Main.immediate) {
+        if (session.backgroundTaskOwner != generationOwner ||
+            session.messageQueue.state.value.paused ||
+            session.state.value.groupChat != null ||
+            live.any { m -> m.parts.any { it is UIMessagePart.Tool && (it.isPending || it.canResumeExecution) } }
+        ) {
+            return@withContext live
+        }
+        val steering = session.messageQueue.takeSteering()
+        if (steering.isEmpty()) return@withContext live
+        val updated = appendMidTurnSteeringMessages(live, steering)
+        val merged = session.state.value.mergeGenerationMessages(updated)
+        updateConversationStreaming(session.id, merged)
+        session.replyMessageId.value = null
+        withContext(NonCancellable) {
+            runCatching { saveConversation(session.id, merged) }
+                .onFailure { Log.w(TAG, "Failed to persist mid-turn steering message", it) }
+        }
+        updated
+    }
+
     /** Proactive turns never resume a stopped queue or compete with a user's draft. */
     suspend fun memoryFollowUpBlocked(conversationId: Uuid): Boolean {
         if (chatDraftStore?.get(conversationId)?.isEmpty == false) return true
@@ -2765,7 +2829,7 @@ class ChatService(
                 val protectedCount = request.messages.size - protectedStart
                 Log.w(
                     TAG,
-                    "context overflow recovery: compressing history, protecting last " +
+                    "context overflow recovery (${request.trigger}): compressing history, protecting last " +
                         "$protectedCount messages (conv=$conversationId, step=${request.stepsExecuted})"
                 )
                 // 状态栏文案：与中途压缩同款——恢复要发一次独立摘要请求，不给提示会像卡死
@@ -2903,6 +2967,7 @@ class ChatService(
                             // emit 走 flow/flowOn，生成协程一被取消就送不到本方法的 collect 端
                             // ⇒ 把「已回填」的快照先记在 session 上，停止路径能补进内存态。
                             consumeStepNotices = if (messageRange == null && groupContext == null) ({ live -> if (session.backgroundTaskOwner == generationOwner) workspaceNoticeInbox.atStep(session, live) else live }) else null,
+                            consumeMidTurnSteering = if (messageRange == null && groupContext == null) ({ live -> consumeMidTurnSteeringAtStep(session, generationOwner, live) }) else null,
                             onMessagesCommitted = { committed ->
                                 session.lastCommittedMessages.value = committed
                             },
@@ -5638,4 +5703,23 @@ internal fun Conversation.withRestoredToolOutputs(committed: List<UIMessage>): C
         }
     }
     return if (changed) copy(messageNodes = restoredNodes) else this
+}
+
+/**
+ * 将待消费的轮中引导队列项转为正式（非合成）USER [UIMessage] 并追加到当前消息链尾部。
+ * 纯函数，便于单测验证节点拓扑与消息语义。
+ */
+internal fun appendMidTurnSteeringMessages(
+    live: List<UIMessage>,
+    steering: List<QueuedMessage>,
+): List<UIMessage> {
+    if (steering.isEmpty()) return live
+    val steeringMessages = steering.map { queued ->
+        UIMessage(
+            role = MessageRole.USER,
+            parts = queued.parts.toList(),
+            annotations = queued.annotations.toList(),
+        )
+    }
+    return live + steeringMessages
 }

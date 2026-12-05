@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.data.ai
 
 import android.content.ContextWrapper
 import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.provider.Provider
@@ -240,5 +241,166 @@ class ContextOverflowRecoveryTest {
         )
         assertEquals(4, contextOverflowProtectedStart(messages))
         assertNull(contextOverflowProtectedStart(listOf(UIMessage.assistant("no user at all"))))
+    }
+
+    // ---- 截断被上下文挤占时自动压缩重试（最多 1 次）----
+
+    private fun runGenerationWithWindow(
+        provider: ScriptedProvider,
+        windowTokens: Int,
+        recover: (suspend (ContextOverflowRecoveryRequest) -> Boolean)?,
+        recoveriesSink: MutableList<ContextOverflowRecoveryRequest> = mutableListOf(),
+        messages: List<UIMessage> = listOf(UIMessage.user("hi")),
+    ): List<UIMessage> {
+        val snapshots = mutableListOf<List<UIMessage>>()
+        val sizedModel = model.copy(contextLength = windowTokens)
+        val sizedProvider = providerSetting.copy(models = listOf(sizedModel))
+        runBlocking {
+            handler(provider).generateText(
+                settings = Settings(providers = listOf(sizedProvider), chatModelId = sizedModel.id),
+                model = sizedModel,
+                messages = messages,
+                assistant = Assistant(chatModelId = sizedModel.id),
+                contextOverflowRecover = recover?.let { callback ->
+                    { request ->
+                        recoveriesSink += request
+                        callback(request)
+                    }
+                },
+            ).collect { chunk ->
+                if (chunk is GenerationChunk.Messages) snapshots += chunk.messages
+            }
+        }
+        assertTrue("生成过程应当至少回写过一次消息", snapshots.isNotEmpty())
+        return snapshots.last()
+    }
+
+    @Test
+    fun `length truncation squeezed by high input context compresses once and retries`() {
+        val recoveries = mutableListOf<ContextOverflowRecoveryRequest>()
+        val provider = ScriptedProvider { index, _, emit ->
+            if (index == 0) {
+                emit(StreamChunk.Usage(TokenUsage(promptTokens = 8_500, completionTokens = 200)))
+                emit(StreamChunk.TextStart("text"))
+                emit(StreamChunk.TextDelta("text", "Part 1 "))
+                emit(StreamChunk.TextEnd("text"))
+                emit(StreamChunk.Finish(finishReason = "length"))
+            } else {
+                emit(StreamChunk.Usage(TokenUsage(promptTokens = 2_000, completionTokens = 300)))
+                emit(StreamChunk.TextStart("text"))
+                emit(StreamChunk.TextDelta("text", "Part 2"))
+                emit(StreamChunk.TextEnd("text"))
+                emit(StreamChunk.Finish(finishReason = "stop"))
+            }
+        }
+        val final = runGenerationWithWindow(
+            provider = provider,
+            windowTokens = 10_000,
+            recover = { true },
+            recoveriesSink = recoveries,
+        )
+        assertEquals(2, provider.calls.get())
+        assertEquals(1, recoveries.size)
+        assertEquals(
+            ContextOverflowRecoveryTrigger.LENGTH_TRUNCATION_SQUEEZED,
+            recoveries.single().trigger,
+        )
+        val finalText = final.last().toText()
+        assertTrue("should preserve initial truncated output: $finalText", finalText.contains("Part 1 "))
+        assertTrue("should append continued output: $finalText", finalText.contains("Part 2"))
+        assertEquals("stop", final.last().finishReason)
+    }
+
+    @Test
+    fun `second length truncation in same generation does not compress again`() {
+        val recoveries = mutableListOf<ContextOverflowRecoveryRequest>()
+        val provider = ScriptedProvider { index, _, emit ->
+            emit(StreamChunk.Usage(TokenUsage(promptTokens = 9_000, completionTokens = 200)))
+            emit(StreamChunk.TextStart("text"))
+            emit(StreamChunk.TextDelta("text", "chunk-$index "))
+            emit(StreamChunk.TextEnd("text"))
+            emit(StreamChunk.Finish(finishReason = "length"))
+        }
+        val final = runGenerationWithWindow(
+            provider = provider,
+            windowTokens = 10_000,
+            recover = { true },
+            recoveriesSink = recoveries,
+        )
+        assertEquals(2, provider.calls.get())
+        assertEquals(1, recoveries.size)
+        assertEquals("length", final.last().finishReason)
+    }
+
+    @Test
+    fun `length truncation with low input occupancy does not trigger compression`() {
+        val recoveries = mutableListOf<ContextOverflowRecoveryRequest>()
+        val provider = ScriptedProvider { _, _, emit ->
+            emit(StreamChunk.Usage(TokenUsage(promptTokens = 2_000, completionTokens = 4_000)))
+            emit(StreamChunk.TextStart("text"))
+            emit(StreamChunk.TextDelta("text", "long output hit max_tokens"))
+            emit(StreamChunk.TextEnd("text"))
+            emit(StreamChunk.Finish(finishReason = "length"))
+        }
+        val final = runGenerationWithWindow(
+            provider = provider,
+            windowTokens = 10_000,
+            recover = { true },
+            recoveriesSink = recoveries,
+        )
+        assertEquals(1, provider.calls.get())
+        assertEquals(0, recoveries.size)
+        assertEquals("length", final.last().finishReason)
+    }
+
+    @Test
+    fun `length truncation with failed compression does not blindly retry`() {
+        val recoveries = mutableListOf<ContextOverflowRecoveryRequest>()
+        val provider = ScriptedProvider { _, _, emit ->
+            emit(StreamChunk.Usage(TokenUsage(promptTokens = 8_500, completionTokens = 100)))
+            emit(StreamChunk.TextStart("text"))
+            emit(StreamChunk.TextDelta("text", "truncated"))
+            emit(StreamChunk.TextEnd("text"))
+            emit(StreamChunk.Finish(finishReason = "length"))
+        }
+        val final = runGenerationWithWindow(
+            provider = provider,
+            windowTokens = 10_000,
+            recover = { false },
+            recoveriesSink = recoveries,
+        )
+        assertEquals(1, provider.calls.get())
+        assertEquals(1, recoveries.size)
+        assertEquals("length", final.last().finishReason)
+    }
+
+    @Test
+    fun `reasoning-only length truncation squeezed by context compresses before retrying`() {
+        val recoveries = mutableListOf<ContextOverflowRecoveryRequest>()
+        val provider = ScriptedProvider { index, _, emit ->
+            if (index == 0) {
+                emit(StreamChunk.Usage(TokenUsage(promptTokens = 8_800, completionTokens = 1_200)))
+                emit(StreamChunk.ReasoningStart("reasoning"))
+                emit(StreamChunk.ReasoningDelta("reasoning", "deep thinking"))
+                emit(StreamChunk.ReasoningEnd("reasoning"))
+                emit(StreamChunk.Finish(finishReason = "length"))
+            } else {
+                emit(StreamChunk.Usage(TokenUsage(promptTokens = 2_500, completionTokens = 120)))
+                textStep("final visible answer").forEach { emit(it) }
+            }
+        }
+        val final = runGenerationWithWindow(
+            provider = provider,
+            windowTokens = 10_000,
+            recover = { true },
+            recoveriesSink = recoveries,
+        )
+        assertEquals(2, provider.calls.get())
+        assertEquals(1, recoveries.size)
+        assertEquals(
+            ContextOverflowRecoveryTrigger.LENGTH_TRUNCATION_SQUEEZED,
+            recoveries.single().trigger,
+        )
+        assertTrue(final.last().toText().contains("final visible answer"))
     }
 }
