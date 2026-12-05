@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import app.androidrik.ai.provider.estimateTokenCost
+import app.androidrik.ai.provider.resolveEffectivePricing
+import app.androidrik.rikkahub.data.ai.DeepSeekToolPricing
 import app.androidrik.rikkahub.data.ai.UsageSource
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.findModelById
@@ -121,6 +124,8 @@ data class ModelUsageItem(
     val name: String?,
     val providerName: String?,
     val totalTokens: Long,
+    val estimatedCost: Double? = null,
+    val costCurrency: String? = null,
 )
 
 /**
@@ -140,6 +145,8 @@ data class UsageStats(
     val sources: List<SourceUsage>,
     val providerOptions: List<ProviderFilterOption>,
     val modelOptions: List<ModelFilterOption>,
+    /** 按币种聚合的估算费用（Token 费率估算 + DeepSeek 工具/OCR 估算） */
+    val estimatedCostsByCurrency: Map<String, Double> = emptyMap(),
 )
 
 class StatsVM(
@@ -296,6 +303,7 @@ class StatsVM(
 
             // 模型展示名优先按 id 查当前设置，查不到再用流水里的名称快照（模型可能已被删除）
             val settings = settingsStore.settingsFlow.first { !it.init }
+            val costsByCurrency = linkedMapOf<String, Double>()
             val models = usageRecordDAO.getTotalsByModel(
                 since = since,
                 until = until,
@@ -306,14 +314,38 @@ class StatsVM(
                     val model = row.modelId
                         ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
                         ?.let { settings.findModelById(it) }
+                    val pricing = resolveEffectivePricing(model, row.modelName)
+                    val cost = pricing?.let {
+                        estimateTokenCost(
+                            promptTokens = row.promptTokens,
+                            completionTokens = row.completionTokens,
+                            cachedTokens = row.cachedTokens,
+                            pricing = it,
+                        )
+                    }
+                    if (cost != null && cost > 0.0) {
+                        val currency = pricing.currency.uppercase()
+                        costsByCurrency[currency] = (costsByCurrency[currency] ?: 0.0) + cost
+                    }
                     ModelUsageItem(
                         name = model?.displayName?.takeIf { it.isNotBlank() }
                             ?: row.modelName?.takeIf { it.isNotBlank() },
                         providerName = row.providerName?.takeIf { it.isNotBlank() },
                         totalTokens = row.promptTokens + row.completionTokens,
+                        estimatedCost = cost?.takeIf { it > 0.0 },
+                        costCurrency = pricing?.currency,
                     )
                 }
                 .sortedByDescending { it.totalTokens }
+
+            // DeepSeek 按次/按页计费（CNY）并入总估算费用
+            val deepSeekAuxCost = totals.toolSearch * DeepSeekToolPricing.SEARCH_PER_CALL +
+                totals.toolFetch * DeepSeekToolPricing.FETCH_PER_CALL +
+                totals.toolImageSearch * DeepSeekToolPricing.SEARCH_PER_CALL +
+                totals.pageCount * DeepSeekToolPricing.OCR_PER_PAGE
+            if (deepSeekAuxCost > 0.0) {
+                costsByCurrency["CNY"] = (costsByCurrency["CNY"] ?: 0.0) + deepSeekAuxCost
+            }
 
             val sources = usageRecordDAO.getTotalsBySource(
                 since = since,
@@ -353,6 +385,7 @@ class StatsVM(
                 sources = sources,
                 providerOptions = providerOptions,
                 modelOptions = modelOptions,
+                estimatedCostsByCurrency = costsByCurrency.toMap(),
             )
         }
     }

@@ -42,6 +42,8 @@ data class Model(
      * 见 [app.androidrik.ai.core.ReasoningOverride]。
      */
     val reasoningOverride: ReasoningOverride? = null,
+    /** 单模型费率覆盖（每百万 Token 输入/输出/缓存单价）；null = 按内置参考价估算 */
+    val pricing: ModelPricing? = null,
     val providerOverwrite: ProviderSetting? = null,
 )
 

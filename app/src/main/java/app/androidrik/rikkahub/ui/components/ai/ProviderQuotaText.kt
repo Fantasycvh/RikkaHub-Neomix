@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -21,22 +23,29 @@ import app.androidrik.ai.provider.ProviderManager
 import app.androidrik.ai.provider.ProviderQuota
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.UsageWindow
+import app.androidrik.ai.provider.isBalanceBelowThreshold
 import app.androidrik.ai.provider.supportsQuota
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.UsageDisplayMode
 import app.androidrik.rikkahub.ui.context.LocalSettings
+import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.utils.SimpleCache
 import app.androidrik.rikkahub.utils.toDp
+import com.dokar.sonner.ToastType
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.DashboardSpeed02
 import me.rerere.hugeicons.stroke.MoneyBag02
 import org.koin.compose.koinInject
+import java.util.Collections
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 private val quotaCache = SimpleCache.builder<String, ProviderQuota>()
     .expireAfterWrite(2, TimeUnit.MINUTES)
     .build()
+
+/** 会话期内已弹出过低余额提醒的去重键（providerId + balanceValue），避免重组重复弹窗。 */
+private val alertedBalances: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
 /**
  * 查询提供商的额度，结果缓存 2 分钟，失败不缓存。返回 null 表示还在查询。
@@ -89,18 +98,36 @@ fun ProviderQuotaText(
 
     val mode = LocalSettings.current.usageDisplayMode
     val modeLabel = mode.label()
+    val toaster = LocalToaster.current
     val result = rememberProviderQuota(providerSetting)
     val quota = result?.getOrNull()
+    val lowBalanceThreshold = (providerSetting as? ProviderSetting.ApiKey)?.quotaQuery?.lowBalanceThreshold
+    val isLowBalance = isBalanceBelowThreshold(quota, lowBalanceThreshold)
+    val balanceValue = (quota as? ProviderQuota.Balance)?.value
+
+    LaunchedEffect(providerSetting.id, balanceValue, isLowBalance) {
+        if (isLowBalance && balanceValue != null && lowBalanceThreshold != null) {
+            val alertKey = "${providerSetting.id}:$balanceValue:$lowBalanceThreshold"
+            if (alertedBalances.add(alertKey)) {
+                toaster.show(
+                    message = "「${providerSetting.name}」余额偏低：$balanceValue（预警阈值 $lowBalanceThreshold）",
+                    type = ToastType.Warning,
+                )
+            }
+        }
+    }
+
     val text = when {
         result == null -> "~"
         quota == null -> "Error: ${result.exceptionOrNull()?.message}"
         else -> when (quota) {
-            is ProviderQuota.Balance -> quota.value
+            is ProviderQuota.Balance -> if (isLowBalance) "${quota.value} · 低余额" else quota.value
             is ProviderQuota.UsageLimits -> quota.windows.joinToString(" · ") { window ->
                 "${window.shortLabel()} $modeLabel ${window.displayPercent(mode)}%".trim()
             }
         }
     }
+    val effectiveColor = if (isLowBalance) MaterialTheme.colorScheme.error else color
 
     Row(
         modifier = modifier,
@@ -115,13 +142,13 @@ fun ProviderQuotaText(
             },
             contentDescription = null,
             modifier = Modifier.size(style.fontSize.toDp()),
-            tint = color.takeOrElse { LocalContentColor.current },
+            tint = effectiveColor.takeOrElse { LocalContentColor.current },
         )
         Text(
             text = text,
             style = style,
             maxLines = 1,
-            color = color,
+            color = effectiveColor,
         )
     }
 }

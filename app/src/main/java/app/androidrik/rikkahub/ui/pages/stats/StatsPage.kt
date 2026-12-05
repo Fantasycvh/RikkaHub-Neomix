@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.androidrik.ai.provider.formatCost
+import app.androidrik.ai.provider.formatCostMap
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.UsageSource
 import app.androidrik.rikkahub.data.ai.DeepSeekToolPricing
@@ -87,6 +89,7 @@ import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Download04
 import me.rerere.hugeicons.stroke.Message01
+import me.rerere.hugeicons.stroke.MoneyBag02
 import me.rerere.hugeicons.stroke.PercentCircle
 import me.rerere.hugeicons.stroke.Rocket01
 import me.rerere.hugeicons.stroke.Upload02
@@ -733,6 +736,16 @@ private fun UsageTotalsGrid(usage: UsageStats, modifier: Modifier = Modifier) {
                 },
             )
         }
+        val formattedTotalCost = formatCostMap(usage.estimatedCostsByCurrency)
+        if (formattedTotalCost.isNotBlank()) {
+            StatCard(
+                modifier = Modifier.fillMaxWidth(),
+                icon = HugeIcons.MoneyBag02,
+                label = "估算费用",
+                value = "≈$formattedTotalCost",
+                desc = "按模型自定义费率或内置参考价估算",
+            )
+        }
         // DeepSeek 按次/按页计费行（配料 P2-2）：有记录才显示；金额按当前刊例价估算
         // （usage_record 只落计费单位数/页数，价格调整不失真——配料 03 §6）。
         // server_tool_use 的三项单位不同（搜索按查询词条、抓取按成功页、图片按张/区域），
@@ -981,9 +994,13 @@ private data class RankingEntry(
 private fun ModelRankingCard(models: List<ModelUsageItem>, modifier: Modifier = Modifier) {
     val unknownModel = stringResource(R.string.stats_page_unknown_model)
     val entries = models.map { model ->
+        val costSuffix = model.estimatedCost?.let { cost ->
+            "≈${formatCost(cost, model.costCurrency ?: "USD")}"
+        }
+        val caption = listOfNotNull(model.providerName, costSuffix).joinToString(" · ").ifBlank { null }
         RankingEntry(
             label = model.name ?: unknownModel,
-            caption = model.providerName,
+            caption = caption,
             tokens = model.totalTokens,
         )
     }

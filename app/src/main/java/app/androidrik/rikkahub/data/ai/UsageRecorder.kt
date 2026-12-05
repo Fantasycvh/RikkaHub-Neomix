@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.core.merge
 import app.androidrik.ai.provider.Provider
+import app.androidrik.ai.provider.ProviderGuard
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
@@ -80,6 +81,7 @@ data class UsageTag(
 class UsageRecorder(
     private val dao: UsageRecordDAO,
     private val scope: CoroutineScope,
+    val providerGuard: ProviderGuard = ProviderGuard(),
 ) {
     /** 包一层 provider，其余能力（embedding / 图片 / 余额）原样透传。 */
     fun <T : ProviderSetting> wrap(
@@ -214,6 +216,7 @@ class UsageRecorder(
             messages: List<UIMessage>,
             params: TextGenerationParams,
         ): TextGenerationResult {
+            providerGuard.beforeRequest(providerSetting)
             var usage: TokenUsage? = null
             return try {
                 delegate.generateText(providerSetting, messages, params).also { result ->
@@ -221,6 +224,7 @@ class UsageRecorder(
                     result.usage?.let { record(tag, providerSetting, params, it) }
                 }
             } finally {
+                providerGuard.recordUsage(providerSetting.id, usage)
                 onRequestFinished?.invoke(usage)
             }
         }
@@ -230,6 +234,7 @@ class UsageRecorder(
             messages: List<UIMessage>,
             params: TextGenerationParams,
         ): Flow<StreamChunk> {
+            providerGuard.beforeRequest(providerSetting)
             val upstream = delegate.streamText(providerSetting, messages, params)
             return flow {
                 // 同一次请求里的 usage 是逐步更新的快照（有的供应商只在末块给，有的每块累加），
@@ -243,6 +248,7 @@ class UsageRecorder(
                     }
                 } finally {
                     usage?.let { record(tag, providerSetting, params, it) }
+                    providerGuard.recordUsage(providerSetting.id, usage)
                     onRequestFinished?.invoke(usage)
                 }
             }

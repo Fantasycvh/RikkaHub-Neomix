@@ -54,9 +54,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import app.androidrik.ai.provider.BuiltInTools
+import app.androidrik.ai.provider.DefaultModelPricing
 import app.androidrik.ai.provider.Modality
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ModelAbility
+import app.androidrik.ai.provider.ModelPricing
 import app.androidrik.ai.provider.ModelType
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.isDeepSeekWebTool
@@ -72,6 +74,128 @@ import app.androidrik.rikkahub.utils.formatContextLength
 import app.androidrik.rikkahub.utils.parseContextLengthInput
 import app.androidrik.rikkahub.utils.plus
 import kotlin.uuid.Uuid
+
+@Composable
+private fun ModelPricingEditor(
+    model: Model,
+    onPricingChange: (ModelPricing?) -> Unit,
+) {
+    val defaultPricing = remember(model.modelId, model.displayName) {
+        DefaultModelPricing.match(model.modelId) ?: DefaultModelPricing.match(model.displayName)
+    }
+    val initial = model.pricing
+    var inputPriceText by remember(model.id) {
+        mutableStateOf(initial?.inputPerMillion?.takeIf { it > 0.0 }?.toString() ?: "")
+    }
+    var outputPriceText by remember(model.id) {
+        mutableStateOf(initial?.outputPerMillion?.takeIf { it > 0.0 }?.toString() ?: "")
+    }
+    var cachedPriceText by remember(model.id) {
+        mutableStateOf(initial?.cachedInputPerMillion?.takeIf { it > 0.0 }?.toString() ?: "")
+    }
+    var currency by remember(model.id) {
+        mutableStateOf(initial?.currency ?: defaultPricing?.currency ?: "USD")
+    }
+
+    fun emitPricing(
+        inStr: String = inputPriceText,
+        outStr: String = outputPriceText,
+        cachedStr: String = cachedPriceText,
+        curr: String = currency,
+    ) {
+        val inVal = inStr.trim().toDoubleOrNull() ?: 0.0
+        val outVal = outStr.trim().toDoubleOrNull() ?: 0.0
+        val cachedVal = cachedStr.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+        val candidate = ModelPricing(
+            inputPerMillion = inVal.coerceAtLeast(0.0),
+            outputPerMillion = outVal.coerceAtLeast(0.0),
+            cachedInputPerMillion = cachedVal?.coerceAtLeast(0.0),
+            currency = curr,
+        )
+        onPricingChange(candidate.takeIf { it.isConfigured })
+    }
+
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("自定义费率（每百万 Token）", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = if (defaultPricing != null) {
+                            "留空使用参考价：输入 ${defaultPricing.inputPerMillion} / 输出 ${defaultPricing.outputPerMillion} ${defaultPricing.currency}"
+                        } else {
+                            "用于在统计页估算 Token 花费"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                SingleChoiceSegmentedButtonRow {
+                    listOf("USD", "CNY").forEachIndexed { idx, code ->
+                        SegmentedButton(
+                            selected = currency == code,
+                            onClick = {
+                                currency = code
+                                emitPricing(curr = code)
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2),
+                        ) { Text(code) }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = inputPriceText,
+                    onValueChange = {
+                        inputPriceText = it.take(12)
+                        emitPricing(inStr = inputPriceText)
+                    },
+                    label = { Text("输入单价") },
+                    placeholder = { Text(defaultPricing?.inputPerMillion?.toString() ?: "0") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = outputPriceText,
+                    onValueChange = {
+                        outputPriceText = it.take(12)
+                        emitPricing(outStr = outputPriceText)
+                    },
+                    label = { Text("输出单价") },
+                    placeholder = { Text(defaultPricing?.outputPerMillion?.toString() ?: "0") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = cachedPriceText,
+                    onValueChange = {
+                        cachedPriceText = it.take(12)
+                        emitPricing(cachedStr = cachedPriceText)
+                    },
+                    label = { Text("缓存单价") },
+                    placeholder = { Text(defaultPricing?.cachedInputPerMillion?.toString() ?: "同输入") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ModelSettingsForm(
@@ -256,6 +380,12 @@ internal fun ModelSettingsForm(
                                 onUpdateAbilities = {
                                     onModelChange(model.copy(abilities = it))
                                 }
+                            )
+                            ModelPricingEditor(
+                                model = model,
+                                onPricingChange = { pricing ->
+                                    onModelChange(model.copy(pricing = pricing))
+                                },
                             )
                         }
                     }

@@ -20,9 +20,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.QuotaQuery
@@ -244,6 +246,31 @@ fun SettingProviderQuotaQuery(
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetbrainsMono),
                     )
                 }
+                var thresholdText by remember(provider.id) {
+                    mutableStateOf(quotaQuery.lowBalanceThreshold?.toString() ?: "")
+                }
+                val thresholdInvalid = thresholdText.isNotBlank() && thresholdText.trim().toDoubleOrNull() == null
+                OutlinedTextField(
+                    value = thresholdText,
+                    onValueChange = { raw ->
+                        thresholdText = raw.take(16)
+                        val trimmed = thresholdText.trim()
+                        if (trimmed.isEmpty()) {
+                            onEdit(quotaQuery.copy(lowBalanceThreshold = null))
+                        } else {
+                            trimmed.toDoubleOrNull()?.let { parsed ->
+                                onEdit(quotaQuery.copy(lowBalanceThreshold = parsed))
+                            }
+                        }
+                    },
+                    label = { Text("低余额预警阈值") },
+                    placeholder = { Text("留空关闭，如 5.0") },
+                    supportingText = { Text("查询余额小于等于该数值时标红并提醒") },
+                    isError = thresholdInvalid,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 IconButton(
                     onClick = {
                         val defaultProvider = DEFAULT_PROVIDERS.find { it.id == provider.id }

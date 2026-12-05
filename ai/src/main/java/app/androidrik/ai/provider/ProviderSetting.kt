@@ -142,6 +142,8 @@ sealed class ProviderSetting : Enableable {
     abstract val customHeaders: List<CustomHeader>
     /** per-provider 重试配置覆盖；null = 跟随全局 Settings.retrySetting */
     abstract val retryOption: RetrySetting?
+    /** per-provider 请求守卫（RPM/TPM/允许时间窗/定时锁定）；null = 未启用 */
+    abstract val guardOption: ProviderGuardConfig?
     /** Provider context window override; individual model overrides take precedence. */
     abstract val contextLengthOverride: Int?
     /**
@@ -166,6 +168,7 @@ sealed class ProviderSetting : Enableable {
         proxy: ProviderProxy = this.proxy,
         customHeaders: List<CustomHeader> = this.customHeaders,
         retryOption: RetrySetting? = this.retryOption,
+        guardOption: ProviderGuardConfig? = this.guardOption,
         reasoningOverride: ReasoningOverride? = this.reasoningOverride,
         contextLengthOverride: Int? = this.contextLengthOverride,
         builtIn: Boolean = this.builtIn,
@@ -205,6 +208,7 @@ sealed class ProviderSetting : Enableable {
         override var proxy: ProviderProxy = ProviderProxy.Inherit,
         override val customHeaders: List<CustomHeader> = emptyList(),
         override val retryOption: RetrySetting? = null,
+        override val guardOption: ProviderGuardConfig? = null,
         override var reasoningOverride: ReasoningOverride? = null,
         override var contextLengthOverride: Int? = null,
         @Transient override val builtIn: Boolean = false,
@@ -261,6 +265,7 @@ sealed class ProviderSetting : Enableable {
             proxy: ProviderProxy,
             customHeaders: List<CustomHeader>,
             retryOption: RetrySetting?,
+            guardOption: ProviderGuardConfig?,
             reasoningOverride: ReasoningOverride?,
             contextLengthOverride: Int?,
             builtIn: Boolean,
@@ -277,6 +282,7 @@ sealed class ProviderSetting : Enableable {
                 proxy = proxy,
                 customHeaders = customHeaders,
                 retryOption = retryOption,
+                guardOption = guardOption,
                 reasoningOverride = reasoningOverride,
                 contextLengthOverride = contextLengthOverride,
                 shortDescription = shortDescription
@@ -294,6 +300,7 @@ sealed class ProviderSetting : Enableable {
         override var proxy: ProviderProxy = ProviderProxy.Inherit,
         override val customHeaders: List<CustomHeader> = emptyList(),
         override val retryOption: RetrySetting? = null,
+        override val guardOption: ProviderGuardConfig? = null,
         override var reasoningOverride: ReasoningOverride? = null,
         override var contextLengthOverride: Int? = null,
         @Transient override val builtIn: Boolean = false,
@@ -352,6 +359,7 @@ sealed class ProviderSetting : Enableable {
             proxy: ProviderProxy,
             customHeaders: List<CustomHeader>,
             retryOption: RetrySetting?,
+            guardOption: ProviderGuardConfig?,
             reasoningOverride: ReasoningOverride?,
             contextLengthOverride: Int?,
             builtIn: Boolean,
@@ -369,6 +377,7 @@ sealed class ProviderSetting : Enableable {
                 proxy = proxy,
                 customHeaders = customHeaders,
                 retryOption = retryOption,
+                guardOption = guardOption,
                 reasoningOverride = reasoningOverride,
                 contextLengthOverride = contextLengthOverride
             )
@@ -385,6 +394,7 @@ sealed class ProviderSetting : Enableable {
         override var proxy: ProviderProxy = ProviderProxy.Inherit,
         override val customHeaders: List<CustomHeader> = emptyList(),
         override val retryOption: RetrySetting? = null,
+        override val guardOption: ProviderGuardConfig? = null,
         override var reasoningOverride: ReasoningOverride? = null,
         override var contextLengthOverride: Int? = null,
         @Transient override val builtIn: Boolean = false,
@@ -431,6 +441,7 @@ sealed class ProviderSetting : Enableable {
             proxy: ProviderProxy,
             customHeaders: List<CustomHeader>,
             retryOption: RetrySetting?,
+            guardOption: ProviderGuardConfig?,
             reasoningOverride: ReasoningOverride?,
             contextLengthOverride: Int?,
             builtIn: Boolean,
@@ -445,6 +456,7 @@ sealed class ProviderSetting : Enableable {
                 proxy = proxy,
                 customHeaders = customHeaders,
                 retryOption = retryOption,
+                guardOption = guardOption,
                 reasoningOverride = reasoningOverride,
                 contextLengthOverride = contextLengthOverride,
                 builtIn = builtIn,
@@ -480,6 +492,7 @@ sealed class ProviderSetting : Enableable {
         override val proxy: ProviderProxy = ProviderProxy.Inherit,
         override val customHeaders: List<CustomHeader> = emptyList(),
         override val retryOption: RetrySetting? = null,
+        override val guardOption: ProviderGuardConfig? = null,
         override val reasoningOverride: ReasoningOverride? = null,
         override val contextLengthOverride: Int? = null,
         @Transient override val builtIn: Boolean = false,
@@ -520,6 +533,7 @@ sealed class ProviderSetting : Enableable {
             proxy: ProviderProxy,
             customHeaders: List<CustomHeader>,
             retryOption: RetrySetting?,
+            guardOption: ProviderGuardConfig?,
             reasoningOverride: ReasoningOverride?,
             contextLengthOverride: Int?,
             builtIn: Boolean,
@@ -534,6 +548,7 @@ sealed class ProviderSetting : Enableable {
                 proxy = proxy,
                 customHeaders = customHeaders,
                 retryOption = retryOption,
+                guardOption = guardOption,
                 reasoningOverride = reasoningOverride,
                 contextLengthOverride = contextLengthOverride,
                 builtIn = builtIn,
@@ -553,6 +568,7 @@ sealed class ProviderSetting : Enableable {
         override val proxy: ProviderProxy = ProviderProxy.Inherit,
         override val customHeaders: List<CustomHeader> = emptyList(),
         override val retryOption: RetrySetting? = null,
+        override val guardOption: ProviderGuardConfig? = null,
         override val reasoningOverride: ReasoningOverride? = null,
         override val contextLengthOverride: Int? = null,
         @Transient override val builtIn: Boolean = false,
@@ -593,6 +609,7 @@ sealed class ProviderSetting : Enableable {
             proxy: ProviderProxy,
             customHeaders: List<CustomHeader>,
             retryOption: RetrySetting?,
+            guardOption: ProviderGuardConfig?,
             reasoningOverride: ReasoningOverride?,
             contextLengthOverride: Int?,
             builtIn: Boolean,
@@ -607,6 +624,7 @@ sealed class ProviderSetting : Enableable {
                 proxy = proxy,
                 customHeaders = customHeaders,
                 retryOption = retryOption,
+                guardOption = guardOption,
                 reasoningOverride = reasoningOverride,
                 contextLengthOverride = contextLengthOverride,
                 builtIn = builtIn,

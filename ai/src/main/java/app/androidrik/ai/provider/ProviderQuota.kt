@@ -59,6 +59,8 @@ data class QuotaQuery(
     val sources: List<QuotaSource> = emptyList(),
     /** 多接口模式：最终表达式，如 `quota - usage`（本仓扩展，默认空） */
     val expression: String = "",
+    /** 低余额预警阈值；非空且查询到的数值余额 <= 该阈值时触发界面红标与提醒 */
+    val lowBalanceThreshold: Double? = null,
 ) {
     companion object {
         const val VARIABLE_BASE_URL = "baseUrl"
@@ -114,3 +116,16 @@ fun renderQuotaTemplate(template: String, variable: (String) -> String?): String
         val name = match.groupValues[1]
         variable(name) ?: throw IllegalArgumentException("Unknown variable {{$name}}")
     }
+
+private val BALANCE_NUMBER_REGEX = Regex("""-?\d+(?:,\d{3})*(?:\.\d+)?""")
+
+/** 从余额文本中提取首个数值（兼容 "$12.50"、"¥8.20"、"1,234.56 USD"、"-0.50"）。 */
+fun parseQuotaBalanceNumber(raw: String): Double? =
+    BALANCE_NUMBER_REGEX.find(raw.trim())?.value?.replace(",", "")?.toDoubleOrNull()
+
+/** 判断查询结果是否触发低余额预警（仅对 [ProviderQuota.Balance] 生效）。 */
+fun isBalanceBelowThreshold(quota: ProviderQuota?, threshold: Double?): Boolean {
+    if (threshold == null || quota !is ProviderQuota.Balance) return false
+    val numeric = parseQuotaBalanceNumber(quota.value) ?: return false
+    return numeric <= threshold
+}

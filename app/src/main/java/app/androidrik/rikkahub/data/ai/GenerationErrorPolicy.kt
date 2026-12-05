@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.ai
 
 import app.androidrik.ai.provider.ApiKeyEntry
+import app.androidrik.ai.provider.ProviderGuardBlockedException
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.effectiveApiKeys
 
@@ -14,6 +15,8 @@ import app.androidrik.ai.provider.effectiveApiKeys
  * **内容风控拦截不重试**：同样内容重发同样被拦（见 [CONTENT_BLOCKED_MARKERS]）。
  */
 internal fun isRetryableGenerationError(t: Throwable): Boolean {
+    // ProviderGuard 主动策略拦截（定时锁定/时间窗外/不等待限流）：不重试，交由用户或备用提供商处理
+    if (t is ProviderGuardBlockedException) return false
     // 内容风控/违禁词：确定性失败，须用户改内容——优先于网络/状态码判定（重发同样被拦）
     if (t.matchesAnyMarker(CONTENT_BLOCKED_MARKERS)) return false
     if (t is java.io.IOException) return true
@@ -36,6 +39,7 @@ internal fun isRetryableGenerationError(t: Throwable): Boolean {
  * [CONTENT_BLOCKED_MARKERS]）。这类错误也不重试（同样内容同样被拦）。
  */
 internal fun isKeySwitchingError(t: Throwable): Boolean {
+    if (t is ProviderGuardBlockedException) return false
     if (t.matchesAnyMarker(CONTENT_BLOCKED_MARKERS)) return false
     val code = findHttpStatusCode(t.message)
     if (code == 401 || code == 403 || code == 429) return true

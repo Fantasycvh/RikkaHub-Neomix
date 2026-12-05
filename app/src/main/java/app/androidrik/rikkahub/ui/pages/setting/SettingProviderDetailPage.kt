@@ -73,6 +73,7 @@ import app.androidrik.rikkahub.ui.pages.assistant.detail.CustomHeaders
 import app.androidrik.rikkahub.ui.pages.setting.components.ProviderConfigure
 import app.androidrik.rikkahub.ui.pages.setting.components.ProviderContextLengthQuickConfig
 import app.androidrik.rikkahub.ui.pages.setting.components.ProviderConnectionTester
+import app.androidrik.rikkahub.ui.pages.setting.components.ProviderGuardOption
 import app.androidrik.rikkahub.ui.pages.setting.components.ProviderRetryOption
 import app.androidrik.rikkahub.ui.pages.setting.components.SettingProviderQuotaQuery
 import app.androidrik.rikkahub.ui.pages.setting.components.isUsingDefaultBaseUrl
@@ -264,6 +265,12 @@ private fun SettingProviderConfigPage(
 
         // per-provider 自动重试覆盖（null = 跟随全局默认）
         ProviderRetryOption(
+            provider = internalProvider,
+            onEdit = { internalProvider = it },
+        )
+
+        // per-provider 请求守卫（RPM/TPM/时间窗/定时锁定）
+        ProviderGuardOption(
             provider = internalProvider,
             onEdit = { internalProvider = it },
         )
