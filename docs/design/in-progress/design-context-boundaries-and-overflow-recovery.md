@@ -1,6 +1,7 @@
 # 上下文管理：安全切点与输入超窗恢复
 
-> 状态：定稿待实施（2026-11-21 拍板，见 §6；原讨论稿 2026-11-18）。
+> 状态：**阶段一、阶段二均已实现并提交**（2026-11-21，`470253ee4e` 共享安全切点 + `e8b9a1fed5` 超窗反应式兜底，见 §7/§8；拍板见 §6，原讨论稿 2026-11-18）。
+> 剩余挂账只有真机验证：真实供应商超窗实弹、旧数据遗留配对在压缩/物理清理下的表现（JVM 已覆盖，`ContextOverflowRecoveryTest` 七用例）。
 > 对应 [同类项目台账 §三 #19、#20](../../peer-apps-benchmark.md)。
 
 ## 1. 目标与现状
@@ -86,7 +87,7 @@
   - 恢复压缩不用 `midTurnCompressionPlan` 压全窗语义：保护区尾部（当前用户轮起）走现有 `keepRecentMessages` 下限直达 `effectiveMinKeep`；需给 `compressToCheckpoint` 的 `midTurn` 标志拆分「压全窗计划」与「快照回写 + NonCancellable 提交」两件事。
   - 两阶段零 DB 迁移（DB 仍 78）；一次性旗标 v1 = 生成内一次（`visibleAnswerRecovered` 模式），跨审批恢复共享计数留接口。
 
-## 7. 阶段一实施记录（2026-11-21，本地未提交）
+## 7. 阶段一实施记录（2026-11-21，提交 `470253ee4e`）
 
 **落地件**：
 - **共享判定** `ai/.../ui/ContextCutSafety.kt`（新）：`alignCutIndex(candidate, preferUserTurn)` 三判据 R1/R2/R3 + `hasUnfinishedToolCalls()`；`limitContext` 接入并退役旧启发式 `alignContextStart`。
@@ -100,9 +101,9 @@
 - **轮对齐会改变 limitContext 阶梯精确期望**：`MessageTest` 四处期望同步更新（上界放宽到 `limit`，tiny-limit 放宽到 `limit+1`）；前缀稳定性保持（常规追加不翻转判定）。
 - **进度闸发现**：`estimateTokenCount` 只数 Text/Tool 输出——纯 `ToolResult` 节点计 0 token、token 驱动循环永不把它们切出保留区；测试 fixture 需给 result 节点配文本段撑 token 量。
 
-**验证**：`:ai` 全量 + `:app` 全量单测绿（唯一失败 `ImportFormatTest` 为干净树上的既有失败，与本线无关——stash 对照确认）。未做真机验证；未提交。
+**验证**：`:ai` 全量 + `:app` 全量单测绿（唯一失败 `ImportFormatTest` 为干净树上的既有失败，与本线无关——stash 对照确认）。未做真机验证；已随 `470253ee4e` 提交。
 
-## 8. 阶段二实施记录（2026-11-21，本地未提交）
+## 8. 阶段二实施记录（2026-11-21，提交 `e8b9a1fed5`）
 
 **落地件**：
 - **溢出分类** `GenerationErrorPolicy.kt`：`isInputContextOverflowError` + `CONTEXT_OVERFLOW_MARKERS`（SDK `LONG_PROMPT_PATTERNS` 8 条全量移植，小写子串、不限状态码）；工具配对类 400 判据存档注释不进 v1（守卫六已从源头堵）。
@@ -116,4 +117,4 @@
 - **#1812 半截通路显式豁免**：`GenerationPartialFailureException` 在恢复 catch 之前单独重抛——恢复重发会把已计费内容再生成一遍。
 - **测试基建**：`ContextOverflowRecoveryTest` 的 `ScriptedProvider` 脚本为 `suspend (callIndex, messages, emit)` 三参签名（部分增量场景要「emit 后再抛」，emit 必须在 flow 作用域内）；七用例覆盖恢复/二次超窗/无收益/非溢出 400/部分增量豁免/null 回调/保护区起点。
 
-**验证**：`:ai` + `:app` 全量单测绿（3672 项，唯一失败仍是既有 `ImportFormatTest`）。未做真机验证（挂账：真实供应商超窗实弹 + 旧数据遗留配对压缩/清理）。未提交。
+**验证**：`:ai` + `:app` 全量单测绿（3672 项，唯一失败仍是既有 `ImportFormatTest`）。未做真机验证（挂账：真实供应商超窗实弹 + 旧数据遗留配对压缩/清理）。已随 `e8b9a1fed5` 提交。

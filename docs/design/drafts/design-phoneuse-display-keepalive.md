@@ -1,6 +1,6 @@
 # Phone Use 虚拟屏保活（前台服务 + 看门狗）设计稿
 
-日期：2026-11-23。状态：draft，待实施。关联：[虚拟屏真机验证记录](../verification/phoneuse-virtual-screen-2026-11-23.md)。
+日期：2026-11-23。状态：**已实现**（`89b52d053e`：`PhoneUseDisplayForegroundService` + 看门狗；2026-12-05 按代码复核回填）。关联：[虚拟屏真机验证记录](../verification/phoneuse-virtual-screen-2026-11-23.md)。
 
 ## 一、问题
 

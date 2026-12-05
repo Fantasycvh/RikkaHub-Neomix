@@ -1,6 +1,6 @@
 # DeepSeek 延迟加载工具（Deferred Tool Loading）适配设计
 
-> 状态：**已拍板（按 §9 决议实施中）**
+> 状态：**已实现**（`559e1a1e16`，2026-11-28：能力门控的延迟工具目录 + Responses/Anthropic 双协议 + 回放元数据 + 搜索 UI + schema 检视；47 项 JVM 单测通过）。真机协议验收 9 例 6 过 3 败，未收口项见下文与 §9。
 > 契约依据：DeepSeek 官方文档 [`Deferred Tool Loading`](https://api-docs.deepseek.com/en/guides/tool_calls/#deferred-tool-loading)（同步核对 `/guides/responses_api`、`/guides/anthropic_api`）及 Anthropic 官方 `defer_loading` / `tool_reference` 规范
 > 仓库基准：2026-11-28 主分支现状
 
