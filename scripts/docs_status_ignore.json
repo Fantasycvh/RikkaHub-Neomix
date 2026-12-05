@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "note": "docs 一致性核查的忽略清单。只放「按设计就不该存在」或「整篇在转述别人的仓库」的引用，不放「还没来得及修」的——后者留在周报里，直到修掉。",
+  "prefixes": [
+    ".tmp/",
+    "原型/",
+    "changelog/",
+    "docs/changelog/",
+    "docs/references/turbo-"
+  ],
+  "prefixes_note": "非当前工作树的路径：逐日日志 changelog/ 于 2026-12-05 随 c588a888d5 整目录移除、turbo-* 于 2026-10-11 随 cbc6ef75a2 移除（内容都在 git 历史里）；原型/ 与 .tmp/ 属未入库的私有产物。见 docs/README.md「阅读约定」。",
+  "patterns": [
+    "...*",
+    "*<*",
+    "docs/compression.md"
+  ],
+  "patterns_note": "docs/compression.md 是 NMoi-Agent 仓内的文档，本文只作来源标注。",
+  "path_check_doc_ignore": [
+    "docs/references/other projects/*",
+    "docs/purrcat-analysis.md",
+    "docs/peer-verdicts-*.md",
+    "docs/handoff-*.md",
+    "docs/PLUGIN_SYSTEM_DESIGN_DRAFT.md",
+    "docs/design/completed/design-plugin-composable-runtime.md"
+  ],
+  "path_check_doc_ignore_note": "这些文档整篇或整段在转述别人的仓库（PurrCat / dsh-Go / BiliPai / Miffan / turbo…），里面的路径属于他仓，不能按本仓校验；相对链接（L 类）仍然校验，因为它们指向本仓文档。"
+}

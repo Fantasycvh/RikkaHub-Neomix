@@ -163,6 +163,59 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 > Rule: whenever the supporting content has multiple blocks, always wrap it in a `Column { … }`;
 > never hang a conditional row directly on the slot at the same level as the main control.
 
+### Refactor & Architecture Maintenance（weekly audit + refactor discipline）
+
+> Three tenses: **architecture description is always-on**; **audit is weekly and read-only**;
+> **implementation is one-off and bound by discipline**. Humans decide at exactly two gates —
+> *change or not* and *this way or not*. Nothing below overrides that order.
+> Source: PurrCat `af1cf4e` (four refactor rules) merged with this repo's long-file ledger practice
+> (`docs/design/completed/design-longfile-split-refactoring.md`).
+
+**Always-on — the architecture must stay readable**
+
+- Adding or moving a module = same-batch edit to "Module Structure" above plus the matching `docs/design/`
+  note. A change that leaves the architecture description stale is an unfinished change.
+- Architecture-level cleanup is **plan-first**: scope → order → contract red lines → acceptance, written as a
+  planning note, then a human confirmation. Do not start with code.
+- When a doc's *conclusion* no longer matches the code, **rewrite that section**; a confidently stale doc is
+  worse than no doc. Marking it "historical" is only acceptable when the record itself has value (postmortems,
+  evaluation snapshots) — and then say so in the same paragraph.
+
+**Weekly — three read-only products, zero code changes**
+
+1. **AI self-review**: scan the week's diffs and hot files, output `problem + candidate change + risk`.
+   Findings only. No edits, no refactor during the audit.
+2. **Long-file audit**: `python scripts/audit_longfile.py` (threshold 800; excludes vendored, generated,
+   build output and tests — test cohesion is a feature). Every hit needs a verdict: `split` or `keep`.
+   **`keep` requires a written reason** in `scripts/longfile_decisions.json`; undecided files stay "pending"
+   and re-appear every week until someone decides. `--fail-on-new` turns that into a CI ratchet.
+3. **Docs-vs-reality audit**: `python scripts/audit_docs_status.py` — `L` dead relative links, `P` dead
+   path references (needs human reading: foreign repo? planned file? really moved?), `N` line-number
+   overflow after a split. `L` and `N` must end at zero; `P` must be triaged, not ignored.
+   - **"Missing" ≠ "never existed"**: before writing that a referenced path was never shipped, run
+     `git log --all --oneline -- <path>`. This repo has removed whole tracked directories —
+     `docs/changelog/` in `c588a888d5` (2026-12-05), `docs/references/turbo-*` in `cbc6ef75a2` (2026-10-11).
+     Record it as *removed at `<sha>`, content in git history* and give the recovery command
+     (`git show <sha>^:<path>`); a false "never published" claim loses the only copy a reader could reach.
+
+The three products merge into one candidate pool. **Nothing is implemented before the human gate.**
+
+**On approval — implementation discipline (the four rules)**
+
+1. **Pure refactor = one sub-package at a time.** First add characterization tests that pin current behaviour
+   (docstring cites the SPEC id or ledger entry), then lift pure logic out; keep the old entry point as a thin
+   delegate. Entry points stay stable — callers do not move in the same commit.
+2. **Refactor may not change ordering contracts**: stage calls, context assembly, tool batch order, compression
+   rebuild order, DAG cascade order, HTTP route contracts. **Order assertions beat snapshots.**
+3. **Move and split only.** No opportunistic edits to prompt text, message order, field names or log wording.
+   A behaviour fix is its own functional/fix commit.
+4. **One commit per sub-package**; a new module must be traceable to a SPEC entry or a ledger item. After
+   splitting: unit tests + `python scripts/audit_ime_trap.py` (+ device check for UI batches).
+
+**Where things land**: reports → `docs/design/verification/<topic>-YYYY-MM-DD.md`; verdicts →
+`scripts/longfile_decisions.json` (split/keep) and `scripts/docs_status_ignore.json` (by-design absent refs only,
+never "not fixed yet"). Cadence is **once a week** — the contract is "weekly", not "when convenient".
+
 ### UI Development
 
 - Follow Material Design 3 principles

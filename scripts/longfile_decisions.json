@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "note": "超长文件盘点的裁决台账。exclude=永不进盘点的路径（vendored/生成物/测试内聚）；verdicts=已人工裁决的超标文件，keep 必须写理由与日期，split 表示已排期但尚未拆完。新增条目由 python scripts/audit_longfile.py 标为「待裁决」，裁决后才写入本文件。",
+  "exclude": [
+    "material3/material-color-utilities/",
+    "terminal/src/main/java/com/termux/terminal/",
+    "_measure/",
+    "app/src/main/assets/html/",
+    "scripts/verification/"
+  ],
+  "verdicts": {
+    "app/src/main/java/app/androidrik/rikkahub/RikkaHubApp.kt": {
+      "verdict": "keep",
+      "reason": "postReadyInit 的三种反直觉契约（裸协程哨兵/故意 settingsFlowRaw/故意同步）是注释级资产，抽 Initializer 必丢；只搬渠道常量",
+      "decided": "2026-11-07"
+    },
+    "app/src/main/java/app/androidrik/rikkahub/data/repository/WorkspaceRepository.kt": {
+      "verdict": "keep",
+      "reason": "backendOf/readFromBackend/withBackend 是全文件骨架（可中断读 vs 不可中断写成对设计），拆类=复制骨架或加 facade，咬合面反而变大；只抽 SSH 配置编解码",
+      "decided": "2026-11-07"
+    },
+    "ai/src/main/java/app/androidrik/ai/registry/ModelRegistry.kt": {
+      "verdict": "keep",
+      "reason": "纯数据表，导航负担低；拆开要动 R8 keep、ALL_MODELS 聚合顺序（参与 matchScore 平局）与冻结声明注释，收益低于风险",
+      "decided": "2026-11-07"
+    },
+    "ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsAPI.kt": {
+      "verdict": "keep",
+      "reason": "streamText 不拆：自学习重发顺序与连接跟踪闭包是两次历史修复现场；只拆 reasoning 方言与 parser 两小块",
+      "decided": "2026-11-07"
+    },
+    "app/src/main/java/app/androidrik/rikkahub/data/files/FilesManager.kt": {
+      "verdict": "keep",
+      "reason": "类本体不拆：AppScope 吞异常是特性、孤儿防护与目录语义靠长注释承载；只搬顶层模型到 FileFolders",
+      "decided": "2026-11-07"
+    },
+    "app/src/main/java/app/androidrik/rikkahub/ui/theme/GoogleSans.kt": {
+      "verdict": "keep",
+      "reason": "死代码（30 个 FontFamily 全仓无运行时引用），处置是删除或压缩成 builder，与拆分无关，待单独拍板",
+      "decided": "2026-11-07"
+    }
+  }
+}

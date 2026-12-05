@@ -1,0 +1,127 @@
+"""audit_docs_status.py 的回归用例（不依赖真实仓库内容，全部在临时目录里造 fixture）。"""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import audit_docs_status as audit
+
+
+class DocsStatusAuditTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        (self.root / "docs").mkdir()
+
+    def doc(self, text, path="docs/page.md"):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        return target
+
+    def code(self, lines, path="app/src/main/java/Fixture.kt"):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n".join(f"// {i}" for i in range(lines)) + "\n", encoding="utf-8")
+
+    def write_ignore(self, data):
+        (self.root / "scripts").mkdir(parents=True, exist_ok=True)
+        (self.root / "scripts" / "docs_status_ignore.json").write_text(
+            json.dumps(data), encoding="utf-8"
+        )
+
+    def kinds(self):
+        return [(f.kind, f.ref) for f in audit.scan(str(self.root))]
+
+    # ---- L：相对链接 ----
+    def test_dead_relative_link_reported(self):
+        self.doc("[x](missing.md)")
+        self.assertEqual(self.kinds(), [("L", "missing.md")])
+
+    def test_live_relative_link_not_reported(self):
+        self.doc("[x](other.md)")
+        self.doc("hello", "docs/other.md")
+        self.assertEqual(self.kinds(), [])
+
+    def test_live_media_anchor_and_external_links_ignored(self):
+        self.doc("![img](pic.png) [a](#anchor) [b](https://example.com/x.md)")
+        (self.root / "docs" / "pic.png").write_bytes(b"png")
+        self.assertEqual(self.kinds(), [])
+
+    def test_dead_image_reported(self):
+        self.doc("![img](missing.png)")
+        self.assertEqual([k for k, _ in self.kinds()], ["L"])
+
+    def test_file_uri_link_reported(self):
+        self.doc("[x](file:///d:/some/where/Foo.kt#L1)")
+        self.assertEqual([k for k, _ in self.kinds()], ["L"])
+
+    def test_link_inside_code_fence_ignored(self):
+        self.doc("```\n[x](missing.md)\n```\n")
+        self.assertEqual(self.kinds(), [])
+
+    def test_link_inside_inline_code_ignored(self):
+        self.doc("协议里写 `[citation](id)` 这种形式")
+        self.assertEqual(self.kinds(), [])
+
+    # ---- P：路径引用 ----
+    def test_dead_full_repo_path_reported(self):
+        self.doc("见 `app/src/main/java/Gone.kt`。")
+        self.assertEqual(self.kinds(), [("P", "app/src/main/java/Gone.kt")])
+
+    def test_live_full_repo_path_not_reported(self):
+        self.code(5)
+        self.doc("见 `app/src/main/java/Fixture.kt`。")
+        self.assertEqual(self.kinds(), [])
+
+    def test_module_shorthand_path_skipped(self):
+        self.doc("见 `ai/core/Usage.kt` 与 `app/.../Foo.kt`。")
+        self.assertEqual(self.kinds(), [])
+
+    def test_sql_style_planned_file_skipped(self):
+        self.doc("| 7 | `speech/src/test/java/NewTest.kt`（新） | 照模板 |")
+        self.assertEqual(self.kinds(), [])
+
+    def test_removed_reference_with_marker_skipped(self):
+        self.doc("`app/src/main/java/Removed.kt`（已于 `abc1234` 移除）")
+        self.assertEqual(self.kinds(), [])
+
+    # ---- N：行号 ----
+    def test_line_overflow_reported(self):
+        self.code(10)
+        self.doc("见 `app/src/main/java/Fixture.kt:318`。")
+        self.assertEqual([k for k, _ in self.kinds()], ["N"])
+
+    def test_line_within_range_not_reported(self):
+        self.code(10)
+        self.doc("见 `app/src/main/java/Fixture.kt:5`。")
+        self.assertEqual(self.kinds(), [])
+
+    # ---- 忽略配置 ----
+    def test_ignored_prefix_not_reported(self):
+        self.write_ignore({"version": 1, "prefixes": [".tmp/", "changelog/"], "patterns": []})
+        self.doc("见 `.tmp/notes/design-review.md` 与 [日志](../changelog/x.md)")
+        self.assertEqual(self.kinds(), [])
+
+    def test_doc_level_ignore_skips_paths_but_keeps_links(self):
+        self.write_ignore({
+            "version": 1, "prefixes": [], "patterns": [],
+            "path_check_doc_ignore": ["docs/references/other projects/*"],
+        })
+        self.doc("见 `docs/guide/README.md`，另见 [死链](missing.md)",
+                 "docs/references/other projects/peer.md")
+        self.assertEqual([k for k, _ in self.kinds()], ["L"])
+
+    # ---- 退出码 ----
+    def test_strict_returns_one_on_dead_link(self):
+        self.doc("[x](missing.md)")
+        self.assertEqual(audit.main(["audit_docs_status.py", str(self.root), "--strict"]), 1)
+
+    def test_default_exit_is_zero(self):
+        self.doc("[x](missing.md)")
+        self.assertEqual(audit.main(["audit_docs_status.py", str(self.root)]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
