@@ -1,6 +1,6 @@
 # Miffan（Ayuilos/Miffan）评估 —— 跨应用划词翻译（PROCESS_TEXT 弹窗）
 
-> 对应总表 §一 #14。深度：**源码**（本地副本 `F:\build\projects\_miffan-analysis\Ayuilos-Miffan-8988130\`，2026-10-31 逐文件读核验）。
+> 对应总表 §一 #14。深度：**源码**（本地副本 `<work>\projects\_miffan-analysis\Ayuilos-Miffan-8988130\`，2026-10-31 逐文件读核验）。
 > 许可：AGPL-3.0（2026-10-31 核验 LICENSE）。同源 RikkaHub fork（包名 `me.ayuilos.miffan`，311★，活跃更新）。
 > 定位：Android AI 客户端 + IM（类 Grok-Bot）模式 + ChatGPT 订阅登录 + **跨应用划词悬浮翻译** + 远程云电脑控制。本次只评估划词翻译一项。
 > [返回索引](../../peer-apps-benchmark.md

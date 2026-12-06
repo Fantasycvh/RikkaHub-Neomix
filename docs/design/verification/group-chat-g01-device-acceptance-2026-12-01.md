@@ -54,7 +54,7 @@ app.androidrik.rikkahub.ui.pages.chat.CompanionNextStepsVerificationTest#verifyV
 相关构建命令（PowerShell，JDK 21 与已缓存依赖）：
 
 ```powershell
-$env:GRADLE_USER_HOME = 'F:\build\gradle-home'
+$env:GRADLE_USER_HOME = '<work>\gradle-home'
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot'
 python scripts/verification/build_group_chat_g01_host.py
 ```

@@ -26,6 +26,10 @@
 
 > **2026-11-28 全量克隆同步**：上游 5 提交（候选 6：P2 悬浮球 dropShadow 阴影缓存 OOM 在场活 bug + P3×5 KB 嵌入切换重建/shell description/锚定补白/NMoi 变更卡片/终端 IME 排查）；16 来源复检（NMoi 150/BiliPai 55/PurrCat 32/华灯 20/dsh-Go fp 260/OpenHands 134/SDK 112/kelivo 6/Miffan 12/ST 18/BC 829/archify 857 抽样；bigeye/Yuihub/senera/solab/rikkahub-agent/agentd 六源零新增）；已有等价 ~10（中途落库 2s 流式检查点强于上游 30s 工具边界、WebRequestSecurity 覆盖 DNS rebinding 防护等）；销账 7（前两轮复核项全清）。判决见 [peer-verdicts §十一](peer-verdicts-2026-11-08.md) 与 [upstream-analysis 11-28 节](upstream-analysis.md)。
 
+> **2026-12-06 新增 #20 Eta**：Android 系统级 AI 助手 / 手机 Agent（GPL-3.0，HEAD `33be0314b`）。文档全量 + `agent/` 源码抽样首轮。判定**产品轴相反、只借运行时纪律**：候选 5 项（P2×4：中断工具批次补桩、敏感工具身份级瞬态化、签名工具回合禁止压缩、AlarmManager 单闹钟；P3×1：关闭思考后剥离 custom body 的 reasoning 覆盖键），另有 8 组设计参照（执行租约/停止队列、出站 tool_call ID 修复、MCP 目录冻结、压缩快照三量对账、摘要复用主调查前缀、GUI 控制权、终端三入口、Skills 恢复日志）；已有等价 20 类，不跟 8 类。本轮**只评不施**。原文 [`eta.md`](references/other%20projects/eta.md)。
+
+> **2026-12-06 全量克隆同步（20 来源）**：零新增 7 源（rikkahub-agent / SoLab / Yuihub / senera / agentd / L3Hub / Eta，锚点见 [peer-verdicts §十四](peer-verdicts-2026-11-08.md)）；上游 `8dd1d5824` **+204 提交待另起上游同步轮**；有增量 10 源（NMoi 60 / BiliPai 411 / Miffan 2 / dsh-Go 3907 / OpenHands 212 + SDK 163 / billion-context 160 / archify 7 / Cuplivo 116 / Kelivo 243 / bigeye 1 旧账）。**吸收 0 / 新候选 P3×5 / 判据 4 / 已有等价 ~10**；SillyTavern remote 失效、华灯本地分支需重建，两源标未复检。明细见 peer-verdicts §十四（本轮为标题级证据，候选落地前须回源码）。
+
 > **2026-12-05 新增 #19 L3Hub**：同源 fork 全量面首轮（增量 `e5f7e196..594e33367`，764 提交；相对上游 3.3.3 +12.3 万行）。候选 14 项（P2×2：Shell 命令分档免审批、多态列表逐条宽容解码；P3×12），已有等价 10 类，不跟 9 类；另记 10 条判据与 6 条负面样本（UI 框架两周四换后回滚、守卫加了又删、文档漂移）。权限三档与备份互通是本仓在审设计的对照件；子代理线沿用 11-02 决议。本轮**只评不施**。原文 [`l3hub.md`](references/other%20projects/l3hub.md)。
 
 **怎么读这份文档**：
@@ -62,6 +66,7 @@
 | 17 | Cuplivo | Kelivo 社区 fork（Flutter 多端 LLM 客户端）；本仓只看**局域网同步**与本地副本 | 源码 | 2026-11-25 | **双向对称同步的整套形态**：证书指纹即身份、PIN/二维码配对、确定性合并计划（无方向性）、内容寻址差集、分段续传与预算；**已落地** `data/sync/lan/`，另补了会话墓碑与冲突分支 | [cuplivo-kelivo.md](references/other%20projects/cuplivo-kelivo.md) |
 | 18 | Kelivo | Flutter 多端 LLM 客户端（Cuplivo / SoLab 的上游） | 源码 | 2026-11-25 | **本地副本的产品口径**：resume 延迟检查、N 份 + 上周/上月留存、容量上限、整包备份模型；**已落地** `data/sync/localsnapshot/`（Android 侧改为 SAF 目录 + 加密 zip）。此前仅作「SoLab 底座」备注级跟踪，本轮升为正式台账源 | [cuplivo-kelivo.md](references/other%20projects/cuplivo-kelivo.md) |
 | 19 | L3Hub（AndyerNotFound/L3Hub-RikkaHub-Fork-WFadnf） | 同源 RikkaHub fork，对外名 L3Hub，靠独立 applicationId 与原版共存；相对上游 3.3.3 +12.3 万行，本机不编译、Termux 直推 master | 源码（文档全量 + 候选项回 HEAD 源码核实） | 2026-12-05（子代理线另有 11-02 专项） | **同源 fork 里体量最大；真缺口不多但都在点上**：Shell 命令分档免审批（P2）、多态列表逐条宽容解码（P2）、拦截命令规则、SSH 写工具/后台命令、ProviderGuard、轮中引导；权限三档与备份互通是在审设计的对照件；UI 框架两周四换后回滚是负面样本 | [l3hub.md](references/other%20projects/l3hub.md) |
+| 20 | Eta（Mangi-11/Eta） | Android 系统级 AI 助手 / 手机 Agent：Agent Runtime + 设备/个人上下文 + GUI/虚拟屏 + PRoot Linux | 文档+源码抽样 | 2026-12-06 | **产品轴相反、只借运行时纪律**：中断工具批次补桩（P2）、敏感工具身份级瞬态化（P2）、签名工具回合禁止压缩（P2）、AlarmManager 单闹钟（P2/P3）；执行租约/停止队列、Skills 恢复日志、GUI 控制权协调器为设计参照 | [eta.md](references/other%20projects/eta.md) |
 
 > **2026-11-03 增量**：14 个应用全部做了一轮新增提交评估（各文件末新增「2026-11-03 增量」节，Miffan 为其首轮增量）；本轮判定吸收 9 / 候选 19 / 已有等价 27 / 补记判据 11；**P1 八项已实现**（2026-11-03），其余未动。
 >
@@ -115,6 +120,10 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 | 19 | OpenHands SDK | **压缩边界原子单元守卫（守卫六）**：删除区间不得切开 tool call↔result 配对、推理签名块、多段拆分单元，边界实施前做「原子区间不相交」校验（仿 SDK `view/properties/manipulation_indices`，不必搬四性质全量） | 低-中，纯逻辑层可单测 |
 | 20 | OpenHands SDK | **上下文溢出反应式兜底**：provider 报 context window exceeded / 长度类错误时自动触发一次压缩再重试（限一次，失败透传原错误；判据对照 SDK `agent.py` 溢出分支与触发链测试） | 低 |
 | 21 | OpenHands #6 + NMoi 待办④ | **脱敏管线**（合并立项）：压缩 prompt 侧密钥脱敏（L1 已知密钥登记 + L2 高置信白名单 + L3 私钥块截断容忍）+ 导出/备份侧内容脱敏（仅导出/备份，默认开，备份 DATABASE 除外）——设计 [`design-redaction-pipeline.md`](design/in-progress/design-redaction-pipeline.md)（2026-11-21 拍板全收，已实施） | 中，判定层纯函数可单测 |
+| 22 | Eta | **中断工具批次补桩**：恢复时给「有 `tool_calls`、无对应 tool 结果」的调用补 `{ok:false, code:"TOOL_INTERRUPTED", 不要自动重放}` 结构化结果（纯函数 ~30 行）；本仓 `AgentRunReconciler` 目前只标 run `INTERRUPTED`，会话里留断口 | 低，纯逻辑可单测 |
+| 23 | Eta | **签名工具回合禁止压缩**：Anthropic/Gemini 工具调用已发出、签名未回传时，自动压缩跳过、强制压缩报 `*_THINKING_CONTEXT_LOCKED`（`SignedToolContext`）；本仓压缩守卫只保 tool call↔result 配对，不含签名时序 | 低，纯逻辑可单测 |
+| 24 | Eta | **敏感工具身份级瞬态化**：按工具名（含全部 `mcp_*`）声明原始参数/结果不入持久会话，落库时整条替换为操作摘要；与 #21 内容级脱敏互补（一个是身份白名单，一个是内容识别） | 中，需接落库 codec 与 UI 摘要 |
+| 25 | Eta | **AlarmManager 单闹钟调度**：只向系统注册最近一个到期点（避免多任务抢 Doze 配额，实测 Android 17 `allow_while_idle_quota=72/h`），精确权限缺失时降级；本仓 WorkManager 下限 15 分钟，分钟级/整点 cron 不可达 | 低（~半天），取决于是否要分钟级任务 |
 
 **记忆机制结论（Yuihub，详见 [`yuihub.md`](references/other%20projects/yuihub.md)）**：值得借鉴的是**检索与写入的组织方式**（打分校准 / 提取管道 / 整理器），**不是语义向量**——Yuihub 上线语义检索后第二天整套删除（`a8c33b2d` → `fbd15331`），构成「记忆语义检索不做」的独立二次印证（与 `design-auto-compaction.md` §6.3 成本结论一致）。
 
@@ -142,7 +151,7 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 
 - `源码`：12 个（rikkahub-agent、SoLab、Yuihub、SillyTavern、华灯、bigeye、NMoi-Agent、PurrCat、OpenHands、Cuplivo、Kelivo、L3Hub —— 其中 bigeye 是逐模块精读 8410 行、Yuihub 是四批增量同步）。
 - `远端`：4 个（senera、agentd、billion-context、archify）——**结论一律限定在「机制/判据」层面，不当实现细节依据**。
-- `文档+源码抽样`：1 个（dsh-Go，2026-11-06）——全量读其 30 篇设计文档 + 用户指南，按源码目录核对关键实现；**未安装、未真机，运行期行为不背书**。
+- `文档+源码抽样`：2 个（dsh-Go，2026-11-06；Eta，2026-12-06）——全量读其设计文档与用户指南，按源码目录核对关键实现；**未安装、未真机，运行期行为不背书**。
 - `二手`：零星出现（如 `design-subagent-context.md` 里的 rikkahub-agent 子代理三层结构），文内已显式标「属二手，未逐行核对」。
 
 **三条教训**：
@@ -165,6 +174,7 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 | MCP host 模式（手机当桌面工具箱） | SoLab ⑥ | 成本高、按需；一旦立项即成为**第 4 个工具装配方** |
 | 内嵌 Linux/Node 引擎宿主（DSH 一类） | [dsh-go.md §三](references/other%20projects/dsh-go.md) | ~750 MB rootfs + 194 MB APK + `targetSdk 28` 规避 exec 限制；本仓 AI 层是 API 抽象，不宿主 Node |
 | 手机操控（无障碍读屏 / 点按） | [dsh-go.md §三](references/other%20projects/dsh-go.md) | 无障碍 + 悬浮窗 + 系统权限，合规 / 风险边界不同；只借其披露与白名单判据，不立项 |
+| 系统级 Agent 入口 / ROM 集成 / 个人上下文（通知、短信、相册、健康、账单） | [eta.md §四](references/other%20projects/eta.md) | 依赖 Xposed/LSPosed、厂商私有接口与高敏个人数据；本仓定位是本地优先的聊天工作台，不接系统入口 |
 
 ---
 
@@ -197,6 +207,7 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 | —（按 §六 新约定直接入 §一 #15） | dsh-Go 评估（2026-11-06，固定提交 `cf2f7c86`） | [dsh-go.md](references/other%20projects/dsh-go.md) |
 | —（按 §六 新约定直接入 §一 #16） | OpenHands 上下文管理/净化评估（2026-11-18，双仓基准 `9590adf0a` + `06f643ca4`） | [openhands.md](references/other%20projects/openhands.md) |
 | —（按 §六 新约定直接入 §一 #19） | L3Hub 全量面评估（2026-12-05，HEAD `594e33367`；子代理线见 [design-agent-task-runtime §二](design/in-progress/design-agent-task-runtime.md)） | [l3hub.md](references/other%20projects/l3hub.md) |
+| —（按 §六 新约定直接入 §一 #20） | Eta 运行时纪律评估（2026-12-06，HEAD `33be0314b`） | [eta.md](references/other%20projects/eta.md) |
 | —（独立成文，未纳入本次拆分） | PurrCat 借鉴评估（2026-10-30） | [purrcat-analysis.md](purrcat-analysis.md) |
 
 **编号为什么是乱的**：原文按评估时间追加，`§11.4` 是插进 bigeye 序列里的另一个应用、`§十` 从未存在、`§六`/`§七` 的小节号与 `§6.x`/`§7.x` 混用。拆分时**保留原编号**（便于旧引用与提交历史对账），不做重排。

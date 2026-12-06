@@ -1,7 +1,7 @@
 # OpenHands（OpenHands/OpenHands + OpenHands/software-agent-sdk）评估 —— 上下文管理 / 净化
 
-> 对应总表 §一 #16。深度：**源码**（本地双仓克隆 `F:\build\projects\OpenHands`（前端产品层）与
-> `F:\build\projects\software-agent-sdk`（condenser 引擎算法层），2026-11-18 逐文件读核验）。
+> 对应总表 §一 #16。深度：**源码**（本地双仓克隆 `<work>\projects\OpenHands`（前端产品层）与
+> `<work>\projects\software-agent-sdk`（condenser 引擎算法层），2026-11-18 逐文件读核验）。
 > 基准提交：OpenHands `9590adf0a`（2026-11-17）、software-agent-sdk `06f643ca4`（2026-11-17）。
 > 许可：两仓均 **MIT**（`OpenHands/LICENSE`、`sdk LICENSE`）——宽松度高于本仓常引的 AGPL 伙伴，
 > 但本次仍**只取设计不摘代码**（Python 引擎 ↔ Kotlin 客户端，代码可移植性本就 ≈ 0）。

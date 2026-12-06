@@ -1,7 +1,7 @@
 # Cuplivo + Kelivo 评估 —— 局域网双向同步与本地副本
 
 > 对应总表 §一 #17 / #18。深度：**源码**（本地 clone 逐文件读备份与同步模块；Cuplivo 固定 `4c20b4462`、Kelivo 固定 `1e1c1d1a`）。许可证：两者均为 **AGPL-3.0**（与本仓一致）。定位：**Flutter 多端 LLM 客户端**（Android / iOS / macOS / Windows / Linux），Cuplivo 是 Kelivo 的社区 fork。两者同源、本轮围绕**备份 / 同步**一个域合并评估，故共用本台账。
-> 本地副本路径：`F:\build\projects\cuplivo`、`F:\build\projects\kelivo`
+> 本地副本路径：`<work>\projects\cuplivo`、`<work>\projects\kelivo`
 > [返回索引](../../peer-apps-benchmark.md)
 
 ## 一句话结论

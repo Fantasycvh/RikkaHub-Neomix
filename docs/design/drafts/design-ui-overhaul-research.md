@@ -343,7 +343,7 @@ React 生态参考（借鉴形态）：[BoardUI](https://github.com/BoardUI/boar
 
 ## 10. 本地竞品补析：dsh-go（2026-11-14）
 
-> 对象：`F:\build\projects\dsh-go`（已同步 origin/main `72ab5f23`，2026-11-14）。DSH（DeepSeek Harness）的 Android 客户端，**Flutter 实现**——可取的是 UI/UX 设计模式与设计规范，不是代码复用。它最大的资产是 `docs/design/` 50+ 篇「可执行规格」级设计文档（含几何参数、时长、文案终稿、测试清单）+ `app/lib/ui/theme/` 设计 token 层；抽查确认文档所述均已在代码落地。
+> 对象：`<work>\projects\dsh-go`（已同步 origin/main `72ab5f23`，2026-11-14）。DSH（DeepSeek Harness）的 Android 客户端，**Flutter 实现**——可取的是 UI/UX 设计模式与设计规范，不是代码复用。它最大的资产是 `docs/design/` 50+ 篇「可执行规格」级设计文档（含几何参数、时长、文案终稿、测试清单）+ `app/lib/ui/theme/` 设计 token 层；抽查确认文档所述均已在代码落地。
 
 ### 10.1 高价值可借鉴点
 

@@ -1,10 +1,10 @@
 # NMoi-Agent（NickEntry/NMoi-Agent）借鉴评估
 
-> 评估：**2026-10-26**（原 §十三，本地源码调研 `F:\build\projects\nmoi`，commit `6149f2a`）。
+> 评估：**2026-10-26**（原 §十三，本地源码调研 `<work>\projects\nmoi`，commit `6149f2a`）。
 > 定位：Rust 无头核心 + 各平台原生 UI 的本地优先 LLM 客户端；**stage 0 且大量「写了没接线」** ⇒ 借鉴价值在思路与判据，不在移植代码。代码质量高，每个魔法数带实测依据。
 > 返回 [索引](../../peer-apps-benchmark.md)。
 
-## 十三、NMoi-Agent（NickEntry/NMoi-Agent）评估（2026-10-26，本地源码调研 `F:\build\projects\nmoi`，commit `6149f2a`）
+## 十三、NMoi-Agent（NickEntry/NMoi-Agent）评估（2026-10-26，本地源码调研 `<work>\projects\nmoi`，commit `6149f2a`）
 
 **定位**：Rust 无头核心（~29.3k LOC，510 测试）+ 各平台原生 UI 的本地优先 LLM 客户端（OpenAI-compat / Responses / Anthropic / Gemini 四端口）。**状态 stage 0 且大量「写了没接线」**：写入时刻路由/内容形态 F1-F5/退化检测均有测试但未接进 session/stream 主路径；压缩梯队 L1-L3 仅设计稿（docs/compression.md 自注「未实现」）；Android 壳 ~3.2k LOC 无 DI 无 ViewModel、发送按钮灰置。⇒ **借鉴价值在思路与判据，不在移植代码**（唯一例外是可独立移植的小件）。代码质量本身很高：每个魔法数带实测依据（token 估算误差表、D143 窗口形态修正的口头禅率 0.00→2.30），决策编号（D44/D137/D143/D148）贯穿注释。
 

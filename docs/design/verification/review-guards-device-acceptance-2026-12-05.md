@@ -27,7 +27,7 @@
 命令（PowerShell，使用本机现有缓存）：
 
 ```powershell
-$env:GRADLE_USER_HOME='F:\build\gradle-home'
+$env:GRADLE_USER_HOME='<work>\gradle-home'
 .\gradlew.bat :app:testDebugUnitTest --tests '*ReviewGuardRegressionTest' --tests '*ShellCommandApprovalTest' --tests '*ShellCommandBlockRulesTest' --tests '*WorkspacePathMaskerTest' --tests '*WorkspaceToolConcurrencyTest' --tests '*PolymorphicListLenientDecodeTest' --tests '*MidTurnSteeringTest' --tests '*AppLock*Test' --offline --no-configuration-cache --console=plain --max-workers=2
 python -B scripts/audit_ime_trap.py
 ```

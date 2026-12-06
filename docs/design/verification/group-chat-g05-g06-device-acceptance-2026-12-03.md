@@ -47,7 +47,7 @@
 ## 复现与证据
 
 ```powershell
-$env:GRADLE_USER_HOME = 'F:\build\gradle-home'
+$env:GRADLE_USER_HOME = '<work>\gradle-home'
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot'
 python -B scripts/verification/build_group_chat_g05_g06_host.py
 # 安装前核对 output-metadata.json 的 applicationId 和 arm64 输出文件。

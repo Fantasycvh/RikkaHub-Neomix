@@ -40,7 +40,7 @@
 ## 复现
 
 ```powershell
-$env:GRADLE_USER_HOME = 'F:\build\gradle-home'
+$env:GRADLE_USER_HOME = '<work>\gradle-home'
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot'
 python -B scripts/verification/build_group_chat_g04_host.py
 # 安装前核对 output-metadata.json 中的隔离应用 ID。

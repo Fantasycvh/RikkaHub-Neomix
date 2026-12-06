@@ -38,7 +38,7 @@
 ## 复现与证据
 
 ```powershell
-$env:GRADLE_USER_HOME = 'F:\build\gradle-home'
+$env:GRADLE_USER_HOME = '<work>\gradle-home'
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot'
 python -B scripts/verification/build_group_chat_g06_mcp_host.py
 # 核对 APK metadata 的隔离 applicationId，再安装 arm64 产物。

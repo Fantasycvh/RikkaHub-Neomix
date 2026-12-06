@@ -61,7 +61,7 @@ SHA-256：`528467871332e4825e36058e3bcf1a64d8c091013ab65340d9acc52c3d6559c3`。
 ## 复现与证据
 
 ```powershell
-$env:GRADLE_USER_HOME = 'F:\build\gradle-home'
+$env:GRADLE_USER_HOME = '<work>\gradle-home'
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot'
 python -B scripts/verification/build_group_chat_g03_host.py
 python -B scripts/verification/run_group_chat_g03_device.py --serial 6c841f95

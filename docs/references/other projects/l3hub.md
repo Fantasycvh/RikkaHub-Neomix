@@ -2,7 +2,7 @@
 
 > 评估：**2026-12-05**（全量面首轮）。许可证 **AGPL-3.0**（`FORK.md` 许可证节 + 仓库根 `LICENSE` 在；文本未逐字核对）。
 > 定位：RikkaHub 的**同源二次开发版**，对外名 L3Hub，靠独立 `applicationId` 与原版共存；主笔 Wether Flar（615 笔 first-parent 里 594 笔），仓库主 AndyerNotFound；在 Termux 上开发、**本机不编译**、不走 PR、直推 master。
-> 本地副本：`F:\build\projects\L3Hub-RikkaHub-Fork-WFadnf`（独立克隆，HEAD `594e33367`，2026-12-02，已与 origin 核对一致）。旧的部分克隆 `F:\build\projects\fork-l3hub` 停在 `e5f7e196`（11-02），**已过期勿再用**。
+> 本地副本：`<work>\projects\L3Hub-RikkaHub-Fork-WFadnf`（独立克隆，HEAD `594e33367`，2026-12-02，已与 origin 核对一致）。旧的部分克隆 `<work>\projects\fork-l3hub` 停在 `e5f7e196`（11-02），**已过期勿再用**。
 > 与既有评估的关系：[design-agent-task-runtime.md](../../design/in-progress/design-agent-task-runtime.md) §二（2026-11-02，HEAD `e5f7e196`）只解剖了它的**子代理执行模型**，结论「只学投递协议、不学执行模型」，已随 P0–P4 落地，**本轮决议不变**。本轮覆盖其余全部功能域的增量（`e5f7e196..594e33367`）。
 > 路径缩写：fork 侧 `R/` = `app/src/main/java/me/rerere/rikkahub/`、`F-AI/` = `ai/src/main/java/me/rerere/ai/`、`F-WS/` = `workspace/src/main/java/me/rerere/workspace/`；本仓侧 `N/` = `app/src/main/java/app/androidrik/rikkahub/`、`N-WS/` = `workspace/src/main/java/app/androidrik/workspace/`。
 > 返回 [索引](../../peer-apps-benchmark.md)。

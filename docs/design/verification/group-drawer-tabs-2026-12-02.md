@@ -29,7 +29,7 @@
 ## 复现与产物
 
 ```powershell
-$env:GRADLE_USER_HOME = 'F:\build\gradle-home'
+$env:GRADLE_USER_HOME = '<work>\gradle-home'
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot'
 python -B scripts/verification/build_group_drawer_tabs_host.py
 adb -s 6c841f95 shell am instrument -w -r -e class app.androidrik.rikkahub.ui.pages.chat.GroupDrawerTabsDeviceTest#switchListsRetainsGroupStateAndPrivateOwnership app.androidrik.rikkahub.nativeverification.debug/androidx.test.runner.AndroidJUnitRunner

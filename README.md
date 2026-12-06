@@ -188,6 +188,9 @@
 **橘瓣 OrangeChat**（[watermio123-droid/orangechat](https://github.com/watermio123-droid/orangechat) 的 `liquid-glass-ui` 分支）同样只借思路：
 轻量个性化只借「用户想直接改哪几个颜色位」（背景/气泡/重点色）的需求洞察，实现不照抄，由自定义主题的角色覆写全量承接；
 两者是**不同应用**（橘瓣 ≠ BiliPai，见 [`docs/design/completed/design-custom-theme.md`](docs/design/completed/design-custom-theme.md) §2.2）。
+**Eta**（[Mangi-11/Eta](https://github.com/Mangi-11/Eta)）是 **2026-12-06 新增的常设跟踪源**：文档全量 + 源码抽样首轮，判定「产品轴相反、只借运行时纪律」，
+候选 5 项（中断工具批次补桩、签名工具回合禁止压缩、敏感工具身份级瞬态化等）**均未实施**，因此暂不进上表（上表口径是「已据其改进实现」）——
+评估与逐条结论在档：[`docs/references/other projects/eta.md`](docs/references/other%20projects/eta.md)。
 
 > **备注**：`SoLab` 的源码在 **MT 论坛**开源（上表已给帖链接），**没有 GitHub 仓库**，故不伪造 GitHub 链接。
 > 若作者愿意提供正式仓库地址，欢迎提 issue 或 PR 补上。

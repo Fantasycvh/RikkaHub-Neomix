@@ -209,7 +209,7 @@
 | 流程与发布 | 发布链的坑都是「顺序/身份」：draft target 用完整 SHA、改 notes 重置 `tag_name`、同 versionCode 两份内容、`gh` 猜上游 repo（2026-09-17 ~ 10-21） |
 | 流程与文档 | 「文档标已落地」≠ 承诺项全做到，收尾要逐条比对设计稿明细；排障先证伪观测手段（诊断日志自身曾是真凶）（2026-09-16 / 2026-10） |
 
-## 四、当前挂账快照（2026-12-05 更新）
+## 四、当前挂账快照（2026-12-06 更新）
 
 - upstream 同步点 `64452581d`（**3.2.0**，11-10/11-11/11-14 三轮评毕）；**#2271 Mistral 422 挂账正式关闭**（本仓独立修复与上游 d3ef8174b 语义一致）；上游侧未推送差 ≈1419+；**推送/发版等授权**。
 - upstream 挂账：任务完成主动通知模型（Notice/收件箱协议，唯一实质缺口）· ~~#2271 Mistral 422~~（**2026-11-14 关闭**：本仓独立修复与上游 d3ef8174b 语义一致，见 §七）· #2304 SSH workspace 待复现 · `ae599e8d7` 磁盘编码缓存增强。
@@ -220,6 +220,8 @@
 - **2026-11-17 全量克隆同步**：上游 14 提交（3.3.0，候选 5，见 upstream-analysis 11-17 节）；peer 侧 NMoi 24 / BiliPai ~50 / PurrCat ~36 / dsh-Go ~80（v1.1.0）/ 华灯 ~15 / SillyTavern ~30 / billion-context ~50（抽样）/ archify 7（GEO 营销线）；Miffan + bigeye/Yuihub/senera/SoLab/rikkahub-agent/agentd **零新增**。判决汇总见 §九。fetch 方式变更：https 代理全挂，本轮全部走 SSH。
 - **2026-11-28 全量克隆同步**：上游 5 提交（候选 6：P2 悬浮球阴影缓存 OOM + P3×5）；16 来源复检，已有等价 ~10、销账 7；判决见 §十一。
 - **2026-12-05 新增来源 #19 L3Hub + 上游同步**：L3Hub 764 提交全量面（候选 14 / 等价 10 类 / 不跟 9 类），其中大部分候选**当日落地**（见 §12.1 回写）；上游同步到 `496c6311d3`（3.3.4，19 提交，候选 4 只评不施）。挂账只剩：任务完成主动通知模型（Notice/收件箱协议）、#2304 SSH workspace 复现、`ae599e8d7` 磁盘编码缓存增强、11-28 P2 悬浮球阴影缓存 OOM，以及 L3Hub 未拍板小件。
+- **2026-12-06 新增来源 #20 Eta（常设跟踪）**：Android 系统级 AI 助手 / 手机 Agent（GPL-3.0，HEAD `33be0314b`，579 提交 / 1010 个 `.kt`）。首轮文档全量 + `agent/` 源码抽样：候选 5（P2×3：中断工具批次补桩、签名工具回合禁止压缩、敏感工具身份级瞬态化；P2/P3×1：AlarmManager 单闹钟；P3×1：关闭思考后剥离 custom body 覆盖键）、设计参照 8 组（执行租约/停止队列、出站 tool_call ID 修复、MCP 目录冻结、压缩快照三量对账、摘要复用主调查前缀、GUI 控制权、终端三入口、Skills 恢复日志）、已有等价 20 类、不跟 8 类。**只评不施**，明细见 §十三与 [eta.md](references/other%20projects/eta.md)。
+- **2026-12-06 全量克隆同步（20 来源复检）**：零新增 7 源（rikkahub-agent `a88f5854b`、SoLab `72d28b1`、Yuihub `08825f5a`、senera `614b1117`、agentd `eb554bf`、L3Hub `594e33367`、Eta `33be0314b`）；上游 +204（同步点 `8dd1d5824`，**需另起上游同步轮**）；有增量 10 源（NMoi 60 / BiliPai 411 / Miffan 2 / dsh-Go 3907 / OpenHands 212 + SDK 163 / billion-context 160 / archify 7 / Cuplivo 116 / Kelivo 243 / bigeye 1 旧账）。总判决 **吸收 0 / 新候选 P3×5 / 判据 4 / 已有等价 ~10**，明细见 §十四。SillyTavern remote 失效（`Repository not found`）、华灯本地分支停在旧历史（远端停在 11-26，上轮已覆盖），两源标未复检/需重建。
 
 ## 五、本轮增量判决（2026-11-08：NMoi 173 提交 + BiliPai 108 提交）
 
@@ -563,7 +565,7 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 
 ## 十二、2026-12-05 新增来源 #19 L3Hub 全量面评估（只评不施）
 
-> 对象：`AndyerNotFound/L3Hub-RikkaHub-Fork-WFadnf`（独立克隆 `F:\build\projects\L3Hub-RikkaHub-Fork-WFadnf`，HEAD `594e33367`，2026-12-02）。范围：`e5f7e196..594e33367` 增量 764 提交 + 全部功能域；子代理线沿用 [design-agent-task-runtime §二](design/in-progress/design-agent-task-runtime.md) 的 11-02 决议（只学投递协议，已落地，不变）。证据级别：文档全量（FORK.md 1736 行 + fork-features.md 906 行）+ **候选项逐一回 HEAD 源码** + 本仓 grep / 读文件取证；未合并的约 40 条分支未评，未装机。明细见 [l3hub.md](references/other%20projects/l3hub.md)。
+> 对象：`AndyerNotFound/L3Hub-RikkaHub-Fork-WFadnf`（独立克隆 `<work>\projects\L3Hub-RikkaHub-Fork-WFadnf`，HEAD `594e33367`，2026-12-02）。范围：`e5f7e196..594e33367` 增量 764 提交 + 全部功能域；子代理线沿用 [design-agent-task-runtime §二](design/in-progress/design-agent-task-runtime.md) 的 11-02 决议（只学投递协议，已落地，不变）。证据级别：文档全量（FORK.md 1736 行 + fork-features.md 906 行）+ **候选项逐一回 HEAD 源码** + 本仓 grep / 读文件取证；未合并的约 40 条分支未评，未装机。明细见 [l3hub.md](references/other%20projects/l3hub.md)。
 
 总评：**候选 14（P2×2 + P3×12）/ 已有等价 10 类 / 不跟 9 类 / 判据 10 / 负面样本 6**。
 
@@ -605,3 +607,99 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 - **文档先行 + 本机不编译的仓库，评估必须逐条回 HEAD 源码**：本轮又抓到一处漂移（FORK.md 11-16 的 `AnimatedModalBottomSheet` / `SheetMotion.kt` 已被 SaltUI 迁移替换，HEAD 无此文件）。
 - 提交信息是 GBK 双重编码时，`git log` 直接读是乱码，用 `.encode('gbk').decode('utf-8')` 转码；`cut -c` 会截坏多字节字符导致整段输出被按 GBK 解码成乱码，截断用 awk `substr`。
 - 上游提示：fork 12-02 合并的上游 3.3.3（`17739023e`）超出本仓同步点 `c08d72003` 共 12 个提交，需另起上游同步轮。
+
+## 十三、2026-12-06 新增来源 #20 Eta 首轮评估（只评不施）
+
+> 对象：`Mangi-11/Eta`（独立克隆 `<work>\projects\Eta`，HEAD `33be0314b`，2026-11-28，GPL-3.0；579 提交 / 1010 个 `.kt`）。范围：全量面首轮。证据级别：**文档全量**（`AGENT_RUNTIME.md` 86 KB、`TECHNICAL.md` 53 KB、`WHY_ETA.md`）+ `agent/` 目录抽样核对本文引用到的文件；**未装机、未运行**，运行期行为不背书。明细见 [eta.md](references/other%20projects/eta.md)。
+
+总评：**候选 5（P2×3 + P2/P3×1 + P3×1）/ 设计参照 8 组 / 已有等价 20 类 / 不跟 8 类 / 判据 8 条**。产品轴相反（系统助手 + 设备 Agent vs 聊天工作台），可借的全部落在运行时纪律。
+
+### 13.1 候选池（按建议顺序，均未实施）
+
+1. **中断工具批次补桩**（P2，~半天，纯逻辑）：`model/AgentToolBatchRecovery.kt` 扫描 transcript，给「有 `tool_calls`、无对应 tool 结果」的调用补 `{ok:false, code:"TOOL_INTERRUPTED", 不要自动重放}`；本仓 `AgentRunReconciler` 只把 run 标 `INTERRUPTED`，会话里留断口。与 `ToolResultBalancingTransformer`（配平）不重叠。
+2. **签名工具回合禁止压缩**（P2，~2–3 小时，纯逻辑）：`model/SignedToolContext.kt` + `AgentContextSession.compact()`——Anthropic/Gemini 签名未回传时自动压缩跳过、强制压缩抛 `*_THINKING_CONTEXT_LOCKED`；本仓现有守卫只保 tool call↔result 配对，不含签名时序。
+3. **敏感工具身份级瞬态化**（P2，~1 天）：`model/AgentSensitiveToolPolicy.kt` 按工具名（含全部 `mcp_*`、个人数据检索、`memory_*`）声明原始参数/结果不入持久会话；本仓 `Redactor.kt` 是内容正则，只作用于压缩 prompt 与导出，落库不脱敏。与已实施的脱敏管线（#21）互补。
+4. **AlarmManager 单闹钟调度**（P2/P3，~半天，视产品需求）：`scheduler/ScheduledTaskAlarmScheduler.kt` 只向系统注册最近一个到期点（避免多任务抢 Doze 配额，实测 Android 17 `allow_while_idle_quota=72/h`），精确权限缺失时降级；本仓 WorkManager 下限 15 分钟，分钟级 / 整点 cron 不可达。
+5. **关闭思考后剥离 custom body 覆盖键**（P3，~2 小时）：`runtime/AgentRuntimePolicy.kt` 的 `stripThinkingOverrides` 递归清 `thinking/reasoning_*`；本仓有自定义 body 能力，无对应清理。入口权限裁决那半边（只能缩小不能授权）本仓单进程不适用。
+
+### 13.2 设计参照（不是候选）
+
+- **执行租约 / 停止队列**：`ExecutionLeaseRegistry` 通知停止只消费自己登记的任务、不接管 Root daemon；`ExecutionStopQueue` 服务销毁只封闭新提交、已接纳的停止回调必须执行完。对照本仓 `TaskCenter`：状态机已有，缺归属隔离层。
+- **出站 tool_call ID 修复**：`ChatToolCallHistory` 只在请求副本修完整无歧义批次，歧义保持原样、不回写历史。核对本仓 `ToolCallCompat` 边界是否同样保守。
+- **MCP 目录冻结**：每 run 冻结启用目录与 Bearer Token；游标不透明、重复即止；2048 工具 / 64 页 / 200 万字符预算 + 截断原因显式化。
+- **压缩快照三量对账**：`AgentContextSnapshot` 的 `coveredUserTurns / consumedUserTurns / consumedTranscriptMessages`；快照先落盘成功才替换内存上下文，失败回滚。
+- **摘要复用主调查前缀**：摘要沿主轮次系统约束 / 工具目录 / sessionId，`tool_choice=none` 禁工具；Anthropic 保持原 `tool_choice` 以免缓存失效。
+- **GUI 控制权协调器**：`GuiControlCoordinator` FIFO + 取得后再查权限 + 用户暂停 = 整机交还且不自动恢复 + 控制权变化使旧观察失效。
+- **终端三入口分层**：run 内 / 跨回复 job / 跨 run daemon；后台命令不占 run 回收范围，完成通知不带原始命令与日志。
+- **Skills 安装恢复日志**：`SkillRecoveryJournal` 三段记录（备份完成 → 新目标提交 → 注册表快照），异常后下次变更前恢复；冲突替换绑定 repo+commit+path 可精确重试。
+
+### 13.3 判据记账（进 §二 口径的增量）
+
+- **执行状态未知必须显式声明**：中断的工具调用补「未知 / 先核实 / 不要自动重放」，不能静默丢弃也不能装作成功。
+- **签名绑定的上下文在回传前不可改写**：压缩、目录刷新都算改写；强制压缩应明确报错而非降级。
+- **敏感数据按工具身份默认不入库**，内容正则只能作兜底；两者是正交的两层。
+- **多任务共享系统唤醒配额时，只注册最近一个到期点**（Doze 配额是全局稀缺资源，不是每任务一份）。
+- **能力未知 ≠ 不支持**：Root 探测要区分「检测中 / 未知 / 无 su / 未确认 / 拒绝 / 超时 / 已授权」，不能把默认值解释成缺失。
+- **失败尝试不提交 assistant history，也不执行其中的工具调用**；重试预算按回合重置，非暂时性失败不重试。
+- **入口请求只能缩小权限，不能授权**；运行时每轮重读开关。
+- **工具参数校验放在执行边界**，不做客户端 JSON Schema 预检；未使用的额外字段不应让整次调用失败（与本仓宽松修复方向一致）。
+
+### 13.4 方法论教训（正面样本）
+
+- **一不变量一测试**：180 个测试文件对约 200 个源文件，测试名即契约名（`ExecutionLeaseRegistryTest`、`AgentToolBatchRecovery` 配套、`TerminalExecutionContextTest`、`AgentSensitiveTranscriptTest`）。这是本轮最该抄的形状。
+- **0.3–2 KB 的边界契约文件**：`ToolExecutionDecision.kt`（257 B）、`ObservationReferencePolicy.kt`（479 B）、`SignedToolContext.kt`（1.3 KB）、`AgentToolBatchRecovery.kt`（1.5 KB）。与 §十二 L3Hub 的「小件回滚」相反，它是**先定契约再长实现**的稳定形态。
+- **文档与代码同步密度高**：`AGENT_RUNTIME.md` 86 KB 覆盖到「哪个失败码对应哪个恢复动作」；本轮抽样未发现漂移（与 L3Hub 文档漂移形成对照）。
+
+## 十四、2026-12-06 全量克隆同步轮判决（20 来源复检）
+
+> 范围：`<work>\projects` 本地克隆逐仓 `git fetch`（`-c http.proxy=` 直连）。计数一律取 `HEAD..<remote>` 的 **`--no-merges`** 值；大数字先看 merge-base（见 14.4）。证据级别：本轮为**标题级 + 分桶**，未逐条读 diff；因此候选一律 P3，落地前须回源码。
+
+### 14.1 各源同步点与增量
+
+| 来源 | 同步点 | 非合并新增 | 结论 |
+|---|---|---|---|
+| 上游 RikkaHub | `upstream/master` `8dd1d5824`（12-05） | **204**（feat 77 / fix 59） | **需另起上游同步轮**；抽样见 14.2 |
+| rikkahub-agent | `a88f5854b`（09-24） | 0 | 零新增（锚点） |
+| SoLab | `72d28b1`（09-12） | 0 | 零新增（锚点） |
+| Yuihub | `08825f5a`（10-26） | 0 | 零新增（锚点） |
+| SillyTavern | `06bde939f`（09-14） | 未复检 | fetch 返回 `Repository not found`，需修 remote 或确认迁移 |
+| senera | `614b1117`（11-02） | 0 | 零新增（锚点） |
+| 华灯 | `origin/huadeng` `e5006f36c`（11-26） | 0（远端停在 11-26，上轮 11-28 已覆盖） | 本地分支停在旧历史 `a9b95d45c`（10-14），**需重建本地分支**；候选 0 |
+| agentd | `eb554bf`（10-14） | 0 | 零新增（锚点） |
+| bigeye | `4f4c0cf`（11-09） | 1 | 该提交已在 11-10 轮补评，无新料 |
+| billion-context | `2e2b30a84`（12-05） | 160（feat 4 / fix 52） | 压缩中间件持续修 bug（index/VACUUM、envelope gate、fold 触发），**无新机制**；「单 checkpoint 替换式是结构性反模式」结论不变 |
+| archify | `a6bc02e15`（12-05） | 7 | 官网/SEO/skill manifest，域外，候选 0 |
+| NMoi | `f78719b`（12-06） | 60（feat 16 / fix 16） | 消息分叉/搜索/MCP 探活与 stdio 超时；多为本仓已有，候选 0、判据 1 |
+| BiliPai | `e72b28feb`（12-06） | 411（feat 113 / fix 167） | 播放/液态玻璃/状态栏微调；候选 1（P3） |
+| Miffan | `6d83ccfdf`（12-04） | 2（11-29 起） | IM 实时步骤进度/可恢复回合/后台保活；本仓任务三件套已有等价 |
+| dsh-Go | `97f76d7c5`（12-06） | **3907** | 含主链重建 + phone batch 1–8；产品分叉加速、域外，结论不变 |
+| OpenHands | `3f6610afca`（12-05） | 212 | 自动化多选/secrets/MCP 会话中增改/会话按 tag 分组；候选 0，一条设计参照 |
+| software-agent-sdk | `c841dec02`（12-05） | 163 | 判据 3 条（见 14.3） |
+| Cuplivo | `6ae01cfbd`（11-28） | 116 | 子会话/内联配图/远程 DSH 助手；已有等价或域外，候选 0 |
+| Kelivo | `b5c1e85ad`（12-05） | 243（feat 77 / fix 147） | 候选 2（P3）；其余为收藏/记忆/IME/备份修复 |
+| L3Hub | `594e33367`（12-02） | 0 | 零新增（锚点） |
+| Eta | `33be0314b`（11-28） | 0 | 零新增（锚点，同日首评） |
+
+**总评：吸收 0 / 新候选 5（均 P3）/ 判据 4 / 已有等价 ~10 / 零新增 7 源 / 未复检 1 源（SillyTavern）。**
+
+### 14.2 候选池（P3，标题级证据，落地前回源码）
+
+1. **会话代理字符解码容错**：上游 `fix(db)`「落单代理字符导致会话打不开」——坏 UTF-16 代理项让整条会话反序列化失败。本仓会话解码是否有同族兜底待核；建议按「逐条宽容解码」思路只跳过坏字段，不丢整条会话（与 L3Hub #2 同族，可合并立项）。
+2. **Google 模型目录缺字段防御**：上游 `fix(google)`「模型列表缺少 `supportedGenerationMethods` 时崩溃」。本仓 `GoogleProvider` 解析远端目录时可对照，缺字段降级为空能力而不是抛异常。
+3. **状态栏回顶按前台页面接入**（BiliPai）：小米状态栏点击回顶按当前页面分派，而不是全局 toast/滚动。本仓 `GlassTopBarScaffold` 体系可对照，属 UI 细节，P3。
+4. **用量热力图按天筛选**（Kelivo）：统计页热力图点选某天 → 过滤该天用量明细。本仓 `UsageRecorder` / 统计页数据面现成，缺交互。
+5. **LaTeX 装饰表格 / 盒子渲染**（Kelivo）：带样式（合并单元格、边框、着色）的 LaTeX 表格与盒子。本仓 `bettertext-markdown` 的 LaTeX 渲染可对照，工作量在解析与排版，P3。
+
+### 14.3 判据记账（进 §二 口径的增量）
+
+- **压缩不得执行「等待确认」的动作**（SDK `#7161`）：condense 时若有 awaiting confirmation 的 action，跳过而不是替用户确认。
+- **校验错误必须保留工具批次配对**（SDK `#7092`）：参数校验失败也要写回结构化错误结果，不能只丢调用留下孤立 `tool_calls`（与 Eta 的 `TOOL_INTERRUPTED` 同族）。
+- **pause 落在 run 启动期必须保留**（SDK `#6849`）：启动与暂停竞争时，暂停意图不能被启动流程覆盖。
+- **stdio 子进程 stderr 读取必须封顶**（NMoi D508/D509）：孙进程持有写端时读会一直等；本仓 MCP 走 HTTP/SSE 无此路径，记判据备用。
+
+### 14.4 异常与方法论
+
+- **大数字先看 merge-base**：华灯 4471 与 dsh-Go 3907 都是**历史重建**的表现，不是真实增量；本地分支不在新历史链上时必须先重建，否则所有比较无意义。
+- **remote 会失效**：SillyTavern 的 GitHub 仓库返回 `Repository not found`，需确认为改名/转私有；在此之前该源标「未复检」，不写「零新增」。
+- **零新增必须报锚点**：本轮 7 源均给出 commit 与日期，便于下轮核对是否真的没动。
+- 各应用文件本轮**未逐篇追加增量节**，明细以本节为唯一口径（避免与 §十三 重复；下轮若某项进入实施再回写对应文件）。

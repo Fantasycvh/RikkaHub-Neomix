@@ -29,7 +29,7 @@ LAN 夹具原先等待“首位助手到达”就断言全部成员，出现一�
 ## 复现与证据
 
 ```powershell
-$env:GRADLE_USER_HOME = 'F:\build\gradle-home'
+$env:GRADLE_USER_HOME = '<work>\gradle-home'
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot'
 python -B scripts/verification/build_group_chat_g06_skills_host.py
 python -B scripts/verification/build_group_chat_g06_workspace_host.py

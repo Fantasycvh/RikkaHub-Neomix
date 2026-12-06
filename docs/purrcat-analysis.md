@@ -6,7 +6,7 @@
 > **系列位置**：同类应用借鉴评估之一；系列索引与跨应用汇总见 [`peer-apps-benchmark.md`](peer-apps-benchmark.md)（其余应用的评估原文在 [`references/other projects/`](references/other%20projects/)）。
 >
 > **分析对象**：[PurrPod/purrcat](https://github.com/PurrPod/purrcat)（"PurrCat Agent"，Python + Electron + Docker 的 local-first Agent 宿主）。
-> **本地克隆**：`F:\build\projects\purrcat`，commit `efc9fb6`（2026-10-26），tag `v1.1.0`。
+> **本地克隆**：`<work>\projects\purrcat`，commit `efc9fb6`（2026-10-26），tag `v1.1.0`。
 > **评估方式**：全仓 319 文件通读，分三路（运行时内核 / 外围系统 / 本仓现状基线），**结论逐条源码核验**；凡来自其 README 的说法一律标注为"自述"。
 > **许可证**：MIT（代码摘取在法律上无障碍）。但本评估的**最终结论是不摘代码**，只取设计。
 > **评估原则**：结合本仓定位（Android/Compose 个人客户端、隐私优先、已有 `workspace` + `terminal` + 子代理 + 记忆 + MCP + 插件），**先去重再评估**——凡本仓已有等价实现的机制不列为建议（清单见附录 D）。

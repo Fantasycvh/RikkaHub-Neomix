@@ -1806,8 +1806,8 @@ part 展开后置。随机调度独立实施，子代理默认不续跑；旧随
 
 ### 借鉴项目动态（本轮附带，未逐条评估）
 
-- **nmoi**（`F:\build\projects\nmoi`，fetch 需代理）：`origin/main` 至 **D282**（2026-11-07 晚），本地分支落后 165 提交。与本仓相关度高：**世界书多册+整页+按关键词注入+导入（D278–D282）**、上下文档位 F1–F4 接请求组装、图片临时额度（D272）、会话绑定工作区（D271，schema v18）、压缩两条线进设置。世界书多册与本仓 lorebook/card-lorebook 线撞期，单独细看时参考。
-- **trickle**（`F:\build\projects\juanliu_trickle`）：本地仓未配 remote，最新提交停在 2026-10-25（§15 交易拆分、§8 收口），无新动态。
+- **nmoi**（`<work>\projects\nmoi`，fetch 需代理）：`origin/main` 至 **D282**（2026-11-07 晚），本地分支落后 165 提交。与本仓相关度高：**世界书多册+整页+按关键词注入+导入（D278–D282）**、上下文档位 F1–F4 接请求组装、图片临时额度（D272）、会话绑定工作区（D271，schema v18）、压缩两条线进设置。世界书多册与本仓 lorebook/card-lorebook 线撞期，单独细看时参考。
+- **trickle**（`<work>\projects\juanliu_trickle`）：本地仓未配 remote，最新提交停在 2026-10-25（§15 交易拆分、§8 收口），无新动态。
 
 ## 2026-11-10 同步评估（`fe5a28f9a`..`8a837b27e`，16 提交）+ issue 扫描（#2305–#2310）
 
@@ -2204,14 +2204,14 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 
 | 来源 | 本地路径 | 迁移后状态 |
 |---|---|---|
-| archify | `F:\build\projects\archify` | 249 分支 + main 已更到 `3dccf8168`（12-01，调研点 `b42e7d7fd7` 在历史内） |
-| billion-context | `F:\build\projects\billion-context` | 2072 分支，master 已更到 `331b0417b`（12-03，调研点 `5a17dedd0e` 在历史内） |
-| 华灯（huadeng） | `F:\build\projects\rikkahub-sillytavern-android` | 沿用既有克隆；`origin/huadeng` 更到 `e5006f36c`（11-26），本地 `huadeng` 保留上游 force-push 前的老历史孤本 |
-| Miffan | `F:\build\projects\Miffan` | 38 分支，master 已更到 `39e3f23b0`（11-27，4.10.6，调研点 `45dc6e941` 在历史内） |
-| agentd | `F:\build\projects\agentd` | 2 分支，main 仍为 `eb554bfa9`（10-14，仓库停更；调研锚点即 HEAD） |
-| L3Hub（AndyerNotFound 同源 fork） | `F:\build\projects\L3Hub-RikkaHub-Fork-WFadnf` | 独立完整克隆，master `594e33367`（12-02，已合上游 3.3.3）。旧的部分克隆 `F:\build\projects\fork-l3hub` 停在 `e5f7e196`（11-02），已过期。提交信息是 GBK 双重编码，读 log 需转码（见 [l3hub.md](references/other%20projects/l3hub.md) 附） |
+| archify | `<work>\projects\archify` | 249 分支 + main 已更到 `3dccf8168`（12-01，调研点 `b42e7d7fd7` 在历史内） |
+| billion-context | `<work>\projects\billion-context` | 2072 分支，master 已更到 `331b0417b`（12-03，调研点 `5a17dedd0e` 在历史内） |
+| 华灯（huadeng） | `<work>\projects\rikkahub-sillytavern-android` | 沿用既有克隆；`origin/huadeng` 更到 `e5006f36c`（11-26），本地 `huadeng` 保留上游 force-push 前的老历史孤本 |
+| Miffan | `<work>\projects\Miffan` | 38 分支，master 已更到 `39e3f23b0`（11-27，4.10.6，调研点 `45dc6e941` 在历史内） |
+| agentd | `<work>\projects\agentd` | 2 分支，main 仍为 `eb554bfa9`（10-14，仓库停更；调研锚点即 HEAD） |
+| L3Hub（AndyerNotFound 同源 fork） | `<work>\projects\L3Hub-RikkaHub-Fork-WFadnf` | 独立完整克隆，master `594e33367`（12-02，已合上游 3.3.3）。旧的部分克隆 `<work>\projects\fork-l3hub` 停在 `e5f7e196`（11-02），已过期。提交信息是 GBK 双重编码，读 log 需转码（见 [l3hub.md](references/other%20projects/l3hub.md) 附） |
 
-后续调研直接到上述目录 `git fetch`，不要再往本仓拉。**新 peer 一律独立克隆到 `F:\build\projects\<名字>`。**本仓现只剩 `origin` + `upstream` + `upstream-fresh`（上游自身快照）三类 ref。
+后续调研直接到上述目录 `git fetch`，不要再往本仓拉。**新 peer 一律独立克隆到 `<work>\projects\<名字>`。**本仓现只剩 `origin` + `upstream` + `upstream-fresh`（上游自身快照）三类 ref。
 
 **迁移踩坑记录**：①从 shallow 源仓向新仓 fetch 必须带 `--update-shallow`，否则静默只成 4 个 ref 并报 `shallow roots are not allowed to be updated`；②中断的 clone 会留下 0 字节 `index.lock` 且无 `.git/index`，清锁 + `git reset --hard` 即可恢复，不必重新下载；③`git gc` 后 `fsck` 若报大量 `Could not read <sha> from object database for commit-graph`，是陈旧 commit-graph 缓存而非对象损坏——删 `objects/info/commit-graphs` 后 `git commit-graph write --reachable` 重建即归零。
 
@@ -2275,7 +2275,7 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 
 ## 2026-12-04 peer 全量复检（14 来源，克隆迁出后的首轮）
 
-距 11-28 全量轮 6 天。本轮 peer 仓已全部迁到 `F:\build\projects` 下的独立克隆（见「只读调研克隆的存放位置」节），本仓 `.git` 不再承载 peer 对象；各仓就地 `git fetch`，对比锚点仍用 11-28 那轮记录的 HEAD。
+距 11-28 全量轮 6 天。本轮 peer 仓已全部迁到 `<work>\projects` 下的独立克隆（见「只读调研克隆的存放位置」节），本仓 `.git` 不再承载 peer 对象；各仓就地 `git fetch`，对比锚点仍用 11-28 那轮记录的 HEAD。
 
 | 来源 | 锚点 → HEAD | 新增 | 判决摘要 |
 |---|---|---|---|

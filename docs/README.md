@@ -93,15 +93,15 @@
 | [`handoff-2026-09-04.md`](handoff-2026-09-04.md) | 开发交接：**待办全量盘点（§三，最新真相源）**、现状快照、验证习惯、发布流程（§二.2 = 2026-10-22 起的「带资产发布」现行定式） |
 | [`upstream-analysis.md`](upstream-analysis.md) | 上游逐条评估记录与「吸收 / 不吸收」结论 |
 | [`ui-simplification-proposal.md`](ui-simplification-proposal.md) | UI 复杂度证据基线（**改前快照**；改后状态见 design-ui-yuihub-inspired §7） |
-| [`peer-apps-benchmark.md`](peer-apps-benchmark.md) | 同类客户端 / 竞品调研：**索引 + 跨应用汇总**（落地状态表、五条通用判据、不做清单、章节号对照）；**每个应用的评估原文在 [`references/other projects/`](references/other%20projects/)**（17 个文件 / 19 个应用，2026-10-30 拆分；后续增量：11-03 全量、11-06 #15 dsh-Go、11-18 #16 OpenHands、11-25 #17/#18 Cuplivo+Kelivo、12-05 #19 L3Hub） |
-| [`peer-verdicts-2026-11-08.md`](peer-verdicts-2026-11-08.md) | peer 增量轮判决与判据总集（§一/§二 常设判据与教训；§六 起为 11-10 / 11-14 / 11-14 晚 / 11-17 / 11-18 / 11-28 / 12-05 各轮判决；§四 为挂账快照） |
+| [`peer-apps-benchmark.md`](peer-apps-benchmark.md) | 同类客户端 / 竞品调研：**索引 + 跨应用汇总**（落地状态表、五条通用判据、不做清单、章节号对照）；**每个应用的评估原文在 [`references/other projects/`](references/other%20projects/)**（18 个文件 / 20 个应用，2026-10-30 拆分；后续增量：11-03 全量、11-06 #15 dsh-Go、11-18 #16 OpenHands、11-25 #17/#18 Cuplivo+Kelivo、12-05 #19 L3Hub、12-06 #20 Eta） |
+| [`peer-verdicts-2026-11-08.md`](peer-verdicts-2026-11-08.md) | peer 增量轮判决与判据总集（§一/§二 常设判据与教训；§六 起为 11-10 / 11-14 / 11-14 晚 / 11-17 / 11-18 / 11-28 / 12-05 / 12-06 各轮判决；§四 为挂账快照） |
 | [`purrcat-analysis.md`](purrcat-analysis.md) | PurrCat（桌面 Python Agent 宿主）借鉴评估：**A1 收尾闸门 / A3 交付物契约 / A4.1 idle 门控 / A4.2 会话级目标已落地，A2 能力生产线未动工**（2026-11-03 回写）；含三项建议与去重清单 |
 | [`tikz-rendering-tectonic-postmortem.md`](tikz-rendering-tectonic-postmortem.md) | TikZ 渲染链复盘（native Tectonic + mupdf SVG 桥、字体 bundle）；配套 [`../tools/tex-poc/`](../tools/tex-poc/) |
 | [`PLUGIN_SYSTEM_DESIGN_DRAFT.md`](PLUGIN_SYSTEM_DESIGN_DRAFT.md) | 插件系统最初调研底稿（借鉴 BiliPai；**已落地，现行稿见 design/completed/design-plugin-composable-runtime.md**，本文不再维护） |
 | [`bug-audit-2026-10-27.md`](bug-audit-2026-10-27.md) | bug 审计快照（已分 6 批落地修复，存档） |
 | [`deepseek-endpoint-notes-2026-10-28.md`](deepseek-endpoint-notes-2026-10-28.md) | DeepSeek 端点行为实测记录（证据时效留档） |
 | [`references/chat-generation-pipeline.md`](references/chat-generation-pipeline.md) | 上游：对话生成管线说明 |
-| [`references/other projects/`](references/other%20projects/) | 同类应用评估**原文**（按应用一文件）：rikkahub-agent / SoLab / Yuihub / SillyTavern / senera / 华灯 / agentd / bigeye / billion-context / archify / NMoi-Agent / BiliPai / Miffan / dsh-Go / OpenHands / Cuplivo+Kelivo / L3Hub；索引入口见 `peer-apps-benchmark.md` |
+| [`references/other projects/`](references/other%20projects/) | 同类应用评估**原文**（按应用一文件）：rikkahub-agent / SoLab / Yuihub / SillyTavern / senera / 华灯 / agentd / bigeye / billion-context / archify / NMoi-Agent / BiliPai / Miffan / dsh-Go / OpenHands / Cuplivo+Kelivo / L3Hub / Eta；索引入口见 `peer-apps-benchmark.md` |
 | [`releases/`](releases/) | **发布说明存档**（按 tag 存 release 正文原文；`1.0.28-beta.7` 起带 arm64-v8a APK，含 SHA-256 与签名指纹；最新见 [`1.0.28-beta.27.md`](releases/1.0.28-beta.27.md)，索引见 [`releases/README.md`](releases/README.md)） |
 | [`design/verification/`](design/verification/) | **实施 / 真机验收记录**（47 篇，按 `主题-日期.md` 命名；设计稿状态行里的「验证」多指向此目录，含群聊 G01–G07、外置语言包、16 KB 对齐、会话拓扑等 2026-12 记录）。其中 [`longfile-audit-2026-12-05.md`](design/verification/longfile-audit-2026-12-05.md) 是**周度超长文件盘点**的首份基线（脚本 `scripts/audit_longfile.py`） |
 | `icon.png` / `img/` / `sponsors/` / `donate.png` | 上游：README 用图与赞助素材 |
@@ -118,7 +118,7 @@
 | `handoff-2026-09-04.md` | **2026-12-05**（§〇 快照 → beta.27 (331)/DB 88） | **待办的第一真相源**，但 **§三.1 表最后逐项回核是 2026-11-17**，此后未见回写；11-19~12-05 的落地以 `design/` 各稿状态行 + `design/verification/` 为准（`changelog/` 仅记到 11-18），§三 顶部已加口径横幅 |
 | `roadmap.md` | **2026-12-05**（头部快照刷新；§八 日志索引） | §八 只保留**日志索引 + 检索约定**（日志文件已于 2026-12-05 移除，最新条目用 `git show c588a888d5^:docs/changelog/2026-11.md` 取）；§一~§七 的规划判断**可能已被日志推翻**，冲突时以日志（git 历史）+ handoff §三 为准 |
 | `changelog/2026-11.md`（已移除） | **2026-11-18**（最后一条） | 逐日落地日志（**只追加**），2026-11 共 44 条；2026-12-05 随 `c588a888d5` 整目录移除，**2026-12 从未建账**，12-01 起落地见 `design/` 各稿状态行与 `design/verification/` |
-| `peer-apps-benchmark.md` | **2026-12-05**（§十一 11-28 判决 + 12-05 L3Hub #19/上游同步轮） | 本页**只剩索引与汇总**：落地状态看「§三」（唯一口径）；各应用评估原文已迁 `references/other projects/`；12-05 明细见 peer-verdicts §十二与 `l3hub.md` |
+| `peer-apps-benchmark.md` | **2026-12-06**（新增 #20 Eta + 20 来源全量同步轮；§十一 11-28 判决 + 12-05 L3Hub #19/上游同步轮） | 本页**只剩索引与汇总**：落地状态看「§三」（唯一口径）；各应用评估原文已迁 `references/other projects/`；12-05 明细见 peer-verdicts §十二与 `l3hub.md`，12-06 Eta 见 §十三、全量同步见 §十四 |
 | `upstream-analysis.md` | **2026-12-05**（同步点 `496c6311d3`，上游 `3.3.4`） | 已评估到上游 `496c6311d3`；issue 扫描至 #2420；本轮只评不施，候选 4 条（逐条见「2026-12-05 同步」） |
 | `purrcat-analysis.md` | **2026-11-03**（状态回写；原评估 2026-10-30） | 全篇为**评估原文**；**A1/A3/A4.1/A4.2 已落地，A2 仍空**；引用第三方项目的说法一律标注「自述」并附源码核验 |
 | `design/verification/longfile-audit-*.md` | **每周一份**（最新 2026-12-05） | 周度超长文件盘点快照（阈值 800 行）；**行数只在当周有效**，现况一律以 `python scripts/audit_longfile.py` 为准，裁决记录在 `scripts/longfile_decisions.json` |

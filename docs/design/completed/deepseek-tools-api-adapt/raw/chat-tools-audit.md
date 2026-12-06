@@ -1,7 +1,7 @@
 # DeepSeek 内置工具适配 · 聊天工具链路审计（raw）
 
 > 性质：**只读审计草稿**（read-only audit），供后续设计稿/实施单引用。本文不含实现代码，不改任何源码。
-> 审计对象：`F:\build\projects\RikkaHub-Neomix`（Kotlin/Compose，模块 `app` / `ai` / `search` / `document` / …）。
+> 审计对象：`<work>\projects\RikkaHub-Neomix`（Kotlin/Compose，模块 `app` / `ai` / `search` / `document` / …）。
 > 审计时间：2026-11-13（工作区时间，Asia/Shanghai）。
 > 口径说明：**仓内证据**一律给 `文件:行号`；DeepSeek 官方契约事实（计费单价、块形态）不重复摘编，统一引用同目录伙伴文档 [`01-api-reference.md`](../01-api-reference.md) 的 §7/§8，本文只用它做「契约假设」，不当仓内事实。无法从仓库确认的一律标 **未知**。
 > 包名提示：本 fork 已把包名从上游 `me.rerere.*` 改为 `app.androidrik.*`，下文全部按实际路径书写。

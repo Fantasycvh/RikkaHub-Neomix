@@ -76,12 +76,12 @@ debug 探针 `PasteMenuProbeActivity`（debug source set，release 不含）渲�
 
 ## 六、构建与测试
 
-- **web-ui 已补齐**：`pnpm` 实际装在 `C:\Users\Lenovo\AppData\Local\pnpm`（10.33.0，未进 PATH），`web-ui/node_modules` 为空。直连 `registry.npmjs.org` 大量 `ECONNRESET`/502，改用 `--registry=https://registry.npmmirror.com` 后 608 个依赖装齐；`pnpm run build` → `:web:buildWebUi` 通过，产物与仓库中已提交的 `web/src/main/resources/static` 字节一致（`git status` 无 diff），说明静态资源可以按需重建而非只能沿用旧产物。
+- **web-ui 已补齐**：`pnpm` 实际装在 `<home>\AppData\Local\pnpm`（10.33.0，未进 PATH），`web-ui/node_modules` 为空。直连 `registry.npmjs.org` 大量 `ECONNRESET`/502，改用 `--registry=https://registry.npmmirror.com` 后 608 个依赖装齐；`pnpm run build` → `:web:buildWebUi` 通过，产物与仓库中已提交的 `web/src/main/resources/static` 字节一致（`git status` 无 diff），说明静态资源可以按需重建而非只能沿用旧产物。
 - `./gradlew :app:assembleDebug`（不再跳过 web 任务）通过，APK 内含 `static/assets/*` 资源。
 - 全量清理后重跑（删 `app/build`、`build-logic/build`、`.gradle`）才会让新插件生效；此前复用旧产物导致插桩「看似没跑」。
 - `:app:testDebugUnitTest`：4450 例，4 失败、2 跳过。4 例全部是 ChatService 护栏 reset 的源码扫描断言（`RuleReminderWiringTest` ×2、`ThinkingDegenerationWiringTest`、`TurnBackgroundTaskCancelGuardTest`），断言对象 `app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt` 本次未改动（工作区 diff 为空，文件仍有 6 处直接 `reset()`），属基线既有失败，与剪贴板改动无关。
 
 ## 七、遗留
 
-- `pnpm` 不在 PATH：跑 `:web:buildWebUi` 前需 `PATH="C:\Users\Lenovo\AppData\Local\pnpm:$PATH"`，且 npm registry 建议显式指镜像源。
+- `pnpm` 不在 PATH：跑 `:web:buildWebUi` 前需 `PATH="<home>\AppData\Local\pnpm:$PATH"`，且 npm registry 建议显式指镜像源。
 - `PasteMenuProbeActivity` 保留作手动回归探针（debug only），后续 Compose 升级后可复跑本表。
