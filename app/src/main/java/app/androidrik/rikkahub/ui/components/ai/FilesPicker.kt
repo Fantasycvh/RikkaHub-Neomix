@@ -154,14 +154,16 @@ internal fun FilesPicker(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 240.dp)
             // 矮屏上放不下时可以滚动，避免底部的入口被挤出屏幕（上游 a046505a6，#2258）
             .verticalScroll(rememberScrollState())
-            .padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         FlowRow(
             modifier = Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.Start),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             TakePicButton(onLaunchCamera = onTakePic)
 
@@ -450,12 +452,12 @@ private fun BigIconTextButton(
             }
             .wrapContentWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer, shape = appSkinRoundedShape(8f)
         ) {
             Box(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
+                modifier = Modifier.padding(horizontal = 26.dp, vertical = 14.dp)
             ) {
                 icon()
             }
