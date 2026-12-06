@@ -37,6 +37,25 @@ object SettingSearchIndex {
 
     /** 全部可搜索设置项。 */
     val entries: List<SettingSearchEntry> = listOf(
+        // D2-1 清偿后补入：应用锁 / 界面缩放 / 请求守卫（此前中文硬编码，搜不到）
+        entry(
+            title = R.string.app_lock_title,
+            route = Screen.SettingPreferencesGeneral,
+            pageTitle = R.string.setting_page_preferences_general,
+            keywords = listOf("应用锁", "PIN", "解锁", "隐私锁", "app lock", "lock"),
+        ),
+        entry(
+            title = R.string.setting_ui_scale_title,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
+            keywords = listOf("界面缩放", "缩放", "密度", "字号比例", "ui scale", "density"),
+        ),
+        entry(
+            title = R.string.provider_guard_title,
+            route = Screen.SettingProvider,
+            pageTitle = R.string.setting_provider_page_title,
+            keywords = listOf("请求守卫", "限流", "RPM", "TPM", "锁定", "时段", "guard", "rate limit"),
+        ),
         entry(title = R.string.setting_tool_context_budget_title, route = Screen.SettingPreferencesGeneral,
             pageTitle = R.string.setting_page_preferences_general,
             keywords = listOf("工具输出", "上下文预算", "限幅", "卸载", "回答预留", "context budget")),

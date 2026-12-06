@@ -128,12 +128,17 @@ private fun ModelPricingEditor(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("自定义费率（每百万 Token）", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.model_pricing_custom_title), style = MaterialTheme.typography.titleSmall)
                     Text(
                         text = if (defaultPricing != null) {
-                            "留空使用参考价：输入 ${defaultPricing.inputPerMillion} / 输出 ${defaultPricing.outputPerMillion} ${defaultPricing.currency}"
+                            stringResource(
+                                R.string.model_pricing_custom_desc,
+                                defaultPricing.inputPerMillion.toString(),
+                                defaultPricing.outputPerMillion.toString(),
+                                defaultPricing.currency,
+                            )
                         } else {
-                            "用于在统计页估算 Token 花费"
+                            stringResource(R.string.model_pricing_custom_hint)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -162,7 +167,7 @@ private fun ModelPricingEditor(
                         inputPriceText = it.take(12)
                         emitPricing(inStr = inputPriceText)
                     },
-                    label = { Text("输入单价") },
+                    label = { Text(stringResource(R.string.model_pricing_input)) },
                     placeholder = { Text(defaultPricing?.inputPerMillion?.toString() ?: "0") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -174,7 +179,7 @@ private fun ModelPricingEditor(
                         outputPriceText = it.take(12)
                         emitPricing(outStr = outputPriceText)
                     },
-                    label = { Text("输出单价") },
+                    label = { Text(stringResource(R.string.model_pricing_output)) },
                     placeholder = { Text(defaultPricing?.outputPerMillion?.toString() ?: "0") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -186,8 +191,13 @@ private fun ModelPricingEditor(
                         cachedPriceText = it.take(12)
                         emitPricing(cachedStr = cachedPriceText)
                     },
-                    label = { Text("缓存单价") },
-                    placeholder = { Text(defaultPricing?.cachedInputPerMillion?.toString() ?: "同输入") },
+                    label = { Text(stringResource(R.string.model_pricing_cache)) },
+                    placeholder = {
+                        Text(
+                            defaultPricing?.cachedInputPerMillion?.toString()
+                                ?: stringResource(R.string.model_pricing_same_as_input)
+                        )
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),

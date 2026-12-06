@@ -389,7 +389,7 @@ private fun <T> ImportSourceDialog(
                     enabled = !loading,
                     onClick = { filePicker.launch(arrayOf("*/*")) },
                 ) {
-                    Text("从文件选择…")
+                    Text(stringResource(R.string.plugins_pick_from_file))
                 }
                 error?.let {
                     Text(text = it, color = MaterialTheme.colorScheme.error)

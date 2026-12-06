@@ -28,6 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.security.APP_LOCK_TIMEOUT_OPTIONS
 import app.androidrik.rikkahub.security.AppLockSetting
 import app.androidrik.rikkahub.security.MAX_APP_LOCK_PIN_LENGTH
@@ -56,16 +59,16 @@ fun AppLockSettingGroup(
 
     CardGroup(
         modifier = Modifier.padding(horizontal = 8.dp),
-        title = { Text("应用锁") },
+        title = { Text(stringResource(R.string.app_lock_title)) },
     ) {
         item(
-            headlineContent = { Text("启用应用锁") },
+            headlineContent = { Text(stringResource(R.string.app_lock_enable)) },
             supportingContent = {
                 Text(
                     if (appLock.isActive) {
-                        "已开启本地 PIN 锁定（不随跨设备备份迁移）"
+                        stringResource(R.string.app_lock_enabled_desc)
                     } else {
-                        "打开应用或切回前台超时后需验证 PIN 或系统锁屏"
+                        stringResource(R.string.app_lock_disabled_desc)
                     }
                 )
             },
@@ -93,10 +96,10 @@ fun AppLockSettingGroup(
 
         if (appLock.isActive) {
             item(
-                headlineContent = { Text("后台重新锁定时间") },
+                headlineContent = { Text(stringResource(R.string.app_lock_timeout_title)) },
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("切到后台超过此时长后，返回应用需重新验证")
+                        Text(stringResource(R.string.app_lock_timeout_desc))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             APP_LOCK_TIMEOUT_OPTIONS.forEach { seconds ->
                                 FilterChip(
@@ -110,9 +113,9 @@ fun AppLockSettingGroup(
                 },
             )
             item(
-                headlineContent = { Text("允许系统锁屏验证") },
+                headlineContent = { Text(stringResource(R.string.app_lock_device_credential)) },
                 supportingContent = {
-                    Text("设备已启用指纹、人脸或系统密码时，可在解锁页直接调用系统验证")
+                    Text(stringResource(R.string.app_lock_device_credential_desc))
                 },
                 trailingContent = {
                     Switch(
@@ -125,8 +128,16 @@ fun AppLockSettingGroup(
             )
             item(
                 onClick = { sheetMode = AppLockSheetMode.CHANGE_PIN },
-                headlineContent = { Text("修改 PIN 码") },
-                supportingContent = { Text("验证当前 PIN 后设置新的 $MIN_APP_LOCK_PIN_LENGTH–$MAX_APP_LOCK_PIN_LENGTH 位数字密码") },
+                headlineContent = { Text(stringResource(R.string.app_lock_change_pin)) },
+                supportingContent = {
+                    Text(
+                        stringResource(
+                            R.string.app_lock_change_pin_desc,
+                            MIN_APP_LOCK_PIN_LENGTH,
+                            MAX_APP_LOCK_PIN_LENGTH,
+                        )
+                    )
+                },
             )
         }
     }
@@ -155,11 +166,12 @@ private fun AppLockPinSheet(
     val newPinState = rememberTextFieldState()
     val confirmPinState = rememberTextFieldState()
     var errorText by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
 
     val title = when (mode) {
-        AppLockSheetMode.SETUP -> "设置应用锁 PIN"
-        AppLockSheetMode.CHANGE_PIN -> "修改应用锁 PIN"
-        AppLockSheetMode.DISABLE -> "关闭应用锁"
+        AppLockSheetMode.SETUP -> stringResource(R.string.app_lock_sheet_setup)
+        AppLockSheetMode.CHANGE_PIN -> stringResource(R.string.app_lock_sheet_change)
+        AppLockSheetMode.DISABLE -> stringResource(R.string.app_lock_sheet_disable)
     }
 
     AppModalBottomSheet(onDismissRequest = onDismiss) { dismiss ->
@@ -178,7 +190,7 @@ private fun AppLockPinSheet(
                 OutlinedSecureTextField(
                     state = currentPinState,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("当前 PIN 码") },
+                    label = { Text(stringResource(R.string.app_lock_current_pin)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     textObfuscationMode = TextObfuscationMode.RevealLastTyped,
                 )
@@ -188,14 +200,22 @@ private fun AppLockPinSheet(
                 OutlinedSecureTextField(
                     state = newPinState,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("新 PIN 码（$MIN_APP_LOCK_PIN_LENGTH–$MAX_APP_LOCK_PIN_LENGTH 位数字）") },
+                    label = {
+                        Text(
+                            stringResource(
+                                R.string.app_lock_new_pin,
+                                MIN_APP_LOCK_PIN_LENGTH,
+                                MAX_APP_LOCK_PIN_LENGTH,
+                            )
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     textObfuscationMode = TextObfuscationMode.RevealLastTyped,
                 )
                 OutlinedSecureTextField(
                     state = confirmPinState,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("再次输入新 PIN 码") },
+                    label = { Text(stringResource(R.string.app_lock_confirm_pin)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     textObfuscationMode = TextObfuscationMode.RevealLastTyped,
                 )
@@ -214,7 +234,7 @@ private fun AppLockPinSheet(
                 horizontalArrangement = Arrangement.End,
             ) {
                 TextButton(onClick = dismiss) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
                 Button(
                     onClick = {
@@ -222,7 +242,7 @@ private fun AppLockPinSheet(
                             AppLockSheetMode.DISABLE -> {
                                 val current = currentPinState.text.toString().trim()
                                 if (!verifyAppLockPin(current, currentSetting)) {
-                                    errorText = "当前 PIN 码不正确"
+                                    errorText = context.getString(R.string.app_lock_error_current)
                                     return@Button
                                 }
                                 onCommit(AppLockSetting())
@@ -232,11 +252,15 @@ private fun AppLockPinSheet(
                                 val pin = newPinState.text.toString().trim()
                                 val confirm = confirmPinState.text.toString().trim()
                                 if (!isValidAppLockPin(pin)) {
-                                    errorText = "请输入 $MIN_APP_LOCK_PIN_LENGTH–$MAX_APP_LOCK_PIN_LENGTH 位纯数字 PIN"
+                                    errorText = context.getString(
+                                        R.string.app_lock_error_invalid,
+                                        MIN_APP_LOCK_PIN_LENGTH,
+                                        MAX_APP_LOCK_PIN_LENGTH,
+                                    )
                                     return@Button
                                 }
                                 if (pin != confirm) {
-                                    errorText = "两次输入的 PIN 码不一致"
+                                    errorText = context.getString(R.string.app_lock_error_mismatch)
                                     return@Button
                                 }
                                 onCommit(
@@ -251,17 +275,21 @@ private fun AppLockPinSheet(
                             AppLockSheetMode.CHANGE_PIN -> {
                                 val current = currentPinState.text.toString().trim()
                                 if (!verifyAppLockPin(current, currentSetting)) {
-                                    errorText = "当前 PIN 码不正确"
+                                    errorText = context.getString(R.string.app_lock_error_current)
                                     return@Button
                                 }
                                 val pin = newPinState.text.toString().trim()
                                 val confirm = confirmPinState.text.toString().trim()
                                 if (!isValidAppLockPin(pin)) {
-                                    errorText = "请输入 $MIN_APP_LOCK_PIN_LENGTH–$MAX_APP_LOCK_PIN_LENGTH 位纯数字 PIN"
+                                    errorText = context.getString(
+                                        R.string.app_lock_error_invalid,
+                                        MIN_APP_LOCK_PIN_LENGTH,
+                                        MAX_APP_LOCK_PIN_LENGTH,
+                                    )
                                     return@Button
                                 }
                                 if (pin != confirm) {
-                                    errorText = "两次输入的 PIN 码不一致"
+                                    errorText = context.getString(R.string.app_lock_error_mismatch)
                                     return@Button
                                 }
                                 onCommit(
@@ -276,14 +304,18 @@ private fun AppLockPinSheet(
                         }
                     },
                 ) {
-                    Text(if (mode == AppLockSheetMode.DISABLE) "确认关闭" else "保存")
+                    Text(
+                        if (mode == AppLockSheetMode.DISABLE) stringResource(R.string.app_lock_confirm_disable)
+                        else stringResource(R.string.common_save)
+                    )
                 }
             }
         }
     }
 }
 
+@Composable
 private fun formatAppLockTimeout(seconds: Int): String = when (seconds) {
-    0 -> "立即"
-    else -> "${seconds / 60} 分钟"
+    0 -> stringResource(R.string.app_lock_timeout_immediate)
+    else -> stringResource(R.string.app_lock_timeout_minutes, seconds / 60)
 }

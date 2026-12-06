@@ -46,25 +46,25 @@ internal fun EmbeddedSkinEditor(skin: AppSkin, onSave: (AppSkinEmbedded) -> Unit
             Text(stringResource(R.string.setting_embedded_skin_intro))
             Row { Text(stringResource(R.string.setting_embedded_web_follow), Modifier.weight(1f)); Switch(web.enabled,
                 { draft = draft.copy(web = web.copy(enabled = it)) }) }
-            EmbeddedColorField(stringResource(R.string.setting_embedded_web_bg), "网页底色", web.backgroundHex) { draft = draft.copy(web = web.copy(backgroundHex = it)) }
-            EmbeddedColorField(stringResource(R.string.setting_embedded_web_fg), "网页文字", web.foregroundHex) { draft = draft.copy(web = web.copy(foregroundHex = it)) }
-            EmbeddedColorField(stringResource(R.string.setting_embedded_web_accent), "网页强调色", web.accentHex) { draft = draft.copy(web = web.copy(accentHex = it)) }
+            EmbeddedColorField(stringResource(R.string.setting_embedded_web_bg), stringResource(R.string.embedded_hint_web_bg), web.backgroundHex) { draft = draft.copy(web = web.copy(backgroundHex = it)) }
+            EmbeddedColorField(stringResource(R.string.setting_embedded_web_fg), stringResource(R.string.embedded_hint_web_fg), web.foregroundHex) { draft = draft.copy(web = web.copy(foregroundHex = it)) }
+            EmbeddedColorField(stringResource(R.string.setting_embedded_web_accent), stringResource(R.string.embedded_hint_web_accent), web.accentHex) { draft = draft.copy(web = web.copy(accentHex = it)) }
             Text(stringResource(R.string.setting_embedded_web_hint))
             HorizontalDivider()
             Row { Text(stringResource(R.string.setting_embedded_terminal_follow), Modifier.weight(1f)); Switch(terminal.followAppColors,
                 { draft = draft.copy(terminal = terminal.copy(followAppColors = it)) }) }
-            EmbeddedColorField(stringResource(R.string.setting_embedded_terminal_fg), "终端文字", terminal.foregroundHex) { draft = draft.copy(terminal = terminal.copy(foregroundHex = it)) }
-            EmbeddedColorField(stringResource(R.string.setting_embedded_terminal_bg), "终端底色", terminal.backgroundHex) { draft = draft.copy(terminal = terminal.copy(backgroundHex = it)) }
-            EmbeddedColorField(stringResource(R.string.setting_embedded_terminal_cursor), "终端光标", terminal.cursorHex) { draft = draft.copy(terminal = terminal.copy(cursorHex = it)) }
+            EmbeddedColorField(stringResource(R.string.setting_embedded_terminal_fg), stringResource(R.string.embedded_hint_terminal_fg), terminal.foregroundHex) { draft = draft.copy(terminal = terminal.copy(foregroundHex = it)) }
+            EmbeddedColorField(stringResource(R.string.setting_embedded_terminal_bg), stringResource(R.string.embedded_hint_terminal_bg), terminal.backgroundHex) { draft = draft.copy(terminal = terminal.copy(backgroundHex = it)) }
+            EmbeddedColorField(stringResource(R.string.setting_embedded_terminal_cursor), stringResource(R.string.embedded_hint_terminal_cursor), terminal.cursorHex) { draft = draft.copy(terminal = terminal.copy(cursorHex = it)) }
             val termSizeLabel = stringResource(R.string.setting_embedded_terminal_font_size, terminal.fontSizeSp.toInt())
             Text(termSizeLabel)
             Slider(terminal.fontSizeSp, { draft = draft.copy(terminal = terminal.copy(fontSizeSp = it)) }, valueRange = 8f..24f,
                 modifier = Modifier.semantics { contentDescription = termSizeLabel })
             Text(stringResource(R.string.setting_embedded_terminal_hint))
             HorizontalDivider()
-            EmbeddedColorField(stringResource(R.string.setting_embedded_canvas_workspace), "画布工作区", canvas.workspaceHex) { draft = draft.copy(canvas = canvas.copy(workspaceHex = it)) }
-            EmbeddedColorField(stringResource(R.string.setting_embedded_canvas_selection), "画布选择框", canvas.selectionHex) { draft = draft.copy(canvas = canvas.copy(selectionHex = it)) }
-            EmbeddedColorField(stringResource(R.string.setting_embedded_canvas_paper), "新画纸底色", canvas.newPaperHex) { draft = draft.copy(canvas = canvas.copy(newPaperHex = it)) }
+            EmbeddedColorField(stringResource(R.string.setting_embedded_canvas_workspace), stringResource(R.string.embedded_hint_canvas_workspace), canvas.workspaceHex) { draft = draft.copy(canvas = canvas.copy(workspaceHex = it)) }
+            EmbeddedColorField(stringResource(R.string.setting_embedded_canvas_selection), stringResource(R.string.embedded_hint_canvas_selection), canvas.selectionHex) { draft = draft.copy(canvas = canvas.copy(selectionHex = it)) }
+            EmbeddedColorField(stringResource(R.string.setting_embedded_canvas_paper), stringResource(R.string.embedded_hint_canvas_paper), canvas.newPaperHex) { draft = draft.copy(canvas = canvas.copy(newPaperHex = it)) }
             Text(stringResource(R.string.setting_embedded_canvas_hint))
             if (valid) AppSkinTheme(ResolvedAppSkin(skin.copy(embedded = draft.normalized())), MaterialTheme.colorScheme) {
                 val colors = terminal.normalized().resolveColors(MaterialTheme.colorScheme)

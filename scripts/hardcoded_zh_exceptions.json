@@ -1,0 +1,6 @@
+{
+  "_note": "门禁豁免：这些文件里的中文是数据（搜索关键词 / 展示用词条），不是界面文案，不参与 i18n 清偿，也不计入新增门禁。",
+  "gate_exempt": [
+    "app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchIndex.kt"
+  ]
+}

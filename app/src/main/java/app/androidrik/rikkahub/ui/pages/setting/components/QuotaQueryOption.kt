@@ -263,9 +263,9 @@ fun SettingProviderQuotaQuery(
                             }
                         }
                     },
-                    label = { Text("低余额预警阈值") },
-                    placeholder = { Text("留空关闭，如 5.0") },
-                    supportingText = { Text("查询余额小于等于该数值时标红并提醒") },
+                    label = { Text(stringResource(R.string.quota_warn_threshold)) },
+                    placeholder = { Text(stringResource(R.string.quota_warn_threshold_hint)) },
+                    supportingText = { Text(stringResource(R.string.quota_warn_threshold_desc)) },
                     isError = thresholdInvalid,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

@@ -220,28 +220,44 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
             }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!followUpOnly, { followUpOnly = false }, label = { Text("全部任务 ${tasks.size}") })
-                    FilterChip(followUpOnly, { followUpOnly = true }, label = { Text("记忆跟进 ${followUps.size}") })
+                    FilterChip(!followUpOnly, { followUpOnly = false }, label = {
+                        Text(stringResource(R.string.scheduled_filter_all_tasks, tasks.size))
+                    })
+                    FilterChip(followUpOnly, { followUpOnly = true }, label = {
+                        Text(stringResource(R.string.scheduled_filter_followups, followUps.size))
+                    })
                 }
                 if (followUpOnly) {
-                    Text("待发 ${followUps.count { it.task.enabled }} · 已暂停 ${followUps.count { followUpStatus(it.task) == FollowUpStatus.PAUSED }} · 已发问 ${followUps.count { followUpStatus(it.task) == FollowUpStatus.ASKED }}")
+                    Text(
+                        stringResource(
+                            R.string.scheduled_followup_summary,
+                            followUps.count { it.task.enabled },
+                            followUps.count { followUpStatus(it.task) == FollowUpStatus.PAUSED },
+                            followUps.count { followUpStatus(it.task) == FollowUpStatus.ASKED },
+                        )
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(assistantFilter == null, { assistantFilter = null }, label = { Text("全部助手") })
+                        FilterChip(assistantFilter == null, { assistantFilter = null }, label = { Text(stringResource(R.string.scheduled_filter_all_assistants)) })
                         followUps.map { requireNotNull(it.binding).assistantId }.distinct().forEach { id ->
-                            FilterChip(assistantFilter == id, { assistantFilter = id }, label = { Text(assistantNames[id] ?: "已删除的助手") })
+                            FilterChip(assistantFilter == id, { assistantFilter = id }, label = {
+                                Text(assistantNames[id] ?: stringResource(R.string.scheduled_filter_deleted_assistant))
+                            })
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(statusFilter == null, { statusFilter = null }, label = { Text("全部状态") })
+                        FilterChip(statusFilter == null, { statusFilter = null }, label = { Text(stringResource(R.string.scheduled_filter_all_status)) })
                         FollowUpStatus.entries.forEach { status -> FilterChip(statusFilter == status.name,
                             { statusFilter = status.name }, label = { Text(followUpStatusText(status)) }) }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!agenda, { agenda = false }, label = { Text("列表") })
-                        FilterChip(agenda, { agenda = true }, label = { Text("按日期查看") })
+                        FilterChip(!agenda, { agenda = false }, label = { Text(stringResource(R.string.scheduled_view_list)) })
+                        FilterChip(agenda, { agenda = true }, label = { Text(stringResource(R.string.scheduled_view_agenda)) })
                     }
-                    Text("按系统时区显示原计划；免打扰、会话忙闲与后台限制可能延后实际发问。", style = MaterialTheme.typography.bodySmall)
-                    if (visibleTasks.isEmpty()) Text("没有符合筛选条件的跟进")
+                    Text(
+                        stringResource(R.string.scheduled_agenda_note),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (visibleTasks.isEmpty()) Text(stringResource(R.string.scheduled_followup_empty))
                 }
             }
             CardGroup(
@@ -282,7 +298,7 @@ fun ScheduledTasksPage(vm: ScheduledTasksVM = koinViewModel()) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (entry.invalid) "任务参数损坏，请删除或重新安排" else scheduleDescription(task),
+                                    text = if (entry.invalid) stringResource(R.string.scheduled_task_invalid_params) else scheduleDescription(task),
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                                 task.lastStatus?.takeIf { entry.binding == null }?.let { status ->

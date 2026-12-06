@@ -771,13 +771,15 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
 
             item(key = "code_display") {
                 val codeTitle = stringResource(R.string.setting_page_code_display_settings)
+                // CardGroup 的 DSL 作用域不是 @Composable，hint 这类纯字符串参数必须先取好
+                val codeHint = stringResource(R.string.setting_ui_code_display_hint)
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
                 ) {
                     // 低频代码显示项收「高级」折叠段（默认收起）
                     advancedGroup(
                         title = codeTitle,
-                        hint = "低频代码显示项，默认收起",
+                        hint = codeHint,
                         expanded = codeAdvancedExpanded,
                         onToggle = { codeAdvancedExpanded = it },
                         highlighted = codeAdvancedHighlighted,
@@ -882,14 +884,14 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                 val uiScalePresets = listOf(0.85f, 1.0f, 1.15f, 1.25f)
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text("界面缩放") },
+                    title = { Text(stringResource(R.string.setting_ui_scale_title)) },
                 ) {
                     item(
-                        headlineContent = { Text("全局界面缩放") },
+                        headlineContent = { Text(stringResource(R.string.setting_ui_scale_global)) },
                         trailingValue = { CardGroupValueChip("${(draftScale * 100f).roundToInt()}%") },
                         supportingContent = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("调整全局界面密度比例（85%–125%），松手后即时生效")
+                                Text(stringResource(R.string.setting_ui_scale_desc))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -916,7 +918,7 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                                                 updateDisplaySetting { current -> current.copy(uiScale = 1.0f) }
                                             },
                                         ) {
-                                            Text("重置")
+                                            Text(stringResource(R.string.setting_ui_scale_reset))
                                         }
                                     }
                                 }
@@ -994,16 +996,10 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                             }
                         },
                     )
-                    // 导出脱敏开关（design-redaction-pipeline §4.2，默认开；文案暂硬编码中文——
-                    // 周边条目走 stringResource，此处是后续 i18n 的漏网点，语言轮次一并补齐）
+                    // 导出脱敏开关（design-redaction-pipeline §4.2，默认开）
                     item(
-                        headlineContent = { Text("导出脱敏") },
-                        supportingContent = {
-                            Text(
-                                "导出文件、分享与 Web API 中把已配置密钥与高置信形态密钥替换为 <redacted> 标记。" +
-                                    "落库与聊天界面不受影响；JSON 归档导出与数据库备份不脱敏。"
-                            )
-                        },
+                        headlineContent = { Text(stringResource(R.string.setting_export_redact_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_export_redact_desc)) },
                         trailingContent = {
                             Switch(
                                 checked = settings.exportRedactEnabled,

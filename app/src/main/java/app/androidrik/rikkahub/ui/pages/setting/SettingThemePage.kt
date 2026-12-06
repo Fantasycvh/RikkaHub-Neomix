@@ -157,7 +157,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
         pendingThemeArchive = null
         if (uri != null && bytes != null) scope.launch {
             try {
-                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("无法保存主题包") }
+                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("theme archive: cannot write") }
                 toaster.show(exportSuccessMsg, type = ToastType.Success)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { toaster.show(context.getString(R.string.setting_theme_archive_save_failed, failure.message.orEmpty())) }
@@ -170,7 +170,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                 val snapshot = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use {
                         textureStore.importTheme(readLimited(it, AppearanceArchive.MAX_TOTAL + 1024 * 1024))
-                    } ?: error("无法读取主题包")
+                    } ?: error("theme archive: cannot read")
                 }
                 importedThemeJson = themeJson.encodeToString(ThemeSnapshot.serializer(), snapshot)
                 showImportDialog = true

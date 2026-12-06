@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.security.AppLockSessionState
 import app.androidrik.rikkahub.security.AppLockSetting
 import app.androidrik.rikkahub.security.MAX_APP_LOCK_PIN_LENGTH
@@ -168,7 +170,7 @@ private fun AppLockScreenOverlay(
 
     fun submitPin() {
         if (enteredPin.length < MIN_APP_LOCK_PIN_LENGTH) {
-            errorMessage = "请输入至少 $MIN_APP_LOCK_PIN_LENGTH 位数字密码"
+            errorMessage = context.getString(R.string.app_lock_gate_error_min_length, MIN_APP_LOCK_PIN_LENGTH)
             return
         }
         if (verifyAppLockPin(enteredPin, setting)) {
@@ -178,7 +180,7 @@ private fun AppLockScreenOverlay(
         } else {
             failedAttempts++
             enteredPin = ""
-            errorMessage = "密码错误（已尝试 $failedAttempts 次）"
+            errorMessage = context.getString(R.string.app_lock_gate_error_wrong, failedAttempts)
         }
     }
 
@@ -201,12 +203,12 @@ private fun AppLockScreenOverlay(
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "应用已锁定",
+                text = stringResource(R.string.app_lock_gate_locked_title),
                 style = MaterialTheme.typography.headlineSmall,
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "请输入 PIN 码解锁",
+                text = stringResource(R.string.app_lock_gate_unlock_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -269,7 +271,7 @@ private fun AppLockScreenOverlay(
                         },
                         modifier = Modifier.size(68.dp),
                     ) {
-                        Text("清空")
+                        Text(stringResource(R.string.app_lock_gate_clear))
                     }
                     KeypadDigitButton(
                         label = "0",
@@ -284,7 +286,7 @@ private fun AppLockScreenOverlay(
                         },
                         modifier = Modifier.size(68.dp),
                     ) {
-                        Icon(imageVector = Lucide.Delete, contentDescription = "退格")
+                        Icon(imageVector = Lucide.Delete, contentDescription = stringResource(R.string.app_lock_gate_backspace))
                     }
                 }
             }
@@ -295,7 +297,7 @@ private fun AppLockScreenOverlay(
                 enabled = enteredPin.isNotEmpty(),
                 modifier = Modifier.width(220.dp),
             ) {
-                Text("解锁")
+                Text(stringResource(R.string.app_lock_gate_unlock))
             }
 
             if (canUseDeviceCredential) {
@@ -303,8 +305,8 @@ private fun AppLockScreenOverlay(
                 TextButton(
                     onClick = {
                         val intent = keyguardManager?.createConfirmDeviceCredentialIntent(
-                            "解锁应用",
-                            "使用设备锁屏验证以继续",
+                            context.getString(R.string.app_lock_gate_system_dialog_title),
+                            context.getString(R.string.app_lock_gate_system_dialog_desc),
                         )
                         if (intent != null) {
                             onSystemAuthPendingChange(true)
@@ -312,7 +314,7 @@ private fun AppLockScreenOverlay(
                                 deviceCredentialLauncher.launch(intent)
                             }.onFailure {
                                 onSystemAuthPendingChange(false)
-                                errorMessage = "系统验证不可用，请使用 PIN 码解锁"
+                                errorMessage = context.getString(R.string.app_lock_gate_system_unavailable)
                             }
                         }
                     },
@@ -323,7 +325,7 @@ private fun AppLockScreenOverlay(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("使用系统锁屏验证")
+                    Text(stringResource(R.string.app_lock_gate_use_system))
                 }
             }
         }

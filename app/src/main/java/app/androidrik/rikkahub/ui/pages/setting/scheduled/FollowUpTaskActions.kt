@@ -4,8 +4,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.model.MemoryMode
@@ -19,6 +22,7 @@ internal fun FollowUpTaskActions(entry: FollowUpTaskEntry, vm: ScheduledTasksVM)
     val settings = LocalSettings.current
     val nav = LocalNavController.current
     val toaster = LocalToaster.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(entry.task.id) { mutableStateOf(false) }
     val assistant = settings.assistants.firstOrNull { it.id.toString() == binding.assistantId }
@@ -28,35 +32,36 @@ internal fun FollowUpTaskActions(entry: FollowUpTaskEntry, vm: ScheduledTasksVM)
         scope.launch {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { toaster.show(error.message ?: "跟进操作失败") }
+            catch (error: Exception) { toaster.show(error.message ?: context.getString(R.string.follow_up_action_failed)) }
             finally { busy = false }
         }
     }
     Text(followUpStatusText(app.androidrik.rikkahub.data.scheduled.followUpStatus(entry.task)),
         style = MaterialTheme.typography.labelMedium)
-    if (!sourceAvailable) Text("助手已删除或已切换记忆库，可查看运行记录或取消此任务。", style = MaterialTheme.typography.bodySmall)
+    if (!sourceAvailable) Text(stringResource(R.string.follow_up_source_missing), style = MaterialTheme.typography.bodySmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(enabled = !busy, modifier = Modifier.testTag("follow_up_target_${entry.task.id}"), onClick = { run {
-            val target = requireNotNull(vm.conversationById(entry.task.conversationId)) { "接收会话已删除" }
-            require(target.assistantId.toString() == binding.assistantId && target.upstreamConfig?.groupChat == null) { "接收会话归属已变化" }
+            val target = requireNotNull(vm.conversationById(entry.task.conversationId)) { context.getString(R.string.follow_up_target_missing) }
+            require(target.assistantId.toString() == binding.assistantId && target.upstreamConfig?.groupChat == null) { context.getString(R.string.follow_up_target_changed) }
             nav.navigate(Screen.Chat(entry.task.conversationId))
-        } }) { Text("接收会话") }
+        } }) { Text(stringResource(R.string.follow_up_target_open)) }
         TextButton(enabled = !busy && sourceAvailable, modifier = Modifier.testTag("follow_up_source_${entry.task.id}"),
-            onClick = { nav.navigate(Screen.AssistantMemory(binding.assistantId, binding.memoryId, binding.storeId)) }) { Text("事项与安排") }
-        TextButton(onClick = { nav.navigate(Screen.SettingScheduledTaskRuns(entry.task.id)) }) { Text("运行记录") }
+            onClick = { nav.navigate(Screen.AssistantMemory(binding.assistantId, binding.memoryId, binding.storeId)) }) { Text(stringResource(R.string.follow_up_source_open)) }
+        TextButton(onClick = { nav.navigate(Screen.SettingScheduledTaskRuns(entry.task.id)) }) { Text(stringResource(R.string.follow_up_runs)) }
         if (entry.task.enabled && entry.task.lastRunAt == null) TextButton(enabled = !busy,
             modifier = Modifier.testTag("follow_up_postpone_${entry.task.id}"), onClick = { run {
-                vm.postponeFollowUp(entry.task.id); toaster.show("已将原计划推后一小时")
-            } }) { Text("稍后再问（+1 小时）") }
+                vm.postponeFollowUp(entry.task.id); toaster.show(context.getString(R.string.follow_up_postponed))
+            } }) { Text(stringResource(R.string.follow_up_postpone)) }
     }
 }
 
+@Composable
 internal fun followUpStatusText(status: app.androidrik.rikkahub.data.scheduled.FollowUpStatus): String = when (status) {
-    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PENDING -> "待发问"
-    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PAUSED -> "已暂停 / 已取消"
-    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.ASKED -> "已发问"
-    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.SKIPPED -> "已跳过"
-    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.DEFERRED -> "已延后"
-    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.RUNNING -> "已触发"
-    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.FAILED -> "未完成"
+    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PENDING -> stringResource(R.string.follow_up_status_pending)
+    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.PAUSED -> stringResource(R.string.follow_up_status_paused)
+    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.ASKED -> stringResource(R.string.follow_up_status_asked)
+    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.SKIPPED -> stringResource(R.string.follow_up_status_skipped)
+    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.DEFERRED -> stringResource(R.string.follow_up_status_deferred)
+    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.RUNNING -> stringResource(R.string.follow_up_status_running)
+    app.androidrik.rikkahub.data.scheduled.FollowUpStatus.FAILED -> stringResource(R.string.follow_up_status_failed)
 }

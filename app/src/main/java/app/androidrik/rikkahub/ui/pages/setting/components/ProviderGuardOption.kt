@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import app.androidrik.rikkahub.R
 import app.androidrik.ai.provider.ProviderGuardConfig
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.formatRemainingLockDuration
@@ -74,9 +76,9 @@ fun ProviderGuardOption(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("请求守卫（限流与锁定）")
+                    Text(stringResource(R.string.provider_guard_title))
                     Text(
-                        "限制 RPM/TPM、允许时段或定时锁定该供应商",
+                        stringResource(R.string.provider_guard_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -102,8 +104,8 @@ fun ProviderGuardOption(
                         rpmText = digits
                         updateGuard(current.copy(maxRpm = digits.toIntOrNull() ?: 0))
                     },
-                    label = { Text("RPM 上限") },
-                    placeholder = { Text("不限") },
+                    label = { Text(stringResource(R.string.provider_guard_rpm)) },
+                    placeholder = { Text(stringResource(R.string.provider_guard_unlimited)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
@@ -115,8 +117,8 @@ fun ProviderGuardOption(
                         tpmText = digits
                         updateGuard(current.copy(maxTpm = digits.toIntOrNull() ?: 0))
                     },
-                    label = { Text("TPM 上限") },
-                    placeholder = { Text("不限") },
+                    label = { Text(stringResource(R.string.provider_guard_tpm)) },
+                    placeholder = { Text(stringResource(R.string.provider_guard_unlimited)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
@@ -135,7 +137,7 @@ fun ProviderGuardOption(
                         startText = raw.take(5)
                         updateGuard(current.copy(allowedWindowStart = startText.trim()))
                     },
-                    label = { Text("允许开始 (HH:mm)") },
+                    label = { Text(stringResource(R.string.provider_guard_window_start)) },
                     placeholder = { Text("09:00") },
                     isError = startInvalid,
                     singleLine = true,
@@ -147,7 +149,7 @@ fun ProviderGuardOption(
                         endText = raw.take(5)
                         updateGuard(current.copy(allowedWindowEnd = endText.trim()))
                     },
-                    label = { Text("允许结束 (HH:mm)") },
+                    label = { Text(stringResource(R.string.provider_guard_window_end)) },
                     placeholder = { Text("23:00") },
                     isError = endInvalid,
                     singleLine = true,
@@ -156,7 +158,7 @@ fun ProviderGuardOption(
             }
             if (startInvalid || endInvalid) {
                 Text(
-                    text = "请使用 24 小时制 HH:mm 格式（支持跨午夜，如 22:00 至 06:00）",
+                    text = stringResource(R.string.provider_guard_window_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -168,9 +170,9 @@ fun ProviderGuardOption(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("触发限流时自动等待")
+                    Text(stringResource(R.string.provider_guard_wait))
                     Text(
-                        "关闭后命中 RPM/TPM 将立即拦截报错（可触发备用模型降级）",
+                        stringResource(R.string.provider_guard_wait_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -197,9 +199,13 @@ fun ProviderGuardOption(
                             val formattedUntil = Instant.ofEpochMilli(lockedUntil)
                                 .atZone(ZoneId.systemDefault())
                                 .format(LOCK_TIME_FORMATTER)
-                            "定时锁定：已锁定至 $formattedUntil（剩 ${formatRemainingLockDuration(lockedUntil - now)}）"
+                            stringResource(
+                                R.string.provider_guard_locked_until,
+                                formattedUntil,
+                                formatRemainingLockDuration(lockedUntil - now),
+                            )
                         } else {
-                            "定时锁定：未锁定"
+                            stringResource(R.string.provider_guard_not_locked)
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isLocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -207,7 +213,7 @@ fun ProviderGuardOption(
                     )
                     if (isLocked) {
                         TextButton(onClick = { updateGuard(current.copy(lockedUntilEpochMs = null)) }) {
-                            Text("立即解锁")
+                            Text(stringResource(R.string.provider_guard_unlock_now))
                         }
                     }
                 }
@@ -216,17 +222,17 @@ fun ProviderGuardOption(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
-                        "锁 15 分钟" to 15 * 60_000L,
-                        "锁 1 小时" to 60 * 60_000L,
-                        "锁 4 小时" to 4 * 60 * 60_000L,
-                        "锁 24 小时" to 24 * 60 * 60_000L,
-                    ).forEach { (label, durationMs) ->
+                        R.string.provider_guard_lock_15m to 15 * 60_000L,
+                        R.string.provider_guard_lock_1h to 60 * 60_000L,
+                        R.string.provider_guard_lock_4h to 4 * 60 * 60_000L,
+                        R.string.provider_guard_lock_24h to 24 * 60 * 60_000L,
+                    ).forEach { (labelRes, durationMs) ->
                         FilterChip(
                             selected = false,
                             onClick = {
                                 updateGuard(current.copy(lockedUntilEpochMs = System.currentTimeMillis() + durationMs))
                             },
-                            label = { Text(label) },
+                            label = { Text(stringResource(labelRes)) },
                         )
                     }
                 }

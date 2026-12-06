@@ -76,7 +76,7 @@ fun BubbleLayersEditor(title: String, initial: ChatBubble, onSave: (ChatBubble) 
         if (uri != null) runOperation {
             val imported = withContext(Dispatchers.IO) {
                 context.contentResolver.openInputStream(uri)?.use { store.importMaterial(readLimited(it, AppearanceArchive.MAX_TOTAL + 1024 * 1024)) }
-                    ?: error("无法读取材质包")
+                    ?: error("material package: cannot read")
             }
             draft = imported.copy(stack = imported.effectiveStack())
         }
@@ -86,7 +86,7 @@ fun BubbleLayersEditor(title: String, initial: ChatBubble, onSave: (ChatBubble) 
         pendingExport = null
         if (uri != null && data != null) runOperation {
             withContext(Dispatchers.IO) {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(data) } ?: error("无法保存材质包")
+                context.contentResolver.openOutputStream(uri)?.use { it.write(data) } ?: error("material package: cannot write")
             }
             toaster.show(context.getString(R.string.setting_bubble_pkg_saved))
         }
