@@ -752,8 +752,12 @@ class ChatService(
             }
         }
         auxJobs.cancelAll(conversationId)
-        preCompressJobs.remove(conversationId)?.cancel()
-        val clearedQueue = sessions[conversationId]?.let(::drainSessionForDeletion).orEmpty()
+        val session = sessions[conversationId]
+        synchronized(session ?: this) { session?.deleting = true }
+        val preCompress = preCompressJobs.remove(conversationId)
+        preCompress?.cancel()
+        preCompress?.join()
+        val clearedQueue = session?.let(::drainSessionForDeletion).orEmpty()
         stopGeneration(conversationId, persistStoppedContent = false)
         val target = conversationRepo.getConversationById(conversationId) ?: existing
         if (target != null) {
@@ -1190,6 +1194,7 @@ class ChatService(
                     reason = reason,
                 )
                 synchronized(session) {
+                    if (session.deleting) return@withLock
                     if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
                     session.messageQueue.enqueue(
                         content,
@@ -1223,6 +1228,7 @@ class ChatService(
                     session.taskHandoffInProgress = true
                     try {
                         synchronized(session) {
+                            if (session.deleting) return@synchronized
                             session.messageQueue.enqueueFirst(
                                 content,
                                 answer,
@@ -1283,6 +1289,7 @@ class ChatService(
 
         val session = getOrCreateSession(conversationId)
         synchronized(session) {
+            if (session.deleting) return
             // 生成期间不打断当前轮次——入队，等当前轮次（含待审批工具）结束后自动派发
             //
             // **这是「普通发送」的有意语义**（2026-10-13 留档）：想打断当前轮次立刻发，走
@@ -1321,6 +1328,7 @@ class ChatService(
         if (content.isEmptyInputMessage()) return
         val session = getOrCreateSession(conversationId)
         synchronized(session) {
+            if (session.deleting) return
             if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
             session.messageQueue.enqueue(
                 parts = content,
@@ -1407,6 +1415,7 @@ class ChatService(
         val session = getOrCreateSession(conversationId)
         val reply = CompletableDeferred<String?>()
         synchronized(session) {
+            if (session.deleting) { reply.complete(null); return reply }
             check(text.isNotBlank()) { context.getString(R.string.chat_page_voice_empty) }
             check(!session.messageQueue.state.value.paused || session.messageQueue.state.value.messages.isEmpty()) {
                 context.getString(R.string.chat_page_voice_resume_queue)
@@ -1526,7 +1535,7 @@ class ChatService(
     private fun dispatchNextQueuedMessage(conversationId: Uuid): Job? {
         val session = sessions[conversationId] ?: return null
         synchronized(session) {
-            if ((session.state.value.groupChat != null && manualCompressRegistry.isActive(conversationId)) || session.getJob() != null || session.state.value.currentMessages.any { message ->
+            if (session.deleting || (session.state.value.groupChat != null && manualCompressRegistry.isActive(conversationId)) || session.getJob() != null || session.state.value.currentMessages.any { message ->
                     message.parts.any { it is UIMessagePart.Tool && it.isPending }
                 }) return null
             val next = session.messageQueue.takeNext() ?: return null
@@ -1649,7 +1658,7 @@ class ChatService(
                 if (session.submittingMessage?.id == queued.id) session.submittingMessage = null
             }
             if (cause != null) queued.reply?.completeExceptionally(cause)
-            appScope.launch { dispatchNextQueuedMessage(conversationId) }
+            if (!session.deleting) appScope.launch { dispatchNextQueuedMessage(conversationId) }
         }
         session.setJob(job)
         return job

@@ -529,6 +529,9 @@ fun ChatDrawerContent(
                     currentId = current.id,
                     onOpen = { navigateToChatPage(navController, it) },
                     onDeleted = { deletedId ->
+                        if (deletedId != current.id) {
+                            navController.replaceDeletedConversationInBackStack(deletedId.toString())
+                        }
                         if (deletedId == current.id) {
                             vm.finalizeDeletedCurrentConversation()
                             navigateToChatPage(navController)

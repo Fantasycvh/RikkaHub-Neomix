@@ -138,6 +138,7 @@ class ChatVM(
             appScope.async { chatService.deleteGroupConversation(_conversationId) }.await()
             lastSyncedDraft = ChatDraft()
             inputState.clearInput()
+            chatDraftStore.remove(_conversationId)
         } catch (e: Throwable) {
             skipDraftFlush = false
             throw e

@@ -79,6 +79,8 @@ class ConversationSession(
     @Volatile
     var submittingMessage: QueuedMessage? = null
         internal set
+
+    @Volatile internal var deleting: Boolean = false
     // 会话状态
     val state = MutableStateFlow(initial)
 
@@ -491,8 +493,9 @@ private fun newTurnToken(): String = "turn:${Uuid.random()}"
  */
 internal fun drainSessionForDeletion(session: ConversationSession): List<QueuedMessage> =
     synchronized(session) {
+        val submitting = session.submittingMessage
         session.submittingMessage = null
-        session.messageQueue.clear(paused = true)
+        session.messageQueue.clear(paused = true) + listOfNotNull(submitting)
     }
 
 /**
