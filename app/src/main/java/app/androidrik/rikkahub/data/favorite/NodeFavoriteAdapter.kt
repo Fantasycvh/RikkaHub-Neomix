@@ -7,6 +7,7 @@ import app.androidrik.rikkahub.data.model.NodeFavoriteRef
 import app.androidrik.rikkahub.data.model.NodeFavoriteTarget
 import app.androidrik.rikkahub.data.model.buildFavoritePreview
 import app.androidrik.rikkahub.utils.JsonInstant
+import app.androidrik.rikkahub.utils.replaceLoneSurrogates
 
 object NodeFavoriteAdapter : FavoriteAdapter<NodeFavoriteTarget> {
     override val type: FavoriteType = FavoriteType.NODE
@@ -43,7 +44,7 @@ object NodeFavoriteAdapter : FavoriteAdapter<NodeFavoriteTarget> {
             refKey = buildRefKey(target),
             refJson = JsonInstant.encodeToString(ref),
             snapshotJson = "",
-            metaJson = JsonInstant.encodeToString(meta),
+            metaJson = JsonInstant.encodeToString(meta).replaceLoneSurrogates(),
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
         )

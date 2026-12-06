@@ -221,7 +221,7 @@
 - **2026-11-28 全量克隆同步**：上游 5 提交（候选 6：P2 悬浮球阴影缓存 OOM + P3×5）；16 来源复检，已有等价 ~10、销账 7；判决见 §十一。
 - **2026-12-05 新增来源 #19 L3Hub + 上游同步**：L3Hub 764 提交全量面（候选 14 / 等价 10 类 / 不跟 9 类），其中大部分候选**当日落地**（见 §12.1 回写）；上游同步到 `496c6311d3`（3.3.4，19 提交，候选 4 只评不施）。挂账只剩：任务完成主动通知模型（Notice/收件箱协议）、#2304 SSH workspace 复现、`ae599e8d7` 磁盘编码缓存增强、11-28 P2 悬浮球阴影缓存 OOM，以及 L3Hub 未拍板小件。
 - **2026-12-06 新增来源 #20 Eta（常设跟踪）**：Android 系统级 AI 助手 / 手机 Agent（GPL-3.0，HEAD `33be0314b`，579 提交 / 1010 个 `.kt`）。首轮文档全量 + `agent/` 源码抽样：候选 5（P2×3：中断工具批次补桩、签名工具回合禁止压缩、敏感工具身份级瞬态化；P2/P3×1：AlarmManager 单闹钟；P3×1：关闭思考后剥离 custom body 覆盖键）、设计参照 8 组（执行租约/停止队列、出站 tool_call ID 修复、MCP 目录冻结、压缩快照三量对账、摘要复用主调查前缀、GUI 控制权、终端三入口、Skills 恢复日志）、已有等价 20 类、不跟 8 类。**只评不施**，明细见 §十三与 [eta.md](references/other%20projects/eta.md)。
-- **2026-12-06 全量克隆同步（20 来源复检）**：零新增 7 源（rikkahub-agent `a88f5854b`、SoLab `72d28b1`、Yuihub `08825f5a`、senera `614b1117`、agentd `eb554bf`、L3Hub `594e33367`、Eta `33be0314b`）；上游 +204（同步点 `8dd1d5824`，**需另起上游同步轮**）；有增量 10 源（NMoi 60 / BiliPai 411 / Miffan 2 / dsh-Go 3907 / OpenHands 212 + SDK 163 / billion-context 160 / archify 7 / Cuplivo 116 / Kelivo 243 / bigeye 1 旧账）。总判决 **吸收 0 / 新候选 P3×5 / 判据 4 / 已有等价 ~10**，明细见 §十四。SillyTavern remote 失效（`Repository not found`）、华灯本地分支停在旧历史（远端停在 11-26，上轮已覆盖），两源标未复检/需重建。
+- **2026-12-06 全量克隆同步（20 来源复检）**：零新增 7 源（rikkahub-agent `a88f5854b`、SoLab `72d28b1`、Yuihub `08825f5a`、senera `614b1117`、agentd `eb554bf`、L3Hub `594e33367`、Eta `33be0314b`）；上游按**评估点口径** +9（`496c6311d3..8dd1d5824`，已在 12-06 同步轮逐条评估，见 [upstream-analysis](upstream-analysis.md)；此前记的「+204」是 fork 累计差异、非待评估量）。有增量 10 源（NMoi 60 / BiliPai 411 / Miffan 2 / dsh-Go 3907 / OpenHands 212 + SDK 163 / billion-context 160 / archify 7 / Cuplivo 116 / Kelivo 243 / bigeye 1 旧账）。总判决 **吸收 0 / 新候选 P3×5 / 判据 4 / 已有等价 ~10**，明细见 §十四。SillyTavern remote 失效（`Repository not found`）、华灯本地分支停在旧历史（远端停在 11-26，上轮已覆盖），两源标未复检/需重建。
 
 ## 五、本轮增量判决（2026-11-08：NMoi 173 提交 + BiliPai 108 提交）
 
@@ -658,7 +658,7 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 
 | 来源 | 同步点 | 非合并新增 | 结论 |
 |---|---|---|---|
-| 上游 RikkaHub | `upstream/master` `8dd1d5824`（12-05） | **204**（feat 77 / fix 59） | **需另起上游同步轮**；抽样见 14.2 |
+| 上游 RikkaHub | `upstream/master` `8dd1d5824`（12-05） | **9**（`496c6311d3` 之后；`master..upstream/master` 的 204 是 fork 累计差异） | 已在 12-06 同步轮逐条评估：已落地 5（Kimi + 四修复）/ 等价 2 / 候选 1（Thinking Machines 图标，按用户要求跳过）/ 待对照 1，见 [upstream-analysis](upstream-analysis.md) |
 | rikkahub-agent | `a88f5854b`（09-24） | 0 | 零新增（锚点） |
 | SoLab | `72d28b1`（09-12） | 0 | 零新增（锚点） |
 | Yuihub | `08825f5a`（10-26） | 0 | 零新增（锚点） |

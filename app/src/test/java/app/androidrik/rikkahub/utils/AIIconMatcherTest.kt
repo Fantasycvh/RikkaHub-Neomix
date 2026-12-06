@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.utils
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
@@ -30,5 +31,32 @@ class AIIconMatcherTest {
     fun `muse 不误伤其它名字`() {
         assertEquals(null, computeAIIconByName("usemodel"))
         assertEquals("deepseek-color.svg", computeAIIconByName("deepseek-v4-flash-vision-exp"))
+    }
+
+    @Test
+    fun `Ling 与 Ring 模型命中百灵图标`() {
+        listOf(
+            "Ling-1T",
+            "ling-flash-2.0",
+            "inclusionAI/Ling-mini-2.0",
+            "Ring-1T",
+            "inclusionAI/Ring-flash-2.0",
+            "百灵",
+        ).forEach { name ->
+            assertEquals(name, "ling.png", computeAIIconByName(name))
+        }
+    }
+
+    @Test
+    fun `含 ling 或 ring 子串的其它模型不误判为百灵`() {
+        listOf(
+            "Inkling-2-Mini",
+            "spring-model",
+            "scoring-v1",
+            "kling-v2",
+            "lingo-7b",
+        ).forEach { name ->
+            assertNotEquals(name, "ling.png", computeAIIconByName(name))
+        }
     }
 }

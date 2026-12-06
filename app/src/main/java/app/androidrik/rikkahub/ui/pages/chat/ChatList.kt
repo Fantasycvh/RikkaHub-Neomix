@@ -376,14 +376,20 @@ private fun ChatListNormal(
     val activity = LocalActivity.current as? app.androidrik.rikkahub.RouteActivity
     var userScrollPending by remember(conversation.id, state) { mutableStateOf(false) }
 
+    // 监听器随 DisposableEffect 只注册一次；设置与内边距会随组合更新，
+    // 用 rememberUpdatedState 让闭包读到最新值，而不是首次组合的旧值。
+    val currentDisplaySetting by rememberUpdatedState(settings.displaySetting)
+    val currentInnerPadding by rememberUpdatedState(innerPadding)
+
     DisposableEffect(activity, conversation.id, state) {
         val listener: (Boolean) -> Boolean = { isVolumeUp ->
-            if (settings.displaySetting.enableVolumeKeyScroll) {
+            val displaySetting = currentDisplaySetting
+            if (displaySetting.enableVolumeKeyScroll) {
                 val bottomPaddingPx = with(density) {
-                    (32.dp + innerPadding.calculateBottomPadding()).toPx()
+                    (32.dp + currentInnerPadding.calculateBottomPadding()).toPx()
                 }
                 val scrollAmount = (state.layoutInfo.viewportSize.height - bottomPaddingPx) *
-                    settings.displaySetting.volumeKeyScrollRatio
+                    displaySetting.volumeKeyScrollRatio
                 scope.launch {
                     // A single scrollBy may start and finish between snapshot emissions.
                     userScrollPending = true

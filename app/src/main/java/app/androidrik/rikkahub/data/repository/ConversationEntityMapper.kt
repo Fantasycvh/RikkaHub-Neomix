@@ -10,6 +10,7 @@ import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.utils.JsonInstant
+import app.androidrik.rikkahub.utils.replaceLoneSurrogates
 import java.time.Instant
 import kotlin.uuid.Uuid
 
@@ -35,7 +36,7 @@ internal fun conversationToConversationEntity(conversation: Conversation): Conve
         updateAt = conversation.updateAt.toEpochMilli(),
         assistantId = conversation.assistantId.toString(),
         conversationKind = conversation.upstreamConfig.conversationKind(),
-        chatSuggestions = JsonInstant.encodeToString(conversation.chatSuggestions),
+        chatSuggestions = JsonInstant.encodeToString(conversation.chatSuggestions).replaceLoneSurrogates(),
         isPinned = conversation.isPinned,
         customSystemPrompt = conversation.customSystemPrompt ?: "",
         goal = conversation.goal ?: "",
@@ -47,7 +48,7 @@ internal fun conversationToConversationEntity(conversation: Conversation): Conve
         hidden = conversation.hidden,
         frozenAnchors = conversation.frozenAnchors,
         frozenFileAnchors = conversation.frozenFileAnchors,
-        upstreamConfig = conversation.upstreamConfig?.let { JsonInstant.encodeToString(it) },
+        upstreamConfig = conversation.upstreamConfig?.let { JsonInstant.encodeToString(it).replaceLoneSurrogates() },
         exportDisplayConfig = conversation.exportDisplayConfig?.let { JsonInstant.encodeToString(it) },
         // 空 map 存 null（列里「没有覆盖」的规范形态），解码时 null ⇒ emptyMap
         exportDisplayOverrides = conversation.exportDisplayOverrides

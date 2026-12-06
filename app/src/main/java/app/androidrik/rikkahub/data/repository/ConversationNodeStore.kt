@@ -20,6 +20,7 @@ import app.androidrik.rikkahub.data.model.healMissingParents
 import app.androidrik.rikkahub.data.model.repairCorruptedCandidates
 import app.androidrik.rikkahub.data.model.selectedMessageIdOrNull
 import app.androidrik.rikkahub.utils.JsonInstant
+import app.androidrik.rikkahub.utils.splitSqliteMergedSurrogates
 import kotlin.uuid.Uuid
 
 /**
@@ -413,8 +414,30 @@ private fun MessageNodeEntity.toMessageNode(favoriteNodeIds: Set<Uuid>): Message
     return MessageNode(
         id = nodeId,
         parentId = parentId?.let { runCatching { Uuid.parse(it) }.getOrNull() },
-        messages = JsonInstant.decodeFromString<List<UIMessage>>(messages),
+        messages = decodeMessagesOrThrow(),
         selectIndex = selectIndex,
         isFavorite = favoriteNodeIds.contains(nodeId),
     )
+}
+
+/**
+ * 旧版本可能把落单代理字符写进 messages：SQLite 在 UTF-16→UTF-8 时会把它和紧邻的 `"` 或 `\`
+ * 合并，JSON 结构因此损坏（整个会话打不开）。解析失败时先尝试还原被吞掉的结构字符，
+ * 仍失败则抛给调用方，由 [MessageNodeEntity.toMessageNode] 的上游 try/catch 跳过该行。
+ */
+internal fun MessageNodeEntity.decodeMessagesOrThrow(): List<UIMessage> {
+    try {
+        return JsonInstant.decodeFromString<List<UIMessage>>(messages)
+    } catch (e: SerializationException) {
+        val repaired = messages.splitSqliteMergedSurrogates()
+        if (repaired != messages) {
+            try {
+                return JsonInstant.decodeFromString<List<UIMessage>>(repaired).also {
+                    Log.w(TAG, "repaired node row id=$id after lone-surrogate repair", e)
+                }
+            } catch (_: SerializationException) {
+            }
+        }
+        throw e
+    }
 }

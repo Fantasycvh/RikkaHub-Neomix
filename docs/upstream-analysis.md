@@ -2349,6 +2349,34 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 - 11-24 节「#2382 … 本仓 speech 模块 ASR 未走 realtime WS 路径，暂不适用」**判错**：本仓有 `OpenAIRealtimeASRController`（`f34d0980be`，9 月），且带同一个末段丢失的缺陷。
 - #2372（`conversation_search` 跨助手串台）观察项关闭。
 
+## 2026-12-06 同步（`496c6311d3..8dd1d5824`，9 提交）
+
+> 同步点更新为 **`8dd1d5824`**（2026-12-05，上游 `3.3.4` 之后 9 条）。**口径勘误**：12-06 全量克隆轮记的「上游 +204」是 `master..upstream/master`（fork 未 ff 同步的累计差异），不是待评估量；按本文件约定的评估点口径，真实欠账只有 **9 条**（同「取数方式」一节的教训：区间大小 ≠ 待评估量）。
+
+| 提交 | 实质 | 判定 |
+|---|---|---|
+| `8dd1d5824` | Kimi 搜索服务（`tools/search_pro` + `tools/fetch`） | **已落地**（fork `2efd4cbb25`；本仓补多 key、启停/换 key 与添加菜单登记点） |
+| `b5a2b6f2d` | mediagen 供应商级自定义请求头 | 已有等价：`MediaGenerationProviderSetting.customHeaders`（M3b-1）+ 模型级 `customHeaders/customBodies`（M3a-2） |
+| `6a903da37` | 移除 `battery_level` 占位符（每次请求变化 → 前缀缓存失效） | **候选 P2**：本仓 `PlaceholderTransformer` 仍保留，与 §一 稳定前缀纪律直接冲突 |
+| `460ab5a9e` | 音量键翻页：`LocalActivity` + 设置/内边距实时读 | **候选 P2**：本仓已用 `LocalActivity`，但 `DisposableEffect(activity, conversation.id, state)` 内闭包捕获首帧 `settings`/`innerPadding`（`settings: Settings` 是普通参数），改设置或键盘弹出后翻页量仍用旧值 |
+| `3f9d0d1a7` | 发布版不把对话内容写进 logcat | 已有等价且更强：`RequestLoggingInterceptor` + `SseTraceRecorder` + 显式开关 + `LogRedaction` |
+| `c96450544` | 助手设置页文本选择手柄浮层 | **待对照 P3**：本仓对应页面结构不同，需 Android 17 真机复现 |
+| `716288868` | 落单代理字符导致会话打不开（`SurrogateUtils` + 读取/FTS/收藏 + 2 测试） | **候选 P2**：本仓无对应工具类，坏 UTF-16 代理项可打断整条会话读取 |
+| `7704b3549` | Thinking Machines 图标 | **候选 P3**：svg + matcher + 测试，低成本 |
+| `1faa51c3d` | `ling`/`ring` 子串误认 Inkling 等模型为百灵图标 | **候选 P2**：本仓 `PATTERN_LING` 用 `ling/ring/百灵` 子串匹配，与上游修复前一致，`Inkling`/`kling`/`spring` 都会误判 |
+
+总评：**已落地 1 / 已有等价 2 / 候选 5（P2×4 + P3×1）/ 待对照 1**。
+
+**落地回写（同日）**：候选 1–4 已实施并验证——落单代理字符防御（写入侧 `replaceLoneSurrogates` + 读取侧 `ConversationNodeStore.decodeMessagesOrThrow` 先还原再跳过）、音量键翻页实时读取、移除 `battery_level` 占位符、`ling/ring` 图标匹配收紧。`:app:compileDebugKotlin`、`SurrogateUtilsTest` / `ConversationNodeStoreSurrogateTest` / `AIIconMatcherTest`、IME 审计（A=0 A'=0）与 docs 审计（0/0/0）均通过。候选 5（Thinking Machines 图标）按用户要求跳过，保留待办。
+
+### 本轮候选池（均未实施、待拍板）
+
+1. **落单代理字符防御**（P2，~半天）：移植 `SurrogateUtils`，接入 `ConversationRepository` 读取路径、`MessageFtsManager`、`NodeFavoriteAdapter`，带原生 2 个测试。
+2. **音量键翻页实时读取**（P2，~1 小时）：`rememberUpdatedState(settings.displaySetting)` + `rememberUpdatedState(innerPadding)`，或把二者加入 `DisposableEffect` key。
+3. **移除电池占位符**（P2，~30 分钟）：删 `PlaceholderTransformer` 的 `battery_level` 与对应字符串（9 语言）。
+4. **图标匹配收紧**（P2，~30 分钟）：`PATTERN_LING` 改 `\b(ling|ring)(?![a-z])|百灵`，补 `AIIconMatcherTest`。
+5. **Thinking Machines 图标**（P3，~20 分钟）：新增 svg + matcher 条目 + 测试。
+
 ## 关联
 
 [peer-apps-benchmark.md](peer-apps-benchmark.md)（A1 前台服务取舍/落地顺序基准）、[handoff-2026-09-04.md](handoff-2026-09-04.md)、[design-partial-failure-draft.md](design/completed/design-partial-failure-draft.md

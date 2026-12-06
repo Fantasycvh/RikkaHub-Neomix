@@ -928,7 +928,6 @@
   <string name="conversation_order_reset_confirm_title">Reset to default order?</string>
   <string name="conversation_order_reset_confirm_desc">The manual order will be cleared in both sections — pinned and unpinned — and the list returns to sorting by last update. This cannot be undone.</string>
   <string name="conversation_unpin_restores_position">Unpinned — back to its previous position</string>
-  <string name="placeholder_battery_level">Battery Level</string>
   <string name="placeholder_char">Assistant Name</string>
   <string name="placeholder_current_date">Date</string>
   <string name="placeholder_current_datetime">Date and time</string>

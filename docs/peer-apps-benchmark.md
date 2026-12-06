@@ -28,7 +28,7 @@
 
 > **2026-12-06 新增 #20 Eta**：Android 系统级 AI 助手 / 手机 Agent（GPL-3.0，HEAD `33be0314b`）。文档全量 + `agent/` 源码抽样首轮。判定**产品轴相反、只借运行时纪律**：候选 5 项（P2×4：中断工具批次补桩、敏感工具身份级瞬态化、签名工具回合禁止压缩、AlarmManager 单闹钟；P3×1：关闭思考后剥离 custom body 的 reasoning 覆盖键），另有 8 组设计参照（执行租约/停止队列、出站 tool_call ID 修复、MCP 目录冻结、压缩快照三量对账、摘要复用主调查前缀、GUI 控制权、终端三入口、Skills 恢复日志）；已有等价 20 类，不跟 8 类。本轮**只评不施**。原文 [`eta.md`](references/other%20projects/eta.md)。
 
-> **2026-12-06 全量克隆同步（20 来源）**：零新增 7 源（rikkahub-agent / SoLab / Yuihub / senera / agentd / L3Hub / Eta，锚点见 [peer-verdicts §十四](peer-verdicts-2026-11-08.md)）；上游 `8dd1d5824` **+204 提交待另起上游同步轮**；有增量 10 源（NMoi 60 / BiliPai 411 / Miffan 2 / dsh-Go 3907 / OpenHands 212 + SDK 163 / billion-context 160 / archify 7 / Cuplivo 116 / Kelivo 243 / bigeye 1 旧账）。**吸收 0 / 新候选 P3×5 / 判据 4 / 已有等价 ~10**；SillyTavern remote 失效、华灯本地分支需重建，两源标未复检。明细见 peer-verdicts §十四（本轮为标题级证据，候选落地前须回源码）。
+> **2026-12-06 全量克隆同步（20 来源）**：零新增 7 源（rikkahub-agent / SoLab / Yuihub / senera / agentd / L3Hub / Eta，锚点见 [peer-verdicts §十四](peer-verdicts-2026-11-08.md)）；上游 `8dd1d5824` **+204 提交待另起上游同步轮**；有增量 10 源（NMoi 60 / BiliPai 411 / Miffan 2 / dsh-Go 3907 / OpenHands 212 + SDK 163 / billion-context 160 / archify 7 / Cuplivo 116 / Kelivo 243 / bigeye 1 旧账）；上游按**评估点口径**只有 9 条（`496c6311d3..8dd1d5824`，已在 12-06 同步轮逐条评估，见 [upstream-analysis](upstream-analysis.md)，此前记的「+204」是 fork 累计差异、非待评估量）。**吸收 0 / 新候选 P3×5 / 判据 4 / 已有等价 ~10**；SillyTavern remote 失效、华灯本地分支需重建，两源标未复检。明细见 peer-verdicts §十四（本轮为标题级证据，候选落地前须回源码）。
 
 > **2026-12-05 新增 #19 L3Hub**：同源 fork 全量面首轮（增量 `e5f7e196..594e33367`，764 提交；相对上游 3.3.3 +12.3 万行）。候选 14 项（P2×2：Shell 命令分档免审批、多态列表逐条宽容解码；P3×12），已有等价 10 类，不跟 9 类；另记 10 条判据与 6 条负面样本（UI 框架两周四换后回滚、守卫加了又删、文档漂移）。权限三档与备份互通是本仓在审设计的对照件；子代理线沿用 11-02 决议。本轮**只评不施**。原文 [`l3hub.md`](references/other%20projects/l3hub.md)。
 
@@ -125,6 +125,7 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 | 24 | Eta | **敏感工具身份级瞬态化**：按工具名（含全部 `mcp_*`）声明原始参数/结果不入持久会话，落库时整条替换为操作摘要；与 #21 内容级脱敏互补（一个是身份白名单，一个是内容识别） | 中，需接落库 codec 与 UI 摘要 |
 | 25 | Eta | **AlarmManager 单闹钟调度**：只向系统注册最近一个到期点（避免多任务抢 Doze 配额，实测 Android 17 `allow_while_idle_quota=72/h`），精确权限缺失时降级；本仓 WorkManager 下限 15 分钟，分钟级/整点 cron 不可达 | 低（~半天），取决于是否要分钟级任务 |
 | 26 | 上游 RikkaHub `8dd1d5824` | **Kimi 搜索 provider**（2026-12-06 已落地）：`tools/search_pro` + `tools/fetch` 双接口、`sites`/`time_window` 映射、chunk 按 score 取正文、国内/海外双 base URL 可覆盖；新增 `KimiSearchService` + `KimiOptions` + 设置页编辑器 + 单测（本仓额外补 `withEnabled`/`withNextKey` 穷尽分支与多 key） | 已完成（`:search` 测试 + `:app` 编译通过） |
+| 27 | 上游 RikkaHub `716288868`/`460ab5a9e`/`6a903da37`/`1faa51c3d` | **12-06 四条修复已落地**：落单代理字符防御（写入前替换、读取失败先还原再跳过）、音量键翻页实时读设置/内边距、移除 `battery_level` 占位符（前缀缓存）、`ling/ring` 图标匹配收紧 | 已完成（单测 + 编译 + IME/文档审计通过）；Thinking Machines 图标按用户要求跳过 |
 
 **记忆机制结论（Yuihub，详见 [`yuihub.md`](references/other%20projects/yuihub.md)）**：值得借鉴的是**检索与写入的组织方式**（打分校准 / 提取管道 / 整理器），**不是语义向量**——Yuihub 上线语义检索后第二天整套删除（`a8c33b2d` → `fbd15331`），构成「记忆语义检索不做」的独立二次印证（与 `design-auto-compaction.md` §6.3 成本结论一致）。
 

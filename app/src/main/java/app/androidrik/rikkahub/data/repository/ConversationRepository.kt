@@ -55,6 +55,7 @@ import app.androidrik.rikkahub.data.model.NodeTreeInfo
 import android.net.Uri
 import android.util.Log
 import app.androidrik.rikkahub.utils.JsonInstant
+import app.androidrik.rikkahub.utils.replaceLoneSurrogates
 import java.time.Instant
 import kotlin.uuid.Uuid
 
@@ -678,7 +679,7 @@ class ConversationRepository(
         conversationDAO.setLanMessageMetadata(id, incoming.lastMessageAt?.toEpochMilli(), incoming.activeLeafNodeId?.toString())
         // The wire carries the full tree, including changed parents and deterministic order after a conflict.
         messageNodeDAO.insertAll(incomingNodes.mapIndexed { index, node ->
-            MessageNodeEntity(node.id.toString(), id, index, JsonInstant.encodeToString(node.messages),
+            MessageNodeEntity(node.id.toString(), id, index, JsonInstant.encodeToString(node.messages).replaceLoneSurrogates(),
                 node.selectIndex, node.parentId?.toString(), node.selectedMessageIdOrNull)
         })
         messageFileRefDAO.deleteByConversation(id)
@@ -870,7 +871,7 @@ class ConversationRepository(
                     id = node.id.toString(),
                     conversationId = conversation.id.toString(),
                     nodeIndex = nodeIndex,
-                    messages = JsonInstant.encodeToString(node.messages),
+                    messages = JsonInstant.encodeToString(node.messages).replaceLoneSurrogates(),
                     selectIndex = node.selectIndex,
                     // P1：父 = 节点自身的权威 parentId（merge/发送边界已显式带父）；
                     // null（根/存量漏父）回退列表前驱（与 healMissingParents 同口径）

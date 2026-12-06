@@ -961,7 +961,6 @@
   <string name="conversation_order_reset_confirm_title">恢复默认顺序？</string>
   <string name="conversation_order_reset_confirm_desc">置顶与未置顶两档的手工顺序都会被清空，列表回到按更新时间的排序。此操作不可撤销。</string>
   <string name="conversation_unpin_restores_position">已取消置顶（回到原位置）</string>
-  <string name="placeholder_battery_level">电池电量</string>
   <string name="placeholder_char">助手名称</string>
   <string name="placeholder_current_date">日期</string>
   <string name="placeholder_current_datetime">日期时间</string>
