@@ -420,7 +420,7 @@
 | Batch B3 消息动作面板 & 群聊配置盒 | 已实施（待真机抽检） | `c60110eb5f` | 编译、`ui.components.ai.*`/`ui.components.message.*`/`ui.pages.chat.*` 单测及 `audit_ime_trap`/`audit_longfile`/`audit_docs_status` 门禁通过；聊天域硬编码文案已入三语资源 |
 | Batch C1 外观主题归拢 & 色源透明化 | 已实施（待真机抽检） | — | 编译、`ui.theme.*`/`*SettingSearch*` 单测及 IME/长文件/文档门禁通过；主题页合并、玻璃/TTS 归位、`deriveExtendGrayScale`、`Tag.green8` 与 `ignoreSkinPalette` 提示条已落地 |
 | Batch C2 抽屉首屏减厚 & 热区 | 已实施（待真机抽检） | `41ae5538e7` | 编译、`ui.pages.chat.*` 单测及 IME/长文件门禁通过；排序/定位并入 `FolderBar` 行尾（40dp 图标钮 + Tooltip），`ChatDrawer.kt` 1189→1165 行；搜索入口热区 32→44dp |
-| Batch C3 原提案尾账（P0-3 / 记忆触发 / 双存储合一） | 已实施（待真机抽检） | `(待填)` | 编译、`*SettingSearch*` 单测及 IME/长文件/文档门禁通过；`setting_page_default_model` 三语改名 + 提供商页反向链接卡、`SettingModelPage` 记忆触发直达行（含「全局」标注）、新增 `SettingStorageHubPage.kt` 双 Tab 页并保留 `SettingFiles` / `SettingStorage` 路由，设置首页两行合一行 |
+| Batch C3 原提案尾账（P0-3 / 记忆触发 / 双存储合一） | 已实施（待真机抽检） | `938196f13b` | 编译、`*SettingSearch*` 单测及 IME/长文件/文档门禁通过；`setting_page_default_model` 三语改名 + 提供商页反向链接卡、`SettingModelPage` 记忆触发直达行（含「全局」标注）、新增 `SettingStorageHubPage.kt` 双 Tab 页并保留 `SettingFiles` / `SettingStorage` 路由，设置首页两行合一行 |
 | Batch D1 共享组件 & 动效收口 | 待实施 | — | — |
 | Batch D2 硬编码中文分批清偿 & 审计脚本 | 待实施 | — | — |
 | §7.1 旧版 `ImgGenPage` Stage 0 前置解耦 | 待实施 | — | — |
