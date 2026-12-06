@@ -119,7 +119,7 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
             linkOpened = true
             try { editing = vm.memoryLink(expectedStoreId ?: storeId, initialMemoryId) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { toaster.show(failure.message ?: "事项不可用") }
+            catch (failure: Exception) { toaster.show(failure.message ?: context.getString(R.string.memory_garden_item_unavailable)) }
         }
     }
     fun change(action: suspend () -> Unit) { scope.launch {
@@ -140,7 +140,7 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
             FilterChip(view == "cards", { view = "cards" }, label = { Text(stringResource(R.string.memory_garden_view_cards)) })
             FilterChip(view == "timeline", { view = "timeline" }, label = { Text(stringResource(R.string.memory_garden_view_timeline)) })
             FilterChip(view == "stars", { view = "stars" }, label = { Text(stringResource(R.string.memory_garden_view_stars)) })
-            AppTextButton(onClick = { navController.navigate(Screen.SettingScheduledTasks) }) { Text("管理跟进") }
+            AppTextButton(onClick = { navController.navigate(Screen.SettingScheduledTasks) }) { Text(stringResource(R.string.memory_garden_manage_followups)) }
         }
         AppTextField(state = search, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             lineLimits = TextFieldLineLimits.SingleLine, placeholder = { Text(stringResource(R.string.memory_garden_search_placeholder)) })
@@ -258,7 +258,9 @@ private fun MemoryGardenCard(memory: AssistantMemory, task: ScheduledTaskEntity?
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             Text(stringResource(R.string.memory_garden_card_meta, memoryDate(memory.updatedAt), memory.chatReadCount),
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-            AppTextButton(onClick = onEvidence, modifier = Modifier.testTag("memory_evidence_${memory.id}")) { Text("来源与变化") }
+            AppTextButton(onClick = onEvidence, modifier = Modifier.testTag("memory_evidence_${memory.id}")) {
+            Text(stringResource(R.string.memory_evidence_title))
+        }
             if (open) {
                 followUpLabel(task)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.primary) }
                 if (memory.dueAt > 0) Text(stringResource(R.string.memory_garden_due_at, memoryDate(memory.dueAt)), style = MaterialTheme.typography.labelSmall)
@@ -335,11 +337,11 @@ private fun MemoryGardenEditor(memory: AssistantMemory, onDismiss: () -> Unit, o
             Text(stringResource(R.string.memory_garden_editor_hint), style = MaterialTheme.typography.bodySmall)
             val clean = content.text.toString() == memory.content && description.text.toString() == memory.description && kind == memory.kind && dueAt == memory.dueAt
             if (memory.id.isNotBlank()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppTextButton(enabled = clean && !saving, onClick = onEvidence) { Text("来源与变化") }
+                AppTextButton(enabled = clean && !saving, onClick = onEvidence) { Text(stringResource(R.string.memory_evidence_title)) }
                 if (memory.kind == MemoryKind.TASK && memory.taskStatus == MemoryTaskStatus.OPEN)
-                    AppTextButton(enabled = clean && !saving, onClick = onFollowUp) { Text("安排 / 调整跟进") }
+                    AppTextButton(enabled = clean && !saving, onClick = onFollowUp) { Text(stringResource(R.string.memory_garden_schedule_adjust)) }
             }
-            if (!clean) Text("保存修改后可查看证据或安排跟进。", style = MaterialTheme.typography.bodySmall)
+            if (!clean) Text(stringResource(R.string.memory_garden_unsaved_hint), style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppTextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.cancel)) }
                 AppButton(enabled = !saving && content.text.isNotBlank(), onClick = {
@@ -400,7 +402,10 @@ private fun MemoryFollowUpSheet(memory: AssistantMemory, task: ScheduledTaskEnti
             FollowUpTimeControls(at, !saving, { at = it }, startHour, endHour) { start, end -> startHour = start; endHour = end }
             Text(stringResource(R.string.memory_followup_target_conversation), style = MaterialTheme.typography.titleSmall)
             if (conversations.isEmpty()) Text(stringResource(R.string.memory_followup_no_conversations))
-            if (target != null && selectedTarget == null) Text("原接收会话已删除、隐藏或不可用，请重新选择。", color = MaterialTheme.colorScheme.error)
+            if (target != null && selectedTarget == null) Text(
+                stringResource(R.string.memory_followup_target_unavailable),
+                color = MaterialTheme.colorScheme.error,
+            )
             if (conversations.size > 10) AppTextField(state = conversationSearch, modifier = Modifier.fillMaxWidth(),
                 lineLimits = TextFieldLineLimits.SingleLine, placeholder = { Text(stringResource(R.string.memory_followup_search_conversations)) })
             val candidates = conversations.filter { it.title.contains(conversationSearch.text.toString(), ignoreCase = true) }
