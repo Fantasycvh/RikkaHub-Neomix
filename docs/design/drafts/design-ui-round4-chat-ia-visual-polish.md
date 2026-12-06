@@ -415,8 +415,8 @@
 | Batch A.2 会话配置盒/附件回归修复 | 已实施（待真机抽检） | `3b8e2b4cec` | 编译与 `ui.components.ai.*` 单测通过 |
 | Batch A.3 任务中心可达 & 抽屉宽幅 | 已实施（待真机抽检） | `1bd0060c51` | 编译通过 |
 | Batch A.4 全局搜索 & 语音单壳 | 已实施（待真机抽检） | `507fea3938` | `SettingSearchIndexIntegrityTest` 通过 |
-| Batch B1 `ChatTopBar` & 轻量空态 | 已实施（待真机抽检） | — | 编译、`ui.pages.chat.*` 与 `ui.components.ai.*` 单测及 IME/长文件门禁通过 |
-| Batch B2 Composer Pill / 单层子视图 / IME 合规 | 待实施 | — | — |
+| Batch B1 `ChatTopBar` & 轻量空态 | 已实施（待真机抽检） | `7f511fc30c` | 编译、`ui.pages.chat.*` 与 `ui.components.ai.*` 单测及 IME/长文件门禁通过 |
+| Batch B2 Composer Pill / 单层子视图 / IME 合规 | 已实施（待真机抽检） | — | 编译、`ui.components.ai.*`/`ui.pages.chat.*`/`service.*` 单测通过；`audit_ime_trap` `[G]` 清除 `CompressContextDialog`、`[C]` 清除 `MessageQueuePanel`；`ChatInput.kt` 减至 905 行 |
 | Batch B3 消息动作面板 & 群聊配置盒 | 待实施 | — | — |
 | Batch C1 外观主题归拢 & 色源透明化 | 待实施 | — | — |
 | Batch C2 抽屉首屏减厚 & 热区 | 待实施 | — | — |

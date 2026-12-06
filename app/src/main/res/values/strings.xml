@@ -513,6 +513,9 @@
   <string name="chat_message_queue_file">[File]</string>
   <string name="chat_message_queue_audio">[Audio]</string>
   <string name="chat_message_queue_video">[Video]</string>
+  <string name="chat_message_queue_steer_prefix">[Steer] </string>
+  <string name="chat_message_queue_to_queue">Queue</string>
+  <string name="chat_message_queue_to_steer">Steer</string>
   <string name="chat_message_tool_search_results_count">%1$d results</string>
   <string name="chat_message_tool_search_web">Search web: %1$s</string>
   <string name="chat_message_tool_submit">Submit</string>
@@ -637,6 +640,9 @@
   <string name="chat_config_sheet_search_builtin_on">Built-in web search (current model)</string>
   <string name="chat_config_sheet_search_on_service">On - %1$s</string>
   <string name="chat_config_sheet_search_off_service">Off - %1$s</string>
+  <string name="chat_config_pill_search">Search</string>
+  <string name="chat_config_pill_memory_off">No memory</string>
+  <string name="chat_config_pill_mcp">MCP×%1$d</string>
   <string name="chat_config_box_first_run_hint">Session settings are now in one box: tap the sliders icon in the input bar. You can turn this off in Settings &gt; General.</string>
   <string name="chat_page_compress_not_enough_messages">Not enough history to compress yet — keep chatting and try again later.</string>
   <string name="chat_page_compress_not_enough_messages_keep_recent">Not enough messages to compress — reduce the number of recent messages to keep.</string>
@@ -3641,6 +3647,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="assistant_importer_pick_greeting_skip">Keep the original</string>
   <string name="chat_input_placeholder_pending_interaction">Awaiting confirmation — type to skip &amp; send…</string>
   <string name="chat_retain_tasks_and_send">Keep tasks &amp; send now</string>
+  <string name="chat_steer_send">Steer</string>
   <string name="assistant_page_local_tools_phone_use_service_stopped">The system has stopped the accessibility service, although system settings still show it as on (some phones do this after the app is swiped away from recent apps). Turn this switch off and on again to open settings, then turn \"Neomix Phone Use\" off and on there. Locking Neomix in recent apps and allowing auto-start helps keep it from happening again.</string>
   <string name="assistant_page_local_tools_phone_use_restart_service">Turn \"Neomix Phone Use\" off and on again in accessibility settings</string>
   <string name="notification_channel_phone_use_display">Phone Use virtual display</string>

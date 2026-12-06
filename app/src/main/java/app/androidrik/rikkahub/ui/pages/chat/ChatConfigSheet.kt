@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -20,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,10 +56,9 @@ import app.androidrik.rikkahub.ui.components.ai.ConfigTile
 import app.androidrik.rikkahub.ui.components.ai.ConfigTileGrid
 import app.androidrik.rikkahub.ui.components.ai.ConfigTileSpec
 import app.androidrik.rikkahub.ui.components.ai.ChatExtensionsTile
-import app.androidrik.rikkahub.ui.components.ai.CompactPickerListItem
+import app.androidrik.rikkahub.ui.components.ai.ExtensionPickerNavigation
 import app.androidrik.rikkahub.ui.components.ai.McpTile
 import app.androidrik.rikkahub.ui.components.ai.ReasoningInlinePicker
-import app.androidrik.rikkahub.ui.components.ai.SearchPickerSheet
 import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
 import app.androidrik.rikkahub.ui.components.ui.AutoAIIcon
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
@@ -68,7 +69,6 @@ import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
-import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.AiSearch02
 import me.rerere.hugeicons.stroke.Brain02
@@ -99,6 +99,7 @@ import kotlin.time.Duration.Companion.seconds
  * IME 规范（AGENTS.md 规则 2）：`Column + verticalScroll`、子项常驻，无文本框；`CardGroup`
  * 是 Column 实现，天然免疫 LazyList 视口裁剪。
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun ChatConfigSheet(
     assistant: Assistant,
@@ -137,8 +138,19 @@ fun ChatConfigSheet(
     val workspaceRepository: WorkspaceRepository = koinInject()
     val workspaces by workspaceRepository.listFlow().collectAsState(initial = emptyList())
 
-    // 搜索服务选择面板（0.7 屏高）：盒里只放一行开关，服务选择仍复用输入栏那份面板
-    var showSearchSheet by remember { mutableStateOf(false) }
+    // 单层子视图状态机：消除盒内二层叠 Sheet（Search / MCP / Extensions / Workspace / 元数据编辑同盒切换）
+    var subPage by remember { mutableStateOf<ChatConfigSubPage>(ChatConfigSubPage.Root) }
+    val extNavigation = remember { ExtensionPickerNavigation() }
+    val handleBack: () -> Unit = {
+        when (resolveChatConfigBack(subPage, extNavigation.isDetail)) {
+            ChatConfigBackAction.EXIT_EXTENSION_DETAIL -> extNavigation.back()
+            ChatConfigBackAction.RETURN_TO_ROOT -> {
+                extNavigation.back()
+                subPage = ChatConfigSubPage.Root
+            }
+            ChatConfigBackAction.DISMISS_SHEET -> onDismiss()
+        }
+    }
     val searchEnabledLabel = stringResource(R.string.web_search_enabled)
     val searchDisabledLabel = stringResource(R.string.web_search_disabled)
     // 搜索行要能看出「现在用的是哪种搜索」——内置搜索 / 某个服务 / 未选服务。
@@ -168,7 +180,31 @@ fun ChatConfigSheet(
     // 折叠动效时长走全局动效档位（系统关动画时 token 为 0，等于瞬开）
     val motion = LocalMotionTokens.current
 
-    AppModalBottomSheet(onDismissRequest = onDismiss) { _ ->
+    AppModalBottomSheet(
+        onDismissRequest = onDismiss,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = subPage is ChatConfigSubPage.Root),
+    ) { _ ->
+        BackHandler(enabled = subPage !is ChatConfigSubPage.Root, onBack = handleBack)
+        if (subPage !is ChatConfigSubPage.Root) {
+            ChatConfigSubPageBody(
+                subPage = subPage,
+                assistant = assistant,
+                conversation = conversation,
+                settings = settings,
+                workspaces = workspaces,
+                vm = vm,
+                enableSearch = enableSearch,
+                extNavigation = extNavigation,
+                onUpdateAssistant = onUpdateAssistant,
+                onToggleSearch = onToggleSearch,
+                onUpdateSearchService = onUpdateSearchService,
+                onUpdateBuiltInSearch = onUpdateBuiltInSearch,
+                onBack = handleBack,
+                onDismissSheet = onDismiss,
+            )
+            return@AppModalBottomSheet
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -187,10 +223,10 @@ fun ChatConfigSheet(
             // ── 生成 ────────────────────────────────────────────────────────────
             SectionHeader(stringResource(R.string.chat_config_sheet_group_generation))
             CardGroup {
-                // 联网搜索：整行可点 = 打开服务选择；右侧 Switch = 直接开关。
+                // 联网搜索：整行可点 = 切换至搜索子视图；右侧 Switch = 直接开关。
                 // 开盒后输入栏不再有搜索图标，这一行是唯一入口（§四 行 2）。
                 item(
-                    onClick = { showSearchSheet = true },
+                    onClick = { subPage = ChatConfigSubPage.Search },
                     leadingContent = {
                         // 与输入栏搜索图标同一套形态：内置 = AI 搜索图标；选服务 = 服务图标；
                         // 未选 = 放大镜。关着也照样显示，否则「会用哪个」只能点开才知道
@@ -327,24 +363,18 @@ fun ChatConfigSheet(
                             onCreateScheduledTask()
                         },
                     ),
-                    if (assistant.allowConversationSystemPrompt && onEditSystemPrompt != null) ConfigTileSpec(
+                    if (assistant.allowConversationSystemPrompt) ConfigTileSpec(
                         icon = HugeIcons.Setting07,
                         label = systemPromptLabel,
                         supporting = conversation.customSystemPrompt?.takeIf { it.isNotBlank() }?.let { configuredLabel },
-                        onClick = {
-                            onDismiss()
-                            onEditSystemPrompt()
-                        },
+                        onClick = { subPage = ChatConfigSubPage.SystemPrompt },
                     ) else null,
-                    if (onEditGoal != null) ConfigTileSpec(
+                    ConfigTileSpec(
                         icon = HugeIcons.CheckList,
                         label = goalLabel,
                         supporting = conversation.goal?.takeIf { it.isNotBlank() }?.let { configuredLabel },
-                        onClick = {
-                            onDismiss()
-                            onEditGoal()
-                        },
-                    ) else null,
+                        onClick = { subPage = ChatConfigSubPage.Goal },
+                    ),
                 )
             )
 
@@ -378,6 +408,7 @@ fun ChatConfigSheet(
                                     onDismiss()
                                     navController.navigate(Screen.Workspaces)
                                 },
+                                onClick = { subPage = ChatConfigSubPage.Workspace },
                             )
                         }
                         if (chatWorkspaceCwdAvailable(assistant, workspaces)) {
@@ -387,6 +418,7 @@ fun ChatConfigSheet(
                                     conversation = conversation,
                                     workspaces = workspaces,
                                     onUpdateConversation = { vm.setWorkspaceCwd(it.workspaceCwd) },
+                                    onClick = { subPage = ChatConfigSubPage.WorkspaceCwd },
                                 )
                             }
                         } else {
@@ -395,7 +427,7 @@ fun ChatConfigSheet(
                     }
                 }
                 // MCP 与扩展同样并排：状态（同步中 / 启用数 / 生效项数）落在副标题上，
-                // 各自的面板仍沿用原实现（MCP 选择面板 / 扩展 0.75 屏高面板）
+                // 点选在同一 BottomSheet 内切换子视图，消除二层叠 Sheet。
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -407,6 +439,7 @@ fun ChatConfigSheet(
                                 servers = settings.mcpServers,
                                 mcpManager = vm.mcpManager,
                                 onUpdateAssistant = onUpdateAssistant,
+                                onClick = { subPage = ChatConfigSubPage.Mcp },
                             )
                         }
                         Box(Modifier.weight(1f)) {
@@ -419,6 +452,10 @@ fun ChatConfigSheet(
                                     vm.setConversationInjections(modeIds, loreIds)
                                 },
                                 onDismissHost = onDismiss,
+                                onClick = {
+                                    extNavigation.back()
+                                    subPage = ChatConfigSubPage.Extensions
+                                },
                             )
                         }
                     } else {
@@ -433,6 +470,10 @@ fun ChatConfigSheet(
                                     vm.setConversationInjections(modeIds, loreIds)
                                 },
                                 onDismissHost = onDismiss,
+                                onClick = {
+                                    extNavigation.back()
+                                    subPage = ChatConfigSubPage.Extensions
+                                },
                             )
                         }
                         Spacer(Modifier.weight(1f))
@@ -486,23 +527,6 @@ fun ChatConfigSheet(
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
-    }
-
-    // 嵌套一层 sheet（盒 → 搜索服务）。从「设置搜索服务」跳转时连盒一起收起，
-    // 否则从设置页返回会看到盒还开着，像没保存。
-    if (showSearchSheet) {
-        SearchPickerSheet(
-            enableSearch = enableSearch,
-            settings = settings,
-            model = settings.getCurrentChatModel(),
-            onToggleSearch = onToggleSearch,
-            onUpdateSearchService = onUpdateSearchService,
-            onUpdateBuiltInSearch = onUpdateBuiltInSearch,
-            onDismiss = {
-                showSearchSheet = false
-                onDismiss()
-            },
-        )
     }
 }
 

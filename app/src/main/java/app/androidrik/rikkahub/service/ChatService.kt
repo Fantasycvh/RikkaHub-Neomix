@@ -4553,6 +4553,31 @@ class ChatService(
     }
 
     /**
+     * 安全写入对话级系统提示词（Batch B2）：
+     * - 已落库（含正在流式生成）会话：仅单列更新 `custom_system_prompt`，保留在途正文；
+     * - 未落库空会话且设置非空提示词：`affected == 0` 时退回 `saveConversation(..., force = true)` 建行。
+     */
+    suspend fun setConversationSystemPrompt(
+        conversationId: Uuid,
+        prompt: String?,
+    ) {
+        val normalized = prompt?.ifBlank { null }
+        updateConversationMetadata(
+            conversationId = conversationId,
+            update = { it.copy(customSystemPrompt = normalized) },
+            persist = { updated ->
+                val affected = conversationRepo.updateConversationCustomSystemPrompt(
+                    conversationId = conversationId,
+                    prompt = updated.customSystemPrompt,
+                )
+                if (affected == 0 && !updated.customSystemPrompt.isNullOrBlank()) {
+                    saveConversation(conversationId, updated, force = true)
+                }
+            },
+        )
+    }
+
+    /**
      * 切换会话级「不使用记忆」（隐身对话；见 `docs/design/design-memory-discipline.md` §4.4）。
      *
      * 与 [togglePinStatus] 同款：内存态与库各写一次、用同一个新值。

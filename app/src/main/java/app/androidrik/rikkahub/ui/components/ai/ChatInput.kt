@@ -10,23 +10,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.MediaType
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -56,7 +48,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -79,13 +70,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -111,6 +101,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import app.androidrik.ai.provider.Model
+import app.androidrik.ai.provider.hasBuiltInSearch
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.datastore.findProvider
@@ -122,12 +113,8 @@ import app.androidrik.rikkahub.utils.formatContextLength
 import app.androidrik.ai.provider.ModelType
 import app.androidrik.asr.ASRStatus
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.Add01
-import me.rerere.hugeicons.stroke.ArrowUp02
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.FullScreen
-import me.rerere.hugeicons.stroke.SlidersHorizontal
-import me.rerere.hugeicons.stroke.Zap
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.openai.SubscriptionProviderLock
 import app.androidrik.rikkahub.data.ai.openai.allowsSendingWith
@@ -141,9 +128,6 @@ import app.androidrik.rikkahub.data.model.QuickMessage
 import app.androidrik.rikkahub.ui.components.ai.completion.ChatCompletionProvider
 import app.androidrik.rikkahub.ui.components.ai.completion.SlashCommandCall
 import app.androidrik.rikkahub.ui.components.message.MessageQuoteCard
-import app.androidrik.rikkahub.ui.components.ui.KeepScreenOn
-import app.androidrik.rikkahub.ui.components.ui.ToggleSurface
-import app.androidrik.rikkahub.ui.components.ui.rememberMorphShape
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionRecordAudio
 import app.androidrik.rikkahub.ui.components.ui.permission.rememberPermissionState
@@ -372,13 +356,43 @@ fun ChatInput(
         hasMemory = assistant.enableMemory,
         hasContextUsage = contextUsage != null,
     )
-    // 开盒时搜索/思考/记忆都收进盒里，输入栏不再有它们的「已改」痕迹；用小圆点把
-    // 「这条会话的配置被改过」透出来（只认会话级/显式改过的三项，见 hasConfigOverrides）。
+    // 开盒时搜索/思考/记忆都收进盒里，输入栏不再有它们的「已改」痕迹；用活跃状态胶囊（或小圆点）把
+    // 「这条会话的配置被改过」透出来。
     val showConfigDot = slots.boxEntry && hasConfigOverrides(
         enableWebSearch = assistant.enableWebSearch,
         reasoningLevel = assistant.reasoningLevel,
         reasoningPresetId = assistant.reasoningPresetId,
         memoryDisabled = memoryDisabled,
+    )
+    val context = LocalContext.current
+    val searchPillLabel = stringResource(R.string.chat_config_pill_search)
+    val incognitoMemoryLabel = stringResource(R.string.chat_config_pill_memory_off)
+    val reasoningPresetsForModel = menuChatModel?.let {
+        reasoningPresets(it, it.findProvider(settings.providers))
+    }.orEmpty()
+    val selectedPresetName = assistant.reasoningPresetId?.let { id ->
+        reasoningPresetsForModel.firstOrNull { it.id == id }?.name
+    }
+    val reasoningLevelLabel = assistant.reasoningLevel.label()
+    val builtInSearchEnabled = menuChatModel?.let {
+        it.hasBuiltInSearch(it.findProvider(settings.providers))
+    } == true
+    val enabledMcpCount = settings.mcpServers.count {
+        it.commonOptions.enable && assistant.mcpServers.contains(it.id)
+    }
+    val configSummary = resolveChatConfigSummaryTokens(
+        enableWebSearch = enableSearch,
+        builtInSearchEnabled = builtInSearchEnabled,
+        reasoningSupported = menuChatModel?.abilities?.contains(ModelAbility.REASONING) == true,
+        reasoningLevel = assistant.reasoningLevel,
+        reasoningPresetName = selectedPresetName,
+        reasoningLevelLabel = reasoningLevelLabel,
+        memoryDisabled = memoryDisabled,
+        hasMemory = assistant.enableMemory,
+        enabledMcpCount = enabledMcpCount,
+        searchLabel = searchPillLabel,
+        incognitoMemoryLabel = incognitoMemoryLabel,
+        mcpLabel = { count -> context.getString(R.string.chat_config_pill_mcp, count) },
     )
     val inputFadeItems: List<@Composable () -> Unit> = buildList {
         if (slots.model) add { ModelSelector(
@@ -433,30 +447,11 @@ fun ChatInput(
         // 会话配置盒入口（design-chat-config-consolidation.md）：常规图标控件，不做手势隐藏入口
         // （可发现性优先）。开关关掉时整个入口不呈现——盒不存在，入口也没有去处。
         if (slots.boxEntry) add {
-            ToggleSurface(checked = false, onClick = onOpenConfigSheet) {
-                Row(
-                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box {
-                        Icon(
-                            imageVector = HugeIcons.SlidersHorizontal,
-                            contentDescription = stringResource(R.string.chat_config_sheet_title),
-                            modifier = Modifier.size(24.dp),
-                        )
-                        // 小圆点：有非默认配置时亮，位置贴右上角（避免遮住滑块图标主体）
-                        if (showConfigDot) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                            )
-                        }
-                    }
-                }
-            }
+            ChatConfigEntryButton(
+                summary = configSummary,
+                showConfigDot = showConfigDot,
+                onClick = onOpenConfigSheet,
+            )
         }
         val usage = contextUsage
         if (slots.contextRing && usage != null) {
@@ -633,7 +628,7 @@ fun ChatInput(
                                         keyboardController?.hide()
                                         onSteerSendClick()
                                     },
-                                ) { Text("轮中引导") }
+                                ) { Text(stringResource(R.string.chat_steer_send)) }
                             }
                             TextButton(
                                 modifier = Modifier.testTag("chat_retain_tasks_send"),
@@ -646,185 +641,43 @@ fun ChatInput(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .horizontalScroll(rememberScrollState()),
-                            // CenterVertically：行内 item 高度不一（ModelSelector IconButton、
-                            // 其余 ToggleSurface 40dp），顶对齐会让矮 item 的中心整体偏上——
-                            // 上下文圆环因此显得位置偏高；按中心对齐后全部落在同一水平线上
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(0.dp)
-                        ) {
-                            // 低频组（模型/搜索/思考强度）：经典形态恒显；pill 形态下由
-                            // chatInputIconFade 开关决定——开 = 仅输入中淡入，非输入态**淡出隐藏
-                            // （不折叠布局，占位不变）**，透明度为 0 时同时屏蔽点击与语义树，
-                            // 防止点穿到隐形图标；关 = 恒显
-                            Row(
-                                modifier = Modifier
-                                    .alpha(iconFadeAlpha)
-                                    .then(
-                                        if (iconFadeHidden) {
-                                            Modifier
-                                                .pointerInput(Unit) { detectTapGestures { } }
-                                                .clearAndSetSemantics { }
-                                        } else {
-                                            Modifier
+                    ChatInputActionRow(
+                        inputFadeItems = inputFadeItems,
+                        inputAlwaysItems = inputAlwaysItems,
+                        iconFadeAlpha = iconFadeAlpha,
+                        iconFadeHidden = iconFadeHidden,
+                        asrState = asrState,
+                        loading = loading,
+                        hasPendingInteraction = hasPendingInteraction,
+                        canSend = state.canSend(),
+                        onMoreClick = onMoreClick,
+                        onAsrClick = {
+                            when (asrState.status) {
+                                ASRStatus.Listening -> asr.stop()
+                                ASRStatus.Idle, ASRStatus.Error -> {
+                                    if (!asrPermission.allRequiredPermissionsGranted) {
+                                        asrPermission.requestPermissions()
+                                    } else {
+                                        asrBaseText = state.textContent.text.toString()
+                                        asr.start { transcript ->
+                                            val spacer =
+                                                if (asrBaseText.isBlank() || transcript.isBlank()) "" else " "
+                                            state.setMessageText(asrBaseText + spacer + transcript)
                                         }
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(0.dp)
-                            ) {
-                                inputFadeItems.forEach { it() }
-                            }
-
-                            // 常驻组（上下文占用/记忆）：**排在低频组右侧** —— 两者回答的是
-                            // 同一个问题的两半（"已经用了多少" / "记忆这块用不用、要不要冻结"），
-                            // 摆在一起读起来才连得上。状态做在图标上，点开是两行选择器
-                            // （隐身开关 / 固化本对话）。助手不用记忆时不占位。
-                            inputAlwaysItems.forEach { it() }
-                        }
-
-                        ActionIconButton(
-                            onClick = onMoreClick
-                        ) {
-                            Icon(
-                                imageVector = HugeIcons.Add01,
-                                contentDescription = stringResource(R.string.more_options)
-                            )
-                        }
-
-                        if (asrState.isAvailable || asrState.isRecording) {
-                            AsrButton(
-                                state = asrState,
-                                onClick = {
-                                    when (asrState.status) {
-                                        ASRStatus.Listening -> asr.stop()
-                                        ASRStatus.Idle, ASRStatus.Error -> {
-                                            if (!asrPermission.allRequiredPermissionsGranted) {
-                                                asrPermission.requestPermissions()
-                                            } else {
-                                                asrBaseText = state.textContent.text.toString()
-                                                asr.start { transcript ->
-                                                    val spacer =
-                                                        if (asrBaseText.isBlank() || transcript.isBlank()) "" else " "
-                                                    state.setMessageText(asrBaseText + spacer + transcript)
-                                                }
-                                            }
-                                        }
-
-                                        ASRStatus.Connecting, ASRStatus.Stopping -> {}
                                     }
                                 }
-                            )
-                        }
 
-                        // 插队发送：只在「生成中 + 输入框非空」时出现——此时它与普通发送语义不同
-                        // （普通发送是排队等，这个是打断并立刻发）。不用长按承载：长按已被
-                        // 「发送但不触发回复」占用，且这是个破坏性动作，值得一个看得见的按钮。
-                        // 不做二次确认（用户明确）：半截会落成可编辑候选，不是真丢。
-                        // ask_user/审批待答（hasPendingInteraction，loading=false）时同样出现，
-                        // 语义变为「跳过提问并发送」（design-ask-user-interrupt §3.2）——
-                        // 待答期间普通发送会被 pending 闸静默滞留，没有这个入口用户就没有出路。
-                        AnimatedVisibility(
-                            visible = (loading || hasPendingInteraction) && state.canSend() && !asrState.isRecording,
-                            enter = fadeIn() + scaleIn(),
-                            exit = fadeOut() + scaleOut(),
-                        ) {
-                            ActionIconButton(
-                                onClick = {
-                                    focusManager.clearFocus(force = true)
-                                    keyboardController?.hide()
-                                    onInterruptSendClick()
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = HugeIcons.Zap,
-                                    contentDescription = stringResource(
-                                        if (!loading && hasPendingInteraction) R.string.chat_skip_question_and_send
-                                        else R.string.chat_interrupt_and_send
-                                    ),
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                                ASRStatus.Connecting, ASRStatus.Stopping -> {}
                             }
-                        }
-
-                        AnimatedVisibility(
-                            visible = !asrState.isRecording,
-                            enter = fadeIn() + scaleIn(),
-                            exit = fadeOut() + scaleOut(),
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .testTag("chat_send_button")
-                                    .clip(CircleShape)
-                                    .combinedClickable(
-                                        enabled = loading || state.canSend(),
-                                        onClick = {
-                                            sendMessage()
-                                        }, onLongClick = {
-                                            sendMessageWithoutAnswer()
-                                        }
-                                    )
-                            ) {
-                                val showStop = loading && !state.canSend()
-                                // M3E polygon morph：发送（圆）↔停止（方圆角多边形）连续形变，形状与颜色同源切换
-                                val morphProgress by animateFloatAsState(
-                                    targetValue = if (showStop) 1f else 0f,
-                                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                    label = "send_stop_shape_morph",
-                                )
-                                val buttonShape = rememberMorphShape(MaterialShapes.Circle, MaterialShapes.Square, morphProgress)
-                                val containerColor = when {
-                                    showStop -> MaterialTheme.colorScheme.errorContainer
-                                    !state.canSend() -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                    else -> MaterialTheme.colorScheme.primary
-                                }
-                                val contentColor = when {
-                                    showStop -> MaterialTheme.colorScheme.onErrorContainer
-                                    !state.canSend() -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                    else -> MaterialTheme.colorScheme.onPrimary
-                                }
-                                Surface(
-                                    modifier = Modifier.fillMaxSize(),
-                                    shape = buttonShape,
-                                    color = containerColor,
-                                    content = {})
-                                // 录音中熄屏会截断语音输入（上游 #2344 / cc8735431）；两种情况
-                                // 共用一个 KeepScreenOn——KeepScreenOn 是 DisposableEffect
-                                // add/clear flag，各放一个的话先结束的那个会在 onDispose
-                                // 清掉后挂上的亮屏标记
-                                if (showStop || asrState.isRecording) {
-                                    KeepScreenOn()
-                                }
-                                if (showStop) {
-                                    Icon(
-                                        imageVector = HugeIcons.Cancel01,
-                                        contentDescription = stringResource(R.string.stop),
-                                        tint = contentColor,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = HugeIcons.ArrowUp02,
-                                        contentDescription = stringResource(R.string.send),
-                                        tint = contentColor,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        },
+                        onInterruptSendClick = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onInterruptSendClick()
+                        },
+                        onSendClick = { sendMessage() },
+                        onLongSendClick = { sendMessageWithoutAnswer() },
+                    )
                 }
                     }
             }
@@ -832,26 +685,6 @@ fun ChatInput(
         }
     }
 
-}
-
-@Composable
-private fun ActionIconButton(
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(30.dp),
-        shape = CircleShape,
-        tonalElevation = 0.dp,
-        color = Color.Transparent,
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
-        ) {
-            content()
-        }
-    }
 }
 
 /**

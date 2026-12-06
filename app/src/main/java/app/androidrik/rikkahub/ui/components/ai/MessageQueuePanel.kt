@@ -5,19 +5,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -30,11 +33,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
-import app.androidrik.rikkahub.service.MessageQueueState
-import app.androidrik.rikkahub.service.QueuedMessage
-import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.getAssistantById
+import app.androidrik.rikkahub.service.MessageQueueState
+import app.androidrik.rikkahub.service.QueuedMessage
+import app.androidrik.rikkahub.ui.components.ui.AppButton
+import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
+import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
+import app.androidrik.rikkahub.ui.context.LocalSettings
 import kotlin.uuid.Uuid
 
 /**
@@ -98,10 +105,11 @@ internal fun MessageQueuePanel(
                             val fileLabel = stringResource(R.string.chat_message_queue_file)
                             val audioLabel = stringResource(R.string.chat_message_queue_audio)
                             val videoLabel = stringResource(R.string.chat_message_queue_video)
+                            val steerPrefix = stringResource(R.string.chat_message_queue_steer_prefix)
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = "${index + 1}. " +
-                                        (if (message.steer) "[引导] " else "") +
+                                        (if (message.steer) steerPrefix else "") +
                                         message.parts.joinToString(" ") {
                                         when (it) {
                                             is UIMessagePart.Text -> it.text
@@ -137,7 +145,12 @@ internal fun MessageQueuePanel(
                                     enabled = !message.isEditing,
                                     onClick = { onToggleSteer(message.id, !message.steer) },
                                 ) {
-                                    Text(if (message.steer) "转排队" else "引导")
+                                    Text(
+                                        stringResource(
+                                            if (message.steer) R.string.chat_message_queue_to_queue
+                                            else R.string.chat_message_queue_to_steer
+                                        )
+                                    )
                                 }
                             }
                             // 置顶 = 下一条就发它。已在队首（index == 0）时置灰并改文案，
@@ -179,40 +192,59 @@ internal fun MessageQueuePanel(
     }
 
     editing?.let { message ->
-        var draft by remember(message.id) {
-            mutableStateOf(message.parts.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text })
-        }
         val finishEdit by rememberUpdatedState(onFinishEdit)
-        // Leaving the page or dismissing the dialog must release the queue item.
+        var submitted by remember(message.id) { mutableStateOf(false) }
+        // Leaving the page or dismissing the sheet must release the queue item.
         DisposableEffect(message.id) {
-            onDispose { finishEdit(message.id, null) }
+            onDispose {
+                if (!submitted) finishEdit(message.id, null)
+            }
         }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(stringResource(R.string.chat_message_queue_edit_title)) },
-            text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
+        val textState = key(message.id) {
+            rememberTextFieldState(
+                initialText = message.parts.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
+            )
+        }
+        AppModalBottomSheet(onDismissRequest = { editing = null }) { _ ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_message_queue_edit_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                AppOutlinedTextField(
+                    state = textState,
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = false,
-                    minLines = 3,
-                    maxLines = 8,
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = draft.isNotBlank(),
-                    onClick = {
-                        onFinishEdit(message.id, listOf(UIMessagePart.Text(draft)))
-                        editing = null
-                    },
-                ) { Text(stringResource(R.string.chat_message_queue_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { editing = null }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { editing = null }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                    AppButton(
+                        enabled = textState.text.isNotBlank(),
+                        onClick = {
+                            submitted = true
+                            onFinishEdit(message.id, listOf(UIMessagePart.Text(textState.text.toString())))
+                            editing = null
+                        },
+                    ) {
+                        Text(stringResource(R.string.chat_message_queue_save))
+                    }
+                }
+            }
+        }
     }
 }

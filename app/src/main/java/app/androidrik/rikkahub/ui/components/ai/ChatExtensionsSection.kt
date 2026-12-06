@@ -98,6 +98,47 @@ internal fun ChatExtensionsRow(
 }
 
 @Composable
+internal fun ChatExtensionsContent(
+    conversation: Conversation,
+    assistant: Assistant,
+    settings: Settings,
+    navigation: ExtensionPickerNavigation,
+    onUpdateAssistant: (Assistant) -> Unit,
+    onUpdateConversationInjections: (Set<Uuid>, Set<Uuid>) -> Unit,
+    onDismissHost: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val navController = LocalNavController.current
+    ExtensionSelector(
+        assistant = assistant,
+        settings = settings,
+        onUpdate = onUpdateAssistant,
+        conversation = conversation,
+        onUpdateConversation = { updated ->
+            onUpdateConversationInjections(updated.modeInjectionIds, updated.lorebookIds)
+        },
+        modifier = modifier,
+        navigation = navigation,
+        onNavigateToQuickMessages = {
+            onDismissHost()
+            navController.navigate(Screen.QuickMessages)
+        },
+        onNavigateToPrompts = {
+            onDismissHost()
+            navController.navigate(Screen.Prompts)
+        },
+        onNavigateToWorldbooks = {
+            onDismissHost()
+            navController.navigate(Screen.Worldbooks)
+        },
+        onNavigateToSkills = {
+            onDismissHost()
+            navController.navigate(Screen.Skills)
+        },
+    )
+}
+
+@Composable
 internal fun ChatExtensionsSheet(
     conversation: Conversation,
     assistant: Assistant,
@@ -111,8 +152,6 @@ internal fun ChatExtensionsSheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
-    val navController = LocalNavController.current
-
     val navigation = remember { ExtensionPickerNavigation() }
     val dismissForManagement = {
         onDismiss()
@@ -131,32 +170,16 @@ internal fun ChatExtensionsSheet(
                 .fillMaxHeight(0.75f)
                 .padding(horizontal = 16.dp),
         ) {
-            ExtensionSelector(
+            ChatExtensionsContent(
+                conversation = conversation,
                 assistant = assistant,
                 settings = settings,
-                onUpdate = onUpdateAssistant,
-                conversation = conversation,
-                onUpdateConversation = { updated ->
-                    onUpdateConversationInjections(updated.modeInjectionIds, updated.lorebookIds)
-                },
-                modifier = Modifier.weight(1f),
                 navigation = navigation,
-                onNavigateToQuickMessages = {
-                    dismissForManagement()
-                    navController.navigate(Screen.QuickMessages)
-                },
-                onNavigateToPrompts = {
-                    dismissForManagement()
-                    navController.navigate(Screen.Prompts)
-                },
-                onNavigateToWorldbooks = {
-                    dismissForManagement()
-                    navController.navigate(Screen.Worldbooks)
-                },
-                onNavigateToSkills = {
-                    dismissForManagement()
-                    navController.navigate(Screen.Skills)
-                })
+                onUpdateAssistant = onUpdateAssistant,
+                onUpdateConversationInjections = onUpdateConversationInjections,
+                onDismissHost = dismissForManagement,
+                modifier = Modifier.weight(1f),
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
         }
@@ -173,6 +196,7 @@ internal fun ChatExtensionsTile(
     onUpdateConversationInjections: (Set<Uuid>, Set<Uuid>) -> Unit,
     onDismissHost: () -> Unit,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val activeCount = chatExtensionsActiveCount(assistant, conversation)
@@ -184,11 +208,17 @@ internal fun ChatExtensionsTile(
             label = stringResource(R.string.assistant_page_tab_extensions),
             supporting = activeCount.takeIf { it > 0 }
                 ?.let { stringResource(R.string.chat_config_sheet_extensions_active, it) },
-            onClick = { showSheet = true },
+            onClick = {
+                if (onClick != null) {
+                    onClick()
+                } else {
+                    showSheet = true
+                }
+            },
         ),
     )
 
-    if (showSheet) {
+    if (onClick == null && showSheet) {
         ChatExtensionsSheet(
             conversation = conversation,
             assistant = assistant,

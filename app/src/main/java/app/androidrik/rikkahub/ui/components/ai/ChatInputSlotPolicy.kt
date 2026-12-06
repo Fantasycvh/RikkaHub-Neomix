@@ -73,3 +73,63 @@ internal fun hasConfigOverrides(
 ): Boolean = enableWebSearch || reasoningPresetId != null ||
     reasoningLevel != ReasoningLevel.AUTO || memoryDisabled
 
+internal data class ChatConfigSummary(
+    val visibleTokens: List<String>,
+    val overflowCount: Int,
+) {
+    val isEmpty: Boolean get() = visibleTokens.isEmpty()
+
+    fun format(separator: String = " · "): String {
+        if (visibleTokens.isEmpty()) return ""
+        val base = visibleTokens.joinToString(separator)
+        return if (overflowCount > 0) "$base +$overflowCount" else base
+    }
+}
+
+/**
+ * 解析输入栏配置入口胶囊的轻量摘要（Batch B2）：
+ * 按优先级「搜索 / 思考档位或预设名 / 隐身记忆 / MCP×N」收集活跃项，最多展示 [maxVisible] 项并在超出时补 `+k`。
+ */
+internal fun resolveChatConfigSummaryTokens(
+    enableWebSearch: Boolean,
+    builtInSearchEnabled: Boolean,
+    reasoningSupported: Boolean,
+    reasoningLevel: ReasoningLevel,
+    reasoningPresetName: String?,
+    reasoningLevelLabel: String?,
+    memoryDisabled: Boolean,
+    hasMemory: Boolean,
+    enabledMcpCount: Int,
+    searchLabel: String,
+    incognitoMemoryLabel: String,
+    mcpLabel: (Int) -> String,
+    maxVisible: Int = 2,
+): ChatConfigSummary {
+    val tokens = buildList {
+        if (enableWebSearch || builtInSearchEnabled) {
+            add(searchLabel)
+        }
+        if (reasoningSupported) {
+            val preset = reasoningPresetName?.takeIf { it.isNotBlank() }
+            when {
+                preset != null -> add(preset)
+                reasoningLevel != ReasoningLevel.AUTO && !reasoningLevelLabel.isNullOrBlank() ->
+                    add(reasoningLevelLabel)
+            }
+        }
+        if (hasMemory && memoryDisabled) {
+            add(incognitoMemoryLabel)
+        }
+        if (enabledMcpCount > 0) {
+            add(mcpLabel(enabledMcpCount))
+        }
+    }
+    if (tokens.isEmpty()) {
+        return ChatConfigSummary(visibleTokens = emptyList(), overflowCount = 0)
+    }
+    val limit = maxVisible.coerceAtLeast(1)
+    val visible = tokens.take(limit)
+    val overflow = (tokens.size - visible.size).coerceAtLeast(0)
+    return ChatConfigSummary(visibleTokens = visible, overflowCount = overflow)
+}
+

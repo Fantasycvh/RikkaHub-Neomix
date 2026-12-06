@@ -129,6 +129,36 @@ fun SearchPickerButton(
     }
 }
 
+@Composable
+internal fun SearchPickerContent(
+    enableSearch: Boolean,
+    settings: Settings,
+    model: Model?,
+    onToggleSearch: (Boolean) -> Unit,
+    onUpdateSearchService: (Int) -> Unit,
+    onUpdateBuiltInSearch: ((Boolean) -> Unit)?,
+    onDismissHost: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SearchPicker(
+            enableSearch = enableSearch,
+            settings = settings,
+            onToggleSearch = onToggleSearch,
+            onUpdateSearchService = onUpdateSearchService,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            model = model,
+            onUpdateBuiltInSearch = onUpdateBuiltInSearch,
+            onDismiss = onDismissHost,
+        )
+    }
+}
+
 /**
  * 搜索设置面板（0.7 屏高）：内置搜索开关 + 搜索服务选择。
  *
@@ -166,17 +196,17 @@ internal fun SearchPickerSheet(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
 
-            SearchPicker(
+            SearchPickerContent(
                 enableSearch = enableSearch,
                 settings = settings,
+                model = model,
                 onToggleSearch = onToggleSearch,
                 onUpdateSearchService = onUpdateSearchService,
+                onUpdateBuiltInSearch = onUpdateBuiltInSearch,
+                onDismissHost = onDismiss,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                model = model,
-                onUpdateBuiltInSearch = onUpdateBuiltInSearch,
-                onDismiss = onDismiss,
             )
         }
     }

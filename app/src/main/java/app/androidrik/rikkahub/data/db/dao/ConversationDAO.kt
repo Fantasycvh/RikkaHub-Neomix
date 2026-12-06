@@ -444,6 +444,10 @@ interface ConversationDAO {
     @Query("UPDATE conversationentity SET goal = :goal WHERE id = :id")
     suspend fun updateGoal(id: String, goal: String)
 
+    /** Batch B2：对话系统提示词的单列写入点，避免整对象保存覆盖流式正文或 `sort_order`。 */
+    @Query("UPDATE conversationentity SET custom_system_prompt = :prompt WHERE id = :id")
+    suspend fun updateCustomSystemPrompt(id: String, prompt: String): Int
+
     /**
      * 换助手时**一并清空 folder_id**：文件夹是助手内分组，换了助手后原文件夹在新助手下不可见，
      * 留着归属会让会话在列表里「消失」。两条列一起更新，避免中间态。

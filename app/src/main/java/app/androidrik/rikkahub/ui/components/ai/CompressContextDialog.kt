@@ -9,16 +9,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,18 +27,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.compression.AUTO_COMPRESS_RETAIN_PERCENT_RANGE
 import app.androidrik.rikkahub.data.ai.compression.COMPRESS_KEEP_RECENT_MESSAGES_RANGE
 import app.androidrik.rikkahub.data.ai.compression.COMPRESS_TARGET_TOKENS_RANGE
 import app.androidrik.rikkahub.data.ai.compression.CompressPreset
-import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.compression.CompressionPreview
+import app.androidrik.rikkahub.ui.components.ui.AppButton
+import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
+import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import app.androidrik.rikkahub.ui.components.ui.RabbitLoadingIndicator
+import app.androidrik.rikkahub.ui.hooks.rememberSyncedPersistedTextFieldState
+import kotlinx.coroutines.launch
 
 @Composable
 fun CompressContextDialog(
@@ -73,7 +74,7 @@ fun CompressContextDialog(
     /** 当前设置里的自定义档，供选择器一键填入（对话框内的改动**不持久化**）。 */
     customPresets: List<CompressPreset> = emptyList(),
 ) {
-    var additionalPrompt by remember { mutableStateOf("") }
+    val additionalPromptState = rememberTextFieldState("")
     // 初值读设置，而非硬编码——此前每次打开都重置为 2000/40，用户上次的选择不被记住
     var selectedTokens by remember { mutableIntStateOf(initialTargetTokens) }
     var selectedRetainPercent by remember { mutableIntStateOf(initialRetainPercent) }
@@ -103,150 +104,148 @@ fun CompressContextDialog(
         preview = null
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(stringResource(R.string.chat_page_compress_context_title))
-        },
-        text = {
-            // verticalScroll + imePadding（AGENTS.md TextField Host Rules #3）：对话框窗口
-            // 不与 IME insets 协调，preset 档 + 三个数字框 + 多行提示词在键盘弹起时被遮且
-            // 无法滚入视口（d50d7aeaf 同款机制的现症）；内容需整体可滚 + 抬到键盘上方。
-            Column(
-                modifier = Modifier
-                    .imePadding()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+    // 升级为 AppModalBottomSheet + Column(imePadding().verticalScroll())（AGENTS.md 规则 3）
+    AppModalBottomSheet(onDismissRequest = onDismiss) { _ ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.chat_page_compress_context_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            if (previewStage) {
+                // 阶段 2：范围预览确认（#2294 R1 主需求）
+                CompressionPreviewContent(
+                    loading = previewLoading,
+                    preview = preview,
+                    keepRecentMessages = keepRecentMessages,
+                )
+            } else {
+                Text(stringResource(R.string.chat_page_compress_context_desc))
+
+                // 压缩配置档：一键填入下面的两个数值（内置档 + 自定义档 + 自定义）。
+                // 这里的改动是**一次性**的，不写回设置（决策 2）。
+                CompressPresetSelector(
+                    selectedRetainPercent = selectedRetainPercent,
+                    selectedTargetTokens = selectedTokens,
+                    customPresets = customPresets,
+                    onApply = { retain, target ->
+                        selectedRetainPercent = retain
+                        selectedTokens = target
+                    },
+                )
+
+                NumericDialogField(
+                    label = stringResource(R.string.chat_page_compress_target_tokens),
+                    value = selectedTokens,
+                    range = COMPRESS_TARGET_TOKENS_RANGE,
+                    onValueChange = { selectedTokens = it },
+                )
+                NumericDialogField(
+                    label = stringResource(R.string.chat_page_compress_keep_recent),
+                    value = selectedRetainPercent,
+                    range = AUTO_COMPRESS_RETAIN_PERCENT_RANGE,
+                    onValueChange = { selectedRetainPercent = it },
+                )
+                // 可选「保留最近 N 条」下限：token 预算太小、整段发不出去时，多留几条原文。
+                // 数字填写（原为步进器）：直接键入目标值；范围 0..999 从 0 起，
+                // 负数/非整数会被判 invalid、不落值（NumericDialogField 的中间态语义）。
+                NumericDialogField(
+                    label = stringResource(R.string.chat_page_compress_keep_recent_count),
+                    value = keepRecentMessages,
+                    range = COMPRESS_KEEP_RECENT_MESSAGES_RANGE,
+                    onValueChange = { keepRecentMessages = it },
+                )
+                Text(
+                    text = stringResource(R.string.chat_page_compress_keep_recent_count_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                // 过渡措施：长会话压缩后窗口复制到新会话，旧会话原样保留为归档
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = continueInNewWindow,
+                        onCheckedChange = { continueInNewWindow = it },
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.chat_page_compress_continue_new_window),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.chat_page_compress_continue_new_window_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // Additional context input
+                AppOutlinedTextField(
+                    state = additionalPromptState,
+                    label = {
+                        Text(stringResource(R.string.chat_page_compress_additional_prompt))
+                    },
+                    placeholder = {
+                        Text(stringResource(R.string.chat_page_compress_additional_prompt_hint))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
+                )
+
+                // Warning text
+                Text(
+                    text = stringResource(R.string.chat_page_compress_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (previewStage) {
-                    // 阶段 2：范围预览确认（#2294 R1 主需求）
-                    CompressionPreviewContent(
-                        loading = previewLoading,
-                        preview = preview,
-                        keepRecentMessages = keepRecentMessages,
-                    )
-                } else {
-                    Text(stringResource(R.string.chat_page_compress_context_desc))
-
-                    // 压缩配置档：一键填入下面的两个数值（内置档 + 自定义档 + 自定义）。
-                    // 这里的改动是**一次性**的，不写回设置（决策 2）。
-                    CompressPresetSelector(
-                        selectedRetainPercent = selectedRetainPercent,
-                        selectedTargetTokens = selectedTokens,
-                        customPresets = customPresets,
-                        onApply = { retain, target ->
-                            selectedRetainPercent = retain
-                            selectedTokens = target
-                        },
-                    )
-
-                    NumericDialogField(
-                        label = stringResource(R.string.chat_page_compress_target_tokens),
-                        value = selectedTokens,
-                        range = COMPRESS_TARGET_TOKENS_RANGE,
-                        onValueChange = { selectedTokens = it },
-                    )
-                    NumericDialogField(
-                        label = stringResource(R.string.chat_page_compress_keep_recent),
-                        value = selectedRetainPercent,
-                        range = AUTO_COMPRESS_RETAIN_PERCENT_RANGE,
-                        onValueChange = { selectedRetainPercent = it },
-                    )
-                    // 可选「保留最近 N 条」下限：token 预算太小、整段发不出去时，多留几条原文。
-                    // 数字填写（原为步进器）：直接键入目标值；范围 0..999 从 0 起，
-                    // 负数/非整数会被判 invalid、不落值（NumericDialogField 的中间态语义）。
-                    NumericDialogField(
-                        label = stringResource(R.string.chat_page_compress_keep_recent_count),
-                        value = keepRecentMessages,
-                        range = COMPRESS_KEEP_RECENT_MESSAGES_RANGE,
-                        onValueChange = { keepRecentMessages = it },
-                    )
-                    Text(
-                        text = stringResource(R.string.chat_page_compress_keep_recent_count_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    // 过渡措施：长会话压缩后窗口复制到新会话，旧会话原样保留为归档
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = continueInNewWindow,
-                            onCheckedChange = { continueInNewWindow = it },
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.chat_page_compress_continue_new_window),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Text(
-                                text = stringResource(R.string.chat_page_compress_continue_new_window_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    AppTextButton(onClick = { backToConfig() }) {
+                        Text(stringResource(R.string.chat_page_compress_back_action))
                     }
-
-                    // Additional context input
-                    OutlinedTextField(
-                        value = additionalPrompt,
-                        onValueChange = { additionalPrompt = it },
-                        label = {
-                            Text(stringResource(R.string.chat_page_compress_additional_prompt))
+                    // 无可压缩（preview == null）时禁用执行——预览层已说明原因。
+                    // 确认即关（后台化）：任务转 ChatService 后台，进度在聊天页提示条反馈
+                    AppButton(
+                        enabled = preview != null,
+                        onClick = {
+                            onConfirm(
+                                additionalPromptState.text.toString(),
+                                selectedTokens,
+                                selectedRetainPercent / 100.0,
+                                keepRecentMessages,
+                                continueInNewWindow,
+                            )
+                            onDismiss()
                         },
-                        placeholder = {
-                            Text(stringResource(R.string.chat_page_compress_additional_prompt_hint))
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 4,
-                    )
-
-                    // Warning text
-                    Text(
-                        text = stringResource(R.string.chat_page_compress_warning),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            if (previewStage) {
-                // 无可压缩（preview == null）时禁用执行——预览层已说明原因。
-                // 确认即关（后台化）：任务转 ChatService 后台，进度在聊天页提示条反馈
-                TextButton(
-                    enabled = preview != null,
-                    onClick = {
-                        onConfirm(
-                            additionalPrompt,
-                            selectedTokens,
-                            selectedRetainPercent / 100.0,
-                            keepRecentMessages,
-                            continueInNewWindow,
-                        )
-                        onDismiss()
-                    },
-                ) {
-                    Text(stringResource(R.string.chat_page_compress_execute_action))
-                }
-            } else {
-                // 阶段 1 → 阶段 2：先拉切分预览，确认后才真正执行（#2294 主需求）
-                TextButton(onClick = { fetchPreview() }) {
-                    Text(stringResource(R.string.chat_page_compress_preview_action))
-                }
-            }
-        },
-        dismissButton = {
-            if (previewStage) {
-                TextButton(onClick = { backToConfig() }) {
-                    Text(stringResource(R.string.chat_page_compress_back_action))
-                }
-            } else {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.cancel))
+                    ) {
+                        Text(stringResource(R.string.chat_page_compress_execute_action))
+                    }
+                } else {
+                    AppTextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                    // 阶段 1 → 阶段 2：先拉切分预览，确认后才真正执行（#2294 主需求）
+                    AppButton(onClick = { fetchPreview() }) {
+                        Text(stringResource(R.string.chat_page_compress_preview_action))
+                    }
                 }
             }
         }
-    )
+    }
 }
 
 /**
@@ -325,7 +324,8 @@ private fun PreviewSnippetCard(text: String) {
 /**
  * 对话框内的整数输入（初值来自设置，越界不提交）。
  *
- * 与设置页的数值项同口径：允许中间态（空串/超范围）不落值，解析成功且落在 [range] 内才提交。
+ * 与设置页的数值项同口径：改用 [rememberSyncedPersistedTextFieldState] + [AppOutlinedTextField]，
+ * 允许中间态（空串/超范围）留在本机编辑态不落值，预设芯片回填先比后写，绝不回声打断活跃 IME。
  */
 @Composable
 private fun NumericDialogField(
@@ -334,18 +334,21 @@ private fun NumericDialogField(
     range: IntRange,
     onValueChange: (Int) -> Unit,
 ) {
-    var text by remember(value) { mutableStateOf(value.toString()) }
-    val parsed = text.trim().toIntOrNull()
-    val invalid = text.isNotBlank() && (parsed == null || parsed !in range)
+    val fieldState = rememberSyncedPersistedTextFieldState(
+        externalValue = value,
+        format = { it.toString() },
+        parse = { raw -> raw.trim().toIntOrNull()?.takeIf { it in range } },
+        onCommit = onValueChange,
+        debounceMillis = 0L,
+    )
+    val rawText = fieldState.text.toString().trim()
+    val parsed = rawText.toIntOrNull()
+    val invalid = rawText.isNotBlank() && (parsed == null || parsed !in range)
 
-    OutlinedTextField(
-        value = text,
-        onValueChange = { new ->
-            text = new
-            new.trim().toIntOrNull()?.let { if (it in range) onValueChange(it) }
-        },
+    AppOutlinedTextField(
+        state = fieldState,
         label = { Text(label) },
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         isError = invalid,
         supportingText = {

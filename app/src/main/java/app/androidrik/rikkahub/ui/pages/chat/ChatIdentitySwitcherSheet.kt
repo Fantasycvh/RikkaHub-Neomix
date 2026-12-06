@@ -267,10 +267,7 @@ internal fun ChatPageIdentityAndMetadataSheets(
     if (showSystemPromptSheet) {
         ConversationSystemPromptSheet(
             customSystemPrompt = conversation.customSystemPrompt,
-            onSave = { newPrompt ->
-                vm.updateConversation(conversation.copy(customSystemPrompt = newPrompt))
-                vm.saveConversationAsync()
-            },
+            onSave = { newPrompt -> vm.setConversationSystemPrompt(newPrompt) },
             onDismiss = onDismissSystemPromptSheet,
         )
     }

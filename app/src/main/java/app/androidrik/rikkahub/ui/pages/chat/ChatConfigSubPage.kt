@@ -1,0 +1,314 @@
+package app.androidrik.rikkahub.ui.pages.chat
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.data.ai.mcp.McpStatus
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
+import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
+import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.ui.components.ai.ChatExtensionsContent
+import app.androidrik.rikkahub.ui.components.ai.ExtensionPickerNavigation
+import app.androidrik.rikkahub.ui.components.ai.McpPickerContent
+import app.androidrik.rikkahub.ui.components.ai.SearchPickerContent
+import app.androidrik.rikkahub.ui.components.ai.WorkspaceCwdPickerContent
+import app.androidrik.rikkahub.ui.components.ai.WorkspaceSelectContent
+import app.androidrik.rikkahub.ui.context.LocalNavController
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.ArrowLeft01
+
+internal sealed interface ChatConfigSubPage {
+    data object Root : ChatConfigSubPage
+    data object Search : ChatConfigSubPage
+    data object Mcp : ChatConfigSubPage
+    data object Extensions : ChatConfigSubPage
+    data object Workspace : ChatConfigSubPage
+    data object WorkspaceCwd : ChatConfigSubPage
+    data object SystemPrompt : ChatConfigSubPage
+    data object Goal : ChatConfigSubPage
+}
+
+internal enum class ChatConfigBackAction {
+    DISMISS_SHEET,
+    EXIT_EXTENSION_DETAIL,
+    RETURN_TO_ROOT,
+}
+
+internal fun resolveChatConfigBack(
+    current: ChatConfigSubPage,
+    extensionInDetail: Boolean,
+): ChatConfigBackAction = when {
+    current is ChatConfigSubPage.Root -> ChatConfigBackAction.DISMISS_SHEET
+    current is ChatConfigSubPage.Extensions && extensionInDetail -> ChatConfigBackAction.EXIT_EXTENSION_DETAIL
+    else -> ChatConfigBackAction.RETURN_TO_ROOT
+}
+
+@Composable
+internal fun ChatConfigSubPageHeader(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(
+                imageVector = HugeIcons.ArrowLeft01,
+                contentDescription = stringResource(R.string.back),
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+internal fun ChatConfigSubPageBody(
+    subPage: ChatConfigSubPage,
+    assistant: Assistant,
+    conversation: Conversation,
+    settings: Settings,
+    workspaces: List<WorkspaceEntity>,
+    vm: ChatVM,
+    enableSearch: Boolean,
+    extNavigation: ExtensionPickerNavigation,
+    onUpdateAssistant: (Assistant) -> Unit,
+    onToggleSearch: (Boolean) -> Unit,
+    onUpdateSearchService: (Int) -> Unit,
+    onUpdateBuiltInSearch: ((Boolean) -> Unit)?,
+    onBack: () -> Unit,
+    onDismissSheet: () -> Unit,
+) {
+    val navController = LocalNavController.current
+    when (subPage) {
+        ChatConfigSubPage.Root -> Unit
+
+        ChatConfigSubPage.Search -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.7f)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ChatConfigSubPageHeader(
+                    title = stringResource(R.string.search_picker_title),
+                    onBack = onBack,
+                )
+                SearchPickerContent(
+                    enableSearch = enableSearch,
+                    settings = settings,
+                    model = settings.getCurrentChatModel(),
+                    onToggleSearch = onToggleSearch,
+                    onUpdateSearchService = onUpdateSearchService,
+                    onUpdateBuiltInSearch = onUpdateBuiltInSearch,
+                    onDismissHost = onDismissSheet,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+            }
+        }
+
+        ChatConfigSubPage.Mcp -> {
+            val status by vm.mcpManager.syncingStatus.collectAsStateWithLifecycle()
+            val loading = status.values.any { it == McpStatus.Connecting }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.7f)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ChatConfigSubPageHeader(
+                    title = stringResource(R.string.mcp_picker_title),
+                    onBack = onBack,
+                )
+                McpPickerContent(
+                    assistant = assistant,
+                    servers = settings.mcpServers,
+                    loading = loading,
+                    onUpdateAssistant = onUpdateAssistant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+            }
+        }
+
+        ChatConfigSubPage.Extensions -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.75f)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ChatConfigSubPageHeader(
+                    title = stringResource(R.string.assistant_page_tab_extensions),
+                    onBack = onBack,
+                )
+                ChatExtensionsContent(
+                    conversation = conversation,
+                    assistant = assistant,
+                    settings = settings,
+                    navigation = extNavigation,
+                    onUpdateAssistant = onUpdateAssistant,
+                    onUpdateConversationInjections = { modeIds, loreIds ->
+                        vm.setConversationInjections(modeIds, loreIds)
+                    },
+                    onDismissHost = onDismissSheet,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+            }
+        }
+
+        ChatConfigSubPage.Workspace -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ChatConfigSubPageHeader(
+                    title = stringResource(R.string.workspace_select),
+                    onBack = onBack,
+                )
+                WorkspaceSelectContent(
+                    assistant = assistant,
+                    workspaces = workspaces,
+                    onSelect = { workspaceId ->
+                        applyWorkspaceSelection(
+                            assistant = assistant,
+                            conversation = conversation,
+                            workspaceId = workspaceId,
+                            onUpdateAssistant = onUpdateAssistant,
+                            onUpdateConversation = { vm.setWorkspaceCwd(it.workspaceCwd) },
+                        )
+                        onBack()
+                    },
+                    onManage = {
+                        onDismissSheet()
+                        navController.navigate(Screen.Workspaces)
+                    },
+                )
+            }
+        }
+
+        ChatConfigSubPage.WorkspaceCwd -> {
+            val boundWorkspace = workspaces.find { it.id == assistant.workspaceId?.toString() }
+            if (boundWorkspace == null) {
+                LaunchedEffect(Unit) { onBack() }
+                return
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ChatConfigSubPageHeader(
+                    title = stringResource(R.string.workspace_cwd_select_directory),
+                    onBack = onBack,
+                )
+                WorkspaceCwdPickerContent(
+                    workspaceId = boundWorkspace.id,
+                    workspaceDir = boundWorkspace.workspaceDir(),
+                    currentCwd = conversation.workspaceCwd,
+                    onSelectCwd = { newCwd -> vm.setWorkspaceCwd(newCwd) },
+                    onDone = onBack,
+                )
+            }
+        }
+
+        ChatConfigSubPage.SystemPrompt -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ChatConfigSubPageHeader(
+                    title = stringResource(R.string.chat_page_conversation_system_prompt),
+                    onBack = onBack,
+                )
+                ConversationMetadataTextContent(
+                    label = stringResource(R.string.chat_page_conversation_system_prompt_hint),
+                    initialValue = conversation.customSystemPrompt,
+                    onSave = { prompt ->
+                        vm.setConversationSystemPrompt(prompt)
+                        onBack()
+                    },
+                    onCancel = onBack,
+                )
+            }
+        }
+
+        ChatConfigSubPage.Goal -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ChatConfigSubPageHeader(
+                    title = stringResource(R.string.chat_page_conversation_goal),
+                    onBack = onBack,
+                )
+                ConversationMetadataTextContent(
+                    label = stringResource(R.string.chat_page_conversation_goal_hint),
+                    initialValue = conversation.goal,
+                    onSave = { goal ->
+                        vm.updateConversationGoal(goal)
+                        onBack()
+                    },
+                    onCancel = onBack,
+                )
+            }
+        }
+    }
+}

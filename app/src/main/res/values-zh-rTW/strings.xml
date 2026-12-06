@@ -547,6 +547,9 @@
   <string name="chat_message_queue_file">[檔案]</string>
   <string name="chat_message_queue_audio">[音訊]</string>
   <string name="chat_message_queue_video">[影片]</string>
+  <string name="chat_message_queue_steer_prefix">[引導] </string>
+  <string name="chat_message_queue_to_queue">轉排隊</string>
+  <string name="chat_message_queue_to_steer">引導</string>
   <string name="chat_message_tool_search_results_count">共 %1$d 條結果</string>
   <string name="chat_message_tool_search_web">搜尋網頁: %1$s</string>
   <string name="chat_message_tool_submit">提交</string>
@@ -671,6 +674,9 @@
   <string name="chat_config_sheet_search_builtin_on">由目前模型內建搜尋</string>
   <string name="chat_config_sheet_search_on_service">已開啟 · %1$s</string>
   <string name="chat_config_sheet_search_off_service">已關閉 · %1$s</string>
+  <string name="chat_config_pill_search">搜尋</string>
+  <string name="chat_config_pill_memory_off">隱身記憶</string>
+  <string name="chat_config_pill_mcp">MCP×%1$d</string>
   <string name="chat_config_box_first_run_hint">會話設定已集中到配置盒：點輸入欄的滑桿圖示開啟。不需要可在「設定 → 一般」關閉。</string>
   <string name="chat_page_compress_not_enough_messages">歷史還不夠長，暫無可壓縮內容——繼續對話後再試。</string>
   <string name="chat_page_compress_not_enough_messages_keep_recent">可壓縮的訊息不足——請減少保留的最近訊息數。</string>
@@ -3624,6 +3630,7 @@
   <string name="assistant_importer_pick_greeting_skip">保留原開場白</string>
   <string name="chat_input_placeholder_pending_interaction">等待確認或回答，輸入可略過並傳送…</string>
   <string name="chat_retain_tasks_and_send">保留任務並立即傳送</string>
+  <string name="chat_steer_send">輪中引導</string>
   <string name="assistant_page_local_tools_phone_use_service_stopped">無障礙服務已被系統停止，但系統設定裡仍顯示開啟（部分手機在最近任務中劃掉應用後會這樣）。請將此開關關閉再開啟以進入設定，然後把「Neomix Phone Use」關閉再重新開啟。在最近任務中鎖定 Neomix 並允許自啟動，可以避免再次發生。</string>
   <string name="assistant_page_local_tools_phone_use_restart_service">請在無障礙設定中將「Neomix Phone Use」關閉再重新開啟</string>
   <string name="notification_channel_phone_use_display">Phone Use 虛擬螢幕</string>

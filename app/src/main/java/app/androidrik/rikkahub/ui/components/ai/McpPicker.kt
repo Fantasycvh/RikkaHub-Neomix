@@ -118,7 +118,7 @@ fun McpPickerButton(
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
         ) {
             Column(
-                modifier = Modifier.Companion
+                modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.7f)
                     .padding(16.dp),
@@ -131,28 +131,14 @@ fun McpPickerButton(
                         fontWeight = FontWeight.Bold
                     )
                 )
-                AnimatedVisibility(loading) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    ) {
-                        LinearWavyProgressIndicator()
-                        Text(
-                            text = stringResource(id = R.string.mcp_picker_syncing),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    }
-                }
-                McpPicker(
+                McpPickerContent(
                     assistant = assistant,
                     servers = servers,
-                    onUpdateAssistant = {
-                        onUpdateAssistant(it)
-                    },
+                    loading = loading,
+                    onUpdateAssistant = onUpdateAssistant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .weight(1f),
                 )
             }
         }
@@ -205,6 +191,43 @@ fun McpPickerListItem(
 }
 
 @Composable
+internal fun McpPickerContent(
+    assistant: Assistant,
+    servers: List<McpServerConfig>,
+    loading: Boolean,
+    onUpdateAssistant: (Assistant) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        AnimatedVisibility(loading) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(vertical = 4.dp),
+            ) {
+                LinearWavyProgressIndicator()
+                Text(
+                    text = stringResource(id = R.string.mcp_picker_syncing),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        }
+        McpPicker(
+            assistant = assistant,
+            servers = servers,
+            onUpdateAssistant = onUpdateAssistant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        )
+    }
+}
+
+@Composable
 private fun McpPickerSheet(
     assistant: Assistant,
     servers: List<McpServerConfig>,
@@ -230,28 +253,14 @@ private fun McpPickerSheet(
                     fontWeight = FontWeight.Bold
                 )
             )
-            AnimatedVisibility(loading) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(vertical = 4.dp)
-                ) {
-                    LinearWavyProgressIndicator()
-                    Text(
-                        text = stringResource(id = R.string.mcp_picker_syncing),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
-            }
-            McpPicker(
+            McpPickerContent(
                 assistant = assistant,
                 servers = servers,
-                onUpdateAssistant = {
-                    onUpdateAssistant(it)
-                },
+                loading = loading,
+                onUpdateAssistant = onUpdateAssistant,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .weight(1f),
             )
         }
     }
@@ -372,6 +381,7 @@ internal fun McpTile(
     mcpManager: McpManager,
     onUpdateAssistant: (Assistant) -> Unit,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     var showPicker by remember { mutableStateOf(false) }
     val status by mcpManager.syncingStatus.collectAsStateWithLifecycle()
@@ -390,11 +400,17 @@ internal fun McpTile(
                 enabledCount > 0 -> stringResource(R.string.chat_config_sheet_mcp_enabled, enabledCount)
                 else -> null
             },
-            onClick = { showPicker = true },
+            onClick = {
+                if (onClick != null) {
+                    onClick()
+                } else {
+                    showPicker = true
+                }
+            },
         ),
     )
 
-    if (showPicker) {
+    if (onClick == null && showPicker) {
         McpPickerSheet(
             assistant = assistant,
             servers = servers,

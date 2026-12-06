@@ -55,6 +55,60 @@ internal fun ConversationGoalSheet(
 }
 
 /**
+ * 可复用的对话元信息文本编辑内容（Batch B2）：
+ * 由外层 `AppModalBottomSheet`（`ConversationMetadataTextSheet` 或 `ChatConfigSheet` 子页）提供
+ * `imePadding().verticalScroll(...)` 宿主容器。
+ */
+@Composable
+internal fun ConversationMetadataTextContent(
+    label: String,
+    initialValue: String?,
+    onSave: (String?) -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val textState = rememberTextFieldState(initialText = initialValue.orEmpty())
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AppOutlinedTextField(
+            state = textState,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(label) },
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!initialValue.isNullOrBlank()) {
+                AppTextButton(
+                    onClick = {
+                        textState.setTextAndPlaceCursorAtEnd("")
+                        onSave(null)
+                    },
+                ) {
+                    Text(stringResource(R.string.chat_page_conversation_system_prompt_clear))
+                }
+            }
+            AppTextButton(onClick = onCancel) {
+                Text(stringResource(R.string.chat_page_cancel))
+            }
+            AppButton(
+                onClick = {
+                    onSave(textState.text.toString().ifBlank { null })
+                },
+            ) {
+                Text(stringResource(R.string.chat_page_conversation_system_prompt_save))
+            }
+        }
+    }
+}
+
+/**
  * IME 合规单层底部编辑表（AGENTS.md 规则 2/4）：
  * `Column + imePadding().verticalScroll()` + `rememberTextFieldState`（非 Lazy 宿主，无回声写回）。
  */
@@ -66,8 +120,6 @@ private fun ConversationMetadataTextSheet(
     onSave: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val textState = rememberTextFieldState(initialText = initialValue.orEmpty())
-
     AppModalBottomSheet(onDismissRequest = onDismiss) { _ ->
         Column(
             modifier = Modifier
@@ -83,40 +135,15 @@ private fun ConversationMetadataTextSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
-            AppOutlinedTextField(
-                state = textState,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(label) },
-                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
+            ConversationMetadataTextContent(
+                label = label,
+                initialValue = initialValue,
+                onSave = { value ->
+                    onSave(value)
+                    onDismiss()
+                },
+                onCancel = onDismiss,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!initialValue.isNullOrBlank()) {
-                    AppTextButton(
-                        onClick = {
-                            textState.setTextAndPlaceCursorAtEnd("")
-                            onSave(null)
-                            onDismiss()
-                        },
-                    ) {
-                        Text(stringResource(R.string.chat_page_conversation_system_prompt_clear))
-                    }
-                }
-                AppTextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.chat_page_cancel))
-                }
-                AppButton(
-                    onClick = {
-                        onSave(textState.text.toString().ifBlank { null })
-                        onDismiss()
-                    },
-                ) {
-                    Text(stringResource(R.string.chat_page_conversation_system_prompt_save))
-                }
-            }
         }
     }
 }

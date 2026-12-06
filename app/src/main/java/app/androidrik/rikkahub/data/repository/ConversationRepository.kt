@@ -1198,6 +1198,15 @@ class ConversationRepository(
     suspend fun updateFrozenAnchorsForAssistant(assistantId: Uuid, frozen: String?): Int =
         conversationDAO.updateFrozenAnchorsOfAssistant(assistantId.toString(), frozen)
 
+    /** 对话系统提示词的单列回写（与 [updateConversationInjections] 同族）。返回受影响行数供未落库空会话兜底。 */
+    suspend fun updateConversationCustomSystemPrompt(
+        conversationId: Uuid,
+        prompt: String?,
+    ): Int = conversationDAO.updateCustomSystemPrompt(
+        id = conversationId.toString(),
+        prompt = prompt.orEmpty(),
+    )
+
     suspend fun updateConversationFrozenFileAnchors(conversationId: Uuid, frozen: String) =
         conversationDAO.updateFrozenFileAnchors(conversationId.toString(), frozen)
 

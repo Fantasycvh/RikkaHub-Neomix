@@ -46,12 +46,13 @@ import app.androidrik.workspace.WorkspaceStorageArea
 import org.koin.compose.koinInject
 
 @Composable
-fun WorkspaceCwdPickerSheet(
+internal fun WorkspaceCwdPickerContent(
     workspaceId: String,
     workspaceDir: String,
     currentCwd: String?,
     onSelectCwd: (String?) -> Unit,
-    onDismiss: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val workspaceRepository: WorkspaceRepository = koinInject()
 
@@ -75,6 +76,116 @@ fun WorkspaceCwdPickerSheet(
         }
     }
 
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.workspace_cwd_select_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconButton(
+                enabled = browsePath.isNotBlank(),
+                onClick = {
+                    browsePath = browsePath.substringBeforeLast('/', missingDelimiterValue = "")
+                },
+            ) {
+                Icon(HugeIcons.ArrowTurnBackward, contentDescription = null)
+            }
+            Text(
+                text = toAbsolutePath(workspaceDir, browsePath),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        HorizontalDivider()
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 350.dp),
+        ) {
+            val dirs = entries.filter { it.isDirectory }
+            items(dirs, key = { it.path }) { entry ->
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            text = entry.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            imageVector = HugeIcons.Folder01,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable {
+                        browsePath = entry.path
+                    },
+                )
+            }
+
+            if (!loading && dirs.isEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.workspace_cwd_no_subdirectories),
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider()
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (currentCwd != null) {
+                TextButton(onClick = {
+                    onSelectCwd(null)
+                    onDone()
+                }) {
+                    Text(stringResource(R.string.workspace_cwd_reset))
+                }
+            }
+            FilledTonalButton(onClick = {
+                onSelectCwd(toAbsolutePath(workspaceDir, browsePath))
+                onDone()
+            }) {
+                Text(stringResource(R.string.workspace_cwd_set))
+            }
+        }
+    }
+}
+
+@Composable
+fun WorkspaceCwdPickerSheet(
+    workspaceId: String,
+    workspaceDir: String,
+    currentCwd: String?,
+    onSelectCwd: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -87,101 +198,13 @@ fun WorkspaceCwdPickerSheet(
                 text = stringResource(R.string.workspace_cwd_select_directory),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
-            Text(
-                text = stringResource(R.string.workspace_cwd_select_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            WorkspaceCwdPickerContent(
+                workspaceId = workspaceId,
+                workspaceDir = workspaceDir,
+                currentCwd = currentCwd,
+                onSelectCwd = onSelectCwd,
+                onDone = onDismiss,
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                IconButton(
-                    enabled = browsePath.isNotBlank(),
-                    onClick = {
-                        browsePath = browsePath.substringBeforeLast('/', missingDelimiterValue = "")
-                    },
-                ) {
-                    Icon(HugeIcons.ArrowTurnBackward, contentDescription = null)
-                }
-                Text(
-                    text = toAbsolutePath(workspaceDir, browsePath),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            HorizontalDivider()
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 350.dp),
-            ) {
-                val dirs = entries.filter { it.isDirectory }
-                items(dirs, key = { it.path }) { entry ->
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                text = entry.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        leadingContent = {
-                            Icon(
-                                imageVector = HugeIcons.Folder01,
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable {
-                            browsePath = entry.path
-                        },
-                    )
-                }
-
-                if (!loading && dirs.isEmpty()) {
-                    item {
-                        Text(
-                            text = stringResource(R.string.workspace_cwd_no_subdirectories),
-                            modifier = Modifier.padding(16.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (currentCwd != null) {
-                    TextButton(onClick = {
-                        onSelectCwd(null)
-                        onDismiss()
-                    }) {
-                        Text(stringResource(R.string.workspace_cwd_reset))
-                    }
-                }
-                FilledTonalButton(onClick = {
-                    onSelectCwd(toAbsolutePath(workspaceDir, browsePath))
-                    onDismiss()
-                }) {
-                    Text(stringResource(R.string.workspace_cwd_set))
-                }
-            }
         }
     }
 }

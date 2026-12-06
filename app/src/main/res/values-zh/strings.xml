@@ -550,6 +550,9 @@
   <string name="chat_message_queue_file">[文件]</string>
   <string name="chat_message_queue_audio">[音频]</string>
   <string name="chat_message_queue_video">[视频]</string>
+  <string name="chat_message_queue_steer_prefix">[引导] </string>
+  <string name="chat_message_queue_to_queue">转排队</string>
+  <string name="chat_message_queue_to_steer">引导</string>
   <string name="chat_message_tool_search_results_count">共 %1$d 条结果</string>
   <string name="chat_message_tool_search_web">搜索网页: %1$s</string>
   <string name="chat_message_tool_submit">提交</string>
@@ -674,6 +677,9 @@
   <string name="chat_config_sheet_search_builtin_on">由当前模型内置搜索</string>
   <string name="chat_config_sheet_search_on_service">已开启 · %1$s</string>
   <string name="chat_config_sheet_search_off_service">已关闭 · %1$s</string>
+  <string name="chat_config_pill_search">搜索</string>
+  <string name="chat_config_pill_memory_off">隐身记忆</string>
+  <string name="chat_config_pill_mcp">MCP×%1$d</string>
   <string name="chat_config_box_first_run_hint">会话配置已集中到配置盒：点输入栏的滑块图标打开。不需要可在「设置 → 通用」关闭。</string>
   <string name="chat_page_compress_not_enough_messages">历史还不够长，暂无可压缩内容——继续对话后再试。</string>
   <string name="chat_page_compress_not_enough_messages_keep_recent">可压缩的消息不足——请减少保留的最近消息数。</string>
@@ -3638,6 +3644,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_importer_pick_greeting_skip">保留原开场白</string>
   <string name="chat_input_placeholder_pending_interaction">等待确认或回答，输入可跳过并发送…</string>
   <string name="chat_retain_tasks_and_send">保留任务并立即发送</string>
+  <string name="chat_steer_send">轮中引导</string>
   <string name="assistant_page_local_tools_phone_use_service_stopped">无障碍服务已被系统停止，但系统设置里仍显示开启（部分手机在最近任务中划掉应用后会这样）。请将此开关关闭再打开以进入设置，然后把「Neomix Phone Use」关闭再重新打开。在最近任务中锁定 Neomix 并允许自启动，可以避免再次发生。</string>
   <string name="assistant_page_local_tools_phone_use_restart_service">请在无障碍设置中将「Neomix Phone Use」关闭再重新打开</string>
   <string name="notification_channel_phone_use_display">Phone Use 虚拟屏</string>

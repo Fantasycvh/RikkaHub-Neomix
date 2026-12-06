@@ -35,6 +35,65 @@ import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.ui.pages.extensions.workspace.statusLabel
 
 @Composable
+internal fun WorkspaceSelectContent(
+    assistant: Assistant,
+    workspaces: List<WorkspaceEntity>,
+    onSelect: (String?) -> Unit,
+    onManage: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // 不绑定
+            WorkspaceSelectRow(
+                title = stringResource(R.string.workspace_no_binding),
+                selected = assistant.workspaceId == null,
+                onClick = { onSelect(null) },
+            )
+            workspaces.forEach { workspace ->
+                WorkspaceSelectRow(
+                    title = workspace.name,
+                    status = workspace.statusLabel(),
+                    selected = workspace.id == assistant.workspaceId?.toString(),
+                    onClick = { onSelect(workspace.id) },
+                )
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+        // 管理工作区
+        ListItem(
+            leadingContent = {
+                Icon(HugeIcons.Codesandbox, contentDescription = null)
+            },
+            headlineContent = {
+                Text(stringResource(R.string.workspace_manage))
+            },
+            trailingContent = {
+                Icon(
+                    imageVector = HugeIcons.ArrowRight01,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.large)
+                .clickable { onManage() },
+        )
+    }
+}
+
+@Composable
 internal fun WorkspaceSelectSheet(
     assistant: Assistant,
     workspaces: List<WorkspaceEntity>,
@@ -62,49 +121,11 @@ internal fun WorkspaceSelectSheet(
                 modifier = Modifier.padding(vertical = 8.dp),
             )
 
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // 不绑定
-                WorkspaceSelectRow(
-                    title = stringResource(R.string.workspace_no_binding),
-                    selected = assistant.workspaceId == null,
-                    onClick = { onSelect(null) },
-                )
-                workspaces.forEach { workspace ->
-                    WorkspaceSelectRow(
-                        title = workspace.name,
-                        status = workspace.statusLabel(),
-                        selected = workspace.id == assistant.workspaceId?.toString(),
-                        onClick = { onSelect(workspace.id) },
-                    )
-                }
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-            // 管理工作区
-            ListItem(
-                leadingContent = {
-                    Icon(HugeIcons.Codesandbox, contentDescription = null)
-                },
-                headlineContent = {
-                    Text(stringResource(R.string.workspace_manage))
-                },
-                trailingContent = {
-                    Icon(
-                        imageVector = HugeIcons.ArrowRight01,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.large)
-                    .clickable { onManage() },
+            WorkspaceSelectContent(
+                assistant = assistant,
+                workspaces = workspaces,
+                onSelect = onSelect,
+                onManage = onManage,
             )
         }
     }

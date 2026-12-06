@@ -115,6 +115,7 @@ internal fun ChatWorkspaceTile(
     onUpdateAssistant: (Assistant) -> Unit,
     onUpdateConversation: (Conversation) -> Unit,
     onNavigateToManage: () -> Unit,
+    onClick: (() -> Unit)? = null,
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val boundWorkspace = remember(workspaces, assistant.workspaceId) {
@@ -127,11 +128,17 @@ internal fun ChatWorkspaceTile(
             icon = HugeIcons.Codesandbox,
             label = stringResource(R.string.assistant_page_workspace),
             supporting = boundWorkspace?.name ?: stringResource(R.string.assistant_page_workspace_unbound),
-            onClick = { showSheet = true },
+            onClick = {
+                if (onClick != null) {
+                    onClick()
+                } else {
+                    showSheet = true
+                }
+            },
         ),
     )
 
-    if (showSheet) {
+    if (onClick == null && showSheet) {
         ChatWorkspaceSheetHost(
             assistant = assistant,
             conversation = conversation,
@@ -194,6 +201,7 @@ internal fun ChatWorkspaceCwdTile(
     conversation: Conversation,
     workspaces: List<WorkspaceEntity>,
     onUpdateConversation: (Conversation) -> Unit,
+    onClick: (() -> Unit)? = null,
 ) {
     val boundWorkspace = remember(workspaces, assistant.workspaceId) {
         workspaces.find { it.id == assistant.workspaceId?.toString() }
@@ -210,10 +218,16 @@ internal fun ChatWorkspaceCwdTile(
             // 副标题只给末段目录名：tile 宽度放不下完整路径，完整路径在选择面板里
             supporting = current?.substringAfterLast('/')?.ifBlank { current }
                 ?: boundWorkspace.workspaceDir().substringAfterLast('/'),
-            onClick = { showCwdSheet = true },
+            onClick = {
+                if (onClick != null) {
+                    onClick()
+                } else {
+                    showCwdSheet = true
+                }
+            },
         ),
     )
-    if (showCwdSheet) {
+    if (onClick == null && showCwdSheet) {
         ChatWorkspaceCwdSheetHost(
             boundWorkspace = boundWorkspace,
             conversation = conversation,
@@ -232,6 +246,22 @@ internal fun chatWorkspaceCwdAvailable(
     return bound.shellStatus == WorkspaceShellStatus.READY.name
 }
 
+internal fun applyWorkspaceSelection(
+    assistant: Assistant,
+    conversation: Conversation,
+    workspaceId: String?,
+    onUpdateAssistant: (Assistant) -> Unit,
+    onUpdateConversation: (Conversation) -> Unit,
+) {
+    val newId = workspaceId?.let { Uuid.parse(it) }
+    if (newId != assistant.workspaceId) {
+        onUpdateAssistant(assistant.copy(workspaceId = newId))
+        if (conversation.workspaceCwd != null) {
+            onUpdateConversation(conversation.copy(workspaceCwd = null))
+        }
+    }
+}
+
 /** 工作区选择面板 + 换绑语义（Row / Tile 共用，避免两处各写一遍清 CWD 的契约）。 */
 @Composable
 private fun ChatWorkspaceSheetHost(
@@ -247,13 +277,13 @@ private fun ChatWorkspaceSheetHost(
         assistant = assistant,
         workspaces = workspaces,
         onSelect = { workspaceId ->
-            val newId = workspaceId?.let { Uuid.parse(it) }
-            if (newId != assistant.workspaceId) {
-                onUpdateAssistant(assistant.copy(workspaceId = newId))
-                if (conversation.workspaceCwd != null) {
-                    onUpdateConversation(conversation.copy(workspaceCwd = null))
-                }
-            }
+            applyWorkspaceSelection(
+                assistant = assistant,
+                conversation = conversation,
+                workspaceId = workspaceId,
+                onUpdateAssistant = onUpdateAssistant,
+                onUpdateConversation = onUpdateConversation,
+            )
             onDismiss()
         },
         onManage = {
