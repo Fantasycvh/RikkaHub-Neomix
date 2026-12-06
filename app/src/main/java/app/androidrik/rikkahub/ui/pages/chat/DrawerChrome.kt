@@ -157,11 +157,12 @@ internal fun DrawerEntry(
                 )
             }
             if (trailingIcon != null) {
-                // 不用 IconButton：它的 48dp 最小尺寸会把这一行撑得比其他行高
+                // 不用 IconButton：它的 48dp 最小尺寸会把这一行撑得比其他行高；
+                // 但仍需 44dp 热区（设计稿 §5.2 C2），否则易误点整行进「历史记录」
                 Box(
                     modifier = Modifier
-                        .padding(end = 4.dp)
-                        .size(32.dp)
+                        .padding(end = 2.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onTrailingClick),
                     contentAlignment = Alignment.Center,

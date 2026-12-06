@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
@@ -72,8 +71,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.LocateFixed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
@@ -82,7 +79,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.ArrowUpDown
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Delete01
@@ -371,6 +367,11 @@ fun ChatDrawerContent(
         }
     }
 
+    // 「定位当前对话」可用条件（设计稿 C2：并入文件夹条行尾，条件与原独立行一致）
+    val canLocateCurrent = conversationPanelVisible && !selectionMode && !editOrderMode &&
+        currentSummary?.upstreamConfig?.groupChat == null &&
+        currentSummary?.id == current.id && currentSummary?.assistantId == settings.assistantId
+
     // 抽屉顶部：备份提醒、用户信息、常用入口（历史 / 媒体创作 / 翻译）、面板切换
     val drawerHeader: @Composable () -> Unit = {
         Column(
@@ -456,30 +457,6 @@ fun ChatDrawerContent(
             )
 
             if (conversationPanelVisible) {
-                // 「排序」入口（设计稿 §四.1）：会话面板顶部，与文件夹条同层；多选模式下隐藏避免语义冲突
-                if (!selectionMode) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = {
-                            if (selectionMode) exitSelectionMode()
-                            editOrderMode = !editOrderMode
-                        }) {
-                            Icon(
-                                imageVector = HugeIcons.ArrowUpDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.size(4.dp))
-                            Text(stringResource(R.string.conversation_order_entry))
-                        }
-                    }
-                }
-
                 FolderBar(
                     folders = folders,
                     selectedFolderId = selectedFolderId,
@@ -490,6 +467,25 @@ fun ChatDrawerContent(
                     onCreate = { showCreateFolderDialog = true },
                     onRename = { folderToRename = it },
                     onDelete = { folderToDelete = it },
+                    // 「定位当前对话」（设计稿 C2）：保留原可见条件，与文件夹条同行，省 1 整行
+                    onLocateCurrent = if (canLocateCurrent) {
+                        {
+                            drawerVm.retainedScrollItems = emptyList()
+                            viewportRestore = null
+                            suppressAutoPosition = true
+                            drawerVm.selectFolder(currentSummary?.folderId)
+                            conversations.retry()
+                            locateRequested = true
+                        }
+                    } else null,
+                    locateEnabled = !locateRequested && !deletingConversations,
+                    // 「排序」入口（设计稿 C2）：多选模式下隐藏避免语义冲突
+                    onToggleOrder = if (!selectionMode) {
+                        {
+                            if (selectionMode) exitSelectionMode()
+                            editOrderMode = !editOrderMode
+                        }
+                    } else null,
                 )
             }
         }
@@ -524,28 +520,6 @@ fun ChatDrawerContent(
             verticalArrangement = Arrangement.spacedBy((drawerPanel.gapDp ?: 8f).dp),
         ) {
             if (!headerInList) drawerHeader()
-
-            if (conversationPanelVisible && !selectionMode && !editOrderMode &&
-                currentSummary?.upstreamConfig?.groupChat == null &&
-                currentSummary?.id == current.id && currentSummary?.assistantId == settings.assistantId
-            ) {
-                TextButton(
-                    enabled = !locateRequested && !deletingConversations,
-                    onClick = {
-                        drawerVm.retainedScrollItems = emptyList()
-                        viewportRestore = null
-                        suppressAutoPosition = true
-                        drawerVm.selectFolder(currentSummary?.folderId)
-                        conversations.retry()
-                        locateRequested = true
-                    },
-                    modifier = Modifier.align(Alignment.End),
-                ) {
-                    Icon(Lucide.LocateFixed, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.size(4.dp))
-                    Text(stringResource(R.string.conversation_locate_current))
-                }
-            }
 
             if (showGroupsPanel) {
                 GroupChatsContent(vm = groupsVm, modifier = Modifier.weight(1f), compact = true,
