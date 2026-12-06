@@ -12,17 +12,17 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toJavaLocalDateTime
 import kotlinx.datetime.toLocalDateTime
@@ -233,38 +233,40 @@ fun StatsItem(
 /**
  * 生成中的实时 tok/s（每 500ms 滚动）。
  *
- * 口径与终值一致（completion tokens / 实际生成时长），区别只在分子来源：
- * 流式过程中 provider 的 usage 通常为空 ⇒ 用 [estimateTokens] 对正文 + 思考文本估算；
- * 一旦 usage 到达（部分 provider 中途给）就改用真实值。
+ * 生成中始终估算当前文本：usage 可能还停留在上一个工具步骤，直接使用会使分子
+ * 固定、分母不断增长，即使新步骤仍在输出，显示速率也会持续下降。结束后由上方
+ * 的静态统计使用服务端确认用量。分词在后台采样，避免每次流式重组都在主线程计算。
  * 前 1 秒不显示：分母太小，数值噪声会让读数跳得毫无意义。
  */
 @Composable
 private fun LiveTpsItem(message: UIMessage, color: Color) {
-    var tick by remember(message.id) { mutableLongStateOf(0L) }
-    LaunchedEffect(message.id) {
+    val latestMessage by rememberUpdatedState(message)
+    val sampledTps by produceState<Float?>(initialValue = null, message.id) {
         while (isActive) {
-            delay(500)
-            tick++
-        }
-    }
-    val end = run {
-        tick // 读取以建立 recompose 订阅
-        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-    }
-    val millis = Duration
-        .between(message.createdAt.toJavaLocalDateTime(), end.toJavaLocalDateTime())
-        .toMillis()
-    if (millis < 1_000) return
-    val tokens = message.usage?.completionTokens?.takeIf { it > 0 }
-        ?: message.parts.sumOf { part ->
-            when (part) {
-                is UIMessagePart.Notice -> estimateTokens(part.text)
-                is UIMessagePart.Text -> estimateTokens(part.text)
-                is UIMessagePart.Reasoning -> estimateTokens(part.reasoning)
-                else -> 0
+            val snapshot = latestMessage
+            val end = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+            val millis = Duration.between(
+                snapshot.createdAt.toJavaLocalDateTime(), end.toJavaLocalDateTime()
+            ).toMillis()
+            value = if (millis >= 1_000) {
+                withContext(Dispatchers.Default) {
+                    val tokens = snapshot.parts.sumOf { part ->
+                        when (part) {
+                            is UIMessagePart.Notice -> estimateTokens(part.text)
+                            is UIMessagePart.Text -> estimateTokens(part.text)
+                            is UIMessagePart.Reasoning -> estimateTokens(part.reasoning)
+                            else -> 0
+                        }
+                    }
+                    tokens.toFloat() / millis * 1000
+                }
+            } else {
+                null
             }
+            delay(500)
         }
-    val tps = tokens.toFloat() / millis * 1000
+    }
+    val tps = sampledTps ?: return
     StatsItem(
         icon = {
             Icon(
@@ -275,7 +277,7 @@ private fun LiveTpsItem(message: UIMessage, color: Color) {
             )
         },
         content = {
-            Text(text = "${tps.toFixed(1)} tok/s")
+            Text(text = "≈${tps.toFixed(1)} tok/s")
         }
     )
 }
