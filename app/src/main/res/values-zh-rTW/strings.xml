@@ -668,6 +668,9 @@
   <string name="chat_config_sheet_extensions_active">%1$d 項生效</string>
   <string name="chat_config_sheet_tile_scheduled">定時任務</string>
   <string name="chat_config_sheet_scope_note_v2">每列標註生效層級：助手級改動對該助手的所有會話生效，本會話級只影響這條對話。需要系統權限的工具（螢幕時間 / 日曆 / 手機操作）請在助手設定頁開啟。</string>
+  <string name="chat_config_sheet_search_builtin_on">由目前模型內建搜尋</string>
+  <string name="chat_config_sheet_search_on_service">已開啟 · %1$s</string>
+  <string name="chat_config_sheet_search_off_service">已關閉 · %1$s</string>
   <string name="chat_config_box_first_run_hint">會話設定已集中到配置盒：點輸入欄的滑桿圖示開啟。不需要可在「設定 → 一般」關閉。</string>
   <string name="chat_page_compress_not_enough_messages">歷史還不夠長，暫無可壓縮內容——繼續對話後再試。</string>
   <string name="chat_page_compress_not_enough_messages_keep_recent">可壓縮的訊息不足——請減少保留的最近訊息數。</string>

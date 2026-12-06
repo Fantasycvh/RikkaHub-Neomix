@@ -35,13 +35,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.androidrik.ai.provider.hasBuiltInSearch
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
@@ -54,6 +57,7 @@ import app.androidrik.rikkahub.ui.components.ai.McpTile
 import app.androidrik.rikkahub.ui.components.ai.ReasoningScale
 import app.androidrik.rikkahub.ui.components.ai.SearchPickerSheet
 import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
+import app.androidrik.rikkahub.ui.components.ui.AutoAIIcon
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
@@ -64,6 +68,7 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.ArrowUp01
+import me.rerere.hugeicons.stroke.AiSearch02
 import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.Package01
 import me.rerere.hugeicons.stroke.Search01
@@ -127,6 +132,19 @@ fun ChatConfigSheet(
     var showSearchSheet by remember { mutableStateOf(false) }
     val searchEnabledLabel = stringResource(R.string.web_search_enabled)
     val searchDisabledLabel = stringResource(R.string.web_search_disabled)
+    // 搜索行要能看出「现在用的是哪种搜索」——内置搜索 / 某个服务 / 未选服务。
+    // 以前只有开/关一句，关着时看不出点开会用哪个，等于把「灵活切换」藏进了开关背后。
+    val searchModel = settings.getCurrentChatModel()
+    val builtInSearchOn = searchModel?.hasBuiltInSearch(searchModel.findProvider(settings.providers)) == true
+    val searchServiceName = settings.searchServices.getOrNull(settings.searchServiceSelected)?.displayName
+    val searchSubtitle = when {
+        enableSearch && builtInSearchOn -> stringResource(R.string.chat_config_sheet_search_builtin_on)
+        enableSearch && searchServiceName != null ->
+            stringResource(R.string.chat_config_sheet_search_on_service, searchServiceName)
+        enableSearch -> searchEnabledLabel
+        searchServiceName != null -> stringResource(R.string.chat_config_sheet_search_off_service, searchServiceName)
+        else -> searchDisabledLabel
+    }
 
     // 折叠态在同一次配置过程里保持；默认收起，避免一进来就把视口顶满
     var environmentExpanded by rememberSaveable { mutableStateOf(false) }
@@ -159,11 +177,31 @@ fun ChatConfigSheet(
                 // 开盒后输入栏不再有搜索图标，这一行是唯一入口（§四 行 2）。
                 item(
                     onClick = { showSearchSheet = true },
+                    leadingContent = {
+                        // 与输入栏搜索图标同一套形态：内置 = AI 搜索图标；选服务 = 服务图标；
+                        // 未选 = 放大镜。关着也照样显示，否则「会用哪个」只能点开才知道
+                        Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            when {
+                                builtInSearchOn -> Icon(
+                                    imageVector = HugeIcons.AiSearch02,
+                                    contentDescription = null,
+                                )
+                                searchServiceName != null && enableSearch -> AutoAIIcon(
+                                    name = searchServiceName,
+                                    color = Color.Transparent,
+                                )
+                                else -> Icon(
+                                    imageVector = HugeIcons.Search01,
+                                    contentDescription = null,
+                                )
+                            }
+                        }
+                    },
                     headlineContent = { Text(stringResource(R.string.use_web_search)) },
                     supportingContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = if (enableSearch) searchEnabledLabel else searchDisabledLabel,
+                                text = searchSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
