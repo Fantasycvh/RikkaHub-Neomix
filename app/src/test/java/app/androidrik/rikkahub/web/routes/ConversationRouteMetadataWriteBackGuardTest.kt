@@ -54,13 +54,13 @@ class ConversationRouteMetadataWriteBackGuardTest {
         return source.substring(start, next)
     }
 
-    /** 截出 `suspend fun <name>(` 到下一个同级 `suspend fun` 之间的源码。 */
+    /** 按成员缩进截到当前块体的结束括号，不把下一成员的 KDoc 当作调用。 */
     private fun functionBody(source: String, name: String): String {
         val start = source.indexOf("suspend fun $name(")
         check(start >= 0) { "ChatService.kt 里找不到 suspend fun $name" }
-        val next = source.indexOf("\n    suspend fun ", start + 1)
-            .let { if (it < 0) source.length else it }
-        return source.substring(start, next)
+        val end = source.indexOf("\n    }\n", start)
+        check(end >= 0) { "找不到 $name 的函数体结束位置" }
+        return source.substring(start, end + "\n    }".length)
     }
 
     /** 三处元数据入口的共同断言：走单列原语、不读 DB 整对象当基线、不整对象写回。 */
