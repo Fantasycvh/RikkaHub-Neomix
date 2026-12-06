@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +40,8 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -649,16 +650,14 @@ private fun AddASRProviderButton(onAdd: (ASRProviderSetting) -> Unit) {
     var showBottomSheet by remember { mutableStateOf(false) }
     var showTypeMenu by remember { mutableStateOf(false) }
     var currentProvider: ASRProviderSetting by remember { mutableStateOf(ASRProviderSetting.OpenAIRealtime()) }
-
     Box {
-        IconButton(
-            onClick = { showTypeMenu = true }
-        ) {
+        IconButton(onClick = { showTypeMenu = true }) {
             Icon(HugeIcons.Add01, stringResource(R.string.setting_asr_page_add_provider))
         }
-        DropdownMenu(
+        ExpressivePopup(
             expanded = showTypeMenu,
-            onDismissRequest = { showTypeMenu = false }
+            onDismissRequest = { showTypeMenu = false },
+            alignment = ExpressivePopupAlignment.End,
         ) {
             DropdownMenuItem(
                 text = { Text("OpenAI Realtime") },
@@ -893,17 +892,17 @@ private fun TTSProviderItem(
                         )
                     }
                 }
-
-                IconButton(
-                    onClick = { showDropdownMenu = true }
-                ) {
-                    Icon(
-                        imageVector = HugeIcons.Tools,
-                        contentDescription = stringResource(R.string.setting_tts_page_more_options_content_description)
-                    )
-                    DropdownMenu(
+                Box {
+                    IconButton(onClick = { showDropdownMenu = true }) {
+                        Icon(
+                            imageVector = HugeIcons.Tools,
+                            contentDescription = stringResource(R.string.setting_tts_page_more_options_content_description)
+                        )
+                    }
+                    ExpressivePopup(
                         expanded = showDropdownMenu,
-                        onDismissRequest = { showDropdownMenu = false }
+                        onDismissRequest = { showDropdownMenu = false },
+                        alignment = ExpressivePopupAlignment.End,
                     ) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.edit)) },
@@ -1026,17 +1025,17 @@ private fun ASRProviderItem(
                     checked = provider.enabled,
                     onCheckedChange = onToggleEnabled,
                 )
-
-                IconButton(
-                    onClick = { showDropdownMenu = true }
-                ) {
-                    Icon(
-                        imageVector = HugeIcons.Tools,
-                        contentDescription = stringResource(R.string.setting_tts_page_more_options_content_description)
-                    )
-                    DropdownMenu(
+                Box {
+                    IconButton(onClick = { showDropdownMenu = true }) {
+                        Icon(
+                            imageVector = HugeIcons.Tools,
+                            contentDescription = stringResource(R.string.setting_tts_page_more_options_content_description)
+                        )
+                    }
+                    ExpressivePopup(
                         expanded = showDropdownMenu,
-                        onDismissRequest = { showDropdownMenu = false }
+                        onDismissRequest = { showDropdownMenu = false },
+                        alignment = ExpressivePopupAlignment.End,
                     ) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.edit)) },

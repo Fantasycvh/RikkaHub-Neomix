@@ -1,7 +1,6 @@
 package app.androidrik.rikkahub.ui.components.sketch
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -18,6 +17,7 @@ import me.rerere.hugeicons.stroke.AspectRatio
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.ImageRemove01
 import me.rerere.hugeicons.stroke.Tick02
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import app.androidrik.rikkahub.R
 import kotlin.math.abs
 
@@ -53,7 +53,7 @@ internal fun SketchPaperMenu(state: SketchState, onChooseImage: () -> Unit, enab
         IconButton(onClick = { expanded = true }, enabled = enabled) {
             Icon(HugeIcons.AspectRatio, contentDescription = stringResource(R.string.sketch_dialog_paper))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ExpressivePopup(expanded = expanded, onDismissRequest = { expanded = false }) {
             RatioItem(text = stringResource(R.string.sketch_dialog_paper_auto), ratio = null)
             SketchDefaults.AspectRatios.forEach { (width, height) ->
                 RatioItem(text = "$width:$height", ratio = width.toFloat() / height)

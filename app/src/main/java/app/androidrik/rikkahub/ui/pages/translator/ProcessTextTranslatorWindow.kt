@@ -18,7 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import androidx.compose.material3.DropdownMenuItem
 import app.androidrik.rikkahub.ui.components.ui.AppFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -449,7 +449,7 @@ private fun TargetLanguageButton(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        DropdownMenu(
+        ExpressivePopup(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {

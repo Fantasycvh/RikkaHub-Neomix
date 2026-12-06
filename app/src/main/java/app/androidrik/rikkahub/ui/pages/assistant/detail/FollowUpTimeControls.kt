@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.assistant.detail
 
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -70,7 +71,7 @@ private fun WindowHourPicker(label: String, value: Int, hours: List<Int>, enable
     var expanded by remember { mutableStateOf(false) }
     Box {
         TextButton(enabled = enabled, modifier = Modifier.testTag("follow_up_window_$label"), onClick = { expanded = true }) { Text("$label ${hourLabel(value)}") }
-        DropdownMenu(expanded, { expanded = false }) {
+        ExpressivePopup(expanded, { expanded = false }) {
             hours.forEach { hour -> DropdownMenuItem(text = { Text(hourLabel(hour)) }, onClick = { onChange(hour); expanded = false }) }
         }
     }

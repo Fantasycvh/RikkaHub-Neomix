@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalFloatingToolbar
@@ -45,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import java.io.File
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.ListSelectableItem
 import app.androidrik.rikkahub.ui.components.ui.Tooltip
@@ -407,9 +408,10 @@ fun WorkspaceFileCard(
                         IconButton(onClick = { menuExpanded = true }) {
                             Icon(HugeIcons.MoreVertical, contentDescription = null)
                         }
-                        DropdownMenu(
+                        ExpressivePopup(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
+                            alignment = ExpressivePopupAlignment.End,
                         ) {
                             onRename?.let { rename ->
                                 DropdownMenuItem(

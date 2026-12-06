@@ -6,22 +6,25 @@ import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.LayerOutsets
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -32,6 +35,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 
 /** Popup 相对锚点优先出现的一侧, 空间不足时自动翻转 */
 enum class ExpressivePopupPlacement { Above, Below }
@@ -62,7 +66,7 @@ fun ExpressivePopup(
     alignment: ExpressivePopupAlignment = ExpressivePopupAlignment.Start,
     anchorGap: Dp = 8.dp,
     windowMargin: Dp = 16.dp,
-    shape: Shape = appSkinRoundedShape(16f),
+    shape: CornerBasedShape = appSkinRoundedShape(16f),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: Color = contentColorFor(containerColor),
     tonalElevation: Dp = 3.dp,
@@ -71,12 +75,13 @@ fun ExpressivePopup(
     properties: PopupProperties = PopupProperties(focusable = true),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val expandedState = remember { MutableTransitionState(false) }
+    val reduceMotion = LocalMotionTokens.current.quickMs == 0
+    val expandedState = remember(reduceMotion) { MutableTransitionState(reduceMotion && expanded) }
     expandedState.targetState = expanded
-
-    if (!expandedState.currentState && !expandedState.targetState) return
+    if (!expanded && (reduceMotion || !expandedState.currentState)) return
 
     val density = LocalDensity.current
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val transformOrigin = remember { mutableStateOf(TransformOrigin.Center) }
     val positionProvider = remember(placement, alignment, anchorGap, windowMargin, density) {
         ExpressivePopupPositionProvider(
@@ -94,14 +99,14 @@ fun ExpressivePopup(
         properties = properties,
     ) {
         val motionScheme = MaterialTheme.motionScheme
-        val transition = rememberTransition(expandedState, label = "ExpressivePopup")
-        val scale by transition.animateFloat(
+        val transition = if (reduceMotion) null else rememberTransition(expandedState, label = "ExpressivePopup")
+        val scale = transition?.animateFloat(
             transitionSpec = {
                 if (targetState) motionScheme.fastSpatialSpec() else motionScheme.fastEffectsSpec()
             },
             label = "scale",
         ) { if (it) 1f else 0.8f }
-        val alpha by transition.animateFloat(
+        val alpha = transition?.animateFloat(
             transitionSpec = { motionScheme.fastEffectsSpec() },
             label = "alpha",
         ) { if (it) 1f else 0f }
@@ -111,9 +116,9 @@ fun ExpressivePopup(
         // 导致动画结束 (alpha 回到 1) 的瞬间阴影突然出现
         Surface(
             modifier = modifier.graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                this.alpha = alpha
+                scaleX = scale?.value ?: 1f
+                scaleY = scaleX
+                this.alpha = alpha?.value ?: 1f
                 this.transformOrigin = transformOrigin.value
                 outsets = LayerOutsets(shadowElevation * 2)
             },
@@ -124,7 +129,10 @@ fun ExpressivePopup(
             shadowElevation = shadowElevation,
         ) {
             Column(
-                modifier = Modifier.padding(contentPadding),
+                modifier = Modifier
+                    .heightIn(max = (windowHeight - windowMargin * 2).coerceAtLeast(0.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(contentPadding),
                 content = content,
             )
         }

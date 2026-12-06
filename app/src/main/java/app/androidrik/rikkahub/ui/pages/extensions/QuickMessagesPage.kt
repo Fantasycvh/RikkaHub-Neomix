@@ -16,13 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
@@ -228,9 +229,10 @@ private fun QuickMessageCard(
                         contentDescription = stringResource(R.string.skills_page_more_actions),
                     )
                 }
-                DropdownMenu(
+                ExpressivePopup(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
+                    alignment = ExpressivePopupAlignment.End,
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.edit)) },

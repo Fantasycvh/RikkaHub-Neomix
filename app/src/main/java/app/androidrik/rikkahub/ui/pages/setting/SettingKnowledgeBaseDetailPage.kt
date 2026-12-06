@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.pages.setting
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,12 +16,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedButton as OutlinedButton
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
@@ -408,11 +410,14 @@ private fun DocumentCard(
                     contentDescription = stringResource(R.string.setting_page_kb_reindex),
                 )
             }
-            IconButton(onClick = { showMenu = true }) {
-                Icon(imageVector = HugeIcons.Delete01, contentDescription = null)
-                DropdownMenu(
+            Box {
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(imageVector = HugeIcons.Delete01, contentDescription = null)
+                }
+                ExpressivePopup(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
+                    alignment = ExpressivePopupAlignment.End,
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.delete)) },

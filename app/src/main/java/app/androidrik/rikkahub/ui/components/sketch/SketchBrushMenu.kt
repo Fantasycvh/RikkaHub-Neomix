@@ -1,7 +1,6 @@
 package app.androidrik.rikkahub.ui.components.sketch
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
@@ -12,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Tick02
 
@@ -30,7 +30,7 @@ internal fun SketchBrushMenu(state: SketchState) {
         ) {
             Icon(state.brush.icon, contentDescription = stringResource(state.brush.label))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ExpressivePopup(expanded = expanded, onDismissRequest = { expanded = false }) {
             SketchBrush.entries.forEach { brush ->
                 DropdownMenuItem(
                     text = { Text(stringResource(brush.label)) },

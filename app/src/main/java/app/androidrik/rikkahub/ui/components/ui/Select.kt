@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -112,7 +111,7 @@ fun <T> Select(
  * 刻意不使用 ExposedDropdownMenuBox: 它的 ExposedDropdownMenuPositionProvider 在
  * "菜单高度 > 可见窗口高度 - 96dp" 时会 coerceIn(min > max) 直接抛异常 (issue #1549),
  * 小屏设备上点击底部的可编辑输入框会同时弹出输入法, 极易触发。
- * 普通 DropdownMenu 的定位逻辑对这种情况有兜底, 不会崩溃。
+ * ExpressivePopup 独立定位，保留输入框锚宽与 240dp 的可滚动视口。
  */
 @Composable
 fun <T> SelectTextField(
@@ -160,7 +159,7 @@ fun <T> SelectTextField(
             )
         }
 
-        DropdownMenu(
+        ExpressivePopup(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier

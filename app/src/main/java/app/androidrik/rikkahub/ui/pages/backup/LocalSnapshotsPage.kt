@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -361,7 +361,7 @@ internal fun LocalSnapshotsPage(vm: BackupVM = koinViewModel(), service: LocalSn
 private fun <T> SnapshotChoice(value: T, options: List<T>, enabled: Boolean, onSelect: (T) -> Unit, label: @Composable (T) -> String) {
     var expanded by remember { mutableStateOf(false) }
     TextButton(onClick = { expanded = true }, enabled = enabled) { Text(label(value)) }
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+    ExpressivePopup(expanded = expanded, onDismissRequest = { expanded = false }) {
         options.forEach { option ->
             DropdownMenuItem(text = { Text(label(option)) }, onClick = {
                 expanded = false
