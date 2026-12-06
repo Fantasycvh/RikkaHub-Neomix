@@ -263,13 +263,14 @@ fun CollapsibleTranslationText(
                             color = MaterialTheme.colorScheme.primary
                         )
 
-                        val alpha = if (gate.active) {
+                        val slowMs = LocalMotionTokens.current.slowMs
+                        val alpha = if (gate.active && slowMs > 0) {
                             val infiniteTransition = rememberInfiniteTransition(label = "loading")
                             val animated by infiniteTransition.animateFloat(
                                 initialValue = 0.3f,
                                 targetValue = 1f,
                                 animationSpec = infiniteRepeatable(
-                                    animation = tween(LocalMotionTokens.current.slowMs, easing = LinearEasing),
+                                    animation = tween(slowMs, easing = LinearEasing),
                                     repeatMode = RepeatMode.Reverse
                                 ),
                                 label = "alpha"

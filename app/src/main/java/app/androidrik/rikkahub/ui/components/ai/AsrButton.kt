@@ -132,7 +132,7 @@ internal fun AsrButton(
                             .size(36.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        val scale = if (gate.active) {
+                        val scale = if (gate.active && motion.slowMs > 0) {
                             val infiniteTransition = rememberInfiniteTransition(label = "asr_pulse")
                             val animated by infiniteTransition.animateFloat(
                                 initialValue = 0.8f,
