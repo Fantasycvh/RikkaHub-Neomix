@@ -221,28 +221,62 @@ private fun GroupDiscussionBar(
     onStop: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val modeLabel = if (state.mode == GroupReplyMode.MODERATED) "主持人讨论" else "有界轮询"
+    val modeLabel = stringResource(
+        if (state.mode == GroupReplyMode.MODERATED) R.string.group_discussion_mode_moderated
+        else R.string.group_discussion_mode_round_robin
+    )
+    val finishedDefault = stringResource(R.string.group_discussion_finished_default)
     val title = when {
-        !state.active -> "$modeLabel 已结束 · ${state.stopReason?.label ?: "已完成"}"
+        !state.active -> stringResource(
+            R.string.group_discussion_title_ended,
+            modeLabel,
+            state.stopReason?.label ?: finishedDefault,
+        )
         state.mode == GroupReplyMode.ROUND_ROBIN && state.currentRound != null && state.maxRounds != null ->
-            "$modeLabel · 第 ${state.currentRound}/${state.maxRounds} 轮（${state.turnsCompleted}/${state.maxTurns}）"
-        else -> "$modeLabel · 已发言 ${state.turnsCompleted}/${state.maxTurns}"
+            stringResource(
+                R.string.group_discussion_title_round,
+                modeLabel,
+                state.currentRound,
+                state.maxRounds,
+                state.turnsCompleted,
+                state.maxTurns,
+            )
+        else -> stringResource(
+            R.string.group_discussion_title_turns,
+            modeLabel,
+            state.turnsCompleted,
+            state.maxTurns,
+        )
     }
+    val currentMemberFallback = stringResource(R.string.group_discussion_current_member_fallback)
     val phaseDetail = when {
         !state.active -> state.stopDetail ?: state.stopReason?.label.orEmpty()
-        state.phase == GroupDiscussionPhase.ROUTING -> state.lastDecisionReason ?: "主持人正在决定下一位发言者…"
-        state.phase == GroupDiscussionPhase.COMPRESSING -> "正在检查/压缩群公开历史以适配下一位成员…"
+        state.phase == GroupDiscussionPhase.ROUTING ->
+            state.lastDecisionReason ?: stringResource(R.string.group_discussion_routing_default)
+        state.phase == GroupDiscussionPhase.COMPRESSING ->
+            stringResource(R.string.group_discussion_compressing)
         state.phase == GroupDiscussionPhase.AWAITING_APPROVAL ->
-            "等待工具审批（活跃计时已暂停）· ${state.currentSpeakerName ?: "当前成员"}"
+            stringResource(
+                R.string.group_discussion_awaiting_approval,
+                state.currentSpeakerName ?: currentMemberFallback,
+            )
         else -> buildString {
-            state.currentSpeakerName?.let { append("正在由「$it」发言") }
+            state.currentSpeakerName?.let { append(stringResource(R.string.group_discussion_speaking, it)) }
             state.lastDecisionReason?.takeIf { it.isNotBlank() }?.let { reason ->
                 if (isNotEmpty()) append("：")
                 append(reason)
             }
         }
     }
-    val budgetSummary = "请求 ${state.requestsUsed}/${state.maxRequests} · Token ${formatCompactTokens(state.tokensUsed)}/${formatCompactTokens(state.maxTotalTokens)} · ${state.elapsedSeconds}/${state.maxDurationSeconds}s"
+    val budgetSummary = stringResource(
+        R.string.group_discussion_budget,
+        state.requestsUsed,
+        state.maxRequests,
+        formatCompactTokens(state.tokensUsed),
+        formatCompactTokens(state.maxTotalTokens),
+        state.elapsedSeconds,
+        state.maxDurationSeconds,
+    )
     Surface(
         color = if (state.active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (state.active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -272,12 +306,12 @@ private fun GroupDiscussionBar(
                 TextButton(
                     onClick = onStop,
                     modifier = Modifier.testTag("group_discussion_stop"),
-                ) { Text("停止") }
+                ) { Text(stringResource(R.string.stop)) }
             } else {
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("group_discussion_dismiss"),
-                ) { Text("关闭") }
+                ) { Text(stringResource(R.string.close)) }
             }
         }
     }

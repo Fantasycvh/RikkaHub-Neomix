@@ -813,7 +813,7 @@ private fun ChatPageContent(
         val annotations = listOfNotNull(quote)
         val distinctSkills = skillNames.distinct()
         if (conversation.groupChat != null && distinctSkills.isNotEmpty()) {
-            toaster.show("请在群工具权限中授权群技能；群聊不使用私聊技能快捷指令", type = ToastType.Info)
+            toaster.show(resources.getString(R.string.chat_group_skills_use_capabilities_toast), type = ToastType.Info)
             return
         }
         if (distinctSkills.isEmpty()) {

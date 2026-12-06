@@ -1,20 +1,29 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.*
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Comment01
+import me.rerere.hugeicons.stroke.SlidersHorizontal
 
 @Composable
 internal fun GroupChatControls(
@@ -29,85 +38,207 @@ internal fun GroupChatControls(
 ) {
     var choosingReplyOrder by remember { mutableStateOf(false) }
     var discussionSheetMode by remember { mutableStateOf<GroupReplyMode?>(null) }
+    var showGroupConfigSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val unnamedAssistant = stringResource(R.string.group_sheet_unnamed_assistant)
     Surface(tonalElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-            if (group.replyMode in setOf(GroupReplyMode.CUSTOM, GroupReplyMode.ROUND_ROBIN, GroupReplyMode.MODERATED)) {
-                Text("当前成员（参数与单独发言）", style = MaterialTheme.typography.labelSmall)
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                group.members.forEach { member ->
-                    val actual = assistants.find { it.id == member.assistantId }
-                    FilterChip(selected = group.selectedSpeakerId == member.assistantId,
-                        enabled = !planLocked && actual != null,
-                        onClick = { onChange(group.copy(selectedSpeakerId = member.assistantId)) },
-                        label = { Text(actual?.name?.ifBlank { member.name } ?: stringResource(R.string.group_chats_member_deleted, member.name)) })
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    group.members.forEach { member ->
+                        val actual = assistants.find { it.id == member.assistantId }
+                        FilterChip(
+                            selected = group.selectedSpeakerId == member.assistantId,
+                            enabled = !planLocked && actual != null,
+                            onClick = { onChange(group.copy(selectedSpeakerId = member.assistantId)) },
+                            label = { Text(actual?.name?.ifBlank { member.name } ?: stringResource(R.string.group_chats_member_deleted, member.name)) },
+                        )
+                    }
+                }
+                IconButton(
+                    enabled = !busy,
+                    onClick = { onReply(group.selectedSpeakerId) },
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.Comment01,
+                        contentDescription = stringResource(R.string.group_controls_prompt_speak),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = group.replyMode == GroupReplyMode.SELECTED, enabled = !planLocked,
-                    onClick = { onChange(group.copy(replyMode = GroupReplyMode.SELECTED)) }, label = { Text(stringResource(R.string.group_controls_reply_selected)) })
-                FilterChip(selected = group.replyMode == GroupReplyMode.IN_ORDER, enabled = !planLocked,
-                    onClick = { onChange(group.copy(replyMode = GroupReplyMode.IN_ORDER)) }, label = { Text(stringResource(R.string.group_controls_reply_in_order)) })
-                FilterChip(selected = group.replyMode == GroupReplyMode.CUSTOM, enabled = !planLocked,
-                    onClick = { choosingReplyOrder = true }, label = { Text("多成员点名") }, modifier = Modifier.testTag("group_reply_custom"))
-                FilterChip(selected = group.replyMode == GroupReplyMode.ROUND_ROBIN, enabled = !planLocked,
-                    onClick = { discussionSheetMode = GroupReplyMode.ROUND_ROBIN }, label = { Text("有界轮询") }, modifier = Modifier.testTag("group_reply_round_robin"))
-                FilterChip(selected = group.replyMode == GroupReplyMode.MODERATED, enabled = !planLocked,
-                    onClick = { discussionSheetMode = GroupReplyMode.MODERATED }, label = { Text("主持人") }, modifier = Modifier.testTag("group_reply_moderated"))
-                TextButton(enabled = !busy, onClick = { onReply(group.selectedSpeakerId) }) { Text(stringResource(R.string.group_controls_prompt_speak)) }
-                TextButton(enabled = !busy, onClick = onManage) { Text(stringResource(R.string.group_controls_members)) }
-                TextButton(onClick = onParameters, modifier = Modifier.testTag("group_parameters_open")) { Text(stringResource(R.string.group_controls_parameters)) }
-                TextButton(enabled = !busy, onClick = onCompress, modifier = Modifier.testTag("group_compress_open")) { Text(stringResource(R.string.group_controls_compress)) }
-                TextButton(onClick = onMemory, modifier = Modifier.testTag("group_memory_open")) { Text("群记忆") }
-                TextButton(onClick = onCapabilities, modifier = Modifier.testTag("group_capabilities_open")) { Text("群工具权限") }
-                TextButton(onClick = onWorkspace, modifier = Modifier.testTag("group_workspace_open")) { Text("群工作区") }
-            }
-            val overrides = group.members.first { it.assistantId == group.selectedSpeakerId }.overrides
-            val modelScopeLabel = stringResource(
-                when {
-                    overrides.model == null -> R.string.group_controls_scope_inherit
-                    overrides.model.modelId == null -> R.string.group_controls_scope_global_default
-                    else -> R.string.group_controls_scope_group_only
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = group.replyMode == GroupReplyMode.SELECTED,
+                        enabled = !planLocked,
+                        onClick = { onChange(group.copy(replyMode = GroupReplyMode.SELECTED)) },
+                        label = { Text(stringResource(R.string.group_controls_reply_selected)) },
+                    )
+                    FilterChip(
+                        selected = group.replyMode == GroupReplyMode.IN_ORDER,
+                        enabled = !planLocked,
+                        onClick = { onChange(group.copy(replyMode = GroupReplyMode.IN_ORDER)) },
+                        label = { Text(stringResource(R.string.group_controls_reply_in_order)) },
+                    )
+                    FilterChip(
+                        selected = group.replyMode == GroupReplyMode.CUSTOM,
+                        enabled = !planLocked,
+                        onClick = { choosingReplyOrder = true },
+                        label = { Text(stringResource(R.string.group_controls_reply_custom)) },
+                        modifier = Modifier.testTag("group_reply_custom"),
+                    )
+                    FilterChip(
+                        selected = group.replyMode == GroupReplyMode.ROUND_ROBIN,
+                        enabled = !planLocked,
+                        onClick = { discussionSheetMode = GroupReplyMode.ROUND_ROBIN },
+                        label = { Text(stringResource(R.string.group_controls_reply_round_robin)) },
+                        modifier = Modifier.testTag("group_reply_round_robin"),
+                    )
+                    FilterChip(
+                        selected = group.replyMode == GroupReplyMode.MODERATED,
+                        enabled = !planLocked,
+                        onClick = { discussionSheetMode = GroupReplyMode.MODERATED },
+                        label = { Text(stringResource(R.string.group_controls_reply_moderated)) },
+                        modifier = Modifier.testTag("group_reply_moderated"),
+                    )
                 }
-            )
-            val reasoningScopeLabel = stringResource(
-                if (overrides.reasoning == null) R.string.group_controls_scope_inherit
-                else R.string.group_controls_scope_group_only
-            )
-            Text(
-                stringResource(R.string.group_controls_summary_line, modelScopeLabel, reasoningScopeLabel),
-                style = MaterialTheme.typography.labelSmall,
-            )
+                IconButton(
+                    onClick = { showGroupConfigSheet = true },
+                    modifier = Modifier
+                        .size(38.dp)
+                        .testTag("group_config_open"),
+                ) {
+                    Box {
+                        Icon(
+                            imageVector = HugeIcons.SlidersHorizontal,
+                            contentDescription = stringResource(R.string.group_config_sheet_title),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        if (hasGroupConfigOverrides(group)) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+                    }
+                }
+            }
+
             if (group.replyMode == GroupReplyMode.CUSTOM) {
-                Text("下一次发送：" + group.replyPlan().joinToString(" → ") { id ->
-                    assistants.find { it.id == id }?.name?.ifBlank { "未命名助手" }
-                        ?: "${group.members.first { it.assistantId == id }.name}（已删除）"
-                }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("group_reply_order_summary"))
+                val planNames = group.replyPlan().joinToString(" → ") { id ->
+                    val fallbackName = group.members.first { it.assistantId == id }.name
+                    assistants.find { it.id == id }?.name?.ifBlank { unnamedAssistant }
+                        ?: context.getString(R.string.group_controls_deleted_member_suffix, fallbackName)
+                }
+                Text(
+                    text = stringResource(R.string.group_controls_next_send_prefix, planNames),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("group_reply_order_summary"),
+                )
             }
             if (group.replyMode == GroupReplyMode.ROUND_ROBIN || group.replyMode == GroupReplyMode.MODERATED) {
                 val d = group.discussion
                 val b = d.budget
-                val budgetText = "上限 ${b.maxTurns} 发言 / ${b.maxRequests} 请求 / ${formatCompactTokens(b.maxTotalTokens)} Token / ${b.maxDurationSeconds}s"
+                val budgetText = stringResource(
+                    R.string.group_controls_budget_summary,
+                    b.maxTurns,
+                    b.maxRequests,
+                    formatCompactTokens(b.maxTotalTokens),
+                    b.maxDurationSeconds,
+                )
                 val summaryText = if (group.replyMode == GroupReplyMode.ROUND_ROBIN) {
                     val names = d.effectiveParticipants(group.members).joinToString(" → ") { id ->
-                        assistants.find { it.id == id }?.name?.ifBlank { "未命名助手" }
-                            ?: "${group.members.first { it.assistantId == id }.name}（已删除）"
+                        val fallbackName = group.members.first { it.assistantId == id }.name
+                        assistants.find { it.id == id }?.name?.ifBlank { unnamedAssistant }
+                            ?: context.getString(R.string.group_controls_deleted_member_suffix, fallbackName)
                     }
-                    "下一次发送：轮询 ${d.roundRobinCycles} 轮（$names）· $budgetText"
+                    stringResource(
+                        R.string.group_controls_round_robin_summary,
+                        d.roundRobinCycles,
+                        names,
+                        budgetText,
+                    )
                 } else {
                     val modId = d.effectiveModeratorId(group.members)
-                    val modName = assistants.find { it.id == modId }?.name?.ifBlank { "未命名助手" }
-                        ?: "${group.members.first { it.assistantId == modId }.name}（已删除）"
+                    val fallbackName = group.members.first { it.assistantId == modId }.name
+                    val modName = assistants.find { it.id == modId }?.name?.ifBlank { unnamedAssistant }
+                        ?: stringResource(R.string.group_controls_deleted_member_suffix, fallbackName)
                     val modFlags = buildList {
-                        add(if (d.moderatorCanSpeak) "可发言" else "仅调度")
-                        if (d.moderatorClosingSummary) add("可总结")
+                        add(
+                            stringResource(
+                                if (d.moderatorCanSpeak) R.string.group_controls_moderator_can_speak
+                                else R.string.group_controls_moderator_route_only
+                            )
+                        )
+                        if (d.moderatorClosingSummary) {
+                            add(stringResource(R.string.group_controls_moderator_closing_summary))
+                        }
                     }.joinToString("·")
-                    "下一次发送：主持人 $modName（$modFlags）· $budgetText"
+                    stringResource(
+                        R.string.group_controls_moderated_summary,
+                        modName,
+                        modFlags,
+                        budgetText,
+                    )
                 }
-                Text(summaryText, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("group_discussion_summary"))
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("group_discussion_summary"),
+                )
             }
-            if (busy) Text("选择调整只影响之后发送的消息，已入队轮次保持原计划", style = MaterialTheme.typography.labelSmall)
+            if (busy) {
+                Text(
+                    text = stringResource(R.string.group_controls_busy_notice),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+    }
+    if (showGroupConfigSheet) {
+        GroupConfigSheet(
+            group = group,
+            busy = busy,
+            onManage = onManage,
+            onParameters = onParameters,
+            onMemory = onMemory,
+            onCapabilities = onCapabilities,
+            onWorkspace = onWorkspace,
+            onCompress = onCompress,
+            onDismiss = { showGroupConfigSheet = false },
+        )
     }
     if (choosingReplyOrder) GroupReplyOrderSheet(group, assistants,
         onDismiss = { choosingReplyOrder = false }, onSave = { order ->

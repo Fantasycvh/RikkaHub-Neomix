@@ -324,19 +324,40 @@ fun ChatMessage(
                     }
                     if (message.role == MessageRole.ASSISTANT && message.groupSpeakerId != null) {
                         message.annotations.filterIsInstance<UIMessageAnnotation.GroupTurnDecision>().firstOrNull()?.let { decision ->
+                            val moderatorFallback = stringResource(R.string.group_turn_badge_moderator_fallback)
                             val badgeText = when (decision.mode) {
                                 app.androidrik.rikkahub.data.model.GROUP_DECISION_MODE_ROUND_ROBIN -> {
-                                    val roundPart = if (decision.roundIndex != null && decision.maxRounds != null) {
-                                        "第 ${decision.roundIndex}/${decision.maxRounds} 轮"
+                                    val roundIndex = decision.roundIndex
+                                    val maxRounds = decision.maxRounds
+                                    val roundPart = if (roundIndex != null && maxRounds != null) {
+                                        stringResource(R.string.group_turn_badge_round, roundIndex, maxRounds)
                                     } else {
-                                        "第 ${decision.turnIndex}/${decision.maxTurns} 次"
+                                        stringResource(R.string.group_turn_badge_turn, decision.turnIndex, decision.maxTurns)
                                     }
-                                    "轮询 · $roundPart（${decision.turnIndex}/${decision.maxTurns}）· ${decision.reason}"
+                                    stringResource(
+                                        R.string.group_turn_badge_round_robin,
+                                        roundPart,
+                                        decision.turnIndex,
+                                        decision.maxTurns,
+                                        decision.reason,
+                                    )
                                 }
                                 app.androidrik.rikkahub.data.model.GROUP_DECISION_MODE_MODERATED_SUMMARY ->
-                                    "${decision.decidedByName ?: "主持人"} 总结收尾（${decision.turnIndex}/${decision.maxTurns}）：${decision.reason}"
+                                    stringResource(
+                                        R.string.group_turn_badge_moderated_summary,
+                                        decision.decidedByName ?: moderatorFallback,
+                                        decision.turnIndex,
+                                        decision.maxTurns,
+                                        decision.reason,
+                                    )
                                 else ->
-                                    "${decision.decidedByName ?: "主持人"} 点名（${decision.turnIndex}/${decision.maxTurns}）：${decision.reason}"
+                                    stringResource(
+                                        R.string.group_turn_badge_moderated_call,
+                                        decision.decidedByName ?: moderatorFallback,
+                                        decision.turnIndex,
+                                        decision.maxTurns,
+                                        decision.reason,
+                                    )
                             }
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,

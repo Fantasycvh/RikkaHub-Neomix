@@ -1,9 +1,11 @@
 package app.androidrik.rikkahub.ui.components.message
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -19,14 +21,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -39,9 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.datetime.toJavaLocalDateTime
@@ -55,6 +58,7 @@ import me.rerere.hugeicons.stroke.Copy01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Edit01
 import me.rerere.hugeicons.stroke.FavouriteCircle
+import me.rerere.hugeicons.stroke.GitBranch
 import me.rerere.hugeicons.stroke.GitFork
 import me.rerere.hugeicons.stroke.MoreVertical
 import me.rerere.hugeicons.stroke.QuoteUp
@@ -62,13 +66,15 @@ import me.rerere.hugeicons.stroke.Refresh03
 import me.rerere.hugeicons.stroke.Share04
 import me.rerere.hugeicons.stroke.StopCircle
 import me.rerere.hugeicons.stroke.TextSelection
-import me.rerere.hugeicons.stroke.Time02
 import me.rerere.hugeicons.stroke.Translate
 import me.rerere.hugeicons.stroke.VolumeHigh
 import me.rerere.hugeicons.stroke.WebDesign01
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
+import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.RikkaConfirmDialog
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalTTSState
 import app.androidrik.rikkahub.utils.extractQuotedContentAsText
@@ -106,104 +112,68 @@ fun ColumnScope.ChatMessageActionButtons(
     }
 
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         val actionIconColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-        Icon(
+        InlineMessageActionIcon(
             imageVector = HugeIcons.Copy01,
             contentDescription = stringResource(R.string.copy),
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable { copyMessage() }
-                .padding(8.dp)
-                .size(16.dp),
-            tint = actionIconColor
+            tint = actionIconColor,
+            onClick = { copyMessage() },
         )
 
-        Icon(
+        InlineMessageActionIcon(
             imageVector = HugeIcons.Refresh03,
             contentDescription = stringResource(R.string.regenerate),
-            modifier = Modifier
-                .clip(CircleShape)
-                // scope 选择与（仅 scope B 的）确认由页面层负责——见 RegenerateScopeDialog
-                .clickable { onRegenerate() }
-                .padding(8.dp)
-                .size(16.dp),
-            tint = actionIconColor
+            tint = actionIconColor,
+            // scope 选择与（仅 scope B 的）确认由页面层负责——见 RegenerateScopeDialog
+            onClick = { onRegenerate() },
         )
 
         if (message.role == MessageRole.ASSISTANT) {
             val tts = LocalTTSState.current
             val isSpeaking by tts.isSpeaking.collectAsState()
             val isAvailable by tts.isAvailable.collectAsState()
-            Icon(
+            InlineMessageActionIcon(
                 imageVector = if (isSpeaking) HugeIcons.StopCircle else HugeIcons.VolumeHigh,
                 contentDescription = stringResource(R.string.tts),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = isAvailable,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = LocalIndication.current,
-                        onClick = {
-                            if (!isSpeaking) {
-                                val text = message.toText()
-                                var textToSpeak = text
-                                if (settings.displaySetting.ttsOnlyReadQuoted) {
-                                    textToSpeak = textToSpeak.extractQuotedContentAsText() ?: textToSpeak
-                                }
-                                if (settings.displaySetting.ttsOnlyReadOutsideBrackets) {
-                                    textToSpeak = textToSpeak.removeBracketedContent() ?: textToSpeak
-                                }
-                                tts.speak(textToSpeak)
-                            } else {
-                                tts.stop()
-                            }
+                tint = if (isAvailable) actionIconColor else actionIconColor.copy(alpha = 0.38f),
+                enabled = isAvailable,
+                onClick = {
+                    if (!isSpeaking) {
+                        val text = message.toText()
+                        var textToSpeak = text
+                        if (settings.displaySetting.ttsOnlyReadQuoted) {
+                            textToSpeak = textToSpeak.extractQuotedContentAsText() ?: textToSpeak
                         }
-                    )
-                    .padding(8.dp)
-                    .size(16.dp),
-                tint = if (isAvailable) actionIconColor else actionIconColor.copy(alpha = 0.38f)
+                        if (settings.displaySetting.ttsOnlyReadOutsideBrackets) {
+                            textToSpeak = textToSpeak.removeBracketedContent() ?: textToSpeak
+                        }
+                        tts.speak(textToSpeak)
+                    } else {
+                        tts.stop()
+                    }
+                },
             )
 
             // Translation button
             if (onTranslate != null) {
-                Icon(
+                InlineMessageActionIcon(
                     imageVector = HugeIcons.Translate,
                     contentDescription = stringResource(R.string.translate),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = LocalIndication.current,
-                            onClick = {
-                                showTranslateDialog = true
-                            }
-                        )
-                        .padding(8.dp)
-                        .size(16.dp),
-                    tint = actionIconColor
+                    tint = actionIconColor,
+                    onClick = { showTranslateDialog = true },
                 )
             }
         }
 
-        Icon(
+        InlineMessageActionIcon(
             imageVector = HugeIcons.MoreVertical,
             contentDescription = stringResource(R.string.more_options),
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = LocalIndication.current,
-                    onClick = {
-                        onOpenActionSheet()
-                    }
-                )
-                .padding(8.dp)
-                .size(16.dp),
-            tint = actionIconColor
+            tint = actionIconColor,
+            onClick = { onOpenActionSheet() },
         )
 
         ChatMessageBranchSelector(
@@ -241,6 +211,35 @@ fun ColumnScope.ChatMessageActionButtons(
 }
 
 @Composable
+private fun InlineMessageActionIcon(
+    imageVector: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(width = 38.dp, height = 36.dp)
+            .clip(CircleShape)
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = LocalIndication.current,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(16.dp),
+            tint = tint,
+        )
+    }
+}
+
+@Composable
 fun ChatMessageActionsSheet(
     message: UIMessage,
     model: Model?,
@@ -259,334 +258,274 @@ fun ChatMessageActionsSheet(
     onWebViewPreview: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    val maxSheetHeight = LocalWindowInfo.current.containerDpSize.height * 0.6f
-    ModalBottomSheet(
+    val maxSheetHeight = LocalWindowInfo.current.containerDpSize.height * 0.65f
+    val hasTextContent = remember(message) {
+        message.parts.filterIsInstance<UIMessagePart.Text>().any { it.text.isNotBlank() }
+    }
+    val quotable = remember(message) { message.toQuotedMessage() != null }
+    val textSegments = remember(message) {
+        message.parts.withIndex()
+            .filter { (it.value as? UIMessagePart.Text)?.text?.isNotBlank() == true }
+    }
+    var showEditSegments by remember { mutableStateOf(false) }
+
+    AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
-        dragHandle = null,
         contentWindowInsets = { WindowInsets(0) },
-    ) {
+    ) { _ ->
         // 限制内容而非外层 modifier，避免缩小 Material3 计算底部锚点时使用的窗口高度。
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .navigationBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            BottomSheetDefaults.DragHandle()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            // Tier 1: 首屏 4 列高频动作格（选段复制 / 引用 / 编辑 / 收藏）
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Select and Copy
-                Card(
+                QuickActionTile(
+                    icon = HugeIcons.TextSelection,
+                    label = stringResource(R.string.select_and_copy),
                     onClick = {
                         onDismissRequest()
                         onSelectAndCopy()
                     },
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = HugeIcons.TextSelection,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.select_and_copy),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                }
-
-                // WebView Preview (only show if message has text content)
-                val hasTextContent = message.parts.filterIsInstance<UIMessagePart.Text>()
-                    .any { it.text.isNotBlank() }
-
-                if (hasTextContent) {
-                    Card(
-                        onClick = {
-                            onDismissRequest()
-                            onWebViewPreview()
-                        },
-                        shape = MaterialTheme.shapes.medium
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier
-                                .padding(16.dp)
-                                .fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = HugeIcons.WebDesign01,
-                                contentDescription = null,
-                                modifier = Modifier.padding(4.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.render_with_webview),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        }
-                    }
-                }
-
-                // #1906 引用：只对可引用（有文本）的消息显示
-                val quotable = remember(message) { message.toQuotedMessage() != null }
+                    modifier = Modifier.weight(1f),
+                )
                 if (quotable) {
-                    Card(
+                    QuickActionTile(
+                        icon = HugeIcons.QuoteUp,
+                        label = stringResource(R.string.chat_message_quote),
                         onClick = {
                             onDismissRequest()
                             onQuote()
                         },
-                        shape = MaterialTheme.shapes.medium,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier
-                                .padding(16.dp)
-                                .fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = HugeIcons.QuoteUp,
-                                contentDescription = null,
-                                modifier = Modifier.padding(4.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.chat_message_quote),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        }
-                    }
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-
-                // Edit。多文本段消息（工具轮续跑形状「文本-工具卡-文本」）按段列出编辑入口——
-                // 否则编辑只能落到最后一段（更早的文本永远改不了，且用户会以为编辑的是前面那段）。
-                val textSegments = remember(message) {
-                    message.parts.withIndex()
-                        .filter { (it.value as? UIMessagePart.Text)?.text?.isNotBlank() == true }
-                }
-                if (onEditSegment != null && textSegments.size > 1) {
-                    textSegments.forEachIndexed { ordinal, (index, part) ->
-                        val fullText = (part as UIMessagePart.Text).text.trim()
-                        val snippet = if (fullText.length > 24) fullText.take(24) + "…" else fullText
-                        Card(
-                            onClick = {
-                                onDismissRequest()
-                                onEditSegment(message, index)
-                            },
-                            shape = MaterialTheme.shapes.medium
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                modifier = Modifier
-                                    .padding(16.dp)
-                                    .fillMaxWidth()
-                            ) {
-                                Icon(
-                                    imageVector = HugeIcons.Edit01,
-                                    contentDescription = null,
-                                    modifier = Modifier.padding(4.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.chat_message_edit_segment, ordinal + 1, snippet),
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Card(
-                        onClick = {
+                QuickActionTile(
+                    icon = HugeIcons.Edit01,
+                    label = stringResource(R.string.edit),
+                    selected = showEditSegments,
+                    onClick = {
+                        if (onEditSegment != null && textSegments.size > 1) {
+                            showEditSegments = !showEditSegments
+                        } else {
                             onDismissRequest()
                             onEdit()
-                        },
-                        shape = MaterialTheme.shapes.medium
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier
-                                .padding(16.dp)
-                                .fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = HugeIcons.Edit01,
-                                contentDescription = null,
-                                modifier = Modifier.padding(4.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.edit),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
                         }
-                    }
-                }
-
-                // Share
-                Card(
-                    onClick = {
-                        onDismissRequest()
-                        onShare()
                     },
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = HugeIcons.Share04,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.share),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                }
-
-                // Create a Fork
-                Card(
-                    onClick = {
-                        onDismissRequest()
-                        onFork()
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = HugeIcons.GitFork,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.create_fork),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                }
-
-                // 开新时间线（树形分支 P2 §7.3）：本会话内该消息处建兄弟分支
-                Card(
-                    onClick = {
-                        onDismissRequest()
-                        onForkBranch()
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = HugeIcons.Time02,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.chat_tree_fork_here),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                }
-
+                    modifier = Modifier.weight(1f),
+                )
                 if (onToggleFavorite != null) {
-                    Card(
+                    QuickActionTile(
+                        icon = HugeIcons.FavouriteCircle,
+                        label = stringResource(
+                            if (isFavorite) R.string.chat_message_remove_favorite
+                            else R.string.chat_message_add_favorite
+                        ),
+                        selected = isFavorite,
                         onClick = {
                             onDismissRequest()
                             onToggleFavorite()
                         },
-                        shape = MaterialTheme.shapes.medium,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier
-                                .padding(16.dp)
-                                .fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = HugeIcons.FavouriteCircle,
-                                contentDescription = null,
-                                modifier = Modifier.padding(4.dp)
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (isFavorite) R.string.chat_message_remove_favorite
-                                    else R.string.chat_message_add_favorite
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        }
-                    }
-                }
-
-                // Delete
-                Card(
-                    onClick = {
-                        onDismissRequest()
-                        onDelete()
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
+                        modifier = Modifier.weight(1f),
                     )
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = HugeIcons.Delete01,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.delete),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
                 }
+            }
 
-                // Message Info
-                ProvideTextStyle(MaterialTheme.typography.labelSmall) {
-                    Text(message.createdAt.toJavaLocalDateTime().toLocalString())
-                    if (model != null) {
-                        Text(model.displayName)
+            // 多文本段消息折叠式分段选择（避免首屏铺 N 张 64dp 大卡）
+            AnimatedVisibility(visible = showEditSegments && onEditSegment != null && textSegments.size > 1) {
+                CardGroup {
+                    textSegments.forEachIndexed { ordinal, (index, part) ->
+                        val fullText = (part as UIMessagePart.Text).text.trim()
+                        val snippet = if (fullText.length > 24) fullText.take(24) + "…" else fullText
+                        item(
+                            leadingContent = {
+                                Icon(
+                                    imageVector = HugeIcons.Edit01,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            headlineContent = {
+                                Text(
+                                    text = stringResource(R.string.chat_message_edit_segment, ordinal + 1, snippet),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            onClick = {
+                                onDismissRequest()
+                                onEditSegment?.invoke(message, index)
+                            },
+                        )
                     }
                 }
             }
+
+            // Tier 2: 分支、预览与分享分组
+            CardGroup {
+                item(
+                    leadingContent = {
+                        Icon(
+                            imageVector = HugeIcons.GitFork,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    headlineContent = { Text(stringResource(R.string.create_fork)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.chat_message_fork_new_chat_desc))
+                    },
+                    onClick = {
+                        onDismissRequest()
+                        onFork()
+                    },
+                )
+                item(
+                    leadingContent = {
+                        Icon(
+                            imageVector = HugeIcons.GitBranch,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    headlineContent = { Text(stringResource(R.string.chat_tree_fork_here)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.chat_message_fork_branch_desc))
+                    },
+                    onClick = {
+                        onDismissRequest()
+                        onForkBranch()
+                    },
+                )
+                if (hasTextContent) {
+                    item(
+                        leadingContent = {
+                            Icon(
+                                imageVector = HugeIcons.WebDesign01,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        headlineContent = { Text(stringResource(R.string.render_with_webview)) },
+                        onClick = {
+                            onDismissRequest()
+                            onWebViewPreview()
+                        },
+                    )
+                }
+                item(
+                    leadingContent = {
+                        Icon(
+                            imageVector = HugeIcons.Share04,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    headlineContent = { Text(stringResource(R.string.share)) },
+                    onClick = {
+                        onDismissRequest()
+                        onShare()
+                    },
+                )
+            }
+
+            // Tier 3: 危险区独立置底
+            Card(
+                onClick = {
+                    onDismissRequest()
+                    onDelete()
+                },
+                shape = appSkinRoundedShape(14f),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.Delete01,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.delete),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+
+            // Footer: 时间与模型元数据
+            ProvideTextStyle(MaterialTheme.typography.labelSmall) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = message.createdAt.toJavaLocalDateTime().toLocalString(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (model != null) {
+                        Text(
+                            text = model.displayName,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = appSkinRoundedShape(14f),
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

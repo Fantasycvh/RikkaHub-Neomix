@@ -40,7 +40,7 @@ import app.androidrik.rikkahub.data.model.NodeTreeInfo
 import app.androidrik.rikkahub.data.model.healMissingParents
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Delete01
-import me.rerere.hugeicons.stroke.Time02
+import me.rerere.hugeicons.stroke.GitBranch
 import kotlin.uuid.Uuid
 
 /**
@@ -273,7 +273,7 @@ private fun TreeRow(
         if (onFork != null) {
             IconButton(onClick = onFork, modifier = Modifier.size(28.dp)) {
                 Icon(
-                    imageVector = HugeIcons.Time02,
+                    imageVector = HugeIcons.GitBranch,
                     contentDescription = stringResource(R.string.chat_tree_fork_here),
                     modifier = Modifier.size(16.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -20,7 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -29,6 +31,8 @@ internal data class ConfigTileSpec(
     val icon: ImageVector,
     val label: String,
     val supporting: String? = null,
+    val enabled: Boolean = true,
+    val testTag: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -39,7 +43,8 @@ internal fun ConfigTile(
 ) {
     Surface(
         onClick = spec.onClick,
-        modifier = modifier,
+        enabled = spec.enabled,
+        modifier = if (spec.testTag != null) modifier.testTag(spec.testTag) else modifier,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
@@ -47,6 +52,7 @@ internal fun ConfigTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
+                .alpha(if (spec.enabled) 1f else 0.45f)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),

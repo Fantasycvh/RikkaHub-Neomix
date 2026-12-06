@@ -1,15 +1,20 @@
 package app.androidrik.rikkahub.ui.components.message
 
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -22,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.ArrowRight01
+import me.rerere.hugeicons.stroke.GitBranch
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.MessageNode
 import kotlin.uuid.Uuid
@@ -58,14 +64,14 @@ fun ChatMessageBranchSelector(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (node.messages.size > 1) {
             val actionColor = MaterialTheme.colorScheme.onSurfaceVariant
 
             Icon(
                 imageVector = HugeIcons.ArrowLeft01,
-                contentDescription = "Prev",
+                contentDescription = stringResource(R.string.chat_branch_prev_candidate),
                 modifier = Modifier
                     .clip(CircleShape)
                     .alpha(if (node.selectIndex == 0) 0.5f else 1f)
@@ -82,7 +88,7 @@ fun ChatMessageBranchSelector(
                             }
                         }
                     )
-                    .padding(8.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
                     .size(16.dp),
                 tint = actionColor
             )
@@ -95,7 +101,7 @@ fun ChatMessageBranchSelector(
 
             Icon(
                 imageVector = HugeIcons.ArrowRight01,
-                contentDescription = "Next",
+                contentDescription = stringResource(R.string.chat_branch_next_candidate),
                 modifier = Modifier
                     .clip(CircleShape)
                     .alpha(if (node.selectIndex == node.messages.lastIndex) 0.5f else 1f)
@@ -112,63 +118,84 @@ fun ChatMessageBranchSelector(
                             }
                         }
                     )
-                    .padding(8.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
                     .size(16.dp),
                 tint = actionColor
             )
         }
 
-        // 时间线切换（兄弟分支）：仅当该节点存在兄弟（含分支点两子树各一）时渲染
+        if (node.messages.size > 1 && siblings.size > 1) {
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(14.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant),
+            )
+        }
+
+        // 时间线切换（兄弟分支）：独立轻底色胶囊 + 分支图标与「候选 x/y」直观区分
         if (siblings.size > 1) {
-            val actionColor = MaterialTheme.colorScheme.onSurfaceVariant
             val currentIndex = siblings.indexOfFirst { it.id == node.id }.coerceAtLeast(0)
-
-            Icon(
-                imageVector = HugeIcons.ArrowLeft01,
-                contentDescription = stringResource(R.string.chat_branch_prev_timeline),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .alpha(if (currentIndex == 0) 0.5f else 1f)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = LocalIndication.current,
-                        onClick = {
-                            if (currentIndex > 0) {
-                                branch?.onSwitchBranch(siblings[currentIndex - 1].id)
-                            }
-                        }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.ArrowLeft01,
+                        contentDescription = stringResource(R.string.chat_branch_prev_timeline),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .alpha(if (currentIndex == 0) 0.5f else 1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = LocalIndication.current,
+                                onClick = {
+                                    if (currentIndex > 0) {
+                                        branch?.onSwitchBranch(siblings[currentIndex - 1].id)
+                                    }
+                                }
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .size(16.dp),
                     )
-                    .padding(8.dp)
-                    .size(16.dp),
-                tint = actionColor
-            )
 
-            Text(
-                // 「时间线 x/y」——与候选版本计数在视觉上以标签区分（P1 最简；P2 统一控件）
-                text = stringResource(R.string.chat_branch_timeline_index, currentIndex + 1, siblings.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = actionColor
-            )
-
-            Icon(
-                imageVector = HugeIcons.ArrowRight01,
-                contentDescription = stringResource(R.string.chat_branch_next_timeline),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .alpha(if (currentIndex == siblings.lastIndex) 0.5f else 1f)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = LocalIndication.current,
-                        onClick = {
-                            if (currentIndex < siblings.lastIndex) {
-                                branch?.onSwitchBranch(siblings[currentIndex + 1].id)
-                            }
-                        }
+                    Icon(
+                        imageVector = HugeIcons.GitBranch,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp),
                     )
-                    .padding(8.dp)
-                    .size(16.dp),
-                tint = actionColor
-            )
+
+                    Text(
+                        text = stringResource(R.string.chat_branch_timeline_index, currentIndex + 1, siblings.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(end = 2.dp),
+                    )
+
+                    Icon(
+                        imageVector = HugeIcons.ArrowRight01,
+                        contentDescription = stringResource(R.string.chat_branch_next_timeline),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .alpha(if (currentIndex == siblings.lastIndex) 0.5f else 1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = LocalIndication.current,
+                                onClick = {
+                                    if (currentIndex < siblings.lastIndex) {
+                                        branch?.onSwitchBranch(siblings[currentIndex + 1].id)
+                                    }
+                                }
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .size(16.dp),
+                    )
+                }
+            }
         }
     }
 }
