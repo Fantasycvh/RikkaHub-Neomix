@@ -7,13 +7,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.ProvideTextStyle
-import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
@@ -60,7 +56,6 @@ import me.rerere.hugeicons.stroke.Camera01
 import me.rerere.hugeicons.stroke.Codesandbox
 import me.rerere.hugeicons.stroke.ComputerTerminal01
 import me.rerere.hugeicons.stroke.Files02
-import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.MusicNote03
 import me.rerere.hugeicons.stroke.Package
@@ -76,12 +71,13 @@ import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.datastore.findProvider
-import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.ui.components.sketch.SketchDialog
+import app.androidrik.rikkahub.ui.pages.chat.ChatWorkspaceCwdRow
+import app.androidrik.rikkahub.ui.pages.chat.ChatWorkspaceRow
 import app.androidrik.rikkahub.ui.components.ui.ExtensionSelector
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionCamera
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
@@ -90,7 +86,6 @@ import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.hooks.ChatInputState
-import app.androidrik.workspace.WorkspaceShellStatus
 import com.dokar.sonner.ToastType
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -106,8 +101,6 @@ internal fun FilesPicker(
     onRequestCompress: () -> Unit,
     onUpdateAssistant: (Assistant) -> Unit,
     onUpdateConversation: (Conversation) -> Unit,
-    showInjectionSheet: Boolean,
-    onShowInjectionSheetChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onTakePic: () -> Unit,
     onPickImage: () -> Unit,
@@ -122,6 +115,9 @@ internal fun FilesPicker(
     val navController = LocalNavController.current
     val workspaceRepository: WorkspaceRepository = koinInject()
     val workspaces by workspaceRepository.listFlow().collectAsState(initial = emptyList())
+    // 会话配置盒模式：开 = 面板只留「产生附件」的按钮；群聊没有盒，故群聊下保持原样
+    // （否则配置入口会一个不剩）。design-chat-config-consolidation.md §四 / D7。
+    val configBox = settings.displaySetting.chatInputConfigBox && assistant.groupChatContext == null
 
     // 新草图：画板确认后落成聊天附件，走和相册导入相同的 upload/managed_files 持久化路径
     val sketchSaveFailed = stringResource(R.string.sketch_save_failed)
@@ -181,283 +177,100 @@ internal fun FilesPicker(
             modifier = Modifier.fillMaxWidth()
         )
 
-        if (workspaces.isNotEmpty()) {
-            WorkspacePickerListItem(
+        // 会话配置盒模式开时，配置类入口已全部迁入盒（§四 行 2-8），面板只留上面 6 个按钮。
+        // 关盒 / 群聊时保持原有 7 行，形状与薄盒上线前一致。
+        if (!configBox) {
+            if (workspaces.isNotEmpty()) {
+                ChatWorkspaceRow(
+                    assistant = assistant,
+                    conversation = conversation,
+                    workspaces = workspaces,
+                    onUpdateAssistant = onUpdateAssistant,
+                    onUpdateConversation = onUpdateConversation,
+                    onNavigateToDetail = { id ->
+                        onDismiss()
+                        navController.navigate(Screen.WorkspaceDetail(id))
+                    },
+                    onNavigateToTerminal = { id ->
+                        onDismiss()
+                        navController.navigate(Screen.WorkspaceTerminal(id))
+                    },
+                    onNavigateToManage = {
+                        onDismiss()
+                        navController.navigate(Screen.Workspaces)
+                    },
+                )
+            }
+
+            // 会话级动作行：MCP 与「为此会话创建定时任务」并排一行（窄行省高度）；
+            // 定时任务与压缩/提示词预览一样是「对这条会话发起的动作」，不是聊天内容的一部分
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (settings.mcpServers.isNotEmpty()) {
+                    McpPickerListItem(
+                        assistant = assistant,
+                        servers = settings.mcpServers,
+                        mcpManager = mcpManager,
+                        modifier = Modifier.weight(1f),
+                        onUpdateAssistant = onUpdateAssistant,
+                    )
+                }
+                CompactPickerListItem(
+                    icon = HugeIcons.Time02,
+                    text = stringResource(R.string.scheduled_task_create_for_conversation),
+                    onClick = {
+                        onDismiss()
+                        onCreateScheduledTask()
+                    },
+                    modifier = if (settings.mcpServers.isNotEmpty()) Modifier.weight(1.5f) else Modifier,
+                )
+            }
+
+            ChatExtensionsRow(
+                assistant = assistant,
+                conversation = conversation,
+                settings = settings,
+                onUpdateAssistant = onUpdateAssistant,
+                onUpdateConversation = onUpdateConversation,
+                onDismissHost = onDismiss,
+            )
+
+            // Compress History Button
+            CompactPickerListItem(
+                icon = HugeIcons.Package01,
+                text = stringResource(R.string.chat_page_compress_context),
+                onClick = { onRequestCompress() },
+            ) {
+                if (conversation.messageNodes.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.chat_page_message_count, conversation.messageNodes.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
+            }
+
+            // 拼装后提示词预览（只读）：显示这次请求实际会发什么、按来源分段。
+            // 与真实请求共用同一条组装与 transformer 链，故不会漂移。
+            CompactPickerListItem(
+                icon = HugeIcons.Search01,
+                text = stringResource(R.string.prompt_inspect_title),
+                onClick = {
+                    navController.navigate(Screen.PromptInspect(conversation.id.toString()))
+                    onDismiss()
+                },
+            )
+
+            // Workspace CWD（未绑定/未就绪时自身不渲染）
+            ChatWorkspaceCwdRow(
                 assistant = assistant,
                 conversation = conversation,
                 workspaces = workspaces,
-                onUpdateAssistant = onUpdateAssistant,
                 onUpdateConversation = onUpdateConversation,
-                onNavigateToDetail = { id ->
-                    onDismiss()
-                    navController.navigate(Screen.WorkspaceDetail(id))
-                },
-                onNavigateToTerminal = { id ->
-                    onDismiss()
-                    navController.navigate(Screen.WorkspaceTerminal(id))
-                },
-                onNavigateToManage = {
-                    onDismiss()
-                    navController.navigate(Screen.Workspaces)
-                },
             )
-        }
-
-        // 会话级动作行：MCP 与「为此会话创建定时任务」并排一行（窄行省高度）；
-        // 定时任务与压缩/提示词预览一样是「对这条会话发起的动作」，不是聊天内容的一部分
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (settings.mcpServers.isNotEmpty()) {
-                McpPickerListItem(
-                    assistant = assistant,
-                    servers = settings.mcpServers,
-                    mcpManager = mcpManager,
-                    modifier = Modifier.weight(1f),
-                    onUpdateAssistant = onUpdateAssistant,
-                )
-            }
-            CompactPickerListItem(
-                icon = HugeIcons.Time02,
-                text = stringResource(R.string.scheduled_task_create_for_conversation),
-                onClick = {
-                    onDismiss()
-                    onCreateScheduledTask()
-                },
-                modifier = if (settings.mcpServers.isNotEmpty()) Modifier.weight(1.5f) else Modifier,
-            )
-        }
-
-        // Extensions (Quick Messages + Prompt Injections + Skills)
-        val modeAndLorebookCount =
-            if (assistant.allowConversationPromptInjection) {
-                conversation.modeInjectionIds.size + conversation.lorebookIds.size
-            } else {
-                assistant.modeInjectionIds.size + assistant.lorebookIds.size
-            }
-        val activeCount =
-            assistant.quickMessageIds.size +
-                modeAndLorebookCount +
-                assistant.enabledSkills.size
-        CompactPickerListItem(
-            icon = HugeIcons.Package,
-            text = stringResource(R.string.assistant_page_tab_extensions),
-            onClick = { onShowInjectionSheetChange(true) },
-        ) {
-            if (activeCount > 0) {
-                Text(
-                    text = activeCount.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(end = 4.dp),
-                )
-            }
-        }
-
-        // Compress History Button
-        CompactPickerListItem(
-            icon = HugeIcons.Package01,
-            text = stringResource(R.string.chat_page_compress_context),
-            onClick = { onRequestCompress() },
-        ) {
-            if (conversation.messageNodes.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.chat_page_message_count, conversation.messageNodes.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 4.dp),
-                )
-            }
-        }
-
-        // 拼装后提示词预览（只读）：显示这次请求实际会发什么、按来源分段。
-        // 与真实请求共用同一条组装与 transformer 链，故不会漂移。
-        CompactPickerListItem(
-            icon = HugeIcons.Search01,
-            text = stringResource(R.string.prompt_inspect_title),
-            onClick = {
-                navController.navigate(Screen.PromptInspect(conversation.id.toString()))
-                onDismiss()
-            },
-        )
-
-        // Workspace CWD
-        val boundWorkspace = remember(workspaces, assistant.workspaceId) {
-            workspaces.find { it.id == assistant.workspaceId?.toString() }
-        }
-        if (boundWorkspace != null && boundWorkspace.shellStatus == WorkspaceShellStatus.READY.name) {
-            var showCwdSheet by remember { mutableStateOf(false) }
-            TextButton(
-                onClick = { showCwdSheet = true },
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            ) {
-                Icon(
-                    imageVector = HugeIcons.Folder01,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = conversation.workspaceCwd ?: boundWorkspace?.workspaceDir().orEmpty(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (showCwdSheet) {
-                WorkspaceCwdPickerSheet(
-                    workspaceId = boundWorkspace.id,
-                    workspaceDir = boundWorkspace.workspaceDir(),
-                    currentCwd = conversation.workspaceCwd,
-                    onSelectCwd = { newCwd ->
-                        onUpdateConversation(conversation.copy(workspaceCwd = newCwd))
-                    },
-                    onDismiss = { showCwdSheet = false },
-                )
-            }
-        }
-    }
-
-    // Injection Bottom Sheet
-    if (showInjectionSheet) {
-        InjectionQuickConfigSheet(
-            conversation = conversation,
-            assistant = assistant,
-            settings = settings,
-            onUpdateAssistant = onUpdateAssistant,
-            onUpdateConversation = onUpdateConversation,
-            onDismiss = { onShowInjectionSheetChange(false) },
-            onDismissAll = onDismiss,
-        )
-    }
-
-}
-
-@Composable
-private fun WorkspacePickerListItem(
-    assistant: Assistant,
-    conversation: Conversation,
-    workspaces: List<WorkspaceEntity>,
-    onUpdateAssistant: (Assistant) -> Unit,
-    onUpdateConversation: (Conversation) -> Unit,
-    onNavigateToDetail: (String) -> Unit,
-    onNavigateToTerminal: (String) -> Unit,
-    onNavigateToManage: () -> Unit,
-) {
-    var showSheet by remember { mutableStateOf(false) }
-    val boundWorkspace = remember(workspaces, assistant.workspaceId) {
-        workspaces.find { it.id == assistant.workspaceId?.toString() }
-    }
-
-    CompactPickerListItem(
-        icon = HugeIcons.Codesandbox,
-        text = stringResource(R.string.assistant_page_workspace),
-        supportingText = boundWorkspace?.name ?: stringResource(R.string.assistant_page_workspace_unbound),
-        onClick = { showSheet = true },
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (boundWorkspace != null) {
-                IconButton(onClick = { onNavigateToDetail(boundWorkspace.id) }) {
-                    Icon(
-                        imageVector = HugeIcons.Settings02,
-                        contentDescription = stringResource(R.string.workspace_detail),
-                    )
-                }
-                if (boundWorkspace.supportsTerminal()) {
-                    IconButton(onClick = { onNavigateToTerminal(boundWorkspace.id) }) {
-                        Icon(
-                            imageVector = HugeIcons.ComputerTerminal01,
-                            contentDescription = stringResource(R.string.workspace_terminal),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (showSheet) {
-        WorkspaceSelectSheet(
-            assistant = assistant,
-            workspaces = workspaces,
-            onSelect = { workspaceId ->
-                val newId = workspaceId?.let { Uuid.parse(it) }
-                if (newId != assistant.workspaceId) {
-                    onUpdateAssistant(assistant.copy(workspaceId = newId))
-                    if (conversation.workspaceCwd != null) {
-                        onUpdateConversation(conversation.copy(workspaceCwd = null))
-                    }
-                }
-                showSheet = false
-            },
-            onManage = {
-                showSheet = false
-                onNavigateToManage()
-            },
-            onDismiss = { showSheet = false },
-        )
-    }
-}
-
-@Composable
-private fun InjectionQuickConfigSheet(
-    conversation: Conversation,
-    assistant: Assistant,
-    settings: Settings,
-    onUpdateAssistant: (Assistant) -> Unit,
-    onUpdateConversation: (Conversation) -> Unit,
-    onDismiss: () -> Unit,
-    onDismissAll: () -> Unit,
-) {
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-    val navController = LocalNavController.current
-
-    val navigation = remember { ExtensionPickerNavigation() }
-    val dismissForManagement = {
-        onDismiss()
-        onDismissAll()
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        // Detail Back belongs to ExtensionSelector; scrim/swipe still dismiss the sheet.
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !navigation.isDetail),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.75f)
-                .padding(horizontal = 16.dp),
-        ) {
-            ExtensionSelector(
-                assistant = assistant,
-                settings = settings,
-                onUpdate = onUpdateAssistant,
-                conversation = conversation,
-                onUpdateConversation = onUpdateConversation,
-                modifier = Modifier.weight(1f),
-                navigation = navigation,
-                onNavigateToQuickMessages = {
-                    dismissForManagement()
-                    navController.navigate(Screen.QuickMessages)
-                },
-                onNavigateToPrompts = {
-                    dismissForManagement()
-                    navController.navigate(Screen.Prompts)
-                },
-                onNavigateToWorldbooks = {
-                    dismissForManagement()
-                    navController.navigate(Screen.Worldbooks)
-                },
-                onNavigateToSkills = {
-                    dismissForManagement()
-                    navController.navigate(Screen.Skills)
-                })
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

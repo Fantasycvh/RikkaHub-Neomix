@@ -152,7 +152,6 @@ import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import app.androidrik.rikkahub.ui.hooks.ChatInputState
 import app.androidrik.rikkahub.service.MessageQueueState
-import app.androidrik.rikkahub.ui.pages.chat.ChatConfigSheet
 import app.androidrik.rikkahub.ui.pages.chat.VoicePhase
 import app.androidrik.rikkahub.ui.pages.chat.VoiceSessionState
 import app.androidrik.rikkahub.service.QueuedMessage
@@ -185,6 +184,8 @@ fun ChatInput(
     onUpdateAssistant: (Assistant) -> Unit,
     onUpdateSearchService: (Int) -> Unit,
     onMoreClick: () -> Unit,
+    /** 打开会话配置盒（sheet 由 ChatPage 渲染：盒要一堆页面级依赖，放这里会把参数表撑爆） */
+    onOpenConfigSheet: () -> Unit = {},
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
     onLongSendClick: () -> Unit,
@@ -251,8 +252,6 @@ fun ChatInput(
     } else {
         null
     }
-    // 会话配置盒（薄版交互 #7）：思考/工具/压缩三件的面板开关
-    var showConfigSheet by remember { mutableStateOf(false) }
     val modelPickerProviders = remember(settings.providers, modelProviderLock) {
         modelProviderLock?.filterProviders(settings.providers) ?: settings.providers
     }
@@ -362,8 +361,18 @@ fun ChatInput(
     val disableSearchMsg = stringResource(R.string.web_search_disabled)
     val memoryOffMsg = stringResource(R.string.chat_memory_disabled_toast_on)
     val memoryOnMsg = stringResource(R.string.chat_memory_disabled_toast_off)
+    // 槽位可见性收敛到纯函数（ChatInputSlotPolicy）：开关两态由一张表决定，单测覆盖矩阵。
+    // menuChatModel 提到 buildList 外，模型能力判定与槽位策略共用同一份快照。
+    val menuChatModel = settings.getCurrentChatModel()
+    val slots = resolveChatInputSlots(
+        configBox = configBox,
+        groupChat = assistant.groupChatContext != null,
+        reasoningSupported = menuChatModel?.abilities?.contains(ModelAbility.REASONING) == true,
+        hasMemory = assistant.enableMemory,
+        hasContextUsage = contextUsage != null,
+    )
     val inputFadeItems: List<@Composable () -> Unit> = buildList {
-        add { ModelSelector(
+        if (slots.model) add { ModelSelector(
             modelId = assistant.chatModelId ?: settings.chatModelId,
             providers = modelPickerProviders,
             notice = lockNotice,
@@ -377,7 +386,7 @@ fun ChatInput(
             type = ModelType.CHAT,
             onlyIcon = true,
         ) }
-        if (assistant.groupChatContext == null) add { SearchPickerButton(
+        if (slots.search) add { SearchPickerButton(
             enableSearch = enableSearch,
             settings = settings,
             onToggleSearch = { enabled ->
@@ -392,8 +401,7 @@ fun ChatInput(
             model = settings.getCurrentChatModel(),
             onUpdateBuiltInSearch = onUpdateBuiltInSearch,
         ) }
-        val menuChatModel = settings.getCurrentChatModel()
-        if (menuChatModel?.abilities?.contains(ModelAbility.REASONING) == true) {
+        if (slots.reasoning && menuChatModel != null) {
             add { ReasoningButton(
                 reasoningLevel = assistant.reasoningLevel,
                 presets = reasoningPresets(menuChatModel, menuChatModel.findProvider(settings.providers)),
@@ -415,8 +423,8 @@ fun ChatInput(
     val inputAlwaysItems: List<@Composable () -> Unit> = buildList {
         // 会话配置盒入口（design-chat-config-consolidation.md）：常规图标控件，不做手势隐藏入口
         // （可发现性优先）。开关关掉时整个入口不呈现——盒不存在，入口也没有去处。
-        if (configBox && assistant.groupChatContext == null) add {
-            ToggleSurface(checked = false, onClick = { showConfigSheet = true }) {
+        if (slots.boxEntry) add {
+            ToggleSurface(checked = false, onClick = onOpenConfigSheet) {
                 Row(
                     modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -429,14 +437,15 @@ fun ChatInput(
                 }
             }
         }
-        contextUsage?.let { usage ->
+        val usage = contextUsage
+        if (slots.contextRing && usage != null) {
             add { ContextUsageRingButton(
                 usedTokens = usage.usedTokens,
                 windowTokens = usage.windowTokens,
                 onClick = onShowContextSheet,
             ) }
         }
-        if (assistant.enableMemory) {
+        if (slots.memory) {
             add { MemoryButton(
                 memoryDisabled = memoryDisabled,
                 onToggleMemoryDisabled = { disabled ->
@@ -802,20 +811,6 @@ fun ChatInput(
         }
     }
 
-    // 会话配置盒（薄版交互 #7）：思考/工具/压缩三件；压缩转发给页面级压缩参数对话框。
-    // 开关关掉后盒不存在——即便开关在 sheet 打开期间被别处改掉，也立刻停止渲染。
-    if (configBox && showConfigSheet) {
-        ChatConfigSheet(
-            assistant = assistant,
-            reasoningSupported = settings.getCurrentChatModel()?.abilities?.contains(ModelAbility.REASONING) == true,
-            onUpdateAssistant = onUpdateAssistant,
-            onCompress = {
-                showConfigSheet = false
-                onShowCompressDialog()
-            },
-            onDismiss = { showConfigSheet = false },
-        )
-    }
 }
 
 @Composable

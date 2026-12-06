@@ -360,3 +360,47 @@ fun McpPicker(
         }
     }
 }
+
+/**
+ * MCP tile（配置盒两列网格）：与 [McpPickerListItem] 同一份状态与面板，只换外壳。
+ * 同步中优先显示「同步中」——并排后没有进度圈的独立位置，状态只能落在副标题上。
+ */
+@Composable
+internal fun McpTile(
+    assistant: Assistant,
+    servers: List<McpServerConfig>,
+    mcpManager: McpManager,
+    onUpdateAssistant: (Assistant) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val status by mcpManager.syncingStatus.collectAsStateWithLifecycle()
+    val loading = status.values.any { it == McpStatus.Connecting }
+    val enabledCount = servers.fastFilter {
+        it.commonOptions.enable && assistant.mcpServers.contains(it.id)
+    }.size
+
+    ConfigTile(
+        modifier = modifier.fillMaxWidth(),
+        spec = ConfigTileSpec(
+            icon = HugeIcons.McpServer,
+            label = stringResource(R.string.mcp_picker_title),
+            supporting = when {
+                loading -> stringResource(R.string.chat_config_sheet_mcp_syncing)
+                enabledCount > 0 -> stringResource(R.string.chat_config_sheet_mcp_enabled, enabledCount)
+                else -> null
+            },
+            onClick = { showPicker = true },
+        ),
+    )
+
+    if (showPicker) {
+        McpPickerSheet(
+            assistant = assistant,
+            servers = servers,
+            loading = loading,
+            onUpdateAssistant = onUpdateAssistant,
+            onDismiss = { showPicker = false },
+        )
+    }
+}

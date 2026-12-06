@@ -262,7 +262,7 @@
 
 | 期 | 状态 | 落点 |
 |---|---|---|
-| P0 | 待办 | `ChatWorkspaceSection` 提取 + `ChatInputSlotPolicy` 与单测（纯平移，UI 零变化） |
+| P0 | **已落（2026-12-06）** | `ui/pages/chat/ChatWorkspaceSection.kt`（`ChatWorkspaceRow` / `ChatWorkspaceCwdRow`，自 `FilesPicker` 平移 67+35 行，`private → internal`，副标题补 CWD 仍留给 P2）；`ui/components/ai/ChatInputSlotPolicy.kt` + `ChatInputSlotPolicyTest`（5 用例含 32 组矩阵，钉住改动前语义）；`ChatInput` 装配改用 `slots`，行为不变。`FilesPicker.kt` 641 → 542 行，`ChatInput.kt` 1057 → 1067 行（策略块引入，P3 拆 `ChatInputIconRow` 时回收） |
 | P1 | **已落（2026-12-06）** | `DisplaySettings.chatInputConfigBox = true`；常规页开关（三语）；`ChatInput` 按开关决定盒入口（挪常驻组）与盒渲染；`chat_config_sheet_title` 改为「会话配置盒」 |
 | P2 | 待办 | 盒补齐环境组与动作行；面板开态瘦身 |
 | P3 | 待办 | 输入栏搜索/思考/记忆收敛（开态）；非默认态小圆点 |

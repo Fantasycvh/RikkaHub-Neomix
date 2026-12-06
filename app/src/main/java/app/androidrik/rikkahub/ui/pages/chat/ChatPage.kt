@@ -100,6 +100,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.androidrik.rikkahub.ui.pages.share.handler.SharedFileInfo
 import app.androidrik.rikkahub.ui.pages.share.handler.importSharedAttachments
+import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
@@ -672,6 +673,9 @@ private fun ChatPageContent(
         )
     }
     var showFilesSheet by remember { mutableStateOf(false) }
+    // 会话配置盒（design-chat-config-consolidation.md）：盒与盒入口同属一个开关，
+    // 渲染条件 = 开关开 且 非群聊（群聊配置在 GroupChatControls，盒不提供）。
+    var showConfigSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
     var showGroupSheet by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf(false) }
@@ -1396,6 +1400,7 @@ private fun ChatPageContent(
                     onMoreClick = {
                         showFilesSheet = true
                     },
+                    onOpenConfigSheet = { showConfigSheet = true },
                     // #1906：待发引用预览。只在非编辑态显示——编辑历史消息时引用来自
                     // 该消息自身的注解（ChatService.editMessage 保留），不经过这里。
                     pendingQuote = inputState.pendingQuote.takeUnless { inputState.isEditing() },
@@ -1668,6 +1673,27 @@ private fun ChatPageContent(
                 initialRetainPercent = setting.autoCompressRetainPercent,
                 initialTargetTokens = setting.autoCompressTargetTokens,
                 customPresets = setting.compressPresets,
+            )
+        }
+
+        if (showConfigSheet && setting.displaySetting.chatInputConfigBox && assistant.groupChatContext == null) {
+            ChatConfigSheet(
+                assistant = assistant,
+                conversation = conversation,
+                vm = vm,
+                reasoningSupported = currentChatModel?.abilities?.contains(ModelAbility.REASONING) == true,
+                // 盒内行已经先 onDismiss 再调这些回调：这里只负责打开页面级对话框 / 跳转
+                onRequestCompress = { showCompressDialog = true },
+                onCreateScheduledTask = {
+                    // 新聊天还没落库：先保存再跳，否则创建页按 id 查不到会话、目标预选落空
+                    scope.launch {
+                        vm.saveConversationNow()
+                        navController.navigate(
+                            Screen.SettingScheduledTaskCreate(conversationId = conversation.id.toString())
+                        )
+                    }
+                },
+                onDismiss = { showConfigSheet = false },
             )
         }
 

@@ -72,10 +72,7 @@ internal fun ChatFilesPickerSheet(
     fun importAttachments(uris: List<Uri>): List<Uri> = filesManager.createChatFilesByContents(uris) {
         toaster.show(it, type = ToastType.Error)
     }
-    var showInjectionSheet by remember { mutableStateOf(false) }
-
     fun dismissAll() {
-        showInjectionSheet = false
         onDismiss()
     }
 
@@ -290,8 +287,6 @@ internal fun ChatFilesPickerSheet(
                 // with the older conversation snapshot captured by the sheet.
                 vm.setWorkspaceCwd(it.workspaceCwd)
             },
-            showInjectionSheet = showInjectionSheet,
-            onShowInjectionSheetChange = { showInjectionSheet = it },
             onDismiss = { dismissAll() },
             onTakePic = onLaunchCamera,
             onPickImage = { imagePickerLauncher.launch("image/*") },
