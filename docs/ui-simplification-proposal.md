@@ -1,6 +1,6 @@
 # UI 精简与重设计：2026-10-19 核查快照
 
-> **阅读说明（2026-11-22）**。本文记录 10 月改造前的静态盘点。正文中的入口数量、点击路径、代码行号和优先级均对应当时的基线。后续设计与实施见 [11 月 UI 调研](design/drafts/design-ui-overhaul-research.md)、[第三轮设计与实施记录](design/drafts/design-ui-round3-skins-geometry-motion.md)和[第二批皮肤设计](design/drafts/design-skins-batch2-engineering-ios.md)。
+> **阅读说明（2026-11-22；2026-12-06 补注）**。本文记录 10 月改造前的静态盘点。正文中的入口数量、点击路径、代码行号和优先级均对应当时的基线。后续设计与实施见 [11 月 UI 调研](design/drafts/design-ui-overhaul-research.md)、[第三轮设计与实施记录](design/drafts/design-ui-round3-skins-geometry-motion.md)、[第二批皮肤设计](design/drafts/design-skins-batch2-engineering-ios.md)、[会话配置盒方案](design/drafts/design-chat-config-consolidation.md)与[第四轮 UI 改造设计稿](design/drafts/design-ui-round4-chat-ia-visual-polish.md)（2026-12-06 定稿，承接 P0-3 清偿、P1-3 回归收尾、IA 二次收敛与旧版 `ImgGenPage` 分阶段退役条件）。
 >
 > - **抽屉与创作**。小屏已使用 `ChatScalingDrawer`。抽屉保留助手、收藏、统计、设置四个底部动作，媒体创作与 AI 翻译在顶部并排。抽屉直达媒体创作，旧版生图从该页进入。§7 的 P0-1 已完成抽屉入口收敛。两页现共用媒体模型目录，目录兼容原供应商模型配置与媒体供应商配置，详见 [统一媒体生成设计](design/in-progress/design-unified-media-generation.md)。P0-2 提到的统计文案已改用字符串资源，统计入口仍在。
 > - **设置**。P1-1 的查找需求已有独立的全局设置搜索页，从设置首页进入。第三轮已在偏好设置索引、通用设置、显示设置和模型设置实施当前值摘要或高级项折叠，逐项口径见 [IA 盘点表](design/verification/ia-inventory-round3.md)。
