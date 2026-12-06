@@ -484,3 +484,37 @@ internal suspend fun afterPreviousGeneration(previous: Job?, block: suspend () -
 
 /** 新一轮后台任务归属 scope。只要求「同一会话内的两轮不同」，故用随机串而非计数（无跨进程状态）。 */
 private fun newTurnToken(): String = "turn:${Uuid.random()}"
+
+/**
+ * 删除会话前的同步排空：原子清空待发队列并保持 `paused = true`，防止停止在途生成触发 `onIdle`
+ * 异步派发下一条待发消息；返回的队列项供落库删除后回收未引用本地附件。
+ */
+internal fun drainSessionForDeletion(session: ConversationSession): List<QueuedMessage> =
+    synchronized(session) {
+        session.submittingMessage = null
+        session.messageQueue.clear(paused = true)
+    }
+
+/**
+ * 落库删除完成后将内存会话状态重置为空白非群聊会话：
+ * 1）让 `cleanupQueuedAttachments` 扫描活跃会话时不再把已删消息节点当作有效引用；
+ * 2）让页面卸载过渡窗口（`isInUse == true`）内的观察者不再看到僵尸群聊状态。
+ */
+internal fun resetDeletedSessionState(
+    session: ConversationSession,
+    fallbackAssistantId: Uuid,
+) {
+    synchronized(session) {
+        session.groupReplyRound = null
+        session.groupDiscussionSession = null
+        session.groupDiscussionState.value = null
+        session.processingStatus.value = null
+        session.lastCommittedMessages.value = null
+        session.interruptedStreamMessages.value = null
+        session.state.value = Conversation.ofId(
+            id = session.id,
+            assistantId = fallbackAssistantId,
+            newConversation = true,
+        )
+    }
+}

@@ -3958,6 +3958,11 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="group_chats_action_details">详情</string>
   <string name="group_chats_load_more_failed">加载更多失败，重试</string>
   <string name="group_chats_action_failed">操作失败，请重试</string>
+  <string name="group_chats_delete_confirm_title">删除群聊</string>
+  <string name="group_chats_delete_confirm_message">确定删除“%1$s”吗？该群聊的全部消息和群工作区文件将被永久清除且无法恢复。</string>
+  <string name="group_chats_deleted_toast">群聊已删除</string>
+  <string name="group_delete_busy_compressing">请等待本群压缩完成后再删除</string>
+  <string name="group_delete_not_group">目标会话不是群聊</string>
   <string name="group_controls_reply_selected">点名回复</string>
   <string name="group_controls_reply_in_order">依次回复</string>
   <string name="group_controls_prompt_speak">让 TA 发言</string>
@@ -4019,6 +4024,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="group_sheet_save_failed">保存失败</string>
   <string name="group_sheet_saving">保存中…</string>
   <string name="group_sheet_create_button">创建群聊</string>
+  <string name="group_sheet_delete_button">删除此群聊</string>
   <string name="group_compress_title">压缩群公开历史</string>
   <string name="group_compress_desc">只压缩公开正文并保留发言者身份，原消息和分支保留。检查点可撤回；生成或有待发消息时不可操作。</string>
   <string name="group_compress_target_tokens">摘要目标 token（256–16000）</string>

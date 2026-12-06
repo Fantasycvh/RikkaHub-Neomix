@@ -219,6 +219,14 @@ class MessageQueue {
         return removed
     }
 
+    @Synchronized
+    fun clear(paused: Boolean = false): List<QueuedMessage> {
+        val removed = state.value.messages
+        mutableState.value = MessageQueueState(paused = paused)
+        removed.forEach { it.reply?.complete(null) }
+        return removed
+    }
+
     /**
      * 把某条挪到**队首**（面板上的「置顶」）——即「下一条就发它」。
      *

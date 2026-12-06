@@ -299,4 +299,29 @@ class MessageQueueTest {
         assertFalse(queue.state.value.messages.single().steer)
         assertTrue(queue.takeSteering().isEmpty())
     }
+
+    @Test
+    fun `clear empties queue, supports keeping paused state, and completes reply waiters with null`() {
+        val queue = MessageQueue()
+        val reply = CompletableDeferred<String?>()
+        queue.enqueue(text("queued-1"), reply = reply)
+        queue.enqueue(text("queued-2"))
+        queue.pause()
+
+        val cleared = queue.clear()
+        assertEquals(2, cleared.size)
+        assertTrue(queue.state.value.messages.isEmpty())
+        assertFalse(queue.state.value.paused)
+        assertTrue(reply.isCompleted)
+
+        val secondReply = CompletableDeferred<String?>()
+        queue.enqueue(text("queued-3"), reply = secondReply)
+        val clearedPaused = queue.clear(paused = true)
+        assertEquals(1, clearedPaused.size)
+        assertTrue(queue.state.value.messages.isEmpty())
+        assertTrue("删除排空需维持 paused=true 防异步派发", queue.state.value.paused)
+        assertNull(queue.takeNext())
+        assertTrue(secondReply.isCompleted)
+        assertNull(secondReply.getCompleted())
+    }
 }

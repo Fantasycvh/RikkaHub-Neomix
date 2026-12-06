@@ -126,6 +126,23 @@ class ChatVM(
 
     suspend fun createGroup(title: String, config: GroupChatConfig): Uuid = chatService.createGroupConversation(title, config.members.map { it.assistantId })
     suspend fun updateGroup(config: GroupChatConfig, title: String? = null) = chatService.updateGroupChat(_conversationId, config, title)
+    fun finalizeDeletedCurrentConversation() {
+        skipDraftFlush = true
+        lastSyncedDraft = ChatDraft()
+        inputState.clearInput()
+        chatDraftStore.remove(_conversationId)
+    }
+    suspend fun deleteCurrentGroup() {
+        skipDraftFlush = true
+        try {
+            appScope.async { chatService.deleteGroupConversation(_conversationId) }.await()
+            lastSyncedDraft = ChatDraft()
+            inputState.clearInput()
+        } catch (e: Throwable) {
+            skipDraftFlush = false
+            throw e
+        }
+    }
     suspend fun updateGroupReplySelection(config: GroupChatConfig) = appScope.async {
         chatService.updateGroupReplySelection(_conversationId, config)
     }.await()

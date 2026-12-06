@@ -55,4 +55,5 @@ class GroupChatsVM(
         chat.updateGroupChat(id, config, title)
     }.await()
     suspend fun pin(id: Uuid) = appScope.async { chat.togglePinStatus(id) }.await()
+    suspend fun delete(id: Uuid) = appScope.async { chat.deleteGroupConversation(id) }.await()
 }

@@ -731,6 +731,47 @@ class ChatService(
             } })
     }
 
+    /**
+     * 删除群聊：先校验未处于手动压缩中与群聊类型，再撤空并暂停待发队列、取消辅助任务、
+     * 停止在途生成/讨论（不回写中断内容）、执行仓库级删除，最后清空内存会话节点并回收队列附件。
+     */
+    suspend fun deleteGroupConversation(conversationId: Uuid) {
+        require(!manualCompressRegistry.isActive(conversationId)) {
+            context.getString(R.string.group_delete_busy_compressing)
+        }
+        val existing = conversationRepo.getConversationById(conversationId)
+        if (existing != null) {
+            require(existing.groupChat != null) {
+                context.getString(R.string.group_delete_not_group)
+            }
+        } else {
+            sessions[conversationId]?.state?.value?.let { inMemory ->
+                if (inMemory.messageNodes.isNotEmpty() && inMemory.groupChat == null) {
+                    throw IllegalArgumentException(context.getString(R.string.group_delete_not_group))
+                }
+            }
+        }
+        auxJobs.cancelAll(conversationId)
+        preCompressJobs.remove(conversationId)?.cancel()
+        val clearedQueue = sessions[conversationId]?.let(::drainSessionForDeletion).orEmpty()
+        stopGeneration(conversationId, persistStoppedContent = false)
+        val target = conversationRepo.getConversationById(conversationId) ?: existing
+        if (target != null) {
+            require(target.groupChat != null) {
+                context.getString(R.string.group_delete_not_group)
+            }
+            conversationRepo.deleteConversation(target, deleteFiles = true)
+        }
+        sessions[conversationId]?.let { session ->
+            resetDeletedSessionState(session, target?.assistantId ?: Uuid.random())
+        }
+        clearedQueue.forEach(::cleanupQueuedAttachments)
+        errorReporter.errors.value
+            .filter { it.conversationId == conversationId }
+            .forEach { dismissError(it.id) }
+        removeSession(conversationId)
+    }
+
     /** Field transform on latest metadata; never writes the sanitized runtime assistant to Settings. */
     suspend fun updateGroupMemberOverrides(
         conversationId: Uuid,

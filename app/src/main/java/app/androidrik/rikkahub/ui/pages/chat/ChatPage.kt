@@ -1176,6 +1176,13 @@ private fun ChatPageContent(
                 navController.navigate(Screen.Chat(id = id.toString()))
             }
         },
+        onDelete = if (editingGroup) {
+            {
+                vm.deleteCurrentGroup()
+                toaster.show(resources.getString(R.string.group_chats_deleted_toast))
+                navigateToChatPage(navController)
+            }
+        } else null,
     )
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
 

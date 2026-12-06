@@ -3944,6 +3944,11 @@
   <string name="group_chats_action_details">詳情</string>
   <string name="group_chats_load_more_failed">載入更多失敗，重試</string>
   <string name="group_chats_action_failed">操作失敗，請重試</string>
+  <string name="group_chats_delete_confirm_title">刪除群聊</string>
+  <string name="group_chats_delete_confirm_message">確定刪除「%1$s」嗎？該群聊的全部訊息與群工作區檔案將被永久清除且無法復原。</string>
+  <string name="group_chats_deleted_toast">群聊已刪除</string>
+  <string name="group_delete_busy_compressing">請等待本群壓縮完成後再刪除</string>
+  <string name="group_delete_not_group">目標會話不是群聊</string>
   <string name="group_controls_reply_selected">點名回覆</string>
   <string name="group_controls_reply_in_order">依序回覆</string>
   <string name="group_controls_prompt_speak">讓 TA 發言</string>
@@ -4005,6 +4010,7 @@
   <string name="group_sheet_save_failed">儲存失敗</string>
   <string name="group_sheet_saving">儲存中…</string>
   <string name="group_sheet_create_button">建立群聊</string>
+  <string name="group_sheet_delete_button">刪除此群聊</string>
   <string name="group_compress_title">壓縮群公開歷史</string>
   <string name="group_compress_desc">只壓縮公開正文並保留發言者身分，原訊息與分支保留。檢查點可撤回；生成或有待發訊息時不可操作。</string>
   <string name="group_compress_target_tokens">摘要目標 token（256–16000）</string>

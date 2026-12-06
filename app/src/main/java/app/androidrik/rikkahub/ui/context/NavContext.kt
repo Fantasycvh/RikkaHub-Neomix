@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.ui.context
 import androidx.compose.runtime.compositionLocalOf
 import androidx.navigation3.runtime.NavKey
 import app.androidrik.rikkahub.Screen
+import kotlin.uuid.Uuid
 
 class Navigator(private val backStack: MutableList<NavKey>) {
     fun navigate(screen: Screen, builder: NavigateOptionsBuilder.() -> Unit = {}) {
@@ -32,6 +33,33 @@ class Navigator(private val backStack: MutableList<NavKey>) {
 
     fun popBackStack() {
         if (backStack.size > 1) backStack.removeLastOrNull()
+    }
+
+    /**
+     * 将已删除会话对应的 [Screen.Chat] 条目从返回栈中替换为回退空白会话，
+     * 防止在群列表/历史页删掉下层会话后，点返回或系统手势退回到已删除的僵尸聊天页。
+     */
+    fun replaceDeletedConversationInBackStack(
+        deletedId: String,
+        fallback: () -> Screen = { Screen.Chat(id = Uuid.random().toString()) },
+    ): Boolean {
+        if (backStack.none { (it as? Screen.Chat)?.id == deletedId }) return false
+        var replacedFirst = false
+        val updated = buildList {
+            for (entry in backStack) {
+                if ((entry as? Screen.Chat)?.id == deletedId) {
+                    if (!replacedFirst) {
+                        add(fallback())
+                        replacedFirst = true
+                    }
+                } else {
+                    add(entry)
+                }
+            }
+        }
+        backStack.clear()
+        backStack.addAll(updated.ifEmpty { listOf(fallback()) })
+        return true
     }
 }
 

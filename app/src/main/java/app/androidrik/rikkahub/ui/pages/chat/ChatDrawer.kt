@@ -522,8 +522,19 @@ fun ChatDrawerContent(
             if (!headerInList) drawerHeader()
 
             if (showGroupsPanel) {
-                GroupChatsContent(vm = groupsVm, modifier = Modifier.weight(1f), compact = true,
-                    currentId = current.id, onOpen = { navigateToChatPage(navController, it) })
+                GroupChatsContent(
+                    vm = groupsVm,
+                    modifier = Modifier.weight(1f),
+                    compact = true,
+                    currentId = current.id,
+                    onOpen = { navigateToChatPage(navController, it) },
+                    onDeleted = { deletedId ->
+                        if (deletedId == current.id) {
+                            vm.finalizeDeletedCurrentConversation()
+                            navigateToChatPage(navController)
+                        }
+                    },
+                )
             } else if (showFilesPanel && boundWorkspaceId != null) {
                 WorkspaceFilesPanel(
                     workspaceId = boundWorkspaceId.toString(),

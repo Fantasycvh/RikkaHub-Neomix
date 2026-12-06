@@ -42,9 +42,14 @@ fun GroupChatsPage(vm: GroupChatsVM = koinViewModel()) {
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.group_chats_title)) }, navigationIcon = {
         TextButton(onClick = { navigator.popBackStack() }) { Text(stringResource(R.string.back)) }
     }) }) { padding ->
-        GroupChatsContent(vm, Modifier.fillMaxSize().padding(padding), onOpen = {
-            navigator.navigate(Screen.Chat(it.toString()))
-        })
+        GroupChatsContent(
+            vm = vm,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            onOpen = { navigator.navigate(Screen.Chat(it.toString())) },
+            onDeleted = { deletedId ->
+                navigator.replaceDeletedConversationInBackStack(deletedId.toString())
+            },
+        )
     }
 }
 
@@ -57,6 +62,7 @@ internal fun GroupChatsContent(
     compact: Boolean = false,
     currentId: Uuid? = null,
     onOpen: (Uuid) -> Unit,
+    onDeleted: (Uuid) -> Unit = {},
 ) {
     val settings = LocalSettings.current
     val toaster = LocalToaster.current
@@ -70,7 +76,11 @@ internal fun GroupChatsContent(
     DisposableEffect(search) { onDispose { vm.setQuery(search.text.toString()) } }
     var create by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Conversation?>(null) }
+    var deleteTarget by remember { mutableStateOf<Conversation?>(null) }
+    var deleting by remember { mutableStateOf(false) }
     val actionFailedMsg = stringResource(R.string.group_chats_action_failed)
+    val deletedMsg = stringResource(R.string.group_chats_deleted_toast)
+    val unnamedGroup = stringResource(R.string.group_chats_unnamed)
     fun action(block: suspend () -> Unit) { scope.launch {
         try { block() } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { toaster.show(failure.message ?: actionFailedMsg) }
@@ -130,10 +140,19 @@ internal fun GroupChatsContent(
                             ) {
                                 DropdownMenuItem(text = { Text(stringResource(if (conversation.isPinned) R.string.group_chats_action_unpin else R.string.group_chats_action_pin)) }, onClick = { menu = false; action { vm.pin(conversation.id) } })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.group_chats_action_details)) }, onClick = { menu = false; action { detail = vm.load(conversation.id) } })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_page_delete), color = MaterialTheme.colorScheme.error) },
+                                    modifier = Modifier.testTag("group_delete_${conversation.id}"),
+                                    onClick = { menu = false; deleteTarget = conversation },
+                                )
                             }
                         } else Row {
                             TextButton(onClick = { action { vm.pin(conversation.id) } }) { Text(stringResource(if (conversation.isPinned) R.string.group_chats_action_unpin else R.string.group_chats_action_pin)) }
                             TextButton(onClick = { action { detail = vm.load(conversation.id) } }) { Text(stringResource(R.string.group_chats_action_details)) }
+                            TextButton(
+                                onClick = { deleteTarget = conversation },
+                                modifier = Modifier.testTag("group_delete_${conversation.id}"),
+                            ) { Text(stringResource(R.string.chat_page_delete), color = MaterialTheme.colorScheme.error) }
                         } })
                 } }
                 if (groups.loadState.append is LoadState.Loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -145,6 +164,60 @@ internal fun GroupChatsContent(
         val id = vm.create(title, config)
         onOpen(id)
     })
-    detail?.let { conversation -> GroupChatSheet(settings.assistants, conversation.groupChat,
-        initialTitle = conversation.title, onDismiss = { detail = null }, onSave = { title, config -> vm.update(conversation.id, title, config) }) }
+    detail?.let { conversation ->
+        GroupChatSheet(
+            assistants = settings.assistants,
+            initial = conversation.groupChat,
+            initialTitle = conversation.title,
+            onDismiss = { detail = null },
+            onSave = { title, config -> vm.update(conversation.id, title, config) },
+            onDelete = {
+                vm.delete(conversation.id)
+                detail = null
+                toaster.show(deletedMsg)
+                onDeleted(conversation.id)
+            },
+        )
+    }
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!deleting) deleteTarget = null },
+            title = { Text(stringResource(R.string.group_chats_delete_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.group_chats_delete_confirm_message,
+                        target.title.ifBlank { unnamedGroup },
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        val targetToDelete = target
+                        deleteTarget = null
+                        deleting = true
+                        action {
+                            try {
+                                vm.delete(targetToDelete.id)
+                                if (detail?.id == targetToDelete.id) detail = null
+                                toaster.show(deletedMsg)
+                                onDeleted(targetToDelete.id)
+                            } finally {
+                                deleting = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.chat_page_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { deleteTarget = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }

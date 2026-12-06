@@ -266,15 +266,66 @@ internal fun GroupChatSheet(
     assistants: List<Assistant>, initial: GroupChatConfig?,
     onDismiss: () -> Unit, onSave: suspend (String, GroupChatConfig) -> Unit,
     initialTitle: String = "",
+    onDelete: (suspend () -> Unit)? = null,
 ) {
     val title = rememberTextFieldState(initialTitle)
     var selected by remember { mutableStateOf(initial?.members?.map { it.assistantId }.orEmpty().filter { id -> assistants.any { it.id == id } }) }
     var saving by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val unnamedAssistant = stringResource(R.string.group_sheet_unnamed_assistant)
     val deletedAssistant = stringResource(R.string.group_sheet_deleted_assistant)
     val saveFailedMsg = stringResource(R.string.group_sheet_save_failed)
+    val deleteFailedMsg = stringResource(R.string.group_chats_action_failed)
+    val unnamedGroup = stringResource(R.string.group_chats_unnamed)
+    if (confirmDelete && onDelete != null) {
+        val displayTitle = resolveGroupDeleteConfirmTitle(
+            editedTitle = title.text.toString(),
+            initialTitle = initialTitle,
+            fallbackUnnamed = unnamedGroup,
+        )
+        AlertDialog(
+            onDismissRequest = { if (!saving) confirmDelete = false },
+            title = { Text(stringResource(R.string.group_chats_delete_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.group_chats_delete_confirm_message,
+                        displayTitle,
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !saving,
+                    onClick = {
+                        confirmDelete = false
+                        saving = true
+                        scope.launch {
+                            try {
+                                onDelete()
+                                onDismiss()
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                error = failure.message ?: deleteFailedMsg
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.chat_page_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !saving, onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
     ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -325,6 +376,22 @@ internal fun GroupChatSheet(
                     )
                 )
             }
+            if (initial != null && onDelete != null) {
+                OutlinedButton(
+                    enabled = !saving,
+                    onClick = { confirmDelete = true },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth().testTag("group_sheet_delete"),
+                ) {
+                    Text(stringResource(R.string.group_sheet_delete_button))
+                }
+            }
         }
     }
 }
+
+internal fun resolveGroupDeleteConfirmTitle(
+    editedTitle: String,
+    initialTitle: String,
+    fallbackUnnamed: String,
+): String = editedTitle.trim().ifBlank { initialTitle.trim() }.ifBlank { fallbackUnnamed }

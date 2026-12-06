@@ -3960,6 +3960,11 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="group_chats_action_details">Details</string>
   <string name="group_chats_load_more_failed">Failed to load more, retry</string>
   <string name="group_chats_action_failed">Operation failed, please retry</string>
+  <string name="group_chats_delete_confirm_title">Delete group chat</string>
+  <string name="group_chats_delete_confirm_message">Delete "%1$s"? All messages and group workspace files in this group will be permanently removed.</string>
+  <string name="group_chats_deleted_toast">Group chat deleted</string>
+  <string name="group_delete_busy_compressing">Please wait for group compression to finish before deleting</string>
+  <string name="group_delete_not_group">Target conversation is not a group chat</string>
   <string name="group_controls_reply_selected">Reply selected</string>
   <string name="group_controls_reply_in_order">Reply in order</string>
   <string name="group_controls_prompt_speak">Ask to speak</string>
@@ -4021,6 +4026,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="group_sheet_save_failed">Save failed</string>
   <string name="group_sheet_saving">Saving…</string>
   <string name="group_sheet_create_button">Create group</string>
+  <string name="group_sheet_delete_button">Delete group chat</string>
   <string name="group_compress_title">Compress group public history</string>
   <string name="group_compress_desc">Compresses only public text while preserving speaker attribution; original messages and branches stay intact. Checkpoints can be undone; unavailable while generating or with queued messages.</string>
   <string name="group_compress_target_tokens">Target summary tokens (256–16000)</string>
