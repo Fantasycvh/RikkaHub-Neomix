@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import app.androidrik.rikkahub.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -79,15 +81,19 @@ internal fun GroupDiscussionSheet(
     } else null
 
     val validationError = when {
-        cycles == null -> "请输入合法的轮询轮数（$GROUP_DISCUSSION_MIN_CYCLES–$GROUP_DISCUSSION_MAX_CYCLES）"
-        maxTurns == null -> "请输入合法的发言次数上限（$GROUP_DISCUSSION_MIN_TURNS–$GROUP_DISCUSSION_MAX_TURNS）"
-        maxRequests == null -> "请输入合法的总请求上限（$GROUP_DISCUSSION_MIN_REQUESTS–$GROUP_DISCUSSION_MAX_REQUESTS）"
-        maxTokens == null -> "请输入合法的总 Token 上限（$GROUP_DISCUSSION_MIN_TOKENS–$GROUP_DISCUSSION_MAX_TOKENS）"
-        maxDuration == null -> "请输入合法的最长活跃时长（$GROUP_DISCUSSION_MIN_DURATION_SECONDS–$GROUP_DISCUSSION_MAX_DURATION_SECONDS 秒）"
-        parsedParticipants.isEmpty() -> "请至少保留一位参与讨论的成员"
-        parsedParticipants.any { id -> assistants.none { it.id == id } } -> "请先移除已删除的参与成员"
+        cycles == null -> stringResource(R.string.grp_disc_error_cycles, GROUP_DISCUSSION_MIN_CYCLES, GROUP_DISCUSSION_MAX_CYCLES)
+        maxTurns == null -> stringResource(R.string.grp_disc_error_turns, GROUP_DISCUSSION_MIN_TURNS, GROUP_DISCUSSION_MAX_TURNS)
+        maxRequests == null -> stringResource(R.string.grp_disc_error_requests, GROUP_DISCUSSION_MIN_REQUESTS, GROUP_DISCUSSION_MAX_REQUESTS)
+        maxTokens == null -> stringResource(R.string.grp_disc_error_tokens, GROUP_DISCUSSION_MIN_TOKENS, GROUP_DISCUSSION_MAX_TOKENS)
+        maxDuration == null -> stringResource(
+            R.string.grp_disc_error_duration,
+            GROUP_DISCUSSION_MIN_DURATION_SECONDS,
+            GROUP_DISCUSSION_MAX_DURATION_SECONDS,
+        )
+        parsedParticipants.isEmpty() -> stringResource(R.string.grp_disc_error_no_members)
+        parsedParticipants.any { id -> assistants.none { it.id == id } } -> stringResource(R.string.grp_disc_error_deleted_members)
         mode == GroupReplyMode.MODERATED && (parsedModeratorId == null || assistants.none { it.id == parsedModeratorId }) ->
-            "请选择一位仍在群中的可用主持人"
+            stringResource(R.string.grp_disc_error_moderator)
         else -> candidateConfig?.validationError(group.members, mode)
     }
 
@@ -101,9 +107,9 @@ internal fun GroupDiscussionSheet(
                 .testTag("group_discussion_sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("讨论发言策略与预算", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.grp_disc_title), style = MaterialTheme.typography.titleLarge)
             Text(
-                "仅对下一次发送的新讨论生效，不影响正在执行或已排队的轮次。无需开启群记忆或群工具即可使用。",
+                stringResource(R.string.grp_disc_intro),
                 style = MaterialTheme.typography.bodySmall,
             )
 
@@ -115,36 +121,36 @@ internal fun GroupDiscussionSheet(
                     selected = mode == GroupReplyMode.ROUND_ROBIN,
                     enabled = !locked,
                     onClick = { mode = GroupReplyMode.ROUND_ROBIN },
-                    label = { Text("有界轮询") },
+                    label = { Text(stringResource(R.string.grp_disc_mode_round_robin)) },
                     modifier = Modifier.testTag("group_discussion_mode_round_robin"),
                 )
                 FilterChip(
                     selected = mode == GroupReplyMode.MODERATED,
                     enabled = !locked,
                     onClick = { mode = GroupReplyMode.MODERATED },
-                    label = { Text("主持人模式") },
+                    label = { Text(stringResource(R.string.grp_disc_mode_moderated)) },
                     modifier = Modifier.testTag("group_discussion_mode_moderated"),
                 )
             }
 
             if (mode == GroupReplyMode.ROUND_ROBIN) {
                 Text(
-                    "按参与成员顺序循环固定轮数，不产生额外路由请求；到达轮数或任一硬上限即自然停止。",
+                    stringResource(R.string.grp_disc_round_robin_desc),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(
                     state = cyclesState,
                     enabled = !locked,
-                    label = { Text("轮询轮数 ($GROUP_DISCUSSION_MIN_CYCLES–$GROUP_DISCUSSION_MAX_CYCLES)") },
+                    label = { Text(stringResource(R.string.grp_disc_cycles_label, GROUP_DISCUSSION_MIN_CYCLES, GROUP_DISCUSSION_MAX_CYCLES)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth().testTag("group_discussion_cycles"),
                 )
             } else {
                 Text(
-                    "由指定群成员担任主持人，仅依据本群公开消息决定下一位发言者或结束讨论；单次格式错误最多纠正重试 1 次。",
+                    stringResource(R.string.grp_disc_moderated_desc),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text("指定主持人", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.grp_disc_moderator_label), style = MaterialTheme.typography.titleSmall)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -156,7 +162,7 @@ internal fun GroupDiscussionSheet(
                             enabled = !locked && actual != null,
                             onClick = { moderatorIdText = member.assistantId.toString() },
                             label = {
-                                Text(actual?.name?.ifBlank { member.name } ?: "${member.name}（已删除）")
+                                Text(actual?.name?.ifBlank { member.name } ?: stringResource(R.string.group_member_deleted, member.name))
                             },
                             modifier = Modifier.testTag("group_discussion_mod_${member.assistantId}"),
                         )
@@ -168,8 +174,8 @@ internal fun GroupDiscussionSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("允许主持人参与发言", style = MaterialTheme.typography.bodyMedium)
-                        Text("关闭时主持人仅负责点名调度，不占用常规发言位", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.grp_disc_moderator_can_speak), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.grp_disc_moderator_can_speak_desc), style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(
                         checked = moderatorCanSpeak,
@@ -184,8 +190,8 @@ internal fun GroupDiscussionSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("结束前允许主持人总结收尾", style = MaterialTheme.typography.bodyMedium)
-                        Text("主持人宣布收束且预算尚有余量时，补充一条公开总结", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.grp_disc_moderator_summary), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.grp_disc_moderator_summary_desc), style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(
                         checked = moderatorClosingSummary,
@@ -198,7 +204,8 @@ internal fun GroupDiscussionSheet(
 
             HorizontalDivider()
             Text(
-                if (mode == GroupReplyMode.ROUND_ROBIN) "轮询成员与顺序" else "候选发言成员范围",
+                if (mode == GroupReplyMode.ROUND_ROBIN) stringResource(R.string.grp_disc_participants_rr)
+                else stringResource(R.string.grp_disc_participants_candidates),
                 style = MaterialTheme.typography.titleSmall,
             )
             participants.forEachIndexed { index, raw ->
@@ -206,7 +213,11 @@ internal fun GroupDiscussionSheet(
                     val id = Uuid.parse(raw)
                     val member = group.members.find { it.assistantId == id }
                     val actual = assistants.find { it.id == id }
-                    val name = actual?.name?.ifBlank { "未命名助手" } ?: "${member?.name ?: "已移除成员"}（已删除）"
+                    val name = actual?.name?.ifBlank { stringResource(R.string.group_unnamed_assistant) }
+                        ?: stringResource(
+                            R.string.group_member_deleted,
+                            member?.name ?: stringResource(R.string.group_removed_member),
+                        )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -216,12 +227,12 @@ internal fun GroupDiscussionSheet(
                         if (mode == GroupReplyMode.ROUND_ROBIN) {
                             TextButton(enabled = !locked && index > 0, onClick = {
                                 participants = participants.toMutableList().apply { add(index - 1, removeAt(index)) }
-                            }) { Text("上移") }
+                            }) { Text(stringResource(R.string.grp_reply_move_up)) }
                             TextButton(enabled = !locked && index < participants.lastIndex, onClick = {
                                 participants = participants.toMutableList().apply { add(index + 1, removeAt(index)) }
-                            }) { Text("下移") }
+                            }) { Text(stringResource(R.string.grp_reply_move_down)) }
                         }
-                        TextButton(enabled = !locked, onClick = { participants = participants - raw }) { Text("移除") }
+                        TextButton(enabled = !locked, onClick = { participants = participants - raw }) { Text(stringResource(R.string.grp_reply_remove)) }
                     }
                 }
             }
@@ -231,28 +242,32 @@ internal fun GroupDiscussionSheet(
                     enabled = !locked && actual != null,
                     onClick = { participants = participants + member.assistantId.toString() },
                 ) {
-                    Text("＋ ${actual?.name?.ifBlank { member.name } ?: "${member.name}（已删除）"}")
+                    Text(
+                    actual?.name?.ifBlank { member.name }
+                        ?.let { stringResource(R.string.grp_disc_add_member, it) }
+                        ?: stringResource(R.string.group_member_deleted, member.name)
+                )
                 }
             }
 
             HorizontalDivider()
-            Text("讨论硬预算上限", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.grp_disc_budget_title), style = MaterialTheme.typography.titleSmall)
             Text(
-                "跨发言者、工具调用与轮间压缩累计；等待工具审批期间暂停计时；任一上限到达、停止或出错时立即终止整个讨论。",
+                stringResource(R.string.grp_disc_budget_desc),
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     state = maxTurnsState,
                     enabled = !locked,
-                    label = { Text("最多发言 ($GROUP_DISCUSSION_MIN_TURNS–$GROUP_DISCUSSION_MAX_TURNS)") },
+                    label = { Text(stringResource(R.string.grp_disc_turns_label, GROUP_DISCUSSION_MIN_TURNS, GROUP_DISCUSSION_MAX_TURNS)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f).testTag("group_discussion_max_turns"),
                 )
                 OutlinedTextField(
                     state = maxRequestsState,
                     enabled = !locked,
-                    label = { Text("最多请求 ($GROUP_DISCUSSION_MIN_REQUESTS–$GROUP_DISCUSSION_MAX_REQUESTS)") },
+                    label = { Text(stringResource(R.string.grp_disc_requests_label, GROUP_DISCUSSION_MIN_REQUESTS, GROUP_DISCUSSION_MAX_REQUESTS)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f).testTag("group_discussion_max_requests"),
                 )
@@ -261,14 +276,14 @@ internal fun GroupDiscussionSheet(
                 OutlinedTextField(
                     state = maxTokensState,
                     enabled = !locked,
-                    label = { Text("总 Token 上限") },
+                    label = { Text(stringResource(R.string.grp_disc_tokens_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f).testTag("group_discussion_max_tokens"),
                 )
                 OutlinedTextField(
                     state = maxDurationState,
                     enabled = !locked,
-                    label = { Text("最长时长（秒）") },
+                    label = { Text(stringResource(R.string.grp_disc_duration_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f).testTag("group_discussion_max_duration"),
                 )
@@ -287,7 +302,7 @@ internal fun GroupDiscussionSheet(
                 },
                 modifier = Modifier.fillMaxWidth().testTag("group_discussion_save"),
             ) {
-                Text("应用讨论策略")
+                Text(stringResource(R.string.grp_disc_apply))
             }
         }
     }

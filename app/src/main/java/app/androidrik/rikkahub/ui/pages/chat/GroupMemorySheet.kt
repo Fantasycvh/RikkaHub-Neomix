@@ -8,6 +8,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import app.androidrik.rikkahub.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -34,59 +37,76 @@ internal fun GroupMemorySheet(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     fun change(action: suspend () -> Unit) {
         saving = true; error = null
         scope.launch {
             try { action(); creating = false; editingJson = null; deleting = null }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = failure.message ?: "群记忆操作失败" }
+            catch (failure: Exception) { error = failure.message ?: context.getString(R.string.grp_mem_action_failed) }
             finally { saving = false }
         }
     }
     ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)
             .testTag("group_memory_sheet"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("本群公开记忆 · ${bank.entries.size}/$GROUP_MEMORY_MAX_ENTRIES", style = MaterialTheme.typography.titleLarge)
-            Text(if (bank.enabled && !conversation.memoryDisabled) "当前成员及后来加入的成员均可读取。本群记录与私聊、全局记忆分开。"
-                else "当前不向模型提供群记忆；已有记录仍可管理，关闭不会删除。", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.grp_mem_title, bank.entries.size, GROUP_MEMORY_MAX_ENTRIES), style = MaterialTheme.typography.titleLarge)
+            Text(
+                if (bank.enabled && !conversation.memoryDisabled) stringResource(R.string.grp_mem_enabled_note)
+                else stringResource(R.string.grp_mem_disabled_note),
+                style = MaterialTheme.typography.bodySmall,
+            )
             if (creating || editing != null) key(editing?.id ?: "new-group-memory") {
                 GroupMemoryEditor(editing, conversation.groupPublicSources(), saving,
                     onCancel = { creating = false; editingJson = null; error = null },
                     onSave = { mutation -> change { onChange(mutation) } })
             } else {
-                OutlinedTextField(state = query, label = { Text("搜索本群记忆") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(state = query, label = { Text(stringResource(R.string.grp_mem_search)) }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !history, onClick = { history = false }, label = { Text("记忆") })
-                    FilterChip(selected = history, onClick = { history = true }, label = { Text("修改记录") }, modifier = Modifier.testTag("group_memory_history"))
+                    FilterChip(selected = !history, onClick = { history = false }, label = { Text(stringResource(R.string.grp_mem_tab_memory)) })
+                    FilterChip(selected = history, onClick = { history = true }, label = { Text(stringResource(R.string.grp_mem_tab_history)) }, modifier = Modifier.testTag("group_memory_history"))
                     TextButton(enabled = !saving && bank.entries.size < GROUP_MEMORY_MAX_ENTRIES,
-                        modifier = Modifier.testTag("group_memory_add"), onClick = { creating = true; error = null }) { Text("新增 / 摘录") }
+                        modifier = Modifier.testTag("group_memory_add"), onClick = { creating = true; error = null }) { Text(stringResource(R.string.grp_mem_add)) }
                 }
                 if (!history) {
                     val visible = bank.entries.filter { it.content.contains(query.text.toString(), ignoreCase = true) }
-                    if (visible.isEmpty()) Text("没有匹配的群记忆")
+                    if (visible.isEmpty()) Text(stringResource(R.string.grp_mem_empty))
                     visible.sortedByDescending { it.updatedAt }.forEach { entry -> key(entry.id) {
                         Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(entry.content, maxLines = 5)
-                            Text(if (entry.manuallyEdited) "用户手动整理" else "由成员引用公开消息整理", style = MaterialTheme.typography.labelSmall)
-                            entry.sources.forEach { Text("来源 · ${it.speakerName}：${it.quote}", maxLines = 3, style = MaterialTheme.typography.bodySmall) }
+                            Text(if (entry.manuallyEdited) stringResource(R.string.grp_mem_manual) else stringResource(R.string.grp_mem_from_quote), style = MaterialTheme.typography.labelSmall)
+                            entry.sources.forEach {
+                                Text(stringResource(R.string.grp_mem_source, it.speakerName, it.quote), maxLines = 3, style = MaterialTheme.typography.bodySmall)
+                            }
                             Row {
                                 TextButton(enabled = !saving, onClick = { editingJson = JsonInstant.encodeToString(entry); error = null },
-                                    modifier = Modifier.testTag("group_memory_edit_${entry.id}")) { Text("查看 / 编辑") }
-                                TextButton(enabled = !saving, onClick = { deleting = entry }) { Text("删除") }
+                                    modifier = Modifier.testTag("group_memory_edit_${entry.id}")) { Text(stringResource(R.string.grp_ws_view_edit)) }
+                                TextButton(enabled = !saving, onClick = { deleting = entry }) { Text(stringResource(R.string.common_delete)) }
                             }
                         } }
                     } }
                 } else {
-                    Text("保留最近 64 次修改。来源被删或不在当前分支时，仍显示当时的公开摘录。", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.grp_mem_history_note), style = MaterialTheme.typography.bodySmall)
                     bank.history.asReversed().filter { (it.before?.content.orEmpty() + it.after?.content.orEmpty()).contains(query.text.toString(), ignoreCase = true) }.forEach { event ->
                         val target = event.before ?: event.after
                         Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) {
-                            Text("${event.actorName} · ${when (event.action) { "CREATE" -> "新增"; "EDIT" -> "修改"; "DELETE" -> "删除"; else -> "恢复" }}")
+                            Text(
+                            stringResource(
+                                R.string.grp_mem_source_action_meta,
+                                event.actorName,
+                                when (event.action) {
+                                    "CREATE" -> stringResource(R.string.grp_mem_action_create)
+                                    "EDIT" -> stringResource(R.string.grp_mem_action_edit)
+                                    "DELETE" -> stringResource(R.string.grp_mem_action_delete)
+                                    else -> stringResource(R.string.grp_mem_action_restore)
+                                },
+                            )
+                        )
                             Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.at)), style = MaterialTheme.typography.labelSmall)
                             Text(target?.content.orEmpty(), maxLines = 4)
                             TextButton(enabled = !saving && target != null, onClick = {
                                 change { onRestore(event.id, bank.entries.find { it.id == target?.id }?.revision) }
-                            }) { Text("恢复此版本") }
+                            }) { Text(stringResource(R.string.grp_mem_restore)) }
                         } }
                     }
                 }
@@ -95,10 +115,10 @@ internal fun GroupMemorySheet(
         }
     }
     deleting?.let { entry -> AlertDialog(onDismissRequest = { if (!saving) deleting = null },
-        title = { Text("删除本群记忆？") }, text = { Text(entry.content.take(300)) },
+        title = { Text(stringResource(R.string.grp_mem_delete_confirm)) }, text = { Text(entry.content.take(300)) },
         confirmButton = { TextButton(enabled = !saving, onClick = {
             change { onChange(GroupMemoryChange(entry.id, expectedRevision = entry.revision)) }
-        }) { Text("删除") } }, dismissButton = { TextButton(enabled = !saving, onClick = { deleting = null }) { Text("取消") } }) }
+        }) { Text(stringResource(R.string.common_delete)) } }, dismissButton = { TextButton(enabled = !saving, onClick = { deleting = null }) { Text(stringResource(R.string.common_cancel)) } }) }
 }
 
 @Composable
@@ -109,10 +129,10 @@ private fun GroupMemoryEditor(
     val text = rememberTextFieldState(entry?.content.orEmpty())
     var sourceIds by rememberSaveable { mutableStateOf(entry?.sources?.map { it.messageId.toString() }.orEmpty()) }
     val sources = (currentSources + entry?.sources.orEmpty()).distinctBy { it.messageId }
-    OutlinedTextField(state = text, label = { Text("公开记录内容") }, enabled = !saving,
+    OutlinedTextField(state = text, label = { Text(stringResource(R.string.grp_mem_content_label)) }, enabled = !saving,
         modifier = Modifier.fillMaxWidth().testTag("group_memory_content"),
-        supportingText = { Text("${text.text.length}/$GROUP_MEMORY_MAX_CONTENT · 手动编辑仅保存到本群") })
-    Text("来源（可选，最多 8 条）", style = MaterialTheme.typography.titleSmall)
+        supportingText = { Text(stringResource(R.string.grp_mem_content_counter, text.text.length, GROUP_MEMORY_MAX_CONTENT)) })
+    Text(stringResource(R.string.grp_mem_sources_label), style = MaterialTheme.typography.titleSmall)
     sources.forEach { source ->
         val raw = source.messageId.toString()
         Row(Modifier.fillMaxWidth()) {
@@ -126,15 +146,15 @@ private fun GroupMemoryEditor(
                     val quote = "${source.speakerName}：${source.quote}"
                     if (text.text.toString() != quote) text.setTextAndPlaceCursorAtEnd(quote)
                     if (raw !in sourceIds) sourceIds = sourceIds + raw
-                }) { Text("使用此摘录") }
+                }) { Text(stringResource(R.string.grp_mem_use_quote)) }
             }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(enabled = !saving, onClick = onCancel) { Text("返回列表") }
+        TextButton(enabled = !saving, onClick = onCancel) { Text(stringResource(R.string.grp_ws_back_to_list)) }
         Button(enabled = !saving && text.text.isNotBlank() && text.text.length <= GROUP_MEMORY_MAX_CONTENT,
             modifier = Modifier.testTag("group_memory_save"), onClick = {
                 onSave(GroupMemoryChange(entry?.id, text.text.toString(), entry?.revision, sourceIds.map { Uuid.parse(it) }))
-            }) { Text(if (saving) "正在保存" else "保存群记忆") }
+            }) { Text(if (saving) stringResource(R.string.grp_mem_saving) else stringResource(R.string.grp_mem_save)) }
     }
 }
