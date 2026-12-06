@@ -55,9 +55,9 @@ internal fun GroupMemberSettingsSheet(
     val topP = topPText.text.toString().toFloatOrNull()
     val maxTokens = maxTokensText.text.toString().toIntOrNull()
     val inputProblem = when {
-        temperatureMode == GroupParameterMode.VALUE && temperature == null -> "请输入有效温度（0–2）"
-        topPMode == GroupParameterMode.VALUE && topP == null -> "请输入有效 top-p（0–1）"
-        maxTokensMode == GroupParameterMode.VALUE && maxTokens == null -> "请输入有效的正整数输出上限"
+        temperatureMode == GroupParameterMode.VALUE && temperature == null -> stringResource(R.string.grp_member_error_temp)
+        topPMode == GroupParameterMode.VALUE && topP == null -> stringResource(R.string.grp_member_error_topp)
+        maxTokensMode == GroupParameterMode.VALUE && maxTokens == null -> stringResource(R.string.grp_member_error_max)
         else -> null
     }
     val draftOverrides = overrides.copy(
@@ -140,13 +140,13 @@ internal fun GroupMemberSettingsSheet(
                         onClick = { overrides = overrides.copy(reasoning = GroupReasoningOverride(preset.level, preset.id)) }, label = { Text(preset.name) }) }
                 }
             }
-            Text("生成参数 · 仅本群此成员", style = MaterialTheme.typography.titleMedium)
-            Text("沿用助手会跟随其后续设置；提供商默认不发送该参数。自定义请求体的同名字段仍按原有规则覆盖。", style = MaterialTheme.typography.bodySmall)
-            GroupParameterEditor("温度（0–2）", "temperature", temperatureMode, { temperatureMode = it },
+            Text(stringResource(R.string.grp_member_params_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.grp_member_params_desc), style = MaterialTheme.typography.bodySmall)
+            GroupParameterEditor(stringResource(R.string.grp_member_temp_label), "temperature", temperatureMode, { temperatureMode = it },
                 temperatureText, assistant?.temperature?.toString(), saving)
-            GroupParameterEditor("top-p（0–1）", "top_p", topPMode, { topPMode = it },
+            GroupParameterEditor(stringResource(R.string.grp_member_topp_label), "top_p", topPMode, { topPMode = it },
                 topPText, assistant?.topP?.toString(), saving)
-            GroupParameterEditor("输出上限（tokens）", "max_tokens", maxTokensMode, { maxTokensMode = it },
+            GroupParameterEditor(stringResource(R.string.grp_member_max_label), "max_tokens", maxTokensMode, { maxTokensMode = it },
                 maxTokensText, assistant?.maxTokens?.toString(), saving, integer = true)
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -189,9 +189,9 @@ private fun GroupParameterEditor(
         GroupParameterMode.entries.forEach { choice ->
             FilterChip(selected = mode == choice, enabled = !saving, onClick = { onMode(choice) },
                 modifier = Modifier.testTag("group_${tag}_${choice.name.lowercase()}_mode"), label = { Text(when (choice) {
-                    GroupParameterMode.INHERIT -> "沿用助手"
-                    GroupParameterMode.DEFAULT -> "提供商默认"
-                    GroupParameterMode.VALUE -> "本群指定"
+                    GroupParameterMode.INHERIT -> stringResource(R.string.grp_member_inherit)
+                    GroupParameterMode.DEFAULT -> stringResource(R.string.grp_member_provider_default)
+                    GroupParameterMode.VALUE -> stringResource(R.string.grp_member_group_value)
                 }) })
         }
     }
@@ -200,8 +200,11 @@ private fun GroupParameterEditor(
         keyboardOptions = KeyboardOptions(keyboardType = if (integer) KeyboardType.Number else KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth().testTag("group_${tag}_value"))
     Text(when (mode) {
-        GroupParameterMode.INHERIT -> "当前沿用：${inherited ?: "提供商默认"}"
-        GroupParameterMode.DEFAULT -> if (integer) "不发送此参数；预算仍保留默认回复余量" else "不发送此参数"
-        GroupParameterMode.VALUE -> "仅影响本群的此成员"
+        GroupParameterMode.INHERIT -> stringResource(
+            R.string.grp_member_inherited_current,
+            inherited ?: stringResource(R.string.grp_member_provider_default),
+        )
+        GroupParameterMode.DEFAULT -> if (integer) stringResource(R.string.grp_member_none_note) else stringResource(R.string.grp_member_not_sent)
+        GroupParameterMode.VALUE -> stringResource(R.string.grp_member_scope_note)
     }, style = MaterialTheme.typography.bodySmall)
 }

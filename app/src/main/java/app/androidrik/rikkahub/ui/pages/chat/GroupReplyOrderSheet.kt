@@ -6,6 +6,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import app.androidrik.rikkahub.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -25,24 +27,28 @@ internal fun GroupReplyOrderSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)
             .testTag("group_reply_order_sheet"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("选择发言成员与顺序", style = MaterialTheme.typography.titleLarge)
-            Text("下一次发送时按此顺序各回复一次；之后继续沿用，直到你调整。不会改变群成员排序或已入队轮次。")
+            Text(stringResource(R.string.grp_reply_title), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.grp_reply_desc))
             selected.forEachIndexed { index, raw ->
                 key(raw) {
                     val id = Uuid.parse(raw)
                     val member = group.members.find { it.assistantId == id }
                     val actual = assistants.find { it.id == id }
-                    val name = actual?.name?.ifBlank { "未命名助手" } ?: "${member?.name ?: "已移除成员"}（已删除）"
+                    val name = actual?.name?.ifBlank { stringResource(R.string.group_unnamed_assistant) }
+                        ?: stringResource(
+                            R.string.group_member_deleted,
+                            member?.name ?: stringResource(R.string.group_removed_member),
+                        )
                     Column(Modifier.fillMaxWidth()) {
                         Text("${index + 1}. $name", style = MaterialTheme.typography.titleSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(enabled = !locked && index > 0, modifier = Modifier.testTag("group_order_up_$id"), onClick = {
                                 selected = selected.toMutableList().apply { add(index - 1, removeAt(index)) }
-                            }) { Text("上移") }
+                            }) { Text(stringResource(R.string.grp_reply_move_up)) }
                             TextButton(enabled = !locked && index < selected.lastIndex, modifier = Modifier.testTag("group_order_down_$id"), onClick = {
                                 selected = selected.toMutableList().apply { add(index + 1, removeAt(index)) }
-                            }) { Text("下移") }
-                            TextButton(enabled = !locked, modifier = Modifier.testTag("group_order_remove_$id"), onClick = { selected = selected - raw }) { Text("移除") }
+                            }) { Text(stringResource(R.string.grp_reply_move_down)) }
+                            TextButton(enabled = !locked, modifier = Modifier.testTag("group_order_remove_$id"), onClick = { selected = selected - raw }) { Text(stringResource(R.string.grp_reply_remove)) }
                         }
                     }
                 }
@@ -54,9 +60,9 @@ internal fun GroupReplyOrderSheet(
                     Text("＋ ${actual?.name?.ifBlank { member.name } ?: "${member.name}（已删除）"}")
                 }
             }
-            if (!valid) Text("请至少选择一位仍在群中的可用助手", color = MaterialTheme.colorScheme.error)
+            if (!valid) Text(stringResource(R.string.grp_reply_empty_error), color = MaterialTheme.colorScheme.error)
             Button(enabled = !locked && valid, onClick = { onSave(ids) },
-                modifier = Modifier.fillMaxWidth().testTag("group_order_save")) { Text("应用发言顺序") }
+                modifier = Modifier.fillMaxWidth().testTag("group_order_save")) { Text(stringResource(R.string.grp_reply_apply)) }
         }
     }
 }
