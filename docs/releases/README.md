@@ -5,6 +5,7 @@ GitHub 上的权威出处：[Releases](https://github.com/Fantasycvh/RikkaHub-Ne
 
 | 版本 | 日期 | 资产 |
 |---|---|---|
+| [`1.0.28-beta.28.md`](1.0.28-beta.28.md) | 2026-12-06 | ⏳ 待 CI 构建后回填 |
 | [`1.0.28-beta.27.md`](1.0.28-beta.27.md) | 2026-12-04 | ✅ arm64-v8a APK（67,254,678 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.26.md`](1.0.28-beta.26.md) | 2026-11-28 | ✅ arm64-v8a APK（64,586,481 B，随附 `mapping.txt.gz`） |
 | [`1.0.28-beta.25.md`](1.0.28-beta.25.md) | 2026-11-22 | ✅ arm64-v8a APK（64,246,388 B，随附 `mapping.txt.gz`） |
