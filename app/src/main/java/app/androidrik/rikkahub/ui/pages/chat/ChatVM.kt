@@ -32,6 +32,7 @@ import app.androidrik.ai.ui.isEmptyInputMessage
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.datastore.awaitLoaded
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.draft.ChatDraft
@@ -380,6 +381,27 @@ class ChatVM(
 
     // MCP管理器
     val mcpManager = chatService.mcpManager
+
+    suspend fun claimConfigBoxHint(): Boolean {
+        conversationInitialized.await()
+        val display = settingsStore.awaitLoaded().displaySetting
+        if (conversation.value.groupChat != null || !display.chatInputConfigBox || display.chatInputConfigBoxHintShown) return false
+        var claimed = false
+        settingsStore.update { current ->
+            val latest = current.displaySetting
+            claimed = latest.chatInputConfigBox && !latest.chatInputConfigBoxHintShown
+            if (claimed) current.copy(displaySetting = latest.copy(chatInputConfigBoxHintShown = true)) else current
+        }
+        return claimed
+    }
+
+    fun selectSearchService(index: Int) = viewModelScope.launch {
+        settingsStore.update { it.copy(searchServiceSelected = index) }
+    }
+
+    fun selectAssistant(id: Uuid) = viewModelScope.launch {
+        settingsStore.update { it.copy(assistantId = id) }
+    }
 
     // 更新设置
     fun updateSettings(newSettings: Settings): Job {
@@ -1001,17 +1023,9 @@ class ChatVM(
         }
     }
 
-    /**
-     * 会话目标的编辑（定时任务 P2）。**强制落库**：目标常在新聊天上第一次写（无标题无消息），
-     * 普通 saveConversation 的「空会话不保存」拦截会把它静默丢掉；而创建页的「附带长期目标」
-     * 开关按 DB 里的 goal 判断可用性，落库失败 = 用户写了目标开关却不出现。
-     */
-    fun updateConversationGoal(goal: String?) {
-        viewModelScope.launch {
-            val updated = conversation.value.copy(goal = goal)
-            updateConversation(updated)
-            chatService.saveConversation(_conversationId, updated, force = true)
-        }
+    /** Write through the session so a goal edit cannot replay an earlier message list. */
+    fun updateConversationGoal(goal: String?) = viewModelScope.launch {
+        chatService.setConversationGoal(_conversationId, goal)
     }
 
     /**

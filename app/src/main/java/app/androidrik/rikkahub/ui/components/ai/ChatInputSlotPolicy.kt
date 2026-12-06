@@ -132,4 +132,3 @@ internal fun resolveChatConfigSummaryTokens(
     val overflow = (tokens.size - visible.size).coerceAtLeast(0)
     return ChatConfigSummary(visibleTokens = visible, overflowCount = overflow)
 }
-

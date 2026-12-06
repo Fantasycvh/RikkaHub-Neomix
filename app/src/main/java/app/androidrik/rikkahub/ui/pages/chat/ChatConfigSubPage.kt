@@ -26,7 +26,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.mcp.McpStatus
 import app.androidrik.rikkahub.data.datastore.Settings
-import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
+import app.androidrik.ai.provider.Model
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
@@ -99,6 +99,7 @@ internal fun ChatConfigSubPageBody(
     assistant: Assistant,
     conversation: Conversation,
     settings: Settings,
+    model: Model?,
     workspaces: List<WorkspaceEntity>,
     vm: ChatVM,
     enableSearch: Boolean,
@@ -130,7 +131,7 @@ internal fun ChatConfigSubPageBody(
                 SearchPickerContent(
                     enableSearch = enableSearch,
                     settings = settings,
-                    model = settings.getCurrentChatModel(),
+                    model = model,
                     onToggleSearch = onToggleSearch,
                     onUpdateSearchService = onUpdateSearchService,
                     onUpdateBuiltInSearch = onUpdateBuiltInSearch,

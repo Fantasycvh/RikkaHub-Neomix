@@ -205,10 +205,10 @@ internal fun ChatIdentitySwitcherSheet(
 internal suspend fun resolveAssistantSwitchTarget(
     repo: ConversationRepository,
     createNewOnStart: Boolean,
-    isEmptyConversation: Boolean,
+    isUnpersistedEmptyConversation: Boolean,
     assistantId: Uuid,
 ): Uuid {
-    if (isEmptyConversation || createNewOnStart) return Uuid.random()
+    if (isUnpersistedEmptyConversation || createNewOnStart) return Uuid.random()
     return repo.getConversationsOfAssistant(assistantId)
         .first()
         .firstOrNull()
@@ -223,7 +223,6 @@ internal fun ChatPageIdentityAndMetadataSheets(
     onDismissSystemPromptSheet: () -> Unit,
     showGoalSheet: Boolean,
     onDismissGoalSheet: () -> Unit,
-    rawSettings: Settings,
     effectiveSettings: Settings,
     assistant: Assistant,
     conversation: Conversation,
@@ -245,13 +244,14 @@ internal fun ChatPageIdentityAndMetadataSheets(
             modelProviderLock = modelProviderLock,
             onSelectModel = { vm.setChatModel(assistant, it) },
             onSelectAssistant = { selected ->
-                val updateJob = vm.updateSettings(rawSettings.copy(assistantId = selected.id))
+                val updateJob = vm.selectAssistant(selected.id)
                 scope.launch {
                     updateJob.join()
                     val targetId = resolveAssistantSwitchTarget(
                         repo = conversationRepo,
                         createNewOnStart = context.readBooleanPreference("create_new_conversation_on_start", true),
-                        isEmptyConversation = conversation.messageNodes.isEmpty(),
+                        isUnpersistedEmptyConversation = conversation.messageNodes.isEmpty() &&
+                            !conversationRepo.existsConversationById(conversation.id),
                         assistantId = selected.id,
                     )
                     navigateToChatPage(navigator = navController, chatId = targetId)

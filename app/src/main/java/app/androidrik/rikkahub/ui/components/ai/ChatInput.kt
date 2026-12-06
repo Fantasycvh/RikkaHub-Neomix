@@ -171,6 +171,7 @@ fun ChatInput(
     onMoreClick: () -> Unit,
     /** 打开会话配置盒（sheet 由 ChatPage 渲染：盒要一堆页面级依赖，放这里会把参数表撑爆） */
     onOpenConfigSheet: () -> Unit = {},
+    groupChat: Boolean = false,
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
     onLongSendClick: () -> Unit,
@@ -351,15 +352,18 @@ fun ChatInput(
     val menuChatModel = settings.getCurrentChatModel()
     val slots = resolveChatInputSlots(
         configBox = configBox,
-        groupChat = assistant.groupChatContext != null,
+        groupChat = groupChat,
         reasoningSupported = menuChatModel?.abilities?.contains(ModelAbility.REASONING) == true,
         hasMemory = assistant.enableMemory,
         hasContextUsage = contextUsage != null,
     )
     // 开盒时搜索/思考/记忆都收进盒里，输入栏不再有它们的「已改」痕迹；用活跃状态胶囊（或小圆点）把
     // 「这条会话的配置被改过」透出来。
+    val builtInSearchEnabled = menuChatModel?.let {
+        it.hasBuiltInSearch(it.findProvider(settings.providers))
+    } == true
     val showConfigDot = slots.boxEntry && hasConfigOverrides(
-        enableWebSearch = assistant.enableWebSearch,
+        enableWebSearch = enableSearch || builtInSearchEnabled,
         reasoningLevel = assistant.reasoningLevel,
         reasoningPresetId = assistant.reasoningPresetId,
         memoryDisabled = memoryDisabled,
@@ -374,9 +378,6 @@ fun ChatInput(
         reasoningPresetsForModel.firstOrNull { it.id == id }?.name
     }
     val reasoningLevelLabel = assistant.reasoningLevel.label()
-    val builtInSearchEnabled = menuChatModel?.let {
-        it.hasBuiltInSearch(it.findProvider(settings.providers))
-    } == true
     val enabledMcpCount = settings.mcpServers.count {
         it.commonOptions.enable && assistant.mcpServers.contains(it.id)
     }

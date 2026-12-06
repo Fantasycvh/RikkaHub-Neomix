@@ -29,12 +29,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.Color
@@ -49,7 +47,6 @@ import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.datastore.findProvider
-import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.ui.components.ai.ConfigTile
@@ -63,10 +60,12 @@ import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
 import app.androidrik.rikkahub.ui.components.ui.AutoAIIcon
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.context.LocalNavController
-import app.androidrik.rikkahub.ui.context.LocalSettings
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.ai.provider.Model
+import app.androidrik.ai.provider.BuiltInTools
+import app.androidrik.rikkahub.ui.components.ai.BuiltInSearchSwitch
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
-import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowUp01
@@ -105,6 +104,9 @@ fun ChatConfigSheet(
     assistant: Assistant,
     conversation: Conversation,
     vm: ChatVM,
+    settings: Settings,
+    searchModel: Model?,
+    onFreezeMemory: () -> Unit,
     reasoningSupported: Boolean,
     /** 联网搜索开关（助手级）：开盒时这是**唯一**入口，输入栏的搜索图标已收起 */
     enableSearch: Boolean,
@@ -117,14 +119,11 @@ fun ChatConfigSheet(
     onEditGoal: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    val settings = LocalSettings.current
     val navController = LocalNavController.current
     val toaster = LocalToaster.current
-    val scope = rememberCoroutineScope()
     // stringResource 不能在回调/协程里调用：先取好
     val memoryOffNotice = stringResource(R.string.chat_memory_disabled_toast_on)
     val memoryOnNotice = stringResource(R.string.chat_memory_disabled_toast_off)
-    val context = LocalContext.current
     val freezeLabel = stringResource(R.string.chat_memory_freeze_action)
     val compressLabel = stringResource(R.string.chat_page_compress_context)
     val compressSupporting = conversation.messageNodes.size
@@ -155,7 +154,6 @@ fun ChatConfigSheet(
     val searchDisabledLabel = stringResource(R.string.web_search_disabled)
     // 搜索行要能看出「现在用的是哪种搜索」——内置搜索 / 某个服务 / 未选服务。
     // 以前只有开/关一句，关着时看不出点开会用哪个，等于把「灵活切换」藏进了开关背后。
-    val searchModel = settings.getCurrentChatModel()
     val reasoningPresetsList = searchModel?.let {
         reasoningPresets(it, it.findProvider(settings.providers))
     }.orEmpty()
@@ -164,7 +162,7 @@ fun ChatConfigSheet(
     val builtInSearchOn = searchModel?.hasBuiltInSearch(searchModel.findProvider(settings.providers)) == true
     val searchServiceName = settings.searchServices.getOrNull(settings.searchServiceSelected)?.displayName
     val searchSubtitle = when {
-        enableSearch && builtInSearchOn -> stringResource(R.string.chat_config_sheet_search_builtin_on)
+        builtInSearchOn -> stringResource(R.string.chat_config_sheet_search_builtin_on)
         enableSearch && searchServiceName != null ->
             stringResource(R.string.chat_config_sheet_search_on_service, searchServiceName)
         enableSearch -> searchEnabledLabel
@@ -180,6 +178,7 @@ fun ChatConfigSheet(
     // 折叠动效时长走全局动效档位（系统关动画时 token 为 0，等于瞬开）
     val motion = LocalMotionTokens.current
 
+    val rootScrollState = rememberScrollState()
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = subPage is ChatConfigSubPage.Root),
@@ -188,6 +187,7 @@ fun ChatConfigSheet(
         if (subPage !is ChatConfigSubPage.Root) {
             ChatConfigSubPageBody(
                 subPage = subPage,
+                model = searchModel,
                 assistant = assistant,
                 conversation = conversation,
                 settings = settings,
@@ -209,7 +209,7 @@ fun ChatConfigSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = chatConfigSheetMaxHeight())
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rootScrollState)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -247,7 +247,9 @@ fun ChatConfigSheet(
                             }
                         }
                     },
-                    headlineContent = { Text(stringResource(R.string.use_web_search)) },
+                    headlineContent = {
+                        Text(stringResource(if (builtInSearchOn) R.string.built_in_search_title else R.string.use_web_search))
+                    },
                     supportingContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
@@ -255,11 +257,20 @@ fun ChatConfigSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            ScopeLabel(stringResource(R.string.chat_config_sheet_scope_assistant))
+                            ScopeLabel(stringResource(when {
+                                conversation.upstreamConfig != null -> R.string.chat_config_sheet_scope_conversation
+                                builtInSearchOn -> R.string.setting_model_page_chat_model
+                                else -> R.string.chat_config_sheet_scope_assistant
+                            }))
                         }
                     },
                     trailingContent = {
-                        Switch(checked = enableSearch, onCheckedChange = onToggleSearch)
+                        if (builtInSearchOn) {
+                            val tool = if (BuiltInTools.Search in searchModel.tools) BuiltInTools.Search else BuiltInTools.DeepSeekWebSearch
+                            BuiltInSearchSwitch(searchModel, tool, onUpdateBuiltInSearch)
+                        } else {
+                            Switch(checked = enableSearch, onCheckedChange = onToggleSearch)
+                        }
                     },
                 )
                 // 思考档位：与完整思考面板同一套「变形形状 + 滑块」（ReasoningInlinePicker）；选档位即解除预设绑定
@@ -331,12 +342,7 @@ fun ChatConfigSheet(
                     if (assistant.enableMemory) ConfigTileSpec(
                         icon = HugeIcons.Brain02,
                         label = freezeLabel,
-                        onClick = {
-                            scope.launch {
-                                val count = vm.freezeMemoryAnchors(conversation)
-                                toaster.show(context.getString(R.string.chat_memory_freeze_toast, count))
-                            }
-                        },
+                        onClick = onFreezeMemory,
                     ) else null,
                     ConfigTileSpec(
                         icon = HugeIcons.Package01,

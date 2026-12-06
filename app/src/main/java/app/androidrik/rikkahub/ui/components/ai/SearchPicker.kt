@@ -395,8 +395,6 @@ private fun BuiltInSearchSetting(
     searchTool: BuiltInTools,
     onUpdateBuiltInSearch: ((Boolean) -> Unit)?,
 ) {
-    val settingsStore = koinInject<SettingsStore>()
-    val scope = rememberCoroutineScope()
     Card {
         Row(
             modifier = Modifier
@@ -421,36 +419,47 @@ private fun BuiltInSearchSetting(
                 )
             }
 
-            Switch(
-                checked = model.tools.contains(searchTool),
-                onCheckedChange = { checked ->
-                    if (onUpdateBuiltInSearch != null) {
-                        onUpdateBuiltInSearch(checked)
-                        return@Switch
-                    }
-                    scope.launch {
-                        settingsStore.update { settings ->
-                            val currentModel = settings.findModelById(model.id) ?: return@update settings
-                            if (checked && searchTool.isDeepSeekWebTool &&
-                                !currentModel.supportsDeepSeekWebTools(currentModel.findProvider(settings.providers))
-                            ) return@update settings
-                            settings.copy(
-                                providers = settings.providers.map { providerSetting ->
-                                    providerSetting.editModel(
-                                        currentModel.copy(
-                                            tools = if (checked) {
-                                                currentModel.tools + searchTool
-                                            } else {
-                                                currentModel.tools - BuiltInTools.Search - BuiltInTools.DeepSeekWebSearch
-                                            }
-                                        )
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-            )
+            BuiltInSearchSwitch(model, searchTool, onUpdateBuiltInSearch)
         }
     }
+}
+
+@Composable
+internal fun BuiltInSearchSwitch(
+    model: Model,
+    searchTool: BuiltInTools,
+    onUpdateBuiltInSearch: ((Boolean) -> Unit)?,
+) {
+    val settingsStore = koinInject<SettingsStore>()
+    val scope = rememberCoroutineScope()
+    Switch(
+        checked = model.tools.contains(searchTool),
+        onCheckedChange = { checked ->
+            if (onUpdateBuiltInSearch != null) {
+                onUpdateBuiltInSearch(checked)
+                return@Switch
+            }
+            scope.launch {
+                settingsStore.update { settings ->
+                    val currentModel = settings.findModelById(model.id) ?: return@update settings
+                    if (checked && searchTool.isDeepSeekWebTool &&
+                        !currentModel.supportsDeepSeekWebTools(currentModel.findProvider(settings.providers))
+                    ) return@update settings
+                    settings.copy(
+                        providers = settings.providers.map { providerSetting ->
+                            providerSetting.editModel(
+                                currentModel.copy(
+                                    tools = if (checked) {
+                                        currentModel.tools + searchTool
+                                    } else {
+                                        currentModel.tools - BuiltInTools.Search - BuiltInTools.DeepSeekWebSearch
+                                    }
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    )
 }

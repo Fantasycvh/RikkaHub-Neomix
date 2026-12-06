@@ -682,23 +682,15 @@ private fun ChatPageContent(
     // 会话配置盒（design-chat-config-consolidation.md）：盒与盒入口同属一个开关，
     // 渲染条件 = 开关开 且 非群聊（群聊配置在 GroupChatControls，盒不提供）。
     var showConfigSheet by remember { mutableStateOf(false) }
-    // 盒模式的一次性说明（§十一）：默认开对老用户是形状变化，得先告诉配置去哪了。
-    // 只在真会渲染盒（非群聊）时提示，弹完立刻落盘，避免每条会话都弹一遍。
-    // 用 LaunchedEffect(Unit)：进页面时判定一次即可，后续开关变化不需要再提示。
-    LaunchedEffect(Unit) {
-        val display = setting.displaySetting
-        if (display.chatInputConfigBox && !display.chatInputConfigBoxHintShown &&
-            assistant.groupChatContext == null
-        ) {
-            toaster.show(
-                message = resources.getString(R.string.chat_config_box_first_run_hint),
-                duration = 5.seconds,
-            )
-            vm.updateSettings(
-                setting.copy(
-                    displaySetting = display.copy(chatInputConfigBoxHintShown = true)
-                )
-            )
+    LaunchedEffect(vm) {
+        if (vm.claimConfigBoxHint()) {
+            toaster.show(message = resources.getString(R.string.chat_config_box_first_run_hint), duration = 5.seconds)
+        }
+    }
+    val onFreezeMemory: () -> Unit = {
+        scope.launch {
+            val count = vm.freezeMemoryAnchors(conversation)
+            toaster.show(message = resources.getString(R.string.chat_memory_freeze_toast, count))
         }
     }
     var showExportSheet by remember { mutableStateOf(false) }
@@ -1292,6 +1284,7 @@ private fun ChatPageContent(
                         onMemory = { showGroupMemory = true }, onCapabilities = { showGroupCapabilities = true }, onWorkspace = { showGroupWorkspace = true })
                 }
                 ChatInput(
+                    groupChat = conversation.groupChat != null,
                     state = inputState,
                     loading = loadingJob != null,
                     hasPendingInteraction = hasPendingInteraction,
@@ -1319,15 +1312,7 @@ private fun ChatPageContent(
                     onToggleMemoryDisabled = { disabled ->
                         vm.setMemoryDisabled(conversation, disabled)
                     },
-                    onFreezeMemory = {
-                        // 固化要拿返回值才知道作用面（几条锚点），所以 toast 放在这里而不是按钮里
-                        scope.launch {
-                            val count = vm.freezeMemoryAnchors(conversation)
-                            toaster.show(
-                                message = resources.getString(R.string.chat_memory_freeze_toast, count)
-                            )
-                        }
-                    },
+                    onFreezeMemory = onFreezeMemory,
                     onSendClick = {
                         if (inputState.isEditing()) {
                             if (currentChatModel == null) {
@@ -1415,13 +1400,7 @@ private fun ChatPageContent(
                     onUpdateAssistant = {
                         vm.updateAssistantControls(assistant, it)
                     },
-                    onUpdateSearchService = { index ->
-                        vm.updateSettings(
-                            setting.copy(
-                                searchServiceSelected = index
-                            )
-                        )
-                    },
+                    onUpdateSearchService = { vm.selectSearchService(it) },
                     onMoreClick = {
                         showFilesSheet = true
                     },
@@ -1620,8 +1599,7 @@ private fun ChatPageContent(
                 },
                 onOpenIdentitySwitcher = { showIdentitySwitcher = true },
                 onQuickMessageClick = { msg ->
-                    inputState.exitEditingMode()
-                    inputState.setMessageText(msg)
+                    inputState.appendText(msg)
                 },
                 onEditConversationSystemPrompt = { showSystemPromptSheet = true },
                 onEditConversationGoal = { showGoalSheet = true },
@@ -1700,8 +1678,11 @@ private fun ChatPageContent(
             )
         }
 
-        if (showConfigSheet && setting.displaySetting.chatInputConfigBox && assistant.groupChatContext == null) {
+        if (showConfigSheet && setting.displaySetting.chatInputConfigBox && conversation.groupChat == null) {
             ChatConfigSheet(
+                settings = effectiveSettings,
+                searchModel = currentChatModel,
+                onFreezeMemory = onFreezeMemory,
                 assistant = assistant,
                 conversation = conversation,
                 vm = vm,
@@ -1711,9 +1692,7 @@ private fun ChatPageContent(
                 onToggleSearch = { enabled ->
                     vm.updateAssistantControls(assistant, assistant.copy(enableWebSearch = enabled))
                 },
-                onUpdateSearchService = { index ->
-                    vm.updateSettings(setting.copy(searchServiceSelected = index))
-                },
+                onUpdateSearchService = { vm.selectSearchService(it) },
                 onUpdateBuiltInSearch = if (conversation.upstreamConfig != null && conversation.groupChat == null) {
                     { enabled -> vm.setBuiltInSearch(enabled); Unit }
                 } else null,
@@ -1764,7 +1743,6 @@ private fun ChatPageContent(
             onDismissSystemPromptSheet = { showSystemPromptSheet = false },
             showGoalSheet = showGoalSheet,
             onDismissGoalSheet = { showGoalSheet = false },
-            rawSettings = setting,
             effectiveSettings = effectiveSettings,
             assistant = assistant,
             conversation = conversation,
