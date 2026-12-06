@@ -634,6 +634,7 @@
   <string name="chat_config_sheet_extensions_active">%1$d active</string>
   <string name="chat_config_sheet_tile_scheduled">Scheduled task</string>
   <string name="chat_config_sheet_scope_note_v2">Each row is tagged with its scope: assistant-level changes apply to every conversation of this assistant; this-chat changes affect only this conversation. Tools that need system permissions (screen time / calendar / phone use) are managed in assistant settings.</string>
+  <string name="chat_config_box_first_run_hint">Session settings are now in one box: tap the sliders icon in the input bar. You can turn this off in Settings &gt; General.</string>
   <string name="chat_page_compress_not_enough_messages">Not enough history to compress yet — keep chatting and try again later.</string>
   <string name="chat_page_compress_not_enough_messages_keep_recent">Not enough messages to compress — reduce the number of recent messages to keep.</string>
   <string name="chat_page_compress_target_tokens">Target Token Size</string>

@@ -676,6 +676,25 @@ private fun ChatPageContent(
     // 会话配置盒（design-chat-config-consolidation.md）：盒与盒入口同属一个开关，
     // 渲染条件 = 开关开 且 非群聊（群聊配置在 GroupChatControls，盒不提供）。
     var showConfigSheet by remember { mutableStateOf(false) }
+    // 盒模式的一次性说明（§十一）：默认开对老用户是形状变化，得先告诉配置去哪了。
+    // 只在真会渲染盒（非群聊）时提示，弹完立刻落盘，避免每条会话都弹一遍。
+    // 用 LaunchedEffect(Unit)：进页面时判定一次即可，后续开关变化不需要再提示。
+    LaunchedEffect(Unit) {
+        val display = setting.displaySetting
+        if (display.chatInputConfigBox && !display.chatInputConfigBoxHintShown &&
+            assistant.groupChatContext == null
+        ) {
+            toaster.show(
+                message = resources.getString(R.string.chat_config_box_first_run_hint),
+                duration = 5.seconds,
+            )
+            vm.updateSettings(
+                setting.copy(
+                    displaySetting = display.copy(chatInputConfigBoxHintShown = true)
+                )
+            )
+        }
+    }
     var showExportSheet by remember { mutableStateOf(false) }
     var showGroupSheet by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf(false) }
@@ -1682,6 +1701,17 @@ private fun ChatPageContent(
                 conversation = conversation,
                 vm = vm,
                 reasoningSupported = currentChatModel?.abilities?.contains(ModelAbility.REASONING) == true,
+                // 联网搜索：开盒后输入栏的搜索图标收起，这里是唯一入口（与输入栏同一套回调）
+                enableSearch = enableWebSearch,
+                onToggleSearch = { enabled ->
+                    vm.updateAssistantControls(assistant, assistant.copy(enableWebSearch = enabled))
+                },
+                onUpdateSearchService = { index ->
+                    vm.updateSettings(setting.copy(searchServiceSelected = index))
+                },
+                onUpdateBuiltInSearch = if (conversation.upstreamConfig != null && conversation.groupChat == null) {
+                    { enabled -> vm.setBuiltInSearch(enabled); Unit }
+                } else null,
                 // 盒内行已经先 onDismiss 再调这些回调：这里只负责打开页面级对话框 / 跳转
                 onRequestCompress = { showCompressDialog = true },
                 onCreateScheduledTask = {

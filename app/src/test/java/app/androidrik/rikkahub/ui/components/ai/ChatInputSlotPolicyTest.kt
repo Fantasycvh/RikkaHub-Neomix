@@ -1,16 +1,19 @@
 package app.androidrik.rikkahub.ui.components.ai
 
+import app.androidrik.ai.core.ReasoningLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 输入栏槽位表的 characterization test（design-chat-config-consolidation.md §十二）。
+ * 输入栏槽位表测试（design-chat-config-consolidation.md §十二）。
  *
- * 现在钉的是**改动前的行为**：搜索只受群聊约束、思考只看模型能力、记忆只看助手开关，
- * 盒入口 = 开关开 且 非群聊。P3 把「开盒时搜索/思考/记忆移入盒」落地时，本文件的期望值
- * 必须同步翻转——那一刻的 red→green 就是这次 UI 收敛的证明。
+ * P3 起钉的是**收敛后的行为**：开盒（且非群聊）= 搜索 / 思考 / 记忆归盒，输入栏只剩
+ * 模型 + 盒入口 + 上下文环；关盒 = 回到 pre-box 经典装配。群聊永远经典。
+ *
+ * 历史：P0 这组用例钉的是改动前语义（开盒时三件仍留在输入栏），P3 把断言翻成 `false`
+ * 并把「过渡态」用例改写成「归盒」，red→green 就是这次收敛的验收证据。
  */
 class ChatInputSlotPolicyTest {
 
@@ -27,19 +30,20 @@ class ChatInputSlotPolicyTest {
                 hasMemory = memory,
                 hasContextUsage = usage,
             )
+            val boxOwns = configBox && !groupChat
             assertTrue("模型选择器两态恒在输入栏", slots.model)
-            assertEquals("搜索只在单聊出现", !groupChat, slots.search)
-            assertEquals("思考档位只看模型能力", reasoning, slots.reasoning)
+            assertEquals("搜索：群聊没有；开盒时归盒，否则留在输入栏", !groupChat && !boxOwns, slots.search)
+            assertEquals("思考：开盒时归盒，否则只看模型能力", reasoning && !boxOwns, slots.reasoning)
             assertEquals("上下文圆环只在有 usage 时出现", usage, slots.contextRing)
-            assertEquals("记忆只看助手开关", memory, slots.memory)
-            assertEquals("盒入口 = 开关开 且 非群聊", configBox && !groupChat, slots.boxEntry)
+            assertEquals("记忆：开盒时归盒，否则只看助手开关", memory && !boxOwns, slots.memory)
+            assertEquals("盒入口 = 开关开 且 非群聊", boxOwns, slots.boxEntry)
             checked++
         }
         assertEquals("矩阵应覆盖 2^5 = 32 组", 32, checked)
     }
 
     @Test
-    fun `关盒时入口消失、其余槽位不动`() {
+    fun `关盒时入口消失、其余槽位回到经典装配`() {
         val slots = resolveChatInputSlots(
             configBox = false,
             groupChat = false,
@@ -55,7 +59,7 @@ class ChatInputSlotPolicyTest {
     }
 
     @Test
-    fun `开盒时入口可见但搜索思考记忆暂未迁走`() {
+    fun `开盒时搜索思考记忆全部移入盒`() {
         val slots = resolveChatInputSlots(
             configBox = true,
             groupChat = false,
@@ -63,15 +67,16 @@ class ChatInputSlotPolicyTest {
             hasMemory = true,
             hasContextUsage = true,
         )
-        assertTrue(slots.boxEntry)
-        // P3 之前这些仍留在输入栏：本行是「过渡态」的显式记录，P3 时要改成 assertFalse
-        assertTrue(slots.search)
-        assertTrue(slots.reasoning)
-        assertTrue(slots.memory)
+        assertTrue("开盒 = 入口常驻", slots.boxEntry)
+        assertFalse("搜索已归盒（生成组）", slots.search)
+        assertFalse("思考已归盒（生成组）", slots.reasoning)
+        assertFalse("记忆已归盒（会话组）", slots.memory)
+        assertTrue("上下文圆环保留：盒内不重复读数", slots.contextRing)
+        assertTrue("模型选择器保留：盒内嵌模型列表会三层叠加", slots.model)
     }
 
     @Test
-    fun `群聊任何开关值都不出现盒入口`() {
+    fun `群聊任何开关值都不出现盒入口且保持经典装配`() {
         for (configBox in all) {
             val slots = resolveChatInputSlots(
                 configBox = configBox,
@@ -82,6 +87,8 @@ class ChatInputSlotPolicyTest {
             )
             assertFalse("群聊无盒：configBox=$configBox", slots.boxEntry)
             assertFalse("群聊无联网搜索入口", slots.search)
+            assertTrue("群聊思考仍在输入栏（否则一个入口都不剩）", slots.reasoning)
+            assertTrue("群聊记忆仍在输入栏", slots.memory)
         }
     }
 
@@ -99,5 +106,50 @@ class ChatInputSlotPolicyTest {
         assertFalse(slots.memory)
         assertTrue(slots.model)
         assertTrue(slots.boxEntry)
+    }
+
+    // ── 入口小圆点（非默认配置）──────────────────────────────────────────────
+
+    @Test
+    fun `全默认时不画圆点`() {
+        assertFalse(
+            hasConfigOverrides(
+                enableWebSearch = false,
+                reasoningLevel = ReasoningLevel.AUTO,
+                reasoningPresetId = null,
+                memoryDisabled = false,
+            )
+        )
+    }
+
+    @Test
+    fun `三项任意一项非默认就画圆点`() {
+        assertTrue(
+            "开了联网搜索",
+            hasConfigOverrides(
+                enableWebSearch = true,
+                reasoningLevel = ReasoningLevel.AUTO,
+                reasoningPresetId = null,
+                memoryDisabled = false,
+            )
+        )
+        assertTrue(
+            hasConfigOverrides(
+                enableWebSearch = false,
+                reasoningLevel = ReasoningLevel.HIGH,
+                reasoningPresetId = null,
+                memoryDisabled = false,
+            )
+        )
+        assertTrue("绑了预设（档位可能仍是 AUTO）必画", hasConfigOverrides(false, ReasoningLevel.AUTO, "p1", false))
+        assertTrue("本会话隐身", hasConfigOverrides(false, ReasoningLevel.AUTO, null, true))
+    }
+
+    @Test
+    fun `configBoxOwnsConfig 只有开盒且非群聊才成立`() {
+        assertTrue(configBoxOwnsConfig(configBox = true, groupChat = false))
+        assertFalse(configBoxOwnsConfig(configBox = true, groupChat = true))
+        assertFalse(configBoxOwnsConfig(configBox = false, groupChat = false))
+        assertFalse(configBoxOwnsConfig(configBox = false, groupChat = true))
     }
 }

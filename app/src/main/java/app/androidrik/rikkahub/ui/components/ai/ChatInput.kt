@@ -26,6 +26,7 @@ import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -371,6 +372,14 @@ fun ChatInput(
         hasMemory = assistant.enableMemory,
         hasContextUsage = contextUsage != null,
     )
+    // 开盒时搜索/思考/记忆都收进盒里，输入栏不再有它们的「已改」痕迹；用小圆点把
+    // 「这条会话的配置被改过」透出来（只认会话级/显式改过的三项，见 hasConfigOverrides）。
+    val showConfigDot = slots.boxEntry && hasConfigOverrides(
+        enableWebSearch = assistant.enableWebSearch,
+        reasoningLevel = assistant.reasoningLevel,
+        reasoningPresetId = assistant.reasoningPresetId,
+        memoryDisabled = memoryDisabled,
+    )
     val inputFadeItems: List<@Composable () -> Unit> = buildList {
         if (slots.model) add { ModelSelector(
             modelId = assistant.chatModelId ?: settings.chatModelId,
@@ -429,11 +438,23 @@ fun ChatInput(
                     modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = HugeIcons.SlidersHorizontal,
-                        contentDescription = stringResource(R.string.chat_config_sheet_title),
-                        modifier = Modifier.size(24.dp),
-                    )
+                    Box {
+                        Icon(
+                            imageVector = HugeIcons.SlidersHorizontal,
+                            contentDescription = stringResource(R.string.chat_config_sheet_title),
+                            modifier = Modifier.size(24.dp),
+                        )
+                        // 小圆点：有非默认配置时亮，位置贴右上角（避免遮住滑块图标主体）
+                        if (showConfigDot) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+                    }
                 }
             }
         }

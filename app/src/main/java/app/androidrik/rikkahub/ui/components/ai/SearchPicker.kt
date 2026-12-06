@@ -117,42 +117,67 @@ fun SearchPickerButton(
     }
 
     if (showSearchPicker) {
-        ModalBottomSheet(
-            onDismissRequest = { showSearchPicker = false },
-            sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
+        SearchPickerSheet(
+            enableSearch = enableSearch,
+            settings = settings,
+            model = model,
+            onToggleSearch = onToggleSearch,
+            onUpdateSearchService = onUpdateSearchService,
+            onUpdateBuiltInSearch = onUpdateBuiltInSearch,
+            onDismiss = { showSearchPicker = false },
+        )
+    }
+}
+
+/**
+ * 搜索设置面板（0.7 屏高）：内置搜索开关 + 搜索服务选择。
+ *
+ * 抽成独立可组合，是因为会话配置盒也要它——盒里只有一行「联网搜索」开关，
+ * 服务怎么选（多个 provider、启停、跳设置页）仍然得靠这块面板。两处共用同一份
+ * 实现，避免盒里再造一个精简版而漂移。
+ */
+@Composable
+internal fun SearchPickerSheet(
+    enableSearch: Boolean,
+    settings: Settings,
+    model: Model?,
+    onToggleSearch: (Boolean) -> Unit,
+    onUpdateSearchService: (Int) -> Unit,
+    onUpdateBuiltInSearch: ((Boolean) -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.7f)
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(
+            Text(
+                text = stringResource(R.string.search_picker_title),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            )
+
+            SearchPicker(
+                enableSearch = enableSearch,
+                settings = settings,
+                onToggleSearch = onToggleSearch,
+                onUpdateSearchService = onUpdateSearchService,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.7f)
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.search_picker_title),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-
-                SearchPicker(
-                    enableSearch = enableSearch,
-                    settings = settings,
-                    onToggleSearch = onToggleSearch,
-                    onUpdateSearchService = { index ->
-                        onUpdateSearchService(index)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    model = model,
-                    onUpdateBuiltInSearch = onUpdateBuiltInSearch,
-                    onDismiss = {
-                        showSearchPicker = false
-                    }
-                )
-            }
+                    .weight(1f),
+                model = model,
+                onUpdateBuiltInSearch = onUpdateBuiltInSearch,
+                onDismiss = onDismiss,
+            )
         }
     }
 }

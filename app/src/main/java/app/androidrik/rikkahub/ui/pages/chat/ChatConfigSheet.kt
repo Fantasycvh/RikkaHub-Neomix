@@ -1,5 +1,11 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,6 +42,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.ui.components.ai.ConfigTile
@@ -44,11 +52,13 @@ import app.androidrik.rikkahub.ui.components.ai.ChatExtensionsTile
 import app.androidrik.rikkahub.ui.components.ai.CompactPickerListItem
 import app.androidrik.rikkahub.ui.components.ai.McpTile
 import app.androidrik.rikkahub.ui.components.ai.ReasoningScale
+import app.androidrik.rikkahub.ui.components.ai.SearchPickerSheet
 import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
+import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
@@ -86,6 +96,11 @@ fun ChatConfigSheet(
     conversation: Conversation,
     vm: ChatVM,
     reasoningSupported: Boolean,
+    /** 联网搜索开关（助手级）：开盒时这是**唯一**入口，输入栏的搜索图标已收起 */
+    enableSearch: Boolean,
+    onToggleSearch: (Boolean) -> Unit,
+    onUpdateSearchService: (Int) -> Unit,
+    onUpdateBuiltInSearch: ((Boolean) -> Unit)? = null,
     onRequestCompress: () -> Unit,
     onCreateScheduledTask: () -> Unit,
     onDismiss: () -> Unit,
@@ -108,11 +123,18 @@ fun ChatConfigSheet(
     val workspaceRepository: WorkspaceRepository = koinInject()
     val workspaces by workspaceRepository.listFlow().collectAsState(initial = emptyList())
 
+    // 搜索服务选择面板（0.7 屏高）：盒里只放一行开关，服务选择仍复用输入栏那份面板
+    var showSearchSheet by remember { mutableStateOf(false) }
+    val searchEnabledLabel = stringResource(R.string.web_search_enabled)
+    val searchDisabledLabel = stringResource(R.string.web_search_disabled)
+
     // 折叠态在同一次配置过程里保持；默认收起，避免一进来就把视口顶满
     var environmentExpanded by rememberSaveable { mutableStateOf(false) }
     var toolsExpanded by rememberSaveable { mutableStateOf(false) }
 
     val onUpdateAssistant: (Assistant) -> Unit = { vm.updateAssistantControls(assistant, it) }
+    // 折叠动效时长走全局动效档位（系统关动画时 token 为 0，等于瞬开）
+    val motion = LocalMotionTokens.current
 
     AppModalBottomSheet(onDismissRequest = onDismiss) { _ ->
         Column(
@@ -133,6 +155,25 @@ fun ChatConfigSheet(
             // ── 生成 ────────────────────────────────────────────────────────────
             SectionHeader(stringResource(R.string.chat_config_sheet_group_generation))
             CardGroup {
+                // 联网搜索：整行可点 = 打开服务选择；右侧 Switch = 直接开关。
+                // 开盒后输入栏不再有搜索图标，这一行是唯一入口（§四 行 2）。
+                item(
+                    onClick = { showSearchSheet = true },
+                    headlineContent = { Text(stringResource(R.string.use_web_search)) },
+                    supportingContent = {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (enableSearch) searchEnabledLabel else searchDisabledLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            ScopeLabel(stringResource(R.string.chat_config_sheet_scope_assistant))
+                        }
+                    },
+                    trailingContent = {
+                        Switch(checked = enableSearch, onCheckedChange = onToggleSearch)
+                    },
+                )
                 // 思考档位：与完整思考面板同一控件（ReasoningScale）；选档位即解除预设绑定
                 item(
                     headlineContent = { Text(stringResource(R.string.setting_provider_page_reasoning)) },
@@ -232,7 +273,14 @@ fun ChatConfigSheet(
                 expanded = environmentExpanded,
                 onToggle = { environmentExpanded = !environmentExpanded },
             )
-            if (environmentExpanded) {
+            // 折叠用 AnimatedVisibility 而不是 if：展开时高度渐变，内容不会「蹦」一下；
+            // 外层 Column 的 12dp 间距进不来，故自带一个 Column 管间距。
+            AnimatedVisibility(
+                visible = environmentExpanded,
+                enter = expandVertically(animationSpec = tween(motion.standardMs)) + fadeIn(animationSpec = tween(motion.quickMs)),
+                exit = shrinkVertically(animationSpec = tween(motion.standardMs)) + fadeOut(animationSpec = tween(motion.quickMs)),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (workspaces.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -295,6 +343,7 @@ fun ChatConfigSheet(
                         )
                     }
                 }
+                }
             }
 
             // ── 工具（默认收起）────────────────────────────────────────────────
@@ -308,7 +357,11 @@ fun ChatConfigSheet(
                 ),
                 onToggle = { toolsExpanded = !toolsExpanded },
             )
-            if (toolsExpanded) {
+            AnimatedVisibility(
+                visible = toolsExpanded,
+                enter = expandVertically(animationSpec = tween(motion.standardMs)) + fadeIn(animationSpec = tween(motion.quickMs)),
+                exit = shrinkVertically(animationSpec = tween(motion.standardMs)) + fadeOut(animationSpec = tween(motion.quickMs)),
+            ) {
                 CardGroup {
                     thinConfigurableTools.forEach { option ->
                         item(
@@ -338,6 +391,23 @@ fun ChatConfigSheet(
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
+    }
+
+    // 嵌套一层 sheet（盒 → 搜索服务）。从「设置搜索服务」跳转时连盒一起收起，
+    // 否则从设置页返回会看到盒还开着，像没保存。
+    if (showSearchSheet) {
+        SearchPickerSheet(
+            enableSearch = enableSearch,
+            settings = settings,
+            model = settings.getCurrentChatModel(),
+            onToggleSearch = onToggleSearch,
+            onUpdateSearchService = onUpdateSearchService,
+            onUpdateBuiltInSearch = onUpdateBuiltInSearch,
+            onDismiss = {
+                showSearchSheet = false
+                onDismiss()
+            },
+        )
     }
 }
 

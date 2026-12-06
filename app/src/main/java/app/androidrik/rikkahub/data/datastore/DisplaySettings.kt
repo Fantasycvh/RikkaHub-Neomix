@@ -343,6 +343,13 @@ data class DisplaySetting(
      * 关态形状以薄盒上线前（ba5cd61a0a^）为准，不是「保留 3 件薄盒」——中间态不提供。
      */
     val chatInputConfigBox: Boolean = true,
+    /**
+     * 盒模式的一次性提示是否已弹过（design-chat-config-consolidation.md §十一）。
+     *
+     * 默认开对老用户是形状变化：升级后第一次进会话会弹一条 toast，说明配置去了哪、怎么关。
+     * 只弹一次就落盘——否则每条会话进来都弹一遍，比不弹更烦。
+     */
+    val chatInputConfigBoxHintShown: Boolean = false,
     /** 顶栏 chrome 样式：整条穿底模糊（现状）或浮动胶囊（上游 b40d7a273，两套共存）。 */
     val topBarStyle: TopBarChromeStyle = TopBarChromeStyle.FULL_BAR,
     val liquidGlassReadabilityMode: LiquidGlassReadabilityMode = LiquidGlassReadabilityMode.AUTO,

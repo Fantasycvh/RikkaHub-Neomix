@@ -671,6 +671,7 @@
   <string name="chat_config_sheet_extensions_active">%1$d 项生效</string>
   <string name="chat_config_sheet_tile_scheduled">定时任务</string>
   <string name="chat_config_sheet_scope_note_v2">每行标注生效层级：助手级改动对该助手的所有会话生效，本会话级只影响这条对话。需要系统权限的工具（屏幕时间 / 日历 / 手机操作）请在助手设置页开启。</string>
+  <string name="chat_config_box_first_run_hint">会话配置已集中到配置盒：点输入栏的滑块图标打开。不需要可在「设置 → 通用」关闭。</string>
   <string name="chat_page_compress_not_enough_messages">历史还不够长，暂无可压缩内容——继续对话后再试。</string>
   <string name="chat_page_compress_not_enough_messages_keep_recent">可压缩的消息不足——请减少保留的最近消息数。</string>
   <string name="chat_page_compress_target_tokens">目标Token大小</string>
