@@ -83,26 +83,32 @@
 ## 五、盒的信息架构（仅开态存在）
 
 ```
-会话配置                             [值来源层：助手 / 会话 / 全局]
+会话配置盒                                     [行尾标：助手级 / 本会话]
 ──────────────────────────────────────────────
 生成
-  联网搜索            [Switch]                      助手
-  思考档位            [ReasoningScale]              助手
+  网络搜索   [图标=当前搜索方式 · 副标题=已开启/已关闭 · 服务名 · Switch]   助手级
+  推理       [ReasoningScale · 模型不支持时一行说明]                        助手级
 会话
-  本对话不使用记忆    [Switch]                      会话
-  固化当前记忆锚点    [动作行 · 返回锚点数 toast]   会话
-  立即压缩            [动作行 · 带消息条数]         会话
-  提示词预览          [动作行 · 只读]               会话
-  为此会话创建定时任务 [动作行 · 先落库再跳转]      会话
-环境  ▾（默认收起）
-  工作区 / CWD        [动作行 · 副标题=当前目录]     助手+会话
-  MCP 服务器          [动作行 · 尾标=已启用数]       助手
-  扩展                [动作行 · 尾标=生效项数]       助手/会话
-工具  ▾（默认收起，标题带 n/8）
-  8 个无权限门槛的本地工具 [Switch × 8]             助手
+  本对话不使用记忆  [Switch]                                            本会话
+  ┌──────────────┬──────────────┐   两列 tile（ConfigTileGrid，chunked(2)）
+  │ 本对话固化记忆 │ 压缩历史（N 条）│
+  │ 请求内容       │ 定时任务        │
+  └──────────────┴──────────────┘
+环境 ▾（默认收起）
+  ┌──────────────┬──────────────┐
+  │ 工作区（名称）  │ 目录 /workspace│   ← 未绑定 / 未就绪时右格留白
+  ├──────────────┼──────────────┤
+  │ MCP（已启用 n）│ 扩展（n 项生效）│    ← 状态落副标题，无进度圈位
+  └──────────────┴──────────────┘
+工具 ▾（默认收起，标题带 n/8 已开）
+  8 件本地工具 [Switch × 8]（整行：Switch 挤进半格易误触）
 ──────────────────────────────────────────────
-注脚：本页改动即时生效；助手级改动对所有会话生效。
+注脚：助手级改动对该助手全部会话生效；本会话级只影响这条对话
 ```
+
+实现与稿的差异（记录，不是待办）：动作行落地为**两列 tile**而不是 action row——四行动作
+竖排会把视口顶到 60% 上限，且每行只有一个动词、并排后仍一眼可读；开关类（记忆、8 件工具）
+与路径类（工作区、目录）保持整行。
 
 **来源层徽标**：每行 trailing 前置小号 `labelSmall`（「助手」/「会话」/「全局」），沿用现有
 `chat_config_sheet_scope_note` 的口径（[ChatConfigSheet.kt:129-134](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatConfigSheet.kt#L129)），
@@ -264,6 +270,36 @@
 |---|---|---|
 | P0 | **已落（2026-12-06）** | `ui/pages/chat/ChatWorkspaceSection.kt`（`ChatWorkspaceRow` / `ChatWorkspaceCwdRow`，自 `FilesPicker` 平移 67+35 行，`private → internal`，副标题补 CWD 仍留给 P2）；`ui/components/ai/ChatInputSlotPolicy.kt` + `ChatInputSlotPolicyTest`（5 用例含 32 组矩阵，钉住改动前语义）；`ChatInput` 装配改用 `slots`，行为不变。`FilesPicker.kt` 641 → 542 行，`ChatInput.kt` 1057 → 1067 行（策略块引入，P3 拆 `ChatInputIconRow` 时回收） |
 | P1 | **已落（2026-12-06）** | `DisplaySettings.chatInputConfigBox = true`；常规页开关（三语）；`ChatInput` 按开关决定盒入口（挪常驻组）与盒渲染；`chat_config_sheet_title` 改为「会话配置盒」 |
-| P2 | 待办 | 盒补齐环境组与动作行；面板开态瘦身 |
-| P3 | 待办 | 输入栏搜索/思考/记忆收敛（开态）；非默认态小圆点 |
-| P4 | 待办 | 首次提示、折叠动效、验收记录 |
+| P2 | **已落（2026-12-06，`90ef474338`）** | 盒四组齐；会话组动作块两列、环境组工作区+目录 / MCP+扩展两列（`ChatConfigTile` / `McpTile` / `ChatExtensionsTile` / `ChatWorkspace*Tile`）；面板 `if (!configBox)` 包住原 7 行，开态只剩 6 个附件按钮；`showInjectionSheet` 参数链移除，扩展改 `ChatExtensionsRow` |
+| P3 | **已落（2026-12-06，`e02c930270` + `f97b599b9d`）** | 槽位表翻转（开盒时 search/reasoning/memory 全归盒）；盒·生成组补「网络搜索」整行（状态图标 + 服务名 + Switch + 点开服务面板 `SearchPickerSheet`）；盒入口 7dp 小圆点（`hasConfigOverrides`）；单测 8 用例 |
+| P4 | **已落（2026-12-06，`e02c930270`）** | 环境/工具折叠 `AnimatedVisibility`（时长走 `LocalMotionTokens`）；首次提示 `chatInputConfigBoxHintShown` + toast（群聊不弹）；验收记录见 §十六 |
+
+## 十六、验收记录（2026-12-06，真机 PJX110 / `app.androidrik.rikkahub.debug`）
+
+**构建与静态检查**
+
+| 项 | 结果 |
+|---|---|
+| `./gradlew :app:assembleDebug` | BUILD SUCCESSFUL（P2 / P3 / P4 每轮均通过） |
+| `:app:testDebugUnitTest --tests ChatInputSlotPolicyTest` | tests=8 failures=0 errors=0（含 32 组矩阵、4 组圆点判定、`configBoxOwnsConfig`） |
+| `python -B scripts/audit_ime_trap.py` | A=0 A'=0（无新增阻断项；B=1 C=40 E=29 均为存量告警） |
+| `python -B scripts/audit_longfile.py` | 无新增超阈值文件；`ChatInput.kt` 1073 行仍是**存量**待裁决项（改造前 1047） |
+
+**真机逐项**（只记本轮亲眼确认的；未跑的不写成通过）
+
+| 清单 | 结果 |
+|---|---|
+| 1 开态形状 | 已验证：盒四组可见（生成/会话/环境/工具）；输入栏 = 盒入口（恒显、可点）+ 上下文环 + `+` + 语音 + 发送，模型非输入态淡出；`+` 面板开态只剩附件按钮（P2 装机时确认） |
+| 2 关态形状 | **未验证**：需关开关后复核 pre-box 装配（搜索/思考/记忆回输入栏、面板 13 行）；代码路径由单测矩阵覆盖 |
+| 5 盒内逐行 | **部分验证**：搜索开关+服务面板、思考档位显示、记忆开关、动作 tile 排版已看；固化/压缩/预览/定时/工作区/MCP/扩展/8 件工具的逐一触发**未跑** |
+| 6 pill + iconFade 非输入态 | 已验证：非输入态模型淡出、盒入口仍可点；小圆点已亮（当时搜索开 + 推理非自动） |
+| 首次提示 | 已验证：进会话弹「会话配置已集中到配置盒…」；重新装机后再次出现，符合「每条安装一次」 |
+| 搜索行状态显示 | 已验证：开 = 秘塔图标 + `已开启 · 秘塔`；关 = 放大镜 + `已关闭 · 秘塔`（关闭态仍能看到会用哪个服务） |
+| 7 群聊 | **未验证**：代码路径已隔离（`configBoxOwnsConfig` = 开盒且非群聊），单测覆盖 2 组；真机群聊未跑 |
+| 8 返回键 | 已验证：盒 → 搜索面板 → 返回回到盒（再返回收盒）；无空遮罩残留 |
+
+**已知未做 / 已知差异**
+
+- `ChatInput.kt` 仍在 800 门禁上（1073 行）：本次把装配收敛到纯函数、净增 26 行；真正降到 800 以下需要拆 `ChatInputIconRow`（参数 ~15 个），留作独立重构。
+- 关态下 8 件本地工具只能在助手设置页改（裁决 7 已接受）。
+- 盒内搜索服务选择复用 0.7 屏高的 `SearchPickerSheet`：盒与它叠两层 sheet，返回顺序已在真机确认。
