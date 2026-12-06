@@ -265,6 +265,10 @@ fun ChatInput(
     // 键盘弹出时让底部两角变直角，贴合 IME（经典形态）；
     // 浮动 pill 形态（方向 B）保持胶囊 + 键盘上方浮动间距，不再贴底
     val pill = settings.displaySetting.chatInputFloatingPill
+    // 会话配置盒模式（design-chat-config-consolidation.md）：关 = 盒与盒入口都不呈现，
+    // 搜索/思考/记忆保持原位（经典装配）；开 = 入口进常驻组（盒里的配置不能靠淡出藏起来）。
+    // 群聊不提供盒（配置走 GroupChatControls），故入口另带 groupChatContext == null 判定。
+    val configBox = settings.displaySetting.chatInputConfigBox
     val imeVisible = WindowInsets.isImeVisible
     // 低频图标组淡入淡出开关（仅浮动 pill 形态生效）：非输入态淡出隐藏而非折叠布局
     val iconFade = pill && settings.displaySetting.chatInputIconFade
@@ -405,21 +409,26 @@ fun ChatInput(
                 overrideKeys = (assistant.customBodies + menuChatModel.customBodies).reasoningOverrideKeys(),
             ) }
         }
-        // 会话配置盒入口（薄版交互 #7）：常规图标控件，不做手势隐藏入口（可发现性优先）
-        if (assistant.groupChatContext == null) add { ToggleSurface(checked = false, onClick = { showConfigSheet = true }) {
-            Row(
-                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = HugeIcons.SlidersHorizontal,
-                    contentDescription = stringResource(R.string.chat_config_sheet_title),
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        } }
+        // 会话配置盒入口（薄版交互 #7）已挪到常驻组：合并后配置全在盒里，
+        // 留在淡出组会让非输入态无法进入（见 inputAlwaysItems）。
     }
     val inputAlwaysItems: List<@Composable () -> Unit> = buildList {
+        // 会话配置盒入口（design-chat-config-consolidation.md）：常规图标控件，不做手势隐藏入口
+        // （可发现性优先）。开关关掉时整个入口不呈现——盒不存在，入口也没有去处。
+        if (configBox && assistant.groupChatContext == null) add {
+            ToggleSurface(checked = false, onClick = { showConfigSheet = true }) {
+                Row(
+                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.SlidersHorizontal,
+                        contentDescription = stringResource(R.string.chat_config_sheet_title),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
         contextUsage?.let { usage ->
             add { ContextUsageRingButton(
                 usedTokens = usage.usedTokens,
@@ -793,8 +802,9 @@ fun ChatInput(
         }
     }
 
-    // 会话配置盒（薄版交互 #7）：思考/工具/压缩三件；压缩转发给页面级压缩参数对话框
-    if (showConfigSheet) {
+    // 会话配置盒（薄版交互 #7）：思考/工具/压缩三件；压缩转发给页面级压缩参数对话框。
+    // 开关关掉后盒不存在——即便开关在 sheet 打开期间被别处改掉，也立刻停止渲染。
+    if (configBox && showConfigSheet) {
         ChatConfigSheet(
             assistant = assistant,
             reasoningSupported = settings.getCurrentChatModel()?.abilities?.contains(ModelAbility.REASONING) == true,

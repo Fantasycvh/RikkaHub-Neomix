@@ -653,7 +653,7 @@
   <string name="chat_page_compress_background_done">压缩完成：估算节省 %1$d token（%2$d → %3$d）</string>
   <string name="chat_page_compress_background_fork_ready">压缩结果已在新会话继续</string>
   <string name="chat_page_compress_background_failed">后台压缩失败</string>
-  <string name="chat_config_sheet_title">会话配置</string>
+  <string name="chat_config_sheet_title">会话配置盒</string>
   <string name="chat_config_sheet_tools">本地工具</string>
   <string name="chat_config_sheet_reasoning_unsupported">当前模型不支持思考档位</string>
   <string name="chat_config_sheet_compress">立即压缩上下文</string>
@@ -1244,6 +1244,8 @@
   <string name="setting_display_page_enable_blur_effect_desc">输入栏应用磨砂或液态玻璃，样式在下方选择</string>
   <string name="setting_display_page_chat_input_pill_title">输入栏浮动形态</string>
   <string name="setting_display_page_chat_input_pill_desc">胶囊输入栏悬浮于键盘上方</string>
+  <string name="setting_display_page_chat_config_box_title">会话配置盒</string>
+  <string name="setting_display_page_chat_config_box_desc">在输入栏显示会话配置盒，并把「+」面板的配置（工作区、MCP、扩展、压缩）与输入栏的配置（搜索、思考、记忆）收进盒。关闭后配置盒完全隐藏，这些入口回到输入栏与「+」面板；本地工具开关届时只在助手设置页。</string>
   <string name="setting_display_page_chat_input_icon_fade_title">输入时淡入低频图标</string>
   <string name="setting_display_page_chat_input_icon_fade_desc">模型、搜索、思考强度图标在输入时淡入，非输入状态淡出隐藏（占位不变）；上下文与记忆常驻</string>
   <string name="setting_display_page_enable_glass_theme_title">列表背景效果</string>

@@ -143,6 +143,20 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
+                    // 会话配置盒模式（design-chat-config-consolidation.md）：开关同时决定盒是否呈现，
+                    // 所以放常规页主组而不是外观高级折叠段——它改的是入口位置，不只是外观。
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_chat_config_box_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_chat_config_box_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.chatInputConfigBox,
+                                onCheckedChange = {
+                                    updateDisplaySetting(displaySetting.copy(chatInputConfigBox = it))
+                                }
+                            )
+                        },
+                    )
                     item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_send_on_enter_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_send_on_enter_desc)) },

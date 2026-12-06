@@ -334,6 +334,15 @@ data class DisplaySetting(
      * 非输入态淡出隐藏（占位不变，透明度 0 时屏蔽点击与语义）；关 = 恒显。
      */
     val chatInputIconFade: Boolean = true,
+    /**
+     * 会话配置盒模式（design-chat-config-consolidation.md）：
+     * - 开（默认）：输入栏显示配置盒入口，配置类条目集中进盒（搜索/思考/记忆/工作区/MCP/扩展/压缩/预览/定时），
+     *   「+」面板只留「产生附件」的按钮；
+     * - 关：**盒与盒入口都不呈现**，各入口回到输入栏与「+」面板的经典形态
+     *   （8 个本地工具开关届时只在助手设置页可改）。
+     * 关态形状以薄盒上线前（ba5cd61a0a^）为准，不是「保留 3 件薄盒」——中间态不提供。
+     */
+    val chatInputConfigBox: Boolean = true,
     /** 顶栏 chrome 样式：整条穿底模糊（现状）或浮动胶囊（上游 b40d7a273，两套共存）。 */
     val topBarStyle: TopBarChromeStyle = TopBarChromeStyle.FULL_BAR,
     val liquidGlassReadabilityMode: LiquidGlassReadabilityMode = LiquidGlassReadabilityMode.AUTO,
