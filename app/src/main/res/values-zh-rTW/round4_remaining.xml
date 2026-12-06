@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="grp_ws_file_bytes">%1$d 位元組</string>
+    <string name="setting_model_override_name">%1$s（覆寫）</string>
+    <string name="setting_model_edit_override">編輯供應商覆寫</string>
+    <string name="setting_model_remove_override">移除供應商覆寫</string>
+    <string name="setting_font_open_failed">無法開啟所選字型</string>
+    <string name="setting_font_invalid">字型檔案無效</string>
+    <string name="setting_font_replace_failed">無法準備取代現有字型</string>
+    <string name="setting_font_save_failed">無法儲存所選字型</string>
+    <string name="setting_display_page_code_block_auto_preview_title">HTML / SVG 自動預覽</string>
+    <string name="setting_display_page_code_block_auto_preview_desc">關閉後預設顯示原始碼，仍可在程式碼區塊中手動切換預覽。</string>
+    <string name="setting_network_user_agent_title">預設 User-Agent</string>
+</resources>

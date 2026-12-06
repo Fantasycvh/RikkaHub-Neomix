@@ -1538,7 +1538,6 @@
   <string name="setting_page_preferences_network">Network</string>
   <string name="setting_page_preferences_network_desc">Configure global proxy for providers set to follow global</string>
   <string name="setting_network_proxy_title">Global proxy</string>
-  <string name="setting_network_user_agent_title">Default User-Agent</string>
   <string name="setting_network_user_agent_desc">Leave blank to use the app default. Applies to shared network requests (chat, search, ASR, and media generation). Request-specific User-Agent headers take priority.</string>
   <string name="setting_network_user_agent_invalid">Use ASCII characters only, without line breaks or control characters. This value has not been saved.</string>
   <string name="setting_network_proxy_desc">Only transport-layer (proxy type) options apply to search; TTS, MCP, S3 and WebDAV use their own connections.</string>
@@ -4614,8 +4613,6 @@ Not counted here: the encoded size of images/documents (their count is shown ins
     <string name="language_pack_notice_scope">External language packs only replace UI text and do not change model output language or system dialogs.</string>
     <string name="safe_mode_reset_language_pack">Reset external language pack</string>
     <string name="safe_mode_reset_language_pack_done">External language pack disabled</string>
-    <string name="setting_display_page_code_block_auto_preview_title">HTML / SVG 自动预览</string>
-    <string name="setting_display_page_code_block_auto_preview_desc">关闭后默认显示源码，仍可在代码块中手动切换预览</string>
     <string name="tool_display_name_web_search">Web search</string>
     <string name="tool_display_name_web_fetch">Read web page</string>
     <string name="tool_display_name_memory">Memory</string>
@@ -4712,7 +4709,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_ui_code_display_hint">Low-frequency code display options, collapsed by default</string>
   <string name="setting_ui_scale_title">UI scale</string>
   <string name="setting_ui_scale_global">Global UI scale</string>
-  <string name="setting_ui_scale_desc">Adjust global UI density between 85% and 125%; applies when you release</string>
+  <string name="setting_ui_scale_desc" formatted="false">Adjust global UI density between 85% and 125%; applies when you release</string>
   <string name="setting_ui_scale_reset">Reset</string>
   <string name="setting_export_redact_title">Redact on export</string>
   <string name="setting_export_redact_desc">Replace configured and high-confidence keys with &lt;redacted&gt; in exported files, shares and the Web API. Stored data and the chat UI are unaffected; JSON archive export and database backups are not redacted.</string>

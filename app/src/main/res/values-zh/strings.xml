@@ -4707,7 +4707,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_ui_code_display_hint">低频代码显示项，默认收起</string>
   <string name="setting_ui_scale_title">界面缩放</string>
   <string name="setting_ui_scale_global">全局界面缩放</string>
-  <string name="setting_ui_scale_desc">调整全局界面密度比例（85%–125%），松手后即时生效</string>
+  <string name="setting_ui_scale_desc" formatted="false">调整全局界面密度比例（85%–125%），松手后即时生效</string>
   <string name="setting_ui_scale_reset">重置</string>
   <string name="setting_export_redact_title">导出脱敏</string>
   <string name="setting_export_redact_desc">导出文件、分享与 Web API 中把已配置密钥与高置信形态密钥替换为 &lt;redacted&gt; 标记。落库与聊天界面不受影响；JSON 归档导出与数据库备份不脱敏。</string>

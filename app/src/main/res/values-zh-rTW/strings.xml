@@ -4693,7 +4693,7 @@
   <string name="setting_ui_code_display_hint">低頻程式碼顯示項，預設收合</string>
   <string name="setting_ui_scale_title">介面縮放</string>
   <string name="setting_ui_scale_global">全域介面縮放</string>
-  <string name="setting_ui_scale_desc">調整全域介面密度比例（85%–125%），鬆手後即時生效</string>
+  <string name="setting_ui_scale_desc" formatted="false">調整全域介面密度比例（85%–125%），鬆手後即時生效</string>
   <string name="setting_ui_scale_reset">重設</string>
   <string name="setting_export_redact_title">匯出脫敏</string>
   <string name="setting_export_redact_desc">匯出檔案、分享與 Web API 中把已設定金鑰與高信度形態金鑰替換為 &lt;redacted&gt; 標記。落庫與聊天介面不受影響；JSON 歸檔匯出與資料庫備份不脫敏。</string>

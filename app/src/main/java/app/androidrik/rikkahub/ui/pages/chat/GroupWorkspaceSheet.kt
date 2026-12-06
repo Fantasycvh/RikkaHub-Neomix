@@ -101,7 +101,7 @@ internal fun GroupWorkspaceSheet(conversation: Conversation, assistants: List<As
                 if (files.isEmpty()) Text(stringResource(R.string.grp_ws_empty))
                 files.forEach { file -> key(file.path) {
                     Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-                        Text(file.path); Text("${file.bytes} bytes", style = MaterialTheme.typography.bodySmall)
+                        Text(file.path); Text(stringResource(R.string.grp_ws_file_bytes, file.bytes), style = MaterialTheme.typography.bodySmall)
                         Row {
                             TextButton(enabled = !busy, modifier = Modifier.testTag("group_workspace_edit_${file.path}"), onClick = { run { editing = onRead(file.path) } }) { Text(stringResource(R.string.grp_ws_view_edit)) }
                             TextButton(enabled = !busy, onClick = { deleting = file }) { Text(stringResource(R.string.common_delete)) }

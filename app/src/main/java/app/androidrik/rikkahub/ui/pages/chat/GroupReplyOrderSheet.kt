@@ -57,7 +57,9 @@ internal fun GroupReplyOrderSheet(
                 val actual = assistants.find { it.id == member.assistantId }
                 TextButton(enabled = !locked && actual != null, modifier = Modifier.testTag("group_order_add_${member.assistantId}"),
                     onClick = { selected = selected + member.assistantId.toString() }) {
-                    Text("＋ ${actual?.name?.ifBlank { member.name } ?: "${member.name}（已删除）"}")
+                    val name = actual?.name?.ifBlank { member.name }
+                        ?: stringResource(R.string.group_member_deleted, member.name)
+                    Text("＋ $name")
                 }
             }
             if (!valid) Text(stringResource(R.string.grp_reply_empty_error), color = MaterialTheme.colorScheme.error)

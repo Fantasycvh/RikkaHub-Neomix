@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="grp_ws_file_bytes">%1$d B</string>
+    <string name="setting_model_override_name">%1$s (override)</string>
+    <string name="setting_model_edit_override">Edit provider override</string>
+    <string name="setting_model_remove_override">Remove provider override</string>
+    <string name="setting_font_open_failed">Unable to open the selected font</string>
+    <string name="setting_font_invalid">Invalid font file</string>
+    <string name="setting_font_replace_failed">Unable to prepare the existing font for replacement</string>
+    <string name="setting_font_save_failed">Unable to save the selected font</string>
+    <string name="setting_display_page_code_block_auto_preview_title">Automatic HTML / SVG preview</string>
+    <string name="setting_display_page_code_block_auto_preview_desc">When off, code blocks show the source by default. You can still switch to the preview manually.</string>
+    <string name="setting_network_user_agent_title">Default User-Agent</string>
+</resources>
