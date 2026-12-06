@@ -18,7 +18,6 @@ import app.androidrik.ai.core.InputSchema
 import app.androidrik.search.SearchResult.SearchResultItem
 import app.androidrik.search.SearchService.Companion.httpClient
 import app.androidrik.search.SearchService.Companion.json
-import app.androidrik.search.SearchService.Companion.keyRoulette
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -54,7 +53,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
  *
  * QPS 限制（Search 5 / Fetch 5）是**账号粒度**、与用哪个 key 无关，所以这里**不做**
  * 「撞 429 就换 key 重试」——换 key 不可能绕过账号级 QPS，只会白烧一次请求。
- * [keyRoulette] 在这里只承担既有语义（多 key 时按优先级选一个 key），不是限流对策。
+ * [requestWithSelectedKey] 在这里只承担既有语义（多 key 时选择本次请求使用的 key），不是限流对策。
  */
 object DeepSeekSearchService : SearchService<SearchServiceOptions.DeepSeekOptions> {
     override val name: String = "DeepSeek"
@@ -121,7 +120,7 @@ object DeepSeekSearchService : SearchService<SearchServiceOptions.DeepSeekOption
         commonOptions: SearchCommonOptions,
         serviceOptions: SearchServiceOptions.DeepSeekOptions
     ): Result<SearchResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        serviceOptions.requestWithSelectedKey { apiKey ->
             val query = params["query"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                 ?: error("query is required")
 
@@ -136,7 +135,7 @@ object DeepSeekSearchService : SearchService<SearchServiceOptions.DeepSeekOption
             val bodyRaw = executeWithRetry(
                 url = SEARCH_URL,
                 body = body.toString(),
-                apiKey = apiKeyOf(serviceOptions),
+                apiKey = apiKey,
                 operation = "search",
             )
 
@@ -147,12 +146,10 @@ object DeepSeekSearchService : SearchService<SearchServiceOptions.DeepSeekOption
             }
 
             // 无匹配时 results 为空数组：这是成功，不是错误
-            return@withContext Result.success(
-                SearchResult(
-                    // 该 API 不返回合成答案，只有结果列表
-                    answer = null,
-                    items = response.results.map { it.toSearchResultItem() },
-                )
+            SearchResult(
+                // 该 API 不返回合成答案，只有结果列表
+                answer = null,
+                items = response.results.map { it.toSearchResultItem() },
             )
         }
     }
@@ -162,7 +159,7 @@ object DeepSeekSearchService : SearchService<SearchServiceOptions.DeepSeekOption
         commonOptions: SearchCommonOptions,
         serviceOptions: SearchServiceOptions.DeepSeekOptions
     ): Result<ScrapedResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        serviceOptions.requestWithSelectedKey { apiKey ->
             val url = params["url"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                 ?: error("url is required")
             validateFetchUrl(url)
@@ -174,7 +171,7 @@ object DeepSeekSearchService : SearchService<SearchServiceOptions.DeepSeekOption
             val bodyRaw = executeWithRetry(
                 url = FETCH_URL,
                 body = body.toString(),
-                apiKey = apiKeyOf(serviceOptions),
+                apiKey = apiKey,
                 operation = "fetch",
             )
 
@@ -184,15 +181,13 @@ object DeepSeekSearchService : SearchService<SearchServiceOptions.DeepSeekOption
                 error("Failed to decode DeepSeek fetch response: ${bodyRaw.take(MAX_ERROR_BODY_CHARS)}")
             }
 
-            return@withContext Result.success(
-                ScrapedResult(
-                    urls = listOf(
-                        ScrapedResultUrl(
-                            url = url,
-                            // Fetch 的 content 就是 Markdown 正文
-                            content = response.content,
-                            metadata = ScrapedResultMetadata(title = response.title.ifBlank { null }),
-                        )
+            ScrapedResult(
+                urls = listOf(
+                    ScrapedResultUrl(
+                        url = url,
+                        // Fetch 的 content 就是 Markdown 正文
+                        content = response.content,
+                        metadata = ScrapedResultMetadata(title = response.title.ifBlank { null }),
                     )
                 )
             )
@@ -282,13 +277,6 @@ object DeepSeekSearchService : SearchService<SearchServiceOptions.DeepSeekOption
         }
         return "$hint（HTTP $code）：$detail"
     }
-
-    /**
-     * 多 key 选择沿用既有语义（[keyRoulette]）——**不是**限流对策：QPS 是账号级，
-     * 换 key 绕不过去（见类注释）。
-     */
-    private fun apiKeyOf(options: SearchServiceOptions.DeepSeekOptions): String =
-        keyRoulette.next(options.effectiveApiKeys, options.id.toString())
 
     /**
      * 单条结果映射。`text` = `summary`（给模型阅读，缺则回退 `snippet`）；

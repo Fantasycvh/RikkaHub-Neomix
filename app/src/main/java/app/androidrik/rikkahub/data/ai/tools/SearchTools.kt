@@ -17,6 +17,7 @@ import app.androidrik.search.SearchServiceOptions
 import app.androidrik.search.effectiveApiKeys
 import app.androidrik.search.isServiceUsable
 import app.androidrik.search.splitSearchApiKeys
+import app.androidrik.search.SearchKeyFailure
 import app.androidrik.search.withNextKey
 import app.androidrik.rikkahub.data.ai.isKeySwitchingError
 import java.time.LocalDate
@@ -173,7 +174,7 @@ private fun searchWebDescription(
 
 /**
  * 搜索 key 失败转移：请求遇"换 key 可解决"错误（401/403/429/余额耗尽/限流，复用生成侧
- * isKeySwitchingError 分类）且还有下一个 key 时，轮转副本重试（去首个生效 key，顺序=优先级）。
+ * isKeySwitchingError 分类）且还有下一个 key 时，轮转副本重试（按请求实际使用的索引剔除失败 key）。
  * 每 key 至多试一次：剩 1 个 key 时不再切换，错误原样上抛（Result.failure）。
  * 单 key 用户零开销（effectiveApiKeys 拆分 ≤1 → 直接返回原结果）。
  */
@@ -186,7 +187,7 @@ private suspend fun <T : SearchServiceOptions, R> withSearchKeyFailover(
         val result = block(current)
         val error = result.exceptionOrNull()
         if (error != null && isSearchKeySwitchable(current, error)) {
-            val rotated = current.withNextKey() ?: return result
+            val rotated = current.withNextKey((error as? SearchKeyFailure)?.keyIndex ?: 0) ?: return result
             android.util.Log.w("SearchTools", "search key error, switching key (${splitSearchApiKeys(rotated.effectiveApiKeys).size} left): ${error.message}")
             current = rotated
             continue

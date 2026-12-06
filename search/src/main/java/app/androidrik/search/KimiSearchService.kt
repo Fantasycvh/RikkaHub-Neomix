@@ -22,7 +22,6 @@ import app.androidrik.ai.core.InputSchema
 import app.androidrik.search.SearchResult.SearchResultItem
 import app.androidrik.search.SearchService.Companion.httpClient
 import app.androidrik.search.SearchService.Companion.json
-import app.androidrik.search.SearchService.Companion.keyRoulette
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -107,13 +106,13 @@ object KimiSearchService : SearchService<SearchServiceOptions.KimiOptions> {
         commonOptions: SearchCommonOptions,
         serviceOptions: SearchServiceOptions.KimiOptions
     ): Result<SearchResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        serviceOptions.requestWithSelectedKey { apiKey ->
             val body = buildSearchRequestBody(params, commonOptions.resultSize)
 
             val request = Request.Builder()
                 .url(endpoint(serviceOptions, "tools/search_pro"))
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
-                .addHeader("Authorization", "Bearer ${apiKeyOf(serviceOptions)}")
+                .addHeader("Authorization", "Bearer $apiKey")
                 .build()
 
             val response = httpClient.newCall(request).await()
@@ -131,7 +130,7 @@ object KimiSearchService : SearchService<SearchServiceOptions.KimiOptions> {
         commonOptions: SearchCommonOptions,
         serviceOptions: SearchServiceOptions.KimiOptions
     ): Result<ScrapedResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        serviceOptions.requestWithSelectedKey { apiKey ->
             val url = params["url"]?.jsonPrimitive?.content ?: error("url is required")
 
             val body = buildJsonObject {
@@ -141,7 +140,7 @@ object KimiSearchService : SearchService<SearchServiceOptions.KimiOptions> {
             val request = Request.Builder()
                 .url(endpoint(serviceOptions, "tools/fetch"))
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
-                .addHeader("Authorization", "Bearer ${apiKeyOf(serviceOptions)}")
+                .addHeader("Authorization", "Bearer $apiKey")
                 .build()
 
             val response = httpClient.newCall(request).await()
@@ -219,10 +218,6 @@ object KimiSearchService : SearchService<SearchServiceOptions.KimiOptions> {
         }.getOrNull() ?: bodyRaw
         return "#$code $message"
     }
-
-    /** 多 key 选择沿用既有语义（[keyRoulette]），不是限流对策。 */
-    private fun apiKeyOf(options: SearchServiceOptions.KimiOptions): String =
-        keyRoulette.next(options.effectiveApiKeys, options.id.toString())
 
     @Serializable
     data class KimiSearchResponse(

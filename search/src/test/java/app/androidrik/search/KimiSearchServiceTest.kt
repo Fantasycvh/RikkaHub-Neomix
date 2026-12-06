@@ -15,6 +15,25 @@ import org.junit.Test
 
 class KimiSearchServiceTest {
     @Test
+    fun `failed LRU selection removes the attempted key and preserves a working key`() {
+        val options = SearchServiceOptions.KimiOptions(apiKey = "working,expired")
+        val original = SearchService.keyRoulette
+        try {
+            SearchService.keyRoulette = object : app.androidrik.common.http.KeyRoulette {
+                override fun next(keys: String, providerId: String) = splitSearchApiKeys(keys).last()
+            }
+            val failure = options.requestWithSelectedKey { selected ->
+                check(selected != "expired") { "#401 unauthorized" }
+            }.exceptionOrNull() as SearchKeyFailure
+            val retry = requireNotNull(options.withNextKey(failure.keyIndex))
+            assertEquals("working", retry.requestWithSelectedKey { it }.getOrThrow())
+            assertNull(retry.withNextKey())
+        } finally {
+            SearchService.keyRoulette = original
+        }
+    }
+
+    @Test
     fun `plain query only sends text_query and clamped limit`() {
         val body = KimiSearchService.buildSearchRequestBody(
             params = buildJsonObject { put("query", "kimi k2") },

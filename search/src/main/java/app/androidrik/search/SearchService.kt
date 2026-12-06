@@ -535,15 +535,32 @@ val SearchServiceOptions.effectiveApiKeys: String
 fun splitSearchApiKeys(keys: String): List<String> =
     keys.split("[\\s,]+".toRegex()).map { it.trim() }.filter { it.isNotBlank() }.distinct()
 
-/**
- * 换 key 轮转：去掉首个生效 key（列表顺序即优先级，首个=刚失败的那个），
- * 剩余 key 写回副本（apiKeys 结构化 + apiKey 旧字段同步，兼容旧字符串多 key）。
- * 剩余 ≤1 个时返回 null（无可切换）。仅内存副本，不落盘。
- */
-fun <T : SearchServiceOptions> T.withNextKey(): T? {
+/** The index is relative to this attempt’s enabled key list. Never attach key material to errors. */
+class SearchKeyFailure(val keyIndex: Int, cause: Exception) : Exception(cause.message, cause)
+
+internal inline fun <T> SearchServiceOptions.requestWithSelectedKey(request: (String) -> T): Result<T> {
+    val keys = effectiveApiKeys
+    val selected = try {
+        SearchService.keyRoulette.next(keys, id.toString())
+    } catch (e: Exception) {
+        return Result.failure(e)
+    }
+    return try {
+        Result.success(request(selected))
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        val candidates = splitSearchApiKeys(keys)
+        Result.failure(if (candidates.size > 1) SearchKeyFailure(candidates.indexOf(selected), e) else e)
+    }
+}
+
+/** Drop the failed key from the transient settings copy, retaining enabled key order. */
+fun <T : SearchServiceOptions> T.withNextKey(failedIndex: Int = 0): T? {
     val keys = splitSearchApiKeys(effectiveApiKeys)
     if (keys.size <= 1) return null
-    val remaining = keys.drop(1)
+    if (failedIndex !in keys.indices) return null
+    val remaining = keys.filterIndexed { index, _ -> index != failedIndex }
     val entries = remaining.map { ApiKeyEntry(it) }
     val legacy = remaining.joinToString("\n")
     @Suppress("UNCHECKED_CAST")
