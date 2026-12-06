@@ -4,23 +4,15 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.paging.Pager
-import androidx.paging.PagingConfig
-import androidx.paging.PagingData
-import androidx.paging.cachedIn
-import androidx.paging.map
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import app.androidrik.ai.ui.ImageGenSize
 import app.androidrik.ai.ui.ImageGenerationItem
 import app.androidrik.common.android.appTempFolder
@@ -31,8 +23,6 @@ import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.image.GeneratedImage
 import app.androidrik.rikkahub.data.image.ImageGenerationRunner
 import app.androidrik.rikkahub.data.image.ImageGenerationUpdate
-import app.androidrik.rikkahub.data.image.toGeneratedImage
-import app.androidrik.rikkahub.data.repository.GenMediaRepository
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
@@ -40,7 +30,6 @@ import kotlin.uuid.Uuid
 class ImgGenVM(
     context: Application,
     val settingsStore: SettingsStore,
-    private val genMediaRepository: GenMediaRepository,
     private val filesManager: FilesManager,
     private val imageGenerationRunner: ImageGenerationRunner,
 ) : AndroidViewModel(context) {
@@ -65,16 +54,6 @@ class ImgGenVM(
 
     private val _referenceImages = MutableStateFlow<List<String>>(emptyList())
     val referenceImages: StateFlow<List<String>> = _referenceImages
-
-    val pager = Pager(
-        config = PagingConfig(pageSize = 20, enablePlaceholders = false),
-        pagingSourceFactory = { genMediaRepository.getAllMedia() }
-    )
-    val generatedImages: Flow<PagingData<GeneratedImage>> = pager.flow
-        .map { pagingData ->
-            pagingData.map { entity -> entity.toGeneratedImage(filesManager) }
-        }
-        .cachedIn(viewModelScope)
 
     fun updatePrompt(prompt: String) {
         _prompt.value = prompt
@@ -202,45 +181,6 @@ class ImgGenVM(
         )
         return filesManager.createImageFileFromBase64(item.data, imageFile.absolutePath)
     }
-
-    fun deleteImage(image: GeneratedImage) {
-        viewModelScope.launch {
-            try {
-                // Delete from database first
-                genMediaRepository.deleteMedia(image.id)
-
-                // Then delete the file
-                val file = File(image.filePath)
-                if (file.exists()) {
-                    file.delete()
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to delete image", e)
-                _error.value = "Failed to delete image"
-            }
-        }
-    }
-
-    /**
-     * 批量删除（对齐上游 3896b6d6 长按多选）：返回删除失败的图片以便 UI 保留/提示。
-     * 删除失败的图片 = 文件删除失败或 DB 删除失败。
-     */
-    suspend fun deleteImages(images: List<GeneratedImage>): List<GeneratedImage> =
-        withContext(Dispatchers.IO) {
-            images.filter { image ->
-                try {
-                    val file = File(image.filePath)
-                    check(!file.exists() || file.delete()) { "Failed to delete image file" }
-                    genMediaRepository.deleteMedia(image.id)
-                    false
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to delete image ${image.id}", e)
-                    true
-                }
-            }
-        }
 
     private fun deleteReferenceFiles(paths: List<String>) {
         viewModelScope.launch {

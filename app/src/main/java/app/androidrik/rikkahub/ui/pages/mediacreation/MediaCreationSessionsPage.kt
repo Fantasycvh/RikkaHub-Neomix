@@ -22,6 +22,8 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
@@ -37,6 +39,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +77,7 @@ import kotlin.uuid.Uuid
 @Composable
 fun MediaCreationSessionsPage(vm: MediaCreationSessionsVM = koinViewModel()) {
     val navController = LocalNavController.current
+    var showGallery by rememberSaveable { mutableStateOf(false) }
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var renaming by remember { mutableStateOf<MediaCreationSession?>(null) }
@@ -88,15 +92,29 @@ fun MediaCreationSessionsPage(vm: MediaCreationSessionsVM = koinViewModel()) {
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.media_creation_title)) },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
+            Column {
+                LargeFlexibleTopAppBar(
+                    title = { Text(stringResource(R.string.media_creation_title)) },
+                    navigationIcon = { BackButton() },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors),
+                )
+                SecondaryTabRow(selectedTabIndex = if (showGallery) 1 else 0) {
+                    Tab(
+                        selected = !showGallery,
+                        onClick = { showGallery = false },
+                        text = { Text(stringResource(R.string.media_creation_sessions_tab)) },
+                    )
+                    Tab(
+                        selected = showGallery,
+                        onClick = { showGallery = true },
+                        text = { Text(stringResource(R.string.media_creation_gallery_tab)) },
+                    )
+                }
+            }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            if (!showGallery) ExtendedFloatingActionButton(
                 text = { Text(stringResource(R.string.media_creation_page_new_session)) },
                 icon = { Icon(HugeIcons.Add01, contentDescription = null) },
                 onClick = { vm.newSession(open) },
@@ -106,6 +124,10 @@ fun MediaCreationSessionsPage(vm: MediaCreationSessionsVM = koinViewModel()) {
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = CustomColors.topBarColors.containerColor,
     ) { innerPadding ->
+        if (showGallery) {
+            Box(Modifier.fillMaxSize().padding(innerPadding)) { ImageGalleryScreen() }
+            return@GlassTopBarScaffold
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,

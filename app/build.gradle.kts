@@ -361,9 +361,28 @@ abstract class GenerateI18nBaselineTask : DefaultTask() {
     }
 }
 
+// Resource XML cannot expand the manifest applicationId placeholder.
+@CacheableTask
+abstract class GenerateShortcutPackageTask : DefaultTask() {
+    @get:Input abstract val packageName: Property<String>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val file = outputDir.file("values/shortcut_package.xml").get().asFile
+        file.parentFile.mkdirs()
+        file.writeText("""<resources><string name="shortcut_target_package" translatable="false">${packageName.get()}</string></resources>""")
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         val capName = variant.name.replaceFirstChar { it.uppercaseChar() }
+        val shortcutPackage = tasks.register<GenerateShortcutPackageTask>("generate${capName}ShortcutPackage") {
+            packageName.set(variant.applicationId)
+            outputDir.set(layout.buildDirectory.dir("generated/shortcutPackage/${variant.name}"))
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(shortcutPackage, GenerateShortcutPackageTask::outputDir)
         val baselineTask = tasks.register<GenerateI18nBaselineTask>("generate${capName}I18nBaseline") {
             appVersionName.set(android.defaultConfig.versionName ?: "0.0.0")
             appValuesFiles.from(fileTree("src/main/res/values") { include("*.xml") })

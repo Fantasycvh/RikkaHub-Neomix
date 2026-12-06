@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setting_media_default_chat_image_model">Default chat image generation model</string>
+</resources>

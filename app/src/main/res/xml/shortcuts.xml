@@ -26,10 +26,11 @@
         android:shortcutId="image_gen"
         android:enabled="true"
         android:icon="@drawable/ic_image_generation"
-        android:shortcutShortLabel="@string/imggen_page_title"
-        android:shortcutLongLabel="@string/imggen_page_title">
+        android:shortcutShortLabel="@string/shortcut_media_creation"
+        android:shortcutLongLabel="@string/shortcut_media_creation">
         <intent
-            android:action="app.androidrik.rikkahub.action.IMAGE_GEN"
+            android:action="app.androidrik.rikkahub.action.MEDIA_CREATION"
+            android:targetPackage="@string/shortcut_target_package"
             android:targetClass="app.androidrik.rikkahub.RouteActivity" />
     </shortcut>
 </shortcuts>

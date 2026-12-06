@@ -53,6 +53,7 @@ import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Play
+import app.androidrik.ai.ui.ImageGenSize
 import app.androidrik.mediagen.model.ImageRole
 import app.androidrik.mediagen.model.MediaKind
 import app.androidrik.mediagen.provider.MediaGenerationProviderSetting
@@ -155,7 +156,7 @@ internal fun app.androidrik.rikkahub.data.media.MediaModelOption.presets(): Medi
 
 internal fun MediaGenerationProviderSetting.presets(kind: MediaKind): MediaCreationPresets = when (this) {
     is MediaGenerationProviderSetting.OpenAI -> MediaCreationPresets(
-        resolutions = listOf("1024x1024", "1536x1024", "1024x1536"),
+        resolutions = IMAGE_RESOLUTIONS,
         counts = IMAGE_COUNTS,
     )
 
@@ -216,13 +217,16 @@ internal fun MediaGenerationProviderSetting.presets(kind: MediaKind): MediaCreat
     // Gemini 图片模型走 aspectRatio（适配器把像素 size 映射成最接近的比例，见 GoogleMediaGenerationProvider）
     is MediaGenerationProviderSetting.Google -> when (kind) {
         MediaKind.IMAGE -> MediaCreationPresets(
-            resolutions = listOf("1024x1024", "1536x1024", "1024x1536"),
+            resolutions = IMAGE_RESOLUTIONS,
             counts = IMAGE_COUNTS,
         )
         MediaKind.VIDEO -> MediaCreationPresets()
     }
 }
 
+// The Default chip already represents AUTO (omit the size from the request).
+private val IMAGE_RESOLUTIONS = ImageGenSize.entries
+    .filterNot { it == ImageGenSize.AUTO }.map { it.value }
 private val IMAGE_COUNTS = listOf(1, 2, 3, 4)
 private val VIDEO_ASPECT_RATIOS = listOf("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
 private val VIDEO_DURATIONS = listOf(5, 10)

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_creation_sessions_tab">创作会话</string>
+    <string name="media_creation_gallery_tab">全部图库</string>
+</resources>

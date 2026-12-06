@@ -134,7 +134,7 @@ import app.androidrik.rikkahub.ui.pages.setting.components.label
 import java.io.File
 import kotlin.uuid.Uuid
 
-private const val MAX_PICKED_IMAGES = 8
+internal const val MAX_PICKED_IMAGES = 16
 
 /**
  * 页面底部的输入区：素材、提示词，以及模型和参数的选择。

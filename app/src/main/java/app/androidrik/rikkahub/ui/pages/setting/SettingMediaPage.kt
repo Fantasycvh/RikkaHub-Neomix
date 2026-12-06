@@ -236,12 +236,15 @@ fun SettingMediaPage(
         ) {
             tabStateHolder.SaveableStateProvider(selectedTab) {
                 when (selectedTab) {
-                    0 -> MediaProviderList(
-                        settings = settings,
-                        onUpdateSettings = vm::updateSettings,
-                        onEdit = { editingProvider = it },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    0 -> Column(Modifier.fillMaxSize()) {
+                        DefaultChatImageModelSetting(settings, vm::updateSettings)
+                        MediaProviderList(
+                            settings = settings,
+                            onUpdateSettings = vm::updateSettings,
+                            onEdit = { editingProvider = it },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     1 -> MediaUploadStorageTab(
                         settings = settings,
