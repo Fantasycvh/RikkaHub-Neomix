@@ -264,15 +264,14 @@ class GroupMemoryToolsDeviceTest {
             val groupId = requireNotNull(id)
             secondId = withContext(Dispatchers.Main) { chat.createGroupConversation("G05另一个群", listOf(a.id, b.id)) }
             activity = launch(context, groupId)
-            compose.waitUntil(15_000) { compose.onAllNodesWithTag("group_capabilities_open").fetchSemanticsNodes().isNotEmpty() }
-            activate("group_capabilities_open")
+            compose.openGroupConfigTile("group_capabilities_open")
             activate("group_memory_enabled")
             grants.forEach { capability -> activate("group_allow_${capability.name}"); activate("group_member_${a.id}_${capability.name}") }
             activate("group_member_${b.id}_TIME")
             screenshot(output, "capabilities.png")
             activate("group_capabilities_save")
             pump { current().groupChat!!.memory.enabled && !current().memoryDisabled }
-            activate("group_memory_open"); activate("group_memory_add")
+            compose.openGroupConfigTile("group_memory_open"); activate("group_memory_add")
             compose.onNodeWithTag("group_memory_content").performScrollTo().performTextReplacement("G05_GROUP_CANARY：本群公开规则")
             activate("group_memory_save")
             pump { current().groupChat!!.memory.entries.size == 1 }
@@ -447,8 +446,7 @@ class GroupMemoryToolsDeviceTest {
             store.update { it.copy(providers = JsonInstant.decodeFromJsonElement(config.getValue("providers")),
                 assistants = JsonInstant.decodeFromJsonElement(config.getValue("assistants"))) }
             launch(context, stored.id).use {
-                compose.waitUntil(15_000) { compose.onAllNodesWithTag("group_memory_open").fetchSemanticsNodes().isNotEmpty() }
-                activate("group_memory_open"); screenshot(output, "cold-memory.png")
+                compose.openGroupConfigTile("group_memory_open"); screenshot(output, "cold-memory.png")
             }
             File(output, "restart-passed").writeText("PASS: cold process retained group-owned records, public evidence, audit and permissions")
         } finally { store.update { before } }

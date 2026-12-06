@@ -120,8 +120,7 @@ class GroupSkillDeviceTest {
             id = withContext(Dispatchers.Main) { chat.createGroupConversation("群技能验收", listOf(a.id, b.id)) }
             val groupId = requireNotNull(id)
             activity = ActivityScenario.launch(Intent(context, RouteActivity::class.java).putExtra("conversationId", groupId.toString()))
-            compose.waitUntil(15_000) { compose.onAllNodesWithTag("group_capabilities_open").fetchSemanticsNodes().isNotEmpty() }
-            click("group_capabilities_open"); click("group_skills_open")
+            compose.openGroupConfigTile("group_capabilities_open"); click("group_skills_open")
             compose.waitUntil(15_000) { compose.onAllNodesWithTag("group_skill_allow_g06-public-skill").fetchSemanticsNodes().isNotEmpty() }
             click("group_skill_allow_g06-public-skill"); click("group_skill_member_${a.id}_g06-public-skill"); click("group_skills_save")
             pump { current().groupChat!!.skillsFor(a.id).isNotEmpty() }; activity.close(); activity = null

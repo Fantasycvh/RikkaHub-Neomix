@@ -97,8 +97,7 @@ class GroupChatCompressionDeviceTest {
             val manual = seeded("G03_MANUAL")
             val original = chat.getConversationFlow(manual).value
             activity = ActivityScenario.launch(Intent(context, RouteActivity::class.java).putExtra("conversationId", manual.toString()))
-            compose.waitUntil(30000) { compose.onAllNodesWithTag("group_compress_open").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("group_compress_open").performScrollTo().performClick()
+            compose.openGroupConfigTile("group_compress_open")
             compose.onNodeWithTag("group_compress_preview").performScrollTo().performClick()
             compose.waitUntil(30000) { runCatching { compose.onNodeWithTag("group_compress_confirm").assertIsEnabled(); true }.getOrDefault(false) }
             compose.mainClock.advanceTimeBy(500); compose.waitForIdle()

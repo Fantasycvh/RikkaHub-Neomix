@@ -127,8 +127,7 @@ class GroupShellDeviceTest {
             id = withContext(Dispatchers.Main) { chat.createGroupConversation("群 Shell 验收", listOf(a.id, b.id)) }; val groupId = requireNotNull(id)
             chat.writeGroupWorkspaceFile(groupId, "input.txt", "group_shell_public\n", null)
             activity = ActivityScenario.launch(Intent(context, RouteActivity::class.java).putExtra("conversationId", groupId.toString()))
-            compose.waitUntil(15_000) { compose.onAllNodesWithTag("group_workspace_open").fetchSemanticsNodes().isNotEmpty() }
-            click("group_workspace_open"); click("group_workspace_enabled")
+            compose.openGroupConfigTile("group_workspace_open"); click("group_workspace_enabled")
             permissions.forEach { click("group_workspace_allow_${it.name}"); click("group_workspace_member_${a.id}_${it.name}") }
             click("group_workspace_save_permissions"); pump { GroupWorkspacePermission.SHELL in current().groupChat!!.workspaceFor(a.id) }
             activity.close(); activity = null

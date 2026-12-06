@@ -86,8 +86,7 @@ class GroupWorkspaceDeviceTest {
             val groupId = requireNotNull(id)
             second = withContext(Dispatchers.Main) { chat.createGroupConversation("另一个文件群", listOf(a.id, b.id)) }
             activity = ActivityScenario.launch(Intent(context, RouteActivity::class.java).putExtra("conversationId", groupId.toString()))
-            compose.waitUntil(15_000) { compose.onAllNodesWithTag("group_workspace_open").fetchSemanticsNodes().isNotEmpty() }
-            click("group_workspace_open"); click("group_workspace_enabled")
+            compose.openGroupConfigTile("group_workspace_open"); click("group_workspace_enabled")
             permissions.forEach { click("group_workspace_allow_${it.name}"); click("group_workspace_member_${a.id}_${it.name}") }
             click("group_workspace_save_permissions"); pump { current().groupChat!!.workspaceEnabled }
             click("group_workspace_new")

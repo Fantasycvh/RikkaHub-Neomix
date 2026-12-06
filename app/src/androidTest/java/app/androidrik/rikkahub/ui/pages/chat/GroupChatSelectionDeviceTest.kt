@@ -203,8 +203,7 @@ class GroupChatSelectionDeviceTest {
             val other = withContext(Dispatchers.Main) { chat.createGroupConversation("G02隔离对照", assistants.map { it.id }) }
             val original = current().groupChat!!
             activity = launch(context, id)
-            compose.waitUntil(15_000) { compose.onAllNodesWithTag("group_parameters_open").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("group_parameters_open").performScrollTo().performClick()
+            compose.openGroupConfigTile("group_parameters_open")
             compose.onNodeWithTag("group_temperature_value").performScrollTo().assertIsNotEnabled()
             activate("group_temperature_value_mode")
             compose.onNodeWithTag("group_temperature_value_mode").assertIsSelected()

@@ -9,7 +9,8 @@ def build_host(suite, tests, application_entries="", extra_dependencies=(), extr
     scratch = root / "build" / suite / "host"
     source = scratch / "src"
     source.mkdir(parents=True, exist_ok=True)
-    for relative in tests:
+    # Group device suites use the same navigation helper as the normal androidTest build.
+    for relative in dict.fromkeys((*tests, "ui/pages/chat/GroupConfigTestActions.kt")):
         relative = Path("app/androidrik/rikkahub") / relative
         target = source / relative
         target.parent.mkdir(parents=True, exist_ok=True)

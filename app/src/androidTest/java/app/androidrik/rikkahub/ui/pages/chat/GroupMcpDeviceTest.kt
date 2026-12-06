@@ -210,8 +210,7 @@ class GroupMcpDeviceTest {
             id = withContext(Dispatchers.Main) { chat.createGroupConversation("G06 MCP 隔离验收", listOf(a.id, b.id)) }
             val groupId = requireNotNull(id)
             activity = ActivityScenario.launch(Intent(context, RouteActivity::class.java).putExtra("conversationId", groupId.toString()))
-            compose.waitUntil(15_000) { compose.onAllNodesWithTag("group_capabilities_open").fetchSemanticsNodes().isNotEmpty() }
-            click("group_capabilities_open"); click("group_mcp_open")
+            compose.openGroupConfigTile("group_capabilities_open"); click("group_mcp_open")
             val synced = configured(); val initialGrant = synced.groupGrant(synced.commonOptions.tools.single())
             click("group_mcp_allow_${initialGrant.functionName()}"); click("group_mcp_member_${a.id}_${initialGrant.functionName()}")
             screenshot(out, "mcp-grants.png"); click("group_mcp_save")

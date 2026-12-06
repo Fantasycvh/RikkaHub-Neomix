@@ -125,8 +125,7 @@ class GroupLinuxIntegrationDeviceTest {
             id = withContext(Dispatchers.Main) { chat.createGroupConversation("Linux安装与执行验收", listOf(a.id, b.id)).also { chat.ensureConversationLoaded(it) } }
             val groupId = requireNotNull(id)
             activity = ActivityScenario.launch(Intent(context, RouteActivity::class.java).putExtra("conversationId", groupId.toString()))
-            pump { runCatching { compose.onAllNodesWithTag("group_workspace_open").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
-            click("group_workspace_open")
+            compose.openGroupConfigTile("group_workspace_open")
             click("group_linux_images_open")
             pump { compose.onAllNodesWithTag("group_linux_images_sheet").fetchSemanticsNodes().isNotEmpty() }
             pump { runCatching { compose.onNodeWithTag("group_linux_select_${image.fingerprint}").assertIsEnabled(); true }.getOrDefault(false) }
@@ -134,7 +133,7 @@ class GroupLinuxIntegrationDeviceTest {
             pump { current().groupChat!!.linuxImageId == image.fingerprint }
             back()
             pump { runCatching { compose.onAllNodesWithTag("group_linux_images_sheet").fetchSemanticsNodes().isEmpty() }.getOrDefault(false) }
-            click("group_workspace_open")
+            compose.openGroupConfigTile("group_workspace_open")
             click("group_workspace_enabled")
             for (permission in permissions) {
                 click("group_workspace_allow_${permission.name}")
