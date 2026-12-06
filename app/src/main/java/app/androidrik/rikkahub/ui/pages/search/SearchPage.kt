@@ -17,6 +17,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
@@ -25,7 +27,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -233,9 +234,10 @@ private fun SortMenuButton(
                 contentDescription = stringResource(R.string.search_page_sort)
             )
         }
-        DropdownMenu(
+        ExpressivePopup(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            alignment = ExpressivePopupAlignment.End,
         ) {
             MessageSearchSort.entries.forEach { sort ->
                 DropdownMenuItem(

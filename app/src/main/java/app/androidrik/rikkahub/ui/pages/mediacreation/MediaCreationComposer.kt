@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.pages.mediacreation
 
 import androidx.compose.foundation.shape.CornerSize
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.components.ui.appSkinButtonShapes
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,7 +52,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import app.androidrik.rikkahub.ui.components.ui.AppFilledTonalButton as FilledTonalButton
@@ -688,7 +689,11 @@ private fun AssetTile(
                 modifier = Modifier.size(12.dp),
             )
         }
-        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+        ExpressivePopup(
+            expanded = showMenu,
+            onDismissRequest = { showMenu = false },
+            alignment = ExpressivePopupAlignment.End,
+        ) {
             roleOptions.forEach { role ->
                 DropdownMenuItem(
                     text = {

@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.favorite
 
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import app.androidrik.rikkahub.ui.components.ui.appSkinButtonShape
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
@@ -25,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -144,9 +145,10 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
                                 contentDescription = stringResource(R.string.favorite_page_sort),
                             )
                         }
-                        DropdownMenu(
+                        ExpressivePopup(
                             expanded = showSortMenu,
                             onDismissRequest = { showSortMenu = false },
+                            alignment = ExpressivePopupAlignment.End,
                         ) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.favorite_page_sort_by_time)) },

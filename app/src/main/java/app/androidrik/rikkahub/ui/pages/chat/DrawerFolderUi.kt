@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +31,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Folder
@@ -92,7 +93,7 @@ internal fun FolderBar(
                         onClick = { onSelect(folder.id) },
                         onLongClick = { menuExpanded = true },
                     )
-                    DropdownMenu(
+                    ExpressivePopup(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {

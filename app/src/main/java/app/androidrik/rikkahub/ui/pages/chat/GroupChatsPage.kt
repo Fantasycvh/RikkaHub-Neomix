@@ -19,6 +19,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.model.Conversation
@@ -121,7 +123,11 @@ internal fun GroupChatsContent(
                             Text(memberNames, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         } }, trailingContent = { if (compact) Box {
                             TextButton(onClick = { menu = true }) { Text(stringResource(R.string.group_chats_action_more)) }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            ExpressivePopup(
+                                expanded = menu,
+                                onDismissRequest = { menu = false },
+                                alignment = ExpressivePopupAlignment.End,
+                            ) {
                                 DropdownMenuItem(text = { Text(stringResource(if (conversation.isPinned) R.string.group_chats_action_unpin else R.string.group_chats_action_pin)) }, onClick = { menu = false; action { vm.pin(conversation.id) } })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.group_chats_action_details)) }, onClick = { menu = false; action { detail = vm.load(conversation.id) } })
                             }

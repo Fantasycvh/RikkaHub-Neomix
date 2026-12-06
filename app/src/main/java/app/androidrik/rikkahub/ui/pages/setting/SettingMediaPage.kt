@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
@@ -29,7 +31,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -152,9 +153,10 @@ fun SettingMediaPage(
                                     contentDescription = stringResource(R.string.setting_media_page_add_provider),
                                 )
                             }
-                            DropdownMenu(
+                            ExpressivePopup(
                                 expanded = showAddMenu,
                                 onDismissRequest = { showAddMenu = false },
+                                alignment = ExpressivePopupAlignment.End,
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.setting_media_page_import_from_chat)) },

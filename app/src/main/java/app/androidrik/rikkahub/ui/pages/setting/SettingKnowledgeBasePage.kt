@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,12 +15,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
+import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
@@ -199,11 +201,16 @@ private fun KnowledgeBaseCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = { showMenu = true }) {
-                Icon(imageVector = HugeIcons.MoreVertical, contentDescription = null)
-                DropdownMenu(
+            // 锚点与弹层并列在同一个 Box 里：ExpressivePopup 以父布局边界定位，
+            // 不能像 DropdownMenu 那样塞进 IconButton 的内容槽（那会把锚点缩成图标内框）
+            Box {
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(imageVector = HugeIcons.MoreVertical, contentDescription = null)
+                }
+                ExpressivePopup(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
+                    alignment = ExpressivePopupAlignment.End,
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.delete)) },
