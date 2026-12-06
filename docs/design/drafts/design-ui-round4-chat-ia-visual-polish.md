@@ -1,6 +1,6 @@
 # UI 第四轮改造设计稿：止血修复 / 对话主界面体验 / 设置与抽屉 IA 二次收敛 / 视觉与本地化收口
 
-> **状态**：**规划定稿 / 待分批实施**（2026-12-06）· 合并覆盖 **Batch A + B + C + D**，含 `ChatTopBar` 点击切助手/模型改法与旧版 `ImgGenPage` 分阶段退役条件；实施期按批次在头部与 §10 进度表回填提交号与验收记录（验收记录落 `docs/design/verification/ui-round4-<YYYY-MM-DD>.md`（待建））。
+> **状态**：**A–C 已实施；D 与旧生图 Stage 0 正在收口，真机验收分项记录**（2026-12-06）· 合并覆盖 **Batch A + B + C + D**，含 `ChatTopBar` 点击切助手/模型改法与旧版 `ImgGenPage` 分阶段退役条件；实施期按批次在头部与 §10 进度表回填提交号与验收记录（本次结果见[验收记录](../verification/ui-round4-2026-12-06.md)）。
 > **上游**：[UI 精简核查快照](../../ui-simplification-proposal.md) · [UI 改造调研](design-ui-overhaul-research.md) · [第三轮皮肤/几何/动效设计](design-ui-round3-skins-geometry-motion.md) · [第二批工程感/iOS 风](design-skins-batch2-engineering-ios.md) · [第三批浅蓝皮肤](design-skins-batch3-premium-dark.md) · [皮肤↔聊天绑定](design-skin-chat-binding.md) · [导航统计埋点](design-nav-stats.md) · [会话配置盒方案](design-chat-config-consolidation.md) · [统一媒体生成](../in-progress/design-unified-media-generation.md) · [超长文件周度基线](../verification/longfile-audit-2026-12-05.md)
 > **硬约束**：严格遵守 [AGENTS.md](../../../AGENTS.md) 全部红线——TextField/IME 宿主五条规范（`audit_ime_trap.py` `A=0, A'=0`）、`CardGroup` `supportingContent` 单子节点必须包 `Column`、架构与超长文件维护四纪律（纯拆分与功能变更分提交、characterization test 先行、超标文件不净增）、`MaterialExpressiveTheme` + `AppSkin` + `LocalMotionTokens` 单一主题权威、默认皮肤逐像素不变、旧 JSON/路由零破坏、长文本增量渲染优先。
 
@@ -411,16 +411,16 @@
 
 | 批次 | 状态 | 提交号 | 验收记录 |
 |---|---|---|---|
-| Batch A.1 视觉基座止血 | 已实施（待真机抽检） | `1bd0060c51` | 编译与 `AppSkinPanelsTest` 通过；`GlassTopBarScaffoldScrollTest` 待设备补测 |
+| Batch A.1 视觉基座止血 | 已实施（待真机抽检） | `1bd0060c51` | 编译与 `AppSkinPanelsTest` 通过；`GlassTopBarScaffoldScrollTest` 已提交，PJX110 instrumentation 启动失败已记录待复测 |
 | Batch A.2 会话配置盒/附件回归修复 | 已实施（待真机抽检） | `3b8e2b4cec` | 编译与 `ui.components.ai.*` 单测通过 |
 | Batch A.3 任务中心可达 & 抽屉宽幅 | 已实施（待真机抽检） | `1bd0060c51` | 编译通过 |
 | Batch A.4 全局搜索 & 语音单壳 | 已实施（待真机抽检） | `507fea3938` | `SettingSearchIndexIntegrityTest` 通过 |
 | Batch B1 `ChatTopBar` & 轻量空态 | 已实施（待真机抽检） | `7f511fc30c` | 编译、`ui.pages.chat.*` 与 `ui.components.ai.*` 单测及 IME/长文件门禁通过 |
 | Batch B2 Composer Pill / 单层子视图 / IME 合规 | 已实施（待真机抽检） | `0028a630ee` | 编译、`ui.components.ai.*`/`ui.pages.chat.*`/`service.*` 单测通过；`audit_ime_trap` `[G]` 清除 `CompressContextDialog`、`[C]` 清除 `MessageQueuePanel`；`ChatInput.kt` 减至 905 行 |
 | Batch B3 消息动作面板 & 群聊配置盒 | 已实施（待真机抽检） | `c60110eb5f` | 编译、`ui.components.ai.*`/`ui.components.message.*`/`ui.pages.chat.*` 单测及 `audit_ime_trap`/`audit_longfile`/`audit_docs_status` 门禁通过；聊天域硬编码文案已入三语资源 |
-| Batch C1 外观主题归拢 & 色源透明化 | 已实施（待真机抽检） | — | 编译、`ui.theme.*`/`*SettingSearch*` 单测及 IME/长文件/文档门禁通过；主题页合并、玻璃/TTS 归位、`deriveExtendGrayScale`、`Tag.green8` 与 `ignoreSkinPalette` 提示条已落地 |
+| Batch C1 外观主题归拢 & 色源透明化 | 已实施（待真机抽检） | `3b2dd8c47e` | 编译、`ui.theme.*`/`*SettingSearch*` 单测及 IME/长文件/文档门禁通过；主题页合并、玻璃/TTS 归位、`deriveExtendGrayScale`、`Tag.green8` 与 `ignoreSkinPalette` 提示条已落地 |
 | Batch C2 抽屉首屏减厚 & 热区 | 已实施（待真机抽检） | `41ae5538e7` | 编译、`ui.pages.chat.*` 单测及 IME/长文件门禁通过；排序/定位并入 `FolderBar` 行尾（40dp 图标钮 + Tooltip），`ChatDrawer.kt` 1189→1165 行；搜索入口热区 32→44dp |
 | Batch C3 原提案尾账（P0-3 / 记忆触发 / 双存储合一） | 已实施（待真机抽检） | `938196f13b` | 编译、`*SettingSearch*` 单测及 IME/长文件/文档门禁通过；`setting_page_default_model` 三语改名 + 提供商页反向链接卡、`SettingModelPage` 记忆触发直达行（含「全局」标注）、新增 `SettingStorageHubPage.kt` 双 Tab 页并保留 `SettingFiles` / `SettingStorage` 路由，设置首页两行合一行 |
-| Batch D1 共享组件 & 动效收口 | 待实施 | — | — |
-| Batch D2 硬编码中文分批清偿 & 审计脚本 | 待实施 | — | — |
-| §7.1 旧版 `ImgGenPage` Stage 0 前置解耦 | 待实施 | — | — |
+| Batch D1 共享组件 & 动效收口 | 已实施 | `c4a1b3d074`、`1bb9ab3282`、`e76606ba7c` | 基础组件、动效、首批 9 处与剩余 19 处均已提交；生产 UI 原生 DropdownMenu 调用归零 |
+| Batch D2 硬编码中文分批清偿 & 审计脚本 | 已实施 | `de7932f6f3`、`b87966ec7a`、`58056fd15c`、`a39f83163e`、`6003a4da02` | 设置门禁排除搜索关键词数据；不以全仓硬编码命中数代替本轮范围核验 |
+| §7.1 旧版 `ImgGenPage` Stage 0 前置解耦 | 四项已实现，验收分项记录 | `814424cb81` | 模型设置、独立历史图库、多图/尺寸/参考图与静态桌面入口；[验证范围及待实测项](../verification/ui-round4-2026-12-06.md)，Stage 1–3 未启动 |
