@@ -444,6 +444,13 @@ class ChatVM(
         chatService.setConversationWorkspaceCwd(_conversationId, cwd)
     }
 
+    fun setConversationInjections(
+        modeInjectionIds: Set<Uuid>,
+        lorebookIds: Set<Uuid>,
+    ) = viewModelScope.launch {
+        chatService.setConversationInjections(_conversationId, modeInjectionIds, lorebookIds)
+    }
+
     // 检查用户头像删除
     private fun checkUserAvatarDelete(oldSettings: Settings, newSettings: Settings) {
         val oldAvatar = oldSettings.displaySetting.userAvatar

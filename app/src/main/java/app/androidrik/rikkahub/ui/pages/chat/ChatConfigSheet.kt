@@ -39,7 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.androidrik.ai.core.reasoningPresets
 import app.androidrik.ai.provider.hasBuiltInSearch
+import app.androidrik.ai.util.reasoningOverrideKeys
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
@@ -135,6 +137,11 @@ fun ChatConfigSheet(
     // 搜索行要能看出「现在用的是哪种搜索」——内置搜索 / 某个服务 / 未选服务。
     // 以前只有开/关一句，关着时看不出点开会用哪个，等于把「灵活切换」藏进了开关背后。
     val searchModel = settings.getCurrentChatModel()
+    val reasoningPresetsList = searchModel?.let {
+        reasoningPresets(it, it.findProvider(settings.providers))
+    }.orEmpty()
+    val reasoningOverrideKeys = (assistant.customBodies + searchModel?.customBodies.orEmpty())
+        .reasoningOverrideKeys()
     val builtInSearchOn = searchModel?.hasBuiltInSearch(searchModel.findProvider(settings.providers)) == true
     val searchServiceName = settings.searchServices.getOrNull(settings.searchServiceSelected)?.displayName
     val searchSubtitle = when {
@@ -225,6 +232,17 @@ fun ChatConfigSheet(
                                             assistant.copy(reasoningLevel = level, reasoningPresetId = null)
                                         )
                                     },
+                                    presets = reasoningPresetsList,
+                                    selectedPresetId = assistant.reasoningPresetId,
+                                    onSelectPreset = { preset ->
+                                        onUpdateAssistant(
+                                            assistant.copy(
+                                                reasoningLevel = preset?.level ?: assistant.reasoningLevel,
+                                                reasoningPresetId = preset?.id,
+                                            )
+                                        )
+                                    },
+                                    overrideKeys = reasoningOverrideKeys,
                                 )
                             } else {
                                 Text(
@@ -366,19 +384,33 @@ fun ChatConfigSheet(
                                 onUpdateAssistant = onUpdateAssistant,
                             )
                         }
+                        Box(Modifier.weight(1f)) {
+                            ChatExtensionsTile(
+                                assistant = assistant,
+                                conversation = conversation,
+                                settings = settings,
+                                onUpdateAssistant = onUpdateAssistant,
+                                onUpdateConversationInjections = { modeIds, loreIds ->
+                                    vm.setConversationInjections(modeIds, loreIds)
+                                },
+                                onDismissHost = onDismiss,
+                            )
+                        }
                     } else {
-                        // 没配 MCP 时右侧扩展仍靠右半屏，不留半格空洞
+                        // 没配 MCP 时扩展左对齐占半屏，尾部留空保持两列等宽节奏
+                        Box(Modifier.weight(1f)) {
+                            ChatExtensionsTile(
+                                assistant = assistant,
+                                conversation = conversation,
+                                settings = settings,
+                                onUpdateAssistant = onUpdateAssistant,
+                                onUpdateConversationInjections = { modeIds, loreIds ->
+                                    vm.setConversationInjections(modeIds, loreIds)
+                                },
+                                onDismissHost = onDismiss,
+                            )
+                        }
                         Spacer(Modifier.weight(1f))
-                    }
-                    Box(Modifier.weight(1f)) {
-                        ChatExtensionsTile(
-                            assistant = assistant,
-                            conversation = conversation,
-                            settings = settings,
-                            onUpdateAssistant = onUpdateAssistant,
-                            onUpdateConversation = { vm.setWorkspaceCwd(it.workspaceCwd) },
-                            onDismissHost = onDismiss,
-                        )
                     }
                 }
                 }

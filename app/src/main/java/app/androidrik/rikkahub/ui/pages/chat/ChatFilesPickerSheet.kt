@@ -166,16 +166,13 @@ internal fun ChatFilesPickerSheet(
                 Log.d("ImagePickButton", "Selected URIs: $selectedUris")
                 // 裁剪改成本进程 Compose 对话框（上游 2a0a831e6）：解码在应用进程内完成，
                 // HEIF 与 EXIF 方向都原生支持，不再需要先拷到临时文件或把 HEIF 转 JPEG。
-                // 单图语义不变：取消裁剪 = 放弃这张，不加入、sheet 保持打开（与旧行为一致）。
-                // 单张一律先裁剪：画板入口在裁剪页顶栏（先裁剪后绘制），不想画的直接确认即可。
-                // skipCropImage 的已知局限：对单张选图不生效（开了也进裁剪页），只对多张和拍照生效
-                if (selectedUris.size > 1) {
-                    if (setting.displaySetting.skipCropImage) {
-                        inputState.addImages(importAttachments(selectedUris))
-                        dismissAll()
-                    } else {
-                        launchImagesCrop(selectedUris)
-                    }
+                // skipCropImage 对单图、多图、拍照统一生效：开启时直接跳过裁剪加入附件；
+                // 关闭时单图进裁剪页（可从顶栏进入画板），多图逐张裁剪。
+                if (setting.displaySetting.skipCropImage) {
+                    inputState.addImages(importAttachments(selectedUris))
+                    dismissAll()
+                } else if (selectedUris.size > 1) {
+                    launchImagesCrop(selectedUris)
                 } else {
                     launchImageCrop(selectedUris.first())
                 }
@@ -283,9 +280,12 @@ internal fun ChatFilesPickerSheet(
                 vm.updateAssistantControls(assistant, it)
             },
             onUpdateConversation = {
-                // FilesPicker edits only this metadata field; never replace streamed messages
-                // with the older conversation snapshot captured by the sheet.
+                // FilesPicker workspace rows edit only workspaceCwd; never replace streamed
+                // messages with the older conversation snapshot captured by the sheet.
                 vm.setWorkspaceCwd(it.workspaceCwd)
+            },
+            onUpdateConversationInjections = { modeIds, loreIds ->
+                vm.setConversationInjections(modeIds, loreIds)
             },
             onDismiss = { dismissAll() },
             onTakePic = onLaunchCamera,

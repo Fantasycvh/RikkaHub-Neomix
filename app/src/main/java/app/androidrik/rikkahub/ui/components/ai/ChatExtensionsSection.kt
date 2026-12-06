@@ -33,6 +33,7 @@ import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.components.ui.ExtensionSelector
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Package
+import kotlin.uuid.Uuid
 
 /**
  * 扩展入口当前生效项数（快捷消息 + 注入/世界书 + 技能）。
@@ -59,7 +60,7 @@ internal fun ChatExtensionsRow(
     conversation: Conversation,
     settings: Settings,
     onUpdateAssistant: (Assistant) -> Unit,
-    onUpdateConversation: (Conversation) -> Unit,
+    onUpdateConversationInjections: (Set<Uuid>, Set<Uuid>) -> Unit,
     onDismissHost: () -> Unit,
 ) {
     var showSheet by remember { mutableStateOf(false) }
@@ -86,7 +87,7 @@ internal fun ChatExtensionsRow(
             assistant = assistant,
             settings = settings,
             onUpdateAssistant = onUpdateAssistant,
-            onUpdateConversation = onUpdateConversation,
+            onUpdateConversationInjections = onUpdateConversationInjections,
             onDismiss = { showSheet = false },
             onDismissHost = {
                 showSheet = false
@@ -102,7 +103,7 @@ internal fun ChatExtensionsSheet(
     assistant: Assistant,
     settings: Settings,
     onUpdateAssistant: (Assistant) -> Unit,
-    onUpdateConversation: (Conversation) -> Unit,
+    onUpdateConversationInjections: (Set<Uuid>, Set<Uuid>) -> Unit,
     onDismiss: () -> Unit,
     onDismissHost: () -> Unit,
 ) {
@@ -135,7 +136,9 @@ internal fun ChatExtensionsSheet(
                 settings = settings,
                 onUpdate = onUpdateAssistant,
                 conversation = conversation,
-                onUpdateConversation = onUpdateConversation,
+                onUpdateConversation = { updated ->
+                    onUpdateConversationInjections(updated.modeInjectionIds, updated.lorebookIds)
+                },
                 modifier = Modifier.weight(1f),
                 navigation = navigation,
                 onNavigateToQuickMessages = {
@@ -167,7 +170,7 @@ internal fun ChatExtensionsTile(
     conversation: Conversation,
     settings: Settings,
     onUpdateAssistant: (Assistant) -> Unit,
-    onUpdateConversation: (Conversation) -> Unit,
+    onUpdateConversationInjections: (Set<Uuid>, Set<Uuid>) -> Unit,
     onDismissHost: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -191,7 +194,7 @@ internal fun ChatExtensionsTile(
             assistant = assistant,
             settings = settings,
             onUpdateAssistant = onUpdateAssistant,
-            onUpdateConversation = onUpdateConversation,
+            onUpdateConversationInjections = onUpdateConversationInjections,
             onDismiss = { showSheet = false },
             onDismissHost = {
                 showSheet = false

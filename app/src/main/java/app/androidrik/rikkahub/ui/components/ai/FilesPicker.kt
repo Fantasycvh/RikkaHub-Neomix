@@ -101,6 +101,7 @@ internal fun FilesPicker(
     onRequestCompress: () -> Unit,
     onUpdateAssistant: (Assistant) -> Unit,
     onUpdateConversation: (Conversation) -> Unit,
+    onUpdateConversationInjections: (Set<Uuid>, Set<Uuid>) -> Unit,
     onDismiss: () -> Unit,
     onTakePic: () -> Unit,
     onPickImage: () -> Unit,
@@ -173,13 +174,13 @@ internal fun FilesPicker(
             FilePickButton(onClick = onPickFile)
         }
 
-        HorizontalDivider(
-            modifier = Modifier.fillMaxWidth()
-        )
-
         // 会话配置盒模式开时，配置类入口已全部迁入盒（§四 行 2-8），面板只留上面 6 个按钮。
         // 关盒 / 群聊时保持原有 7 行，形状与薄盒上线前一致。
         if (!configBox) {
+            HorizontalDivider(
+                modifier = Modifier.fillMaxWidth()
+            )
+
             if (workspaces.isNotEmpty()) {
                 ChatWorkspaceRow(
                     assistant = assistant,
@@ -233,7 +234,7 @@ internal fun FilesPicker(
                 conversation = conversation,
                 settings = settings,
                 onUpdateAssistant = onUpdateAssistant,
-                onUpdateConversation = onUpdateConversation,
+                onUpdateConversationInjections = onUpdateConversationInjections,
                 onDismissHost = onDismiss,
             )
 

@@ -421,41 +421,106 @@ fun ReasoningPicker(
 }
 
 /**
- * 会话配置盒薄版：与完整面板同一套「变形形状 + 滑块」，只是压成一行。
- * 盒里空间紧，不放档位语义描述与预设（那些仍在完整面板里）。
+ * 会话配置盒薄版：与完整面板同一套「变形形状 + 滑块」，补齐自定义预设与请求体冲突警示。
+ * 盒里空间紧，不放档位长描述（仍在完整面板里）。
  */
 @Composable
 internal fun ReasoningInlinePicker(
     selectedLevel: ReasoningLevel,
     onSelect: (ReasoningLevel) -> Unit,
+    presets: List<ReasoningPreset> = emptyList(),
+    selectedPresetId: String? = null,
+    onSelectPreset: (ReasoningPreset?) -> Unit = {},
+    overrideKeys: Set<String> = emptySet(),
 ) {
+    val currentIndex = levels.indexOf(selectedLevel).coerceAtLeast(0)
     val state = rememberReasoningSliderState(selectedLevel)
+    val selectedPreset = presets.find { it.id == selectedPresetId }
+    val headerLabel = selectedPreset?.takeIf { state.index == currentIndex }?.name
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        PickerHero(
-            shapes = levelShapes,
-            position = state.slider.value,
-            icon = state.level.icon(),
-            containerColor = heroContainerColor(state.level),
-            contentColor = heroContentColor(state.level),
-            heroSize = 44.dp,
-            iconSize = 24.dp,
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            PickerValueLabel(value = state.level, compact = true, label = { it.label() })
-            ReasoningSlider(
-                state = state,
-                onCommit = { level -> if (level != selectedLevel) onSelect(level) },
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (overrideKeys.isNotEmpty()) {
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                compact = true,
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.errorContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.Alert02,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.reasoning_picker_custom_body_conflict,
+                            overrideKeys.joinToString(" / "),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PickerHero(
+                shapes = levelShapes,
+                position = state.slider.value,
+                icon = state.level.icon(),
+                containerColor = heroContainerColor(state.level),
+                contentColor = heroContentColor(state.level),
+                heroSize = 44.dp,
+                iconSize = 24.dp,
             )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                PickerValueLabel(
+                    value = state.level,
+                    compact = true,
+                    label = { level -> headerLabel ?: level.label() },
+                )
+                ReasoningSlider(
+                    state = state,
+                    onCommit = { level -> if (level != selectedLevel) onSelect(level) },
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = true,
+                )
+            }
+        }
+
+        if (presets.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                presets.forEach { preset ->
+                    FilterChip(
+                        selected = selectedPresetId == preset.id,
+                        onClick = { onSelectPreset(preset) },
+                        label = {
+                            Text(
+                                text = preset.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        modifier = Modifier.widthIn(max = 200.dp),
+                    )
+                }
+            }
         }
     }
 }
