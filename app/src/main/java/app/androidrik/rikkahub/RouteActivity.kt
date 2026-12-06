@@ -168,7 +168,6 @@ import app.androidrik.rikkahub.ui.pages.setting.SettingProviderDetailPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingProviderPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingSearchDetailPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingSearchPage
-import app.androidrik.rikkahub.ui.pages.setting.SettingSpeechPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingStoragePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingThemePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingWebPage

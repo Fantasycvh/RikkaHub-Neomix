@@ -649,36 +649,6 @@ object SettingSearchIndex {
         ),
         entry(
             title = R.string.setting_page_preferences_theme,
-            description = R.string.setting_page_preferences_theme_desc,
-            route = Screen.SettingPreferences,
-            pageTitle = R.string.setting_page_preferences
-        ),
-        entry(
-            title = R.string.setting_page_preferences_notification,
-            description = R.string.setting_page_preferences_notification_desc,
-            route = Screen.SettingPreferences,
-            pageTitle = R.string.setting_page_preferences
-        ),
-        entry(
-            title = R.string.setting_page_preferences_general,
-            description = R.string.setting_page_preferences_general_desc,
-            route = Screen.SettingPreferences,
-            pageTitle = R.string.setting_page_preferences
-        ),
-        entry(
-            title = R.string.setting_page_preferences_ui,
-            description = R.string.setting_page_preferences_ui_desc,
-            route = Screen.SettingPreferences,
-            pageTitle = R.string.setting_page_preferences
-        ),
-        entry(
-            title = R.string.setting_page_preferences_network,
-            description = R.string.setting_page_preferences_network_desc,
-            route = Screen.SettingPreferences,
-            pageTitle = R.string.setting_page_preferences
-        ),
-        entry(
-            title = R.string.setting_page_preferences_theme,
             route = Screen.SettingPreferencesTheme,
             keywords = listOf("主题", "theme", "配色", "颜色", "动态配色", "zhuti")
         ),
@@ -700,6 +670,19 @@ object SettingSearchIndex {
             title = R.string.setting_page_preferences_ui,
             route = Screen.SettingPreferencesUI,
             keywords = listOf("界面", "ui", "外观", "字体")
+        ),
+        entry(
+            title = R.string.setting_skin_section_title,
+            description = R.string.setting_skin_global_desc_1,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
+            keywords = listOf("皮肤", "全局皮肤", "风格", "skin", "pifu", "theme pack"),
+        ),
+        entry(
+            title = R.string.setting_chat_appearance_title,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
+            keywords = listOf("聊天外观", "气泡", "布局", "chat appearance", "bubble", "layout"),
         ),
         entry(
             title = R.string.setting_display_page_show_user_avatar_title,
@@ -1113,6 +1096,69 @@ object SettingSearchIndex {
             route = Screen.SettingTheme,
             pageTitle = R.string.setting_page_theme_setting,
             keywords = listOf("第三种颜色", "tertiary", "color")
+        ),
+        // ── 扩展与任务中心 ────────────────────────────────────────────────────────
+        entry(
+            title = R.string.extensions_page_title,
+            description = R.string.setting_page_extensions_desc,
+            route = Screen.Extensions,
+            keywords = listOf("扩展", "extensions", "kuozhan"),
+        ),
+        entry(
+            title = R.string.assistant_page_quick_messages,
+            description = R.string.extensions_page_quick_messages_desc,
+            route = Screen.QuickMessages,
+            pageTitle = R.string.extensions_page_title,
+            keywords = listOf("快捷消息", "预设消息", "quick messages", "templates"),
+        ),
+        entry(
+            title = R.string.extensions_page_prompts,
+            description = R.string.extensions_page_prompts_desc,
+            route = Screen.Prompts,
+            pageTitle = R.string.extensions_page_title,
+            keywords = listOf("提示词", "模式注入", "prompts", "mode injection"),
+        ),
+        entry(
+            title = R.string.prompt_page_lorebook_tab,
+            description = R.string.prompt_page_lorebook_budget_desc,
+            route = Screen.Worldbooks,
+            pageTitle = R.string.extensions_page_title,
+            keywords = listOf("世界书", "lorebook", "worldbook", "world info"),
+        ),
+        entry(
+            title = R.string.extensions_page_agent_skills,
+            description = R.string.extensions_page_agent_skills_desc,
+            route = Screen.Skills,
+            pageTitle = R.string.extensions_page_title,
+            keywords = listOf("技能", "agent skills", "skills", "jineng"),
+        ),
+        entry(
+            title = R.string.extensions_page_workspace,
+            description = R.string.extensions_page_workspace_desc,
+            route = Screen.Workspaces,
+            pageTitle = R.string.extensions_page_title,
+            keywords = listOf("工作区", "沙盒", "workspace", "gongzuoqu"),
+        ),
+        entry(
+            title = R.string.task_center_title,
+            description = R.string.task_center_desc,
+            route = Screen.TaskCenter,
+            pageTitle = R.string.extensions_page_title,
+            keywords = listOf("任务中心", "后台任务", "agent run", "task center", "renwu"),
+        ),
+        entry(
+            title = R.string.subagent_page_title,
+            description = R.string.subagent_page_desc,
+            route = Screen.SubagentPresets,
+            pageTitle = R.string.extensions_page_title,
+            keywords = listOf("子代理", "subagent", "preset"),
+        ),
+        entry(
+            title = R.string.extensions_page_plugins,
+            description = R.string.extensions_page_plugins_desc,
+            route = Screen.Plugins,
+            pageTitle = R.string.extensions_page_title,
+            keywords = listOf("插件", "plugins", "chajian"),
         ),
     )
 }

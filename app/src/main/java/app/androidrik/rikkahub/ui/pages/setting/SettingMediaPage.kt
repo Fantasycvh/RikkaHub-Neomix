@@ -48,6 +48,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,7 +114,10 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
  * S3 兼容桶后，本地素材会先上传再以临时地址提交；未配置时相关生成会给出本地化明确错误。
  */
 @Composable
-fun SettingMediaPage(vm: SettingVM = koinViewModel()) {
+fun SettingMediaPage(
+    initialTab: Int = 0,
+    vm: SettingVM = koinViewModel(),
+) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var editingProvider by remember { mutableStateOf<MediaGenerationProviderSetting?>(null) }
     var newProvider by remember { mutableStateOf<MediaGenerationProviderSetting?>(null) }
@@ -122,7 +126,7 @@ fun SettingMediaPage(vm: SettingVM = koinViewModel()) {
     val importableProviders = settings.providers.filterIsInstance<ProviderSetting.ApiKey>()
         .filter { it is ProviderSetting.OpenAI || it is ProviderSetting.Google }
     // 0 = 服务商，1 = 素材存储，2 = 语音
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var selectedTab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
     val tabStateHolder = rememberSaveableStateHolder()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -243,7 +247,7 @@ fun SettingMediaPage(vm: SettingVM = koinViewModel()) {
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    2 -> SettingSpeechPage(vm = vm, embedded = true)
+                    2 -> SettingSpeechPage(vm = vm)
                 }
             }
         }

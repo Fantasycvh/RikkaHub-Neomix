@@ -32,12 +32,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
@@ -45,10 +42,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
-import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
-import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
-import app.androidrik.rikkahub.ui.context.LocalSettings
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -65,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -78,7 +70,6 @@ import app.androidrik.rikkahub.data.datastore.DEFAULT_SYSTEM_TTS_ID
 import app.androidrik.rikkahub.data.datastore.ensureFallbackTtsEnabled
 import app.androidrik.rikkahub.data.datastore.isBuiltInTtsProvider
 import app.androidrik.rikkahub.data.datastore.Settings
-import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.AutoAIIcon
 import app.androidrik.rikkahub.ui.components.ui.Tag
 import app.androidrik.rikkahub.ui.components.ui.TagType
@@ -98,12 +89,11 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingSpeechPage(vm: SettingVM = koinViewModel(), embedded: Boolean = false) {
+fun SettingSpeechPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var editingTTSProvider by remember { mutableStateOf<TTSProviderSetting?>(null) }
     var editingASRProvider by remember { mutableStateOf<ASRProviderSetting?>(null) }
     var selectedPage by rememberSaveable { mutableIntStateOf(0) }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     val addProvider: @Composable () -> Unit = {
         if (selectedPage == 0) {
@@ -148,73 +138,31 @@ fun SettingSpeechPage(vm: SettingVM = koinViewModel(), embedded: Boolean = false
         }
     }
 
-    // Embedded speech owns only its TTS/ASR tabs and actions; the media page owns page chrome.
-    if (embedded) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+    // 语音设置统一嵌入 SettingMediaPage（Tab 2），仅负责 TTS/ASR 双页签与内容。
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SecondaryTabRow(
+                selectedTabIndex = selectedPage,
+                modifier = Modifier.weight(1f),
+                containerColor = CustomColors.topBarColors.containerColor,
             ) {
-                SecondaryTabRow(
-                    selectedTabIndex = selectedPage,
-                    modifier = Modifier.weight(1f),
-                    containerColor = CustomColors.topBarColors.containerColor,
-                ) {
-                    Tab(
-                        selected = selectedPage == 0,
-                        onClick = { selectedPage = 0 },
-                        text = { Text(stringResource(R.string.speech_tab_tts)) },
-                    )
-                    Tab(
-                        selected = selectedPage == 1,
-                        onClick = { selectedPage = 1 },
-                        text = { Text(stringResource(R.string.speech_tab_asr)) },
-                    )
-                }
-                addProvider()
-            }
-            speechContent(Modifier.weight(1f))
-        }
-    } else {
-        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-            topBar = {
-                LargeFlexibleTopAppBar(
-                    title = {
-                        Text(text = stringResource(R.string.speech_page_title))
-                    },
-                    navigationIcon = {
-                        BackButton()
-                    },
-                    actions = {
-                        addProvider()
-                    },
-                    scrollBehavior = scrollBehavior,
-                    colors = pageGlassTopBarColors(CustomColors.topBarColors)
+                Tab(
+                    selected = selectedPage == 0,
+                    onClick = { selectedPage = 0 },
+                    text = { Text(stringResource(R.string.speech_tab_tts)) },
                 )
-            },
-            bottomBar = {
-                NavigationBar(
-                    containerColor = CustomColors.cardColorsOnSurfaceContainer.containerColor
-                ) {
-                    NavigationBarItem(
-                        selected = selectedPage == 0,
-                        onClick = { selectedPage = 0 },
-                        icon = { Icon(HugeIcons.VolumeHigh, contentDescription = null) },
-                        label = { Text(stringResource(R.string.speech_tab_tts)) }
-                    )
-                    NavigationBarItem(
-                        selected = selectedPage == 1,
-                        onClick = { selectedPage = 1 },
-                        icon = { Icon(HugeIcons.Mic01, contentDescription = null) },
-                        label = { Text(stringResource(R.string.speech_tab_asr)) }
-                    )
-                }
-            },
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-            containerColor = CustomColors.topBarColors.containerColor,
-        ) { innerPadding ->
-            speechContent(Modifier.padding(innerPadding))
+                Tab(
+                    selected = selectedPage == 1,
+                    onClick = { selectedPage = 1 },
+                    text = { Text(stringResource(R.string.speech_tab_asr)) },
+                )
+            }
+            addProvider()
         }
+        speechContent(Modifier.weight(1f))
     }
 
     // Edit TTS Provider Bottom Sheet
