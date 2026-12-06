@@ -6,6 +6,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,15 +25,38 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.shapeForRadius
+
+@Composable
+fun appSkinPagePadding(
+    extraHorizontal: Dp = 0.dp,
+    extraTop: Dp = 0.dp,
+    extraBottom: Dp = 0.dp,
+): PaddingValues {
+    val base = LocalAppSkin.current.skin.spacing.pageDp.dp
+    return PaddingValues(
+        start = base + extraHorizontal,
+        top = base + extraTop,
+        end = base + extraHorizontal,
+        bottom = base + extraBottom,
+    )
+}
+
+@Composable
+fun appSkinSectionSpacing(): Dp = LocalAppSkin.current.skin.spacing.sectionDp.dp
 
 @Composable
 fun appSkinButtonShape(fallback: Shape = ButtonDefaults.shape): Shape =
-    LocalAppSkin.current.skin.shapes.buttonDp?.let { RoundedCornerShape(it.dp) } ?: fallback
+    LocalAppSkin.current.skin.shapes.let { shapes ->
+        shapes.buttonDp?.let { shapes.shapeForRadius(it) } ?: fallback
+    }
 
 /** Host-specific radii keep their default appearance and interpolate between the Material tokens. */
 @Composable
-fun appSkinRoundedShape(defaultDp: Float): RoundedCornerShape =
-    RoundedCornerShape(LocalAppSkin.current.skin.shapes.scaledCornerRadius(defaultDp).dp)
+fun appSkinRoundedShape(defaultDp: Float): CornerBasedShape =
+    LocalAppSkin.current.skin.shapes.let { shapes ->
+        shapes.shapeForRadius(shapes.scaledCornerRadius(defaultDp))
+    }
 
 /** Size for compact host text (code, counters); em/unspecified already inherit their surrounding style. */
 @Composable
@@ -39,12 +64,16 @@ fun appSkinTextSize(defaultSize: TextUnit): TextUnit =
     if (defaultSize.isSp) defaultSize * LocalAppSkin.current.skin.typography.sizeRatio else defaultSize
 
 @Composable
-fun appSkinInputShape(): Shape = RoundedCornerShape(LocalAppSkin.current.skin.shapes.inputDp.dp)
+fun appSkinInputShape(): Shape =
+    LocalAppSkin.current.skin.shapes.let { shapes -> shapes.shapeForRadius(shapes.inputDp) }
 
 /** Filled fields retain Material's square bottom edge for the indicator line. */
 @Composable
-fun appSkinFilledInputShape(): Shape = LocalAppSkin.current.skin.shapes.inputDp.dp.let {
-    RoundedCornerShape(topStart = it, topEnd = it)
+fun appSkinFilledInputShape(): Shape = LocalAppSkin.current.skin.shapes.let { shapes ->
+    shapes.shapeForRadius(shapes.inputDp).copy(
+        bottomStart = CornerSize(0.dp),
+        bottomEnd = CornerSize(0.dp),
+    )
 }
 
 /** Retains the host's size-dependent pressed morph when no button override is selected. */

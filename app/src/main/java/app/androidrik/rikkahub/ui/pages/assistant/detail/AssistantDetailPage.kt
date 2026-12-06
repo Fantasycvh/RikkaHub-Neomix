@@ -43,6 +43,8 @@ import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.UIAvatar
+import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
+import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.hooks.heroAnimation
 import app.androidrik.rikkahub.ui.theme.CustomColors
@@ -87,8 +89,8 @@ fun AssistantDetailPage(id: String) {
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = innerPadding + PaddingValues(8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = innerPadding + appSkinPagePadding(),
+            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
         ) {
             item {
                 AssistantHeader(

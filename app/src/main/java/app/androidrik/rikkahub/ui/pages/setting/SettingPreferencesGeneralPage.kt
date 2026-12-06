@@ -70,6 +70,8 @@ import app.androidrik.rikkahub.service.KeepAliveService
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
+import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
+import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
 import app.androidrik.rikkahub.ui.hooks.rememberSharedPreferenceBoolean
 import app.androidrik.rikkahub.ui.theme.CustomColors
@@ -120,8 +122,8 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                 .fillMaxSize()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(contentPadding + PaddingValues(8.dp)),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(contentPadding + appSkinPagePadding()),
+            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing())
         ) {
             run {
                 var createNewConversationOnStart by rememberSharedPreferenceBoolean(

@@ -558,7 +558,8 @@ fun ChatPage(
                         current = conversation,
                         vm = vm,
                         settings = setting,
-                        glassState = drawerGlassState
+                        glassState = drawerGlassState,
+                        drawerModifier = Modifier.fillMaxWidth(),
                     )
                 },
                 content = {

@@ -61,6 +61,7 @@ import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.plus
 import app.androidrik.rikkahub.utils.toMessageTimeString
 import app.androidrik.rikkahub.ui.components.ui.RikkaConfirmDialog
+import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import org.koin.androidx.compose.koinViewModel
 import java.io.File
 import java.time.ZoneId
@@ -108,7 +109,7 @@ fun MediaCreationSessionsPage(vm: MediaCreationSessionsVM = koinViewModel()) {
             modifier = Modifier.fillMaxSize(),
             state = listState,
             // 底部留出悬浮按钮的位置，最后一项的菜单才点得到
-            contentPadding = innerPadding + PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 96.dp),
+            contentPadding = innerPadding + appSkinPagePadding(extraHorizontal = 8.dp, extraBottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
             item(key = "legacy_image_generation") {

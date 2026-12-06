@@ -375,8 +375,9 @@ private fun ConversationItem(
     onClick: (Conversation) -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val panel = LocalAppSkin.current.skin.drawer.item
-    val itemShape = panel.shape(RoundedCornerShape(50f))
+    val itemSkin = LocalAppSkin.current.skin
+    val panel = itemSkin.drawer.item
+    val itemShape = panel.shape(RoundedCornerShape(50f), continuous = itemSkin.shapes.continuous)
     val itemInk = panel.ink(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceContainerLow)
     val itemBorder = panel.border()
     val backgroundColor = if (selected) {

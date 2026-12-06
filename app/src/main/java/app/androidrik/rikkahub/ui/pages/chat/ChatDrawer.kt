@@ -135,6 +135,7 @@ fun ChatDrawerContent(
     settings: Settings,
     current: Conversation,
     glassState: HazeState? = null,
+    drawerModifier: Modifier = Modifier.width(300.dp),
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -494,8 +495,9 @@ fun ChatDrawerContent(
         }
     }
 
-    val drawerPanel = LocalAppSkin.current.skin.drawer.panel
-    val drawerShape = drawerPanel.shape(DrawerDefaults.shape)
+    val drawerSkin = LocalAppSkin.current.skin
+    val drawerPanel = drawerSkin.drawer.panel
+    val drawerShape = drawerPanel.shape(DrawerDefaults.shape, continuous = drawerSkin.shapes.continuous)
     val drawerInk = drawerPanel.ink(MaterialTheme.colorScheme.onSurface, DrawerDefaults.modalContainerColor)
     val drawerBorder = drawerPanel.border()
     // 方向 C：抽屉玻璃——垫底层只采背景（glassState 由 ChatPage 注册在 AssistantBackground 上），
@@ -503,7 +505,7 @@ fun ChatDrawerContent(
     val drawerGlassOn = glassState != null && settings.displaySetting.enablePageGlassTheme &&
         drawerPanel.background == null && !rememberAmoledDarkMode().value
     ModalDrawerSheet(
-        modifier = Modifier.width(300.dp)
+        modifier = drawerModifier
             .then(
                 if (drawerGlassOn) Modifier.clip(drawerShape).liquidGlassChromeEffect(
                     hazeState = glassState!!,

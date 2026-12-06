@@ -94,9 +94,13 @@ fun <T> ChainOfThought(
     var expanded by remember { mutableStateOf(false) }
     val canCollapse = steps.size > collapsedVisibleCount
     val shouldFillCollapseControlWidth = expanded || !collapsedAdaptiveWidth
-    val panel = if (style == ChainOfThoughtStyle.CARD && custom == null) LocalAppSkin.current.skin.cards.reasoning else AppSkinPanel()
-    val panelShape = panel.shape(custom?.cornerRadiusDp?.let { RoundedCornerShape(it.dp) }
-        ?: appSkinRoundedShape(if (style == ChainOfThoughtStyle.CARD) 16f else 8f))
+    val skin = LocalAppSkin.current.skin
+    val panel = if (style == ChainOfThoughtStyle.CARD && custom == null) skin.cards.reasoning else AppSkinPanel()
+    val panelShape = panel.shape(
+        custom?.cornerRadiusDp?.let { RoundedCornerShape(it.dp) }
+            ?: appSkinRoundedShape(if (style == ChainOfThoughtStyle.CARD) 16f else 8f),
+        continuous = skin.shapes.continuous,
+    )
     val panelInk = panel.ink(cardColors.contentColor, cardColors.containerColor)
 
     CompositionLocalProvider(

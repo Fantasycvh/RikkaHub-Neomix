@@ -28,6 +28,8 @@ import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
+import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
+import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.theme.AppSkinRegistry
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchBar
 import app.androidrik.rikkahub.ui.context.LocalNavController
@@ -70,8 +72,8 @@ fun SettingPreferencesPage() {
     ) { contentPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding + PaddingValues(8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = contentPadding + appSkinPagePadding(),
+            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing())
         ) {
             item {
                 SettingSearchBar(

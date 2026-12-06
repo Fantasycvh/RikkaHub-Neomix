@@ -74,6 +74,8 @@ import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
 import app.androidrik.rikkahub.ui.components.ui.Select
+import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
+import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.data.model.ChatAppearance
 import app.androidrik.rikkahub.data.model.withChatAppearance
@@ -123,7 +125,6 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     val scope = rememberCoroutineScope()
     val appearance = rememberChatAppearance(displaySetting)
     val chatFontFamily = rememberChatFontFamily(displaySetting)
-    val skinSpacing = LocalAppSkin.current.skin.spacing
 
     fun updateAppearance(transform: (ChatAppearance) -> ChatAppearance) {
         displaySetting = displaySetting.withChatAppearance(transform(appearance))
@@ -245,8 +246,8 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding + PaddingValues(skinSpacing.pageDp.dp),
-            verticalArrangement = Arrangement.spacedBy(skinSpacing.sectionDp.dp)
+            contentPadding = contentPadding + appSkinPagePadding(),
+            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing())
         ) {
             item(key = "app_skin") {
                 AppSkinSettings(displaySetting,

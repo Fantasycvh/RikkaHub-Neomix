@@ -147,7 +147,7 @@ internal fun TopBar(
     // 顶栏 chrome 两套共存（上游 b40d7a273）：CAPSULES 时整条效果让位给浮动胶囊
     val skin = LocalAppSkin.current.skin
     val panel = skin.topBar.panel
-    val barShape = panel.shape(RectangleShape)
+    val barShape = panel.shape(RectangleShape, continuous = skin.shapes.continuous)
     val barInk = panel.ink(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceContainerLow)
     val barBorder = panel.border()
     val capsuleMode = skin.topBarMode(settings.displaySetting) == TopBarChromeStyle.CAPSULES

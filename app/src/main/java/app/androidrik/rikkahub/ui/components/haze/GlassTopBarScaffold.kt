@@ -68,7 +68,7 @@ fun GlassTopBarScaffold(
         Modifier
     }
 
-    Surface(color = containerColor, modifier = Modifier.fillMaxSize()) {
+    Surface(color = containerColor, modifier = modifier.fillMaxSize()) {
         SubcomposeLayout { constraints ->
             // 关键：外层 Surface(fillMaxSize) 传来的是固定高度约束（min=max=屏高），直接量
             // 会让 LargeFlexibleTopAppBar 被迫撑满整屏（contentPadding 被顶出屏幕）。

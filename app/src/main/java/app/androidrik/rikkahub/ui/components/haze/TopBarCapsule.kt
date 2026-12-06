@@ -34,6 +34,7 @@ import app.androidrik.rikkahub.data.datastore.LiquidGlassReadabilityMode
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.ui.theme.LocalDarkMode
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.shapeForRadius
 import app.androidrik.rikkahub.ui.theme.appSkinPanelBackground
 import app.androidrik.rikkahub.ui.theme.border
 import app.androidrik.rikkahub.ui.theme.ink
@@ -128,8 +129,9 @@ fun TopBarCapsule(
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     val darkMode = LocalDarkMode.current
     val motion = LocalMotionTokens.current
-    val panel = LocalAppSkin.current.skin.topBar.panel
-    val shape = panel.radiusDp?.let { RoundedCornerShape(it.dp) } ?: CircleShape
+    val skin = LocalAppSkin.current.skin
+    val panel = skin.topBar.panel
+    val shape = panel.radiusDp?.let { skin.shapes.shapeForRadius(it) } ?: CircleShape
     val ink = panel.ink(MaterialTheme.colorScheme.onSurface, containerColor)
     val effectType = resolveTopBarCapsuleEffectType(displaySetting)
     val chromeSpec = resolveTopBarCapsuleChromeSpec(

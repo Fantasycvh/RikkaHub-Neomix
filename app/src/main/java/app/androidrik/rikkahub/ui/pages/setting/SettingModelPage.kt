@@ -80,6 +80,8 @@ import app.androidrik.rikkahub.ui.components.ai.ModelListSheet
 import app.androidrik.rikkahub.ui.components.ai.ReasoningButton
 import app.androidrik.rikkahub.ui.components.ai.rememberModelListState
 import app.androidrik.rikkahub.ui.components.ui.FormItem
+import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
+import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
 import app.androidrik.rikkahub.ui.hooks.rememberSyncedPersistedTextFieldState
 import app.androidrik.rikkahub.data.ai.compression.AUTO_COMPRESS_RETAIN_PERCENT_RANGE
@@ -201,8 +203,8 @@ private fun ModelSettingsPage(
             .fillMaxSize()
             .imePadding()
             .verticalScroll(scrollState)
-            .padding(contentPadding + PaddingValues(horizontal = 16.dp)),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(contentPadding + appSkinPagePadding(extraHorizontal = 8.dp)),
+        verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
     ) {
         ModelSettingItem(
             title = stringResource(R.string.setting_model_page_chat_model),

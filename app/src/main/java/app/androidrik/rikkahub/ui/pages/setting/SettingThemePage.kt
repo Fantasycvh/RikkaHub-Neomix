@@ -83,6 +83,8 @@ import me.rerere.hugeicons.stroke.Tick01
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.RikkaConfirmDialog
+import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
+import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.pages.setting.components.PresetThemeButtonGroup
@@ -142,7 +144,6 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
     var showImportDialog by remember { mutableStateOf(false) }
     var deletingTheme by remember { mutableStateOf<CustomTheme?>(null) }
     val context = LocalContext.current
-    val skinSpacing = LocalAppSkin.current.skin.spacing
     val textureStore = remember(context) { BubbleTextureStore(context.applicationContext) }
     var pendingThemeArchive by remember { mutableStateOf<ByteArray?>(null) }
     var importedThemeJson by remember { mutableStateOf("") }
@@ -193,8 +194,8 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                 .fillMaxSize()
                 // 键盘弹起时让列表内容上移，避免遮住覆写槽位输入框
                 .imePadding(),
-            contentPadding = innerPadding + PaddingValues(skinSpacing.pageDp.dp),
-            verticalArrangement = Arrangement.spacedBy(skinSpacing.sectionDp.dp),
+            contentPadding = innerPadding + appSkinPagePadding(),
+            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
         ) {
             item(key = "theme_texture_archive") {
                 TextButton(enabled = !archiveBusy, onClick = { openThemeArchive.launch(arrayOf("application/zip", "application/octet-stream")) }) {

@@ -29,7 +29,8 @@ fun DisplaySetting.withTopBarMode(mode: TopBarChromeStyle): DisplaySetting {
     return copy(topBarStyle = mode, appSkinOverrides = if (topBar.mode == null) appSkinOverrides
         else appSkinOverrides.copy(topBar = topBar.copy(mode = mode)))
 }
-fun AppSkinPanel.shape(fallback: Shape): Shape = radiusDp?.let { RoundedCornerShape(it.dp) } ?: fallback
+fun AppSkinPanel.shape(fallback: Shape, continuous: Boolean = false): Shape =
+    radiusDp?.let { if (continuous) SmoothCornerShape(it.dp) else RoundedCornerShape(it.dp) } ?: fallback
 
 @Composable
 fun AppSkinPanel.border(): BorderStroke? = if ((borderWidthDp ?: 0f) > 0f)
@@ -62,7 +63,7 @@ fun Modifier.appSkinPanelBackground(panel: AppSkinPanel, base: Color, ink: Color
 /** A stable decoration host for tool output and previews; content keeps its own interaction logic. */
 @Composable
 fun AppSkinPanelBox(panel: AppSkinPanel, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val shape = panel.shape(RectangleShape)
+    val shape = panel.shape(RectangleShape, continuous = LocalAppSkin.current.skin.shapes.continuous)
     val ink = panel.ink(LocalContentColor.current, MaterialTheme.colorScheme.surfaceContainerLow)
     val border = panel.border()
     val clipped = if (panel.radiusDp != null || panel.background != null) modifier.clip(shape) else modifier
@@ -78,7 +79,7 @@ fun AppSkinPanelSurface(panel: AppSkinPanel, modifier: Modifier = Modifier, defa
     defaultColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     defaultInk: Color = MaterialTheme.colorScheme.onSurface, onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit) {
-    val shape = panel.shape(defaultShape)
+    val shape = panel.shape(defaultShape, continuous = LocalAppSkin.current.skin.shapes.continuous)
     val ink = panel.ink(defaultInk, defaultColor)
     val decoration = modifier.appSkinPanelBackground(panel, defaultColor, ink, shape)
     val color = if (panel.background == null) defaultColor else Color.Transparent

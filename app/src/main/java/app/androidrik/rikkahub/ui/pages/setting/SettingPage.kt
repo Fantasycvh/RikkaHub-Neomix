@@ -25,6 +25,8 @@ import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppSkinHeroCard
 import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
+import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
+import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -60,6 +62,7 @@ import me.rerere.hugeicons.stroke.LookTop
 import me.rerere.hugeicons.stroke.McpServer
 import me.rerere.hugeicons.stroke.Megaphone01
 import me.rerere.hugeicons.stroke.Package
+import me.rerere.hugeicons.stroke.Rocket01
 import me.rerere.hugeicons.stroke.ServerStack01
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.Sun01
@@ -139,8 +142,8 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = innerPadding + PaddingValues(8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = innerPadding + appSkinPagePadding(),
+            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
         ) {
             item("searchEntry") {
                 SettingSearchBar(
@@ -315,14 +318,23 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         supportingContent = { Text(stringResource(R.string.setting_page_kb_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_page_kb)) },
                     )
-                    // 任务中心开启后定时任务管理入口迁入任务中心（二级详情页），设置页不再重复
-                    if (!settings.taskCenterEnabled) {
-                        item(
-                            onClick = { navController.navigate(Screen.SettingScheduledTasks) },
-                            leadingContent = { AppSkinListItemIcon(HugeIcons.Time02, null) },
-                            supportingContent = { Text(stringResource(R.string.setting_page_scheduled_tasks_desc)) },
-                            headlineContent = { Text(stringResource(R.string.setting_page_scheduled_tasks)) },
-                        )
+                    // 当顶部没有皮肤 Hero 卡时在设置首页提供唯一入口；有 Hero 卡的皮肤由 Hero 卡承载，避免重复
+                    if (!showFeatureShortcut) {
+                        if (settings.taskCenterEnabled) {
+                            item(
+                                onClick = { navController.navigate(Screen.TaskCenter) },
+                                leadingContent = { AppSkinListItemIcon(HugeIcons.Rocket01, null) },
+                                supportingContent = { Text(stringResource(R.string.task_center_desc)) },
+                                headlineContent = { Text(stringResource(R.string.task_center_title)) },
+                            )
+                        } else {
+                            item(
+                                onClick = { navController.navigate(Screen.SettingScheduledTasks) },
+                                leadingContent = { AppSkinListItemIcon(HugeIcons.Time02, null) },
+                                supportingContent = { Text(stringResource(R.string.setting_page_scheduled_tasks_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_page_scheduled_tasks)) },
+                            )
+                        }
                     }
                 }
             }

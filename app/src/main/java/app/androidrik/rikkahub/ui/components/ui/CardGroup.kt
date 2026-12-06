@@ -506,7 +506,9 @@ fun CardGroup(
         } else {
             // 整组容器形态：行不再自带底色/圆角，由容器统一裁剪并插入分隔线。
             val borderColor = groups.borderColorHex.toComposeColorOrNull() ?: MaterialTheme.colorScheme.outlineVariant
-            val containerShape = RoundedCornerShape(CardGroupCorner)
+            val containerShape = LocalAppSkin.current.skin.shapes.let {
+                it.shapeForRadius(it.cardGroupOuterDp)
+            }
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()

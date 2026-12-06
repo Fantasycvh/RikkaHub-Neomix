@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.TopBarChromeStyle
 import app.androidrik.rikkahub.data.files.AppearanceArchive
@@ -107,5 +109,12 @@ class AppSkinPanelsTest {
         registry.register("skin", listOf(AppSkinPreset("one", "One", skin))).use {
             assertEquals(skin.topBar.normalized(), resolveAppSkin(display, registry.skins.value).skin.topBar)
         }
+    }
+
+    @Test fun `panel shape switches between rounded and smooth corners based on continuous flag`() {
+        val panel = AppSkinPanel(radiusDp = 16f)
+        assertTrue(panel.shape(RectangleShape, continuous = false) is RoundedCornerShape)
+        assertTrue(panel.shape(RectangleShape, continuous = true) is SmoothCornerShape)
+        assertEquals(RectangleShape, AppSkinPanel().shape(RectangleShape, continuous = true))
     }
 }
