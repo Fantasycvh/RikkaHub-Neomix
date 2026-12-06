@@ -55,18 +55,18 @@ class SurrogateUtilsTest {
     }
 
     @Test
-    fun `splitSqliteMergedSurrogates repairs swallowed quote and backslash`() {
+    fun `legacy decoder repairs swallowed quote and backslash`() {
         val stored = simulateSqliteRoundTrip(encode("word \"\uD83D\" end \uD83D"))
-        val repaired = stored.splitSqliteMergedSurrogates()
+        val repaired = stored.decodeSqliteJson { JsonInstant.decodeFromString<List<String>>(it) }
         assertEquals(
             listOf("word \"\uFFFD\" end \uFFFD"),
-            JsonInstant.decodeFromString<List<String>>(repaired)
+            repaired
         )
     }
 
     @Test
-    fun `splitSqliteMergedSurrogates keeps other emoji`() {
+    fun `legacy decoder keeps other emoji`() {
         val text = "😀 世界"
-        assertSame(text, text.splitSqliteMergedSurrogates())
+        assertEquals(listOf(text), encode(text).decodeSqliteJson { JsonInstant.decodeFromString<List<String>>(it) })
     }
 }

@@ -442,7 +442,7 @@ interface ConversationDAO {
      * 仓库层映射为列空串（[app.androidrik.rikkahub.data.repository.ConversationEntityMapper] 同款口径）。
      */
     @Query("UPDATE conversationentity SET goal = :goal WHERE id = :id")
-    suspend fun updateGoal(id: String, goal: String)
+    suspend fun updateGoal(id: String, goal: String): Int
 
     /** Batch B2：对话系统提示词的单列写入点，避免整对象保存覆盖流式正文或 `sort_order`。 */
     @Query("UPDATE conversationentity SET custom_system_prompt = :prompt WHERE id = :id")

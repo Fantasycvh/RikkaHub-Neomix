@@ -2643,7 +2643,7 @@ class ChatService(
                 // goal 连跑（批次 1）：session 上的运行态 + 统一元数据入口的单列持久化；
                 // 装配与否仍由助手 LocalToolOption.Goal 开关在工厂侧决定
                 goalRun = session.goalRun,
-                onGoalPersist = { goal -> updateConversationGoalInternal(conversationId, goal) },
+                onGoalPersist = { goal -> setConversationGoal(conversationId, goal) },
                 // 插件工具与内置/MCP 段重名 → 该插件段拒绝装配（P2a 拍板 1），这里落成用户可见错误
                 onPluginToolsRejected = { pluginId, conflicting ->
                     addError(
@@ -3162,6 +3162,17 @@ class ChatService(
                                             ),
                                             conversationId,
                                             title = context.getString(R.string.chat_goal_round_limit_title),
+                                        )
+                                    }
+                                    is GenerationNotice.GroupToolUnauthorized -> {
+                                        Log.w(
+                                            TAG,
+                                            "group tool unavailable/unauthorized: tools=${notice.toolNames} (conv=$conversationId)",
+                                        )
+                                        addError(
+                                            IllegalStateException(notice.reason),
+                                            conversationId,
+                                            title = context.getString(R.string.error_title_operation),
                                         )
                                     }
                                     is GenerationNotice.ToolOutputEvictedOnOverflow -> {
@@ -4471,11 +4482,11 @@ class ChatService(
      * 工具的目标文本落地（统一元数据入口：单列 UPDATE + 内存态同步）。生成中经工具
      * execute 调用——`update` 作用在当前内存值上，在途正文不丢（见 [updateMetadataSafely]）。
      */
-    private suspend fun updateConversationGoalInternal(conversationId: Uuid, goal: String?) {
+    suspend fun setConversationGoal(conversationId: Uuid, goal: String?) {
         updateConversationMetadata(
             conversationId = conversationId,
             update = { it.copy(goal = goal) },
-            persist = { conversationRepo.updateConversationGoal(conversationId, it.goal) },
+            persist = { conversationRepo.updateConversationGoal(it) },
         )
     }
 

@@ -109,6 +109,15 @@ sealed interface GenerationNotice {
         val shrunkChars: Int,
         val attempt: Int,
     ) : GenerationNotice
+
+    /**
+     * 群聊成员返回了未授权或权限已撤销的工具调用：本批工具已全部标记 Denied 回执并中止本轮，
+     * 同时通过独立 Notice 通知上层向用户浮出可见错误（不破坏已提交的工具回执）。
+     */
+    data class GroupToolUnauthorized(
+        val reason: String,
+        val toolNames: List<String>,
+    ) : GenerationNotice
 }
 
 /** 是否为「提前终止本轮」类护栏通知（区分于 [GenerationNotice.ToolOutputEvictedOnOverflow] 等信息性通知）。 */

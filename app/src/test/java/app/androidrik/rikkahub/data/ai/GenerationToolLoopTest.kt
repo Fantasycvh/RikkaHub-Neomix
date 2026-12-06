@@ -92,6 +92,23 @@ class GenerationToolLoopTest {
         assertEquals(0, neverCalled.calls.get())
         assertTrue(resumed.getTools().single().isExecuted)
         assertTrue(resumed.getTools().single().approvalState is ToolApprovalState.Denied)
+
+        val notices = mutableListOf<GenerationNotice>()
+        runBlocking {
+            val noticeProvider = ScriptedProvider { _, _ -> toolCallStep(toolCall("private", "private_tool"), toolCall("safe", "safe")) }
+            handler(noticeProvider).generateText(
+                settings = Settings(providers = listOf(providerSetting), chatModelId = model.id),
+                model = model,
+                messages = listOf(UIMessage.user("hi")),
+                assistant = assistant,
+                tools = listOf(safe),
+            ).collect { chunk ->
+                if (chunk is GenerationChunk.Notice) notices += chunk.notice
+            }
+        }
+        val unauthorized = notices.filterIsInstance<GenerationNotice.GroupToolUnauthorized>().single()
+        assertEquals(listOf("private_tool"), unauthorized.toolNames)
+        assertTrue(unauthorized.isTerminalStop)
     }
     @Test
     fun `provider first-chunk timeout overrides the global value at runtime`() = runBlocking {

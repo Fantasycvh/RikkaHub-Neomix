@@ -55,7 +55,7 @@ import app.androidrik.rikkahub.data.model.NodeTreeInfo
 import android.net.Uri
 import android.util.Log
 import app.androidrik.rikkahub.utils.JsonInstant
-import app.androidrik.rikkahub.utils.replaceLoneSurrogates
+import app.androidrik.rikkahub.utils.encodeSqliteJson
 import java.time.Instant
 import kotlin.uuid.Uuid
 
@@ -102,7 +102,7 @@ class ConversationRepository(
     ) {
         conversationDAO.updateUpstreamConfig(
             conversationId.toString(),
-            config?.let { JsonInstant.encodeToString(it) },
+            config?.let { encodeSqliteJson(it) },
             config.conversationKind(),
         )
     }
@@ -679,7 +679,7 @@ class ConversationRepository(
         conversationDAO.setLanMessageMetadata(id, incoming.lastMessageAt?.toEpochMilli(), incoming.activeLeafNodeId?.toString())
         // The wire carries the full tree, including changed parents and deterministic order after a conflict.
         messageNodeDAO.insertAll(incomingNodes.mapIndexed { index, node ->
-            MessageNodeEntity(node.id.toString(), id, index, JsonInstant.encodeToString(node.messages).replaceLoneSurrogates(),
+            MessageNodeEntity(node.id.toString(), id, index, encodeSqliteJson(node.messages),
                 node.selectIndex, node.parentId?.toString(), node.selectedMessageIdOrNull)
         })
         messageFileRefDAO.deleteByConversation(id)
@@ -871,7 +871,7 @@ class ConversationRepository(
                     id = node.id.toString(),
                     conversationId = conversation.id.toString(),
                     nodeIndex = nodeIndex,
-                    messages = JsonInstant.encodeToString(node.messages).replaceLoneSurrogates(),
+                    messages = encodeSqliteJson(node.messages),
                     selectIndex = node.selectIndex,
                     // P1：父 = 节点自身的权威 parentId（merge/发送边界已显式带父）；
                     // null（根/存量漏父）回退列表前驱（与 healMissingParents 同口径）
@@ -1053,8 +1053,13 @@ class ConversationRepository(
      * [ConversationEntityMapper] 的整对象口径一致；内存态同步由 ChatService 的统一
      * 元数据入口负责（本方法只管库）。
      */
-    suspend fun updateConversationGoal(conversationId: Uuid, goal: String?) {
-        conversationDAO.updateGoal(conversationId.toString(), goal.orEmpty())
+    suspend fun updateConversationGoal(conversation: Conversation) {
+        database.withTransaction {
+            val affected = conversationDAO.updateGoal(conversation.id.toString(), conversation.goal.orEmpty())
+            if (affected == 0 && !conversation.goal.isNullOrBlank() &&
+                database.lanConversationTombstoneDao().time(conversation.id.toString()) == null
+            ) insertConversation(conversation)
+        }
     }
 
     /**
@@ -1158,7 +1163,7 @@ class ConversationRepository(
     suspend fun updateChatSuggestions(conversationId: Uuid, suggestions: List<String>) {
         conversationDAO.updateChatSuggestions(
             conversationId.toString(),
-            JsonInstant.encodeToString(suggestions),
+            encodeSqliteJson(suggestions),
         )
     }
 
@@ -1225,7 +1230,7 @@ class ConversationRepository(
     ) {
         conversationDAO.updateExportDisplayConfig(
             id = conversationId.toString(),
-            config = config?.let { JsonInstant.encodeToString(it) },
+            config = config?.let { encodeSqliteJson(it) },
         )
     }
 
@@ -1241,7 +1246,7 @@ class ConversationRepository(
     ) {
         conversationDAO.updateExportDisplayOverrides(
             id = conversationId.toString(),
-            overrides = overrides.takeIf { it.isNotEmpty() }?.let { JsonInstant.encodeToString(it) },
+            overrides = overrides.takeIf { it.isNotEmpty() }?.let { encodeSqliteJson(it) },
         )
     }
 

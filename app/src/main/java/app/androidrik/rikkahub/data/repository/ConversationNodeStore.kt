@@ -20,7 +20,8 @@ import app.androidrik.rikkahub.data.model.healMissingParents
 import app.androidrik.rikkahub.data.model.repairCorruptedCandidates
 import app.androidrik.rikkahub.data.model.selectedMessageIdOrNull
 import app.androidrik.rikkahub.utils.JsonInstant
-import app.androidrik.rikkahub.utils.splitSqliteMergedSurrogates
+import app.androidrik.rikkahub.utils.encodeSqliteJson
+import app.androidrik.rikkahub.utils.decodeSqliteJson
 import kotlin.uuid.Uuid
 
 /**
@@ -376,7 +377,7 @@ internal fun computeNodeDiff(
     val toWrite = ArrayList<MessageNodeEntity>()
     chain.forEach { node ->
         val id = node.id.toString()
-        val messagesJson = JsonInstant.encodeToString(node.messages)
+        val messagesJson = encodeSqliteJson(node.messages)
         val signature = node.selectIndex.toString() + SEP + messagesJson
         val prev = existingById[id]
         if (prev != null && prev.signature == signature) return@forEach
@@ -425,19 +426,5 @@ private fun MessageNodeEntity.toMessageNode(favoriteNodeIds: Set<Uuid>): Message
  * 合并，JSON 结构因此损坏（整个会话打不开）。解析失败时先尝试还原被吞掉的结构字符，
  * 仍失败则抛给调用方，由 [MessageNodeEntity.toMessageNode] 的上游 try/catch 跳过该行。
  */
-internal fun MessageNodeEntity.decodeMessagesOrThrow(): List<UIMessage> {
-    try {
-        return JsonInstant.decodeFromString<List<UIMessage>>(messages)
-    } catch (e: SerializationException) {
-        val repaired = messages.splitSqliteMergedSurrogates()
-        if (repaired != messages) {
-            try {
-                return JsonInstant.decodeFromString<List<UIMessage>>(repaired).also {
-                    Log.w(TAG, "repaired node row id=$id after lone-surrogate repair", e)
-                }
-            } catch (_: SerializationException) {
-            }
-        }
-        throw e
-    }
-}
+internal fun MessageNodeEntity.decodeMessagesOrThrow(): List<UIMessage> =
+    messages.decodeSqliteJson { JsonInstant.decodeFromString<List<UIMessage>>(it) }

@@ -10,7 +10,8 @@ import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.utils.JsonInstant
-import app.androidrik.rikkahub.utils.replaceLoneSurrogates
+import app.androidrik.rikkahub.utils.encodeSqliteJson
+import app.androidrik.rikkahub.utils.decodeSqliteJson
 import java.time.Instant
 import kotlin.uuid.Uuid
 
@@ -36,7 +37,7 @@ internal fun conversationToConversationEntity(conversation: Conversation): Conve
         updateAt = conversation.updateAt.toEpochMilli(),
         assistantId = conversation.assistantId.toString(),
         conversationKind = conversation.upstreamConfig.conversationKind(),
-        chatSuggestions = JsonInstant.encodeToString(conversation.chatSuggestions).replaceLoneSurrogates(),
+        chatSuggestions = encodeSqliteJson(conversation.chatSuggestions),
         isPinned = conversation.isPinned,
         customSystemPrompt = conversation.customSystemPrompt ?: "",
         goal = conversation.goal ?: "",
@@ -48,12 +49,12 @@ internal fun conversationToConversationEntity(conversation: Conversation): Conve
         hidden = conversation.hidden,
         frozenAnchors = conversation.frozenAnchors,
         frozenFileAnchors = conversation.frozenFileAnchors,
-        upstreamConfig = conversation.upstreamConfig?.let { JsonInstant.encodeToString(it).replaceLoneSurrogates() },
-        exportDisplayConfig = conversation.exportDisplayConfig?.let { JsonInstant.encodeToString(it) },
+        upstreamConfig = conversation.upstreamConfig?.let { encodeSqliteJson(it) },
+        exportDisplayConfig = conversation.exportDisplayConfig?.let { encodeSqliteJson(it) },
         // 空 map 存 null（列里「没有覆盖」的规范形态），解码时 null ⇒ emptyMap
         exportDisplayOverrides = conversation.exportDisplayOverrides
             .takeIf { it.isNotEmpty() }
-            ?.let { JsonInstant.encodeToString(it) },
+            ?.let { encodeSqliteJson(it) },
         // 树形分支 P1：叶子 = 会话内存态的权威值（分支切换/scope B 分支都改它）；
         // null（旧数据/轻量投影）回退末节点（线性链的叶子）。轻量元信息保存（无消息）
         // 时为 null，由 DAO 的 COALESCE 保留库里原值（同 lastMessageAt）。
@@ -98,7 +99,7 @@ internal fun conversationEntityToConversation(
         updateAt = Instant.ofEpochMilli(conversationEntity.updateAt),
         lastMessageAt = conversationEntity.lastMessageAt?.let(Instant::ofEpochMilli),
         assistantId = Uuid.parse(conversationEntity.assistantId),
-        chatSuggestions = JsonInstant.decodeFromString(conversationEntity.chatSuggestions),
+        chatSuggestions = conversationEntity.chatSuggestions.decodeSqliteJson { JsonInstant.decodeFromString(it) },
         isPinned = conversationEntity.isPinned,
         customSystemPrompt = conversationEntity.customSystemPrompt.ifEmpty { null },
         goal = conversationEntity.goal.ifEmpty { null },
@@ -110,7 +111,7 @@ internal fun conversationEntityToConversation(
         hidden = conversationEntity.hidden,
         frozenAnchors = conversationEntity.frozenAnchors,
         frozenFileAnchors = conversationEntity.frozenFileAnchors,
-        upstreamConfig = conversationEntity.upstreamConfig?.let { JsonInstant.decodeFromString(it) },
+        upstreamConfig = conversationEntity.upstreamConfig?.decodeSqliteJson { JsonInstant.decodeFromString<UpstreamConversationConfig>(it) },
         exportDisplayConfig = conversationEntity.exportDisplayConfig?.let { JsonInstant.decodeFromString(it) },
         exportDisplayOverrides = conversationEntity.exportDisplayOverrides
             ?.let { JsonInstant.decodeFromString<Map<String, ExportDisplayConfig>>(it) }

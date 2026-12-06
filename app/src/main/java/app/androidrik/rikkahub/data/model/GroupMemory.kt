@@ -74,7 +74,7 @@ data class GroupMemoryBank(
         val next = revision + 1
         val entry = content?.let { GroupMemoryEntry(id = old?.id ?: Uuid.random(), content = it.trim(), revision = next,
             updatedAt = now, sources = sources.distinctBy { source -> source.messageId }, manuallyEdited = actorId == null) }
-        val event = GroupMemoryEvent(action = action, actorId = actorId, actorName = actorName.take(200), at = now, before = old, after = entry)
+        val event = GroupMemoryEvent(action = action, actorId = actorId, actorName = actorName.groupMemoryExcerpt(200), at = now, before = old, after = entry)
         return copy(revision = next, entries = entries.filterNot { it.id == id } + listOfNotNull(entry),
             history = (history + event).takeLast(GROUP_MEMORY_MAX_HISTORY))
     }
@@ -98,6 +98,12 @@ data class GroupMemoryBank(
     }
 }
 
+private fun String.groupMemoryExcerpt(limit: Int): String {
+    if (length <= limit) return this
+    val end = if (this[limit - 1].isHighSurrogate() && this[limit].isLowSurrogate()) limit - 1 else limit
+    return substring(0, end)
+}
+
 fun UIMessage.groupPublicText(): String = parts.filterIsInstance<UIMessagePart.Text>()
     .filter { it.metadata?.get("uiNotice") != JsonPrimitive(true) }.joinToString("\n") { it.text }
 
@@ -105,7 +111,7 @@ fun Conversation.groupPublicSources(): List<GroupMemorySource> = currentMessages
     .filter { !it.isSynthetic && it.role in listOf(MessageRole.USER, MessageRole.ASSISTANT) }
     .mapNotNull { message -> message.groupPublicText().takeIf { it.isNotBlank() }?.let {
         GroupMemorySource(message.id, message.groupSpeakerId,
-            (if (message.role == MessageRole.USER) "用户" else message.groupSpeakerName ?: "未知成员").take(200), it.take(400),
+            (if (message.role == MessageRole.USER) "用户" else message.groupSpeakerName ?: "未知成员").groupMemoryExcerpt(200), it.groupMemoryExcerpt(400),
             java.security.MessageDigest.getInstance("SHA-256").digest((message.role.name + ":" + message.groupSpeakerId + ":" + message.groupSpeakerName + ":" + it).toByteArray())
                 .joinToString("") { byte -> "%02x".format(byte.toInt() and 255) })
     } }.take(12).toList().asReversed()

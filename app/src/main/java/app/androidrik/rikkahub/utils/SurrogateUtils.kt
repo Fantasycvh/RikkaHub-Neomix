@@ -28,31 +28,49 @@ fun String.replaceLoneSurrogates(): String {
     return builder?.toString() ?: this
 }
 
+internal inline fun <reified T> encodeSqliteJson(value: T): String =
+    JsonInstant.encodeToString(value).replaceLoneSurrogates()
+
 /**
- * 还原被 SQLite 吞掉的 JSON 结构字符（原因见 [replaceLoneSurrogates]）。
- *
- * 落单代理字符后面跟着 `"` 或 `\` 时，会被存成低位代理是 0xDC22 / 0xDC5C 的补充平面字符，
- * 这里把它们拆回 U+FFFD 加原字符。正常的 emoji（如 🐢 👜）也会落在这些码位上，
- * 所以只在 JSON 解析失败之后才调用。
+ * Retry malformed legacy rows with the fewest possible restored delimiters.
+ * A valid emoji can encode the same low bits. Reject ambiguous repairs and bound decoding work.
  */
-fun String.splitSqliteMergedSurrogates(): String {
-    var builder: StringBuilder? = null
-    var i = 0
-    while (i < length) {
-        val c = this[i]
-        if (c.isHighSurrogate() && i + 1 < length && this[i + 1].isLowSurrogate()) {
-            val swallowed = (this[i + 1].code and 0x3FF).toChar()
-            if (swallowed == '"' || swallowed == '\\') {
-                if (builder == null) builder = StringBuilder(length).append(this, 0, i)
-                builder.append('\uFFFD').append(swallowed)
-            } else {
-                builder?.append(c)?.append(this[i + 1])
-            }
-            i += 2
-            continue
-        }
-        builder?.append(c)
-        i++
+internal fun <T : Any> String.decodeSqliteJson(decode: (String) -> T): T {
+    val original = try {
+        return decode(this)
+    } catch (e: kotlinx.serialization.SerializationException) {
+        e
     }
-    return builder?.toString() ?: this
+    val offsets = indices.asSequence().filter { i ->
+        i + 1 < length && this[i].isHighSurrogate() && this[i + 1].isLowSurrogate() &&
+            (this[i + 1].code and 0x3ff) in sqliteDelimiters
+    }.take(9).toList()
+    if (offsets.isEmpty() || offsets.size > 8) throw original
+    val limit = 1 shl offsets.size
+    var attempts = 0
+    for (changes in 1..offsets.size) {
+        var match: T? = null
+        for (mask in 1 until limit) {
+            if (Integer.bitCount(mask) != changes) continue
+            if (++attempts > 128 || attempts.toLong() * length > 16_000_000L) throw original
+            val repaired = StringBuilder(this)
+            offsets.forEachIndexed { bit, offset ->
+                if (mask and (1 shl bit) != 0) {
+                    repaired[offset] = '\uFFFD'
+                    repaired[offset + 1] = (this[offset + 1].code and 0x3ff).toChar()
+                }
+            }
+            val value = try {
+                decode(repaired.toString())
+            } catch (_: kotlinx.serialization.SerializationException) {
+                continue
+            }
+            if (match != null) throw original
+            match = value
+        }
+        if (match != null) return match
+    }
+    throw original
 }
+
+private val sqliteDelimiters = setOf('"'.code, '\\'.code)

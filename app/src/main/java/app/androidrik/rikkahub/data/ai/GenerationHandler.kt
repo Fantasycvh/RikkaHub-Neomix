@@ -1428,6 +1428,10 @@ class GenerationHandler(
                 // Permission may have been revoked during approval. End this entire batch without executing
                 // any call, but commit terminal receipts instead of leaving Approved/Auto calls unresolved.
                 val reason = "群工具权限已撤销或本轮不可用，已停止本轮；请重新授权后重新请求"
+                val unauthorizedNames = toolsToProcess
+                    .filter { call -> tools.none { it.name == call.toolName } }
+                    .map { it.toolName }
+                    .distinct()
                 val committed = withContext(NonCancellable) {
                     val last = messages.last()
                     messages = messages.dropLast(1) + last.copy(parts = last.parts.map { part ->
@@ -1440,6 +1444,14 @@ class GenerationHandler(
                     messages
                 }
                 emit(GenerationChunk.Messages(committed))
+                emit(
+                    GenerationChunk.Notice(
+                        GenerationNotice.GroupToolUnauthorized(
+                            reason = reason,
+                            toolNames = unauthorizedNames,
+                        )
+                    )
+                )
                 break
             }
             // Handle tools (execute approved tools, handle denied tools)

@@ -90,6 +90,11 @@ internal fun evaluateCompletion(
                 AgentRunEntity.ERROR_MODEL_GAVE_UP,
                 "goal round limit ${stopNotice.rounds}/${stopNotice.maxRounds}",
             )
+        is GenerationNotice.GroupToolUnauthorized ->
+            return RunOutcome.Failed(
+                AgentRunEntity.ERROR_PERMISSION_DENIED,
+                "group tools unavailable: ${stopNotice.toolNames.joinToString(",")}",
+            )
         is GenerationNotice.ToolOutputEvictedOnOverflow -> Unit
         null -> Unit
     }

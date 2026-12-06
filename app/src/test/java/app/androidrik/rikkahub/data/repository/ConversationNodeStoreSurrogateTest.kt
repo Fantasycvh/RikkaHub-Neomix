@@ -50,12 +50,12 @@ class ConversationNodeStoreSurrogateTest {
 
     @Test
     fun `坏 JSON 还原被吞掉的引号后仍可读取`() {
-        val raw = JsonInstant.encodeToString(listOf(UIMessage.assistant("word \"\uD83D\" [action: click]")))
+        val raw = JsonInstant.encodeToString(listOf(UIMessage.assistant("👜n word \"\uD83D\" [action: click]")))
         val stored = simulateSqliteRoundTrip(raw)
 
         val decoded = entity(stored).decodeMessagesOrThrow()
 
-        assertEquals("word \"\uFFFD\" [action: click]", text(decoded.single()))
+        assertEquals("👜n word \"\uFFFD\" [action: click]", text(decoded.single()))
     }
 
     @Test
