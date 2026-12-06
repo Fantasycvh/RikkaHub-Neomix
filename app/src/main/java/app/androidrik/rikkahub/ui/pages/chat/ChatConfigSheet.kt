@@ -72,8 +72,10 @@ import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.AiSearch02
 import me.rerere.hugeicons.stroke.Brain02
+import me.rerere.hugeicons.stroke.CheckList
 import me.rerere.hugeicons.stroke.Package01
 import me.rerere.hugeicons.stroke.Search01
+import me.rerere.hugeicons.stroke.Setting07
 import me.rerere.hugeicons.stroke.Time02
 import org.koin.compose.koinInject
 import kotlin.time.Duration.Companion.seconds
@@ -110,6 +112,8 @@ fun ChatConfigSheet(
     onUpdateBuiltInSearch: ((Boolean) -> Unit)? = null,
     onRequestCompress: () -> Unit,
     onCreateScheduledTask: () -> Unit,
+    onEditSystemPrompt: (() -> Unit)? = null,
+    onEditGoal: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val settings = LocalSettings.current
@@ -127,6 +131,9 @@ fun ChatConfigSheet(
         ?.let { stringResource(R.string.chat_page_message_count, it) }
     val inspectLabel = stringResource(R.string.prompt_inspect_title)
     val scheduledLabel = stringResource(R.string.chat_config_sheet_tile_scheduled)
+    val systemPromptLabel = stringResource(R.string.chat_page_conversation_system_prompt)
+    val goalLabel = stringResource(R.string.chat_page_conversation_goal)
+    val configuredLabel = stringResource(R.string.setting_preferences_chip_configured)
     val workspaceRepository: WorkspaceRepository = koinInject()
     val workspaces by workspaceRepository.listFlow().collectAsState(initial = emptyList())
 
@@ -320,6 +327,24 @@ fun ChatConfigSheet(
                             onCreateScheduledTask()
                         },
                     ),
+                    if (assistant.allowConversationSystemPrompt && onEditSystemPrompt != null) ConfigTileSpec(
+                        icon = HugeIcons.Setting07,
+                        label = systemPromptLabel,
+                        supporting = conversation.customSystemPrompt?.takeIf { it.isNotBlank() }?.let { configuredLabel },
+                        onClick = {
+                            onDismiss()
+                            onEditSystemPrompt()
+                        },
+                    ) else null,
+                    if (onEditGoal != null) ConfigTileSpec(
+                        icon = HugeIcons.CheckList,
+                        label = goalLabel,
+                        supporting = conversation.goal?.takeIf { it.isNotBlank() }?.let { configuredLabel },
+                        onClick = {
+                            onDismiss()
+                            onEditGoal()
+                        },
+                    ) else null,
                 )
             )
 

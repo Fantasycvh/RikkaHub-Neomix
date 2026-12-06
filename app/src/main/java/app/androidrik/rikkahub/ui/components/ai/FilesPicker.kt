@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import app.androidrik.ai.provider.ProviderSetting
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Camera01
+import me.rerere.hugeicons.stroke.CheckList
 import me.rerere.hugeicons.stroke.Codesandbox
 import me.rerere.hugeicons.stroke.ComputerTerminal01
 import me.rerere.hugeicons.stroke.Files02
@@ -62,6 +63,7 @@ import me.rerere.hugeicons.stroke.Package
 import me.rerere.hugeicons.stroke.Package01
 import me.rerere.hugeicons.stroke.PaintBoard
 import me.rerere.hugeicons.stroke.Search01
+import me.rerere.hugeicons.stroke.Setting07
 import me.rerere.hugeicons.stroke.Settings02
 import me.rerere.hugeicons.stroke.Time02
 import me.rerere.hugeicons.stroke.Video01
@@ -110,6 +112,8 @@ internal fun FilesPicker(
     onPickFile: () -> Unit,
     /** 「为此会话创建定时任务」：由 ChatPage 提供（跳转前要先同步落库，见 ChatVM.saveConversationNow） */
     onCreateScheduledTask: () -> Unit = {},
+    onEditSystemPrompt: (() -> Unit)? = null,
+    onEditGoal: (() -> Unit)? = null,
 ) {
     val settings = LocalSettings.current
     val provider = settings.getCurrentChatModel()?.findProvider(providers = settings.providers)
@@ -272,6 +276,28 @@ internal fun FilesPicker(
                 workspaces = workspaces,
                 onUpdateConversation = onUpdateConversation,
             )
+
+            if (assistant.allowConversationSystemPrompt && onEditSystemPrompt != null) {
+                CompactPickerListItem(
+                    icon = HugeIcons.Setting07,
+                    text = stringResource(R.string.chat_page_conversation_system_prompt),
+                    onClick = {
+                        onDismiss()
+                        onEditSystemPrompt()
+                    },
+                )
+            }
+
+            if (onEditGoal != null) {
+                CompactPickerListItem(
+                    icon = HugeIcons.CheckList,
+                    text = stringResource(R.string.chat_page_conversation_goal),
+                    onClick = {
+                        onDismiss()
+                        onEditGoal()
+                    },
+                )
+            }
         }
     }
 }

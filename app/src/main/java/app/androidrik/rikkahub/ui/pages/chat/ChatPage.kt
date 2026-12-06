@@ -126,6 +126,7 @@ import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.subtreeIdsOf
+import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.service.ChatError
 import app.androidrik.rikkahub.service.MessageQueueState
@@ -623,6 +624,7 @@ private fun ChatPageContent(
     val context = LocalContext.current
     val resources = LocalResources.current
     val workspaceRepository: WorkspaceRepository = koinInject()
+    val conversationRepo: ConversationRepository = koinInject()
     val skillManager: SkillManager = koinInject()
     val mediaFilesManager: FilesManager = koinInject()
     // 树面板的轻量树信息（稀疏会话）；全量会话为空列表，面板按内存节点渲染
@@ -674,6 +676,9 @@ private fun ChatPageContent(
         )
     }
     var showFilesSheet by remember { mutableStateOf(false) }
+    var showIdentitySwitcher by remember { mutableStateOf(false) }
+    var showSystemPromptSheet by remember { mutableStateOf(false) }
+    var showGoalSheet by remember { mutableStateOf(false) }
     // 会话配置盒（design-chat-config-consolidation.md）：盒与盒入口同属一个开关，
     // 渲染条件 = 开关开 且 非群聊（群聊配置在 GroupChatControls，盒不提供）。
     var showConfigSheet by remember { mutableStateOf(false) }
@@ -1228,8 +1233,8 @@ private fun ChatPageContent(
                     onUpdateTitle = {
                         vm.updateTitle(it)
                     },
+                    onOpenIdentitySwitcher = { showIdentitySwitcher = true },
                     onCreateGroup = { editingGroup = false; showGroupSheet = true },
-                    onOpenGroups = { navController.navigate(Screen.GroupChats) },
                     onGroupDetails = { editingGroup = true; showGroupSheet = true }
                 )
             },
@@ -1613,14 +1618,13 @@ private fun ChatPageContent(
                 onToggleFavorite = { node ->
                     vm.toggleMessageFavorite(node)
                 },
-                onConversationSystemPromptChange = { newPrompt ->
-                    vm.updateConversation(conversation.copy(customSystemPrompt = newPrompt))
-                    vm.saveConversationAsync()
+                onOpenIdentitySwitcher = { showIdentitySwitcher = true },
+                onQuickMessageClick = { msg ->
+                    inputState.exitEditingMode()
+                    inputState.setMessageText(msg)
                 },
-                onConversationGoalChange = { newGoal ->
-                    // 强制落库：新聊天上写目标必须真实持久化，创建页的 withGoal 开关按 DB 的 goal 判断
-                    vm.updateConversationGoal(newGoal)
-                },
+                onEditConversationSystemPrompt = { showSystemPromptSheet = true },
+                onEditConversationGoal = { showGoalSheet = true },
             )
             }
             // 隐形会话（design-proactive-task-management.md §二.3）：任务工作台的唯一 UI 开关。
@@ -1725,6 +1729,8 @@ private fun ChatPageContent(
                     }
                 },
                 onDismiss = { showConfigSheet = false },
+                onEditSystemPrompt = { showSystemPromptSheet = true },
+                onEditGoal = { showGoalSheet = true },
             )
         }
 
@@ -1746,8 +1752,28 @@ private fun ChatPageContent(
                         )
                     }
                 },
+                onEditSystemPrompt = { showSystemPromptSheet = true },
+                onEditGoal = { showGoalSheet = true },
             )
         }
+
+        ChatPageIdentityAndMetadataSheets(
+            showIdentitySwitcher = showIdentitySwitcher,
+            onDismissIdentitySwitcher = { showIdentitySwitcher = false },
+            showSystemPromptSheet = showSystemPromptSheet,
+            onDismissSystemPromptSheet = { showSystemPromptSheet = false },
+            showGoalSheet = showGoalSheet,
+            onDismissGoalSheet = { showGoalSheet = false },
+            rawSettings = setting,
+            effectiveSettings = effectiveSettings,
+            assistant = assistant,
+            conversation = conversation,
+            currentModel = currentChatModel,
+            modelProviderLock = subscriptionProviderLock,
+            vm = vm,
+            conversationRepo = conversationRepo,
+            navController = navController,
+        )
 
         if (showExportSheet) {
             ChatExportSheet(

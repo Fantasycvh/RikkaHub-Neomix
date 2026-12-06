@@ -1,185 +1,120 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Text
-import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.CheckList
-import me.rerere.hugeicons.stroke.Setting07
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.ui.components.ui.AppButton
+import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
+import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 
 @Composable
-fun ConversationSystemPromptButton(
+internal fun ConversationSystemPromptSheet(
     customSystemPrompt: String?,
-    onSystemPromptChange: (String?) -> Unit,
+    onSave: (String?) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var editText by rememberSaveable(customSystemPrompt) {
-        mutableStateOf(customSystemPrompt ?: "")
-    }
+    ConversationMetadataTextSheet(
+        title = stringResource(R.string.chat_page_conversation_system_prompt),
+        label = stringResource(R.string.chat_page_conversation_system_prompt_hint),
+        initialValue = customSystemPrompt,
+        onSave = onSave,
+        onDismiss = onDismiss,
+    )
+}
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        TextButton(
-            onClick = { expanded = !expanded },
-        ) {
-            Icon(
-                imageVector = HugeIcons.Setting07,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-            )
-            Spacer(Modifier.size(4.dp))
-            Text(
-                text = if (!customSystemPrompt.isNullOrBlank()) {
-                    stringResource(R.string.chat_page_conversation_system_prompt) + " ✎"
-                } else {
-                    stringResource(R.string.chat_page_conversation_system_prompt)
-                },
-                style = MaterialTheme.typography.labelSmall,
-            )
-        }
-
-        AnimatedVisibility(visible = expanded) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = editText,
-                    onValueChange = { editText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.chat_page_conversation_system_prompt_hint)) },
-                    minLines = 3,
-                    maxLines = 8,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.align(Alignment.End),
-                ) {
-                    if (!customSystemPrompt.isNullOrBlank()) {
-                        TextButton(
-                            onClick = {
-                                editText = ""
-                                onSystemPromptChange(null)
-                            },
-                        ) {
-                            Text(stringResource(R.string.chat_page_conversation_system_prompt_clear))
-                        }
-                    }
-                    TextButton(
-                        onClick = {
-                            onSystemPromptChange(editText.ifBlank { null })
-                            expanded = false
-                        },
-                    ) {
-                        Text(stringResource(R.string.chat_page_conversation_system_prompt_save))
-                    }
-                }
-            }
-        }
-    }
+@Composable
+internal fun ConversationGoalSheet(
+    goal: String?,
+    onSave: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ConversationMetadataTextSheet(
+        title = stringResource(R.string.chat_page_conversation_goal),
+        label = stringResource(R.string.chat_page_conversation_goal_hint),
+        initialValue = goal,
+        onSave = onSave,
+        onDismiss = onDismiss,
+    )
 }
 
 /**
- * 会话长期目标（Conversation.goal）的编辑入口（定时任务 P2，设计稿 §七「会话内入口」）。
- *
- * 目标是**会话的属性**：写了目标，该会话的定时任务表单才会出现「附带长期目标」开关，
- * 注入时拼在 prompt 头部。交互与上面的系统提示按钮同款（点开就地展开长文本编辑），
- * 不再弹对话框——同一排两个入口，形态一致才不被当成两个功能体系。
+ * IME 合规单层底部编辑表（AGENTS.md 规则 2/4）：
+ * `Column + imePadding().verticalScroll()` + `rememberTextFieldState`（非 Lazy 宿主，无回声写回）。
  */
 @Composable
-fun ConversationGoalButton(
-    goal: String?,
-    onGoalChange: (String?) -> Unit,
+private fun ConversationMetadataTextSheet(
+    title: String,
+    label: String,
+    initialValue: String?,
+    onSave: (String?) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var editText by rememberSaveable(goal) {
-        mutableStateOf(goal ?: "")
-    }
+    val textState = rememberTextFieldState(initialText = initialValue.orEmpty())
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        TextButton(
-            onClick = { expanded = !expanded },
+    AppModalBottomSheet(onDismissRequest = onDismiss) { _ ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                imageVector = HugeIcons.CheckList,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-            )
-            Spacer(Modifier.size(4.dp))
             Text(
-                text = if (!goal.isNullOrBlank()) {
-                    stringResource(R.string.chat_page_conversation_goal) + " ✎"
-                } else {
-                    stringResource(R.string.chat_page_conversation_goal)
-                },
-                style = MaterialTheme.typography.labelSmall,
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
-        }
-
-        AnimatedVisibility(visible = expanded) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            AppOutlinedTextField(
+                state = textState,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(label) },
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = editText,
-                    onValueChange = { editText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.chat_page_conversation_goal_hint)) },
-                    minLines = 3,
-                    maxLines = 8,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.align(Alignment.End),
-                ) {
-                    if (!goal.isNullOrBlank()) {
-                        TextButton(
-                            onClick = {
-                                editText = ""
-                                onGoalChange(null)
-                            },
-                        ) {
-                            Text(stringResource(R.string.chat_page_conversation_system_prompt_clear))
-                        }
-                    }
-                    TextButton(
+                if (!initialValue.isNullOrBlank()) {
+                    AppTextButton(
                         onClick = {
-                            onGoalChange(editText.ifBlank { null })
-                            expanded = false
+                            textState.setTextAndPlaceCursorAtEnd("")
+                            onSave(null)
+                            onDismiss()
                         },
                     ) {
-                        Text(stringResource(R.string.chat_page_conversation_system_prompt_save))
+                        Text(stringResource(R.string.chat_page_conversation_system_prompt_clear))
                     }
+                }
+                AppTextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.chat_page_cancel))
+                }
+                AppButton(
+                    onClick = {
+                        onSave(textState.text.toString().ifBlank { null })
+                        onDismiss()
+                    },
+                ) {
+                    Text(stringResource(R.string.chat_page_conversation_system_prompt_save))
                 }
             }
         }

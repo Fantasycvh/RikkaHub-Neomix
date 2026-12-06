@@ -6,6 +6,7 @@ import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,10 +71,14 @@ import com.dokar.sonner.ToastType
 import dev.chrisbanes.haze.HazeState
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
+import me.rerere.hugeicons.stroke.CheckList
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
+import me.rerere.hugeicons.stroke.LookTop
 import me.rerere.hugeicons.stroke.Menu03
 import me.rerere.hugeicons.stroke.MessageAdd01
 import me.rerere.hugeicons.stroke.MoreVertical
+import me.rerere.hugeicons.stroke.PencilEdit01
+import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.Share01
 
 /**
@@ -112,7 +117,7 @@ internal fun ContextUsageReadout(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = if (isWarning) MaterialTheme.colorScheme.error else LocalContentColor.current.copy(0.65f),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = appSkinTextSize(8.sp)),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = appSkinTextSize(11.sp)),
         )
     }
 }
@@ -134,8 +139,8 @@ internal fun TopBar(
     onNewChat: () -> Unit,
     onExport: () -> Unit,
     onUpdateTitle: (String) -> Unit,
+    onOpenIdentitySwitcher: () -> Unit = {},
     onCreateGroup: () -> Unit = {},
-    onOpenGroups: () -> Unit = {},
     onGroupDetails: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
@@ -143,6 +148,14 @@ internal fun TopBar(
     var showTasks by remember(conversation.id) { mutableStateOf(false) }
     val titleState = useEditState<String> {
         onUpdateTitle(it)
+    }
+    val editTitleWarning = stringResource(R.string.chat_page_edit_title_warning)
+    val onEditTitleClick: () -> Unit = {
+        if (conversation.messageNodes.isNotEmpty()) {
+            titleState.open(conversation.title)
+        } else {
+            toaster.show(editTitleWarning, type = ToastType.Warning)
+        }
     }
     // 顶栏 chrome 两套共存（上游 b40d7a273）：CAPSULES 时整条效果让位给浮动胶囊
     val skin = LocalAppSkin.current.skin
@@ -159,7 +172,9 @@ internal fun TopBar(
         IconButton(onClick = onNewChat) {
             Icon(HugeIcons.MessageAdd01, stringResource(R.string.chat_page_new_chat))
         }
-        IconButton(onClick = { showTasks = true }) { Icon(Lucide.ListTree, stringResource(R.string.conversation_tasks_title)) }
+        IconButton(onClick = { showTasks = true }) {
+            Icon(HugeIcons.CheckList, stringResource(R.string.conversation_tasks_title))
+        }
         Box {
             IconButton(onClick = { showMoreMenu = !showMoreMenu }) {
                 Icon(HugeIcons.MoreVertical, "More")
@@ -171,6 +186,16 @@ internal fun TopBar(
                 // 顶栏菜单项少、文本短，比 ExpressivePopup 默认的 280dp 再收窄一档
                 modifier = Modifier.widthIn(max = 220.dp),
             ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_page_edit_title)) },
+                    onClick = {
+                        showMoreMenu = false
+                        onEditTitleClick()
+                    },
+                    leadingIcon = {
+                        Icon(HugeIcons.PencilEdit01, null)
+                    }
+                )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_page_tree_view)) },
                     onClick = {
@@ -191,12 +216,25 @@ internal fun TopBar(
                         Icon(if (previewMode) HugeIcons.Cancel01 else HugeIcons.LeftToRightListBullet, null)
                     }
                 )
-                DropdownMenuItem(text = { Text(stringResource(R.string.chat_topbar_group_list)) }, onClick = { showMoreMenu = false; onOpenGroups() })
-                if (conversation.groupChat != null) DropdownMenuItem(text = { Text(stringResource(R.string.chat_topbar_group_details)) }, onClick = { showMoreMenu = false; onGroupDetails() })
-                DropdownMenuItem(text = { Text(stringResource(R.string.chat_topbar_new_group)) }, onClick = {
-                    showMoreMenu = false
-                    onCreateGroup()
-                })
+                if (conversation.groupChat != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.chat_topbar_group_details)) },
+                        onClick = {
+                            showMoreMenu = false
+                            onGroupDetails()
+                        },
+                        leadingIcon = { Icon(HugeIcons.Settings03, null) }
+                    )
+                } else {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.chat_topbar_new_group)) },
+                        onClick = {
+                            showMoreMenu = false
+                            onCreateGroup()
+                        },
+                        leadingIcon = { Icon(HugeIcons.LookTop, null) }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.common_export)) },
                     onClick = {
@@ -246,13 +284,8 @@ internal fun TopBar(
             }
         },
         title = {
-            val editTitleWarning = stringResource(R.string.chat_page_edit_title_warning)
-            val onEditTitleClick: () -> Unit = {
-                if (conversation.messageNodes.isNotEmpty()) {
-                    titleState.open(conversation.title)
-                } else {
-                    toaster.show(editTitleWarning, type = ToastType.Warning)
-                }
+            val onTitleClick: () -> Unit = {
+                if (conversation.groupChat != null) onGroupDetails() else onOpenIdentitySwitcher()
             }
             val titleBody: @Composable (Modifier) -> Unit = { bodyModifier ->
                 Column(
@@ -271,14 +304,14 @@ internal fun TopBar(
                     if (model != null && provider != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${model.displayName} (${provider.name})",
+                                text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} · ${model.displayName}",
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 1,
                                 // 助手/模型可省略，右侧占用读数是精确读数、不可省略
                                 modifier = Modifier.weight(1f, fill = false),
                                 color = LocalContentColor.current.copy(0.65f),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = appSkinTextSize(8.sp),
+                                    fontSize = appSkinTextSize(11.sp),
                                 )
                             )
                             ContextUsageReadout(
@@ -298,15 +331,20 @@ internal fun TopBar(
                         horizontal = (panel.paddingHorizontalDp ?: 14f).dp,
                         vertical = (panel.paddingVerticalDp ?: 6f).dp,
                     ),
-                    onClick = onEditTitleClick,
+                    onClick = onTitleClick,
+                    onLongClick = onEditTitleClick,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 ) {
                     titleBody(Modifier)
                 }
             } else {
-                Surface(
-                    onClick = onEditTitleClick,
-                    color = Color.Transparent,
+                Box(
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .combinedClickable(
+                            onClick = onTitleClick,
+                            onLongClick = onEditTitleClick,
+                        ),
                 ) {
                     titleBody(
                         Modifier.padding(

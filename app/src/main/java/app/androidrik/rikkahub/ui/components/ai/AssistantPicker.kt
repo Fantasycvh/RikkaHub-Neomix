@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.ui.components.ai
 import app.androidrik.rikkahub.ui.components.ui.appSkinButtonShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -140,15 +141,7 @@ internal fun AssistantPickerSheet(
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
-    val defaultAssistantName = stringResource(R.string.assistant_page_default_assistant)
-
-    // 标签过滤状态
-    var selectedTagIds by remember { mutableStateOf(emptySet<Uuid>()) }
-
-    // 根据选中的标签过滤助手（主切换器场景额外隐藏已停用助手）——规则见 [Assistant].filterForPicker
-    val filteredAssistants = remember(settings.assistants, selectedTagIds, showDisabled) {
-        settings.assistants.filterForPicker(showDisabled = showDisabled, selectedTagIds = selectedTagIds)
-    }
+    val navController = LocalNavController.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -166,72 +159,91 @@ internal fun AssistantPickerSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
-
-            // 标签过滤器
-            if (settings.assistantTags.isNotEmpty()) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp)
-                ) {
-                    items(settings.assistantTags, key = { tag -> tag.id }) { tag ->
-                        FilterChip(
-                            onClick = {
-                                selectedTagIds = if (tag.id in selectedTagIds) {
-                                    selectedTagIds - tag.id
-                                } else {
-                                    selectedTagIds + tag.id
-                                }
-                            },
-                            label = { Text(tag.name) },
-                            selected = tag.id in selectedTagIds,
-                            shape = appSkinButtonShape(),
-                        )
+            AssistantPickerContent(
+                settings = settings,
+                currentAssistant = currentAssistant,
+                onAssistantSelected = onAssistantSelected,
+                onEditAssistant = { assistant ->
+                    scope.launch {
+                        sheetState.hide()
+                        onDismiss()
+                        navController.navigate(Screen.AssistantDetail(assistant.id.toString()))
                     }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
+                },
+                showDisabled = showDisabled,
+            )
+        }
+    }
+}
 
-            // 助手列表
-            val navController = LocalNavController.current
-            if (filteredAssistants.isEmpty()) {
-                // 全部助手都已停用（或标签过滤后为空）：给明确空态而不是白板
-                Text(
-                    text = stringResource(R.string.assistant_picker_empty_all_disabled),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+@Composable
+internal fun ColumnScope.AssistantPickerContent(
+    settings: Settings,
+    currentAssistant: Assistant,
+    onAssistantSelected: (Assistant) -> Unit,
+    onEditAssistant: (Assistant) -> Unit,
+    showDisabled: Boolean = false,
+) {
+    val defaultAssistantName = stringResource(R.string.assistant_page_default_assistant)
+    var selectedTagIds by remember { mutableStateOf(emptySet<Uuid>()) }
+    val filteredAssistants = remember(settings.assistants, selectedTagIds, showDisabled) {
+        settings.assistants.filterForPicker(showDisabled = showDisabled, selectedTagIds = selectedTagIds)
+    }
+
+    if (settings.assistantTags.isNotEmpty()) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 8.dp)
+        ) {
+            items(settings.assistantTags, key = { tag -> tag.id }) { tag ->
+                FilterChip(
+                    onClick = {
+                        selectedTagIds = if (tag.id in selectedTagIds) {
+                            selectedTagIds - tag.id
+                        } else {
+                            selectedTagIds + tag.id
+                        }
+                    },
+                    label = { Text(tag.name) },
+                    selected = tag.id in selectedTagIds,
+                    shape = appSkinButtonShape(),
                 )
             }
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+
+    if (filteredAssistants.isEmpty()) {
+        Text(
+            text = stringResource(R.string.assistant_picker_empty_all_disabled),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 32.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+    LazyColumn(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(filteredAssistants, key = { it.id }) { assistant ->
+            val checked = assistant.id == currentAssistant.id
+            Card(
+                onClick = { onAssistantSelected(assistant) },
+                modifier = Modifier.animateItem(),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(
+                    containerColor = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                ),
             ) {
-                items(filteredAssistants, key = { it.id }) { assistant ->
-                    val checked = assistant.id == currentAssistant.id
-                    Card(
-                        onClick = { onAssistantSelected(assistant) },
-                        modifier = Modifier.animateItem(),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        ),
-                    ) {
-                        AssistantItem(
-                            assistant = assistant,
-                            defaultAssistantName = defaultAssistantName,
-                            onEdit = {
-                                scope.launch {
-                                    sheetState.hide()
-                                    onDismiss()
-                                    navController.navigate(Screen.AssistantDetail(assistant.id.toString()))
-                                }
-                            }
-                        )                    }
-                }
+                AssistantItem(
+                    assistant = assistant,
+                    defaultAssistantName = defaultAssistantName,
+                    onEdit = { onEditAssistant(assistant) },
+                )
             }
         }
     }

@@ -315,24 +315,9 @@ fun ModelListSheet(
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            notice?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-            }
-            state.currentModel?.let { selected ->
-                state.providers.firstOrNull { p -> p.models.any { it.id == selected.id } }?.let { owner ->
-                    CatalogModelMarker(owner, selected)
-                }
-            }
-            CatalogBatchControls(state.providers)
-            ModelList(
-                currentModel = state.modelId,
-                providers = state.filteredProviders,
-                modelType = state.type,
+            ModelListContent(
+                state = state,
+                notice = notice,
                 onSelect = {
                     onSelect(it)
                     dismiss()
@@ -343,6 +328,37 @@ fun ModelListSheet(
             )
         }
     }
+}
+
+@Composable
+internal fun ColumnScope.ModelListContent(
+    state: ModelListState,
+    notice: String? = null,
+    onSelect: (Model) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    CatalogAutoRefreshEffect(state.providers)
+    notice?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+    }
+    state.currentModel?.let { selected ->
+        state.providers.firstOrNull { p -> p.models.any { it.id == selected.id } }?.let { owner ->
+            CatalogModelMarker(owner, selected)
+        }
+    }
+    CatalogBatchControls(state.providers)
+    ModelList(
+        currentModel = state.modelId,
+        providers = state.filteredProviders,
+        modelType = state.type,
+        onSelect = onSelect,
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable

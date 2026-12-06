@@ -107,6 +107,7 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.prompts.compactionCheckpointBody
 import app.androidrik.rikkahub.data.datastore.ChatListScrollMode
+import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.model.Conversation
@@ -213,9 +214,10 @@ fun ChatList(
     onApproveAll: (() -> Unit)? = null,
     onEditReasoning: ((messageId: Uuid, reasoning: UIMessagePart.Reasoning, text: String) -> Unit)? = null,
     onToggleFavorite: ((MessageNode) -> Unit)? = null,
-    onConversationSystemPromptChange: ((String?) -> Unit)? = null,
-    /** 会话长期目标（Conversation.goal）编辑回调；null = 不显示入口 */
-    onConversationGoalChange: ((String?) -> Unit)? = null,
+    onOpenIdentitySwitcher: () -> Unit = {},
+    onQuickMessageClick: (String) -> Unit = {},
+    onEditConversationSystemPrompt: (() -> Unit)? = null,
+    onEditConversationGoal: (() -> Unit)? = null,
     /** 稀疏加载：「加载更早」点击（把窗口外的更早消息正文补进内存） */
     onLoadEarlierNodes: () -> Unit = {},
     /** 稀疏加载：跳转目标不在窗口内时按节点 id 补齐正文 */
@@ -304,8 +306,10 @@ fun ChatList(
                     onApproveAll = onApproveAll,
                     onEditReasoning = onEditReasoning,
                     onToggleFavorite = onToggleFavorite,
-                    onConversationSystemPromptChange = onConversationSystemPromptChange,
-                    onConversationGoalChange = onConversationGoalChange,
+                    onOpenIdentitySwitcher = onOpenIdentitySwitcher,
+                    onQuickMessageClick = onQuickMessageClick,
+                    onEditConversationSystemPrompt = onEditConversationSystemPrompt,
+                    onEditConversationGoal = onEditConversationGoal,
                     onLoadEarlierNodes = onLoadEarlierNodes,
                     onHydrateNode = onHydrateNode,
                     onUpdateCompressionSummary = onUpdateCompressionSummary,
@@ -356,9 +360,10 @@ private fun ChatListNormal(
     onApproveAll: (() -> Unit)? = null,
     onEditReasoning: ((messageId: Uuid, reasoning: UIMessagePart.Reasoning, text: String) -> Unit)? = null,
     onToggleFavorite: ((MessageNode) -> Unit)? = null,
-    onConversationSystemPromptChange: ((String?) -> Unit)? = null,
-    /** 会话长期目标（Conversation.goal）编辑回调；null = 不显示入口 */
-    onConversationGoalChange: ((String?) -> Unit)? = null,
+    onOpenIdentitySwitcher: () -> Unit = {},
+    onQuickMessageClick: (String) -> Unit = {},
+    onEditConversationSystemPrompt: (() -> Unit)? = null,
+    onEditConversationGoal: (() -> Unit)? = null,
     /** 稀疏加载：「加载更早」点击 */
     onLoadEarlierNodes: () -> Unit = {},
     /** 稀疏加载：跳转目标不在窗口内时按节点 id 补齐正文 */
@@ -476,8 +481,6 @@ private fun ChatListNormal(
     val staticDocuments = rememberStaticDocuments(conversation.id, visibleNodes, assistant, appearance,
         settings.displaySetting.enableLongMessageLazyRendering, loading, settings.displaySetting.wholeTurnFolding, truncatedNotice)
     val tailKeys = buildList {
-        if (!loading && assistant?.allowConversationSystemPrompt == true && onConversationSystemPromptChange != null) add("ConversationSystemPrompt")
-        if (!loading && onConversationGoalChange != null) add("ConversationGoal")
         if (loading) add(LoadingIndicatorKey)
         add(ScrollBottomKey)
     }
@@ -911,28 +914,6 @@ private fun ChatListNormal(
                 }
                 }
 
-            if (!loading && assistant?.allowConversationSystemPrompt == true && onConversationSystemPromptChange != null) {
-                item(key = "ConversationSystemPrompt") {
-                    Box(Modifier.padding(top = if (renderIndex.keyToIndex.getValue("ConversationSystemPrompt") > 0) appearance.layout.listSpacingDp.dp else 0.dp)) {
-                    ConversationSystemPromptButton(
-                        customSystemPrompt = conversation.customSystemPrompt,
-                        onSystemPromptChange = onConversationSystemPromptChange,
-                    )
-                    }
-                }
-            }
-
-            // 会话目标编辑入口（定时任务 P2）：目标是会话的属性，写在会话上而非任务上
-            if (!loading && onConversationGoalChange != null) {
-                item(key = "ConversationGoal") {
-                    Box(Modifier.padding(top = if (renderIndex.keyToIndex.getValue("ConversationGoal") > 0) appearance.layout.listSpacingDp.dp else 0.dp)) {
-                    ConversationGoalButton(
-                        goal = conversation.goal,
-                        onGoalChange = onConversationGoalChange,
-                    )
-                    }
-                }
-            }
             if (loading) {
                 item(LoadingIndicatorKey) {
                     Row(
@@ -977,6 +958,20 @@ private fun ChatListNormal(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            if (!loading && visibleNodes.isEmpty() && activeCheckpoint == null &&
+                !hasLoadEarlier && conversation.groupChat == null
+            ) {
+                ChatEmptyState(
+                    assistant = assistant,
+                    conversation = conversation,
+                    settings = settings,
+                    onOpenIdentitySwitcher = onOpenIdentitySwitcher,
+                    onQuickMessageClick = onQuickMessageClick,
+                    onEditSystemPrompt = onEditConversationSystemPrompt,
+                    onEditGoal = onEditConversationGoal,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
             // 错误消息卡片。
             // 按当前会话过滤：errors 是 ChatService 的全局流，后台会话（切走后仍在生成的）
             // 报错时不该落在当前浏览的会话底部；conversationId 为 null 的全局错误照常显示

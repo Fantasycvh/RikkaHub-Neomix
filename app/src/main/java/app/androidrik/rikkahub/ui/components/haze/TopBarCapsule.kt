@@ -5,7 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -124,6 +124,7 @@ fun TopBarCapsule(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues? = null,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -224,10 +225,13 @@ fun TopBarCapsule(
         Row(
             modifier = Modifier
                 .then(
-                    if (onClick != null) {
+                    if (onClick != null || onLongClick != null) {
                         Modifier
                             .clip(shape)
-                            .clickable(onClick = onClick)
+                            .combinedClickable(
+                                onClick = onClick ?: {},
+                                onLongClick = onLongClick,
+                            )
                     } else {
                         Modifier
                     }

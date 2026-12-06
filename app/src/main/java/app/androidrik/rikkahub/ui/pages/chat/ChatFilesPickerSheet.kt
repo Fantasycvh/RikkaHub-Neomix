@@ -64,6 +64,8 @@ internal fun ChatFilesPickerSheet(
     onDismiss: () -> Unit,
     /** 「为此会话创建定时任务」（+ 面板入口）：跳转前先同步落库（新聊天目标预选依赖 DB 行） */
     onCreateScheduledTask: () -> Unit = {},
+    onEditSystemPrompt: (() -> Unit)? = null,
+    onEditGoal: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -294,6 +296,8 @@ internal fun ChatFilesPickerSheet(
             onPickAudio = { audioPickerLauncher.launch("audio/*") },
             onPickFile = { filePickerLauncher.launch(arrayOf("*/*")) },
             onCreateScheduledTask = onCreateScheduledTask,
+            onEditSystemPrompt = onEditSystemPrompt,
+            onEditGoal = onEditGoal,
         )
     }
 }
