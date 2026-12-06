@@ -58,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -88,6 +89,8 @@ import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.pages.setting.components.PresetThemeButtonGroup
+import app.androidrik.rikkahub.ui.pages.setting.components.SkinPaletteOverrideBanner
+import app.androidrik.rikkahub.ui.pages.setting.components.ThemePreferencesCardGroup
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.data.model.CustomTheme
 import app.androidrik.rikkahub.ui.theme.LocalDarkMode
@@ -144,6 +147,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
     var showImportDialog by remember { mutableStateOf(false) }
     var deletingTheme by remember { mutableStateOf<CustomTheme?>(null) }
     val context = LocalContext.current
+    val skinPaletteOverriding = LocalAppSkin.current.skin.palette != null
     val textureStore = remember(context) { BubbleTextureStore(context.applicationContext) }
     var pendingThemeArchive by remember { mutableStateOf<ByteArray?>(null) }
     var importedThemeJson by remember { mutableStateOf("") }
@@ -197,6 +201,41 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
             contentPadding = innerPadding + appSkinPagePadding(),
             verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
         ) {
+            item(key = "skin_palette_banner") {
+                SkinPaletteOverrideBanner(
+                    settings = settings,
+                    onDisableSkinPalette = {
+                        vm.updateSettings { current ->
+                            current.copy(
+                                displaySetting = current.displaySetting.copy(
+                                    appSkinOverrides = current.displaySetting.appSkinOverrides.copy(
+                                        palette = null,
+                                        ignoreSkinPalette = true,
+                                    )
+                                )
+                            )
+                        }
+                    },
+                    onRestoreSkinPalette = {
+                        vm.updateSettings { current ->
+                            current.copy(
+                                displaySetting = current.displaySetting.copy(
+                                    appSkinOverrides = current.displaySetting.appSkinOverrides.copy(
+                                        ignoreSkinPalette = false,
+                                    )
+                                )
+                            )
+                        }
+                    },
+                )
+            }
+            item(key = "theme_preferences") {
+                ThemePreferencesCardGroup(
+                    settings = settings,
+                    skinPaletteOverriding = skinPaletteOverriding,
+                    onUpdateSettings = { transform -> vm.updateSettings(transform) },
+                )
+            }
             item(key = "theme_texture_archive") {
                 TextButton(enabled = !archiveBusy, onClick = { openThemeArchive.launch(arrayOf("application/zip", "application/octet-stream")) }) {
                     Text(
@@ -227,7 +266,9 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
             if (!settings.dynamicColor) {
                 item("presetThemes") {
                     Column(
-                        modifier = Modifier.padding(horizontal = 8.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .alpha(if (skinPaletteOverriding) 0.55f else 1f),
                     ) {
                         Text(
                             text = stringResource(R.string.setting_theme_page_preset_themes),

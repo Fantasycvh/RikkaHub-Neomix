@@ -1602,7 +1602,13 @@
   <string name="setting_theme_page_tertiary_color">第三色</string>
   <string name="setting_theme_page_preview">预览</string>
   <string name="setting_theme_page_save">保存</string>
-  <string name="setting_theme_page_dynamic_color_hint">动态颜色已开启，请在偏好设置 &gt; 主题中关闭以使用自定义主题。</string>
+  <string name="setting_theme_page_dynamic_color_hint">动态颜色已开启，请在上方关闭动态取色或停用皮肤配色以使用自定义主题。</string>
+  <string name="setting_theme_skin_palette_banner_title">「%1$s」皮肤正在接管配色</string>
+  <string name="setting_theme_skin_palette_banner_desc">当前皮肤自带色板优先于下方的动态取色与主题配色。</string>
+  <string name="setting_theme_skin_palette_use_theme_action">使用下方主题配色（保留皮肤布局）</string>
+  <string name="setting_theme_skin_palette_disabled_notice">已停用「%1$s」自带配色</string>
+  <string name="setting_theme_skin_palette_restore_action">恢复</string>
+  <string name="setting_ui_glass_section_title">模糊与液态玻璃</string>
   <string name="setting_page_tts_service">语音服务</string>
   <string name="setting_page_tts_service_desc">配置语音合成与语音识别服务提供商</string>
   <string name="setting_page_tts_settings">TTS设置</string>

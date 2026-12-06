@@ -21,7 +21,6 @@ class SettingSearchIndexIntegrityTest {
         val requiredRoutes = listOf(
             Screen.Setting,
             Screen.SettingPreferences,
-            Screen.SettingPreferencesTheme,
             Screen.SettingPreferencesNotification,
             Screen.SettingPreferencesGeneral,
             Screen.SettingPreferencesUI,
@@ -74,7 +73,7 @@ class SettingSearchIndexIntegrityTest {
     @Test
     fun `all advanced sections match SettingAdvancedSection constants`() {
         val validSections = setOf(
-            SettingAdvancedSection.GENERAL_GLASS,
+            SettingAdvancedSection.UI_GLASS,
             SettingAdvancedSection.UI_CODE_DISPLAY,
             SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE,
             SettingAdvancedSection.MODEL_OCR_BACKEND,

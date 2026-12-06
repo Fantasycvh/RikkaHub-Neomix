@@ -337,4 +337,30 @@ class AppSkinTest {
         val migrated = legacyLinked.migrateChatLink()
         assertEquals(glass.appearance, resolveAppSkin(migrated, emptyList(), presets).chat)
     }
+
+    @Test fun `ignoreSkinPalette suppresses base palette while keeping layout and backwards-compatible json`() {
+        val base = AppSkin(
+            typography = AppSkinTypography(sizeRatio = 1.15f),
+            palette = CustomTheme(primaryColorArgb = 0xFF336699L),
+        )
+        val ignored = AppSkinOverrides(ignoreSkinPalette = true).applyTo(base)
+        assertNull(ignored.palette)
+        assertEquals(1.15f, ignored.typography.sizeRatio, 0.0001f)
+
+        val editedClear = AppSkinOverrides().withEdits(base, base.copy(palette = null))
+        assertTrue(editedClear.ignoreSkinPalette)
+        assertNull(editedClear.palette)
+
+        val keepIgnored = editedClear.withEdits(ignored, ignored.copy(typography = ignored.typography.copy(sizeRatio = 1.2f)))
+        assertTrue(keepIgnored.ignoreSkinPalette)
+        assertNull(keepIgnored.palette)
+        assertEquals(1.2f, keepIgnored.typography!!.sizeRatio, 0.0001f)
+
+        val editedRestore = keepIgnored.withEdits(ignored, ignored.copy(palette = CustomTheme(primaryColorArgb = 0xFF112233L)))
+        assertFalse(editedRestore.ignoreSkinPalette)
+        assertEquals(0xFF112233L, editedRestore.palette?.primaryColorArgb)
+
+        val legacyDecoded = Json.decodeFromString<AppSkinOverrides>("{}")
+        assertFalse(legacyDecoded.ignoreSkinPalette)
+    }
 }

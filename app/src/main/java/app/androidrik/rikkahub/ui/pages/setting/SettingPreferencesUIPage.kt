@@ -57,6 +57,8 @@ import me.rerere.hugeicons.stroke.Delete02
 import me.rerere.hugeicons.stroke.FileImport
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.pages.setting.components.SettingUiGlassSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
 import app.androidrik.rikkahub.ui.pages.setting.search.rememberAdvancedRevealHighlight
@@ -211,6 +213,12 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val listState = rememberLazyListState()
     val revealSection = remember { SettingSearchReveal.consumeRoute(Screen.SettingPreferencesUI) }
+    var glassAdvancedExpanded by rememberSaveable {
+        mutableStateOf(revealSection == SettingAdvancedSection.UI_GLASS)
+    }
+    val glassAdvancedHighlighted = rememberAdvancedRevealHighlight(
+        revealSection == SettingAdvancedSection.UI_GLASS,
+    )
     var codeAdvancedExpanded by rememberSaveable {
         mutableStateOf(revealSection == SettingAdvancedSection.UI_CODE_DISPLAY)
     }
@@ -218,11 +226,14 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
         revealSection == SettingAdvancedSection.UI_CODE_DISPLAY,
     )
     LaunchedEffect(revealSection) {
-        if (revealSection == SettingAdvancedSection.UI_CODE_DISPLAY) {
-            val targetIndex = 4 +
-                (if (settings.avatarFrameSchemes.isNotEmpty()) 1 else 0) +
-                (if (settings.cotStyleSchemes.isNotEmpty()) 1 else 0)
-            listState.animateScrollToItem(targetIndex)
+        when (revealSection) {
+            SettingAdvancedSection.UI_GLASS -> listState.animateScrollToItem(2)
+            SettingAdvancedSection.UI_CODE_DISPLAY -> {
+                val targetIndex = 5 +
+                    (if (settings.avatarFrameSchemes.isNotEmpty()) 1 else 0) +
+                    (if (settings.cotStyleSchemes.isNotEmpty()) 1 else 0)
+                listState.animateScrollToItem(targetIndex)
+            }
         }
     }
 
@@ -277,6 +288,16 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                     // 跟随皮肤 = 仅清除解绑标记；覆写槽保留作无推荐方案皮肤的回落
                     onFollowSkin = { updateDisplaySetting { it.copy(chatAppearanceDetached = false) } },
                     onChange = ::updateAppearance,
+                )
+            }
+            item(key = "ui_glass") {
+                SettingUiGlassSection(
+                    displaySetting = displaySetting,
+                    skin = LocalAppSkin.current.skin,
+                    advancedExpanded = glassAdvancedExpanded,
+                    onAdvancedExpandedChange = { glassAdvancedExpanded = it },
+                    advancedHighlighted = glassAdvancedHighlighted,
+                    onUpdateDisplaySetting = ::updateDisplaySetting,
                 )
             }
             item {

@@ -1587,7 +1587,13 @@
   <string name="setting_theme_page_import_theme">Import</string>
   <string name="setting_theme_page_export_success">Theme JSON copied to clipboard</string>
   <string name="setting_theme_page_import_success">Theme imported successfully</string>
-  <string name="setting_theme_page_dynamic_color_hint">Dynamic color is enabled. Disable it in Preferences &gt; Theme to use custom themes.</string>
+  <string name="setting_theme_page_dynamic_color_hint">Dynamic color is enabled. Disable it above or switch off skin palette override to use custom themes.</string>
+  <string name="setting_theme_skin_palette_banner_title">“%1$s” skin is controlling colors</string>
+  <string name="setting_theme_skin_palette_banner_desc">Dynamic color and preset themes below are overridden by the active skin palette.</string>
+  <string name="setting_theme_skin_palette_use_theme_action">Use theme colors below (keep skin layout)</string>
+  <string name="setting_theme_skin_palette_disabled_notice">Disabled built-in colors for “%1$s”</string>
+  <string name="setting_theme_skin_palette_restore_action">Restore</string>
+  <string name="setting_ui_glass_section_title">Blur &amp; liquid glass</string>
   <string name="setting_page_tts_service">Speech Services</string>
   <string name="setting_page_tts_service_desc">Configure text-to-speech and speech recognition providers</string>
   <string name="setting_page_tts_settings">TTS Settings</string>

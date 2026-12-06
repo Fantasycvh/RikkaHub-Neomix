@@ -11,18 +11,18 @@ class SettingSearchRevealTest {
     @Test
     fun `request and consume returns section once and clears pending state`() {
         val channel = SettingSearchRevealChannel()
-        channel.request(Screen.SettingPreferencesGeneral, SettingAdvancedSection.GENERAL_GLASS)
+        channel.request(Screen.SettingPreferencesUI, SettingAdvancedSection.UI_GLASS)
 
         assertEquals(
-            SettingAdvancedSection.GENERAL_GLASS,
-            channel.peekRoute(Screen.SettingPreferencesGeneral),
+            SettingAdvancedSection.UI_GLASS,
+            channel.peekRoute(Screen.SettingPreferencesUI),
         )
         assertEquals(
-            SettingAdvancedSection.GENERAL_GLASS,
-            channel.consumeRoute(Screen.SettingPreferencesGeneral),
+            SettingAdvancedSection.UI_GLASS,
+            channel.consumeRoute(Screen.SettingPreferencesUI),
         )
-        assertNull(channel.consumeRoute(Screen.SettingPreferencesGeneral))
-        assertNull(channel.peekRoute(Screen.SettingPreferencesGeneral))
+        assertNull(channel.consumeRoute(Screen.SettingPreferencesUI))
+        assertNull(channel.peekRoute(Screen.SettingPreferencesUI))
     }
 
     @Test
@@ -59,7 +59,7 @@ class SettingSearchRevealTest {
         )
 
         val expectedRouteBySection = mapOf(
-            SettingAdvancedSection.GENERAL_GLASS to Screen.SettingPreferencesGeneral,
+            SettingAdvancedSection.UI_GLASS to Screen.SettingPreferencesUI,
             SettingAdvancedSection.UI_CODE_DISPLAY to Screen.SettingPreferencesUI,
             SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE to Screen.SettingModels,
             SettingAdvancedSection.MODEL_OCR_BACKEND to Screen.SettingModels,

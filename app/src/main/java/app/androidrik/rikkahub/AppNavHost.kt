@@ -246,7 +246,7 @@ internal fun appEntryProvider(): (NavKey) -> NavEntry<NavKey> = entryProvider {
                     }
 
                     entry<Screen.SettingPreferencesTheme> {
-    SettingPreferencesThemePage()
+    SettingThemePage()
                     }
 
                     entry<Screen.SettingPreferencesNotification> {

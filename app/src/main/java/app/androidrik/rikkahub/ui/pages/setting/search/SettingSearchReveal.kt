@@ -16,7 +16,7 @@ import kotlinx.coroutines.delay
  * 返回栈序列化与 `NavStats` 路由名统计。
  */
 object SettingAdvancedSection {
-    const val GENERAL_GLASS = "general_glass"
+    const val UI_GLASS = "ui_glass"
     const val UI_CODE_DISPLAY = "ui_code_display"
     const val MODEL_CONTEXT_LENGTH_OVERRIDE = "model_context_length_override"
     const val MODEL_OCR_BACKEND = "model_ocr_backend"

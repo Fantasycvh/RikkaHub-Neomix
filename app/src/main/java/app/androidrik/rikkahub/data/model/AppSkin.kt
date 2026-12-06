@@ -185,28 +185,54 @@ data class AppSkinOverrides(
     val resources: AppSkinResources? = null,
     val groups: AppSkinGroups? = null,
     val hero: AppSkinHero? = null,
+    /** 用户在主题页一键停用皮肤自带色板时置 true；默认 false 保证旧 JSON 零迁移。 */
+    val ignoreSkinPalette: Boolean = false,
 ) {
-    fun applyTo(base: AppSkin) = AppSkin(typography ?: base.typography, shapes ?: base.shapes,
-        spacing ?: base.spacing, motion ?: base.motion, motionTokens ?: base.motionTokens, palette ?: base.palette,
-        topBar ?: base.topBar, drawer ?: base.drawer, cards ?: base.cards, embedded ?: base.embedded, resources ?: base.resources,
-        groups ?: base.groups, hero ?: base.hero).normalized()
+    fun applyTo(base: AppSkin) = AppSkin(
+        typography ?: base.typography,
+        shapes ?: base.shapes,
+        spacing ?: base.spacing,
+        motion ?: base.motion,
+        motionTokens ?: base.motionTokens,
+        if (ignoreSkinPalette) null else (palette ?: base.palette),
+        topBar ?: base.topBar,
+        drawer ?: base.drawer,
+        cards ?: base.cards,
+        embedded ?: base.embedded,
+        resources ?: base.resources,
+        groups ?: base.groups,
+        hero ?: base.hero,
+    ).normalized()
 
     /** Only edited groups become overrides; untouched groups continue following the selected skin. */
-    fun withEdits(before: AppSkin, after: AppSkin): AppSkinOverrides = after.normalized().let { value -> copy(
-        typography = if (before.typography != value.typography) value.typography else typography,
-        shapes = if (before.shapes != value.shapes) value.shapes else shapes,
-        spacing = if (before.spacing != value.spacing) value.spacing else spacing,
-        motion = if (before.motion != value.motion) value.motion else motion,
-        motionTokens = if (before.motionTokens != value.motionTokens) value.motionTokens else motionTokens,
-        palette = if (before.palette != value.palette) value.palette else palette,
-        topBar = if (before.topBar != value.topBar) value.topBar else topBar,
-        drawer = if (before.drawer != value.drawer) value.drawer else drawer,
-        cards = if (before.cards != value.cards) value.cards else cards,
-        embedded = if (before.embedded != value.embedded) value.embedded else embedded,
-        resources = if (before.resources != value.resources) value.resources else resources,
-        groups = if (before.groups != value.groups) value.groups else groups,
-        hero = if (before.hero != value.hero) value.hero else hero,
-    ) }
+    fun withEdits(before: AppSkin, after: AppSkin): AppSkinOverrides = after.normalized().let { value ->
+        val nextIgnorePalette = when {
+            value.palette != null -> false
+            before.palette != null && value.palette == null -> true
+            else -> ignoreSkinPalette
+        }
+        val nextPalette = when {
+            nextIgnorePalette -> null
+            before.palette != value.palette -> value.palette
+            else -> palette
+        }
+        copy(
+            typography = if (before.typography != value.typography) value.typography else typography,
+            shapes = if (before.shapes != value.shapes) value.shapes else shapes,
+            spacing = if (before.spacing != value.spacing) value.spacing else spacing,
+            motion = if (before.motion != value.motion) value.motion else motion,
+            motionTokens = if (before.motionTokens != value.motionTokens) value.motionTokens else motionTokens,
+            palette = nextPalette,
+            topBar = if (before.topBar != value.topBar) value.topBar else topBar,
+            drawer = if (before.drawer != value.drawer) value.drawer else drawer,
+            cards = if (before.cards != value.cards) value.cards else cards,
+            embedded = if (before.embedded != value.embedded) value.embedded else embedded,
+            resources = if (before.resources != value.resources) value.resources else resources,
+            groups = if (before.groups != value.groups) value.groups else groups,
+            hero = if (before.hero != value.hero) value.hero else hero,
+            ignoreSkinPalette = nextIgnorePalette,
+        )
+    }
 
     companion object {
         fun from(skin: AppSkin) = AppSkinOverrides(skin.typography, skin.shapes, skin.spacing, skin.motion, skin.motionTokens,

@@ -402,46 +402,46 @@ object SettingSearchIndex {
         entry(
             title = R.string.setting_display_page_enable_blur_effect_title,
             description = R.string.setting_display_page_enable_blur_effect_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui
         ),
         entry(
             title = R.string.setting_display_page_chat_input_pill_title,
             description = R.string.setting_display_page_chat_input_pill_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
             keywords = listOf("浮动输入栏", "胶囊输入栏", "pill", "floating input"),
-            advancedSection = SettingAdvancedSection.GENERAL_GLASS,
+            advancedSection = SettingAdvancedSection.UI_GLASS,
         ),
         entry(
             title = R.string.setting_display_page_chat_input_icon_fade_title,
             description = R.string.setting_display_page_chat_input_icon_fade_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
             keywords = listOf("输入栏图标", "淡入淡出", "icon fade"),
-            advancedSection = SettingAdvancedSection.GENERAL_GLASS,
+            advancedSection = SettingAdvancedSection.UI_GLASS,
         ),
         entry(
             title = R.string.setting_display_page_enable_glass_theme_title,
             description = R.string.setting_display_page_enable_glass_theme_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general,
-            advancedSection = SettingAdvancedSection.GENERAL_GLASS,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
+            advancedSection = SettingAdvancedSection.UI_GLASS,
         ),
         entry(
             title = R.string.setting_display_page_enable_top_bar_blur_title,
             description = R.string.setting_display_page_enable_top_bar_blur_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general,
-            advancedSection = SettingAdvancedSection.GENERAL_GLASS,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
+            advancedSection = SettingAdvancedSection.UI_GLASS,
         ),
         entry(
             title = R.string.setting_display_page_enable_page_glass_theme_title,
             description = R.string.setting_display_page_enable_page_glass_theme_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
             keywords = listOf("页面玻璃", "顶栏玻璃", "page glass"),
-            advancedSection = SettingAdvancedSection.GENERAL_GLASS,
+            advancedSection = SettingAdvancedSection.UI_GLASS,
         ),
         entry(
             title = R.string.setting_display_page_enable_message_generation_haptic_effect_title,
@@ -520,22 +520,22 @@ object SettingSearchIndex {
         entry(
             title = R.string.setting_display_page_tts_only_read_quoted_title,
             description = R.string.setting_display_page_tts_only_read_quoted_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general,
+            route = Screen.SettingSpeech,
+            pageTitle = R.string.speech_page_title,
             section = R.string.setting_page_tts_settings
         ),
         entry(
             title = R.string.setting_display_page_tts_read_outside_brackets_title,
             description = R.string.setting_display_page_tts_read_outside_brackets_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general,
+            route = Screen.SettingSpeech,
+            pageTitle = R.string.speech_page_title,
             section = R.string.setting_page_tts_settings
         ),
         entry(
             title = R.string.setting_display_page_auto_play_tts_title,
             description = R.string.setting_display_page_auto_play_tts_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general,
+            route = Screen.SettingSpeech,
+            pageTitle = R.string.speech_page_title,
             section = R.string.setting_page_tts_settings
         ),
         entry(
@@ -649,21 +649,21 @@ object SettingSearchIndex {
         ),
         entry(
             title = R.string.setting_page_preferences_theme,
-            route = Screen.SettingPreferencesTheme,
+            route = Screen.SettingTheme,
             keywords = listOf("主题", "theme", "配色", "颜色", "动态配色", "zhuti")
         ),
         entry(
             title = R.string.setting_page_dynamic_color,
             description = R.string.setting_page_dynamic_color_desc,
-            route = Screen.SettingPreferencesTheme,
-            pageTitle = R.string.setting_page_preferences_theme,
+            route = Screen.SettingTheme,
+            pageTitle = R.string.setting_page_theme_setting,
             keywords = listOf("主题色", "theme color", "取色")
         ),
         entry(
             title = R.string.setting_display_page_amoled_dark_mode_title,
             description = R.string.setting_display_page_amoled_dark_mode_desc,
-            route = Screen.SettingPreferencesTheme,
-            pageTitle = R.string.setting_page_preferences_theme,
+            route = Screen.SettingTheme,
+            pageTitle = R.string.setting_page_theme_setting,
             keywords = listOf("暗色", "dark", "省电", "amoled")
         ),
         entry(

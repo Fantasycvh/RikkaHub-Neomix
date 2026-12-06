@@ -1561,7 +1561,13 @@
   <string name="setting_theme_page_tertiary_color">第三色</string>
   <string name="setting_theme_page_preview">預覽</string>
   <string name="setting_theme_page_save">儲存</string>
-  <string name="setting_theme_page_dynamic_color_hint">動態顏色已開啟，請在偏好設定 &gt; 主題中關閉以使用自訂主題。</string>
+  <string name="setting_theme_page_dynamic_color_hint">動態顏色已開啟，請在上方關閉動態取色或停用皮膚配色以使用自訂主題。</string>
+  <string name="setting_theme_skin_palette_banner_title">「%1$s」皮膚正在接管配色</string>
+  <string name="setting_theme_skin_palette_banner_desc">目前皮膚自帶色板優先於下方的動態取色與主題配色。</string>
+  <string name="setting_theme_skin_palette_use_theme_action">使用下方主題配色（保留皮膚版面）</string>
+  <string name="setting_theme_skin_palette_disabled_notice">已停用「%1$s」自帶配色</string>
+  <string name="setting_theme_skin_palette_restore_action">恢復</string>
+  <string name="setting_ui_glass_section_title">模糊與液態玻璃</string>
   <string name="setting_page_tts_service">語音服務</string>
   <string name="setting_page_tts_service_desc">配置語音合成與語音識別服務提供商</string>
   <string name="setting_page_tts_settings">TTS設定</string>

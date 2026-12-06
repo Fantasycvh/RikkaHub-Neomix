@@ -87,7 +87,7 @@ fun SettingPreferencesPage() {
                     modifier = Modifier.padding(horizontal = 8.dp),
                 ) {
                     item(
-                        onClick = { navController.navigate(Screen.SettingPreferencesTheme) },
+                        onClick = { navController.navigate(Screen.SettingTheme) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Sun01, null) },
                         headlineContent = { Text(stringResource(R.string.setting_page_preferences_theme)) },
                         supportingContent = { Text(stringResource(R.string.setting_page_preferences_theme_desc)) },

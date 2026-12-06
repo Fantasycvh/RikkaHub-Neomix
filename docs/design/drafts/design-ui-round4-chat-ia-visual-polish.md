@@ -84,7 +84,7 @@
   1. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPage.kt:142-143`
   2. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesPage.kt:73-74`
   3. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt:123-124`
-  4. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesThemePage.kt:81-82`（随 C1 并入 `SettingThemePage` 一并收口）
+  4. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesThemePage.kt`（已随 C1 并入 `SettingThemePage`，仅保留兼容薄入口）
   5. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingModelPage.kt:205`
   6. `app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantDetailPage.kt:90-91`
   7. `app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/ExtensionsPage.kt:62-63`
@@ -249,7 +249,7 @@
 ### 5.1 C1 外观与主题归拢 + 色源修复与皮肤色板透明化
 
 #### 1. 合并 `SettingPreferencesThemePage` → `SettingThemePage`（5 跳 → 4 跳）
-- 将 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesThemePage.kt:84-187` 全部 4 项（动态取色开关、动态种子色 + `AlertDialog`、AMOLED 纯黑）迁入 `SettingThemePage.kt:198` 顶部第一个 `CardGroup`（以独立伴生组件承载，避免 `SettingThemePage.kt` 膨胀）。
+- 将原 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesThemePage.kt`（已迁出至 `ThemePreferencesSection.kt`）全部 4 项（动态取色开关、动态种子色 + `AlertDialog`、AMOLED 纯黑）迁入 `SettingThemePage.kt` 顶部第一个 `CardGroup`（以独立伴生组件承载，避免 `SettingThemePage.kt` 膨胀）。
 - `SettingPreferencesPage.kt:88` 改为 `navController.navigate(Screen.SettingTheme)`；**路由兼容**：`Screen.kt:123` 保留 `Screen.SettingPreferencesTheme`，`AppNavHost.kt:249-251` 改为渲染 `SettingThemePage()`；`SettingGlobalSearchPage.kt:243` 与 `SettingSearchIndex.kt:681-698` 同步改为 `Screen.SettingTheme`。
 
 #### 2. 纯视觉项与 TTS 规则归位（一项一家）
@@ -417,8 +417,8 @@
 | Batch A.4 全局搜索 & 语音单壳 | 已实施（待真机抽检） | `507fea3938` | `SettingSearchIndexIntegrityTest` 通过 |
 | Batch B1 `ChatTopBar` & 轻量空态 | 已实施（待真机抽检） | `7f511fc30c` | 编译、`ui.pages.chat.*` 与 `ui.components.ai.*` 单测及 IME/长文件门禁通过 |
 | Batch B2 Composer Pill / 单层子视图 / IME 合规 | 已实施（待真机抽检） | `0028a630ee` | 编译、`ui.components.ai.*`/`ui.pages.chat.*`/`service.*` 单测通过；`audit_ime_trap` `[G]` 清除 `CompressContextDialog`、`[C]` 清除 `MessageQueuePanel`；`ChatInput.kt` 减至 905 行 |
-| Batch B3 消息动作面板 & 群聊配置盒 | 已实施（待真机抽检） | — | 编译、`ui.components.ai.*`/`ui.components.message.*`/`ui.pages.chat.*` 单测及 `audit_ime_trap`/`audit_longfile`/`audit_docs_status` 门禁通过；聊天域硬编码文案已入三语资源 |
-| Batch C1 外观主题归拢 & 色源透明化 | 待实施 | — | — |
+| Batch B3 消息动作面板 & 群聊配置盒 | 已实施（待真机抽检） | `c60110eb5f` | 编译、`ui.components.ai.*`/`ui.components.message.*`/`ui.pages.chat.*` 单测及 `audit_ime_trap`/`audit_longfile`/`audit_docs_status` 门禁通过；聊天域硬编码文案已入三语资源 |
+| Batch C1 外观主题归拢 & 色源透明化 | 已实施（待真机抽检） | — | 编译、`ui.theme.*`/`*SettingSearch*` 单测及 IME/长文件/文档门禁通过；主题页合并、玻璃/TTS 归位、`deriveExtendGrayScale`、`Tag.green8` 与 `ignoreSkinPalette` 提示条已落地 |
 | Batch C2 抽屉首屏减厚 & 热区 | 待实施 | — | — |
 | Batch C3 原提案尾账（P0-3 / 记忆触发 / 双存储合一） | 待实施 | — | — |
 | Batch D1 共享组件 & 动效收口 | 待实施 | — | — |

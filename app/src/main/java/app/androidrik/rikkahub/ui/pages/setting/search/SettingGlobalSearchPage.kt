@@ -240,7 +240,7 @@ private fun EmptySearchHint(
     val quickLinks = listOf(
         R.string.setting_page_preferences_general to Screen.SettingPreferencesGeneral,
         R.string.setting_page_preferences_ui to Screen.SettingPreferencesUI,
-        R.string.setting_page_preferences_theme to Screen.SettingPreferencesTheme,
+        R.string.setting_page_preferences_theme to Screen.SettingTheme,
         R.string.setting_page_providers to Screen.SettingProvider,
         R.string.setting_page_default_model to Screen.SettingModels,
         R.string.speech_page_title to Screen.SettingSpeech,

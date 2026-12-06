@@ -75,6 +75,7 @@ import app.androidrik.rikkahub.ui.components.ui.Tag
 import app.androidrik.rikkahub.ui.components.ui.TagType
 import app.androidrik.rikkahub.ui.context.LocalTTSState
 import app.androidrik.rikkahub.ui.pages.setting.components.ASRProviderConfigure
+import app.androidrik.rikkahub.ui.pages.setting.components.SettingSpeechTtsRulesSection
 import app.androidrik.rikkahub.ui.pages.setting.components.TTSProviderConfigure
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.CustomColors
@@ -120,6 +121,15 @@ fun SettingSpeechPage(vm: SettingVM = koinViewModel()) {
                         vm.updateSettings(settings.copy(defaultTTSPlaybackSpeed = it))
                     },
                     modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp),
+                )
+                SettingSpeechTtsRulesSection(
+                    displaySetting = settings.displaySetting,
+                    onUpdateDisplaySetting = { transform ->
+                        vm.updateSettings { current ->
+                            current.copy(displaySetting = transform(current.displaySetting))
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
                 TTSProviderList(
                     settings = settings,

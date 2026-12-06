@@ -128,24 +128,25 @@ fun RikkahubTheme(
         }
     }
     val extendColors = if (darkTheme) ExtendDarkColors else ExtendLightColors
-    // 动态取色（壁纸或种子色）时，gray 阶从当前方案的 surface→onSurface 端点在 HCT 色调空间
-    // 插值生成——中性文字/图标带一点取色色调，与主配色不再违和。red/orange/green/blue 是
-    // 错误/警告/成功/信息的**语义色**，必须保持色相固定，不跟随取色。
-    val extendColorsAdjusted = if (settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        extendColors.copy(
-            gray1 = deriveTone(colorScheme.surface, colorScheme.onSurface, 0),
-            gray2 = deriveTone(colorScheme.surface, colorScheme.onSurface, 1),
-            gray3 = deriveTone(colorScheme.surface, colorScheme.onSurface, 2),
-            gray4 = deriveTone(colorScheme.surface, colorScheme.onSurface, 3),
-            gray5 = deriveTone(colorScheme.surface, colorScheme.onSurface, 4),
-            gray6 = deriveTone(colorScheme.surface, colorScheme.onSurface, 5),
-            gray7 = deriveTone(colorScheme.surface, colorScheme.onSurface, 6),
-            gray8 = deriveTone(colorScheme.surface, colorScheme.onSurface, 7),
-            gray9 = deriveTone(colorScheme.surface, colorScheme.onSurface, 8),
-            gray10 = deriveTone(colorScheme.surface, colorScheme.onSurface, 9),
-        )
-    } else {
-        extendColors
+    // 当皮肤自带色板或系统动态取色生效时，基于 AMOLED 覆写前的 surface/onSurface 派生中性灰阶；
+    // 语义色（red/orange/green/blue）保持固定色相，默认皮肤关动态色逐像素不变。
+    val shouldDeriveGray = skin.skin.palette != null ||
+        (settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+    val extendColorsAdjusted = remember(
+        extendColors,
+        colorSchemeOverridden.surface,
+        colorSchemeOverridden.onSurface,
+        shouldDeriveGray,
+    ) {
+        if (shouldDeriveGray) {
+            deriveExtendGrayScale(
+                base = extendColors,
+                surface = colorSchemeOverridden.surface,
+                onSurface = colorSchemeOverridden.onSurface,
+            )
+        } else {
+            extendColors
+        }
     }
     // 更新状态栏图标颜色
     val view = LocalView.current
@@ -207,6 +208,23 @@ val MaterialTheme.extendColors
  * 的中间色：HCT 色调空间线性插值——色调/色度也插值，动态方案的中性色带轻微取色色调，
  * 插值结果随之协调（固定 gray 阶是带一点冷蓝的中性，端点本身决定最终观感）。
  */
+internal fun deriveExtendGrayScale(
+    base: ExtendColors,
+    surface: Color,
+    onSurface: Color,
+): ExtendColors = base.copy(
+    gray1 = deriveTone(surface, onSurface, 0),
+    gray2 = deriveTone(surface, onSurface, 1),
+    gray3 = deriveTone(surface, onSurface, 2),
+    gray4 = deriveTone(surface, onSurface, 3),
+    gray5 = deriveTone(surface, onSurface, 4),
+    gray6 = deriveTone(surface, onSurface, 5),
+    gray7 = deriveTone(surface, onSurface, 6),
+    gray8 = deriveTone(surface, onSurface, 7),
+    gray9 = deriveTone(surface, onSurface, 8),
+    gray10 = deriveTone(surface, onSurface, 9),
+)
+
 private fun deriveTone(from: Color, to: Color, step: Int): Color {
     val hctFrom = hct.Hct.fromInt(from.toArgb())
     val hctTo = hct.Hct.fromInt(to.toArgb())
