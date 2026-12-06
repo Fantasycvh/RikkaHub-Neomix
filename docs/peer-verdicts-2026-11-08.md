@@ -3,7 +3,7 @@
 > 首发于 2026-11-08 轮（NMoi-Agent 173 提交 + BiliPai 108 提交增量评估），2026-11-08 起扩展为**跨项目历史教训与判据的常设总集**：把各评估台账中可迁移的判据、负面样本、方法论规则精简提炼汇总于此。
 > 细节与证据回查源台账：[peer-apps-benchmark.md](peer-apps-benchmark.md)（总索引）、[upstream-analysis.md](upstream-analysis.md)、[references/other projects/](references/other%20projects/) 各文档。
 > 维护约定：每轮增量评估的**新增候选判决**进当轮章节（§五 为 11-08 首发轮，§六 起按日期编号）；通用判据沉淀进 §二（标日期）；教训进 §三。
-> 执行约定：用户拍板跟哪条 → 实施 → 真机验证；本地提交可自主做，**推送/发版等明确授权**（AGENTS.md 强制规则）。
+> 执行约定：用户拍板跟哪条 → 实施 → 真机验证；**提交、推送、发版均须用户明确授权**（AGENTS.md 强制规则：先授权后执行，未获授权只保留草稿、不提交不推送）。
 
 ## 一、跨项目同证判据（多家独立得出，置信最高）
 
@@ -652,7 +652,7 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 
 ## 十四、2026-12-06 全量克隆同步轮判决（20 来源复检）
 
-> 范围：`<work>\projects` 本地克隆逐仓 `git fetch`（`-c http.proxy=` 直连）。计数一律取 `HEAD..<remote>` 的 **`--no-merges`** 值；大数字先看 merge-base（见 14.4）。证据级别：本轮为**标题级 + 分桶**，未逐条读 diff；因此候选一律 P3，落地前须回源码。
+> 范围：`<work>\projects` 本地克隆逐仓 `git fetch`（`-c http.proxy=` 直连）。计数一律取 `HEAD..<remote>` 的 **`--no-merges`** 值；大数字先看 merge-base（见 14.5）。证据级别：本轮为**标题级 + 分桶**，未逐条读 diff；因此候选一律 P3，落地前须回源码。
 
 ### 14.1 各源同步点与增量
 
@@ -697,7 +697,11 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 - **pause 落在 run 启动期必须保留**（SDK `#6849`）：启动与暂停竞争时，暂停意图不能被启动流程覆盖。
 - **stdio 子进程 stderr 读取必须封顶**（NMoi D508/D509）：孙进程持有写端时读会一直等；本仓 MCP 走 HTTP/SSE 无此路径，记判据备用。
 
-### 14.4 异常与方法论
+### 14.4 本轮落地回写
+
+- **Kimi 搜索 provider（上游 `8dd1d5824`）已移植**：新增 `KimiSearchService`（`tools/search_pro` + `tools/fetch`、sites/time_window 映射、chunk 按 score 取正文、双 base URL）、`SearchServiceOptions.KimiOptions`、设置页编辑器（baseUrl 走 `rememberPersistedTextFieldState` 单向写）、4 个单测；本仓额外补齐 `getService` / `TYPES` / `withEnabled` / `withNextKey` 四处穷尽分支与多 key 语义。`:search` 单测与 `:app:compileDebugKotlin` 均通过。记账见 [peer-apps-benchmark §三 #26](peer-apps-benchmark.md)。模型侧（K2/K2.5/K2.6/K3 与 thinking 开关）本仓此前已覆盖，无需改动。
+
+### 14.5 异常与方法论
 
 - **大数字先看 merge-base**：华灯 4471 与 dsh-Go 3907 都是**历史重建**的表现，不是真实增量；本地分支不在新历史链上时必须先重建，否则所有比较无意义。
 - **remote 会失效**：SillyTavern 的 GitHub 仓库返回 `Repository not found`，需确认为改名/转私有；在此之前该源标「未复检」，不写「零新增」。

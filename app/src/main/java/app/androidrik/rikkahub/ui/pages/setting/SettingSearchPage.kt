@@ -295,6 +295,7 @@ private fun AddProviderDialog(
                         SearchServiceOptions.GrokOptions::class -> SearchServiceOptions.GrokOptions()
                         SearchServiceOptions.TinyfishOptions::class -> SearchServiceOptions.TinyfishOptions()
                         SearchServiceOptions.SerperOptions::class -> SearchServiceOptions.SerperOptions()
+                        SearchServiceOptions.KimiOptions::class -> SearchServiceOptions.KimiOptions()
                         SearchServiceOptions.CustomJsOptions::class -> SearchServiceOptions.CustomJsOptions()
                         SearchServiceOptions.DoubaoOptions::class -> SearchServiceOptions.DoubaoOptions()
                         else -> error("Unknown search service type")

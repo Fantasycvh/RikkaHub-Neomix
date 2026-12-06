@@ -23,7 +23,7 @@ class SearchServiceEnabledTest {
 
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
 
-    /** 覆盖全部 19 个子类型，防止日后新增子类型时漏掉 `enabled` 声明。 */
+    /** 覆盖全部 20 个子类型，防止日后新增子类型时漏掉 `enabled` 声明。 */
     private fun allTypes(): List<SearchServiceOptions> = listOf(
         SearchServiceOptions.BingLocalOptions(),
         SearchServiceOptions.ZhipuOptions(),
@@ -43,12 +43,13 @@ class SearchServiceEnabledTest {
         SearchServiceOptions.GrokOptions(),
         SearchServiceOptions.TinyfishOptions(),
         SearchServiceOptions.SerperOptions(),
+        SearchServiceOptions.KimiOptions(),
         SearchServiceOptions.CustomJsOptions(),
     )
 
     @Test
     fun `every subtype defaults to enabled`() {
-        assertEquals(19, allTypes().size)
+        assertEquals(20, allTypes().size)
         allTypes().forEach { assertTrue(it.displayName + " 应默认启用", it.enabled) }
     }
 

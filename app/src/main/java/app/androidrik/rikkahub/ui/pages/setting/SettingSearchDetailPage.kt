@@ -64,6 +64,7 @@ import app.androidrik.rikkahub.ui.theme.JetbrainsMono
 import app.androidrik.rikkahub.ui.theme.LocalDarkMode
 import app.androidrik.rikkahub.utils.plus
 import app.androidrik.search.DoubaoSearchMode
+import app.androidrik.search.KimiSearchService
 import app.androidrik.search.SearchCommonOptions
 import app.androidrik.search.SearchResult
 import app.androidrik.search.SearchService
@@ -236,6 +237,9 @@ private fun SearchServiceOptionsEditor(
         }
         is SearchServiceOptions.SerperOptions -> {
             SerperOptions(options) { onUpdateOptions(it) }
+        }
+        is SearchServiceOptions.KimiOptions -> {
+            KimiOptions(options) { onUpdateOptions(it) }
         }
         is SearchServiceOptions.CustomJsOptions -> {
             CustomJsOptions(options) { onUpdateOptions(it) }
@@ -807,6 +811,46 @@ internal fun DeepSeekOptions(
     Text(
         text = "Shares the DeepSeek chat API key. Search / Fetch are billed per successful call " +
             "(¥5 / 1000 calls each); the QPS limit is per account, not per key.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+internal fun KimiOptions(
+    options: SearchServiceOptions.KimiOptions,
+    onUpdateOptions: (SearchServiceOptions.KimiOptions) -> Unit
+) {
+    ApiKeysFormItem(
+        apiKeys = options.apiKeys,
+        legacyKey = options.apiKey,
+        onChange = { newKeys -> onUpdateOptions(options.copy(apiKeys = newKeys)) },
+    )
+
+    FormItem(
+        label = {
+            Text(stringResource(R.string.search_detail_api_url))
+        }
+    ) {
+        // trim 只在提交时做：旧写法每键 trim 会改写输入框内容，再经持久态回灌。
+        val baseUrlState = rememberPersistedTextFieldState(
+            externalValue = options.baseUrl,
+            resetKey = options.id,
+            onCommit = { text -> onUpdateOptions(options.copy(baseUrl = text.trim())) },
+        )
+        OutlinedTextField(
+            state = baseUrlState,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = {
+                Text(KimiSearchService.DEFAULT_BASE_URL)
+            }
+        )
+    }
+
+    Text(
+        text = "China: ${KimiSearchService.DEFAULT_BASE_URL}  ·  Global: ${KimiSearchService.GLOBAL_BASE_URL}\n" +
+            "Uses the Moonshot / Kimi Open Platform key. Search / Fetch are billed per successful call; " +
+            "rate limits are per account, not per key.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )

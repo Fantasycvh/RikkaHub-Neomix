@@ -451,6 +451,7 @@ class SerializationKeepTest {
                 SearchServiceOptions.GrokOptions(),
                 SearchServiceOptions.TinyfishOptions(),
                 SearchServiceOptions.SerperOptions(),
+                SearchServiceOptions.KimiOptions(),
                 SearchServiceOptions.CustomJsOptions(),
             ),
         )

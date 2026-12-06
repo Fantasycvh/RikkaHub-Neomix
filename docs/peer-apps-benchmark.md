@@ -124,6 +124,7 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 | 23 | Eta | **签名工具回合禁止压缩**：Anthropic/Gemini 工具调用已发出、签名未回传时，自动压缩跳过、强制压缩报 `*_THINKING_CONTEXT_LOCKED`（`SignedToolContext`）；本仓压缩守卫只保 tool call↔result 配对，不含签名时序 | 低，纯逻辑可单测 |
 | 24 | Eta | **敏感工具身份级瞬态化**：按工具名（含全部 `mcp_*`）声明原始参数/结果不入持久会话，落库时整条替换为操作摘要；与 #21 内容级脱敏互补（一个是身份白名单，一个是内容识别） | 中，需接落库 codec 与 UI 摘要 |
 | 25 | Eta | **AlarmManager 单闹钟调度**：只向系统注册最近一个到期点（避免多任务抢 Doze 配额，实测 Android 17 `allow_while_idle_quota=72/h`），精确权限缺失时降级；本仓 WorkManager 下限 15 分钟，分钟级/整点 cron 不可达 | 低（~半天），取决于是否要分钟级任务 |
+| 26 | 上游 RikkaHub `8dd1d5824` | **Kimi 搜索 provider**（2026-12-06 已落地）：`tools/search_pro` + `tools/fetch` 双接口、`sites`/`time_window` 映射、chunk 按 score 取正文、国内/海外双 base URL 可覆盖；新增 `KimiSearchService` + `KimiOptions` + 设置页编辑器 + 单测（本仓额外补 `withEnabled`/`withNextKey` 穷尽分支与多 key） | 已完成（`:search` 测试 + `:app` 编译通过） |
 
 **记忆机制结论（Yuihub，详见 [`yuihub.md`](references/other%20projects/yuihub.md)）**：值得借鉴的是**检索与写入的组织方式**（打分校准 / 提取管道 / 整理器），**不是语义向量**——Yuihub 上线语义检索后第二天整套删除（`a8c33b2d` → `fbd15331`），构成「记忆语义检索不做」的独立二次印证（与 `design-auto-compaction.md` §6.3 成本结论一致）。
 
