@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -123,34 +124,35 @@ def iter_sources(root: str):
 
 
 def main(argv: list[str]) -> int:
-    root = os.getcwd()
-    fmt = "text"
-    strict = False
-    write_baseline = False
-    for arg in argv[1:]:
-        if arg == "--strict":
-            strict = True
-        elif arg == "--write-baseline":
-            write_baseline = True
-        elif arg.startswith("--format="):
-            fmt = arg.split("=", 1)[1]
-        elif not arg.startswith("-"):
-            root = arg
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", nargs="?", default=os.getcwd())
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--write-baseline", action="store_true")
+    args = parser.parse_args(argv[1:])
+    root = args.root
+    if not os.path.isdir(os.path.join(root, SRC_ROOT)):
+        parser.error(f"Missing Kotlin source directory under {root}")
+    fmt, strict, write_baseline = args.format, args.strict, args.write_baseline
+    scanned = 0
 
     counts: dict[str, int] = {}
     for path in iter_sources(root):
+        scanned += 1
         rel = os.path.relpath(path, root).replace("/", os.sep)
         n = count_file(path)
         if n:
             counts[rel] = n
 
+    if not scanned:
+        parser.error("No Kotlin sources found")
     total = sum(counts.values())
     baseline: dict[str, int] = {}
     baseline_file = os.path.join(root, BASELINE_PATH)
     if os.path.exists(baseline_file):
         try:
             with open(baseline_file, encoding="utf-8") as handle:
-                baseline = json.load(handle)
+                baseline = {k.replace("\\", os.sep).replace("/", os.sep): v for k, v in json.load(handle).items()}
         except (OSError, ValueError):
             baseline = {}
 
@@ -172,6 +174,7 @@ def main(argv: list[str]) -> int:
     if fmt == "json":
         print(json.dumps(
             {
+                "scanned": scanned,
                 "total": total,
                 "files": dict(sorted(counts.items(), key=lambda kv: -kv[1])),
                 "gated_regressions": [
