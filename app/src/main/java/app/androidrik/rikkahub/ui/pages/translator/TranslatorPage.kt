@@ -104,6 +104,7 @@ fun TranslatorPage(vm: TranslatorVM = koinViewModel()) {
     }
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+        containerColor = CustomColors.topBarColors.containerColor,
         topBar = {
             TopAppBar(
                     colors = pageGlassTopBarColors(CustomColors.topBarColors),

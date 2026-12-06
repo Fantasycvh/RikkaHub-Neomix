@@ -127,6 +127,7 @@ fun MediaCreationPage(id: String) {
     }
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+        containerColor = CustomColors.topBarColors.containerColor,
         topBar = {
             TopAppBar(
                     colors = pageGlassTopBarColors(CustomColors.topBarColors),

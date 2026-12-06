@@ -35,22 +35,27 @@ fun FormItem(
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = modifier.weight(1f)
+            // 外层已经吃过一次 modifier（含 padding），内层只保留权重：
+            // 重复透传会让 11 处带 padding 的调用点出现双倍内缩（设计稿 D1-1）
+            modifier = Modifier.weight(1f)
         ) {
             ProvideTextStyle(
                 value = MaterialTheme.typography.titleMedium
             ) {
                 label()
             }
-            ProvideTextStyle(
-                value = MaterialTheme.typography.labelSmall.copy(
-                    color = LocalContentColor.current.copy(alpha = 0.75f)
-                )
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            if (description != null) {
+                // 说明文案用 bodySmall：labelSmall 会被 engineering 皮肤的 monoLabels 变成等宽字体
+                ProvideTextStyle(
+                    value = MaterialTheme.typography.bodySmall.copy(
+                        color = LocalContentColor.current.copy(alpha = 0.75f)
+                    )
                 ) {
-                    description?.invoke()
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        description.invoke()
+                    }
                 }
             }
             content()

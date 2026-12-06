@@ -60,6 +60,7 @@ fun ShareHandlerPage(text: String, files: List<String>) {
     val scope = rememberCoroutineScope()
     val navController = LocalNavController.current
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+        containerColor = CustomColors.topBarColors.containerColor,
         topBar = {
             TopAppBar(
                     colors = pageGlassTopBarColors(CustomColors.topBarColors),

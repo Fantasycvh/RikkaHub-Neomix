@@ -48,7 +48,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.asr.ASRStatus
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Voice
-import app.androidrik.rikkahub.ui.components.motion.MotionTokens
+import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 
 private enum class AsrDisplayState {
     Idle, Connecting, Active
@@ -59,6 +59,7 @@ internal fun AsrButton(
     state: ASRState,
     onClick: () -> Unit,
 ) {
+    val motion = LocalMotionTokens.current
     val isIdle = state.status == ASRStatus.Idle
     val targetContainerColor = when (state.status) {
         ASRStatus.Idle -> Color.Transparent
@@ -76,12 +77,12 @@ internal fun AsrButton(
     }
     val containerColor by animateColorAsState(
         targetValue = targetContainerColor,
-        animationSpec = tween(MotionTokens.STANDARD_MS),
+        animationSpec = tween(motion.standardMs),
         label = "asr_container"
     )
     val contentColor by animateColorAsState(
         targetValue = targetContentColor,
-        animationSpec = tween(MotionTokens.STANDARD_MS),
+        animationSpec = tween(motion.standardMs),
         label = "asr_content"
     )
 
@@ -104,7 +105,7 @@ internal fun AsrButton(
         AnimatedContent(
             targetState = displayState,
             transitionSpec = {
-                (fadeIn(tween(MotionTokens.QUICK_MS)) togetherWith fadeOut(tween(MotionTokens.QUICK_MS)))
+                (fadeIn(tween(motion.quickMs)) togetherWith fadeOut(tween(motion.quickMs)))
                     .using(SizeTransform(clip = false))
             },
             label = "asr_content_switch"
@@ -137,7 +138,7 @@ internal fun AsrButton(
                                 initialValue = 0.8f,
                                 targetValue = 1.2f,
                                 animationSpec = infiniteRepeatable(
-                                    animation = tween(MotionTokens.PULSE_MS, easing = MotionTokens.LinearEasingToken),
+                                    animation = tween(motion.slowMs, easing = LinearEasing),
                                     repeatMode = RepeatMode.Reverse
                                 ),
                                 label = "asr_pulse_scale"

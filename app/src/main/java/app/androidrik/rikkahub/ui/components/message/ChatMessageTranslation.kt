@@ -54,7 +54,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.motion.rememberDecorativeAnimationGate
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import java.util.Locale
-import app.androidrik.rikkahub.ui.components.motion.MotionTokens
+import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 
 @Composable
 fun LanguageSelectionDialog(
@@ -269,7 +269,7 @@ fun CollapsibleTranslationText(
                                 initialValue = 0.3f,
                                 targetValue = 1f,
                                 animationSpec = infiniteRepeatable(
-                                    animation = tween(MotionTokens.AMBIENT_MS, easing = MotionTokens.LinearEasingToken),
+                                    animation = tween(LocalMotionTokens.current.slowMs, easing = LinearEasing),
                                     repeatMode = RepeatMode.Reverse
                                 ),
                                 label = "alpha"

@@ -73,6 +73,7 @@ fun DebugPage(vm: DebugVM = koinViewModel()) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+        containerColor = CustomColors.topBarColors.containerColor,
         topBar = {
             TopAppBar(
                     colors = pageGlassTopBarColors(CustomColors.topBarColors),

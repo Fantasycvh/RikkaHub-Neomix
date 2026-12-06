@@ -28,7 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.androidrik.rikkahub.ui.components.motion.MotionTokens
+import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 
 enum class SwitchSize {
     Small,
@@ -48,6 +48,7 @@ fun Switch(
     thumbColor: Color = MaterialTheme.colorScheme.onPrimary,
     thumbColorUnchecked: Color = MaterialTheme.colorScheme.outline
 ) {
+    val motion = LocalMotionTokens.current
     val dimensions = when (size) {
         SwitchSize.Small -> SwitchDimensions(
             trackWidth = 36.dp,
@@ -77,7 +78,7 @@ fun Switch(
         } else {
             0.dp
         },
-        animationSpec = tween(durationMillis = MotionTokens.FAST_MS),
+        animationSpec = tween(durationMillis = motion.quickMs),
         label = "thumbOffset"
     )
 

@@ -53,7 +53,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.ChainOfThoughtCustomStyle
 import app.androidrik.rikkahub.data.datastore.ChainOfThoughtStyle
 import app.androidrik.rikkahub.ui.theme.toComposeColorOrNull
-import app.androidrik.rikkahub.ui.components.motion.MotionTokens
+import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 
 private val LocalCardColor = staticCompositionLocalOf { Color.White }
 
@@ -92,6 +92,7 @@ fun <T> ChainOfThought(
     content: @Composable ChainOfThoughtScope.(T) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val motion = LocalMotionTokens.current
     val canCollapse = steps.size > collapsedVisibleCount
     val shouldFillCollapseControlWidth = expanded || !collapsedAdaptiveWidth
     val skin = LocalAppSkin.current.skin
@@ -127,7 +128,7 @@ fun <T> ChainOfThought(
                         if (animateSizeChanges) Modifier.animateContentSize(
                             // γ: 用短 tween 替代 expressive 长曲线。步骤列表大时（Workspace 多命令）
                             // 长尺寸动画 + 反复测量是交互卡顿主因，短动画显著降低卡顿感
-                            animationSpec = tween(durationMillis = MotionTokens.SNAP_MS)
+                            animationSpec = tween(durationMillis = motion.pressMs)
                         ) else Modifier
                     ),
             ) {

@@ -1,10 +1,9 @@
 package app.androidrik.rikkahub.ui.theme
 
-import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalContext
+import app.androidrik.rikkahub.ui.components.motion.rememberSystemReduceMotion
 import app.androidrik.rikkahub.data.model.AppSkin
 import app.androidrik.rikkahub.data.model.AppSkinMotion
 import app.androidrik.rikkahub.data.model.AppSkinMotionTokens
@@ -50,21 +49,18 @@ fun ResolvedMotionTokens.zeroed(): ResolvedMotionTokens = copy(
     layoutSpringMs = 0, flingSpringMs = 0,
 )
 
-/** 在取值口统一解析：档位选择 + 系统动画时长缩放（0 = 移除动画）。 */
+/** 在取值口统一解析：档位选择 + 系统「移除动画」状态（0 = 移除动画）。 */
 @Composable
 fun rememberResolvedMotionTokens(skin: AppSkin): ResolvedMotionTokens {
-    val context = LocalContext.current
-    val scale = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        }.getOrDefault(1f)
-    }
-    return remember(skin.motion, skin.motionTokens, scale) {
+    // 复用根级 RouteActivity 注册的单个 ContentObserver（LocalSystemReduceMotion），
+    // 不再各自读 Settings.Global：既少一次系统读取，也能在用户切换「移除动画」时实时刷新
+    val reduceMotion = rememberSystemReduceMotion()
+    return remember(skin.motion, skin.motionTokens, reduceMotion) {
         val base = when (skin.motion) {
             AppSkinMotion.TOKENS -> (skin.motionTokens ?: AppSkinMotionTokens()).normalized().toResolved()
             AppSkinMotion.STANDARD -> standardMotionTokens()
             AppSkinMotion.EXPRESSIVE -> expressiveMotionTokens()
         }
-        if (scale == 0f) base.zeroed() else base
+        if (reduceMotion) base.zeroed() else base
     }
 }

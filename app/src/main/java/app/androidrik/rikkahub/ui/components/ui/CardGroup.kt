@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.components.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -450,7 +451,8 @@ fun CardGroupValueChip(text: String, modifier: Modifier = Modifier, emphasized: 
     Box(
         modifier = modifier
             .widthIn(max = 160.dp)
-            .background(container, RoundedCornerShape(999.dp))
+            // 形状跟随皮肤按钮半径（设计稿 D1-3），无覆盖时仍是 999dp 胶囊
+            .background(container, appSkinButtonShape(RoundedCornerShape(999.dp)))
             .padding(horizontal = 10.dp, vertical = 3.dp),
     ) {
         Text(
@@ -471,8 +473,14 @@ fun CardGroup(
 ) {
     val scope = CardGroupScopeImpl()
     scope.content()
+    // 折叠段展开/收起走 collapseMs 高度过渡（设计稿 D1-3）：不用弹簧，系统关动画时 collapseMs=0 即瞬变
+    val collapseMotion = LocalMotionTokens.current
 
-    Column(modifier = modifier) {
+    Column(
+        modifier = modifier.animateContentSize(
+            animationSpec = tween(durationMillis = collapseMotion.collapseMs),
+        )
+    ) {
         if (title != null) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
                 ProvideTextStyle(MaterialTheme.typography.titleSmallEmphasized) {

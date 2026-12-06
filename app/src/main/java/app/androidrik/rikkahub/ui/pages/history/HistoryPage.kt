@@ -117,6 +117,7 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
     }
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+        containerColor = CustomColors.topBarColors.containerColor,
         topBar = {
             if (selectionMode) {
                 // 多选模式顶栏：退出 / 已选计数 + 全选 / 删除所选
