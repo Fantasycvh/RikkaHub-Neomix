@@ -34,6 +34,10 @@ jobs:
       - name: Check hardcoded settings strings
         run: python3 scripts/audit_hardcoded_zh.py --format json --strict
 
+      # 回填脚本只在 Release 已发布之后才跑，坏了要等到下次发版才发现；先用单测钉住
+      - name: 回填登记表脚本自测
+        run: python3 -B -m unittest discover -s scripts -p test_backfill_release_registry.py
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
@@ -273,6 +277,11 @@ jobs:
           else:
               print("无占位符，视为已手工回填，跳过改写")
           PYEOF
+          # 登记表（docs/releases/README.md）是同一事实的第二处副本，跟着一起回填；
+          # 脚本幂等（已是目标大小就不改写），行缺失/重复/结构不符会失败而不是静默跳过——
+          # 1.0.28-beta.28 那次就是只回填了存档、登记表靠人工补的
+          python3 scripts/backfill_release_registry.py \
+            --version "$VERSION" --size "$SIZE" --readme docs/releases/README.md
           tail -n +3 "$F" > /tmp/notes.md
           # 同 Publish 步：存档里没写 mapping 说明就补一句，防止回填刷新正文时把它冲掉
           if ! grep -q "mapping.txt.gz" /tmp/notes.md; then
@@ -281,8 +290,8 @@ jobs:
           gh release edit "$VERSION" --notes-file /tmp/notes.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$F"
+          git add "$F" docs/releases/README.md
           git diff --cached --quiet && { echo "存档无改动，无需提交"; exit 0; }
-          git commit -m "docs(release): $VERSION 回填资产大小与 SHA-256（CI 自动）"
+          git commit -m "docs(release): $VERSION 回填资产大小/SHA-256 与登记表（CI 自动）"
           git push origin HEAD:master \
-            || echo "::warning::回填提交推 master 失败（master 已前移）；Release 正文已更新，仓内存档需手工对齐"
+            || echo "::warning::回填提交推 master 失败（master 已前移）；Release 正文已更新，仓内存档与登记表需手工对齐"

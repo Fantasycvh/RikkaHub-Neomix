@@ -170,6 +170,7 @@ jobs:
           chmod +x gradlew
           python3 -B -m unittest discover -s scripts -p test_verify_r8_output.py
           python3 -B -m unittest discover -s scripts -p test_verify_native_16kb.py
+          python3 -B -m unittest discover -s scripts -p test_backfill_release_registry.py
           ./gradlew :app:testDebugUnitTest --tests 'app.androidrik.rikkahub.r8.*' "$GRADLE_CACHE_FLAG" \
             -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
             --max-workers=2
