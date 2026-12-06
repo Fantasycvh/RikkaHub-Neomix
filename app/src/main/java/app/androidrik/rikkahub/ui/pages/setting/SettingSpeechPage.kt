@@ -83,6 +83,7 @@ import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.DragOrderState
 import app.androidrik.rikkahub.utils.plus
 import app.androidrik.rikkahub.utils.reorderForDrag
+import app.androidrik.rikkahub.utils.reorderForDragByKey
 import app.androidrik.tts.provider.TTSProviderSetting
 import app.androidrik.tts.provider.withEnabled
 import org.koin.androidx.compose.koinViewModel
@@ -115,30 +116,24 @@ fun SettingSpeechPage(vm: SettingVM = koinViewModel()) {
     }
     val speechContent: @Composable (Modifier) -> Unit = { modifier ->
         when (selectedPage) {
-            0 -> Column(modifier = modifier.fillMaxSize()) {
-                TTSPlaybackSpeedSetting(
-                    speed = settings.defaultTTSPlaybackSpeed,
-                    onSpeedChange = {
-                        vm.updateSettings(settings.copy(defaultTTSPlaybackSpeed = it))
-                    },
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp),
-                )
-                SettingSpeechTtsRulesSection(
-                    displaySetting = settings.displaySetting,
-                    onUpdateDisplaySetting = { transform ->
-                        vm.updateSettings { current ->
-                            current.copy(displaySetting = transform(current.displaySetting))
-                        }
-                    },
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-                TTSProviderList(
-                    settings = settings,
-                    onUpdateSettings = vm::updateSettings,
-                    onEdit = { editingTTSProvider = it },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            0 -> TTSProviderList(
+                settings = settings,
+                onUpdateSettings = vm::updateSettings,
+                onEdit = { editingTTSProvider = it },
+                modifier = modifier,
+                controls = {
+                    TTSPlaybackSpeedSetting(
+                        speed = settings.defaultTTSPlaybackSpeed,
+                        onSpeedChange = { speed -> vm.updateSettings { it.copy(defaultTTSPlaybackSpeed = speed) } },
+                    )
+                    SettingSpeechTtsRulesSection(
+                        displaySetting = settings.displaySetting,
+                        onUpdateDisplaySetting = { transform ->
+                            vm.updateSettings { it.copy(displaySetting = transform(it.displaySetting)) }
+                        },
+                    )
+                },
+            )
 
             1 -> ASRProviderList(
                 settings = settings,
@@ -309,6 +304,7 @@ private fun TTSProviderList(
     settings: Settings,
     onUpdateSettings: (Settings) -> Unit,
     onEdit: (TTSProviderSetting) -> Unit,
+    controls: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val lazyListState = rememberLazyListState()
@@ -317,7 +313,7 @@ private fun TTSProviderList(
     // 拖动只改本地顺序、松手才落盘：设置异步回流会把每帧移动改回去（抽搐，同 ModelList dc2a43003）
     val ttsDragOrder = remember { DragOrderState<TTSProviderSetting>() }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        ttsDragOrder.onMove(settings.ttsProviders) { it.reorderForDrag(from.index, to.index) }
+        ttsDragOrder.onMove(settings.ttsProviders) { it.reorderForDragByKey(from.key, to.key) { provider -> provider.id } }
     }
     LaunchedEffect(settings.ttsProviders) { ttsDragOrder.syncFromSource(settings.ttsProviders) }
 
@@ -329,6 +325,7 @@ private fun TTSProviderList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         state = lazyListState
     ) {
+        item(key = "tts_controls") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { controls() } }
         items(ttsDragOrder.pendingOrder ?: settings.ttsProviders, key = { it.id }) { provider ->
             ReorderableItem(
                 state = reorderableState,

@@ -56,7 +56,6 @@ import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Timer
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -81,13 +80,13 @@ fun SettingFilesPage(
     var selectedFolder by remember { mutableStateOf(FileFolders.UPLOAD) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
-    var busy by remember { mutableStateOf(false) }
+    val busy = vm.busy
     var picking by remember { mutableStateOf(false) }
     var importFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var showRetentionDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<List<ManagedFileEntity>?>(null) }
     var pendingRename by remember { mutableStateOf<List<ManagedFileEntity>?>(null) }
-    var report by remember { mutableStateOf<Pair<String, List<ManagedFileOperationResult>>?>(null) }
+    val report = vm.report
     var pendingConversationFile by remember { mutableStateOf<ManagedFileEntity?>(null) }
     val files by remember(selectedFolder) { filesManager.observe(selectedFolder) }.collectAsState(initial = emptyList())
     val selectedFiles = files.filter { it.id in selectedIds }
@@ -99,20 +98,17 @@ fun SettingFilesPage(
         selectionMode = true
         selectedIds = if (file.id in selectedIds) selectedIds - file.id else selectedIds + file.id
     }
-    fun operate(title: String, action: suspend () -> List<ManagedFileOperationResult>) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            try {
-                val results = action()
-                clearSelection()
-                if (results.any { it.error != null }) report = title to results
-                else toaster.show(context.getString(R.string.setting_files_page_operate_success_toast, title, results.size))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                toaster.show(context.getString(R.string.setting_files_page_operate_failed_toast, title, failure.message))
-            } finally { busy = false }
+    LaunchedEffect(report, vm.failure) {
+        report?.let { (title, results) ->
+            clearSelection()
+            if (results.none { it.error != null }) {
+                toaster.show(context.getString(R.string.setting_files_page_operate_success_toast, title, results.size))
+                vm.dismissResult()
+            }
+        }
+        vm.failure?.let { (title, message) ->
+            toaster.show(context.getString(R.string.setting_files_page_operate_failed_toast, title, message))
+            vm.dismissResult()
         }
     }
     BackHandler(selectionMode && enabled) { clearSelection() }
@@ -122,7 +118,7 @@ fun SettingFilesPage(
         picking = false
         val folder = importFolder.also { importFolder = null }
         if (uris.isNotEmpty() && folder != null) {
-            operate(context.getString(R.string.common_import)) { filesManager.importMany(folder, uris) }
+            vm.operate(context.getString(R.string.common_import)) { filesManager.importMany(folder, uris) }
         }
     }
 
@@ -133,7 +129,7 @@ fun SettingFilesPage(
             text = { Text(stringResource(R.string.setting_files_page_delete_files_message, targets.sumOf { it.sizeBytes }.fileSizeToString())) },
             confirmButton = { TextButton(enabled = enabled, onClick = {
                 pendingDelete = null
-                operate(context.getString(R.string.common_delete)) { filesManager.deleteMany(targets) }
+                vm.operate(context.getString(R.string.common_delete)) { filesManager.deleteMany(targets) }
             }) { Text(stringResource(R.string.setting_files_page_delete_selected_button, targets.size)) } },
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
@@ -144,18 +140,18 @@ fun SettingFilesPage(
             onDismiss = { pendingRename = null },
             onConfirm = { names ->
                 pendingRename = null
-                operate(context.getString(R.string.common_rename)) { filesManager.renameMany(targets, names) }
+                vm.operate(context.getString(R.string.common_rename)) { filesManager.renameMany(targets, names) }
             },
         )
     }
-    report?.let { (title, results) ->
+    report?.takeIf { (_, results) -> results.any { it.error != null } }?.let { (title, results) ->
         AlertDialog(
-            onDismissRequest = { report = null },
+            onDismissRequest = vm::dismissResult,
             title = { Text(stringResource(R.string.setting_files_page_report_title, title, results.count { it.error == null }, results.count { it.error != null })) },
             text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 results.filter { it.error != null }.forEach { Text("${it.name}\n${it.error}", modifier = Modifier.padding(bottom = 12.dp)) }
             } },
-            confirmButton = { TextButton(onClick = { report = null }) { Text(stringResource(R.string.common_got_it)) } },
+            confirmButton = { TextButton(onClick = vm::dismissResult) { Text(stringResource(R.string.common_got_it)) } },
         )
     }
     if (showRetentionDialog) {

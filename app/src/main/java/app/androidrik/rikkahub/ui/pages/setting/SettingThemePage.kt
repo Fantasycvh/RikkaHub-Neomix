@@ -209,7 +209,6 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                             current.copy(
                                 displaySetting = current.displaySetting.copy(
                                     appSkinOverrides = current.displaySetting.appSkinOverrides.copy(
-                                        palette = null,
                                         ignoreSkinPalette = true,
                                     )
                                 )

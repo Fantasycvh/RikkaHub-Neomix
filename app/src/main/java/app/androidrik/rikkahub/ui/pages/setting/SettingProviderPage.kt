@@ -76,7 +76,7 @@ import app.androidrik.rikkahub.ui.components.ui.cardGroupItemShape
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.DragOrderState
-import app.androidrik.rikkahub.utils.reorderForDrag
+import app.androidrik.rikkahub.utils.reorderForDragByKey
 import app.androidrik.rikkahub.utils.plus
 import kotlin.uuid.Uuid
 import org.koin.androidx.compose.koinViewModel
@@ -99,7 +99,7 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
         if (searchQuery.isNotBlank()) providerDragOrder.reset()
     }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        providerDragOrder.onMove(settings.providers) { it.reorderForDrag(from.index, to.index) }
+        providerDragOrder.onMove(settings.providers) { it.reorderForDragByKey(from.key, to.key) { provider -> provider.id } }
     }
     LaunchedEffect(settings.providers) { providerDragOrder.syncFromSource(settings.providers) }
 

@@ -99,6 +99,16 @@ object SettingSearchIndex {
             pageTitle = R.string.about_page_title
         ),
         entry(
+            title = R.string.setting_page_storage_hub,
+            route = Screen.SettingFiles,
+        ),
+        entry(
+            title = R.string.setting_display_page_chat_config_box_title,
+            description = R.string.setting_display_page_chat_config_box_desc,
+            route = Screen.SettingPreferencesGeneral,
+            pageTitle = R.string.setting_page_preferences_general,
+        ),
+        entry(
             title = R.string.setting_files_page_title,
             route = Screen.SettingFiles,
             pageTitle = R.string.setting_page_storage_hub,
@@ -648,6 +658,7 @@ object SettingSearchIndex {
         ),
         entry(
             title = R.string.setting_page_preferences_notification,
+            description = R.string.setting_page_preferences_notification_desc,
             route = Screen.SettingPreferencesNotification,
             keywords = listOf("通知", "notification", "推送", "tongzhi")
         ),

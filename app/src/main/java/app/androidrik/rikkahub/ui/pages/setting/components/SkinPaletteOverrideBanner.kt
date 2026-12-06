@@ -21,13 +21,9 @@ import app.androidrik.rikkahub.ui.components.ui.AppButton
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.theme.AppSkinRegistry
-import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.SkinTrialController
 
-/**
- * 皮肤自带色板接管提示条（Batch C1）：
- * - 当解析后 `skin.palette != null` 时，明确告知当前皮肤正在接管全局配色，并提供一键停用（保留皮肤布局）。
- * - 当基础皮肤有色板且用户置 `ignoreSkinPalette = true` 时，展示轻量恢复条一键复原。
- */
+/** Show reversible palette controls for the applied selection once any trial has ended. */
 @Composable
 internal fun SkinPaletteOverrideBanner(
     settings: Settings,
@@ -35,12 +31,15 @@ internal fun SkinPaletteOverrideBanner(
     onRestoreSkinPalette: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val resolvedSkin = LocalAppSkin.current
+    val trial by SkinTrialController.shared.trial.collectAsState()
+    if (trial != null) return
     val skins by AppSkinRegistry.shared.skins.collectAsState()
     val basePreset = skins.firstOrNull { it.id == settings.displaySetting.appSkinId }
-    val skinName = basePreset?.localizedName() ?: stringResource(R.string.app_skin_builtin_default)
+    val skinName = basePreset?.localizedName() ?: stringResource(R.string.setting_chat_appearance_custom)
 
-    if (resolvedSkin.skin.palette != null) {
+    val overrides = settings.displaySetting.appSkinOverrides
+    val hasPalette = overrides.palette != null || basePreset?.skin?.palette != null
+    if (hasPalette && !overrides.ignoreSkinPalette) {
         Surface(
             shape = appSkinRoundedShape(16f),
             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -66,7 +65,7 @@ internal fun SkinPaletteOverrideBanner(
                 }
             }
         }
-    } else if (basePreset?.skin?.palette != null && settings.displaySetting.appSkinOverrides.ignoreSkinPalette) {
+    } else if (hasPalette && overrides.ignoreSkinPalette) {
         Surface(
             shape = appSkinRoundedShape(14f),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,

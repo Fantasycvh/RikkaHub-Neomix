@@ -1,5 +1,10 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.androidrik.rikkahub.data.files.ManagedFileOperationResult
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.androidrik.rikkahub.data.db.dao.ConversationDAO
@@ -32,6 +37,34 @@ class SettingFilesVM(
     private val fileRefSync: FileRefSync,
     private val conversationDAO: ConversationDAO,
 ) : ViewModel() {
+
+    var busy by mutableStateOf(false)
+        private set
+    var report by mutableStateOf<Pair<String, List<ManagedFileOperationResult>>?>(null)
+        private set
+    var failure by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
+    fun operate(title: String, action: suspend () -> List<ManagedFileOperationResult>) {
+        if (busy || report != null || failure != null) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                report = title to action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                failure = title to e.localizedMessage.orEmpty()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun dismissResult() {
+        report = null
+        failure = null
+    }
 
     private val _refs = MutableStateFlow(FileConversationRefs(false, emptyMap(), emptyMap()))
     val refs: StateFlow<FileConversationRefs> = _refs.asStateFlow()
