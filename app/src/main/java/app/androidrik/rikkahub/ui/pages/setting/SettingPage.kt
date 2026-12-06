@@ -57,7 +57,7 @@ import me.rerere.hugeicons.stroke.Clapping01
 import me.rerere.hugeicons.stroke.Database02
 import me.rerere.hugeicons.stroke.GlobalSearch
 import me.rerere.hugeicons.stroke.Image02
-import me.rerere.hugeicons.stroke.ImageUpload
+import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.LookTop
 import me.rerere.hugeicons.stroke.McpServer
 import me.rerere.hugeicons.stroke.Megaphone01
@@ -406,9 +406,11 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             CardGroupValueChip(stringResource(labelRes), emphasized = active)
                         },
                     )
+                    // 合并「聊天文件」+「缓存管理」为单一入口（设计稿 C3.3）：跳「存储与缓存」双 Tab 页，
+                    // 副标题保留文件数/体积摘要；与 A.3 新增的「任务中心」常驻行相抵，首页维持 16 行。
                     item(
                         onClick = { navController.navigate(Screen.SettingFiles) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.ImageUpload, null) },
+                        leadingContent = { AppSkinListItemIcon(HugeIcons.Folder01, null) },
                         supportingContent = {
                             if (storageState.first == -1) {
                                 Text(stringResource(R.string.calculating))
@@ -422,13 +424,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                                 )
                             }
                         },
-                        headlineContent = { Text(stringResource(R.string.setting_page_chat_storage)) },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingStorage) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Package, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_storage_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_storage)) },
+                        headlineContent = { Text(stringResource(R.string.setting_page_storage_hub)) },
                     )
                 }
             }

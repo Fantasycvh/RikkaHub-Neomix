@@ -1333,6 +1333,9 @@
   <string name="setting_files_page_no_files">No Files</string>
   <string name="setting_files_page_title">File Management</string>
   <string name="setting_page_storage">Cache Management</string>
+  <string name="setting_page_storage_hub">Storage &amp; Cache</string>
+  <string name="setting_storage_hub_tab_files">Chat Files</string>
+  <string name="setting_storage_hub_tab_cache">Cache</string>
   <string name="setting_page_storage_desc">See cache usage and clean what can be regenerated</string>
   <string name="setting_storage_page_title">Cache Management</string>
   <string name="setting_storage_page_summary">Cleanable cache</string>
@@ -1516,7 +1519,7 @@
   <string name="setting_page_data_backup">Data Backup</string>
   <string name="setting_page_data_backup_desc">Backup and restore app data</string>
   <string name="setting_page_data_settings">Data Settings</string>
-  <string name="setting_page_default_model">Default Model and Prompt</string>
+  <string name="setting_page_default_model">Default Chat Models &amp; Prompts</string>
   <string name="setting_page_default_model_desc">Set default models for each feature</string>
   <string name="setting_page_display_setting">Display Settings</string>
   <string name="setting_page_display_setting_desc">Manage display settings</string>
@@ -3099,6 +3102,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_media_page_import_from_chat_desc">Copies eligible image generation models from an OpenAI-compatible or Google chat provider. The media provider shares its connection and credentials. Import again to add missing image models.</string>
   <string name="setting_media_page_import_from_chat_empty">No OpenAI-compatible or Google chat providers</string>
   <string name="setting_model_page_memory_consolidation_empty">Follows the fast model or assistant chat model</string>
+  <string name="setting_model_page_memory_trigger_desc">Global consolidation trigger — current: %1$s</string>
   <string name="setting_model_page_memory_consolidation_model">Memory consolidation (dream) model</string>
   <string name="setting_model_page_memory_consolidation_model_desc">Used for automatic and manual memory consolidation. When not configured, the fast model and then the assistant chat model are used; a model with tool calling support is recommended.</string>
   <string name="setting_model_page_memory_consolidation_reasoning">Consolidation reasoning effort</string>
@@ -3367,6 +3371,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="memory_trigger_cron_never">This expression never fires.</string>
   <string name="memory_trigger_fgs_notif_title">Consolidating memory…</string>
   <string name="memory_trigger_page_title">Consolidation Trigger</string>
+  <string name="memory_trigger_global_scope">Global · %1$s</string>
   <string name="memory_trigger_mode_idle">After idle</string>
   <string name="memory_trigger_mode_idle_desc">Wait for the conversation to go idle, or consolidate early once enough turns pile up (default)</string>
   <string name="memory_trigger_mode_every_n">Every N turns</string>

@@ -82,16 +82,18 @@ object SettingSearchIndex {
         entry(
             title = R.string.setting_files_page_title,
             route = Screen.SettingFiles,
-            keywords = listOf("聊天存储", "文件管理", "chat storage", "wenjian")
+            pageTitle = R.string.setting_page_storage_hub,
+            keywords = listOf("聊天存储", "文件管理", "存储与缓存", "chat storage", "wenjian")
         ),
         entry(
             title = R.string.setting_storage_page_title,
             route = Screen.SettingStorage,
+            pageTitle = R.string.setting_page_storage_hub,
             keywords = listOf(
                 "缓存管理", "缓存空间", "缓存", "清理缓存", "清缓存",
                 "storage", "cache", "huancun",
                 // 兼容旧叫法，避免习惯「存储管理」的用户搜不到
-                "存储管理", "存储空间",
+                "存储管理", "存储空间", "存储与缓存",
             )
         ),
         entry(
@@ -922,26 +924,26 @@ object SettingSearchIndex {
             title = R.string.setting_page_export_retention,
             description = R.string.setting_page_export_retention_desc,
             route = Screen.SettingFiles,
-            pageTitle = R.string.setting_files_page_title,
+            pageTitle = R.string.setting_page_storage_hub,
             keywords = listOf("留存", "保留天数", "过期", "清理", "retention", "ttl")
         ),
         entry(
             title = R.string.setting_files_page_clean_title,
             description = R.string.setting_files_page_clean_confirmation,
             route = Screen.SettingFiles,
-            pageTitle = R.string.setting_files_page_title,
+            pageTitle = R.string.setting_page_storage_hub,
             keywords = listOf("清空", "删除全部", "清理缓存", "clean all")
         ),
         entry(
             title = R.string.setting_files_page_folder_upload,
             route = Screen.SettingFiles,
-            pageTitle = R.string.setting_files_page_title,
+            pageTitle = R.string.setting_page_storage_hub,
             keywords = listOf("聊天文件", "附件", "上传文件", "upload")
         ),
         entry(
             title = R.string.setting_files_page_folder_exports,
             route = Screen.SettingFiles,
-            pageTitle = R.string.setting_files_page_title,
+            pageTitle = R.string.setting_page_storage_hub,
             keywords = listOf("导出文件", "产物", "exports")
         ),
         entry(

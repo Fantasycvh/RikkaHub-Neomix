@@ -67,6 +67,7 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.AiBrain01
 import me.rerere.hugeicons.stroke.AiEditing
 import me.rerere.hugeicons.stroke.ArrowRight01
+import me.rerere.hugeicons.stroke.Clock02
 import me.rerere.hugeicons.stroke.Cancel01
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
@@ -98,6 +99,8 @@ import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
 import app.androidrik.rikkahub.ui.pages.setting.search.rememberAdvancedRevealHighlight
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
+import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
+import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
 import app.androidrik.rikkahub.utils.formatContextLength
 import app.androidrik.rikkahub.utils.parseContextLengthInput
@@ -168,6 +171,7 @@ private fun ModelSettingsPage(
     contentPadding: PaddingValues,
     revealSection: String? = null,
 ) {
+    val navController = LocalNavController.current
     val scrollState = rememberScrollState()
     var ocrExpanded by rememberSaveable {
         mutableStateOf(revealSection == SettingAdvancedSection.MODEL_OCR_BACKEND)
@@ -304,6 +308,24 @@ private fun ModelSettingsPage(
                         }
                     )
                 }
+            }
+            // 全局整理触发（设计稿 C3.2）：原先只能从助手记忆页深处进入（5 跳），这里补一条直达入口
+            // 并显式标注「全局」与当前触发方式；助手页 `AssistantMemoryPage` 的原入口保留作快捷跳转。
+            CardGroup {
+                item(
+                    onClick = { navController.navigate(Screen.SettingMemoryTrigger) },
+                    leadingContent = { AppSkinListItemIcon(HugeIcons.Clock02, null) },
+                    headlineContent = { Text(stringResource(R.string.memory_trigger_page_title)) },
+                    supportingContent = {
+                        Text(
+                            stringResource(
+                                R.string.setting_model_page_memory_trigger_desc,
+                                stringResource(settings.memoryTriggerConfig.mode.titleRes()),
+                            )
+                        )
+                    },
+                    trailingContent = { Icon(HugeIcons.ArrowRight01, null) },
+                )
             }
         }
         // 自动标题开关 + 标题模型：与下面「建议模型」同形（关掉时隐藏模型选择器）。

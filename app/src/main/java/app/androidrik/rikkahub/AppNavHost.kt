@@ -57,7 +57,7 @@ import app.androidrik.rikkahub.ui.pages.plugins.PluginsPage
 import app.androidrik.rikkahub.ui.pages.promptinspect.PromptInspectPage
 import app.androidrik.rikkahub.ui.pages.search.SearchPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingAboutPage
-import app.androidrik.rikkahub.ui.pages.setting.SettingFilesPage
+import app.androidrik.rikkahub.ui.pages.setting.SettingStorageHubPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingKnowledgeBaseDetailPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingKnowledgeBasePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingMcpPage
@@ -76,7 +76,6 @@ import app.androidrik.rikkahub.ui.pages.setting.SettingProviderDetailPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingProviderPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingSearchDetailPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingSearchPage
-import app.androidrik.rikkahub.ui.pages.setting.SettingStoragePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingMemoryTriggerPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingThemePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingWebPage
@@ -341,12 +340,13 @@ internal fun appEntryProvider(): (NavKey) -> NavEntry<NavKey> = entryProvider {
     SettingMcpPage()
                     }
 
+                    // 路由兼容：两条旧路由都落「存储与缓存」双 Tab 页（设计稿 §5.3 C3-3）
                     entry<Screen.SettingFiles> {
-    SettingFilesPage()
+    SettingStorageHubPage(initialTab = 0)
                     }
 
                     entry<Screen.SettingStorage> {
-    SettingStoragePage()
+    SettingStorageHubPage(initialTab = 1)
                     }
 
                     entry<Screen.SettingWeb> {

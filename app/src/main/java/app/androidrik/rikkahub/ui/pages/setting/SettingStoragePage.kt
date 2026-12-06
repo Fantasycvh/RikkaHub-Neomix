@@ -75,6 +75,7 @@ import org.koin.androidx.compose.koinViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingStoragePage(
+    embedded: Boolean = false,
     vm: StorageVM = koinViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -171,30 +172,9 @@ fun SettingStoragePage(
         )
     }
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.setting_storage_page_title)) },
-                navigationIcon = { BackButton() },
-                actions = {
-                    IconButton(enabled = !state.busy, onClick = vm::refresh) {
-                        Icon(
-                            HugeIcons.Refresh,
-                            stringResource(R.string.setting_storage_page_refresh),
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { innerPadding ->
+    val storageBody: @Composable (Modifier) -> Unit = { outerModifier ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+            modifier = outerModifier,
             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -234,6 +214,48 @@ fun SettingStoragePage(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
+        }
+    }
+
+    if (embedded) {
+        // 内嵌（「存储与缓存」Tab 1）：外壳由 SettingStorageHubPage 提供，这里只补刷新动作
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(Modifier.weight(1f))
+                IconButton(enabled = !state.busy, onClick = vm::refresh) {
+                    Icon(
+                        HugeIcons.Refresh,
+                        stringResource(R.string.setting_storage_page_refresh),
+                    )
+                }
+            }
+            storageBody(Modifier.fillMaxWidth().weight(1f))
+        }
+    } else {
+        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = { Text(stringResource(R.string.setting_storage_page_title)) },
+                    navigationIcon = { BackButton() },
+                    actions = {
+                        IconButton(enabled = !state.busy, onClick = vm::refresh) {
+                            Icon(
+                                HugeIcons.Refresh,
+                                stringResource(R.string.setting_storage_page_refresh),
+                            )
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors),
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor,
+        ) { innerPadding ->
+            storageBody(Modifier.fillMaxSize().padding(innerPadding))
         }
     }
 }

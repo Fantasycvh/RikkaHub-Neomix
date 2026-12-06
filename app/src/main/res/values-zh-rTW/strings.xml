@@ -1340,6 +1340,9 @@
   <string name="setting_files_page_no_files">無檔案</string>
   <string name="setting_files_page_title">檔案管理</string>
   <string name="setting_page_storage">快取管理</string>
+  <string name="setting_page_storage_hub">儲存與快取</string>
+  <string name="setting_storage_hub_tab_files">聊天檔案</string>
+  <string name="setting_storage_hub_tab_cache">快取管理</string>
   <string name="setting_page_storage_desc">查看快取佔用，清理可再生的快取</string>
   <string name="setting_storage_page_title">快取管理</string>
   <string name="setting_storage_page_summary">可清理快取</string>
@@ -1516,7 +1519,7 @@
   <string name="setting_page_data_backup">資料備份</string>
   <string name="setting_page_data_backup_desc">備份和恢復應用資料</string>
   <string name="setting_page_data_settings">資料設定</string>
-  <string name="setting_page_default_model">預設模型與提示</string>
+  <string name="setting_page_default_model">預設對話模型與提示詞</string>
   <string name="setting_page_default_model_desc">設定各個功能的預設模型</string>
   <string name="setting_page_display_setting">顯示設定</string>
   <string name="setting_page_display_setting_desc">管理顯示設定</string>
@@ -3107,6 +3110,7 @@
   <string name="setting_media_page_import_from_chat_desc">從 OpenAI 相容或 Google 聊天供應商複製符合條件的生圖模型，並共用連線與憑證。再次匯入可補齊缺少的生圖模型。</string>
   <string name="setting_media_page_import_from_chat_empty">尚無 OpenAI 相容或 Google 聊天供應商</string>
   <string name="setting_model_page_memory_consolidation_empty">跟隨快速模型或助理聊天模型</string>
+  <string name="setting_model_page_memory_trigger_desc">全域整理觸發方式 · 目前：%1$s</string>
   <string name="setting_model_page_memory_consolidation_model">做夢（記憶整理）模型</string>
   <string name="setting_model_page_memory_consolidation_model_desc">用於自動和手動記憶整理。未設定時依次使用快速模型、助理聊天模型；建議選擇支援工具呼叫的模型。</string>
   <string name="setting_model_page_memory_consolidation_reasoning">整理推理強度</string>
@@ -3368,6 +3372,7 @@
   <string name="memory_trigger_cron_never">該表達式不會觸發。</string>
   <string name="memory_trigger_fgs_notif_title">正在整理記憶…</string>
   <string name="memory_trigger_page_title">整理觸發方式</string>
+  <string name="memory_trigger_global_scope">全域 · %1$s</string>
   <string name="memory_trigger_mode_idle">空閒後整理</string>
   <string name="memory_trigger_mode_idle_desc">等對話停下來再整理；攢夠輪數會提前（預設）</string>
   <string name="memory_trigger_mode_every_n">每 N 輪</string>

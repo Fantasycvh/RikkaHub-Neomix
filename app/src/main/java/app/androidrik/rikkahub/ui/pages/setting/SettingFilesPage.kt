@@ -64,7 +64,11 @@ import java.io.File as JavaFile
 import java.time.Instant
 
 @Composable
-fun SettingFilesPage(filesManager: FilesManager = koinInject(), vm: SettingFilesVM = koinViewModel()) {
+fun SettingFilesPage(
+    embedded: Boolean = false,
+    filesManager: FilesManager = koinInject(),
+    vm: SettingFilesVM = koinViewModel(),
+) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -155,7 +159,9 @@ fun SettingFilesPage(filesManager: FilesManager = koinInject(), vm: SettingFiles
         )
     }
     if (showRetentionDialog) {
-        var daysText by remember(settings.exportRetentionDays) { mutableStateOf(settings.exportRetentionDays.toString()) }
+        // 本地输入是唯一权威（AGENTS.md IME 规则 4）：对话框每次打开重新装配，不用外部值做 remember key，
+        // 否则异步回流会在活跃输入中重置光标
+        var daysText by remember { mutableStateOf(settings.exportRetentionDays.toString()) }
         AlertDialog(
             onDismissRequest = { showRetentionDialog = false },
             title = { Text(stringResource(R.string.setting_page_export_retention)) },
@@ -194,30 +200,9 @@ fun SettingFilesPage(filesManager: FilesManager = koinInject(), vm: SettingFiles
         }
     }
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(if (selectionMode) stringResource(R.string.setting_files_page_selected_count, selectedFiles.size) else stringResource(R.string.setting_files_page_title)) },
-                navigationIcon = {
-                    if (selectionMode) IconButton(enabled = enabled, onClick = { clearSelection() }) { Icon(Lucide.X, stringResource(R.string.media_creation_page_exit_selection)) }
-                    else BackButton()
-                },
-                actions = {
-                    if (selectionMode) {
-                        TextButton(enabled = enabled && files.isNotEmpty(), onClick = {
-                            selectedIds = if (selectedFiles.size == files.size) emptySet() else files.map { it.id }.toSet()
-                        }) { Text(if (selectedFiles.size == files.size && files.isNotEmpty()) stringResource(R.string.media_creation_page_deselect_all) else stringResource(R.string.imggen_page_select_all)) }
-                    } else {
-                        IconButton(enabled = enabled, onClick = { showRetentionDialog = true }) { Icon(Lucide.Timer, stringResource(R.string.setting_files_page_export_retention_content_description)) }
-                        IconButton(enabled = enabled && files.isNotEmpty(), onClick = { selectionMode = true }) { Icon(Lucide.ListChecks, stringResource(R.string.setting_files_page_select_files_content_description)) }
-                    }
-                }, scrollBehavior = scrollBehavior, colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { innerPadding ->
-        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+    // 页面内容只装配一次，独立壳（旧路由）与「存储与缓存」内嵌 Tab 共用，零复制
+    val filesBody: @Composable (Modifier) -> Unit = { outerModifier ->
+        Column(outerModifier) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 folders.forEach { folder ->
                     FilterChip(selected = folder == selectedFolder, enabled = enabled,
@@ -278,6 +263,99 @@ fun SettingFilesPage(filesManager: FilesManager = koinInject(), vm: SettingFiles
                             })
                     }
                 }
+            }
+        }
+    }
+
+    if (embedded) {
+        // 内嵌（「存储与缓存」Tab 0）：外壳由 SettingStorageHubPage 提供，这里只补一条内容级工具条，
+        // 保留原 TopAppBar 的全部动作（保留天数 / 多选 / 全选 / 退出选择），不丢能力。
+        Column(Modifier.fillMaxSize()) {
+            FilesEmbeddedToolbar(
+                selectionMode = selectionMode,
+                selectedCount = selectedFiles.size,
+                allSelected = selectedFiles.size == files.size && files.isNotEmpty(),
+                enabled = enabled,
+                hasFiles = files.isNotEmpty(),
+                onClearSelection = { clearSelection() },
+                onToggleSelectAll = {
+                    selectedIds = if (selectedFiles.size == files.size) emptySet() else files.map { it.id }.toSet()
+                },
+                onRetention = { showRetentionDialog = true },
+                onEnterSelection = { selectionMode = true },
+            )
+            filesBody(Modifier.fillMaxWidth().weight(1f))
+        }
+    } else {
+        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = { Text(if (selectionMode) stringResource(R.string.setting_files_page_selected_count, selectedFiles.size) else stringResource(R.string.setting_files_page_title)) },
+                    navigationIcon = {
+                        if (selectionMode) IconButton(enabled = enabled, onClick = { clearSelection() }) { Icon(Lucide.X, stringResource(R.string.media_creation_page_exit_selection)) }
+                        else BackButton()
+                    },
+                    actions = {
+                        if (selectionMode) {
+                            TextButton(enabled = enabled && files.isNotEmpty(), onClick = {
+                                selectedIds = if (selectedFiles.size == files.size) emptySet() else files.map { it.id }.toSet()
+                            }) { Text(if (selectedFiles.size == files.size && files.isNotEmpty()) stringResource(R.string.media_creation_page_deselect_all) else stringResource(R.string.imggen_page_select_all)) }
+                        } else {
+                            IconButton(enabled = enabled, onClick = { showRetentionDialog = true }) { Icon(Lucide.Timer, stringResource(R.string.setting_files_page_export_retention_content_description)) }
+                            IconButton(enabled = enabled && files.isNotEmpty(), onClick = { selectionMode = true }) { Icon(Lucide.ListChecks, stringResource(R.string.setting_files_page_select_files_content_description)) }
+                        }
+                    }, scrollBehavior = scrollBehavior, colors = pageGlassTopBarColors(CustomColors.topBarColors),
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor,
+        ) { innerPadding ->
+            filesBody(Modifier.fillMaxSize().padding(innerPadding))
+        }
+    }
+}
+
+/** 内嵌模式的内容级工具条：等价于独立页 TopAppBar 的动作集合（多选态切换为「已选/全选」）。 */
+@Composable
+private fun FilesEmbeddedToolbar(
+    selectionMode: Boolean,
+    selectedCount: Int,
+    allSelected: Boolean,
+    enabled: Boolean,
+    hasFiles: Boolean,
+    onClearSelection: () -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onRetention: () -> Unit,
+    onEnterSelection: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selectionMode) {
+            IconButton(enabled = enabled, onClick = onClearSelection) {
+                Icon(Lucide.X, stringResource(R.string.media_creation_page_exit_selection))
+            }
+            Text(
+                text = stringResource(R.string.setting_files_page_selected_count, selectedCount),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(enabled = enabled && hasFiles, onClick = onToggleSelectAll) {
+                Text(
+                    if (allSelected) stringResource(R.string.media_creation_page_deselect_all)
+                    else stringResource(R.string.imggen_page_select_all)
+                )
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+            IconButton(enabled = enabled, onClick = onRetention) {
+                Icon(Lucide.Timer, stringResource(R.string.setting_files_page_export_retention_content_description))
+            }
+            IconButton(enabled = enabled && hasFiles, onClick = onEnterSelection) {
+                Icon(Lucide.ListChecks, stringResource(R.string.setting_files_page_select_files_content_description))
             }
         }
     }

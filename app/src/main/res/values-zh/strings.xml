@@ -1373,6 +1373,9 @@
   <string name="setting_files_page_no_files">无文件</string>
   <string name="setting_files_page_title">文件管理</string>
   <string name="setting_page_storage">缓存管理</string>
+  <string name="setting_page_storage_hub">存储与缓存</string>
+  <string name="setting_storage_hub_tab_files">聊天文件</string>
+  <string name="setting_storage_hub_tab_cache">缓存管理</string>
   <string name="setting_page_storage_desc">查看缓存占用，清理可再生的缓存</string>
   <string name="setting_storage_page_title">缓存管理</string>
   <string name="setting_storage_page_summary">可清理缓存</string>
@@ -1557,7 +1560,7 @@
   <string name="setting_page_data_backup">数据备份</string>
   <string name="setting_page_data_backup_desc">备份和恢复应用数据</string>
   <string name="setting_page_data_settings">数据设置</string>
-  <string name="setting_page_default_model">默认模型和提示词</string>
+  <string name="setting_page_default_model">默认对话模型与提示词</string>
   <string name="setting_page_default_model_desc">设置各个功能的默认模型</string>
   <string name="setting_page_display_setting">显示设置</string>
   <string name="setting_page_display_setting_desc">管理显示设置</string>
@@ -3121,6 +3124,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_media_page_import_from_chat_desc">从 OpenAI 兼容或 Google 聊天供应商复制符合条件的生图模型，并共享连接与凭据。再次导入可补齐缺少的生图模型。</string>
   <string name="setting_media_page_import_from_chat_empty">暂无 OpenAI 兼容或 Google 聊天供应商</string>
   <string name="setting_model_page_memory_consolidation_empty">跟随快速模型或助手聊天模型</string>
+  <string name="setting_model_page_memory_trigger_desc">全局整理触发方式 · 当前：%1$s</string>
   <string name="setting_model_page_memory_consolidation_model">做梦（记忆整理）模型</string>
   <string name="setting_model_page_memory_consolidation_model_desc">用于自动和手动记忆整理。未配置时依次使用快速模型、助手聊天模型；建议选择支持工具调用的模型。</string>
   <string name="setting_model_page_memory_consolidation_reasoning">整理推理强度</string>
@@ -3382,6 +3386,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="memory_trigger_cron_never">该表达式不会触发。</string>
   <string name="memory_trigger_fgs_notif_title">正在整理记忆…</string>
   <string name="memory_trigger_page_title">整理触发方式</string>
+  <string name="memory_trigger_global_scope">全局 · %1$s</string>
   <string name="memory_trigger_mode_idle">空闲后整理</string>
   <string name="memory_trigger_mode_idle_desc">等对话停下来再整理；攒够轮数会提前（默认）</string>
   <string name="memory_trigger_mode_every_n">每 N 轮</string>

@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.AiMagic
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.DragDropHorizontal
 import me.rerere.hugeicons.stroke.Add01
@@ -66,6 +67,7 @@ import app.androidrik.rikkahub.ui.components.ai.CatalogAutoRefreshEffect
 import app.androidrik.rikkahub.ui.components.ai.CatalogBatchControls
 import app.androidrik.rikkahub.ui.components.ai.CatalogProviderStatus
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.AutoAIIcon
 import app.androidrik.rikkahub.ui.components.ui.Tag
@@ -100,6 +102,13 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
         providerDragOrder.onMove(settings.providers) { it.reorderForDrag(from.index, to.index) }
     }
     LaunchedEffect(settings.providers) { providerDragOrder.syncFromSource(settings.providers) }
+
+    // 当前默认对话模型名（与设置首页同口径）：提供商页顶部反向链接卡展示
+    val defaultChatModelName = remember(settings.chatModelId, settings.providers) {
+        settings.findModelById(settings.chatModelId)?.let { model ->
+            model.displayName.takeIf { it.isNotBlank() } ?: model.modelId.takeIf { it.isNotBlank() }
+        }
+    }
 
     val filteredProviders = remember(settings.providers, searchQuery) {
         if (searchQuery.isBlank()) {
@@ -194,6 +203,16 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 state = lazyListState,
             ) {
+                // 反向链接（原提案 P0-3）：查找模型→提供商后可直接回到「默认对话模型与提示词」，
+                // 搜索态下隐藏，避免把过滤结果挤出首屏。
+                if (searchQuery.isBlank()) {
+                    item(key = "default_chat_model_shortcut") {
+                        DefaultChatModelShortcut(
+                            modelName = defaultChatModelName,
+                            onClick = { navController.navigate(Screen.SettingModels) },
+                        )
+                    }
+                }
                 items(
                     if (searchQuery.isBlank()) providerDragOrder.pendingOrder ?: filteredProviders else filteredProviders,
                     key = { it.id },
@@ -396,6 +415,57 @@ private fun ProviderItem(
                 }
                 dragHandle()
             }
+        }
+    }
+}
+
+/**
+ * 提供商页顶部「默认对话模型与提示词」反向链接卡（原提案 P0-3）。
+ * 与设置首页同名行同口径：展示当前 `chatModelId` 的模型名，点击回到 `Screen.SettingModels`。
+ */
+@Composable
+private fun DefaultChatModelShortcut(
+    modelName: String?,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = cardGroupItemShape(0, 1),
+        color = CustomColors.listItemColors.containerColor,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = HugeIcons.AiMagic,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.setting_page_default_model),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = modelName ?: stringResource(R.string.setting_page_summary_unset),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = HugeIcons.ArrowRight01,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

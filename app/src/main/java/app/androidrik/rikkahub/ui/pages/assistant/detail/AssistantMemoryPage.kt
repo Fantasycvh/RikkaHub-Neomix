@@ -738,7 +738,15 @@ internal fun AssistantMemoryContent(
                 item(
                     onClick = { navController.navigate(Screen.SettingMemoryTrigger) },
                     headlineContent = { Text(stringResource(R.string.memory_trigger_page_title)) },
-                    supportingContent = { Text(stringResource(triggerModeTitleRes)) },
+                    // 显式标注「全局」：本行只是快捷跳转，配置对全部助手生效（C3.2）
+                    supportingContent = {
+                        Text(
+                            stringResource(
+                                R.string.memory_trigger_global_scope,
+                                stringResource(triggerModeTitleRes),
+                            )
+                        )
+                    },
                 )
             }
             item(
