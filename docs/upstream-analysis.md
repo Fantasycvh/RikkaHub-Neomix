@@ -469,7 +469,7 @@ master 已 ff-only 快进至 `2267943a`（同步于 10-02）。**⚠️ 更正�
 | 提交 | 内容 | 结论 |
 |---|---|---|
 | `0450c4c1` **媒体生成功能接线（#1996，大）** | **mediagen 正式接入 app**：DB 迁移（MediaCreationDAO/Entity）+ `MediaCreationService`（566 行）+ 前台服务 + **S3 素材上传**（RemoteFileStore 232 行 + S3Config 扩展）+ 完整 UI（Composer 1049 / RecordItem 658 / Sessions 265 / SettingMediaPage 505 / ChatDrawer 入口 / VideoPlayerDialog）+ 备份集成（BackupManager）+ ChatDrawer 改动 | **mediagen「app 零消费」的前提已失效——结论从「暂缓（死代码）」更新为「已接线、按需立项」**：完整功能面 = 视频/图片生成会话 + S3 素材库 + 前台服务 + 记录管理。fork 吸收工程量大（DB 迁移适配 fork 版本线、S3/FilesManager/ChatDrawer 均重改区），且 fork 已有 imggen（图片生成）——mediagen 增量=视频 + 会话管理 + S3 素材库。触发条件=用户需要视频生成或素材会话管理。**注意其 BackupManager 改动**：上游备份格式又将变化，互通测试时留意 |
-| `80c6b07d` + `645a5d88` **MD3 Expressive ×2**（思考深度选择器 / 搜索选择器） | 依赖 composeBom 2026.09.00 + material3 1.5.0-alpha29（fork: 2026.06.01 + alpha25）；MaterialShapes 等 Expressive API | **维持不跟（理由同 db1ce811 评估）**：需先升 BOM/material3（全 app 回归面）。与既有的「ExpressivePopup 已吸收（alpha25 可实现）」不冲突——那件用的是 alpha25 已有 API。等 material3 升级顺路再评 |
+| `80c6b07d` + `645a5d88` **MD3 Expressive ×2**（思考深度选择器 / 搜索选择器） | 依赖 composeBom 2026.09.00 + material3 1.5.0-alpha29（评估时 fork: 2026.06.01 + alpha25）；MaterialShapes 等 Expressive API | **思考强度部分已吸收（2026-12-06）**：fork 依赖已升到 composeBom `2026.09.00` / material3 `1.5.0-rc01`，原阻塞（全 app 回归面）自动解除；面板改「变形形状 hero + 拖动实时预览 + 分段触感 + 粗轨滑块」，fork 的自定义预设与自定义请求体冲突提示全部保留（见文末落地小节）。**搜索选择器部分仍不跟**：fork `SearchPicker` 是 0.7 屏独立网格 + 启停/内置搜索开关，结构本就不同，硬套 Expressive 头部会破坏现有信息层次 |
 
 本批干净：未触及 ChatService/GenerationHandler。
 
@@ -2376,6 +2376,28 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 3. **移除电池占位符**（P2，~30 分钟）：删 `PlaceholderTransformer` 的 `battery_level` 与对应字符串（9 语言）。
 4. **图标匹配收紧**（P2，~30 分钟）：`PATTERN_LING` 改 `\b(ling|ring)(?![a-z])|百灵`，补 `AIIconMatcherTest`。
 5. **Thinking Machines 图标**（P3，~20 分钟）：新增 svg + matcher 条目 + 测试。
+
+## 2026-12-06 落地：思考强度切换改为 MD3 Expressive 展示（参考上游 `80c6b07d` + `2b0d882d5a`）
+
+**背景**：原面板是三段并列——居中小标题 + hint、32dp 图标 + 档位名、滑块 + `ReasoningScale` 底部七格刻度，共三处重复表达同一件事（当前档位），且拖动时什么都不变、松手才跳一下。上游 #1998 用 Expressive 把它收敛成一个「头部即当前值」的面板；当初 fork 判「维持不跟」的唯一理由是 BOM/material3 未升级（第 472 行原判定），依赖现已到位，改判。
+
+**改动**（未提交，本地工作区）：
+
+| 文件 | 内容 |
+|---|---|
+| `ui/components/ai/PickerHeader.kt`（新增） | `PickerValueHeader` / `PickerHero` / `PickerValueLabel`：小标题 + 当前值 + 说明在左，72dp 变形形状在右；形状用 `MaterialShapes` + `Morph` 连续过渡，随位置旋转 30°×index，颜色分三档（关闭中性 / 低中档 primaryContainer / 高档以上 primary）；值名切换时按方向上下滚动并自动缩字（`TextAutoSize`）。`PickerHero` 的 `heroSize` 可调、`shapes` 少于 2 个时安全退化——为后续其它 picker 复用留口 |
+| `ui/components/ai/ReasoningPicker.kt` | ①头部改为 `PickerValueHeader`，档位名/形状/颜色随拖动实时预览；②粗轨滑块（40dp 轨、4×52dp 竖条拇指）+ 跨档 `HapticFeedbackType.SegmentTick`；③滑块下方新增**档位语义描述**（复用此前完全未被引用的 `reasoning_*_desc` 字符串），拖动时 `Crossfade` 跟随；④预设 chip 由竖排 `fillMaxWidth` 改 `FlowRow`（2–3 个预设从 3 行压到 1 行）；⑤面板内移除 `ReasoningScale`（与滑块重复表达），该组件保留给会话配置盒；⑥`ReasoningButton` 图标改为 `AnimatedContent` 淡入缩放；⑦`ReasoningScale` 刻度宽高改 `animateDpAsState`，配置盒里切档不再是两帧硬跳 |
+| `res/values{,-zh,-zh-rTW}/strings.xml` | 标题去掉「模型」（对齐上游）；新增 `reasoning_xhigh_desc` / `reasoning_max_desc`（这两档原本没有 desc，面板会缺一行） |
+
+**fork 语义保留（上游无对应物，不能照抄）**：
+
+- 自定义预设：`presets` / `selectedPresetId` / `onSelectPreset` 全部保留；预设绑定时头部显示预设名，拖动滑块后显示档位名（`headerLabel`）。
+- 自定义请求体冲突提示：`overrideKeys` 的 `errorContainer` 警示原样保留在头部之下。
+- **拖回原档不再触发提交**：`snappedIndex != currentIndex` 才调 `onUpdateReasoningLevel`，否则「拖出去又拖回来」会顺手解掉预设绑定（fork 有 preset 概念才有这个问题）。
+
+**验证**：`:app:compileDebugKotlin` 通过（`ReasoningPicker.kt` / `PickerHeader.kt` 零 warning）；`:app:testDebugUnitTest --tests "*Reasoning*" --tests "*UpstreamConfigControls*"` 通过；`audit_app_skin.py` 无新增未审条目（`ReasoningPicker.kt` 的 `RoundedCornerShape(999.dp)` 仍为唯一一处，例外清单 count=1 不变）；`audit_ime_trap.py` A=0 / A'=0 不变。
+
+**未做**：搜索选择器未跟（理由见上）；无真机/模拟器（本机无 AVD、无 adb 设备），视觉未截图验收，需真机确认变形形状与 40dp 轨道的观感。
 
 ## 关联
 

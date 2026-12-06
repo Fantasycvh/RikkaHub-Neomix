@@ -51,13 +51,6 @@
       "reason": "Floating pill composer geometry; fixed 28.dp pill corner regardless of multiline expansion."
     },
     {
-      "path": "ui/components/ai/ReasoningPicker.kt",
-      "kind": "shape",
-      "expression": "RoundedCornerShape(999.dp)",
-      "count": 1,
-      "reason": "Small level-indicator tick; intrinsic fully round data mark, not a card or action surface."
-    },
-    {
       "path": "ui/components/charts/ChartCard.kt",
       "kind": "shape",
       "expression": "RoundedCornerShape(2.dp)",

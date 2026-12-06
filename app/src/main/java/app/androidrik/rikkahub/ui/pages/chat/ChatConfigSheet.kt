@@ -54,7 +54,7 @@ import app.androidrik.rikkahub.ui.components.ai.ConfigTileSpec
 import app.androidrik.rikkahub.ui.components.ai.ChatExtensionsTile
 import app.androidrik.rikkahub.ui.components.ai.CompactPickerListItem
 import app.androidrik.rikkahub.ui.components.ai.McpTile
-import app.androidrik.rikkahub.ui.components.ai.ReasoningScale
+import app.androidrik.rikkahub.ui.components.ai.ReasoningInlinePicker
 import app.androidrik.rikkahub.ui.components.ai.SearchPickerSheet
 import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
 import app.androidrik.rikkahub.ui.components.ui.AutoAIIcon
@@ -212,13 +212,13 @@ fun ChatConfigSheet(
                         Switch(checked = enableSearch, onCheckedChange = onToggleSearch)
                     },
                 )
-                // 思考档位：与完整思考面板同一控件（ReasoningScale）；选档位即解除预设绑定
+                // 思考档位：与完整思考面板同一套「变形形状 + 滑块」（ReasoningInlinePicker）；选档位即解除预设绑定
                 item(
                     headlineContent = { Text(stringResource(R.string.setting_provider_page_reasoning)) },
                     supportingContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (reasoningSupported) {
-                                ReasoningScale(
+                                ReasoningInlinePicker(
                                     selectedLevel = assistant.reasoningLevel,
                                     onSelect = { level ->
                                         onUpdateAssistant(

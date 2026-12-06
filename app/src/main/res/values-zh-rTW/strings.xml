@@ -1091,10 +1091,12 @@
   <string name="reasoning_off">關閉</string>
   <string name="reasoning_off_desc">關閉推理功能，模型將直接回答問題。</string>
   <string name="reasoning_picker_hint">並非所有模型都支援深度調整。請參閱模型與提供者文件。</string>
-  <string name="reasoning_picker_title">調整模型思考深度</string>
+  <string name="reasoning_picker_title">調整思考深度</string>
   <string name="reasoning_picker_custom_body_conflict">自訂請求體裡已寫死 %1$s，會覆蓋此處選擇的思考檔位。要在此調檔，請先刪除自訂請求體中的該項。</string>
   <string name="reasoning_xhigh">超高</string>
+  <string name="reasoning_xhigh_desc">模型會在難題上投入更深的推理，回答明顯更慢。</string>
   <string name="reasoning_max">最大</string>
+  <string name="reasoning_max_desc">模型盡可能深地推理，耗時與 token 消耗最高。</string>
   <string name="regenerate">重新生成</string>
   <string name="regenerate_confirm_message">您確定要重新產生這則訊息嗎？</string>
   <string name="regenerate_scope_desc">從這裡重做：只重做這一段，還是開一條新時間線？舊時間線原樣保留，隨時可切回。</string>
