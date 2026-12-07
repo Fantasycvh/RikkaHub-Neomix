@@ -6,6 +6,10 @@ import app.androidrik.ai.ui.semanticRole
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTiming
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingCandidate
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingDecision
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.InjectionPosition
@@ -13,6 +17,8 @@ import app.androidrik.rikkahub.data.model.PromptInjection
 import app.androidrik.rikkahub.data.model.Lorebook
 import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.effectiveRegexes
+import app.androidrik.rikkahub.data.model.extractContextForMatching
+import app.androidrik.rikkahub.data.model.isKeywordMatched
 import app.androidrik.rikkahub.data.model.isTriggered
 import app.androidrik.rikkahub.data.model.limitByTokenBudget
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
@@ -47,6 +53,7 @@ object PromptInjectionTransformer : InputMessageTransformer {
                 .toSet(),
             macroResolver = buildRequestRegexMacroResolver(ctx),
             promptPresets = ctx.settings.promptPresets,
+            worldBookTimingSession = ctx.worldBookTimingSession,
         )
     }
 }
@@ -67,6 +74,7 @@ internal fun transformMessages(
     presetEntryIds: Set<Uuid> = emptySet(),
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
     promptPresets: List<PromptPreset> = emptyList(),
+    worldBookTimingSession: WorldBookTimingSession? = null,
 ): List<UIMessage> {
     // 收集所有需要注入的内容
     val injections = collectInjections(
@@ -80,6 +88,7 @@ internal fun transformMessages(
         presetEntryIds = presetEntryIds,
         macroResolver = macroResolver,
         promptPresets = promptPresets,
+        worldBookTimingSession = worldBookTimingSession,
     )
 
     if (injections.isEmpty()) {
@@ -110,6 +119,7 @@ internal fun collectInjections(
     presetEntryIds: Set<Uuid> = emptySet(),
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
     promptPresets: List<PromptPreset> = emptyList(),
+    worldBookTimingSession: WorldBookTimingSession? = null,
 ): List<PromptInjection> {
     val injections = mutableListOf<PromptInjection>()
     val effectiveModeInjectionIds = if (assistant.allowConversationPromptInjection) {
@@ -137,6 +147,7 @@ internal fun collectInjections(
     val enabledLorebooks = lorebooks.filter {
         it.enabled && effectiveLorebookIds.contains(it.id)
     }
+    if (enabledLorebooks.isEmpty()) worldBookTimingSession?.evaluate(emptyList())
     if (enabledLorebooks.isNotEmpty()) {
         // 提取上下文用于匹配（只取非 SYSTEM 消息）
         val nonSystemMessages = messages.filter { it.role != MessageRole.SYSTEM }
@@ -148,14 +159,50 @@ internal fun collectInjections(
         // 先收集全部命中条目，**再统一按预算裁剪**（而非逐本条裁剪）：
         // 预算语义是「本次注入总量上限」，需要看到全部候选才能正确取舍。
         val triggered = mutableListOf<PromptInjection.RegexInjection>()
+        val timingDecisions = worldBookTimingSession?.let { session ->
+            val candidates = enabledLorebooks.flatMap { lorebook ->
+                lorebook.entries.filter { it.enabled }.map { entry ->
+                    WorldBookTimingCandidate(
+                        key = timingKey(lorebook, entry),
+                        signature = timingSignature(entry),
+                        sticky = entry.sticky,
+                        cooldown = entry.cooldown,
+                        delay = entry.delay,
+                        constantActive = entry.constantActive,
+                        // Timing matching deliberately uses only the current scanDepth.
+                        keywordMatched = entry.isKeywordMatched(
+                            extractContextForMatching(
+                                messages = nonSystemMessages,
+                                scanDepth = entry.scanDepth,
+                                extraTexts = if (entry.matchAssistantPrompt) listOf(assistantPromptText) else emptyList(),
+                            )
+                        ),
+                    )
+                }
+            }
+            session.evaluate(candidates).decisions
+        }
         enabledLorebooks.forEach { lorebook ->
             lorebook.entries
                 .filter { entry ->
-                    // 时序判定（delay/sticky/cooldown）与匹配都在消息列表上做
-                    entry.isTriggered(
-                        messages = nonSystemMessages,
-                        extraTexts = if (entry.matchAssistantPrompt) listOf(assistantPromptText) else emptyList(),
-                    )
+                    if (timingDecisions == null || (entry.sticky <= 0 && entry.cooldown <= 0)) {
+                        // Zero-duration entries retain their original matching/delay input exactly.
+                        // Non-main-chat callers have no sticky/cooldown effects.
+
+                        entry.isTriggered(
+                            messages = nonSystemMessages,
+                            extraTexts = if (entry.matchAssistantPrompt) listOf(assistantPromptText) else emptyList(),
+                        )
+                    } else {
+                        when (timingDecisions[timingKey(lorebook, entry)]) {
+                            WorldBookTimingDecision.KEYWORD,
+                            WorldBookTimingDecision.CONSTANT,
+                            WorldBookTimingDecision.STICKY -> true
+                            WorldBookTimingDecision.COOLDOWN,
+                            WorldBookTimingDecision.INACTIVE,
+                            null -> false
+                        }
+                    }
                 }
                 .forEach { triggered.add(it) }
         }
@@ -188,6 +235,36 @@ internal fun collectInjections(
     }
 
     return injections
+}
+
+/** Stable identity for a timing candidate; lorebooks are allowed to reuse entry ids. */
+private fun timingKey(lorebook: Lorebook, entry: PromptInjection.RegexInjection): String =
+    lorebook.id.toString() + ":" + entry.id.toString()
+
+/** Stable signature over every entry field that can affect timing decisions. */
+private fun timingSignature(entry: PromptInjection.RegexInjection): String = WorldBookTiming.signature(
+    entry.sticky.toString(),
+    entry.cooldown.toString(),
+    entry.delay.toString(),
+    stableTimingList(entry.keywords),
+    stableTimingList(entry.secondaryKeywords),
+    entry.useRegex.toString(),
+    entry.caseSensitive.toString(),
+    entry.matchWholeWords.toString(),
+    entry.constantActive.toString(),
+    entry.content,
+    entry.selectiveLogic.name,
+    entry.matchAssistantPrompt.toString(),
+    entry.scanDepth.toString(),
+)
+
+private fun stableTimingList(values: List<String>): String = buildString {
+    values.forEach { value ->
+        append(value.length)
+        append(':')
+        append(value)
+        append(';')
+    }
 }
 
 /**

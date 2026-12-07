@@ -9,6 +9,7 @@ import app.androidrik.ai.ui.isExternalNotice
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
 import kotlin.uuid.Uuid
 
 class TransformerContext(
@@ -21,6 +22,8 @@ class TransformerContext(
     val processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
     val workspaceCwd: String? = null,
     val tavernMacroVars: MutableMap<String, String> = mutableMapOf(),
+    /** Request-local worldbook timing state; null keeps the legacy stateless path. */
+    val worldBookTimingSession: WorldBookTimingSession? = null,
 )
 
 interface MessageTransformer {
@@ -101,6 +104,7 @@ suspend fun List<UIMessage>.transforms(
     processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
     workspaceCwd: String? = null,
     onTransformerTiming: ((index: Int, name: String, nanos: Long) -> Unit)? = null,
+    worldBookTimingSession: WorldBookTimingSession? = null,
 ): List<UIMessage> {
     val ctx = TransformerContext(
         context = context,
@@ -111,6 +115,7 @@ suspend fun List<UIMessage>.transforms(
         conversationLorebookIds = conversationLorebookIds,
         processingStatus = processingStatus,
         workspaceCwd = workspaceCwd,
+        worldBookTimingSession = worldBookTimingSession,
     )
     return transformsCollectingVolatileSpans(
         ctx = ctx,
@@ -138,6 +143,7 @@ suspend fun List<UIMessage>.transformsCollectingVolatileSpans(
     processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
     workspaceCwd: String? = null,
     onTransformerTiming: ((index: Int, name: String, nanos: Long) -> Unit)? = null,
+    worldBookTimingSession: WorldBookTimingSession? = null,
 ): TransformedMessages = transformsCollectingVolatileSpans(
     ctx = TransformerContext(
         context = context,
@@ -148,6 +154,7 @@ suspend fun List<UIMessage>.transformsCollectingVolatileSpans(
         conversationLorebookIds = conversationLorebookIds,
         processingStatus = processingStatus,
         workspaceCwd = workspaceCwd,
+        worldBookTimingSession = worldBookTimingSession,
     ),
     transformers = transformers,
     onTransformerTiming = onTransformerTiming,

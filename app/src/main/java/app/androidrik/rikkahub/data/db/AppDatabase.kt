@@ -9,6 +9,7 @@ import app.androidrik.ai.core.TokenUsage
 import app.androidrik.rikkahub.data.db.dao.AgentRunDAO
 import app.androidrik.rikkahub.data.db.dao.CompressionCheckpointDAO
 import app.androidrik.rikkahub.data.db.dao.ConversationDAO
+import app.androidrik.rikkahub.data.db.dao.ConversationWorldBookStateDAO
 import app.androidrik.rikkahub.data.db.dao.FavoriteDAO
 import app.androidrik.rikkahub.data.db.dao.FolderDAO
 import app.androidrik.rikkahub.data.db.dao.GenMediaDAO
@@ -35,6 +36,7 @@ import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
 import app.androidrik.rikkahub.data.db.entity.CompressionCheckpointEntity
 import app.androidrik.rikkahub.data.db.entity.AgentRunEntity
 import app.androidrik.rikkahub.data.db.entity.ConversationEntity
+import app.androidrik.rikkahub.data.db.entity.ConversationWorldBookStateEntity
 import app.androidrik.rikkahub.data.db.entity.FavoriteEntity
 import app.androidrik.rikkahub.data.db.entity.FolderEntity
 import app.androidrik.rikkahub.data.db.entity.GenMediaEntity
@@ -71,6 +73,7 @@ import app.androidrik.rikkahub.utils.JsonInstant
 @Database(
     entities = [
         ConversationEntity::class,
+        ConversationWorldBookStateEntity::class,
         MemoryEntity::class,
         MemoryFileEntity::class,
         MemoryFileVersionEntity::class,
@@ -102,7 +105,7 @@ import app.androidrik.rikkahub.utils.JsonInstant
         MessageFileRefEntity::class,
         LanConversationTombstoneEntity::class,
     ],
-    version = 88,
+    version = 89,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -258,12 +261,16 @@ import app.androidrik.rikkahub.utils.JsonInstant
         AutoMigration(from = 85, to = 86),
         // 87→88：workspaces 加 shell_block_rules（NOT NULL DEFAULT '[]'，工作区命令拦截规则 glob/regex）
         AutoMigration(from = 87, to = 88),
+        // Local worldbook timing state, cascade-deleted with its conversation.
+        AutoMigration(from = 88, to = 89),
         // 84→85 手写（Migration_84_85）：RAG 文档加 source 列 + 向量列 JSON→BLOB 回填（批次 4）
     ]
 )
 @TypeConverters(TokenUsageConverter::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDAO
+
+    abstract fun conversationWorldBookStateDao(): ConversationWorldBookStateDAO
 
     abstract fun lanConversationTombstoneDao(): LanConversationTombstoneDAO
 
@@ -323,7 +330,7 @@ abstract class AppDatabase : RoomDatabase() {
          * 双保险防再犯：SchemaVersionConsistencyTest 在编译期拿 schemas/ 最新 JSON 对账；
          * RikkaHubApp 启动哨兵在运行时拿 Room 真实开库版本兜底。
          */
-        const val SCHEMA_VERSION = 88
+        const val SCHEMA_VERSION = 89
     }
 }
 

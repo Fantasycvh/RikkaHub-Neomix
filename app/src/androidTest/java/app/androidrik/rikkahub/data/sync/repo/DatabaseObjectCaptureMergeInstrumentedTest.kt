@@ -41,6 +41,11 @@ class DatabaseObjectCaptureMergeInstrumentedTest {
                 "area_fingerprint TEXT, FOREIGN KEY(conversation_id) REFERENCES conversationentity(id) ON DELETE CASCADE)"
         )
         database.execSQL("CREATE TABLE folderentity(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, payload BLOB)")
+        database.execSQL(
+            "CREATE TABLE conversation_world_book_state(conversation_id TEXT PRIMARY KEY NOT NULL, " +
+                "state_json TEXT NOT NULL, updated_at INTEGER NOT NULL, " +
+                "FOREIGN KEY(conversation_id) REFERENCES conversationentity(id) ON DELETE CASCADE)",
+        )
         database.execSQL("PRAGMA user_version = 58")
         return database
     }
@@ -68,6 +73,10 @@ class DatabaseObjectCaptureMergeInstrumentedTest {
         schema(sourceFile, withFutureColumn = false).use { database ->
             insertConversation(database, conversationA, "A")
             insertConversation(database, conversationB, "B")
+            database.execSQL(
+                "INSERT INTO conversation_world_book_state VALUES (?, 'source timing', 1)",
+                arrayOf(conversationA),
+            )
             database.execSQL(
                 "INSERT INTO message_node(id, conversation_id, node_index, messages, select_index) VALUES(?,?,?,?,?)",
                 arrayOf<Any?>(nodeA1, conversationA, 0, "[\"a1\"]", 0),
@@ -108,6 +117,10 @@ class DatabaseObjectCaptureMergeInstrumentedTest {
         val base = File(root, "base.db")
         schema(base, withFutureColumn = true).use { database ->
             insertConversation(database, oldConversation, "old")
+            database.execSQL(
+                "INSERT INTO conversation_world_book_state VALUES (?, 'local timing', 1)",
+                arrayOf(oldConversation),
+            )
             database.execSQL("INSERT INTO folderentity(id, name, payload) VALUES(?,?,?)", arrayOf(UUID.randomUUID().toString(), "old", null))
             database.execSQL("CREATE TABLE app_new_table(id INTEGER PRIMARY KEY, value TEXT)")
             database.execSQL("INSERT INTO app_new_table(value) VALUES('keep')")
@@ -136,6 +149,7 @@ class DatabaseObjectCaptureMergeInstrumentedTest {
                 assertFalse(cursor.moveToNext())
             }
             assertEquals(1, count(database, "app_new_table"))
+            assertEquals(0, count(database, "conversation_world_book_state"))
             assertTrue(foreignKeyViolations(database).isEmpty())
         }
     }

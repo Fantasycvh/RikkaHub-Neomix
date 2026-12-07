@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.sync
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.db.AppDatabase
@@ -226,9 +227,9 @@ internal class BackupArchiveWriter(
                 sidecars.forEach { suffix ->
                     File(dbFile.path + suffix).takeIf { it.exists() }?.copyTo(File(snapshot.path + suffix), overwrite = true)
                 }
-                android.database.sqlite.SQLiteDatabase.openDatabase(
-                    snapshot.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE,
-                ).use { db ->
+            }
+            SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                if (!vacuumed) {
                     db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
                         check(cursor.moveToFirst() && cursor.getInt(0) == 0) { "Backup snapshot WAL recovery failed" }
                     }
@@ -239,6 +240,7 @@ internal class BackupArchiveWriter(
                         check(db.version in 1..AppDatabase.SCHEMA_VERSION) { "Unsupported recovery database version" }
                     }
                 }
+                db.stripWorldBookTimingStateFromSnapshot()
             }
             validateBackupDatabase(snapshot)
             if (vacuumDatabase == null) {

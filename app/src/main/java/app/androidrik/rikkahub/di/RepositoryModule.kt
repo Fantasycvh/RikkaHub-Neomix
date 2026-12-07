@@ -13,6 +13,7 @@ import app.androidrik.rikkahub.data.files.FileRefSync
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.files.SkillManager
 import app.androidrik.rikkahub.data.repository.ConversationRepository
+import app.androidrik.rikkahub.data.repository.WorldBookTimingRepository
 import app.androidrik.rikkahub.data.repository.FavoriteRepository
 import app.androidrik.rikkahub.data.repository.FolderRepository
 import app.androidrik.rikkahub.data.repository.FilesRepository
@@ -38,6 +39,7 @@ import org.koin.dsl.onClose
 import java.io.File
 
 val repositoryModule = module {
+    single { WorldBookTimingRepository(get()) }
     single { MemoryFileRepository(get()) }
     single {
         ChatDraftStore(

@@ -4,6 +4,10 @@ import app.androidrik.rikkahub.data.ai.forMemoryResume
 import app.androidrik.rikkahub.data.ai.memoryContext
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
+import app.androidrik.rikkahub.data.repository.WorldBookTimingRepository
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTiming
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingState
 
 import android.app.Application
 import androidx.room.withTransaction
@@ -302,7 +306,42 @@ class ChatService(
     private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
     private val memoryFiles: MemoryFileRepository,
     private val chatDraftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
+    private val worldBookTimingRepository: WorldBookTimingRepository? = null,
 ) {
+    // App-scope FIFO writes survive turn cancellation; the next send/preview waits before reading.
+    private val worldBookTimingWrites = ConcurrentHashMap<Uuid, Job>()
+
+    private suspend fun loadWorldBookTimingState(id: Uuid): WorldBookTimingState {
+        worldBookTimingWrites[id]?.join()
+        return try {
+            worldBookTimingRepository?.read(id.toString()) ?: WorldBookTimingState()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "worldbook timing read failed; starting empty", error)
+            WorldBookTimingState()
+        }
+    }
+
+    private fun persistWorldBookTimingState(id: Uuid, state: WorldBookTimingState?) {
+        val repository = worldBookTimingRepository ?: return
+        val job = worldBookTimingWrites.compute(id) { _, previous ->
+            appScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                previous?.join()
+                try {
+                    if (state == null) repository.delete(id.toString()) else repository.save(id.toString(), state)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // Includes deletion while queued: never stop generation.
+                    Log.w(TAG, "worldbook timing write failed; continuing generation", error)
+                }
+            }
+        }!!
+        job.invokeOnCompletion { worldBookTimingWrites.remove(id, job) }
+        job.start()
+    }
+
     private val transformerRegistry = defaultTransformerChainRegistry(
         templateTransformer, WorkspaceReminderTransformer(workspaceRepository),
     )
@@ -2101,6 +2140,7 @@ class ChatService(
         memoryRepository = memoryRepository,
         memoryFiles = memoryFiles,
         conversationFlow = { getConversationFlow(it) },
+        loadWorldBookTimingState = { loadWorldBookTimingState(it) },
     )
     fun prewarmPromptTokenCounts(conversationId: Uuid, labels: PromptInspectionLabels) =
         promptInspection.prewarmPromptTokenCounts(conversationId, labels)
@@ -2759,6 +2799,20 @@ class ChatService(
             } else {
                 conversation.currentMessages
             }
+            // Full generation baseline, before compression/context-window slicing. For historical
+            // regeneration it ends at the target user turn, never at downstream/future messages.
+            val worldBookTimingOwner = session.backgroundTaskOwner
+            val worldBookTimingSession = if (groupContext == null) {
+                WorldBookTimingSession(
+                    clock = WorldBookTiming.clockFor(promptMessages),
+                    initialState = loadWorldBookTimingState(conversationId),
+                    onStateChanged = { state ->
+                        if (session.backgroundTaskOwner == worldBookTimingOwner) {
+                            persistWorldBookTimingState(conversationId, state)
+                        }
+                    },
+                )
+            } else null
             val generationMessages = if (groupContext != null && initialRecoveryHint == null && !resumeGroupTools)
                 promptMessages.withGroupReplyPlaceholder(groupContext, model, annotations = listOfNotNull(groupDecisionAnnotation))
             else promptMessages
@@ -2972,6 +3026,7 @@ class ChatService(
                             // 重生成历史时取指定范围。注意不要把「发送窗口」当基线——检查点合成消息会被误持久化，
                             // 且窗口与 messageNodes 索引错位会覆盖边界内的历史节点。
                             messages = generationMessages,
+                            worldBookTimingSession = worldBookTimingSession,
                             // 发送窗口：压缩时 = 检查点合成消息 + 边界后原文（design §4.1 三边界对齐）；
                             // 重生成历史时传 null（= 与 messages 相同）——保持原始轨迹，压缩不改变重生成语义。
                             // 传「可重算的窗口描述」而非冻结列表：生成循环内每步对 live messages 重算，

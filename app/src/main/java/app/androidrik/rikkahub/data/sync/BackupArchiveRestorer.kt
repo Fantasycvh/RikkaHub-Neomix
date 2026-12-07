@@ -264,6 +264,7 @@ internal suspend fun restoreBackupArchive(
                             "(+${outcome.mergedConversations} new, ${outcome.skippedConversations} skipped)",
                     )
                 } else {
+                    restoreEmptyWorldBookTimingState(stagedMain)
                     PendingRestoreStore.stage(
                         filesDir = context.filesDir,
                         stagedMain = stagedMain,

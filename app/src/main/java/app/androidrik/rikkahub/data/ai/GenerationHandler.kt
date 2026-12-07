@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.ai
 
 import app.androidrik.rikkahub.data.model.MemoryMode
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
 
 import android.content.Context
@@ -604,6 +605,7 @@ class GenerationHandler(
         /** 每次底层提供商请求结束（含重试与备用模型尝试）时的真实请求与用量观察回调。 */
         onProviderRequestFinished: ((TokenUsage?) -> Unit)? = null,
         requestObserver: ProviderRequestObserver? = null,
+        worldBookTimingSession: WorldBookTimingSession? = null,
     ): Flow<GenerationChunk> = flow {
         val phoneUseDisplay = if (tools.any { it.name == PHONE_USE_TOOL_NAME }) {
             phoneUseBudget.pinDisplay(settings.displaySetting.phoneUseTargetMode)
@@ -793,6 +795,7 @@ class GenerationHandler(
                         ruleReminder = ruleReminder,
                         memoryDisabled = memoryDisabled,
                         memoryToolBinding = memoryToolBinding,
+                        worldBookTimingSession = worldBookTimingSession,
                         frozenAnchorIds = frozenAnchorIds,
                         frozenFileAnchorIds = frozenFileAnchorIds,
                         debugKey = debugKey,
@@ -2133,6 +2136,7 @@ class GenerationHandler(
         sessionId: String? = null,
         /** 本轮超窗撤回的工具结果投影（toolCallId → 极简句柄桩），仅作用于请求面。 */
         overflowEvictions: Map<String, String> = emptyMap(),
+        worldBookTimingSession: WorldBookTimingSession? = null,
     ) {
         // 工具 schema 压缩（批次4，design §ToolSchemaCompactor）：只裁描述文本不改参数/required，
         // 默认 OFF。**只作用请求面**——工具执行查找走 runLoop 的 toolsInternal（未压缩原名表），
@@ -2248,6 +2252,7 @@ class GenerationHandler(
             conversationLorebookIds = conversationLorebookIds,
             processingStatus = processingStatus,
             workspaceCwd = workspaceCwd,
+            worldBookTimingSession = worldBookTimingSession,
         ).balancedForRequest()
         // 前缀分叉诊断：缓存**实际发送**的消息列表（即处理链之后的那份，单次请求差分才有意义）
         debugKey?.let { PromptDebugState.recordRequest(it, requestMessages) }

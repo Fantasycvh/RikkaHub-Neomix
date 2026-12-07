@@ -809,17 +809,13 @@ sealed class PromptInjection {
          */
         val matchWholeWords: Boolean = false,
         /**
-         * 粘性：扫描窗口由 [scanDepth] 伸到 `scanDepth + sticky`（NMoi D308 判据）。
-         *
-         * 效果近似 ST 的「触发后额外保持 N 条」：关键词滑出常规扫描深度后的 N 条内仍算命中。
-         * 按消息数**无状态**判定，不与归档/压缩打架。
+         * 激活后的保持条数，由主聊天的 WorldBookTiming 维护。
+         * elapsed <= sticky 时无须再次匹配关键词；不扩大 scanDepth。
          */
         val sticky: Int = 0,
         /**
-         * 冷却：最近 [cooldown] 条消息里**提到过**关键词则暂不注入。
-         *
-         * 判据是「最近一次提到」而非「上次生效」（NMoi D308 约束）：后者要跨轮状态，
-         * 与归档/压缩冲突；本判定从消息历史直接推出，零状态。常驻条目无关键词，不受影响。
+         * 保持结束后的冷却条数，由 WorldBookTiming 维护；不吞首次命中。
+         * constantActive 跳过保持和冷却，不记录 effect；delay 仍然生效。
          */
         val cooldown: Int = 0,
         /**
@@ -959,16 +955,11 @@ private fun PromptInjection.RegexInjection.matchesKeyword(context: String, keywo
  * @param context 要扫描的上下文文本
  * @return 是否触发
  */
-fun PromptInjection.RegexInjection.isTriggered(context: String): Boolean {
-    if (!enabled) return false
-    if (constantActive) return true
-    if (keywords.isEmpty()) return false
-
+/** Keyword/secondary-key matching without constantActive or timing semantics. */
+fun PromptInjection.RegexInjection.isKeywordMatched(context: String): Boolean {
+    if (!enabled || keywords.isEmpty()) return false
     if (keywords.none { matchesKeyword(context, it) }) return false
-
-    // 主键已命中：无次要键则直接通过（旧行为）
     if (secondaryKeywords.isEmpty()) return true
-
     val matches = secondaryKeywords.map { matchesKeyword(context, it) }
     return when (selectiveLogic) {
         // 任一次要键命中即通过（ST 默认）
@@ -982,17 +973,17 @@ fun PromptInjection.RegexInjection.isTriggered(context: String): Boolean {
     }
 }
 
+/** Legacy stateless trigger predicate retained for callers without a timing session. */
+fun PromptInjection.RegexInjection.isTriggered(context: String): Boolean {
+    if (!enabled) return false
+    if (constantActive) return true
+    return isKeywordMatched(context)
+}
+
 /**
- * 触发时序判定（[PromptInjection.RegexInjection.delay] / [sticky] / [cooldown]）。
- *
- * 全部按**消息条数**无状态推出（NMoi D308 判据），不维护跨轮状态：
- * - [PromptInjection.RegexInjection.delay]：历史不足 N 条不激活（常驻条目同样受控）；
- * - [PromptInjection.RegexInjection.sticky]：扫描窗口伸到 `scanDepth + sticky`；
- * - [PromptInjection.RegexInjection.cooldown]：基判定通过后，若关键词的**最近一次提到**
- *   落在最近 N 条内则暂不注入（常驻条目无关键词，自然不受控）。
- *
- * 刻意借判据不抄 NMoi 代码：其 `is_active` 里 `nearest >= reach` 是恒假死判断
- * （`window.iter().rev().position` 值域 ≤ reach−1）。
+ * Legacy stateless trigger predicate used when no conversation timing session is available.
+ * Delay retains its historical non-system-message count; sticky/cooldown are handled
+ * only by [app.androidrik.rikkahub.data.ai.worldbook.WorldBookTiming] when a session exists.
  *
  * @param messages 用于匹配的历史消息（调用方应已滤掉 SYSTEM）
  * @param extraTexts 额外纳入扫描的文本（同 [extractContextForMatching]）
@@ -1003,20 +994,13 @@ fun PromptInjection.RegexInjection.isTriggered(
 ): Boolean {
     if (!enabled) return false
     if (delay > 0 && messages.size < delay) return false
+    if (constantActive) return true
     val context = extractContextForMatching(
         messages = messages,
-        scanDepth = scanDepth + sticky.coerceAtLeast(0),
+        scanDepth = scanDepth,
         extraTexts = extraTexts,
     )
-    if (!isTriggered(context)) return false
-    if (cooldown > 0 && keywords.isNotEmpty()) {
-        val lastMention = messages.asReversed().indexOfFirst { message ->
-            val text = message.toText()
-            keywords.any { matchesKeyword(text, it) }
-        }
-        if (lastMention >= 0 && lastMention < cooldown) return false
-    }
-    return true
+    return isKeywordMatched(context)
 }
 
 /**

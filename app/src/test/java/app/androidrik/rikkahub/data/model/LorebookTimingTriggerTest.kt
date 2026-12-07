@@ -51,18 +51,18 @@ class LorebookTimingTriggerTest {
     }
 
     @Test
-    fun `sticky extends the scan window beyond scanDepth`() {
+    fun `sticky does not extend the stateless scan window`() {
         // 关键词在第 6 条（自末尾数 index 5），scanDepth=4 常规窗口够不到
         val messages = history("old dragon", "1", "2", "3", "4", "5")
         assertFalse(entry(scanDepth = 4).isTriggered(messages))
-        assertTrue(entry(scanDepth = 4, sticky = 2).isTriggered(messages))
+        assertFalse(entry(scanDepth = 4, sticky = 2).isTriggered(messages))
     }
 
     @Test
-    fun `cooldown suppresses when keyword last mentioned within window`() {
-        // 最近一次提到在倒数第 2 条（index 1）：< cooldown=2 ⇒ 抑制
-        assertFalse(entry(cooldown = 2).isTriggered(history("dragon", "mentions dragon", "filler")))
-        // 最近一次提到在倒数第 3 条（index 2）：>= cooldown ⇒ 放行
+    fun `cooldown does not suppress stateless keyword activation`() {
+        // 无会话时序状态时仅匹配关键词，不能按最近一次提及静音。
+        assertTrue(entry(cooldown = 2).isTriggered(history("dragon", "mentions dragon", "filler")))
+        // 同样不改变原始 scanDepth 的匹配范围。
         assertTrue(entry(cooldown = 2).isTriggered(history("mentions dragon", "filler", "filler")))
         // 没提到过（常驻由 constantActive 放行）的场景见 constant 用例
     }

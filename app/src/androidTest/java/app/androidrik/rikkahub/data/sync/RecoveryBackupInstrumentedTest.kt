@@ -45,6 +45,7 @@ class RecoveryBackupInstrumentedTest {
         SQLiteDatabase.openOrCreateDatabase(source, null).use { db ->
             assertTrue(db.enableWriteAheadLogging())
             db.execSQL("CREATE TABLE MemoryEntity(id INTEGER PRIMARY KEY, value TEXT)")
+            seedWorldBookTimingState(db)
             db.version = AppDatabase.SCHEMA_VERSION
             db.execSQL("INSERT INTO MemoryEntity VALUES(1, 'committed in WAL')")
             source.copyTo(main)
@@ -63,15 +64,78 @@ class RecoveryBackupInstrumentedTest {
             val snapshot = File(profile.cacheDir, "exported.db").apply { writeBytes(zip.bytes("rikka_hub.db")) }
             assertEquals(sha256Of(snapshot), manifest.databaseSha256)
             SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                assertNoTimingTable(db)
                 db.rawQuery("SELECT value FROM MemoryEntity WHERE id = 1", null).use {
                     assertTrue(it.moveToFirst())
                     assertEquals("committed in WAL", it.getString(0))
+                }
+            }
+            restoreEmptyWorldBookTimingState(snapshot)
+            SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READONLY).use { restored ->
+                restored.rawQuery("SELECT * FROM conversation_world_book_state", null).use {
+                    assertFalse(it.moveToFirst())
                 }
             }
         }
         assertArrayEquals(originalSettings, settingsFile.readBytes())
         assertEquals(mainHash, sha256Of(main))
         assertEquals(walHash, sha256Of(File(main.path + "-wal")))
+    }
+
+    @Test
+    fun vacuumBackupOmitsTimingTableAndRestoreRecreatesItEmpty() = withProfile { profile ->
+        val main = profile.getDatabasePath(AppDatabase.NAME)
+        SQLiteDatabase.openOrCreateDatabase(main, null).use { db ->
+            db.execSQL("CREATE TABLE MemoryEntity(id INTEGER PRIMARY KEY, value TEXT)")
+            db.execSQL("INSERT INTO MemoryEntity VALUES(1, 'keep me')")
+            seedWorldBookTimingState(db)
+            db.version = 89
+            val archive = BackupArchiveWriter(profile, JsonInstant) { snapshot ->
+                db.execSQL("VACUUM main INTO ?", arrayOf(snapshot.absolutePath))
+            }.prepare(listOf(BackupItem.DATABASE), BackupScope()) { Settings() }
+
+            db.rawQuery("SELECT state_json FROM conversation_world_book_state", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("timing fixture", it.getString(0))
+            }
+            ZipFile(archive).use { zip ->
+                val snapshot = File(profile.cacheDir, "vacuum-export.db").apply {
+                    writeBytes(zip.bytes("rikka_hub.db"))
+                }
+                SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READONLY).use {
+                    assertNoTimingTable(it)
+                }
+                restoreEmptyWorldBookTimingState(snapshot)
+                SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READONLY).use { restored ->
+                    assertEquals(89, restored.version)
+                    restored.rawQuery("SELECT * FROM conversation_world_book_state", null).use {
+                        assertFalse(it.moveToFirst())
+                    }
+                    restored.rawQuery("SELECT value FROM MemoryEntity WHERE id = 1", null).use {
+                        assertTrue(it.moveToFirst())
+                        assertEquals("keep me", it.getString(0))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun seedWorldBookTimingState(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE conversationentity(id TEXT NOT NULL PRIMARY KEY)")
+        db.execSQL("INSERT INTO conversationentity VALUES ('conversation')")
+        db.execSQL(
+            "CREATE TABLE conversation_world_book_state(" +
+                "conversation_id TEXT NOT NULL PRIMARY KEY, state_json TEXT NOT NULL, updated_at INTEGER NOT NULL, " +
+                "FOREIGN KEY(conversation_id) REFERENCES conversationentity(id) ON DELETE CASCADE)",
+        )
+        db.execSQL("INSERT INTO conversation_world_book_state VALUES ('conversation', 'timing fixture', 1)")
+    }
+
+    private fun assertNoTimingTable(db: SQLiteDatabase) {
+        db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversation_world_book_state'",
+            null,
+        ).use { assertFalse(it.moveToFirst()) }
     }
 
     @Test
@@ -108,13 +172,19 @@ class RecoveryBackupInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = Files.createTempDirectory(context.cacheDir.toPath(), "recovery-fixture-").toFile()
         try {
-            block(object : ContextWrapper(context) {
+            val profile = object : ContextWrapper(context) {
                 private val files = File(directory, "files").apply { mkdir() }
                 private val cache = File(directory, "cache").apply { mkdir() }
+                // DataStore resolves filesDir through applicationContext, not this wrapper directly.
+                override fun getApplicationContext(): Context = this
                 override fun getDatabasePath(name: String) = File(directory, name)
                 override fun getFilesDir() = files
                 override fun getCacheDir() = cache
-            })
+            }
+            check(recoverySettingsFile(profile).canonicalPath.startsWith(directory.canonicalPath + File.separator)) {
+                "Recovery fixture must not use the installed profile's DataStore"
+            }
+            block(profile)
         } finally {
             directory.deleteRecursively()
         }

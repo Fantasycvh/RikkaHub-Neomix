@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.ai
 
 import app.androidrik.rikkahub.data.db.entity.MemoryFileEntity
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -295,6 +296,7 @@ suspend fun inspectPrompt(
     approximateTokens: Boolean = false,
     omittedTransformers: List<TransformerOmission> = emptyList(),
     memoryFiles: List<MemoryFileEntity> = emptyList(),
+    worldBookTimingSession: WorldBookTimingSession? = null,
 ): PromptInspection {
     val windowMessages = conversation.currentMessages
 
@@ -318,6 +320,7 @@ suspend fun inspectPrompt(
             model = model,
         ),
         promptPresets = settings.promptPresets,
+        worldBookTimingSession = worldBookTimingSession,
     )
     val byPosition = injections.groupBy { it.position }
     val contentById = injections.associate { it.id to it.content }
@@ -365,6 +368,7 @@ suspend fun inspectPrompt(
         conversationModeInjectionIds = conversation.modeInjectionIds,
         conversationLorebookIds = conversation.lorebookIds,
         processingStatus = MutableStateFlow(null),
+        worldBookTimingSession = worldBookTimingSession,
         workspaceCwd = conversation.workspaceCwd,
         onTransformerTiming = timing?.let { recorder ->
             { index, name, nanos -> recorder.record("transformer_${index}_$name", nanos) }

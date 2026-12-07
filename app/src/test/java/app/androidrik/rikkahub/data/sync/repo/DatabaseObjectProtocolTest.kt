@@ -90,6 +90,18 @@ class DatabaseObjectProtocolTest {
             .forEach { assertFalse("$it should be included", isDbObjectTableExcluded(it)) }
     }
 
+    @Test fun worldBookTimingStateIsExcludedAndStaleObjectsAreRejected() {
+        val table = "conversation_world_book_state"
+        assertTrue(isDbObjectTableExcluded(table))
+        assertTrue(isDbObjectTableExcluded(table.uppercase()))
+        assertThrows(IllegalArgumentException::class.java) { tableObjectKey(table) }
+
+        val staleObject = temp.newFile().apply {
+            writeText("""{"v":1,"objectKey":"table:$table","tables":{"$table":["conversation_id"]}}""" + "\n")
+        }
+        assertThrows(IllegalArgumentException::class.java) { readDbObjectHeader(staleObject) }
+    }
+
     @Test fun writerRejectsExcludedTableAndReaderRejectsBadRows() {
         assertThrows(IllegalArgumentException::class.java) {
             DbObjectPayloadWriter(temp.newFile(), tableObjectKey("folderentity")).use {

@@ -169,6 +169,8 @@ val dataSourceModule = module {
         get<AppDatabase>().conversationDao()
     }
 
+    single { get<AppDatabase>().conversationWorldBookStateDao() }
+
     single {
         get<AppDatabase>().memoryDao()
     }

@@ -12,6 +12,7 @@ import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.sync.BackupArchiveEngine
 import app.androidrik.rikkahub.data.sync.PendingRestoreStore
+import app.androidrik.rikkahub.data.sync.WORLD_BOOK_TIMING_STATE_SCHEMA_VERSION
 import app.androidrik.rikkahub.utils.JsonInstant
 import kotlinx.coroutines.flow.first
 import java.io.Closeable
@@ -130,10 +131,25 @@ internal class LanSyncData(
                 check(currentMark == capturedMarks[key]?.deletedAt) { "A deletion changed during LAN sync" }
                 row
             }
-            for ((key, replacement) in replacements) conversations.applyLanConversation(replacement, current[key])
+            val db = database.openHelper.writableDatabase
+            for ((key, replacement) in replacements) {
+                conversations.applyLanConversation(replacement, current[key])
+                if (db.version >= WORLD_BOOK_TIMING_STATE_SCHEMA_VERSION) {
+                    db.execSQL(
+                        "DELETE FROM conversation_world_book_state WHERE conversation_id = ?",
+                        arrayOf(replacement.id.toString()),
+                    )
+                }
+            }
             for (mark in plan.deleteLocal) {
                 val row = requireNotNull(current[mark.key])
                 conversations.deleteConversation(row, deleteFiles = false, propagatedAt = mark.deletedAt)
+                if (db.version >= WORLD_BOOK_TIMING_STATE_SCHEMA_VERSION) {
+                    db.execSQL(
+                        "DELETE FROM conversation_world_book_state WHERE conversation_id = ?",
+                        arrayOf(conversationId(mark.key).toString()),
+                    )
+                }
             }
             for (mark in marks) conversations.markLanDeletion(conversationId(mark.key).toString(), mark.deletedAt)
             val added = replacements.keys.count { current[it] == null }

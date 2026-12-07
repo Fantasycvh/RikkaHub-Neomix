@@ -2,6 +2,8 @@ package app.androidrik.rikkahub.data.sync.repo
 
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
+import app.androidrik.rikkahub.data.sync.clearWorldBookTimingState
+import app.androidrik.rikkahub.data.sync.WORLD_BOOK_TIMING_STATE_TABLE
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -81,6 +83,8 @@ internal object DatabaseObjectMerge {
             var merged = 0
             var skipped = 0
             try {
+                // Full merge-restore starts with no device-local timing state.
+                if (!live) database.clearWorldBookTimingState()
                 val existingIds = HashSet<String>()
                 database.rawQuery("SELECT \"id\" FROM \"$conversationTable\"", null).use { cursor ->
                     while (cursor.moveToNext()) existingIds += cursor.getString(0)
@@ -88,10 +92,12 @@ internal object DatabaseObjectMerge {
                 objects.forEach { (objectKey, file) ->
                     val payload = readDbObjectPayload(file)
                     require(payload.objectKey == objectKey) { "Database object key mismatch" }
-                    if (dbObjectValue(objectKey) in existingIds) {
+                    val conversationId = dbObjectValue(objectKey)
+                    if (conversationId in existingIds) {
                         skipped++
                         return@forEach
                     }
+                    if (live) database.clearWorldBookTimingState(conversationId)
                     payload.tables.forEach { (table, data) ->
                         val actual = actualTables[table.lowercase()] ?: return@forEach
                         insertTable(database, actual, data, onWarning = {})
@@ -187,6 +193,8 @@ internal object DatabaseObjectMerge {
             database.execSQL("PRAGMA foreign_keys = OFF")
             database.beginTransaction()
             try {
+                // Timing state is local and starts empty after object restore/sync.
+                database.clearWorldBookTimingState()
                 clearOrder.forEach { table -> database.execSQL("DELETE FROM \"$table\"") }
                 // 先会话对象（父表在 header 里排最前），再整表对象；FK 已关，顺序只影响可读性。
                 objects.sortedBy { if (dbObjectKind(it.first) == "conversation") 0 else 1 }.forEach { (objectKey, file) ->

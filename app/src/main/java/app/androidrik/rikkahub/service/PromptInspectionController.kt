@@ -4,6 +4,9 @@ import app.androidrik.rikkahub.data.ai.forMemoryResume
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTiming
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingState
 
 // 拼装预览/预热控制器（批次 8 从 ChatService 拆出）：单飞、预热缓存与组装重活。
 // KDoc 中的线程契约（快照在调用方上下文读、重活经 withPromptInspectionDispatcher）逐字保留。
@@ -56,6 +59,7 @@ internal class PromptInspectionController(
     private val memoryFiles: MemoryFileRepository,
     /** 会话状态流访问器（ChatService.getConversationFlow；snapshot 读取须在调用方上下文/Main）。 */
     private val conversationFlow: (Uuid) -> StateFlow<Conversation>,
+    private val loadWorldBookTimingState: (suspend (Uuid) -> WorldBookTimingState)? = null,
 ) {
     // ---- 拼装预览（只读） ----
 
@@ -292,6 +296,18 @@ internal class PromptInspectionController(
                 pluginManager.plugins.value,
                 if (includePluginTransformers) TransformerUse.PREVIEW else TransformerUse.WARMUP,
             )
+            // Read-only projection: deliberately no persistence callback, including plugin previews.
+            val worldBookTimingSession = if (group == null) {
+                val state = try {
+                    loadWorldBookTimingState?.invoke(conversation.id) ?: WorldBookTimingState()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(PERF_TAG, "worldbook preview state read failed; starting empty", error)
+                    WorldBookTimingState()
+                }
+                WorldBookTimingSession(WorldBookTiming.clockFor(conversation.currentMessages), state)
+            } else null
             inspectPrompt(
                 context = context,
                 settings = settings,
@@ -310,6 +326,7 @@ internal class PromptInspectionController(
                 labels = labels,
                 timing = timing,
                 approximateTokens = approximateTokens,
+                worldBookTimingSession = worldBookTimingSession,
             )
         } finally {
             val after = app.androidrik.common.tokenizer.TokenizerRegistry.cacheStats()

@@ -299,6 +299,7 @@ val appModule = module {
             taskHandoffs = get(),
             memoryFiles = get(),
             chatDraftStore = get(),
+            worldBookTimingRepository = get(),
         )
     }
 

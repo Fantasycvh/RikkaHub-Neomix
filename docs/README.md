@@ -25,7 +25,7 @@
 
 ## design/ —— 设计类文档（三档）
 
-> **2026-11-14 整理，2026-12-06 按代码与各稿状态行复核**：`in-progress/` 保留「有明确未完条目」的稿（12 篇）；`drafts/` 是评估/规划/已实施但尚未归档的混合区（45 篇）；`completed/` 为已落地归档（83 篇 + 1 套专题目录）。
+> **2026-11-14 整理，2026-12-06 按代码与各稿状态行复核**：`in-progress/` 保留「有明确未完条目」的稿（12 篇）；`drafts/` 是评估/规划/已实施但尚未归档的混合区（46 篇）；`completed/` 为已落地归档（83 篇 + 1 套专题目录）。
 > 每篇头部状态行为该稿口径的真相源；目录归属只反映整理时点的状态——**drafts 里大量稿件已实施**（见下方分组注记），不要按目录名判断是否上线。
 
 ### design/in-progress/（进行中，12 篇）
@@ -45,7 +45,7 @@
 | [`design-subagent-context.md`](design/in-progress/design-subagent-context.md) | 子代理上下文信封：Phase 1+2 已落地；Phase 3+ 由 agent-task-runtime P2 接续 |
 | [`design-unified-media-generation.md`](design/in-progress/design-unified-media-generation.md) | 统一媒体生成：入口/模型目录/按任务授权/定时模板直跑/能力下沉 M1–M3 已落地；厂商按请求 ID 对账实弹与后续阶段待做 |
 
-### design/drafts/（评估 / 规划 / 未归档，45 篇）
+### design/drafts/（评估 / 规划 / 未归档，46 篇）
 
 > **状态提醒**：本目录不是「全未实施」。群聊 G01–G07、主动消息与记忆星图、工具输出预算二/三期、UI 第三轮与皮肤二/三批、手动压缩后台化等**均已实施**（部分仅剩终验，证据在 [`design/verification/`](design/verification/)），只是尚未归档到 `completed/`；是否上线以各稿头部状态行为准。
 
@@ -57,7 +57,7 @@
 | **压缩 / 上下文 / 工具（5 篇）** | [`design-compression-confirm.md`](design/drafts/design-compression-confirm.md)（已实现）、[`design-manual-compress-background.md`](design/drafts/design-manual-compress-background.md)（已实现）、[`design-tool-output-budget.md`](design/drafts/design-tool-output-budget.md)（阶段 1–3 已落地）、[`design-deepseek-deferred-tool-loading.md`](design/drafts/design-deepseek-deferred-tool-loading.md)（已实现 `559e1a1e16`，真机协议 9 例 6 过 3 败待收口）、[`design-history-tools-and-delta-emit.md`](design/drafts/design-history-tools-and-delta-emit.md)（草案，暂不实现） |
 | **UI / 皮肤 / 导航（9 篇）** | [`design-ui-overhaul-research.md`](design/drafts/design-ui-overhaul-research.md)（调研底稿，已落地）、[`design-ui-round3-skins-geometry-motion.md`](design/drafts/design-ui-round3-skins-geometry-motion.md)（M1–M4 已实施）、[`design-skins-batch2-engineering-ios.md`](design/drafts/design-skins-batch2-engineering-ios.md)（M1–M3 已实施，M4 验收中）、[`design-skins-batch3-premium-dark.md`](design/drafts/design-skins-batch3-premium-dark.md)（M1–M3 已接入，M4 待验收）、[`design-saltui-spike.md`](design/drafts/design-saltui-spike.md)（隔离 spike 已实现）、[`design-skin-chat-binding.md`](design/drafts/design-skin-chat-binding.md)（M1+M2 已实施真机验证）、[`design-nav-stats.md`](design/drafts/design-nav-stats.md)（M1 已提交 + R8 keepnames 修复）、[`design-chat-config-consolidation.md`](design/drafts/design-chat-config-consolidation.md)（会话配置盒 P0–P4 已落，验收记录见 §十六）、[`design-ui-round4-chat-ia-visual-polish.md`](design/drafts/design-ui-round4-chat-ia-visual-polish.md)（第四轮 UI 改造 Batch A–D 规划定稿，含旧版生图退役门槛） |
 | **工作区 / 权限 / Phone Use / 16 KB（5 篇）** | [`design-workspace-external-directories.md`](design/drafts/design-workspace-external-directories.md)（轻量共享存储挂载已落地，SAF/快照重方案留档）、[`design-session-permission-modes.md`](design/drafts/design-session-permission-modes.md)（待评审）、[`design-native-16kb-alignment.md`](design/drafts/design-native-16kb-alignment.md)（P1–P3 已实施，arm64 16 KB 终验待完成）、[`design-phoneuse-display-keepalive.md`](design/drafts/design-phoneuse-display-keepalive.md)（已实现 `89b52d053e`）、[`design-phoneuse-target-mode.md`](design/drafts/design-phoneuse-target-mode.md)（已实施，待真机验证） |
-| **提示词 / 正则（1 篇）** | [`design-tavern-regex-parity.md`](design/drafts/design-tavern-regex-parity.md)（ST 正则语义对齐实施计划，D1–D3 已拍板，P0 待启动） |
+| **提示词 / 正则 / 世界书（2 篇）** | [`design-tavern-regex-parity.md`](design/drafts/design-tavern-regex-parity.md)（ST 正则语义对齐实施计划，P0–P3 与审查修复已提交，真机验证待收口）、[`design-worldbook-timing-state.md`](design/drafts/design-worldbook-timing-state.md)（世界书 sticky/cooldown 持久化与分支校正，已实施；4605 项 JVM 测试及 7 项同包真机迁移/备份验收通过） |
 | **数据 / 导入 / 迁移（3 篇）** | [`design-deepseek-export-import.md`](design/drafts/design-deepseek-export-import.md)（已实现，待真机全量导入验证）、[`design-conversation-batch-assistant-migration.md`](design/drafts/design-conversation-batch-assistant-migration.md)（已实现 `19317bcd74`）、[`design-file-conversation-link.md`](design/drafts/design-file-conversation-link.md)（Phase A+B 已实施并真机验证） |
 | **评估 / 未立项（4 篇）** | [`design-dshgo-kotlin-migration-assessment.md`](design/drafts/design-dshgo-kotlin-migration-assessment.md)（未立项）、[`design-minechat-round2-adoption.md`](design/drafts/design-minechat-round2-adoption.md)（draft 待实施）、[`design-interface-convergence-round2.md`](design/drafts/design-interface-convergence-round2.md)（三项已实施）、[`design-thinking-guard-rewrite-fix.md`](design/drafts/design-thinking-guard-rewrite-fix.md)（占位草稿） |
 

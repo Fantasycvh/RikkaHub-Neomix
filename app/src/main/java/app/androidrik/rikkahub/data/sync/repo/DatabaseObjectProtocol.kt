@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.sync.repo
 
+import app.androidrik.rikkahub.data.sync.WORLD_BOOK_TIMING_STATE_TABLE
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -41,6 +42,7 @@ internal val CONVERSATION_OBJECT_TABLES = listOf("conversationentity", "message_
  * - FTS 全家族（`message_fts*`）：可重建，体积占比最大（本机 ~58 MB），恢复后统一重建；
  * - Room/SQLite 簿记表：由当前库保留，不应由快照覆盖；
  * - `memory_review_cursor`：设备本地的全量复核水位，无外键、可重建。
+ * - `conversation_world_book_state` is device-local timing state and restarts empty on restore.
  *
  * `memory_consolidation` **不在排除清单**：它挂 CASCADE 外键指向会话；若排除，合并时删旧会话后
  * 基底里会留下孤儿进度行 → `foreign_key_check` 直接失败。它随快照整表替换（体积可忽略）。
@@ -50,6 +52,7 @@ private val EXCLUDED_DB_TABLES = setOf(
     "android_metadata",
     "sqlite_sequence",
     "memory_review_cursor",
+    WORLD_BOOK_TIMING_STATE_TABLE,
 )
 
 private val VALID_DB_TABLE = Regex("[A-Za-z_][A-Za-z0-9_]*")

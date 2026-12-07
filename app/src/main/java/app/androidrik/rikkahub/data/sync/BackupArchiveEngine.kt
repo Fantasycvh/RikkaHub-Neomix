@@ -213,6 +213,7 @@ class BackupArchiveEngine(
                 arrayOf(base.absolutePath),
             )
             check(base.exists() && base.length() > 0) { "Cannot snapshot current database for merge restore" }
+            restoreEmptyWorldBookTimingState(base)
 
             val objectsDir = File(workDir, "objects")
             check(objectsDir.isDirectory || objectsDir.mkdirs()) { "Cannot create merge staging directory" }
