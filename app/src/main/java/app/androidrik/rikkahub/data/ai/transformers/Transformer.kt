@@ -20,6 +20,7 @@ class TransformerContext(
     val conversationLorebookIds: Set<Uuid> = emptySet(),
     val processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
     val workspaceCwd: String? = null,
+    val tavernMacroVars: MutableMap<String, String> = mutableMapOf(),
 )
 
 interface MessageTransformer {

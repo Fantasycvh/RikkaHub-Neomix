@@ -87,7 +87,9 @@ import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.utils.normalizeLocalFileUrl
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.ai.memoryId
+import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
+import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
@@ -129,6 +131,7 @@ fun ChatMessage(
     loading: Boolean = false,
     model: Model? = null,
     assistant: Assistant? = null,
+    depth: Int? = null,
     lastMessage: Boolean = false,
     onFork: () -> Unit,
     onRegenerate: () -> Unit,
@@ -399,6 +402,7 @@ fun ChatMessage(
                         annotations = message.annotations,
                         loading = loading,
                         model = model,
+                        depth = depth,
                         slice = slice,
                         onReadFullText = { showSelectCopySheet = true },
                         onToolApproval = onToolApproval,
@@ -655,6 +659,7 @@ private fun MessagePartsBlock(
     parts: List<UIMessagePart>,
     annotations: List<UIMessageAnnotation>,
     loading: Boolean,
+    depth: Int? = null,
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onToolSkip: ((toolCallId: String) -> Unit)? = null,
@@ -676,6 +681,10 @@ private fun MessagePartsBlock(
     // 消息输出HapticFeedback
     val hapticFeedback = LocalHapticFeedback.current
     val settings = LocalSettings.current
+    val userNickname = settings.displaySetting.userNickname
+    val displayMacroResolver = remember(assistant, model, userNickname) {
+        buildDisplayRegexMacroResolver(assistant, userNickname, model)
+    }
     val appearance = rememberChatAppearance(settings.displaySetting)
     val animateSizeChanges = !loading || settings.displaySetting.enableGenerationSizeAnimation
     val partsState by rememberUpdatedState(parts)
@@ -736,6 +745,8 @@ private fun MessagePartsBlock(
                                         reasoning = step.reasoning,
                                         model = model,
                                         assistant = assistant,
+                                        depth = depth,
+                                        macroResolver = displayMacroResolver,
                                         collapsedAdaptiveWidth = isReasoningOnlyBlock,
                                         onEditRequest = onReasoningEditRequest?.let { cb ->
                                             { cb(step.reasoning) }
@@ -823,15 +834,24 @@ private fun MessagePartsBlock(
                             is ChatMessageSlice.Prepared -> slice.documents[block.index]
                             else -> null
                         }
-                        val preprocessKey = remember(assistant, role, truncatedNotice) {
-                            Triple(assistant?.regexes, role, truncatedNotice)
+                        val preprocessKey = remember(assistant, role, truncatedNotice, depth, userNickname) {
+                            listOf(assistant?.regexes, role, truncatedNotice, depth, userNickname)
                         }
                         MessageTextContent(role = role,
                             content = if (prepared != null) "" else part.text,
                             documentKey = section.textDocumentId, loading = loading, onClickCitation = handleClickCitation,
                             onUserMessageClick = onUserMessageClick, prepared = prepared,
                             preprocessKey = preprocessKey,
-                            preprocess = { raw -> messageMarkdownText(raw, truncatedNotice, assistant, role) })
+                            preprocess = { raw ->
+                                messageMarkdownText(
+                                    text = raw,
+                                    truncatedNotice = truncatedNotice,
+                                    assistant = assistant,
+                                    role = role,
+                                    depth = depth,
+                                    macroResolver = displayMacroResolver,
+                                )
+                            })
                     }
 
                     is UIMessagePart.Video -> {
@@ -1123,13 +1143,21 @@ private fun IncompleteOutputBanner(
 
 /** 渲染前保护：超长消息文本截断，避免 Compose 测量高度溢出 Int.MAX（vet 图极长空白消息曾触发） */
 internal const val MAX_RENDER_TEXT_LENGTH = 1_100_000
-internal fun messageMarkdownText(text: String, truncatedNotice: String, assistant: Assistant?, role: MessageRole) =
-    text.renderSafe(truncatedNotice).runAssistantRegexes(
-        assistant = assistant,
-        placement = if (role == MessageRole.USER) RegexPlacement.USER_INPUT else RegexPlacement.AI_OUTPUT,
-        isMarkdown = true,
-        isPrompt = false,
-    )
+internal fun messageMarkdownText(
+    text: String,
+    truncatedNotice: String,
+    assistant: Assistant?,
+    role: MessageRole,
+    depth: Int? = null,
+    macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+) = text.renderSafe(truncatedNotice).runAssistantRegexes(
+    assistant = assistant,
+    placement = if (role == MessageRole.USER) RegexPlacement.USER_INPUT else RegexPlacement.AI_OUTPUT,
+    isMarkdown = true,
+    isPrompt = false,
+    depth = depth,
+    macroResolver = macroResolver,
+)
 
 private fun String.renderSafe(truncatedNotice: String): String {
     if (length <= MAX_RENDER_TEXT_LENGTH) return this

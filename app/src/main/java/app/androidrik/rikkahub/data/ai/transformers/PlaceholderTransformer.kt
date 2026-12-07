@@ -9,6 +9,8 @@ import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.regex.MapRegexMacroResolver
+import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.model.Assistant
@@ -185,3 +187,63 @@ object PlaceholderTransformer : InputMessageTransformer, KoinComponent {
         return result
     }
 }
+
+internal fun buildStaticRegexPlaceholders(
+    assistant: Assistant?,
+    userNickname: String,
+    model: Model? = null,
+): Map<String, () -> String> {
+    val effectiveUser = userNickname.ifBlank { "user" }
+    val effectiveChar = assistant?.name?.ifBlank { "assistant" } ?: "assistant"
+    val map = linkedMapOf<String, () -> String>(
+        "cur_date" to {
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+                .withLocale(Locale.getDefault())
+                .format(LocalDate.now())
+        },
+        "cur_datetime" to {
+            DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+                .withLocale(Locale.getDefault())
+                .format(LocalDateTime.now())
+        },
+        "locale" to { Locale.getDefault().displayName },
+        "timezone" to { TimeZone.getDefault().displayName },
+        "system_version" to {
+            runCatching { "Android SDK v${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE})" }.getOrDefault("")
+        },
+        "device_info" to {
+            runCatching { listOfNotNull(Build.BRAND, Build.MODEL).joinToString(" ").trim() }.getOrDefault("")
+        },
+        "nickname" to { effectiveUser },
+        "user" to { effectiveUser },
+        "char" to { effectiveChar },
+    )
+    if (model != null) {
+        map["model_id"] = { model.modelId }
+        map["model_name"] = { model.displayName }
+    }
+    return map
+}
+
+internal fun buildRequestRegexMacroResolver(ctx: TransformerContext): RegexMacroResolver =
+    MapRegexMacroResolver(
+        staticValues = buildStaticRegexPlaceholders(
+            assistant = ctx.assistant,
+            userNickname = ctx.settings.displaySetting.userNickname,
+            model = ctx.model,
+        ),
+        dynamicVars = ctx.tavernMacroVars,
+    )
+
+internal fun buildDisplayRegexMacroResolver(
+    assistant: Assistant?,
+    userNickname: String,
+    model: Model? = null,
+): RegexMacroResolver = MapRegexMacroResolver(
+    staticValues = buildStaticRegexPlaceholders(
+        assistant = assistant,
+        userNickname = userNickname,
+        model = model,
+    ),
+    dynamicVars = null,
+)

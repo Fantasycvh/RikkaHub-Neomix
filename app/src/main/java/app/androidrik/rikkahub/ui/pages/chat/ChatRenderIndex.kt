@@ -14,6 +14,7 @@ import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.ai.ui.isOutputLimitTruncation
+import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.BubbleMaterial
 import app.androidrik.rikkahub.data.model.ChatAppearance
@@ -68,7 +69,8 @@ internal fun canSliceMessage(message: UIMessage, appearance: ChatAppearance): Bo
 }
 
 internal data class StaticMessageInput(val nodeId: Uuid, val message: UIMessage, val assistant: Assistant?, val folding: Boolean, val notice: String,
-    val streaming: Boolean = false, val retainHostWhilePreparing: Boolean = streaming)
+    val streaming: Boolean = false, val retainHostWhilePreparing: Boolean = streaming,
+    val depth: Int? = null, val userNickname: String = "")
 internal data class StaticTextGroup(val messageId: Uuid, val partIndex: Int, val epoch: Long)
 internal data class StaticMessageDocument(
     val input: StaticMessageInput,
@@ -116,7 +118,12 @@ internal suspend fun prepareStaticMessage(
     val canReusePartDoc = reusable != null &&
         input.streaming == reusable.input.streaming &&
         input.assistant == reusable.input.assistant &&
-        input.notice == reusable.input.notice
+        input.notice == reusable.input.notice &&
+        input.depth == reusable.input.depth &&
+        input.userNickname == reusable.input.userNickname
+    val displayMacroResolver by lazy(LazyThreadSafetyMode.NONE) {
+        buildDisplayRegexMacroResolver(input.assistant, input.userNickname)
+    }
     input.message.parts.forEachIndexed { index, part ->
         coroutineContext.ensureActive()
         if (part is UIMessagePart.Text && part.text.length >= LONG_MESSAGE_MIN_CHARS) {
@@ -133,7 +140,14 @@ internal suspend fun prepareStaticMessage(
             if (cachedDoc != null) {
                 markdown[index] = cachedDoc
             } else {
-                val source = messageMarkdownText(part.text, input.notice, input.assistant, input.message.role)
+                val source = messageMarkdownText(
+                    text = part.text,
+                    truncatedNotice = input.notice,
+                    assistant = input.assistant,
+                    role = input.message.role,
+                    depth = input.depth,
+                    macroResolver = displayMacroResolver,
+                )
                 markdown[index] = parsers.getOrPut(index) { MarkdownStreamParser() }
                     .parseRenderDocument(normalizeMarkdownForDisplay(source), streaming = input.streaming)
             }
@@ -150,6 +164,7 @@ internal suspend fun prepareStaticMessage(
 internal fun StaticMessageInput.canRetain(previous: StaticMessageInput): Boolean =
     nodeId == previous.nodeId && message.id == previous.message.id && message.role == previous.message.role &&
         assistant == previous.assistant && folding == previous.folding && notice == previous.notice &&
+        depth == previous.depth && userNickname == previous.userNickname &&
         message.parts.size >= previous.message.parts.size &&
         previous.message.parts.indices.all { index ->
             val next = message.parts[index]
@@ -187,15 +202,19 @@ internal fun rememberStaticDocuments(
     loading: Boolean,
     folding: Boolean,
     notice: String,
+    nodeDepths: List<Int?> = emptyList(),
+    userNickname: String = "",
 ): StaticDocuments {
     val streamed = remember(conversationId) { mutableSetOf<Uuid>() }
     if (loading) nodes.lastOrNull()?.currentMessage?.takeIf { it.role == MessageRole.ASSISTANT }?.let { streamed += it.id }
-    val inputs = remember(nodes, assistant, appearance, enabled, loading, folding, notice) {
+    val inputs = remember(nodes, assistant, appearance, enabled, loading, folding, notice, nodeDepths, userNickname) {
         nodes.mapIndexedNotNull { index, node ->
             node.currentMessage.takeIf { canPrepareStaticMessage(it, appearance, enabled, loading && index == nodes.lastIndex) }
                 ?.let { StaticMessageInput(node.id, it, assistant, folding, notice,
                     streaming = loading && index == nodes.lastIndex && it.role == MessageRole.ASSISTANT,
-                    retainHostWhilePreparing = it.id in streamed) }
+                    retainHostWhilePreparing = it.id in streamed,
+                    depth = nodeDepths.getOrNull(index),
+                    userNickname = userNickname) }
         }
     }
     val sequence = remember(conversationId) { AtomicLong() }

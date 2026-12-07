@@ -106,6 +106,7 @@ import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.prompts.compactionCheckpointBody
+import app.androidrik.rikkahub.data.ai.regex.computeRegexDepths
 import app.androidrik.rikkahub.data.datastore.ChatListScrollMode
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.datastore.Settings
@@ -472,6 +473,9 @@ private fun ChatListNormal(
     } else {
         conversation.pathNodes()
     }
+    val nodeDepths = remember(visibleNodes) {
+        computeRegexDepths(visibleNodes.map { it.currentMessage })
+    }
     val lastMessageIndex = visibleNodes.lastIndex
     // 活动感知加载态（方向 I §9.1）：当前阶段一行（思考中/工具执行中/输出中），
     // processingStatus（OCR/压缩/重试显式状态）优先；见 ChatActivityStage.kt 的事件映射
@@ -479,7 +483,8 @@ private fun ChatListNormal(
     val appearance = rememberChatAppearance(settings.displaySetting)
     val truncatedNotice = stringResource(R.string.chat_message_truncated_notice, MAX_RENDER_TEXT_LENGTH)
     val staticDocuments = rememberStaticDocuments(conversation.id, visibleNodes, assistant, appearance,
-        settings.displaySetting.enableLongMessageLazyRendering, loading, settings.displaySetting.wholeTurnFolding, truncatedNotice)
+        settings.displaySetting.enableLongMessageLazyRendering, loading, settings.displaySetting.wholeTurnFolding, truncatedNotice,
+        nodeDepths = nodeDepths, userNickname = settings.displaySetting.userNickname)
     val tailKeys = buildList {
         if (loading) add(LoadingIndicatorKey)
         add(ScrollBottomKey)
@@ -861,6 +866,7 @@ private fun ChatListNormal(
                             node = node,
                             model = node.currentMessage.modelId?.let(modelById::get),
                             assistant = assistant,
+                            depth = nodeDepths.getOrNull(index),
                             loading = loading && index == lastMessageIndex,
                             onRegenerate = {
                                 onRegenerate(node.currentMessage)

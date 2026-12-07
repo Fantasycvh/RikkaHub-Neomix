@@ -195,5 +195,5 @@ object TavernMacroTransformer : InputMessageTransformer {
     override suspend fun transform(
         ctx: TransformerContext,
         messages: List<UIMessage>,
-    ): List<UIMessage> = resolveTavernMacrosInMessages(messages, mutableMapOf())
+    ): List<UIMessage> = resolveTavernMacrosInMessages(messages, ctx.tavernMacroVars)
 }

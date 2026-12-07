@@ -16,6 +16,7 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
     ): List<UIMessage> {
         val assistant = ctx.assistant
         if (assistant.regexes.isEmpty()) return messages // No regexes, return original messages
+        val macroResolver = buildRequestRegexMacroResolver(ctx)
         var anyMessageChanged = false
         val mapped = messages.map { message ->
             if (message.role != MessageRole.ASSISTANT) return@map message // Skip non-assistant messages
@@ -29,6 +30,7 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
                                 placement = RegexPlacement.AI_OUTPUT,
                                 isMarkdown = false,
                                 isPrompt = false,
+                                macroResolver = macroResolver,
                             )
                         }
                         if (updatedText != part.text) {
@@ -46,6 +48,7 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
                                 placement = RegexPlacement.REASONING,
                                 isMarkdown = false,
                                 isPrompt = false,
+                                macroResolver = macroResolver,
                             )
                         }
                         if (updatedReasoning != part.reasoning) {

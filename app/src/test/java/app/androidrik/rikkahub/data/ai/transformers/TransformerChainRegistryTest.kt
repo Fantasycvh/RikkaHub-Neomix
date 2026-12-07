@@ -37,6 +37,7 @@ class TransformerChainRegistryTest {
         val plugins = listOf(info(z), info(a))
         val expectedInput = listOf(
             TimeReminderTransformer, PromptInjectionTransformer, TavernMacroTransformer, PlaceholderTransformer,
+            TavernRegexPromptTransformer,
             DeepSeekDocumentOcrTransformer, DocumentAsPromptTransformer, OcrTransformer, ContextImageEvictionTransformer, QuoteTransformer,
             template, InvokedSkillTransformer, workspace, z, a,
             ToolResultBalancingTransformer,

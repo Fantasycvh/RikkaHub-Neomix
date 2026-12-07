@@ -212,7 +212,10 @@ import app.androidrik.rikkahub.data.model.GroupReplyMode
 import app.androidrik.rikkahub.data.model.buildModeratorPromptMessages
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.rikkahub.utils.estimateTokenCount
+import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
+import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
+import app.androidrik.rikkahub.data.ai.transformers.replaceRegexesGuarded
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
@@ -5077,11 +5080,17 @@ class ChatService(
         val settings = settingsStore.settingsFlow.first()
         val assistant = settings.getAssistantById(currentConversation.assistantId)
             ?: settings.getCurrentAssistant()
-        val processedParts = if (currentConversation.groupChat != null) parts else preprocessUserInputParts(parts, assistant)
 
         val targetNode = currentConversation.messageNodes.firstOrNull { node ->
             node.messages.any { it.id == messageId }
         } ?: return
+
+        val macroResolver = buildDisplayRegexMacroResolver(assistant, settings.displaySetting.userNickname)
+        val processedParts = if (currentConversation.groupChat != null) {
+            parts
+        } else {
+            preprocessEditedMessageParts(parts, targetNode.role, assistant, macroResolver)
+        }
 
         // 被编辑的那条（而非 node.currentMessage——编辑候选时别串到别的分支）
         val editedSource = targetNode.messages.find { it.id == messageId }
@@ -5488,11 +5497,23 @@ class ChatService(
         reasoningText: String,
     ) {
         val currentConversation = getConversationFlow(conversationId).value
+        val settings = settingsStore.settingsFlow.first()
+        val assistant = settings.getAssistantById(currentConversation.assistantId)
+            ?: settings.getCurrentAssistant()
+        val effectiveReasoningText = if (currentConversation.groupChat != null) {
+            reasoningText
+        } else {
+            applyEditReasoningRegex(
+                reasoningText = reasoningText,
+                assistant = assistant,
+                macroResolver = buildDisplayRegexMacroResolver(assistant, settings.displaySetting.userNickname),
+            )
+        }
         val updatedNodes = updateMessageReasoningInNodes(
             nodes = currentConversation.messageNodes,
             messageId = messageId,
             reasoningCreatedAt = reasoningCreatedAt,
-            reasoningText = reasoningText,
+            reasoningText = effectiveReasoningText,
         ) ?: return
         updateConversation(conversationId, currentConversation.copy(messageNodes = updatedNodes))
         saveConversation(conversationId, getConversationFlow(conversationId).value)
@@ -5807,3 +5828,73 @@ internal fun preprocessUserInputParts(parts: List<UIMessagePart>, assistant: Ass
             ).take(MAX_USER_INPUT_CHARS)
         ) else part
     }
+
+/** Apply edit-time (`runOnEdit = true`) regex transforms for USER or ASSISTANT messages. */
+internal fun preprocessEditedMessageParts(
+    parts: List<UIMessagePart>,
+    role: MessageRole,
+    assistant: Assistant,
+    macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+): List<UIMessagePart> = when (role) {
+    MessageRole.USER -> parts.map { part ->
+        if (part is UIMessagePart.Text) part.copy(
+            text = part.text.runAssistantRegexes(
+                assistant = assistant,
+                placement = RegexPlacement.USER_INPUT,
+                isMarkdown = false,
+                isPrompt = false,
+                isEdit = true,
+                macroResolver = macroResolver,
+            ).take(MAX_USER_INPUT_CHARS)
+        ) else part
+    }
+
+    MessageRole.ASSISTANT -> parts.map { part ->
+        when (part) {
+            is UIMessagePart.Text -> part.copy(
+                text = replaceRegexesGuarded(part.text) {
+                    it.runAssistantRegexes(
+                        assistant = assistant,
+                        placement = RegexPlacement.AI_OUTPUT,
+                        isMarkdown = false,
+                        isPrompt = false,
+                        isEdit = true,
+                        macroResolver = macroResolver,
+                    )
+                }
+            )
+
+            is UIMessagePart.Reasoning -> part.copy(
+                reasoning = replaceRegexesGuarded(part.reasoning) {
+                    it.runAssistantRegexes(
+                        assistant = assistant,
+                        placement = RegexPlacement.REASONING,
+                        isMarkdown = false,
+                        isPrompt = false,
+                        isEdit = true,
+                        macroResolver = macroResolver,
+                    )
+                }
+            )
+
+            else -> part
+        }
+    }
+
+    else -> parts
+}
+
+internal fun applyEditReasoningRegex(
+    reasoningText: String,
+    assistant: Assistant,
+    macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+): String = replaceRegexesGuarded(reasoningText) {
+    it.runAssistantRegexes(
+        assistant = assistant,
+        placement = RegexPlacement.REASONING,
+        isMarkdown = false,
+        isPrompt = false,
+        isEdit = true,
+        macroResolver = macroResolver,
+    )
+}

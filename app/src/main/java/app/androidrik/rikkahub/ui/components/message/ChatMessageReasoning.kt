@@ -62,6 +62,7 @@ import me.rerere.hugeicons.stroke.Comment01
 import me.rerere.hugeicons.stroke.Edit02
 import me.rerere.hugeicons.stroke.Idea01
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
@@ -161,6 +162,8 @@ private fun rememberReasoningState(reasoning: UIMessagePart.Reasoning): Pair<Rea
 private fun ReasoningContent(
     reasoning: UIMessagePart.Reasoning,
     assistant: Assistant?,
+    depth: Int? = null,
+    macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
     expandState: ReasoningCardState,
     scrollState: ScrollState,
     fadeHeight: Float,
@@ -213,12 +216,14 @@ private fun ReasoningContent(
         } else {
             reasoning.reasoning
         }
-        val displayContent = remember(rawSource, assistant) {
+        val displayContent = remember(rawSource, assistant, depth, macroResolver) {
             rawSource.runAssistantRegexes(
                 assistant = assistant,
                 placement = RegexPlacement.REASONING,
                 isMarkdown = true,
                 isPrompt = false,
+                depth = depth,
+                macroResolver = macroResolver,
             )
         }
         val reasoningContent = @Composable {
@@ -264,6 +269,8 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
     reasoning: UIMessagePart.Reasoning,
     model: Model?,
     assistant: Assistant?,
+    depth: Int? = null,
+    macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
     fadeHeight: Float = 64f,
     collapsedAdaptiveWidth: Boolean = false,
     /** #1929 编辑思考过程的入口回调；null = 不显示编辑入口（无消息上下文的场景） */
@@ -319,6 +326,8 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
             ReasoningContent(
                 reasoning = reasoning,
                 assistant = assistant,
+                depth = depth,
+                macroResolver = macroResolver,
                 expandState = state.expandState,
                 scrollState = state.scrollState,
                 fadeHeight = fadeHeight,
