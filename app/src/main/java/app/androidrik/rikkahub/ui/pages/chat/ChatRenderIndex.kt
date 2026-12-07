@@ -16,6 +16,7 @@ import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.ai.ui.isOutputLimitTruncation
 import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.BubbleMaterial
 import app.androidrik.rikkahub.data.model.ChatAppearance
 import app.androidrik.rikkahub.data.model.MessageNode
@@ -70,7 +71,7 @@ internal fun canSliceMessage(message: UIMessage, appearance: ChatAppearance): Bo
 
 internal data class StaticMessageInput(val nodeId: Uuid, val message: UIMessage, val assistant: Assistant?, val folding: Boolean, val notice: String,
     val streaming: Boolean = false, val retainHostWhilePreparing: Boolean = streaming,
-    val depth: Int? = null, val userNickname: String = "")
+    val depth: Int? = null, val userNickname: String = "", val promptPresets: List<PromptPreset> = emptyList())
 internal data class StaticTextGroup(val messageId: Uuid, val partIndex: Int, val epoch: Long)
 internal data class StaticMessageDocument(
     val input: StaticMessageInput,
@@ -120,7 +121,8 @@ internal suspend fun prepareStaticMessage(
         input.assistant == reusable.input.assistant &&
         input.notice == reusable.input.notice &&
         input.depth == reusable.input.depth &&
-        input.userNickname == reusable.input.userNickname
+        input.userNickname == reusable.input.userNickname &&
+        input.promptPresets == reusable.input.promptPresets
     val displayMacroResolver by lazy(LazyThreadSafetyMode.NONE) {
         buildDisplayRegexMacroResolver(input.assistant, input.userNickname)
     }
@@ -147,6 +149,7 @@ internal suspend fun prepareStaticMessage(
                     role = input.message.role,
                     depth = input.depth,
                     macroResolver = displayMacroResolver,
+                    promptPresets = input.promptPresets,
                 )
                 markdown[index] = parsers.getOrPut(index) { MarkdownStreamParser() }
                     .parseRenderDocument(normalizeMarkdownForDisplay(source), streaming = input.streaming)
@@ -165,6 +168,7 @@ internal fun StaticMessageInput.canRetain(previous: StaticMessageInput): Boolean
     nodeId == previous.nodeId && message.id == previous.message.id && message.role == previous.message.role &&
         assistant == previous.assistant && folding == previous.folding && notice == previous.notice &&
         depth == previous.depth && userNickname == previous.userNickname &&
+        promptPresets == previous.promptPresets &&
         message.parts.size >= previous.message.parts.size &&
         previous.message.parts.indices.all { index ->
             val next = message.parts[index]
@@ -204,17 +208,19 @@ internal fun rememberStaticDocuments(
     notice: String,
     nodeDepths: List<Int?> = emptyList(),
     userNickname: String = "",
+    promptPresets: List<PromptPreset> = emptyList(),
 ): StaticDocuments {
     val streamed = remember(conversationId) { mutableSetOf<Uuid>() }
     if (loading) nodes.lastOrNull()?.currentMessage?.takeIf { it.role == MessageRole.ASSISTANT }?.let { streamed += it.id }
-    val inputs = remember(nodes, assistant, appearance, enabled, loading, folding, notice, nodeDepths, userNickname) {
+    val inputs = remember(nodes, assistant, appearance, enabled, loading, folding, notice, nodeDepths, userNickname, promptPresets) {
         nodes.mapIndexedNotNull { index, node ->
             node.currentMessage.takeIf { canPrepareStaticMessage(it, appearance, enabled, loading && index == nodes.lastIndex) }
                 ?.let { StaticMessageInput(node.id, it, assistant, folding, notice,
                     streaming = loading && index == nodes.lastIndex && it.role == MessageRole.ASSISTANT,
                     retainHostWhilePreparing = it.id in streamed,
                     depth = nodeDepths.getOrNull(index),
-                    userNickname = userNickname) }
+                    userNickname = userNickname,
+                    promptPresets = promptPresets) }
         }
     }
     val sequence = remember(conversationId) { AtomicLong() }

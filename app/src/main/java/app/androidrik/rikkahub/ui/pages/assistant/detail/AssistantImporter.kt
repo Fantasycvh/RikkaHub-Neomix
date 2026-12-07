@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -50,10 +51,13 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.ai.regex.RegexScriptJson
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.ImportSourceRecord
 import app.androidrik.rikkahub.data.model.Lorebook
 import app.androidrik.rikkahub.data.model.buildCardSystemPrompt
+import app.androidrik.rikkahub.data.model.mergeImportedRegexScripts
+import app.androidrik.rikkahub.data.model.toAssistantRegex
 import app.androidrik.rikkahub.data.export.ExportSerializer
 import app.androidrik.rikkahub.data.export.SillyTavernCharacterBook
 import app.androidrik.rikkahub.data.export.parseSillyTavernCharacterBook
@@ -357,6 +361,14 @@ private fun parseCardData(context: Context?, data: JsonObject, background: Strin
         }.getOrDefault(emptyList())
     }.orEmpty()
 
+    // 角色卡内嵌正则脚本（data.extensions.regex_scripts）：坏条目或非法模式不阻断整卡导入
+    val importedRegexes = runCatching {
+        val extensions = data["extensions"] as? JsonObject
+        val scriptsArray = extensions?.get("regex_scripts") as? JsonArray ?: return@runCatching emptyList()
+        val parsed = RegexScriptJson.parseList(scriptsArray).map { it.script.toAssistantRegex() }
+        mergeImportedRegexScripts(emptyList(), parsed)
+    }.getOrDefault(emptyList())
+
     val assistant = Assistant(
         name = name,
         presetMessages = if (firstMessage != null) listOf(UIMessage.assistant(firstMessage)) else emptyList(),
@@ -369,6 +381,7 @@ private fun parseCardData(context: Context?, data: JsonObject, background: Strin
         cardExampleDialogue = example,
         cardSystemPrompt = system,
         lorebookIds = lorebook?.let { setOf(it.id) } ?: emptySet(),
+        regexes = importedRegexes,
     )
     return TavernCardImport(assistant, lorebook, sourceKey = tavernCardSourceKey(data))
 }

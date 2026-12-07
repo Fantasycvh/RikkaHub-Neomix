@@ -1063,6 +1063,8 @@
   <string name="prompt_page_lorebook_budget_label">Token 预算</string>
   <string name="prompt_page_lorebook_budget_unlimited">不限制（0）</string>
   <string name="prompt_page_lorebook_budget_tokens">%1$d token</string>
+  <string name="preset_detail_embedded_regex_hint">绑定此预设时，按「预设 → 助手」顺序优先执行。</string>
+  <string name="preset_detail_embedded_regex_title">预设内嵌正则</string>
   <string name="prompt_page_priority_order_hint">显示顺序即生效顺序。拖动会重写优先级（优先级高者在前）。</string>
   <string name="prompt_page_preset_empty">还没有预设</string>
   <string name="prompt_page_preset_empty_hint">预设用于分组管理提示词条目。可新建，或导入 SillyTavern 预设。</string>

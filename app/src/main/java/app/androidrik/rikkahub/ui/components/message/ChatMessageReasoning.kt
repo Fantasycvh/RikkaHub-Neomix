@@ -65,6 +65,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.richtext.SelectableContent
@@ -164,6 +165,7 @@ private fun ReasoningContent(
     assistant: Assistant?,
     depth: Int? = null,
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+    promptPresets: List<PromptPreset> = emptyList(),
     expandState: ReasoningCardState,
     scrollState: ScrollState,
     fadeHeight: Float,
@@ -216,7 +218,7 @@ private fun ReasoningContent(
         } else {
             reasoning.reasoning
         }
-        val displayContent = remember(rawSource, assistant, depth, macroResolver) {
+        val displayContent = remember(rawSource, assistant, depth, macroResolver, promptPresets) {
             rawSource.runAssistantRegexes(
                 assistant = assistant,
                 placement = RegexPlacement.REASONING,
@@ -224,6 +226,7 @@ private fun ReasoningContent(
                 isPrompt = false,
                 depth = depth,
                 macroResolver = macroResolver,
+                promptPresets = promptPresets,
             )
         }
         val reasoningContent = @Composable {
@@ -271,6 +274,7 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
     assistant: Assistant?,
     depth: Int? = null,
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+    promptPresets: List<PromptPreset> = emptyList(),
     fadeHeight: Float = 64f,
     collapsedAdaptiveWidth: Boolean = false,
     /** #1929 编辑思考过程的入口回调；null = 不显示编辑入口（无消息上下文的场景） */
@@ -328,6 +332,7 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
                 assistant = assistant,
                 depth = depth,
                 macroResolver = macroResolver,
+                promptPresets = promptPresets,
                 expandState = state.expandState,
                 scrollState = state.scrollState,
                 fadeHeight = fadeHeight,

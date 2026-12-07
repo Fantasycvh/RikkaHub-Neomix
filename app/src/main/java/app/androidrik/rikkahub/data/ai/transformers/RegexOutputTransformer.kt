@@ -4,6 +4,7 @@ import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
+import app.androidrik.rikkahub.data.model.effectiveRegexes
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import org.koin.core.component.KoinComponent
 
@@ -15,7 +16,8 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
         messages: List<UIMessage>,
     ): List<UIMessage> {
         val assistant = ctx.assistant
-        if (assistant.regexes.isEmpty()) return messages // No regexes, return original messages
+        val promptPresets = ctx.settings.promptPresets
+        if (assistant.effectiveRegexes(promptPresets).isEmpty()) return messages // No regexes, return original messages
         val macroResolver = buildRequestRegexMacroResolver(ctx)
         var anyMessageChanged = false
         val mapped = messages.map { message ->
@@ -31,6 +33,7 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
                                 isMarkdown = false,
                                 isPrompt = false,
                                 macroResolver = macroResolver,
+                                promptPresets = promptPresets,
                             )
                         }
                         if (updatedText != part.text) {
@@ -49,6 +52,7 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
                                 isMarkdown = false,
                                 isPrompt = false,
                                 macroResolver = macroResolver,
+                                promptPresets = promptPresets,
                             )
                         }
                         if (updatedReasoning != part.reasoning) {

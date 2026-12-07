@@ -11,6 +11,8 @@ import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.InjectionPosition
 import app.androidrik.rikkahub.data.model.PromptInjection
 import app.androidrik.rikkahub.data.model.Lorebook
+import app.androidrik.rikkahub.data.model.PromptPreset
+import app.androidrik.rikkahub.data.model.effectiveRegexes
 import app.androidrik.rikkahub.data.model.isTriggered
 import app.androidrik.rikkahub.data.model.limitByTokenBudget
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
@@ -44,6 +46,7 @@ object PromptInjectionTransformer : InputMessageTransformer {
                 .map { it.id }
                 .toSet(),
             macroResolver = buildRequestRegexMacroResolver(ctx),
+            promptPresets = ctx.settings.promptPresets,
         )
     }
 }
@@ -63,6 +66,7 @@ internal fun transformMessages(
     /** 已绑定预设所含条目的 id（由调用方按「启用的预设 ∩ 助手绑定」算出） */
     presetEntryIds: Set<Uuid> = emptySet(),
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+    promptPresets: List<PromptPreset> = emptyList(),
 ): List<UIMessage> {
     // 收集所有需要注入的内容
     val injections = collectInjections(
@@ -75,6 +79,7 @@ internal fun transformMessages(
         lorebookBudgetTokens = lorebookBudgetTokens,
         presetEntryIds = presetEntryIds,
         macroResolver = macroResolver,
+        promptPresets = promptPresets,
     )
 
     if (injections.isEmpty()) {
@@ -104,6 +109,7 @@ internal fun collectInjections(
     lorebookBudgetTokens: Int = 0,
     presetEntryIds: Set<Uuid> = emptySet(),
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+    promptPresets: List<PromptPreset> = emptyList(),
 ): List<PromptInjection> {
     val injections = mutableListOf<PromptInjection>()
     val effectiveModeInjectionIds = if (assistant.allowConversationPromptInjection) {
@@ -156,7 +162,7 @@ internal fun collectInjections(
         // D2 放宽（与 ST `isPrompt=true` 过滤默认脚本的行为有意差异）：
         // 世界书内容允许默认脚本与 promptOnly 执行，且必须在 limitByTokenBudget 之前应用，
         // 使预算估算基于正则处理后的最终文本。
-        val regexProcessed = if (assistant.regexes.isEmpty()) {
+        val regexProcessed = if (assistant.effectiveRegexes(promptPresets).isEmpty()) {
             triggered
         } else {
             triggered.map { entry ->
@@ -167,6 +173,7 @@ internal fun collectInjections(
                     isPrompt = true,
                     depth = entry.injectDepth,
                     macroResolver = macroResolver,
+                    promptPresets = promptPresets,
                 )
                 if (updated != entry.content) entry.copy(content = updated) else entry
             }

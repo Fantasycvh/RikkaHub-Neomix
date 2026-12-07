@@ -75,12 +75,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.export.ModeInjectionSerializer
 import app.androidrik.rikkahub.data.export.rememberExporter
 import app.androidrik.rikkahub.data.export.rememberImporter
+import app.androidrik.rikkahub.data.model.AssistantRegex
 import app.androidrik.rikkahub.data.model.InjectionPosition
 import app.androidrik.rikkahub.data.model.PromptInjection
 import app.androidrik.rikkahub.data.model.PromptPreset
+import app.androidrik.rikkahub.data.model.effectiveMarkdownOnly
+import app.androidrik.rikkahub.data.model.effectivePlacement
 import app.androidrik.rikkahub.data.model.normalizeEntryPriorities
 import app.androidrik.rikkahub.data.model.sortedForDisplay
 import app.androidrik.rikkahub.ui.components.ui.ExportDialog
@@ -196,7 +200,7 @@ internal fun PresetDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 state = lazyListState,
             ) {
-                if (preset.entries.isEmpty()) {
+                if (preset.entries.isEmpty() && preset.regexScripts.isEmpty()) {
                     item {
                         Column(
                             modifier = Modifier
@@ -217,7 +221,8 @@ internal fun PresetDetailScreen(
                             )
                         }
                     }
-                } else {
+                }
+                if (preset.entries.isNotEmpty()) {
                     item("orderHint") {
                         Text(
                             text = stringResource(R.string.prompt_page_priority_order_hint),
@@ -259,6 +264,45 @@ internal fun PresetDetailScreen(
                                 },
                             )
                         }
+                    }
+                }
+                if (preset.regexScripts.isNotEmpty()) {
+                    item("presetRegexHeader") {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.preset_detail_embedded_regex_title),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = stringResource(R.string.preset_detail_embedded_regex_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    items(preset.regexScripts, key = { "regex:${it.id}" }) { script ->
+                        PresetEmbeddedRegexCard(
+                            script = script,
+                            onToggleEnabled = { enabled ->
+                                onUpdatePreset(
+                                    currentPreset.copy(
+                                        regexScripts = currentPreset.regexScripts.map { item ->
+                                            if (item.id == script.id) item.copy(enabled = enabled) else item
+                                        }
+                                    )
+                                )
+                            },
+                            onDelete = {
+                                onUpdatePreset(
+                                    currentPreset.copy(
+                                        regexScripts = currentPreset.regexScripts.filterNot { it.id == script.id }
+                                    )
+                                )
+                            },
+                        )
                     }
                 }
             }
@@ -304,6 +348,78 @@ internal fun PresetDetailScreen(
     }
 }
 
+
+@Composable
+private fun PresetEmbeddedRegexCard(
+    script: AssistantRegex,
+    onToggleEnabled: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = script.name.ifBlank { script.findRegex },
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (script.findRegex.isNotBlank() && script.name.isNotBlank()) {
+                    Text(
+                        text = script.findRegex,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val tags = buildList {
+                    script.effectivePlacement().forEach { placement ->
+                        add(
+                            when (placement) {
+                                RegexPlacement.USER_INPUT -> "USER"
+                                RegexPlacement.AI_OUTPUT -> "AI"
+                                RegexPlacement.REASONING -> "REASONING"
+                                RegexPlacement.WORLD_INFO -> "WORLD_INFO"
+                                RegexPlacement.SLASH_COMMAND -> "SLASH"
+                            }
+                        )
+                    }
+                    if (script.effectiveMarkdownOnly()) add("display")
+                    if (script.promptOnly) add("prompt")
+                }
+                if (tags.isNotEmpty()) {
+                    Text(
+                        text = tags.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Switch(
+                checked = script.enabled,
+                onCheckedChange = onToggleEnabled,
+            )
+            IconButton(onClick = onDelete) {
+                Icon(HugeIcons.Delete01, contentDescription = null)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ModeInjectionCard(

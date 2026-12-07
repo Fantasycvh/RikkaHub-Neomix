@@ -8,6 +8,8 @@ import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.regex.computeRegexDepths
 import app.androidrik.rikkahub.data.ai.regex.participatesInRegexDepth
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.PromptPreset
+import app.androidrik.rikkahub.data.model.effectiveRegexes
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
 
 /**
@@ -26,6 +28,7 @@ object TavernRegexPromptTransformer : InputMessageTransformer {
         messages = messages,
         assistant = ctx.assistant,
         macroResolver = buildRequestRegexMacroResolver(ctx),
+        promptPresets = ctx.settings.promptPresets,
     )
 }
 
@@ -33,8 +36,9 @@ internal fun transformPromptRegexMessages(
     messages: List<UIMessage>,
     assistant: Assistant,
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+    promptPresets: List<PromptPreset> = emptyList(),
 ): List<UIMessage> {
-    if (assistant.regexes.isEmpty()) return messages
+    if (assistant.effectiveRegexes(promptPresets).isEmpty()) return messages
     val depths = computeRegexDepths(messages)
     var anyChanged = false
 
@@ -57,6 +61,7 @@ internal fun transformPromptRegexMessages(
                         isPrompt = true,
                         depth = depth,
                         macroResolver = macroResolver,
+                        promptPresets = promptPresets,
                     )
                     if (updated != part.text) {
                         partsChanged = true
@@ -74,6 +79,7 @@ internal fun transformPromptRegexMessages(
                         isPrompt = true,
                         depth = depth,
                         macroResolver = macroResolver,
+                        promptPresets = promptPresets,
                     )
                     if (updated != part.reasoning) {
                         partsChanged = true

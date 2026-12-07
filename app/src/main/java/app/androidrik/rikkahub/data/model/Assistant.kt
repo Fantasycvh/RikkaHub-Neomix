@@ -13,6 +13,7 @@ import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.regex.RegexRunContext
+import app.androidrik.rikkahub.data.ai.regex.RegexScriptJson
 import app.androidrik.rikkahub.data.ai.regex.RegexSubstitute
 import app.androidrik.rikkahub.data.ai.regex.TavernRegexScript
 import app.androidrik.rikkahub.data.ai.regex.runScripts
@@ -567,6 +568,55 @@ fun AssistantRegex.toTavernScript(): TavernRegexScript = TavernRegexScript(
     replaceAll = replaceAll,
 )
 
+fun TavernRegexScript.toAssistantRegex(): AssistantRegex = AssistantRegex(
+    id = id,
+    name = name,
+    enabled = enabled,
+    findRegex = findRegex,
+    replaceString = replaceString,
+    trimStrings = trimStrings,
+    placement = placement,
+    markdownOnly = markdownOnly,
+    promptOnly = promptOnly,
+    substituteRegex = substituteRegex,
+    runOnEdit = runOnEdit,
+    minDepth = minDepth,
+    maxDepth = maxDepth,
+    replaceAll = replaceAll,
+)
+
+/**
+ * 按去重键（`name + findRegex + replaceString + placement`）合并导入的正则脚本，
+ * 确保二次导入或同一文件内重复条目不会重复出现。
+ */
+fun mergeImportedRegexScripts(
+    existing: List<AssistantRegex>,
+    incoming: List<AssistantRegex>,
+): List<AssistantRegex> {
+    val seen = LinkedHashSet<String>(existing.size + incoming.size)
+    val result = ArrayList<AssistantRegex>(existing.size + incoming.size)
+    for (item in existing) {
+        val key = RegexScriptJson.dedupKey(item.toTavernScript())
+        if (seen.add(key)) result += item
+    }
+    for (item in incoming) {
+        val key = RegexScriptJson.dedupKey(item.toTavernScript())
+        if (seen.add(key)) result += item
+    }
+    return result
+}
+
+/**
+ * 运行时正则规则合并顺序（Red Line 5）：**已启用且绑定的预设内嵌脚本 → 助手规则**。
+ */
+fun Assistant.effectiveRegexes(promptPresets: List<PromptPreset> = emptyList()): List<AssistantRegex> {
+    if (promptPresetIds.isEmpty() || promptPresets.isEmpty()) return regexes
+    val presetRegexes = promptPresets
+        .filter { it.enabled && it.id in promptPresetIds }
+        .flatMap { it.regexScripts }
+    return if (presetRegexes.isEmpty()) regexes else presetRegexes + regexes
+}
+
 fun String.runAssistantRegexes(
     assistant: Assistant?,
     placement: RegexPlacement,
@@ -575,9 +625,12 @@ fun String.runAssistantRegexes(
     isEdit: Boolean = false,
     depth: Int? = null,
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+    promptPresets: List<PromptPreset> = emptyList(),
 ): String {
-    if (assistant == null || assistant.regexes.isEmpty()) return this
-    val scripts = assistant.regexes.map { it.toTavernScript() }
+    if (assistant == null) return this
+    val effective = assistant.effectiveRegexes(promptPresets)
+    if (effective.isEmpty()) return this
+    val scripts = effective.map { it.toTavernScript() }
     return runScripts(
         input = this,
         scripts = scripts,
@@ -792,6 +845,7 @@ data class PromptPreset(
     val description: String = "",
     val enabled: Boolean = true,
     val entries: List<PromptInjection.ModeInjection> = emptyList(),
+    val regexScripts: List<AssistantRegex> = emptyList(),
 )
 
 /**

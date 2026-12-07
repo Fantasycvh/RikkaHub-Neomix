@@ -218,6 +218,7 @@ import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolv
 import app.androidrik.rikkahub.data.ai.transformers.replaceRegexesGuarded
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
 import app.androidrik.rikkahub.data.model.regenerateBaselineRange
 import app.androidrik.rikkahub.data.model.regenerateReplyNodeIndex
@@ -1373,7 +1374,7 @@ class ChatService(
         val assistant = settings.getAssistantById(session.state.value.assistantId) ?: settings.getCurrentAssistant()
         val steering = session.messageQueue.takeSteering()
         if (steering.isEmpty()) return@withContext live
-        val updated = appendMidTurnSteeringMessages(live, steering, assistant)
+        val updated = appendMidTurnSteeringMessages(live, steering, assistant, promptPresets = settings.promptPresets)
         val merged = session.state.value.mergeGenerationMessages(updated)
         updateConversationStreaming(session.id, merged)
         session.replyMessageId.value = null
@@ -1581,7 +1582,11 @@ class ChatService(
                     ?: settings.getCurrentAssistant()
                 val proactive = queued.annotations.filterIsInstance<UIMessageAnnotation.ScheduledTrigger>()
                     .any { it.proactive }
-                val processedContent = if (proactive || currentConversation.groupChat != null) content else preprocessUserInputParts(content, assistant)
+                val processedContent = if (proactive || currentConversation.groupChat != null) {
+                    content
+                } else {
+                    preprocessUserInputParts(content, assistant, promptPresets = settings.promptPresets)
+                }
 
                 // 添加消息：挂到**激活叶子**之下（树形分支 P1——不是列表尾，而是路径尾），
                 // 并把激活叶子推进到新节点（路径延伸）
@@ -5089,7 +5094,13 @@ class ChatService(
         val processedParts = if (currentConversation.groupChat != null) {
             parts
         } else {
-            preprocessEditedMessageParts(parts, targetNode.role, assistant, macroResolver)
+            preprocessEditedMessageParts(
+                parts = parts,
+                role = targetNode.role,
+                assistant = assistant,
+                macroResolver = macroResolver,
+                promptPresets = settings.promptPresets,
+            )
         }
 
         // 被编辑的那条（而非 node.currentMessage——编辑候选时别串到别的分支）
@@ -5507,6 +5518,7 @@ class ChatService(
                 reasoningText = reasoningText,
                 assistant = assistant,
                 macroResolver = buildDisplayRegexMacroResolver(assistant, settings.displaySetting.userNickname),
+                promptPresets = settings.promptPresets,
             )
         }
         val updatedNodes = updateMessageReasoningInNodes(
@@ -5804,12 +5816,13 @@ internal fun appendMidTurnSteeringMessages(
     live: List<UIMessage>,
     steering: List<QueuedMessage>,
     assistant: Assistant,
+    promptPresets: List<PromptPreset> = emptyList(),
 ): List<UIMessage> {
     if (steering.isEmpty()) return live
     val steeringMessages = steering.map { queued ->
         UIMessage(
             role = MessageRole.USER,
-            parts = preprocessUserInputParts(queued.parts, assistant),
+            parts = preprocessUserInputParts(queued.parts, assistant, promptPresets = promptPresets),
             annotations = queued.annotations.toList(),
         )
     }
@@ -5817,7 +5830,11 @@ internal fun appendMidTurnSteeringMessages(
 }
 
 /** Apply submission-time USER transforms once, for both ordinary and steering messages. */
-internal fun preprocessUserInputParts(parts: List<UIMessagePart>, assistant: Assistant): List<UIMessagePart> =
+internal fun preprocessUserInputParts(
+    parts: List<UIMessagePart>,
+    assistant: Assistant,
+    promptPresets: List<PromptPreset> = emptyList(),
+): List<UIMessagePart> =
     parts.map { part ->
         if (part is UIMessagePart.Text) part.copy(
             text = part.text.runAssistantRegexes(
@@ -5825,6 +5842,7 @@ internal fun preprocessUserInputParts(parts: List<UIMessagePart>, assistant: Ass
                 placement = RegexPlacement.USER_INPUT,
                 isMarkdown = false,
                 isPrompt = false,
+                promptPresets = promptPresets,
             ).take(MAX_USER_INPUT_CHARS)
         ) else part
     }
@@ -5835,6 +5853,7 @@ internal fun preprocessEditedMessageParts(
     role: MessageRole,
     assistant: Assistant,
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+    promptPresets: List<PromptPreset> = emptyList(),
 ): List<UIMessagePart> = when (role) {
     MessageRole.USER -> parts.map { part ->
         if (part is UIMessagePart.Text) part.copy(
@@ -5845,6 +5864,7 @@ internal fun preprocessEditedMessageParts(
                 isPrompt = false,
                 isEdit = true,
                 macroResolver = macroResolver,
+                promptPresets = promptPresets,
             ).take(MAX_USER_INPUT_CHARS)
         ) else part
     }
@@ -5860,6 +5880,7 @@ internal fun preprocessEditedMessageParts(
                         isPrompt = false,
                         isEdit = true,
                         macroResolver = macroResolver,
+                        promptPresets = promptPresets,
                     )
                 }
             )
@@ -5873,6 +5894,7 @@ internal fun preprocessEditedMessageParts(
                         isPrompt = false,
                         isEdit = true,
                         macroResolver = macroResolver,
+                        promptPresets = promptPresets,
                     )
                 }
             )
@@ -5888,6 +5910,7 @@ internal fun applyEditReasoningRegex(
     reasoningText: String,
     assistant: Assistant,
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+    promptPresets: List<PromptPreset> = emptyList(),
 ): String = replaceRegexesGuarded(reasoningText) {
     it.runAssistantRegexes(
         assistant = assistant,
@@ -5896,5 +5919,6 @@ internal fun applyEditReasoningRegex(
         isPrompt = false,
         isEdit = true,
         macroResolver = macroResolver,
+        promptPresets = promptPresets,
     )
 }

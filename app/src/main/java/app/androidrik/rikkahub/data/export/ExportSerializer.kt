@@ -9,10 +9,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import app.androidrik.rikkahub.data.ai.regex.RegexScriptJson
 import app.androidrik.rikkahub.data.model.InjectionPosition
 import app.androidrik.rikkahub.data.model.Lorebook
 import app.androidrik.rikkahub.data.model.PromptInjection
 import app.androidrik.rikkahub.data.model.SelectiveLogic
+import app.androidrik.rikkahub.data.model.mergeImportedRegexScripts
+import app.androidrik.rikkahub.data.model.toAssistantRegex
 import app.androidrik.rikkahub.utils.toLocalString
 import java.time.LocalDateTime
 import kotlin.uuid.Uuid
@@ -168,7 +171,10 @@ object PromptPresetSerializer : ExportSerializer<PromptPreset> {
         return ExportData(
             type = type,
             data = ExportSerializer.DefaultJson.encodeToJsonElement(
-                data.copy(entries = data.entries.map { it.copy(id = Uuid.random()) })
+                data.copy(
+                    entries = data.entries.map { it.copy(id = Uuid.random()) },
+                    regexScripts = data.regexScripts.map { it.copy(id = Uuid.random()) },
+                )
             )
         )
     }
@@ -195,6 +201,7 @@ object PromptPresetSerializer : ExportSerializer<PromptPreset> {
             preset.copy(
                 id = Uuid.random(),
                 entries = preset.entries.map { it.copy(id = Uuid.random()) },
+                regexScripts = preset.regexScripts.map { it.copy(id = Uuid.random()) },
             )
         }.getOrNull()
     }
@@ -271,10 +278,26 @@ internal fun parseSillyTavernPreset(json: String, fileName: String?): PromptPres
             // 顺序 → 优先级（降序），使「显示顺序 == 生效顺序」
             .let { list -> normalizeEntryPriorities(list) }
 
+        // ST 预设内嵌正则：extensions.regex_scripts + 可选 extensions.SPreset.RegexBinding.regexes
+        val extensions = root["extensions"] as? JsonObject
+        val directRegexes = (extensions?.get("regex_scripts") as? JsonArray)
+            ?.let(RegexScriptJson::parseList)
+            .orEmpty()
+        val sPresetRegexes = (((extensions?.get("SPreset") as? JsonObject)
+            ?.get("RegexBinding") as? JsonObject)
+            ?.get("regexes") as? JsonArray)
+            ?.let(RegexScriptJson::parseList)
+            .orEmpty()
+        val regexScripts = mergeImportedRegexScripts(
+            existing = emptyList(),
+            incoming = (directRegexes + sPresetRegexes).map { it.script.toAssistantRegex() },
+        )
+
         PromptPreset(
             id = Uuid.random(),
             name = fileName ?: "SillyTavern preset",
             entries = entries,
+            regexScripts = regexScripts,
         )
     }.getOrNull()
 }

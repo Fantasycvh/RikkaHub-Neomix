@@ -91,6 +91,8 @@ import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.data.model.PromptPreset
+import app.androidrik.rikkahub.data.model.effectiveRegexes
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.richtext.SelectableContent
@@ -682,6 +684,7 @@ private fun MessagePartsBlock(
     val hapticFeedback = LocalHapticFeedback.current
     val settings = LocalSettings.current
     val userNickname = settings.displaySetting.userNickname
+    val promptPresets = settings.promptPresets
     val displayMacroResolver = remember(assistant, model, userNickname) {
         buildDisplayRegexMacroResolver(assistant, userNickname, model)
     }
@@ -747,6 +750,7 @@ private fun MessagePartsBlock(
                                         assistant = assistant,
                                         depth = depth,
                                         macroResolver = displayMacroResolver,
+                                        promptPresets = promptPresets,
                                         collapsedAdaptiveWidth = isReasoningOnlyBlock,
                                         onEditRequest = onReasoningEditRequest?.let { cb ->
                                             { cb(step.reasoning) }
@@ -834,8 +838,11 @@ private fun MessagePartsBlock(
                             is ChatMessageSlice.Prepared -> slice.documents[block.index]
                             else -> null
                         }
-                        val preprocessKey = remember(assistant, role, truncatedNotice, depth, userNickname) {
-                            listOf(assistant?.regexes, role, truncatedNotice, depth, userNickname)
+                        val effectiveRegexes = remember(assistant, promptPresets) {
+                            assistant?.effectiveRegexes(promptPresets)
+                        }
+                        val preprocessKey = remember(effectiveRegexes, role, truncatedNotice, depth, userNickname) {
+                            listOf(effectiveRegexes, role, truncatedNotice, depth, userNickname)
                         }
                         MessageTextContent(role = role,
                             content = if (prepared != null) "" else part.text,
@@ -850,6 +857,7 @@ private fun MessagePartsBlock(
                                     role = role,
                                     depth = depth,
                                     macroResolver = displayMacroResolver,
+                                    promptPresets = promptPresets,
                                 )
                             })
                     }
@@ -1150,6 +1158,7 @@ internal fun messageMarkdownText(
     role: MessageRole,
     depth: Int? = null,
     macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+    promptPresets: List<PromptPreset> = emptyList(),
 ) = text.renderSafe(truncatedNotice).runAssistantRegexes(
     assistant = assistant,
     placement = if (role == MessageRole.USER) RegexPlacement.USER_INPUT else RegexPlacement.AI_OUTPUT,
@@ -1157,6 +1166,7 @@ internal fun messageMarkdownText(
     isPrompt = false,
     depth = depth,
     macroResolver = macroResolver,
+    promptPresets = promptPresets,
 )
 
 private fun String.renderSafe(truncatedNotice: String): String {
