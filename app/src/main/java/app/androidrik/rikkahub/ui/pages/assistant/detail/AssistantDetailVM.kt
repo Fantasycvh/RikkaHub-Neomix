@@ -18,6 +18,9 @@ import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.regex.splitSlashPattern
+import app.androidrik.rikkahub.data.export.RegexScriptFile
+import app.androidrik.rikkahub.data.export.RegexScriptImport
+import app.androidrik.rikkahub.data.export.RegexScriptMergeResult
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
@@ -453,6 +456,21 @@ class AssistantDetailVM(
     ) = updateAssistantField { assistant ->
         assistant.copy(regexes = assistant.regexes + regex)
     }
+
+    /** 在锁内基于最新规则追加，等待持久化成功后才向 UI 报告实际新增/跳过数。 */
+    suspend fun importRegexScripts(imported: RegexScriptImport): RegexScriptMergeResult = appScope.async {
+        settingsStore.awaitLoaded()
+        var result: RegexScriptMergeResult? = null
+        settingsStore.update { current ->
+            val target = requireNotNull(current.getAssistantById(assistantId)) { "助手已删除" }
+            val merged = RegexScriptFile.merge(target.regexes, imported.scripts)
+            result = merged
+            current.copy(assistants = current.assistants.map { assistant ->
+                if (assistant.id == assistantId) assistant.copy(regexes = merged.regexes) else assistant
+            })
+        }
+        requireNotNull(result)
+    }.await()
 
     fun deleteRegex(regexId: Uuid) = updateAssistantField { assistant ->
         assistant.copy(regexes = assistant.regexes.filterNot { it.id == regexId })

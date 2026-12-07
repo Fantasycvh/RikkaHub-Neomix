@@ -114,6 +114,9 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Upload
 
 @Composable
 fun AssistantPromptPage(id: String) {
@@ -125,6 +128,7 @@ fun AssistantPromptPage(id: String) {
     val assistant by vm.assistant.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val regexFileActions = rememberRegexFileActions(Uuid.parse(id), vm::importRegexScripts)
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
         topBar = {
@@ -164,6 +168,7 @@ fun AssistantPromptPage(id: String) {
             onAddRegex = { vm.addRegex() },
             onDeleteRegex = vm::deleteRegex,
             onMoveRegex = vm::moveRegex,
+            regexFileActions = regexFileActions,
         )
     }
 }
@@ -189,7 +194,10 @@ private fun AssistantPromptContent(
     onAddRegex: () -> Unit,
     onDeleteRegex: (Uuid) -> Unit,
     onMoveRegex: (Int, Int) -> Unit,
+    regexFileActions: RegexFileActions,
 ) {
+    // Providers read local TextFieldState on click, so exporting inside the debounce window is lossless.
+    val regexExportDrafts = remember(assistant.id) { mutableMapOf<Uuid, () -> AssistantRegex>() }
     val context = LocalContext.current
     val templateTransformer = koinInject<TemplateTransformer>()
 
@@ -673,6 +681,31 @@ private fun AssistantPromptContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.padding(horizontal = 8.dp)
             ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = regexFileActions::importFromFile,
+                        enabled = !regexFileActions.busy,
+                    ) {
+                        Icon(Lucide.Upload, contentDescription = null)
+                        Text("导入 JSON", modifier = Modifier.padding(start = 4.dp))
+                    }
+                    TextButton(
+                        onClick = {
+                            regexFileActions.exportAll(assistant.regexes.map { regex ->
+                                regexExportDrafts[regex.id]?.invoke() ?: regex
+                            })
+                        },
+                        enabled = !regexFileActions.busy && assistant.regexes.isNotEmpty(),
+                    ) {
+                        Icon(Lucide.Download, contentDescription = null)
+                        Text("导出全部 JSON", modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
+                Text(
+                    text = "支持 SillyTavern 单条脚本或数组；导入追加并去重，导出仅包含当前助手的规则。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 val haptic = LocalHapticFeedback.current
                 ReorderableColumn(
                     list = assistant.regexes,
@@ -688,6 +721,12 @@ private fun AssistantPromptContent(
                             AssistantRegexCard(
                                 regex = regex,
                                 onDeleteRegex = onDeleteRegex,
+                                onExportRegex = regexFileActions::exportSingle,
+                                exportEnabled = !regexFileActions.busy,
+                                onRegisterExportDraft = { regexId, provider ->
+                                    if (provider == null) regexExportDrafts.remove(regexId)
+                                    else regexExportDrafts[regexId] = provider
+                                },
                                 onRegexNameChange = onRegexNameChange,
                                 onRegexFindRegexChange = onRegexFindRegexChange,
                                 onRegexReplaceStringChange = onRegexReplaceStringChange,

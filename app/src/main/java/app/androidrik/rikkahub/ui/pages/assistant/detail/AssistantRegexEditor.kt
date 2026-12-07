@@ -23,6 +23,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Download
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +63,9 @@ import kotlin.uuid.Uuid
 internal fun AssistantRegexCard(
     regex: AssistantRegex,
     onDeleteRegex: (Uuid) -> Unit,
+    onExportRegex: (AssistantRegex) -> Unit,
+    exportEnabled: Boolean,
+    onRegisterExportDraft: (Uuid, (() -> AssistantRegex)?) -> Unit,
     onRegexNameChange: (Uuid, String) -> Unit,
     onRegexFindRegexChange: (Uuid, String) -> Unit,
     onRegexReplaceStringChange: (Uuid, String) -> Unit,
@@ -71,6 +79,61 @@ internal fun AssistantRegexCard(
     var expanded by remember {
         mutableStateOf(false)
     }
+    val initialRegex = remember(regex.id) { regex }
+    val latestRegex by rememberUpdatedState(regex)
+    val registerExportDraft by rememberUpdatedState(onRegisterExportDraft)
+    DisposableEffect(regex.id) {
+        // Unregister only when the stable card leaves composition, never on collapse.
+        onDispose { registerExportDraft(regex.id, null) }
+    }
+    // TextFieldState lives as long as the stable card, including collapse/reopen before persistence.
+    // 所有文本域统一走本地权威 + 去抖单向写出，resetKey 使用稳定 id（禁止用值或下标）
+    val nameState = rememberPersistedTextFieldState(
+        externalValue = regex.name,
+        resetKey = regex.id,
+        onCommit = { name -> onRegexNameChange(regex.id, name) },
+    )
+    val findRegexState = rememberPersistedTextFieldState(
+        externalValue = regex.findRegex,
+        resetKey = regex.id,
+        onCommit = { findRegex -> onRegexFindRegexChange(regex.id, findRegex) },
+    )
+    val replaceStringState = rememberPersistedTextFieldState(
+        externalValue = regex.replaceString,
+        resetKey = regex.id,
+        onCommit = { replaceString -> onRegexReplaceStringChange(regex.id, replaceString) },
+    )
+    val trimStringsState = rememberPersistedTextFieldState(
+        externalValue = encodeTrimStringsForEditor(regex.trimStrings),
+        resetKey = regex.id,
+        onCommit = { lines -> onRegexTrimStringsChange(regex.id, lines) },
+    )
+    val minDepthState = rememberPersistedTextFieldState(
+        externalValue = regex.minDepth?.toString().orEmpty(),
+        resetKey = regex.id,
+        onCommit = { raw -> onRegexMinDepthChange(regex.id, raw) },
+    )
+    val maxDepthState = rememberPersistedTextFieldState(
+        externalValue = regex.maxDepth?.toString().orEmpty(),
+        resetKey = regex.id,
+        onCommit = { raw -> onRegexMaxDepthChange(regex.id, raw) },
+    )
+
+    val exportDraft = {
+        regexExportDraft(
+            regex = latestRegex,
+            name = nameState.text.toString(),
+            findRegex = findRegexState.text.toString(),
+            replaceString = replaceStringState.text.toString(),
+            trimStrings = trimStringsState.text.toString(),
+            minDepth = minDepthState.text.toString(),
+            maxDepth = maxDepthState.text.toString(),
+            baseline = initialRegex,
+        )
+    }
+    SideEffect { registerExportDraft(regex.id, exportDraft) }
+
+
     ElevatedCard(
         modifier = modifier.fillMaxWidth()
     ) {
@@ -120,38 +183,6 @@ internal fun AssistantRegexCard(
             }
 
             if (expanded) {
-                // 所有文本域统一走本地权威 + 去抖单向写出，resetKey 使用稳定 id（禁止用值或下标）
-                val nameState = rememberPersistedTextFieldState(
-                    externalValue = regex.name,
-                    resetKey = regex.id,
-                    onCommit = { name -> onRegexNameChange(regex.id, name) },
-                )
-                val findRegexState = rememberPersistedTextFieldState(
-                    externalValue = regex.findRegex,
-                    resetKey = regex.id,
-                    onCommit = { findRegex -> onRegexFindRegexChange(regex.id, findRegex) },
-                )
-                val replaceStringState = rememberPersistedTextFieldState(
-                    externalValue = regex.replaceString,
-                    resetKey = regex.id,
-                    onCommit = { replaceString -> onRegexReplaceStringChange(regex.id, replaceString) },
-                )
-                val trimStringsState = rememberPersistedTextFieldState(
-                    externalValue = encodeTrimStringsForEditor(regex.trimStrings),
-                    resetKey = regex.id,
-                    onCommit = { lines -> onRegexTrimStringsChange(regex.id, lines) },
-                )
-                val minDepthState = rememberPersistedTextFieldState(
-                    externalValue = regex.minDepth?.toString().orEmpty(),
-                    resetKey = regex.id,
-                    onCommit = { raw -> onRegexMinDepthChange(regex.id, raw) },
-                )
-                val maxDepthState = rememberPersistedTextFieldState(
-                    externalValue = regex.maxDepth?.toString().orEmpty(),
-                    resetKey = regex.id,
-                    onCommit = { raw -> onRegexMaxDepthChange(regex.id, raw) },
-                )
-
                 OutlinedTextField(
                     state = nameState,
                     modifier = Modifier.fillMaxWidth(),
@@ -333,15 +364,17 @@ internal fun AssistantRegexCard(
                     )
                 }
 
-                TextButton(
-                    onClick = { onDeleteRegex(regex.id) }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = { onExportRegex(exportDraft()) },
+                        enabled = exportEnabled,
                     ) {
+                        Icon(Lucide.Download, contentDescription = null)
+                        Text("导出 JSON", modifier = Modifier.padding(start = 4.dp))
+                    }
+                    TextButton(onClick = { onDeleteRegex(regex.id) }) {
                         Icon(HugeIcons.Delete01, null)
-                        Text(stringResource(R.string.delete))
+                        Text(stringResource(R.string.delete), modifier = Modifier.padding(start = 4.dp))
                     }
                 }
             }

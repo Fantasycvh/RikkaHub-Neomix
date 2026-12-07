@@ -1,8 +1,8 @@
 # ST 正则语义对齐（Tavern Regex Parity）实施计划
 
-日期：2026-12-07。状态：draft；D1–D3 已拍板，D4–D6 按建议执行（评审可推翻）；未进入 P0 前不写实现代码。
+日期：2026-12-07。状态：draft；P0–P3 与首批审查修复已提交，独立正则 JSON 导入/导出批次已实现，全量 JVM 与 IME 验证通过，真机卡片草稿导出 2 项已通过同包隔离宿主验收，系统文件选择器全流程仍待人工验证；D1–D3 已拍板，D4–D6 按建议执行。
 
-本仓现状证据以当前 `main` 为准，行号为写作时点。
+下文「现状与缺口」及原定位行号保留为实施前基线，用于说明 P0–P3 的变更动机，不代表当前代码仍有这些缺口。
 
 ---
 
@@ -294,6 +294,25 @@ run = enabled
 - 真实 ST 卡/预设样本导入后规则可见、可运行、二次导入不重复。
 - 预设规则与助手规则合并顺序有断言；`enabled=false` 与非法规则不阻断导入。
 - 本轮不复制 MineChat 的 `raw_json` 存储方案，直接落结构化字段。
+
+### P3.1 独立正则 JSON 导入 / 导出（独立批次，2026-12-07 确认）
+
+- 入口位于助手提示词页「消息正则」区域：导入 JSON、导出全部 JSON；展开的单条规则提供导出 JSON。沿用原生 Material 3 与系统文件选择器，不新增管理页。
+- 导入支持 ST 裸单条对象与裸数组，复用 `RegexScriptJson` 字段映射；不把角色卡、预设或 RikkaHub 备份外壳误作脚本。输入仅本地解析，不执行脚本；文件读取限 4 MiB，IO/解析在后台。
+- 导入追加到当前助手自己的规则，不展开预设继承层；沿用 `name + findRegex + replaceString + placement` 去重键。既有列表（含已有重复项）保持原样与顺序，输入内及与既有规则重复的项跳过；不同脚本发生 ID 冲突时为新增项重新生成 ID，保证编辑器稳定身份。
+- 格式错误或全部条目无效时不写设置；混合数组可导入有效项并报告跳过数。未知 placement、仅 slash 等兼容性警告有可见反馈；坏正则语法保留给现有编辑器诊断，不在导入时运行正则。
+- VM 在设置原子变换中基于最新助手规则合并，持久化成功后才报告新增/跳过数；不使用组合期整对象快照写回。
+- 单条导出为 ST 裸对象，全部导出为按当前顺序排列的裸数组，均复用 `RegexScriptJson.serialize`，不套备份外壳。导出读取本地编辑草稿（含去抖窗口未落库内容），系统保存对话框期间固定导出快照；取消不写，失败可见。
+
+验收：单条/数组/BOM、字段往返、无效根与混合数组、重复导入、ID 冲突与既有顺序、去抖窗口草稿导出单测；相关正则回归、原生 Compose 草稿导出设备验收与 IME 审计。此批不改变正则运行时语义，不新增全局脚本组或批量勾选。
+
+2026-12-07 本批验证记录：
+- `:app:testDebugUnitTest` 全量 `BUILD SUCCESSFUL`：4573 tests、0 failures、2 skipped；新增独立文件与草稿快照测试已包含在内。
+- `audit_ime_trap.py` 通过（A/A′ 均为 0）；审计自测 15 项通过。
+- 隔离包下 `compileDebugAndroidTestKotlin` 与 APK 打包通过。初次 PJX110 / Android 15 跨包 connected 任务虽返回成功，XML 为 0 tests，直接运行报 `Unable to find instrumentation info`；此结果不算通过。随后复用仓内已验证的同包隔离宿主方案（见 [native-16kb 验收](../verification/native-16kb-alignment.md)、[既有 IME 宿主构建脚本](../../../scripts/verification/build_ime_anchor_host.py)，对应提交 `f7ab8cd9a5` / `2957e52852`），不再把它当作不可解决的设备限制。
+- 使用 [正则 JSON 同包宿主构建脚本](../../../scripts/verification/build_regex_json_host.py)，只在 `build/regex-json-host/` 生成临时源码、清单和 Gradle init，把原测试与 AndroidJUnitRunner 编入 `app.androidrik.rikkahub.nativeverification.debug` 同一个 APK，保留真实 Application。安装前同时核对 output metadata、APK 包名与 instrumentation target，仅以 `install -r -t` 覆盖隔离包；日常应用数据与通用 manifest 未改。真机执行 `RegexJsonExportDeviceTest`：**OK (2 tests)，6.452s，INSTRUMENTATION_CODE=-1**；展开卡片未落库草稿导出、折叠/重开后草稿导出均通过。该证据只覆盖真实 Compose 卡片/草稿回调，不替代系统 SAF 文件选择器完整导入/保存/取消的端到端验收。
+- 复现：先 `python -B scripts/verification/build_regex_json_host.py`，核对隔离包身份后安装 arm64 APK，再运行 `adb shell am instrument -w -r -e class app.androidrik.rikkahub.ui.pages.assistant.detail.RegexJsonExportDeviceTest app.androidrik.rikkahub.nativeverification.debug/androidx.test.runner.AndroidJUnitRunner`；以非零测试数及 JUnit 完成结果验收，不能只看 shell 退出码。完成后无 init script 构建普通 Debug，避免误分发同包验收 APK。
+- 系统回收页面/进程后，待处理文件快照不做跨进程恢复；返回选择结果若操作状态已失效会明确提示重试，不报告成功。导出文件可能已由系统选择器创建，需重试保存；不把大 JSON 放进 saved-state Bundle。
 
 ### P4 可选 / 挂账（小-中）
 
