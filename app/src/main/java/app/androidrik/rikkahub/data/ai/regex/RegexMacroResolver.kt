@@ -44,8 +44,10 @@ fun sanitizeRegexMacro(value: String): String {
 
 /**
  * 基于映射表的轻量宏解析器：
- * 1. 若提供 [dynamicVars]，先运行 [TavernMacroSemantics.resolve] 展开动态宏；
- * 2. 仅展开双花括号 `{{key}}`（不碰单花括号 `{key}`，避免破坏 `{1,3}` 等正则量词），键名大小写不敏感。
+ * - 按 innermost-first 交替展开双花括号静态占位符 `{{key}}` 与动态宏（`random`/`roll`/`setvar`/`getvar`/`addvar`），
+ *   确保 `{{random::{{user}}::{{char}}}}` 或 `{{setvar::who::{{char}}}}` 等嵌套组合能完整求值；
+ * - 仅在最外层宏落定时执行 [transformValue]（防止 `substituteRegex = ESCAPED` 在嵌套求值中发生二次转义）；
+ * - 不碰单花括号 `{key}`，避免破坏 `{1,3}` 等正则量词；静态键名大小写不敏感。
  */
 class MapRegexMacroResolver(
     staticValues: Map<String, () -> String> = emptyMap(),
@@ -55,48 +57,53 @@ class MapRegexMacroResolver(
         staticValues.entries.associate { (k, v) -> k.lowercase() to v }
 
     override fun resolve(text: String, transformValue: (String) -> String): String {
-        if ('{' !in text) return text
-        val afterDynamic = if (dynamicVars != null) {
-            TavernMacroSemantics.resolve(text, dynamicVars, transformValue)
-        } else {
-            text
-        }
-        if (staticLookup.isEmpty() || "{{" !in afterDynamic) return afterDynamic
-        return replaceDoubleBracePlaceholders(afterDynamic, transformValue)
-    }
+        if ("{{" !in text) return text
+        if (staticLookup.isEmpty() && dynamicVars == null) return text
 
-    private fun replaceDoubleBracePlaceholders(
-        text: String,
-        transformValue: (String) -> String,
-    ): String {
-        val len = text.length
-        var i = 0
-        var sb: StringBuilder? = null
-        val cachedValues = HashMap<String, String>()
+        var result = text
+        val cachedStatic = HashMap<String, String>()
 
-        while (i < len) {
-            if (i + 3 < len && text[i] == '{' && text[i + 1] == '{') {
-                val closeIdx = text.indexOf("}}", startIndex = i + 2)
-                if (closeIdx > i + 2) {
-                    val key = text.substring(i + 2, closeIdx)
-                    // 含空白或嵌套大括号时不是简单静态 key（动态宏已提前处理过）
-                    val lookupKey = key.lowercase()
-                    val provider = staticLookup[lookupKey]
-                    if (provider != null) {
-                        val out = sb ?: StringBuilder(len).also {
-                            it.append(text, 0, i)
-                            sb = it
-                        }
-                        val resolved = cachedValues.getOrPut(lookupKey) { provider() }
-                        out.append(transformValue(resolved))
-                        i = closeIdx + 2
-                        continue
+        repeat(TavernMacroSemantics.MAX_ITERATIONS) {
+            if ("{{" !in result) return result
+            var targetMatch: MatchResult? = null
+            var rawReplacement: String? = null
+
+            for (candidate in INNERMOST_DOUBLE_BRACE_RE.findAll(result)) {
+                val innerKey = candidate.groupValues[1].lowercase()
+                val staticProvider = staticLookup[innerKey]
+                if (staticProvider != null) {
+                    targetMatch = candidate
+                    rawReplacement = cachedStatic.getOrPut(innerKey) { staticProvider() }
+                    break
+                }
+                if (dynamicVars != null) {
+                    val dynamicEvaluated = TavernMacroSemantics.evaluateSingleDynamicMacro(
+                        macroText = candidate.value,
+                        vars = dynamicVars,
+                    )
+                    if (dynamicEvaluated != null) {
+                        targetMatch = candidate
+                        rawReplacement = dynamicEvaluated
+                        break
                     }
                 }
             }
-            sb?.append(text[i])
-            i++
+
+            val matched = targetMatch ?: return result
+            val resolvedValue = rawReplacement ?: return result
+            val finalReplacement = if (
+                dynamicVars != null && TavernMacroSemantics.isInsideEnclosingMacro(result, matched.range)
+            ) {
+                resolvedValue
+            } else {
+                transformValue(resolvedValue)
+            }
+            result = result.replaceRange(matched.range, finalReplacement)
         }
-        return sb?.toString() ?: text
+        return result
+    }
+
+    private companion object {
+        val INNERMOST_DOUBLE_BRACE_RE = Regex("""\{\{([^{}]*)\}\}""")
     }
 }

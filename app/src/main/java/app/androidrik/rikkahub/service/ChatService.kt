@@ -214,6 +214,7 @@ import app.androidrik.ai.core.TokenUsage
 import app.androidrik.rikkahub.utils.estimateTokenCount
 import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
+import app.androidrik.rikkahub.data.ai.transformers.buildActionRegexMacroResolver
 import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
 import app.androidrik.rikkahub.data.ai.transformers.replaceRegexesGuarded
 import app.androidrik.rikkahub.data.model.AssistantMemory
@@ -1374,7 +1375,13 @@ class ChatService(
         val assistant = settings.getAssistantById(session.state.value.assistantId) ?: settings.getCurrentAssistant()
         val steering = session.messageQueue.takeSteering()
         if (steering.isEmpty()) return@withContext live
-        val updated = appendMidTurnSteeringMessages(live, steering, assistant, promptPresets = settings.promptPresets)
+        val updated = appendMidTurnSteeringMessages(
+            live = live,
+            steering = steering,
+            assistant = assistant,
+            macroResolver = buildActionRegexMacroResolver(assistant, settings.displaySetting.userNickname),
+            promptPresets = settings.promptPresets,
+        )
         val merged = session.state.value.mergeGenerationMessages(updated)
         updateConversationStreaming(session.id, merged)
         session.replyMessageId.value = null
@@ -1585,7 +1592,12 @@ class ChatService(
                 val processedContent = if (proactive || currentConversation.groupChat != null) {
                     content
                 } else {
-                    preprocessUserInputParts(content, assistant, promptPresets = settings.promptPresets)
+                    preprocessUserInputParts(
+                        parts = content,
+                        assistant = assistant,
+                        macroResolver = buildActionRegexMacroResolver(assistant, settings.displaySetting.userNickname),
+                        promptPresets = settings.promptPresets,
+                    )
                 }
 
                 // 添加消息：挂到**激活叶子**之下（树形分支 P1——不是列表尾，而是路径尾），
@@ -5090,7 +5102,7 @@ class ChatService(
             node.messages.any { it.id == messageId }
         } ?: return
 
-        val macroResolver = buildDisplayRegexMacroResolver(assistant, settings.displaySetting.userNickname)
+        val macroResolver = buildActionRegexMacroResolver(assistant, settings.displaySetting.userNickname)
         val processedParts = if (currentConversation.groupChat != null) {
             parts
         } else {
@@ -5517,7 +5529,7 @@ class ChatService(
             applyEditReasoningRegex(
                 reasoningText = reasoningText,
                 assistant = assistant,
-                macroResolver = buildDisplayRegexMacroResolver(assistant, settings.displaySetting.userNickname),
+                macroResolver = buildActionRegexMacroResolver(assistant, settings.displaySetting.userNickname),
                 promptPresets = settings.promptPresets,
             )
         }
@@ -5816,13 +5828,19 @@ internal fun appendMidTurnSteeringMessages(
     live: List<UIMessage>,
     steering: List<QueuedMessage>,
     assistant: Assistant,
+    macroResolver: RegexMacroResolver = buildActionRegexMacroResolver(assistant, userNickname = ""),
     promptPresets: List<PromptPreset> = emptyList(),
 ): List<UIMessage> {
     if (steering.isEmpty()) return live
     val steeringMessages = steering.map { queued ->
         UIMessage(
             role = MessageRole.USER,
-            parts = preprocessUserInputParts(queued.parts, assistant, promptPresets = promptPresets),
+            parts = preprocessUserInputParts(
+                parts = queued.parts,
+                assistant = assistant,
+                macroResolver = macroResolver,
+                promptPresets = promptPresets,
+            ),
             annotations = queued.annotations.toList(),
         )
     }
@@ -5833,6 +5851,7 @@ internal fun appendMidTurnSteeringMessages(
 internal fun preprocessUserInputParts(
     parts: List<UIMessagePart>,
     assistant: Assistant,
+    macroResolver: RegexMacroResolver = buildActionRegexMacroResolver(assistant, userNickname = ""),
     promptPresets: List<PromptPreset> = emptyList(),
 ): List<UIMessagePart> =
     parts.map { part ->
@@ -5842,6 +5861,7 @@ internal fun preprocessUserInputParts(
                 placement = RegexPlacement.USER_INPUT,
                 isMarkdown = false,
                 isPrompt = false,
+                macroResolver = macroResolver,
                 promptPresets = promptPresets,
             ).take(MAX_USER_INPUT_CHARS)
         ) else part

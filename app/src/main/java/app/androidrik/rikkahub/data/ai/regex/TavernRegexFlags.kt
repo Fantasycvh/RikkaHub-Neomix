@@ -28,9 +28,10 @@ private val compileCache = SimpleCache.builder<CompileCacheKey, RegexCompileResu
  * 解析 `/pattern/flags` 形式；末尾非纯字母或缺少闭合 `/` 时按裸模式处理。
  */
 fun splitSlashPattern(rawPattern: String): ParsedRegexPattern {
-    if (rawPattern.length >= 2 && rawPattern[0] == '/') {
+    if (rawPattern.length >= 3 && rawPattern[0] == '/') {
         val lastSlash = rawPattern.lastIndexOf('/')
-        if (lastSlash > 0) {
+        // 对齐 ST `^\/([\w\W]+?)\/([gimsuy]*)$`：定界斜杠之间至少有 1 个字符，避免把 `//g` 当成空正则
+        if (lastSlash > 1) {
             val tail = rawPattern.substring(lastSlash + 1)
             if (tail.all { it in 'a'..'z' || it in 'A'..'Z' }) {
                 return ParsedRegexPattern(
@@ -46,6 +47,22 @@ fun splitSlashPattern(rawPattern: String): ParsedRegexPattern {
         rawFlags = null,
         isSlashDelimited = false,
     )
+}
+
+/**
+ * 若 [rawPattern] 为 `/pattern/flags` 形态，将其中的 `g` 标志同步为 [replaceAll]；
+ * 裸模式保持原样（裸模式由 `replaceAll` 字段直接控制）。
+ */
+fun syncSlashPatternGlobalFlag(rawPattern: String, replaceAll: Boolean): String {
+    val parsed = splitSlashPattern(rawPattern)
+    if (!parsed.isSlashDelimited) return rawPattern
+    val rawFlags = parsed.rawFlags.orEmpty()
+    val updatedFlags = if (replaceAll) {
+        if ('g' in rawFlags) rawFlags else "g$rawFlags"
+    } else {
+        rawFlags.filter { it != 'g' }
+    }
+    return "/${parsed.body}/$updatedFlags"
 }
 
 /**

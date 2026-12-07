@@ -551,22 +551,35 @@ fun AssistantRegex.effectivePlacement(): Set<RegexPlacement> {
 fun AssistantRegex.effectiveMarkdownOnly(): Boolean =
     markdownOnly || (visualOnly && !promptOnly)
 
-fun AssistantRegex.toTavernScript(): TavernRegexScript = TavernRegexScript(
-    id = id,
-    name = name,
-    enabled = enabled,
-    findRegex = findRegex,
-    replaceString = replaceString,
-    trimStrings = trimStrings,
-    placement = effectivePlacement(),
-    markdownOnly = effectiveMarkdownOnly(),
-    promptOnly = promptOnly,
-    substituteRegex = substituteRegex,
-    runOnEdit = runOnEdit,
-    minDepth = minDepth,
-    maxDepth = maxDepth,
-    replaceAll = replaceAll,
-)
+@Suppress("DEPRECATION")
+fun AssistantRegex.toTavernScript(): TavernRegexScript {
+    val isLegacyUnmigrated = placement.isEmpty() && (affectingScope.isNotEmpty() || visualOnly)
+    val effectiveFindRegex = if (
+        isLegacyUnmigrated &&
+        findRegex.isNotEmpty() &&
+        app.androidrik.rikkahub.data.ai.regex.splitSlashPattern(findRegex).isSlashDelimited
+    ) {
+        "(?:$findRegex)"
+    } else {
+        findRegex
+    }
+    return TavernRegexScript(
+        id = id,
+        name = name,
+        enabled = enabled,
+        findRegex = effectiveFindRegex,
+        replaceString = replaceString,
+        trimStrings = trimStrings,
+        placement = effectivePlacement(),
+        markdownOnly = effectiveMarkdownOnly(),
+        promptOnly = promptOnly,
+        substituteRegex = substituteRegex,
+        runOnEdit = runOnEdit,
+        minDepth = minDepth,
+        maxDepth = maxDepth,
+        replaceAll = replaceAll,
+    )
+}
 
 fun TavernRegexScript.toAssistantRegex(): AssistantRegex = AssistantRegex(
     id = id,

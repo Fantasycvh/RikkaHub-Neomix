@@ -161,6 +161,9 @@ fun AssistantPromptPage(id: String) {
             onRegexMinDepthChange = vm::updateRegexMinDepth,
             onRegexMaxDepthChange = vm::updateRegexMaxDepth,
             onRegexTransform = vm::updateRegex,
+            onAddRegex = { vm.addRegex() },
+            onDeleteRegex = vm::deleteRegex,
+            onMoveRegex = vm::moveRegex,
         )
     }
 }
@@ -183,6 +186,9 @@ private fun AssistantPromptContent(
     onRegexMinDepthChange: (Uuid, String) -> Unit,
     onRegexMaxDepthChange: (Uuid, String) -> Unit,
     onRegexTransform: (Uuid, (AssistantRegex) -> AssistantRegex) -> Unit,
+    onAddRegex: () -> Unit,
+    onDeleteRegex: (Uuid) -> Unit,
+    onMoveRegex: (Int, Int) -> Unit,
 ) {
     val context = LocalContext.current
     val templateTransformer = koinInject<TemplateTransformer>()
@@ -671,22 +677,17 @@ private fun AssistantPromptContent(
                 ReorderableColumn(
                     list = assistant.regexes,
                     onSettle = { fromIndex, toIndex ->
-                        val regexes = assistant.regexes.toMutableList().apply {
-                            add(toIndex, removeAt(fromIndex))
-                        }
-                        onUpdate(assistant.copy(regexes = regexes))
+                        onMoveRegex(fromIndex, toIndex)
                     },
                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) { index, regex, isDragging ->
+                ) { _, regex, isDragging ->
                     key(regex.id) {
                         ReorderableItem(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             AssistantRegexCard(
                                 regex = regex,
-                                onUpdate = onUpdate,
-                                assistant = assistant,
-                                index = index,
+                                onDeleteRegex = onDeleteRegex,
                                 onRegexNameChange = onRegexNameChange,
                                 onRegexFindRegexChange = onRegexFindRegexChange,
                                 onRegexReplaceStringChange = onRegexReplaceStringChange,
@@ -713,16 +714,7 @@ private fun AssistantPromptContent(
                     }
                 }
                 Button(
-                    onClick = {
-                        onUpdate(
-                            assistant.copy(
-                                regexes = assistant.regexes + AssistantRegex(
-                                    id = Uuid.random(),
-                                    placement = setOf(RegexPlacement.USER_INPUT, RegexPlacement.AI_OUTPUT),
-                                )
-                            )
-                        )
-                    },
+                    onClick = onAddRegex,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(HugeIcons.Add01, null)

@@ -162,5 +162,28 @@ class TavernRegexDiagnosisTest {
             )
         )
         assertTrue("带宏的 substituteRegex 规则不应误报：$issues", issues.isEmpty())
+
+        // 嵌套宏（动态宏内嵌静态占位符）同样不应误报 INVALID_PATTERN
+        val nestedIssues = issuesOf(
+            TavernRegexScript(
+                findRegex = "/{{random::{{user}}::{{char}}}}:/gi",
+                replaceString = "Speaker:",
+                placement = setOf(RegexPlacement.AI_OUTPUT),
+                substituteRegex = RegexSubstitute.ESCAPED,
+            )
+        )
+        assertTrue("嵌套宏的 substituteRegex 规则不应误报：$nestedIssues", nestedIssues.isEmpty())
+    }
+
+    @Test
+    fun `multiple UNSUPPORTED_JS_SYNTAX diagnostics on findRegex and replaceString are all preserved`() {
+        val diags = diagnoseTavernRegex(
+            TavernRegexScript(
+                findRegex = """/\u{1F600}/g""",
+                replaceString = "$&",
+                placement = setOf(RegexPlacement.AI_OUTPUT),
+            )
+        ).filter { it.issue == TavernRegexDiagnosisIssue.UNSUPPORTED_JS_SYNTAX }
+        assertEquals("应同时保留 find 与 replace 的两条提示：$diags", 2, diags.size)
     }
 }

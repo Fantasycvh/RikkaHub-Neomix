@@ -247,3 +247,20 @@ internal fun buildDisplayRegexMacroResolver(
     ),
     dynamicVars = null,
 )
+
+/**
+ * 单次动作（发送入库、轮中引导消息入库、消息/思考编辑 runOnEdit、上下文预览注入收集）使用的宏解析器：
+ * 同时具备静态占位符与独立的一次性动态宏变量表。
+ */
+internal fun buildActionRegexMacroResolver(
+    assistant: Assistant?,
+    userNickname: String,
+    model: Model? = null,
+): RegexMacroResolver = MapRegexMacroResolver(
+    staticValues = buildStaticRegexPlaceholders(
+        assistant = assistant,
+        userNickname = userNickname,
+        model = model,
+    ),
+    dynamicVars = mutableMapOf(),
+)

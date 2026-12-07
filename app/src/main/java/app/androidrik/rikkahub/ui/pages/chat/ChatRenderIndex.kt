@@ -209,18 +209,37 @@ internal fun rememberStaticDocuments(
     nodeDepths: List<Int?> = emptyList(),
     userNickname: String = "",
     promptPresets: List<PromptPreset> = emptyList(),
+    assistants: List<Assistant> = emptyList(),
 ): StaticDocuments {
     val streamed = remember(conversationId) { mutableSetOf<Uuid>() }
     if (loading) nodes.lastOrNull()?.currentMessage?.takeIf { it.role == MessageRole.ASSISTANT }?.let { streamed += it.id }
-    val inputs = remember(nodes, assistant, appearance, enabled, loading, folding, notice, nodeDepths, userNickname, promptPresets) {
+    val inputs = remember(nodes, assistant, assistants, appearance, enabled, loading, folding, notice, nodeDepths, userNickname, promptPresets) {
         nodes.mapIndexedNotNull { index, node ->
             node.currentMessage.takeIf { canPrepareStaticMessage(it, appearance, enabled, loading && index == nodes.lastIndex) }
-                ?.let { StaticMessageInput(node.id, it, assistant, folding, notice,
-                    streaming = loading && index == nodes.lastIndex && it.role == MessageRole.ASSISTANT,
-                    retainHostWhilePreparing = it.id in streamed,
-                    depth = nodeDepths.getOrNull(index),
-                    userNickname = userNickname,
-                    promptPresets = promptPresets) }
+                ?.let {
+                    val effectiveAssistant = if (it.groupSpeakerId != null) {
+                        val actual = assistants.find { candidate -> candidate.id == it.groupSpeakerId }
+                        (actual ?: Assistant(id = requireNotNull(it.groupSpeakerId))).copy(
+                            name = it.groupSpeakerName ?: actual?.name.orEmpty(),
+                            useAssistantAvatar = true,
+                            workspaceId = null,
+                        )
+                    } else {
+                        assistant
+                    }
+                    StaticMessageInput(
+                        nodeId = node.id,
+                        message = it,
+                        assistant = effectiveAssistant,
+                        folding = folding,
+                        notice = notice,
+                        streaming = loading && index == nodes.lastIndex && it.role == MessageRole.ASSISTANT,
+                        retainHostWhilePreparing = it.id in streamed,
+                        depth = nodeDepths.getOrNull(index),
+                        userNickname = userNickname,
+                        promptPresets = promptPresets,
+                    )
+                }
         }
     }
     val sequence = remember(conversationId) { AtomicLong() }

@@ -484,7 +484,8 @@ private fun ChatListNormal(
     val truncatedNotice = stringResource(R.string.chat_message_truncated_notice, MAX_RENDER_TEXT_LENGTH)
     val staticDocuments = rememberStaticDocuments(conversation.id, visibleNodes, assistant, appearance,
         settings.displaySetting.enableLongMessageLazyRendering, loading, settings.displaySetting.wholeTurnFolding, truncatedNotice,
-        nodeDepths = nodeDepths, userNickname = settings.displaySetting.userNickname, promptPresets = settings.promptPresets)
+        nodeDepths = nodeDepths, userNickname = settings.displaySetting.userNickname, promptPresets = settings.promptPresets,
+        assistants = settings.assistants)
     val tailKeys = buildList {
         if (loading) add(LoadingIndicatorKey)
         add(ScrollBottomKey)

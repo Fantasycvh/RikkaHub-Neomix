@@ -95,4 +95,42 @@ class AssistantRegexMigrationTest {
         assertFalse(decoded.promptOnly)
         assertTrue(decoded.replaceAll)
     }
+
+    @Test
+    fun `legacy bare pattern starting with slash is wrapped so it is not misparsed as slash flags`() {
+        val rawSettings = """
+            {
+              "assistants": [
+                {
+                  "id": "11111111-1111-1111-1111-111111111111",
+                  "name": "Slash Legacy",
+                  "regexes": [
+                    {
+                      "id": "22222222-2222-2222-2222-222222222222",
+                      "findRegex": "/api/users",
+                      "replaceString": "/v2/users",
+                      "affectingScope": ["USER"],
+                      "visualOnly": false
+                    },
+                    {
+                      "id": "33333333-3333-3333-3333-333333333333",
+                      "findRegex": "/cmd/",
+                      "replaceString": "[CMD]",
+                      "affectingScope": ["USER"],
+                      "visualOnly": false
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val migratedOnce = SettingsJsonMigrator.migrate(rawSettings)
+        val migratedTwice = SettingsJsonMigrator.migrate(migratedOnce)
+        assertEquals(migratedOnce, migratedTwice)
+
+        val assistant = JsonInstant.decodeFromString<Settings>(migratedOnce).assistants.single()
+        assertEquals("(?:/api/users)", assistant.regexes[0].findRegex)
+        assertEquals("(?:/cmd/)", assistant.regexes[1].findRegex)
+    }
 }

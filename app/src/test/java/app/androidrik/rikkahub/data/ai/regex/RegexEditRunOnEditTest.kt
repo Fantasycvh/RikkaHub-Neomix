@@ -2,10 +2,12 @@ package app.androidrik.rikkahub.data.ai.regex
 
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.ai.transformers.buildActionRegexMacroResolver
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.AssistantRegex
 import app.androidrik.rikkahub.service.applyEditReasoningRegex
 import app.androidrik.rikkahub.service.preprocessEditedMessageParts
+import app.androidrik.rikkahub.service.preprocessUserInputParts
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import kotlin.uuid.Uuid
@@ -93,5 +95,38 @@ class RegexEditRunOnEditTest {
         assertEquals("keep-r", (parts[0] as UIMessagePart.Reasoning).reasoning)
         assertEquals("keep-t", (parts[1] as UIMessagePart.Text).text)
         assertEquals("keep-r", applyEditReasoningRegex("keep-r", assistant))
+    }
+
+    @Test
+    fun `submission and edit hooks expand static and dynamic macros in regex rules`() {
+        val assistant = Assistant(
+            name = "Aria",
+            regexes = listOf(
+                AssistantRegex(
+                    id = Uuid.random(),
+                    findRegex = "/^{{user}}:\\s*/i",
+                    replaceString = "{{setvar::tag::sent}}[{{getvar::tag}}-{{char}}] ",
+                    placement = setOf(RegexPlacement.USER_INPUT),
+                    substituteRegex = RegexSubstitute.ESCAPED,
+                    runOnEdit = true,
+                ),
+            ),
+        )
+        val sendResolver = buildActionRegexMacroResolver(assistant, userNickname = "Dr. Who")
+        val sent = preprocessUserInputParts(
+            parts = listOf(UIMessagePart.Text("dr. who: hello")),
+            assistant = assistant,
+            macroResolver = sendResolver,
+        )
+        assertEquals("[sent-Aria] hello", (sent.single() as UIMessagePart.Text).text)
+
+        val editResolver = buildActionRegexMacroResolver(assistant, userNickname = "Dr. Who")
+        val edited = preprocessEditedMessageParts(
+            parts = listOf(UIMessagePart.Text("DR. WHO: updated")),
+            role = MessageRole.USER,
+            assistant = assistant,
+            macroResolver = editResolver,
+        )
+        assertEquals("[sent-Aria] updated", (edited.single() as UIMessagePart.Text).text)
     }
 }

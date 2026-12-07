@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
@@ -35,7 +36,8 @@ import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.regex.RegexSubstitute
-import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.ai.regex.splitSlashPattern
+import app.androidrik.rikkahub.data.ai.regex.syncSlashPatternGlobalFlag
 import app.androidrik.rikkahub.data.model.AssistantRegex
 import app.androidrik.rikkahub.data.model.RegexDiagnosisIssue
 import app.androidrik.rikkahub.data.model.diagnoseRegexRuleDetails
@@ -55,9 +57,7 @@ import kotlin.uuid.Uuid
 @Composable
 internal fun AssistantRegexCard(
     regex: AssistantRegex,
-    onUpdate: (Assistant) -> Unit,
-    assistant: Assistant,
-    index: Int,
+    onDeleteRegex: (Uuid) -> Unit,
     onRegexNameChange: (Uuid, String) -> Unit,
     onRegexFindRegexChange: (Uuid, String) -> Unit,
     onRegexReplaceStringChange: (Uuid, String) -> Unit,
@@ -137,7 +137,7 @@ internal fun AssistantRegexCard(
                     onCommit = { replaceString -> onRegexReplaceStringChange(regex.id, replaceString) },
                 )
                 val trimStringsState = rememberPersistedTextFieldState(
-                    externalValue = regex.trimStrings.joinToString("\n"),
+                    externalValue = encodeTrimStringsForEditor(regex.trimStrings),
                     resetKey = regex.id,
                     onCommit = { lines -> onRegexTrimStringsChange(regex.id, lines) },
                 )
@@ -253,11 +253,30 @@ internal fun AssistantRegexCard(
                             onRegexTransform(regex.id) { it.copy(promptOnly = checked) }
                         },
                     )
+                    val currentFindTrimmed = findRegexState.text.toString().trim()
+                    val currentFindParsed = splitSlashPattern(currentFindTrimmed)
+                    val effectiveReplaceAll = if (currentFindParsed.isSlashDelimited) {
+                        'g' in currentFindParsed.rawFlags.orEmpty()
+                    } else {
+                        regex.replaceAll
+                    }
                     RegexCheckRow(
-                        checked = regex.replaceAll,
+                        checked = effectiveReplaceAll,
                         label = stringResource(R.string.assistant_page_regex_replace_all),
                         onCheckedChange = { checked ->
-                            onRegexTransform(regex.id) { it.copy(replaceAll = checked) }
+                            val latestTrimmed = findRegexState.text.toString().trim()
+                            val syncedFind = syncSlashPatternGlobalFlag(latestTrimmed, checked)
+                            if (syncedFind != latestTrimmed && findRegexState.text.toString() != syncedFind) {
+                                findRegexState.setTextAndPlaceCursorAtEnd(syncedFind)
+                            }
+                            onRegexTransform(regex.id) { current ->
+                                val targetFind = if (syncedFind != latestTrimmed) {
+                                    syncedFind
+                                } else {
+                                    syncSlashPatternGlobalFlag(current.findRegex, checked)
+                                }
+                                current.copy(findRegex = targetFind, replaceAll = checked)
+                            }
                         },
                     )
                     RegexCheckRow(
@@ -315,15 +334,7 @@ internal fun AssistantRegexCard(
                 }
 
                 TextButton(
-                    onClick = {
-                        onUpdate(
-                            assistant.copy(
-                                regexes = assistant.regexes.filterIndexed { i, _ ->
-                                    i != index
-                                }
-                            )
-                        )
-                    }
+                    onClick = { onDeleteRegex(regex.id) }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -368,9 +379,9 @@ private fun RegexCheckRow(
  */
 @Composable
 internal fun RegexDiagnosisWarnings(regex: AssistantRegex) {
-    val diagnostics = diagnoseRegexRuleDetails(regex)
+    val diagnostics = remember(regex) { diagnoseRegexRuleDetails(regex) }
     if (diagnostics.isEmpty()) return
-    val byIssue = diagnostics.associateBy { it.issue.name }
+    val byIssue = diagnostics.groupBy { it.issue.name }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf(
             RegexDiagnosisIssue.INVALID_FLAGS to R.string.assistant_page_regex_issue_invalid_flags,
@@ -381,25 +392,85 @@ internal fun RegexDiagnosisWarnings(regex: AssistantRegex) {
             RegexDiagnosisIssue.INVALID_DEPTH_RANGE to R.string.assistant_page_regex_issue_invalid_depth,
             RegexDiagnosisIssue.AMPLIFIES_OUTPUT to R.string.assistant_page_regex_issue_amplifies,
         ).forEach { (issue, textRes) ->
-            val diag = byIssue[issue.name] ?: return@forEach
+            val items = byIssue[issue.name] ?: return@forEach
             val baseText = stringResource(textRes)
-            val fullText = if (!diag.detail.isNullOrBlank()) "$baseText (${diag.detail})" else baseText
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = HugeIcons.Alert02,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = fullText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+            items.forEach { diag ->
+                val fullText = if (!diag.detail.isNullOrBlank()) "$baseText (${diag.detail})" else baseText
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.Alert02,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = fullText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * 将 `trimStrings` 编码为多行编辑器文本（每行一条；条目内部的 `\`、`\n`、`\r` 分别转义为 `\\`、`\n`、`\r`），
+ * 防止 ST 常见的 `"trimStrings": ["\n"]` 在多行文本框中被拆成空行吞掉。
+ */
+internal fun encodeTrimStringsForEditor(items: List<String>): String =
+    items.joinToString("\n", transform = ::encodeTrimStringItem)
+
+internal fun decodeTrimStringsFromEditor(rawLines: String): List<String> =
+    rawLines.split('\n')
+        .map { line -> line.trimEnd('\r') }
+        .filter { line -> line.isNotEmpty() }
+        .map(::decodeTrimStringItem)
+
+private fun encodeTrimStringItem(item: String): String {
+    if ('\\' !in item && '\n' !in item && '\r' !in item) return item
+    val sb = StringBuilder(item.length + 4)
+    for (ch in item) {
+        when (ch) {
+            '\\' -> sb.append("\\\\")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            else -> sb.append(ch)
+        }
+    }
+    return sb.toString()
+}
+
+private fun decodeTrimStringItem(line: String): String {
+    if ('\\' !in line) return line
+    val sb = StringBuilder(line.length)
+    var i = 0
+    while (i < line.length) {
+        val ch = line[i]
+        if (ch == '\\' && i + 1 < line.length) {
+            when (line[i + 1]) {
+                '\\' -> {
+                    sb.append('\\')
+                    i += 2
+                    continue
+                }
+                'n' -> {
+                    sb.append('\n')
+                    i += 2
+                    continue
+                }
+                'r' -> {
+                    sb.append('\r')
+                    i += 2
+                    continue
+                }
+            }
+        }
+        sb.append(ch)
+        i++
+    }
+    return sb.toString()
 }

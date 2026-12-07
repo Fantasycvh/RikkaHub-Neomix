@@ -142,4 +142,79 @@ class TavernRegexFlagsTest {
         assertTrue(escapedDyn.compiled.regex.matches("[a+b]"))
         assertFalse(escapedDyn.compiled.regex.matches("a"))
     }
+
+    @Test
+    fun `empty slash literal is not treated as empty regex and syncSlashPatternGlobalFlag syncs g`() {
+        val emptySlash = splitSlashPattern("//g")
+        assertFalse("//g should be treated as bare literal, not empty regex", emptySlash.isSlashDelimited)
+        assertEquals("//g", emptySlash.body)
+
+        val script = TavernRegexScript(
+            findRegex = "//g",
+            replaceString = "X",
+            placement = setOf(RegexPlacement.AI_OUTPUT),
+        )
+        assertEquals("abc", runScript("abc", script, RegexRunContext(RegexPlacement.AI_OUTPUT)))
+        assertEquals("X", runScript("//g", script, RegexRunContext(RegexPlacement.AI_OUTPUT)))
+
+        // 宏展开后若变成空模式也不得向字符间隙逐字注入
+        val emptyMacroScript = TavernRegexScript(
+            findRegex = "{{empty}}",
+            replaceString = "X",
+            placement = setOf(RegexPlacement.AI_OUTPUT),
+            substituteRegex = RegexSubstitute.RAW,
+        )
+        val emptyResolver = MapRegexMacroResolver(staticValues = mapOf("empty" to { "" }))
+        assertEquals(
+            "abc",
+            runScript("abc", emptyMacroScript, RegexRunContext(RegexPlacement.AI_OUTPUT, macroResolver = emptyResolver)),
+        )
+
+        // syncSlashPatternGlobalFlag
+        assertEquals("/foo/gi", syncSlashPatternGlobalFlag("/foo/i", replaceAll = true))
+        assertEquals("/foo/gi", syncSlashPatternGlobalFlag("/foo/gi", replaceAll = true))
+        assertEquals("/foo/i", syncSlashPatternGlobalFlag("/foo/gi", replaceAll = false))
+        assertEquals("bare+pattern", syncSlashPatternGlobalFlag("bare+pattern", replaceAll = false))
+    }
+
+    @Test
+    fun `nested static inside dynamic macros resolves completely and escapes once under ESCAPED`() {
+        val resolver = MapRegexMacroResolver(
+            staticValues = mapOf(
+                "user" to { "A+B" },
+                "char" to { "C.D" },
+            ),
+            dynamicVars = mutableMapOf(),
+        )
+
+        // setvar 嵌套 {{char}} 后再 getvar：ESCAPED 只转义一次（不能变成 C\\.D）
+        val compiledSetGet = compileTavernRegexWithMacros(
+            rawPattern = "/{{setvar::who::{{char}}}}{{getvar::who}}/i",
+            substituteRegex = RegexSubstitute.ESCAPED,
+            macroResolver = resolver,
+        ) as RegexCompileResult.Success
+        assertTrue(compiledSetGet.compiled.regex.matches("c.d"))
+        assertFalse(compiledSetGet.compiled.regex.matches("cXd"))
+        assertFalse(compiledSetGet.compiled.regex.matches("""c\.d"""))
+
+        // random 嵌套静态占位符
+        val compiledRandom = compileTavernRegexWithMacros(
+            rawPattern = "/^{{random::{{user}}::{{char}}}}$/",
+            substituteRegex = RegexSubstitute.ESCAPED,
+            macroResolver = resolver,
+        ) as RegexCompileResult.Success
+        assertTrue(
+            compiledRandom.compiled.regex.matches("A+B") ||
+                compiledRandom.compiled.regex.matches("C.D")
+        )
+
+        // 正则前部含转义花括号 `\{\{` 时不得把后续顶层宏误判为嵌套宏漏掉转义
+        val compiledEscapedBrace = compileTavernRegexWithMacros(
+            rawPattern = """/\{\{{{user}}\}\}/""",
+            substituteRegex = RegexSubstitute.ESCAPED,
+            macroResolver = resolver,
+        ) as RegexCompileResult.Success
+        assertTrue(compiledEscapedBrace.compiled.regex.matches("{{A+B}}"))
+        assertFalse(compiledEscapedBrace.compiled.regex.matches("{{AAB}}"))
+    }
 }

@@ -46,7 +46,12 @@ fun diagnoseTavernRegex(script: TavernRegexScript): List<TavernRegexDiagnostic> 
     // 若启用了 substituteRegex，先用合法占位字面量代换 {{...}} 再检查外围正则语法，
     // 避免 `{{user}}` 被 java.util.regex 当成非法重复量词误报。
     val patternForCompile = if (script.substituteRegex != RegexSubstitute.NONE) {
-        val bodyReplaced = MACRO_PLACEHOLDER_RE.replace(parsed.body, "macro")
+        var bodyReplaced = parsed.body
+        repeat(10) {
+            val next = MACRO_PLACEHOLDER_RE.replace(bodyReplaced, "macro")
+            if (next == bodyReplaced) return@repeat
+            bodyReplaced = next
+        }
         if (parsed.isSlashDelimited) {
             "/$bodyReplaced/${parsed.rawFlags.orEmpty()}"
         } else {
@@ -83,6 +88,12 @@ fun diagnoseTavernRegex(script: TavernRegexScript): List<TavernRegexDiagnostic> 
                 diagnostics += TavernRegexDiagnostic(
                     issue = TavernRegexDiagnosisIssue.UNSUPPORTED_JS_SYNTAX,
                     detail = "\\u{...} 需要配合 /u flag 或改写为 \\x{...}",
+                )
+            }
+            findUnsupportedReplacementTokens(script.replaceString)?.let { token ->
+                diagnostics += TavernRegexDiagnostic(
+                    issue = TavernRegexDiagnosisIssue.UNSUPPORTED_JS_SYNTAX,
+                    detail = "替换串中的 $token 不受支持，请改用 {{match}} 或 \$0",
                 )
             }
             diagnostics += TavernRegexDiagnostic(

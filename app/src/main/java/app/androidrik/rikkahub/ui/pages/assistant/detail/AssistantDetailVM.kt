@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.ai.memoryId
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
+import app.androidrik.rikkahub.data.ai.regex.splitSlashPattern
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
@@ -416,19 +418,25 @@ class AssistantDetailVM(
     /** 规则名：按正则 id 定位（拖拽排序 / 增删时下标会漂移）。 */
     fun updateRegexName(regexId: Uuid, name: String) = updateRegex(regexId) { it.copy(name = name) }
 
-    /** 查找正则：`trim()` 只在提交时做 —— 逐键 trim 会让正则里打不出空格/尾随空白。 */
+    /** 查找正则：`trim()` 只在提交时做；若为 `/pattern/flags` 形态则同步 `replaceAll = 'g' in flags`。 */
     fun updateRegexFindRegex(regexId: Uuid, findRegex: String) =
-        updateRegex(regexId) { it.copy(findRegex = findRegex.trim()) }
+        updateRegex(regexId) { current ->
+            val trimmed = findRegex.trim()
+            val parsed = splitSlashPattern(trimmed)
+            val syncedReplaceAll = if (parsed.isSlashDelimited) {
+                'g' in parsed.rawFlags.orEmpty()
+            } else {
+                current.replaceAll
+            }
+            current.copy(findRegex = trimmed, replaceAll = syncedReplaceAll)
+        }
 
     fun updateRegexReplaceString(regexId: Uuid, replaceString: String) =
         updateRegex(regexId) { it.copy(replaceString = replaceString) }
 
     fun updateRegexTrimStrings(regexId: Uuid, rawLines: String) =
         updateRegex(regexId) {
-            val trims = rawLines.split('\n')
-                .map { line -> line.trimEnd('\r') }
-                .filter { line -> line.isNotEmpty() }
-            it.copy(trimStrings = trims)
+            it.copy(trimStrings = decodeTrimStringsFromEditor(rawLines))
         }
 
     fun updateRegexMinDepth(regexId: Uuid, raw: String) =
@@ -436,6 +444,31 @@ class AssistantDetailVM(
 
     fun updateRegexMaxDepth(regexId: Uuid, raw: String) =
         updateRegex(regexId) { it.copy(maxDepth = raw.trim().toIntOrNull()) }
+
+    fun addRegex(
+        regex: AssistantRegex = AssistantRegex(
+            id = Uuid.random(),
+            placement = setOf(RegexPlacement.USER_INPUT, RegexPlacement.AI_OUTPUT),
+        ),
+    ) = updateAssistantField { assistant ->
+        assistant.copy(regexes = assistant.regexes + regex)
+    }
+
+    fun deleteRegex(regexId: Uuid) = updateAssistantField { assistant ->
+        assistant.copy(regexes = assistant.regexes.filterNot { it.id == regexId })
+    }
+
+    fun moveRegex(fromIndex: Int, toIndex: Int) = updateAssistantField { assistant ->
+        val current = assistant.regexes
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) {
+            assistant
+        } else {
+            val reordered = current.toMutableList().apply {
+                add(toIndex, removeAt(fromIndex))
+            }
+            assistant.copy(regexes = reordered)
+        }
+    }
 
     fun updateRegex(
         regexId: Uuid,

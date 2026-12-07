@@ -162,13 +162,7 @@ object RegexScriptJson {
         if (rawPattern.isEmpty()) return ""
         val parsed = splitSlashPattern(rawPattern)
         if (parsed.isSlashDelimited) {
-            val rawFlags = parsed.rawFlags.orEmpty()
-            val updatedFlags = if (replaceAll) {
-                if ('g' in rawFlags) rawFlags else "g$rawFlags"
-            } else {
-                rawFlags.filter { it != 'g' }
-            }
-            return "/${parsed.body}/$updatedFlags"
+            return syncSlashPatternGlobalFlag(rawPattern, replaceAll)
         }
         val escapedBody = escapeUnescapedForwardSlashes(rawPattern)
         return if (replaceAll) "/$escapedBody/g" else "/$escapedBody/"

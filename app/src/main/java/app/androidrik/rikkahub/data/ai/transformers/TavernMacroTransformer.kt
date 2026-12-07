@@ -39,6 +39,11 @@ object TavernMacroSemantics {
         options = setOf(RegexOption.IGNORE_CASE),
     )
 
+    private val OUTER_DYNAMIC_HEAD = Regex(
+        pattern = """^\s*(setvar|getvar|addvar|random|roll)\s*::?""",
+        options = setOf(RegexOption.IGNORE_CASE),
+    )
+
     fun resolve(
         text: String,
         vars: MutableMap<String, String>,
@@ -53,7 +58,7 @@ object TavernMacroSemantics {
             val rawReplacement = evaluate(match.groupValues[1].lowercase(), match.groupValues[2], vars)
             val replacement = if (rawReplacement == null) {
                 match.value // 无效宏保留字面量（静默消失会让「哪里写错了」不可见）
-            } else if (hasUnclosedMacroBefore(result, match.range.first)) {
+            } else if (isInsideEnclosingMacro(result, match.range)) {
                 rawReplacement
             } else {
                 transformValue(rawReplacement)
@@ -64,21 +69,68 @@ object TavernMacroSemantics {
         return result
     }
 
-    private fun hasUnclosedMacroBefore(text: String, endIndex: Int): Boolean {
-        var depth = 0
+    internal fun evaluateSingleDynamicMacro(
+        macroText: String,
+        vars: MutableMap<String, String>,
+    ): String? {
+        val match = DYNAMIC_MACRO.matchEntire(macroText) ?: return null
+        return evaluate(match.groupValues[1].lowercase(), match.groupValues[2], vars)
+    }
+
+    /**
+     * 判断 [matchRange] 是否嵌套在一个外层可求值的 `{{...}}` 宏内部：
+     * - 忽略正则里被反斜杠转义的 `\{` / `\}`；
+     * - 仅当外层是动态宏（`{{random::...}}` 等）或双层宏名求值（`{{{{...}}}}`）且右侧存在闭合 `}}` 时返回 true，
+     *   避免在里层提前执行 `sanitizeRegexMacro` 造成二次转义，同时不会因外层是无关文本而漏掉转义。
+     */
+    internal fun isInsideEnclosingMacro(text: String, matchRange: IntRange): Boolean {
+        if (!hasUnescapedClosingDoubleBraceAfter(text, matchRange.last + 1)) return false
+        val openStack = ArrayDeque<Int>()
         var i = 0
-        while (i + 1 < endIndex) {
-            if (text[i] == '{' && text[i + 1] == '{') {
-                depth++
+        var backslashes = 0
+        while (i < matchRange.first) {
+            val ch = text[i]
+            if (ch == '\\') {
+                backslashes++
+                i++
+                continue
+            }
+            val escaped = (backslashes and 1) == 1
+            backslashes = 0
+            if (!escaped && i + 1 < matchRange.first && ch == '{' && text[i + 1] == '{') {
+                openStack.addLast(i)
                 i += 2
-            } else if (text[i] == '}' && text[i + 1] == '}') {
-                if (depth > 0) depth--
+            } else if (!escaped && i + 1 < matchRange.first && ch == '}' && text[i + 1] == '}') {
+                if (openStack.isNotEmpty()) openStack.removeLast()
                 i += 2
             } else {
                 i++
             }
         }
-        return depth > 0
+        val enclosingOpen = openStack.lastOrNull() ?: return false
+        if (enclosingOpen + 2 == matchRange.first) return true
+        val headSlice = text.substring(enclosingOpen + 2, minOf(text.length, enclosingOpen + 24))
+        return OUTER_DYNAMIC_HEAD.containsMatchIn(headSlice)
+    }
+
+    private fun hasUnescapedClosingDoubleBraceAfter(text: String, startIndex: Int): Boolean {
+        var i = startIndex
+        var backslashes = 0
+        while (i < text.length) {
+            val ch = text[i]
+            if (ch == '\\') {
+                backslashes++
+                i++
+                continue
+            }
+            val escaped = (backslashes and 1) == 1
+            backslashes = 0
+            if (!escaped && i + 1 < text.length && ch == '}' && text[i + 1] == '}') {
+                return true
+            }
+            i++
+        }
+        return false
     }
 
     /**

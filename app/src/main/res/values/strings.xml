@@ -233,7 +233,7 @@
   <string name="assistant_page_regex_substitute_raw">Raw</string>
   <string name="assistant_page_regex_title">Message Regexes</string>
   <string name="assistant_page_regex_trim_strings">Trim Strings (one per line)</string>
-  <string name="assistant_page_regex_trim_strings_placeholder">Text removed from matched groups</string>
+  <string name="assistant_page_regex_trim_strings_placeholder">Text removed from matched groups (use \\n for newline)</string>
   <string name="assistant_page_regex_visual_only">Visual Only (affects display only, not actual message)</string>
   <string name="assistant_page_remove">Remove</string>
   <string name="assistant_page_remove_background">Remove Background</string>

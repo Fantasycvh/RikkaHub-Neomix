@@ -242,7 +242,7 @@
   <string name="assistant_page_regex_substitute_raw">原始替换</string>
   <string name="assistant_page_regex_title">消息正则表达式</string>
   <string name="assistant_page_regex_trim_strings">裁剪字符串（每行一条）</string>
-  <string name="assistant_page_regex_trim_strings_placeholder">从捕获组结果中剔除的文本</string>
+  <string name="assistant_page_regex_trim_strings_placeholder">从捕获组结果中剔除的文本（换行请写 \\n）</string>
   <string name="assistant_page_regex_visual_only">仅视觉（仅影响显示，不影响实际消息）</string>
   <string name="assistant_page_remove">移除</string>
   <string name="assistant_page_remove_background">移除背景</string>

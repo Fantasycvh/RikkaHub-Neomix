@@ -51,6 +51,7 @@ fun runScript(
             macroResolver = ctx.macroResolver,
         )
         val compiled = (compileResult as? RegexCompileResult.Success)?.compiled ?: return@runCatching input
+        if (compiled.regex.pattern.isEmpty()) return@runCatching input
         if (compiled.replaceAll) {
             compiled.regex.replace(input) { match ->
                 expandTavernReplacement(

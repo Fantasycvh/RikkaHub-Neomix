@@ -13,6 +13,8 @@ import app.androidrik.rikkahub.data.model.AssistantAffectScope
 import app.androidrik.rikkahub.data.model.AssistantRegex
 import app.androidrik.rikkahub.service.preprocessUserInputParts
 import app.androidrik.rikkahub.ui.components.message.messageMarkdownText
+import app.androidrik.rikkahub.ui.pages.assistant.detail.decodeTrimStringsFromEditor
+import app.androidrik.rikkahub.ui.pages.assistant.detail.encodeTrimStringsForEditor
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -131,5 +133,44 @@ class AssistantRegexGoldenEquivalenceTest {
         val output = RegexOutputTransformer.visualTransform(ctx, input).single()
         assertEquals("keep reasoning", (output.parts[0] as UIMessagePart.Reasoning).reasoning)
         assertEquals("keep answer", (output.parts[1] as UIMessagePart.Text).text)
+    }
+
+    @Test
+    fun `unmigrated legacy bare slash rules preserve golden equivalence with V6 Regex`() {
+        @Suppress("DEPRECATION")
+        val assistant = Assistant(
+            regexes = listOf(
+                AssistantRegex(
+                    id = Uuid.random(),
+                    findRegex = "/api/users",
+                    replaceString = "/v2/users",
+                    affectingScope = setOf(AssistantAffectScope.USER),
+                    visualOnly = false,
+                ),
+                AssistantRegex(
+                    id = Uuid.random(),
+                    findRegex = "/cmd/",
+                    replaceString = "[CMD]",
+                    affectingScope = setOf(AssistantAffectScope.USER),
+                    visualOnly = false,
+                ),
+            ),
+        )
+        val stored = preprocessUserInputParts(
+            listOf(UIMessagePart.Text("GET /api/users and /cmd/ /cmd/")),
+            assistant,
+        )
+        assertEquals(
+            "GET /v2/users and [CMD] [CMD]",
+            (stored.single() as UIMessagePart.Text).text,
+        )
+    }
+
+    @Test
+    fun `trimStrings editor encoding preserves newline and backslash items losslessly`() {
+        val original = listOf("\n", "\r\n", "\\n", "<think>", "</think>", "C:\\Users\\new")
+        val encoded = encodeTrimStringsForEditor(original)
+        val decoded = decodeTrimStringsFromEditor(encoded)
+        assertEquals(original, decoded)
     }
 }

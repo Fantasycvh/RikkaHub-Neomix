@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.data.datastore.migration
 
 import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.Preferences
+import app.androidrik.rikkahub.data.ai.regex.splitSlashPattern
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.utils.JsonInstant
 import kotlinx.serialization.json.JsonArray
@@ -78,6 +79,13 @@ internal fun migrateAssistantRegexEntry(element: JsonElement): JsonElement {
             }
         }
         updated["placement"] = JsonArray(mappedPlacements.map(::JsonPrimitive))
+
+        // 旧版 RikkaHub 仅支持裸 Java 正则；若旧规则以 `/` 开头且恰呈 `/.../letters` 形态（如 `/api/users` 或 `/api/`），
+        // 包裹非捕获组 `(?:...)` 使其迁移后继续按裸正则全局匹配，严格保持 100% 黄金等价。
+        val legacyPattern = (updated["findRegex"] as? JsonPrimitive)?.contentOrNull
+        if (!legacyPattern.isNullOrEmpty() && splitSlashPattern(legacyPattern).isSlashDelimited) {
+            updated["findRegex"] = JsonPrimitive("(?:$legacyPattern)")
+        }
     }
 
     if ("markdownOnly" !in updated) {

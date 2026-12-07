@@ -15,6 +15,7 @@ import app.androidrik.ai.util.ToolSchemaSize
 import app.androidrik.rikkahub.data.ai.prompts.isCompactionCheckpointPreamble
 import app.androidrik.rikkahub.data.ai.transformers.MessageTransformer
 import app.androidrik.rikkahub.data.ai.transformers.TransformerOmission
+import app.androidrik.rikkahub.data.ai.transformers.buildActionRegexMacroResolver
 import app.androidrik.rikkahub.data.ai.transformers.collectInjections
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.model.InjectionPosition
@@ -311,6 +312,12 @@ suspend fun inspectPrompt(
             .flatMap { it.entries }
             .map { it.id }
             .toSet(),
+        macroResolver = buildActionRegexMacroResolver(
+            assistant = assistant,
+            userNickname = settings.displaySetting.userNickname,
+            model = model,
+        ),
+        promptPresets = settings.promptPresets,
     )
     val byPosition = injections.groupBy { it.position }
     val contentById = injections.associate { it.id to it.content }
