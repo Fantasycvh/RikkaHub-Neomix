@@ -3,8 +3,8 @@ package app.androidrik.rikkahub.data.ai.transformers
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
-import app.androidrik.rikkahub.data.model.AssistantAffectScope
-import app.androidrik.rikkahub.data.model.replaceRegexes
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
+import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import org.koin.core.component.KoinComponent
 
 object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
@@ -18,16 +18,18 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
         if (assistant.regexes.isEmpty()) return messages // No regexes, return original messages
         var anyMessageChanged = false
         val mapped = messages.map { message ->
-            val scope = when (message.role) {
-                MessageRole.ASSISTANT -> AssistantAffectScope.ASSISTANT
-                else -> return@map message // Skip non-assistant messages
-            }
+            if (message.role != MessageRole.ASSISTANT) return@map message // Skip non-assistant messages
             var partsChanged = false
             val newParts = message.parts.map { part ->
                 when (part) {
                     is UIMessagePart.Text -> {
                         val updatedText = replaceRegexesGuarded(part.text) {
-                            it.replaceRegexes(assistant, scope, visual = false)
+                            it.runAssistantRegexes(
+                                assistant = assistant,
+                                placement = RegexPlacement.AI_OUTPUT,
+                                isMarkdown = false,
+                                isPrompt = false,
+                            )
                         }
                         if (updatedText != part.text) {
                             partsChanged = true
@@ -39,7 +41,12 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
 
                     is UIMessagePart.Reasoning -> {
                         val updatedReasoning = replaceRegexesGuarded(part.reasoning) {
-                            it.replaceRegexes(assistant, scope, visual = false)
+                            it.runAssistantRegexes(
+                                assistant = assistant,
+                                placement = RegexPlacement.REASONING,
+                                isMarkdown = false,
+                                isPrompt = false,
+                            )
                         }
                         if (updatedReasoning != part.reasoning) {
                             partsChanged = true

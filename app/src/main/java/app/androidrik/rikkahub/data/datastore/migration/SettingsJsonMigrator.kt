@@ -184,6 +184,15 @@ object SettingsJsonMigrator {
                 }
             }
 
+            // V8: assistants[*].regexes 旧字段（affectingScope / visualOnly）→ ST 对齐字段
+            // （与 DataStore V7 迁移等价），保持存量行为等价并清除旧字段。
+            root["assistants"]?.let { element ->
+                val array = element as? JsonArray
+                if (array != null) {
+                    root["assistants"] = migrateAssistantsRegexesArray(array)
+                }
+            }
+
             JsonInstant.encodeToString(JsonObject(root))
         }.onFailure {
             Log.e(TAG, "migrate: Failed to migrate settings JSON, using package-migrated JSON", it)

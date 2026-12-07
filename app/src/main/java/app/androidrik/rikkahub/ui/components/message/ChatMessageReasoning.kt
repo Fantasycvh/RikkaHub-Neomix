@@ -62,9 +62,9 @@ import me.rerere.hugeicons.stroke.Comment01
 import me.rerere.hugeicons.stroke.Edit02
 import me.rerere.hugeicons.stroke.Idea01
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.model.Assistant
-import app.androidrik.rikkahub.data.model.AssistantAffectScope
-import app.androidrik.rikkahub.data.model.replaceRegexes
+import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.richtext.SelectableContent
 import app.androidrik.rikkahub.ui.components.ui.ChainOfThoughtScope
@@ -214,10 +214,11 @@ private fun ReasoningContent(
             reasoning.reasoning
         }
         val displayContent = remember(rawSource, assistant) {
-            rawSource.replaceRegexes(
+            rawSource.runAssistantRegexes(
                 assistant = assistant,
-                scope = AssistantAffectScope.ASSISTANT,
-                visual = true,
+                placement = RegexPlacement.REASONING,
+                isMarkdown = true,
+                isPrompt = false,
             )
         }
         val reasoningContent = @Composable {

@@ -10,8 +10,12 @@ import app.androidrik.common.http.CustomHeader
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
-import app.androidrik.rikkahub.utils.SimpleCache
-import java.util.concurrent.TimeUnit
+import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
+import app.androidrik.rikkahub.data.ai.regex.RegexRunContext
+import app.androidrik.rikkahub.data.ai.regex.RegexSubstitute
+import app.androidrik.rikkahub.data.ai.regex.TavernRegexScript
+import app.androidrik.rikkahub.data.ai.regex.runScripts
 import kotlin.uuid.Uuid
 
 @Serializable
@@ -508,26 +512,84 @@ enum class AssistantAffectScope {
 
 @Serializable
 data class AssistantRegex(
-    val id: Uuid,
+    val id: Uuid = Uuid.random(),
     val name: String = "",
     val enabled: Boolean = true,
     val findRegex: String = "", // 正则表达式
     val replaceString: String = "", // 替换字符串
-    val affectingScope: Set<AssistantAffectScope> = setOf(),
-    val visualOnly: Boolean = false, // 是否仅在视觉上影响
+    val trimStrings: List<String> = emptyList(),
+    val placement: Set<RegexPlacement> = emptySet(),
+    val markdownOnly: Boolean = false,
+    val promptOnly: Boolean = false,
+    val substituteRegex: RegexSubstitute = RegexSubstitute.NONE,
+    val runOnEdit: Boolean = false,
+    val minDepth: Int? = null,
+    val maxDepth: Int? = null,
+    /** 显式全局替换；ST 导入按 /g 决定，存量迁移为 true。 */
+    val replaceAll: Boolean = true,
+    // 迁移期保留，转换完成后删除
+    @Deprecated("Migrated to placement; kept during migration window")
+    val affectingScope: Set<AssistantAffectScope> = emptySet(),
+    @Deprecated("Migrated to markdownOnly; kept during migration window")
+    val visualOnly: Boolean = false,
 )
 
-// 流式输出时每个chunk都会调用replaceRegexes，正则必须缓存编译结果，
-// 否则长回复期间会重复编译上万次；编译失败也缓存，避免反复构造异常
-private val regexCache = SimpleCache.builder<String, Result<Regex>>()
-    .expireAfterWrite(10, TimeUnit.MINUTES)
-    .build()
+@Suppress("DEPRECATION")
+fun AssistantRegex.effectivePlacement(): Set<RegexPlacement> {
+    if (placement.isNotEmpty() || affectingScope.isEmpty()) return placement
+    return buildSet {
+        if (AssistantAffectScope.USER in affectingScope) add(RegexPlacement.USER_INPUT)
+        if (AssistantAffectScope.ASSISTANT in affectingScope) {
+            add(RegexPlacement.AI_OUTPUT)
+            add(RegexPlacement.REASONING)
+        }
+    }
+}
 
-private fun compileRegexCached(pattern: String): Regex? {
-    regexCache.getIfPresent(pattern)?.let { return it.getOrNull() }
-    val result = runCatching { Regex(pattern) }.onFailure { it.printStackTrace() }
-    regexCache.put(pattern, result)
-    return result.getOrNull()
+@Suppress("DEPRECATION")
+fun AssistantRegex.effectiveMarkdownOnly(): Boolean =
+    markdownOnly || (visualOnly && !promptOnly)
+
+fun AssistantRegex.toTavernScript(): TavernRegexScript = TavernRegexScript(
+    id = id,
+    name = name,
+    enabled = enabled,
+    findRegex = findRegex,
+    replaceString = replaceString,
+    trimStrings = trimStrings,
+    placement = effectivePlacement(),
+    markdownOnly = effectiveMarkdownOnly(),
+    promptOnly = promptOnly,
+    substituteRegex = substituteRegex,
+    runOnEdit = runOnEdit,
+    minDepth = minDepth,
+    maxDepth = maxDepth,
+    replaceAll = replaceAll,
+)
+
+fun String.runAssistantRegexes(
+    assistant: Assistant?,
+    placement: RegexPlacement,
+    isMarkdown: Boolean = false,
+    isPrompt: Boolean = false,
+    isEdit: Boolean = false,
+    depth: Int? = null,
+    macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
+): String {
+    if (assistant == null || assistant.regexes.isEmpty()) return this
+    val scripts = assistant.regexes.map { it.toTavernScript() }
+    return runScripts(
+        input = this,
+        scripts = scripts,
+        ctx = RegexRunContext(
+            placement = placement,
+            isMarkdown = isMarkdown,
+            isPrompt = isPrompt,
+            isEdit = isEdit,
+            depth = depth,
+            macroResolver = macroResolver,
+        ),
+    )
 }
 
 fun String.replaceRegexes(
@@ -535,25 +597,16 @@ fun String.replaceRegexes(
     scope: AssistantAffectScope,
     visual: Boolean = false
 ): String {
-    if (assistant == null) return this
-    if (assistant.regexes.isEmpty()) return this
-    return assistant.regexes.fold(this) { acc, regex ->
-        if (regex.enabled && regex.visualOnly == visual && regex.affectingScope.contains(scope)) {
-            val compiled = compileRegexCached(regex.findRegex) ?: return@fold acc
-            try {
-                acc.replace(
-                    regex = compiled,
-                    replacement = regex.replaceString,
-                )
-            } catch (e: Exception) {
-                e.printStackTrace()
-                // 替换字符串可能引用不存在的分组，失败时返回原字符串
-                acc
-            }
-        } else {
-            acc
-        }
+    val placement = when (scope) {
+        AssistantAffectScope.USER -> RegexPlacement.USER_INPUT
+        AssistantAffectScope.ASSISTANT -> RegexPlacement.AI_OUTPUT
     }
+    return runAssistantRegexes(
+        assistant = assistant,
+        placement = placement,
+        isMarkdown = visual,
+        isPrompt = false,
+    )
 }
 
 /**

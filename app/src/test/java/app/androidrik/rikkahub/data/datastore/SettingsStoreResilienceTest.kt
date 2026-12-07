@@ -117,7 +117,7 @@ class SettingsStoreResilienceTest {
             val reopened = createSettingsDataStore(file, scope = CoroutineScope(Dispatchers.IO + readerJob)) {}
             val prefs = reopened.data.first()
             assertEquals(7, prefs[androidx.datastore.preferences.core.intPreferencesKey("launch_count")])
-            assertEquals(6, prefs[SettingsStore.VERSION])
+            assertEquals(7, prefs[SettingsStore.VERSION])
         } finally {
             readerJob.cancelAndJoin()
         }

@@ -134,16 +134,19 @@ fun diagnoseTavernRegex(script: TavernRegexScript): List<TavernRegexDiagnostic> 
 private fun amplifiesOutput(compiled: CompiledRegexScript, script: TavernRegexScript): Boolean {
     val sample = script.replaceString
     return runCatching {
-        val output = if (compiled.replaceAll) {
-            compiled.regex.replace(sample) { match ->
+        fun applyOnce(input: String): String = if (compiled.replaceAll) {
+            compiled.regex.replace(input) { match ->
                 expandTavernReplacement(match, script.replaceString, script.trimStrings)
             }
         } else {
-            val first = compiled.regex.find(sample) ?: return@runCatching false
+            val first = compiled.regex.find(input) ?: return input
             val replacement = expandTavernReplacement(first, script.replaceString, script.trimStrings)
-            sample.replaceRange(first.range, replacement)
+            input.replaceRange(first.range, replacement)
         }
-        output != sample
+        val pass1 = applyOnce(sample)
+        if (pass1 == sample) return@runCatching false
+        val pass2 = applyOnce(pass1)
+        pass2 != pass1
     }.getOrDefault(false)
 }
 

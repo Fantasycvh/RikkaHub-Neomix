@@ -83,6 +83,7 @@ import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV3Migrati
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV4Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV5Migration
 import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV6Migration
+import app.androidrik.rikkahub.data.datastore.migration.PreferenceStoreV7Migration
 import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.data.db.mergeDefaultAssistantReferences
 import app.androidrik.rikkahub.data.model.Assistant
@@ -173,6 +174,7 @@ internal fun createSettingsDataStore(
         PreferenceStoreV4Migration(),
         PreferenceStoreV5Migration(),
         PreferenceStoreV6Migration(moveAssistantReferences),
+        PreferenceStoreV7Migration(),
     )
     // JVM tests inject a host-compatible real storage; Android retains the default FileStorage backend.
     return if (storage == null) PreferenceDataStoreFactory.create(

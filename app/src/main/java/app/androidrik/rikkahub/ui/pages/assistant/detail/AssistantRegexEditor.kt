@@ -1,0 +1,405 @@
+package app.androidrik.rikkahub.ui.pages.assistant.detail
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
+import app.androidrik.rikkahub.data.ai.regex.RegexSubstitute
+import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.AssistantRegex
+import app.androidrik.rikkahub.data.model.RegexDiagnosisIssue
+import app.androidrik.rikkahub.data.model.diagnoseRegexRuleDetails
+import app.androidrik.rikkahub.data.model.effectiveMarkdownOnly
+import app.androidrik.rikkahub.data.model.effectivePlacement
+import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
+import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Alert02
+import me.rerere.hugeicons.stroke.ArrowDown01
+import me.rerere.hugeicons.stroke.ArrowUp01
+import me.rerere.hugeicons.stroke.Delete01
+import me.rerere.hugeicons.stroke.DragDropVertical
+import kotlin.uuid.Uuid
+
+@Composable
+internal fun AssistantRegexCard(
+    regex: AssistantRegex,
+    onUpdate: (Assistant) -> Unit,
+    assistant: Assistant,
+    index: Int,
+    onRegexNameChange: (Uuid, String) -> Unit,
+    onRegexFindRegexChange: (Uuid, String) -> Unit,
+    onRegexReplaceStringChange: (Uuid, String) -> Unit,
+    onRegexTrimStringsChange: (Uuid, String) -> Unit,
+    onRegexMinDepthChange: (Uuid, String) -> Unit,
+    onRegexMaxDepthChange: (Uuid, String) -> Unit,
+    onRegexTransform: (Uuid, (AssistantRegex) -> AssistantRegex) -> Unit,
+    modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier = Modifier,
+) {
+    var expanded by remember {
+        mutableStateOf(false)
+    }
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(12.dp)
+                .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = dragHandleModifier,
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.DragDropVertical,
+                        contentDescription = null,
+                    )
+                }
+                Text(
+                    text = regex.name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .widthIn(max = 200.dp)
+                )
+                Switch(
+                    checked = regex.enabled,
+                    onCheckedChange = { enabled ->
+                        onRegexTransform(regex.id) { it.copy(enabled = enabled) }
+                    },
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+                IconButton(
+                    onClick = {
+                        expanded = !expanded
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
+                        contentDescription = null
+                    )
+                }
+            }
+
+            if (expanded) {
+                // 所有文本域统一走本地权威 + 去抖单向写出，resetKey 使用稳定 id（禁止用值或下标）
+                val nameState = rememberPersistedTextFieldState(
+                    externalValue = regex.name,
+                    resetKey = regex.id,
+                    onCommit = { name -> onRegexNameChange(regex.id, name) },
+                )
+                val findRegexState = rememberPersistedTextFieldState(
+                    externalValue = regex.findRegex,
+                    resetKey = regex.id,
+                    onCommit = { findRegex -> onRegexFindRegexChange(regex.id, findRegex) },
+                )
+                val replaceStringState = rememberPersistedTextFieldState(
+                    externalValue = regex.replaceString,
+                    resetKey = regex.id,
+                    onCommit = { replaceString -> onRegexReplaceStringChange(regex.id, replaceString) },
+                )
+                val trimStringsState = rememberPersistedTextFieldState(
+                    externalValue = regex.trimStrings.joinToString("\n"),
+                    resetKey = regex.id,
+                    onCommit = { lines -> onRegexTrimStringsChange(regex.id, lines) },
+                )
+                val minDepthState = rememberPersistedTextFieldState(
+                    externalValue = regex.minDepth?.toString().orEmpty(),
+                    resetKey = regex.id,
+                    onCommit = { raw -> onRegexMinDepthChange(regex.id, raw) },
+                )
+                val maxDepthState = rememberPersistedTextFieldState(
+                    externalValue = regex.maxDepth?.toString().orEmpty(),
+                    resetKey = regex.id,
+                    onCommit = { raw -> onRegexMaxDepthChange(regex.id, raw) },
+                )
+
+                OutlinedTextField(
+                    state = nameState,
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    label = { Text(stringResource(R.string.assistant_page_regex_name)) }
+                )
+
+                OutlinedTextField(
+                    state = findRegexState,
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
+                    label = { Text(stringResource(R.string.assistant_page_regex_find_regex)) },
+                    placeholder = { Text("e.g., /\\b\\w+@\\w+\\.\\w+\\b/gi") },
+                )
+
+                OutlinedTextField(
+                    state = replaceStringState,
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
+                    label = { Text(stringResource(R.string.assistant_page_regex_replace_string)) },
+                    placeholder = { Text("e.g., [EMAIL] or {{match}}") },
+                )
+
+                OutlinedTextField(
+                    state = trimStringsState,
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+                    label = { Text(stringResource(R.string.assistant_page_regex_trim_strings)) },
+                    placeholder = { Text(stringResource(R.string.assistant_page_regex_trim_strings_placeholder)) },
+                )
+
+                // 配置体检（只在编辑期提示，不改运行时行为）
+                RegexDiagnosisWarnings(regex)
+
+                val effectivePlacements = regex.effectivePlacement()
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.assistant_page_regex_affecting_scopes),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val editablePlacements = listOf(
+                            RegexPlacement.USER_INPUT to R.string.assistant_page_regex_placement_user,
+                            RegexPlacement.AI_OUTPUT to R.string.assistant_page_regex_placement_ai,
+                            RegexPlacement.REASONING to R.string.assistant_page_regex_placement_reasoning,
+                            RegexPlacement.WORLD_INFO to R.string.assistant_page_regex_placement_world_info,
+                        )
+                        editablePlacements.forEach { (placement, labelRes) ->
+                            val selected = placement in effectivePlacements
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    val next = if (selected) {
+                                        effectivePlacements - placement
+                                    } else {
+                                        effectivePlacements + placement
+                                    }
+                                    onRegexTransform(regex.id) { current ->
+                                        @Suppress("DEPRECATION")
+                                        current.copy(
+                                            placement = next,
+                                            affectingScope = emptySet(),
+                                        )
+                                    }
+                                },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                        if (RegexPlacement.SLASH_COMMAND in effectivePlacements) {
+                            FilterChip(
+                                selected = true,
+                                enabled = false,
+                                onClick = {},
+                                label = { Text(stringResource(R.string.assistant_page_regex_placement_slash_inert)) },
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val isMarkdownOnly = regex.effectiveMarkdownOnly()
+                    RegexCheckRow(
+                        checked = isMarkdownOnly,
+                        label = stringResource(R.string.assistant_page_regex_markdown_only),
+                        onCheckedChange = { checked ->
+                            onRegexTransform(regex.id) { current ->
+                                @Suppress("DEPRECATION")
+                                current.copy(markdownOnly = checked, visualOnly = false)
+                            }
+                        },
+                    )
+                    RegexCheckRow(
+                        checked = regex.promptOnly,
+                        label = stringResource(R.string.assistant_page_regex_prompt_only),
+                        onCheckedChange = { checked ->
+                            onRegexTransform(regex.id) { it.copy(promptOnly = checked) }
+                        },
+                    )
+                    RegexCheckRow(
+                        checked = regex.replaceAll,
+                        label = stringResource(R.string.assistant_page_regex_replace_all),
+                        onCheckedChange = { checked ->
+                            onRegexTransform(regex.id) { it.copy(replaceAll = checked) }
+                        },
+                    )
+                    RegexCheckRow(
+                        checked = regex.runOnEdit,
+                        label = stringResource(R.string.assistant_page_regex_run_on_edit),
+                        onCheckedChange = { checked ->
+                            onRegexTransform(regex.id) { it.copy(runOnEdit = checked) }
+                        },
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.assistant_page_regex_substitute_label),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(
+                            RegexSubstitute.NONE to R.string.assistant_page_regex_substitute_none,
+                            RegexSubstitute.RAW to R.string.assistant_page_regex_substitute_raw,
+                            RegexSubstitute.ESCAPED to R.string.assistant_page_regex_substitute_escaped,
+                        ).forEach { (mode, labelRes) ->
+                            FilterChip(
+                                selected = regex.substituteRegex == mode,
+                                onClick = {
+                                    onRegexTransform(regex.id) { it.copy(substituteRegex = mode) }
+                                },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        state = minDepthState,
+                        modifier = Modifier.weight(1f),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text(stringResource(R.string.assistant_page_regex_min_depth)) },
+                    )
+                    OutlinedTextField(
+                        state = maxDepthState,
+                        modifier = Modifier.weight(1f),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text(stringResource(R.string.assistant_page_regex_max_depth)) },
+                    )
+                }
+
+                TextButton(
+                    onClick = {
+                        onUpdate(
+                            assistant.copy(
+                                regexes = assistant.regexes.filterIndexed { i, _ ->
+                                    i != index
+                                }
+                            )
+                        )
+                    }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(HugeIcons.Delete01, null)
+                        Text(stringResource(R.string.delete))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RegexCheckRow(
+    checked: Boolean,
+    label: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
+}
+
+/**
+ * 一条正则规则的**编辑期提示**（见 [diagnoseRegexRuleDetails]）。
+ * 只有展开编辑时才组合（调用点在 `if (expanded)` 内）；没有问题时整块不占位。
+ */
+@Composable
+internal fun RegexDiagnosisWarnings(regex: AssistantRegex) {
+    val diagnostics = diagnoseRegexRuleDetails(regex)
+    if (diagnostics.isEmpty()) return
+    val byIssue = diagnostics.associateBy { it.issue.name }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(
+            RegexDiagnosisIssue.INVALID_FLAGS to R.string.assistant_page_regex_issue_invalid_flags,
+            RegexDiagnosisIssue.INVALID_PATTERN to R.string.assistant_page_regex_issue_invalid,
+            RegexDiagnosisIssue.UNSUPPORTED_JS_SYNTAX to R.string.assistant_page_regex_issue_unsupported_js,
+            RegexDiagnosisIssue.NO_SCOPE to R.string.assistant_page_regex_issue_no_scope,
+            RegexDiagnosisIssue.INERT_SLASH_COMMAND to R.string.assistant_page_regex_issue_inert_slash,
+            RegexDiagnosisIssue.INVALID_DEPTH_RANGE to R.string.assistant_page_regex_issue_invalid_depth,
+            RegexDiagnosisIssue.AMPLIFIES_OUTPUT to R.string.assistant_page_regex_issue_amplifies,
+        ).forEach { (issue, textRes) ->
+            val diag = byIssue[issue.name] ?: return@forEach
+            val baseText = stringResource(textRes)
+            val fullText = if (!diag.detail.isNullOrBlank()) "$baseText (${diag.detail})" else baseText
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = HugeIcons.Alert02,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = fullText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}

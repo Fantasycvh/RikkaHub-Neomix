@@ -8,12 +8,9 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Add01
-import me.rerere.hugeicons.stroke.Alert02
-import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Refresh03
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +26,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -38,7 +34,6 @@ import app.androidrik.rikkahub.ui.components.ui.AppButton as Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -97,11 +92,9 @@ import app.androidrik.rikkahub.data.model.effectiveCardSlotOrder
 import app.androidrik.rikkahub.data.model.hasCardParts
 import app.androidrik.rikkahub.data.model.moveCardSlot
 import app.androidrik.rikkahub.data.model.rebuildSystemPromptFromCardParts
-import app.androidrik.rikkahub.data.model.AssistantAffectScope
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.model.AssistantRegex
 import app.androidrik.rikkahub.data.model.Conversation
-import app.androidrik.rikkahub.data.model.RegexDiagnosisIssue
-import app.androidrik.rikkahub.data.model.diagnoseRegexRule
 import app.androidrik.rikkahub.data.model.toMessageNode
 import app.androidrik.rikkahub.ui.components.message.ChatMessage
 import app.androidrik.rikkahub.ui.components.nav.BackButton
@@ -164,6 +157,10 @@ fun AssistantPromptPage(id: String) {
             onRegexNameChange = vm::updateRegexName,
             onRegexFindRegexChange = vm::updateRegexFindRegex,
             onRegexReplaceStringChange = vm::updateRegexReplaceString,
+            onRegexTrimStringsChange = vm::updateRegexTrimStrings,
+            onRegexMinDepthChange = vm::updateRegexMinDepth,
+            onRegexMaxDepthChange = vm::updateRegexMaxDepth,
+            onRegexTransform = vm::updateRegex,
         )
     }
 }
@@ -182,6 +179,10 @@ private fun AssistantPromptContent(
     onRegexNameChange: (Uuid, String) -> Unit,
     onRegexFindRegexChange: (Uuid, String) -> Unit,
     onRegexReplaceStringChange: (Uuid, String) -> Unit,
+    onRegexTrimStringsChange: (Uuid, String) -> Unit,
+    onRegexMinDepthChange: (Uuid, String) -> Unit,
+    onRegexMaxDepthChange: (Uuid, String) -> Unit,
+    onRegexTransform: (Uuid, (AssistantRegex) -> AssistantRegex) -> Unit,
 ) {
     val context = LocalContext.current
     val templateTransformer = koinInject<TemplateTransformer>()
@@ -689,6 +690,10 @@ private fun AssistantPromptContent(
                                 onRegexNameChange = onRegexNameChange,
                                 onRegexFindRegexChange = onRegexFindRegexChange,
                                 onRegexReplaceStringChange = onRegexReplaceStringChange,
+                                onRegexTrimStringsChange = onRegexTrimStringsChange,
+                                onRegexMinDepthChange = onRegexMinDepthChange,
+                                onRegexMaxDepthChange = onRegexMaxDepthChange,
+                                onRegexTransform = onRegexTransform,
                                 modifier = Modifier.scale(if (isDragging) 0.95f else 1f),
                                 dragHandleModifier = Modifier
                                     .size(48.dp)
@@ -712,7 +717,8 @@ private fun AssistantPromptContent(
                         onUpdate(
                             assistant.copy(
                                 regexes = assistant.regexes + AssistantRegex(
-                                    id = Uuid.random()
+                                    id = Uuid.random(),
+                                    placement = setOf(RegexPlacement.USER_INPUT, RegexPlacement.AI_OUTPUT),
                                 )
                             )
                         )
@@ -968,260 +974,6 @@ private fun CardPartField(
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
         modifier = Modifier.fillMaxWidth(),
     )
-}
-
-@Composable
-private fun AssistantRegexCard(
-    regex: AssistantRegex,
-    onUpdate: (Assistant) -> Unit,
-    assistant: Assistant,
-    index: Int,
-    onRegexNameChange: (Uuid, String) -> Unit,
-    onRegexFindRegexChange: (Uuid, String) -> Unit,
-    onRegexReplaceStringChange: (Uuid, String) -> Unit,
-    modifier: Modifier = Modifier,
-    dragHandleModifier: Modifier = Modifier,
-) {
-    var expanded by remember {
-        mutableStateOf(false)
-    }
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(12.dp)
-                .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = dragHandleModifier,
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = HugeIcons.DragDropVertical,
-                        contentDescription = null,
-                    )
-                }
-                Text(
-                    text = regex.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .widthIn(max = 200.dp)
-                )
-                Switch(
-                    checked = regex.enabled,
-                    onCheckedChange = { enabled ->
-                        onUpdate(
-                            assistant.copy(
-                                regexes = assistant.regexes.mapIndexed { i, reg ->
-                                    if (i == index) {
-                                        reg.copy(enabled = enabled)
-                                    } else {
-                                        reg
-                                    }
-                                }
-                            )
-                        )
-                    },
-                    modifier = Modifier.padding(start = 8.dp)
-                )
-                IconButton(
-                    onClick = {
-                        expanded = !expanded
-                    }
-                ) {
-                    Icon(
-                        imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
-                        contentDescription = null
-                    )
-                }
-            }
-
-            if (expanded) {
-
-                // 三个文本域同属持久态投影：本地权威 + 去抖单向写出，resetKey 用正则 id
-                // （拖拽排序 / 增删时下标会漂移，禁用值本身当 key）。
-                val nameState = rememberPersistedTextFieldState(
-                    externalValue = regex.name,
-                    resetKey = regex.id,
-                    onCommit = { name -> onRegexNameChange(regex.id, name) },
-                )
-                val findRegexState = rememberPersistedTextFieldState(
-                    externalValue = regex.findRegex,
-                    resetKey = regex.id,
-                    onCommit = { findRegex -> onRegexFindRegexChange(regex.id, findRegex) },
-                )
-                val replaceStringState = rememberPersistedTextFieldState(
-                    externalValue = regex.replaceString,
-                    resetKey = regex.id,
-                    onCommit = { replaceString -> onRegexReplaceStringChange(regex.id, replaceString) },
-                )
-
-                OutlinedTextField(
-                    state = nameState,
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    label = { Text(stringResource(R.string.assistant_page_regex_name)) }
-                )
-
-                OutlinedTextField(
-                    state = findRegexState,
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
-                    label = { Text(stringResource(R.string.assistant_page_regex_find_regex)) },
-                    placeholder = { Text("e.g., \\b\\w+@\\w+\\.\\w+\\b") },
-                )
-
-                OutlinedTextField(
-                    state = replaceStringState,
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
-                    label = { Text(stringResource(R.string.assistant_page_regex_replace_string)) },
-                    placeholder = { Text("e.g., [EMAIL]") },
-                )
-
-                // 配置体检（只在编辑期提示，不改运行时行为）：这三类问题的共同点是
-                // 「看起来配好了、实际要么不生效、要么越用越长」，光看正则文本看不出来。
-                RegexDiagnosisWarnings(regex)
-
-                Column {
-                    Text(
-                        text = stringResource(R.string.assistant_page_regex_affecting_scopes),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        AssistantAffectScope.entries.forEach { scope ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Checkbox(
-                                    checked = scope in regex.affectingScope,
-                                    onCheckedChange = { checked ->
-                                        val newScopes = if (checked) {
-                                            regex.affectingScope + scope
-                                        } else {
-                                            regex.affectingScope - scope
-                                        }
-                                        onUpdate(
-                                            assistant.copy(
-                                                regexes = assistant.regexes.mapIndexed { i, reg ->
-                                                    if (i == index) {
-                                                        reg.copy(affectingScope = newScopes)
-                                                    } else {
-                                                        reg
-                                                    }
-                                                }
-                                            )
-                                        )
-                                    }
-                                )
-                                Text(
-                                    text = scope.name.lowercase().replaceFirstChar { it.uppercase() },
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Checkbox(
-                        checked = regex.visualOnly,
-                        onCheckedChange = { visualOnly ->
-                            onUpdate(
-                                assistant.copy(
-                                    regexes = assistant.regexes.mapIndexed { i, reg ->
-                                        if (i == index) {
-                                            reg.copy(visualOnly = visualOnly)
-                                        } else {
-                                            reg
-                                        }
-                                    }
-                                )
-                            )
-                        }
-                    )
-                    Text(
-                        text = stringResource(R.string.assistant_page_regex_visual_only),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-
-                TextButton(
-                    onClick = {
-                        onUpdate(
-                            assistant.copy(
-                                regexes = assistant.regexes.filterIndexed { i, _ ->
-                                    i != index
-                                }
-                            )
-                        )
-                    }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(HugeIcons.Delete01, null)
-                        Text(stringResource(R.string.delete))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 一条正则规则的**编辑期提示**（见 [diagnoseRegexRule]）。
- *
- * 为什么只提示、不改行为：这三类问题里只有「会累积」那条真的会改到消息内容，而修它
- * （每步从干净基线重算而不是在已替换的文本上再替换）属于运行时改动，风险与收益都不该
- * 由一个 UI 提示顺手带上——这里先把「你配的这条有问题」讲清楚。
- *
- * 只有展开编辑时才组合（调用点在 `if (expanded)` 内）；没有问题时整块不占位。
- */
-@Composable
-private fun RegexDiagnosisWarnings(regex: AssistantRegex) {
-    val issues = diagnoseRegexRule(regex)
-    if (issues.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // 固定顺序展示：同一份配置每次都报同样的顺序，便于对照截图/复述
-        listOf(
-            RegexDiagnosisIssue.INVALID_PATTERN to R.string.assistant_page_regex_issue_invalid,
-            RegexDiagnosisIssue.NO_SCOPE to R.string.assistant_page_regex_issue_no_scope,
-            RegexDiagnosisIssue.AMPLIFIES_OUTPUT to R.string.assistant_page_regex_issue_amplifies,
-        ).forEach { (issue, textRes) ->
-            if (issue !in issues) return@forEach
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = HugeIcons.Alert02,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = stringResource(textRes),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-    }
 }
 
 /**

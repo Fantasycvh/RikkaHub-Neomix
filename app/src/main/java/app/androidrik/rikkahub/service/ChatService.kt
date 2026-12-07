@@ -212,8 +212,8 @@ import app.androidrik.rikkahub.data.model.GroupReplyMode
 import app.androidrik.rikkahub.data.model.buildModeratorPromptMessages
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.rikkahub.utils.estimateTokenCount
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.model.AssistantMemory
-import app.androidrik.rikkahub.data.model.AssistantAffectScope
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
 import app.androidrik.rikkahub.data.model.regenerateBaselineRange
@@ -222,7 +222,7 @@ import app.androidrik.rikkahub.data.model.pruneSubtree
 import app.androidrik.rikkahub.data.model.withBranchForkAt
 import app.androidrik.rikkahub.data.model.withoutEmptyGenerationCandidate
 import app.androidrik.rikkahub.data.model.latestLeafIdOfSubtree
-import app.androidrik.rikkahub.data.model.replaceRegexes
+import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import app.androidrik.rikkahub.data.model.toMessageNode
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.FolderRepository
@@ -5799,7 +5799,11 @@ internal fun appendMidTurnSteeringMessages(
 internal fun preprocessUserInputParts(parts: List<UIMessagePart>, assistant: Assistant): List<UIMessagePart> =
     parts.map { part ->
         if (part is UIMessagePart.Text) part.copy(
-            text = part.text.replaceRegexes(assistant, scope = AssistantAffectScope.USER, visual = false)
-                .take(MAX_USER_INPUT_CHARS)
+            text = part.text.runAssistantRegexes(
+                assistant = assistant,
+                placement = RegexPlacement.USER_INPUT,
+                isMarkdown = false,
+                isPrompt = false,
+            ).take(MAX_USER_INPUT_CHARS)
         ) else part
     }

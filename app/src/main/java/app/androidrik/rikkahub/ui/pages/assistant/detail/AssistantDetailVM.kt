@@ -423,7 +423,21 @@ class AssistantDetailVM(
     fun updateRegexReplaceString(regexId: Uuid, replaceString: String) =
         updateRegex(regexId) { it.copy(replaceString = replaceString) }
 
-    private fun updateRegex(
+    fun updateRegexTrimStrings(regexId: Uuid, rawLines: String) =
+        updateRegex(regexId) {
+            val trims = rawLines.split('\n')
+                .map { line -> line.trimEnd('\r') }
+                .filter { line -> line.isNotEmpty() }
+            it.copy(trimStrings = trims)
+        }
+
+    fun updateRegexMinDepth(regexId: Uuid, raw: String) =
+        updateRegex(regexId) { it.copy(minDepth = raw.trim().toIntOrNull()) }
+
+    fun updateRegexMaxDepth(regexId: Uuid, raw: String) =
+        updateRegex(regexId) { it.copy(maxDepth = raw.trim().toIntOrNull()) }
+
+    fun updateRegex(
         regexId: Uuid,
         transform: (AssistantRegex) -> AssistantRegex,
     ) = updateAssistantField { assistant ->

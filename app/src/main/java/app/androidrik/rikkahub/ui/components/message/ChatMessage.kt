@@ -87,9 +87,9 @@ import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.utils.normalizeLocalFileUrl
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.ai.memoryId
-import app.androidrik.rikkahub.data.model.AssistantAffectScope
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.model.MessageNode
-import app.androidrik.rikkahub.data.model.replaceRegexes
+import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.richtext.SelectableContent
 import app.androidrik.rikkahub.ui.components.richtext.ZoomableAsyncImage
@@ -1124,8 +1124,12 @@ private fun IncompleteOutputBanner(
 /** 渲染前保护：超长消息文本截断，避免 Compose 测量高度溢出 Int.MAX（vet 图极长空白消息曾触发） */
 internal const val MAX_RENDER_TEXT_LENGTH = 1_100_000
 internal fun messageMarkdownText(text: String, truncatedNotice: String, assistant: Assistant?, role: MessageRole) =
-    text.renderSafe(truncatedNotice).replaceRegexes(assistant = assistant,
-        scope = if (role == MessageRole.USER) AssistantAffectScope.USER else AssistantAffectScope.ASSISTANT, visual = true)
+    text.renderSafe(truncatedNotice).runAssistantRegexes(
+        assistant = assistant,
+        placement = if (role == MessageRole.USER) RegexPlacement.USER_INPUT else RegexPlacement.AI_OUTPUT,
+        isMarkdown = true,
+        isPrompt = false,
+    )
 
 private fun String.renderSafe(truncatedNotice: String): String {
     if (length <= MAX_RENDER_TEXT_LENGTH) return this
