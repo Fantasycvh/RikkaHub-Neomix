@@ -39,19 +39,46 @@ object TavernMacroSemantics {
         options = setOf(RegexOption.IGNORE_CASE),
     )
 
-    fun resolve(text: String, vars: MutableMap<String, String>): String {
+    fun resolve(
+        text: String,
+        vars: MutableMap<String, String>,
+        transformValue: (String) -> String = { it },
+    ): String {
         var result = text
         repeat(MAX_ITERATIONS) {
             val match = DYNAMIC_MACRO.findAll(result).firstOrNull { entry ->
                 // innermost-first：跳过载荷里还有嵌套 {{ 的（先解里层）
                 "{{" !in entry.groupValues[2]
             } ?: return result
-            val replacement = evaluate(match.groupValues[1].lowercase(), match.groupValues[2], vars)
-                ?: match.value // 无效宏保留字面量（静默消失会让「哪里写错了」不可见）
+            val rawReplacement = evaluate(match.groupValues[1].lowercase(), match.groupValues[2], vars)
+            val replacement = if (rawReplacement == null) {
+                match.value // 无效宏保留字面量（静默消失会让「哪里写错了」不可见）
+            } else if (hasUnclosedMacroBefore(result, match.range.first)) {
+                rawReplacement
+            } else {
+                transformValue(rawReplacement)
+            }
             result = result.replaceRange(match.range, replacement)
         }
         // 迭代耗尽仍有动态宏（自造宏自喂）→ 保留字面量，不再尝试
         return result
+    }
+
+    private fun hasUnclosedMacroBefore(text: String, endIndex: Int): Boolean {
+        var depth = 0
+        var i = 0
+        while (i + 1 < endIndex) {
+            if (text[i] == '{' && text[i + 1] == '{') {
+                depth++
+                i += 2
+            } else if (text[i] == '}' && text[i + 1] == '}') {
+                if (depth > 0) depth--
+                i += 2
+            } else {
+                i++
+            }
+        }
+        return depth > 0
     }
 
     /**
