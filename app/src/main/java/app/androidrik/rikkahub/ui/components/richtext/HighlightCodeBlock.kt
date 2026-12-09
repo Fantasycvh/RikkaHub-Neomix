@@ -671,12 +671,29 @@ private fun buildCodePreviewHtml(code: String, language: String): String {
     }
 }
 
+/**
+ * 超过这个字符数就不再逐键做全文高亮。
+ *
+ * 自定义 JS（搜索脚本）/ JSON 请求体可能有上千行；每次按键把全文重新 token 化
+ * 会阻塞主线程，输入直接卡死甚至 ANR（上游 #2436）。20k 字符约 500–600 行 JS，
+ * 短脚本与普通代码块不受影响；超长文本退化为等宽纯文本，仍可正常编辑。
+ */
+internal const val CODE_HIGHLIGHT_MAX_CHARS = 20_000
+
+/** 只对非空且不超过上限的文本做高亮；纯函数，便于 JVM 单测钉住边界。 */
+internal fun shouldHighlightCode(textLength: Int): Boolean =
+    textLength in 1..CODE_HIGHLIGHT_MAX_CHARS
+
 class HighlightCodeVisualTransformation(
     val language: String,
     val highlighter: CodeHighlighter,
     val darkMode: Boolean
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
+        // 超长文本直接原样返回：省掉整段高亮，也避免 TransformedText 缓存再复制一份。
+        if (!shouldHighlightCode(text.text.length)) {
+            return TransformedText(text, OffsetMapping.Identity)
+        }
         val annotatedString = try {
             val colorPalette = if (darkMode) HighlightTextColorPalette.AtomOneDark else HighlightTextColorPalette.AtomOneLight
             if (text.text.isEmpty()) {
