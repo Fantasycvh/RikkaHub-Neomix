@@ -209,6 +209,7 @@ private fun AssistantPromptContent(
         externalValue = assistant.systemPrompt,
         resetKey = assistant.id,
         onCommit = onSystemPromptChange,
+        saveable = false,
     )
 
     Column(
@@ -342,6 +343,7 @@ private fun AssistantPromptContent(
                 externalValue = assistant.messageTemplate,
                 resetKey = assistant.id,
                 onCommit = onMessageTemplateChange,
+                saveable = false,
             )
             val messageTemplateText = messageTemplateState.text
             val missingMessage = "{{ message }}" !in messageTemplateText
@@ -423,6 +425,7 @@ private fun AssistantPromptContent(
                 externalValue = assistant.systemMessageTemplate,
                 resetKey = assistant.id,
                 onCommit = onSystemMessageTemplateChange,
+                saveable = false,
             )
             val systemMessageTemplateText = systemMessageTemplateState.text
             val systemMessageMissingMessage =
@@ -633,6 +636,7 @@ private fun AssistantPromptContent(
                             externalValue = presetMessage.toText(),
                             resetKey = presetMessage.id,
                             onCommit = { text -> onPresetMessageTextChange(presetMessage.id, text) },
+                            saveable = false,
                         )
                         OutlinedTextField(
                             state = presetMessageState,
@@ -996,6 +1000,7 @@ private fun CardPartField(
         externalValue = value.orEmpty(),
         resetKey = slot,
         onCommit = onCommit,
+        saveable = false,
     )
 
     OutlinedTextField(

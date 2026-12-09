@@ -8,12 +8,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -67,7 +68,9 @@ internal fun ConversationMetadataTextContent(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val textState = rememberTextFieldState(initialText = initialValue.orEmpty())
+    // 不写 saved state：整段会话系统提示词可能很大，切后台时 Bundle 放不下会崩
+    // （上游 #2426）。保存按钮本身负责落库，不需要靠 saved state 恢复。
+    val textState = remember { TextFieldState(initialText = initialValue.orEmpty()) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -110,7 +113,8 @@ internal fun ConversationMetadataTextContent(
 
 /**
  * IME 合规单层底部编辑表（AGENTS.md 规则 2/4）：
- * `Column + imePadding().verticalScroll()` + `rememberTextFieldState`（非 Lazy 宿主，无回声写回）。
+ * `Column + imePadding().verticalScroll()` + `remember` 的 `TextFieldState`（非 Lazy 宿主，无回声写回；
+ * 大文本不写 saved state，避免 `TransactionTooLargeException`）。
  */
 @Composable
 private fun ConversationMetadataTextSheet(

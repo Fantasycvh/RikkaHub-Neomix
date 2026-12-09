@@ -59,6 +59,11 @@ const val PERSISTED_TEXT_COMMIT_DEBOUNCE_MS = 250L
  * @param onCommit 单向写出回调（去抖后一次 / 离开页面补写一次）。
  * @param debounceMillis 去抖窗口；0 表示逐键立即提交（不丢字但写盘频繁）。
  * @param resetKey 本地态身份；变化即重建 TextFieldState。
+ * @param saveable 是否把编辑态交给 `rememberTextFieldState` 写进 saved state。
+ *   提示词 / 角色卡 / 脚本这类**可能很大**的文本传 `false`：整段文本写进 Bundle
+ *   在切后台时会触发 `TransactionTooLargeException`（上游 #2426）。内容已经由
+ *   [onCommit] 持久化，不依赖 saved state 恢复；代价是旋转 / 进程重建时，
+ *   去抖窗口内（≤ [debounceMillis]）未提交的最后几个字符可能丢失。
  */
 @Composable
 fun rememberPersistedTextFieldState(
@@ -66,8 +71,9 @@ fun rememberPersistedTextFieldState(
     onCommit: (String) -> Unit,
     debounceMillis: Long = PERSISTED_TEXT_COMMIT_DEBOUNCE_MS,
     resetKey: Any? = Unit,
+    saveable: Boolean = true,
 ): TextFieldState = key(resetKey) {
-    PersistedTextFieldState(externalValue, onCommit, debounceMillis)
+    PersistedTextFieldState(externalValue, onCommit, debounceMillis, saveable)
 }
 
 @Composable
@@ -75,9 +81,16 @@ private fun PersistedTextFieldState(
     externalValue: String,
     onCommit: (String) -> Unit,
     debounceMillis: Long,
+    saveable: Boolean,
 ): TextFieldState {
     // 只在首次组合（或 resetKey 变化后）用持久态初始化；此后它就是编辑态权威。
-    val state = rememberTextFieldState(externalValue)
+    // 大文本不写 saved state：TextFieldState 的 saver 会连整段文本一起存，
+    // 切后台时超过 Bundle 事务上限直接崩（#2426）。
+    val state = if (saveable) {
+        rememberTextFieldState(externalValue)
+    } else {
+        remember { TextFieldState(externalValue) }
+    }
     val commit by rememberUpdatedState(onCommit)
     var lastCommitted by remember { mutableStateOf(state.text.toString()) }
 
