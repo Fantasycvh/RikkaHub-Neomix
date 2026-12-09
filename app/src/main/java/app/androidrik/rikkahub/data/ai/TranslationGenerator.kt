@@ -62,7 +62,7 @@ internal class TranslationGenerator(
             // Use regular translation with prompt
             val prompt = settings.translatePrompt.applyPlaceholders(
                 "source_text" to sourceText.take(MAX_TRANSLATE_CHARS),
-                "target_lang" to targetLanguage.toString(),
+                "target_lang" to translationTargetLanguageName(targetLanguage),
             )
 
             var messages = listOf(UIMessage.user(prompt))
@@ -113,7 +113,7 @@ internal class TranslationGenerator(
                                     put("source_lang", JsonPrimitive("auto"))
                                     put(
                                         "target_lang",
-                                        JsonPrimitive(targetLanguage.getDisplayLanguage(Locale.ENGLISH))
+                                        JsonPrimitive(translationTargetLanguageName(targetLanguage))
                                     )
                                 }
                             )
@@ -130,3 +130,13 @@ internal class TranslationGenerator(
         }
     }.flowOn(Dispatchers.IO)
 }
+
+/**
+ * 翻译提示词里的目标语言：用英文语言名（`Italian`），不要用 locale 代码（`it`）。
+ *
+ * #2423：代码会被模型当成普通单词 / 代词（意大利语 `it` 恰是英文代词），
+ * 译文会跑成英语或夹带解释。与 Qwen-MT 分支的 `translation_options.target_lang`
+ * （上游一直用 `getDisplayLanguage(Locale.ENGLISH)`）保持同一口径。
+ */
+internal fun translationTargetLanguageName(locale: Locale): String =
+    locale.getDisplayLanguage(Locale.ENGLISH)
