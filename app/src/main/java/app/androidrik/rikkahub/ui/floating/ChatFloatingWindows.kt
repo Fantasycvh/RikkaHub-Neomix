@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
@@ -48,7 +49,6 @@ import com.petterp.floatingx.core.layout.FxAdsorb
 import com.petterp.floatingx.core.layout.FxGravity
 import com.petterp.floatingx.core.storage.FxSpStorage
 import com.petterp.floatingx.system.container.FxWindowContainer
-import com.petterp.floatingx.system.permission.FxPermission
 import com.petterp.floatingx.system.permission.FxPermissionStrategy
 import com.petterp.floatingx.system.systemHost
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +108,33 @@ class ChatFloatingWindows(
     private var preferredGeometry by mutableStateOf<WindowGeometry?>(null)
     private var preMaximize by mutableStateOf<WindowGeometry?>(null)
 
+    /**
+     * 系统是否**真的**允许 overlay。FloatingX 的 `FxPermission` 在部分 ROM 上会把
+     * 「AppOps 允许但系统仍拒绝」判成 true；随后 `install` / `show` 抛
+     * `BadTokenException` 直接崩进程（上游 #2440）。权限以系统 API 为准，
+     * AppOps 监听只负责「权限变了」这个信号。
+     */
+    private fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(context)
+
+    private fun clearWindows() {
+        runCatching { bubble?.cancel() }
+        runCatching { panel?.cancel() }
+        bubble = null
+        panel = null
+    }
+
+    /** FloatingX 的窗口操作失败时清掉两个窗口并放弃本次渲染，不让异常穿到主线程。 */
+    private inline fun <T> withFloatingWindow(action: String, block: () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "floating window $action failed", e)
+            clearWindows()
+            null
+        }
+
     private fun saveGeometry() {
         val geometry = preMaximize ?: preferredGeometry ?: return
         val density = context.resources.displayMetrics.density
@@ -160,12 +187,9 @@ class ChatFloatingWindows(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // Permission can be revoked between checking AppOps and adding a system window.
+                    // Permission can be revoked between checking the system permission and adding a window.
                     Log.w(TAG, "Unable to render floating chat", e)
-                    runCatching { bubble?.cancel() }
-                    runCatching { panel?.cancel() }
-                    bubble = null
-                    panel = null
+                    clearWindows()
                 }
             }
         }
@@ -175,11 +199,12 @@ class ChatFloatingWindows(
         val appOps = context.getSystemService(AppOpsManager::class.java)
         val listener = AppOpsManager.OnOpChangedListener { op, packageName ->
             if (op == AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW && packageName == context.packageName) {
-                trySend(FxPermission.isGranted(context))
+                trySend(hasOverlayPermission())
             }
         }
         appOps.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, context.packageName, listener)
-        trySend(FxPermission.isGranted(context))
+        // 初值与变更都用系统权限，不用 FloatingX 的缓存判断。
+        trySend(hasOverlayPermission())
         awaitClose { appOps.stopWatchingMode(listener) }
     }
 
@@ -204,20 +229,22 @@ class ChatFloatingWindows(
 
     private fun render(expanded: Boolean?) {
         // 后台不申请权限；没有权限直接销毁两个窗口。
-        if (expanded == null || !FxPermission.isGranted(context)) {
-            bubble?.cancel()
-            panel?.cancel()
-            bubble = null
-            panel = null
+        if (expanded == null || !hasOverlayPermission()) {
+            clearWindows()
             return
         }
-        val bubble = bubble ?: installBubble().also { bubble = it }
+        val bubbleControl = bubble ?: withFloatingWindow("install bubble") { installBubble() }
+            ?.also { bubble = it }
+            ?: return
         if (expanded) {
-            bubble.hide()
-            (panel ?: installPanel().also { panel = it }).show()
+            withFloatingWindow("hide bubble") { bubbleControl.hide() }
+            val panelControl = panel ?: withFloatingWindow("install panel") { installPanel() }
+                ?.also { panel = it }
+                ?: return
+            withFloatingWindow("show panel") { panelControl.show() } ?: return
         } else {
-            panel?.hide()
-            bubble.show()
+            panel?.let { withFloatingWindow("hide panel") { it.hide() } }
+            withFloatingWindow("show bubble") { bubbleControl.show() } ?: return
         }
         applyYield()
     }
@@ -236,13 +263,18 @@ class ChatFloatingWindows(
 
     private fun applyYield() {
         listOfNotNull(bubble, panel).forEach { control ->
-            val window = generateSequence(control.contentView?.parent) { it.parent }
-                .filterIsInstance<FxWindowContainer>()
-                .firstOrNull() ?: return@forEach
-            window.windowParams.alpha = if (yielding) 0f else 1f
-            window.setWindowTouchable(!yielding)
-            // setWindowTouchable 在标志没变时不会提交，透明度单独提交一次
-            if (window.isAttachedToWm) windowManager.updateViewLayout(window, window.windowParams)
+            try {
+                val window = generateSequence(control.contentView?.parent) { it.parent }
+                    .filterIsInstance<FxWindowContainer>()
+                    .firstOrNull() ?: return@forEach
+                window.windowParams.alpha = if (yielding) 0f else 1f
+                window.setWindowTouchable(!yielding)
+                // setWindowTouchable 在标志没变时不会提交，透明度单独提交一次
+                if (window.isAttachedToWm) windowManager.updateViewLayout(window, window.windowParams)
+            } catch (e: Exception) {
+                // 窗口可能刚好被系统移除；让位只是尽力而为，不能因此崩掉前台服务。
+                Log.w(TAG, "applyYield failed", e)
+            }
         }
     }
 
