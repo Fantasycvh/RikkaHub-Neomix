@@ -2,6 +2,8 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
+> **同步点（2026-12-09 更新）**：已评估到上游 **`619fe7c753`**（2026-12-08 17:24），`8dd1d5824` 之后共 **14 提交**（逐条见「2026-12-09 同步」）；issue 扫描到 **#2440**。本轮评估后同日落地 P2×4（`ec478af9f1` / `a50eed2b66` / `aad62ad04a` / `0b12e7badb`），其余候选 6 + 依赖批 1（P2）未动；已有等价 4（compileSdk 37.2 / #2422 音量键 / #2425 模型目录 / #2415 日志摘要）；peer 19 个克隆 12 个有新增共 1385 条。12-05 四条候选与 12-06 四条候选均已在本地落地，Thinking Machines 图标仍挂账。
+
 > **同步点（2026-12-05 更新）**：已评估到上游 **`496c6311d3`**（版本号已 bump 到 `3.3.4`），`c08d72003` 之后共 **19 提交**（逐条见「2026-12-05 同步」）；issue 扫描到 **#2420**。本轮**只评不施**：候选 4（P2 Realtime 听写末段丢失 + P3 节点 JSON 坏行隔离 / Gemini xhigh / MCP `instructions`）；已有等价：提交侧 4（草稿持久化 / 图片长边 / `conversation_search` 限助手 / Google 模型列表），issue 侧 5（#2415 / #2394 / #2396 / #2398 / #2419）；发送后滚动三连已由 12-01 / 12-03 专项覆盖。勘误：11-24 节「#2382 不适用」判错。
 
 > **同步点（2026-11-18 更新）**：已评估到上游 **`41d77f1ed`**（2026-11-17），`bfac2440c` 之后共 **2 提交**（逐条见「2026-11-18 同步评估」）。**候选 2（均 P3、只评不施）**：`63a5192d8` 消息概览标出压缩点（本仓 ChatListPreview 有同构宿主，增量 = 压缩点卡片 + 摘要入搜索）、`41d77f1ed` 快速入门页（onboarding 线，若跟只取通用引导思路与未配置模型提示卡，DeepSeek tab 不跟——本仓导入线已更强）。peer 侧同轮判决见 [peer-verdicts §十](peer-verdicts-2026-11-08.md)。
@@ -2398,6 +2400,112 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 **验证**：`:app:compileDebugKotlin` 通过（`ReasoningPicker.kt` / `PickerHeader.kt` 零 warning）；`:app:testDebugUnitTest --tests "*Reasoning*" --tests "*UpstreamConfigControls*"` 通过；`audit_app_skin.py` 无新增未审条目（`ReasoningPicker.kt` 的 `RoundedCornerShape(999.dp)` 仍为唯一一处，例外清单 count=1 不变）；`audit_ime_trap.py` A=0 / A'=0 不变。
 
 **未做**：搜索选择器未跟（理由见上）；无真机/模拟器（本机无 AVD、无 adb 设备），视觉未截图验收，需真机确认变形形状与 40dp 轨道的观感。
+
+## 2026-12-09 同步（`8dd1d5824..619fe7c753`，14 提交）+ issue 扫描（#2421–#2440）+ peer 全量复检
+
+> 同步点更新为 **`619fe7c753`**（2026-12-08 17:24 +0800，3.3.4 之后 **14 条**，本轮无版本号提交）。`upstream` 直连 HTTPS 一次通过；本仓 HEAD `ff075551ca`（12-07）。**评估阶段只读**，随后按用户指令落地 P2×4（见文末「落地回写」）；评估时工作树仅保留原有的 `docs/design/drafts/design-companion-next-steps.md` 改动与未跟踪的 `.workbuddy/`。
+>
+> peer 侧 19 个克隆逐个 fetch 默认分支：**12 个有新增、共 1385 条**；7 个零新增（SillyTavern `staging` 上游仍停在 `c96a1d0c6`，agentd / senera / Yuihub / MineChat / huadeng / RP-Hub 均无新提交）。OpenHands 全量 blob 拉取 20 分钟未完成，改 `--filter=blob:none` 后 1 分钟内完成；SillyTavern 的 `origin` 是无权限 SSH fork，改从 `https://github.com/SillyTavern/SillyTavern.git` 直取。
+
+总评：**候选 10（P2×4 + P3×6）+ 依赖批 1（P2，需拍板）/ 已有等价 4 / 不跟或 N/A 3**；issue 侧另有 P2×2、P3×3 与一批 P3 挂账。没有必须立刻修的线上崩点；最值得先做的是翻译目标语言（一处语义错误，成本最低）与提示词 saved-state 闪退（与 #2426 同构）。
+
+| 提交 | 实质 | 判定 |
+|---|---|---|
+| `29d9dd13c5` | Web 端遵守 `enableLatexRendering`（#2431）：关闭时公式仍识别语法，但以等宽源码显示 | **候选 P3**。本仓 app 端开关齐全（[DisplaySettings.kt:312](../app/src/main/java/app/androidrik/rikkahub/data/datastore/DisplaySettings.kt#L312)），但 [WebDisplaySettingDto:67](../app/src/main/java/app/androidrik/rikkahub/web/dto/WebSettingsDto.kt#L67) 白名单没有这个字段，[markdown.tsx:129](../web-ui/app/components/markdown/markdown.tsx#L129) 无条件 `rehypeKatex`。要跟需 DTO + 映射 + `settings.ts` + 渲染四处，~1–2 小时 |
+| `da47c6296d` | 消息默认不显示模型图标和名称 | **不跟**。本仓 [DisplaySettings.kt:236-237](../app/src/main/java/app/androidrik/rikkahub/data/datastore/DisplaySettings.kt#L236) 默认 `true`，这是产品取向而非缺陷；改默认值会让现有用户消息头突然变化 |
+| `6e59d18378` | 思考链新增「文本」样式（795 行）：去掉卡片和时间线，步骤图标 + 单行文字，整组默认收成一行摘要，生成中显示当前思考标题/计时/运行中工具，结束后汇总时长与工具数，失败工具标红 | **观察 P3，不移植**。本仓 [ChainOfThoughtStyle](../app/src/main/java/app/androidrik/rikkahub/data/datastore/DisplaySettings.kt#L87) 是 CARD/QUOTE/MINIMAL/CUSTOM 四皮肤，宿主已分叉；只借鉴「摘要行 + 当前工具 + 失败标红」的信息架构，等有 UI 批次再评估 |
+| `83800635ae` | 新增「小力孩文游」提供商 | **不跟**。国内第三方文游 provider，本仓 provider 列表已分叉 |
+| `360b8ea7e4` | Codex 客户端版本 0.163.0 → 0.174.0（#2429） | **候选 P3**：[CodexSupport.kt:21](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/CodexSupport.kt#L21) 仍是 `0.163.0`；一行常量，改后跑 ChatGPT/Codex 单测与一次真实登录/模型列表 |
+| `556a687fad` | 依赖批：AGP 9.4.1、Kotlin 2.5.0、Compose BOM 2026.12.00、M3 1.5.0 正式版、CameraX 1.7.0、OkHttp 5.5.1、Coil 3.7.0、serialization 1.13.0、nav3 1.2.2、haze 2.2.0、room 2.8.5 | **P2 依赖批（需单独拍板）**。本仓 [libs.versions.toml:2-58](../gradle/libs.versions.toml#L2) 分别为 9.4.0 / 2.4.20 / 2026.09.00 / 1.5.0-rc01 / 5.4.0 / 3.5.0 / 1.12.0 / 1.2.0 / 2.0.1 / 2.8.4。注意上游 `quickjs = 1.1.3` 与本仓 `wang.harlon.quickjs:wrapper-android 3.2.3` **不是同一版本线**，不能照抄。建议单分支、先 Kotlin 2.5 + Compose BOM（Compose 1.13 要求 compileSdk ≥ 37.1，本仓库模块已是 37.2），再 AGP，逐项编译 + baseline profile 验证 |
+| `cead9c200f` | 移除「随想AI网关」提供商 | **不跟**（本仓没有） |
+| `836d040143` | 修复导入大段系统提示词后切后台闪退（#2426）：`rememberTextFieldState` / `rememberSaveable` 会把整段文本和撤销历史写进 saved state，超限触发 `TransactionTooLargeException` | **候选 P2**。本仓 [AssistantPromptPage.kt:208](../app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantPromptPage.kt#L208) 走 `rememberPersistedTextFieldState`，钩子内部 [PersistedTextFieldState.kt:80](../app/src/main/java/app/androidrik/rikkahub/ui/hooks/PersistedTextFieldState.kt#L80) 正是 `rememberTextFieldState`；[ConversationSystemPromptCard.kt:70](../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ConversationSystemPromptCard.kt#L70) 直接 `rememberTextFieldState`。最稳改法：钩子加 `saveable: Boolean = true`，提示词/消息模板/预设正文传 `false` 并在内部改用 `remember { TextFieldState(v) }`；会话系统提示卡同改。~1–2 小时，含切后台、旋转、进程重建验证 |
+| `82855e960f` | MIMO 提供商默认余额查询（#2430）：`{{baseUrl}}/platform/balance` + `balance_infos[0].total_available` | **候选 P3**。[DefaultProviders.kt:290](../app/src/main/java/app/androidrik/rikkahub/data/datastore/DefaultProviders.kt#L290) 的 MIMO 条目没有 `quotaQuery`。~15 分钟；小米自有平台路径，先用真 key 确认返回结构再合 |
+| `ab5acac8e4` | 左滑进入对话地图的设置开关（#2358） | **N/A**。本仓无对话地图 |
+| `be3c8ba214` | happywan 模型匹配通义图标：`PATTERN_QWEN` 加 `happywan` | **候选 P3**：[AIIconMatcher.kt:83](../app/src/main/java/app/androidrik/rikkahub/utils/AIIconMatcher.kt#L83) 仍是 qwen、qwq、qvq、wanx 系列的并集，没有 happywan。~5 分钟 + 测试 |
+| `b46848bed9` | 阿里云默认模型新增 `happywan` 视频模型 | **候选 P3**：[MediaGenerationProviderSetting.kt:119-120](../mediagen/src/main/java/app/androidrik/mediagen/provider/MediaGenerationProviderSetting.kt#L119) 只有 `qwen-image-3.0` / `wan3.0-video`。与图标项合并做，~10 分钟 |
+| `92a2ca6264` | 翻译提示词的目标语言改用英文语言名（#2423）：locale 代码 `it` 会被模型当成代词，意/印尼语译文跑偏 | **候选 P2（建议先做）**。[TranslationGenerator.kt:65](../app/src/main/java/app/androidrik/rikkahub/data/ai/TranslationGenerator.kt#L65) 仍是 `"target_lang" to targetLanguage.toString()`；改为 `getDisplayName(Locale.ENGLISH)`，与同文件 qwen-mt 分支一致。一行 + 单测（Italian / Indonesian），~20 分钟 |
+| `619fe7c753` | 库模块 compileSdk 升 37.2 以满足 Compose 1.13 | **已有等价**：本仓 [AndroidLibraryConventionPlugin.kt:16-18](../build-logic/src/main/kotlin/AndroidLibraryConventionPlugin.kt#L16) 已是 `minorApiLevel = 2` |
+
+### 上游 issues（#2421–#2440，实存 16 个新编号 + 7 个旧编号复核）
+
+- **#2440**（悬浮窗崩进程）→ **候选 P2**。12-09 关闭但无评论、无对应提交；报告是 `FxPermission.isGranted` 返回 true 而系统实际拒绝 overlay，`installBubble()` / `show()` 抛 `BadTokenException`。本仓 [ChatFloatingWindows.kt:207](../app/src/main/java/app/androidrik/rikkahub/ui/floating/ChatFloatingWindows.kt#L207) 同样只信 `FxPermission`，[:249](../app/src/main/java/app/androidrik/rikkahub/ui/floating/ChatFloatingWindows.kt#L249) / [:261](../app/src/main/java/app/androidrik/rikkahub/ui/floating/ChatFloatingWindows.kt#L261) 的 `install` 与 `show()` 无 try/catch。修法：`Settings.canDrawOverlays` + `AppOpsManager` 双判，或统一 catch `RuntimeException` → 清空窗口并提示重新授权。~1 小时。
+- **#2436**（自定义 JS 编辑器 1000+ 行输入卡死/ANR）→ **候选 P2/P3**。本仓 [SettingSearchDetailPage.kt:976](../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingSearchDetailPage.kt#L976) 对整段搜索脚本跑 `HighlightCodeVisualTransformation`，每个键全量重算，同因。修法：脚本长度超阈值（如 20k 字符）关闭高亮或只高亮可视行。~1–2 小时。
+- **#2334 / #2434**（`sandbox:/workspace/...` 链接点了无反应或落到浏览器）→ **候选 P3**。本仓 `BetterMarkdown` 只把 `/workspace/...` **图片**解析成宿主机路径（[BetterMarkdown.kt:271-280](../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/BetterMarkdown.kt#L271)），链接没有 sandbox scheme 处理；`WorkspaceRepository` 已有解析能力。~2–3 小时，含未绑定工作区时回退「复制路径」提示。
+- **#2423**（翻译语言）→ 见 `92a2ca6264`，候选 P2。
+- **#2426**（提示词闪退）→ 见 `836d040143`，候选 P2。
+- **#2429 / #2430 / #2431** → 见对应提交，均 P3。
+- **#2414**（助手基础设定页光标水滴漂移、污染界面）→ **12-06 挂账 P3**：上游 `c96450544` 的修法未移植，本仓页面结构不同，需 Android 17 真机复现后再定。
+- **#2371**（流式回复第三种滚动模式）→ 上游已把这条线转成思考链文本样式（`6e59d18378`），本仓保留自己的滚动与思考链体系，无动作。
+- **#2413**（文档「快速开始」跳错页）→ **N/A**（本仓文档结构不同）。
+- **#2421**（Inkling 误判百灵图标）→ **部分已有等价**：`PATTERN_LING` 已在 12-06 收紧，Inkling 不再误判；仍缺 Thinking Machines 图标（12-06 候选 5，用户要求跳过，继续挂账）。
+- **#2422**（音量键翻页用旧设置）→ **已有等价**：12-06 候选 2 已落地实时读取；上游也只合了前半，翻页按钮被拒。
+- **#2425**（Gemini `AQ.` key 拿不到模型列表）→ **已有等价**：本仓 `fetchModelCatalog` 分页 + `x-goog-api-key`，不依赖 list 首屏。
+- **#2418**（超长会话反序列化崩）→ **已落地**：12-06 候选 1 把 `SerializationException` 纳入逐行隔离（[ConversationNodeStore.kt:405](../app/src/main/java/app/androidrik/rikkahub/data/repository/ConversationNodeStore.kt#L405)）。
+- **#2415**（ResponseAPI 整包日志）→ **已有等价**：本仓已用 `summarizeErrorBody` / `summarizeSseEvent`，不整包打印。
+- **#2412**（PRoot 内核兼容性崩溃）→ **不跟**。上游结论是内核 bug，改 PRoot/JNI 无效；本仓无确认复现前不动。
+- **#2424**（引用被拆分的单气泡）→ **P3 挂账**。本仓有段落拆气泡与整条引用，没有按段落引用；属功能请求。
+- **#2433**（web 文件夹滚轮 + 置顶消息）→ **P3 挂账**（本仓 web-ui 独立演进）。
+- **#2435**（温度不支持）→ **无动作**：维护者定性为助手未开温度时本就不发。
+- **#2438**（批量迁移历史会话）→ **P3 观察**，导入线先做。
+- **#2439**（IME/overlay 过渡重叠）→ **观察**；本仓 IME 线改动多，需真机复现再立项。
+
+### peer 复检（19 个克隆）
+
+| 克隆 | 新增 | tip | 判读 |
+|---|---|---|---|
+| dsh-go | 300 | `b8efca831` | 酒馆/角色卡/小岛与 canvas 为主，域外；仅记「世界书同优先级保序」「PRoot 版本」「正则深度边界」三条观察，不立项 |
+| purrcat | 42 | `0f891251` | Agent 框架。可借鉴：90% 上下文压缩阈值、**搜索片段截断**（本仓 `SearchTools` 不截断，P3）、二进制响应拒绝 |
+| NMoi | 113 | `c39b0b0` | 媒体/ASR 线。可借鉴：**按类型媒体上限**（本仓只有图片 5MB/4M 像素，视频/音频共用 100MB 总限，P3）、OpenAI 兼容批量转写端点（本仓只有 realtime WS，P3 观察）；MCP stdio 超时 N/A（本仓无 stdio），视频抽帧工具 N/A（本仓无视频工具） |
+| BiliPai | 124 | `e73e989ef` | B 站视频域。设置搜索预热 N/A（本仓是人工静态索引）；帧守卫/设置流去重只是通用 perf 思路 |
+| OpenHands | 76 | `576b3c77e1` | 云端 IDE。deps 与 projects 侧栏，全 N/A |
+| SDK | 65 | `b2c30a3fb` | Agent SDK。轨迹云上传、加密 profile，N/A |
+| billion-context | 304 | `9e0e7afc2` | 上下文工程研究。turn-aligned 折叠、summary 不刻画用户、egress 硬失败；本仓压缩已更强（MultiPass/Ladder/Group），只把「折叠边界是否切在一轮中间」列为对照项，不立项 |
+| archify | 246 | `f12817338` | 官网 SEO/赞助商文档，N/A |
+| kelivo | 68 | `956625953` | Flutter 客户端。可借鉴：**历史图片按缓存友好策略保留/裁剪**（本仓无历史图片保留策略，P3 概念，不直接移植）、token 估算对账与重启恢复（本仓有 usage 统计但无对账，P3 观察）、压缩面板/长会话续跑 |
+| Miffan | 19 | `f4bbedf7` | Workspace/relay。JSch `ChannelBytePipe` 修复：本仓 [SshConnection.kt](../workspace/src/main/java/app/androidrik/workspace/ssh/SshConnection.kt) 无 resizable pipe，N/A；远端导出/后台传输可观察 |
+| L3Hub | 27 | `6253db969` | 同源 RikkaHub fork。合并恢复修复 N/A（本仓合并只并会话对象）；tool 详情按 provider 闸门本仓已有 `ToolOutputCompressor` + 预算；WorkManager 心跳兜底本仓已有；子代理 bridge 是 LLL 专有，N/A |
+| bigeye | 1 | `4f4c0cf` | 单条 11-09 旧提交（侧栏分类/MCP 管理/语音历史），非新动向 |
+| 其余 7 个 | 0 | — | SillyTavern `staging` 上游仍 `c96a1d0c6`；agentd / senera / Yuihub / MineChat / huadeng / RP-Hub 零新增 |
+
+### 本轮候选池（P2×4 已落地，其余待拍板）
+
+**P2（建议本批做）**
+
+1. **翻译目标语言用英文名**（~20 分钟）：`TranslationGenerator.kt:65` 改 `getDisplayName(Locale.ENGLISH)`，补 Italian / Indonesian 单测。**已落地 `ec478af9f1`**
+2. **提示词 saved-state 闪退**（~1–2 小时）：`rememberPersistedTextFieldState` 加 `saveable` 开关，提示词/模板/预设正文与会话系统提示卡走 `remember`；验证切后台、旋转、进程重建。**已落地 `a50eed2b66`**
+3. **悬浮窗权限崩溃防护**（~1 小时）：`ChatFloatingWindows.render()` 与 `installBubble` / `installPanel` 统一 try/catch + 权威权限双判，失败清窗口并提示。**已落地 `aad62ad04a`**
+4. **自定义 JS 高亮 ANR 防护**（~1–2 小时）：脚本超阈值关闭 `HighlightCodeVisualTransformation`，或只高亮可视行。**已落地 `0b12e7badb`**
+
+**P3（低成本，可顺手）**
+
+5. **Codex 0.174.0**（~10 分钟）：`CodexSupport.kt:21` 一行。
+6. **MIMO 默认余额**（~15 分钟）：`DefaultProviders.kt:290` 补 `quotaQuery`，真 key 验证。
+7. **happywan 图标 + 阿里云默认视频模型**（~15 分钟）：`AIIconMatcher` 与 `MediaGenerationProviderSetting` 两处，合并做。
+8. **Web LaTeX 开关**（~1–2 小时）：`WebDisplaySettingDto` + `toWebSettingsDto` + `settings.ts` + `markdown.tsx`。
+9. **sandbox 工作区链接**（~2–3 小时）：解析 `sandbox:/workspace/...` 到宿主机路径并打开，未绑定工作区时提示复制路径。
+10. **思考链文本样式信息架构**（观察）：不等同移植，等 UI 批次。
+
+**依赖批（P2，需单独拍板）**：Kotlin 2.5.0 + Compose BOM 2026.12.00 + M3 1.5.0 正式版为一组，AGP 9.4.1 / OkHttp 5.5.1 / Coil 3.7.0 等为第二组；不建议一次全上。
+
+### 上轮候选销账
+
+- 12-05 四条：Realtime 听写末段提交（[OpenAIRealtimeASRController.kt:170](../speech/src/main/java/app/androidrik/asr/providers/OpenAIRealtimeASRController.kt#L170) 已有 `input_audio_buffer.commit` + `PendingTranscription`）、节点 JSON 坏行隔离（[ConversationNodeStore.kt:405](../app/src/main/java/app/androidrik/rikkahub/data/repository/ConversationNodeStore.kt#L405)）、Gemini xhigh（[GoogleProvider.kt:444](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt#L444)）、MCP `instructions`（[McpManager.kt:103](../app/src/main/java/app/androidrik/rikkahub/data/ai/mcp/McpManager.kt#L103)）——全部已落地。
+- 12-06 四条落地（代理字符、音量键、电池占位符、`ling/ring` 收紧）；仅 Thinking Machines 图标仍挂账。
+
+### 落地回写（同日，2026-12-09）
+
+| 提交 | 内容 | 验证 |
+|---|---|---|
+| `ec478af9f1` | 翻译目标语言英文名（#2423）：新增 `translationTargetLanguageName`，普通路径与 Qwen-MT 路径共用同一口径 | `TranslationTargetLanguageTest` 3 条通过 |
+| `a50eed2b66` | 大段提示词不写 saved state（#2426）：hook 加 `saveable`，助手提示词页 5 个字段 + 会话系统提示卡 | `:app:compileDebugKotlin` 通过；真机切后台 / 旋转待验收 |
+| `aad62ad04a` | 悬浮窗权限（#2440）：`Settings.canDrawOverlays` 权威判断 + install / show / hide 兜异常 | 编译通过；待真机撤销权限复现 |
+| `0b12e7badb` | 超长代码跳过全文高亮（#2436）：20k 字符上限，超长退化为等宽纯文本 | `CodeHighlightGuardTest` 2 条通过 |
+
+**验证**：`:app:compileDebugKotlin` 通过；`:app:testDebugUnitTest --tests "*TranslationTargetLanguageTest" --tests "*CodeHighlightGuardTest"` 5 条通过；`audit_ime_trap.py` A=0 / A'=0 不变；`audit_docs_status.py` L=0 / P=0 / N=0。**未做**：无真机，悬浮窗权限撤销、提示词切后台 / 旋转、超长 JS 编辑三条只做了编译与静态核对，需真机确认。
+
+**未实施**：P3 六项（Codex / MiMO / happywan / Web LaTeX / sandbox 链接 / 思考链信息架构）与依赖批；均待拍板。
+
+**说明**：评估判定依据源码逐处核对（文件 / 行号见正文）；peer 数据落在 `build/peer-*.log` 与 `build/peer-summary*.txt`。
 
 ## 关联
 
