@@ -35,6 +35,36 @@
 
 本轮隔离包已卸载并确认不存在。构建脚本、metadata、最终 runner 输出保存在忽略目录 `build/regex-fixes-device/`；最终结果文件为 `instrumentation.log`，运行脚本为 `run_instrumented.py`。
 
+## 用例补全增补（2026-12-10）
+
+在不改生产代码的前提下，把验收清单里可由用例覆盖的项补齐；未提交、未推送。
+
+新增/扩展：
+
+- **A1 角色卡正则导入**：新增 fixture `app/src/test/resources/sillytavern/st-card-regex-parity-v2.json`（v2 卡、9 条脚本），并在 `SillyTavernCardRegexImportTest` 增加完整链路用例：`minDepth/maxDepth`、`runOnEdit`、`substituteRegex`、`trimStrings`、placement 1/2/6、camelCase 与 snake_case 混用、`\p{Lu}`、`\u{...}/u`、`$<name>`；变长 lookbehind 只要求单条隔离，不阻断其它规则。
+- **B1–B5 世界书时序**：在 `WorldBookTimingEngineTest` 增加 Kelivo 同源向量：`delay→sticky→cooldown→重触发` 8 步序列（`[F,T,T,T,T,F,F,T]`）、同钟重试幂等、仅 cooldown 的触发/重试窗口、keyword delay 门控与重复命中不刷新 `activatedAt`。
+- **A7 Android ICU 对拍**：新增 `app/src/androidTest/.../data/ai/regex/TavernRegexIcuDeviceTest.kt`，把 JVM 黄金向量（flags、`\p{Lu}`、`\u{...}/u`、命名组展开）搬到设备；不可移植的 var-length lookbehind 只验证单条隔离、不抛出。
+- **D2 sandbox 链接**：核对后确认路径解析纯函数已由 `workspace/src/test/.../RootfsPathResolutionTest` 覆盖（bind mount 前缀、`/workspace` 映射、遍历拒绝、内核伪文件系统拒绝），本轮不重复造用例。
+
+验证结果：
+
+- JVM（定向选择）：`data.ai.regex.*`、`data.ai.worldbook.*`、`WorldBookTimingIntegrationTest`、`WorldBookTimingRepositoryTest`、`WorldBookApprovalResumeTest`，共 20 个 suite、93 项，0 失败。
+- 真机：PJX110（序列号 `6c841f95`）同包隔离宿主 `app.androidrik.rikkahub.nativeverification.debug` 执行 `TavernRegexIcuDeviceTest`，返回 **`OK (4 tests)`**。
+- 收尾：隔离宿主与残留 `.test` 包均已卸载；已重新构建普通 debug APK，outputs 恢复为 `app.androidrik.rikkahub.debug`。宿主构建用的 init script 与 manifest 位于忽略目录 `build/regex-icu-host/`。
+- 仍未用例化、保持人工验收：A5/A8（真实 provider key）、C2（需人工交互的界面流程）、E1（真实在线模型请求）。
+
+### 真实角色卡补验（2026-12-10，设备）
+
+用设备当前位置的一张真实卡 `V1.01.png`（`/storage/emulated/0/Rikkahub_plus/测试文件/`）走完整导入流程，补上 fixture 之外的实测：
+
+- 卡片：`帕斯卡莉亚`，`spec = chara_card_v3`，PNG 同时带 `chara` 与 `ccv3` 两个 tEXt chunk，294 KB；内嵌 `character_book` 1 条，`extensions.regex_scripts` 不存在。
+- 设备/包：PJX110（`6c841f95`），本轮新构建的 `app.androidrik.rikkahub.debug`。
+- 路径：设置 → 助手 → 添加 → 导入酒馆角色卡 (PNG) → 系统文件选择器 → 该文件 → 开场白选择“用这条”。
+- 结果：助手“帕斯卡莉亚”导入成功并启用；自动生成的会话带首条开场白；对话背景使用卡图；扩展管理 → 世界书出现“帕斯卡莉亚 V1.01（1 条目）”且绑定到该助手；提示词页正则区域为空，与卡内无 `regex_scripts` 一致；logcat 无 FATAL 或导入异常。
+- 截图（构建忽略目录）：`build/import-2-detail.png`、`build/import-3-list.png`、`build/import-7-worldbook.png`、`build/import-8-chat.png`。
+- 本轮把该助手、内嵌世界书和会话留在 debug 应用数据中作为证据，未写入 release 应用。
+- 附带发现（同一设备上既有的“直播界面”正则）：替换串是 ` ```html ` + 完整文档，脚本依赖酒馆助手桥 `getChatMessages/getCurrentMessageId` 与 jQuery `$`，本仓 WebView 不注入这些环境，预览会停在“正在加载…”。规则字段本身（无 `g` 只替换首处、`markdownOnly`、仅用户输入+AI 输出）与本仓语义一致，属卡侧 HTML 的环境依赖，不是导入或执行缺陷。证据：`build/now.png`、`build/live_status_replacement.txt`。自动转换方案已记录为候选并暂缓，见 `docs/design/drafts/design-tavern-regex-parity.md` 第十节。
+
 ## 已知边界
 
 - **已经由旧 V7 删除来源字段的规则无法自动辨认来源。** 不把这些无标记规则一律切成 Java 模式，以免破坏新建 ST 规则。需要从含旧字段的迁移前备份重新迁移才能可靠恢复原模式。
