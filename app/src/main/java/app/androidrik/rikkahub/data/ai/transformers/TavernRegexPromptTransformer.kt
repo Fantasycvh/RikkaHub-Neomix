@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.data.ai.transformers
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.isProviderSigned
 import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.regex.computeRegexDepths
@@ -71,7 +72,8 @@ internal fun transformPromptRegexMessages(
                     }
                 }
 
-                part is UIMessagePart.Reasoning && message.role == MessageRole.ASSISTANT -> {
+                part is UIMessagePart.Reasoning && message.role == MessageRole.ASSISTANT &&
+                    !part.isProviderSigned() -> {
                     val updated = part.reasoning.runAssistantRegexes(
                         assistant = assistant,
                         placement = RegexPlacement.REASONING,

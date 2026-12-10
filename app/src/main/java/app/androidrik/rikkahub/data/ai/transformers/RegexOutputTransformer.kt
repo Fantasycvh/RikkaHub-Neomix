@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.data.ai.transformers
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.isProviderSigned
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.model.effectiveRegexes
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
@@ -23,7 +24,7 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
         val mapped = messages.map { message ->
             if (message.role != MessageRole.ASSISTANT) return@map message // Skip non-assistant messages
             var partsChanged = false
-            val newParts = message.parts.map { part ->
+            val newParts = message.parts.map parts@{ part ->
                 when (part) {
                     is UIMessagePart.Text -> {
                         val updatedText = replaceRegexesGuarded(part.text) {
@@ -45,6 +46,8 @@ object RegexOutputTransformer : OutputMessageTransformer, KoinComponent {
                     }
 
                     is UIMessagePart.Reasoning -> {
+                        // Storage transforms must preserve the text covered by provider signatures too.
+                        if (part.isProviderSigned()) return@parts part
                         val updatedReasoning = replaceRegexesGuarded(part.reasoning) {
                             it.runAssistantRegexes(
                                 assistant = assistant,
