@@ -3,6 +3,10 @@ package app.androidrik.rikkahub.ui.components.richtext
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.webkit.MimeTypeMap
+import android.widget.Toast
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,6 +58,8 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -65,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import androidx.core.content.FileProvider
+import java.io.File
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.ui.components.table.DataTable
@@ -137,6 +145,70 @@ fun MarkdownBlock(
     val density = LocalDensity.current
     val context = LocalContext.current
     val currentOnClickCitation by rememberUpdatedState(onClickCitation)
+    val workspaceId = LocalWorkspaceId.current
+    // 只在消息确实绑定了工作区时才取仓库，避免无 Koin 的预览环境在组合期抛异常
+    val workspaceRepository: WorkspaceRepository? = if (workspaceId != null) koinInject() else null
+    val baseUriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    // `sandbox:/workspace/...` 是模型输出里指向工作区文件的链接；Web/未绑定工作区时回退为复制路径，
+    // 其余链接保持 BetterText 的默认打开行为。
+    val sandboxUriHandler = remember(workspaceId, workspaceRepository, baseUriHandler, context) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                val parsed = runCatching { uri.toUri() }.getOrNull()
+                if (parsed?.scheme?.equals("sandbox", ignoreCase = true) != true) {
+                    baseUriHandler.openUri(uri)
+                    return
+                }
+                val path = parsed.path?.takeIf { it.isNotBlank() } ?: return
+
+                fun copyPath(message: String) {
+                    runCatching {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("workspace-path", path))
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+
+                if (workspaceId == null || workspaceRepository == null) {
+                    copyPath("未绑定工作区，已复制文件路径")
+                    return
+                }
+                val repository = workspaceRepository
+                scope.launch {
+                    val file = repository.resolveAbsoluteFile(workspaceId, path)
+                    if (file == null) {
+                        copyPath("工作区中未找到该文件，已复制路径")
+                        return@launch
+                    }
+                    val opened = runCatching {
+                        // file_paths.xml 只暴露 cache 等白名单目录，工作区文件先复制到缓存再交给外部应用
+                        val cacheFile = withContext(Dispatchers.IO) {
+                            File(context.cacheDir, "workspace-links")
+                                .apply { mkdirs() }
+                                .resolve("${file.absolutePath.hashCode()}-${file.name}")
+                                .also { file.copyTo(it, overwrite = true) }
+                        }
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            cacheFile,
+                        )
+                        val mime = MimeTypeMap.getSingleton()
+                            .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, mime)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(intent, null))
+                    }
+                    if (opened.isFailure) {
+                        Toast.makeText(context, "无法打开该文件", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
 
     val colorScheme = MaterialTheme.colorScheme
     val defaultTheme = remember(fontSize, colorScheme) { markdownTheme(fontSize, colorScheme) }
@@ -195,24 +267,26 @@ fun MarkdownBlock(
     // 插槽里的组件（代码块、表格工具栏等）用 Material 的 Text，让它们也拿到正文样式
     // 块淡入时长跟随皮肤 motion token（库内不引 app token，由这里传标准档）
     val blockFadeInDurationMs = LocalMotionTokens.current.standardMs
-    ProvideTextStyle(resolved) {
-        key(documentKey) {
-            if (renderUnit != null) BetterMarkdown(unit = renderUnit, modifier = modifier.padding(horizontal = 4.dp),
-                style = resolved, theme = theme, components = components)
-            else {
-                // 渲染前两步归一化（顺序敏感：LatexEnvironments → normalizeDisplayMath）与视觉正则一同迁到后台解析线程执行
-                val document = renderDocument ?: rememberMarkdownRenderDocument(
-                    content = content,
-                    streaming = streaming,
-                    preprocessKey = preprocessKey,
-                    preprocess = { raw ->
-                        val transformed = preprocess?.invoke(raw) ?: raw
-                        normalizeMarkdownForDisplay(transformed)
-                    },
-                )
-                BetterMarkdown(document = document.document, modifier = modifier.padding(horizontal = 4.dp),
-                    style = resolved, theme = theme, components = components, blockFadeIn = blockFadeIn,
-                    blockFadeInDurationMillis = blockFadeInDurationMs)
+    CompositionLocalProvider(LocalUriHandler provides sandboxUriHandler) {
+        ProvideTextStyle(resolved) {
+            key(documentKey) {
+                if (renderUnit != null) BetterMarkdown(unit = renderUnit, modifier = modifier.padding(horizontal = 4.dp),
+                    style = resolved, theme = theme, components = components)
+                else {
+                    // 渲染前两步归一化（顺序敏感：LatexEnvironments → normalizeDisplayMath）与视觉正则一同迁到后台解析线程执行
+                    val document = renderDocument ?: rememberMarkdownRenderDocument(
+                        content = content,
+                        streaming = streaming,
+                        preprocessKey = preprocessKey,
+                        preprocess = { raw ->
+                            val transformed = preprocess?.invoke(raw) ?: raw
+                            normalizeMarkdownForDisplay(transformed)
+                        },
+                    )
+                    BetterMarkdown(document = document.document, modifier = modifier.padding(horizontal = 4.dp),
+                        style = resolved, theme = theme, components = components, blockFadeIn = blockFadeIn,
+                        blockFadeInDurationMillis = blockFadeInDurationMs)
+                }
             }
         }
     }
