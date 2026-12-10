@@ -155,7 +155,7 @@ CREATE TABLE conversation_world_book_state (
 ## 六、接入点
 
 1. **纯函数引擎**：新增 `WorldBookTiming`（包 `data.ai.worldbook`，P0 创建），只做 `effect + clock + count → 决策 + 新状态`，不碰 I/O；配套表驱动单测。
-2. **状态传递**：`TransformerContext`、`transforms(...)` 与 `GenerationHandler` 增加可选的 `worldBookTimingSession`，默认 null。实现将冻结的消息 id/role 时钟、可变 effect 快照和状态变化回调封装在 `WorldBookTimingSession` 内；会话 id 由 ChatService 的持久化回调闭包捕获，不传给纯函数引擎。同一轮工具循环复用一个 session，其他调用点不需要修改。
+2. **状态传递**：`TransformerContext`、`transforms(...)` 与 `GenerationHandler` 增加可选的 `worldBookTimingSession`，默认 null。冻结时钟、可变 effect 和持久化回调封装在 `WorldBookTimingSession` 内，由 `ConversationSession` 持有，跨工具审批复用；`beginNewTurn` 在新发送、重生成、手动续写时清空。会话 id 仍由 ChatService 闭包捕获，不传给纯函数引擎。审批恢复若已无内存 session，优先使用通过消息哈希校验的持久化冻结前缀；无有效前缀则截到最近用户消息，排除本轮未完成的助手/工具尾部。未持久化时钟的手动续写在进程重建后无法精确还原续写前的助手尾部，恢复精度受此限制。
 3. **ChatService**：在 `generationMessages` 生成后、调用生成链前：
    - 用全量生成基线构建时钟（不是发送窗口）；历史重生成取目标之前的完整历史前缀，不包含保留在会话中的下游未来消息；
    - 从 Repository 读取状态；

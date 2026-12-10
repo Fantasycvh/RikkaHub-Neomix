@@ -27,6 +27,7 @@ import app.androidrik.rikkahub.data.datastore.DEFAULT_WORKSPACE_TURN_MAX_STEPS
 import app.androidrik.rikkahub.data.ai.PhoneUseTurnBudget
 import app.androidrik.rikkahub.data.ai.WorkspaceTurnBudget
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.GroupDiscussionState
 import java.util.concurrent.atomic.AtomicInteger
@@ -113,6 +114,12 @@ class ConversationSession(
     val replyMessageId = MutableStateFlow<Uuid?>(null)
     val generationStartedAt = MutableStateFlow<Long?>(null)
     val turnRevision = MutableStateFlow(0L)
+
+    /** Frozen worldbook clock/effects survive approval pauses within the same user turn. */
+    @Volatile private var worldBookTimingSession: WorldBookTimingSession? = null
+
+    internal suspend fun worldBookTimingForTurn(create: suspend () -> WorldBookTimingSession): WorldBookTimingSession =
+        worldBookTimingSession ?: create().also { worldBookTimingSession = it }
 
     /**
      * 工具调用失控护栏（见 `data/ai/ToolCallLoopGuard.kt`）。
@@ -245,6 +252,7 @@ class ConversationSession(
     var phoneUseDeniedForTurn: Boolean = false
 
     fun beginNewTurn(forcedTurnOwner: String? = null) {
+        worldBookTimingSession = null
         groupReplyRound = null
         groupDiscussionSession = null
         groupDiscussionState.value = null

@@ -2544,7 +2544,10 @@ class ChatService(
 
     private suspend fun resumeAfterGroupApproval(conversationId: Uuid, speakerId: Uuid?, approved: Boolean = true) {
         val session = getOrCreateSession(conversationId)
-        if (session.state.value.groupChat == null) { handleMessageComplete(conversationId); return }
+        if (session.state.value.groupChat == null) {
+            handleMessageComplete(conversationId, resumeToolApproval = true)
+            return
+        }
         requireNotNull(speakerId) { "群工具缺少发起成员，无法继续" }
         val discussion = session.groupDiscussionSession?.takeIf { it.currentSpeaker?.assistantId == speakerId }
         if (discussion != null) {
@@ -2570,6 +2573,7 @@ class ChatService(
         groupSpeakerId: Uuid? = null,
         groupParameters: GroupTurnParameters? = null,
         resumeGroupTools: Boolean = false,
+        resumeToolApproval: Boolean = false,
         groupDecisionAnnotation: UIMessageAnnotation.GroupTurnDecision? = null,
         groupTurnGuidance: String? = null,
         groupMaxStepsOverride: Int? = null,
@@ -2803,15 +2807,20 @@ class ChatService(
             // regeneration it ends at the target user turn, never at downstream/future messages.
             val worldBookTimingOwner = session.backgroundTaskOwner
             val worldBookTimingSession = if (groupContext == null) {
-                WorldBookTimingSession(
-                    clock = WorldBookTiming.clockFor(promptMessages),
-                    initialState = loadWorldBookTimingState(conversationId),
-                    onStateChanged = { state ->
-                        if (session.backgroundTaskOwner == worldBookTimingOwner) {
-                            persistWorldBookTimingState(conversationId, state)
-                        }
-                    },
-                )
+                session.worldBookTimingForTurn {
+                    val timingState = loadWorldBookTimingState(conversationId)
+                    WorldBookTimingSession(
+                        clock = if (resumeToolApproval) {
+                            WorldBookTiming.clockForToolResume(promptMessages, timingState)
+                        } else WorldBookTiming.clockFor(promptMessages),
+                        initialState = timingState,
+                        onStateChanged = { state ->
+                            if (session.backgroundTaskOwner == worldBookTimingOwner) {
+                                persistWorldBookTimingState(conversationId, state)
+                            }
+                        },
+                    )
+                }
             } else null
             val generationMessages = if (groupContext != null && initialRecoveryHint == null && !resumeGroupTools)
                 promptMessages.withGroupReplyPlaceholder(groupContext, model, annotations = listOfNotNull(groupDecisionAnnotation))

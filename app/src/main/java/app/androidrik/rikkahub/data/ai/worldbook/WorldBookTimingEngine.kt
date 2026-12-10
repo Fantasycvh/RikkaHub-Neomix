@@ -122,6 +122,23 @@ object WorldBookTiming {
         .map { message -> WorldBookClockMessage(message.role.name.lowercase(), message.id.toString()) }
         .toList()
 
+    /** Recover the frozen clock when an approval outlives its in-memory session. */
+    fun clockForToolResume(
+        messages: List<UIMessage>,
+        previous: WorldBookTimingState,
+    ): List<WorldBookClockMessage> {
+        val clock = clockFor(messages)
+        val throughLastUser = clock.indexOfLast { it.role == "user" } + 1
+        // After session eviction/process recreation, a valid persisted prefix is the last frozen clock.
+        val prefix = clock.take(previous.messageCount.coerceAtLeast(0))
+        if (previous.version == WorldBookTimingState.CURRENT_VERSION &&
+            previous.messageCount in throughLastUser..clock.size && historyHash(prefix) == previous.historyHash
+        ) return prefix
+        // No timed effects were persisted: omit the unfinished assistant/tool tail of this user turn.
+        val lastUser = messages.indexOfLast { it.role == MessageRole.USER && !it.isSynthetic && !it.isExternalNotice }
+        return clockFor(if (lastUser >= 0) messages.take(lastUser + 1) else emptyList())
+    }
+
     /** SHA-256 of role + ":" + message id pairs in clock order. */
     fun historyHash(clock: List<WorldBookClockMessage>): String = sha256(
         clock.joinToString("\n") { it.role + ":" + it.messageId }
