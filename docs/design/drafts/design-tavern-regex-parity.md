@@ -394,3 +394,5 @@ python -B scripts/test_audit_ime_trap.py
 - **风险**：伪转换后卡仍可能失败（JS 仍属任意代码）；白名单只能降低概率，不能保证；需要在导入处同时给出“已转换/未转换”的可回退提示。
 
 重新评估的入口：出现第二张同类真实卡，或用户明确要求把该 `直播界面` 卡跑起来。
+
+**华灯参考边界（2026-12-10）**：本地 clone `rikkahub-sillytavern-android` 的 `CardHostShim`/`CardHostBridge` 证明「不转译卡代码、只重建宿主 API」可行——垫片在卡片内容前注入 `eventOn / window.generate / setChatMessages / getChatMessages / setChatMessage / Mvu / getVariables / toastr`，消息上下文由 Kotlin 侧提供，异步结果走 JS→Kotlin 单向 + 轮询（`ok:\0body` / `err:\0msg`），页面随带 jQuery 与 toastr，桥对象命名避让高度上报（`rikkaHostGen`）。对本候选的约束：只借这个接口形状，不复制代码（AGPL）；`setChatMessages`/`generate`/`Mvu`/变量写入属于会改状态或发起生成的能力，RikkaHub 预览 WebView 没有 Kotlin 桥，命中即判「不可转换」；`$` 不能只做 `$(fn)`，要么随页带 jQuery，要么把用法列入白名单；整条 WebView 消息区仍按 `docs/references/other projects/huadeng.md` 的结论不跟。
