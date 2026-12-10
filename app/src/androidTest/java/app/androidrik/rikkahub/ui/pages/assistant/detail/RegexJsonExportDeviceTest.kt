@@ -7,6 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,12 +28,32 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.AssistantRegex
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class RegexJsonExportDeviceTest {
     @get:Rule
     val rule = createAndroidComposeRule<SketchTestHostActivity>()
+
+    @Test
+    fun collapsedCardKeepsLargeReplacementOutOfSavedStateAndAvailableForExport() {
+        val replacement = "R".repeat(1_100_000)
+        val regex = AssistantRegex(name = "Large imported script", findRegex = "(x)", replaceString = replacement)
+        val registry = SaveableStateRegistry(null) { true }
+        var draft: (() -> AssistantRegex)? = null
+        mountCard(
+            regexState = mutableStateOf(regex),
+            onExportRegex = {},
+            onRegisterExportDraft = { _, provider -> draft = provider },
+            saveableStateRegistry = registry,
+        )
+        rule.runOnIdle {
+            // This is the same registry snapshot Activity saved state collects on backgrounding.
+            assertTrue("Large field was copied into the Bundle", registry.performSave().toString().length < 10_000)
+            assertEquals(replacement, requireNotNull(draft).invoke().replaceString)
+        }
+    }
 
     @Test
     fun expandedCardExportsLatestTextDraftBeforePersistenceProjectionUpdates() {
@@ -127,10 +149,14 @@ class RegexJsonExportDeviceTest {
         regexState: androidx.compose.runtime.MutableState<AssistantRegex>,
         onExportRegex: (AssistantRegex) -> Unit,
         onRegisterExportDraft: (kotlin.uuid.Uuid, (() -> AssistantRegex)?) -> Unit,
+        saveableStateRegistry: SaveableStateRegistry = SaveableStateRegistry(null) { true },
     ) {
         rule.setContent {
             MaterialTheme {
-                CompositionLocalProvider(LocalSettings provides Settings.dummy()) {
+                CompositionLocalProvider(
+                    LocalSettings provides Settings.dummy(),
+                    LocalSaveableStateRegistry provides saveableStateRegistry,
+                ) {
                     Column(
                         modifier = Modifier
                             .imePadding()

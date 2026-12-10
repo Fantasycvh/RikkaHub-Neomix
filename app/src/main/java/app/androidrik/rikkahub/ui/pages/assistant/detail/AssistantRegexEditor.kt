@@ -87,24 +87,29 @@ internal fun AssistantRegexCard(
         onDispose { registerExportDraft(regex.id, null) }
     }
     // TextFieldState lives as long as the stable card, including collapse/reopen before persistence.
+    // Imported fields can be megabytes long. Persist drafts through onCommit, never in the Activity Bundle.
     // 所有文本域统一走本地权威 + 去抖单向写出，resetKey 使用稳定 id（禁止用值或下标）
     val nameState = rememberPersistedTextFieldState(
         externalValue = regex.name,
+        saveable = false,
         resetKey = regex.id,
         onCommit = { name -> onRegexNameChange(regex.id, name) },
     )
     val findRegexState = rememberPersistedTextFieldState(
         externalValue = regex.findRegex,
+        saveable = false,
         resetKey = regex.id,
         onCommit = { findRegex -> onRegexFindRegexChange(regex.id, findRegex) },
     )
     val replaceStringState = rememberPersistedTextFieldState(
         externalValue = regex.replaceString,
+        saveable = false,
         resetKey = regex.id,
         onCommit = { replaceString -> onRegexReplaceStringChange(regex.id, replaceString) },
     )
     val trimStringsState = rememberPersistedTextFieldState(
         externalValue = encodeTrimStringsForEditor(regex.trimStrings),
+        saveable = false,
         resetKey = regex.id,
         onCommit = { lines -> onRegexTrimStringsChange(regex.id, lines) },
     )
