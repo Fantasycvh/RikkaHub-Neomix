@@ -20,6 +20,10 @@ import "katex/dist/contrib/mhchem.mjs";
 import "./markdown.css";
 import "streamdown/styles.css";
 
+type RehypePlugins = React.ComponentProps<typeof Streamdown>["rehypePlugins"];
+
+const REMARK_PLUGINS = [remarkGfm, remarkMath];
+
 // Regex patterns for preprocessing
 const INLINE_LATEX_REGEX = /\\\((.+?)\\\)/g;
 const BLOCK_LATEX_REGEX = /\\\[(.+?)\\\]/gs;
@@ -95,6 +99,24 @@ export default function Markdown({
   const { t } = useTranslation("markdown");
   const workbench = useOptionalWorkbench();
   const displaySetting = useSettingsStore((state) => state.settings?.displaySetting);
+  // 与 App 端一致：关闭 LaTeX 渲染时仍解析公式语法，但不交给 KaTeX，而是以等宽字体显示源码
+  const enableLatex = displaySetting?.enableLatexRendering ?? true;
+  const rehypePlugins = React.useMemo<RehypePlugins>(
+    () =>
+      enableLatex
+        ? [
+            // [SECURITY] trust: false —— KaTeX 的 trust 模式会放行 `\href{javascript:...}`、
+            // `\includegraphics{...}`、`\htmlStyle/\htmlClass/\htmlId` 等命令，把用户/模型可控
+            // 的 URL 与 HTML 属性直接渲染进 DOM；虽然紧随其后的 rehypeSanitize 会再清洗一遍，
+            // 但不该把「安全」建立在「后面那个插件恰好覆盖到」上（多一条防线、少一个 XSS 面）。
+            [rehypeKatex, { trust: false, strict: false }],
+            rehypeRaw,
+            // 必须**排在最后**：清洗的是 rehypeRaw 解析出来的真实元素（见 schema 注释）
+            [rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA],
+          ]
+        : [rehypeRaw, [rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA]],
+    [enableLatex],
+  );
   const processedContent = React.useMemo(() => preProcess(content), [content]);
   const handlePreviewCode = React.useCallback(
     (language: string, code: string) => {
@@ -120,17 +142,8 @@ export default function Markdown({
   return (
     <div className={cn("markdown", className)}>
       <Streamdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[
-          // [SECURITY] trust: false —— KaTeX 的 trust 模式会放行 `\href{javascript:...}`、
-          // `\includegraphics{...}`、`\htmlStyle/\htmlClass/\htmlId` 等命令，把用户/模型可控
-          // 的 URL 与 HTML 属性直接渲染进 DOM；虽然紧随其后的 rehypeSanitize 会再清洗一遍，
-          // 但不该把「安全」建立在「后面那个插件恰好覆盖到」上（多一条防线、少一个 XSS 面）。
-          [rehypeKatex, { trust: false, strict: false }],
-          rehypeRaw,
-          // 必须**排在最后**：清洗的是 rehypeRaw 解析出来的真实元素（见 schema 注释）
-          [rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA],
-        ]}
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={rehypePlugins}
         plugins={{ cjk: cjk }}
         animated={{ animation: "fadeIn", sep: 'word', duration: 150 }}
         isAnimating={isAnimating}
@@ -138,7 +151,18 @@ export default function Markdown({
         components={{
           pre: ({ children }) => <>{children}</>,
           code: ({ className, children, ...props }) => {
-            const match = /language-([A-Za-z0-9_-]+)/.exec(className || "");
+            // 未启用 KaTeX 时 remark-math 输出的公式节点：行内公式按行内代码显示，块级公式按 latex 代码块显示
+            if (className?.includes("math-inline")) {
+              return (
+                <code className="inline-code" {...props}>
+                  {children}
+                </code>
+              );
+            }
+            const isMathDisplay = className?.includes("math-display") ?? false;
+            const match = isMathDisplay
+              ? ["", "latex"]
+              : /language-([A-Za-z0-9_-]+)/.exec(className || "");
             const code = String(children).replace(/\n$/, "");
             const isBlock = code.includes("\n");
 

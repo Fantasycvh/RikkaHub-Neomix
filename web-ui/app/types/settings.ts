@@ -24,7 +24,7 @@ export interface AssistantAvatar {
   url?: string | null;
 }
 
-/** 显示相关设置（`DisplaySetting` 的展示子集，恰好 13 个字段）。 */
+/** 显示相关设置（`DisplaySetting` 的展示子集，恰好 14 个字段）。 */
 export interface DisplaySetting {
   userNickname: string;
   userAvatar?: AssistantAvatar;
@@ -36,6 +36,7 @@ export interface DisplaySetting {
   autoCloseThinking: boolean;
   codeBlockAutoWrap: boolean;
   showLineNumbers: boolean;
+  enableLatexRendering: boolean;
   sendOnEnter: boolean;
   pasteLongTextAsFile: boolean;
   pasteLongTextThreshold: number;
