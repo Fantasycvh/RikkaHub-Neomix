@@ -20,6 +20,12 @@ class WorldBookTimingEngineTest {
         keywordMatched: Boolean = true,
     ) = WorldBookTimingCandidate(key, signature, sticky, cooldown, delay, constantActive, keywordMatched)
 
+    /** STICKY/KEYWORD/CONSTANT 才会把条目注入请求；COOLDOWN 只是冷却期内的「不可见」。 */
+    private fun WorldBookTimingDecision?.isEntryActive(): Boolean =
+        this == WorldBookTimingDecision.KEYWORD ||
+            this == WorldBookTimingDecision.STICKY ||
+            this == WorldBookTimingDecision.CONSTANT
+
     @Test
     fun firstKeywordMatchIsNotSwallowedByCooldown() {
         val result = WorldBookTiming.evaluate(
@@ -165,5 +171,78 @@ class WorldBookTimingEngineTest {
 
         assertEquals(WorldBookTimingDecision.INACTIVE, changed.decisions["book:entry"])
         assertNull(changed.state)
+    }
+
+    @Test
+    fun kelivoVectorDelayStickyCooldownSequenceAndRetryIdempotence() {
+        val candidates = listOf(candidate(sticky = 3, cooldown = 2, delay = 2))
+        var state: WorldBookTimingState? = null
+        val active = mutableListOf<Boolean>()
+
+        repeat(8) { index ->
+            val history = clock(*(1..index + 1).map { "m$it" }.toTypedArray())
+            val result = WorldBookTiming.evaluate(candidates, history, state)
+            active += result.decisions["book:entry"].isEntryActive()
+
+            // Same clock evaluated twice (UI retry / recomposition) must not advance timing.
+            // A retry re-enters via the persisted effect, so the decision label becomes STICKY;
+            // what matters is visibility parity and an unchanged state.
+            val retry = WorldBookTiming.evaluate(candidates, history, result.state)
+            assertEquals(
+                result.decisions["book:entry"].isEntryActive(),
+                retry.decisions["book:entry"].isEntryActive(),
+            )
+            assertEquals(result.state, retry.state)
+            state = retry.state
+        }
+
+        // delay 挡住第 1 条；sticky 覆盖 3 条；cooldown 2 条不可见；冷却结束后重新命中
+        assertEquals(listOf(false, true, true, true, true, false, false, true), active)
+    }
+
+    @Test
+    fun cooldownOnlyEntryAllowsTriggerRequestAndRetryWindow() {
+        val candidates = listOf(candidate(cooldown = 2))
+        val active = mutableListOf<Boolean>()
+        var state: WorldBookTimingState? = null
+
+        for (count in 1..4) {
+            val history = clock(*(1..count).map { "m$it" }.toTypedArray())
+            val result = WorldBookTiming.evaluate(candidates, history, state)
+            active += result.decisions["book:entry"].isEntryActive()
+            state = result.state
+        }
+
+        assertEquals(listOf(true, false, false, true), active)
+    }
+
+    @Test
+    fun keywordDelayGatesFreshActivationAndRepeatedMatchesKeepOriginalActivation() {
+        val blocked = WorldBookTiming.evaluate(
+            candidates = listOf(candidate(sticky = 4, delay = 2)),
+            clock = clock("m1"),
+            previous = null,
+        )
+        assertEquals(WorldBookTimingDecision.INACTIVE, blocked.decisions["book:entry"])
+        assertNull(blocked.state)
+
+        val activated = WorldBookTiming.evaluate(
+            candidates = listOf(candidate(sticky = 4, delay = 2)),
+            clock = clock("m1", "m2"),
+            previous = blocked.state,
+        )
+        assertEquals(WorldBookTimingDecision.KEYWORD, activated.decisions["book:entry"])
+        assertEquals(2, activated.state?.effects?.get("book:entry")?.activatedAt)
+
+        // 已经激活后重复命中只延长可见窗口，不刷新 activatedAt（否则 sticky 永不结束）
+        for (count in 3..4) {
+            val repeated = WorldBookTiming.evaluate(
+                candidates = listOf(candidate(sticky = 4, delay = 2)),
+                clock = clock(*(1..count).map { "m$it" }.toTypedArray()),
+                previous = activated.state,
+            )
+            assertEquals(WorldBookTimingDecision.STICKY, repeated.decisions["book:entry"])
+            assertEquals(2, repeated.state?.effects?.get("book:entry")?.activatedAt)
+        }
     }
 }

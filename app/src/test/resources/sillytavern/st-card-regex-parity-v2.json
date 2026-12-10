@@ -1,0 +1,100 @@
+{
+  "spec": "chara_card_v2",
+  "spec_version": "2.0",
+  "data": {
+    "name": "Fixture Aria",
+    "description": "Regex parity fixture",
+    "personality": "Calm",
+    "scenario": "Testing",
+    "first_mes": "Hello!",
+    "extensions": {
+      "regex_scripts": [
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "scriptName": "Markdown OOC strip",
+          "findRegex": "/\\s*\\[ooc:[^\\]]*\\]/gi",
+          "replaceString": "",
+          "trimStrings": [" "],
+          "placement": [2],
+          "disabled": false,
+          "markdownOnly": true,
+          "promptOnly": false,
+          "runOnEdit": false,
+          "substituteRegex": 0
+        },
+        {
+          "scriptName": "Prompt-only debug",
+          "findRegex": "/DEBUG_[A-Z]+/g",
+          "replaceString": "DEBUG",
+          "trimStrings": [],
+          "placement": [1, 2],
+          "disabled": false,
+          "markdownOnly": false,
+          "promptOnly": true,
+          "runOnEdit": false,
+          "substituteRegex": 0
+        },
+        {
+          "scriptName": "Reasoning emphasis",
+          "findRegex": "/\\*\\*(.+?)\\*\\*/g",
+          "replaceString": "$1",
+          "placement": [6],
+          "disabled": false
+        },
+        {
+          "scriptName": "Depth window",
+          "findRegex": "/secret/g",
+          "replaceString": "***",
+          "placement": [1],
+          "disabled": false,
+          "runOnEdit": true,
+          "substituteRegex": 2,
+          "minDepth": 1,
+          "maxDepth": 2
+        },
+        {
+          "scriptName": "Upper property",
+          "findRegex": "/\\p{Lu}+/g",
+          "replaceString": "[CAPS]",
+          "placement": [2],
+          "markdownOnly": true,
+          "disabled": false
+        },
+        {
+          "scriptName": "Emoji escape",
+          "findRegex": "/\\u{1F600}/u",
+          "replaceString": ":)",
+          "placement": [2],
+          "markdownOnly": true,
+          "disabled": false
+        },
+        {
+          "scriptName": "JS lookbehind",
+          "findRegex": "/(?<=a+)b/g",
+          "replaceString": "X",
+          "placement": [2],
+          "markdownOnly": true,
+          "disabled": false
+        },
+        {
+          "scriptName": "Named group",
+          "findRegex": "/(?<word>cat)/g",
+          "replaceString": "<$<word>>",
+          "placement": [2],
+          "markdownOnly": true,
+          "disabled": false
+        },
+        {
+          "script_name": "Snake display",
+          "find_regex": "/SNAKE/g",
+          "replace_string": "snake",
+          "placement": [2],
+          "enabled": true,
+          "only_format_display": true,
+          "run_on_edit": true,
+          "substitute_regex": 0
+        }
+      ]
+    }
+  }
+}
