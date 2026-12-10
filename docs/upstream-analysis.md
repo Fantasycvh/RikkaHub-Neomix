@@ -2,7 +2,7 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
-> **同步点（2026-12-09 更新）**：已评估到上游 **`619fe7c753`**（2026-12-08 17:24），`8dd1d5824` 之后共 **14 提交**（逐条见「2026-12-09 同步」）；issue 扫描到 **#2440**。本轮评估后同日落地 P2×4（`ec478af9f1` / `a50eed2b66` / `aad62ad04a` / `0b12e7badb`），其余候选 6 + 依赖批 1（P2）未动；已有等价 4（compileSdk 37.2 / #2422 音量键 / #2425 模型目录 / #2415 日志摘要）；peer 19 个克隆 12 个有新增共 1385 条。12-05 四条候选与 12-06 四条候选均已在本地落地，Thinking Machines 图标仍挂账。
+> **同步点（2026-12-09 更新）**：已评估到上游 **`619fe7c753`**（2026-12-08 17:24），`8dd1d5824` 之后共 **14 提交**（逐条见「2026-12-09 同步」）；issue 扫描到 **#2440**。本轮评估后同日落地 P2×4 + 简繁补丁（`ec478af9f1` / `a50eed2b66` / `aad62ad04a` / `0b12e7badb` / `e12a198ff5`），其余候选 6 + 依赖批 1（P2）未动；已有等价 4（compileSdk 37.2 / #2422 音量键 / #2425 模型目录 / #2415 日志摘要）；peer 19 个克隆 12 个有新增共 1385 条。12-05 四条候选与 12-06 四条候选均已在本地落地，Thinking Machines 图标仍挂账。
 
 > **同步点（2026-12-05 更新）**：已评估到上游 **`496c6311d3`**（版本号已 bump 到 `3.3.4`），`c08d72003` 之后共 **19 提交**（逐条见「2026-12-05 同步」）；issue 扫描到 **#2420**。本轮**只评不施**：候选 4（P2 Realtime 听写末段丢失 + P3 节点 JSON 坏行隔离 / Gemini xhigh / MCP `instructions`）；已有等价：提交侧 4（草稿持久化 / 图片长边 / `conversation_search` 限助手 / Google 模型列表），issue 侧 5（#2415 / #2394 / #2396 / #2398 / #2419）；发送后滚动三连已由 12-01 / 12-03 专项覆盖。勘误：11-24 节「#2382 不适用」判错。
 
@@ -2471,7 +2471,7 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 
 **P2（建议本批做）**
 
-1. **翻译目标语言用英文名**（~20 分钟）：`TranslationGenerator.kt:65` 改 `getDisplayName(Locale.ENGLISH)`，补 Italian / Indonesian 单测。**已落地 `ec478af9f1`**
+1. **翻译目标语言用英文名**（~20 分钟）：`TranslationGenerator.kt:65` 改用英文语言名，并显式区分中文简繁；补 Italian / Indonesian / 简繁单测。**已落地 `ec478af9f1` + `e12a198ff5`**
 2. **提示词 saved-state 闪退**（~1–2 小时）：`rememberPersistedTextFieldState` 加 `saveable` 开关，提示词/模板/预设正文与会话系统提示卡走 `remember`；验证切后台、旋转、进程重建。**已落地 `a50eed2b66`**
 3. **悬浮窗权限崩溃防护**（~1 小时）：`ChatFloatingWindows.render()` 与 `installBubble` / `installPanel` 统一 try/catch + 权威权限双判，失败清窗口并提示。**已落地 `aad62ad04a`**
 4. **自定义 JS 高亮 ANR 防护**（~1–2 小时）：脚本超阈值关闭 `HighlightCodeVisualTransformation`，或只高亮可视行。**已落地 `0b12e7badb`**
@@ -2492,16 +2492,17 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 - 12-05 四条：Realtime 听写末段提交（[OpenAIRealtimeASRController.kt:170](../speech/src/main/java/app/androidrik/asr/providers/OpenAIRealtimeASRController.kt#L170) 已有 `input_audio_buffer.commit` + `PendingTranscription`）、节点 JSON 坏行隔离（[ConversationNodeStore.kt:405](../app/src/main/java/app/androidrik/rikkahub/data/repository/ConversationNodeStore.kt#L405)）、Gemini xhigh（[GoogleProvider.kt:444](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt#L444)）、MCP `instructions`（[McpManager.kt:103](../app/src/main/java/app/androidrik/rikkahub/data/ai/mcp/McpManager.kt#L103)）——全部已落地。
 - 12-06 四条落地（代理字符、音量键、电池占位符、`ling/ring` 收紧）；仅 Thinking Machines 图标仍挂账。
 
-### 落地回写（同日，2026-12-09）
+### 落地回写（2026-12-09，12-10 补简繁）
 
 | 提交 | 内容 | 验证 |
 |---|---|---|
 | `ec478af9f1` | 翻译目标语言英文名（#2423）：新增 `translationTargetLanguageName`，普通路径与 Qwen-MT 路径共用同一口径 | `TranslationTargetLanguageTest` 3 条通过 |
+| `e12a198ff5` | 中文目标语言区分简繁（#2423 后续）：`zh-Hant` / `TW` / `HK` / `MO` → Traditional Chinese，`zh-Hans` / `SG` → Simplified Chinese | `TranslationTargetLanguageTest` 4 条通过 |
 | `a50eed2b66` | 大段提示词不写 saved state（#2426）：hook 加 `saveable`，助手提示词页 5 个字段 + 会话系统提示卡 | `:app:compileDebugKotlin` 通过；真机切后台 / 旋转待验收 |
 | `aad62ad04a` | 悬浮窗权限（#2440）：`Settings.canDrawOverlays` 权威判断 + install / show / hide 兜异常 | 编译通过；待真机撤销权限复现 |
 | `0b12e7badb` | 超长代码跳过全文高亮（#2436）：20k 字符上限，超长退化为等宽纯文本 | `CodeHighlightGuardTest` 2 条通过 |
 
-**验证**：`:app:compileDebugKotlin` 通过；`:app:testDebugUnitTest --tests "*TranslationTargetLanguageTest" --tests "*CodeHighlightGuardTest"` 5 条通过；`audit_ime_trap.py` A=0 / A'=0 不变；`audit_docs_status.py` L=0 / P=0 / N=0。**未做**：无真机，悬浮窗权限撤销、提示词切后台 / 旋转、超长 JS 编辑三条只做了编译与静态核对，需真机确认。
+**验证**：`:app:compileDebugKotlin` 通过；`:app:testDebugUnitTest --tests "*TranslationTargetLanguageTest" --tests "*CodeHighlightGuardTest"` 6 条通过；`audit_ime_trap.py` A=0 / A'=0 不变；`audit_docs_status.py` L=0 / P=0 / N=0。**未做**：无真机，悬浮窗权限撤销、提示词切后台 / 旋转、超长 JS 编辑三条只做了编译与静态核对，需真机确认。
 
 **未实施**：P3 六项（Codex / MiMO / happywan / Web LaTeX / sandbox 链接 / 思考链信息架构）与依赖批；均待拍板。
 
