@@ -19,6 +19,8 @@ import { defaultSchema } from "rehype-sanitize";
  * - `className`（全元素）：KaTeX 公式体系（`.katex` / `.strut` 等）、`citation-badge`、
  *   以及代码块 `language-*`（`CodeBlock` 靠它识别语言并交给 Shiki 高亮）——**不加则公式与
  *   代码高亮全废**。
+ * - `code.className`：在原有 `language-*` 限制上增加 `math-inline` / `math-display`，
+ *   保留关闭 KaTeX 后区分行内与块级公式的标记；元素专属规则不会继承全局的放行规则。
  * - `style`（**仅 `span`/`td`/`th`**）：KaTeX 的 strut 行高与间距是内联样式，且只出现在
  *   这三类元素上。刻意**不**用「`*` 全放开」——那会留下整页遮罩式钓鱼（`position:fixed;
  *   inset:0`）的注入面。
@@ -42,6 +44,7 @@ export const MARKDOWN_SANITIZE_SCHEMA = {
   attributes: {
     ...defaultSchema.attributes,
     "*": ["className"],
+    code: [["className", /^language-./, "math-inline", "math-display"]],
     span: ["style"],
     td: ["style"],
     th: ["style"],

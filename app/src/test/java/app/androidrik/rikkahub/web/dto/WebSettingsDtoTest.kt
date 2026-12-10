@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.web.dto
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import app.androidrik.ai.provider.ApiKeyEntry
@@ -213,6 +214,23 @@ class WebSettingsDtoTest {
     }
 
     @Test
+    fun `settings event preserves both latex rendering states`() {
+        listOf(false, true).forEach { enabled ->
+            val snapshot = settings.copy(
+                displaySetting = settings.displaySetting.copy(enableLatexRendering = enabled),
+            )
+            val dto = snapshot.toWebSettingsDto()
+            assertEquals(enabled, dto.displaySetting.enableLatexRendering)
+
+            val root = JsonInstant.encodeToJsonElement(WebSettingsDto.serializer(), dto).jsonObject
+            assertEquals(
+                enabled,
+                root["displaySetting"]!!.jsonObject["enableLatexRendering"]!!.jsonPrimitive.boolean,
+            )
+        }
+    }
+
+    @Test
     fun `settings event top-level shape is the web-ui contract`() {
         val root = JsonInstant.encodeToJsonElement(
             WebSettingsDto.serializer(),
@@ -253,6 +271,7 @@ class WebSettingsDtoTest {
                 "autoCloseThinking",
                 "codeBlockAutoWrap",
                 "showLineNumbers",
+                "enableLatexRendering",
                 "sendOnEnter",
                 "pasteLongTextAsFile",
                 "pasteLongTextThreshold",
