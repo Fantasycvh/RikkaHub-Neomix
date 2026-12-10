@@ -65,6 +65,9 @@ internal fun migrateAssistantRegexEntry(element: JsonElement): JsonElement {
     if (!hasLegacyScope && !hasLegacyVisual) return element
 
     val updated = obj.toMutableMap()
+    if ("placement" !in obj && "legacyJavaReplacement" !in obj) {
+        updated["legacyJavaReplacement"] = JsonPrimitive(true)
+    }
 
     if ("placement" !in updated) {
         val mappedPlacements = linkedSetOf<String>()

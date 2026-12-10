@@ -53,6 +53,7 @@ data class TavernRegexScript(
     val minDepth: Int? = null,
     val maxDepth: Int? = null,
     val replaceAll: Boolean = true,
+    val legacyJavaReplacement: Boolean = false,
 )
 
 /**

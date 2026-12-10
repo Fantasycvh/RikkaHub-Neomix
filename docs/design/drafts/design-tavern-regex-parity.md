@@ -131,12 +131,14 @@ data class AssistantRegex(
 | `affectingScope` 含 `ASSISTANT` | `placement += AI_OUTPUT`、`REASONING`（保持当前推理也走同一规则） |
 | `visualOnly = true` | `markdownOnly = true`，`promptOnly = false` |
 | `visualOnly = false` | `markdownOnly = false`、`promptOnly = false`、`replaceAll = true` |
-| `findRegex` / `replaceString` | 原样；替换串展开器兼容旧 `${name}` 命名组写法 |
+| `findRegex` / `replaceString` | 旧裸斜杠模式按需包非捕获组；替换串保留原文，并设置 `legacyJavaReplacement=true`，由 Java 替换器继续处理数字组、命名组和转义 |
 | `name` / `enabled` / `id` | 原样 |
 
 迁移落点：`data/datastore/migration/SettingsJsonMigrator.kt`（该文件已有迁移链先例）。Assistant 存在 `Settings.assistants`（`Settings.kt:176`），**不需要 Room 迁移**；旧备份包恢复时同样经过该迁移器。
 
-迁移写回后清空旧字段；发布后按 AGENTS「不留长期兼容 shim」的要求删除旧字段与迁移分支。`BackupContentFilter` 不裁剪用户脚本；`AssistantImporter` 与自有备份导入自动获得新字段。
+迁移写回后清空旧字段，但保留独立的 `legacyJavaReplacement` 执行模式，不能随旧字段一起删除。新建或普通 ST 导入默认使用 ST 模式。自有备份保留该字段；独立脚本 JSON 以可选扩展 `rikkaLegacyJavaReplacement=true` 保留本仓再次导入时的行为，普通 ST 脚本不输出扩展。外部 ST 实现若忽略该扩展，仍按它自己的替换语义执行。
+
+2026-12-10 修复边界：此前 V7 已把旧字段删除、且没有记录替换模式的规则，与新建 ST 规则无法可靠区分，不能自动全部改为 Java 模式。重新导入含旧字段的迁移前备份可恢复来源并保留原语义；已有明确 ST placement 的规则继续保持其模式。未迁移的旧对象在运行时也使用 Java 模式。
 
 ### 3.3 ST JSON 编解码
 
@@ -370,7 +372,7 @@ python -B scripts/test_audit_ime_trap.py
 
 ## 九、风险与未决
 
-- **行为变化面**：`g` 默认、反斜杠、未知组、`${name}` 语义都与旧实现不同。缓解：迁移设 `replaceAll=true`、展开器兼容 `${name}`、发布说明列出差异、诊断在编辑期提示。
+- **行为变化面**：新 ST 规则的 `g` 默认、反斜杠、未知组与旧 Java 替换不同；有来源的旧规则通过 `replaceAll=true` 与 `legacyJavaReplacement=true` 保留原行为，不交给 ST 展开器猜测兼容。
 - **跨工具步重复应用**：当前 `RegexOutputTransformer` 在每个工具步对整条消息重跑；本计划 P1 保持该时序以免行为漂移，P2 再评估「一次写回」。若做一次写回，属于独立功能提交，必须用顺序断言测试（AGENTS 第 2 条）。
 - **Android ICU vs 桌面 JVM**：单元测试通过不代表真机通过；所有新语法必须有设备用例或显式诊断。
 - **宏可用性**：显示路径没有请求级 `vars`；动态宏只在请求/生成路径生效，显示只做静态占位符。需要在 UI 与文档中说明。

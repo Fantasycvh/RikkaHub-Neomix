@@ -94,6 +94,7 @@ class AssistantRegexMigrationTest {
         assertFalse(decoded.markdownOnly)
         assertFalse(decoded.promptOnly)
         assertTrue(decoded.replaceAll)
+        assertTrue(decoded.legacyJavaReplacement)
     }
 
     @Test

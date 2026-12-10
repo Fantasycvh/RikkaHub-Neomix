@@ -52,6 +52,15 @@ fun runScript(
         )
         val compiled = (compileResult as? RegexCompileResult.Success)?.compiled ?: return@runCatching input
         if (compiled.regex.pattern.isEmpty()) return@runCatching input
+        // Delegate legacy replacement parsing to the same engine used before the ST migration.
+        // In particular, $10 is group 1 + literal 0 when the pattern has fewer than ten groups.
+        if (script.legacyJavaReplacement) {
+            return@runCatching if (compiled.replaceAll) {
+                compiled.regex.replace(input, script.replaceString)
+            } else {
+                compiled.regex.replaceFirst(input, script.replaceString)
+            }
+        }
         if (compiled.replaceAll) {
             compiled.regex.replace(input) { match ->
                 expandTavernReplacement(

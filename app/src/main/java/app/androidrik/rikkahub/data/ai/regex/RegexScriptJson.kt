@@ -99,6 +99,7 @@ object RegexScriptJson {
             minDepth = minDepth,
             maxDepth = maxDepth,
             replaceAll = replaceAll,
+            legacyJavaReplacement = node.booleanField("rikkaLegacyJavaReplacement") ?: false,
         )
         return ParsedRegexScript(
             script = script,
@@ -139,7 +140,9 @@ object RegexScriptJson {
                 "substituteRegex" to JsonPrimitive(substituteCode),
                 "minDepth" to (script.minDepth?.let(::JsonPrimitive) ?: JsonNull),
                 "maxDepth" to (script.maxDepth?.let(::JsonPrimitive) ?: JsonNull),
-            )
+            ) + if (script.legacyJavaReplacement) {
+                mapOf("rikkaLegacyJavaReplacement" to JsonPrimitive(true))
+            } else emptyMap()
         )
     }
 
@@ -154,6 +157,7 @@ object RegexScriptJson {
                 JsonPrimitive(script.findRegex),
                 JsonPrimitive(script.replaceString),
                 JsonArray(placementNames.map(::JsonPrimitive)),
+                JsonPrimitive(script.legacyJavaReplacement),
             )
         ).toString()
     }

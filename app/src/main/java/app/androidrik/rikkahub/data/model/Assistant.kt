@@ -528,6 +528,8 @@ data class AssistantRegex(
     val maxDepth: Int? = null,
     /** 显式全局替换；ST 导入按 /g 决定，存量迁移为 true。 */
     val replaceAll: Boolean = true,
+    /** Migrated RikkaHub rules keep Java replacement semantics; new ST scripts default to false. */
+    val legacyJavaReplacement: Boolean = false,
     // 迁移期保留，转换完成后删除
     @Deprecated("Migrated to placement; kept during migration window")
     val affectingScope: Set<AssistantAffectScope> = emptySet(),
@@ -578,6 +580,7 @@ fun AssistantRegex.toTavernScript(): TavernRegexScript {
         minDepth = minDepth,
         maxDepth = maxDepth,
         replaceAll = replaceAll,
+        legacyJavaReplacement = legacyJavaReplacement || isLegacyUnmigrated,
     )
 }
 
@@ -596,6 +599,7 @@ fun TavernRegexScript.toAssistantRegex(): AssistantRegex = AssistantRegex(
     minDepth = minDepth,
     maxDepth = maxDepth,
     replaceAll = replaceAll,
+    legacyJavaReplacement = legacyJavaReplacement,
 )
 
 /**
