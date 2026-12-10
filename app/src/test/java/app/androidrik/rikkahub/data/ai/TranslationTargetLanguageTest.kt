@@ -10,6 +10,9 @@ import org.junit.Test
  *
  * 回归形状：意大利语的代码 `it` 在英文里是代词，模型会把 "translate into it"
  * 读成 "translate into that"，译文仍是英语/夹带解释；印尼语 `in` 同理。
+ *
+ * 中文还要求区分简繁（#2423 后续）：`getDisplayLanguage` 对 zh_CN / zh_TW
+ * 都返回 "Chinese"，选繁体也会被模型按简体输出。
  */
 class TranslationTargetLanguageTest {
 
@@ -17,8 +20,21 @@ class TranslationTargetLanguageTest {
     fun `uses the English display name, not the locale code`() {
         assertEquals("Italian", translationTargetLanguageName(Locale.ITALY))
         assertEquals("Indonesian", translationTargetLanguageName(Locale.forLanguageTag("id-ID")))
-        assertEquals("Chinese", translationTargetLanguageName(Locale.SIMPLIFIED_CHINESE))
         assertEquals("English", translationTargetLanguageName(Locale.US))
+    }
+
+    @Test
+    fun `keeps simplified and traditional Chinese distinct`() {
+        assertEquals("Simplified Chinese", translationTargetLanguageName(Locale.SIMPLIFIED_CHINESE))
+        assertEquals("Traditional Chinese", translationTargetLanguageName(Locale.TRADITIONAL_CHINESE))
+        // 老式地区码：zh_TW / zh_HK / zh_MO 没有 script，按地区判繁体。
+        assertEquals("Traditional Chinese", translationTargetLanguageName(Locale.forLanguageTag("zh-TW")))
+        assertEquals("Traditional Chinese", translationTargetLanguageName(Locale.forLanguageTag("zh-HK")))
+        assertEquals("Traditional Chinese", translationTargetLanguageName(Locale.forLanguageTag("zh-MO")))
+        assertEquals("Simplified Chinese", translationTargetLanguageName(Locale.forLanguageTag("zh-SG")))
+        // 显式书写体系优先于地区（zh-Hans-CN / zh-Hant-CN）。
+        assertEquals("Simplified Chinese", translationTargetLanguageName(Locale.forLanguageTag("zh-Hans-HK")))
+        assertEquals("Traditional Chinese", translationTargetLanguageName(Locale.forLanguageTag("zh-Hant-CN")))
     }
 
     @Test
@@ -37,5 +53,10 @@ class TranslationTargetLanguageTest {
     fun `the problematic codes are not passed through`() {
         assertNotEquals("it", translationTargetLanguageName(Locale.ITALY))
         assertNotEquals("in", translationTargetLanguageName(Locale.forLanguageTag("id-ID")))
+        // 简繁都不能退化成同一个 "Chinese"。
+        assertNotEquals(
+            translationTargetLanguageName(Locale.SIMPLIFIED_CHINESE),
+            translationTargetLanguageName(Locale.TRADITIONAL_CHINESE),
+        )
     }
 }

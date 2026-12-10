@@ -135,8 +135,26 @@ internal class TranslationGenerator(
  * 翻译提示词里的目标语言：用英文语言名（`Italian`），不要用 locale 代码（`it`）。
  *
  * #2423：代码会被模型当成普通单词 / 代词（意大利语 `it` 恰是英文代词），
- * 译文会跑成英语或夹带解释。与 Qwen-MT 分支的 `translation_options.target_lang`
- * （上游一直用 `getDisplayLanguage(Locale.ENGLISH)`）保持同一口径。
+ * 译文会跑成英语或夹带解释。
+ *
+ * 中文必须**显式区分简繁**：`getDisplayLanguage` 对 zh_CN / zh_TW 都返回
+ * "Chinese"，用户选了繁体也会被模型按简体输出。这里先按书写体系映射成
+ * "Simplified Chinese" / "Traditional Chinese"，再走语言名。
  */
-internal fun translationTargetLanguageName(locale: Locale): String =
-    locale.getDisplayLanguage(Locale.ENGLISH)
+internal fun translationTargetLanguageName(locale: Locale): String {
+    if (locale.language == "zh") {
+        return if (locale.isTraditionalChinese()) "Traditional Chinese" else "Simplified Chinese"
+    }
+    return locale.getDisplayLanguage(Locale.ENGLISH)
+}
+
+/**
+ * 中文 locale 的书写体系：显式 script 优先（zh-Hant / zh-Hans）；
+ * 老式 zh_TW / zh_HK / zh_MO 没有 script，用地区兜底（`Locale.TRADITIONAL_CHINESE` = zh_TW）。
+ */
+private fun Locale.isTraditionalChinese(): Boolean =
+    when (script) {
+        "Hant" -> true
+        "Hans" -> false
+        else -> country in setOf("TW", "HK", "MO")
+    }
