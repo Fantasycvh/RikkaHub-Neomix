@@ -18,7 +18,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * Codex 客户端版本。官方 `GET /models?client_version=` 会按它过滤模型，太旧拿不到新模型
  * （与上游 #2186 的 `CODEX_CLIENT_VERSION` 对齐）。
  */
-internal const val CODEX_CLIENT_VERSION = "0.163.0"
+internal const val CODEX_CLIENT_VERSION = "0.174.0"
 
 /** Codex CLI 的客户端标识，官方后端用于识别来源（上游 #2186 同值）。 */
 internal const val CODEX_ORIGINATOR = "codex_cli_rs"

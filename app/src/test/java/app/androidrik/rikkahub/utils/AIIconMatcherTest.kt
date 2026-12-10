@@ -34,6 +34,11 @@ class AIIconMatcherTest {
     }
 
     @Test
+    fun `happywan 模型匹配通义图标`() {
+        assertEquals("qwen-color.svg", computeAIIconByName("happywan"))
+    }
+
+    @Test
     fun `Ling 与 Ring 模型命中百灵图标`() {
         listOf(
             "Ling-1T",
