@@ -11,6 +11,7 @@ import app.androidrik.mediagen.provider.MediaGenerationManager
 import app.androidrik.mediagen.provider.MediaGenerationParameter
 import app.androidrik.mediagen.provider.MediaGenerationProviderSetting
 import app.androidrik.mediagen.provider.capabilities
+import app.androidrik.mediagen.provider.modelCapabilities
 import app.androidrik.mediagen.provider.providers.MediaGenerationApiException
 import app.androidrik.mediagen.provider.providers.bodyAsString
 import app.androidrik.mediagen.provider.providers.fakeClient
@@ -21,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -50,6 +52,10 @@ class SiliconFlowMediaGenerationProviderTest {
     )
     private val imageToVideoModel = MediaGenerationModel(
         modelId = "Wan-AI/Wan2.2-I2V-14B-720P",
+        kind = MediaKind.VIDEO,
+    )
+    private val miniMaxModel = MediaGenerationModel(
+        modelId = "MiniMaxAI/MiniMax-H3",
         kind = MediaKind.VIDEO,
     )
 
@@ -505,7 +511,7 @@ class SiliconFlowMediaGenerationProviderTest {
         assertEquals(original, decoded)
         assertEquals("https://api.siliconflow.cn/v1", decoded.baseUrl)
         assertEquals(
-            listOf("Wan-AI/Wan2.2-T2V-A14B", "Wan-AI/Wan2.2-I2V-14B-720P"),
+            listOf("MiniMaxAI/MiniMax-H3", "Wan-AI/Wan2.2-T2V-A14B", "Wan-AI/Wan2.2-I2V-14B-720P"),
             decoded.models.map { it.modelId },
         )
         assertEquals(setOf(MediaKind.VIDEO), decoded.supportedKinds)
@@ -541,5 +547,98 @@ class SiliconFlowMediaGenerationProviderTest {
             )
         }
         assertTrue(error.message.orEmpty().contains("first-frame"))
+    }
+
+    @Test
+    fun minimaxSubmitBodyUsesResolutionRatioDurationAndFrameRoles() {
+        val firstFrame = tempFolder.newFile("first.png").apply { writeText("png") }
+
+        val body = SiliconFlowMediaGenerationProvider(OkHttpClient()).buildSubmitBody(
+            setting = setting,
+            model = miniMaxModel,
+            request = MediaGenerationRequest(
+                prompt = "一只猫",
+                resolution = "768p",
+                aspectRatio = "16:9",
+                durationSeconds = 5,
+                seed = 7,
+                inputs = listOf(
+                    MediaGenerationInput.Image(firstFrame.absolutePath, ImageRole.FIRST_FRAME),
+                    MediaGenerationInput.Image("https://cdn.example.com/last.png", ImageRole.LAST_FRAME),
+                ),
+            ),
+        )
+
+        assertEquals(JsonPrimitive("MiniMaxAI/MiniMax-H3"), body["model"])
+        assertEquals(JsonPrimitive("768p"), body["resolution"])
+        assertEquals(JsonPrimitive("16:9"), body["ratio"])
+        assertEquals(JsonPrimitive(5), body["duration"])
+        assertEquals(JsonPrimitive(7), body["seed"])
+        // MiniMax-H3 不用 Wan 的 image_size / image 字段
+        assertNull(body["image_size"])
+        assertNull(body["image"])
+        val images = body["images"]!!.jsonArray
+        assertEquals(JsonPrimitive("data:image/png;base64,cG5n"), images[0].jsonObject["url"])
+        assertEquals(JsonPrimitive("first_frame"), images[0].jsonObject["role"])
+        assertEquals(JsonPrimitive("https://cdn.example.com/last.png"), images[1].jsonObject["url"])
+        assertEquals(JsonPrimitive("last_frame"), images[1].jsonObject["role"])
+    }
+
+    @Test
+    fun minimaxTextToVideoOmitsImagesAndOptionalFields() {
+        val body = SiliconFlowMediaGenerationProvider(OkHttpClient()).buildSubmitBody(
+            setting = setting,
+            model = miniMaxModel,
+            request = MediaGenerationRequest(prompt = "cat"),
+        )
+
+        assertEquals(JsonPrimitive("MiniMaxAI/MiniMax-H3"), body["model"])
+        assertNull(body["images"])
+        // 未选参数时交给接口默认值（768p、16:9、5 秒）
+        assertNull(body["resolution"])
+        assertNull(body["ratio"])
+        assertNull(body["duration"])
+    }
+
+    @Test
+    fun minimaxRejectsAutoDurationAndReferenceImagesBeforeNetwork() {
+        val provider = SiliconFlowMediaGenerationProvider(OkHttpClient())
+
+        assertThrows(IllegalArgumentException::class.java) {
+            provider.buildSubmitBody(
+                setting,
+                miniMaxModel,
+                MediaGenerationRequest(prompt = "cat", durationSeconds = -1),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            provider.buildSubmitBody(
+                setting,
+                miniMaxModel,
+                MediaGenerationRequest(
+                    prompt = "cat",
+                    inputs = listOf(MediaGenerationInput.Image("https://e.com/a.png", ImageRole.REFERENCE)),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun minimaxCapabilitiesExposeRatioAndDurationWithOptionalFrames() {
+        val capabilities = setting.modelCapabilities(miniMaxModel)!!
+
+        assertEquals(
+            setOf(
+                MediaGenerationParameter.RESOLUTION,
+                MediaGenerationParameter.ASPECT_RATIO,
+                MediaGenerationParameter.DURATION,
+                MediaGenerationParameter.SEED,
+            ),
+            capabilities.parameters,
+        )
+        assertTrue(capabilities.requiredParameters.isEmpty())
+        assertEquals(setOf(ImageRole.FIRST_FRAME, ImageRole.LAST_FRAME), capabilities.imageRoles)
+        assertTrue(capabilities.requiredImageInputs.isEmpty())
+        assertTrue(capabilities.requiresPrompt)
     }
 }

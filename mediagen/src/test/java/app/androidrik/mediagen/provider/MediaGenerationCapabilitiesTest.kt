@@ -87,6 +87,7 @@ class MediaGenerationCapabilitiesTest {
         val setting = MediaGenerationProviderSetting.SiliconFlow()
         val t2v = MediaGenerationModel(modelId = "Wan-AI/Wan2.2-T2V-A14B", kind = MediaKind.VIDEO)
         val i2v = MediaGenerationModel(modelId = "Wan-AI/Wan2.2-I2V-A14B", kind = MediaKind.VIDEO)
+        val miniMax = MediaGenerationModel(modelId = "MiniMaxAI/MiniMax-H3", kind = MediaKind.VIDEO)
 
         // 文生视频不接受图片输入；图生视频必须恰好提供一张首帧
         val t2vCaps = setting.modelCapabilities(t2v)!!
@@ -96,6 +97,19 @@ class MediaGenerationCapabilitiesTest {
         val i2vCaps = setting.modelCapabilities(i2v)!!
         assertEquals(setOf(app.androidrik.mediagen.model.ImageRole.FIRST_FRAME), i2vCaps.imageRoles)
         assertEquals(setOf(app.androidrik.mediagen.model.ImageRole.FIRST_FRAME), i2vCaps.requiredImageInputs)
+
+        // MiniMax-H3 是另一套字段：比例、时长和可选的尾帧
+        val miniMaxCaps = setting.modelCapabilities(miniMax)!!
+        assertTrue(MediaGenerationParameter.ASPECT_RATIO in miniMaxCaps.parameters)
+        assertTrue(MediaGenerationParameter.DURATION in miniMaxCaps.parameters)
+        assertEquals(
+            setOf(
+                app.androidrik.mediagen.model.ImageRole.FIRST_FRAME,
+                app.androidrik.mediagen.model.ImageRole.LAST_FRAME,
+            ),
+            miniMaxCaps.imageRoles,
+        )
+        assertTrue(miniMaxCaps.requiredImageInputs.isEmpty())
     }
 
     @Test

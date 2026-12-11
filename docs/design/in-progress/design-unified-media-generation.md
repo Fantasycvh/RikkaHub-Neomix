@@ -153,7 +153,7 @@ Room 75→76 给 `media_creation_record`、`scheduled_tasks` 和 `scheduled_task
 现状问题：旧生图（`ProviderSetting`，ai 模块适配器）与媒体（`MediaGenerationProviderSetting`，mediagen 适配器）两套配置并存，目录在应用层合并；同一厂商常常配两份（同 baseUrl 同 key），凭据重复维护。能力声明是供应商级静态表（`MediaGenerationCapabilities` 按「厂商类型 × kind」），模型级差异散落在适配器的 `modelId.contains("I2V")` 字符串匹配与应用层 `supportsTextTemplate` 里，目录筛选、编辑器参数选项（presets）、运行前校验三处口径不完全一致。
 
 **M1 能力下沉到模型级（已实现）**
-- `MediaGenerationCapabilities` 新增 `requiredImageInputs`（模型必须携带的图片输入角色）；mediagen 新增模型级派生 `MediaGenerationProviderSetting.modelCapabilities(model)`：供应商静态能力之外按模型收紧，首个约束是 SiliconFlow 的 I2V（imageRoles={FIRST_FRAME} + 必填首帧）/ T2V（无图片输入）。
+- `MediaGenerationCapabilities` 新增 `requiredImageInputs`（模型必须携带的图片输入角色）；mediagen 新增模型级派生 `MediaGenerationProviderSetting.modelCapabilities(model)`：供应商静态能力之外按模型收紧，首个约束是 SiliconFlow 的 I2V（imageRoles={FIRST_FRAME} + 必填首帧）/ T2V（无图片输入）；随后接入的 MiniMax-H3（`MiniMaxAI/MiniMax-H3`）在同一供应商下使用另一套请求字段（`resolution` 档位 + `ratio` + `duration` + `images[].role`），由同一函数返回独立能力声明（可选首帧 / 尾帧，无必填图片输入）。
 - 三处字符串匹配收敛为这一个函数：SiliconFlow 适配器请求校验、应用层 `supportsTextTemplate`（改判 `requiredImageInputs.isEmpty()`）、模板首帧过滤（`ScheduledMediaFields` 按 imageRoles 过滤，自动生效）。
 - 无存储/DB 变化；`MediaGenerationModel` 的显式能力覆盖字段留待厂商能力接口出现时再加。
 

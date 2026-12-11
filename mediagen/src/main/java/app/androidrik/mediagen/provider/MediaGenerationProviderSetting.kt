@@ -338,6 +338,7 @@ sealed class MediaGenerationProviderSetting {
         override val proxy: ProviderProxy = ProviderProxy.Inherit,
         override val apiKeys: List<String> = emptyList(),
         override val models: List<MediaGenerationModel> = listOf(
+            MediaGenerationModel(modelId = "MiniMaxAI/MiniMax-H3", kind = MediaKind.VIDEO),
             MediaGenerationModel(modelId = "Wan-AI/Wan2.2-T2V-A14B", kind = MediaKind.VIDEO),
             MediaGenerationModel(modelId = "Wan-AI/Wan2.2-I2V-14B-720P", kind = MediaKind.VIDEO),
         ),

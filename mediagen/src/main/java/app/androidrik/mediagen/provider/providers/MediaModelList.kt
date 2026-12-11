@@ -32,11 +32,12 @@ internal fun openAiImageModels(root: JsonObject): List<MediaGenerationModel> =
     }.map { MediaGenerationModel(modelId = it, kind = MediaKind.IMAGE, displayName = it) }
 
 /**
- * 硅基流动的视频模型 id 特征：含 `video` / `t2v` / `i2v`（如 `Wan-AI/Wan2.2-T2V-A14B`、
- * `lightricks/LTX-Video`）。只在「`type` 参数未生效、接口返回了全部模型」时用来兜底过滤。
+ * 硅基流动的视频模型 id 特征：含 `video` / `t2v` / `i2v`，或 MiniMax-H 系列（如 `MiniMaxAI/MiniMax-H3`，
+ * 名字里没有 video 字样）。只在「`type` 参数未生效、接口返回了全部模型」时用来兜底过滤。
  */
 private fun String.isVideoModelId(): Boolean =
-    lowercase().let { it.contains("video") || it.contains("t2v") || it.contains("i2v") }
+    lowercase().let { it.contains("video") || it.contains("t2v") || it.contains("i2v") } ||
+        substringAfterLast('/').startsWith("MiniMax-H", ignoreCase = true)
 
 /**
  * 硅基流动的 `type` 参数若被忽略（部分自建/中转地址），返回列表里会混着聊天模型；

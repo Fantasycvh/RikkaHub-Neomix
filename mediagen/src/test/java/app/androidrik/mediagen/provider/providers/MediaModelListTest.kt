@@ -95,6 +95,7 @@ class MediaModelListTest {
             {"data":[
               {"id":"deepseek-ai/DeepSeek-V3"},
               {"id":"Wan-AI/Wan2.2-T2V-A14B"},
+              {"id":"MiniMaxAI/MiniMax-H3"},
               {"id":"Qwen/Qwen2.5-7B-Instruct"},
               {"id":"lightricks/LTX-Video"}
             ]}
@@ -111,7 +112,10 @@ class MediaModelListTest {
 
             val models = provider.listModels(setting).getOrThrow()
 
-            assertEquals(listOf("Wan-AI/Wan2.2-T2V-A14B", "lightricks/LTX-Video"), models.map { it.modelId })
+            assertEquals(
+                listOf("Wan-AI/Wan2.2-T2V-A14B", "MiniMaxAI/MiniMax-H3", "lightricks/LTX-Video"),
+                models.map { it.modelId },
+            )
             assertTrue(models.all { it.kind == MediaKind.VIDEO })
             assertEquals(
                 "https://api.example.com/v1/models?type=video",

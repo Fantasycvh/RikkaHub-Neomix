@@ -55,8 +55,11 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Play
 import app.androidrik.ai.ui.ImageGenSize
 import app.androidrik.mediagen.model.ImageRole
+import app.androidrik.mediagen.model.MediaGenerationModel
 import app.androidrik.mediagen.model.MediaKind
+import app.androidrik.mediagen.provider.MediaGenerationParameter
 import app.androidrik.mediagen.provider.MediaGenerationProviderSetting
+import app.androidrik.mediagen.provider.modelCapabilities
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.files.MediaCreationFiles
 import app.androidrik.rikkahub.data.model.MediaCreationParams
@@ -152,9 +155,12 @@ internal data class MediaCreationPresets(
 }
 
 internal fun app.androidrik.rikkahub.data.media.MediaModelOption.presets(): MediaCreationPresets =
-    (mediaProvider ?: MediaGenerationProviderSetting.OpenAI()).presets(model.kind)
+    (mediaProvider ?: MediaGenerationProviderSetting.OpenAI()).presets(model.kind, model)
 
-internal fun MediaGenerationProviderSetting.presets(kind: MediaKind): MediaCreationPresets = when (this) {
+internal fun MediaGenerationProviderSetting.presets(
+    kind: MediaKind,
+    model: MediaGenerationModel? = null,
+): MediaCreationPresets = when (this) {
     is MediaGenerationProviderSetting.OpenAI -> MediaCreationPresets(
         resolutions = IMAGE_RESOLUTIONS,
         counts = IMAGE_COUNTS,
@@ -206,12 +212,23 @@ internal fun MediaGenerationProviderSetting.presets(kind: MediaKind): MediaCreat
         )
     }
 
-    // 像素尺寸直接决定画面的宽高；接口只支持竖屏、横屏和方形三档
+    // MiniMax-H3 走清晰度档位 + 比例 + 时长；Wan 系列由像素尺寸直接决定画面宽高，只支持横屏、竖屏和方形三档
     is MediaGenerationProviderSetting.SiliconFlow -> when (kind) {
         MediaKind.IMAGE -> MediaCreationPresets()
-        MediaKind.VIDEO -> MediaCreationPresets(
-            resolutions = listOf("1280x720", "720x1280", "960x960"),
-        )
+        // 比例是 MiniMax-H3 才有的字段，用它区分同一供应商下的两套视频请求形态
+        MediaKind.VIDEO -> if (
+            model?.let { modelCapabilities(it) }?.parameters?.contains(MediaGenerationParameter.ASPECT_RATIO) == true
+        ) {
+            MediaCreationPresets(
+                resolutions = listOf("768p", "480p"),
+                aspectRatios = VIDEO_ASPECT_RATIOS,
+                durations = VIDEO_DURATIONS,
+            )
+        } else {
+            MediaCreationPresets(
+                resolutions = listOf("1280x720", "720x1280", "960x960"),
+            )
+        }
     }
 
     // Gemini 图片模型走 aspectRatio（适配器把像素 size 映射成最接近的比例，见 GoogleMediaGenerationProvider）

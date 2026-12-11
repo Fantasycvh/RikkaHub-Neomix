@@ -218,22 +218,42 @@ private val SILICONFLOW_VIDEO = MediaGenerationCapabilities(
     requiresPrompt = true,
 )
 
+/**
+ * SiliconFlow 上的 MiniMax-H3 是另一套请求字段：`resolution` 是 480p / 768p 档位，画面比例走
+ * `ratio`，时长走 `duration`；首帧 / 尾帧通过 `images[].role` 传入，也可以不带图走文生视频。
+ */
+private val SILICONFLOW_MINIMAX_VIDEO = MediaGenerationCapabilities(
+    parameters = setOf(
+        MediaGenerationParameter.RESOLUTION,
+        MediaGenerationParameter.ASPECT_RATIO,
+        MediaGenerationParameter.DURATION,
+        MediaGenerationParameter.SEED,
+    ),
+    imageRoles = setOf(ImageRole.FIRST_FRAME, ImageRole.LAST_FRAME),
+    requiresPrompt = true,
+)
+
 // SiliconFlow 的模型名带 I2V 标记的是图生视频（依赖首帧），其余视频模型是文生视频（无图片输入）
 private fun MediaGenerationModel.isSiliconFlowImageToVideo(): Boolean = modelId.contains("I2V", ignoreCase = true)
+
+/** 模型名形如 `MiniMaxAI/MiniMax-H3`：硅基上走 MiniMax 自己的视频字段。 */
+internal fun MediaGenerationModel.isSiliconFlowMiniMaxVideo(): Boolean =
+    modelId.substringAfterLast('/').startsWith("MiniMax-H", ignoreCase = true)
 
 /**
  * 模型级能力：供应商静态能力之外，再按模型本身收紧。
  *
  * 供应商级 [capabilities] 描述的是整个接口能接受的请求形态；同一个接口下不同模型的差异
- * （目前是 SiliconFlow 的 I2V / T2V）由这里收敛——上层（目录筛选、编辑器参数选项、运行前
- * 校验、适配器内的请求校验）统一消费这一个函数，不再各自用模型 ID 做字符串匹配。
+ * （目前是 SiliconFlow 的 I2V / T2V 与 MiniMax-H3）由这里收敛——上层（目录筛选、编辑器参数选项、
+ * 运行前校验、适配器内的请求校验）统一消费这一个函数，不再各自用模型 ID 做字符串匹配。
  */
 fun MediaGenerationProviderSetting.modelCapabilities(model: MediaGenerationModel): MediaGenerationCapabilities? {
     val base = capabilities(model.kind) ?: return null
     if (this !is MediaGenerationProviderSetting.SiliconFlow || model.kind != MediaKind.VIDEO) return base
-    return if (model.isSiliconFlowImageToVideo()) {
-        base.copy(imageRoles = setOf(ImageRole.FIRST_FRAME), requiredImageInputs = setOf(ImageRole.FIRST_FRAME))
-    } else {
-        base.copy(imageRoles = emptySet())
+    return when {
+        model.isSiliconFlowMiniMaxVideo() -> SILICONFLOW_MINIMAX_VIDEO
+        model.isSiliconFlowImageToVideo() ->
+            base.copy(imageRoles = setOf(ImageRole.FIRST_FRAME), requiredImageInputs = setOf(ImageRole.FIRST_FRAME))
+        else -> base.copy(imageRoles = emptySet())
     }
 }

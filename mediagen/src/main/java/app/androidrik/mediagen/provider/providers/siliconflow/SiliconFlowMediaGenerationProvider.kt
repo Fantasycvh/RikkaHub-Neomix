@@ -13,6 +13,7 @@ import app.androidrik.mediagen.provider.MediaGenerationProvider
 import app.androidrik.mediagen.provider.MediaModelLister
 import app.androidrik.mediagen.provider.MediaGenerationProviderSetting
 import app.androidrik.mediagen.provider.effectiveMediaApiKeys
+import app.androidrik.mediagen.provider.isSiliconFlowMiniMaxVideo
 import app.androidrik.mediagen.provider.modelCapabilities
 import app.androidrik.common.http.KeyRoulette
 import app.androidrik.common.http.mergeCustomBody
@@ -38,8 +39,10 @@ import okhttp3.Request
 /**
  * 硅基流动的视频接口：先 POST `/video/submit` 拿到 requestId，再 POST `/video/status` 轮询。
  *
- * 两个接口都是 POST；status 用 GET 会返回 404。图生视频只接受一张输入图，公网地址和 data URI 原样下发，
- * 本地文件由 [toUrlOrDataUri] 编码成 base64 data URI。
+ * 两个接口都是 POST；status 用 GET 会返回 404。接口下有两套请求字段：
+ * - Wan 系列（`Wan-AI/Wan2.2-*`）：`image_size` 选像素档位，图生视频用单张 `image`；本地文件编码成 data URI。
+ * - MiniMax-H3（`MiniMaxAI/MiniMax-H3`）：`resolution` 是 480p / 768p 档位，比例走 `ratio`、时长走 `duration`，
+ *   首帧 / 尾帧通过 `images[].role` 传入；不带图即文生视频。
  */
 class SiliconFlowMediaGenerationProvider(
     private val client: OkHttpClient,
@@ -142,8 +145,27 @@ class SiliconFlowMediaGenerationProvider(
         setting: MediaGenerationProviderSetting.SiliconFlow,
         model: MediaGenerationModel,
         request: MediaGenerationRequest,
+    ): JsonObject = (if (model.isSiliconFlowMiniMaxVideo()) {
+        // 本地素材要读出来编码成 data URI
+        buildMiniMaxSubmitBody(model, request)
+    } else {
+        buildWanSubmitBody(setting, model, request)
+    })
+        // 模型级 customBodies 最后合并：custom 值可覆盖公共字段（与 OpenAI 适配器同语义）
+        .mergeCustomBody(model.customBodies)
+        // 对账键在 custom body 之后追加：它是协议字段，不允许被自定义载荷覆盖
+        .let { body ->
+            request.requestId?.let { requestId -> JsonObject(body + ("requestId" to JsonPrimitive(requestId))) }
+                ?: body
+        }
+
+    /** Wan 系列：`image_size` 是像素档位，图生视频用单张 `image`。 */
+    private fun buildWanSubmitBody(
+        setting: MediaGenerationProviderSetting.SiliconFlow,
+        model: MediaGenerationModel,
+        request: MediaGenerationRequest,
     ): JsonObject = buildJsonObject {
-        validate(request)
+        validateWan(request)
         // 模型级约束统一来自 modelCapabilities：只有 I2V 接受首帧图（且必填），T2V 不接受图片输入。
         // 不给这一层校验的话，选错模型会白白发一次注定 400 的请求。
         val requiredInputs = setting.modelCapabilities(model)?.requiredImageInputs.orEmpty()
@@ -166,13 +188,36 @@ class SiliconFlowMediaGenerationProvider(
         }
         request.seed?.let { put("seed", it) }
     }
-        // 模型级 customBodies 最后合并：custom 值可覆盖公共字段（与 OpenAI 适配器同语义）
-        .mergeCustomBody(model.customBodies)
-        // 对账键在 custom body 之后追加：它是协议字段，不允许被自定义载荷覆盖
-        .let { body ->
-            request.requestId?.let { requestId -> JsonObject(body + ("requestId" to JsonPrimitive(requestId))) }
-                ?: body
+
+    /** MiniMax-H3：`resolution` 档位 + `ratio` / `duration`，首帧、尾帧走 `images[].role`。 */
+    private fun buildMiniMaxSubmitBody(
+        model: MediaGenerationModel,
+        request: MediaGenerationRequest,
+    ): JsonObject = buildJsonObject {
+        validateMiniMax(request)
+        // 供应商私有参数先写入，公共字段再覆盖同名项
+        request.extraParameters.forEach { (key, value) -> put(key, value) }
+        put("model", model.modelId)
+        put("prompt", request.prompt)
+        request.resolution?.let { put("resolution", it) }
+        request.aspectRatio?.let { put("ratio", it) }
+        request.durationSeconds?.let { put("duration", it) }
+        request.seed?.let { put("seed", it) }
+        if (request.inputs.isNotEmpty()) {
+            put(
+                "images",
+                JsonArray(
+                    request.inputs.map { input ->
+                        val image = input as MediaGenerationInput.Image
+                        buildJsonObject {
+                            put("url", image.toUrlOrDataUri())
+                            put("role", image.role.siliconFlowName)
+                        }
+                    }
+                ),
+            )
         }
+    }
 
     internal fun parseTask(
         root: JsonObject,
@@ -210,7 +255,7 @@ class SiliconFlowMediaGenerationProvider(
         )
     }
 
-    private fun validate(request: MediaGenerationRequest) {
+    private fun validateWan(request: MediaGenerationRequest) {
         require(!request.prompt.isNullOrBlank()) {
             "SiliconFlow video generation requires a non-empty prompt"
         }
@@ -247,6 +292,50 @@ class SiliconFlowMediaGenerationProvider(
             }
         }
     }
+
+    private fun validateMiniMax(request: MediaGenerationRequest) {
+        require(!request.prompt.isNullOrBlank()) {
+            "SiliconFlow MiniMax video generation requires a non-empty prompt"
+        }
+        require(request.generateAudio == null) {
+            "SiliconFlow MiniMax video generation does not expose generateAudio"
+        }
+        require(request.watermark == null) {
+            "SiliconFlow MiniMax video generation does not expose watermark"
+        }
+        require(request.count == null || request.count == 1) {
+            "SiliconFlow generates one video per task"
+        }
+        require(request.promptEnhancement == null) {
+            "SiliconFlow MiniMax video generation does not expose prompt enhancement"
+        }
+        require(request.callbackUrl == null) {
+            "SiliconFlow MiniMax video generation does not expose callbackUrl"
+        }
+        // 接口按时长计费，只接受 5..15 秒；-1（交给模型决定）不在协议里
+        require(request.durationSeconds == null || request.durationSeconds in 5..15) {
+            "SiliconFlow MiniMax video duration must be between 5 and 15 seconds"
+        }
+        require(request.inputs.size <= 2) {
+            "SiliconFlow MiniMax video accepts at most two frame images"
+        }
+        request.inputs.forEach { input ->
+            require(input is MediaGenerationInput.Image && input.role != ImageRole.REFERENCE) {
+                "SiliconFlow MiniMax video only accepts first-frame / last-frame images"
+            }
+        }
+        val roles = request.inputs.map { (it as MediaGenerationInput.Image).role }
+        require(roles.size == roles.toSet().size) {
+            "SiliconFlow MiniMax video accepts one image per frame role"
+        }
+    }
+
+    private val ImageRole.siliconFlowName: String
+        get() = when (this) {
+            ImageRole.FIRST_FRAME -> "first_frame"
+            ImageRole.LAST_FRAME -> "last_frame"
+            ImageRole.REFERENCE -> error("SiliconFlow MiniMax video does not accept reference images")
+        }
 
     private fun mapStatus(status: String?): MediaGenerationStatus = when (status?.lowercase()) {
         "succeed", "succeeded" -> MediaGenerationStatus.SUCCEEDED
