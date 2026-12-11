@@ -230,6 +230,10 @@ class OpenRouterMediaGenerationProviderTest {
         var queries = 0
         val manager = MediaGenerationManager(fakeClient(requests) { request ->
             when {
+                request.header("X-OR-Test") != "yes" -> jsonResponse(
+                    request, """{"error":{"message":"missing gateway header"}}""", 401,
+                )
+
                 request.method == "POST" -> jsonResponse(
                     request,
                     """{"id":"job-1","polling_url":"/api/v1/videos/job-1","status":"pending"}""",
@@ -273,9 +277,9 @@ class OpenRouterMediaGenerationProviderTest {
             ),
             requests.map { "${it.method} ${it.url}" },
         )
-        // 多 key 列表顺序即优先级；模型级请求头随提交请求下发
+        // 多 key 列表顺序即优先级；模型级请求头随提交和每次轮询下发
         assertTrue(requests.all { it.header("Authorization") == "Bearer key-2" })
-        assertEquals("yes", requests.first().header("X-OR-Test"))
+        assertTrue(requests.all { it.header("X-OR-Test") == "yes" })
         // custom body 按键覆盖公共字段
         assertEquals(
             JsonPrimitive(6),

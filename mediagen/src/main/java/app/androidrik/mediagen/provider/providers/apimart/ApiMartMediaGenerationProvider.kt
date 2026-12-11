@@ -60,7 +60,7 @@ class ApiMartMediaGenerationProvider(
         val httpRequest = bearerRequest(
             "${setting.baseUrl.trimEnd('/')}/tasks/$taskId",
             keyRoulette.next(setting.effectiveMediaApiKeys, setting.id.toString()),
-        ).get().build()
+        ).modelHeaders(model).get().build()
         parseTask(
             client.configureClientWithProxy(setting.proxy).executeJson(httpRequest, id),
             model.modelId,

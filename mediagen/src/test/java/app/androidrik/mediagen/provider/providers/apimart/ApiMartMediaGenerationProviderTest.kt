@@ -203,7 +203,9 @@ class ApiMartMediaGenerationProviderTest {
         val requests = mutableListOf<Request>()
         var queries = 0
         val manager = MediaGenerationManager(fakeClient(requests) { request ->
-            if (request.method == "POST") {
+            if (request.header("X-Gateway-Token") != "test-route") {
+                jsonResponse(request, """{"error":{"message":"missing gateway header"}}""", 401)
+            } else if (request.method == "POST") {
                 jsonResponse(request, """{"code":200,"data":[{"status":"submitted","task_id":"t1"}]}""")
             } else {
                 val status = if (++queries < 2) "processing" else "completed"
@@ -214,8 +216,9 @@ class ApiMartMediaGenerationProviderTest {
             }
         })
 
+        val customized = imageModel.copy(customHeaders = listOf(CustomHeader("X-Gateway-Token", "test-route")))
         val tasks = manager
-            .generate(setting, imageModel, MediaGenerationRequest(prompt = "cat"), interval = 1.milliseconds)
+            .generate(setting, customized, MediaGenerationRequest(prompt = "cat"), interval = 1.milliseconds)
             .toList()
 
         assertEquals(
@@ -226,6 +229,7 @@ class ApiMartMediaGenerationProviderTest {
         assertTrue(requests.first().bodyAsString().contains("\"model\":\"gpt-image-2.6-flare\""))
         assertEquals("https://api.apimart.ai/v1/tasks/t1", requests.last().url.toString())
         assertEquals("Bearer key", requests.last().header("Authorization"))
+        assertTrue(requests.all { it.header("X-Gateway-Token") == "test-route" })
     }
 
     @Test

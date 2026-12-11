@@ -221,7 +221,12 @@ internal fun MediaGenerationProviderSetting.presets(
         )
 
         MediaKind.VIDEO -> MediaCreationPresets(
-            resolutions = listOf("480p", "720p", "1080p"),
+            // APIMart 的标准 H3 只接受这两个档位，不能沿用其它视频模型的像素档位。
+            resolutions = if (model?.modelId.equals("MiniMax-H3", ignoreCase = true)) {
+                listOf("768P", "2K")
+            } else {
+                listOf("480p", "720p", "1080p")
+            },
             aspectRatios = VIDEO_ASPECT_RATIOS,
             durations = VIDEO_DURATIONS,
         )

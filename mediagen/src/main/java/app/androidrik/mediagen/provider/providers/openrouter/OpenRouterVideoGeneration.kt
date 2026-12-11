@@ -61,7 +61,7 @@ internal class OpenRouterVideoGeneration(
         model: MediaGenerationModel,
         taskId: String,
     ): MediaGenerationTask {
-        val httpRequest = authorizedRequest(setting, "/videos/$taskId").get().build()
+        val httpRequest = authorizedRequest(setting, "/videos/$taskId").modelHeaders(model).get().build()
         return parseTask(
             setting,
             client.configureClientWithProxy(setting.proxy).executeJson(httpRequest, id),

@@ -212,7 +212,9 @@ class AliyunMediaGenerationProviderTest {
     fun aliyunCallsTheWorkspaceDomain() = runBlocking {
         val requests = mutableListOf<Request>()
         val manager = MediaGenerationManager(fakeClient(requests) { request ->
-            if (request.method == "GET") {
+            if (request.method == "GET" && request.header("X-Tenant") != "tenant-1") {
+                jsonResponse(request, """{"error":{"message":"missing tenant header"}}""", 401)
+            } else if (request.method == "GET") {
                 jsonResponse(request, """{"output":{"task_id":"t1","task_status":"RUNNING"}}""")
             } else if (request.url.encodedPath.endsWith("/video-synthesis")) {
                 jsonResponse(request, """{"output":{"task_id":"t1","task_status":"PENDING"}}""")
@@ -224,7 +226,9 @@ class AliyunMediaGenerationProviderTest {
             }
         })
         val setting = MediaGenerationProviderSetting.Aliyun(apiKey = "key", workspaceId = " llm-abc ")
-        val video = setting.models.first { it.kind == MediaKind.VIDEO }
+        val video = setting.models.first { it.kind == MediaKind.VIDEO }.copy(
+            customHeaders = listOf(CustomHeader("X-Tenant", "tenant-1")),
+        )
 
         manager.create(setting, wan, MediaGenerationRequest(prompt = "cat")).getOrThrow()
         manager.create(setting, video, MediaGenerationRequest(prompt = "cat")).getOrThrow()
@@ -239,6 +243,7 @@ class AliyunMediaGenerationProviderTest {
             ),
             requests.map { it.url.toString() },
         )
+        assertTrue(requests.drop(1).all { it.header("X-Tenant") == "tenant-1" })
 
         // 换地域只改 baseUrl 里的地域段
         requests.clear()

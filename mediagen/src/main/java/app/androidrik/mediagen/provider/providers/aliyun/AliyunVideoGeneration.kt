@@ -62,7 +62,7 @@ internal class AliyunVideoGeneration(
         val httpRequest = authorizedRequest(
             setting,
             "${setting.resolvedBaseUrl()}/tasks/$taskId",
-        ).get().build()
+        ).modelHeaders(model).get().build()
         return parseTask(
             client.configureClientWithProxy(setting.proxy).executeJson(httpRequest, id),
             model.modelId,

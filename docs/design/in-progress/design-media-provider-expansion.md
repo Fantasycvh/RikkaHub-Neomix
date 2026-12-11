@@ -164,9 +164,10 @@
 ### 2026-12-11：阶段 3a（APIMart）+ 阶段 3b（OpenRouter 视频）
 
 - APIMart：新增 `MediaGenerationProviderSetting.ApiMart`（`proxy` / `apiKeys` / 默认图片两款 + `MiniMax-H3` 视频），移植 `apimart/` 三个适配器。图片 `POST /images/generations`、视频 `POST /videos/generations`，统一按 `GET /tasks/{id}` 轮询；结果从 `result.images[].url[]` / `result.videos[].url` 解析，CDN 直链下载不带密钥。图像与视频都声明 `supportsQuery = true`，不声明对账（接口没有请求 ID 语义）。
-- 接线：`MediaGenerationManager` 注册 `ApiMartMediaGenerationProvider` 并加入 `supportsProvider` / `provider()`；设置页新建菜单开放 **APIMart**；`providerTypeDisplayName` 与配置面板类型名补 `APIMart`；`MediaCreationCommon.presets()` 补图片（1K/2K/4K + 比例 + 数量）与视频（480p/720p/1080p + 比例 + 时长）快捷值。
+- 接线：`MediaGenerationManager` 注册 `ApiMartMediaGenerationProvider` 并加入 `supportsProvider` / `provider()`；设置页新建菜单开放 **APIMart**；`providerTypeDisplayName` 与配置面板类型名补 `APIMart`；`MediaCreationCommon.presets()` 补图片（1K/2K/4K + 比例 + 数量）与视频快捷值。默认 `MiniMax-H3` 的分辨率使用 `768P / 2K`，其它视频模型保留通用快捷值。
 - OpenRouter 视频：新增 `OpenRouterVideoGeneration`（`POST /videos` 提交、`GET /videos/{id}` 轮询，`unsigned_urls[]` 按 `baseUrl` 解析成绝对地址，同源下载沿用 `downloadHeaders` 的 bearer）。`OpenRouterMediaGenerationProvider` 按 kind 路由图像/视频，视频覆写 `supportsQuery = true`；`supportedKinds` 扩为 IMAGE+VIDEO。图片仍走现有 `/images/generations`，请求体与行为不变（红线 2）。
 - 口径：两个适配器都走 `KeyRoulette` + `effectiveMediaApiKeys`、`configureClientWithProxy(setting.proxy)`、模型级 `customHeaders` / `customBodies`（custom 覆盖公共字段）、`executeJson(request, provider)` 两参签名。
 - 测试：移植上游 ApiMart 7 例 + OpenRouter 视频用例，并补本仓库多 key、模型级请求头、`customBody` 用例；Manager 测试补 APIMart 的 `supportsQuery`（图像/视频）与无对账声明断言。
 - 验证：`:mediagen:testDebugUnitTest`（107 例）、`:app:compileDebugKotlin`、`:app:testDebugUnitTest --tests "app.androidrik.rikkahub.data.media.*"` 均通过。
+- 审查修复：Aliyun / APIMart / OpenRouter 的轮询请求补齐模型级自定义请求头；APIMart 默认 H3 不再使用不受支持的分辨率预设。回归测试先复现 4 项失败，修复后 mediagen 107 项和 app 媒体相关 7 项全部通过；未执行真实付费请求或真机验收。
 - 阶段 3c（厂商直连）按用户决定暂缓。
