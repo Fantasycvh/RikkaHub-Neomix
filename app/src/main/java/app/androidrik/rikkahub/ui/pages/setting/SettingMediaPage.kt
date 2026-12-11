@@ -143,6 +143,7 @@ fun SettingMediaPage(
         "Aliyun" to { MediaGenerationProviderSetting.Aliyun() },
         "Volcengine" to { MediaGenerationProviderSetting.Volcengine() },
         "MiniMax" to { MediaGenerationProviderSetting.MiniMax() },
+        "APIMart" to { MediaGenerationProviderSetting.ApiMart() },
     ).filter { (_, factory) -> MediaGenerationManager.supportsProvider(factory()) }
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,

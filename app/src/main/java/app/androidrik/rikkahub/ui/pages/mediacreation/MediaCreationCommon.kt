@@ -212,6 +212,21 @@ internal fun MediaGenerationProviderSetting.presets(
         )
     }
 
+    // 聚合平台背后是各家的模型，取值取的是多数模型都接受的那些
+    is MediaGenerationProviderSetting.ApiMart -> when (kind) {
+        MediaKind.IMAGE -> MediaCreationPresets(
+            resolutions = listOf("1K", "2K", "4K"),
+            aspectRatios = listOf("1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16"),
+            counts = IMAGE_COUNTS,
+        )
+
+        MediaKind.VIDEO -> MediaCreationPresets(
+            resolutions = listOf("480p", "720p", "1080p"),
+            aspectRatios = VIDEO_ASPECT_RATIOS,
+            durations = VIDEO_DURATIONS,
+        )
+    }
+
     // MiniMax-H3 走清晰度档位 + 比例 + 时长；Wan 系列由像素尺寸直接决定画面宽高，只支持横屏、竖屏和方形三档
     is MediaGenerationProviderSetting.SiliconFlow -> when (kind) {
         MediaKind.IMAGE -> MediaCreationPresets()
