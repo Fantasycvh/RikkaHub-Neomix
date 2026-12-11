@@ -87,6 +87,11 @@ fun MediaGenerationProviderSetting.capabilities(kind: MediaKind): MediaGeneratio
             MediaKind.VIDEO -> null
         }
 
+        is MediaGenerationProviderSetting.ApiMart -> when (kind) {
+            MediaKind.IMAGE -> APIMART_IMAGE
+            MediaKind.VIDEO -> APIMART_VIDEO
+        }
+
         is MediaGenerationProviderSetting.SiliconFlow -> when (kind) {
             MediaKind.IMAGE -> null
             MediaKind.VIDEO -> SILICONFLOW_VIDEO
@@ -206,9 +211,32 @@ private val OPENROUTER_VIDEO = MediaGenerationCapabilities(
     requiresRemoteInputs = true,
 )
 
-// image_size 必填，取值为 1280x720 / 720x1280 / 960x960；本地首帧由适配器编码成 data URI，无需公网地址
-private val SILICONFLOW_VIDEO = MediaGenerationCapabilities(
+private val APIMART_IMAGE = MediaGenerationCapabilities(
     parameters = setOf(
+        MediaGenerationParameter.COUNT,
+        MediaGenerationParameter.RESOLUTION,
+        MediaGenerationParameter.ASPECT_RATIO,
+    ),
+    imageRoles = REFERENCE_ONLY,
+    requiresPrompt = true,
+)
+
+private val APIMART_VIDEO = MediaGenerationCapabilities(
+    parameters = setOf(
+        MediaGenerationParameter.RESOLUTION,
+        MediaGenerationParameter.ASPECT_RATIO,
+        MediaGenerationParameter.DURATION,
+        MediaGenerationParameter.WATERMARK,
+    ),
+    imageRoles = ALL_IMAGE_ROLES,
+    videoInput = true,
+    framesExcludeReferences = true,
+    requiresPrompt = true,
+    requiresRemoteInputs = true,
+)
+
+// image_size 必填，取值为 1280x720 / 720x1280 / 960x960；本地首帧由适配器编码成 data URI，无需公网地址
+private val SILICONFLOW_VIDEO = MediaGenerationCapabilities(    parameters = setOf(
         MediaGenerationParameter.RESOLUTION,
         MediaGenerationParameter.SEED,
     ),

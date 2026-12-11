@@ -7,6 +7,7 @@ import app.androidrik.mediagen.model.MediaGenerationInput
 import app.androidrik.mediagen.model.MediaGenerationModel
 import app.androidrik.mediagen.model.MediaGenerationRequest
 import app.androidrik.mediagen.model.MediaGenerationTask
+import app.androidrik.mediagen.model.MediaKind
 import app.androidrik.mediagen.provider.MediaGenerationProvider
 import app.androidrik.mediagen.provider.MediaGenerationProviderSetting
 import app.androidrik.mediagen.provider.effectiveMediaApiKeys
@@ -30,7 +31,7 @@ import kotlin.io.encoding.Base64
  *
  * OpenRouter 只实现**生成端点** `/images/generations`，没有 `/images/edits`（打过去必 404）——
  * 参考图改由生成接口的 `input_references`（base64 data URL）随 JSON 传入。生成与编辑同端点，
- * 仅请求体不同。视频等异步能力走各自的适配器（veo 等待有厂商接口后再接）。
+ * 仅请求体不同。视频走 [OpenRouterVideoGeneration]：`/videos` 提交、`/videos/{id}` 轮询。
  */
 class OpenRouterMediaGenerationProvider(
     private val client: OkHttpClient,
@@ -42,6 +43,8 @@ class OpenRouterMediaGenerationProvider(
 
     // 响应结构（data[].b64_json/url）与 OpenAI 图像接口一致，解析直接复用
     private val openAIParser = OpenAIMediaGenerationProvider(client)
+
+    private val video = OpenRouterVideoGeneration(client)
 
     private fun apiKey(setting: MediaGenerationProviderSetting.OpenRouter): String =
         keyRoulette.next(setting.effectiveMediaApiKeys, setting.id.toString())
@@ -58,6 +61,17 @@ class OpenRouterMediaGenerationProvider(
         model: MediaGenerationModel,
         request: MediaGenerationRequest,
     ): Result<MediaGenerationTask> = runCatching {
+        when (model.kind) {
+            MediaKind.IMAGE -> createImage(setting, model, request)
+            MediaKind.VIDEO -> video.create(setting, model, request)
+        }
+    }
+
+    private suspend fun createImage(
+        setting: MediaGenerationProviderSetting.OpenRouter,
+        model: MediaGenerationModel,
+        request: MediaGenerationRequest,
+    ): MediaGenerationTask {
         require(!request.prompt.isNullOrBlank()) { "OpenRouter image generation requires a non-empty prompt" }
         val url = "${setting.baseUrl.trimEnd('/')}/images/generations"
         val body = if (request.inputs.isEmpty()) buildGenerationBody(model, request) else buildEditBody(model, request)
@@ -65,8 +79,23 @@ class OpenRouterMediaGenerationProvider(
             .modelHeaders(model)
             .postJson(body)
             .build()
-        openAIParser.parseTask(client.withProxy(setting).executeJson(httpRequest, id), model.modelId)
+        return openAIParser.parseTask(client.withProxy(setting).executeJson(httpRequest, id), model.modelId)
     }
+
+    override suspend fun query(
+        setting: MediaGenerationProviderSetting.OpenRouter,
+        model: MediaGenerationModel,
+        taskId: String,
+    ): Result<MediaGenerationTask> = when (model.kind) {
+        MediaKind.IMAGE -> super.query(setting, model, taskId)
+        MediaKind.VIDEO -> runCatching { video.query(setting, model, taskId) }
+    }
+
+    // 图片同步返回结果；视频提交后可以按任务 ID 续查
+    override fun supportsQuery(
+        setting: MediaGenerationProviderSetting.OpenRouter,
+        kind: MediaKind,
+    ): Boolean = kind == MediaKind.VIDEO
 
     /** 生成请求体：公共字段与 OpenAI 适配器同形；模型级 customBodies 最后合并（custom 覆盖公共字段）。 */
     internal fun buildGenerationBody(
@@ -123,7 +152,7 @@ class OpenRouterMediaGenerationProvider(
         else -> "image/png"
     }
 
-    private companion object {
+    internal companion object {
         const val PROVIDER_ID = "openrouter"
     }
 }

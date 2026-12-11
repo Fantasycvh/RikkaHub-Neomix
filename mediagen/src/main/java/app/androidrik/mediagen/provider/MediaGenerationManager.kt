@@ -4,6 +4,7 @@ import app.androidrik.mediagen.model.MediaGenerationModel
 import app.androidrik.mediagen.model.MediaGenerationRequest
 import app.androidrik.mediagen.model.MediaGenerationTask
 import app.androidrik.mediagen.provider.providers.aliyun.AliyunMediaGenerationProvider
+import app.androidrik.mediagen.provider.providers.apimart.ApiMartMediaGenerationProvider
 import app.androidrik.mediagen.provider.providers.google.GoogleMediaGenerationProvider
 import app.androidrik.mediagen.provider.providers.minimax.MiniMaxMediaGenerationProvider
 import app.androidrik.mediagen.provider.providers.openai.OpenAIMediaGenerationProvider
@@ -30,6 +31,7 @@ class MediaGenerationManager(
     private val aliyun = AliyunMediaGenerationProvider(client)
     private val volcengine = VolcengineMediaGenerationProvider(client)
     private val miniMax = MiniMaxMediaGenerationProvider(client)
+    private val apiMart = ApiMartMediaGenerationProvider(client)
 
     suspend fun create(
         setting: MediaGenerationProviderSetting,
@@ -143,6 +145,7 @@ class MediaGenerationManager(
             is MediaGenerationProviderSetting.Aliyun -> aliyun
             is MediaGenerationProviderSetting.Volcengine -> volcengine
             is MediaGenerationProviderSetting.MiniMax -> miniMax
+            is MediaGenerationProviderSetting.ApiMart -> apiMart
         }
     }
 
@@ -204,6 +207,7 @@ class MediaGenerationManager(
             is MediaGenerationProviderSetting.Aliyun,
             is MediaGenerationProviderSetting.Volcengine,
             is MediaGenerationProviderSetting.MiniMax -> true
+            is MediaGenerationProviderSetting.ApiMart -> true
         }
     }
 }

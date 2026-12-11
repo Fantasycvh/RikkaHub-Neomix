@@ -37,6 +37,9 @@ class MediaGenerationManagerTest {
         // 阿里视频是任务型接口，图像同步返回结果
         assertTrue(manager.supportsQuery(MediaGenerationProviderSetting.Aliyun(), video))
         assertFalse(manager.supportsQuery(MediaGenerationProviderSetting.Aliyun(), image))
+        // APIMart 图像与视频都先提交成任务，都能按任务 ID 续查
+        assertTrue(manager.supportsQuery(MediaGenerationProviderSetting.ApiMart(), video))
+        assertTrue(manager.supportsQuery(MediaGenerationProviderSetting.ApiMart(), image))
     }
 
     @Test
@@ -52,6 +55,7 @@ class MediaGenerationManagerTest {
         assertFalse(manager.supportsReconciliation(MediaGenerationProviderSetting.Aliyun(), video))
         assertFalse(manager.supportsReconciliation(MediaGenerationProviderSetting.Volcengine(), video))
         assertFalse(manager.supportsReconciliation(MediaGenerationProviderSetting.MiniMax(), video))
+        assertFalse(manager.supportsReconciliation(MediaGenerationProviderSetting.ApiMart(), video))
     }
 
     @Test
@@ -82,6 +86,7 @@ class MediaGenerationManagerTest {
             MediaGenerationProviderSetting.Aliyun(),
             MediaGenerationProviderSetting.Volcengine(),
             MediaGenerationProviderSetting.MiniMax(),
+            MediaGenerationProviderSetting.ApiMart(),
         )
 
         // 菜单/目录看到的能力必须与 Manager 实际路由一致：guard 声明支持但没有 when 分支会被这里抓住
@@ -99,5 +104,6 @@ class MediaGenerationManagerTest {
         assertTrue(MediaGenerationManager.supportsProvider(MediaGenerationProviderSetting.Aliyun()))
         assertTrue(MediaGenerationManager.supportsProvider(MediaGenerationProviderSetting.Volcengine()))
         assertTrue(MediaGenerationManager.supportsProvider(MediaGenerationProviderSetting.MiniMax()))
+        assertTrue(MediaGenerationManager.supportsProvider(MediaGenerationProviderSetting.ApiMart()))
     }
 }

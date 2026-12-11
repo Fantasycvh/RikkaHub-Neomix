@@ -248,9 +248,9 @@ sealed class MediaGenerationProviderSetting {
             MediaGenerationModel(modelId = "google/veo-3.1", kind = MediaKind.VIDEO),
         ),
     ) : MediaGenerationProviderSetting() {
-        // 仅图片已接入（OpenRouterMediaGenerationProvider 走生成端点）；veo 等视频能力待厂商接口后接
+        // 图片走生成端点（同步），视频走 /videos 异步任务
         override val supportedKinds: Set<MediaKind>
-            get() = setOf(MediaKind.IMAGE)
+            get() = setOf(MediaKind.IMAGE, MediaKind.VIDEO)
 
         // 密钥只发给 baseUrl 所在的站点，结果地址指向别处时原样下载
         override fun downloadHeaders(url: String): Map<String, String> {
@@ -259,6 +259,49 @@ sealed class MediaGenerationProviderSetting {
             if (target.scheme != base.scheme || target.host != base.host || target.port != base.port) return emptyMap()
             return mapOf("Authorization" to "Bearer ${firstMediaApiKey()}")
         }
+
+        override fun copyProvider(
+            id: Uuid,
+            name: String,
+            apiKey: String,
+            baseUrl: String,
+            proxy: ProviderProxy,
+            apiKeys: List<String>,
+            models: List<MediaGenerationModel>,
+        ): MediaGenerationProviderSetting {
+            return this.copy(
+                id = id,
+                name = name,
+                apiKey = apiKey,
+                baseUrl = baseUrl,
+                proxy = proxy,
+                apiKeys = apiKeys,
+                models = models,
+            )
+        }
+    }
+
+    /**
+     * APIMart 聚合平台：图像和视频都是异步任务，提交后统一按 `/tasks/{id}` 轮询；
+     * 结果是 CDN 直链，下载不需要额外的请求头。
+     */
+    @Serializable
+    @SerialName("apimart")
+    data class ApiMart(
+        override val id: Uuid = Uuid.random(),
+        override val name: String = "APIMart",
+        override val apiKey: String = "",
+        override val baseUrl: String = "https://api.apimart.ai/v1",
+        override val proxy: ProviderProxy = ProviderProxy.Inherit,
+        override val apiKeys: List<String> = emptyList(),
+        override val models: List<MediaGenerationModel> = listOf(
+            MediaGenerationModel(modelId = "gpt-image-2.6-flare", kind = MediaKind.IMAGE),
+            MediaGenerationModel(modelId = "gpt-image-2.6-sunburst", kind = MediaKind.IMAGE),
+            MediaGenerationModel(modelId = "MiniMax-H3", kind = MediaKind.VIDEO),
+        ),
+    ) : MediaGenerationProviderSetting() {
+        override val supportedKinds: Set<MediaKind>
+            get() = setOf(MediaKind.IMAGE, MediaKind.VIDEO)
 
         override fun copyProvider(
             id: Uuid,
@@ -385,6 +428,7 @@ sealed class MediaGenerationProviderSetting {
                 Volcengine::class,
                 MiniMax::class,
                 OpenRouter::class,
+                ApiMart::class,
                 SiliconFlow::class,
             )
         }
@@ -420,5 +464,6 @@ val MediaGenerationProviderSetting.providerTypeDisplayName: String
         is MediaGenerationProviderSetting.Volcengine -> "Volcengine"
         is MediaGenerationProviderSetting.MiniMax -> "MiniMax"
         is MediaGenerationProviderSetting.OpenRouter -> "OpenRouter"
+        is MediaGenerationProviderSetting.ApiMart -> "APIMart"
         is MediaGenerationProviderSetting.SiliconFlow -> "SiliconFlow"
     }
