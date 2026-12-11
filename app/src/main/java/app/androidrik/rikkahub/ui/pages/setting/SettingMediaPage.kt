@@ -83,6 +83,7 @@ import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.rikkahub.ui.pages.setting.components.toMediaGenerationProvider
 import app.androidrik.rikkahub.ui.pages.setting.components.withImportedImageModels
 import app.androidrik.mediagen.model.MediaKind
+import app.androidrik.mediagen.provider.MediaGenerationManager
 import app.androidrik.mediagen.provider.MediaGenerationProviderSetting
 import app.androidrik.common.android.sanitizeSensitiveText
 import app.androidrik.rikkahub.R
@@ -132,12 +133,17 @@ fun SettingMediaPage(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     // 新建时先选类型，再进配置面板。
-    // 只列出已经接入适配器的类型（OpenAI 兼容适配器与硅基流动）；其余类型的设置类保留是为了
+    // 只列出已经接入适配器的类型（判据与 Manager 路由、模型目录共用）；其余类型的设置类保留是为了
     // 设置 JSON/旧备份能反序列化，但不放进"新建"菜单，避免建完只能拿到运行期 Provider not ported yet。
     val providerFactories = listOf(
         "OpenAI" to { MediaGenerationProviderSetting.OpenAI() },
+        "Google" to { MediaGenerationProviderSetting.Google() },
+        "OpenRouter" to { MediaGenerationProviderSetting.OpenRouter() },
         "SiliconFlow" to { MediaGenerationProviderSetting.SiliconFlow() },
-    )
+        "Aliyun" to { MediaGenerationProviderSetting.Aliyun() },
+        "Volcengine" to { MediaGenerationProviderSetting.Volcengine() },
+        "MiniMax" to { MediaGenerationProviderSetting.MiniMax() },
+    ).filter { (_, factory) -> MediaGenerationManager.supportsProvider(factory()) }
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
         topBar = {

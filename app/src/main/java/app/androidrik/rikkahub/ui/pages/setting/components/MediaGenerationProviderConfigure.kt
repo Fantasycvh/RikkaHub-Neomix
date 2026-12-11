@@ -202,6 +202,15 @@ fun MediaGenerationProviderConfigure(
                     CredentialReferenceField(setting = setting, onValueChange = onValueChange)
                 }
 
+                // Vertex 的 project/location/服务账号字段只在聊天供应商表单里，媒体侧不重复维护
+                if (setting is MediaGenerationProviderSetting.Google) {
+                    Text(
+                        text = stringResource(R.string.setting_media_page_google_vertex_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
                 // 引用旧 AI 供应商凭据时 Key/URL/代理/多 Key 都跟着对方走，本地显式配置不再展示
                 if (setting.credentialRef == null) {
                     FormItem(label = { Text("API Key") }) {

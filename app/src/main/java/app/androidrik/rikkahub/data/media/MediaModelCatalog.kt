@@ -9,6 +9,7 @@ import app.androidrik.ai.provider.providerTypeDisplayName
 import app.androidrik.mediagen.model.MediaGenerationModel
 import app.androidrik.mediagen.model.MediaKind
 import app.androidrik.mediagen.provider.MediaGenerationCapabilities
+import app.androidrik.mediagen.provider.MediaGenerationManager
 import app.androidrik.mediagen.provider.MediaGenerationProviderSetting
 import app.androidrik.mediagen.provider.capabilities
 import app.androidrik.mediagen.provider.modelCapabilities
@@ -105,12 +106,9 @@ internal data class MediaModelOption(
 
 internal fun Settings.mediaModelCatalog(): List<MediaModelOption> = buildList {
     for (stored in mediaGenerationProviders) {
-        // 已接入适配器的媒体供应商才进目录（Aliyun/Volcengine/MiniMax 尚未移植，选了必运行失败）
-        if (stored !is MediaGenerationProviderSetting.OpenAI &&
-            stored !is MediaGenerationProviderSetting.Google &&
-            stored !is MediaGenerationProviderSetting.OpenRouter &&
-            stored !is MediaGenerationProviderSetting.SiliconFlow
-        ) continue
+        // 已接入适配器的媒体供应商才进目录；判据与 Manager 路由、设置页新建菜单共用，
+        // 避免「目录能选、运行时 Provider not ported yet」的半接线状态
+        if (!MediaGenerationManager.supportsProvider(stored)) continue
         // 凭据引用的生效配置：引用被删或引用对象不是凭据型供应商时，这套配置的模型整体失效
         val provider = effectiveMediaProvider(stored) ?: continue
         for (model in provider.models) {

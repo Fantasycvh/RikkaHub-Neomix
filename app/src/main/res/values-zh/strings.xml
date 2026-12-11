@@ -2669,6 +2669,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_media_page_provider_name">名称</string>
   <string name="setting_media_page_workspace_id">业务空间 ID</string>
   <string name="setting_media_page_workspace_id_desc">替换 Base URL 里的 %1$s，地址不含占位符时可以留空</string>
+  <string name="setting_media_page_google_vertex_hint">新建的 Google 媒体供应商使用 AI Studio API Key；如需 Vertex AI（服务账号），请从聊天供应商导入。</string>
   <string name="setting_media_page_models">模型</string>
   <string name="setting_media_page_models_desc">模型 ID 会原样下发给接口</string>
   <string name="setting_media_page_model_id">模型 ID</string>

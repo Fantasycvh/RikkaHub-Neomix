@@ -2632,6 +2632,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_media_page_provider_name">Name</string>
   <string name="setting_media_page_workspace_id">Workspace ID</string>
   <string name="setting_media_page_workspace_id_desc">Replaces %1$s in the Base URL. Leave it empty if the URL has no placeholder.</string>
+  <string name="setting_media_page_google_vertex_hint">New Google media providers use an AI Studio API key. For Vertex AI (service account), import the provider from Chat settings.</string>
   <string name="setting_media_page_models">Models</string>
   <string name="setting_media_page_models_desc">Model IDs are sent to the API as-is</string>
   <string name="setting_media_page_model_id">Model ID</string>

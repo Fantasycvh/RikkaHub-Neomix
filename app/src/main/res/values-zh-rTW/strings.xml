@@ -2597,6 +2597,7 @@
   <string name="setting_media_page_provider_name">名稱</string>
   <string name="setting_media_page_workspace_id">Workspace ID</string>
   <string name="setting_media_page_workspace_id_desc">取代 Base URL 中的 %1$s。若 URL 沒有佔位符，請留空。</string>
+  <string name="setting_media_page_google_vertex_hint">新建的 Google 媒體供應商使用 AI Studio API Key；如需 Vertex AI（服務帳號），請從聊天供應商匯入。</string>
   <string name="setting_media_page_models">模型</string>
   <string name="setting_media_page_models_desc">模型 ID 會依原樣傳送至 API</string>
   <string name="setting_media_page_model_id">模型 ID</string>
