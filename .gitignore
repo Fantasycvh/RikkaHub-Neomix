@@ -32,3 +32,6 @@ _measure/
 
 # UI 原型对比稿（本地设计底稿，不入库）
 /原型/
+
+# WorkBuddy 本地会话与产物，不属于仓库内容
+.workbuddy/
