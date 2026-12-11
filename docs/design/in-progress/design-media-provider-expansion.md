@@ -1,14 +1,16 @@
 # 媒体生成提供商扩展：盘点与实施计划
 
-> 状态：**阶段 0–2 已落地，阶段 3 待决策**。阶段 0/1 收敛接线判据并开放 Google / OpenRouter；
-> 阶段 2 补齐 Aliyun / Volcengine / MiniMax 适配器。阶段 3（ApiMart / OpenRouter 视频 / 厂商直连）未开始。
+> 状态：**阶段 0–3a/3b 已落地，3c 暂缓**。阶段 0/1 收敛接线判据并开放 Google / OpenRouter；
+> 阶段 2 补齐 Aliyun / Volcengine / MiniMax 适配器；阶段 3a 新增 ApiMart，阶段 3b 补齐 OpenRouter 视频。
+> 阶段 3c（厂商直连）按用户决定暂缓。
 > 盘点时间：2026-12-11。上游参照：`upstream/master`（`619fe7c753`，2026-12-08）。
 
 ## 1. 结论摘要
 
-- 本仓库的媒体生成链路（mediagen）已经接入 **OpenAI / Google / OpenRouter（图片）/ SiliconFlow / Aliyun / Volcengine / MiniMax** 七类配置。
-- Aliyun / Volcengine / MiniMax 三类在阶段 2 补上了适配器（图像同步 + 视频异步 / 仅视频），此前只有设置类、能力常量与默认模型。
-- Google / OpenRouter 的适配器已经存在，但 **Google 不在新建菜单、OpenRouter 也没有任何 UI 新建入口**（只能靠导入聊天供应商或旧配置反序列化出现）。
+- 本仓库的媒体生成链路（mediagen）已经接入 **OpenAI / Google / OpenRouter（图片 + 视频）/ SiliconFlow / Aliyun / Volcengine / MiniMax / APIMart** 八类配置。
+- Aliyun / Volcengine / MiniMax 三类在阶段 2 补上了适配器（图像同步 + 视频异步 / 仅视频），此前只有设置类、能力常量与默认模型；OpenRouter 视频在阶段 3b 接入，APIMart（图片 + 视频统一异步）在阶段 3a 新增。
+- Google / OpenRouter 阶段 1 起进入新建菜单；Google 的 Vertex 仍需从聊天供应商导入。
+
 - 上游同模块已有 Aliyun / Volcengine / MiniMax / OpenRouter（图片+视频）/ ApiMart 的完整适配器与测试，可直接作为移植蓝本；差异集中在包名、代理/多 key、模型级 customHeaders/customBodies、以及本仓库多出的查询/对账接口。
 
 因此，扩展工作 = **把「已声明未接线」的厂商接通 + 开放「已移植未上架」的类型 + 按需新增第三方**，不需要重新设计能力模型。
@@ -20,19 +22,19 @@
 | OpenAI | 已接 | — | 是 | 是 | 是 | 基准实现 |
 | SiliconFlow | — | 已接 | 是 | 是 | 是 | 含按请求 ID 对账 |
 | Google | 已接 | — | 是 | **否** | 是 | 媒体表单无 Vertex 字段，Vertex 目前只能从聊天供应商导入 |
-| OpenRouter | 已接 | **能力已声明，未接** | 是 | **否** | 是 | 现有图片适配器走 `/images/generations`（OpenAI 同形），与上游 `/images` + `input_references` 协议不同 |
+| OpenRouter | 已接 | 已接 | 是 | 是 | 是 | 图片走 `/images/generations`（OpenAI 同形），视频走 `/videos` + `/videos/{id}`，同源下载带 bearer |
 | Aliyun 百炼 | 已接 | 已接 | 是 | 是 | 是 | 图像同步、视频异步按 task_id 续查 |
 | Volcengine 火山 | 已接 | 已接 | 是 | 是 | 是 | 图像同步、视频异步按任务 ID 续查 |
 | MiniMax | — | 已接 | 是 | 是 | 是 | 同源下载带 bearer（#2177） |
-| ApiMart | 未接 | 未接 | 否 | 否 | 否 | 本仓库没有该设置类型；上游已有聚合商适配器 |
+| APIMart | 已接 | 已接 | 是 | 是 | 是 | 图片/视频统一异步，按 `/tasks/{id}` 轮询；结果 CDN 直链 |
 
-三处硬编码导致的漂移点：
+接线判据（阶段 0 起）：
 
-1. `MediaGenerationManager.provider()` 的 `when`（阶段 2 后已覆盖全部七类，新增厂商仍需追加分支）。
-2. `Settings.mediaModelCatalog()` 的类型白名单（同上四类）。
-3. 设置页 `SettingMediaPage` 的 `providerFactories`（只有 OpenAI / SiliconFlow）。
+1. `MediaGenerationManager.supportsProvider(setting)` 是唯一判据：`provider()`、`Settings.mediaModelCatalog()`、设置页新建菜单共用它。
+2. 新增适配器时把对应类型加入该判据与 `provider()` 的 `when`；未接入的类型只保留设置类用于反序列化旧配置。
+3. 单测 `supportsProviderMatchesRegisteredAdapter` 防止 guard 与路由漂移。
 
-新增任何厂商都必须同时改这三处，否则会出现「能反序列化但选不到」或「选得到但运行时报 Provider not ported yet」的半接线状态。
+新增任何厂商都必须同时改这两处，否则会出现「能反序列化但选不到」或「选得到但运行时报 Provider not ported yet」的半接线状态。
 
 ## 3. 上游可复用资产
 
@@ -46,7 +48,7 @@
 | OpenRouter | `openrouter/OpenRouterMediaGenerationProvider.kt`、`OpenRouterImageGeneration.kt`、`OpenRouterVideoGeneration.kt` | 图片 `/images`（`input_references` + `b64_json`）；视频 `/videos` 异步 + `/videos/{id}`，结果 `unsigned_urls[]` | 同源 bearer | 10 例 |
 | ApiMart | `apimart/ApiMartMediaGenerationProvider.kt`、`ApiMartImageGeneration.kt`、`ApiMartVideoGeneration.kt` | 图片 `/images/generations`、视频 `/videos/generations`，统一异步轮询 `/tasks/{id}` | 无 | 7 例 |
 
-上游 `MediaGenerationCapabilities.kt` 与 `MediaGenerationProviderSetting.kt` 中的能力常量与默认模型，本仓库已同步到 Aliyun / Volcengine / MiniMax（含 `ALIYUN_*`、`VOLCENGINE_*`、`MINIMAX_VIDEO`），移植适配器时不需要重新定义能力；ApiMart 需要新增 `APIMART_IMAGE` / `APIMART_VIDEO` 与设置类型。
+上游 `MediaGenerationCapabilities.kt` 与 `MediaGenerationProviderSetting.kt` 中的能力常量与默认模型，本仓库已同步到 Aliyun / Volcengine / MiniMax（含 `ALIYUN_*`、`VOLCENGINE_*`、`MINIMAX_VIDEO`）与 ApiMart（阶段 3a 新增 `APIMART_IMAGE` / `APIMART_VIDEO` 与设置类型）；OpenRouter 的 `OPENROUTER_VIDEO` 能力常量此前已声明，阶段 3b 才接上适配器。
 
 移植时不可直接复制的差异：
 
@@ -68,7 +70,7 @@
 - 统一新适配器的接入点：`KeyRoulette` + `withProxy` + 模型级 `customHeaders` / `customBodies`。
 - 不改任何现有 OpenAI / SiliconFlow 的请求体、能力声明与授权指纹。
 
-验收：新增一个「未接适配器」的类型时，三处同时显示不可用；现有目录顺序与指纹不变。
+验收：新增一个「未接适配器」的类型时，`supportsProvider`、`provider()` 与菜单/目录同时显示不可用；现有目录顺序与指纹不变。
 
 ### 阶段 1：开放已移植未上架类型（S）
 
@@ -95,18 +97,18 @@
 
 ### 阶段 3：新增第三方（M/L）
 
-**3a. ApiMart（先做，S/M）**
+**3a. ApiMart（已落地，S/M）**
 
 - 新增设置类型、能力常量、默认模型（图片两款 + `MiniMax-H3` 视频）、Manager/菜单/目录/预设接入。
 - 异步任务统一走 `/tasks/{id}`；图片与视频共用轮询；移植 7 例测试。
 - 价值：一个适配器即可覆盖多模型（图片 + MiniMax-H3 视频），适合作为「新增第三方」的第一站。
 
-**3b. OpenRouter 视频（S）**
+**3b. OpenRouter 视频（已落地，S）**
 
 - 移植上游 `/videos` + `/videos/{id}` 适配器，`supportedKinds` 扩为 IMAGE+VIDEO；与现有图片适配器共存。
 - 已有同源 bearer 下载逻辑，复用即可。
 
-**3c. 厂商直连（需产品决策，L）**
+**3c. 厂商直连（需产品决策，L，暂缓）**
 
 候选：Kling 可灵、Vidu、Runway、Luma、Google Veo（走现有 Google 类型补视频）、OpenAI Sora。每个都需要新设置类型 + 提交/轮询协议 + 下载鉴权 + UI + 测试。建议在 ApiMart 落地、确认真实需求后再选 1–2 家，避免并行铺开。
 
@@ -130,19 +132,19 @@
 
 ## 7. 待确认决策
 
-| # | 决策 | 建议 |
+| # | 决策 | 结论 |
 | --- | --- | --- |
-| 1 | 阶段 1 是否立即向用户开放 Google / OpenRouter 新建入口 | 是；Vertex 用导入路径兜底 |
-| 2 | OpenRouter 图片是否切换为上游 `/images` 协议 | 否；保留现有实现，只增视频 |
+| 1 | 阶段 1 是否立即向用户开放 Google / OpenRouter 新建入口 | 已开放；Vertex 用导入路径兜底 |
+| 2 | OpenRouter 图片是否切换为上游 `/images` 协议 | 否；保留现有 `/images/generations`，只增视频（阶段 3b 已落地） |
 | 3 | 新厂商是否需要「供应商级」自定义请求头 | 先只做模型级，复用现有 UI 与序列化 |
-| 4 | 3c 直连厂商先选哪家 | 先 ApiMart + OpenRouter 视频；直连等真实需求 |
+| 4 | 3c 直连厂商先选哪家 | 先 ApiMart + OpenRouter 视频（均已落地）；直连等真实需求，暂缓 |
 
 ## 8. 落地记录
 
 ### 2026-12-11：阶段 0 + 阶段 1
 
 - `MediaGenerationManager.supportsProvider(setting)` 成为「是否已接入适配器」的唯一判据；`provider()`、`Settings.mediaModelCatalog()`、设置页新建菜单全部改用它。新增 `supportsProviderMatchesRegisteredAdapter` 单测，防止 guard 与路由漂移。
-- 新建菜单开放 **Google / OpenRouter**。OpenRouter 仍只提供图片（`supportedKinds` 保持 IMAGE，`google/veo-3.1` 模型保留在配置里但不进目录）。
+- 新建菜单开放 **Google / OpenRouter**。该阶段 OpenRouter 仍只提供图片（`supportedKinds` 保持 IMAGE，`google/veo-3.1` 模型保留在配置里但不进目录）；阶段 3b 已扩为 IMAGE+VIDEO。
 - Google 新建配置走 AI Studio API Key；配置面板新增说明：Vertex AI（服务账号）请从聊天供应商导入（en / zh / zh-rTW）。
 - 验证：`python scripts/audit_docs_status.py`（L/P/N = 0）、`:mediagen:testDebugUnitTest`、`:app:testDebugUnitTest --tests "app.androidrik.rikkahub.data.media.*"`、`:app:compileDebugKotlin` 均通过。
 - 阶段 2（Aliyun / Volcengine / MiniMax 适配器）与阶段 3 尚未开始。
@@ -158,3 +160,13 @@
 - 测试：移植上游 9 / 6 / 3 例，并补本仓库的多 key、模型级请求头、`customBody` 用例；Manager 测试改为「全部现有类型已接入」并断言无对账能力的厂商按请求 ID 查询显式失败。
 - 验证：`:mediagen:testDebugUnitTest`（96 例）、`:app:compileDebugKotlin`、`:app:testDebugUnitTest --tests "app.androidrik.rikkahub.data.media.*"` 均通过。
 - 阶段 3（ApiMart / OpenRouter 视频 / 直连厂商）尚未开始；直连按用户决定暂缓。
+
+### 2026-12-11：阶段 3a（APIMart）+ 阶段 3b（OpenRouter 视频）
+
+- APIMart：新增 `MediaGenerationProviderSetting.ApiMart`（`proxy` / `apiKeys` / 默认图片两款 + `MiniMax-H3` 视频），移植 `apimart/` 三个适配器。图片 `POST /images/generations`、视频 `POST /videos/generations`，统一按 `GET /tasks/{id}` 轮询；结果从 `result.images[].url[]` / `result.videos[].url` 解析，CDN 直链下载不带密钥。图像与视频都声明 `supportsQuery = true`，不声明对账（接口没有请求 ID 语义）。
+- 接线：`MediaGenerationManager` 注册 `ApiMartMediaGenerationProvider` 并加入 `supportsProvider` / `provider()`；设置页新建菜单开放 **APIMart**；`providerTypeDisplayName` 与配置面板类型名补 `APIMart`；`MediaCreationCommon.presets()` 补图片（1K/2K/4K + 比例 + 数量）与视频（480p/720p/1080p + 比例 + 时长）快捷值。
+- OpenRouter 视频：新增 `OpenRouterVideoGeneration`（`POST /videos` 提交、`GET /videos/{id}` 轮询，`unsigned_urls[]` 按 `baseUrl` 解析成绝对地址，同源下载沿用 `downloadHeaders` 的 bearer）。`OpenRouterMediaGenerationProvider` 按 kind 路由图像/视频，视频覆写 `supportsQuery = true`；`supportedKinds` 扩为 IMAGE+VIDEO。图片仍走现有 `/images/generations`，请求体与行为不变（红线 2）。
+- 口径：两个适配器都走 `KeyRoulette` + `effectiveMediaApiKeys`、`configureClientWithProxy(setting.proxy)`、模型级 `customHeaders` / `customBodies`（custom 覆盖公共字段）、`executeJson(request, provider)` 两参签名。
+- 测试：移植上游 ApiMart 7 例 + OpenRouter 视频用例，并补本仓库多 key、模型级请求头、`customBody` 用例；Manager 测试补 APIMart 的 `supportsQuery`（图像/视频）与无对账声明断言。
+- 验证：`:mediagen:testDebugUnitTest`（107 例）、`:app:compileDebugKotlin`、`:app:testDebugUnitTest --tests "app.androidrik.rikkahub.data.media.*"` 均通过。
+- 阶段 3c（厂商直连）按用户决定暂缓。
