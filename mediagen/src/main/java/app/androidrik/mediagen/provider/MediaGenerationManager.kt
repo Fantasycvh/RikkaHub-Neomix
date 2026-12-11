@@ -3,10 +3,13 @@ package app.androidrik.mediagen.provider
 import app.androidrik.mediagen.model.MediaGenerationModel
 import app.androidrik.mediagen.model.MediaGenerationRequest
 import app.androidrik.mediagen.model.MediaGenerationTask
+import app.androidrik.mediagen.provider.providers.aliyun.AliyunMediaGenerationProvider
 import app.androidrik.mediagen.provider.providers.google.GoogleMediaGenerationProvider
+import app.androidrik.mediagen.provider.providers.minimax.MiniMaxMediaGenerationProvider
 import app.androidrik.mediagen.provider.providers.openai.OpenAIMediaGenerationProvider
 import app.androidrik.mediagen.provider.providers.openrouter.OpenRouterMediaGenerationProvider
 import app.androidrik.mediagen.provider.providers.siliconflow.SiliconFlowMediaGenerationProvider
+import app.androidrik.mediagen.provider.providers.volcengine.VolcengineMediaGenerationProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +27,9 @@ class MediaGenerationManager(
     private val openRouter = OpenRouterMediaGenerationProvider(client)
     private val google = GoogleMediaGenerationProvider(client)
     private val siliconFlow = SiliconFlowMediaGenerationProvider(client)
+    private val aliyun = AliyunMediaGenerationProvider(client)
+    private val volcengine = VolcengineMediaGenerationProvider(client)
+    private val miniMax = MiniMaxMediaGenerationProvider(client)
 
     suspend fun create(
         setting: MediaGenerationProviderSetting,
@@ -127,14 +133,18 @@ class MediaGenerationManager(
     }
 
     // 已接入的厂商适配器；其余厂商的类型尚未移植
-    private fun provider(setting: MediaGenerationProviderSetting): MediaGenerationProvider<*>? =
-        when (setting) {
+    internal fun provider(setting: MediaGenerationProviderSetting): MediaGenerationProvider<*>? {
+        if (!supportsProvider(setting)) return null
+        return when (setting) {
             is MediaGenerationProviderSetting.OpenAI -> openAI
             is MediaGenerationProviderSetting.Google -> google
             is MediaGenerationProviderSetting.OpenRouter -> openRouter
             is MediaGenerationProviderSetting.SiliconFlow -> siliconFlow
-            else -> null
+            is MediaGenerationProviderSetting.Aliyun -> aliyun
+            is MediaGenerationProviderSetting.Volcengine -> volcengine
+            is MediaGenerationProviderSetting.MiniMax -> miniMax
         }
+    }
 
     // 尚未移植的供应商返回失败而不是崩溃
     private fun unsupportedProvider(setting: MediaGenerationProviderSetting): Result<MediaGenerationTask> =
@@ -178,4 +188,22 @@ class MediaGenerationManager(
     ): Result<MediaGenerationTask> =
         (this as MediaGenerationProvider<MediaGenerationProviderSetting>)
             .queryByRequestId(setting, model, requestId)
+
+    companion object {
+        /**
+         * 该供应商类型是否已有适配器接入。设置页新建菜单、模型目录与 [provider] 共用这一判据，
+         * 避免出现「目录/菜单能选、运行时 Provider not ported yet」的半接线状态。
+         *
+         * 新增适配器时把对应类型改为 true；未接入的类型只保留设置类用于反序列化旧配置。
+         */
+        fun supportsProvider(setting: MediaGenerationProviderSetting): Boolean = when (setting) {
+            is MediaGenerationProviderSetting.OpenAI,
+            is MediaGenerationProviderSetting.Google,
+            is MediaGenerationProviderSetting.OpenRouter,
+            is MediaGenerationProviderSetting.SiliconFlow,
+            is MediaGenerationProviderSetting.Aliyun,
+            is MediaGenerationProviderSetting.Volcengine,
+            is MediaGenerationProviderSetting.MiniMax -> true
+        }
+    }
 }

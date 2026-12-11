@@ -1,7 +1,6 @@
 package app.androidrik.mediagen.provider
 
 import app.androidrik.mediagen.model.MediaGenerationModel
-import app.androidrik.mediagen.model.MediaGenerationRequest
 import app.androidrik.mediagen.model.MediaGenerationStatus
 import app.androidrik.mediagen.model.MediaKind
 import app.androidrik.mediagen.provider.providers.fakeClient
@@ -15,18 +14,14 @@ import org.junit.Test
 
 class MediaGenerationManagerTest {
     @Test
-    fun unportedProviderFailsWithoutHittingTheNetwork() = runBlocking {
-        val manager = MediaGenerationManager(fakeClient { error("unported provider must not hit the network") })
+    fun providerWithoutReconciliationFailsByRequestIdWithoutHittingTheNetwork() = runBlocking {
+        val manager = MediaGenerationManager(fakeClient { error("reconciliation must not hit the network") })
         val setting = MediaGenerationProviderSetting.Aliyun()
         val model = MediaGenerationModel(modelId = "wan3.0-video", kind = MediaKind.VIDEO)
 
-        val createError = manager.create(setting, model, MediaGenerationRequest(prompt = "cat")).exceptionOrNull()
-        assertTrue(createError is UnsupportedOperationException)
-        assertEquals("Provider not ported yet: Aliyun", createError!!.message)
-
-        val queryError = manager.query(setting, model, "task-1").exceptionOrNull()
-        assertTrue(queryError is UnsupportedOperationException)
-        assertEquals("Provider not ported yet: Aliyun", queryError!!.message)
+        val error = manager.queryByRequestId(setting, model, "req-1").exceptionOrNull()
+        assertTrue(error is UnsupportedOperationException)
+        assertEquals("aliyun VIDEO generation does not support reconciliation by request id", error!!.message)
     }
 
     @Test
@@ -39,8 +34,9 @@ class MediaGenerationManagerTest {
         assertTrue(manager.supportsQuery(MediaGenerationProviderSetting.SiliconFlow(), video))
         // OpenAI 图像同步返回结果，没有任务可查
         assertFalse(manager.supportsQuery(MediaGenerationProviderSetting.OpenAI(), image))
-        // 未接入的供应商一律不可查
-        assertFalse(manager.supportsQuery(MediaGenerationProviderSetting.Aliyun(), video))
+        // 阿里视频是任务型接口，图像同步返回结果
+        assertTrue(manager.supportsQuery(MediaGenerationProviderSetting.Aliyun(), video))
+        assertFalse(manager.supportsQuery(MediaGenerationProviderSetting.Aliyun(), image))
     }
 
     @Test
@@ -51,20 +47,11 @@ class MediaGenerationManagerTest {
 
         // SiliconFlow 视频提交时带对账键，中断后可按请求 ID 对账
         assertTrue(manager.supportsReconciliation(MediaGenerationProviderSetting.SiliconFlow(), video))
-        // 同步接口与未接入的供应商不参与对账
+        // 同步接口与没有请求 ID 语义的供应商不参与对账
         assertFalse(manager.supportsReconciliation(MediaGenerationProviderSetting.OpenAI(), image))
         assertFalse(manager.supportsReconciliation(MediaGenerationProviderSetting.Aliyun(), video))
-    }
-
-    @Test
-    fun unportedProviderFailsReconciliationWithoutHittingTheNetwork() = runBlocking {
-        val manager = MediaGenerationManager(fakeClient { error("unported provider must not hit the network") })
-        val setting = MediaGenerationProviderSetting.Aliyun()
-        val model = MediaGenerationModel(modelId = "wan3.0-video", kind = MediaKind.VIDEO)
-
-        val error = manager.queryByRequestId(setting, model, "req-1").exceptionOrNull()
-        assertTrue(error is UnsupportedOperationException)
-        assertEquals("Provider not ported yet: Aliyun", error!!.message)
+        assertFalse(manager.supportsReconciliation(MediaGenerationProviderSetting.Volcengine(), video))
+        assertFalse(manager.supportsReconciliation(MediaGenerationProviderSetting.MiniMax(), video))
     }
 
     @Test
@@ -82,5 +69,35 @@ class MediaGenerationManagerTest {
 
         assertEquals("req-42", task.id)
         assertEquals(MediaGenerationStatus.RUNNING, task.status)
+    }
+
+    @Test
+    fun supportsProviderMatchesRegisteredAdapter() {
+        val manager = MediaGenerationManager(fakeClient { error("adapter lookup must not hit the network") })
+        val settings = listOf(
+            MediaGenerationProviderSetting.OpenAI(),
+            MediaGenerationProviderSetting.Google(),
+            MediaGenerationProviderSetting.OpenRouter(),
+            MediaGenerationProviderSetting.SiliconFlow(),
+            MediaGenerationProviderSetting.Aliyun(),
+            MediaGenerationProviderSetting.Volcengine(),
+            MediaGenerationProviderSetting.MiniMax(),
+        )
+
+        // 菜单/目录看到的能力必须与 Manager 实际路由一致：guard 声明支持但没有 when 分支会被这里抓住
+        settings.forEach { setting ->
+            assertEquals(
+                setting.providerTypeDisplayName,
+                MediaGenerationManager.supportsProvider(setting),
+                manager.provider(setting) != null,
+            )
+        }
+        // 已移植但此前未上架的类型
+        assertTrue(MediaGenerationManager.supportsProvider(MediaGenerationProviderSetting.Google()))
+        assertTrue(MediaGenerationManager.supportsProvider(MediaGenerationProviderSetting.OpenRouter()))
+        // 阶段 2 补齐的厂商
+        assertTrue(MediaGenerationManager.supportsProvider(MediaGenerationProviderSetting.Aliyun()))
+        assertTrue(MediaGenerationManager.supportsProvider(MediaGenerationProviderSetting.Volcengine()))
+        assertTrue(MediaGenerationManager.supportsProvider(MediaGenerationProviderSetting.MiniMax()))
     }
 }

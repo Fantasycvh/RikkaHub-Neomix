@@ -203,6 +203,15 @@ sealed class MediaGenerationProviderSetting {
         override val supportedKinds: Set<MediaKind>
             get() = setOf(MediaKind.VIDEO)
 
+        // 官方结果是带签名的 CDN 直链（不同源）；中转站会把视频放在自己需要鉴权的接口后面，
+        // 此时只有与 baseUrl 同源的地址才带上密钥
+        override fun downloadHeaders(url: String): Map<String, String> {
+            val target = url.toHttpUrlOrNull() ?: return emptyMap()
+            val base = baseUrl.toHttpUrlOrNull() ?: return emptyMap()
+            if (target.scheme != base.scheme || target.host != base.host || target.port != base.port) return emptyMap()
+            return mapOf("Authorization" to "Bearer ${firstMediaApiKey()}")
+        }
+
         override fun copyProvider(
             id: Uuid,
             name: String,
