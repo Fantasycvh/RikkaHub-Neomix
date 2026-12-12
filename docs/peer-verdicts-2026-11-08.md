@@ -209,7 +209,7 @@
 | 流程与发布 | 发布链的坑都是「顺序/身份」：draft target 用完整 SHA、改 notes 重置 `tag_name`、同 versionCode 两份内容、`gh` 猜上游 repo（2026-09-17 ~ 10-21） |
 | 流程与文档 | 「文档标已落地」≠ 承诺项全做到，收尾要逐条比对设计稿明细；排障先证伪观测手段（诊断日志自身曾是真凶）（2026-09-16 / 2026-10） |
 
-## 四、当前挂账快照（2026-12-06 更新）
+## 四、当前挂账快照（2026-12-12 更新）
 
 - upstream 同步点 `64452581d`（**3.2.0**，11-10/11-11/11-14 三轮评毕）；**#2271 Mistral 422 挂账正式关闭**（本仓独立修复与上游 d3ef8174b 语义一致）；上游侧未推送差 ≈1419+；**推送/发版等授权**。
 - upstream 挂账：任务完成主动通知模型（Notice/收件箱协议，唯一实质缺口）· ~~#2271 Mistral 422~~（**2026-11-14 关闭**：本仓独立修复与上游 d3ef8174b 语义一致，见 §七）· #2304 SSH workspace 待复现 · `ae599e8d7` 磁盘编码缓存增强。
@@ -222,6 +222,7 @@
 - **2026-12-05 新增来源 #19 L3Hub + 上游同步**：L3Hub 764 提交全量面（候选 14 / 等价 10 类 / 不跟 9 类），其中大部分候选**当日落地**（见 §12.1 回写）；上游同步到 `496c6311d3`（3.3.4，19 提交，候选 4 只评不施）。挂账只剩：任务完成主动通知模型（Notice/收件箱协议）、#2304 SSH workspace 复现、`ae599e8d7` 磁盘编码缓存增强、11-28 P2 悬浮球阴影缓存 OOM，以及 L3Hub 未拍板小件。
 - **2026-12-06 新增来源 #20 Eta（常设跟踪）**：Android 系统级 AI 助手 / 手机 Agent（GPL-3.0，HEAD `33be0314b`，579 提交 / 1010 个 `.kt`）。首轮文档全量 + `agent/` 源码抽样：候选 5（P2×3：中断工具批次补桩、签名工具回合禁止压缩、敏感工具身份级瞬态化；P2/P3×1：AlarmManager 单闹钟；P3×1：关闭思考后剥离 custom body 覆盖键）、设计参照 8 组（执行租约/停止队列、出站 tool_call ID 修复、MCP 目录冻结、压缩快照三量对账、摘要复用主调查前缀、GUI 控制权、终端三入口、Skills 恢复日志）、已有等价 20 类、不跟 8 类。**只评不施**，明细见 §十三与 [eta.md](references/other%20projects/eta.md)。
 - **2026-12-06 全量克隆同步（20 来源复检）**：零新增 7 源（rikkahub-agent `a88f5854b`、SoLab `72d28b1`、Yuihub `08825f5a`、senera `614b1117`、agentd `eb554bf`、L3Hub `594e33367`、Eta `33be0314b`）；上游按**评估点口径** +9（`496c6311d3..8dd1d5824`，已在 12-06 同步轮逐条评估，见 [upstream-analysis](upstream-analysis.md)；此前记的「+204」是 fork 累计差异、非待评估量）。有增量 10 源（NMoi 60 / BiliPai 411 / Miffan 2 / dsh-Go 3907 / OpenHands 212 + SDK 163 / billion-context 160 / archify 7 / Cuplivo 116 / Kelivo 243 / bigeye 1 旧账）。总判决 **吸收 0 / 新候选 P3×5 / 判据 4 / 已有等价 ~10**，明细见 §十四。SillyTavern remote 失效（`Repository not found`）、华灯本地分支停在旧历史（远端停在 11-26，上轮已覆盖），两源标未复检/需重建。
+- **2026-12-12 全量克隆同步（23 克隆复检）+ 上游同步**：上游到 `077924ae2c`（3.4.0，9 提交，issues 扫到 #2450）；peer 13 源有新增约 506 条、10 源零新增；SillyTavern 按 URL 直取成功、Cuplivo 锚点因历史重写失效后已重建。总判决 **评估时吸收 0 / 新候选 7（均 P3：上游 4 + peer 3）/ 需拍板 2 / 判据 16 / 已有等价 14**，明细见 §十五与 upstream-analysis 12-12 节。**当日拍板**：候选 1–6 已落地（`db397df2e4` / `fbfc325ad0` / `de138305a7` / `8d1ff646a7` / `14ef95ce4b` / `46a4f79ae3` / `72bcc2ee1b` 共 7 笔，未推送；待真机的四项见 upstream-analysis 12-12「落地回写」），候选 7（任务清单回执瘦身）暂缓，需拍板 2（ChatGPT 订阅登录迁移、IM 模式首页）搁置。**挂账清单以本条为准**：12-05 那条里的「任务完成主动通知模型」已由 `WorkspaceNoticeInbox` 覆盖，悬浮球阴影缓存 OOM 在 11-28 就已落地（`4f7e810a28`）；仍开的是 12-09 的思考链信息架构与依赖批、Thinking Machines 图标（用户要求跳过）、Eta #22–#24、L3Hub #10 SSH 凭据清理，加本轮暂缓的候选 7 与搁置的需拍板 2。
 
 ## 五、本轮增量判决（2026-11-08：NMoi 173 提交 + BiliPai 108 提交）
 
@@ -707,3 +708,92 @@ arm64 debug）走查通知权限卡与世界书编辑对话框，logcat 无新�
 - **remote 会失效**：SillyTavern 的 GitHub 仓库返回 `Repository not found`，需确认为改名/转私有；在此之前该源标「未复检」，不写「零新增」。
 - **零新增必须报锚点**：本轮 7 源均给出 commit 与日期，便于下轮核对是否真的没动。
 - 各应用文件本轮**未逐篇追加增量节**，明细以本节为唯一口径（避免与 §十三 重复；下轮若某项进入实施再回写对应文件）。
+
+## 十五、2026-12-12 全量克隆同步轮判决（23 克隆复检）
+
+> 范围：`<work>\projects` 本地克隆逐仓就地 `git fetch`（`-c http.proxy=` 直连，全部一次通过）。计数取「旧锚点..<新 tip>」的总数，括号内是 `--no-merges` 值。证据级别分三档：L3Hub、华灯、Eta、NMoi 的相关提交读了 diff 或回本仓代码逐处核对；Cuplivo、Kelivo、SDK、dsh-Go、billion-context、BiliPai 为提交说明级；OpenHands、archify、SillyTavern 为标题级。上游 9 提交与 issues #2441–#2450 的逐条判定在 [upstream-analysis「2026-12-12 同步」](upstream-analysis.md)，本节不重复。本轮**只评不施**。
+
+### 15.1 各源同步点与增量
+
+| 来源 | 旧锚点 → 新 tip | 新增 | 结论 |
+|---|---|---|---|
+| 上游 RikkaHub | `619fe7c753` → `077924ae2c`（12-12） | 9 | 见 upstream-analysis 12-12 节：候选 4（P3）+ 需拍板 2 |
+| L3Hub | `6253db9691` → `97dcb20b58`（12-10） | 74（72） | 含合并上游 3.3.4。候选 2（P3）；已有等价 7；负面样本 2 |
+| 华灯 | `origin/huadeng` `e5006f36c` → `dc7d2ea2c`（12-12） | 5 | 合入上游 3.3.x 修复；逐项核对本仓都已有，候选 0 |
+| Eta | `33be0314b1` → `3dc41f20b5`（12-11） | 33（30） | 候选 1（P3）；对照件 1；首轮候选 #22–#25 仍未动 |
+| Cuplivo | 锚点失效 → `54df9e1866`（12-11） | 12-07 起 16 | 判据 3；负面样本 1；候选 0 |
+| Kelivo | `956625953f` → `5275d06601`（12-11） | 9 | 观察 2；候选 0 |
+| NMoi | `c39b0b0` → `9618fdf449`（12-12） | 55 | 判据 2；观察 3；候选 0 |
+| SillyTavern | `staging` `c96a1d0c6a` → `1bcdeee8f1`（12-11） | 2（1） | #6323 客户端命名，不适用 |
+| software-agent-sdk | `b2c30a3fb9` → `09115bcf24`（12-12） | 27 | 判据 2 |
+| OpenHands | `576b3c77e1` → `81aeb84a75`（12-12） | 63 | Web 端、依赖、GitLab、自动化，不适用 |
+| billion-context | `9e0e7afc21` → `935d3ae325`（12-10） | 87（75） | egress 默认开、server-issued identity；压缩结论不变 |
+| BiliPai | `e73e989ef2` → `bc7031e1aa`（12-12） | 43（39） | 判据 1 |
+| archify | `f128173388` → `e49d268e89`（12-12） | 14（11） | 官网与赞助商文档，不适用 |
+| dsh-Go | `b8efca8311` → `5f8d072ea3`（12-12） | 78 | 判据 1；观察 2（proot 版本、精简模式与防投毒提示页） |
+| 零新增 10 源 | 见 15.6 | 0 | — |
+
+**总评：评估时吸收 0（当日拍板后落地 2，未提交）/ 新候选 3（均 P3，1 条暂缓）/ 判据 16 / 已有等价 14 / 零新增 10 源 / 锚点失效 1 源（Cuplivo，已按日期口径重建）。**
+
+### 15.2 候选池（P3，落地前回源码；12-12 当日 1、2 已落地，3 暂缓）
+
+1. **重复或复用的 `tool_call_id` 合并串扰**（L3Hub `341e077c5`，约 1 小时，需真实样本）。本仓 [Message.kt:169-181](../ai/src/main/java/app/androidrik/ai/ui/Message.kt#L169) 按 id 找到已有 Tool 分片就 `merge`，[UIMessagePart.kt:208-229](../ai/src/main/java/app/androidrik/ai/ui/UIMessagePart.kt#L208) 的 `merge` 把 `toolName` / `input` / `output` 直接拼接。L3Hub 新增 `requireProtocolToolCallId`、`requireUniqueToolCallIds`（唯一性覆盖整条消息，因为多轮调用共享一条 UI 消息）、流内「一个下文索引对一个协议 ID」的 `ChatCompletionsToolCallIds`，本地更新改按 `(messageId, partIndex)` 定位（`updateToolAt`），身份错误不带协议 ID、参数或输出。本仓兼容优先（[ChatCompletionsStreamDecoder.kt:252](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsStreamDecoder.kt#L252) 空 id 续接上一个工具），两种路线要先选。**已落地（12-12 当日，`14ef95ce4b` ai 模块 + `46a4f79ae3` app 模块）**：选了兼容优先的一侧——已执行的同 id 分片视为定稿，新调用另起一条，按 id 改写时只动尚未执行的那一条；没有引入 `requireUniqueToolCallIds`。文件与验证见 upstream-analysis 12-12「落地回写」。
+2. **`BackupForegroundService` 的裸 `stopSelf()`**（Eta `da635d42`，约 10 行）。[BackupForegroundService.kt:98](../app/src/main/java/app/androidrik/rikkahub/service/BackupForegroundService.kt#L98) / `:120` / `:130`。Eta 的说明：「启动请求可能在其他线程发出，服务退出前台后若已收到新的 startForegroundService，无条件 stopSelf 会在其调用 startForeground 之前销毁服务，触发 ForegroundServiceDidNotStartInTimeException」。本仓其余三个前台服务已是 `stopSelf(startId)`，`KeepAliveService.kt:111-122` 的注释写的正是同一条契约。**已落地（12-12 当日，`72bcc2ee1b`）**：三处都改完，待真机。
+3. **任务清单回执瘦身**（L3Hub `5c3b6e339`，约半天）。L3Hub：工具移到 `tools/local`、由助手「本地工具」开关控制；回执固定 Succeed、不回传清单；`{content}` 新增、`{index, status}` 更新；提醒只含当前任务一行；清单改为追加独立的合成 user 消息（已有消息一字节不动）；规则抽成纯函数 `TodoListUpdate`，27 条用例。本仓 [TodoTools.kt](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/local/TodoTools.kt) 已在 `tools/local`、提醒已是尾部合成消息，差的是回执与参数的 token 量；`next` 指引是治「建完清单不复更」的手段（Yuihub `ab107549`），要换成「当前任务一行」等价物再删。**暂缓（用户 12-12 拍板）。**
+
+### 15.3 已有等价（勿立项）
+
+- **L3Hub 后台结果收件箱**（`fa27af797`，把后台 shell 与子代理结果标记进会话收件箱、下次请求前注入）→ 本仓 [WorkspaceNoticeInbox.kt](../app/src/main/java/app/androidrik/rikkahub/service/WorkspaceNoticeInbox.kt)，且是持久化的。
+- **L3Hub `ToolOutbox`**（全局 FIFO 准入、只读并发、独占写；等待中的工具不占位）→ 本仓 [ToolResourceCoordinator.kt](../app/src/main/java/app/androidrik/rikkahub/data/ai/ToolResourceCoordinator.kt)，按 `ToolResourceAccess` 冲突关系准入，文件 IO 与等待不持锁。
+- **L3Hub `result_selector`**（每次调用可选 `json_pointer` / `line_range` / `line_match` 窄化模型可见结果，全量留在本地历史）→ 本仓是另一种形态：`.tasks/` 落盘 + 8KB 尾部 + `ReadFile` 翻页 + `ToolOutputCompressor`，能力覆盖。
+- **L3Hub 环境探针免审批**（`e2cee288f`：`date` / `whoami` / `id` / `uname` / `hostname` / `seq` 只读，`date -s` 与 `hostname <name>` 仍要审批）→ 本仓 [ShellCommandApproval.kt:100-101](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/ShellCommandApproval.kt#L100) 与 `:233` 同语义。
+- **L3Hub 后台回执带任务句柄**（`9c87c4eb7`）→ 本仓 [WorkspaceTools.kt:952](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/WorkspaceTools.kt#L952) 回执里有 `taskId`。
+- **L3Hub「清单不并入最后一条真实 user 消息」** → 本仓 [PromptAssembly.kt:408](../app/src/main/java/app/androidrik/rikkahub/data/ai/PromptAssembly.kt#L408)。
+- **L3Hub「停止掩盖 shell 自身输出」**（`7e9aa04b0`：它的 `~` 指工作区而 shell 的 `~` 是 HOME，`ls` 后 `cat ~/b` 必 ENOENT）→ 不同构。本仓 [WorkspacePathMasker.kt:13-17](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/WorkspacePathMasker.kt#L13) 的 `~` 就是 shell 的真实 HOME（PRoot `/root` 或 SSH `$HOME`），语义一致；宿主机私有前缀折叠为 `/workspace`。未真机复核。
+- **Eta 局域网地址排除移动数据网卡并定时刷新**（`6dd8b1d5`）→ 本仓 [LanPairingService.kt:168-172](../app/src/main/java/app/androidrik/rikkahub/data/sync/lan/LanPairingService.kt#L168) `findPrivateAddress()` 用接口名允许列表，本来就排除 `rmnet`；配对与同步是按需会话，不是常驻服务，不需要定时刷新。
+- **Eta `press_key` 先校验按键名**（`4f3f188b`）→ 本仓 `pressKey(key: PhoneKey)` 是枚举入参，无效值在参数层就被拒。
+- **Cuplivo 群聊 MCP 属主校验**（`95b3b33a9`：群话题没有属主，权限令牌却取自发言者，每个成员的调用都抛 `context_changed`）→ 不同构。本仓 [GroupMcpTools.kt:17-22](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/GroupMcpTools.kt#L17) 是「群授权 ∩ 成员授权」，调用时与发请求前各按实时配置复核一次。
+- **华灯合入的上游修复**（`dc7d2ea2c`）→ 逐项核对：ASR 录音常亮（[ChatInputActionRow.kt:255-257](../app/src/main/java/app/androidrik/rikkahub/ui/components/ai/ChatInputActionRow.kt#L255)）、安全模式超大字段扫描（[SafeModeActivity.kt:212](../app/src/main/java/app/androidrik/rikkahub/ui/activity/SafeModeActivity.kt#L212)）、通知权限卡（[PermissionTypes.kt:72](../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/permission/PermissionTypes.kt#L72)）、Markdown 导出带每条消息时间（[ExportMarkdown.kt:59-66](../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ExportMarkdown.kt#L59)）、技能按目录删除（[SkillDirectoryScan.kt:107](../app/src/main/java/app/androidrik/rikkahub/data/files/SkillDirectoryScan.kt#L107)）。
+- **NMoi `reasoning_content` 回传规则**（`2eddde2`，12-10 官方端点实测：末条是 assistant 或 tool 时缺字段就 400，空串可接受，不带 tools 或思考关闭时不检查）→ 本仓 [ToolReasoningBackfill.kt](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/ToolReasoningBackfill.kt) 在 10 月已实测同一报错，口径更宽（思考模式下每条 assistant 都补）。
+- **NMoi 文本协议收尾那一轮不认正文里的工具标记**（`794b74e`，否则再跑一轮工具永远收不了尾）→ 本仓 [GenerationHandler.kt:1087](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt#L1087) 用 `toolsInternal.isNotEmpty()` 闸住，DSML 兜底只在带工具的步骤生效。
+- **NMoi 附件按会话落盘**（`b121780`：已有会话的待发附件在进程被杀时整个丢掉）→ 按 12-05 台账，本仓 `ChatDraftStore` 的草稿带附件；本轮未重新核实。
+
+### 15.4 判据记账（进 §二 口径的增量）
+
+- **协议 ID 不是本地地址**（L3Hub `341e077c5`）：工具调用 ID 要校验非空与整条消息内唯一；本地状态更新按位置定位，不拿外部 ID 去匹配可能过期的消息。本仓 12-12 落地时没有引入唯一性校验（兼容优先，同 id 的后续调用另起一条），取的是后半句的精神：按 id 改写只动尚未执行的那一条，已执行的分片不再被外部 ID 命中。
+- **结果选择器失败、未命中、非法时不得回退成未过滤全文**（L3Hub `14601b8cd`）。
+- **前台服务一律按 startId 停**（Eta `da635d42`）：有更新的启动在排队时让位，由随后的 `onStartCommand` 重新进前台。
+- **对外暴露设备工具的安全基线**（Eta `39f42ca2`）：校验 Origin / Host 与 Bearer，认证失败按来源限速，局域网模式只接受私有网段；敏感分级每次调用在手机通知里确认，无通知权限一律拦截；对外调用与自身任务共享同一份操作权，空闲自动释放。
+- **主子会话请求前缀对齐以复用 KV Cache**（Eta `c623e39e`）：子会话用 fork 前缀派生加语义化命名，不改写历史。
+- **一次性决策工具调用即终止请求**（Cuplivo `8002940e7`）：处理函数抛私有哨兵，循环不再多付一轮 completion；未知工具名照常继续。
+- **权限令牌与检查所比较的取自同一来源**（Cuplivo `95b3b33a9`）：`null` 是真实的「无属主」，不是「未知」；为一个属主写的授权不能放行另一个属主的调用。
+- **改名是成对的；说「被删了」之前先 `git merge-base --is-ancestor`**（Cuplivo `237a2a744` / `32a6c27b5`）：同一轮身份清扫三次只改了名字对的一侧；「丢了一节」的报告其实是查错了历史线。
+- **「进行中」标记用令牌，不用布尔**（NMoi `65a9c49`）：先结束的一轮会把后一轮的标记清掉，后一轮真崩了盘上却是 false。
+- **取走的队列不要再查第二次**（NMoi `65a9c49`）：`takeAll` 之后队列必然是 0，「用户优先」闸要把快照传下去；压缩纪元同理要按会话，不能全局单值。
+- **子代理处于 WAITING_FOR_CONFIRMATION 而没有处理器时必须 fail closed**（SDK `9e141d8cb`）。
+- **暂停不等正在运行的工具步骤**（SDK `3c82f44fa`）。
+- **孤儿工具调用要合成结果**（billion-context `76c423c42` / `ce721e92a`，与 Eta #22 同族）：本仓这条仍挂账。
+- **折叠点标记用灰色，不用红色**（billion-context `c85ac927c`）：红点读起来像报错。本仓概览里的压缩点标记可对照。
+- **CI 加体积门禁**（BiliPai `27b316aa1` / `2009565ab`：Compose 与 DEX 方法数）。本仓已有长文件与硬编码中文的棘轮，体积这一维没有。
+- **第三方运行时钉哈希，并盯上游源的存活**（dsh-Go `9b8313aeb`：`.104` 从 Termux 源下架后下载 404，改钉 `.105` 并复核了两个命名假设）。
+
+### 15.5 负面样本
+
+- **L3Hub 把子代理运行时搬进 Rust 内核又搬了回来**（`28b6f6834` / `8fdf580f2`）。FORK.md 原话：子代理能跑，但鉴权、传输和结果回传都得跨进程重做，而把主循环也搬过去的那一半没做完就停了；Rust 内核与交叉编译、校验步骤在 2026-12 移除，子代理回到 Kotlin 循环。这印证本仓 11-02「只学投递协议、不搬运行时」的决议。它的验证方式也变了：以前「本机不编译」，现在依赖 GitHub Actions 编译与单测（`fa27af797`：「compile verification is left to GitHub Actions」）。
+- **L3Hub 12-09 上线的两项功能，12-10 连发修补**：`fa27af797`（outbox 与收件箱投递）与 `14601b8cd`（结果选择器）上线次日，跟进 `025967fca`（保留已完成回执与执行失败）、`f73571ca2`（选择器策略与 return-off 优先级）、`4b1c06cb9`（后台返回策略绑定任务属主）、`97dcb20b5`（归档取消时保留回执）等修复，与 12-05 记的「修编译失败提交密集」同一形态：功能先上，缺陷分批补。
+- **Cuplivo 的身份清扫**（`237a2a744`）：改名三次只改一对里的一侧（Inno `AppId`、AppImage hook、iOS Live Activity 引用），每次都是失败构建才发现的。
+
+### 15.6 零新增的锚点（下轮核对用）
+
+purrcat `0f891251ee`（12-09）、Miffan `f4bbedf70d`（12-08）、MineChat `32d4b05962`（11-22）、RP-Hub `9124647ff4`（11-06）、bigeye `4f4c0cf71e`（11-09）、agentd `eb554bfa9b`（10-14）、senera `614b11176b`（11-02）、Yuihub `08825f5a74`（10-26）、rikkahub-agent `a88f5854b4`（09-24）、SoLab `72d28b149f`（09-12）。
+
+### 15.7 落地回写与销账
+
+评估当日（12-12）用户拍板后落地 2 条：候选 1（同 id `tool_call_id`，兼容优先的做法）与候选 2（`BackupForegroundService` 改 `stopSelf(startId)`）；候选 3（任务清单回执瘦身）暂缓。提交 `14ef95ce4b` + `46a4f79ae3`（候选 1）与 `72bcc2ee1b`（候选 2），未推送；验证记录见 upstream-analysis 12-12「落地回写」。核实到的旧挂账销账（ASR 录音常亮、后台任务完成通知模型、Web LaTeX、sandbox 链接、Phone Use 截图遮蔽、L3Hub 首轮 11 条）见 upstream-analysis 12-12 节「销账」。仍未动的旧候选：Eta 首轮 #22（中断工具批次补桩）/#23（签名工具回合禁止压缩）/#24（敏感工具身份级瞬态化）——本轮 grep 仍为 0 命中。#25（AlarmManager 单闹钟调度）基本已有：[ScheduledTaskAlarms.kt](../app/src/main/java/app/androidrik/rikkahub/service/ScheduledTaskAlarms.kt)（10-30 起的三档降级梯子，主档 `setAlarmClock` 不占 while-idle 配额）；与 Eta 的差别是本仓按任务各排一个闹钟，不是全应用只排最近一个，降级到 while-idle 档时多任务仍会抢配额，列观察。
+
+### 15.8 异常与方法论
+
+- **SillyTavern 克隆的 remote 名不是 `upstream`**：`git remote -v` 只有以 URL 命名的 remote 和已失效的 SSH `origin`，但 `refs/remotes/upstream/staging` 存在。按 ref 而不是按 remote 名取：`git -C SillyTavern -c http.proxy= -c https.proxy= fetch --no-tags https://github.com/SillyTavern/SillyTavern.git +refs/heads/staging:refs/remotes/upstream/staging`。
+- **锚点先验祖先再信区间**：Cuplivo 的 `6ae01cfbd..origin/master` 报 155 条，看着像大增量，其实是 `git merge-base --is-ancestor` 判否——12-04 的历史重写让旧锚点脱离了 master。区间数字先过这一关。
+- **GBK 双重编码的提交信息**：用一个小脚本逐行 `encode('gbk').decode('utf-8')`（失败保留原文）再读，比在 shell 里拼管道稳；脚本放仓库外的临时目录，`python -I` 执行。
+- **工具调用被中断时先查文件再重试**：一次 Edit 在流式恢复里被打断，重试前先 grep 确认旧串还在、新串没进去，避免改两遍。

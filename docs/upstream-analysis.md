@@ -2,6 +2,8 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
+> **同步点（2026-12-12 更新）**：已评估到上游 **`077924ae2c`**（版本号 `3.4.0`），`619fe7c753` 之后共 **9 提交**（逐条见「2026-12-12 同步」）；issue 扫描到 **#2450**。本轮评估后同日落地 P3×6（上游侧 `localeFilters` 补 `zh-rCN` / 月日日期格式 / 导出多选工具栏无障碍 / 块级公式复制，peer 侧同 id `tool_call_id` 隔离 / `BackupForegroundService` 改 `stopSelf(startId)`；提交 `db397df2e4` / `fbfc325ad0` / `de138305a7` / `8d1ff646a7` / `14ef95ce4b` + `46a4f79ae3` / `72bcc2ee1b`，未推送），任务清单回执瘦身暂缓，需拍板 2（ChatGPT 订阅登录迁移到官方 SIWC、IM 模式首页）搁置；peer 23 个克隆 13 个有新增约 506 条；另核实 6 条旧挂账已落地。
+
 > **同步点（2026-12-09 更新）**：已评估到上游 **`619fe7c753`**（2026-12-08 17:24），`8dd1d5824` 之后共 **14 提交**（逐条见「2026-12-09 同步」）；issue 扫描到 **#2440**。本轮评估后同日落地 P2×4 + 简繁补丁（`ec478af9f1` / `a50eed2b66` / `aad62ad04a` / `0b12e7badb` / `e12a198ff5`），其余候选 6 + 依赖批 1（P2）未动；已有等价 4（compileSdk 37.2 / #2422 音量键 / #2425 模型目录 / #2415 日志摘要）；peer 19 个克隆 12 个有新增共 1385 条。12-05 四条候选与 12-06 四条候选均已在本地落地，Thinking Machines 图标仍挂账。
 
 > **同步点（2026-12-05 更新）**：已评估到上游 **`496c6311d3`**（版本号已 bump 到 `3.3.4`），`c08d72003` 之后共 **19 提交**（逐条见「2026-12-05 同步」）；issue 扫描到 **#2420**。本轮**只评不施**：候选 4（P2 Realtime 听写末段丢失 + P3 节点 JSON 坏行隔离 / Gemini xhigh / MCP `instructions`）；已有等价：提交侧 4（草稿持久化 / 图片长边 / `conversation_search` 限助手 / Google 模型列表），issue 侧 5（#2415 / #2394 / #2396 / #2398 / #2419）；发送后滚动三连已由 12-01 / 12-03 专项覆盖。勘误：11-24 节「#2382 不适用」判错。
@@ -2504,9 +2506,117 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 
 **验证**：`:app:compileDebugKotlin` 通过；`:app:testDebugUnitTest --tests "*TranslationTargetLanguageTest" --tests "*CodeHighlightGuardTest"` 6 条通过；`audit_ime_trap.py` A=0 / A'=0 不变；`audit_docs_status.py` L=0 / P=0 / N=0。**未做**：无真机，悬浮窗权限撤销、提示词切后台 / 旋转、超长 JS 编辑三条只做了编译与静态核对，需真机确认。
 
-**未实施**：P3 其余三项（Web LaTeX / sandbox 链接 / 思考链信息架构）与依赖批；均待拍板。Codex 0.177.3 / MiMO / happywan 已落地。
+**未实施**：思考链信息架构（观察）与依赖批（需拍板）。P3 其余各项已全部落地——Codex 0.177.3（`98fe494ca7`）、MiMO 余额与 happywan（`1d07ad42da`）、Web LaTeX 开关（`ae9cb7ebfc`，12-10）、sandbox 工作区链接（`fc351f9e43`，12-10）；状态于 2026-12-12 同步轮核实改写。
 
 **说明**：评估判定依据源码逐处核对（文件 / 行号见正文）；peer 数据落在 `build/peer-*.log` 与 `build/peer-summary*.txt`。
+
+## 2026-12-12 同步（`619fe7c753..077924ae2c`，9 提交，版本号到 3.4.0）+ issue 扫描（#2441–#2450）+ peer 全量复检
+
+> 同步点更新为 **`077924ae2c`**（2026-12-12 18:39 +0800，`3.4.0`）。`upstream` 直连 HTTPS 一次通过；本仓 HEAD `62ec5cb8af`（12-12）。**评估阶段只评不施**，评估期间工作树干净；评估后用户拍板「除第 7 点外的候选，待拍板的那两项先搁置」，候选 1–6 当日落地并提交（见「落地回写」）。
+>
+> peer 侧 23 个克隆逐个就地 fetch 默认分支：**13 个有新增，合计约 506 条**（含合并提交；Cuplivo 按提交日期取 12-07 之后的 16 条），10 个零新增。两处口径变化：① SillyTavern 克隆里没有名为 `upstream` 的 remote（只有以 URL 命名的 remote 和已失效的 SSH `origin`），照 12-09 的做法从 `https://github.com/SillyTavern/SillyTavern.git` 直取进 `refs/remotes/upstream/staging`；② Cuplivo 12-04 重写过历史（`30f4fa05f`），12-06 的锚点 `6ae01cfbd` 已不是 master 祖先，改按提交日期口径，新锚点 `54df9e1866`。
+
+总评：**候选 7（均 P3：上游侧 4 + peer 侧 3）/ 需拍板 2（ChatGPT 订阅登录迁移、IM 模式）**，另有 6 条上轮或更早的挂账核实已落地（见「销账」）；其余为已有等价、观察与不适用。没有线上崩点。上游这轮最该顺手做的是三件小事（`localeFilters`、月日日期格式、导出多选工具栏的无障碍标签），peer 侧是 `BackupForegroundService` 的裸 `stopSelf()`。逐源明细见 [peer-verdicts §十五](peer-verdicts-2026-11-08.md)。拍板与落地状态见「落地回写」。
+
+| 提交 | 实质 | 判定 |
+|---|---|---|
+| `3fd69c8423` | **IM 模式首页**（#2432，42 文件 +3197 / −143）：开关放在 SharedPreferences；首页是「会话列表 + 助手网格」两个 tab，聊天页变成二级页面；会话表加 `preview` 列（落库时算最后一条消息摘要，DB 升到 35 并回填）；宽屏 ≥840dp 用 `ListDetailSceneStrategy` 并排；新建会话先选助手；另含一处月日日期格式修复 | **需拍板，不整体移植**（见候选池 9）。可独立取的一条：月日日期格式（候选 2）。`preview` 列与「分组逻辑提取」列观察：本仓抽屉不显示最后一条消息预览，加列要走 DB 85→86 与逐列存储的六处同步 |
+| `4e57c83034` | 用量详情从贴边 `RichTooltip` 改为底部 Sheet（#2442）：上下文占用条、多步合计 input / cached / output、速度、时长 | 观察 P3。本仓 [ChatMessageNerdLine.kt](../app/src/main/java/app/androidrik/rikkahub/ui/components/message/ChatMessageNerdLine.kt) 只有内联一行，没有点击详情；数据都在（`usage` 是整轮口径），缺的只是展示 |
+| `af8901eef1` | 无障碍本地化（#2447）：`localeFilters` 补 `zh-rCN`；顶栏 Messages / New Message 与一批写死英文的 `contentDescription` 改为可翻译文案，装饰性图标改 `null` | **候选 1**（`localeFilters`，已实测）。另记一条挂账：本仓 `contentDescription = "…"` 英文字面量 35 处 |
+| `9d93b25052` | 导出多选工具栏补 `paneTitle` 与两个按钮标签（#2448） | **候选 3** |
+| `1af0dbdb4e` | 自定义 JS 编辑器卡死（#2436）：废弃的 `VisualTransformation` 换成 `TextFieldState` + `OutputTransformation`，抽出 `CodeTextField`；自定义 body 的 JSON 框不再每输一个合法 JSON 就重排 | 已有等价。本仓 [HighlightCodeBlock.kt:684-694](../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/HighlightCodeBlock.kt#L684) 的 20k 上限写在变换类内部，三个调用点（`PropertyEditor.kt:214`、`SettingSearchDetailPage.kt:976/1012`）全覆盖；JSON 框在 [PropertyEditor.kt:157-173](../app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/PropertyEditor.kt#L157) 本来就是输入过程保留原文。`CodeTextField` 统一属架构整理，观察 |
+| `c900684ca3` | 内置「钠API」提供商 | 不跟（推荐提供商线，用户已定不跟） |
+| `38da3b042b` | 内置「Sean AI」提供商：默认开启并预填公开体验 key | 不跟 |
+| `ef18caf818` | 从默认提供商与默认 TTS 提供商里移除 AiHubMix | 观察。上游撤的是自家推广位；本仓 [DefaultProviders.kt:67](../app/src/main/java/app/androidrik/rikkahub/data/datastore/DefaultProviders.kt#L67) 仍内置带 aff 链接的 AiHubMix，是否跟随是产品决定 |
+| `077924ae2c` | bump 3.4.0 | 不适用 |
+
+### 上游 issues（#2441–#2450，10 个新编号，全部实存；评论里没有外链 fork 或分支）
+
+- **#2441**（开启 LaTeX 渲染后，回答里的块级公式复制不了，行内公式正常）→ **候选 4（需真机先确认）**。本仓 [BetterMarkdown.kt:299-313](../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/BetterMarkdown.kt#L299) 的 `FormulaBlock` 渲染后没有任何复制入口；消息级「复制」走的是原文，可能不受影响。
+- **#2442** → 见 `4e57c83034`，观察。
+- **#2443**（创建分支时只携带最后一次压缩之后的对话）→ 已有等价：[ChatService.kt:5305](../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt#L5305) `forkConversationFromCompressionWindow`，复制摘要 + 边界后的原文，比请求的形态更完整。
+- **#2444**（支持 A2UI 协议，用 `androidx.a2ui` 渲染声明式界面）→ 观察。产品向，不立项。
+- **#2445**（后台回复状态适配 Android 17 Live Updates / 灵动岛，减少对悬浮窗的依赖）→ 观察 P3。本仓有后台完成通知与悬浮窗，没有 promoted ongoing 通知；需 Android 17 真机。
+- **#2446**（ChatGPT 订阅登录迁移到官方 Sign in with ChatGPT）→ **需拍板**（见候选池 8）。
+- **#2447** → 见 `af8901eef1`。
+- **#2448** → 见 `9d93b25052`。
+- **#2449**（3.3.4 点 Gemini 服务商的「模型」或「高级设置」闪退）→ 已有等价。`3.3.4` tag 不含 `496c6311d3`（修复提交在 bump 之后），崩溃就是 Google 模型列表缺 `supportedGenerationMethods` 的 NPE；本仓 [ModelCatalog.kt:212](../ai/src/main/java/app/androidrik/ai/provider/ModelCatalog.kt#L212) 早已安全转换。
+- **#2450**（开代理 / VPN 时 DeepSeek 报 `stream was reset: CANCEL`）→ 已有等价。上游未修；本仓 [GenerationErrorPolicy.kt:22](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt#L22) 对 `IOException` 家族按预算重试，`StreamResetException` 在内。
+
+### peer 复检（23 个克隆）
+
+| 克隆 | 旧锚点 → 新 tip | 新增 | 判读（明细见 peer-verdicts §十五） |
+|---|---|---|---|
+| L3Hub | `6253db9691` → `97dcb20b58` | 74（72） | 候选 5、7；收件箱 / 工具并发闸 / 结果选择器本仓已有；**子代理运行时从 Rust 内核搬回 Kotlin**；已合上游 3.3.4 与依赖批 |
+| Eta | `33be0314b1` → `3dc41f20b5` | 33（30） | 候选 6；新增对外 MCP 服务（本仓「MCP host」条目的已上线对照件）；首轮 4 条候选仍未动 |
+| 华灯 | `e5006f36c` → `dc7d2ea2c` | 5 | 把上游 3.3.x 的修复补齐；逐项核对后本仓都已有 |
+| Cuplivo | 历史重写 → `54df9e1866` | 16 | 群聊 MCP 属主校验（本仓结构不同、不受影响）；3 条 agent 规则判据 |
+| Kelivo | `956625953f` → `5275d06601` | 9 | 并发助手委派、助手级 app control 带撤销（观察） |
+| NMoi | `c39b0b0` → `9618fdf449` | 55 | `reasoning_content` 回传规则本仓更强；多会话并发「串味」三判据；SecretHandle / Vault、作者注释与示例消息（观察） |
+| SillyTavern | `c96a1d0c6a` → `1bcdeee8f1` | 2（1） | `staging` 发版合并（#6323 客户端命名），不适用 |
+| SDK | `b2c30a3fb9` → `09115bcf24` | 27 | 判据 3 条 |
+| OpenHands | `576b3c77e1` → `81aeb84a75` | 63 | Web 端、依赖、GitLab、自动化，不适用 |
+| billion-context | `9e0e7afc21` → `935d3ae325` | 87（75） | egress 默认开、server-issued identity；压缩结论不变 |
+| BiliPai | `e73e989ef2` → `bc7031e1aa` | 43（39） | CI 体积门禁、低模糊预算守卫（判据） |
+| archify | `f128173388` → `e49d268e89` | 14（11） | 官网与赞助商文档，不适用 |
+| dsh-Go | `b8efca8311` → `5f8d072ea3` | 78 | proot 升到 5.1.107.105（观察）；精简模式、防投毒提示页 |
+| 其余 10 个 | — | 0 | purrcat `0f891251ee`、Miffan `f4bbedf70d`、MineChat `32d4b05962`、RP-Hub `9124647ff4`、bigeye `4f4c0cf71e`、agentd `eb554bfa9b`、senera `614b11176b`、Yuihub `08825f5a74`、rikkahub-agent `a88f5854b4`、SoLab `72d28b149f` |
+
+### 本轮候选池（评估快照；1–6 已落地、7 暂缓、8–9 搁置，见「落地回写」）
+
+以下是同步当时的评估快照：文件与行号描述的是**落地前**的状态，当前状态以文末「落地回写」为准。
+
+**P3，低成本，建议顺手做**
+
+1. **`localeFilters` 补 `zh-rCN`**（约 1 行）：[app/build.gradle.kts:153](../app/build.gradle.kts#L153) 只写了 `en` / `zh` / `zh-rTW`。Material3 与 Compose 库的简体中文字符串放在 `values-zh-rCN`，被整个滤掉。已实测 12-12 的 release APK：`resources.arsc` 的 locale 配置只有 `zh` 与 `zh-rTW`；`m3c_bottom_sheet_drag_handle_description`、`m3c_bottom_sheet_dismiss_description`、`not_selected`、`close_sheet` 都只有默认英文和繁体。简体中文系统上 TalkBack 读的是英文。**已落地 `db397df2e4`。**
+2. **月日日期格式**（约 10 行）：[TimeUtil.kt:59-92](../app/src/main/java/app/androidrik/rikkahub/utils/TimeUtil.kt#L59) 仍是手写国家表（US / PH / CA / CN）。繁体环境落到日月在前那支，显示成「12 12月」；简体是「12月 12」，中间多一个空格。改成 `DateFormat.getBestDateTimePattern(locale, "MMMd")`，调用点两处（[ConversationList.kt:296](../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ConversationList.kt#L296)、[ChatDrawerVM.kt:303](../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatDrawerVM.kt#L303)）不用动。**已落地 `fbfc325ad0`。**
+3. **导出多选工具栏的无障碍标签**（约 10 行 + 3 个字符串键）：[ChatList.kt:1007-1057](../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatList.kt#L1007) 的 `HorizontalFloatingToolbar` 没有 `paneTitle`，取消 / 全选 / 确认三个图标按钮的 `contentDescription` 是 `null`，只有长按才出现的 Tooltip 文案。**已落地 `de138305a7`。**
+4. **块级公式长按复制源码**（约 30 行，需真机先确认）：#2441，同上游修法方向。**已落地 `8d1ff646a7`；真机确认仍欠。**
+5. **重复或复用的 `tool_call_id` 合并串扰**（约 1 小时，需真实样本定改法）：[Message.kt:169-181](../ai/src/main/java/app/androidrik/ai/ui/Message.kt#L169) 按 id 找到已有 Tool 分片就 `merge`，而 [UIMessagePart.kt:208-229](../ai/src/main/java/app/androidrik/ai/ui/UIMessagePart.kt#L208) 的 `merge` 把 `toolName`、`input`、`output` 直接拼接。同一轮里两条调用同 id，或中转在多轮之间复用 `call_0` 这类 id，会把两次调用并成一条坏分片。L3Hub `341e077c5` 的做法是 `requireUniqueToolCallIds` 直接拒绝、本地更新按 `(messageId, partIndex)` 定位。本仓是兼容优先（[ChatCompletionsStreamDecoder.kt:252](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsStreamDecoder.kt#L252) 空 id 续接上一个工具），改成 fail-fast 还是消歧要先有样本。**已落地 `14ef95ce4b` + `46a4f79ae3`；走的是兼容优先的做法，不是 fail-fast。**
+6. **`BackupForegroundService` 的裸 `stopSelf()`**（约 10 行）：[BackupForegroundService.kt:98](../app/src/main/java/app/androidrik/rikkahub/service/BackupForegroundService.kt#L98)、[:120](../app/src/main/java/app/androidrik/rikkahub/service/BackupForegroundService.kt#L120)、[:130](../app/src/main/java/app/androidrik/rikkahub/service/BackupForegroundService.kt#L130) 三处。Eta `da635d42` 实测的崩溃路径：任务 A 收尾与新任务 B 的 `startForegroundService` 交错，服务在 B 调 `startForeground()` 之前被销毁，抛 `ForegroundServiceDidNotStartInTimeException`。本仓 [KeepAliveService.kt:111-138](../app/src/main/java/app/androidrik/rikkahub/service/KeepAliveService.kt#L111)、`ScheduledTaskRunService`、`PhoneUseDisplayForegroundService` 都已按 `stopSelf(startId)` 写，只剩这一个服务。**已落地 `72bcc2ee1b`。**
+7. **任务清单回执瘦身**（约半天，要权衡）：[TodoTools.kt:114-139](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/local/TodoTools.kt#L114) 每次调用都回显整张清单加 `next` 指引，而参数里本来就有一份完整清单，历史里每次更新存两份。L3Hub `5c3b6e339` 改成回执固定 Succeed、`{index, status}` 增量更新、提醒只带当前任务一行。本仓提醒已经是尾部合成消息（[PromptAssembly.kt:408](../app/src/main/java/app/androidrik/rikkahub/data/ai/PromptAssembly.kt#L408)），前缀缓存不受影响，差的只是 token 量；`next` 指引是本仓治「建完清单不复更」的手段，不能直接删。**暂缓（用户 12-12 拍板）。**
+
+**需拍板**
+
+8. **ChatGPT 订阅登录迁移到官方 Sign in with ChatGPT**（#2446，约 1–2 天，产品仍在 Preview）。本仓和上游一样复用 Codex CLI 的身份：[ChatGPTAuth.kt:14](../app/src/main/java/app/androidrik/rikkahub/data/ai/account/ChatGPTAuth.kt#L14) 的 `client_id`、[:33-34](../app/src/main/java/app/androidrik/rikkahub/data/ai/account/ChatGPTAuth.kt#L33) 的 `codex_cli_simplified_flow` 与 `originator=codex_cli_rs`，推理走 `chatgpt.com/backend-api/codex`（[CodexSupport.kt:42](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/CodexSupport.kt#L42)）。OpenAI 现在给开源应用提供了官方流程，文档已核实（`developers.openai.com/siwc/token-sharing-open-source`，2026-12-12 读取）：首次登录用 `client_id=dynamic_agent_client` 加 `ext_agent_host_id` 与 `agent_name_hint`（应用真实名称）动态注册；授权端点 `auth.openai.com/api/accounts/authorize`，令牌端点 `…/api/accounts/oauth/token`；scope 多一个 `chatgpt.tokens.use.direct`，推理前要确认已授予；推理必须走 `POST https://api.openai.com/v1/responses`，`store:false` 且 `stream:true`，原文明说「不要指向 ChatGPT 的 backend-api 端点」。条款（2026-11-04 生效）要求「登录时使用应用自己的名称，不得冒充 OpenAI、另一个应用或另一个开源项目」，并保留暂停违规应用接入的权利。Preview 阶段的限制：不支持 `temperature` / `top_p` / `max_output_tokens`，拒绝显式 system 消息，不支持图片生成等工具。**没有核实到的两点**：官方页面没有说继续用 Codex CLI 身份被禁止（Codex 本身开源，`client_id` 是公开的）；issue 里引用的「Codex App Server 允许已使用其认证机制的本地应用继续使用」在那页上没找到对应句子。所以账号风险既没被证实也没被排除，是否迁移是产品决定；上游尚未回应。**搁置（用户 12-12 拍板）。**
+9. **IM 模式首页**（`3fd69c8423`，多日工程）：产品向大特性。本仓的导航栈、抽屉与聊天页已深度分叉（`GlassTopBarScaffold`、`ChatScalingDrawer`、群聊、会话配置盒），整体移植等于重做。若要做，建议拆成「跨助手会话列表 + 最后消息预览」单独立项；`preview` 列要走 DB 85→86。**搁置（用户 12-12 拍板）。**
+
+**观察（不立项）**：用量详情 Sheet（#2442）；Android 17 Live Updates（#2445）；A2UI（#2444）；35 处英文 `contentDescription` 字面量；Eta 对外 MCP 服务（本仓「MCP host 模式」的已上线参照：Origin / Host / Bearer 校验、认证失败按来源限速、敏感分级每次在手机通知里确认）；Eta「主子会话请求前缀对齐以复用 KV Cache」；NMoi 的 SecretHandle + Vault、角色卡作者注释与示例消息导入（本仓 ST 卡导入有 `alternate_greetings` 与 `system_prompt`，没有 `post_history_instructions` / `mes_example`）；Cuplivo 会话回收站（本仓只有记忆回收站与 LAN 墓碑）；Kelivo 助手级 app control 带撤销；dsh-Go 精简模式与防投毒提示页。
+
+**观察（依赖）**：dsh-Go 已把 proot 钉到 Termux `5.1.107.105`（`.104` 从 Termux 源下架；`.105` 只改 `canon.c`，Android 上路径中间某级目录 `stat` 得 EACCES 时按目录处理）。本仓 [workspace/src/main/jniLibs/](../workspace/src/main/jniLibs/) 的 `libproot_exec.so` 是 `5.1.107.96`。`.96` 到 `.105` 之间的修复没核对，#2412（4.14 内核 `clone(2)` 挂起）是否在内也未知，建议先查 Termux proot 包的提交记录再决定是否重编静态库。另：L3Hub 已合入上游依赖批（Kotlin 2.5.0、Compose BOM 2026.12.00、M3 1.5.0、haze 2.2.0）并由 CI 编译，可作为 12-09 那条「依赖批 P2」的可行性旁证；它提醒 `compileSdk` 必须所有模块同步到 37.2（本仓由 convention plugin 统一，已满足）。
+
+### 销账（本轮核实已落地）
+
+- 12-09 候选 8「Web LaTeX 开关」→ `ae9cb7ebfc`；候选 9「sandbox 工作区链接」→ `fc351f9e43`。12-09 那节文末的「未实施」一行已同步改写，剩思考链信息架构（观察）与依赖批（需拍板）。
+- 旧挂账「ASR 录音期间屏幕常亮」→ 已有：[ChatInputActionRow.kt:255-257](../app/src/main/java/app/androidrik/rikkahub/ui/components/ai/ChatInputActionRow.kt#L255) 录音中与生成中共用 `KeepScreenOn`。
+- 旧缺口「后台任务完成主动通知模型」→ 已有：[WorkspaceNoticeInbox.kt](../app/src/main/java/app/androidrik/rikkahub/service/WorkspaceNoticeInbox.kt)，持久化外部通知，覆盖后台任务终态与子代理 RESUME 投递。
+- dsh-Go「Phone Use 截图缺像素级敏感遮蔽」→ `94648a8354` + `bf79c62910`。
+- L3Hub 首轮 14 条候选：另一会话已于 12-05 落地 11 条（`2defc143d1` 宽容解码、`80a7bf684b` 命令分档 + 拦截规则 + 路径掩盖、`e8724fb8db` 轮中引导 + 截断重试、`c700abf3d4` SSH 写工具与后台命令、`77a460298c` ProviderGuard + 费用与余额、`b21e2fe7f1` `list_agents` + Sheet 退场 + 应用锁 + 界面缩放 + 守卫测试）；联网隔离 seccomp 不跟，改为预设屏蔽规则（[ShellCommandBlockRules.kt:33](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/ShellCommandBlockRules.kt#L33)，兼容性理由）；SSH 凭据清理未见对应提交，仍挂账。
+
+### 落地回写（2026-12-12）
+
+用户拍板「除第 7 点外的候选，待拍板的那两项先搁置」。候选 1–6 当日落地，分 7 笔提交（提交号见各行，文档另起一笔），未推送。debug 包当晚已装到 Redmi Note 12R（`app.androidrik.rikkahub.debug`，`install -r`，冷启动 0 FATAL），下面「待真机」的四项仍待手测。
+
+| 候选 | 改动 | 验证 |
+|---|---|---|
+| 1 `localeFilters`（`db397df2e4`） | [app/build.gradle.kts:155](../app/build.gradle.kts#L155) 加 `zh-rCN` | debug 资源产物实测：locale 配置为 `zh` / `zh-rCN` / `zh-rTW`，`m3c_bottom_sheet_drag_handle_description` 有 `(zh-rCN) 拖动手柄`；`generateLocaleConfig` 的产物不变（en-US / zh / zh-TW，它只看 app 自己的 res 目录） |
+| 2 月日日期格式（`fbfc325ad0`） | [TimeUtil.kt:75](../app/src/main/java/app/androidrik/rikkahub/utils/TimeUtil.kt#L75) 改用 `DateFormat.getBestDateTimePattern(locale, "MMMd")`，删掉手写国家表与 `isMonthFirstLocale`；两个调用点不动 | `MonthDayFormatTest` 5 条通过：zh-CN 与 zh-TW「12月12日」，US「Dec 12」，UK「12 Dec」，德国「12. Dez.」 |
+| 3 导出多选工具栏（`de138305a7`） | [ChatList.kt:1013](../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatList.kt#L1013) 加 `paneTitle`，取消 / 全选 / 确认三个图标补 `contentDescription`；新增字符串键 `chat_list_select_messages_to_export` | 编译通过；TalkBack 朗读待真机 |
+| 4 块级公式复制（`8d1ff646a7`） | [BetterMarkdown.kt:328](../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/BetterMarkdown.kt#L328)：KaTeX 与 TikZ 两条渲染路径都加长按，复制原始源码（含定界符，去首尾空白）；提示用 Android `Toast`，因为这个组件的宿主可能是浮窗或导出预览，不一定提供 `LocalToaster`，与同文件沙箱链接的处理一致；新增 `markdown_formula_copy` / `markdown_formula_copied` | 编译通过；长按复制待真机 |
+| 5 同 id `tool_call_id`（`14ef95ce4b` ai 模块、`46a4f79ae3` app 模块） | 已执行（带结果）的分片视为定稿，同 id 的新调用另起一条，按 id 改写时只动「尚未执行」的那一条。ai 模块：[UIMessagePart.kt:240-253](../ai/src/main/java/app/androidrik/ai/ui/UIMessagePart.kt#L240) 新增 `isUnexecutedToolCall` 与 `indexOfToolCallUpdateTarget`；[Message.kt:160-184](../ai/src/main/java/app/androidrik/ai/ui/Message.kt#L160) 非流式合并；[StreamChunkHandler.kt:202](../ai/src/main/java/app/androidrik/ai/ui/StreamChunkHandler.kt#L202)、`:216`、`:393`、`:530` 四处。app 模块：[GenerationHandler.kt:358](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt#L358) 的 `applyToolOutput` 只替换结果所属的那一条，`:1433` 的审批态回写只改未执行的；[ChatService.kt:2039-2075](../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt#L2039) 审批流程四处加「未执行」限定 | 新增 `ToolCallIdReuseTest`（ai 7 条、app 3 条）通过；其余按 id 写入的点逐个复核过，见下 |
+| 6 `BackupForegroundService`（`72bcc2ee1b`） | [BackupForegroundService.kt:98-133](../app/src/main/java/app/androidrik/rikkahub/service/BackupForegroundService.kt#L98) 三处裸 `stopSelf()` 改 `stopSelf(startId)`，与 `KeepAliveService` 同一契约 | 编译通过；交错启动的崩溃路径没法稳定复现，未做真机验证 |
+
+**验证**：`:app:compileDebugKotlin` 通过；全量 `:ai:testDebugUnitTest` 650 条、`:app:testDebugUnitTest` 4640 条，0 失败 0 错误（跳过的 2 条是既有用例：`PurgeCausalityExperimentTest`、`StorageUsageManagerTest` 各 1 条）；`audit_ime_trap.py` A=0 / A'=0；硬编码中文严格门禁无新增；`audit_longfile.py` 没有新增命中（本轮改到的 `ChatService` / `GenerationHandler` / `ChatList` 三个超长文件是既有待裁决项，其余改动文件都在 800 行以内；带 `--fail-on-new` 会因既有的 52 个待裁决文件退出 1，是仓库现状，与本次改动无关）；`audit_docs_status.py` L=0 / P=0 / N=0。
+
+**按 id 写入点的复核（候选 5 的同族排查）**：审批超时与定时记忆审批两处带 `isPending` 守卫；`ToolOutputBatchBudget` 的预留按调用结清；记忆绑定沿用（[GenerationHandler.kt:856-871](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt#L856)）只写元数据、取最近一条；`withRestoredToolOutputs`（[ChatService.kt:5864](../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt#L5864)）要同一条消息里同时有两条未执行的同 id 调用才会错位，而轮次是串行的，正常流程到不了。
+
+**没有改的一处**：`tool_outputs/` 下的落盘文件名只按 id 取（`<id>.txt`、`overflow-<id>.txt`、`guard-<id>.txt`，三个写入点同此），同 id 的后一次调用会覆盖前一次的全文。这是既有行为，跨消息、跨会话本来就互相覆盖；该目录启动即清（[RikkaHubApp.kt:866](../app/src/main/java/app/androidrik/rikkahub/RikkaHubApp.kt#L866)）、不进备份，历史里的指针本就按「可能悬空」处理。本轮不动；要治的话给文件名加内容哈希后缀即可，列为可选跟进。
+
+**没有覆盖**：同一次响应里的并行调用同 id——解码器按「下标 ↔ id」映射，到处理层已分不开，要治只能在解码层拒绝；`zh-rHK`（库里 303 条）没有加进 `localeFilters`。
+
+**待真机**：日期标签（简体、繁体、英文系统各看一次）、导出多选工具栏的 TalkBack 朗读、公式长按复制、备份任务收尾时再启动一次备份。
+
+**暂缓与搁置**：候选 7（任务清单回执瘦身）按用户意见暂缓；候选 8（ChatGPT 订阅登录迁移）、9（IM 模式首页）搁置。上一节列的观察项与依赖批不变。
 
 ## 关联
 

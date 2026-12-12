@@ -4,6 +4,7 @@
 > 定位：RikkaHub 的**同源二次开发版**，对外名 L3Hub，靠独立 `applicationId` 与原版共存；主笔 Wether Flar（615 笔 first-parent 里 594 笔），仓库主 AndyerNotFound；在 Termux 上开发、**本机不编译**、不走 PR、直推 master。
 > 本地副本：`<work>\projects\L3Hub-RikkaHub-Fork-WFadnf`（独立克隆，HEAD `594e33367`，2026-12-02，已与 origin 核对一致）。旧的部分克隆 `<work>\projects\fork-l3hub` 停在 `e5f7e196`（11-02），**已过期勿再用**。
 > 与既有评估的关系：[design-agent-task-runtime.md](../../design/in-progress/design-agent-task-runtime.md) §二（2026-11-02，HEAD `e5f7e196`）只解剖了它的**子代理执行模型**，结论「只学投递协议、不学执行模型」，已随 P0–P4 落地，**本轮决议不变**。本轮覆盖其余全部功能域的增量（`e5f7e196..594e33367`）。
+> **2026-12-12 更新**：首轮 14 条候选里 11 条已由另一会话在 12-05 落地（见 §八）；增量复检到 `97dcb20b58`（见 §九），它已把子代理运行时从 Rust 内核搬回 Kotlin，上面的决议再次得到印证。增量新增的 2 条 P3：工具调用 ID 校验已于当日（12-12）在本仓落地（`14ef95ce4b` + `46a4f79ae3`，做法见 §九），任务清单回执瘦身暂缓。
 > 路径缩写：fork 侧 `R/` = `app/src/main/java/me/rerere/rikkahub/`、`F-AI/` = `ai/src/main/java/me/rerere/ai/`、`F-WS/` = `workspace/src/main/java/me/rerere/workspace/`；本仓侧 `N/` = `app/src/main/java/app/androidrik/rikkahub/`、`N-WS/` = `workspace/src/main/java/app/androidrik/workspace/`。
 > 返回 [索引](../../peer-apps-benchmark.md)。
 
@@ -26,7 +27,7 @@
 
 对本仓的意义有两类：**少数真缺口**（本仓审批是工具级、它做到了命令级；本仓设置解码是整份的、它做到了逐条）和**一份同题对照件**（权限三档、备份互通、动效收口，它都先做了一遍，包括做错又回滚的部分）。
 
-## 二、值得借鉴（按价值排序，均未实施）
+## 二、值得借鉴（按价值排序；落地状态见 §八）
 
 ### 2.1 候选池
 
@@ -115,9 +116,36 @@
 6. **#7 轮中引导**、**#8 截断重试**、**#13 路径掩盖**（需拍板）
 7. **#9 守卫测试（轻量版）**、**#11 Sheet 退场**、**#14 小件**
 
-## 八、落地记录
+## 八、落地记录（2026-12-12 回填）
 
-本轮只评不施，无落地。
+首轮评估只评不施。同日（12-05）另一会话按 §七 的顺序把大部分候选直接落地，下表按提交标题与关键文件核对，实现细节未逐条验收：
+
+| 候选 | 状态 | 本仓提交 |
+|---|---|---|
+| #1 命令分档免审批、#3 拦截命令规则、#13 路径掩盖 | 已落地 | `80a7bf684b`（`ShellCommandApproval.kt` 三档分档、`ShellCommandBlockRules.kt`、`WorkspacePathMasker.kt` 双向掩盖） |
+| #2 多态列表逐条宽容解码 | 已落地 | `2defc143d1` |
+| #4 SSH 写工具 + 后台命令 | 已落地 | `c700abf3d4` |
+| #5 ProviderGuard、#6 费用估算 + 余额预警 | 已落地 | `77a460298c` |
+| #7 轮中引导、#8 截断被上下文挤占 → 压缩重试 | 已落地 | `e8724fb8db` |
+| #9 设置字段守卫测试、#11 Sheet 统一退场、#14 里的 `list_agents` / 应用锁 / 界面缩放 | 已落地 | `b21e2fe7f1` |
+| — | 上线当日的补洞 | `101ea9cad1`（关掉工作区审批与应用锁的绕过） |
+| #12 工作区联网隔离（seccomp） | 不跟 | 没有移植。`80a7bf684b` 改用「一键屏蔽常见外网 CLI」的预设规则，注释写明理由是内核 seccomp 方案兼容风险高（`ShellCommandBlockRules.kt:33`） |
+| #10 SSH 凭据解不开时清理 | 仍挂账 | 未见对应提交与符号 |
+| #14 里的应用内语言、显示模式四选一 | 未核实 | 提交标题里没有，未回代码查 |
+
+权限三档对照件：本仓设计稿仍在评审（见 §2.2），没有变化。
+
+## 九、2026-12-12 增量复检（`6253db9691..97dcb20b58`，74 条，72 条非合并）
+
+12-09 轮已按标题复检过 `594e33367..6253db9691` 的 27 条（记在 upstream-analysis 12-09 节）。本轮读了相关提交的 diff，并回本仓代码逐处核对，明细在 [peer-verdicts §十五](../../peer-verdicts-2026-11-08.md)。结论：
+
+- **新增候选 2（均 P3）**：工具调用 ID 校验（`341e077c5`，本仓同 id 合并会拼接 `toolName` / `input` / `output`）——**本仓已于 12-12 落地，`14ef95ce4b` + `46a4f79ae3`**。做法与它不同：不拒绝重复 id；已执行的同 id 分片视为定稿，新调用另起一条，按 id 改写时只动尚未执行的那一条（`UIMessagePart.kt` 的 `isUnexecutedToolCall` / `indexOfToolCallUpdateTarget`）。本仓没动的一处：`tool_outputs/` 落盘文件名只按 id 取，同 id 复用会互相覆盖。任务清单回执瘦身（`5c3b6e339`）——**暂缓（用户 12-12 拍板）**。
+- **已有等价 7**：收件箱投递（`fa27af797`）→ `WorkspaceNoticeInbox`；`ToolOutbox` → `ToolResourceCoordinator`；`result_selector`（`14601b8cd`）→ 落盘 + 翻页 + `ToolOutputCompressor`；环境探针免审批（`e2cee288f`）；后台回执带任务句柄（`9c87c4eb7`）；清单提醒走独立合成消息；路径掩盖的 `~` 语义（它的 `~` 是工作区而 shell 的 `~` 是 HOME，`7e9aa04b0` 才修；本仓 `~` 就是 shell 的 HOME）。
+- **负面样本**：`28b6f6834` / `8fdf580f2` 把 12-09 才上线的 Rust 子代理内核整个移除。FORK.md 的原话：子代理能跑，但鉴权、传输和结果回传都得跨进程重做，把主循环也搬过去的那一半没做完就停了。**§2.1 之外再记一条：子代理运行时不要跨进程搬家。**
+- **每工具运行时面板**（`cf4f95c2e`：按工具的回执开关、调用频率 1–12 轮、结果查询模式，39 文件 +1883，workspaces 加 `tool_runtime` 列）：观察。本仓只有按工具的审批覆盖与启停，没有调用频率节流。
+- **「并行工具调用数」滑杆 1–12、代理上限收窄到 1–4**（`fa27af797`）：观察。
+- **proot 绑定告警按精确前缀丢弃**（`e2cee288f`）：本仓没有对应过滤，是否有这条固定噪音需真机抓 stderr 确认。
+- **已合入上游 3.3.4 与依赖批**（`bcc8a28d9` / `f14dd5185`，`d711f0dfc` 记了 31 处冲突的取舍）：Kotlin 2.5.0、Compose BOM 2026.12.00、M3 1.5.0、haze 2.2.0，由 CI 编译。可作为本仓「依赖批」的可行性旁证；它的 `ChainOfThought.kt` 是整份重写的，本仓思考链皮肤已分叉，不照搬。
 
 ## 附：同步方法
 
@@ -127,4 +155,4 @@ cd "F:/build/projects/L3Hub-RikkaHub-Fork-WFadnf" && git fetch origin
 git log --first-parent --format="%ad%x09%s" --date=short <旧锚点>..HEAD | python -c "import sys;[print(l.encode('gbk').decode('utf-8','replace'),end='') for l in sys.stdin]"
 ```
 
-下一次评估的锚点：`594e33367`（2026-12-02）。另：它 12-02 合并的上游 3.3.3（`17739023e`）**超出本仓同步点** `c08d72003` 共 12 个提交（发送后滚动方式重做、按会话持久化输入草稿、`conversation_search` 限当前助手、发图长边 8000px、Gemini xhigh 等），需另起上游同步轮，不在本台账范围。
+下一次评估的锚点：**`97dcb20b58`**（2026-12-10；克隆里看 `origin/master`，本地工作树仍停在旧提交，比较一律用 `origin/master`）。它 12-09 已合并上游 3.3.4（`17739023e..619fe7c75`），本仓同步点在 2026-12-12 已到 `077924ae2c`，这段上游增量不再欠账。读它的提交信息用上面代码块里的转码命令；`git log` 默认顺序下 tip 若是合并提交不会出现在 `--no-merges` 列表里，tip 哈希以 `git rev-parse origin/master` 为准。
