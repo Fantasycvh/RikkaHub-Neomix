@@ -1,14 +1,12 @@
 package app.androidrik.rikkahub.utils
 
+import android.text.format.DateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
-import java.time.format.TextStyle
-import java.time.temporal.ChronoField
 import java.util.Locale
 
 fun Instant.toLocalDate(): String {
@@ -61,32 +59,20 @@ fun LocalDate.toLocalString(includeYear: Boolean): String {
     val formatter = if (includeYear) {
         DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
     } else {
-        if (isMonthFirstLocale(locale)) {
-            // Month-day format (e.g., "Sep 20" for US English)
-            DateTimeFormatterBuilder()
-                .appendText(ChronoField.MONTH_OF_YEAR, TextStyle.SHORT)
-                .appendLiteral(' ')
-                .appendValue(ChronoField.DAY_OF_MONTH)
-                .toFormatter(locale)
-        } else {
-            // Day-month format (e.g., "20 sep" for Swedish)
-            DateTimeFormatterBuilder()
-                .appendValue(ChronoField.DAY_OF_MONTH)
-                .appendLiteral(' ')
-                .appendText(ChronoField.MONTH_OF_YEAR, TextStyle.SHORT)
-                .toFormatter(locale)
-        }
+        monthDayFormatter(locale)
     }
 
     return formatter.format(this)
 }
 
-private fun isMonthFirstLocale(locale: Locale): Boolean {
-    val monthFirstCountries = setOf(
-        "US", // 美国
-        "PH", // 菲律宾
-        "CA", // 加拿大(虽然魁北克可能使用日-月格式)
-        "CN", // 中国
-    )
-    return monthFirstCountries.contains(locale.country)
-}
+/**
+ * 月日格式：月和日的先后、分隔符与后缀因语言而异（中文「12月12日」、美式英语「Dec 12」、
+ * 德语「12. Dez.」），交给系统按骨架生成。以前用手写的国家表推断先后再手动拼接，
+ * 表外的中文环境会拼出「12 12月」。
+ *
+ * [bestPattern] 只为单测留的注入口；生产路径用 [DateFormat.getBestDateTimePattern] 的结果。
+ */
+internal fun monthDayFormatter(
+    locale: Locale,
+    bestPattern: String = DateFormat.getBestDateTimePattern(locale, "MMMd"),
+): DateTimeFormatter = DateTimeFormatter.ofPattern(bestPattern, locale)
