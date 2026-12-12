@@ -69,13 +69,13 @@ class BackupForegroundService : LocalizedService(), KoinComponent {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> start(intent)
-            ACTION_RELEASE -> releaseService()
+            ACTION_START -> start(intent, startId)
+            ACTION_RELEASE -> releaseService(startId)
             ACTION_CANCEL -> {
                 runCatching { coordinator.cancel() }
                     .onFailure { Log.e(TAG, "Unable to cancel backup task", it) }
             }
-            else -> releaseService()
+            else -> releaseService(startId)
         }
         return START_NOT_STICKY
     }
@@ -95,14 +95,14 @@ class BackupForegroundService : LocalizedService(), KoinComponent {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
         }
-        stopSelf()
+        stopSelf(startId)
     }
 
     @Suppress("DEPRECATION")
-    private fun start(intent: Intent) {
+    private fun start(intent: Intent, startId: Int) {
         @Suppress("DEPRECATION")
         val notification = intent.getParcelableExtra(EXTRA_NOTIFICATION) as? Notification
-            ?: return releaseService()
+            ?: return releaseService(startId)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceCompat.startForeground(
@@ -117,16 +117,19 @@ class BackupForegroundService : LocalizedService(), KoinComponent {
             isForeground = true
         } catch (failure: Exception) {
             Log.e(TAG, "Failed to enter foreground", failure)
-            stopSelf()
+            stopSelf(startId)
         }
     }
 
-    private fun releaseService() {
+    private fun releaseService(startId: Int) {
         if (isForeground) {
             // DETACH：通知留在通知栏，coordinator 随后把它更新成任务结果
             stopForeground(STOP_FOREGROUND_DETACH)
             isForeground = false
         }
-        stopSelf()
+        // 退出一律按 startId 停（与 KeepAliveService 同一契约）：下一个备份的 startForegroundService
+        // 已经发出时让位，由随后的 onStartCommand 重新进入前台。裸 stopSelf() 会在那次 startForeground()
+        // 之前销毁服务，触发 ForegroundServiceDidNotStartInTimeException。
+        stopSelf(startId)
     }
 }
