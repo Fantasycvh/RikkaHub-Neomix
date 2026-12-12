@@ -41,6 +41,30 @@ class ChatCompletionsAPIMessageTest {
         api = ChatCompletionsAPI(OkHttpClient(), KeyRoulette.default())
     }
 
+    @Test
+    fun `adjacent tools reusing ids replay as separate batches with matching results`() {
+        fun call(id: String, name: String) = UIMessagePart.Tool(id, name, "{}", listOf(UIMessagePart.Text(name)))
+        val history = listOf(UIMessage(role = MessageRole.ASSISTANT, parts = listOf(
+            call("call_0", "a"), call("call_1", "b"), call("call_0", "c"), call("call_1", "d"),
+        )))
+        val wire = invokeBuildMessages(history)
+        assertEquals(6, wire.size)
+        val ids = mutableSetOf<String>()
+        for (start in listOf(0, 3)) {
+            val calls = wire[start].jsonObject.getValue("tool_calls").jsonArray
+            assertEquals(2, calls.size)
+            calls.forEachIndexed { index, item ->
+                val id = item.jsonObject.getValue("id")
+                assertTrue(ids.add(id.jsonPrimitive.content))
+                val result = wire[start + index + 1].jsonObject
+                assertEquals(id, result["tool_call_id"])
+                assertEquals(item.jsonObject.getValue("function").jsonObject["name"], result["content"])
+            }
+        }
+        assertEquals(wire, invokeBuildMessages(history))
+        assertEquals(listOf("call_0", "call_1", "call_0", "call_1"), history.single().getTools().map { it.toolCallId })
+    }
+
     // Helper to invoke private buildMessages method via reflection
     private fun invokeBuildMessages(
         messages: List<UIMessage>,

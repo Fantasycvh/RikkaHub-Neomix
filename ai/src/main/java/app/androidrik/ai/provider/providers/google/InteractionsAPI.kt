@@ -38,6 +38,7 @@ import app.androidrik.ai.registry.ModelRegistry
 import app.androidrik.ai.provider.providers.PartGroup
 import app.androidrik.ai.provider.providers.asDowngradedSystemMessage
 import app.androidrik.ai.provider.providers.groupPartsByToolBoundary
+import app.androidrik.ai.provider.providers.ToolReplayIds
 import app.androidrik.ai.provider.stream.SseEvent
 import app.androidrik.ai.ui.GoogleInteractionsMetadata
 import app.androidrik.ai.ui.ServerToolMetadata
@@ -427,11 +428,12 @@ internal class InteractionsAPI(
 
     internal fun buildInput(messages: List<UIMessage>, skipFirstSystem: Boolean = true): JsonArray = buildJsonArray {
         val firstSystem = if (skipFirstSystem) messages.firstOrNull { it.role == MessageRole.SYSTEM } else null
+        val replayIds = ToolReplayIds(messages)
         messages
             .filter { it !== firstSystem && it.isValidToUpload() }
             .forEach { message ->
                 when (message.role) {
-                    MessageRole.ASSISTANT -> addModelSteps(message)
+                    MessageRole.ASSISTANT -> addModelSteps(message, replayIds)
                     MessageRole.SYSTEM -> addUserStep(message.asDowngradedSystemMessage())
                     else -> addUserStep(message)
                 }
@@ -447,7 +449,7 @@ internal class InteractionsAPI(
         })
     }
 
-    private fun JsonArrayBuilder.addModelSteps(message: UIMessage) {
+    private fun JsonArrayBuilder.addModelSteps(message: UIMessage, replayIds: ToolReplayIds) {
         val contentBuffer = mutableListOf<JsonObject>()
 
         fun flushContent() {
@@ -460,7 +462,7 @@ internal class InteractionsAPI(
             })
         }
 
-        for (group in groupPartsByToolBoundary(message.parts)) {
+        for (group in groupPartsByToolBoundary(message.parts, replayIds)) {
             when (group) {
                 is PartGroup.Content -> group.parts.forEach { part ->
                     when (part) {

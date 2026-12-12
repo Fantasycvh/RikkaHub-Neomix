@@ -51,6 +51,7 @@ import app.androidrik.ai.ui.StreamChunk
 import app.androidrik.ai.provider.providers.PartGroup
 import app.androidrik.ai.util.ensureArrayItems
 import app.androidrik.ai.provider.providers.groupPartsByToolBoundary
+import app.androidrik.ai.provider.providers.ToolReplayIds
 import app.androidrik.ai.registry.ModelRegistry
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
@@ -658,11 +659,13 @@ class ChatCompletionsAPI(
         mistralThinkingReplay: Boolean = false,
     ) = buildJsonArray {
         val filteredMessages = messages.filter { it.isValidToUpload() }
+        val replayIds = ToolReplayIds(filteredMessages)
 
         filteredMessages.forEach { message ->
             if (message.role == MessageRole.ASSISTANT) {
                 addAssistantMessages(
                     message = message,
+                    replayIds = replayIds,
                     includeReasoning = includeHistoryReasoning,
                     supportInputModalities = supportInputModalities,
                     backfillReasoning = backfillReasoning,
@@ -676,12 +679,13 @@ class ChatCompletionsAPI(
 
     private fun JsonArrayBuilder.addAssistantMessages(
         message: UIMessage,
+        replayIds: ToolReplayIds,
         includeReasoning: Boolean,
         supportInputModalities: List<Modality>,
         backfillReasoning: Boolean = false,
         mistralThinkingReplay: Boolean = false,
     ) {
-        val groups = groupPartsByToolBoundary(message.parts)
+        val groups = groupPartsByToolBoundary(message.parts, replayIds)
         val contentBuffer = mutableListOf<UIMessagePart>()
         val serverToolBuffer = mutableListOf<UIMessagePart.ServerTool>()
         var reasoningPart: UIMessagePart.Reasoning? = null

@@ -55,6 +55,7 @@ import app.androidrik.ai.provider.stream.SseEvent
 import app.androidrik.ai.provider.providers.PartGroup
 import app.androidrik.ai.util.ensureArrayItems
 import app.androidrik.ai.provider.providers.groupPartsByToolBoundary
+import app.androidrik.ai.provider.providers.ToolReplayIds
 import app.androidrik.ai.registry.ModelRegistry
 import app.androidrik.ai.ui.DeferredToolSearchCallMetadata
 import app.androidrik.ai.ui.DeferredToolSearchResultMetadata
@@ -589,6 +590,7 @@ class ResponseAPI(
         // 下面的 SYSTEM→user 降级分支成了**死代码**、内容被静默丢弃（2026-10-06 单测实测；Claude/
         // Google 两处同款写法同样如此，一并修正）。首条的跳过由 `when` 里的分支负责。
         val firstSystem = messages.firstOrNull { it.role == MessageRole.SYSTEM }
+        val replayIds = ToolReplayIds(messages)
         // Per-request, chronological loading state. Rebuild after context trimming; never mutate stored history.
         val loadedToolNames = toolsByName.values
             .filter { !it.deferLoading && !it.isDeferredToolSearch }
@@ -601,6 +603,7 @@ class ResponseAPI(
                     message.role == MessageRole.SYSTEM -> addUserItems(message.asDowngradedSystemMessage())
                     message.role == MessageRole.ASSISTANT -> addAssistantItems(
                         message = message,
+                        replayIds = replayIds,
                         reasoningTextRequired = reasoningTextRequired,
                         deferredProtocol = deferredProtocol,
                         toolsByName = toolsByName,
@@ -613,12 +616,13 @@ class ResponseAPI(
 
     private fun JsonArrayBuilder.addAssistantItems(
         message: UIMessage,
+        replayIds: ToolReplayIds,
         reasoningTextRequired: Boolean = false,
         deferredProtocol: DeferredToolProtocol = DeferredToolProtocol.NONE,
         toolsByName: Map<String, Tool> = emptyMap(),
         loadedToolNames: MutableSet<String> = mutableSetOf(),
     ) {
-        val groups = groupPartsByToolBoundary(message.parts)
+        val groups = groupPartsByToolBoundary(message.parts, replayIds)
         val contentBuffer = mutableListOf<UIMessagePart>()
 
         // 状态维护：DeepSeek / opencode 网关按"每个工具调用轮次"校验 reasoning，

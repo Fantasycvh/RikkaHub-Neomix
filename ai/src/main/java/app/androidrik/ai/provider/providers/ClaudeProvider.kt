@@ -401,12 +401,13 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
         // 下面的 SYSTEM→user 降级分支成了**死代码**、后续 system 被**静默丢弃**（与上面声明的
         // 「不能丢弃」相反；2026-10-06 单测实测并修正，GoogleProvider/ResponseAPI 两处同款一并改）。
         val firstSystem = messages.firstOrNull { it.role == MessageRole.SYSTEM }
+        val replayIds = ToolReplayIds(messages)
         messages
             .filter { it.isValidToUpload() }
             .forEach { message ->
                 when {
                     message.role == MessageRole.ASSISTANT ->
-                        addAssistantMessage(message, useDeferLoading, availableToolNames)
+                        addAssistantMessage(message, replayIds, useDeferLoading, availableToolNames)
                     message === firstSystem -> return@forEach // 已进 system 参数，跳过防重复
                     message.role == MessageRole.SYSTEM -> addUserMessage(message.asDowngradedSystemMessage())
                     else -> addUserMessage(message)
@@ -460,10 +461,11 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
 
     private fun JsonArrayBuilder.addAssistantMessage(
         message: UIMessage,
+        replayIds: ToolReplayIds,
         useDeferLoading: Boolean = false,
         availableToolNames: Set<String> = emptySet(),
     ) {
-        val groups = groupPartsByToolBoundary(message.parts)
+        val groups = groupPartsByToolBoundary(message.parts, replayIds)
         val contentBuffer = mutableListOf<JsonObject>()
 
         for (group in groups) {

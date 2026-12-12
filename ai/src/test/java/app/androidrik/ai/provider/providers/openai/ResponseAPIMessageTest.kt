@@ -45,6 +45,20 @@ class ResponseAPIMessageTest {
         api = ResponseAPI(OkHttpClient())
     }
 
+    @Test
+    fun `replayed ids stay unique across messages without stealing a later original id`() {
+        fun step(id: String) = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(
+            UIMessagePart.Tool(id, "read", "{}", listOf(UIMessagePart.Text("ok"))),
+        ))
+        val wire = invokeBuildMessages(listOf(step("call_0"), UIMessage.user("next"), step("call_0"), step("call_replay_1")))
+        val ids = wire.mapNotNull { it.jsonObject["call_id"]?.jsonPrimitive?.content }
+        assertEquals(6, ids.size)
+        assertEquals(3, ids.distinct().size)
+        assertTrue(ids.chunked(2).all { it.first() == it.last() })
+        assertEquals("call_0", ids.first())
+        assertEquals("call_replay_1", ids.last())
+    }
+
     // Helper to invoke buildMessages method
     private fun invokeBuildMessages(messages: List<UIMessage>): JsonArray {
         return api.buildMessages(messages)

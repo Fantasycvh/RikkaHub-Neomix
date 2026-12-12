@@ -14,6 +14,33 @@ internal sealed class PartGroup {
     data class Tools(val tools: List<UIMessagePart.Tool>) : PartGroup()
 }
 
+/** 一次请求一张表。保留第一次出现的原始 ID，重号仅在回放副本中改名，调用和结果共用该副本。 */
+internal class ToolReplayIds(messages: List<UIMessage>) {
+    private val reserved = mutableSetOf<String>()
+    private val seen = mutableSetOf<String>()
+    private var next = 1
+
+    init {
+        // 提前保留后续原始 ID，避免为前面的重号生成同名 ID。
+        for (message in messages) for (part in message.parts) {
+            when (part) {
+                is UIMessagePart.Tool -> reserved.add(part.toolCallId)
+                is UIMessagePart.ServerTool -> reserved.add(part.toolCallId)
+                else -> Unit
+            }
+        }
+    }
+
+    fun forReplay(tool: UIMessagePart.Tool): UIMessagePart.Tool {
+        if (tool.toolCallId.isNotBlank() && seen.add(tool.toolCallId)) return tool
+        var id: String
+        do {
+            id = "call_replay_${next++}"
+        } while (id in reserved)
+        return tool.copy(toolCallId = id)
+    }
+}
+
 /**
  * 将消息 parts 按工具边界分组
  *
@@ -25,10 +52,14 @@ internal sealed class PartGroup {
  *
  * 这样可以确保 tool_use/functionCall 后面紧跟 tool_result/functionResponse
  */
-internal fun groupPartsByToolBoundary(parts: List<UIMessagePart>): List<PartGroup> {
+internal fun groupPartsByToolBoundary(
+    parts: List<UIMessagePart>,
+    replayIds: ToolReplayIds? = null,
+): List<PartGroup> {
     val groups = mutableListOf<PartGroup>()
     val currentContent = mutableListOf<UIMessagePart>()
     val currentTools = mutableListOf<UIMessagePart.Tool>()
+    val batchIds = mutableSetOf<String>()
 
     fun flushContent() {
         if (currentContent.isNotEmpty()) {
@@ -41,13 +72,17 @@ internal fun groupPartsByToolBoundary(parts: List<UIMessagePart>): List<PartGrou
         if (currentTools.isNotEmpty()) {
             groups.add(PartGroup.Tools(currentTools.toList()))
             currentTools.clear()
+            batchIds.clear()
         }
     }
 
     for (part in parts) {
         if (part is UIMessagePart.Tool && part.isExecuted) {
             flushContent()
-            currentTools.add(part)
+            // 两轮之间可能没有正文。原始 ID 再次出现即为下一批，先分组再分配回放 ID。
+            if (part.toolCallId in batchIds) flushTools()
+            batchIds.add(part.toolCallId)
+            currentTools.add(replayIds?.forReplay(part) ?: part)
         } else {
             flushTools()
             currentContent.add(part)
