@@ -30,6 +30,7 @@ import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceSshEditorV
 import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceVM
 import app.androidrik.rikkahub.ui.pages.setting.KnowledgeBaseDetailVM
 import app.androidrik.rikkahub.ui.pages.setting.KnowledgeBasesVM
+import app.androidrik.rikkahub.ui.pages.setting.memory.SharedMemoryVM
 import app.androidrik.rikkahub.ui.pages.setting.SettingFilesVM
 import app.androidrik.rikkahub.ui.pages.setting.SettingVM
 import app.androidrik.rikkahub.ui.pages.setting.StorageVM
@@ -72,6 +73,7 @@ val viewModelModule = module {
         )
     }
     viewModelOf(::KnowledgeBasesVM)
+    viewModelOf(::SharedMemoryVM)
     viewModel<KnowledgeBaseDetailVM> { params ->
         KnowledgeBaseDetailVM(
             kbId = params.get(),

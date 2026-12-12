@@ -496,6 +496,9 @@ data class AssistantMemory(
     val taskStatus: MemoryTaskStatus = MemoryTaskStatus.OPEN,
     @Transient
     val dueAt: Long = 0L,
+    /** Set only on read-only projections from a shared library. Never persisted as an owned entry. */
+    @Transient
+    val sharedReadOnly: Boolean = false,
 ) {
     /**
      * 旧遥测中未被来源归因的读取：原 [readCount] 减去已知 CHAT 次数。

@@ -138,7 +138,10 @@ internal object ToolOutputCompressor {
 
         // 需要落盘截断（级别 3 机械保头保尾 / 级别 4 零额度最小信封）：
         // 先无损落盘全文（避开 senera 1 号坑：磁盘失败不抛错污染工具执行结论！）
-        val (savedPath, availability) = trySaveFullOutput(context, tool.toolCallId, fullText)
+        // A workspace file outlives the member/grant checks used for shared tool replay.
+        val (savedPath, availability) = trySaveFullOutput(
+            context.takeIf { tool.sharedMemoryAccess.isEmpty() }, tool.toolCallId, fullText,
+        )
         val recovery = buildRecoveryHint(savedPath, workspaceBound, hasShellAccess)
 
         // A3 零额度或极紧预算（< 512 字符）：返回最小可用信封，不抛错

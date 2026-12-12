@@ -60,6 +60,7 @@ import app.androidrik.rikkahub.ui.pages.setting.SettingAboutPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingStorageHubPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingKnowledgeBaseDetailPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingKnowledgeBasePage
+import app.androidrik.rikkahub.ui.pages.setting.memory.SharedMemoryPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingMcpPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingMediaPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingModelPage
@@ -303,6 +304,10 @@ internal fun appEntryProvider(): (NavKey) -> NavEntry<NavKey> = entryProvider {
 
                     entry<Screen.SettingKnowledgeBase> {
     SettingKnowledgeBasePage()
+                    }
+
+                    entry<Screen.SharedMemories> { key ->
+                        SharedMemoryPage(key)
                     }
 
                     entry<Screen.SettingKnowledgeBaseDetail> { key ->

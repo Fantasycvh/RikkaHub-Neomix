@@ -21,6 +21,7 @@ import app.androidrik.rikkahub.data.repository.GenMediaRepository
 import app.androidrik.rikkahub.data.repository.MemoryConsolidationRepository
 import app.androidrik.rikkahub.data.repository.MediaCreationRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
+import app.androidrik.rikkahub.data.repository.SharedMemoryRepository
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
 import app.androidrik.rikkahub.data.repository.TranslationHistoryRepository
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
@@ -34,6 +35,8 @@ import app.androidrik.workspace.WorkspaceBindMount
 import app.androidrik.workspace.WorkspaceManager
 import app.androidrik.workspace.ssh.SshConnectionPool
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNot
+import kotlinx.coroutines.flow.map
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 import java.io.File
@@ -41,6 +44,13 @@ import java.io.File
 val repositoryModule = module {
     single { WorldBookTimingRepository(get()) }
     single { MemoryFileRepository(get()) }
+    single {
+        SharedMemoryRepository(
+            database = get(),
+            memories = get(),
+            assistants = get<SettingsStore>().settingsFlow.filterNot { it.init }.map { it.assistants },
+        )
+    }
     single {
         ChatDraftStore(
             storageFile = File(get<FilesManager>().getFilesDir(), CHAT_DRAFTS_FILE_NAME),

@@ -32,6 +32,7 @@ internal class MemoryExtractionPrefixes(private val now: () -> Long = System::cu
 
     fun takeEligible(sessionId: String, answer: UIMessage, evidenceIds: Set<Uuid>): Prefix? {
         val prefix = take(sessionId) ?: return null
+        if (answer.sharedMemoryUsed || prefix.messages.any { it.sharedMemoryUsed }) return null
         if (answer.id != prefix.replyId || answer.finishIncomplete || answer.modelId != prefix.params.model.id) return null
         if (answer.getTools().any { !it.isExecuted }) return null
         val coveredIds = prefix.messages.mapTo(hashSetOf()) { it.id } + answer.id

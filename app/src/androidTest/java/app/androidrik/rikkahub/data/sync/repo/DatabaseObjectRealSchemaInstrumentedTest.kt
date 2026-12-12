@@ -1,15 +1,31 @@
 package app.androidrik.rikkahub.data.sync.repo
 
+import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.data.db.entity.ConversationEntity
 import app.androidrik.rikkahub.data.db.entity.MessageNodeEntity
 import app.androidrik.rikkahub.data.db.fts.createMessageFtsTables
+import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.repository.MemoryRepository
+import app.androidrik.rikkahub.data.repository.RoomMemoryTransactionRunner
+import app.androidrik.rikkahub.data.repository.SharedMemoryRepository
+import app.androidrik.rikkahub.data.sync.BackupArchiveWriter
+import app.androidrik.rikkahub.data.sync.BackupItem
+import app.androidrik.rikkahub.data.sync.BackupScope
+import app.androidrik.rikkahub.data.sync.PendingRestoreStore
+import app.androidrik.rikkahub.data.sync.RestoreMode
+import app.androidrik.rikkahub.data.sync.restoreBackupArchive
+import app.androidrik.rikkahub.data.sync.validateBackupDatabase
+import app.androidrik.rikkahub.utils.JsonInstant
 import io.requery.android.database.sqlite.RequerySQLiteOpenHelperFactory
 import io.requery.android.database.sqlite.SQLiteCustomExtension
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -54,6 +70,64 @@ class DatabaseObjectRealSchemaInstrumentedTest {
     }
 
     @Test
+    fun sharedLibraryFullArchiveRestoresOnlyApprovedVersions() = runBlocking {
+        // Redirect both staging and the database. Never use the running application's restore marker.
+        val isolated = object : ContextWrapper(context) {
+            override fun getFilesDir() = File(root, "files").apply { mkdirs() }
+            override fun getCacheDir() = File(root, "cache").apply { mkdirs() }
+            override fun getDatabasePath(name: String) = File(root, name)
+        }
+        fun memories(db: AppDatabase) = MemoryRepository(
+            db.memoryDao(), RoomMemoryTransactionRunner(db), db.memoryHistoryDao(), db.memoryTrashDao(),
+        )
+        val owner = Assistant(name = "owner", enableMemory = true)
+        val reader = Assistant(name = "reader", enableMemory = true)
+        val settings = Settings(assistants = listOf(owner, reader), assistantId = reader.id)
+        val items = listOf(BackupItem.DATABASE)
+        val source = openRoom(AppDatabase.NAME)
+        val file = try {
+            val repo = memories(source)
+            val shared = SharedMemoryRepository(source, repo, flowOf(settings.assistants))
+            val ownerId = owner.id.toString()
+            repo.addMemory(ownerId, "approved")
+            val pending = repo.addMemory(ownerId, "old")
+            shared.create("portable")
+            val old = shared.observeCatalog().first()
+            val library = old.libraries.single().withMember(reader.id.toString(), true).withEntries(old.entries.values, true)
+            assertTrue(shared.applyChanges(old, old.replace(library)))
+            repo.updateContentInStore(ownerId, pending.id, "pending", expectedRevision = pending.revision)
+            repo.addMemory(ownerId, "private")
+            BackupArchiveWriter(isolated, JsonInstant) { destination ->
+                source.openHelper.writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(destination.absolutePath))
+            }.prepare(items, BackupScope()) { settings }
+        } finally {
+            source.close()
+        }
+        var restoredSettings = Settings()
+        restoreBackupArchive(
+            isolated, JsonInstant, file, items, RestoreMode.OVERWRITE, scopeOverride = null,
+            updateSettings = { restoredSettings = it(restoredSettings) }, requirePayload = true,
+        )
+        val destination = File(root, "roundtrip.db")
+        assertTrue(PendingRestoreStore.applyIfPending(isolated.filesDir, destination, ::validateBackupDatabase))
+        val restored = openRoom(destination.name)
+        try {
+            val repo = memories(restored)
+            val shared = SharedMemoryRepository(restored, repo, flowOf(restoredSettings.assistants))
+            val now = shared.observeCatalog().first()
+            val library = now.libraries.single()
+            assertEquals("portable", library.name)
+            assertEquals(2, library.grants.size)
+            assertEquals(1, now.validIds(library).size)
+            assertEquals(3, repo.getMemoriesOfAssistant(owner.id.toString()).size)
+            val recipient = restoredSettings.assistants.single { it.id == reader.id }
+            assertEquals("approved", shared.openSession(recipient, false, false, emptySet())?.entries?.single()?.content)
+        } finally {
+            restored.close()
+        }
+    }
+
+    @Test
     fun realSchemaCaptureAndMergePassRestoreChecks() {
         val conversationId = UUID.randomUUID().toString()
         val nodeId = UUID.randomUUID().toString()
@@ -85,6 +159,9 @@ class DatabaseObjectRealSchemaInstrumentedTest {
             // memory_consolidation 挂会话 CASCADE 外键：必须进快照，否则合并会留下孤儿行让 FK 校验失败。
             val db = source.openHelper.writableDatabase
             db.execSQL("INSERT INTO MemoryEntity(id, assistant_id, content, public_id) VALUES (3, 'private', 'entry backup', '00000003')")
+            db.execSQL("INSERT INTO shared_memory_library(id, name, revision) VALUES ('library','sample',2)")
+            db.execSQL("INSERT INTO shared_memory_member(library_id, assistant_id, membership_id) VALUES ('library','recipient','member')")
+            db.execSQL("INSERT INTO shared_memory_grant(library_id, memory_id, source_store_id, source_public_id, approved_revision, grant_id) VALUES ('library',3,'private','00000003',1,'grant')")
             db.execSQL("INSERT INTO assistant_memory_file(store_id, path, content, revision, updated_at) VALUES ('private', '/profile.md', 'file backup', 'revision', 1)")
             db.execSQL(
                 "INSERT INTO memory_file_progress(conversation_id, store_id, consolidated_at, trigger_turn_fired) VALUES (?, 'private', 43, 0)",
@@ -112,6 +189,9 @@ class DatabaseObjectRealSchemaInstrumentedTest {
         assertFalse(objects.any { it.objectKey.startsWith("table:sqlite_") })
         assertFalse(objects.any { it.objectKey == "table:room_master_table" })
         assertTrue(objects.any { it.objectKey == "table:assistant_memory_file" })
+        for (table in listOf("shared_memory_library", "shared_memory_member", "shared_memory_grant")) {
+            assertTrue(objects.any { it.objectKey == "table:$table" })
+        }
         val consolidationObject = objects.firstOrNull { it.objectKey == "table:memory_consolidation" }
         assertNotNull("memory_consolidation must be captured (FK to ConversationEntity)", consolidationObject)
         assertEquals(1, readDbObjectPayload(consolidationObject!!.file).tables.getValue("memory_consolidation").rows.size)
@@ -190,6 +270,11 @@ class DatabaseObjectRealSchemaInstrumentedTest {
             .openHelperFactory(requeryFactory())
             .build()
         try {
+            runBlocking {
+                val restored = reopened.sharedMemoryDao().paths("recipient").single()
+                assertEquals("member:grant:1", restored.token())
+                assertEquals("00000003", restored.publicId)
+            }
             reopened.openHelper.writableDatabase.query("SELECT COUNT(*) FROM message_node").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals(1, cursor.getInt(0))

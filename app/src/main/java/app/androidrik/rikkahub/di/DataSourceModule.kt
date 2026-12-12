@@ -99,7 +99,9 @@ import kotlinx.coroutines.flow.collect
 
 val dataSourceModule = module {
     single {
-        SettingsStore(context = get(), scope = get())
+        SettingsStore(context = get(), scope = get(), beforeAssistantRegistration = { ids ->
+            get<AppDatabase>().sharedMemoryDao().forgetAssistants(ids)
+        })
     }
 
     // 素材上传（媒体生成参考素材等）：独立 uploadS3Config，与备份 S3 桶互不影响

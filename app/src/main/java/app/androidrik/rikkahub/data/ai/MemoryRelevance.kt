@@ -234,6 +234,7 @@ internal fun rankMemoriesForSearch(
     if (limit <= 0) return emptyList()
     return memories
         .mapNotNull { memory -> query.relevanceOf(memory).takeIf { it > 0f }?.let { memory to it } }
-        .sortedWith(compareByDescending<Pair<AssistantMemory, Float>> { it.second }.thenBy { it.first.sortKey })
+        .sortedWith(compareByDescending<Pair<AssistantMemory, Float>> { it.second }
+            .thenBy { it.first.sharedReadOnly }.thenBy { it.first.sortKey })
         .take(limit).map { it.first }
 }

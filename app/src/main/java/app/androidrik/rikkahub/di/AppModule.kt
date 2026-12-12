@@ -285,6 +285,7 @@ val appModule = module {
             settingsStore = get(),
             conversationRepo = get(),
             memoryRepository = get(),
+            sharedMemories = get(),
             generationHandler = get(),
             templateTransformer = get(),
             pluginManager = get(),

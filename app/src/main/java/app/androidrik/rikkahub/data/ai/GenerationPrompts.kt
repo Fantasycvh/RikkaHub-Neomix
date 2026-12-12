@@ -267,6 +267,7 @@ private fun memoryJsonArrayText(memories: List<AssistantMemory>): String =
                         // 对模型暴露 opaque token（非自增编号）：避免编号泄漏记忆条数、也避免删除空洞难看
                         put("id", memory.id)
                         put("revision", memory.revision)
+                        if (memory.sharedReadOnly) put("shared_read_only", true)
                         put("content", memory.content)
                         if (memory.kind == MemoryKind.PROFILE) put("kind", memory.kind.storage)
                     }
@@ -376,7 +377,8 @@ internal fun indexLine(memory: AssistantMemory): String {
     val description = memory.description.ifBlank {
         memory.content.trim().take(MEMORY_INDEX_FALLBACK_CHARS)
     }
-    val prefix = if (memory.kind == MemoryKind.PROFILE) "[profile] " else ""
+    val prefix = (if (memory.sharedReadOnly) "[shared read-only] " else "") +
+        (if (memory.kind == MemoryKind.PROFILE) "[profile] " else "")
     return "- $prefix${memory.id} | ${description.replace('\n', ' ')} | ${memory.indexDate()}"
 }
 
@@ -421,6 +423,7 @@ internal fun rankedMemoryCandidates(
         .filter { (_, injectionScore) -> injectionScore >= MIN_MEMORY_INJECTION_SCORE }
         .sortedWith(
             compareByDescending<Pair<AssistantMemory, Float>> { it.second }
+                .thenBy { it.first.sharedReadOnly }
                 .thenByDescending { it.first.sortKey }
         )
         .map { it.first }

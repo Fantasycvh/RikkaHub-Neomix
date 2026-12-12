@@ -164,6 +164,13 @@ sealed interface Screen : NavKey {
     data object SettingKnowledgeBase : Screen
 
     @Serializable
+    data class SharedMemories(
+        val assistantId: String? = null,
+        val memoryId: String? = null,
+        val libraryId: String? = null,
+    ) : Screen
+
+    @Serializable
     data class SettingKnowledgeBaseDetail(val kbId: String) : Screen
 
     /** 助手绑定知识库（决定 search_knowledge_base 工具检索哪些库） */

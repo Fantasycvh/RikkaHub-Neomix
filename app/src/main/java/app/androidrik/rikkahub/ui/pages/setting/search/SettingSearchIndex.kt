@@ -126,6 +126,11 @@ object SettingSearchIndex {
             )
         ),
         entry(
+            title = R.string.shared_memory_title,
+            route = Screen.SharedMemories(),
+            keywords = listOf("shared memory", "memory sharing", "共享记忆库", "共享記憶庫", "记忆共享"),
+        ),
+        entry(
             title = R.string.setting_page_kb_title,
             route = Screen.SettingKnowledgeBase,
             keywords = listOf("知识库", "知识库管理", "rag", "knowledge base", "zhishiku")

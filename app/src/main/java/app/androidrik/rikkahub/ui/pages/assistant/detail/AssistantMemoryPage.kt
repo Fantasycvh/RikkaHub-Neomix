@@ -128,6 +128,7 @@ fun AssistantMemoryPage(id: String, initialMemoryId: String? = null, expectedSto
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
     val storeId = assistant.memoryId()
+    val nav = LocalNavController.current
     var showRecovery by remember(storeId, assistant.memoryMode) { mutableStateOf(false) }
     var browseMemory by rememberSaveable(storeId) { mutableStateOf(true) }
     fun launchMemoryAction(action: suspend () -> Unit) {
@@ -157,6 +158,9 @@ fun AssistantMemoryPage(id: String, initialMemoryId: String? = null, expectedSto
                     BackButton()
                 },
                 actions = {
+                    TextButton(onClick = { nav.navigate(Screen.SharedMemories(assistantId = id)) }) {
+                        Text(stringResource(R.string.shared_memory_short))
+                    }
                     TextButton(onClick = { showRecovery = true }) {
                         Text(stringResource(R.string.backup_page_restore))
                     }
@@ -207,6 +211,12 @@ fun AssistantMemoryPage(id: String, initialMemoryId: String? = null, expectedSto
                 }
             },
             onUpdateMemory = { memory -> launchMemoryAction { vm.updateMemory(storeId, memory) } },
+            onUpdateAndReviewSharing = { memory ->
+                launchMemoryAction {
+                    vm.updateMemory(storeId, memory)
+                    nav.navigate(Screen.SharedMemories(id, memory.id))
+                }
+            },
             onTaskDoneChange = { memory, done ->
                 launchMemoryAction { vm.setMemoryTaskDone(storeId, memory, done) }
             },
@@ -295,6 +305,7 @@ internal fun AssistantMemoryContent(
     onUpdateTimeReminderInterval: (Int) -> Unit = { onUpdateAssistant(assistant.copy(timeReminderIntervalMinutes = it)) },
     onAddMemory: (AssistantMemory) -> Unit,
     onUpdateMemory: (AssistantMemory) -> Unit,
+    onUpdateAndReviewSharing: ((AssistantMemory) -> Unit)? = null,
     onDeleteMemory: (AssistantMemory) -> Unit,
     onTaskDoneChange: (AssistantMemory, Boolean) -> Unit,
     onDropTask: (AssistantMemory) -> Unit,
@@ -478,6 +489,9 @@ internal fun AssistantMemoryContent(
 
     // 记忆对话框
     memoryDialogState.EditStateContent { memory, update ->
+        val canShare = onUpdateAndReviewSharing != null && !assistant.useGlobalMemory &&
+            memory.id.isNotBlank() && memory.kind != MemoryKind.TASK
+        var reviewSharing by remember(memory.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = {
                 memoryDialogState.dismiss()
@@ -616,12 +630,16 @@ internal fun AssistantMemoryContent(
                             )
                         }
                     }
+                    if (canShare) ReviewSharingAfterSave(reviewSharing) { reviewSharing = it }
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        memoryDialogState.confirm()
+                        if (canShare && reviewSharing) {
+                            memoryDialogState.dismiss()
+                            onUpdateAndReviewSharing(memory)
+                        } else memoryDialogState.confirm()
                     }
                 ) {
                     Text(stringResource(R.string.assistant_page_save))
@@ -1129,6 +1147,9 @@ internal fun AssistantMemoryContent(
                 MemoryItem(
                     memory = memory,
                     onEditMemory = { memoryDialogState.open(it) },
+                    onShare = if (!assistant.useGlobalMemory && memory.kind != MemoryKind.TASK) ({
+                        navController.navigate(Screen.SharedMemories(assistant.id.toString(), memory.id))
+                    }) else null,
                     onDeleteMemory = { pendingDeleteMemory = it },
                     onTaskDoneChange = onTaskDoneChange,
                     onDropTask = { pendingDropTask = it },
@@ -1265,6 +1286,7 @@ internal fun MemoryDueDateEditor(dueAt: Long, onChange: (Long) -> Unit) {
 private fun MemoryItem(
     memory: AssistantMemory,
     onEditMemory: (AssistantMemory) -> Unit,
+    onShare: (() -> Unit)?,
     onDeleteMemory: (AssistantMemory) -> Unit,
     onTaskDoneChange: (AssistantMemory, Boolean) -> Unit,
     onDropTask: (AssistantMemory) -> Unit,
@@ -1377,6 +1399,9 @@ private fun MemoryItem(
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (onShare != null) {
+                    TextButton(onClick = onShare) { Text(stringResource(R.string.shared_memory_manage_grants)) }
+                }
                 // Old credit is not proof of CHAT use; show unknown legacy and consolidator reads separately.
                 if (memory.readCount > 0 || memory.consolidationReadCount > 0) {
                     val lastChat = memory.lastChatReadAt.takeIf { it > 0L }?.let {

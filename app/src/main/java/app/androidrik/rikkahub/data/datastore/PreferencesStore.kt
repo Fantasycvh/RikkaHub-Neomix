@@ -262,6 +262,8 @@ class SettingsStore(
     scope: AppScope,
     /** Explicit store file for isolated test profiles; normal callers retain the existing settings file. */
     dataStoreFile: File = context.preferencesDataStoreFile("settings"),
+    /** Reusing an absent assistant ID must not resurrect a membership left in the local database. */
+    private val beforeAssistantRegistration: suspend (Set<String>) -> Unit = {},
 ) : KoinComponent {
     /**
      * 串行化 update(fn) 的读-改-写（D5）：并发调用基于同一快照做 fn 会 lost update
@@ -1285,7 +1287,7 @@ class SettingsStore(
         }
     }
 
-    private suspend fun updateLocked(settings: Settings) {
+    private suspend fun updateLocked(settings: Settings, rollbackLanChange: Boolean = false) {
         if(settings.init) {
             Log.w(TAG, "Cannot update dummy settings")
             return
@@ -1300,6 +1302,12 @@ class SettingsStore(
             providers = settings.providers.ensureCatalogSessions(),
             favoriteModels = normalizeFavoriteModelIds(settings.favoriteModels, settings.providers),
         )
+        val previous = settingsFlow.value
+        if (!rollbackLanChange && !previous.init && previous.assistants !== corrected.assistants) {
+            val known = previous.assistants.mapTo(hashSetOf()) { it.id }
+            val added = corrected.assistants.filterNot { it.id in known }.mapTo(hashSetOf()) { it.id.toString() }
+            if (added.isNotEmpty()) beforeAssistantRegistration(added)
+        }
         dataStore.edit { preferences ->
             writeSettingsToPreferences(preferences, settings, corrected)
         }
@@ -1310,6 +1318,13 @@ class SettingsStore(
     suspend fun update(fn: (Settings) -> Settings) {
         updateMutex.withLock {
             updateLocked(fn(settingsFlow.value))
+        }
+    }
+
+    /** Rollback returns the exact local identities recorded before an interrupted LAN operation. */
+    internal suspend fun rollbackLanFamily(fn: (Settings) -> Settings) {
+        updateMutex.withLock {
+            updateLocked(fn(settingsFlow.value), rollbackLanChange = true)
         }
     }
 

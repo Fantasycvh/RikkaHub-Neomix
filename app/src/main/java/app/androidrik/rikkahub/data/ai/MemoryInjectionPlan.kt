@@ -239,7 +239,7 @@ internal fun buildMemoryInjectionPlan(
         // 原 sortKey 升序；不套用全文层的相关性下限（否则又会「静默消失」）。
         ordinaryMemories
             .filter { it.id !in anchorIds && it.id !in fullIds }
-            .sortedBy { it.sortKey }
+            .sortedWith(compareBy<AssistantMemory> { it.sharedReadOnly }.thenBy { it.sortKey })
             .forEach { memory ->
                 val cost = indexLineCost(memory)
                 if (used + cost <= l3Cap) {

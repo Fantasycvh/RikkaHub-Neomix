@@ -321,6 +321,7 @@ internal class LanFamilyStore(
             pending.failWrite(marker)
             throw failure
         }
+        val deletedAssistants = mutableSetOf<String>()
         try {
             for ((entry, descriptor) in incoming) {
                 descriptor.files.forEach { file ->
@@ -358,7 +359,10 @@ internal class LanFamilyStore(
             for (deletion in deletions) {
                 val old = state[deletion.key] ?: continue
                 when (deletion.key.substringBefore(':')) {
-                    "assistant", "lorebook" -> applyConfig(old.descriptor, old.descriptor, delete = true)
+                    "assistant", "lorebook" -> {
+                        applyConfig(old.descriptor, old.descriptor, delete = true)
+                        if (deletion.key.startsWith("assistant:")) deletedAssistants += deletion.key.substringAfter(':')
+                    }
                     else -> old.descriptor.files.forEach { file ->
                         val target = resolve(old.descriptor, file.path)
                         check(!target.exists() || target.delete())
@@ -377,6 +381,8 @@ internal class LanFamilyStore(
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { recover() }
             throw failure
         }
+        // Only a committed deletion revokes local grants. A failed batch restores the previous identities.
+        if (deletedAssistants.isNotEmpty()) database.sharedMemoryDao().forgetAssistants(deletedAssistants)
         return LanSyncReport(entries.count { captured[it.key] == null }, entries.count { captured[it.key] != null },
             deletions.size, plan.conflicts.count { !it.winner.key.startsWith("conversation:") })
     }
@@ -482,7 +488,7 @@ internal class LanFamilyStore(
             }
         }
         settings.settingsFlow.first { !it.init }
-        settings.update { config ->
+        settings.rollbackLanFamily { config ->
             var assistants = config.assistants
             var books = config.lorebooks
             val restoredAssistants = hashSetOf<kotlin.uuid.Uuid>()

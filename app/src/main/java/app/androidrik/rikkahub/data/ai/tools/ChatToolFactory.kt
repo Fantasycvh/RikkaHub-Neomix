@@ -20,6 +20,7 @@ import app.androidrik.ai.util.ToolSchemaSize
 import app.androidrik.mediagen.model.MediaGenerationRequest
 import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.memoryId
+import app.androidrik.rikkahub.data.ai.SharedMemorySession
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.ai.mcp.McpNameSanitizer
 import app.androidrik.rikkahub.data.ai.mcp.formatMcpServerInstructionsPrompt
@@ -188,7 +189,9 @@ class ChatToolFactory(
         /** goal 工具的目标文本持久化回调（`Conversation.goal` 单列，统一元数据入口）；null = 只改运行态 */
         onGoalPersist: (suspend (String?) -> Unit)? = null,
         groupAccess: GroupToolAccess? = null,
+        sharedMemory: SharedMemorySession? = null,
     ): List<Tool> = createToolSegments(
+        sharedMemory = sharedMemory,
         settings = settings,
         assistant = assistant,
         model = model,
@@ -255,6 +258,7 @@ class ChatToolFactory(
         onGoalPersist: (suspend (String?) -> Unit)? = null,
         workspaceOverrideId: String? = null,
         groupAccess: GroupToolAccess? = null,
+        sharedMemory: SharedMemorySession? = null,
     ): List<ToolSegment> {
         assistant.groupChatContext?.let { group ->
             require(group.conversationId?.toString() == conversationId) { "群工具必须绑定当前群聊" }
@@ -321,14 +325,16 @@ class ChatToolFactory(
                     },
                     // 读取顺带记一次遥测（渐进披露的清单层靠它反馈「这条到底有没有用」）
                     onRead = { id ->
-                        memoryRepository.readMemoryInStore(memoryAssistantId, id, source = MemoryReadSource.CHAT)
+                        sharedMemory?.read(id)
+                            ?: memoryRepository.readMemoryInStore(memoryAssistantId, id, source = MemoryReadSource.CHAT)
                     },
                     // 按需检索：把注入预算之外、清单层也没列到的记录变成可取的（**不记遥测**，
                     // 口径理由见 MemoryRepository.searchMemories 的 kdoc）
                     onSearch = { query, limit ->
-                        memoryRepository.searchMemories(memoryAssistantId, query, limit)
+                        sharedMemory?.search(memoryRepository.getMemoriesOfAssistant(memoryAssistantId), query, limit)
+                            ?: memoryRepository.searchMemories(memoryAssistantId, query, limit)
                     },
-                    // 分档审批：create 默认放行（可选开关）、edit/delete 默认拦截、read/search 不拦
+                    // The generation loop also enforces approval for writes after shared reads, including resumes.
                     needsApproval = { action -> memoryToolNeedsApproval(assistant, action) },
                 ),
             )

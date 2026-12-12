@@ -78,6 +78,7 @@ internal suspend fun enforceContextBudget(
         val parts = message.parts.map { part ->
             if (part !is UIMessagePart.Tool || part.output.isEmpty()) return@map part
             if (part.toolName == DEFERRED_TOOL_SEARCH_TOOL_NAME) return@map part
+            if (part.sharedMemoryAccess.isNotEmpty()) return@map part
             val textParts = part.output.filterIsInstance<UIMessagePart.Text>()
             val fullText = textParts.joinToString("\n") { it.text }
             if (fullText.length <= policy.previewChars ||

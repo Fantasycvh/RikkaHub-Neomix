@@ -195,6 +195,10 @@ internal fun MemoryGarden(assistant: Assistant, memories: List<AssistantMemory>,
     }
     editing?.let { memory -> key(storeId, memory.id) {
         MemoryGardenEditor(memory, onDismiss = { editing = null }, onEvidence = { editing = null; evidence = memory },
+            onShare = if (assistant.useGlobalMemory || memory.id.isBlank()) null else ({
+                editing = null
+                navController.navigate(Screen.SharedMemories(assistant.id.toString(), memory.id))
+            }),
             onFollowUp = { editing = null; following = memory }) { updated ->
             if (updated.id.isBlank()) vm.addMemory(updated, storeId) else vm.updateMemory(storeId, updated)
             editing = null
@@ -314,12 +318,14 @@ private fun MemoryTimelineCard(record: MemoryHistoryRecord, onOpen: (() -> Unit)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MemoryGardenEditor(memory: AssistantMemory, onDismiss: () -> Unit, onEvidence: () -> Unit,
+    onShare: (() -> Unit)?,
     onFollowUp: () -> Unit, onSave: suspend (AssistantMemory) -> Unit) {
     val content = rememberTextFieldState(memory.content)
     val description = rememberTextFieldState(memory.description)
     var kind by remember { mutableStateOf(memory.kind) }
     var dueAt by remember { mutableStateOf(memory.dueAt) }
     var saving by remember { mutableStateOf(false) }
+    var reviewSharing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val toaster = LocalToaster.current
@@ -338,17 +344,27 @@ private fun MemoryGardenEditor(memory: AssistantMemory, onDismiss: () -> Unit, o
             val clean = content.text.toString() == memory.content && description.text.toString() == memory.description && kind == memory.kind && dueAt == memory.dueAt
             if (memory.id.isNotBlank()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppTextButton(enabled = clean && !saving, onClick = onEvidence) { Text(stringResource(R.string.memory_evidence_title)) }
+                if (onShare != null && clean && kind != MemoryKind.TASK) AppTextButton(enabled = !saving, onClick = onShare) {
+                    Text(stringResource(R.string.shared_memory_manage_grants))
+                }
                 if (memory.kind == MemoryKind.TASK && memory.taskStatus == MemoryTaskStatus.OPEN)
                     AppTextButton(enabled = clean && !saving, onClick = onFollowUp) { Text(stringResource(R.string.memory_garden_schedule_adjust)) }
             }
             if (!clean) Text(stringResource(R.string.memory_garden_unsaved_hint), style = MaterialTheme.typography.bodySmall)
+            if (!clean && onShare != null && kind != MemoryKind.TASK) {
+                ReviewSharingAfterSave(reviewSharing, enabled = !saving) { reviewSharing = it }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppTextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.cancel)) }
                 AppButton(enabled = !saving && content.text.isNotBlank(), onClick = {
                     saving = true
                     scope.launch {
-                        try { onSave(memory.copy(content = content.text.toString(), description = description.text.toString(),
-                            kind = kind, dueAt = if (kind == MemoryKind.TASK) dueAt else 0L)) }
+                        try {
+                            val review = !clean && reviewSharing && kind != MemoryKind.TASK
+                            onSave(memory.copy(content = content.text.toString(), description = description.text.toString(),
+                                kind = kind, dueAt = if (kind == MemoryKind.TASK) dueAt else 0L))
+                            if (review) onShare?.invoke()
+                        }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) { toaster.show(failure.message ?: context.getString(R.string.memory_garden_save_failed)) }
                         finally { saving = false }
@@ -356,6 +372,17 @@ private fun MemoryGardenEditor(memory: AssistantMemory, onDismiss: () -> Unit, o
                 }) { Text(stringResource(if (saving) R.string.memory_garden_saving else R.string.common_save)) }
             }
         }
+    }
+}
+
+@Composable
+internal fun ReviewSharingAfterSave(review: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Column {
+        Text(stringResource(R.string.shared_memory_edit_hint), style = MaterialTheme.typography.bodySmall)
+        FilterChip(
+            selected = review, enabled = enabled, onClick = { onChange(!review) },
+            label = { Text(stringResource(R.string.shared_memory_review_after_save)) },
+        )
     }
 }
 

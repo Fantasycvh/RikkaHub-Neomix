@@ -1,5 +1,7 @@
 package app.androidrik.ai.ui
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -181,6 +183,10 @@ sealed class UIMessagePart {
         val finishedAt: LocalDateTime? = null,
         override var metadata: JsonObject? = null,
         val memoryContext: String? = null,
+        /** App-owned replay permissions per returned shared entry. Absent on legacy/private tools. */
+        @OptIn(ExperimentalSerializationApi::class)
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        val sharedMemoryAccess: Map<String, List<String>> = emptyMap(),
     ) : UIMessagePart() {
         /** Whether the tool has been executed (has output) */
         val isExecuted: Boolean get() = output.isNotEmpty()
@@ -215,6 +221,7 @@ sealed class UIMessagePart {
                 output = mergedOutput,
                 approvalState = approvalState,
                 memoryContext = memoryContext ?: other.memoryContext,
+                sharedMemoryAccess = sharedMemoryAccess.ifEmpty { other.sharedMemoryAccess },
                 startedAt = other.startedAt ?: startedAt,
                 finishedAt = other.finishedAt ?: finishedAt,
                 metadata = if (other.metadata != null) other.metadata else metadata,

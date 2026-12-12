@@ -297,6 +297,7 @@ suspend fun inspectPrompt(
     omittedTransformers: List<TransformerOmission> = emptyList(),
     memoryFiles: List<MemoryFileEntity> = emptyList(),
     worldBookTimingSession: WorldBookTimingSession? = null,
+    sharedMemory: SharedMemorySession? = null,
 ): PromptInspection {
     val windowMessages = conversation.currentMessages
 
@@ -350,6 +351,7 @@ suspend fun inspectPrompt(
         frozenAnchorIds = conversation.frozenAnchorIds,
         timing = timing,
         precomputedMemoryEntryCosts = precomputedMemoryCosts,
+        sharedMemory = sharedMemory,
         memoryFiles = memoryFiles,
         frozenFileAnchorIds = conversation.frozenFileAnchorIds(assistant.memoryId()),
     )

@@ -154,6 +154,7 @@ internal fun collectTraceBundle(messages: List<UIMessage>): TraceBundle {
         for (part in message.parts) {
             when (part) {
                 is UIMessagePart.Tool -> {
+                    if (part.sharedMemoryAccess.isNotEmpty()) continue
                     noteTool(part.toolName)
                     notePaths(part.input, part.toolName)
                     part.output.forEach { output ->

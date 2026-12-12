@@ -36,11 +36,21 @@ internal fun Assistant.forMemoryResume(last: UIMessage?, disabled: Boolean): Ass
 }
 
 @Suppress("DEPRECATION")
-internal fun UIMessage.withMemoryToolHistoryFor(binding: String): UIMessage? {
+internal fun UIMessage.withMemoryToolHistoryFor(
+    binding: String,
+    shared: SharedMemorySession? = null,
+): UIMessage? {
     val filtered = parts.filterNot { part ->
         when (part) {
-            is UIMessagePart.Tool -> isMemoryTool(part.toolName) &&
-                (binding == MEMORY_CONTEXT_OFF || part.memoryContext != binding)
+            is UIMessagePart.Tool -> when {
+                isMemoryTool(part.toolName) && (binding == MEMORY_CONTEXT_OFF || part.memoryContext != binding) -> true
+                part.sharedMemoryAccess.isEmpty() -> false
+                shared == null || !shared.allowsReplay(part.sharedMemoryAccess) -> true
+                else -> {
+                    shared.recordReplay(part.sharedMemoryAccess)
+                    false
+                }
+            }
             is UIMessagePart.ToolCall -> isMemoryTool(part.toolName)
             is UIMessagePart.ToolResult -> isMemoryTool(part.toolName)
             else -> false

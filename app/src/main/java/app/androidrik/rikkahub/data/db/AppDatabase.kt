@@ -30,6 +30,7 @@ import app.androidrik.rikkahub.data.db.dao.MemoryTrashDAO
 import app.androidrik.rikkahub.data.db.dao.MessageFileRefDAO
 import app.androidrik.rikkahub.data.db.dao.MessageNodeDAO
 import app.androidrik.rikkahub.data.db.dao.ScheduledTaskDAO
+import app.androidrik.rikkahub.data.db.dao.SharedMemoryDAO
 import app.androidrik.rikkahub.data.db.dao.TranslationHistoryDAO
 import app.androidrik.rikkahub.data.db.dao.UsageRecordDAO
 import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
@@ -60,6 +61,9 @@ import app.androidrik.rikkahub.data.db.entity.MessageFileRefEntity
 import app.androidrik.rikkahub.data.db.entity.MessageNodeEntity
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskRunEntity
+import app.androidrik.rikkahub.data.db.entity.SharedMemoryGrant
+import app.androidrik.rikkahub.data.db.entity.SharedMemoryLibrary
+import app.androidrik.rikkahub.data.db.entity.SharedMemoryMember
 import app.androidrik.rikkahub.data.db.entity.TranslationHistoryEntity
 import app.androidrik.rikkahub.data.db.entity.UsageRecordEntity
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
@@ -75,6 +79,9 @@ import app.androidrik.rikkahub.utils.JsonInstant
         ConversationEntity::class,
         ConversationWorldBookStateEntity::class,
         MemoryEntity::class,
+        SharedMemoryLibrary::class,
+        SharedMemoryMember::class,
+        SharedMemoryGrant::class,
         MemoryFileEntity::class,
         MemoryFileVersionEntity::class,
         MemoryFileProgressEntity::class,
@@ -105,7 +112,7 @@ import app.androidrik.rikkahub.utils.JsonInstant
         MessageFileRefEntity::class,
         LanConversationTombstoneEntity::class,
     ],
-    version = 89,
+    version = 90,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -263,6 +270,8 @@ import app.androidrik.rikkahub.utils.JsonInstant
         AutoMigration(from = 87, to = 88),
         // Local worldbook timing state, cascade-deleted with its conversation.
         AutoMigration(from = 88, to = 89),
+        // No implicit members, grants or copies of existing private/global memories.
+        AutoMigration(from = 89, to = 90),
         // 84→85 手写（Migration_84_85）：RAG 文档加 source 列 + 向量列 JSON→BLOB 回填（批次 4）
     ]
 )
@@ -275,6 +284,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun lanConversationTombstoneDao(): LanConversationTombstoneDAO
 
     abstract fun memoryDao(): MemoryDAO
+    abstract fun sharedMemoryDao(): SharedMemoryDAO
     abstract fun memoryFileDao(): MemoryFileDAO
     abstract fun memoryFileVersionDao(): MemoryFileVersionDAO
     abstract fun memoryFileProgressDao(): MemoryFileProgressDAO
@@ -330,7 +340,7 @@ abstract class AppDatabase : RoomDatabase() {
          * 双保险防再犯：SchemaVersionConsistencyTest 在编译期拿 schemas/ 最新 JSON 对账；
          * RikkaHubApp 启动哨兵在运行时拿 Room 真实开库版本兜底。
          */
-        const val SCHEMA_VERSION = 89
+        const val SCHEMA_VERSION = 90
     }
 }
 

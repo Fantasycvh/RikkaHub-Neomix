@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.service
 
 import app.androidrik.rikkahub.data.ai.forMemoryResume
+import app.androidrik.rikkahub.data.ai.hasScheduledMemoryTrigger
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
@@ -40,6 +41,7 @@ import app.androidrik.rikkahub.data.model.resolveMember
 import app.androidrik.rikkahub.data.model.resolveGroupMember
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.MemoryRepository
+import app.androidrik.rikkahub.data.repository.SharedMemoryRepository
 import app.androidrik.plugin.manager.PluginManager
 import app.androidrik.plugin.api.PluginCapability
 
@@ -56,6 +58,8 @@ internal class PromptInspectionController(
     private val transformerRegistry: TransformerChainRegistry,
     private val chatToolFactory: ChatToolFactory,
     private val memoryRepository: MemoryRepository,
+    private val sharedMemories: SharedMemoryRepository,
+    private val isScheduled: (Uuid) -> Boolean,
     private val memoryFiles: MemoryFileRepository,
     /** 会话状态流访问器（ChatService.getConversationFlow；snapshot 读取须在调用方上下文/Main）。 */
     private val conversationFlow: (Uuid) -> StateFlow<Conversation>,
@@ -281,8 +285,15 @@ internal class PromptInspectionController(
             } else {
                 memoryRepository.getMemoriesOfAssistant(assistant.id.toString())
             }
+            val sharedMemory = sharedMemories.openSession(
+                assistant = assistant,
+                disabled = group != null || conversation.memoryDisabled || conversation.assistantId != assistant.id,
+                scheduled = isScheduled(conversation.id) || conversation.currentMessages.hasScheduledMemoryTrigger(),
+                ownPublicIds = memories.mapTo(hashSetOf()) { it.id },
+            )
             timing.mark("memories")
             val tools = chatToolFactory.createTools(
+                sharedMemory = sharedMemory,
                 settings = settings,
                 assistant = assistant,
                 model = model,
@@ -314,7 +325,8 @@ internal class PromptInspectionController(
                 assistant = assistant,
                 model = model,
                 conversation = conversation,
-                memories = memories,
+                memories = memories + sharedMemory?.entries.orEmpty(),
+                sharedMemory = sharedMemory,
                 memoryFiles = if (assistant.enableMemory && !conversation.memoryDisabled && assistant.memoryMode == MemoryMode.FILES) {
                     memoryFiles.list(assistant.memoryId())
                 } else {
@@ -327,7 +339,7 @@ internal class PromptInspectionController(
                 timing = timing,
                 approximateTokens = approximateTokens,
                 worldBookTimingSession = worldBookTimingSession,
-            )
+            ).also { sharedMemory?.verify() }
         } finally {
             val after = app.androidrik.common.tokenizer.TokenizerRegistry.cacheStats()
             // 仅耗时/数量，不记录正文。全局缓存增量可能含同期其它请求，仅供诊断。

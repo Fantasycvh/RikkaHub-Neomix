@@ -355,7 +355,10 @@ internal fun applyToolOutput(
     val updatedParts = lastMessage.parts.map { part ->
         if (part is UIMessagePart.Tool && part.toolCallId == result.toolCallId) result else part
     }
-    return messages.dropLast(1) + lastMessage.copy(parts = updatedParts)
+    return messages.dropLast(1) + lastMessage.copy(
+        parts = updatedParts,
+        sharedMemoryUsed = lastMessage.sharedMemoryUsed || result.sharedMemoryAccess.isNotEmpty(),
+    )
 }
 
 /** 无头 run 的策略拒绝文本（拒绝文本契约 §9.2.1：策略终态、明说勿重试）。 */
@@ -606,6 +609,7 @@ class GenerationHandler(
         onProviderRequestFinished: ((TokenUsage?) -> Unit)? = null,
         requestObserver: ProviderRequestObserver? = null,
         worldBookTimingSession: WorldBookTimingSession? = null,
+        sharedMemory: SharedMemorySession? = null,
     ): Flow<GenerationChunk> = flow {
         val phoneUseDisplay = if (tools.any { it.name == PHONE_USE_TOOL_NAME }) {
             phoneUseBudget.pinDisplay(settings.displaySetting.phoneUseTargetMode)
@@ -647,6 +651,11 @@ class GenerationHandler(
         ) {
             var messages: List<UIMessage> = committedNoticeMessages ?: messages
             val memoryBinding = memoryToolBinding ?: assistant.memoryContext(memoryDisabled)
+            // An approval may resume after every grant was revoked. It is still the same reply.
+            val continuingSharedReply = messages.lastOrNull()?.let {
+                it.role == MessageRole.ASSISTANT && it.sharedMemoryUsed
+            } == true
+            fun sawSharedMemory() = continuingSharedReply || sharedMemory?.used == true
 
             // 本轮的工具调用失控护栏：**由调用方传入**（挂在会话上），跨「审批续跑」累积。
             // 这里刻意不新建实例——真机实测每次批准都会重新进入 runLoop（step #0 重来），
@@ -795,6 +804,7 @@ class GenerationHandler(
                         ruleReminder = ruleReminder,
                         memoryDisabled = memoryDisabled,
                         memoryToolBinding = memoryToolBinding,
+                        sharedMemory = sharedMemory,
                         worldBookTimingSession = worldBookTimingSession,
                         frozenAnchorIds = frozenAnchorIds,
                         frozenFileAnchorIds = frozenFileAnchorIds,
@@ -804,6 +814,7 @@ class GenerationHandler(
                             val tail = interrupted.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
                             if (tail != null && onStreamInterrupted != null) {
                                 val tagged = listOf(tail.copy(memoryContext = memoryBinding,
+                                    sharedMemoryUsed = tail.sharedMemoryUsed || sawSharedMemory(),
                                     groupSpeakerId = assistant.groupChatContext?.speaker?.assistantId ?: tail.groupSpeakerId,
                                     groupSpeakerName = assistant.groupChatContext?.speaker?.name ?: tail.groupSpeakerName,
                                 ))
@@ -830,7 +841,8 @@ class GenerationHandler(
                             if (coalescible) sawRequestDelta = true
                             val last = updated.lastOrNull()
                             val tagged = if (last?.role == MessageRole.ASSISTANT) {
-                                val needsMessageTag = last.memoryContext != memoryBinding
+                                val sawShared = last.sharedMemoryUsed || sawSharedMemory()
+                                val needsMessageTag = last.memoryContext != memoryBinding || sawShared != last.sharedMemoryUsed
                                 val hasMemoryTools = last.parts.any { it is UIMessagePart.Tool && isMemoryTool(it.toolName) }
                                 if (!needsMessageTag && !hasMemoryTools) {
                                     updated
@@ -847,9 +859,10 @@ class GenerationHandler(
                                             if (part is UIMessagePart.Tool && isMemoryTool(part.toolName)) {
                                                 val old = previous[part.toolCallId]
                                                 val binding = if (old == null || !isMemoryTool(old.toolName)) memoryBinding else old.memoryContext
-                                                if (part.memoryContext != binding) {
+                                                val access = old?.sharedMemoryAccess ?: part.sharedMemoryAccess
+                                                if (part.memoryContext != binding || part.sharedMemoryAccess != access) {
                                                     partsChanged = true
-                                                    part.copy(memoryContext = binding)
+                                                    part.copy(memoryContext = binding, sharedMemoryAccess = access)
                                                 } else {
                                                     part
                                                 }
@@ -864,6 +877,7 @@ class GenerationHandler(
                                     } else {
                                         updated.dropLast(1) + last.copy(
                                             memoryContext = memoryBinding,
+                                            sharedMemoryUsed = sawShared,
                                             parts = newParts,
                                         )
                                     }
@@ -1377,7 +1391,10 @@ class GenerationHandler(
                     tools = tools,
                     requiresApproval = { tool ->
                         val toolDef = toolsInternal.find { it.name == tool.toolName }
-                        val requiresApproval = toolDef?.needsApproval(tool.inputAsJson()) == true &&
+                        val args = tool.inputAsJson()
+                        val sharedWrite = sawSharedMemory() && tool.toolName == ENTRY_MEMORY_TOOL &&
+                            ((args as? JsonObject)?.get("action") as? JsonPrimitive)?.content in setOf("create", "edit")
+                        val requiresApproval = toolDef != null && (sharedWrite || toolDef.needsApproval(args)) &&
                             !(phoneUseApprovedForTurn && tool.toolName == PHONE_USE_TOOL_NAME)
                         if (requiresApproval) {
                             Log.i(
@@ -1500,7 +1517,7 @@ class GenerationHandler(
             // 但 toolCallId 不同**的并行 tool_call，逐条执行会重复产生副作用
             // （实测 memory_tool create 被下发 2 条 → 重复建记忆）。
             // 注意：每个 toolCallId 都必须有 tool 结果（协议要求），故把首条输出复制回填给重复项。
-            val executedSignature = mutableMapOf<String, List<UIMessagePart>>()
+            val executedSignature = mutableMapOf<String, UIMessagePart.Tool>()
             var endTurnAfterTools = false
 
             // —— 车道并行（借鉴 NMoi D254「车道并行」，台账 nmoi-agent.md §13.4 候选 2）——
@@ -1574,7 +1591,7 @@ class GenerationHandler(
                 val signature = toolCallSignature(tool.toolName, tool.input, json)
                 executedSignature[signature]?.let { priorOutput ->
                     Log.i(TAG, "generateText: duplicate ${tool.toolName} call skipped (same args), reused result")
-                    commitToolResult(tool.copy(output = priorOutput))
+                    commitToolResult(tool.copy(output = priorOutput.output, sharedMemoryAccess = priorOutput.sharedMemoryAccess))
                     return null
                 }
                 if (!preparedSignatures.add(signature)) {
@@ -1674,6 +1691,14 @@ class GenerationHandler(
                         // Throwable：深嵌套工具输入抛 StackOverflowError（Error），runCatching 捕不到
                         error("Invalid tool arguments JSON for ${tool.toolName}: ${t.message}")
                     }
+                    if (tool.toolName == ENTRY_MEMORY_TOOL && sharedMemory != null) {
+                        val fields = args as? JsonObject
+                        val action = (fields?.get("action") as? JsonPrimitive)?.content
+                        val id = (fields?.get("id") as? JsonPrimitive)?.content
+                        check(action !in setOf("edit", "delete", "complete", "drop") || !sharedMemory.isShared(id)) {
+                            "Shared memories are read-only."
+                        }
+                    }
                     Log.i(TAG, "generateText: executing tool ${toolDef.name} with args: $args")
                     val result = executeToolWithTimeout(toolDef, args) { input ->
                         if (toolDef.name == PHONE_USE_TOOL_NAME) {
@@ -1683,12 +1708,13 @@ class GenerationHandler(
                         }
                     }
                     if (toolDef.shouldEndTurn(result)) endTurnAfterTools = true
+                    val (boundTool, cleanResult) = sharedMemory?.bind(tool, result) ?: (tool to result)
                     // 空输出补占位：否则 isExecuted 仍为假 ⇒ 下一轮又被选出来重复执行
                     val output = finalizeToolOutput(
                         maybeTruncateToolOutput(
                             context,
-                            tool,
-                            result,
+                            boundTool,
+                            cleanResult,
                             maxChars = prepared.outputBudget,
                             workspaceBound = prepared.workspaceBound,
                             hasShellAccess = prepared.hasShellAccess,
@@ -1702,16 +1728,16 @@ class GenerationHandler(
                         measureWirePayload(tool.toolName, tool.toolCallId, output).wireTokens,
                     )
                     budgetSettled = true
-                    executedSignature[prepared.signature] = output
                     // 车道合并点：只合并不发射（见 laneMutex 处注释）；NonCancellable
                     // 保持与 commitToolResult 相同的「已完成结果必须落地」语义
                     withContext(NonCancellable) {
                         laneMutex.withLock {
-                            val committed = tool.copy(
+                            val committed = boundTool.copy(
                                 output = output,
                                 startedAt = prepared.toolStartedAt,
                                 finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
                             )
+                            executedSignature[prepared.signature] = committed
                             messages = applyToolOutput(messages, committed)
                             executedTools += committed
                             onMessagesCommitted?.invoke(messages)
@@ -1760,7 +1786,7 @@ class GenerationHandler(
                     }
                 }.onFailure {
                     // 取消必须向上传播，否则停止生成会被误报为工具执行错误
-                    if (it is CancellationException) throw it
+                    if (it is CancellationException || it is SharedMemoryChanged) throw it
                     // forget() 补丁：把本次标记为**失败**，使「失败调用」不被算作
                     // 「成功调用的重复」——网络恢复后用相同参数重试是合理恢复路径。
                     // 注意本仓**不采用**同源实现的「直接移出窗口」：真机实测那样会让
@@ -1865,7 +1891,7 @@ class GenerationHandler(
                     val signature = toolCallSignature(tool.toolName, tool.input, json)
                     val priorOutput = executedSignature[signature]
                     if (priorOutput != null) {
-                        commitToolResult(tool.copy(output = priorOutput))
+                        commitToolResult(tool.copy(output = priorOutput.output, sharedMemoryAccess = priorOutput.sharedMemoryAccess))
                     } else {
                         prepareExecutableTool(tool)?.let {
                             runPreparedTool(it)
@@ -2078,6 +2104,7 @@ class GenerationHandler(
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             if (e is GenerationPartialFailureException) throw e
+            if (e is SharedMemoryChanged) throw e
             if (fallbackModel != null && fallbackProviderImpl != null) {
                 val lockedProvider = assistant.groupChatContext?.providerLockId
                 require(lockedProvider == null || settings.providers.any { it.id == lockedProvider && it.models.any { candidate -> candidate.id == fallbackModel.id } }) {
@@ -2128,6 +2155,7 @@ class GenerationHandler(
         /** 会话级「不使用记忆」：为真时不注入记忆块（工具侧已在装配点处理） */
         memoryDisabled: Boolean = false,
         memoryToolBinding: String? = null,
+        sharedMemory: SharedMemorySession? = null,
         /** L1 冻结的锚点 id 集合：非 null 时只渲染这些锚点（见 [generateText] 同名参数）。 */
         frozenAnchorIds: Set<String>? = null,
         frozenFileAnchorIds: Set<String>? = null,
@@ -2167,6 +2195,7 @@ class GenerationHandler(
             ruleReminder = ruleReminder,
             memoryDisabled = memoryDisabled,
             memoryToolBinding = memoryToolBinding,
+            sharedMemory = sharedMemory,
             frozenAnchorIds = frozenAnchorIds,
             frozenFileAnchorIds = frozenFileAnchorIds,
             memoryFiles = if (assistant.enableMemory && !memoryDisabled && assistant.memoryMode == MemoryMode.FILES) {
@@ -2293,7 +2322,9 @@ class GenerationHandler(
             },
             sessionId = sessionId,
         )
-        if (settings.memoryExtraction.enabled && settings.memoryExtraction.reusePromptCache &&
+        if (sharedMemory?.used == true || requestMessages.any { it.sharedMemoryUsed }) {
+            sessionId?.let { extractionPrefixes.take(it) }
+        } else if (settings.memoryExtraction.enabled && settings.memoryExtraction.reusePromptCache &&
             sessionId != null && provider is ProviderSetting.OpenAI &&
             params.customBody.all { it.key in setOf("enable_thinking", "thinking_budget", "reasoning_effort") } &&
             !memoryDisabled && assistant.enableMemory
@@ -2370,6 +2401,7 @@ class GenerationHandler(
                             val input = Channel<StreamChunk>(capacity = 64)
                             val producer = launch {
                                 try {
+                                    sharedMemory?.verify()
                                     providerImpl.streamText(
                                         providerSetting = provider,
                                         messages = requestMessages,
@@ -2541,6 +2573,7 @@ class GenerationHandler(
                     }
                     onUpdateMessages(messages, false)
                 } catch (e: Throwable) {
+                    if (e is SharedMemoryChanged) throw e
                     if (e is CancellationException) {
                         // flush 到局部变量不足以保存：取消后的 emit/flowOn 无法交付。
                         // 即使最后一次 flush 已发生，快照也可能仍在 Flow channel 中。
@@ -2583,6 +2616,7 @@ class GenerationHandler(
                 val snapshot = messages
                 val roundBaseUsage = messages.last().usage ?: TokenUsage()
                 try {
+                    sharedMemory?.verify()
                     val result = providerImpl.generateText(
                         providerSetting = provider,
                         messages = requestMessages,

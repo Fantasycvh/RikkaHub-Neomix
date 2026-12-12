@@ -2,6 +2,8 @@ package app.androidrik.rikkahub.service
 
 import app.androidrik.rikkahub.data.ai.forMemoryResume
 import app.androidrik.rikkahub.data.ai.memoryContext
+import app.androidrik.rikkahub.data.ai.hasScheduledMemoryTrigger
+import app.androidrik.rikkahub.data.ai.SharedMemoryChanged
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
 import app.androidrik.rikkahub.data.repository.WorldBookTimingRepository
@@ -236,6 +238,7 @@ import app.androidrik.rikkahub.data.model.toMessageNode
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.FolderRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
+import app.androidrik.rikkahub.data.repository.SharedMemoryRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.web.BadRequestException
 import app.androidrik.rikkahub.web.NotFoundException
@@ -290,6 +293,7 @@ class ChatService(
     private val settingsStore: SettingsStore,
     private val conversationRepo: ConversationRepository,
     private val memoryRepository: MemoryRepository,
+    private val sharedMemories: SharedMemoryRepository,
     private val generationHandler: GenerationHandler,
     templateTransformer: TemplateTransformer,
     /** 转换链装配与预览失效检测共用的插件状态真相源。 */
@@ -2138,6 +2142,8 @@ class ChatService(
         transformerRegistry = transformerRegistry,
         chatToolFactory = chatToolFactory,
         memoryRepository = memoryRepository,
+        sharedMemories = sharedMemories,
+        isScheduled = { sessions[it]?.backgroundTaskOwner?.startsWith("sched:") == true },
         memoryFiles = memoryFiles,
         conversationFlow = { getConversationFlow(it) },
         loadWorldBookTimingState = { loadWorldBookTimingState(it) },
@@ -2709,10 +2715,24 @@ class ChatService(
                 // 与两个手动固化入口共用同一口径（见 currentMemoriesFor）
                 currentMemoriesFor(assistant)
             }
+            // 回写基线保留全量消息，防止检查点合成消息落盘或覆盖历史节点。
+            // 重生成历史时只取指定范围，定时任务判断也不能读到目标轮次之后的新用户消息。
+            val promptMessages = if (messageRange == null) conversation.currentMessages else
+                conversation.currentMessages.subList(messageRange.start, messageRange.endInclusive + 1)
+            val sharedMemory = sharedMemories.openSession(
+                assistant = assistant,
+                disabled = groupContext != null || conversation.memoryDisabled || conversation.assistantId != assistant.id,
+                scheduled = scheduled || promptMessages.hasScheduledMemoryTrigger(),
+                ownPublicIds = loadedMemories.mapTo(hashSetOf()) { it.id },
+                stillEnabled = {
+                    val latest = session.state.value
+                    !latest.memoryDisabled && latest.groupChat == null && latest.assistantId == assistant.id
+                },
+            )
             val loadedMemoriesAt = SystemClock.elapsedRealtime()
             val assembledTools = chatToolFactory.createTools(
-                imageMessages = if (messageRange == null) conversation.requestWindowMessages() else
-                    conversation.currentMessages.subList(messageRange.start, messageRange.endInclusive + 1),
+                sharedMemory = sharedMemory,
+                imageMessages = if (messageRange == null) conversation.requestWindowMessages() else promptMessages,
                 settings = settings,
                 assistant = assistant,
                 model = model,
@@ -2792,19 +2812,6 @@ class ChatService(
             } else {
                 null
             }
-            // 回写基线：**全量**消息（id 制合并 mergeGenerationMessages 按消息 id 寻址节点）；
-            // 重生成历史时取指定范围。注意不要把「发送窗口」当基线——检查点合成消息会被误持久化，
-            // 且窗口与 messageNodes 索引错位会覆盖边界内的历史节点。
-            // GenerationHandler 从实际发送窗口取得查询并记录共享预算计划，不再另选一份日志集合。
-            val promptMessages = if (messageRange != null) {
-                conversation.currentMessages.let {
-                    it.subList(messageRange.start, messageRange.endInclusive + 1)
-                }
-            } else {
-                conversation.currentMessages
-            }
-            // Full generation baseline, before compression/context-window slicing. For historical
-            // regeneration it ends at the target user turn, never at downstream/future messages.
             val worldBookTimingOwner = session.backgroundTaskOwner
             val worldBookTimingSession = if (groupContext == null) {
                 session.worldBookTimingForTurn {
@@ -3070,7 +3077,8 @@ class ChatService(
                                 assistant.enableMemory && !conversation.memoryDisabled
                             ) ensureFrozenFileAnchors(conversation, assistant.memoryId()) else null,
                             // GenerationHandler logs the actual shared plan; no second selection/tokenization for logs.
-                            memories = loadedMemories,
+                            memories = loadedMemories + sharedMemory?.entries.orEmpty(),
+                            sharedMemory = sharedMemory,
                             inputTransformers = transformerChains.inputTransformers,
                             outputTransformers = transformerChains.outputTransformers,
                             // 工具装配集中到 ChatToolFactory（记忆 + 搜索 + 本地 + 对话 + 工作区 + 技能 + MCP）；
@@ -3409,7 +3417,8 @@ class ChatService(
             }
 
             it.printStackTrace()
-            addError(it, conversationId, title = context.getString(R.string.error_title_generation))
+            val title = if (it is SharedMemoryChanged) R.string.shared_memory_changed_retry else R.string.error_title_generation
+            addError(it, conversationId, title = context.getString(title))
             Logging.log(TAG, "handleMessageComplete: $it")
             Logging.log(TAG, it.stackTraceToString())
         }.onSuccess {

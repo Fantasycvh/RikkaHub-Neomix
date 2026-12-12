@@ -89,7 +89,7 @@ fun buildMemoryTools(
     val registeredOperations = mutableSetOf<String>()
     val usedOperationIds = mutableSetOf<String>()
     fun observe(memory: AssistantMemory) {
-        observed += memory.id to memory.revision
+        if (!memory.sharedReadOnly) observed += memory.id to memory.revision
     }
     fun memoryPayload(memory: AssistantMemory) = buildJsonObject {
         json.encodeToJsonElement(AssistantMemory.serializer(), memory).jsonObject.forEach { (key, value) ->
@@ -303,6 +303,13 @@ fun buildMemoryTools(
         },
         execute = {
             val params = it.jsonObject
+            val sharedIds = mutableListOf<String>()
+            fun JsonObjectBuilder.markShared(memory: AssistantMemory) {
+                if (memory.sharedReadOnly) {
+                    sharedIds += memory.id
+                    put("shared_read_only", true)
+                }
+            }
             val action = params["action"]?.jsonPrimitive?.contentOrNull ?: error("action is required")
             val content = params["content"]?.jsonPrimitive?.contentOrNull
             // 写入前的代码级兜底（提示词是第一道约束，见 MemoryContentGuard）：
@@ -428,6 +435,7 @@ fun buildMemoryTools(
                     val memory = onRead(id) ?: error("Memory record $id not found")
                     observe(memory)
                     buildJsonObject {
+                        markShared(memory)
                         put("id", memory.id)
                         put("revision", memory.revision)
                         putMemoryKind(memory)
@@ -491,6 +499,7 @@ fun buildMemoryTools(
                                         observe(memory)
                                         add(
                                             buildJsonObject {
+                                                markShared(memory)
                                                 put("id", memory.id)
                                                 put("revision", memory.revision)
                                                 putMemoryKind(memory)
@@ -515,11 +524,17 @@ fun buildMemoryTools(
 
                 else -> error("unknown action: $action, must be one of [create, edit, delete, read, search, complete, drop]")
             }
-            listOf(UIMessagePart.Text(payload.toString()))
+            // Local receipt, consumed before truncation or persistence by GenerationHandler.
+            val receipt = if (sharedIds.isEmpty()) null else buildJsonObject {
+                put(SHARED_RESULT_IDS, buildJsonArray { sharedIds.forEach { add(it) } })
+            }
+            listOf(UIMessagePart.Text(payload.toString(), metadata = receipt))
         }
     )
 )
 }
+
+internal const val SHARED_RESULT_IDS = "shared_memory_result_ids"
 
 private fun memoryDueString(dueAt: Long): String =
     Instant.ofEpochMilli(dueAt).atZone(ZoneId.systemDefault()).toLocalDate().toString()

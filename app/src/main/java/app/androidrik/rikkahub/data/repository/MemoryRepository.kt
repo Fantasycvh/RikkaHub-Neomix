@@ -63,7 +63,7 @@ class MemoryRepository(
         return snapshotJson.encodeToString<List<String>>(normalized)
     }
 
-    private fun decodeAliases(raw: String): List<String> = runCatching {
+    internal fun decodeAliases(raw: String): List<String> = runCatching {
         snapshotJson.decodeFromString<List<String>>(raw)
             .map { it.trim() }.filter { it.isNotEmpty() }
     }.getOrDefault(emptyList())
@@ -88,6 +88,13 @@ class MemoryRepository(
         kind = MemoryKind.fromStorage(kind),
         taskStatus = if (MemoryKind.fromStorage(kind) == MemoryKind.TASK) MemoryTaskStatus.fromStorage(taskStatus) else MemoryTaskStatus.OPEN,
         dueAt = if (MemoryKind.fromStorage(kind) == MemoryKind.TASK) dueAt else 0L,
+    )
+
+    /** Sharing grants access to the approved text and recall terms, never to the owner's controls or telemetry. */
+    internal fun sharedProjection(row: MemoryEntity): AssistantMemory = row.toModel().copy(
+        sharedReadOnly = true, isAnchor = false, displayOrder = 0,
+        readCount = 0, lastReadAt = 0, chatReadCount = 0, lastChatReadAt = 0,
+        consolidationReadCount = 0, lastConsolidationReadAt = 0,
     )
 
     private suspend fun nextDisplayOrder(storeId: String): Long = Math.addExact(

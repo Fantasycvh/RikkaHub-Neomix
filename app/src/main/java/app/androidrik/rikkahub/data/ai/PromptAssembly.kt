@@ -330,6 +330,7 @@ internal fun buildInternalMessagesWithPlan(
     memoryFiles: List<MemoryFileEntity> = emptyList(),
     frozenFileAnchorIds: Set<String>? = null,
     memoryToolBinding: String? = null,
+    sharedMemory: SharedMemorySession? = null,
 ): AssembledRequest {
     val windowRaw = buildSendWindowMessages(
         messages = messages,
@@ -342,7 +343,7 @@ internal fun buildInternalMessagesWithPlan(
         if (report.windowCount > 0) observer(report)
     }
     val memoryBinding = memoryToolBinding ?: assistant.memoryContext(memoryDisabled)
-    val cleanWindow = windowRaw.mapNotNull { it.withoutUiNotices().withMemoryToolHistoryFor(memoryBinding) }
+    val cleanWindow = windowRaw.mapNotNull { it.withoutUiNotices().withMemoryToolHistoryFor(memoryBinding, sharedMemory) }
     val windowMessages = assistant.groupChatContext?.project(cleanWindow) ?: cleanWindow
     timing?.mark("asm_window")
     // Capture query, time, tokenizer strategy, rendered texts and selection once for this request.
@@ -362,6 +363,9 @@ internal fun buildInternalMessagesWithPlan(
             timing = timing,
             precomputedEntryCosts = precomputedMemoryEntryCosts,
         )
+    }
+    if (memoryPlan.fullText.any { it.sharedReadOnly } || memoryPlan.indexed.any { it.sharedReadOnly }) {
+        sharedMemory?.markUsed()
     }
     timing?.mark("asm_memoryPlan")
     val baseSystem = buildSystemPromptText(

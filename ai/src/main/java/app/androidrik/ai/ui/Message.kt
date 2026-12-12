@@ -3,6 +3,8 @@ package app.androidrik.ai.ui
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import app.androidrik.ai.core.MessageRole
@@ -80,6 +82,10 @@ data class UIMessage(
     /** App-owned memory library binding for tool replay and deferred approvals. */
     val memoryContext: String? = null,
     val vertexInteraction: VertexInteractionCheckpoint? = null,
+    /** The reply saw shared memory. Do not use it as evidence for autonomous memory extraction. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val sharedMemoryUsed: Boolean = false,
 ) {
     /**
      * 把一条**增量或完整**的 assistant 消息合并进当前消息。

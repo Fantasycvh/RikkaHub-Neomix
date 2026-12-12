@@ -24,6 +24,8 @@ import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppSkinHeroCard
 import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Share2
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
@@ -317,6 +319,12 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Book02, null) },
                         supportingContent = { Text(stringResource(R.string.setting_page_kb_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_page_kb)) },
+                    )
+                    item(
+                        onClick = { navController.navigate(Screen.SharedMemories()) },
+                        leadingContent = { AppSkinListItemIcon(Lucide.Share2, null) },
+                        supportingContent = { Text(stringResource(R.string.shared_memory_subtitle)) },
+                        headlineContent = { Text(stringResource(R.string.shared_memory_title)) },
                     )
                     // 当顶部没有皮肤 Hero 卡时在设置首页提供唯一入口；有 Hero 卡的皮肤由 Hero 卡承载，避免重复
                     if (!showFeatureShortcut) {

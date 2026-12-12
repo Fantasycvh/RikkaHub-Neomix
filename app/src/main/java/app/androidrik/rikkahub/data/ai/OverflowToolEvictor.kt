@@ -59,6 +59,7 @@ internal fun findLargestEvictableToolResult(
     for (message in messages) {
         for (part in message.parts) {
             if (part !is UIMessagePart.Tool || part.output.isEmpty()) continue
+            if (part.sharedMemoryAccess.isNotEmpty()) continue
             if (part.toolCallId in alreadyEvicted) continue
             val textParts = part.output.filterIsInstance<UIMessagePart.Text>()
             if (textParts.isEmpty()) continue
