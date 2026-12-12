@@ -149,8 +149,10 @@ android {
     androidResources {
         generateLocaleConfig = true
         // 只保留本仓自己翻译过的语言，依赖库（AndroidX 等）带的其他语言资源不打包
-        // （对齐上游 a5db9c9b7 的 localeFilters 手法；本仓语言集合只有 en/zh/zh-rTW）
-        localeFilters += listOf("en", "zh", "zh-rTW")
+        // （对齐上游 a5db9c9b7 的 localeFilters 手法；本仓语言集合只有 en/zh/zh-rTW）。
+        // 必须带上 zh-rCN：Material3 / Compose 等库的简体中文放在 values-zh-rCN，只写 zh 会把它们
+        // 整个滤掉，简体中文系统上 TalkBack 读到的是英文（上游 af8901eef1 / #2447）
+        localeFilters += listOf("en", "zh", "zh-rCN", "zh-rTW")
     }
     packaging {
         jniLibs {
