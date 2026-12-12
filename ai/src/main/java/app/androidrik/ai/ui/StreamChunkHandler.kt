@@ -196,7 +196,10 @@ class StreamChunkHandler(
             }
 
             is StreamChunk.ToolCallStart -> {
-                if (parts.none { it is UIMessagePart.Tool && it.toolCallId == chunk.id }) {
+                // 协议 ID 不是本地地址：同一条助手消息里可能已有上一轮**已执行完**的同 id 调用
+                // （部分中转每轮都从 call_0 重新编号）。只认「尚未执行」的分片为进行中的调用；
+                // 没有就另起一条——既不并进已执行的分片，也不丢弃这次调用。
+                if (parts.none { it.isUnexecutedToolCall(chunk.id) }) {
                     parts += UIMessagePart.Tool(
                         toolCallId = chunk.id,
                         toolName = chunk.toolName,
@@ -209,23 +212,23 @@ class StreamChunkHandler(
 
             is StreamChunk.ToolCallDelta -> {
                 // 工具调用可以并行生成，通过 toolCallId 而不是 part 位置识别目标。
-                for (index in parts.indices) {
-                    val part = parts[index]
-                    if (part is UIMessagePart.Tool && part.toolCallId == chunk.id) {
-                        if (chunk.toolNameDelta.isNotEmpty()) {
-                            toolNameBuilders.getOrPut(chunk.id) { StringBuilder(part.toolName) }
-                                .append(chunk.toolNameDelta)
-                        }
-                        if (chunk.inputDelta.isNotEmpty()) {
-                            toolInputBuilders.getOrPut(chunk.id) { StringBuilder(part.input) }
-                                .append(chunk.inputDelta)
-                        }
-                        if (chunk.metadata != null) {
-                            parts[index] = part.copy(metadata = mergeMetadata(part.metadata, chunk.metadata))
-                        }
-                        dirtyToolIds += chunk.id
-                        hasPendingChanges = true
+                // 目标限定为最后一条尚未执行的同 id 分片：已执行的同 id 分片是定稿，不再改写。
+                val index = parts.indexOfLast { it.isUnexecutedToolCall(chunk.id) }
+                val part = parts.getOrNull(index) as? UIMessagePart.Tool
+                if (part != null) {
+                    if (chunk.toolNameDelta.isNotEmpty()) {
+                        toolNameBuilders.getOrPut(chunk.id) { StringBuilder(part.toolName) }
+                            .append(chunk.toolNameDelta)
                     }
+                    if (chunk.inputDelta.isNotEmpty()) {
+                        toolInputBuilders.getOrPut(chunk.id) { StringBuilder(part.input) }
+                            .append(chunk.inputDelta)
+                    }
+                    if (chunk.metadata != null) {
+                        parts[index] = part.copy(metadata = mergeMetadata(part.metadata, chunk.metadata))
+                    }
+                    dirtyToolIds += chunk.id
+                    hasPendingChanges = true
                 }
             }
 
@@ -385,9 +388,9 @@ class StreamChunkHandler(
                     input = "",
                     output = listOf(UIMessagePart.Text(chunk.output)),
                 )
-                val index = parts.indexOfFirst {
-                    it is UIMessagePart.Tool && it.toolCallId == chunk.id
-                }
+                // 结果落到进行中的那条调用；没有进行中的才回落到最近一条已执行的同 id 分片
+                // （Responses API 在 added / done 各带一份完整结果时走 Tool.merge 的幂等去重）
+                val index = parts.indexOfToolCallUpdateTarget(chunk.id)
                 if (index >= 0) {
                     parts[index] = (parts[index] as UIMessagePart.Tool).merge(delta)
                 } else {
@@ -523,7 +526,8 @@ class StreamChunkHandler(
         if (nameBuilder == null && inputBuilder == null) return
         for (index in parts.indices) {
             val current = parts[index]
-            if (current is UIMessagePart.Tool && current.toolCallId == toolCallId) {
+            // 只写进进行中的调用：已执行的同 id 分片是上一轮的定稿，不再改写
+            if (current is UIMessagePart.Tool && current.toolCallId == toolCallId && !current.isExecuted) {
                 parts[index] = current.copy(
                     toolName = nameBuilder?.toString() ?: current.toolName,
                     input = inputBuilder?.toString() ?: current.input,

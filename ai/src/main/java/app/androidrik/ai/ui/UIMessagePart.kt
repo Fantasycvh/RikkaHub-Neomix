@@ -231,6 +231,28 @@ sealed class UIMessagePart {
 }
 
 /**
+ * 这条分片是不是 [toolCallId] 对应的「进行中的调用」。
+ *
+ * 协议 ID 不是本地地址：部分中转与本地推理服务每一轮都从 `call_0` 重新编号，同一条助手消息里
+ * 会出现同 id 的多次调用。已执行（带结果）的分片是定稿，按 id 定位进行中的调用时必须把它排除，
+ * 否则新调用的参数片段、审批与结果会落到上一轮的旧调用上。
+ */
+fun UIMessagePart.isUnexecutedToolCall(toolCallId: String): Boolean =
+    this is UIMessagePart.Tool && this.toolCallId == toolCallId && !isExecuted
+
+/**
+ * 按 [toolCallId] 定位**要改写**的那一条 Tool 分片的下标，找不到返回 -1。
+ *
+ * 优先最后一条尚未执行的（进行中的调用）；没有才取最后一条已执行的（对同一条调用补写结果）。
+ * 只返回一个下标，调用方不要按 id 替换所有同名分片。
+ */
+fun List<UIMessagePart>.indexOfToolCallUpdateTarget(toolCallId: String): Int {
+    val open = indexOfLast { it.isUnexecutedToolCall(toolCallId) }
+    if (open >= 0) return open
+    return indexOfLast { it is UIMessagePart.Tool && it.toolCallId == toolCallId }
+}
+
+/**
  * 服务端内置工具的执行状态。
  *
  * [FAILED] 来自上游 3.1.0（`ServerToolStatus.FAILED`）：原版备份里带 `"status":"failed"` 的

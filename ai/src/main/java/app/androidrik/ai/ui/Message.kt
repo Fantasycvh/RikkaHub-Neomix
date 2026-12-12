@@ -155,10 +155,15 @@ data class UIMessage(
                     }
 
                     is UIMessagePart.Tool -> {
+                        // 已执行（带结果）的分片是定稿：不带结果的同 id 片段属于另一次调用
+                        //（部分中转每轮都从 call_0 重新编号），另起一条，不并进旧调用
+                        val startsNewCall = { existing: UIMessagePart.Tool ->
+                            existing.isExecuted && !deltaPart.isExecuted
+                        }
                         if (deltaPart.toolCallId.isBlank()) {
                             // No ID yet - append to the last Tool if it also has no ID
                             val lastTool = acc.lastOrNull { it is UIMessagePart.Tool } as? UIMessagePart.Tool
-                            if (lastTool != null) {
+                            if (lastTool != null && !startsNewCall(lastTool)) {
                                 acc.map { part ->
                                     if (part === lastTool) part.merge(deltaPart) else part
                                 }
@@ -166,17 +171,15 @@ data class UIMessage(
                                 acc + deltaPart.copy()
                             }
                         } else {
-                            // Has ID - find and update by ID, or insert new
-                            val existsPart = acc.find {
-                                it is UIMessagePart.Tool && it.toolCallId == deltaPart.toolCallId
-                            } as? UIMessagePart.Tool
-                            if (existsPart == null) {
+                            // Has ID - update the call it belongs to, or insert new.
+                            // 目标限定为一条：优先进行中的调用，其次最近一条已执行的；不按 id 改写所有同名分片。
+                            val targetIndex = acc.indexOfToolCallUpdateTarget(deltaPart.toolCallId)
+                            val existsPart = acc.getOrNull(targetIndex) as? UIMessagePart.Tool
+                            if (existsPart == null || startsNewCall(existsPart)) {
                                 acc + deltaPart.copy()
                             } else {
-                                acc.map { part ->
-                                    if (part is UIMessagePart.Tool && part.toolCallId == deltaPart.toolCallId) {
-                                        part.merge(deltaPart)
-                                    } else part
+                                acc.mapIndexed { index, part ->
+                                    if (index == targetIndex) existsPart.merge(deltaPart) else part
                                 }
                             }
                         }
