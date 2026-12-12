@@ -853,25 +853,18 @@ class GenerationHandler(
                                 if (!needsMessageTag && !hasMemoryTools) {
                                     updated
                                 } else {
-                                    val previous = if (hasMemoryTools) {
-                                        messages.lastOrNull()?.takeIf { it.id == last.id }
-                                            ?.getTools().orEmpty().associateBy { it.toolCallId }
-                                    } else emptyMap()
                                     val newParts = if (!hasMemoryTools) {
                                         last.parts
                                     } else {
                                         var partsChanged = false
                                         val mapped = last.parts.map { part ->
-                                            if (part is UIMessagePart.Tool && isMemoryTool(part.toolName)) {
-                                                val old = previous[part.toolCallId]
-                                                val binding = if (old == null || !isMemoryTool(old.toolName)) memoryBinding else old.memoryContext
-                                                val access = old?.sharedMemoryAccess ?: part.sharedMemoryAccess
-                                                if (part.memoryContext != binding || part.sharedMemoryAccess != access) {
-                                                    partsChanged = true
-                                                    part.copy(memoryContext = binding, sharedMemoryAccess = access)
-                                                } else {
-                                                    part
-                                                }
+                                            // 已执行结果自带本次读取的授权凭据。仅给新调用绑定记忆库，
+                                            // 不能从另一个同 ID 调用继承或清空 sharedMemoryAccess。
+                                            if (part is UIMessagePart.Tool && !part.isExecuted &&
+                                                part.memoryContext == null && isMemoryTool(part.toolName)
+                                            ) {
+                                                partsChanged = true
+                                                part.copy(memoryContext = memoryBinding)
                                             } else {
                                                 part
                                             }

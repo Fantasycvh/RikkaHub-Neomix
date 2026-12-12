@@ -564,6 +564,44 @@ class GenerationToolLoopTest {
     }
 
     @Test
+    fun `shared read keeps its grant when another tool reuses its id`() {
+        val entry = app.androidrik.rikkahub.data.model.AssistantMemory("abc12345", "sample", sharedReadOnly = true)
+        val path = app.androidrik.rikkahub.data.db.dao.SharedMemoryPath(5, "source", entry.id, 1, "member", "grant")
+        val shared = SharedMemorySession(listOf(entry), listOf(path)) { listOf(path) }
+        val assistant = Assistant(chatModelId = model.id, enableMemory = true,
+            memoryMode = app.androidrik.rikkahub.data.model.MemoryMode.ENTRIES)
+        val provider = ScriptedProvider { index, _ -> when (index) {
+            0 -> toolCallStep(toolCall("call_0", ENTRY_MEMORY_TOOL, """{"action":"read","id":"abc12345"}"""))
+            1 -> toolCallStep(toolCall("call_0", "other"))
+            else -> textStep("done")
+        } }
+        val receipt = JsonInstant.parseToJsonElement("""{"shared_memory_result_ids":["abc12345"]}""") as JsonObject
+        val tools = listOf(
+            tool(ENTRY_MEMORY_TOOL) { listOf(UIMessagePart.Text("sample", receipt)) },
+            tool("other") { listOf(UIMessagePart.Text("other result")) },
+        )
+        var history = emptyList<UIMessage>()
+        runBlocking {
+            handler(provider).generateText(
+                settings = Settings(providers = listOf(providerSetting), chatModelId = model.id),
+                model = model, messages = listOf(UIMessage.user("hi")), assistant = assistant,
+                tools = tools, sharedMemory = shared,
+            ).collect { if (it is GenerationChunk.Messages) history = it.messages }
+        }
+        assertTrue(shared.used)
+        val calls = history.last().getTools()
+        assertEquals(mapOf(entry.id to listOf(path.token())), calls.first().sharedMemoryAccess)
+        assertTrue(calls.last().sharedMemoryAccess.isEmpty())
+        // A later turn after access was revoked must still replay the unrelated tool.
+        val later = ScriptedProvider { _, request ->
+            assertEquals(listOf("other"), request.flatMap { it.getTools() }.map { it.toolName })
+            textStep("ok")
+        }
+        runGeneration(later, tools, history + UIMessage.user("next"), assistant)
+        assertEquals(1, later.calls.get())
+    }
+
+    @Test
     fun `entry organizer has a tool binding without injecting chat memory`() {
         val writes = AtomicInteger(0)
         val memory = tool(ENTRY_MEMORY_TOOL) {
