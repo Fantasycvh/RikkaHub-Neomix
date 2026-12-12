@@ -82,6 +82,8 @@ import app.androidrik.rikkahub.ui.components.ui.HeightClamp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -1004,8 +1006,11 @@ private fun ChatListNormal(
                     targetOffsetY = { it * 2 },
                 ),
             ) {
+                // 进入多选只是底部多出一条工具栏，读屏用户察觉不到；标成窗格让 TalkBack 在它出现时播报
+                val selectionPaneTitle = stringResource(R.string.chat_list_select_messages_to_export)
                 HorizontalFloatingToolbar(
                     expanded = true,
+                    modifier = Modifier.semantics { paneTitle = selectionPaneTitle },
                 ) {
                     Tooltip(
                         tooltip = {
@@ -1018,7 +1023,8 @@ private fun ChatListNormal(
                                 selectedItems.clear()
                             }
                         ) {
-                            Icon(HugeIcons.Cancel01, null)
+                            // Tooltip 文案只在长按/悬停时出现，TalkBack 读的是 contentDescription
+                            Icon(HugeIcons.Cancel01, stringResource(R.string.chat_list_clear_selection))
                         }
                     }
                     Tooltip(
@@ -1035,7 +1041,7 @@ private fun ChatListNormal(
                                 }
                             }
                         ) {
-                            Icon(HugeIcons.CursorPointer01, null)
+                            Icon(HugeIcons.CursorPointer01, stringResource(R.string.chat_list_select_all))
                         }
                     }
                     Tooltip(
@@ -1052,7 +1058,7 @@ private fun ChatListNormal(
                                 }
                             }
                         ) {
-                            Icon(HugeIcons.Tick01, null)
+                            Icon(HugeIcons.Tick01, stringResource(R.string.chat_list_confirm_selection))
                         }
                     }
                 }

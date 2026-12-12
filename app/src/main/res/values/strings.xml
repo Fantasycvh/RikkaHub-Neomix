@@ -3498,6 +3498,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chat_list_clear_selection">Clear selection</string>
   <string name="chat_list_select_all">Select all</string>
   <string name="chat_list_confirm_selection">Confirm</string>
+  <string name="chat_list_select_messages_to_export">Select messages to export</string>
   <string name="chat_page_tree_view">Conversation Tree</string>
   <string name="chat_tree_fork_here">New Timeline Here</string>
   <string name="chat_tree_switching">Switching branch…</string>

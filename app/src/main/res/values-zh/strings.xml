@@ -3508,6 +3508,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chat_list_clear_selection">取消选择</string>
   <string name="chat_list_select_all">全选</string>
   <string name="chat_list_confirm_selection">确认</string>
+  <string name="chat_list_select_messages_to_export">选择要导出的消息</string>
   <string name="chat_page_tree_view">会话树</string>
   <string name="chat_tree_fork_here">在此开新时间线</string>
   <string name="chat_tree_switching">正在切换分支…</string>

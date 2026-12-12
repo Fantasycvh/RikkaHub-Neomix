@@ -3494,6 +3494,7 @@
   <string name="chat_list_clear_selection">取消選擇</string>
   <string name="chat_list_select_all">全選</string>
   <string name="chat_list_confirm_selection">確認</string>
+  <string name="chat_list_select_messages_to_export">選擇要匯出的訊息</string>
   <string name="chat_page_tree_view">會話樹</string>
   <string name="chat_tree_fork_here">在此開新時間線</string>
   <string name="chat_tree_switching">正在切換分支…</string>
