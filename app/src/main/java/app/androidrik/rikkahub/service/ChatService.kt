@@ -5849,7 +5849,7 @@ class ChatService(
  *
  * 为什么是「只补」而不是整份替换（`updateCurrentMessages`）：快照可能与内存态**各有胜负**——
  * 快照有最新回填的工具结果，内存里可能有快照之后才收到的流式正文。整份替换会拿旧正文盖掉
- * 新正文（另一种丢内容）；按 `toolCallId` 只补「当前还没执行、快照里已完成」的那些，
+ * 新正文（另一种丢内容）；按消息 ID 和工具序号只补「当前还没执行、快照里已完成」的那些，
  * 两个方向都不会丢：
  * - 当前已执行的工具：一律保留当前值（当前更新）；
  * - 当前未执行、快照已执行：补上快照的结果（这正是要救的那份）；
@@ -5858,29 +5858,26 @@ class ChatService(
  * 无可补时返回**同一个实例**（`===` 可判「没变化」，调用方据此跳过写回）。**纯函数**，便于单测。
  */
 internal fun Conversation.withRestoredToolOutputs(committed: List<UIMessage>): Conversation {
-    val completed = committed
-        .flatMap { it.getTools() }
-        .filter { it.isExecuted }
-        .associateBy { it.toolCallId }
-    if (completed.isEmpty()) return this
+    val snapshots = committed.associateBy { it.id }
+    if (snapshots.isEmpty()) return this
 
     var changed = false
     val restoredNodes = messageNodes.map { node ->
         var nodeChanged = false
-        val messages = node.messages.map { message ->
+        val messages = node.messages.map messageLoop@{ message ->
+            if (message.parts.none { it is UIMessagePart.Tool && !it.isExecuted }) return@messageLoop message
+            // 正文/思考的视觉转换可能改变绝对下标。计入所有工具（包括未执行的），不跨消息补位。
+            val tools = snapshots[message.id]?.getTools() ?: return@messageLoop message
+            var ordinal = 0
             var messageChanged = false
-            val parts = message.parts.map { part ->
-                if (part !is UIMessagePart.Tool || part.isExecuted) {
-                    part
-                } else {
-                    val committedPart = completed[part.toolCallId]
-                    if (committedPart == null) {
-                        part
-                    } else {
-                        messageChanged = true
-                        committedPart
-                    }
-                }
+            val parts = message.parts.map partLoop@{ part ->
+                if (part !is UIMessagePart.Tool) return@partLoop part
+                val result = tools.getOrNull(ordinal++)
+                if (part.isExecuted || result == null || !result.isExecuted ||
+                    result.toolCallId != part.toolCallId || result.toolName != part.toolName || result.input != part.input
+                ) return@partLoop part
+                messageChanged = true
+                result
             }
             if (messageChanged) {
                 nodeChanged = true

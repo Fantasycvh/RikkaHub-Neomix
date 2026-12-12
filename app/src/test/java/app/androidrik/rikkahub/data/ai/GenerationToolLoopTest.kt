@@ -822,6 +822,45 @@ class GenerationToolLoopTest {
         )
     }
 
+    @Test
+    fun `stopping at the second approval cannot restore the previous call over it`() {
+        val provider = ScriptedProvider { index, _ ->
+            toolCallStep(toolCall("call_0", if (index == 0) "first" else "second"))
+        }
+        val tools = listOf(
+            tool("first") { listOf(UIMessagePart.Text("A")) },
+            tool("second", needsApproval = true) { error("waiting for approval") },
+        )
+        var live = emptyList<UIMessage>()
+        var committed = emptyList<UIMessage>()
+        runBlocking {
+            handler(provider).generateText(
+                settings = Settings(providers = listOf(providerSetting), chatModelId = model.id),
+                model = model, messages = listOf(UIMessage.user("hi")),
+                assistant = Assistant(chatModelId = model.id), tools = tools,
+                onMessagesCommitted = { committed = it },
+            ).collect { if (it is GenerationChunk.Messages) live = it.messages }
+        }
+        assertTrue(live.last().getTools().last().isPending)
+        val conversation = Conversation(assistantId = Uuid.random(), messageNodes = live.map { it.toMessageNode() })
+        assertTrue(conversation === conversation.withRestoredToolOutputs(committed))
+    }
+
+    @Test
+    fun `stop recovery separates identical calls by message and ordinal despite newer text`() {
+        val call = toolCall("call_0", "read")
+        val previous = call.copy(output = listOf(UIMessagePart.Text("old")))
+        val result = call.copy(output = listOf(UIMessagePart.Text("new")))
+        val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(previous, call))
+        val live = message.copy(parts = listOf(previous, UIMessagePart.Text("new text"), call))
+        val conversation = Conversation(assistantId = Uuid.random(), messageNodes = listOf(live.toMessageNode()))
+        val differentMessage = message.copy(id = Uuid.random(), parts = listOf(previous, result))
+        assertTrue(conversation === conversation.withRestoredToolOutputs(listOf(differentMessage)))
+        assertTrue(conversation === conversation.withRestoredToolOutputs(listOf(message.copy(parts = listOf(previous)))))
+        val restored = conversation.withRestoredToolOutputs(listOf(message.copy(parts = listOf(previous, result))))
+        assertEquals(listOf(previous, UIMessagePart.Text("new text"), result), restored.currentMessages.single().parts)
+    }
+
     /** 停止路径把落点补进内存态的那一步（`ChatService.withRestoredToolOutputs`）。 */
     @Test
     fun `stop path restores a commit that never reached the collector`() {
