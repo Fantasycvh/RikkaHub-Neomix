@@ -2415,7 +2415,7 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 | `da47c6296d` | 消息默认不显示模型图标和名称 | **不跟**。本仓 [DisplaySettings.kt:236-237](../app/src/main/java/app/androidrik/rikkahub/data/datastore/DisplaySettings.kt#L236) 默认 `true`，这是产品取向而非缺陷；改默认值会让现有用户消息头突然变化 |
 | `6e59d18378` | 思考链新增「文本」样式（795 行）：去掉卡片和时间线，步骤图标 + 单行文字，整组默认收成一行摘要，生成中显示当前思考标题/计时/运行中工具，结束后汇总时长与工具数，失败工具标红 | **观察 P3，不移植**。本仓 [ChainOfThoughtStyle](../app/src/main/java/app/androidrik/rikkahub/data/datastore/DisplaySettings.kt#L87) 是 CARD/QUOTE/MINIMAL/CUSTOM 四皮肤，宿主已分叉；只借鉴「摘要行 + 当前工具 + 失败标红」的信息架构，等有 UI 批次再评估 |
 | `83800635ae` | 新增「小力孩文游」提供商 | **不跟**。国内第三方文游 provider，本仓 provider 列表已分叉 |
-| `360b8ea7e4` | Codex 客户端版本 0.163.0 → 0.174.0（#2429） | **候选 P3**：[CodexSupport.kt:21](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/CodexSupport.kt#L21) 仍是 `0.163.0`；一行常量，改后跑 ChatGPT/Codex 单测与一次真实登录/模型列表 |
+| `360b8ea7e4` | Codex 客户端版本 0.163.0 → 0.174.0（#2429） | **已落地**：先随 `1d07ad42da` 升到 0.174.0；2026-12-12 再按官方 release 升到 `0.177.3`（`rust-v0.177.3`），见 [CodexSupport.kt:24](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/CodexSupport.kt#L24) |
 | `556a687fad` | 依赖批：AGP 9.4.1、Kotlin 2.5.0、Compose BOM 2026.12.00、M3 1.5.0 正式版、CameraX 1.7.0、OkHttp 5.5.1、Coil 3.7.0、serialization 1.13.0、nav3 1.2.2、haze 2.2.0、room 2.8.5 | **P2 依赖批（需单独拍板）**。本仓 [libs.versions.toml:2-58](../gradle/libs.versions.toml#L2) 分别为 9.4.0 / 2.4.20 / 2026.09.00 / 1.5.0-rc01 / 5.4.0 / 3.5.0 / 1.12.0 / 1.2.0 / 2.0.1 / 2.8.4。注意上游 `quickjs = 1.1.3` 与本仓 `wang.harlon.quickjs:wrapper-android 3.2.3` **不是同一版本线**，不能照抄。建议单分支、先 Kotlin 2.5 + Compose BOM（Compose 1.13 要求 compileSdk ≥ 37.1，本仓库模块已是 37.2），再 AGP，逐项编译 + baseline profile 验证 |
 | `cead9c200f` | 移除「随想AI网关」提供商 | **不跟**（本仓没有） |
 | `836d040143` | 修复导入大段系统提示词后切后台闪退（#2426）：`rememberTextFieldState` / `rememberSaveable` 会把整段文本和撤销历史写进 saved state，超限触发 `TransactionTooLargeException` | **候选 P2**。本仓 [AssistantPromptPage.kt:208](../app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantPromptPage.kt#L208) 走 `rememberPersistedTextFieldState`，钩子内部 [PersistedTextFieldState.kt:80](../app/src/main/java/app/androidrik/rikkahub/ui/hooks/PersistedTextFieldState.kt#L80) 正是 `rememberTextFieldState`；[ConversationSystemPromptCard.kt:70](../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ConversationSystemPromptCard.kt#L70) 直接 `rememberTextFieldState`。最稳改法：钩子加 `saveable: Boolean = true`，提示词/消息模板/预设正文传 `false` 并在内部改用 `remember { TextFieldState(v) }`；会话系统提示卡同改。~1–2 小时，含切后台、旋转、进程重建验证 |
@@ -2478,7 +2478,7 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 
 **P3（低成本，可顺手）**
 
-5. **Codex 0.174.0**（~10 分钟）：`CodexSupport.kt:21` 一行。
+5. **Codex 客户端版本**（~10 分钟）：`CodexSupport.kt` 一行。**已落地 `1d07ad42da`（0.174.0）→ 0.177.3（2026-12-12）**
 6. **MIMO 默认余额**（~15 分钟）：`DefaultProviders.kt:290` 补 `quotaQuery`，真 key 验证。
 7. **happywan 图标 + 阿里云默认视频模型**（~15 分钟）：`AIIconMatcher` 与 `MediaGenerationProviderSetting` 两处，合并做。
 8. **Web LaTeX 开关**（~1–2 小时）：`WebDisplaySettingDto` + `toWebSettingsDto` + `settings.ts` + `markdown.tsx`。
@@ -2504,7 +2504,7 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 
 **验证**：`:app:compileDebugKotlin` 通过；`:app:testDebugUnitTest --tests "*TranslationTargetLanguageTest" --tests "*CodeHighlightGuardTest"` 6 条通过；`audit_ime_trap.py` A=0 / A'=0 不变；`audit_docs_status.py` L=0 / P=0 / N=0。**未做**：无真机，悬浮窗权限撤销、提示词切后台 / 旋转、超长 JS 编辑三条只做了编译与静态核对，需真机确认。
 
-**未实施**：P3 六项（Codex / MiMO / happywan / Web LaTeX / sandbox 链接 / 思考链信息架构）与依赖批；均待拍板。
+**未实施**：P3 其余三项（Web LaTeX / sandbox 链接 / 思考链信息架构）与依赖批；均待拍板。Codex 0.177.3 / MiMO / happywan 已落地。
 
 **说明**：评估判定依据源码逐处核对（文件 / 行号见正文）；peer 数据落在 `build/peer-*.log` 与 `build/peer-summary*.txt`。
 
