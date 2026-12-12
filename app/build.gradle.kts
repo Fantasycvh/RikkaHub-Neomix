@@ -50,8 +50,8 @@ android {
         }
         minSdk = 26
         targetSdk = 37
-        versionCode = 332
-        versionName = "1.0.28-beta.28"
+        versionCode = 333
+        versionName = "1.0.28-beta.29"
 
         // Database/storage tests can opt out of production Application/DI/background initialization.
         // The regular UI test runner remains the default.
