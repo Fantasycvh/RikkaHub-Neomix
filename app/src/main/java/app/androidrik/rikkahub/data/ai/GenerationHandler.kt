@@ -65,6 +65,7 @@ import app.androidrik.rikkahub.data.ai.tools.local.latestTodoPlan
 import app.androidrik.ai.ui.isOutputLimitTruncation
 import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.ai.ui.isEmptyUIMessage
+import app.androidrik.ai.ui.indexOfToolCallUpdateTarget
 import app.androidrik.ai.ui.semanticRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
@@ -352,8 +353,13 @@ internal fun applyToolOutput(
     result: UIMessagePart.Tool,
 ): List<UIMessage> {
     val lastMessage = messages.last()
-    val updatedParts = lastMessage.parts.map { part ->
-        if (part is UIMessagePart.Tool && part.toolCallId == result.toolCallId) result else part
+    // 只替换结果所属的那一条调用。同一条消息里可能有同 id 的多次调用（部分中转每轮都从 call_0
+    // 重新编号），按 id 替换全部同名分片会把上一轮的结果一并改掉。
+    val targetIndex = lastMessage.parts.indexOfToolCallUpdateTarget(result.toolCallId)
+    val updatedParts = if (targetIndex >= 0) {
+        lastMessage.parts.toMutableList().also { it[targetIndex] = result }
+    } else {
+        lastMessage.parts
     }
     return messages.dropLast(1) + lastMessage.copy(
         parts = updatedParts,
@@ -1422,8 +1428,9 @@ class GenerationHandler(
                 // If any tools were updated to Pending, update the message so the UI can ask
                 if (updatedTools != tools) {
                     val lastMessage = messages.last()
+                    // 只回写尚未执行的调用：同 id 的上一轮旧调用已执行，不能被进行中调用的审批态覆盖
                     val updatedParts = lastMessage.parts.map { part ->
-                        if (part is UIMessagePart.Tool) {
+                        if (part is UIMessagePart.Tool && !part.isExecuted) {
                             updatedTools.find { it.toolCallId == part.toolCallId } ?: part
                         } else {
                             part

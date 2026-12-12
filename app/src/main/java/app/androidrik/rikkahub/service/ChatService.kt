@@ -2032,13 +2032,17 @@ class ChatService(
                     if (conversation.currentMessages.none { message ->
                             message.getTools().any { it.toolCallId == toolCallId && it.isPending }
                         }) return@afterPreviousGeneration
+                    // 以下几处都限定「尚未执行」的同 id 调用：部分中转每轮都从 call_0 重新编号，
+                    // 上一轮已执行的同 id 旧调用不能被这次审批改写（skip 分支会直接覆盖 output）。
                     val groupApprovalSpeaker = conversation.currentMessages.firstOrNull { message ->
-                        message.getTools().any { it.toolCallId == toolCallId }
+                        message.parts.any {
+                            it is UIMessagePart.Tool && it.toolCallId == toolCallId && !it.isExecuted
+                        }
                     }?.groupSpeakerId
                     // Phone Use：批准 = 本轮后续动作也不再问；拒绝 = 本轮后续变更动作不再装配。
                     val phoneUseApproval = conversation.currentMessages.any { message ->
                         message.getTools().any {
-                            it.toolCallId == toolCallId && it.toolName == PHONE_USE_TOOL_NAME
+                            it.toolCallId == toolCallId && !it.isExecuted && it.toolName == PHONE_USE_TOOL_NAME
                         }
                     }
                     if (phoneUseApproval) {
@@ -2059,14 +2063,16 @@ class ChatService(
                     // 避免每次批准都全量重建整棵消息树（大量命令批准时主线程累积阻塞 → ANR）。
                     val updatedNodes = conversation.messageNodes.map { node ->
                         val targetMsgIndex = node.messages.indexOfFirst { msg ->
-                            msg.parts.any { it is UIMessagePart.Tool && it.toolCallId == toolCallId }
+                            msg.parts.any {
+                                it is UIMessagePart.Tool && it.toolCallId == toolCallId && !it.isExecuted
+                            }
                         }
                         if (targetMsgIndex < 0) {
                             node
                         } else {
                             val targetMsg = node.messages[targetMsgIndex]
                             val updatedParts = targetMsg.parts.map { part ->
-                                if (part is UIMessagePart.Tool && part.toolCallId == toolCallId) {
+                                if (part is UIMessagePart.Tool && part.toolCallId == toolCallId && !part.isExecuted) {
                                     if (skip) {
                                         part.copy(
                                             output = listOf(
