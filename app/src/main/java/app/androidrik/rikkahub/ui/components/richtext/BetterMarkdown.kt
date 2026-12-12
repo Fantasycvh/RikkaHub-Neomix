@@ -16,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -294,21 +295,51 @@ fun MarkdownBlock(
 
 internal fun normalizeMarkdownForDisplay(content: String) = normalizeDisplayMath(LatexEnvironments.normalize(content))
 
-/** 块级公式：TikZ 图块继续走原来的 TikzJax，普通公式用 BetterText 的 KaTeX 排版（超宽横向滚动）。 */
+/**
+ * 块级公式：TikZ 图块继续走原来的 TikzJax，普通公式用 BetterText 的 KaTeX 排版（超宽横向滚动）。
+ * 两条路径都支持长按复制源码（[formulaSourceCopy]）。
+ */
 @Composable
 private fun FormulaBlock(latex: String, modifier: Modifier = Modifier) {
     val displaySetting = LocalSettings.current.displaySetting
     val formula = stripFormulaWrappers(latex)
+    val copyModifier = Modifier.formulaSourceCopy(source = latex.trim())
     if (displaySetting.enableDiagramRendering && isDiagramFormula(formula)) {
-        TikzJax(code = formula, modifier = modifier)
+        TikzJax(code = formula, modifier = modifier.then(copyModifier))
         return
     }
     val style = me.rerere.bettertext.markdown.LocalMarkdownTextStyle.current
     LatexBlock(
         latex = formula,
-        modifier = modifier.padding(8.dp),
+        modifier = modifier.padding(8.dp).then(copyModifier),
         fontSize = style.fontSize,
         color = style.color.takeOrElse { LocalContentColor.current },
+    )
+}
+
+/**
+ * 长按复制公式源码：渲染后的公式不在文本选择范围内，关掉 LaTeX 渲染反而能选中复制（上游 #2441）。
+ * 复制的是带 `$$` / `\[` 定界符的原文，粘回输入框可以重新渲染。
+ *
+ * 反馈沿用本文件沙箱链接那处的 Android Toast：这段 Markdown 的宿主不固定（悬浮面板、导出预览等），
+ * 不能假设一定提供了 `LocalToaster`。
+ */
+@Composable
+private fun Modifier.formulaSourceCopy(source: String): Modifier {
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val copiedMessage = androidx.compose.ui.res.stringResource(R.string.markdown_formula_copied)
+    val longClickLabel = androidx.compose.ui.res.stringResource(R.string.markdown_formula_copy)
+    return combinedClickable(
+        onLongClickLabel = longClickLabel,
+        onLongClick = {
+            scope.launch {
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("latex", source)))
+            }
+            Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
+        },
+        onClick = {},
     )
 }
 

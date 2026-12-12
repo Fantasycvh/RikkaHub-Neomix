@@ -2994,6 +2994,8 @@
   <string name="image_preview_share_failed">無法分享該圖片</string>
   <string name="image_preview_unavailable">圖片已失效或無法讀取</string>
   <string name="markdown_table_title">表格</string>
+  <string name="markdown_formula_copy">複製公式原始碼</string>
+  <string name="markdown_formula_copied">已複製公式原始碼</string>
   <string name="memory_recovery_back_to_list">返回記憶清單</string>
   <string name="memory_recovery_confirm_note">這會作為一次新修改儲存；不會回退目前讀取計數。</string>
   <string name="memory_recovery_description">還原會保留原 ID，並生成新版本。舊提案不會因此重新生效。回收桶不參與注入或檢索；修改歷史每筆最多保留 20 個事件。</string>

@@ -2985,6 +2985,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="image_preview_share_failed">Unable to share this image</string>
   <string name="image_preview_unavailable">Image is unavailable or cannot be read</string>
   <string name="markdown_table_title">Table</string>
+  <string name="markdown_formula_copy">Copy LaTeX source</string>
+  <string name="markdown_formula_copied">LaTeX source copied</string>
   <string name="memory_recovery_back_to_list">Back to memory list</string>
   <string name="memory_recovery_confirm_note">This will be saved as a new revision; the current read count will not be rolled back.</string>
   <string name="memory_recovery_description">Restoring keeps the original ID and creates a new version. Old proposals will not be re-activated by it. Trash does not participate in injection or retrieval; edit history keeps at most 20 events per memory.</string>

@@ -3008,6 +3008,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="image_preview_share_failed">无法分享该图片</string>
   <string name="image_preview_unavailable">图片已失效或无法读取</string>
   <string name="markdown_table_title">表格</string>
+  <string name="markdown_formula_copy">复制公式源码</string>
+  <string name="markdown_formula_copied">已复制公式源码</string>
   <string name="memory_recovery_back_to_list">返回记忆列表</string>
   <string name="memory_recovery_confirm_note">这会作为一次新修改保存；不会回退当前读取计数。</string>
   <string name="memory_recovery_description">恢复保留原 ID，并生成新版本。旧提案不会因此重新生效。回收站不参与注入或检索；修改历史每条最多保留 20 个事件。</string>
