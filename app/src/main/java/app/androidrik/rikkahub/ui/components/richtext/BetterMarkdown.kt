@@ -303,7 +303,7 @@ internal fun normalizeMarkdownForDisplay(content: String) = normalizeDisplayMath
 private fun FormulaBlock(latex: String, modifier: Modifier = Modifier) {
     val displaySetting = LocalSettings.current.displaySetting
     val formula = stripFormulaWrappers(latex)
-    val copyModifier = Modifier.formulaSourceCopy(source = latex.trim())
+    val copyModifier = Modifier.formulaSourceCopy(source = blockFormulaSource(formula))
     if (displaySetting.enableDiagramRendering && isDiagramFormula(formula)) {
         TikzJax(code = formula, modifier = modifier.then(copyModifier))
         return
@@ -319,7 +319,7 @@ private fun FormulaBlock(latex: String, modifier: Modifier = Modifier) {
 
 /**
  * 长按复制公式源码：渲染后的公式不在文本选择范围内，关掉 LaTeX 渲染反而能选中复制（上游 #2441）。
- * 复制的是带 `$$` / `\[` 定界符的原文，粘回输入框可以重新渲染。
+ * BetterText 交给组件的是公式正文，复制时补回块级定界符，粘回输入框可以重新渲染。
  *
  * 反馈沿用本文件沙箱链接那处的 Android Toast：这段 Markdown 的宿主不固定（悬浮面板、导出预览等），
  * 不能假设一定提供了 `LocalToaster`。

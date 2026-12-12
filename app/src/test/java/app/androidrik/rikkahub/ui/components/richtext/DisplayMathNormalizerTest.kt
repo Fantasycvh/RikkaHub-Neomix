@@ -1,9 +1,25 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
+import me.rerere.bettertext.markdown.MarkdownBlock
+import me.rerere.bettertext.markdown.MarkdownInline
+import me.rerere.bettertext.markdown.parseMarkdown
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DisplayMathNormalizerTest {
+    @Test
+    fun `copied display formulas and tikz parse as display math again`() {
+        fun parse(source: String): MarkdownInline.Math {
+            val paragraph = parseMarkdown(source).blocks.single() as MarkdownBlock.Paragraph
+            return paragraph.content.single() as MarkdownInline.Math
+        }
+        for (source in listOf("""\[x^2\]""", """$$\begin{tikzpicture}\draw (0,0) -- (1,1);\end{tikzpicture}$$""")) {
+            val original = parse(source)
+            val copied = blockFormulaSource(original.formula)
+            assertEquals(MarkdownInline.Math(original.formula, display = true), parse(copied))
+        }
+    }
+
     @Test
     fun `drops blank lines inside dollar display math`() {
         val input = "\$\$\\begin{tikzpicture}\n\\node {a};\n\n\\draw (a) -- (b);\n\\end{tikzpicture}\$\$"

@@ -1,5 +1,8 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
+/** 与 BetterText 的块级语法保持一致，定界符紧贴已去掉外层包裹的正文。 */
+internal fun blockFormulaSource(formula: String): String = "$$" + formula.trim() + "$$"
+
 /**
  * 折叠显示公式块（`$$…$$` / `\[…\]`）内部的空行。
  *
