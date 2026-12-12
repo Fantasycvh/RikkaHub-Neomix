@@ -301,7 +301,7 @@ class SubagentApprovalTest {
     fun `decisions replace only the matching tool parts`() {
         val messages = listOf(
             UIMessage.user("do it"),
-            assistant(tool("a"), tool("b")),
+            assistant(tool("a"), tool("b", state = ToolApprovalState.Pending)),
             UIMessage(role = MessageRole.TOOL, parts = listOf(UIMessagePart.Text("older result"))),
         )
         val updated = applyApprovalDecisions(
@@ -319,7 +319,7 @@ class SubagentApprovalTest {
 
     @Test
     fun `a denial carries the reason the model will read`() {
-        val messages = listOf(assistant(tool("a")))
+        val messages = listOf(assistant(tool("a", state = ToolApprovalState.Pending)))
         val updated = applyApprovalDecisions(
             messages,
             mapOf("a" to ToolApprovalState.Denied(USER_DENIED_REASON)),
@@ -332,6 +332,34 @@ class SubagentApprovalTest {
         assertTrue(APPROVAL_TIMEOUT_REASON.contains("Do not retry"))
         // 两条措辞必须不同：手拒 = 针对这个工具，超时 = 只是没人应答
         assertFalse(USER_DENIED_REASON == APPROVAL_TIMEOUT_REASON)
+    }
+
+    @Test
+    fun `a decision only applies to the pending occurrence of a reused id`() {
+        val old = tool("call_0", state = ToolApprovalState.Denied("no"))
+            .copy(output = listOf(UIMessagePart.Text("denied")))
+        val auto = tool("call_0")
+        val pending = tool("call_0", state = ToolApprovalState.Pending)
+        val updated = applyApprovalDecisions(
+            listOf(assistant(old, auto, pending)), mapOf("call_0" to ToolApprovalState.Approved),
+        )
+        assertEquals(listOf(old, auto, pending.copy(approvalState = ToolApprovalState.Approved)), updated.single().parts)
+    }
+
+    @Test
+    fun `queue keys separate runs and repeated calls even if text is regrouped`() {
+        val pending = tool("call_0", state = ToolApprovalState.Pending)
+        val message = assistant(pending, pending.copy(input = "{}"))
+        val first = pendingApprovalTools(listOf(message), "run-a")
+        val second = pendingApprovalTools(listOf(message), "run-b")
+        assertEquals(4, (first + second).map { it.toolCallId }.distinct().size)
+        val display = message.copy(parts = listOf(UIMessagePart.Text("intro")) + message.parts)
+        val updated = applyApprovalDecisions(
+            listOf(display), mapOf(first.last().toolCallId to ToolApprovalState.Approved),
+        ) { it.queueKey("run-a") }.single()
+        assertTrue(updated.getTools().first().isPending)
+        assertEquals(ToolApprovalState.Approved, updated.getTools().last().approvalState)
+        assertEquals("call_0", updated.getTools().last().toolCallId)
     }
 
     @Test

@@ -1,7 +1,8 @@
 package app.androidrik.rikkahub.data.task
 
 import app.androidrik.rikkahub.data.ai.isMemoryTool
-
+import app.androidrik.rikkahub.data.ai.applyApprovalDecisions
+import app.androidrik.rikkahub.data.ai.pendingApprovalCalls
 import app.androidrik.ai.ui.ToolApprovalState
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
@@ -28,6 +29,15 @@ internal suspend fun bridgeScheduledMemoryApprovals(
     }
 }
 
-internal fun pendingScheduledMemoryTools(messages: List<UIMessage>): List<UIMessagePart.Tool> = messages
-    .flatMap { it.parts }.filterIsInstance<UIMessagePart.Tool>()
-    .filter { it.isPending && isMemoryTool(it.toolName) }
+/** 仅队列和通知使用局部副本，消息、数据库和模型回放保留原始调用 ID。 */
+internal fun pendingScheduledMemoryTools(messages: List<UIMessage>, owner: String): List<UIMessagePart.Tool> =
+    pendingApprovalCalls(messages).filter { isMemoryTool(it.tool.toolName) }
+        .map { it.forQueue(owner) }
+
+internal fun applyScheduledMemoryDecisions(
+    messages: List<UIMessage>,
+    owner: String,
+    decisions: Map<String, ToolApprovalState>,
+): List<UIMessage> = applyApprovalDecisions(messages, decisions) { call ->
+    if (isMemoryTool(call.tool.toolName)) call.queueKey(owner) else null
+}

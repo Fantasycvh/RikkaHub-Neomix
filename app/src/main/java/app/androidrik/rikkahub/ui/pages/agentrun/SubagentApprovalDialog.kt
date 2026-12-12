@@ -41,14 +41,14 @@ fun SubagentApprovalDialog() {
         },
         confirmButton = {
             TextButton(onClick = {
-                SubagentApprovalQueue.resolve(request.tool.toolCallId, approved = true)
+                SubagentApprovalQueue.resolve(request, approved = true)
             }) {
                 Text(stringResource(R.string.subagent_approval_approve))
             }
         },
         dismissButton = {
             TextButton(onClick = {
-                SubagentApprovalQueue.resolve(request.tool.toolCallId, approved = false)
+                SubagentApprovalQueue.resolve(request, approved = false)
             }) {
                 Text(
                     stringResource(R.string.subagent_approval_deny),

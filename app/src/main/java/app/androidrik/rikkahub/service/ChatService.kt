@@ -1,6 +1,10 @@
 package app.androidrik.rikkahub.service
 
 import app.androidrik.rikkahub.data.ai.forMemoryResume
+import app.androidrik.rikkahub.data.ai.pendingApprovalCalls
+import app.androidrik.rikkahub.data.ai.isMemoryTool
+import app.androidrik.rikkahub.data.task.applyScheduledMemoryDecisions
+import app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools
 import app.androidrik.rikkahub.data.ai.memoryContext
 import app.androidrik.rikkahub.data.ai.hasScheduledMemoryTrigger
 import app.androidrik.rikkahub.data.ai.SharedMemoryChanged
@@ -1740,6 +1744,12 @@ class ChatService(
         }
     }
 
+    private fun resolveScheduledMemory(session: ConversationSession, key: String, approved: Boolean) {
+        // 覆盖通知尚未注册时的提前点击。键和等待队列一致，不能跨轮沿用审批决定。
+        val decision = session.scheduledMemoryDecisions.putIfAbsent(key, approved) ?: approved
+        app.androidrik.rikkahub.data.ai.SubagentApprovalQueue.resolve(key, decision)
+    }
+
     private suspend fun bridgeScheduledMemoryApprovals(session: ConversationSession, owner: String) {
         val notifications = RunNotifications(context)
         val approvals = SubagentApprovalNotifications(context, settingsStore, notifications)
@@ -1747,7 +1757,7 @@ class ChatService(
         app.androidrik.rikkahub.data.task.bridgeScheduledMemoryApprovals(
             pending = {
                 if (session.backgroundTaskOwner != owner) emptyList()
-                else app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools(session.state.value.currentMessages)
+                else pendingScheduledMemoryTools(session.state.value.currentMessages, owner)
             },
             decide = { tools ->
                 val early = tools.mapNotNull { tool -> session.scheduledMemoryDecisions[tool.toolCallId]?.let {
@@ -1755,18 +1765,18 @@ class ChatService(
                 } }.toMap()
                 val waiting = tools.filterNot { it.toolCallId in early }
                 try {
-                early + if (waiting.isEmpty()) emptyMap() else app.androidrik.rikkahub.data.task.awaitRunApproval(
-                    owner, "定时任务记忆写入", waiting, session.id.toString(), true,
-                    (SubagentRunner.APPROVAL_TIMEOUT_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(1L),
-                    routeAvailable = notifications::approvalRouteAvailable,
-                    postNotification = {
-                        waiting.forEach { tool -> session.scheduledMemoryDecisions[tool.toolCallId]?.let {
-                            app.androidrik.rikkahub.data.ai.SubagentApprovalQueue.resolve(tool.toolCallId, it)
-                        } }
-                        approvals.postApprovalNotification(owner, "定时任务记忆写入", waiting, session.id.toString())
-                    },
-                    cancelNotification = { approvals.cancelApprovalNotification(owner) },
-                )
+                    early + if (waiting.isEmpty()) emptyMap() else app.androidrik.rikkahub.data.task.awaitRunApproval(
+                        owner, "定时任务记忆写入", waiting, session.id.toString(), true,
+                        (SubagentRunner.APPROVAL_TIMEOUT_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(1L),
+                        routeAvailable = notifications::approvalRouteAvailable,
+                        postNotification = {
+                            waiting.forEach { tool -> session.scheduledMemoryDecisions[tool.toolCallId]?.let {
+                                app.androidrik.rikkahub.data.ai.SubagentApprovalQueue.resolve(tool.toolCallId, it)
+                            } }
+                            approvals.postApprovalNotification(owner, "定时任务记忆写入", waiting, session.id.toString())
+                        },
+                        cancelNotification = { approvals.cancelApprovalNotification(owner) },
+                    )
                 } catch (e: CancellationException) {
                     // Scheduled cancellation must release pending tools without pausing unrelated user input.
                     withContext(NonCancellable) {
@@ -1778,10 +1788,9 @@ class ChatService(
             apply = { decisions ->
                 if (session.backgroundTaskOwner == owner) {
                     val current = session.state.value
-                    val pendingIds = app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools(current.currentMessages).map { it.toolCallId }.toSet()
-                    val safe = decisions.filterKeys { it in pendingIds }
                     saveConversation(session.id, current.mergeGenerationMessages(
-                        app.androidrik.rikkahub.data.ai.applyApprovalDecisions(current.currentMessages, safe)))
+                        applyScheduledMemoryDecisions(current.currentMessages, owner, decisions)))
+                    decisions.keys.forEach { session.scheduledMemoryDecisions.remove(it) }
                 }
             },
             resume = { if (session.backgroundTaskOwner == owner) handleMessageComplete(session.id) },
@@ -2011,12 +2020,12 @@ class ChatService(
         skip: Boolean = false,
     ) {
         val session = getOrCreateSession(conversationId)
-        val scheduledMemory = session.backgroundTaskOwner.startsWith("sched:") && session.getJob() != null &&
-            app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools(session.state.value.currentMessages).any { it.toolCallId == toolCallId }
-        if (scheduledMemory && answer == null) {
-            // Covers clicks arriving before notification registration as well as concurrent notification/UI decisions.
-            val decision = session.scheduledMemoryDecisions.putIfAbsent(toolCallId, approved && !skip) ?: (approved && !skip)
-            app.androidrik.rikkahub.data.ai.SubagentApprovalQueue.resolve(toolCallId, decision)
+        // 等待前一份审批保存之前捕获目标。重复点击不能批准续跑后新出现的同 ID 调用。
+        val target = pendingApprovalCalls(session.state.value.currentMessages).singleOrNull { it.tool.toolCallId == toolCallId }
+            ?: return
+        val owner = session.backgroundTaskOwner
+        if (owner.startsWith("sched:") && session.getJob() != null && isMemoryTool(target.tool.toolName) && answer == null) {
+            resolveScheduledMemory(session, target.queueKey(owner), approved && !skip)
             return
         }
         val previousJob = session.getJob()
@@ -2027,24 +2036,13 @@ class ChatService(
                 //（55506496 修复：旧实现 setJob 会 cancel 前任 → 连续工具审批丢失）。
                 afterPreviousGeneration(previousJob) {
                     val conversation = session.state.value
-                    // 忽略双击与对已完成/不活跃工具的过期审批：已执行（isExecuted）或已取消
-                    // 的工具不再等待审批，直接跳过本次落地。
-                    if (conversation.currentMessages.none { message ->
-                            message.getTools().any { it.toolCallId == toolCallId && it.isPending }
-                        }) return@afterPreviousGeneration
-                    // 以下几处都限定「尚未执行」的同 id 调用：部分中转每轮都从 call_0 重新编号，
-                    // 上一轮已执行的同 id 旧调用不能被这次审批改写（skip 分支会直接覆盖 output）。
-                    val groupApprovalSpeaker = conversation.currentMessages.firstOrNull { message ->
-                        message.parts.any {
-                            it is UIMessagePart.Tool && it.toolCallId == toolCallId && !it.isExecuted
-                        }
-                    }?.groupSpeakerId
+                    val pendingMessage = conversation.currentMessages.firstOrNull { it.id == target.messageId }
+                        ?: return@afterPreviousGeneration
+                    val pendingTool = pendingMessage.getTools().getOrNull(target.ordinal)
+                    if (pendingTool != target.tool) return@afterPreviousGeneration
+                    val groupApprovalSpeaker = pendingMessage.groupSpeakerId
                     // Phone Use：批准 = 本轮后续动作也不再问；拒绝 = 本轮后续变更动作不再装配。
-                    val phoneUseApproval = conversation.currentMessages.any { message ->
-                        message.getTools().any {
-                            it.toolCallId == toolCallId && !it.isExecuted && it.toolName == PHONE_USE_TOOL_NAME
-                        }
-                    }
+                    val phoneUseApproval = target.tool.toolName == PHONE_USE_TOOL_NAME
                     if (phoneUseApproval) {
                         if (approved && !skip) {
                             session.phoneUseApprovedForTurn = true
@@ -2062,17 +2060,13 @@ class ChatService(
                     // 内存态更新：短路重建，只有包含目标 tool 的分支才深拷贝，
                     // 避免每次批准都全量重建整棵消息树（大量命令批准时主线程累积阻塞 → ANR）。
                     val updatedNodes = conversation.messageNodes.map { node ->
-                        val targetMsgIndex = node.messages.indexOfFirst { msg ->
-                            msg.parts.any {
-                                it is UIMessagePart.Tool && it.toolCallId == toolCallId && !it.isExecuted
-                            }
-                        }
+                        val targetMsgIndex = node.messages.indexOfFirst { it.id == target.messageId }
                         if (targetMsgIndex < 0) {
                             node
                         } else {
                             val targetMsg = node.messages[targetMsgIndex]
                             val updatedParts = targetMsg.parts.map { part ->
-                                if (part is UIMessagePart.Tool && part.toolCallId == toolCallId && !part.isExecuted) {
+                                if (part === pendingTool && part is UIMessagePart.Tool) {
                                     if (skip) {
                                         part.copy(
                                             output = listOf(
@@ -2114,8 +2108,8 @@ class ChatService(
                     }
 
                     // Check if there are still pending tools（用批量决策后的树：同批 phone_use 已一并落地）
-                    val hasPendingTools = decidedConversation.messageNodes.any { node ->
-                        node.currentMessage.parts.any { part ->
+                    val hasPendingTools = decidedConversation.currentMessages.any { message ->
+                        message.parts.any { part ->
                             part is UIMessagePart.Tool && part.isPending
                         }
                     }
@@ -2191,6 +2185,14 @@ class ChatService(
      */
     fun handleApproveAllPending(conversationId: Uuid) {
         val session = getOrCreateSession(conversationId)
+        val owner = session.backgroundTaskOwner
+        if (owner.startsWith("sched:") && session.getJob() != null) {
+            val pending = pendingScheduledMemoryTools(session.state.value.currentMessages, owner)
+            if (pending.isNotEmpty()) {
+                pending.forEach { resolveScheduledMemory(session, it.toolCallId, true) }
+                return
+            }
+        }
         session.getJob()?.cancel()
 
         val job = appScope.launch {

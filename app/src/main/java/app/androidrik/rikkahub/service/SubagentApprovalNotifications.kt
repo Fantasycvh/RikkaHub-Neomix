@@ -141,6 +141,8 @@ internal class SubagentApprovalNotifications(
         approved: Boolean,
     ): PendingIntent {
         val intent = Intent(context, SubagentApprovalReceiver::class.java)
+            // 同一 run 的下一批不能用 FLAG_UPDATE_CURRENT 把旧按钮的 extras 换成新审批键。
+            .setAction("app.androidrik.rikkahub.approval.${java.util.UUID.randomUUID()}")
             .putStringArrayListExtra(
                 SubagentApprovalReceiver.EXTRA_TOOL_CALL_IDS,
                 ArrayList(pending.map { it.toolCallId }),

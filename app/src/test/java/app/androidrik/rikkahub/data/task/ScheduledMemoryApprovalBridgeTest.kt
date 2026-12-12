@@ -86,6 +86,34 @@ class ScheduledMemoryApprovalBridgeTest {
         val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(pending,
             pending.copy(toolCallId = "done", output = listOf(UIMessagePart.Text("saved"))),
             pending.copy(toolCallId = "other", toolName = "workspace_write_file")))
-        assertEquals(listOf(pending), pendingScheduledMemoryTools(listOf(message)))
+        val routed = pendingScheduledMemoryTools(listOf(message), "sched:test").single()
+        assertEquals(pending, routed.copy(toolCallId = pending.toolCallId))
+    }
+
+    @Test fun `an early approval and a stale notification cannot authorize the next write`() = runTest {
+        val owner = "sched:test"
+        val edit = tool("call_0").copy(input = """{"action":"edit","id":"A"}""")
+        val delete = tool("call_0").copy(input = """{"action":"delete","id":"B"}""")
+        val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(edit))
+        val firstKey = pendingScheduledMemoryTools(listOf(message), owner).single().toolCallId
+        val early = mapOf(firstKey to ToolApprovalState.Approved)
+        val approved = applyScheduledMemoryDecisions(listOf(message), owner, early).single()
+        val done = approved.getTools().single().copy(output = listOf(UIMessagePart.Text("ok")))
+        val next = listOf(approved.copy(parts = listOf(done, delete)))
+        val waiting = pendingScheduledMemoryTools(next, owner)
+        val nextKey = waiting.single().toolCallId
+        assertNotEquals(firstKey, nextKey)
+        assertEquals(next, applyScheduledMemoryDecisions(next, owner, early))
+        assertEquals(next, applyScheduledMemoryDecisions(next, "sched:other", mapOf(nextKey to ToolApprovalState.Approved)))
+        val decisions = awaitRunApproval(owner, "scheduled", waiting, "parent", true, 1000,
+            { true }, {
+                assertFalse(SubagentApprovalQueue.resolve(firstKey, true))
+                assertTrue(SubagentApprovalQueue.resolve(nextKey, false))
+                true
+            }, {})
+        val result = applyScheduledMemoryDecisions(next, owner, decisions).single().getTools()
+        assertEquals(done, result.first())
+        assertEquals("call_0", result.last().toolCallId)
+        assertTrue(result.last().approvalState is ToolApprovalState.Denied)
     }
 }

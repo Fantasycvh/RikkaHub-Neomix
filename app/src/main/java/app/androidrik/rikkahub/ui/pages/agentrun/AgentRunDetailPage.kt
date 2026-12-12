@@ -183,8 +183,7 @@ fun AgentRunDetailPage(
                 }
                 val messages = decodeTranscript(current.transcript)
                 val pendingApprovals = if (current.status == AgentRunEntity.STATUS_AWAITING_APPROVAL) {
-                    messages.flatMap { it.parts.filterIsInstance<UIMessagePart.Tool>() }
-                        .filter { it.isPending }
+                    app.androidrik.rikkahub.data.ai.pendingApprovalTools(messages, current.id)
                 } else {
                     emptyList()
                 }

@@ -724,7 +724,7 @@ class SubagentRunner(
                         // 停在"等人批"上（ASK 策略下 needsApproval 工具被置为 Pending）⇒ 去问人，
                         // 拿到决定后回填消息**再喂回同一个 generateText 续跑**——与聊天路径的
                         // handleToolApproval 同一手法（canResumeExecution 就是为此设的）。
-                        val pending = pendingApprovalTools(currentMessages)
+                        val pending = pendingApprovalTools(currentMessages, initial.id)
                         if (pending.isEmpty()) {
                             outcome = evaluateCompletion(currentMessages, stopNotice)
                             // 强制放行：达打回上限仍缺交付物——宁可带瑕疵交付，不可无限烧钱
@@ -761,7 +761,7 @@ class SubagentRunner(
                                 AgentRunEntity.DELIVERY_MODE_NOTICE, AgentRunEntity.DELIVERY_MODE_HANDOFF,
                                 AgentRunEntity.DELIVERY_MODE_RESUME),
                         )
-                        currentMessages = applyApprovalDecisions(currentMessages, decisions)
+                        currentMessages = applyApprovalDecisions(currentMessages, decisions) { it.queueKey(initial.id) }
                         update {
                             it.copy(
                                 status = AgentRunEntity.STATUS_RUNNING,

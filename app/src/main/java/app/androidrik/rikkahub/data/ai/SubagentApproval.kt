@@ -40,9 +40,29 @@ const val APPROVAL_TIMEOUT_REASON =
  * （Assistant 消息里内联；某些转换器会把工具挪到别处），只认最后一条会漏掉、
  * 于是 run 会停在 Pending 上直到整体超时（真机上表现为"卡住"而不是"等人"）。
  */
-internal fun pendingApprovalTools(messages: List<UIMessage>): List<UIMessagePart.Tool> =
-    messages.flatMap { message -> message.parts.filterIsInstance<UIMessagePart.Tool>() }
-        .filter { it.isPending }
+internal fun pendingApprovalTools(messages: List<UIMessage>, owner: String? = null): List<UIMessagePart.Tool> =
+    pendingApprovalCalls(messages).map { if (owner == null) it.tool else it.forQueue(owner) }
+
+/** 审批等待期间使用本地位置，协议 ID 在下一步可能被再次分配。 */
+internal data class PendingToolCall(val messageId: kotlin.uuid.Uuid, val ordinal: Int, val tool: UIMessagePart.Tool) {
+    fun queueKey(owner: String): String = "$owner:$messageId:$ordinal"
+    fun forQueue(owner: String) = tool.copy(toolCallId = queueKey(owner))
+}
+
+/** 只数工具，但已执行的也算。这样正文/推理的视觉转换和同批其他审批都不会改变序号。 */
+private inline fun UIMessage.forEachPendingCall(action: (Int, PendingToolCall) -> Unit) {
+    var ordinal = 0
+    parts.forEachIndexed { index, part ->
+        if (part is UIMessagePart.Tool) {
+            if (part.isPending) action(index, PendingToolCall(id, ordinal, part))
+            ordinal++
+        }
+    }
+}
+
+internal fun pendingApprovalCalls(messages: List<UIMessage>): List<PendingToolCall> = buildList {
+    for (message in messages) message.forEachPendingCall { _, call -> add(call) }
+}
 
 /**
  * 把决定回填进消息（纯函数）：匹配到的工具 part 换成 [ToolApprovalState.Approved] /
@@ -55,25 +75,18 @@ internal fun pendingApprovalTools(messages: List<UIMessage>): List<UIMessagePart
 internal fun applyApprovalDecisions(
     messages: List<UIMessage>,
     decisions: Map<String, ToolApprovalState>,
+    key: (PendingToolCall) -> String? = { it.tool.toolCallId },
 ): List<UIMessage> {
     if (decisions.isEmpty()) return messages
     return messages.map { message ->
-        val touched = message.parts.any { part ->
-            part is UIMessagePart.Tool && decisions.containsKey(part.toolCallId)
+        var updated: MutableList<UIMessagePart>? = null
+        message.forEachPendingCall { index, call ->
+            val id = key(call) ?: return@forEachPendingCall
+            val decision = decisions[id] ?: return@forEachPendingCall
+            val parts = updated ?: message.parts.toMutableList().also { updated = it }
+            parts[index] = call.tool.copy(approvalState = decision)
         }
-        if (!touched) {
-            message
-        } else {
-            message.copy(
-                parts = message.parts.map { part ->
-                    if (part is UIMessagePart.Tool) {
-                        decisions[part.toolCallId]?.let { part.copy(approvalState = it) } ?: part
-                    } else {
-                        part
-                    }
-                }
-            )
-        }
+        updated?.let { message.copy(parts = it) } ?: message
     }
 }
 
