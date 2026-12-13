@@ -21,8 +21,14 @@ class ChatServiceLifecycleWiringTest {
 
     @Test
     fun previewAndExecutionUseTheSameWindowAfterHydration() {
-        service.substringAfter("private suspend fun planCompressionWindow(").assertOrder(
-            "hydrateAll(conversationId)", "withContext(Dispatchers.IO)", "getConversationFlow(conversationId).value",
+        val controller = root.resolve("ChatCompressionController.kt").readText().replace("\r\n", "\n")
+        service.substringAfter("suspend fun previewCompressionPlan(").assertOrder(
+            "compressionController.previewCompressionPlan(",
+            "suspend fun compressToCheckpoint(",
+            "compressionController.compressToCheckpoint(",
+        )
+        controller.substringAfter("private suspend fun planCompressionWindow(").assertOrder(
+            "hydrateAll(conversationId)", "withContext(Dispatchers.IO)", "conversations.currentConversation(conversationId)",
             "conversation.compressionPlanForWindow(", "suspend fun previewCompressionPlan(", ".withLock {",
             "planCompressionWindow(", "plan.toCompressionPreview()", "suspend fun compressToCheckpoint(",
             ".withLock {", "planCompressionWindow(",
@@ -35,17 +41,18 @@ class ChatServiceLifecycleWiringTest {
 
     @Test
     fun groupValidationAndCheckpointCommitStayInsideTheOriginalCancellationBoundary() {
-        service.substringAfter("suspend fun compressToCheckpoint(").substringBefore("suspend fun updateCompressionSummaryContent(")
+        val controller = root.resolve("ChatCompressionController.kt").readText().replace("\r\n", "\n")
+        controller.substringAfter("suspend fun compressToCheckpoint(").substringBefore("suspend fun updateCompressionSummaryContent(")
             .assertOrder(
-                "compressionMutexes", ".withLock", "compressionSummaryRunner.summarize(",
+                "compressionMutexes", ".withLock", "summaryRunner.summarize(",
                 "val boundaryNode = plan.toCompress.lastOrNull()", "content = checkpointBody",
                 "suspend fun commit()", "if (groupCompression)", "currentCoroutineContext().ensureActive()",
-                "require(getConversationFlow(conversationId).value.areaFingerprintFor(",
-                "conversationRepo.addCompressionCheckpoint(", "conversationRepo.trimCompressionCheckpoints(",
-                "settings.pruneCompressedPrefix && !groupCompression", "conversationRepo.pruneCompressedPrefix(",
-                "updateConversationState(conversationId)", "currentCoroutineContext().ensureActive()",
+                "require(conversations.currentConversation(conversationId).areaFingerprintFor(",
+                "checkpoints.addCompressionCheckpoint(", "checkpoints.trimCompressionCheckpoints(",
+                "settings.pruneCompressedPrefix && !groupCompression", "checkpoints.pruneCompressedPrefix(",
+                "conversations.updateConversationState(conversationId)", "currentCoroutineContext().ensureActive()",
                 "if (midTurn || groupCompression) withContext(NonCancellable) { commit() } else commit()",
-                "noticeRequests.trySend(Unit)",
+                "notifyNoticeDelivery()",
             )
         root.resolve("CompressionSummaryRunner.kt").readText().replace("\r\n", "\n").assertOrder(
             "runCompressionLadder(", "attachTraceSection(",

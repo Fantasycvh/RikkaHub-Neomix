@@ -124,8 +124,10 @@ class CompressionCheckpointRevertTest {
             read("app/androidrik/rikkahub/data/db/dao/CompressionCheckpointDAO.kt").contains("suspend fun deleteById("),
         )
         val service = read("app/androidrik/rikkahub/service/ChatService.kt")
+        val controller = read("app/androidrik/rikkahub/service/ChatCompressionController.kt")
         assertTrue("ChatService 必须提供 deleteCompressionCheckpoint", service.contains("suspend fun deleteCompressionCheckpoint("))
-        assertTrue("ChatService 撤回检查点必须走会话压缩互斥锁", service.contains("deleteCompressionCheckpoint("))
+        assertTrue("ChatService 必须委托给 compressionController.deleteCompressionCheckpoint", service.contains("compressionController.deleteCompressionCheckpoint("))
+        assertTrue("ChatCompressionController 撤回检查点必须走会话压缩互斥锁", controller.contains("deleteCompressionCheckpoint(") && controller.contains("compressionMutexes"))
         val vm = read("app/androidrik/rikkahub/ui/pages/chat/ChatVM.kt")
         assertTrue("ChatVM 必须暴露 deleteCompressionSummary", vm.contains("fun deleteCompressionSummary("))
         val ui = read("app/androidrik/rikkahub/ui/components/message/CompactionCheckpoint.kt")

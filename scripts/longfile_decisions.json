@@ -41,7 +41,7 @@
     },
     "app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt": {
       "verdict": "split",
-      "reason": "P1 已抽出消息预处理。P6 分离压缩规划、检查点投影与会话注册。P7 分离轮中压缩与超窗恢复、生成通知及流式检查点。P9 分离标题与建议生成。保留提交、取消恢复和消费时序。",
+      "reason": "P1 已抽出消息预处理。P6 分离压缩规划、检查点投影与会话注册。P7 分离轮中压缩与超窗恢复、生成通知及流式检查点。P9 分离标题与建议生成。P10 分离摘要阶梯与压缩控制器。保留提交、取消恢复和消费时序。",
       "decided": "2026-12-13"
     },
     "app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt": {

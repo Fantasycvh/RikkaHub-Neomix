@@ -21,7 +21,6 @@ import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.data.db.entity.AgentRunEntity
 import app.androidrik.rikkahub.data.task.AppendNoticeResult
 import app.androidrik.rikkahub.data.task.NoticeDelivery
-import app.androidrik.ai.ui.messagesForAuxGeneration
 import app.androidrik.ai.ui.semanticRole
 import kotlinx.coroutines.channels.Channel
 import android.content.Context
@@ -130,8 +129,6 @@ import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
-import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
-import app.androidrik.rikkahub.data.datastore.resolveCompressionModel
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.plugin.api.PluginCapability
 import app.androidrik.plugin.manager.PluginManager
@@ -141,15 +138,10 @@ import app.androidrik.rikkahub.utils.countTokensInParallel
 import app.androidrik.rikkahub.utils.effectiveContextLength
 import app.androidrik.rikkahub.utils.estimateWindowTokens
 import app.androidrik.rikkahub.utils.estimateTokenCount
-import app.androidrik.rikkahub.data.ai.compression.shouldAutoCompress
 import app.androidrik.rikkahub.data.ai.compression.COMPRESS_RETAIN_RATIO
 import app.androidrik.rikkahub.data.ai.compression.CompressionProgress
-import app.androidrik.rikkahub.data.ai.compression.CompressionProgressStage
 import app.androidrik.rikkahub.data.ai.compression.CompressionSavings
 import app.androidrik.rikkahub.data.ai.compression.COMPRESS_TARGET_TOKENS
-import app.androidrik.rikkahub.data.ai.compression.midTurnCompressionPlan
-import app.androidrik.rikkahub.data.ai.compression.estimateCompressionPlan
-import app.androidrik.rikkahub.data.ai.compression.CompressionPlan
 import app.androidrik.rikkahub.data.ai.compression.CompressionPreview
 import app.androidrik.rikkahub.data.export.ExportDisplayConfig
 import app.androidrik.rikkahub.data.model.mergeGenerationMessages
@@ -171,8 +163,6 @@ import app.androidrik.rikkahub.data.model.capturePlan
 import app.androidrik.rikkahub.data.model.captureParameters
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
 import app.androidrik.rikkahub.data.ai.compression.groupContextBudget
-import app.androidrik.rikkahub.data.ai.compression.editGroupSummary
-import app.androidrik.rikkahub.data.ai.compression.groupSummaryBody
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import app.androidrik.rikkahub.data.model.GroupMemberOverrides
@@ -208,8 +198,6 @@ import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.web.BadRequestException
 import app.androidrik.rikkahub.web.NotFoundException
 import java.time.Instant
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -294,27 +282,6 @@ class ChatService(
     private val sessionRegistry = ConversationSessionRegistry(::createSession)
     private val sessions get() = sessionRegistry.current
 
-    /** 每会话的后台预压缩任务（自动压缩提前化；与发送路径的自动压缩串行） */
-    private val preCompressJobs = ConcurrentHashMap<Uuid, Job>()
-
-    /**
-     * 手动压缩的后台任务注册与进度状态（design-manual-compress-background §4.1）。
-     * 任务跑在 [appScope]，与页面/VM 生命周期解耦。**有意不复用 [auxJobs]**：auxJobs.cancelAll
-     * 在新生成前清场（同槽位语义），而压缩与生成是不同槽位——压缩期间照常聊天、不排队
-     * 不禁发送（§4.4 竞态分析），不能被发送路径误杀。同会话重复发起 = cancel-and-replace 单飞。
-     */
-    private val manualCompressRegistry = ManualCompressionRegistry()
-
-    /** 手动压缩的阶段进度（按会话 id 映射；聊天页提示条据此渲染，§4.2） */
-    val compressionStates: StateFlow<Map<Uuid, CompressionProgress>> = manualCompressRegistry.states
-
-    /** 手动压缩的一次性事件（完成 toast / fork 结果 / 失败兜底） */
-    private val _compressionEvents = MutableSharedFlow<CompressionEvent>(extraBufferCapacity = 8)
-    val compressionEvents: SharedFlow<CompressionEvent> = _compressionEvents.asSharedFlow()
-
-    /** 同一会话的压缩串行化：后台预压缩与手动/自动压缩不会并发改写检查点 */
-    private val compressionMutexes = ConcurrentHashMap<Uuid, Mutex>()
-
     private val compressionSummaryRunner = CompressionSummaryRunner { provider, conversationId, onRequestFinished, requestObserver ->
         val wrapped = usageRecorder.wrap(
             providerManager.getProviderByType(provider),
@@ -331,6 +298,78 @@ class ChatService(
     /** 错误卡状态与上报（批次 8 拆出，见 [ChatErrorReporter]）。 */
     private val errorReporter = ChatErrorReporter()
     val errors: StateFlow<List<ChatError>> get() = errorReporter.errors
+
+    private val compressionController: ChatCompressionController by lazy {
+        ChatCompressionController(
+            appScope = appScope,
+            awaitSettings = ::awaitSettings,
+            latestSettings = { settingsStore.settingsFlow.first() },
+            conversations = object : CompressionConversationAccess {
+                override fun currentConversation(conversationId: Uuid): Conversation =
+                    getConversationFlow(conversationId).value
+
+                override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
+                    sessions[conversationId]
+
+                override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
+                    this@ChatService.getOrCreateSession(conversationId)
+
+                override fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation) =
+                    this@ChatService.updateConversationState(conversationId, update)
+
+                override suspend fun hydrateAll(conversationId: Uuid) =
+                    this@ChatService.hydrateAll(conversationId)
+            },
+            checkpoints = object : CompressionCheckpointPersistence {
+                override suspend fun addCompressionCheckpoint(checkpoint: CompressionSummary) =
+                    conversationRepo.addCompressionCheckpoint(checkpoint)
+
+                override suspend fun trimCompressionCheckpoints(conversationId: Uuid) =
+                    conversationRepo.trimCompressionCheckpoints(conversationId)
+
+                override suspend fun pruneCompressedPrefix(
+                    conversationId: Uuid,
+                    boundaryNodeId: Uuid,
+                    activeLeafNodeId: Uuid?,
+                    nodeBodies: List<MessageNode>,
+                ) = conversationRepo.pruneCompressedPrefix(
+                    conversationId = conversationId,
+                    boundaryNodeId = boundaryNodeId,
+                    activeLeafNodeId = activeLeafNodeId,
+                    nodeBodies = nodeBodies,
+                )
+
+                override suspend fun updateCompressionCheckpointContent(summaryId: Long, content: String) =
+                    conversationRepo.updateCompressionCheckpointContent(summaryId, content)
+
+                override suspend fun deleteCompressionCheckpoint(summaryId: Long) =
+                    conversationRepo.deleteCompressionCheckpoint(summaryId)
+            },
+            summaryRunner = compressionSummaryRunner,
+            errorReporter = errorReporter,
+            strings = object : CompressionStrings {
+                override val compressErrorTitle: String
+                    get() = context.getString(R.string.error_title_compress_conversation)
+                override val notEnoughMessages: String
+                    get() = context.getString(R.string.chat_page_compress_not_enough_messages)
+                override val notEnoughMessagesKeepRecent: String
+                    get() = context.getString(R.string.chat_page_compress_not_enough_messages_keep_recent)
+            },
+            notifyNoticeDelivery = { noticeRequests.trySend(Unit) },
+            forkFromCompressionWindow = ::forkConversationFromCompressionWindow,
+            onManualCompressionFinished = { id ->
+                appScope.launch { dispatchNextQueuedMessage(id) }
+            },
+        )
+    }
+
+    /** 手动压缩的阶段进度（按会话 id 映射；聊天页提示条据此渲染，§4.2） */
+    val compressionStates: StateFlow<Map<Uuid, CompressionProgress>>
+        get() = compressionController.compressionStates
+
+    /** 手动压缩的一次性事件（完成 toast / fork 结果 / 失败兜底） */
+    val compressionEvents: SharedFlow<CompressionEvent>
+        get() = compressionController.compressionEvents
 
     fun addError(
         error: Throwable,
@@ -701,7 +740,7 @@ class ChatService(
         updateConversationMetadata(conversationId,
             update = { current ->
                 require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
-                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+                require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
                 val existing = requireNotNull(current.groupChat) { "请新建空白群聊，不会直接共享私聊历史" }
                 // Roster controls do not own parameter fields; a stale frame must not undo a just-saved override.
                 val roster = existing.withMembers(config.members.map { member ->
@@ -728,7 +767,7 @@ class ChatService(
      * 停止在途生成/讨论（不回写中断内容）、执行仓库级删除，最后清空内存会话节点并回收队列附件。
      */
     suspend fun deleteGroupConversation(conversationId: Uuid) {
-        require(!manualCompressRegistry.isActive(conversationId)) {
+        require(!compressionController.isManualCompressionActive(conversationId)) {
             context.getString(R.string.group_delete_busy_compressing)
         }
         val existing = conversationRepo.getConversationById(conversationId)
@@ -746,9 +785,7 @@ class ChatService(
         auxJobs.cancelAll(conversationId)
         val session = sessions[conversationId]
         synchronized(session ?: this) { session?.deleting = true }
-        val preCompress = preCompressJobs.remove(conversationId)
-        preCompress?.cancel()
-        preCompress?.join()
+        compressionController.cancelAndJoinPreCompress(conversationId)
         val clearedQueue = session?.let(::drainSessionForDeletion).orEmpty()
         stopGeneration(conversationId, persistStoppedContent = false)
         val target = conversationRepo.getConversationById(conversationId) ?: existing
@@ -776,7 +813,7 @@ class ChatService(
     ) {
         val settings = awaitSettings()
         updateConversationMetadata(conversationId, update = { current ->
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             val group = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
             require(group.members.any { it.assistantId == memberId }) { "群成员已移除" }
             val updated = group.copy(members = group.members.map { member ->
@@ -798,7 +835,7 @@ class ChatService(
         members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupToolCapability>>,
     ) {
         updateConversationMetadata(conversationId, update = { current ->
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             val group = requireNotNull(current.groupChat)
             require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
             val updated = group.copy(memory = group.memory.copy(enabled = memoryEnabled), allowedTools = allowed.toSet(),
@@ -816,7 +853,7 @@ class ChatService(
         members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupMcpGrant>>,
     ) {
         updateConversationMetadata(conversationId, update = { current ->
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             val group = requireNotNull(current.groupChat)
             require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
             val servers = settingsStore.settingsFlow.value.mcpServers
@@ -846,7 +883,7 @@ class ChatService(
             catch (_: Exception) { false }
         }
         updateConversationMetadata(conversationId, update = { current ->
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             val group = requireNotNull(current.groupChat)
             require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
             fun validate(added: Set<app.androidrik.rikkahub.data.model.GroupSkillGrant>) {
@@ -864,7 +901,7 @@ class ChatService(
         members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupWorkspacePermission>>,
     ) {
         updateConversationMetadata(conversationId, update = { current ->
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             val group = requireNotNull(current.groupChat)
             require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
             current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(
@@ -903,7 +940,7 @@ class ChatService(
     ): app.androidrik.rikkahub.data.model.GroupMemoryEntry? {
         var result: app.androidrik.rikkahub.data.model.GroupMemoryEntry? = null
         updateConversationMetadata(conversationId, update = { current ->
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             val group = requireNotNull(current.groupChat)
             if (actor != null) {
                 val write = app.androidrik.rikkahub.data.model.GroupToolCapability.MEMORY_WRITE
@@ -933,7 +970,7 @@ class ChatService(
 
     suspend fun restoreGroupMemory(conversationId: Uuid, eventId: Uuid, expectedCurrentRevision: Long?) {
         updateConversationMetadata(conversationId, update = { current ->
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             val group = requireNotNull(current.groupChat)
             current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(
                 memory = group.memory.restore(eventId, expectedCurrentRevision, System.currentTimeMillis()))))
@@ -943,7 +980,7 @@ class ChatService(
     /** Selection can change for the next send while the active/queued rounds retain their frozen plans. */
     suspend fun updateGroupReplySelection(conversationId: Uuid, selection: GroupChatConfig) {
         updateConversationMetadata(conversationId, update = { current ->
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             val latest = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
             // Deliberately copy no roster or member parameters from the UI snapshot.
             val updated = latest.copy(
@@ -962,7 +999,7 @@ class ChatService(
         synchronized(session) {
             require(session.state.value.groupChat?.members?.any { it.assistantId == speakerId } == true) { "发言者已不在群中" }
             require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请等待当前轮次结束" }
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             val currentSettings = settingsStore.settingsFlow.value
             val parameters = if (currentSettings.init) null else requireNotNull(session.state.value.groupChat).captureParameters(currentSettings, speakerId)
             session.beginNewTurn()
@@ -1533,7 +1570,7 @@ class ChatService(
     private fun dispatchNextQueuedMessage(conversationId: Uuid): Job? {
         val session = sessions[conversationId] ?: return null
         synchronized(session) {
-            if (session.deleting || (session.state.value.groupChat != null && manualCompressRegistry.isActive(conversationId)) || session.getJob() != null || session.state.value.currentMessages.any { message ->
+            if (session.deleting || (session.state.value.groupChat != null && compressionController.isManualCompressionActive(conversationId)) || session.getJob() != null || session.state.value.currentMessages.any { message ->
                     message.parts.any { it is UIMessagePart.Tool && it.isPending }
                 }) return null
             val next = session.messageQueue.takeNext() ?: return null
@@ -2561,7 +2598,7 @@ class ChatService(
             resolved.copy(assistant = resolved.assistant.copy(groupChatContext = enrichedContext))
         }
         if (resolvedGroup != null) {
-            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
+            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
             // Multi-member sends already prepared the whole plan; this check never moves a boundary.
             if (messageRange == null) require(withContext(Dispatchers.Default) {
                 initialConversation.groupContextBudget(settings, resolvedGroup).fits
@@ -3243,86 +3280,20 @@ class ChatService(
     suspend fun generateSuggestion(conversationId: Uuid, conversation: Conversation) =
         auxiliaryGenerator.generateSuggestion(conversationId, conversation)
 
-    /**
-     * 压缩切分公共段（#2294）：[previewCompressionPlan]（预览）与 [compressToCheckpoint]（执行）
-     * 共用同一段代码——预览与执行的切分一致性由「同一确定性函数」保证（estimateCompressionPlan
-     * 纯函数：相同路径/内容/预算得到相同切点），抽出来防复制漂移。
-     *
-     * 稀疏窗口先全量补齐：压缩要算完整区域的边界与指纹，预览同样需要完整窗口（尾巴加载
-     * 会让预览条数偏少、与执行不一致）。
-     *
-     * 窗口切分与计划估算是纯 CPU 段，大对话（数千节点）在主线程逐节点扫会卡帧
-     * （AppScope 是 Main）→ 搬 IO（上游 0cd90ef12 残件）。
-     */
-    private suspend fun planCompressionWindow(
-        conversationId: Uuid,
-        windowTokens: Int,
-        retainRatio: Double,
-        keepRecentMessages: Int,
-        /** 执行路径透传（中途压缩/恢复压缩走不同计划）；预览路径恒 false */
-        midTurn: Boolean = false,
-        compressAll: Boolean = true,
-    ): Pair<Conversation, CompressionPlan> {
-        if (sessions[conversationId]?.state?.value?.isSparse == true) hydrateAll(conversationId)
-        return withContext(Dispatchers.IO) {
-            val conversation = getConversationFlow(conversationId).value
-            val plan = conversation.compressionPlanForWindow(
-                windowTokens = windowTokens,
-                retainRatio = retainRatio,
-                keepRecentMessages = keepRecentMessages,
-                midTurn = midTurn,
-                compressAll = compressAll,
-            )
-            conversation to plan
-        }
-    }
+    // ---- 上下文压缩（P10b 已拆出至 ChatCompressionController）----
 
-    /**
-     * 手动压缩的范围预览（#2294 主需求）：执行前给用户确认「这次会压掉什么」——
-     * 条数 / token 估算 / 起止边界消息片段。
-     *
-     * 与 [compressToCheckpoint] 共用 [planCompressionWindow] 同一段切分代码；只读
-     * （不写库、不调模型）。片段用 [UIMessage.summaryAsText]（与真实摘要输入同源，
-     * 含 role 前缀）截断到 120 字。**预览是快照**：确认后执行仍按最新会话态重切；
-     * 预览与执行输入相同 ⇒ 切分一致，仅预览后消息变动才可能偏差（UI 注明「以执行时为准」）。
-     *
-     * @return null = 无可压缩内容（非错误，进度闸/全保留/空窗口）
-     */
     suspend fun previewCompressionPlan(
         conversationId: Uuid,
         windowTokens: Int,
         retainRatio: Double = COMPRESS_RETAIN_RATIO,
         keepRecentMessages: Int = 0,
-    ): CompressionPreview? = compressionMutexes
-        .getOrPut(conversationId) { Mutex() }
-        .withLock {
-            val (_, plan) = planCompressionWindow(
-                conversationId = conversationId,
-                windowTokens = windowTokens,
-                retainRatio = retainRatio,
-                keepRecentMessages = keepRecentMessages,
-            )
-            plan.toCompressionPreview()
-        }
+    ): CompressionPreview? = compressionController.previewCompressionPlan(
+        conversationId = conversationId,
+        windowTokens = windowTokens,
+        retainRatio = retainRatio,
+        keepRecentMessages = keepRecentMessages,
+    )
 
-    /**
-     * 检查点式压缩（design-auto-compaction §4.1 三边界对齐 + §4.4 独立表）：
-     *
-     * 1. 保留策略 token 驱动：从尾部往前累计，预算 = 模型窗口 × [COMPRESS_RETAIN_RATIO]（至少 2 条）；
-     *    用户可再指定「保留最近 N 条」作为**下限**（[keepRecentMessages]），token 预算不足时也不会少留；
-     * 2. 其余发送窗口历史分块并行摘要，与旧检查点（prior）合并为单一新摘要（避免层层累积）；
-     * 3. **轨迹只追加**：不改动 message_node，只往 compression_checkpoint 表追加一行
-     *    （content + boundaryNodeId），并 trimToLatest 清理旧行；
-     * 4. 更新内存态 conversation.compressionSummaries（发送窗口与 UI 据此生效）。
-     *
-     * @param windowTokens 模型上下文窗口 token 数（调用方用 effectiveContextLength 算好）
-     * @param additionalPrompt 用户附加指令（与 prior 检查点拼接后注入 {additional_context}）
-     * @param targetTokens 摘要目标 token（注入 {target_tokens}）
-     * @param retainRatio 保留窗口占比（0.05~0.9 钳制；默认 COMPRESS_RETAIN_RATIO = 0.4）
-     * @param keepRecentMessages 「保留最近 N 条」下限：这些最近节点不参与压缩、原样留在摘要之后；
-     *   0 = 不额外指定（只按 [retainRatio] token 预算切分，默认下限 [COMPRESS_MIN_KEEP_MESSAGES] 条）
-     * @return 成功时 Success(新检查点)，无可压缩内容时 Success(null)，失败时 Failure
-     */
     suspend fun compressToCheckpoint(
         conversationId: Uuid,
         windowTokens: Int,
@@ -3330,272 +3301,51 @@ class ChatService(
         targetTokens: Int = COMPRESS_TARGET_TOKENS,
         retainRatio: Double = COMPRESS_RETAIN_RATIO,
         keepRecentMessages: Int = 0,
-        /**
-         * 「跟随对话模型」时使用的模型（由调用方传入**该会话**实际的生成模型）。
-         * 传 null 时回退全局当前对话模型。
-         */
         followModel: Model? = null,
-        /**
-         * 中途压缩（一轮回复内部，上游 `bcc649abc`）：**压到当前窗口末尾为止**（含还在写的回复），
-         * 且提示词追加 mid-turn 指令。
-         *
-         * 判据：
-         * - 触发原因就是「这一批工具输出把窗口撑爆」，而输出就在当前回复里 ⇒ 必须连它一起压，
-         *   否则刚撑爆的那段原样留着，压了也白压（普通 token 驱动保留策略至少留 2 条尾部节点，
-         *   见 [midTurnCompressionPlan]）；
-         * - 读这份摘要的是**同一条任务的下一步**（不是下一轮对话），故摘要指令要求写清
-         *   「已做到哪 / 下一步做什么」。
-         */
         midTurn: Boolean = false,
-        /**
-         * 中途压缩的数据源（生成器手里的 live 消息快照）。仅 [midTurn] 时使用。
-         *
-         * 判据：内存态经 `coalesceMessageUpdates` 节流，暂停点读到的最新内容可能落后于刚回填的
-         * 工具结果 ⇒ 直接读会话会把上一批的旧内容压进摘要（摘要丢掉刚执行的工具结果，下一步
-         * 模型重复调用同一工具）。本方法在**同一段无挂起点**里先写回快照再读回，使数据源确定；
-         * 调用方不必自己同步（也不会出现「同步后又被迟到旧快照覆盖」的窗口）。
-         */
         midTurnMessages: List<UIMessage>? = null,
-        /**
-         * 中途/恢复压缩的切分计划（仅 [midTurn] 时有意义）：
-         * - `true`（默认）= [midTurnCompressionPlan]：压到窗口末尾为止（含当前回复）——
-         *   中途压缩的触发原因就是这批输出撑爆了窗口，必须连它一起压；
-         * - `false` = [estimateCompressionPlan]：token 驱动保留计划（[keepRecentMessages] 是
-         *   保留尾部**下限**）——输入超窗恢复用：保护区尾（当前用户轮起的消息）留在原文侧，
-         *   压的是较早历史（design-context-boundaries-and-overflow-recovery §3.1）。
-         *   保护区自身占满窗口时进度闸判「无可压缩」⇒ 返回 null。
-         */
         compressAll: Boolean = true,
-        /** 压缩阶段进度（手动压缩对话框展示；自动/中途压缩用默认空实现） */
         onProgress: (CompressionProgress) -> Unit = {},
-        /**
-         * 压缩完成报告（OpenHands #4 轻量版）：检查点落盘后回调发送窗口的前后估算
-         * （[CompressionSavings]，同口径估算）。所有路径共用：手动压缩转 toast、
-         * 自动/中途/恢复路径仅 Log（§3.3）。估算失败不阻断压缩结果（回调不触发）。
-         */
         onSavings: ((CompressionSavings) -> Unit)? = null,
-        /** Internal round-start path; group mid-turn compression remains disabled. */
         groupRoundStart: Boolean = false,
-        /** Optional callback invoked after each compression provider request finishes. */
         onRequestFinished: ((TokenUsage?) -> Unit)? = null,
         requestObserver: app.androidrik.rikkahub.data.ai.ProviderRequestObserver? = null,
-    ): Result<CompressionSummary?> = compressionMutexes
-        .getOrPut(conversationId) { Mutex() }
-        .withLock {
-            runCatching {
-        val groupCompression = getConversationFlow(conversationId).value.groupChat != null
-        if (groupCompression) {
-            require(!midTurn) { "群聊只允许在轮次开始前压缩" }
-            if (!groupRoundStart) {
-                val session = getOrCreateSession(conversationId)
-                require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息，再压缩本群" }
-            }
-        }
-        val settings = awaitSettings()
-        val model = settings.resolveCompressionModel(followModel)
-            ?: throw IllegalStateException("No model available for compression")
-        val provider = model.findProvider(settings.providers)
-            ?: throw IllegalStateException("Provider not found")
-        // 中途压缩：先把生成器的权威快照写回内存态，**紧接着**读回（两步之间无挂起点）。
-        // 这样摘要的数据源就是本批工具全部回填后的内容，不会撞上 coalescer 迟到的旧快照；
-        // 顺带收尾推理块（检查点切分后旧回复不会再有新推理）。
-        if (midTurn && midTurnMessages != null) {
-            updateConversationState(conversationId) { latest ->
-                latest.mergeGenerationMessages(midTurnMessages.map { it.finishReasoning() })
-            }
-        }
-        // 切分段与预览（#2294）共用同一段代码（planCompressionWindow，稀疏补全也在其中）
-        var windowTokensBefore = 0
-        val (conversation, plan) = planCompressionWindow(
-            conversationId = conversationId,
-            windowTokens = windowTokens,
-            retainRatio = retainRatio,
-            keepRecentMessages = keepRecentMessages,
-            midTurn = midTurn,
-            compressAll = compressAll,
-        )
-        // 完成报告的「前」值：压缩前的发送窗口占用（与 maybeAutoCompress 触发判断同估算器）
-        windowTokensBefore = withContext(Dispatchers.Default) {
-            if (groupCompression) conversation.groupContextBudget(settings, conversation.resolveGroupMember(settings)).inputTokens
-            else conversation.estimateWindowTokens(model)
-        }
-        if (!plan.shouldCompress) return@runCatching null  // 无可压缩内容（非错误）
+    ): Result<CompressionSummary?> = compressionController.compressToCheckpoint(
+        conversationId = conversationId,
+        windowTokens = windowTokens,
+        additionalPrompt = additionalPrompt,
+        targetTokens = targetTokens,
+        retainRatio = retainRatio,
+        keepRecentMessages = keepRecentMessages,
+        followModel = followModel,
+        midTurn = midTurn,
+        midTurnMessages = midTurnMessages,
+        compressAll = compressAll,
+        onProgress = onProgress,
+        onSavings = onSavings,
+        groupRoundStart = groupRoundStart,
+        onRequestFinished = onRequestFinished,
+        requestObserver = requestObserver,
+    )
 
-        val messagesToCompress = plan.toCompress.map { it.currentMessage }.let {
-            if (groupCompression) it.filter { message -> message.parts.any { part -> part is UIMessagePart.Text && part.text.isNotBlank() } }
-            else it.messagesForAuxGeneration()
-        }
-        if (messagesToCompress.isEmpty()) return@runCatching null
-        onProgress(CompressionProgress(CompressionProgressStage.PREPARING))
-        val priorSummary = conversation.displayCompression()?.content.orEmpty()
-        val checkpointBody = compressionSummaryRunner.summarize(
-            CompressionSummaryRequest(
-                conversationId = conversationId,
-                settings = settings,
-                model = model,
-                provider = provider,
-                followModel = followModel,
-                messagesToCompress = messagesToCompress,
-                priorSummary = priorSummary,
-                additionalPrompt = additionalPrompt,
-                targetTokens = targetTokens,
-                midTurn = midTurn,
-                groupCompression = groupCompression,
-                onProgress = onProgress,
-                onRequestFinished = onRequestFinished,
-                requestObserver = requestObserver,
-            )
-        )
-
-        val boundaryNode = plan.toCompress.lastOrNull() ?: return@runCatching null
-        val (boundaryIndex, checkpoint) = conversation.prepareCompressionCheckpoint(
-            conversationId = conversationId,
-            boundaryNode = boundaryNode,
-            content = checkpointBody,
-            batchCount = messagesToCompress.size,
-        )
-
-        // 轨迹只追加：落库新检查点（含自增 id），清理更早的检查点行（摘要已合并）
-        suspend fun commit(): CompressionSummary {
-            if (groupCompression) {
-                currentCoroutineContext().ensureActive()
-                require(getConversationFlow(conversationId).value.areaFingerprintFor(boundaryIndex) == checkpoint.areaFingerprint) { "群聊历史已变化，未写入过时摘要，请重新压缩" }
-            }
-            var saved = conversationRepo.addCompressionCheckpoint(checkpoint)
-            conversationRepo.trimCompressionCheckpoints(conversationId)
-            // 阶段 6（默认关）：物理清理被摘要覆盖的前缀节点行与搜索索引。清理会按保留子树
-            // 重写检查点指纹，并把内存态同步收窄为稀疏窗口——否则内存里仍是已删除的正文。
-            val prune = if (settings.pruneCompressedPrefix && !groupCompression) {
-                conversationRepo.pruneCompressedPrefix(
-                    conversationId = conversationId,
-                    boundaryNodeId = boundaryNode.id,
-                    activeLeafNodeId = conversation.activeLeafNodeId,
-                    nodeBodies = conversation.messageNodes,
-                )
-            } else null
-            if (prune?.fingerprint != null && prune.deletedIds.isNotEmpty()) {
-                saved = saved.copy(areaFingerprint = prune.fingerprint)
-            }
-            // 更新内存态：发送窗口与 UI 据此生效
-            updateConversationState(conversationId) { latest ->
-                latest.withCompressionCheckpoint(saved, prune)
-            }
-            return saved
-        }
-        // 中途压缩跑在**生成任务**里：取消可能恰好插在「落库」与「内存态」之间，那会留下
-        // DB 有检查点而内存态没有（或反之）的错位，整轮的发送窗口与 UI 对不上。只把这段
-        // 毫秒级提交包进 NonCancellable，摘要的网络请求保持可取消（用户点停止要能立刻停）。
-        currentCoroutineContext().ensureActive()
-        val saved = if (midTurn || groupCompression) withContext(NonCancellable) { commit() } else commit()
-        noticeRequests.trySend(Unit)
-        // 完成报告（#4 轻量版）：前后同口径估算（estimateWindowTokens，usage 优先 + 本地兜底）；
-        // 估算失败不阻断压缩结果。savedTokens 为 0 时如实报（§3.2：窗口减少与检查点写入是独立信号）
-        runCatching {
-            val latest = getConversationFlow(conversationId).value
-            val afterTokens = withContext(Dispatchers.Default) {
-                if (groupCompression) latest.groupContextBudget(settings, latest.resolveGroupMember(settings)).inputTokens
-                else latest.estimateWindowTokens(model)
-            }
-            CompressionSavings(beforeTokens = windowTokensBefore, afterTokens = afterTokens)
-        }.onSuccess { savings ->
-            Log.i(
-                TAG,
-                "compression saved ~${savings.savedTokens} tokens " +
-                    "(${savings.beforeTokens} → ${savings.afterTokens}, conv=$conversationId)",
-            )
-            onSavings?.invoke(savings)
-        }
-        saved
-            }.onFailure {
-                Log.e(TAG, "compressToCheckpoint failed for $conversationId", it)
-            }
-        }
-
-    /**
-     * 用户编辑压缩摘要正文（摘要可见可编辑，UI 从折叠行进入）。
-     *
-     * 只改 content 单列：指纹覆盖的是被摘要**区域**的节点序列（编辑区域内消息才失效），
-     * 摘要正文不在其中——编辑后检查点继续有效，下次请求的合成检查点消息直接用新正文
-     * （`compressionWindow()` 从 `activeCompression().content` 现读）。
-     *
-     * @return false = 该检查点已不存在（编辑期间被新压缩替换/会话清理），调用方据此提示
-     */
     suspend fun updateCompressionSummaryContent(
         conversationId: Uuid,
         summaryId: Long,
         content: String,
-    ): Boolean {
-        val session = sessions[conversationId]
-        if (session?.state?.value?.groupChat != null &&
-            (session.getJob() != null || session.messageQueue.state.value.messages.isNotEmpty() || manualCompressRegistry.isActive(conversationId))) return false
-        val storedContent = if (session?.state?.value?.groupChat != null) {
-            val existing = session.state.value.compressionSummaries.firstOrNull { it.id == summaryId } ?: return false
-            editGroupSummary(existing.content, groupSummaryBody(content) ?: content)
-        } else content
-        val updated = conversationRepo.updateCompressionCheckpointContent(summaryId, storedContent)
-        if (!updated) {
-            Log.w(TAG, "compression summary #$summaryId no longer exists (conv=$conversationId)")
-            return false
-        }
-        updateConversationState(conversationId) { latest ->
-            latest.copy(
-                compressionSummaries = latest.compressionSummaries.map {
-                    if (it.id == summaryId) it.copy(content = storedContent) else it
-                }
-            )
-        }
-        Log.i(TAG, "compression summary #$summaryId edited (conv=$conversationId)")
-        return true
-    }
+    ): Boolean = compressionController.updateCompressionSummaryContent(
+        conversationId = conversationId,
+        summaryId = summaryId,
+        content = content,
+    )
 
-    /**
-     * 撤回（删除）压缩检查点（「删线即还原」，NMoi D324–D327）：
-     *
-     * 原始 `message_node` 行在压缩时未被改动（除非用户显式开启了 `pruneCompressedPrefix`），
-     * 删除 `compression_checkpoint` 行并从内存态移除后，`activeCompression()` 自动失效或回退到
-     * 更早的有效检查点，`requestWindowMessages()` / `windowNodes()` / 占用条立即恢复完整历史。
-     *
-     * - 与 [compressToCheckpoint] 共用会话级 [compressionMutexes]，避免与进行中的压缩竞态；
-     * - 生成中拒绝撤回（防止发送窗口在流式回写中途跳变）；
-     * - 稀疏会话撤回后全量 hydrate，保证恢复出来的早期消息立即可见、可发送。
-     *
-     * @return false = 生成中 / 该检查点已不存在
-     */
     suspend fun deleteCompressionCheckpoint(
         conversationId: Uuid,
         summaryId: Long,
-    ): Boolean = compressionMutexes
-        .getOrPut(conversationId) { Mutex() }
-        .withLock {
-            if (sessions[conversationId]?.isGenerating == true ||
-                (sessions[conversationId]?.state?.value?.groupChat != null && sessions[conversationId]?.messageQueue?.state?.value?.messages?.isNotEmpty() == true)) {
-                Log.w(TAG, "deleteCompressionCheckpoint rejected: generation in progress (conv=$conversationId)")
-                return@withLock false
-            }
-            val deleted = conversationRepo.deleteCompressionCheckpoint(summaryId)
-            if (!deleted) {
-                Log.w(TAG, "compression summary #$summaryId no longer exists for deletion (conv=$conversationId)")
-                return@withLock false
-            }
-            updateConversationState(conversationId) { latest ->
-                latest.copy(
-                    compressionSummaries = latest.compressionSummaries.filterNot { it.id == summaryId },
-                )
-            }
-            if (sessions[conversationId]?.state?.value?.isSparse == true) {
-                hydrateAll(conversationId)
-            }
-            Log.i(TAG, "compression summary #$summaryId deleted (reverted, conv=$conversationId)")
-            true
-        }
+    ): Boolean = compressionController.deleteCompressionCheckpoint(
+        conversationId = conversationId,
+        summaryId = summaryId,
+    )
 
-    /**
-     * 自动压缩：占用达到阈值时调用 [compressToCheckpoint]。
-     *
-     * - 未启用（默认关）或未达阈值时不动作
-     * - 失败/无可压缩内容时静默（不打断发送；`limitContext` 仍是同步兜底）
-     * - 占用估算复用 [estimateWindowTokens]（usage 优先 + 本地兜底），与 UI 进度条同源
-     */
     private suspend fun prepareGroupRound(
         conversationId: Uuid,
         settings: Settings,
@@ -3637,176 +3387,19 @@ class ChatService(
         conversationId: Uuid,
         settings: Settings,
         model: Model,
-    ) {
-        if (!settings.autoCompressEnabled) return
-        // 后台预压缩正在跑：等它结束再判断，避免同一会话并发两次压缩
-        preCompressJobs[conversationId]?.takeIf { it.isActive }?.join()
-        val conversation = getConversationFlow(conversationId).value
-        // 已有检查点时仍按窗口占用判断（检查点已把边界前内容移出窗口，不会重复压缩同一段）
-        val windowTokens = model.effectiveContextLength(settings)
-        val usedTokens = conversation.estimateWindowTokens(model)
-        if (!shouldAutoCompress(usedTokens, windowTokens, settings.autoCompressThresholdPercent)) return
+    ) = compressionController.maybeAutoCompress(conversationId, settings, model)
 
-        Log.i(TAG, "auto compress triggered: $usedTokens / $windowTokens tokens")
-        compressToCheckpoint(
-            conversationId = conversationId,
-            windowTokens = windowTokens,
-            targetTokens = settings.autoCompressTargetTokens,
-            retainRatio = settings.autoCompressRetainPercent / 100.0,
-            followModel = model,
-        ).onFailure { error ->
-            // 失败可见（#4 轻量版）：轮前压缩失败意味着 limitContext 将静默截断历史——
-            // 用户应该知道为什么长对话突然「变短」。不打断发送（limitContext 仍兜底）。
-            Log.w(TAG, "auto compress failed for $conversationId", error)
-            addError(
-                error,
-                conversationId = conversationId,
-                title = context.getString(R.string.error_title_compress_conversation),
-            )
-        }
-    }
+    private suspend fun maybePreCompress(conversationId: Uuid) =
+        compressionController.maybePreCompress(conversationId)
 
-    /**
-     * 自动压缩提前化：本轮正常结束后，若窗口占用已过阈值，立即在后台压缩。
-     *
-     * 与发送路径的 [maybeAutoCompress] 共用同一套阈值/参数；区别只是**触发时机**：
-     * 这里在生成结束后的空闲窗口里完成，下一次发送时检查点已就绪，用户不再等待。
-     * 仍要求 `autoCompressEnabled`（默认关）；生成中、已有任务时不触发。
-     */
-    private suspend fun maybePreCompress(conversationId: Uuid) {
-        if (getConversationFlow(conversationId).value.groupChat != null) return
-        val settings = settingsStore.settingsFlow.first()
-        if (!settings.autoCompressEnabled) return
-        val session = sessions[conversationId] ?: return
-        if (session.isGenerating) return
-        if (preCompressJobs[conversationId]?.isActive == true) return
+    fun startManualCompression(params: ManualCompressionParams) =
+        compressionController.startManualCompression(params)
 
-        val conversation = getConversationFlow(conversationId).value
-        val assistant = settings.getAssistantById(conversation.assistantId)
-        val model = settings.findModelById(assistant?.chatModelId ?: settings.chatModelId)
-            ?: settings.getCurrentChatModel()
-            ?: return
-        val windowTokens = model.effectiveContextLength(settings)
-        val usedTokens = conversation.estimateWindowTokens(model)
-        if (!shouldAutoCompress(usedTokens, windowTokens, settings.autoCompressThresholdPercent)) return
+    fun cancelManualCompression(conversationId: Uuid) =
+        compressionController.cancelManualCompression(conversationId)
 
-        Log.i(TAG, "auto pre-compress triggered: $usedTokens / $windowTokens tokens")
-        val job = appScope.launch(start = CoroutineStart.LAZY) {
-            try {
-                compressToCheckpoint(
-                    conversationId = conversationId,
-                    windowTokens = windowTokens,
-                    targetTokens = settings.autoCompressTargetTokens,
-                    retainRatio = settings.autoCompressRetainPercent / 100.0,
-                    followModel = model,
-                ).onFailure {
-                    Log.w(TAG, "auto pre-compress failed for $conversationId", it)
-                }
-            } finally {
-                preCompressJobs.remove(conversationId)
-            }
-        }
-        preCompressJobs[conversationId] = job
-        job.start()
-    }
-
-    // ---- 手动压缩后台化（design-manual-compress-background §4.1）----
-
-    /**
-     * 发起手动压缩：确认即返回（弹窗关闭），任务在 [appScope] 后台执行。
-     *
-     * 单飞语义（与「停止→重发」同约定）：同会话重复发起时**取消旧任务、以新参数起新任务**；
-     * 任务结束（完成/取消/失败）由 [ManualCompressionRegistry] 自动注销并清理进度状态。
-     */
-    fun startManualCompression(params: ManualCompressionParams) {
-        val session = getOrCreateSession(params.conversationId)
-        if (session.state.value.groupChat != null &&
-            (session.getJob() != null || session.messageQueue.state.value.messages.isNotEmpty())) {
-            addError(IllegalStateException("请先停止生成并处理待发消息，再压缩本群"), params.conversationId)
-            return
-        }
-        // 幂等（§4.1）：同会话同参数且任务在飞 → 不重复起任务
-        if (manualCompressRegistry.isDuplicateOfActive(params.conversationId, params)) return
-        lateinit var job: Job
-        job = appScope.launch(start = CoroutineStart.LAZY) {
-            runManualCompression(params) { progress ->
-                manualCompressRegistry.updateProgress(params.conversationId, job, progress)
-            }
-        }
-        manualCompressRegistry.replace(params.conversationId, job, params)
-        job.invokeOnCompletion { appScope.launch { dispatchNextQueuedMessage(params.conversationId) } }
-        job.start()
-    }
-
-    /** 取消后台压缩任务并收起进度状态（提示条取消按钮） */
-    fun cancelManualCompression(conversationId: Uuid) {
-        manualCompressRegistry.cancel(conversationId)
-    }
-
-    private fun groupCompressionBlocksHistory(session: ConversationSession): Boolean {
-        if (session.state.value.groupChat == null || !manualCompressRegistry.isActive(session.id)) return false
-        addError(IllegalStateException("请等待本群压缩完成或先取消压缩"), session.id)
-        return true
-    }
-
-    /** 手动压缩任务体：原 VM.handleCompressContext 的执行/fork/报错逻辑平移（§4.5） */
-    private suspend fun runManualCompression(
-        params: ManualCompressionParams,
-        onProgress: (CompressionProgress) -> Unit,
-    ) {
-        val result = compressToCheckpoint(
-            conversationId = params.conversationId,
-            windowTokens = params.windowTokens,
-            additionalPrompt = params.additionalPrompt,
-            targetTokens = params.targetTokens,
-            retainRatio = params.retainRatio,
-            keepRecentMessages = params.keepRecentMessages,
-            followModel = params.followModel,
-            onProgress = onProgress,
-            // 完成报告（OpenHands #4 轻量版）：手动压缩转 toast（页面收集事件）
-            onSavings = { savings ->
-                _compressionEvents.tryEmit(CompressionEvent.SavedTokens(params.conversationId, savings))
-            },
-        )
-        result
-            .onSuccess { checkpoint ->
-                if (checkpoint == null) {
-                    // 历史尚不足以切分（非错误）——明确提示，避免用户以为点击无效
-                    val message = context.getString(
-                        if (params.keepRecentMessages > 0) {
-                            R.string.chat_page_compress_not_enough_messages_keep_recent
-                        } else {
-                            R.string.chat_page_compress_not_enough_messages
-                        }
-                    )
-                    addError(
-                        IllegalStateException(message),
-                        conversationId = params.conversationId,
-                        title = context.getString(R.string.error_title_compress_conversation),
-                    )
-                } else if (params.continueInNewWindow) {
-                    // 过渡措施：压缩窗口整体复制到新会话，旧会话保留为归档。
-                    // fork 结果走事件（§4.5）：页面在前台且仍是源会话 → 自动导航，否则 toast
-                    val fork = forkConversationFromCompressionWindow(params.conversationId)
-                    if (fork != null) {
-                        _compressionEvents.tryEmit(CompressionEvent.ForkReady(params.conversationId, fork.id))
-                    } else {
-                        _compressionEvents.tryEmit(CompressionEvent.ForkFailed(params.conversationId))
-                    }
-                }
-            }
-            .onFailure {
-                // 取消（单飞顶掉/用户取消）不算失败，原样上抛让协程正常结束
-                if (it is CancellationException) throw it
-                Log.w(TAG, "manual compress failed for ${params.conversationId}", it)
-                addError(
-                    it,
-                    conversationId = params.conversationId,
-                    title = context.getString(R.string.error_title_compress_conversation),
-                )
-                _compressionEvents.tryEmit(CompressionEvent.Failed(params.conversationId))
-            }
-    }
+    private fun groupCompressionBlocksHistory(session: ConversationSession): Boolean =
+        compressionController.groupCompressionBlocksHistory(session)
 
     // ---- 对话状态更新 ----
 

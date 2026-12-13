@@ -23,9 +23,11 @@ class CompressionLadderWiringTest {
     @Test
     fun `compressToCheckpoint runs the ladder with all three tiers`() {
         val service = read("app/androidrik/rikkahub/service/ChatService.kt")
+        val controller = read("app/androidrik/rikkahub/service/ChatCompressionController.kt")
         val runner = read("app/androidrik/rikkahub/service/CompressionSummaryRunner.kt")
 
-        assertTrue("compressToCheckpoint 必须委托给 compressionSummaryRunner.summarize", service.contains("compressionSummaryRunner.summarize("))
+        assertTrue("ChatService.compressToCheckpoint 必须委托给 compressionController", service.contains("compressionController.compressToCheckpoint("))
+        assertTrue("compressToCheckpoint 必须委托给 summaryRunner.summarize", controller.contains("summaryRunner.summarize("))
         assertTrue("compressToCheckpoint 必须走阶梯（否则覆盖率闸不生效）", runner.contains("runCompressionLadder("))
         assertTrue("C2 单步档必须受原文长度上限约束", runner.contains("COMPRESS_SINGLE_STEP_MAX_CHARS"))
         assertTrue("C4 兜底必须由 buildTruncatedFallback 构造", runner.contains("buildTruncatedFallback(sourceText)"))

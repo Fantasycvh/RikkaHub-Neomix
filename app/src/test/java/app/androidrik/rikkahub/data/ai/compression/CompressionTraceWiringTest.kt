@@ -23,13 +23,15 @@ class CompressionTraceWiringTest {
     @Test
     fun `compressToCheckpoint attaches the trace appendix to the persisted checkpoint body`() {
         val service = read("app/androidrik/rikkahub/service/ChatService.kt")
+        val controller = read("app/androidrik/rikkahub/service/ChatCompressionController.kt")
         val runner = read("app/androidrik/rikkahub/service/CompressionSummaryRunner.kt")
 
-        assertTrue("compressToCheckpoint 必须调用 compressionSummaryRunner.summarize", service.contains("compressionSummaryRunner.summarize("))
+        assertTrue("ChatService.compressToCheckpoint 必须委托给 compressionController", service.contains("compressionController.compressToCheckpoint("))
+        assertTrue("compressToCheckpoint 必须调用 summaryRunner.summarize", controller.contains("summaryRunner.summarize("))
         assertTrue("必须调用 attachTraceSection（否则痕迹不落库）", runner.contains("attachTraceSection("))
         assertTrue("附录必须来自本段被压缩消息", runner.contains("messages = messagesToCompress"))
         assertTrue("预算必须按摘要目标 token 判（超了整节不接）", runner.contains("targetTokens = targetTokens"))
-        assertTrue("落库正文必须是带附录的版本", service.contains("content = checkpointBody"))
+        assertTrue("落库正文必须是带附录的版本", controller.contains("content = checkpointBody"))
     }
 
     @Test
