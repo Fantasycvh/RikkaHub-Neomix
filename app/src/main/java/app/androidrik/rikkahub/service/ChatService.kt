@@ -222,14 +222,10 @@ import app.androidrik.rikkahub.data.model.GroupReplyMode
 import app.androidrik.rikkahub.data.model.buildModeratorPromptMessages
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.rikkahub.utils.estimateTokenCount
-import app.androidrik.rikkahub.data.ai.regex.RegexMacroResolver
-import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.transformers.buildActionRegexMacroResolver
 import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
-import app.androidrik.rikkahub.data.ai.transformers.replaceRegexesGuarded
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MessageNode
-import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
 import app.androidrik.rikkahub.data.model.regenerateBaselineRange
 import app.androidrik.rikkahub.data.model.regenerateReplyNodeIndex
@@ -237,7 +233,6 @@ import app.androidrik.rikkahub.data.model.pruneSubtree
 import app.androidrik.rikkahub.data.model.withBranchForkAt
 import app.androidrik.rikkahub.data.model.withoutEmptyGenerationCandidate
 import app.androidrik.rikkahub.data.model.latestLeafIdOfSubtree
-import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import app.androidrik.rikkahub.data.model.toMessageNode
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.FolderRepository
@@ -258,9 +253,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatService"
-
-/** 用户消息单点最大字符数：超长消息存库膨胀 + 上下文爆表 + API 413 */
-private const val MAX_USER_INPUT_CHARS = 200_000
 
 /**
  * 流式生成检查点的最小落库间隔。
@@ -5584,7 +5576,7 @@ class ChatService(
      * #1929 编辑思考过程：按 messageId + Reasoning part 的创建时刻**原地**替换推理文本。
      *
      * 刻意**不复用** [editMessage]——它有三个对「只改推理」而言错误的副作用：新建分支、
-     * 跑 USER 作用域预处理（正则）、按 [MAX_USER_INPUT_CHARS] 截断（助手长推理会被悄悄剪短）。
+     * 跑 USER 作用域预处理（正则）、按 `MAX_USER_INPUT_CHARS` 截断（助手长推理会被悄悄剪短）。
      * 这里（照 `updateTranslationField` 模板）：
      * - **原地改**：分支结构与 `selectIndex` 不动；
      * - 只替换目标 Reasoning part 的文本，**createdAt/finishedAt 保留**（“思考了 X 秒”不失真）；
@@ -5896,127 +5888,4 @@ internal fun Conversation.withRestoredToolOutputs(committed: List<UIMessage>): C
         }
     }
     return if (changed) copy(messageNodes = restoredNodes) else this
-}
-
-/**
- * 将待消费的轮中引导队列项转为正式（非合成）USER [UIMessage] 并追加到当前消息链尾部。
- * 纯函数，便于单测验证节点拓扑与消息语义。
- */
-internal fun appendMidTurnSteeringMessages(
-    live: List<UIMessage>,
-    steering: List<QueuedMessage>,
-    assistant: Assistant,
-    macroResolver: RegexMacroResolver = buildActionRegexMacroResolver(assistant, userNickname = ""),
-    promptPresets: List<PromptPreset> = emptyList(),
-): List<UIMessage> {
-    if (steering.isEmpty()) return live
-    val steeringMessages = steering.map { queued ->
-        UIMessage(
-            role = MessageRole.USER,
-            parts = preprocessUserInputParts(
-                parts = queued.parts,
-                assistant = assistant,
-                macroResolver = macroResolver,
-                promptPresets = promptPresets,
-            ),
-            annotations = queued.annotations.toList(),
-        )
-    }
-    return live + steeringMessages
-}
-
-/** Apply submission-time USER transforms once, for both ordinary and steering messages. */
-internal fun preprocessUserInputParts(
-    parts: List<UIMessagePart>,
-    assistant: Assistant,
-    macroResolver: RegexMacroResolver = buildActionRegexMacroResolver(assistant, userNickname = ""),
-    promptPresets: List<PromptPreset> = emptyList(),
-): List<UIMessagePart> =
-    parts.map { part ->
-        if (part is UIMessagePart.Text) part.copy(
-            text = part.text.runAssistantRegexes(
-                assistant = assistant,
-                placement = RegexPlacement.USER_INPUT,
-                isMarkdown = false,
-                isPrompt = false,
-                macroResolver = macroResolver,
-                promptPresets = promptPresets,
-            ).take(MAX_USER_INPUT_CHARS)
-        ) else part
-    }
-
-/** Apply edit-time (`runOnEdit = true`) regex transforms for USER or ASSISTANT messages. */
-internal fun preprocessEditedMessageParts(
-    parts: List<UIMessagePart>,
-    role: MessageRole,
-    assistant: Assistant,
-    macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
-    promptPresets: List<PromptPreset> = emptyList(),
-): List<UIMessagePart> = when (role) {
-    MessageRole.USER -> parts.map { part ->
-        if (part is UIMessagePart.Text) part.copy(
-            text = part.text.runAssistantRegexes(
-                assistant = assistant,
-                placement = RegexPlacement.USER_INPUT,
-                isMarkdown = false,
-                isPrompt = false,
-                isEdit = true,
-                macroResolver = macroResolver,
-                promptPresets = promptPresets,
-            ).take(MAX_USER_INPUT_CHARS)
-        ) else part
-    }
-
-    MessageRole.ASSISTANT -> parts.map { part ->
-        when (part) {
-            is UIMessagePart.Text -> part.copy(
-                text = replaceRegexesGuarded(part.text) {
-                    it.runAssistantRegexes(
-                        assistant = assistant,
-                        placement = RegexPlacement.AI_OUTPUT,
-                        isMarkdown = false,
-                        isPrompt = false,
-                        isEdit = true,
-                        macroResolver = macroResolver,
-                        promptPresets = promptPresets,
-                    )
-                }
-            )
-
-            is UIMessagePart.Reasoning -> part.copy(
-                reasoning = replaceRegexesGuarded(part.reasoning) {
-                    it.runAssistantRegexes(
-                        assistant = assistant,
-                        placement = RegexPlacement.REASONING,
-                        isMarkdown = false,
-                        isPrompt = false,
-                        isEdit = true,
-                        macroResolver = macroResolver,
-                        promptPresets = promptPresets,
-                    )
-                }
-            )
-
-            else -> part
-        }
-    }
-
-    else -> parts
-}
-
-internal fun applyEditReasoningRegex(
-    reasoningText: String,
-    assistant: Assistant,
-    macroResolver: RegexMacroResolver = RegexMacroResolver.NONE,
-    promptPresets: List<PromptPreset> = emptyList(),
-): String = replaceRegexesGuarded(reasoningText) {
-    it.runAssistantRegexes(
-        assistant = assistant,
-        placement = RegexPlacement.REASONING,
-        isMarkdown = false,
-        isPrompt = false,
-        isEdit = true,
-        macroResolver = macroResolver,
-        promptPresets = promptPresets,
-    )
 }

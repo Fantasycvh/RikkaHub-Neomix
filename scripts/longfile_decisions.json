@@ -38,6 +38,11 @@
       "verdict": "keep",
       "reason": "死代码（30 个 FontFamily 全仓无运行时引用），处置是删除或压缩成 builder，与拆分无关，待单独拍板",
       "decided": "2026-11-07"
+    },
+    "app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt": {
+      "verdict": "split",
+      "reason": "P1 已抽出用户输入、编辑与轮中引导预处理，后续仅评估检查点计算。会话调度与停止恢复顺序保持不变。",
+      "decided": "2026-12-13"
     }
   }
 }
