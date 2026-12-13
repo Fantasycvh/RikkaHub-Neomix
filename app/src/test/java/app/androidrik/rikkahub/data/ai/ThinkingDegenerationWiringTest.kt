@@ -95,7 +95,9 @@ class ThinkingDegenerationWiringTest {
         assertTrue(
             "聊天路径必须消费（用户可见提示）",
             read("app/androidrik/rikkahub/service/ChatService.kt")
-                .contains("is GenerationNotice.ThinkingDegenerationStopped ->"),
+                .contains("errorReporter.reportGenerationNotice(chunk.notice") &&
+                read("app/androidrik/rikkahub/service/ChatGenerationNotices.kt")
+                    .contains("is GenerationNotice.ThinkingDegenerationStopped ->"),
         )
         // 2026-11-07 拆分后 notice→RunOutcome 的映射在 SubagentRunOutcome.evaluateCompletion，
         // 守护意图不变：无头 run 的完成判定必须消费（否则 run 被记成「正常完成」的静默失败）

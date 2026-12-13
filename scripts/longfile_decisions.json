@@ -41,7 +41,7 @@
     },
     "app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt": {
       "verdict": "split",
-      "reason": "P1 已抽出消息预处理。P6 已分离压缩窗口规划、检查点计算与状态投影、会话注册与观察。保留服务同步锁、回调、队列和压缩提交时序。",
+      "reason": "P1 已抽出消息预处理。P6 分离压缩规划、检查点投影与会话注册。P7 分离轮中压缩与超窗恢复、生成通知及流式检查点。保留提交、取消恢复和消费时序。",
       "decided": "2026-12-13"
     },
     "app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt": {

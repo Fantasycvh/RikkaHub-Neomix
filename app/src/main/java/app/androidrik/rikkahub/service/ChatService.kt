@@ -42,7 +42,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -84,15 +83,12 @@ import app.androidrik.rikkahub.data.ai.CONTINUE_TRUNCATED_HINT
 import app.androidrik.rikkahub.data.ai.CONTINUE_INCOMPLETE_HINT
 import app.androidrik.rikkahub.data.ai.ContextBudgetGuard
 import app.androidrik.rikkahub.data.ai.GenerationChunk
-import app.androidrik.rikkahub.data.ai.GenerationNotice
 import app.androidrik.rikkahub.data.ai.isTerminalStop
 import app.androidrik.rikkahub.data.ai.GenerationPartialFailureException
 import app.androidrik.rikkahub.data.ai.GenerationHandler
-import app.androidrik.rikkahub.data.ai.ContextOverflowRecoveryRequest
 import app.androidrik.rikkahub.data.ai.Redactor
 import app.androidrik.rikkahub.data.ai.coalesceMessageUpdates
 import app.androidrik.rikkahub.data.ai.collectCredentials
-import app.androidrik.rikkahub.data.ai.contextOverflowProtectedStart
 import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.LoopGateConfig
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionOutcome
@@ -164,8 +160,6 @@ import app.androidrik.rikkahub.data.ai.compression.attachTraceSection
 import app.androidrik.rikkahub.data.ai.compression.buildRollingAdditionalContext
 import app.androidrik.rikkahub.data.ai.compression.buildTruncatedFallback
 import app.androidrik.rikkahub.data.ai.compression.chunkTokenBudget
-import app.androidrik.rikkahub.data.ai.compression.MidTurnCompressionDecision
-import app.androidrik.rikkahub.data.ai.compression.decideMidTurnCompression
 import app.androidrik.rikkahub.data.ai.compression.formatMessageForCompression
 import app.androidrik.rikkahub.data.ai.compression.midTurnCompressionPlan
 import app.androidrik.rikkahub.data.ai.compression.estimateCompressionPlan
@@ -179,7 +173,6 @@ import app.androidrik.rikkahub.data.ai.compression.stripTraceSection
 import app.androidrik.rikkahub.data.ai.compression.CompressionPlan
 import app.androidrik.rikkahub.data.ai.compression.CompressionPreview
 import app.androidrik.rikkahub.data.export.ExportDisplayConfig
-import app.androidrik.rikkahub.data.model.markGeneratingNodeIncompleteById
 import app.androidrik.rikkahub.data.model.mergeGenerationMessages
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.data.model.CompressionSummary
@@ -249,33 +242,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatService"
-
-/**
- * 流式生成检查点的最小落库间隔。
- *
- * 为什么不每个 chunk 都落库：一个 chunk 一次事务在高速流（>50 chunk/s）下会把 IO 打满，
- * 也是 ANR 风险（与上下文占用估算那次同类的「高频 × 单次成本」乘积问题）。2 秒是
- * 「崩溃最多丢 2 秒内容」与「写放大可忽略」的折中。
- */
-private const val STREAM_CHECKPOINT_INTERVAL_MS = 2_000L
-internal const val STREAM_CHECKPOINT_LARGE_CHARS = 32_000
-internal const val STREAM_CHECKPOINT_LARGE_INTERVAL_MS = 4_000L
-
-internal fun streamCheckpointIntervalMs(message: UIMessage?): Long {
-    if (message == null) return STREAM_CHECKPOINT_INTERVAL_MS
-    val chars = message.parts.sumOf { part ->
-        when (part) {
-            is UIMessagePart.Text -> part.text.length
-            is UIMessagePart.Reasoning -> part.reasoning.length
-            else -> 0
-        }
-    }
-    return if (chars >= STREAM_CHECKPOINT_LARGE_CHARS) {
-        STREAM_CHECKPOINT_LARGE_INTERVAL_MS
-    } else {
-        STREAM_CHECKPOINT_INTERVAL_MS
-    }
-}
 
 class ChatService(
     private val context: Application,
@@ -2608,9 +2574,6 @@ class ChatService(
         // 模型自带内置搜索时不注册外挂搜索（上游 #1666）：工具注册与「工具不可用」告警同口径
         val useExternalWebSearch = shouldUseExternalWebSearch(assistant, model, model.findProvider(settings.providers))
 
-        // 流式检查点节流时间戳（见 STREAM_CHECKPOINT_INTERVAL_MS）
-        var lastCheckpointAt = 0L
-
         // 主线程分段计时（诊断 ANR 用）：AppScope 是 Dispatchers.Main，这条链路上的准备阶段
         // （读设置 / 载记忆 / 装工具 / 组装上下文）与逐块处理**都在主线程**。
         // 真机上出过一次 5 秒无响应，而现场只能说明"在数 token"（实测毫秒级），
@@ -2798,150 +2761,34 @@ class ChatService(
             // 状态放在**本轮**（本函数调用）的作用域里：一次 handleMessageComplete = 一轮。
             // 与 loopGuard 等「挂 session、跨审批续跑累积」的护栏口径不同——这里要表达的是
             // 「本轮内不再重复压缩」，审批续跑(=新一轮调用)重新给次数更简单也更安全。
-            var midTurnCompressedReplyId: Uuid? = null // 已试过压缩的回复 id（成功/失败都记）
-            var midTurnAwaitingFirstCheck = false // 压缩成功后还没做过占用检查（防抖判据）
-            var midTurnCompressionUseless = false // 本轮不再压缩（摘要自身就超窗）
-            // 判定/执行闭包：由 GenerationHandler 在一批工具全部回填后调用（见 generateText 的 midTurnCompress 参数）。
-            // 这里只管取数、判定、写库；时机与「压完新开一条回复」由生成循环负责。
-            val compressMidTurn: suspend (MidTurnCompressionRequest) -> MidTurnCompressionOutcome =
-                compress@{ request ->
-                    if (!settings.autoCompressEnabled) return@compress MidTurnCompressionOutcome.NotNeeded
-                    val decision = decideMidTurnCompression(
-                        usedTokens = request.usedTokens,
-                        windowTokens = request.windowTokens,
-                        thresholdPercent = settings.autoCompressThresholdPercent,
-                        replyAlreadyTried = request.replyMessageId == midTurnCompressedReplyId,
-                        compressionUseless = midTurnCompressionUseless,
-                        // 防抖判据用布尔「压缩后还没检查过」而不是 stepsExecuted 差值：
-                        // 生成器压缩后会把步数归零（新回复重新计数），拿绝对值相减会得到负数、
-                        // 在压缩点较深时把后续几次合法的检查也误判成「刚压完」。
-                        stepsSinceCompression = if (midTurnAwaitingFirstCheck) 1 else null,
-                    )
-                    // 本次就是「压缩后的第一次检查」：判定完立刻销掉标记（无论结论是放弃还是继续）
-                    midTurnAwaitingFirstCheck = false
-                    if (decision == MidTurnCompressionDecision.GiveUp) {
-                        // 防抖：压缩后的第一次占用检查仍超阈值 ⇒ 摘要 + 系统提示词自身就装不下窗口，
-                        // 本轮不再压（再压只会把摘要越压越薄）。交给优雅停止/硬限去收尾。
-                        midTurnCompressionUseless = true
-                        Log.w(
-                            TAG,
-                            "mid-turn compression given up for this turn " +
-                                "(${request.usedTokens}/${request.windowTokens} tokens, step=${request.stepsExecuted})",
-                        )
-                        return@compress MidTurnCompressionOutcome.NotNeeded
-                    }
-                    if (decision != MidTurnCompressionDecision.Compress) {
-                        return@compress MidTurnCompressionOutcome.NotNeeded
-                    }
-                    // 先记「这条回复已试过」：压缩失败时本轮照常接着原回复写，同一回复不再重试
-                    // （否则下一批工具执行完又会再发一次压缩请求，每批白烧一次摘要 token）。
-                    midTurnCompressedReplyId = request.replyMessageId
-                    Log.i(
-                        TAG,
-                        "mid-turn compress triggered: ${request.usedTokens}/${request.windowTokens} tokens, " +
-                            "step=${request.stepsExecuted} (conv=$conversationId)",
-                    )
-                    // 状态栏文案（上游同款）：压缩可能跑几百毫秒到数秒，期间用户看不到流式输出，
-                    // 不给提示会像卡死。**恢复原值**而不是直接置 null——上层可能正挂着别的状态
-                    //（重试/OCR 等），清掉会把它们的提示一并抹了。
-                    val previousStatus = session.processingStatus.value
-                    session.processingStatus.value = context.getString(R.string.chat_page_compressing)
-                    val result = try {
-                        compressToCheckpoint(
-                            conversationId = conversationId,
-                            windowTokens = request.windowTokens,
-                            targetTokens = settings.autoCompressTargetTokens,
-                            retainRatio = settings.autoCompressRetainPercent / 100.0,
-                            followModel = model,
-                            midTurn = true,
-                            midTurnMessages = request.messages,
-                        )
-                    } finally {
-                        session.processingStatus.value = previousStatus
-                    }
-                    when {
-                        result.isFailure -> {
-                            val error = result.exceptionOrNull()
-                            // 用户点停止：取消必须继续传播（runCatching 会吞掉 CancellationException），
-                            // 否则会被当成「压缩失败」报一条假错误，还让已取消的循环多跑一步。
-                            if (error is CancellationException) throw error
-                            // 失败不崩回合：报一条可见错误，接着原回复继续（同一条回复不重试，见上）
-                            Log.w(TAG, "mid-turn compress failed for $conversationId", error)
-                            addError(
-                                error ?: IllegalStateException("mid-turn compression failed"),
-                                conversationId,
-                                title = context.getString(R.string.error_title_compress_conversation),
-                            )
-                            MidTurnCompressionOutcome.Failed
-                        }
-                        result.getOrNull() == null -> {
-                            // 窗口里没有可压缩内容：不是错误，按「不需要」处理
-                            midTurnCompressionUseless = true
-                            MidTurnCompressionOutcome.NotNeeded
-                        }
-                        else -> {
-                            midTurnAwaitingFirstCheck = true
-                            MidTurnCompressionOutcome.Compressed
-                        }
-                    }
-                }
-            // 重新生成走「候选分支」语义：基线不含目标节点，而中途压缩要改写压缩边界，
-            // 与分支回退/候选替换互相干扰。本仓的重生成一律走 messageRange，故整体关掉
-            // （轮前自动压缩同样已跳过，见上面的 maybeAutoCompress 调用处）。
-            val midTurnCompress: (suspend (MidTurnCompressionRequest) -> MidTurnCompressionOutcome)? =
-                if (messageRange != null || groupContext != null) null else compressMidTurn
-            // ---- 输入超窗反应式兜底（design-context-boundaries-and-overflow-recovery §3.1）----
-            // 判定/执行闭包：由 GenerationHandler 在 provider 报「上下文超限」且零增量时调用。
-            // 检查点**立即落盘**（2026-11-21 拍板）：复用 midTurn 提交机制（快照回写 + NonCancellable），
-            // 重试再失败时历史已压缩是净收益，原错误照常透传——不做「请求期投影」。
-            // 闸门沿用 autoCompressEnabled（预应式自动压缩是主路径，本兜底只是最后防线）；
-            // 重新生成不启用（与 midTurnCompress 同款理由）。
-            val recoverContextOverflow: suspend (ContextOverflowRecoveryRequest) -> Boolean = recover@{ request ->
-                if (!settings.autoCompressEnabled) return@recover false
-                // 保护区：最后一个真实 USER 轮起点起的全部消息（当前输入 + 已执行工具结果 +
-                // 待审批批）留在原文侧，压的是较早历史。无 USER 轮 ⇒ 无从保护区，放弃恢复。
-                val protectedStart = contextOverflowProtectedStart(request.messages) ?: return@recover false
-                val protectedCount = request.messages.size - protectedStart
-                Log.w(
-                    TAG,
-                    "context overflow recovery (${request.trigger}): compressing history, protecting last " +
-                        "$protectedCount messages (conv=$conversationId, step=${request.stepsExecuted})"
-                )
-                // 状态栏文案：与中途压缩同款——恢复要发一次独立摘要请求，不给提示会像卡死
-                val previousStatus = session.processingStatus.value
-                session.processingStatus.value = context.getString(R.string.chat_page_compressing)
-                val result = try {
+            val turnCompression = TurnCompression(
+                conversationId = conversationId,
+                settings = settings,
+                model = model,
+                processingStatus = session.processingStatus,
+                compressingLabel = { context.getString(R.string.chat_page_compressing) },
+                checkpoint = { request ->
                     compressToCheckpoint(
                         conversationId = conversationId,
                         windowTokens = request.windowTokens,
                         targetTokens = settings.autoCompressTargetTokens,
                         retainRatio = settings.autoCompressRetainPercent / 100.0,
-                        keepRecentMessages = protectedCount,
-                        followModel = settings.findModelById(request.modelId),
+                        keepRecentMessages = request.keepRecentMessages,
+                        followModel = request.followModel,
                         midTurn = true,
-                        compressAll = false,
+                        compressAll = request.compressAll,
                         midTurnMessages = request.messages,
                     )
-                } finally {
-                    session.processingStatus.value = previousStatus
-                }
-                when {
-                    result.isFailure -> {
-                        val error = result.exceptionOrNull()
-                        // 用户点停止：取消必须继续传播（吞掉会被当成「恢复失败」还多跑一步）
-                        if (error is CancellationException) throw error
-                        // 恢复失败不崩回合：原超窗错误由生成器透传，这里只记日志
-                        Log.w(TAG, "context overflow recovery compress failed for $conversationId", error)
-                        false
-                    }
-                    result.getOrNull() == null -> {
-                        // 无可压缩（保护区自身占满窗口 / 进度闸拦下）⇒ 无收益，透传原错误
-                        Log.w(TAG, "context overflow recovery: no beneficial compression (conv=$conversationId)")
-                        false
-                    }
-                    else -> true
-                }
-            }
+                },
+                onFailure = { error ->
+                    addError(error, conversationId, title = context.getString(R.string.error_title_compress_conversation))
+                },
+            )
+            // 重新生成走「候选分支」语义：基线不含目标节点，而中途压缩要改写压缩边界，
+            // 与分支回退/候选替换互相干扰。本仓的重生成一律走 messageRange，故整体关掉
+            // （轮前自动压缩同样已跳过，见上面的 maybeAutoCompress 调用处）。
+            val midTurnCompress: (suspend (MidTurnCompressionRequest) -> MidTurnCompressionOutcome)? =
+                if (messageRange != null || groupContext != null) null else turnCompression::compressMidTurn
             val mayNeedScheduledMemorySync = generationOwner.startsWith("sched:") ||
                 promptMessages.any {
                     it.semanticRole == MessageRole.USER &&
@@ -2953,8 +2800,7 @@ class ChatService(
             // 承担，检查点另起 IO。不能在 Default 上读旧会话再整对象回写。
             withContext(Dispatchers.Main.immediate) {
                 coroutineScope {
-                    var checkpointJob: Job? = null
-                    var lastCheckpointedMessage: UIMessage? = null
+                    val checkpoints = StreamCheckpointWriter(this, conversationRepo::checkpointGeneratingNode)
                     try {
                         generationHandler.generateText(
                             settings = settings,
@@ -3007,7 +2853,7 @@ class ChatService(
                             // 中途自动压缩（上游 bcc649abc）：普通发送路径才启用，重生成一律 null（见闭包定义）。
                             midTurnCompress = midTurnCompress,
                             // 输入超窗反应式兜底（§3.1）：普通发送路径才启用，重生成一律 null（同款理由）
-                            contextOverflowRecover = if (messageRange != null || groupContext != null) null else recoverContextOverflow,
+                            contextOverflowRecover = if (messageRange != null || groupContext != null) null else turnCompression::recoverContextOverflow,
                             // 压缩成功后检查点边界变了：窗口按会话内存态重算（压缩的提交段是同步写：
                             // updateConversationState 已生效，故这里一定拿得到新检查点）。null 时框架保留旧窗口。
                             refreshCompressionWindow = if (messageRange != null) {
@@ -3120,26 +2966,7 @@ class ChatService(
                                         ?.takeIf { it.role == MessageRole.ASSISTANT }?.id
 
                                     // 流式检查点：单飞异步 IO + 按消息体量自适应节流，不阻塞收集协程与主线程。
-                                    val now = System.currentTimeMillis()
-                                    if (latestMessage != null &&
-                                        latestMessage != lastCheckpointedMessage &&
-                                        checkpointJob?.isActive != true &&
-                                        now - lastCheckpointAt >= streamCheckpointIntervalMs(latestMessage)
-                                    ) {
-                                        lastCheckpointAt = now
-                                        lastCheckpointedMessage = latestMessage
-                                        val generatingNodeId = updatedConversation.getMessageNodeByMessageId(latestMessage.id)?.id
-                                        if (generatingNodeId != null) {
-                                            checkpointJob = launch(Dispatchers.IO) {
-                                                runCatching {
-                                                    conversationRepo.checkpointGeneratingNode(
-                                                        conversation = updatedConversation.markGeneratingNodeIncompleteById(generatingNodeId),
-                                                        nodeId = generatingNodeId,
-                                                    )
-                                                }.onFailure { Log.w(TAG, "stream checkpoint failed", it) }
-                                            }
-                                        }
-                                    }
+                                    checkpoints.schedule(updatedConversation, latestMessage)
 
                                     // 通知等边缘副作用由 ChatNotificationManager 消费；
                                     // tryEmit 不挂起，事件丢失只影响单次通知更新，不能反压生成链
@@ -3154,135 +2981,7 @@ class ChatService(
                                     if (chunk.notice.isTerminalStop) {
                                         workspaceNoticeInbox.suppress(session.externalNoticeRootScope ?: session.backgroundTaskOwner)
                                     }
-                                    when (val notice = chunk.notice) {
-                                    // 工具调用失控：本轮已**正常结束**（内容会照常落库），这里只补一条用户可见提示，
-                                    // 让「为什么突然停了」有解释。用 addError 而非写进对话：后者会被持久化并在
-                                    // 下一轮当上下文发给模型，变成自己教自己的噪音。
-                                    is GenerationNotice.ToolLoopStopped -> {
-                                        Log.w(
-                                            TAG,
-                                            "tool loop stopped: ${notice.toolName} ×${notice.repeats} (conv=$conversationId)",
-                                        )
-                                        addError(
-                                            ToolCallLoopStoppedException(notice.toolName, notice.repeats),
-                                            conversationId,
-                                            title = context.getString(R.string.chat_tool_loop_title),
-                                        )
-                                    }
-                                    is GenerationNotice.TooManyDenials -> {
-                                        // 聊天路径不会产生（denialGuard 只由无头 run 传入）；
-                                        // 分支仅为 when 穷尽，防御性记录。
-                                        Log.w(TAG, "too many denials: ${notice.denials} (conv=$conversationId)")
-                                        addError(
-                                            IllegalStateException("Too many tool denials (${notice.denials})"),
-                                            conversationId,
-                                            title = context.getString(R.string.chat_tool_loop_title),
-                                        )
-                                    }
-                                    is GenerationNotice.WorkspaceBudgetExhausted -> {
-                                        Log.w(
-                                            TAG,
-                                            "workspace budget exhausted: ${notice.usedChars}/${notice.budgetChars} chars, " +
-                                                "${notice.steps} steps (conv=$conversationId)",
-                                        )
-                                        addError(
-                                            WorkspaceBudgetExhaustedException(
-                                                usedChars = notice.usedChars,
-                                                budgetChars = notice.budgetChars,
-                                                steps = notice.steps,
-                                                by = notice.by,
-                                            ),
-                                            conversationId,
-                                            title = context.getString(R.string.chat_workspace_budget_title),
-                                        )
-                                    }
-                                    is GenerationNotice.PhoneUseBudgetExhausted -> {
-                                        Log.w(
-                                            TAG,
-                                            "phone use steps exhausted: ${notice.steps}/${notice.limit} (conv=$conversationId)",
-                                        )
-                                        addError(
-                                            PhoneUseBudgetExhaustedException(notice.steps, notice.limit),
-                                            conversationId,
-                                            title = context.getString(R.string.chat_phone_use_budget_title),
-                                        )
-                                    }
-                                    is GenerationNotice.ThinkingDegenerationStopped -> {
-                                        Log.w(
-                                            TAG,
-                                            "thinking degeneration stopped: stalled=${notice.stalledCalls} " +
-                                                "restated=${notice.restated} cut=${notice.cutRule}/${notice.repeated} " +
-                                                "(conv=$conversationId)",
-                                        )
-                                        addError(
-                                            ThinkingDegenerationStoppedException(
-                                                stalledCalls = notice.stalledCalls,
-                                                restated = notice.restated,
-                                                cutRule = notice.cutRule,
-                                                repeated = notice.repeated,
-                                            ),
-                                            conversationId,
-                                            title = context.getString(R.string.chat_thinking_loop_title),
-                                        )
-                                    }
-                                    is GenerationNotice.ContextBudgetExhausted -> {
-                                        // 上下文预算守卫（design-tool-context-gate §6）：聊天路径也传入，
-                                        // 工具循环内部增长撞到「剩余 <4K」时优雅停止并在此浮出错误条目
-                                        Log.w(
-                                            TAG,
-                                            "context budget exhausted: ${notice.usedTokens}/${notice.windowTokens} tokens " +
-                                                "(conv=$conversationId)",
-                                        )
-                                        addError(
-                                            IllegalStateException(
-                                                "Context budget exhausted (${notice.usedTokens}/${notice.windowTokens})"
-                                            ),
-                                            conversationId,
-                                            title = context.getString(R.string.agent_run_error_context_budget),
-                                        )
-                                    }
-                                    is GenerationNotice.GoalRoundLimitReached -> {
-                                        // goal 连跑轮次上限（批次 1）：不是失败——目标挂起留用户接管
-                                        // （goal 文本保留在会话上），走与护栏停止同款的错误条目通道
-                                        // 让用户看到「为什么停了」。
-                                        Log.w(
-                                            TAG,
-                                            "goal round limit reached: ${notice.rounds}/${notice.maxRounds} (conv=$conversationId)",
-                                        )
-                                        addError(
-                                            IllegalStateException(
-                                                "Goal round limit reached (${notice.rounds}/${notice.maxRounds})"
-                                            ),
-                                            conversationId,
-                                            title = context.getString(R.string.chat_goal_round_limit_title),
-                                        )
-                                    }
-                                    is GenerationNotice.GroupToolUnauthorized -> {
-                                        Log.w(
-                                            TAG,
-                                            "group tool unavailable/unauthorized: tools=${notice.toolNames} (conv=$conversationId)",
-                                        )
-                                        addError(
-                                            IllegalStateException(notice.reason),
-                                            conversationId,
-                                            title = context.getString(R.string.error_title_operation),
-                                        )
-                                    }
-                                    is GenerationNotice.ToolOutputEvictedOnOverflow -> {
-                                        // 非终止提示（NMoi 11-17 轮）：超窗撤回最大工具结果并同轮重发，
-                                        // 状态栏给出可读提示（不记错误、不压制外部通知）。
-                                        Log.w(
-                                            TAG,
-                                            "overflow tool eviction: tool=${notice.toolName} " +
-                                                "(${notice.originalChars} -> ${notice.shrunkChars} chars, " +
-                                                "attempt=${notice.attempt}, conv=$conversationId)",
-                                        )
-                                        session.processingStatus.value = context.getString(
-                                            R.string.chat_overflow_tool_evicted,
-                                            notice.toolName,
-                                        )
-                                    }
-                                    }
+                                    errorReporter.reportGenerationNotice(chunk.notice, conversationId, session, context)
                                 }
                             }
                             } finally {
@@ -3296,10 +2995,10 @@ class ChatService(
                                 }
                             }
                         }
-                        checkpointJob?.join()
+                        checkpoints.join()
                     } catch (t: Throwable) {
                         withContext(NonCancellable) {
-                            checkpointJob?.cancelAndJoin()
+                            checkpoints.cancelAndJoin()
                         }
                         throw t
                     }
