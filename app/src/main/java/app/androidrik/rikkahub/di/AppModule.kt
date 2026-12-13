@@ -51,6 +51,13 @@ val appModule = module {
         app.androidrik.rikkahub.data.files.GroupLinuxImageStore(java.io.File(context.noBackupFilesDir, "group-linux/images"), catalog)
     }
     single { app.androidrik.rikkahub.service.GroupLinuxRuntime(get(), get()) }
+    single {
+        app.androidrik.rikkahub.data.files.GroupWorkspaceManager(
+            filesDir = get<Context>().filesDir,
+            linuxImages = get(),
+            skillManager = get(),
+        )
+    }
     single<Json> { JsonInstant }
 
     single {
@@ -265,7 +272,7 @@ val appModule = module {
             subagentDispatcher = { get<SubagentDispatcher>() },
             memoryFiles = get(),
             groupShellExecutor = app.androidrik.rikkahub.service.GroupShellClient(get()).let { client -> { request -> client.execute(request) } },
-            groupLinuxImages = get(),
+            groupWorkspaceManager = get(),
             groupLinuxExecutor = get<app.androidrik.rikkahub.service.GroupLinuxRuntime>().let { runtime -> { request -> runtime.execute(request) } },
         )
     }
@@ -301,6 +308,7 @@ val appModule = module {
             memoryFiles = get(),
             chatDraftStore = get(),
             worldBookTimingRepository = get(),
+            groupWorkspaceManager = get(),
         )
     }
 

@@ -233,6 +233,8 @@ class ChatService(
     private val memoryFiles: MemoryFileRepository,
     private val chatDraftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
     private val worldBookTimingRepository: WorldBookTimingRepository? = null,
+    private val groupWorkspaceManager: app.androidrik.rikkahub.data.files.GroupWorkspaceManager =
+        app.androidrik.rikkahub.data.files.GroupWorkspaceManager(context.filesDir),
 ) {
     // App-scope FIFO writes survive turn cancellation; the next send/preview waits before reading.
     private val worldBookTimingWrites = ConcurrentHashMap<Uuid, Job>()
@@ -878,7 +880,7 @@ class ChatService(
         val requested = grants + members.values.flatten()
         require(requested.size <= 16 * 9) { "技能授权过多" }
         val available = requested.associateWith {
-            try { chatToolFactory.readGroupSkill(it.name)?.grant == it }
+            try { groupWorkspaceManager.readGroupSkill(it.name)?.grant == it }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { false }
         }
@@ -914,25 +916,23 @@ class ChatService(
     private suspend fun requireGroupFileOwner(id: Uuid) {
         require(getConversationFlow(id).value.groupChat != null && conversationRepo.existsConversationById(id)) { "群聊不存在" }
     }
-    suspend fun groupLinuxImages() = requireNotNull(chatToolFactory.groupLinuxImages).states()
-    suspend fun installGroupLinuxImage(input: java.io.InputStream) = requireNotNull(chatToolFactory.groupLinuxImages).install(input)
-    suspend fun removeGroupLinuxImage(image: String) = requireNotNull(chatToolFactory.groupLinuxImages).remove(image)
-    suspend fun groupLinuxImageInfo(image: String) = requireNotNull(chatToolFactory.groupLinuxImages).withInstalled(image) {
-        it.read("sources.json").decodeToString() + "\n\n" + it.read("NOTICE.txt").decodeToString()
-    }
+    suspend fun groupLinuxImages() = groupWorkspaceManager.listLinuxImages()
+    suspend fun installGroupLinuxImage(input: java.io.InputStream) = groupWorkspaceManager.installLinuxImage(input)
+    suspend fun removeGroupLinuxImage(image: String) = groupWorkspaceManager.removeLinuxImage(image)
+    suspend fun groupLinuxImageInfo(image: String) = groupWorkspaceManager.readLinuxImageInfo(image)
     suspend fun selectGroupLinuxImage(conversationId: Uuid, image: String?) {
-        if (image != null) requireNotNull(chatToolFactory.groupLinuxImages).withInstalled(image) { }
+        if (image != null) groupWorkspaceManager.ensureLinuxImageInstalled(image)
         updateConversationMetadata(conversationId, update = { current ->
             val group = requireNotNull(current.groupChat)
             current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(linuxImageId = image)))
         }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
     }
-    suspend fun listGroupWorkspaceFiles(id: Uuid) = chatToolFactory.groupWorkspaces.list(id) { requireGroupFileOwner(id) }
-    suspend fun readGroupWorkspaceFile(id: Uuid, path: String) = chatToolFactory.groupWorkspaces.read(id, path) { requireGroupFileOwner(id) }
+    suspend fun listGroupWorkspaceFiles(id: Uuid) = groupWorkspaceManager.listFiles(id) { requireGroupFileOwner(id) }
+    suspend fun readGroupWorkspaceFile(id: Uuid, path: String) = groupWorkspaceManager.readFile(id, path) { requireGroupFileOwner(id) }
     suspend fun writeGroupWorkspaceFile(id: Uuid, path: String, content: String?, expected: String?) =
-        chatToolFactory.groupWorkspaces.write(id, path, content, expected) { requireGroupFileOwner(id) }
+        groupWorkspaceManager.writeFile(id, path, content, expected) { requireGroupFileOwner(id) }
     suspend fun exportGroupWorkspace(id: Uuid, output: java.io.OutputStream) =
-        chatToolFactory.groupWorkspaces.export(id, output) { requireGroupFileOwner(id) }
+        groupWorkspaceManager.exportWorkspace(id, output) { requireGroupFileOwner(id) }
 
     internal suspend fun changeGroupMemory(
         conversationId: Uuid, change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange,

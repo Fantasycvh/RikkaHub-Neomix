@@ -63,6 +63,11 @@
       "verdict": "split",
       "reason": "P5 已将偏好字段的编码和解码成对移出。保留键定义、迁移、回填、更新锁和落盘后发布顺序。",
       "decided": "2026-12-13"
+    },
+    "app/src/main/java/app/androidrik/rikkahub/data/ai/tools/ChatToolFactory.kt": {
+      "verdict": "split",
+      "reason": "P11a 已抽出群工作区与 Linux 镜像资源到共享 GroupWorkspaceManager；保留统一工具装配入口与提示词缓存依赖的工具顺序。",
+      "decided": "2026-12-13"
     }
   }
 }
