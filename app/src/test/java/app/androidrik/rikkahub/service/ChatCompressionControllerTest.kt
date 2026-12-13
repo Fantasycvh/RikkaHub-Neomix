@@ -395,7 +395,7 @@ class ChatCompressionControllerTest {
                             )
                         }
                     )
-                    TextGenerationResult(message = UIMessage.assistant("Group consensus on Question 1 alpha and Answer 2 beta."))
+                    TextGenerationResult(message = UIMessage.assistant("Group consensus on Question 1 alpha and Answer 2 beta (speaker_id=$assistantId)."))
                 }
             },
             errorReporter = ChatErrorReporter(),
