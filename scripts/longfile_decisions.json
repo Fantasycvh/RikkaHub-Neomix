@@ -43,6 +43,11 @@
       "verdict": "split",
       "reason": "P1 已抽出用户输入、编辑与轮中引导预处理，后续仅评估检查点计算。会话调度与停止恢复顺序保持不变。",
       "decided": "2026-12-13"
+    },
+    "app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt": {
+      "verdict": "split",
+      "reason": "P2 已抽出工具审批标记、执行筛选与结果合并。保留生成循环及原有提交和发射时序。",
+      "decided": "2026-12-13"
     }
   }
 }
