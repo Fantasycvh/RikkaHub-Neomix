@@ -22,6 +22,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -545,11 +546,11 @@ class ChatCompressionControllerTest {
         val session = harness.sessions.getOrPut(conv.id) { ConversationSession(conv.id, conv, scope, {}) }
         harness.controller.maybePreCompress(conv.id)
         var autoDone = false
-        val autoJob = launch {
-            harness.controller.maybeAutoCompress(conv.id, settings, smallModel)
+        // Below threshold, a missing join returns immediately instead of blocking on the compression mutex.
+        val autoJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            harness.controller.maybeAutoCompress(conv.id, settings, smallModel.copy(contextLength = 128_000))
             autoDone = true
         }
-        delay(30)
         assertFalse("maybeAutoCompress must wait for active pre-compress job", autoDone)
         preGate.complete(Unit)
         autoJob.join()
@@ -557,7 +558,7 @@ class ChatCompressionControllerTest {
         assertTrue(session.state.value.compressionSummaries.isNotEmpty())
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun `maybePreCompress cleanup uses ABA-safe removal so finished older job never evicts successor`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val smallModel = Model(modelId = "small-comp", displayName = "Small", contextLength = 1_200)
@@ -576,7 +577,7 @@ class ChatCompressionControllerTest {
         val job1InCleanup = CompletableDeferred<Unit>()
         val job1ReleaseCleanup = CompletableDeferred<Unit>()
         val job2Entered = CompletableDeferred<Unit>()
-        val job2Gate = CompletableDeferred<Unit>()
+        val job2Cancelled = CompletableDeferred<Unit>()
         val harness = Harness(
             conv, scope, settings,
             runnerBlock = {
@@ -593,12 +594,16 @@ class ChatCompressionControllerTest {
                     }
                 } else {
                     job2Entered.complete(Unit)
-                    job2Gate.await()
-                    "Successor compressed"
+                    try {
+                        awaitCancellation()
+                    } catch (cancelled: CancellationException) {
+                        job2Cancelled.complete(Unit)
+                        throw cancelled
+                    }
                 }
             },
         )
-        val session = harness.sessions.getOrPut(conv.id) { ConversationSession(conv.id, conv, scope, {}) }
+        harness.sessions.getOrPut(conv.id) { ConversationSession(conv.id, conv, scope, {}) }
 
         harness.controller.maybePreCompress(conv.id)
         job1Entered.await()
@@ -612,21 +617,13 @@ class ChatCompressionControllerTest {
         cancelJob.join()
         job2Entered.await()
 
-        harness.controller.maybePreCompress(conv.id)
-        assertEquals(2, compressCalls)
-
-        var autoDone = false
-        val autoJob = launch {
-            harness.controller.maybeAutoCompress(conv.id, settings, smallModel)
-            autoDone = true
+        // Only the registry can reach job2. Starting another compression here would mask a lost mapping.
+        try {
+            harness.controller.cancelAndJoinPreCompress(conv.id)
+            assertTrue("old cleanup removed the successor", job2Cancelled.isCompleted)
+            assertEquals(2, compressCalls)
+        } finally {
+            scope.coroutineContext[Job]?.cancel()
         }
-        delay(30)
-        assertFalse("successor pre-compress job must still be registered for maybeAutoCompress to join", autoDone)
-        assertEquals(2, compressCalls)
-
-        job2Gate.complete(Unit)
-        autoJob.join()
-        assertTrue(autoDone)
-        assertTrue(session.state.value.compressionSummaries.isNotEmpty())
     }
 }
