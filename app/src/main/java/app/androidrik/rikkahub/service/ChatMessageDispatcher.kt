@@ -54,8 +54,9 @@ internal interface MessageDispatcherAttachmentStore {
 }
 
 internal interface MessageDispatcherTurnHooks {
+    /** The dispatcher already holds the session's immediateSendMutex. */
     suspend fun stopGeneration(
-        conversationId: Uuid,
+        session: ConversationSession,
         persistStoppedContent: Boolean = true,
         reason: InterruptReason = InterruptReason.UserCancelled,
         preserveTasks: Boolean = false,
@@ -103,6 +104,10 @@ internal class ChatMessageDispatcher(
     private fun captureGroupParameters(session: ConversationSession): List<GroupTurnParameters> =
         session.state.value.groupChat?.capturePlan(currentSettings()).orEmpty()
 
+    // Waiting on the mutex can outlive the session that originally accepted the input.
+    private fun canSend(session: ConversationSession): Boolean =
+        !session.deleting && sessions.sessionOrNull(session.id) === session
+
     fun sendInterrupting(
         conversationId: Uuid,
         content: List<UIMessagePart>,
@@ -116,26 +121,29 @@ internal class ChatMessageDispatcher(
         val session = sessions.getOrCreateSession(conversationId)
         appScope.launch {
             session.immediateSendMutex.withLock {
-                // 先打断（含半截落库与待审批收尾），完成后再入队派发
-                turnHooks.stopGeneration(
-                    conversationId = conversationId,
-                    persistStoppedContent = true,
-                    reason = reason,
-                )
-                synchronized(session) {
-                    if (session.deleting) return@withLock
-                    if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-                    session.messageQueue.enqueue(
-                        content,
-                        answer,
-                        annotations = annotations,
-                        allowPhoneUse = allowPhoneUse,
-                        groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                        groupParameters = captureGroupParameters(session),
-                        groupReplyMode = session.state.value.groupChat?.replyMode,
-                        groupDiscussion = session.state.value.groupChat?.discussion,
+                if (!canSend(session)) return@withLock
+                session.withRefSuspend {
+                    // 先打断（含半截落库与待审批收尾），完成后再入队派发
+                    turnHooks.stopGeneration(
+                        session = session,
+                        persistStoppedContent = true,
+                        reason = reason,
                     )
-                    dispatchNextQueuedMessage(conversationId)
+                    synchronized(session) {
+                        if (!canSend(session)) return@synchronized
+                        if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
+                        session.messageQueue.enqueue(
+                            content,
+                            answer,
+                            annotations = annotations,
+                            allowPhoneUse = allowPhoneUse,
+                            groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
+                            groupParameters = captureGroupParameters(session),
+                            groupReplyMode = session.state.value.groupChat?.replyMode,
+                            groupDiscussion = session.state.value.groupChat?.discussion,
+                        )
+                        dispatchNextQueuedMessage(conversationId)
+                    }
                 }
             }
         }
@@ -153,6 +161,7 @@ internal class ChatMessageDispatcher(
         val session = sessions.getOrCreateSession(conversationId)
         appScope.launch {
             session.immediateSendMutex.withLock {
+                if (!canSend(session)) return@withLock
                 session.withRefSuspend {
                     session.taskHandoffInProgress = true
                     try {
@@ -171,9 +180,9 @@ internal class ChatMessageDispatcher(
                             true
                         }
                         if (!enqueued) return@withRefSuspend
-                        turnHooks.stopGeneration(conversationId, reason = InterruptReason.QueueJumped, preserveTasks = true)
+                        turnHooks.stopGeneration(session, reason = InterruptReason.QueueJumped, preserveTasks = true)
                         synchronized(session) {
-                            if (session.deleting) {
+                            if (!canSend(session)) {
                                 session.taskHandoffInProgress = false
                                 return@synchronized
                             }
@@ -187,11 +196,11 @@ internal class ChatMessageDispatcher(
                         // Input remains in the paused queue if durable handoff cannot be completed.
                         errorReporter.addError(e, conversationId)
                     } finally {
-                        val deleting = synchronized(session) {
+                        val deliver = synchronized(session) {
                             session.taskHandoffInProgress = false
-                            session.deleting
+                            canSend(session)
                         }
-                        if (!deleting) turnHooks.requestNoticeDelivery()
+                        if (deliver) turnHooks.requestNoticeDelivery()
                     }
                 }
             }

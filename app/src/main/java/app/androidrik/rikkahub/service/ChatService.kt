@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.seconds
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.provider.Model
@@ -380,8 +381,8 @@ class ChatService(
                 override suspend fun cancelAndJoinPreCompress(conversationId: Uuid) =
                     compressionController.cancelAndJoinPreCompress(conversationId)
 
-                override suspend fun stopGenerationWithoutPersist(conversationId: Uuid) =
-                    stopGeneration(conversationId, persistStoppedContent = false)
+                override suspend fun stopGenerationWithoutPersist(session: ConversationSession) =
+                    stopGenerationLocked(session, persistStoppedContent = false)
 
                 override fun cleanupQueuedAttachments(message: QueuedMessage) =
                     this@ChatService.cleanupQueuedAttachments(message)
@@ -651,12 +652,12 @@ class ChatService(
             },
             turnHooks = object : MessageDispatcherTurnHooks {
                 override suspend fun stopGeneration(
-                    conversationId: Uuid,
+                    session: ConversationSession,
                     persistStoppedContent: Boolean,
                     reason: InterruptReason,
                     preserveTasks: Boolean,
-                ) = this@ChatService.stopGeneration(
-                    conversationId = conversationId,
+                ) = stopGenerationLocked(
+                    session = session,
                     persistStoppedContent = persistStoppedContent,
                     reason = reason,
                     preserveTasks = preserveTasks,
@@ -3280,6 +3281,22 @@ class ChatService(
         preserveTasks: Boolean = false,
     ) {
         val session = sessions[conversationId] ?: return
+        session.immediateSendMutex.withLock {
+            if (session.deleting || sessions[conversationId] !== session) return
+            session.withRefSuspend {
+                stopGenerationLocked(session, persistStoppedContent, reason, preserveTasks)
+            }
+        }
+    }
+
+    // 插队、删除及手动停止共用同一把非重入锁，保护整个停止流程（含待审批工具落库）。
+    private suspend fun stopGenerationLocked(
+        session: ConversationSession,
+        persistStoppedContent: Boolean,
+        reason: InterruptReason = InterruptReason.UserCancelled,
+        preserveTasks: Boolean = false,
+    ) {
+        val conversationId = session.id
         session.groupReplyRound = null
         val activeDiscussion = session.groupDiscussionSession
         session.groupDiscussionSession = null
@@ -3369,7 +3386,7 @@ class ChatService(
         //
         // 必须放在 finishInterruptedPendingTools 之后：那一步把 pending 工具标记为「已取消」，
         // 若先落库会把未执行工具原样持久化。
-        if (persistStoppedContent) persistStoppedGeneration(conversationId, preserveTasks)
+        if (persistStoppedContent) persistStoppedGeneration(session, preserveTasks)
     }
 
     /**
@@ -3412,8 +3429,10 @@ class ChatService(
         }
     }
 
-    private suspend fun persistStoppedGeneration(conversationId: Uuid, preserveTasks: Boolean = false) {
-        val conversation = getConversationFlow(conversationId).value
+    private suspend fun persistStoppedGeneration(session: ConversationSession, preserveTasks: Boolean = false) {
+        val conversationId = session.id
+        if (session.deleting || sessions[conversationId] !== session) return
+        val conversation = session.state.value
         withContext(NonCancellable) {
             runCatching {
                 // 收尾未结束的推理块（与正常完成的 onCompletion 一致）：用户停止时推理块常常
@@ -3425,7 +3444,7 @@ class ChatService(
                 val withNotice = if (conversation.groupChat == null) {
                     messageNodesWithInterruptionNotice(conversation.messageNodes, preserveTasks)
                 } else {
-                    conversation.groupInterruptionTarget(sessions[conversationId]?.replyMessageId?.value)
+                    conversation.groupInterruptionTarget(session.replyMessageId.value)
                         ?.let { messageNodesWithInterruptionNotice(conversation.messageNodes, preserveTasks, it) }
                         ?: conversation.messageNodes
                 }

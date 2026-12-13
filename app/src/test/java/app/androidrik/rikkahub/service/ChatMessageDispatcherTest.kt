@@ -145,11 +145,11 @@ class ChatMessageDispatcherTest {
             },
             turnHooks = object : MessageDispatcherTurnHooks {
                 override suspend fun stopGeneration(
-                    conversationId: Uuid,
+                    session: ConversationSession,
                     persistStoppedContent: Boolean,
                     reason: InterruptReason,
                     preserveTasks: Boolean,
-                ) = stopGenerationHook(conversationId, persistStoppedContent, reason, preserveTasks)
+                ) = stopGenerationHook(session.id, persistStoppedContent, reason, preserveTasks)
 
                 override suspend fun finishInterruptedPendingTools(conversationId: Uuid, reason: InterruptReason) =
                     finishPendingHook(conversationId, reason)
@@ -512,6 +512,29 @@ class ChatMessageDispatcherTest {
 
         blocker.complete(Unit)
         harness.scope.cancel()
+    }
+
+    @Test
+    fun `immediate sends ignore a deleting or replaced session before stopping the active turn`() = runBlocking {
+        for (replace in listOf(false, true)) {
+            val id = Uuid.random()
+            val harness = Harness(Conversation.ofId(id, assistantId))
+            val session = harness.session(id)
+            session.immediateSendMutex.lock()
+            harness.dispatcher.sendInterrupting(id, listOf(UIMessagePart.Text("interrupt")))
+            harness.dispatcher.sendRetainingTasks(id, listOf(UIMessagePart.Text("retain")))
+            if (replace) {
+                harness.sessions.remove(id)
+                harness.session(id)
+            } else {
+                session.deleting = true
+            }
+            session.immediateSendMutex.unlock()
+            assertFalse(harness.events.any { it.startsWith("stopGeneration") || it == "requestNoticeDelivery" })
+            assertTrue(session.messageQueue.state.value.messages.isEmpty())
+            assertTrue(harness.session(id).messageQueue.state.value.messages.isEmpty())
+            harness.scope.cancel()
+        }
     }
 
     @Test

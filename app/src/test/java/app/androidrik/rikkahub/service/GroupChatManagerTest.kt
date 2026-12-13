@@ -22,6 +22,7 @@ import app.androidrik.rikkahub.data.model.groupPublicSources
 import app.androidrik.rikkahub.data.model.toMessageNode
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -67,6 +68,8 @@ class GroupChatManagerTest {
         val sessions = linkedMapOf<Uuid, ConversationSession>()
         val events = mutableListOf<String>()
         var manualCompressing = false
+        var failBeforeDelete = false
+        var failAfterDelete = false
         var activeTitlePersistCalls = 0
         var lastPersistedTitle: String? = null
 
@@ -138,7 +141,9 @@ class GroupChatManagerTest {
                 }
                 override suspend fun deleteConversation(conversation: Conversation, deleteFiles: Boolean) {
                     events += "deleteConversation(deleteFiles=$deleteFiles)"
+                    if (failBeforeDelete) error("delete failed")
                     db.remove(conversation.id)
+                    if (failAfterDelete) error("attachment cleanup failed")
                 }
             },
             deletionHooks = object : GroupDeletionHooks {
@@ -153,7 +158,9 @@ class GroupChatManagerTest {
                     val deletingFlag = sessions[conversationId]?.deleting == true
                     events += "cancelAndJoinPreCompress(deleting=$deletingFlag)"
                 }
-                override suspend fun stopGenerationWithoutPersist(conversationId: Uuid) {
+                override suspend fun stopGenerationWithoutPersist(session: ConversationSession) {
+                    assertTrue(session.immediateSendMutex.isLocked)
+                    assertTrue(session.deleting)
                     events += "stopGenerationWithoutPersist"
                 }
                 override fun cleanupQueuedAttachments(message: QueuedMessage) {
@@ -330,6 +337,46 @@ class GroupChatManagerTest {
         assertTrue(runCatching {
             harness.manager.restoreGroupMemory(convId, deleteEventId, null)
         }.isFailure)
+    }
+
+    @Test(timeout = 10_000)
+    fun `deletion waits for an in-flight interrupt save and then removes the last snapshot`() = runBlocking {
+        val harness = Harness(testSettings(), temp.newFolder("in-flight"))
+        val id = harness.manager.createGroupConversation("Pending", listOf(memberA, memberB))
+        val session = harness.sessions.getValue(id)
+        session.immediateSendMutex.lock()
+        val deletion = launch(start = CoroutineStart.UNDISPATCHED) { harness.manager.deleteGroupConversation(id) }
+        try {
+            assertFalse(deletion.isCompleted)
+            assertTrue(id in harness.db)
+            harness.db[id] = session.state.value.copy(title = "last stop write")
+        } finally {
+            session.immediateSendMutex.unlock()
+        }
+        deletion.join()
+        assertTrue(session.deleting)
+        assertNull(harness.db[id])
+        assertNull(harness.sessions[id])
+    }
+
+    @Test
+    fun `failed deletion only reopens the session if its database row survived`() = runBlocking {
+        val harness = Harness(testSettings(), temp.newFolder("failed-delete"))
+        val id = harness.manager.createGroupConversation("Group", listOf(memberA, memberB))
+        val session = harness.sessions.getValue(id)
+
+        harness.failBeforeDelete = true
+        assertEquals("delete failed", runCatching { harness.manager.deleteGroupConversation(id) }.exceptionOrNull()?.message)
+        assertFalse(session.deleting)
+        assertTrue(id in harness.db)
+
+        harness.failBeforeDelete = false
+        harness.failAfterDelete = true
+        val error = runCatching { harness.manager.deleteGroupConversation(id) }.exceptionOrNull()
+        assertEquals("attachment cleanup failed", error?.message)
+        assertTrue(session.deleting)
+        assertNull(session.state.value.groupChat)
+        assertNull(harness.db[id])
     }
 
     @Test

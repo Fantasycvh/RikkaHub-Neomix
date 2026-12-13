@@ -37,6 +37,18 @@ class StopGenerationRecoveryGuardTest {
     }
 
     @Test
+    fun `manual stop holds the same session lock as immediate sends and group deletion`() {
+        val source = chatServiceSource()
+        val entry = functionBody(source, "stopGeneration").substringBefore("private suspend fun stopGenerationLocked(")
+        val lock = entry.indexOf("session.immediateSendMutex.withLock {")
+        val guard = entry.indexOf("session.deleting || sessions[conversationId] !== session")
+        assertTrue(lock in 0..<guard && guard < entry.indexOf("stopGenerationLocked(session,"))
+        val persist = source.substringAfter("private suspend fun persistStoppedGeneration(")
+        val check = persist.indexOf("session.deleting || sessions[conversationId] !== session")
+        assertTrue(check in 0..<persist.indexOf("saveConversation("))
+    }
+
+    @Test
     fun `stop generation restores the pending commit before persisting`() {
         val body = functionBody(chatServiceSource(), "stopGeneration")
 

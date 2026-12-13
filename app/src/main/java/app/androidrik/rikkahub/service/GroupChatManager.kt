@@ -28,6 +28,9 @@ import java.io.InputStream
 import java.io.OutputStream
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 internal interface GroupChatStrings {
     val deleteBusyCompressing: String
@@ -69,7 +72,7 @@ internal interface GroupDeletionHooks {
     fun isManualCompressionActive(conversationId: Uuid): Boolean
     fun cancelAuxJobs(conversationId: Uuid)
     suspend fun cancelAndJoinPreCompress(conversationId: Uuid)
-    suspend fun stopGenerationWithoutPersist(conversationId: Uuid)
+    suspend fun stopGenerationWithoutPersist(session: ConversationSession)
     fun cleanupQueuedAttachments(message: QueuedMessage)
     fun dismissConversationErrors(conversationId: Uuid)
 }
@@ -157,40 +160,56 @@ internal class GroupChatManager(
      * 停止在途生成/讨论（不回写中断内容）、执行仓库级删除，最后清空内存会话节点并回收队列附件。
      */
     suspend fun deleteGroupConversation(conversationId: Uuid) {
+        // Even a cold group needs a shared lock if a send starts while the repository is loading.
+        val session = conversations.getOrCreateSession(conversationId)
+        session.withRefSuspend {
+            session.immediateSendMutex.withLock {
+                if (session.deleting || conversations.sessionOrNull(conversationId) !== session) return
+                deleteGroupConversationLocked(session)
+            }
+        }
+        conversations.removeSession(conversationId)
+    }
+
+    private suspend fun deleteGroupConversationLocked(session: ConversationSession) {
+        val conversationId = session.id
         require(!deletionHooks.isManualCompressionActive(conversationId)) {
             strings.deleteBusyCompressing
         }
         val existing = persistence.getConversationById(conversationId)
         if (existing != null) {
-            require(existing.groupChat != null) {
-                strings.deleteNotGroup
-            }
+            require(existing.groupChat != null) { strings.deleteNotGroup }
         } else {
-            conversations.sessionOrNull(conversationId)?.state?.value?.let { inMemory ->
-                if (inMemory.messageNodes.isNotEmpty() && inMemory.groupChat == null) {
-                    throw IllegalArgumentException(strings.deleteNotGroup)
-                }
-            }
+            val inMemory = session.state.value
+            require(inMemory.messageNodes.isEmpty() || inMemory.groupChat != null) { strings.deleteNotGroup }
         }
         deletionHooks.cancelAuxJobs(conversationId)
-        val session = conversations.sessionOrNull(conversationId)
-        synchronized(session ?: this) { session?.deleting = true }
-        deletionHooks.cancelAndJoinPreCompress(conversationId)
-        val clearedQueue = session?.let(::drainSessionForDeletion).orEmpty()
-        deletionHooks.stopGenerationWithoutPersist(conversationId)
-        val target = persistence.getConversationById(conversationId) ?: existing
-        if (target != null) {
-            require(target.groupChat != null) {
-                strings.deleteNotGroup
+        synchronized(session) { session.deleting = true }
+        try {
+            deletionHooks.cancelAndJoinPreCompress(conversationId)
+            val clearedQueue = drainSessionForDeletion(session)
+            deletionHooks.stopGenerationWithoutPersist(session)
+            val target = persistence.getConversationById(conversationId) ?: existing
+            if (target != null) {
+                require(target.groupChat != null) { strings.deleteNotGroup }
+                persistence.deleteConversation(target, deleteFiles = true)
             }
-            persistence.deleteConversation(target, deleteFiles = true)
+            resetDeletedSessionState(session, target?.assistantId ?: Uuid.random())
+            clearedQueue.forEach(deletionHooks::cleanupQueuedAttachments)
+            deletionHooks.dismissConversationErrors(conversationId)
+        } catch (failure: Throwable) {
+            // 文件清理失败时，数据库可能已提交删除。只允许仍有记录的会话再次接收写入。
+            val exists = withContext(NonCancellable) {
+                runCatching { persistence.existsConversationById(conversationId) }
+                    .onFailure { failure.addSuppressed(it) }.getOrNull()
+            }
+            if (exists == true) {
+                synchronized(session) { session.deleting = false }
+            } else if (exists == false) {
+                resetDeletedSessionState(session, session.state.value.assistantId)
+            }
+            throw failure
         }
-        conversations.sessionOrNull(conversationId)?.let { liveSession ->
-            resetDeletedSessionState(liveSession, target?.assistantId ?: Uuid.random())
-        }
-        clearedQueue.forEach(deletionHooks::cleanupQueuedAttachments)
-        deletionHooks.dismissConversationErrors(conversationId)
-        conversations.removeSession(conversationId)
     }
 
     /** Field transform on latest metadata; never writes the sanitized runtime assistant to Settings. */
