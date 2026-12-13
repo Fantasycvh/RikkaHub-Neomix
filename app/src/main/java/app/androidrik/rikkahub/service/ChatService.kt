@@ -116,10 +116,7 @@ import app.androidrik.rikkahub.data.ai.transformers.TemplateTransformer
 import app.androidrik.rikkahub.data.ai.transformers.TransformerUse
 import app.androidrik.rikkahub.data.ai.transformers.defaultTransformerChainRegistry
 import app.androidrik.rikkahub.data.ai.transformers.WorkspaceReminderTransformer
-import app.androidrik.rikkahub.data.ai.prompts.buildCompactionCheckpointText
-import app.androidrik.rikkahub.data.ai.prompts.compactionCheckpointBody
 import app.androidrik.rikkahub.data.model.applyGenerationChunk
-import app.androidrik.rikkahub.data.model.taskAnchorSuffix
 import app.androidrik.rikkahub.data.event.AppEvent
 import app.androidrik.rikkahub.data.event.AppEventBus
 import app.androidrik.rikkahub.data.datastore.Settings
@@ -178,22 +175,16 @@ import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
 import app.androidrik.rikkahub.data.model.regenerateBaselineRange
 import app.androidrik.rikkahub.data.model.regenerateReplyNodeIndex
-import app.androidrik.rikkahub.data.model.pruneSubtree
-import app.androidrik.rikkahub.data.model.withBranchForkAt
 import app.androidrik.rikkahub.data.model.withoutEmptyGenerationCandidate
-import app.androidrik.rikkahub.data.model.latestLeafIdOfSubtree
 import app.androidrik.rikkahub.data.model.toMessageNode
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.FolderRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
 import app.androidrik.rikkahub.data.repository.SharedMemoryRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
-import app.androidrik.rikkahub.web.BadRequestException
 import app.androidrik.rikkahub.web.NotFoundException
 import java.time.Instant
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toInstant
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.uuid.Uuid
@@ -351,7 +342,9 @@ class ChatService(
                     get() = context.getString(R.string.chat_page_compress_not_enough_messages_keep_recent)
             },
             notifyNoticeDelivery = { noticeRequests.trySend(Unit) },
-            forkFromCompressionWindow = ::forkConversationFromCompressionWindow,
+            forkFromCompressionWindow = { conversationId ->
+                messageEditor.forkConversationFromCompressionWindow(conversationId)
+            },
             onManualCompressionFinished = { id ->
                 appScope.launch { dispatchNextQueuedMessage(id) }
             },
@@ -507,6 +500,36 @@ class ChatService(
             },
             errorReporter = errorReporter,
             onGenerationDone = { conversationId -> _generationDoneFlow.emit(conversationId) },
+        )
+    }
+
+    private val messageEditor: ChatMessageEditor by lazy {
+        ChatMessageEditor(
+            latestSettings = { settingsStore.settingsFlow.first() },
+            conversations = object : MessageEditorConversationAccess {
+                override fun currentConversation(conversationId: Uuid): Conversation =
+                    getConversationFlow(conversationId).value
+
+                override suspend fun hydrateAll(conversationId: Uuid) =
+                    this@ChatService.hydrateAll(conversationId)
+
+                override fun putConversation(conversationId: Uuid, conversation: Conversation) =
+                    updateConversation(conversationId, conversation)
+
+                override suspend fun saveConversation(conversationId: Uuid, conversation: Conversation) =
+                    this@ChatService.saveConversation(conversationId, conversation)
+            },
+            persistence = object : MessageEditorPersistence {
+                override suspend fun getTitlesOfAssistant(assistantId: Uuid): Set<String> =
+                    conversationRepo.getTitlesOfAssistant(assistantId)
+
+                override suspend fun addCompressionCheckpoint(checkpoint: CompressionSummary): CompressionSummary =
+                    conversationRepo.addCompressionCheckpoint(checkpoint)
+
+                override fun copyLocalFile(url: String): String? =
+                    filesManager.createChatFilesByContents(listOf(url.toUri())).firstOrNull()?.toString()
+            },
+            onBranchStructureChanged = { workspaceNoticeInbox.request() },
         )
     }
 
@@ -1085,19 +1108,6 @@ class ChatService(
 
     /** 树面板：稀疏会话的轻量树信息（不解码正文）。 */
     suspend fun loadNodeTreeInfo(conversationId: Uuid) = conversationRepo.loadNodeTreeInfo(conversationId)
-
-    /**
-     * 需要完整节点集的操作入口：稀疏且 [available] 不成立时先全量补齐，再返回最新内存态。
-     */
-    private suspend fun conversationWithFullNodesIfNeeded(
-        conversationId: Uuid,
-        available: (Conversation) -> Boolean,
-    ): Conversation {
-        val current = getConversationFlow(conversationId).value
-        if (!current.isSparse || available(current)) return current
-        hydrateAll(conversationId)
-        return getConversationFlow(conversationId).value
-    }
 
     // ---- 发送消息 ----
 
@@ -3537,138 +3547,12 @@ class ChatService(
         messageId: Uuid,
         parts: List<UIMessagePart>,
         keepFollowing: Boolean = true,
-    ) {
-        if (parts.isEmptyInputMessage()) return
-
-        // 稀疏加载：目标消息可能在未加载窗口里（引用/搜索/树面板入口）——先补齐整棵树，
-        // 编辑/重新生成要写节点，绝不能只拿窗口当全量。
-        val currentConversation = conversationWithFullNodesIfNeeded(conversationId) { conv ->
-            conv.messageNodes.any { node -> node.messages.any { it.id == messageId } }
-        }
-        val settings = settingsStore.settingsFlow.first()
-        val assistant = settings.getAssistantById(currentConversation.assistantId)
-            ?: settings.getCurrentAssistant()
-
-        val targetNode = currentConversation.messageNodes.firstOrNull { node ->
-            node.messages.any { it.id == messageId }
-        } ?: return
-
-        val macroResolver = buildActionRegexMacroResolver(assistant, settings.displaySetting.userNickname)
-        val processedParts = if (currentConversation.groupChat != null) {
-            parts
-        } else {
-            preprocessEditedMessageParts(
-                parts = parts,
-                role = targetNode.role,
-                assistant = assistant,
-                macroResolver = macroResolver,
-                promptPresets = settings.promptPresets,
-            )
-        }
-
-        // 被编辑的那条（而非 node.currentMessage——编辑候选时别串到别的分支）
-        val editedSource = targetNode.messages.find { it.id == messageId }
-        val editedMessage = UIMessage(
-            role = targetNode.role,
-            parts = processedParts,
-            annotations = editedSource?.annotations.orEmpty(),
-        ).let { base ->
-            // #1991 现象 B：编辑只改**内容**，不改**来源**——新分支必须继承「谁生成的」，
-            // 否则切到该分支时模型名/图标全空（上游实测，fork 同款）。
-            // 刻意**不继承** usage / finishedAt：它们描述的是被替换掉的那次生成，
-            // 套在用户手改后的文本上会把「手动编辑」误报成模型产出。
-            editedSource?.let { source ->
-                base.copy(
-                    modelId = source.modelId,
-                    modelNameSnapshot = source.modelNameSnapshot,
-                    providerNameSnapshot = source.providerNameSnapshot,
-                    createdAt = source.createdAt,
-                )
-            } ?: base
-        }
-
-        val hasFollowing = currentConversation.nodeIndexOfMessage(messageId)
-            ?.let { it < currentConversation.pathNodes().lastIndex } == true
-        // 纯分支需建兄弟节点；根节点无父、兄弟根不可表达（会破坏 heal 的「null 父 = 遗留线性」
-        // 前提），故在根处退化为候选追加（数据不丢，下游共享——同 scope B 的根角落，见实施笔记）
-        if (!keepFollowing && hasFollowing && targetNode.parentId != null) {
-            // 纯分支：兄弟节点承载新版本，激活叶子切过去；旧节点与其下游原样保留
-            val branchNode = MessageNode(
-                id = Uuid.random(),
-                parentId = targetNode.parentId,
-                messages = listOf(editedMessage),
-                selectIndex = 0,
-            )
-            saveConversation(
-                conversationId,
-                currentConversation.copy(
-                    messageNodes = currentConversation.messageNodes + branchNode,
-                    activeLeafNodeId = branchNode.id,
-                ),
-            )
-            return
-        }
-
-        // 候选追加（保留后续 / 无下游）：原语义逐字节不变
-        val updatedNodes = currentConversation.messageNodes.map { node ->
-            if (node.id != targetNode.id) {
-                node
-            } else {
-                node.copy(
-                    messages = node.messages + editedMessage,
-                    selectIndex = node.messages.size
-                )
-            }
-        }
-
-        // 编辑区域内的消息后，检查点由 activeCompression 的指纹校验自动失效（无需显式处理）
-        saveConversation(conversationId, currentConversation.copy(messageNodes = updatedNodes))
-    }
+    ) = messageEditor.editMessage(conversationId, messageId, parts, keepFollowing)
 
     suspend fun forkConversationAtMessage(
         conversationId: Uuid,
         messageId: Uuid
-    ): Conversation {
-        // 分叉复制的是激活路径前缀：稀疏窗口只有尾巴，必须全量补齐，否则新会话丢历史。
-        if (getConversationFlow(conversationId).value.isSparse) hydrateAll(conversationId)
-        val currentConversation = getConversationFlow(conversationId).value
-        // 分叉复制的是**激活路径前缀**（树形分支 P1：列表序 = 创建序 ≠ 路径序，
-        // 用列表前缀会把 off-path 兄弟子树也带进新会话）
-        val path = currentConversation.pathNodes()
-        val targetNodeIndex = path.indexOfFirst { node ->
-            node.messages.any { it.id == messageId }
-        }
-        if (targetNodeIndex == -1) {
-            throw NotFoundException("Message not found")
-        }
-
-        val copiedNodes = path
-            .subList(0, targetNodeIndex + 1)
-            .map { node ->
-                node.copy(
-                    id = Uuid.random(),
-                    // 新会话是独立线性链：旧父 id 在新会话中不存在（悬空），清空后
-                    // 由 healMissingParents 按序补链（与迁移/导入同口径）
-                    parentId = null,
-                    messages = node.messages.map { message ->
-                        message.copy(
-                            parts = message.parts.map { part ->
-                                part.copyWithForkedFileUrl()
-                            }
-                        )
-                    }
-                )
-            }
-
-        // 标题避让：取该助手下已有会话的标题集合，让分叉标题拿到第一个空出的序号。
-        // 注意作用域是**助手**而非「所有会话」——分叉不改变 assistantId，同助手内唯一即可
-        // （与上游 458c16df 同口径）。
-        val existingTitles = conversationRepo.getTitlesOfAssistant(currentConversation.assistantId)
-        val forkConversation = createForkConversation(currentConversation, copiedNodes, existingTitles)
-
-        saveConversation(forkConversation.id, forkConversation)
-        return forkConversation
-    }
+    ): Conversation = messageEditor.forkConversationAtMessage(conversationId, messageId)
 
     /**
      * 「压缩后在新会话继续」（过渡措施）：把当前压缩窗口（摘要 + 边界之后的原文）整体复制成
@@ -3680,120 +3564,14 @@ class ChatService(
      *
      * 返回 null 表示当前没有有效压缩窗口或边界后没有可保留原文。
      */
-    suspend fun forkConversationFromCompressionWindow(conversationId: Uuid): Conversation? {
-        // 稀疏会话的路径只有尾巴，边界下标/累计条数都算不出来——先补齐整条路径再分叉。
-        if (getConversationFlow(conversationId).value.isSparse) hydrateAll(conversationId)
-        val source = getConversationFlow(conversationId).value
-        val window = source.compressionWindow() ?: return null
-        val summary = source.displayCompression() ?: return null
-        val path = source.pathNodes()
-        if (window.boundaryIndex !in path.indices) return null
-        val tail = path.drop(window.boundaryIndex + 1)
-        if (tail.isEmpty()) return null
-
-        val tailMessages = tail.map { it.currentMessage }
-        val checkpointMessage = UIMessage(
-            role = MessageRole.USER,
-            parts = listOf(
-                UIMessagePart.Text(
-                    buildCompactionCheckpointText(compactionCheckpointBody(summary.content)) +
-                        taskAnchorSuffix(tailMessages)
-                )
-            ),
-            isSynthetic = true,
-            isContextCheckpoint = true,
-        )
-        val checkpointNode = MessageNode(messages = listOf(checkpointMessage))
-
-        val copiedTail = mutableListOf<MessageNode>()
-        var parentId = checkpointNode.id
-        tail.forEach { node ->
-            val copied = node.copy(
-                id = Uuid.random(),
-                parentId = parentId,
-                messages = node.messages.map { message ->
-                    message.copy(parts = message.parts.map { it.copyWithForkedFileUrl() })
-                },
-            )
-            copiedTail += copied
-            parentId = copied.id
-        }
-
-        val existingTitles = conversationRepo.getTitlesOfAssistant(source.assistantId)
-        val base = createForkConversation(source, listOf(checkpointNode) + copiedTail, existingTitles)
-            .copy(
-                activeLeafNodeId = copiedTail.last().id,
-                upstreamConfig = source.upstreamConfig,
-                customSystemPrompt = source.customSystemPrompt,
-                modeInjectionIds = source.modeInjectionIds,
-                lorebookIds = source.lorebookIds,
-                workspaceCwd = source.workspaceCwd,
-                folderId = source.folderId,
-                goal = source.goal,
-                memoryDisabled = source.memoryDisabled,
-                frozenAnchors = source.frozenAnchors,
-                frozenFileAnchors = source.frozenFileAnchors,
-                exportDisplayConfig = source.exportDisplayConfig,
-                exportDisplayOverrides = source.exportDisplayOverrides.filterKeys { key ->
-                    copiedTail.any { node -> node.messages.any { it.id.toString() == key } }
-                },
-                lastMessageAt = tailMessages.lastOrNull()?.let {
-                    Instant.ofEpochMilli(
-                        it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
-                    )
-                },
-            )
-
-        saveConversation(base.id, base)
-
-        // 摘要随检查点节点迁移：boundary 指向根检查点节点并重算区域指纹，
-        // 折叠行才能继续显示原累计条数（见 Conversation.displayCompression）。
-        val carriedCount = summary.messageCount.takeIf { it > 0 }
-            ?: path.take(window.boundaryIndex).count { !it.currentMessage.isContextCheckpoint }
-        val checkpoint = CompressionSummary(
-            conversationId = base.id,
-            content = compactionCheckpointBody(summary.content),
-            messageCount = carriedCount,
-            boundaryNodeId = checkpointNode.id.toString(),
-            createdAt = Instant.now(),
-            areaFingerprint = base.areaFingerprintFor(0),
-        )
-        val saved = conversationRepo.addCompressionCheckpoint(checkpoint)
-        val fork = base.copy(compressionSummaries = listOf(saved))
-        updateConversation(fork.id, fork)
-        return fork
-    }
+    suspend fun forkConversationFromCompressionWindow(conversationId: Uuid): Conversation? =
+        messageEditor.forkConversationFromCompressionWindow(conversationId)
 
     suspend fun selectMessageNode(
         conversationId: Uuid,
         nodeId: Uuid,
         selectIndex: Int
-    ) {
-        val currentConversation = conversationWithFullNodesIfNeeded(conversationId) { conversation ->
-            conversation.messageNodes.any { it.id == nodeId }
-        }
-        val targetNode = currentConversation.messageNodes.firstOrNull { it.id == nodeId }
-            ?: throw NotFoundException("Message node not found")
-
-        if (selectIndex !in targetNode.messages.indices) {
-            throw BadRequestException("Invalid selectIndex")
-        }
-
-        if (targetNode.selectIndex == selectIndex) {
-            return
-        }
-
-        val updatedNodes = currentConversation.messageNodes.map { node ->
-            if (node.id == nodeId) {
-                node.copy(selectIndex = selectIndex)
-            } else {
-                node
-            }
-        }
-
-        saveConversation(conversationId, currentConversation.copy(messageNodes = updatedNodes))
-        workspaceNoticeInbox.request()
-    }
+    ) = messageEditor.selectMessageNode(conversationId, nodeId, selectIndex)
 
     /**
      * 分支切换（时间线切换，树形分支 P1 设计稿 §五.1/§7.2）：把激活叶子切到 [nodeId]
@@ -3803,132 +3581,37 @@ class ChatService(
     suspend fun switchMessageBranch(
         conversationId: Uuid,
         nodeId: Uuid,
-    ) {
-        // 分支切换要算「子树最近更新叶子」，必须看到完整子树。稀疏会话先判断目标子树是否
-        // 整体在内存窗口内（如点击窗口内节点）：在就直接用内存树，避免无谓的全量载入。
-        val state = getConversationFlow(conversationId).value
-        if (state.isSparse && !state.isSubtreeFullyLoaded(nodeId)) hydrateAll(conversationId)
-        val currentConversation = getConversationFlow(conversationId).value
-        val node = currentConversation.messageNodes.firstOrNull { it.id == nodeId }
-            ?: throw NotFoundException("Message node not found")
-
-        val leafId = currentConversation.messageNodes.latestLeafIdOfSubtree(node.id) ?: node.id
-        if (currentConversation.activeLeafNodeId == leafId) {
-            return
-        }
-
-        saveConversation(conversationId, currentConversation.copy(activeLeafNodeId = leafId))
-        workspaceNoticeInbox.request()
-    }
+    ) = messageEditor.switchMessageBranch(conversationId, nodeId)
 
     /**
      * 树内分叉（树形分支 P2，设计稿 §7.3/§四.2）：在 [messageId] 所在节点处**开新时间线**。
-     * 变换见 [Conversation.withBranchForkAt]（可单测）；零文件拷贝，区别于
+     * 变换见 `Conversation.withBranchForkAt`（可单测）；零文件拷贝，区别于
      * [forkConversationAtMessage] 的整会话复制。
      */
     suspend fun forkBranchAtMessage(
         conversationId: Uuid,
         messageId: Uuid,
-    ) {
-        // 树内分叉要落兄弟节点并切叶子：稀疏窗口先补齐（父链/叶子推进依赖完整树元数据）。
-        if (getConversationFlow(conversationId).value.isSparse) hydrateAll(conversationId)
-        val currentConversation = getConversationFlow(conversationId).value
-        val updated = currentConversation.withBranchForkAt(messageId)
-        if (updated !== currentConversation) {
-            saveConversation(conversationId, updated)
-            workspaceNoticeInbox.request()
-        }
-    }
+    ) = messageEditor.forkBranchAtMessage(conversationId, messageId)
 
     /**
      * 剪枝指定节点及整个子树（树形分支 P2，设计稿 §7.3 树视图入口）：节点内全部候选一并移除，
-     * 激活叶子在子树内时由 [pruneSubtree] 收回。破坏性——UI 层负责确认弹窗。
+     * 激活叶子在子树内时由 `pruneSubtree` 收回。破坏性——UI 层负责确认弹窗。
      */
     suspend fun deleteNodeSubtree(
         conversationId: Uuid,
         nodeId: Uuid,
-    ) {
-        // 剪枝必须看到整棵子树，否则会漏删未加载的后代（库中孤儿，不可逆）。
-        if (getConversationFlow(conversationId).value.isSparse) hydrateAll(conversationId)
-        val currentConversation = getConversationFlow(conversationId).value
-        val updated = currentConversation.pruneSubtree(nodeId) ?: return
-        saveConversation(conversationId, updated)
-    }
+    ) = messageEditor.deleteNodeSubtree(conversationId, nodeId)
 
     suspend fun deleteMessage(
         conversationId: Uuid,
         messageId: Uuid,
         failIfMissing: Boolean = true,
-    ) {
-        // 删除走「删候选 → 候选空则剪枝子树」，与剪枝同款：稀疏窗口先补齐整棵树。
-        if (getConversationFlow(conversationId).value.isSparse) hydrateAll(conversationId)
-        val currentConversation = getConversationFlow(conversationId).value
-        val updatedConversation = buildConversationAfterMessageDelete(currentConversation, messageId)
-
-        if (updatedConversation == null) {
-            if (failIfMissing) {
-                throw NotFoundException("Message not found")
-            }
-            return
-        }
-
-        // 删除区域内的消息后，检查点由 activeCompression 的指纹校验自动失效（无需显式处理）
-        saveConversation(conversationId, updatedConversation)
-    }
+    ) = messageEditor.deleteMessage(conversationId, messageId, failIfMissing)
 
     suspend fun deleteMessage(
         conversationId: Uuid,
         message: UIMessage,
-    ) {
-        deleteMessage(conversationId, message.id, failIfMissing = false)
-    }
-
-    /**
-     * 消息删除（树形分支 P1，设计稿 §四.2 删除语义）：
-     * - 节点还有其它候选 → 只删该候选（selectIndex 夹取）；
-     * - 候选删空 → **剪枝子树**（该节点 + 全部后代移除，破坏性——UI 层负责确认）。
-     *   激活叶子在子树内时由 [pruneSubtree] 收回（父节点/剩余森林最新叶）。
-     */
-    private fun buildConversationAfterMessageDelete(
-        conversation: Conversation,
-        messageId: Uuid,
-    ): Conversation? {
-        val targetNode = conversation.messageNodes.firstOrNull { node ->
-            node.messages.any { it.id == messageId }
-        } ?: return null
-
-        val nextMessages = targetNode.messages.filterNot { it.id == messageId }
-        if (nextMessages.isNotEmpty()) {
-            val nextSelectIndex = targetNode.selectIndex.coerceAtMost(nextMessages.lastIndex)
-            return conversation.copy(
-                messageNodes = conversation.messageNodes.map { node ->
-                    if (node.id == targetNode.id) {
-                        node.copy(messages = nextMessages, selectIndex = nextSelectIndex)
-                    } else {
-                        node
-                    }
-                }
-            )
-        }
-
-        return conversation.pruneSubtree(targetNode.id)
-    }
-
-    private fun UIMessagePart.copyWithForkedFileUrl(): UIMessagePart {
-        fun copyLocalFileIfNeeded(url: String): String {
-            if (!url.startsWith("file:")) return url
-            val copied = filesManager.createChatFilesByContents(listOf(url.toUri())).firstOrNull()
-            return copied?.toString() ?: url
-        }
-
-        return when (this) {
-            is UIMessagePart.Image -> copy(url = copyLocalFileIfNeeded(url))
-            is UIMessagePart.Document -> copy(url = copyLocalFileIfNeeded(url))
-            is UIMessagePart.Video -> copy(url = copyLocalFileIfNeeded(url))
-            is UIMessagePart.Audio -> copy(url = copyLocalFileIfNeeded(url))
-            else -> this
-        }
-    }
+    ) = messageEditor.deleteMessage(conversationId, message)
 
     fun clearTranslationField(conversationId: Uuid, messageId: Uuid) {
         val currentConversation = getConversationFlow(conversationId).value
@@ -3969,30 +3652,7 @@ class ChatService(
         messageId: Uuid,
         reasoningCreatedAt: kotlin.time.Instant,
         reasoningText: String,
-    ) {
-        val currentConversation = getConversationFlow(conversationId).value
-        val settings = settingsStore.settingsFlow.first()
-        val assistant = settings.getAssistantById(currentConversation.assistantId)
-            ?: settings.getCurrentAssistant()
-        val effectiveReasoningText = if (currentConversation.groupChat != null) {
-            reasoningText
-        } else {
-            applyEditReasoningRegex(
-                reasoningText = reasoningText,
-                assistant = assistant,
-                macroResolver = buildActionRegexMacroResolver(assistant, settings.displaySetting.userNickname),
-                promptPresets = settings.promptPresets,
-            )
-        }
-        val updatedNodes = updateMessageReasoningInNodes(
-            nodes = currentConversation.messageNodes,
-            messageId = messageId,
-            reasoningCreatedAt = reasoningCreatedAt,
-            reasoningText = effectiveReasoningText,
-        ) ?: return
-        updateConversation(conversationId, currentConversation.copy(messageNodes = updatedNodes))
-        saveConversation(conversationId, getConversationFlow(conversationId).value)
-    }
+    ) = messageEditor.updateMessageReasoning(conversationId, messageId, reasoningCreatedAt, reasoningText)
 
     /**
      * 收掉「被打断的那一轮」起的后台任务（挂点见 `ConversationSession.onTurnCancelled`）。
