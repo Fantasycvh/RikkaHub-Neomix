@@ -179,15 +179,17 @@ class MemoryConsolidationWiringTest {
     @Test
     fun `the chat path does not count tokens on the main thread for a log line`() {
         val chat = read("app/androidrik/rikkahub/service/ChatService.kt")
+        val factory = read("app/androidrik/rikkahub/service/ChatGenerationRequestFactory.kt")
 
         assertFalse("Logging must not select/tokenize memories a second time", chat.contains("selectMemoriesForPrompt("))
+        assertFalse("Logging must not select/tokenize memories a second time", factory.contains("selectMemoriesForPrompt("))
         val handler = read("app/androidrik/rikkahub/data/ai/GenerationHandler.kt")
         val log = handler.substringAfter("val plan = assembly.memoryPlan").substringBefore("// 输入处理链")
         assertTrue("Log the actual plan", log.contains("plan.totalEstimatedTokens"))
         assertFalse("Logging must reuse counts", log.contains("estimateTokens("))
         assertTrue(
             "主线程分段计时要在场：下次卡顿才能直接点名是哪一段",
-            chat.contains("turn prep phases on ") && chat.contains("slow chunk "),
+            factory.contains("turn prep phases on ") && chat.contains("slow chunk "),
         )
     }
 

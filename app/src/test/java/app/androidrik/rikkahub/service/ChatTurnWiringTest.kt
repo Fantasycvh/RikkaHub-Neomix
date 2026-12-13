@@ -12,7 +12,8 @@ class ChatTurnWiringTest {
     private val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         .resolve("app/androidrik/rikkahub/service")
     private val turn = root.resolve("ChatService.kt").readText()
-        .substringAfter("private suspend fun handleMessageComplete(").substringBefore("private fun checkInvalidMessages(")
+        .substringAfter("private suspend fun handleMessageComplete(").substringBefore("private fun collectAwaitableBackgroundTasks(")
+    private val requestFactory = root.resolve("ChatGenerationRequestFactory.kt").readText()
 
     private fun String.ordered(vararg steps: String) {
         var start = 0
@@ -34,7 +35,7 @@ class ChatTurnWiringTest {
     @Test
     fun snapshotRecoveryCheckpointsAndNoticeSuppressionRemainOrdered() {
         turn.ordered(
-            "maybeAutoCompress(", "chatToolFactory.createTools(", "session.lastCommittedMessages.value = null",
+            "maybeAutoCompress(", "generationRequestFactory.prepareContext(", "session.lastCommittedMessages.value = null",
             "session.interruptedStreamMessages.value = null", "generationHandler.generateText(",
             "session.lastCommittedMessages.value = committed", "session.interruptedStreamMessages.value = interrupted",
             "coalesceMessageUpdates(", ".onCompletion", "restoreInterruptedStream(session)",
@@ -46,6 +47,8 @@ class ChatTurnWiringTest {
             "is GenerationPartialFailureException", "message.finishReasoning()", "UIMessageAnnotation.PartialFailure",
             "updateConversation(conversationId, updatedConversation)", "saveConversation(conversationId, updatedConversation)",
         )
+        assertTrue(requestFactory.contains("tools.assembleTools("))
+        assertTrue(root.resolve("ChatService.kt").readText().contains("chatToolFactory.createTools("))
     }
 
     @Test

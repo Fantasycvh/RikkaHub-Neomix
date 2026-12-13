@@ -82,21 +82,26 @@ class MemoryAnchorWiringTest {
      */
     @Test
     fun `conversation start freezes the anchors and passes the snapshot into generation`() {
-        val service = source("app/androidrik/rikkahub/service/ChatService.kt")
-        val callIdx = service.indexOf("ensureFrozenAnchors(conversationId, conversation, loadedMemories)")
+        val factory = source("app/androidrik/rikkahub/service/ChatGenerationRequestFactory.kt")
+        val callIdx = factory.indexOf("memories.ensureFrozenAnchors(conversationId, conversation, loadedMemories)")
         assertTrue("会话开始必须冻结锚点快照（ensureFrozenAnchors）", callIdx >= 0)
-        val branch = service.substringBefore("ensureFrozenAnchors(conversationId, conversation, loadedMemories)")
+        val branch = factory.substringBefore("memories.ensureFrozenAnchors(conversationId, conversation, loadedMemories)")
         assertTrue("群聊不得冻结私聊记忆锚点", branch.trimEnd().endsWith("if (groupContext == null && assistant.memoryMode == MemoryMode.ENTRIES) {"))
 
-        // 冻结必须发生在 generateText **之前**（否则首次请求用的是实时锚点，与库里的快照相差一轮）
-        val generateIdx = service.indexOf("generationHandler.generateText(", callIdx)
-        assertTrue("冻结必须紧邻 generateText 调用之前", generateIdx > callIdx)
+        val service = source("app/androidrik/rikkahub/service/ChatService.kt")
+        assertTrue(
+            "ChatService 必须把 ensureFrozenAnchors 接入生成请求工厂",
+            service.contains("this@ChatService.ensureFrozenAnchors(conversationId, conversation, memories)"),
+        )
+        val prepIdx = service.indexOf("generationRequestFactory.prepareContext(")
+        val generateIdx = service.indexOf("generationHandler.generateText(", prepIdx)
+        assertTrue("请求准备必须发生在 generateText 之前", prepIdx >= 0 && generateIdx > prepIdx)
 
         // 且渲染出的快照必须真的传进去
         val call = service.substring(generateIdx).substringBefore(".onCompletion {")
         assertTrue(
             "generateText 必须收到 frozenAnchorIds —— 只在库里冻结、不传给装配等于没冻",
-            call.contains("frozenAnchorIds = frozenAnchorIds"),
+            call.contains("frozenAnchorIds = prepared.frozenAnchorIds"),
         )
     }
 

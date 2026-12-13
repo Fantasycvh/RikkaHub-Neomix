@@ -1,18 +1,13 @@
 package app.androidrik.rikkahub.service
 
-import app.androidrik.rikkahub.data.ai.forMemoryResume
 import app.androidrik.rikkahub.data.ai.pendingApprovalCalls
 import app.androidrik.rikkahub.data.ai.isMemoryTool
 import app.androidrik.rikkahub.data.task.applyScheduledMemoryDecisions
 import app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools
-import app.androidrik.rikkahub.data.ai.memoryContext
-import app.androidrik.rikkahub.data.ai.hasScheduledMemoryTrigger
 import app.androidrik.rikkahub.data.ai.SharedMemoryChanged
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
 import app.androidrik.rikkahub.data.repository.WorldBookTimingRepository
-import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTiming
-import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
 import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingState
 
 import android.app.Application
@@ -59,9 +54,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlin.time.Duration.Companion.seconds
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.ReasoningLevel
-import app.androidrik.ai.provider.BuiltInTools
 import app.androidrik.ai.provider.Model
-import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.provider.ProviderManager
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.ui.appendInterruptionNotice
@@ -71,7 +64,6 @@ import app.androidrik.ai.ui.ToolApprovalState
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
-import app.androidrik.ai.ui.canResumeToolExecution
 import app.androidrik.ai.ui.finishPendingTools
 import app.androidrik.ai.ui.finishReasoning
 import app.androidrik.ai.ui.isEmptyInputMessage
@@ -80,7 +72,6 @@ import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.CONTINUE_TRUNCATED_HINT
 import app.androidrik.rikkahub.data.ai.CONTINUE_INCOMPLETE_HINT
-import app.androidrik.rikkahub.data.ai.ContextBudgetGuard
 import app.androidrik.rikkahub.data.ai.GenerationChunk
 import app.androidrik.rikkahub.data.ai.isTerminalStop
 import app.androidrik.rikkahub.data.ai.GenerationPartialFailureException
@@ -111,9 +102,7 @@ import app.androidrik.rikkahub.data.ai.UsageTag
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.ai.tools.ChatToolFactory
 import app.androidrik.rikkahub.data.ai.tools.local.PHONE_USE_TOOL_NAME
-import app.androidrik.rikkahub.data.ai.tools.shouldUseExternalWebSearch
 import app.androidrik.rikkahub.data.ai.transformers.TemplateTransformer
-import app.androidrik.rikkahub.data.ai.transformers.TransformerUse
 import app.androidrik.rikkahub.data.ai.transformers.defaultTransformerChainRegistry
 import app.androidrik.rikkahub.data.ai.transformers.WorkspaceReminderTransformer
 import app.androidrik.rikkahub.data.model.applyGenerationChunk
@@ -123,11 +112,9 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.awaitLoaded
 import app.androidrik.rikkahub.data.datastore.findModelById
-import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.files.FilesManager
-import app.androidrik.plugin.api.PluginCapability
 import app.androidrik.plugin.manager.PluginManager
 import app.androidrik.rikkahub.utils.DEFAULT_CONTEXT_LENGTH
 import app.androidrik.rikkahub.utils.conversationTokenTexts
@@ -151,14 +138,11 @@ import app.androidrik.rikkahub.data.model.localFileUrls
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.pendingToolCalls
 import app.androidrik.rikkahub.data.model.contextFor
-import app.androidrik.rikkahub.data.model.withGroupReplyPlaceholder
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.forGroupChat
 import app.androidrik.rikkahub.data.model.resolveMember
-import app.androidrik.rikkahub.data.model.resolveGroupMember
 import app.androidrik.rikkahub.data.model.capturePlan
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
-import app.androidrik.rikkahub.data.ai.compression.groupContextBudget
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import app.androidrik.rikkahub.data.model.GroupMemberOverrides
@@ -530,6 +514,113 @@ class ChatService(
                     filesManager.createChatFilesByContents(listOf(url.toUri())).firstOrNull()?.toString()
             },
             onBranchStructureChanged = { workspaceNoticeInbox.request() },
+        )
+    }
+
+    private val generationRequestFactory: ChatGenerationRequestFactory by lazy {
+        ChatGenerationRequestFactory(
+            awaitSettings = ::awaitSettings,
+            currentSettings = { settingsStore.settingsFlow.value },
+            sessions = object : GenerationSessionGateway {
+                override fun currentConversation(conversationId: Uuid): Conversation =
+                    getConversationFlow(conversationId).value
+
+                override fun putConversation(conversationId: Uuid, conversation: Conversation) =
+                    updateConversation(conversationId, conversation)
+
+                override fun isManualCompressionActive(conversationId: Uuid): Boolean =
+                    compressionController.isManualCompressionActive(conversationId)
+
+                override suspend fun snapshotMedia(conversation: Conversation): Conversation =
+                    chatMediaGeneration.snapshot(conversation)
+            },
+            memories = object : GenerationMemoryGateway {
+                override suspend fun loadMemories(assistant: Assistant): List<AssistantMemory> =
+                    currentMemoriesFor(assistant)
+
+                override suspend fun openSharedMemory(
+                    assistant: Assistant,
+                    disabled: Boolean,
+                    scheduled: Boolean,
+                    ownPublicIds: Set<String>,
+                    stillEnabled: () -> Boolean,
+                ) = sharedMemories.openSession(
+                    assistant = assistant,
+                    disabled = disabled,
+                    scheduled = scheduled,
+                    ownPublicIds = ownPublicIds,
+                    stillEnabled = stillEnabled,
+                )
+
+                override suspend fun ensureFrozenAnchors(
+                    conversationId: Uuid,
+                    conversation: Conversation,
+                    memories: List<AssistantMemory>,
+                ): Set<String> = this@ChatService.ensureFrozenAnchors(conversationId, conversation, memories)
+
+                override suspend fun ensureFrozenFileAnchors(
+                    conversation: Conversation,
+                    storeId: String,
+                ): Set<String> = this@ChatService.ensureFrozenFileAnchors(conversation, storeId)
+
+                override suspend fun loadWorldBookTimingState(conversationId: Uuid): WorldBookTimingState =
+                    this@ChatService.loadWorldBookTimingState(conversationId)
+
+                override fun persistWorldBookTimingState(conversationId: Uuid, state: WorldBookTimingState?) =
+                    this@ChatService.persistWorldBookTimingState(conversationId, state)
+            },
+            tools = object : GenerationToolGateway {
+                override fun hasAvailableMcpTools(): Boolean = mcpManager.getAllAvailableTools().isNotEmpty()
+
+                override fun snapshotTransformers() =
+                    transformerRegistry.snapshot(pluginManager.plugins.value)
+
+                override suspend fun assembleTools(request: ToolAssemblyRequest) =
+                    chatToolFactory.createTools(
+                        sharedMemory = request.sharedMemory,
+                        imageMessages = request.imageMessages,
+                        settings = request.settings,
+                        assistant = request.assistant,
+                        model = request.model,
+                        workspaceCwd = request.workspaceCwd,
+                        conversationId = request.conversationId,
+                        turnOwner = request.turnOwner,
+                        workspaceNoticeTarget = request.workspaceNoticeTarget,
+                        awaitBackgroundTasks = request.awaitBackgroundTasks,
+                        memoryDisabled = request.memoryDisabled,
+                        allowPhoneUse = request.allowPhoneUse,
+                        goalRun = request.goalRun,
+                        onGoalPersist = request.onGoalPersist,
+                        onPluginToolsRejected = request.onPluginToolsRejected,
+                        groupAccess = request.groupAccess,
+                    )
+
+                override suspend fun collectAwaitableBackgroundTasks(
+                    conversationId: Uuid,
+                    session: ConversationSession,
+                ): List<String> = this@ChatService.collectAwaitableBackgroundTasks(conversationId, session)
+
+                override suspend fun persistGoal(conversationId: Uuid, goal: String?) =
+                    setConversationGoal(conversationId, goal)
+
+                override suspend fun changeGroupMemory(
+                    conversationId: Uuid,
+                    change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange,
+                    actor: app.androidrik.rikkahub.data.model.GroupChatContext,
+                ) = this@ChatService.changeGroupMemory(conversationId, change, actor)
+            },
+            errorReporter = errorReporter,
+            strings = GenerationRequestStrings(
+                noModelError = context.getString(R.string.agent_run_error_no_model),
+                generationErrorTitle = context.getString(R.string.error_title_generation),
+                defaultAssistantName = context.getString(R.string.assistant_page_default_assistant),
+                toolsWarning = context.getString(R.string.tools_warning),
+                toolUnavailableTitle = context.getString(R.string.error_title_tool_unavailable),
+                pluginToolConflictTitle = "插件工具名称冲突，该插件的工具本轮未启用",
+            ),
+            elapsedRealtimeMs = SystemClock::elapsedRealtime,
+            logInfo = { Log.i(TAG, it) },
+            logWarn = { Log.w(TAG, it) },
         )
     }
 
@@ -2149,75 +2240,23 @@ class ChatService(
     ) {
         val activeSession = getOrCreateSession(conversationId)
         activeSession.replyMessageId.value = null
-        // 冷启动安全的设置读取：起手值是 Settings.dummy()，直接 first() 会拿到空 providers /
-        // 随机 chatModelId ⇒ 下面的模型解析必然失败（2026-10-30 定时任务真机事故）
-        val settings = awaitSettings()
-        val initialConversation = getConversationFlow(conversationId).value
-        val group = initialConversation.groupChat
-        val pendingGroupSpeaker = initialConversation.currentMessages.lastOrNull()?.takeIf { message ->
-            message.role == MessageRole.ASSISTANT && message.getTools().any { !it.isExecuted }
-        }?.groupSpeakerId
-        val rawResolvedGroup = if (group != null) initialConversation.resolveGroupMember(settings,
-            groupSpeakerId ?: pendingGroupSpeaker ?: group.selectedSpeakerId, groupParameters,
-            speakerNameSnapshot = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.groupSpeakerName else null) else null
-        val resolvedGroup = rawResolvedGroup?.let { resolved ->
-            val baseContext = requireNotNull(resolved.assistant.groupChatContext)
-            val context = if (groupTurnGuidance.isNullOrBlank()) baseContext else baseContext.copy(turnGuidance = groupTurnGuidance)
-            if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
-                ?.filter { !it.isExecuted && (it.toolName.startsWith("gmcp_") || it.toolName in setOf("group_use_skill", "group_workspace", "group_shell", "group_linux")) }?.forEach {
-                    app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(it, context)
-                }
-            val memoryCall = if (resumeGroupTools) initialConversation.currentMessages.lastOrNull()?.getTools()
-                ?.firstOrNull { it.toolName == "group_memory" && !it.isExecuted } else null
-            val enrichedContext = if (memoryCall == null) context else context.copy(
-                writeEvidence = app.androidrik.rikkahub.data.ai.tools.restoreGroupToolEvidence(memoryCall, context),
-            )
-            resolved.copy(assistant = resolved.assistant.copy(groupChatContext = enrichedContext))
-        }
-        if (resolvedGroup != null) {
-            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-            // Multi-member sends already prepared the whole plan; this check never moves a boundary.
-            if (messageRange == null) require(withContext(Dispatchers.Default) {
-                initialConversation.groupContextBudget(settings, resolvedGroup).fits
-            }) { "该成员的上下文已超出模型预算，请先压缩或调整本群模型；剩余成员未启动" }
-        }
-        val groupContext = resolvedGroup?.assistant?.groupChatContext
-        val baseAssistant = if (groupContext != null) requireNotNull(settings.getAssistantById(groupContext.speaker.assistantId))
-            else settings.getAssistantById(initialConversation.assistantId) ?: settings.getCurrentAssistant()
-        val configuredAssistant = initialConversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant
-        val assistant = resolvedGroup?.assistant ?: if (messageRange == null) {
-            configuredAssistant.forMemoryResume(initialConversation.currentMessages.lastOrNull(), initialConversation.memoryDisabled)
-        } else {
-            configuredAssistant
-        }
-        val baseModel = resolvedGroup?.model ?: settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
-        if (baseModel == null) {
-            // **不能静默 return**：这一轮的 job 会秒结、无错误、队列空，调用方（定时任务执行层）
-            // 会把「什么都没发生」判成 OK，用户看到的就是「后台触发了却没有回复」。
-            // 报成错误卡（并让定时任务据 errors 记 FAILED）才是可诊断的收尾。
-            Log.w(TAG, "handleMessageComplete: no model for conversation=$conversationId (settings.init=${settings.init})")
-            addError(
-                IllegalStateException(context.getString(R.string.agent_run_error_no_model)),
-                conversationId,
-                title = context.getString(R.string.error_title_generation),
-            )
-            return
-        }
-        val configuredModel = initialConversation.upstreamConfig?.applyToModel(baseModel) ?: baseModel
-        val scheduled = app.androidrik.workspace.ExecutionScope.parse(activeSession.backgroundTaskOwner).scheduledRunId() != null
-        val model = if (scheduled) configuredModel.copy(tools = configuredModel.tools - BuiltInTools.ImageGeneration)
-            else configuredModel
-
-        val senderName = if (groupContext != null) {
-            "${initialConversation.title.ifBlank { "群聊" }} · ${groupContext.speaker.name}"
-        } else if (assistant.useAssistantAvatar) {
-            assistant.name.ifEmpty { context.getString(R.string.assistant_page_default_assistant) }
-        } else {
-            model.displayName
-        }
-
-        // 模型自带内置搜索时不注册外挂搜索（上游 #1666）：工具注册与「工具不可用」告警同口径
-        val useExternalWebSearch = shouldUseExternalWebSearch(assistant, model, model.findProvider(settings.providers))
+        val options = ChatGenerationOptions(
+            messageRange = messageRange,
+            initialRecoveryHint = initialRecoveryHint,
+            groupSpeakerId = groupSpeakerId,
+            groupParameters = groupParameters,
+            resumeGroupTools = resumeGroupTools,
+            resumeToolApproval = resumeToolApproval,
+            groupDecisionAnnotation = groupDecisionAnnotation,
+            groupTurnGuidance = groupTurnGuidance,
+            groupMaxStepsOverride = groupMaxStepsOverride,
+        )
+        val base = generationRequestFactory.prepareBase(conversationId, activeSession, options) ?: return
+        val settings = base.settings
+        val groupContext = base.groupContext
+        val assistant = base.assistant
+        val model = base.model
+        val senderName = base.senderName
 
         // 主线程分段计时（诊断 ANR 用）：AppScope 是 Dispatchers.Main，这条链路上的准备阶段
         // （读设置 / 载记忆 / 装工具 / 组装上下文）与逐块处理**都在主线程**。
@@ -2226,23 +2265,7 @@ class ChatService(
         val prepStartedAt = SystemClock.elapsedRealtime()
 
         runCatching {
-
-            // reset suggestions
-            updateConversation(conversationId, initialConversation.copy(chatSuggestions = emptyList()))
-
-            // memory tool
-            if (groupContext == null && !model.abilities.contains(ModelAbility.TOOL)) {
-                if (useExternalWebSearch || mcpManager.getAllAvailableTools().isNotEmpty()) {
-                    addError(
-                        IllegalStateException(context.getString(R.string.tools_warning)),
-                        conversationId,
-                        title = context.getString(R.string.error_title_tool_unavailable)
-                    )
-                }
-            }
-
-            // check invalid messages
-            checkInvalidMessages(conversationId)
+            generationRequestFactory.preparePreCompression(conversationId, base)
 
             // 自动压缩（design §4.2 两层分工）：占用达阈值时先把早期历史摘要为检查点，
             // 再按发送窗口组装上下文。失败静默（不影响本次发送，limitContext 仍作兜底）。
@@ -2252,155 +2275,26 @@ class ChatService(
                 maybeAutoCompress(conversationId, settings, model)
             }
 
-            val liveConversation = getConversationFlow(conversationId).value
-            val newUserMessage = liveConversation.currentMessages.lastOrNull()
-                ?.takeIf { messageRange == null && it.role == MessageRole.USER && it.memoryContext == null }
-            val conversation = if (newUserMessage == null) {
-                liveConversation
-            } else {
-                val tagged = newUserMessage.copy(memoryContext = assistant.memoryContext(liveConversation.memoryDisabled))
-                liveConversation.mergeGenerationMessages(listOf(tagged)).also { updateConversation(conversationId, it) }
-            }.let { chatMediaGeneration.snapshot(it) }
-            val afterCompressAt = SystemClock.elapsedRealtime()
-
             // start generating
             val session = getOrCreateSession(conversationId)
-            val memoriesAt = SystemClock.elapsedRealtime()
-            // 提到局部变量只为一件事：**分段计时**（AppScope=Main，这一段全在主线程上）
-            val loadedMemories = if (groupContext != null || conversation.memoryDisabled || assistant.memoryMode == MemoryMode.FILES) {
-                // 隐身对话：不加载记忆（注入侧另有 memoryDisabled 门控，这里省掉一次查询）
-                emptyList()
-            } else {
-                // 与两个手动固化入口共用同一口径（见 currentMemoriesFor）
-                currentMemoriesFor(assistant)
-            }
-            // 回写基线保留全量消息，防止检查点合成消息落盘或覆盖历史节点。
-            // 重生成历史时只取指定范围，定时任务判断也不能读到目标轮次之后的新用户消息。
-            val promptMessages = if (messageRange == null) conversation.currentMessages else
-                conversation.currentMessages.subList(messageRange.start, messageRange.endInclusive + 1)
-            val sharedMemory = sharedMemories.openSession(
-                assistant = assistant,
-                disabled = groupContext != null || conversation.memoryDisabled || conversation.assistantId != assistant.id,
-                scheduled = scheduled || promptMessages.hasScheduledMemoryTrigger(),
-                ownPublicIds = loadedMemories.mapTo(hashSetOf()) { it.id },
-                stillEnabled = {
-                    val latest = session.state.value
-                    !latest.memoryDisabled && latest.groupChat == null && latest.assistantId == assistant.id
-                },
+            val prepared = generationRequestFactory.prepareContext(
+                conversationId = conversationId,
+                session = session,
+                base = base,
+                options = options,
+                prepStartedAt = prepStartedAt,
+                autoCompressAt = autoCompressAt,
             )
-            val loadedMemoriesAt = SystemClock.elapsedRealtime()
-            val assembledTools = chatToolFactory.createTools(
-                sharedMemory = sharedMemory,
-                imageMessages = if (messageRange == null) conversation.requestWindowMessages() else promptMessages,
-                settings = settings,
-                assistant = assistant,
-                model = model,
-                workspaceCwd = conversation.workspaceCwd,
-                conversationId = conversationId.toString(),
-                // 后台任务归属 = 本轮 scope（本轮被取消时按它精确收掉这一轮起的进程）
-                turnOwner = app.androidrik.workspace.ExecutionScope.parse(session.backgroundTaskOwner),
-                workspaceNoticeTarget = run {
-                    conversation.currentMessages.lastOrNull { it.role == MessageRole.USER }?.let { anchor ->
-                        app.androidrik.workspace.WorkspaceTaskNoticeTarget(
-                            conversationId.toString(), conversation.assistantId.toString(), assistant.workspaceId?.toString().orEmpty(),
-                            anchor.id.toString(), session.externalNoticeRootScope ?: session.backgroundTaskOwner,
-                            (session.externalNoticeRootScope ?: session.backgroundTaskOwner).startsWith("turn:"),
-                            deliveryEnabled = settings.workspaceTaskNoticeEnabled,
-                        )
-                    }
-                },
-                awaitBackgroundTasks = {
-                    val root = session.externalNoticeRootScope ?: session.backgroundTaskOwner
-                    check(database.externalNoticeDao().wakeCount(root) < 8) {
-                        "Automatic continuation limit reached. Summarize available results and let the user continue explicitly."
-                    }
-                    val live = session.lastCommittedMessages.value ?: session.state.value.currentMessages
-                    val runs = app.androidrik.rikkahub.data.task.selectedSubagentRunIds(live)
-                    val events = app.androidrik.rikkahub.data.task.selectedWorkspaceCompletionEvents(live)
-                    buildList {
-                        for (id in runs) {
-                            val run = database.agentRunDao().getRun(id)
-                            if (run?.parentConversationId == conversationId.toString() && run.finishedAt == null &&
-                                run.deliveryMode == AgentRunEntity.DELIVERY_MODE_RESUME && run.noticeTarget?.let {
-                                    app.androidrik.rikkahub.utils.JsonInstant.decodeFromString<app.androidrik.rikkahub.data.task.AgentNoticeTarget>(it).rootScope == root
-                                } == true) add("run:$id")
-                        }
-                        workspaceRepository.observeBackgroundTasks().first().filter {
-                            it.isRunning && it.noticeEventId in events && it.noticeRootScope == root
-                        }.forEach { add("task:${it.id}") }
-                    }
-                },
-                memoryDisabled = conversation.memoryDisabled,
-                // Phone Use：只有 App 交互回合、且本轮没有被用户拒绝过才装配
-                allowPhoneUse = session.phoneUseAllowedForTurn && !session.phoneUseDeniedForTurn,
-                // goal 连跑（批次 1）：session 上的运行态 + 统一元数据入口的单列持久化；
-                // 装配与否仍由助手 LocalToolOption.Goal 开关在工厂侧决定
-                goalRun = session.goalRun,
-                onGoalPersist = { goal -> setConversationGoal(conversationId, goal) },
-                // 插件工具与内置/MCP 段重名 → 该插件段拒绝装配（P2a 拍板 1），这里落成用户可见错误
-                onPluginToolsRejected = { pluginId, conflicting ->
-                    addError(
-                        IllegalStateException("plugin=$pluginId tools=$conflicting"),
-                        conversationId,
-                        title = "插件工具名称冲突，该插件的工具本轮未启用",
-                    )
-                },
-                groupAccess = groupContext?.let { scope -> app.androidrik.rikkahub.data.ai.tools.GroupToolAccess(
-                    current = {
-                        require(settingsStore.settingsFlow.value.getAssistantById(scope.speaker.assistantId) != null) { "工具发起成员已删除" }
-                        session.state.value
-                    },
-                    writeMemory = { change -> changeGroupMemory(conversationId, change, scope) },
-                    settings = { settingsStore.settingsFlow.value },
-                ) },
-            )
-            Log.i(
-                TAG,
-                "turn prep phases on ${Thread.currentThread().name}: " +
-                    "pre=${memoriesAt - prepStartedAt}ms " +
-                    "compress=${afterCompressAt - autoCompressAt}ms " +
-                    "memories=${loadedMemoriesAt - memoriesAt}ms " +
-                    "tools=${SystemClock.elapsedRealtime() - loadedMemoriesAt}ms",
-            )
-            // L1 锚点：**会话开始冻结一次**（设计稿 §5）。首次生成时把当前锚点渲染成快照落库，
-            // 此后本会话内锚点怎么改都不再漂移（手动刷新点 = 记忆页的「固化为锚点」，
-            // 见 refreshFrozenAnchorsForAssistant）。为什么值得这么做：L1 在 system（位置 0），
-            // 它一变其后整段前缀全部重算——真机实测命中率 98% → 0%（设计稿 §2）。
-            val frozenAnchorIds = if (groupContext == null && assistant.memoryMode == MemoryMode.ENTRIES) {
-                ensureFrozenAnchors(conversationId, conversation, loadedMemories)
-            } else {
-                null
-            }
-            val worldBookTimingOwner = session.backgroundTaskOwner
-            val worldBookTimingSession = if (groupContext == null) {
-                session.worldBookTimingForTurn {
-                    val timingState = loadWorldBookTimingState(conversationId)
-                    WorldBookTimingSession(
-                        clock = if (resumeToolApproval) {
-                            WorldBookTiming.clockForToolResume(promptMessages, timingState)
-                        } else WorldBookTiming.clockFor(promptMessages),
-                        initialState = timingState,
-                        onStateChanged = { state ->
-                            if (session.backgroundTaskOwner == worldBookTimingOwner) {
-                                persistWorldBookTimingState(conversationId, state)
-                            }
-                        },
-                    )
-                }
-            } else null
-            val generationMessages = if (groupContext != null && initialRecoveryHint == null && !resumeGroupTools)
-                promptMessages.withGroupReplyPlaceholder(groupContext, model, annotations = listOfNotNull(groupDecisionAnnotation))
-            else promptMessages
+            val conversation = prepared.conversation
+            val generationOwner = prepared.generationOwner
             // Group members start a fresh reply even after an ASSISTANT tail. Track that new ID
             // before its first token, so stopping the next member cannot interrupt the previous one.
-            session.replyMessageId.value = generationMessages.lastOrNull()
+            session.replyMessageId.value = prepared.generationMessages.lastOrNull()
                 ?.takeIf { it.role == MessageRole.ASSISTANT }?.id
             // 新一轮生成：清掉上一轮遗留的「未确认回填」快照（见 ConversationSession.lastCommittedMessages）。
             // 不清的话，本轮若在**任何工具回填之前**被取消，停止路径会把上一轮的旧快照并进内存态。
             session.lastCommittedMessages.value = null
             session.interruptedStreamMessages.value = null
-            val generationOwner = session.backgroundTaskOwner
-            val transformerChains = transformerRegistry.snapshot(pluginManager.plugins.value)
 
             // ---- 中途自动压缩（上游 bcc649abc；本仓落点）----
             // 状态放在**本轮**（本函数调用）的作用域里：一次 handleMessageComplete = 一轮。
@@ -2434,12 +2328,6 @@ class ChatService(
             // （轮前自动压缩同样已跳过，见上面的 maybeAutoCompress 调用处）。
             val midTurnCompress: (suspend (MidTurnCompressionRequest) -> MidTurnCompressionOutcome)? =
                 if (messageRange != null || groupContext != null) null else turnCompression::compressMidTurn
-            val mayNeedScheduledMemorySync = generationOwner.startsWith("sched:") ||
-                promptMessages.any {
-                    it.semanticRole == MessageRole.USER &&
-                        it.annotations.any { ann -> ann is UIMessageAnnotation.ScheduledTrigger }
-                }
-            val scheduledMemorySyncAvailable = assistant.enableMemory && !conversation.memoryDisabled && ModelAbility.TOOL in model.abilities
 
             // 会话状态与前台编辑共用 Main 串行执行；生成/转换仍由 generateText.flowOn(IO)
             // 承担，检查点另起 IO。不能在 Default 上读旧会话再整对象回写。
@@ -2475,26 +2363,18 @@ class ChatService(
                             // 上下文预算守卫（design-tool-context-gate §6）：无累积状态，调用点直接新建。
                             // 自动压缩/条数上限仍是第一道线；本守卫只管工具循环内部增长撞到
                             // 「剩余 <4K」的优雅停止（与 B 闸 90% 硬限互补：B 管请求前，C 管执行中）
-                            contextGuard = ContextBudgetGuard(
-                                windowTokens = model.effectiveContextLength(settings),
-                                minReplyTokens = settings.toolContextBudget.effectiveReplyReserve,
-                                warningRatio = settings.toolContextBudget.policy.highRatio,
-                            ),
+                            contextGuard = prepared.contextGuard,
                             // 回写基线：**全量**消息（与 messageNodes 索引对齐，updateCurrentMessages 依赖此对齐）；
                             // 重生成历史时取指定范围。注意不要把「发送窗口」当基线——检查点合成消息会被误持久化，
                             // 且窗口与 messageNodes 索引错位会覆盖边界内的历史节点。
-                            messages = generationMessages,
-                            worldBookTimingSession = worldBookTimingSession,
+                            messages = prepared.generationMessages,
+                            worldBookTimingSession = prepared.worldBookTimingSession,
                             // 发送窗口：压缩时 = 检查点合成消息 + 边界后原文（design §4.1 三边界对齐）；
                             // 重生成历史时传 null（= 与 messages 相同）——保持原始轨迹，压缩不改变重生成语义。
                             // 传「可重算的窗口描述」而非冻结列表：生成循环内每步对 live messages 重算，
                             // 本回合工具调用的结果才能进入上下文（否则模型重复调用同一工具）。
                             // 重生成历史时传 null（走完整轨迹，压缩不改变重生成语义）。
-                            compressionWindow = if (messageRange != null) {
-                                null
-                            } else {
-                                conversation.compressionWindow()
-                            },
+                            compressionWindow = prepared.compressionWindow,
                             // 中途自动压缩（上游 bcc649abc）：普通发送路径才启用，重生成一律 null（见闭包定义）。
                             midTurnCompress = midTurnCompress,
                             // 输入超窗反应式兜底（§3.1）：普通发送路径才启用，重生成一律 null（同款理由）
@@ -2514,22 +2394,17 @@ class ChatService(
                             // 收尾闸门：随本轮队列项带入（sendQueuedMessage），用户发起的轮次恒为 null
                             loopGate = session.turnLoopGate,
                             memoryDisabled = conversation.memoryDisabled,
-                            frozenAnchorIds = frozenAnchorIds,
-                            frozenFileAnchorIds = if (assistant.memoryMode == MemoryMode.FILES &&
-                                assistant.enableMemory && !conversation.memoryDisabled
-                            ) ensureFrozenFileAnchors(conversation, assistant.memoryId()) else null,
+                            frozenAnchorIds = prepared.frozenAnchorIds,
+                            frozenFileAnchorIds = prepared.frozenFileAnchorIds,
                             // GenerationHandler logs the actual shared plan; no second selection/tokenization for logs.
-                            memories = loadedMemories + sharedMemory?.entries.orEmpty(),
-                            sharedMemory = sharedMemory,
-                            inputTransformers = transformerChains.inputTransformers,
-                            outputTransformers = transformerChains.outputTransformers,
+                            memories = prepared.loadedMemories + prepared.sharedMemory?.entries.orEmpty(),
+                            sharedMemory = prepared.sharedMemory,
+                            inputTransformers = prepared.transformerChains.inputTransformers,
+                            outputTransformers = prepared.transformerChains.outputTransformers,
                             // 工具装配集中到 ChatToolFactory（记忆 + 搜索 + 本地 + 对话 + 工作区 + 技能 + MCP）；
                             // 已在上面取好并计时（assembledTools）
-                            tools = assembledTools,
-                            maxSteps = if (groupContext != null) {
-                                val baseSteps = if (assembledTools.isEmpty()) 1 else 8 + if (resumeGroupTools) 1 else 0
-                                minOf(baseSteps, groupMaxStepsOverride ?: baseSteps).coerceAtLeast(1)
-                            } else 256,
+                            tools = prepared.assembledTools,
+                            maxSteps = prepared.maxSteps,
                             initialRecoveryHint = initialRecoveryHint,
                             // 已完成工具结果的**取消安全落点**（见 GenerationHandler 的 `onMessagesCommitted`）：
                             // emit 走 flow/flowOn，生成协程一被取消就送不到本方法的 collect 端
@@ -2598,13 +2473,13 @@ class ChatService(
                                     val updatedConversation = getConversationFlow(conversationId).value
                                         .applyGenerationChunk(chunk)
                                     updateConversationStreaming(conversationId, updatedConversation)
-                                    if (mayNeedScheduledMemorySync) {
+                                    if (prepared.mayNeedScheduledMemorySync) {
                                         val syncMessages = if (chunk.isDelta) {
                                             updatedConversation.currentMessages
                                         } else {
                                             chunk.messages
                                         }
-                                        recordScheduledMemorySync(session, syncMessages, scheduledMemorySyncAvailable, generationOwner)
+                                        recordScheduledMemorySync(session, syncMessages, prepared.scheduledMemorySyncAvailable, generationOwner)
                                     }
                                     val latestMessage = chunk.messages.lastOrNull()
                                     session.replyMessageId.value = latestMessage
@@ -2738,54 +2613,30 @@ class ChatService(
         }
     }
 
-    // ---- 检查无效消息 ----
-
-    private fun checkInvalidMessages(conversationId: Uuid) {
-        val conversation = getConversationFlow(conversationId).value
-        var messagesNodes = conversation.messageNodes
-
-        // 移除无效 tool (未执行的 Tool)
-        messagesNodes = messagesNodes.mapIndexed { _, node ->
-            // Check for Tool type with non-executed tools
-            val hasPendingTools = node.currentMessage.getTools().any { !it.isExecuted }
-
-            if (hasPendingTools) {
-                // Keep messages that are ready to resume, such as approved/denied/answered tools.
-                val hasResumableTool = node.currentMessage.getTools().any {
-                    !it.isExecuted && it.approvalState.canResumeToolExecution()
-                }
-                if (hasResumableTool) {
-                    return@mapIndexed node
-                }
-
-                // If all tools are executed, it's valid
-                val allToolsExecuted = node.currentMessage.getTools().all { it.isExecuted }
-                if (allToolsExecuted && node.currentMessage.getTools().isNotEmpty()) {
-                    return@mapIndexed node
-                }
-
-                // Remove messages that still have unresolved tool approvals.
-                return@mapIndexed node.copy(
-                    messages = node.messages.filter { it.id != node.currentMessage.id },
-                    selectIndex = node.selectIndex - 1
-                )
-            }
-            node
+    private suspend fun collectAwaitableBackgroundTasks(
+        conversationId: Uuid,
+        session: ConversationSession,
+    ): List<String> {
+        val root = session.externalNoticeRootScope ?: session.backgroundTaskOwner
+        check(database.externalNoticeDao().wakeCount(root) < 8) {
+            "Automatic continuation limit reached. Summarize available results and let the user continue explicitly."
         }
-
-        // 更新index
-        messagesNodes = messagesNodes.map { node ->
-            if (node.messages.isNotEmpty() && node.selectIndex !in node.messages.indices) {
-                node.copy(selectIndex = 0)
-            } else {
-                node
+        val live = session.lastCommittedMessages.value ?: session.state.value.currentMessages
+        val runs = app.androidrik.rikkahub.data.task.selectedSubagentRunIds(live)
+        val events = app.androidrik.rikkahub.data.task.selectedWorkspaceCompletionEvents(live)
+        return buildList {
+            for (id in runs) {
+                val run = database.agentRunDao().getRun(id)
+                if (run?.parentConversationId == conversationId.toString() && run.finishedAt == null &&
+                    run.deliveryMode == AgentRunEntity.DELIVERY_MODE_RESUME && run.noticeTarget?.let {
+                        app.androidrik.rikkahub.utils.JsonInstant.decodeFromString<app.androidrik.rikkahub.data.task.AgentNoticeTarget>(it).rootScope == root
+                    } == true
+                ) add("run:$id")
             }
+            workspaceRepository.observeBackgroundTasks().first().filter {
+                it.isRunning && it.noticeEventId in events && it.noticeRootScope == root
+            }.forEach { add("task:${it.id}") }
         }
-
-        // 移除无效消息
-        messagesNodes = messagesNodes.filter { it.messages.isNotEmpty() }
-
-        updateConversation(conversationId, conversation.copy(messageNodes = messagesNodes))
     }
 
     /**
