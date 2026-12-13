@@ -41,7 +41,7 @@
     },
     "app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt": {
       "verdict": "split",
-      "reason": "P1 已抽出用户输入、编辑与轮中引导预处理，后续仅评估检查点计算。会话调度与停止恢复顺序保持不变。",
+      "reason": "P1 已抽出消息预处理。P6 已分离压缩窗口规划、检查点计算与状态投影、会话注册与观察。保留服务同步锁、回调、队列和压缩提交时序。",
       "decided": "2026-12-13"
     },
     "app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt": {

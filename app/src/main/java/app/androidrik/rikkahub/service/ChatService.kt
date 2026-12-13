@@ -53,9 +53,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -166,7 +164,6 @@ import app.androidrik.rikkahub.data.ai.compression.attachTraceSection
 import app.androidrik.rikkahub.data.ai.compression.buildRollingAdditionalContext
 import app.androidrik.rikkahub.data.ai.compression.buildTruncatedFallback
 import app.androidrik.rikkahub.data.ai.compression.chunkTokenBudget
-import app.androidrik.rikkahub.data.ai.compression.effectiveMinKeep
 import app.androidrik.rikkahub.data.ai.compression.MidTurnCompressionDecision
 import app.androidrik.rikkahub.data.ai.compression.decideMidTurnCompression
 import app.androidrik.rikkahub.data.ai.compression.formatMessageForCompression
@@ -201,7 +198,6 @@ import app.androidrik.rikkahub.data.model.resolveGroupMember
 import app.androidrik.rikkahub.data.model.capturePlan
 import app.androidrik.rikkahub.data.model.captureParameters
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
-import app.androidrik.rikkahub.data.ai.compression.publicGroupMessages
 import app.androidrik.rikkahub.data.ai.compression.groupSummaryEnvelope
 import app.androidrik.rikkahub.data.ai.compression.GROUP_COMPRESS_INSTRUCTION
 import app.androidrik.rikkahub.data.ai.compression.groupContextBudget
@@ -353,8 +349,8 @@ class ChatService(
      */
     private val auxJobs = AuxJobRegistry()
 
-    // 统一会话管理
-    private val sessions = ConcurrentHashMap<Uuid, ConversationSession>()
+    private val sessionRegistry = ConversationSessionRegistry(::createSession)
+    private val sessions get() = sessionRegistry.current
 
     /** 每会话的后台预压缩任务（自动压缩提前化；与发送路径的自动压缩串行） */
     private val preCompressJobs = ConcurrentHashMap<Uuid, Job>()
@@ -376,7 +372,6 @@ class ChatService(
 
     /** 同一会话的压缩串行化：后台预压缩与手动/自动压缩不会并发改写检查点 */
     private val compressionMutexes = ConcurrentHashMap<Uuid, Mutex>()
-    private val _sessionsVersion = MutableStateFlow(0L)
 
     // 错误状态
     /** 错误卡状态与上报（批次 8 拆出，见 [ChatErrorReporter]）。 */
@@ -405,10 +400,7 @@ class ChatService(
     private val _generationDoneFlow = MutableSharedFlow<Uuid>()
     val generationDoneFlow: SharedFlow<Uuid> = _generationDoneFlow.asSharedFlow()
 
-    fun cleanup() = runCatching {
-        sessions.values.forEach { it.cleanup() }
-        sessions.clear()
-    }
+    fun cleanup() = sessionRegistry.cleanup()
 
     private val workspaceNoticeInbox = WorkspaceNoticeInbox(
         database, workspaceRepository.observePendingTaskTerminals(), workspaceRepository::acknowledgeTaskTerminal,
@@ -518,68 +510,53 @@ class ChatService(
     // ---- Session 管理 ----
 
     @Synchronized
-    private fun getOrCreateSession(conversationId: Uuid): ConversationSession {
-        sessions[conversationId]?.let { return it }
-        val session = sessions.computeIfAbsent(conversationId) { id ->
-            val settings = settingsStore.settingsFlow.value
-            ConversationSession(
+    private fun getOrCreateSession(conversationId: Uuid): ConversationSession =
+        sessionRegistry.getOrCreate(conversationId)
+
+    private fun createSession(id: Uuid): ConversationSession {
+        val settings = settingsStore.settingsFlow.value
+        return ConversationSession(
+            id = id,
+            initial = Conversation.ofId(
                 id = id,
-                initial = Conversation.ofId(
-                    id = id,
-                    assistantId = settings.getCurrentAssistant().id
-                ),
-                scope = appScope,
-                loopGuardSensitivity = parseLoopGuardSensitivity(settings.loopGuardSensitivity),
-                loopGuardRepeatLimit = settings.loopGuardRepeatLimit,
-                loopGuardConfigurationProvider = { settingsStore.settingsFlow.value.loopGuardConfiguration() },
-                ruleReminderEnabled = settings.ruleReminderEnabled,
-                ruleReminderSensitivity = parseRuleReminderSensitivity(settings.ruleReminderSensitivity),
-                turnBudgetChars = settings.workspaceTurnBudgetChars,
-                turnBudgetSteps = settings.workspaceTurnMaxSteps,
-                phoneUseTurnMaxSteps = settings.phoneUseTurnMaxSteps,
-                onIdle = { removeSession(it) },
-                onTurnCancelled = { owner -> killBackgroundTasksOfCancelledTurn(owner) },
-                onGenerationFinished = { sessionId, cause ->
-                    val session = sessions[sessionId]
-                    // 取消只来自停止（stopGeneration 已自行暂停）或删除会话，这里再暂停会
-                    // 盖掉停止后用户发送时恢复的队列（同上游 281c9525a）
-                    if (cause != null && cause !is CancellationException) session?.messageQueue?.pause()
-                    // 本轮停在工具审批：语音模式的 reply 等待者等不到文本，直接失败提示
-                    if (session?.state?.value?.currentMessages?.any { message ->
-                            message.parts.any { it is UIMessagePart.Tool && it.isPending }
-                        } == true) {
-                        session.messageQueue.failReplyWaiters(
-                            context.getString(R.string.chat_page_voice_tool_approval)
-                        )
-                    }
-                    appScope.launch {
-                        dispatchNextQueuedMessage(sessionId)
-                        noticeRequests.trySend(Unit)
-                        // 自动压缩提前化：本轮正常结束后若已过阈值，先在后台压好，
-                        // 下一次发送不再把压缩耗时算进等待里
-                        if (cause == null) maybePreCompress(sessionId)
-                    }
+                assistantId = settings.getCurrentAssistant().id
+            ),
+            scope = appScope,
+            loopGuardSensitivity = parseLoopGuardSensitivity(settings.loopGuardSensitivity),
+            loopGuardRepeatLimit = settings.loopGuardRepeatLimit,
+            loopGuardConfigurationProvider = { settingsStore.settingsFlow.value.loopGuardConfiguration() },
+            ruleReminderEnabled = settings.ruleReminderEnabled,
+            ruleReminderSensitivity = parseRuleReminderSensitivity(settings.ruleReminderSensitivity),
+            turnBudgetChars = settings.workspaceTurnBudgetChars,
+            turnBudgetSteps = settings.workspaceTurnMaxSteps,
+            phoneUseTurnMaxSteps = settings.phoneUseTurnMaxSteps,
+            onIdle = { removeSession(it) },
+            onTurnCancelled = { owner -> killBackgroundTasksOfCancelledTurn(owner) },
+            onGenerationFinished = { sessionId, cause ->
+                val session = sessions[sessionId]
+                // 取消只来自停止（stopGeneration 已自行暂停）或删除会话，这里再暂停会
+                // 盖掉停止后用户发送时恢复的队列（同上游 281c9525a）
+                if (cause != null && cause !is CancellationException) session?.messageQueue?.pause()
+                // 本轮停在工具审批：语音模式的 reply 等待者等不到文本，直接失败提示
+                if (session?.state?.value?.currentMessages?.any { message ->
+                        message.parts.any { it is UIMessagePart.Tool && it.isPending }
+                    } == true) {
+                    session.messageQueue.failReplyWaiters(
+                        context.getString(R.string.chat_page_voice_tool_approval)
+                    )
                 }
-            )
-        }
-        // Publish only after computeIfAbsent inserted it: background flow collectors need the new session.
-        _sessionsVersion.value++
-        Log.i(TAG, "createSession: $conversationId (total: ${sessions.size})")
-        return session
+                appScope.launch {
+                    dispatchNextQueuedMessage(sessionId)
+                    noticeRequests.trySend(Unit)
+                    // 自动压缩提前化：本轮正常结束后若已过阈值，先在后台压好，
+                    // 下一次发送不再把压缩耗时算进等待里
+                    if (cause == null) maybePreCompress(sessionId)
+                }
+            }
+        )
     }
 
-    private fun removeSession(conversationId: Uuid) {
-        val session = sessions[conversationId] ?: return
-        if (session.isInUse) {
-            Log.d(TAG, "removeSession: skipped $conversationId (still in use)")
-            return
-        }
-        if (sessions.remove(conversationId, session)) {
-            session.cleanup()
-            _sessionsVersion.value++
-            Log.i(TAG, "removeSession: $conversationId (remaining: ${sessions.size})")
-        }
-    }
+    private fun removeSession(conversationId: Uuid) = sessionRegistry.removeSession(conversationId)
 
     // ---- 引用管理 ----
 
@@ -631,9 +608,7 @@ class ChatService(
      * 给设置页「切换从下一轮生效」提示用：Phone Use 的操作目标在每轮开始时冻结，
      * 轮进行中切模式不影响当前轮，需要如实告知用户。
      */
-    fun isAnyTurnProcessing(): Boolean = sessions.values.any { session ->
-        session.getJob()?.isActive == true || session.processingStatus.value != null
-    }
+    fun isAnyTurnProcessing(): Boolean = sessionRegistry.isAnyTurnProcessing()
 
     internal suspend fun refreshLanConversations(changed: Collection<Uuid>) {
         for (id in changed) {
@@ -668,33 +643,9 @@ class ChatService(
         getOrCreateSession(conversationId).generationStartedAt
 
     /** 待审批时可能已经没有 Job，仍须允许切后台后继续审批。 */
-    fun getFloatingConversationIds(): Flow<Map<Uuid, Long>> = _sessionsVersion.flatMapLatest {
-        val current = sessions.values.toList()
-        if (current.isEmpty()) flowOf(emptyMap()) else combine(current.map { session ->
-            combine(session.generationJob, session.state, session.turnRevision) { job, conversation, turn ->
-                (session.id to turn).takeIf {
-                    job != null || conversation.currentMessages.any { message ->
-                        message.parts.any { it is UIMessagePart.Tool && it.isPending }
-                    }
-                }
-            }
-        }) { ids -> ids.filterNotNull().toMap() }
-    }
+    fun getFloatingConversationIds(): Flow<Map<Uuid, Long>> = sessionRegistry.getFloatingConversationIds()
 
-    fun getConversationJobs(): Flow<Map<Uuid, Job?>> {
-        return _sessionsVersion.flatMapLatest {
-            val currentSessions = sessions.values.toList()
-            if (currentSessions.isEmpty()) {
-                flowOf(emptyMap())
-            } else {
-                combine(currentSessions.map { s ->
-                    s.generationJob.map { job -> s.id to job }
-                }) { pairs ->
-                    pairs.filter { it.second != null }.toMap()
-                }
-            }
-        }
-    }
+    fun getConversationJobs(): Flow<Map<Uuid, Job?>> = sessionRegistry.getConversationJobs()
 
     // ---- 初始化对话 ----
 
@@ -3753,28 +3704,13 @@ class ChatService(
         if (sessions[conversationId]?.state?.value?.isSparse == true) hydrateAll(conversationId)
         return withContext(Dispatchers.IO) {
             val conversation = getConversationFlow(conversationId).value
-            // 只看发送窗口内的历史：边界前的旧内容已由 prior 检查点覆盖
-            val effectiveWindow = conversation.compressionWindow()
-            val rawWindow = effectiveWindow?.let { conversation.pathNodes().drop(it.boundaryIndex + 1) }
-                ?: conversation.pathNodes()
-            val window = if (conversation.groupChat == null) rawWindow else rawWindow.map { node ->
-                node.copy(messages = publicGroupMessages(listOf(node.currentMessage)).ifEmpty {
-                    listOf(UIMessage.user(""))
-                }, selectIndex = 0)
-            }
-            val budget = (windowTokens * retainRatio.coerceIn(0.05, 0.9)).toInt()
-            val plan = if (midTurn && compressAll) {
-                // 中途压缩：不保留尾部（判据见 compressToCheckpoint 参数注释）
-                midTurnCompressionPlan(window)
-            } else {
-                // 恢复压缩（midTurn + compressAll=false）与常规压缩同走 token 驱动计划：
-                // keepRecentMessages 作为保护区尾下限（守卫六同源的切点安全判定在 planner 内）
-                estimateCompressionPlan(
-                    nodes = window,
-                    budgetTokens = budget,
-                    minKeep = effectiveMinKeep(keepRecentMessages),
-                )
-            }
+            val plan = conversation.compressionPlanForWindow(
+                windowTokens = windowTokens,
+                retainRatio = retainRatio,
+                keepRecentMessages = keepRecentMessages,
+                midTurn = midTurn,
+                compressAll = compressAll,
+            )
             conversation to plan
         }
     }
@@ -3804,15 +3740,7 @@ class ChatService(
                 retainRatio = retainRatio,
                 keepRecentMessages = keepRecentMessages,
             )
-            if (!plan.shouldCompress) return@withLock null
-            val messages = plan.toCompress.map { it.currentMessage }
-            CompressionPreview(
-                toCompressCount = messages.size,
-                keptCount = plan.toKeep.size,
-                estimatedTokens = estimateTokenCount(messages),
-                firstSnippet = messages.first().summaryAsText(maxLength = 120),
-                lastSnippet = messages.last().summaryAsText(maxLength = 120),
-            )
+            plan.toCompressionPreview()
         }
 
     /**
@@ -4163,28 +4091,10 @@ class ChatService(
         }
 
         val boundaryNode = plan.toCompress.lastOrNull() ?: return@runCatching null
-        val boundaryNodeId = boundaryNode.id.toString()
-        // 区域指纹：记录被摘要区域（含边界）的节点/选中消息状态，供 activeCompression 检测
-        // 后续改动（编辑/删除/重生成/切分支）使检查点失效。
-        // 下标必须取**激活路径**（pathNodes）而非 messageNodes：后者是含旁支的扁平列表，
-        // 分支会话里同一节点的两个下标不相等，用前者算出的指纹在 activeCompression 里
-        // 永远校验不过 —— 压缩刚落库就被判「摘要过时」，窗口/新会话 fork 全部失效。
-        val boundaryIndex = conversation.pathNodes().indexOfFirst { it.id == boundaryNode.id }
-        val areaFingerprint = conversation.areaFingerprintFor(boundaryIndex)
-        // 被压缩条数按「有效窗口内普通消息」计：此前若是导入的原版检查点（其正文也是被摘要区），
-        // 该计入累计数；仅取 compressionSummaries 会漏掉它，导致「已压缩 N 条」显示偏少。
-        val priorCount = conversation.displayCompression()?.messageCount ?: 0
-        // 会话内压缩序号接力（#2294）：表经 trim 只留最新行，最新行的 seq 就是起点；
-        // 0（旧数据/导入检查点）也自然从 1 起。batchCount 只记本次（messageCount 才是累计口径）。
-        val nextSeq = (conversation.displayCompression()?.seq ?: 0) + 1
-        val checkpoint = CompressionSummary(
+        val (boundaryIndex, checkpoint) = conversation.prepareCompressionCheckpoint(
             conversationId = conversationId,
+            boundaryNode = boundaryNode,
             content = checkpointBody,
-            messageCount = priorCount + messagesToCompress.size,
-            boundaryNodeId = boundaryNodeId,
-            createdAt = Instant.now(),
-            areaFingerprint = areaFingerprint,
-            seq = nextSeq,
             batchCount = messagesToCompress.size,
         )
 
@@ -4192,7 +4102,7 @@ class ChatService(
         suspend fun commit(): CompressionSummary {
             if (groupCompression) {
                 currentCoroutineContext().ensureActive()
-                require(getConversationFlow(conversationId).value.areaFingerprintFor(boundaryIndex) == areaFingerprint) { "群聊历史已变化，未写入过时摘要，请重新压缩" }
+                require(getConversationFlow(conversationId).value.areaFingerprintFor(boundaryIndex) == checkpoint.areaFingerprint) { "群聊历史已变化，未写入过时摘要，请重新压缩" }
             }
             var saved = conversationRepo.addCompressionCheckpoint(checkpoint)
             conversationRepo.trimCompressionCheckpoints(conversationId)
@@ -4211,15 +4121,7 @@ class ChatService(
             }
             // 更新内存态：发送窗口与 UI 据此生效
             updateConversationState(conversationId) { latest ->
-                if (prune == null || prune.deletedIds.isEmpty()) {
-                    latest.copy(compressionSummaries = listOf(saved))
-                } else {
-                    latest.copy(
-                        compressionSummaries = listOf(saved),
-                        messageNodes = latest.messageNodes.filter { it.id !in prune.deletedIds },
-                        nodeSummaries = prune.remainingSummaries,
-                    )
-                }
+                latest.withCompressionCheckpoint(saved, prune)
             }
             return saved
         }
