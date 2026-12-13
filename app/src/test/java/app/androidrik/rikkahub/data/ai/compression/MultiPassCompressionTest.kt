@@ -353,11 +353,13 @@ class MultiPassCompressionTest {
     fun `ChatService wires rolling compression, token-budgeted chunking, and refine pass`() {
         val candidates = listOf(File("src/main/java"), File("app/src/main/java"))
         val root = candidates.firstOrNull { it.isDirectory } ?: error("source root not found")
-        val source = root.resolve("app/androidrik/rikkahub/service/ChatService.kt").readText()
-        assertTrue(source.contains("runRollingCompression("))
-        assertTrue(source.contains("runRefinePass("))
-        assertTrue(source.contains("resolveCompressionRefineModel("))
-        assertTrue(source.contains("chunkTokenBudget("))
-        assertTrue(source.contains("singleMessageTokenCap("))
+        val service = root.resolve("app/androidrik/rikkahub/service/ChatService.kt").readText()
+        val runner = root.resolve("app/androidrik/rikkahub/service/CompressionSummaryRunner.kt").readText()
+        assertTrue(service.contains("compressionSummaryRunner.summarize("))
+        assertTrue(runner.contains("runRollingCompression("))
+        assertTrue(runner.contains("runRefinePass("))
+        assertTrue(runner.contains("resolveCompressionRefineModel("))
+        assertTrue(runner.contains("chunkTokenBudget("))
+        assertTrue(runner.contains("singleMessageTokenCap("))
     }
 }

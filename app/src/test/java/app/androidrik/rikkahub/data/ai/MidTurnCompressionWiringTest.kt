@@ -73,12 +73,14 @@ class MidTurnCompressionWiringTest {
         assertTrue("装配必须用裁剪后的请求面", "messages = requestBasis" in handler)
     }
 
+    private fun summaryRunner() = source("src/main/java/app/androidrik/rikkahub/service/CompressionSummaryRunner.kt")
+
     @Test
     fun `mid-turn compress instruction is appended after the user template`() {
-        val chatService = chatService()
-        val chunk = chatService.indexOf("suspend fun compressChunk")
+        val runner = summaryRunner()
+        val chunk = runner.indexOf("suspend fun compressChunk")
         assertTrue("压缩请求构造必须存在", chunk >= 0)
-        val region = chatService.substring(chunk, chunk + 2_000)
+        val region = runner.substring(chunk, chunk + 2_000)
         val template = region.indexOf("settings.compressPrompt.applyPlaceholders(")
         val instruction = region.indexOf("append(MID_TURN_COMPRESS_INSTRUCTION)")
         assertTrue("用户模板必须先展开", template >= 0)

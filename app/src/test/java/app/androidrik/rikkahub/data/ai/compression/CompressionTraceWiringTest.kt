@@ -22,31 +22,33 @@ class CompressionTraceWiringTest {
 
     @Test
     fun `compressToCheckpoint attaches the trace appendix to the persisted checkpoint body`() {
-        val source = read("app/androidrik/rikkahub/service/ChatService.kt")
+        val service = read("app/androidrik/rikkahub/service/ChatService.kt")
+        val runner = read("app/androidrik/rikkahub/service/CompressionSummaryRunner.kt")
 
-        assertTrue("必须调用 attachTraceSection（否则痕迹不落库）", source.contains("attachTraceSection("))
-        assertTrue("附录必须来自本段被压缩消息", source.contains("messages = messagesToCompress"))
-        assertTrue("预算必须按摘要目标 token 判（超了整节不接）", source.contains("targetTokens = targetTokens"))
-        assertTrue("落库正文必须是带附录的版本", source.contains("content = checkpointBody"))
+        assertTrue("compressToCheckpoint 必须调用 compressionSummaryRunner.summarize", service.contains("compressionSummaryRunner.summarize("))
+        assertTrue("必须调用 attachTraceSection（否则痕迹不落库）", runner.contains("attachTraceSection("))
+        assertTrue("附录必须来自本段被压缩消息", runner.contains("messages = messagesToCompress"))
+        assertTrue("预算必须按摘要目标 token 判（超了整节不接）", runner.contains("targetTokens = targetTokens"))
+        assertTrue("落库正文必须是带附录的版本", service.contains("content = checkpointBody"))
     }
 
     @Test
     fun `prior checkpoint trace appendix is stripped before it reaches the model`() {
-        val source = read("app/androidrik/rikkahub/service/ChatService.kt")
+        val runner = read("app/androidrik/rikkahub/service/CompressionSummaryRunner.kt")
 
         assertTrue(
             "prior 注入前必须摘掉旧附录（否则模型抄进新摘要、层层叠成 N 份）",
-            source.contains("stripTraceSection(priorSummary)"),
+            runner.contains("stripTraceSection(priorSummary)"),
         )
     }
 
     @Test
     fun `appendix is attached after the coverage-gated ladder`() {
-        val source = read("app/androidrik/rikkahub/service/ChatService.kt")
+        val runner = read("app/androidrik/rikkahub/service/CompressionSummaryRunner.kt")
 
-        val ladderIndex = source.indexOf("val ladder = runCompressionLadder(")
+        val ladderIndex = runner.indexOf("val ladder = runCompressionLadder(")
         // 组装段已搬 Dispatchers.IO（纯 CPU 段离主线程），attachTraceSection 包在 withContext 块内
-        val attachIndex = source.indexOf("attachTraceSection(")
+        val attachIndex = runner.indexOf("attachTraceSection(")
         assertTrue("两个调用点都必须存在", ladderIndex >= 0 && attachIndex >= 0)
         assertTrue(
             "覆盖率闸的分母只含原文正文：附录必须在阶梯跑完之后才拼（顺序反了会把清单算进逐字命中率）",

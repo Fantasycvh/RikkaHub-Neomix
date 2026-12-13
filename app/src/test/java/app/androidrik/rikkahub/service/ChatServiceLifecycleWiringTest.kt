@@ -37,7 +37,7 @@ class ChatServiceLifecycleWiringTest {
     fun groupValidationAndCheckpointCommitStayInsideTheOriginalCancellationBoundary() {
         service.substringAfter("suspend fun compressToCheckpoint(").substringBefore("suspend fun updateCompressionSummaryContent(")
             .assertOrder(
-                "compressionMutexes", ".withLock", "runCompressionLadder(", "attachTraceSection(",
+                "compressionMutexes", ".withLock", "compressionSummaryRunner.summarize(",
                 "val boundaryNode = plan.toCompress.lastOrNull()", "content = checkpointBody",
                 "suspend fun commit()", "if (groupCompression)", "currentCoroutineContext().ensureActive()",
                 "require(getConversationFlow(conversationId).value.areaFingerprintFor(",
@@ -47,6 +47,9 @@ class ChatServiceLifecycleWiringTest {
                 "if (midTurn || groupCompression) withContext(NonCancellable) { commit() } else commit()",
                 "noticeRequests.trySend(Unit)",
             )
+        root.resolve("CompressionSummaryRunner.kt").readText().replace("\r\n", "\n").assertOrder(
+            "runCompressionLadder(", "attachTraceSection(",
+        )
     }
 
     @Test
