@@ -39,6 +39,7 @@ class RuleReminderWiringTest {
     private val handler = "app/androidrik/rikkahub/data/ai/GenerationHandler.kt"
     private val executor = "app/androidrik/rikkahub/data/ai/GenerationToolExecutor.kt"
     private val chatService = "app/androidrik/rikkahub/service/ChatService.kt"
+    private val groupCoordinator = "app/androidrik/rikkahub/service/GroupDiscussionCoordinator.kt"
     private val session = "app/androidrik/rikkahub/service/ConversationSession.kt"
 
     /** 记录点必须与 LoopGuard 同处：那里已有批内去重，另起一处会让窗口密度失真。 */
@@ -102,15 +103,17 @@ class RuleReminderWiringTest {
     @Test
     fun `session engine is reset wherever the guard family is reset`() {
         val src = source(chatService)
+        val groupSrc = source(groupCoordinator)
+        val combined = "$src\n$groupSrc"
         val sessionSrc = source(session)
         // P0.5 起队列派发那条边界带归属令牌参数 ⇒ 匹配签名前缀，不限定无参形式
-        val turnBoundaries = Regex("""session\.beginNewTurn\(""").findAll(src).count()
+        val turnBoundaries = Regex("""session\.beginNewTurn\(""").findAll(combined).count()
         assertTrue("没有任何轮边界调用 ⇒ 跨轮残留", turnBoundaries >= 3)
         assertEquals(
-            "ChatService 里不应再有直接的护栏 reset（边界统一走 session.beginNewTurn()）",
+            "ChatService / GroupDiscussionCoordinator 里不应再有直接的护栏 reset（边界统一走 session.beginNewTurn()）",
             0,
             Regex("""session\.(ruleEngine|thinkingGuard|toolLoopGuard|workspaceTurnBudget)\.reset\(\)""")
-                .findAll(src).count(),
+                .findAll(combined).count(),
         )
         val begin = resetEntryBody(sessionSrc)
         for (required in listOf(
@@ -125,7 +128,7 @@ class RuleReminderWiringTest {
         // 群聊发言者轮：回复级护栏按发言者清零；workspace/phoneUse 是用户轮级额度，刻意不清
         assertTrue(
             "群聊发言者轮必须走 session.beginGroupSpeakerTurn()（否则边界又分裂成直接 reset）",
-            "session.beginGroupSpeakerTurn()" in src,
+            "session.beginGroupSpeakerTurn()" in groupSrc && "session.beginGroupSpeakerTurn()" in combined,
         )
         val groupTurn = sessionFunBody(sessionSrc, "fun beginGroupSpeakerTurn(")
         for (required in listOf(
