@@ -23,9 +23,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.completeWith
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,7 +64,6 @@ import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.finishPendingTools
 import app.androidrik.ai.ui.finishReasoning
-import app.androidrik.ai.ui.isEmptyInputMessage
 import app.androidrik.common.android.Logging
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.R
@@ -134,14 +131,11 @@ import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.service.QueuedMessage
 import app.androidrik.rikkahub.service.MessageQueueState
-import app.androidrik.rikkahub.data.model.localFileUrls
 import app.androidrik.rikkahub.data.model.Assistant
-import app.androidrik.rikkahub.data.model.pendingToolCalls
 import app.androidrik.rikkahub.data.model.contextFor
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.forGroupChat
 import app.androidrik.rikkahub.data.model.resolveMember
-import app.androidrik.rikkahub.data.model.capturePlan
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -152,7 +146,6 @@ import app.androidrik.rikkahub.data.model.GroupDiscussionState
 import app.androidrik.rikkahub.data.model.GroupDiscussionStopReason
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.rikkahub.utils.estimateTokenCount
-import app.androidrik.rikkahub.data.ai.transformers.buildActionRegexMacroResolver
 import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MessageNode
@@ -160,7 +153,6 @@ import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
 import app.androidrik.rikkahub.data.model.regenerateBaselineRange
 import app.androidrik.rikkahub.data.model.regenerateReplyNodeIndex
 import app.androidrik.rikkahub.data.model.withoutEmptyGenerationCandidate
-import app.androidrik.rikkahub.data.model.toMessageNode
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.FolderRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
@@ -624,6 +616,102 @@ class ChatService(
         )
     }
 
+    private val messageDispatcher: ChatMessageDispatcher by lazy {
+        ChatMessageDispatcher(
+            appScope = appScope,
+            awaitSettings = ::awaitSettings,
+            currentSettings = { settingsStore.settingsFlow.value },
+            sessions = object : MessageDispatcherSessionAccess {
+                override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
+                    this@ChatService.getOrCreateSession(conversationId)
+
+                override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
+                    sessions[conversationId]
+
+                override fun allSessions(): List<ConversationSession> =
+                    sessions.values.toList()
+
+                override fun isManualCompressionActive(conversationId: Uuid): Boolean =
+                    compressionController.isManualCompressionActive(conversationId)
+
+                override fun cancelAuxJobs(conversationId: Uuid) =
+                    auxJobs.cancelAll(conversationId)
+
+                override fun putStreamingConversation(conversationId: Uuid, conversation: Conversation) =
+                    updateConversationStreaming(conversationId, conversation)
+
+                override suspend fun saveConversation(conversationId: Uuid, conversation: Conversation) =
+                    this@ChatService.saveConversation(conversationId, conversation)
+            },
+            attachments = object : MessageDispatcherAttachmentStore {
+                override suspend fun hasDraft(conversationId: Uuid): Boolean =
+                    chatDraftStore?.get(conversationId)?.isEmpty == false
+
+                override fun hasDraftImmediate(conversationId: Uuid): Boolean =
+                    chatDraftStore?.getImmediate(conversationId)?.isEmpty == false
+
+                override suspend fun hasPersistedFileReference(url: String): Boolean =
+                    conversationRepo.hasFileReference(url)
+
+                override fun allDraftReferencedLocalFileUrls(): Set<String> =
+                    chatDraftStore?.allReferencedLocalFileUrls().orEmpty()
+
+                override fun deleteChatFileUrls(urls: List<String>) =
+                    filesManager.deleteChatFiles(urls.map { it.toUri() })
+            },
+            turnHooks = object : MessageDispatcherTurnHooks {
+                override suspend fun stopGeneration(
+                    conversationId: Uuid,
+                    persistStoppedContent: Boolean,
+                    reason: InterruptReason,
+                    preserveTasks: Boolean,
+                ) = this@ChatService.stopGeneration(
+                    conversationId = conversationId,
+                    persistStoppedContent = persistStoppedContent,
+                    reason = reason,
+                    preserveTasks = preserveTasks,
+                )
+
+                override suspend fun finishInterruptedPendingTools(conversationId: Uuid, reason: InterruptReason) =
+                    this@ChatService.finishInterruptedPendingTools(conversationId, reason)
+
+                override suspend fun beforeUserTurn(session: ConversationSession) =
+                    workspaceNoticeInbox.beforeUser(session)
+
+                override fun requestNoticeDelivery() {
+                    noticeRequests.trySend(Unit)
+                    workspaceNoticeInbox.request()
+                }
+
+                override suspend fun completeSingleReply(conversationId: Uuid) =
+                    handleMessageComplete(conversationId)
+
+                override suspend fun executeQueuedGroupReply(
+                    conversationId: Uuid,
+                    settings: Settings,
+                    group: GroupChatConfig,
+                    queued: QueuedMessage,
+                ) = groupDiscussionCoordinator.executeQueuedGroupReply(conversationId, settings, group, queued)
+
+                override suspend fun bridgeScheduledMemoryApprovals(session: ConversationSession, turnOwner: String) =
+                    this@ChatService.bridgeScheduledMemoryApprovals(session, turnOwner)
+
+                override suspend fun onGenerationDone(conversationId: Uuid) =
+                    _generationDoneFlow.emit(conversationId)
+            },
+            errorReporter = errorReporter,
+            strings = MessageDispatcherStrings(
+                voiceEmpty = context.getString(R.string.chat_page_voice_empty),
+                voiceResumeQueue = context.getString(R.string.chat_page_voice_resume_queue),
+                voiceToolsBeforeResume = context.getString(R.string.chat_page_voice_tools_before_resume),
+                voiceGenerationFailed = context.getString(R.string.chat_page_voice_generation_failed),
+                voiceToolApproval = context.getString(R.string.chat_page_voice_tool_approval),
+                sendMessageErrorTitle = context.getString(R.string.error_title_send_message),
+            ),
+            logWarn = { message, error -> Log.w(TAG, message, error) },
+        )
+    }
+
     /** 手动压缩的阶段进度（按会话 id 映射；聊天页提示条据此渲染，§4.2） */
     val compressionStates: StateFlow<Map<Uuid, CompressionProgress>>
         get() = compressionController.compressionStates
@@ -994,9 +1082,6 @@ class ChatService(
         transform: (GroupMemberOverrides) -> GroupMemberOverrides,
     ) = groupChatManager.updateGroupMemberOverrides(conversationId, memberId, transform)
 
-    private fun captureGroupParameters(session: ConversationSession): List<GroupTurnParameters> =
-        session.state.value.groupChat?.capturePlan(settingsStore.settingsFlow.value).orEmpty()
-
     /** Group-owned settings never accept an assistant/global memory-store ID or a private capability object. */
     suspend fun updateGroupCapabilities(
         conversationId: Uuid,
@@ -1234,36 +1319,7 @@ class ChatService(
          */
         reason: InterruptReason = InterruptReason.QueueJumped,
         allowPhoneUse: Boolean = true,
-    ) {
-        if (content.isEmptyInputMessage()) return
-
-        val session = getOrCreateSession(conversationId)
-        appScope.launch {
-            session.immediateSendMutex.withLock {
-                // 先打断（含半截落库与待审批收尾），完成后再入队派发
-                stopGeneration(
-                    conversationId = conversationId,
-                    persistStoppedContent = true,
-                    reason = reason,
-                )
-                synchronized(session) {
-                    if (session.deleting) return@withLock
-                    if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-                    session.messageQueue.enqueue(
-                        content,
-                        answer,
-                        annotations = annotations,
-                        allowPhoneUse = allowPhoneUse,
-                        groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                        groupParameters = captureGroupParameters(session),
-                        groupReplyMode = session.state.value.groupChat?.replyMode,
-                        groupDiscussion = session.state.value.groupChat?.discussion,
-                    )
-                    dispatchNextQueuedMessage(conversationId)
-                }
-            }
-        }
-    }
+    ) = messageDispatcher.sendInterrupting(conversationId, content, answer, annotations, reason, allowPhoneUse)
 
     /** Yield the parent reply; already-started independent tasks retain their original ownership. */
     fun sendRetainingTasks(
@@ -1272,47 +1328,7 @@ class ChatService(
         answer: Boolean = true,
         annotations: List<UIMessageAnnotation> = emptyList(),
         allowPhoneUse: Boolean = true,
-    ) {
-        if (content.isEmptyInputMessage()) return
-        val session = getOrCreateSession(conversationId)
-        appScope.launch {
-            session.immediateSendMutex.withLock {
-                session.withRefSuspend {
-                    session.taskHandoffInProgress = true
-                    try {
-                        synchronized(session) {
-                            if (session.deleting) return@synchronized
-                            session.messageQueue.enqueueFirst(
-                                content,
-                                answer,
-                                annotations,
-                                allowPhoneUse = allowPhoneUse,
-                                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                                groupParameters = captureGroupParameters(session),
-                                groupReplyMode = session.state.value.groupChat?.replyMode,
-                                groupDiscussion = session.state.value.groupChat?.discussion,
-                            )
-                        }
-                        stopGeneration(conversationId, reason = InterruptReason.QueueJumped, preserveTasks = true)
-                        synchronized(session) {
-                            session.messageQueue.resume()
-                            session.taskHandoffInProgress = false
-                            dispatchNextQueuedMessage(conversationId)
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // Input remains in the paused queue if durable handoff cannot be completed.
-                        addError(e, conversationId)
-                    } finally {
-                        session.taskHandoffInProgress = false
-                        noticeRequests.trySend(Unit)
-                        workspaceNoticeInbox.request()
-                    }
-                }
-            }
-        }
-    }
+    ) = messageDispatcher.sendRetainingTasks(conversationId, content, answer, annotations, allowPhoneUse)
 
     fun sendMessage(
         conversationId: Uuid,
@@ -1337,35 +1353,7 @@ class ChatService(
          * Web/API 与定时任务执行层传 false，装配期不提供 `phone_use`。
          */
         allowPhoneUse: Boolean = true,
-    ) {
-        if (content.isEmptyInputMessage()) return
-
-        val session = getOrCreateSession(conversationId)
-        synchronized(session) {
-            if (session.deleting) return
-            // 生成期间不打断当前轮次——入队，等当前轮次（含待审批工具）结束后自动派发
-            //
-            // **这是「普通发送」的有意语义**（2026-10-13 留档）：想打断当前轮次立刻发，走
-            // [sendInterrupting]（生成中 + 输入框非空时 UI 会多给一个「插队发送」入口）。
-            // 两条路径分开而不是让这条路自己判断，是因为「排队等」和「打断」对用户的含义不同，
-            // 不该由「当时有没有在生成」这种状态悄悄替用户决定。
-            // 队列内重排（把某条挪到队首）仍未做，属未立项。
-            if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-            session.messageQueue.enqueue(
-                content,
-                answer,
-                annotations = annotations,
-                loopGate = loopGate,
-                turnOwner = turnOwner,
-                allowPhoneUse = allowPhoneUse,
-                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                groupParameters = captureGroupParameters(session),
-                groupReplyMode = session.state.value.groupChat?.replyMode,
-                groupDiscussion = session.state.value.groupChat?.discussion,
-            )
-            dispatchNextQueuedMessage(conversationId)
-        }
-    }
+    ) = messageDispatcher.sendMessage(conversationId, content, answer, annotations, loopGate, turnOwner, allowPhoneUse)
 
     /**
      * 轮中引导：入队并标记为 `steer = true`。
@@ -1377,132 +1365,32 @@ class ChatService(
         content: List<UIMessagePart>,
         annotations: List<UIMessageAnnotation> = emptyList(),
         allowPhoneUse: Boolean = true,
-    ) {
-        if (content.isEmptyInputMessage()) return
-        val session = getOrCreateSession(conversationId)
-        synchronized(session) {
-            if (session.deleting) return
-            if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-            session.messageQueue.enqueue(
-                parts = content,
-                answer = true,
-                annotations = annotations,
-                allowPhoneUse = allowPhoneUse,
-                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                groupParameters = captureGroupParameters(session),
-                groupReplyMode = session.state.value.groupChat?.replyMode,
-                groupDiscussion = session.state.value.groupChat?.discussion,
-                steer = true,
-            )
-            dispatchNextQueuedMessage(conversationId)
-        }
-    }
+    ) = messageDispatcher.sendSteeringMessage(conversationId, content, annotations, allowPhoneUse)
 
     /** 切换待发队列中某条消息的「轮中引导」状态。 */
-    fun setQueuedMessageSteer(conversationId: Uuid, messageId: Uuid, steer: Boolean) {
-        sessions[conversationId]?.messageQueue?.setSteer(messageId, steer)
-    }
-
-    /**
-     * 在安全步骤边界消费轮中引导消息，合并并立即持久化为正式 USER 消息节点。
-     * 返回追加后的 live 消息列表；无待引导消息或状态不满足时原样返回 [live]。
-     */
-    private suspend fun consumeMidTurnSteeringAtStep(
-        session: ConversationSession,
-        generationOwner: String,
-        live: List<UIMessage>,
-    ): List<UIMessage> = withContext(Dispatchers.Main.immediate) {
-        if (session.backgroundTaskOwner != generationOwner ||
-            session.messageQueue.state.value.paused ||
-            session.state.value.groupChat != null ||
-            live.any { m -> m.parts.any { it is UIMessagePart.Tool && (it.isPending || it.canResumeExecution) } }
-        ) {
-            return@withContext live
-        }
-        val settings = awaitSettings()
-        val assistant = settings.getAssistantById(session.state.value.assistantId) ?: settings.getCurrentAssistant()
-        val steering = session.messageQueue.takeSteering()
-        if (steering.isEmpty()) return@withContext live
-        val updated = appendMidTurnSteeringMessages(
-            live = live,
-            steering = steering,
-            assistant = assistant,
-            macroResolver = buildActionRegexMacroResolver(assistant, settings.displaySetting.userNickname),
-            promptPresets = settings.promptPresets,
-        )
-        val merged = session.state.value.mergeGenerationMessages(updated)
-        updateConversationStreaming(session.id, merged)
-        session.replyMessageId.value = null
-        withContext(NonCancellable) {
-            runCatching { saveConversation(session.id, merged) }
-                .onFailure { Log.w(TAG, "Failed to persist mid-turn steering message", it) }
-        }
-        updated
-    }
+    fun setQueuedMessageSteer(conversationId: Uuid, messageId: Uuid, steer: Boolean) =
+        messageDispatcher.setQueuedMessageSteer(conversationId, messageId, steer)
 
     /** Proactive turns never resume a stopped queue or compete with a user's draft. */
-    suspend fun memoryFollowUpBlocked(conversationId: Uuid): Boolean {
-        if (chatDraftStore?.get(conversationId)?.isEmpty == false) return true
-        val session = getOrCreateSession(conversationId)
-        return synchronized(session) { memoryFollowUpBlockedNow(session) }
-    }
-
-    private fun memoryFollowUpBlockedNow(session: ConversationSession): Boolean =
-        session.getJob() != null || session.submittingMessage != null ||
-            session.messageQueue.state.value.let { it.paused || it.messages.isNotEmpty() } ||
-            session.state.value.pendingToolCalls.isNotEmpty() ||
-            chatDraftStore?.getImmediate(session.id)?.isEmpty == false
+    suspend fun memoryFollowUpBlocked(conversationId: Uuid): Boolean =
+        messageDispatcher.memoryFollowUpBlocked(conversationId)
 
     fun trySendMemoryFollowUp(
         conversationId: Uuid,
         prompt: String,
         annotation: UIMessageAnnotation.ScheduledTrigger,
         turnOwner: String,
-    ): Boolean {
-        val session = getOrCreateSession(conversationId)
-        return synchronized(session) {
-            if (memoryFollowUpBlockedNow(session)) false else {
-                sendMessage(conversationId, listOf(UIMessagePart.Text(prompt)),
-                    annotations = listOf(annotation), turnOwner = turnOwner, allowPhoneUse = false)
-                true
-            }
-        }
-    }
+    ): Boolean = messageDispatcher.trySendMemoryFollowUp(conversationId, prompt, annotation, turnOwner)
 
     /** 语音模式：立即入队，返回的 Deferred 在本轮生成完成后 resolve 为新增的 assistant 文本。 */
-    fun enqueueVoiceMessage(conversationId: Uuid, text: String): Deferred<String?> {
-        val session = getOrCreateSession(conversationId)
-        val reply = CompletableDeferred<String?>()
-        synchronized(session) {
-            if (session.deleting) { reply.complete(null); return reply }
-            check(text.isNotBlank()) { context.getString(R.string.chat_page_voice_empty) }
-            check(!session.messageQueue.state.value.paused || session.messageQueue.state.value.messages.isEmpty()) {
-                context.getString(R.string.chat_page_voice_resume_queue)
-            }
-            check(session.state.value.currentMessages.none { message ->
-                message.parts.any { it is UIMessagePart.Tool && it.isPending }
-            }) { context.getString(R.string.chat_page_voice_tools_before_resume) }
-            if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-            session.messageQueue.enqueue(
-                listOf(UIMessagePart.Text(text)),
-                reply = reply,
-                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                groupParameters = captureGroupParameters(session),
-                groupReplyMode = session.state.value.groupChat?.replyMode,
-                groupDiscussion = session.state.value.groupChat?.discussion,
-            )
-            dispatchNextQueuedMessage(conversationId)
-        }
-        return reply
-    }
+    fun enqueueVoiceMessage(conversationId: Uuid, text: String): Deferred<String?> =
+        messageDispatcher.enqueueVoiceMessage(conversationId, text)
 
     fun getMessageQueueFlow(conversationId: Uuid): StateFlow<MessageQueueState> =
-        getOrCreateSession(conversationId).messageQueue.state
+        messageDispatcher.getMessageQueueFlow(conversationId)
 
-    fun removeQueuedMessage(conversationId: Uuid, messageId: Uuid) {
-        sessions[conversationId]?.messageQueue?.remove(messageId)?.let(::cleanupQueuedAttachments)
-        dispatchNextQueuedMessage(conversationId)
-    }
+    fun removeQueuedMessage(conversationId: Uuid, messageId: Uuid) =
+        messageDispatcher.removeQueuedMessage(conversationId, messageId)
 
     /**
      * 按**归属令牌**撤下待发消息（P0.5 定时取消，design-agent-task-runtime §5.2.4）。
@@ -1516,19 +1404,11 @@ class ChatService(
      *
      * @return 实际撤下的条数（0 = 已派发或已不在队列里，调用方自行处理 Job 侧取消）
      */
-    fun removeQueuedMessagesOfTurn(conversationId: Uuid, turnOwner: String): Int {
-        if (turnOwner.isBlank()) return 0
-        val session = sessions[conversationId] ?: return 0
-        val ids = session.messageQueue.state.value.messages
-            .filter { it.turnOwner == turnOwner }
-            .map { it.id }
-        ids.forEach { id -> session.messageQueue.remove(id)?.let(::cleanupQueuedAttachments) }
-        if (ids.isNotEmpty()) dispatchNextQueuedMessage(conversationId)
-        return ids.size
-    }
+    fun removeQueuedMessagesOfTurn(conversationId: Uuid, turnOwner: String): Int =
+        messageDispatcher.removeQueuedMessagesOfTurn(conversationId, turnOwner)
 
     fun beginEditQueuedMessage(conversationId: Uuid, messageId: Uuid): QueuedMessage? =
-        sessions[conversationId]?.messageQueue?.beginEdit(messageId)
+        messageDispatcher.beginEditQueuedMessage(conversationId, messageId)
 
     /**
      * 把某条待发消息**置顶**（下一条就发它）。只改队列顺序，**不打断**当前轮次——
@@ -1538,173 +1418,25 @@ class ChatService(
      * （比如上一轮刚结束、队列因某条卡住而停），这时得靠它把队列重新推起来。
      * 与 [removeQueuedMessage] 不同，这里**不清理附件**——消息只是换了位置，仍被队列引用着。
      */
-    fun moveQueuedMessageToFront(conversationId: Uuid, messageId: Uuid) {
-        sessions[conversationId]?.messageQueue?.moveToFront(messageId)
-        dispatchNextQueuedMessage(conversationId)
-    }
+    fun moveQueuedMessageToFront(conversationId: Uuid, messageId: Uuid) =
+        messageDispatcher.moveQueuedMessageToFront(conversationId, messageId)
 
     fun finishEditQueuedMessage(
         conversationId: Uuid,
         messageId: Uuid,
         parts: List<UIMessagePart>? = null,
         annotations: List<UIMessageAnnotation>? = null,
-    ) {
-        sessions[conversationId]?.messageQueue?.finishEdit(messageId, parts, annotations)
-            ?.let(::cleanupQueuedAttachments)
-        dispatchNextQueuedMessage(conversationId)
-    }
+    ) = messageDispatcher.finishEditQueuedMessage(conversationId, messageId, parts, annotations)
 
-    fun resumeMessageQueue(conversationId: Uuid) {
-        sessions[conversationId]?.messageQueue?.resume()
-        dispatchNextQueuedMessage(conversationId)
-    }
+    fun resumeMessageQueue(conversationId: Uuid) =
+        messageDispatcher.resumeMessageQueue(conversationId)
 
-    private fun cleanupQueuedAttachments(previous: QueuedMessage) {
-        val candidates = previous.parts.localFileUrls()
-        if (candidates.isEmpty()) return
-        appScope.launch {
-            try {
-                // 未打开的会话及未选中的分支也可能引用同一附件。
-                val persistedReferences = buildSet {
-                    for (candidate in candidates) {
-                        if (conversationRepo.hasFileReference(candidate)) add(candidate)
-                    }
-                }
-                // 数据库查询挂起期间队列可能已推进，删除前重新读取内存引用。
-                val currentSessions = sessions.values.toList()
-                val unusedFiles = unreferencedQueuedAttachmentUrls(
-                    previous = previous,
-                    conversations = currentSessions.map { it.state.value },
-                    pendingMessages = currentSessions.flatMap {
-                        it.messageQueue.state.value.messages + listOfNotNull(it.submittingMessage)
-                    },
-                ) - persistedReferences - chatDraftStore?.allReferencedLocalFileUrls().orEmpty()
-                if (unusedFiles.isNotEmpty()) {
-                    filesManager.deleteChatFiles(unusedFiles.map { it.toUri() })
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                // 无法确认引用时保留文件，避免误删。
-                Log.w(TAG, "Failed to clean queued attachments", e)
-            }
-        }
-    }
+    private fun cleanupQueuedAttachments(previous: QueuedMessage) =
+        messageDispatcher.cleanupQueuedAttachments(previous)
 
     /** 当前无生成任务且无待审批工具时才派发下一条（与审批串行化天然对齐）。返回派发的 Job（供语音模式观测）。 */
-    private fun dispatchNextQueuedMessage(conversationId: Uuid): Job? {
-        val session = sessions[conversationId] ?: return null
-        synchronized(session) {
-            if (session.deleting || (session.state.value.groupChat != null && compressionController.isManualCompressionActive(conversationId)) || session.getJob() != null || session.state.value.currentMessages.any { message ->
-                    message.parts.any { it is UIMessagePart.Tool && it.isPending }
-                }) return null
-            val next = session.messageQueue.takeNext() ?: return null
-            session.submittingMessage = next
-            return sendQueuedMessage(session, next)
-        }
-    }
-
-    private fun sendQueuedMessage(session: ConversationSession, queued: QueuedMessage): Job {
-        val conversationId = session.id
-        // 新一轮开始：上一轮还在飞的标题/建议直接作废（用户已经在发新消息，旧结果没有意义）
-        auxJobs.cancelAll(conversationId)
-        val content = queued.parts
-        val answer = queued.answer
-        val previousAssistantIds = session.state.value.currentMessages.map { it.id }.toSet()
-        // 新一轮开始（新的用户消息）：重置三个护栏 + 换新后台任务归属令牌。
-        // 这是「轮」的真正边界——工具审批的续跑不走这里，故护栏的历史跨审批保留。
-        // **必须在这里同步调用**（不能挪进下面的生成协程体）：`setJob` 注册取消回调时要捕获
-        // 令牌，而协程体可能晚于 `session.setJob(job)` 才开始执行。
-        // 归属令牌随队列项带入（P0.5 定时取消）：`sched:<runId>` 让取消入口只凭 runId 就能停；
-        // 用户路径恒为 null ⇒ 换新随机令牌，与过去逐位一致。
-        session.beginNewTurn(queued.turnOwner)
-        // 闸门随本轮队列项带入（beginNewTurn 已清空，这里覆盖；用户发起的轮次恒为 null）
-        session.turnLoopGate = queued.loopGate
-        // Phone Use 来源门控随本轮队列项带入：只有 App 交互回合允许。重生成/续写在各自
-        // 入口同样置 true（用户手动发起），后台工作区续跑保持 false。
-        session.phoneUseAllowedForTurn = queued.allowPhoneUse
-        val job = appScope.launch {
-            try {
-                // 派发新消息前的兜底收尾：正常情况下闸门（getJob() != null / pending 工具）已经保证
-                // 不该有残留 pending，这里防的是「gate 检查之后、派发之前」新出现的。
-                // 用默认理由（UserCancelled）——这类残留不是插队造成的。
-                finishInterruptedPendingTools(conversationId, InterruptReason.UserCancelled)
-
-                val settings = awaitSettings()
-                workspaceNoticeInbox.beforeUser(session)
-                val currentConversation = session.state.value
-                // 冷启动（尤其后台进程刚被拉起）时 settingsFlow 仍是 dummy：用 awaitSettings 等真实配置
-                val assistant = settings.getAssistantById(currentConversation.assistantId)
-                    ?: settings.getCurrentAssistant()
-                val proactive = queued.annotations.filterIsInstance<UIMessageAnnotation.ScheduledTrigger>()
-                    .any { it.proactive }
-                val processedContent = if (proactive || currentConversation.groupChat != null) {
-                    content
-                } else {
-                    preprocessUserInputParts(
-                        parts = content,
-                        assistant = assistant,
-                        macroResolver = buildActionRegexMacroResolver(assistant, settings.displaySetting.userNickname),
-                        promptPresets = settings.promptPresets,
-                    )
-                }
-
-                // 添加消息：挂到**激活叶子**之下（树形分支 P1——不是列表尾，而是路径尾），
-                // 并把激活叶子推进到新节点（路径延伸）
-                val pathTailId = currentConversation.pathNodes().lastOrNull()?.id
-                    ?: currentConversation.activeLeafNodeId?.takeIf { it in currentConversation.missingNodeParents }
-                val userNode = UIMessage(
-                    role = if (proactive) MessageRole.SYSTEM else MessageRole.USER,
-                    isSynthetic = queued.annotations.any { it is UIMessageAnnotation.ScheduledTrigger },
-                    parts = processedContent,
-                    // #1906：引用随队列项一起落地成注解（展开成请求文本在 QuoteTransformer）
-                    annotations = queued.annotations,
-                ).toMessageNode().copy(parentId = pathTailId)
-                val newConversation = currentConversation.copy(
-                    messageNodes = currentConversation.messageNodes + userNode,
-                    activeLeafNodeId = userNode.id,
-                )
-                saveConversation(conversationId, newConversation)
-                session.submittingMessage = null
-
-                // 开始补全
-                if (answer) {
-                    val group = currentConversation.groupChat
-                    if (group == null) handleMessageComplete(conversationId)
-                    else groupDiscussionCoordinator.executeQueuedGroupReply(conversationId, settings, group, queued)
-                    if (queued.turnOwner?.startsWith("sched:") == true) bridgeScheduledMemoryApprovals(session, queued.turnOwner)
-                }
-
-                _generationDoneFlow.emit(conversationId)
-                // 语音模式：等本轮生成真正落库后，把新增的 assistant 文本 resolve 给 reply。
-                queued.reply?.completeWith(runCatching {
-                    val messages = session.state.value.currentMessages
-                    check(!session.messageQueue.state.value.paused) {
-                        context.getString(R.string.chat_page_voice_generation_failed)
-                    }
-                    check(messages.none { message ->
-                        message.parts.any { it is UIMessagePart.Tool && it.isPending }
-                    }) { context.getString(R.string.chat_page_voice_tool_approval) }
-                    messages
-                        .filter { it.id !in previousAssistantIds && it.role == MessageRole.ASSISTANT }
-                        .joinToString("\n") { it.toText() }
-                })
-            } catch (e: Exception) {
-                e.printStackTrace()
-                if (e is CancellationException) throw e
-                session.messageQueue.pause()
-                addError(e, conversationId, title = context.getString(R.string.error_title_send_message))
-            }
-        }
-        job.invokeOnCompletion { cause ->
-            synchronized(session) {
-                if (session.submittingMessage?.id == queued.id) session.submittingMessage = null
-            }
-            if (cause != null) queued.reply?.completeExceptionally(cause)
-            if (!session.deleting) appScope.launch { dispatchNextQueuedMessage(conversationId) }
-        }
-        session.setJob(job)
-        return job
-    }
+    private fun dispatchNextQueuedMessage(conversationId: Uuid): Job? =
+        messageDispatcher.dispatchNextQueuedMessage(conversationId)
 
     private suspend fun recordScheduledMemorySync(session: ConversationSession, messages: List<UIMessage>, available: Boolean, owner: String) {
         if (session.backgroundTaskOwner != owner) return
@@ -2410,7 +2142,7 @@ class ChatService(
                             // emit 走 flow/flowOn，生成协程一被取消就送不到本方法的 collect 端
                             // ⇒ 把「已回填」的快照先记在 session 上，停止路径能补进内存态。
                             consumeStepNotices = if (messageRange == null && groupContext == null) ({ live -> if (session.backgroundTaskOwner == generationOwner) workspaceNoticeInbox.atStep(session, live) else live }) else null,
-                            consumeMidTurnSteering = if (messageRange == null && groupContext == null) ({ live -> consumeMidTurnSteeringAtStep(session, generationOwner, live) }) else null,
+                            consumeMidTurnSteering = if (messageRange == null && groupContext == null) ({ live -> messageDispatcher.consumeMidTurnSteeringAtStep(session, generationOwner, live) }) else null,
                             onMessagesCommitted = { committed ->
                                 session.lastCommittedMessages.value = committed
                             },

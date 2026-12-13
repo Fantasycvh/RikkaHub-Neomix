@@ -30,7 +30,7 @@ class StopGenerationRecoveryGuardTest {
 
     /** 截出 `suspend fun <name>(` 到下一个同级 `suspend fun` 之间的源码。 */
     private fun functionBody(source: String, name: String): String {
-        val start = source.indexOf("suspend fun $name(")
+        val start = source.indexOf("\n    suspend fun $name(")
         check(start >= 0) { "找不到 suspend fun $name" }
         val next = source.indexOf("\n    suspend fun ", start + 1).let { if (it < 0) source.length else it }
         return source.substring(start, next)

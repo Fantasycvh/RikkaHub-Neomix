@@ -25,6 +25,7 @@ class LoopGateWiringGuardTest {
 
     private fun handler() = source("src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt")
     private fun chatService() = source("src/main/java/app/androidrik/rikkahub/service/ChatService.kt")
+    private fun dispatcher() = source("src/main/java/app/androidrik/rikkahub/service/ChatMessageDispatcher.kt")
     private fun queue() = source("src/main/java/app/androidrik/rikkahub/service/MessageQueue.kt")
     private fun session() = source("src/main/java/app/androidrik/rikkahub/service/ConversationSession.kt")
 
@@ -47,16 +48,22 @@ class LoopGateWiringGuardTest {
     @Test
     fun `chat entry never mounts a gate`() {
         val chatService = chatService()
+        val dispatcher = dispatcher()
         // 用户发起的插队发送不得传闸门（默认 null 参数；出现显式传值即挂错）
         assertTrue(
             "sendInterrupting（插队发送）不得携带闸门",
             "loopGate" !in chatService.substringAfter("fun sendInterrupting(")
                 .substringBefore("fun sendMessage("),
         )
+        assertTrue(
+            "ChatMessageDispatcher.sendInterrupting 不得携带闸门",
+            "loopGate" !in dispatcher.substringAfter("fun sendInterrupting(")
+                .substringBefore("fun sendMessage("),
+        )
         // 闸门只能随队列项进入会话
         assertTrue(
             "会话闸门必须来自队列项（queued.loopGate）",
-            "session.turnLoopGate = queued.loopGate" in chatService,
+            "session.turnLoopGate = queued.loopGate" in dispatcher,
         )
     }
 

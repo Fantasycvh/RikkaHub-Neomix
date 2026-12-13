@@ -36,6 +36,7 @@ class ScheduledCancelIsolationGuardTest {
     private val registry get() = source("src/main/java/app/androidrik/rikkahub/service/ScheduledRunRegistry.kt")
     private val runService get() = source("src/main/java/app/androidrik/rikkahub/service/ScheduledTaskRunService.kt")
     private val chatService get() = source("src/main/java/app/androidrik/rikkahub/service/ChatService.kt")
+    private val messageDispatcher get() = source("src/main/java/app/androidrik/rikkahub/service/ChatMessageDispatcher.kt")
     private val session get() = source("src/main/java/app/androidrik/rikkahub/service/ConversationSession.kt")
 
     @Test
@@ -63,7 +64,11 @@ class ScheduledCancelIsolationGuardTest {
     fun `queue dispatch applies the queued turn owner`() {
         assertTrue(
             "sendQueuedMessage 必须在 beginNewTurn 时用队列项携带的归属",
-            "session.beginNewTurn(queued.turnOwner)" in chatService,
+            "session.beginNewTurn(queued.turnOwner)" in messageDispatcher,
+        )
+        assertTrue(
+            "ChatService.sendMessage 必须把 turnOwner 转发给消息调度器",
+            "turnOwner," in chatService.substringAfter("fun sendMessage(").substringBefore("fun sendSteeringMessage("),
         )
         assertTrue(
             "beginNewTurn 只在显式令牌非空白时覆盖，用户路径（null）必须换新随机令牌",

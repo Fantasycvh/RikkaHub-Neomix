@@ -40,6 +40,7 @@ class RuleReminderWiringTest {
     private val executor = "app/androidrik/rikkahub/data/ai/GenerationToolExecutor.kt"
     private val chatService = "app/androidrik/rikkahub/service/ChatService.kt"
     private val groupCoordinator = "app/androidrik/rikkahub/service/GroupDiscussionCoordinator.kt"
+    private val messageDispatcher = "app/androidrik/rikkahub/service/ChatMessageDispatcher.kt"
     private val session = "app/androidrik/rikkahub/service/ConversationSession.kt"
 
     /** 记录点必须与 LoopGuard 同处：那里已有批内去重，另起一处会让窗口密度失真。 */
@@ -104,7 +105,8 @@ class RuleReminderWiringTest {
     fun `session engine is reset wherever the guard family is reset`() {
         val src = source(chatService)
         val groupSrc = source(groupCoordinator)
-        val combined = "$src\n$groupSrc"
+        val dispatcherSrc = source(messageDispatcher)
+        val combined = "$src\n$groupSrc\n$dispatcherSrc"
         val sessionSrc = source(session)
         // P0.5 起队列派发那条边界带归属令牌参数 ⇒ 匹配签名前缀，不限定无参形式
         val turnBoundaries = Regex("""session\.beginNewTurn\(""").findAll(combined).count()

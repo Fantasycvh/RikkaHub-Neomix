@@ -81,10 +81,11 @@ class TurnBackgroundTaskCancelGuardTest {
     fun `turn boundaries only go through beginNewTurn`() {
         val service = source("src/main/java/app/androidrik/rikkahub/service/ChatService.kt")
         val groupCoordinator = source("src/main/java/app/androidrik/rikkahub/service/GroupDiscussionCoordinator.kt")
-        val combined = "$service\n$groupCoordinator"
+        val messageDispatcher = source("src/main/java/app/androidrik/rikkahub/service/ChatMessageDispatcher.kt")
+        val combined = "$service\n$groupCoordinator\n$messageDispatcher"
 
         assertEquals(
-            "ChatService 与 GroupDiscussionCoordinator 里不应再有直接的护栏 reset——轮的边界统一走 session.beginNewTurn()",
+            "ChatService / GroupDiscussionCoordinator / ChatMessageDispatcher 里不应再有直接的护栏 reset——轮的边界统一走 session.beginNewTurn()",
             0,
             combined.countOccurrences("session.toolLoopGuard.reset()"),
         )
@@ -108,7 +109,7 @@ class TurnBackgroundTaskCancelGuardTest {
         // 四处异步启动点都必须在 appScope.launch 之前同步调用：协程体可能晚于 session.setJob(job) 才开始跑，
         // 那时令牌还没换新，setJob 捕获到的就是上一轮的令牌。
         val launchMarkers = listOf(
-            "ChatService.kt" to (service to "private fun sendQueuedMessage"),
+            "ChatMessageDispatcher.kt" to (messageDispatcher to "private fun sendQueuedMessage"),
             "ChatService.kt" to (service to "fun regenerateAtMessage"),
             "ChatService.kt" to (service to "fun continueMessage"),
             "GroupDiscussionCoordinator.kt" to (groupCoordinator to "fun requestGroupReply"),
@@ -154,7 +155,7 @@ class TurnBackgroundTaskCancelGuardTest {
     @Test
     fun `stop generation also covers the turn that stopped at a tool approval`() {
         val service = source("src/main/java/app/androidrik/rikkahub/service/ChatService.kt")
-        val stopAt = service.indexOf("suspend fun stopGeneration(")
+        val stopAt = service.indexOf("\n    suspend fun stopGeneration(")
         assertTrue("找不到 stopGeneration", stopAt >= 0)
         val body = service.substring(stopAt, minOf(service.length, stopAt + 6_000))
 

@@ -155,6 +155,12 @@ class InterruptSemanticsTest {
                 "两条路径共用同一套半截落库/待审批收尾",
             source.contains("fun sendInterrupting("),
         )
+        val dispatcher = root.resolve("app/androidrik/rikkahub/service/ChatMessageDispatcher.kt").readText()
+        val sendInterruptingBody = dispatcher.substringAfter("fun sendInterrupting(").substringBefore("fun sendRetainingTasks(")
+        assertTrue(
+            "ChatMessageDispatcher.sendInterrupting 必须走 turnHooks.stopGeneration 并透传 reason",
+            "turnHooks.stopGeneration(" in sendInterruptingBody && "reason = reason," in sendInterruptingBody,
+        )
         // design-ask-user-interrupt §3：skipped 语义要真正接线
         assertTrue(
             "cancelToolByUser 的工具结果必须带 status 字段且取自 reason，" +
