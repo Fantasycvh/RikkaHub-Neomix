@@ -46,7 +46,7 @@
     },
     "app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt": {
       "verdict": "split",
-      "reason": "P2 已抽出工具审批标记、执行筛选与结果合并。保留生成循环及原有提交和发射时序。",
+      "reason": "P2 已抽出工具审批标记、执行筛选与结果合并。P8 已独立工具批次预检、调度与回填。生成循环保留请求、权限、退出、压缩和主备切换顺序。",
       "decided": "2026-12-13"
     },
     "app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatList.kt": {

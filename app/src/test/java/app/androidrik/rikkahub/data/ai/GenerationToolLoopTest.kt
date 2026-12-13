@@ -387,6 +387,82 @@ class GenerationToolLoopTest {
         assertEquals(listOf("first", "unknown"), events)
     }
 
+    /** design-longfile-architecture-2026-12-13 P8 · data/ai/GenerationHandler.kt */
+    @Test fun `deferred duplicate commits before the serial barrier and before visible results`() = runBlocking {
+        val events = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val reader = tool("read_one", concurrentSafe = true) {
+            events += "read"
+            listOf(UIMessagePart.Text("value"))
+        }
+        val writer = tool("write_one") {
+            events += "write"
+            listOf(UIMessagePart.Text("done"))
+        }
+        val provider = ScriptedProvider { index, _ ->
+            if (index == 0) toolCallStep(
+                toolCall("a", reader.name), toolCall("b", reader.name), toolCall("c", writer.name)
+            ) else textStep("finished")
+        }
+        fun completed(messages: List<UIMessage>) = messages.last().getTools()
+            .filter { it.isExecuted }.joinToString("") { it.toolCallId }
+        handler(provider).generateText(
+            settings = Settings(providers = listOf(providerSetting), chatModelId = model.id),
+            model = model,
+            messages = listOf(UIMessage.user("start")),
+            assistant = Assistant(chatModelId = model.id),
+            tools = listOf(reader, writer),
+            onMessagesCommitted = { events += "commit " + completed(it) },
+        ).collect { chunk ->
+            if (chunk is GenerationChunk.Messages) {
+                val ids = completed(chunk.messages)
+                if (ids.isNotEmpty()) events += "emit $ids"
+            }
+        }
+        assertEquals(
+            listOf("read", "commit a", "commit ab", "write", "commit abc"),
+            events.filterNot { it.startsWith("emit ") },
+        )
+        assertEquals(listOf("emit a", "emit ab", "emit abc"), events.filter { it.startsWith("emit ") }.distinct())
+        for (ids in listOf("a", "ab", "abc")) {
+            assertTrue(events.indexOf("commit $ids") < events.indexOf("emit $ids"))
+        }
+        assertEquals(2, provider.calls.get())
+    }
+
+    /** design-longfile-architecture-2026-12-13 P8 · data/ai/GenerationHandler.kt */
+    @Test fun `parallel limit stays at four and signatures reset between steps`() {
+        val inFlight = AtomicInteger()
+        val peak = AtomicInteger()
+        val total = AtomicInteger()
+        val firstFour = CompletableDeferred<Unit>()
+        val readers = (1..6).map { index ->
+            tool("reader_$index", concurrentSafe = true) {
+                total.incrementAndGet()
+                val active = inFlight.incrementAndGet()
+                peak.updateAndGet { maxOf(it, active) }
+                try {
+                    if (active == 4) firstFour.complete(Unit)
+                    withTimeout(5_000) { firstFour.await() }
+                    delay(50)
+                    listOf(UIMessagePart.Text("read $index"))
+                } finally {
+                    inFlight.decrementAndGet()
+                }
+            }
+        }
+        val provider = ScriptedProvider { step, _ ->
+            when (step) {
+                0 -> toolCallStep(*readers.map { toolCall(it.name, it.name) }.toTypedArray())
+                1 -> toolCallStep(toolCall("again", readers.first().name))
+                else -> textStep("finished")
+            }
+        }
+        runGeneration(provider, readers)
+        assertEquals(4, peak.get())
+        assertEquals(7, total.get())
+        assertEquals(3, provider.calls.get())
+    }
+
     // ---- 假 provider ----
 
     private class ScriptedProvider(

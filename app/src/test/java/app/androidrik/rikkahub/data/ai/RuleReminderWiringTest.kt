@@ -37,13 +37,14 @@ class RuleReminderWiringTest {
     private fun resetEntryBody(sessionSrc: String): String = sessionFunBody(sessionSrc, "fun beginNewTurn(")
 
     private val handler = "app/androidrik/rikkahub/data/ai/GenerationHandler.kt"
+    private val executor = "app/androidrik/rikkahub/data/ai/GenerationToolExecutor.kt"
     private val chatService = "app/androidrik/rikkahub/service/ChatService.kt"
     private val session = "app/androidrik/rikkahub/service/ConversationSession.kt"
 
     /** 记录点必须与 LoopGuard 同处：那里已有批内去重，另起一处会让窗口密度失真。 */
     @Test
     fun `tool effects are recorded at the loop guard site`() {
-        val src = source(handler)
+        val src = source(executor)
         val effectAt = src.indexOf("ruleEngine.record(tool.toolName")
         val guardAt = src.indexOf("loopGuard.record(tool.toolName")
         assertTrue("没有记录效果 ⇒ 窗口永远空，规则永不触发", effectAt >= 0)
@@ -206,11 +207,13 @@ class RuleReminderWiringTest {
         )
         assertTrue(
             "没在本轮写过计划时置位 ⇒ 刚写的计划压不住提醒",
-            src.contains("if (tool.toolName == TODO_TOOL_NAME) planWrittenThisTurn = true"),
+            source(executor).contains("if (tool.toolName == TODO_TOOL_NAME) planWrittenThisTurn = true") &&
+                src.contains("planWrittenThisTurn = batch.planWrittenThisTurn"),
         )
         // 置位必须发生在记录点旁边（同一处批内去重之后），另起一处会漏掉批内重复下发
-        val recordAt = src.indexOf("ruleEngine.record(tool.toolName")
-        val flagAt = src.indexOf("planWrittenThisTurn = true")
+        val batch = source(executor)
+        val recordAt = batch.indexOf("ruleEngine.record(tool.toolName")
+        val flagAt = batch.indexOf("planWrittenThisTurn = true")
         assertTrue("置位不在记录点附近", kotlin.math.abs(flagAt - recordAt) < 300)
     }
 
