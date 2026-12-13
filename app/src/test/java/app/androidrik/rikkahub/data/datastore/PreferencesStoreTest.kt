@@ -107,6 +107,9 @@ class PreferencesStoreTest {
         val source = candidates.firstOrNull { it.isFile }
             ?: error("找不到 PreferencesStore.kt，工作目录=${File(".").absolutePath}")
         val text = source.readText()
+        val codec = source.resolveSibling("SettingsPreferencesCodec.kt").readText()
+        val write = codec.substringBefore("internal fun SettingsStore.Companion.decodePreferenceFields")
+        val read = codec.substringAfter("internal fun SettingsStore.Companion.decodePreferenceFields")
         for (key in listOf(
             "OCR_BACKEND",
             "OCR_DEEPSEEK_PROVIDER_ID",
@@ -116,8 +119,8 @@ class PreferencesStoreTest {
             "OCR_DEEPSEEK_MAX_PAGES",
         )) {
             assertTrue("缺键声明：val $key", text.contains("val $key = "))
-            assertTrue("缺写入：preferences[$key] =", text.contains("preferences[$key] ="))
-            assertTrue("缺读取：preferences[$key]", text.contains("preferences[$key]"))
+            assertTrue("缺写入：preferences[$key] =", write.contains("preferences[$key] ="))
+            assertTrue("缺读取：preferences[$key]", read.contains("preferences[$key]"))
         }
     }
 }

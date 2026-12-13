@@ -16,6 +16,7 @@ class TitleSettingWiringTest {
     @Test
     fun `the auto title switch is persisted end to end`() {
         val store = read("app/androidrik/rikkahub/data/datastore/PreferencesStore.kt")
+        val codec = read("app/androidrik/rikkahub/data/datastore/SettingsPreferencesCodec.kt")
 
         assertTrue(
             "缺少偏好键：开关无法落盘",
@@ -23,11 +24,11 @@ class TitleSettingWiringTest {
         )
         assertTrue(
             "缺少读取（或读取没有把缺键当默认开）",
-            store.contains("enableAutoTitle = preferences[ENABLE_AUTO_TITLE] != false"),
+            codec.contains("enableAutoTitle = preferences[ENABLE_AUTO_TITLE] != false"),
         )
         assertTrue(
             "缺少写回：关掉后重启会变回开",
-            store.contains("preferences[ENABLE_AUTO_TITLE] = settings.enableAutoTitle"),
+            codec.contains("preferences[ENABLE_AUTO_TITLE] = settings.enableAutoTitle"),
         )
         // 2026-11-07 拆分后 Settings 聚合根在 Settings.kt，字段守护改读迁移文件（意图不变）
         assertTrue(

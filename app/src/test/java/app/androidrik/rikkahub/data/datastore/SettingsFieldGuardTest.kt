@@ -28,20 +28,20 @@ import java.io.File
  * 设置字段守卫测试：防止新增字段漏接持久化、漏默认值或被 copy/备份意外丢失。
  *
  * 覆盖四类高发回归：
- * 1. [Settings] 每个可序列化字段必须在 `PreferencesStore.kt` 的写入与读取路径都接线；
+ * 1. [Settings] 每个可序列化字段必须在 `SettingsPreferencesCodec.kt` 的写入与读取路径都接线；
  * 2. 核心配置模型的每个可序列化字段必须带默认值，保证旧版空/缺字段 JSON 可向后兼容解码；
  * 3. `ProviderSetting.copyProvider()` 对各子类必须无损保留全部基类与子类字段；
  * 4. 设备本地安全/运行态字段（含 `appLock`）必须由 [BackupPortability] 剥离并在恢复时保留本机值。
  */
 class SettingsFieldGuardTest {
 
-    private fun locatePreferencesStoreSource(): String {
+    private fun readSource(fileName: String): String {
         val candidates = listOf(
-            File("src/main/java/app/androidrik/rikkahub/data/datastore/PreferencesStore.kt"),
-            File("app/src/main/java/app/androidrik/rikkahub/data/datastore/PreferencesStore.kt"),
+            File("src/main/java/app/androidrik/rikkahub/data/datastore/$fileName"),
+            File("app/src/main/java/app/androidrik/rikkahub/data/datastore/$fileName"),
         )
         val file = candidates.firstOrNull { it.isFile }
-            ?: error("PreferencesStore.kt not found from ${File(".").absolutePath}")
+            ?: error("$fileName not found from ${File(".").absolutePath}")
         return file.readText().replace("\r\n", "\n")
     }
 
@@ -57,16 +57,22 @@ class SettingsFieldGuardTest {
 
     @Test
     fun `every serializable Settings field is wired in PreferencesStore write and read paths`() {
-        val source = locatePreferencesStoreSource()
+        val store = readSource("PreferencesStore.kt")
+        val write = store.substringAfter("internal fun writeSettingsToPreferences(").substringBefore("val VERSION =")
+        val decode = store.substringAfter("internal fun Flow<Preferences>.decodeSettings()").substringBefore(".map {\n")
+        assertTrue(write.contains("encodeSettingsFields(preferences, settings, corrected)"))
+        assertTrue(decode.contains(".map { preferences -> decodePreferenceFields(preferences) }"))
 
-        val writeStart = source.indexOf("internal fun writeSettingsToPreferences(")
-        val writeEnd = source.indexOf("val VERSION = intPreferencesKey(", startIndex = writeStart)
-        assertTrue("Cannot locate writeSettingsToPreferences block", writeStart >= 0 && writeEnd > writeStart)
+        val source = readSource("SettingsPreferencesCodec.kt")
+
+        val writeStart = source.indexOf("internal fun SettingsStore.Companion.encodeSettingsFields(")
+        val writeEnd = source.indexOf("internal fun SettingsStore.Companion.decodePreferenceFields(", startIndex = writeStart)
+        assertTrue("Cannot locate encodeSettingsFields block", writeStart >= 0 && writeEnd > writeStart)
         val writeBlock = source.substring(writeStart, writeEnd)
 
-        val readStart = source.indexOf("Settings(\n", startIndex = writeEnd)
-        val readEnd = source.indexOf(".map {", startIndex = readStart)
-        assertTrue("Cannot locate Settings(...) decode block in settingsFlowRaw", readStart >= 0 && readEnd > readStart)
+        val readStart = source.indexOf("return Settings(\n", startIndex = writeEnd)
+        val readEnd = source.indexOf("\n}", startIndex = readStart)
+        assertTrue("Cannot locate Settings(...) decode block in decodePreferenceFields", readStart >= 0 && readEnd > readStart)
         val readBlock = source.substring(readStart, readEnd)
 
         // 刻意固定写常量而非读取 settings.<field> 的安全不变量字段
