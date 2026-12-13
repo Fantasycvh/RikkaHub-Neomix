@@ -1,7 +1,5 @@
 package app.androidrik.rikkahub.service
 
-import android.os.SystemClock
-import android.util.Log
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderSetting
@@ -39,8 +37,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private const val TAG = "ChatService"
 
 internal interface GroupDiscussionSessionAccess {
     fun sessionOrNull(conversationId: Uuid): ConversationSession?
@@ -98,7 +94,8 @@ internal class GroupDiscussionCoordinator(
     private val completeMemberTurn: GroupMemberTurnExecutor,
     private val errorReporter: ChatErrorReporter,
     private val onGenerationDone: suspend (Uuid) -> Unit,
-    private val clockMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val logWarn: (String, Throwable) -> Unit = { _, _ -> },
 ) {
     /** Explicit user request without inventing a user message in the transcript. */
     fun requestGroupReply(conversationId: Uuid, speakerId: Uuid) {
@@ -441,7 +438,7 @@ internal class GroupDiscussionCoordinator(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            Log.w(TAG, "Group moderator routing failed for $conversationId", failure)
+            logWarn("Group moderator routing failed for $conversationId", failure)
             GroupModeratorCallOutcome.Failed(
                 detail = failure.message?.takeIf { it.isNotBlank() } ?: "主持人请求失败",
                 requestsUsed = 0,

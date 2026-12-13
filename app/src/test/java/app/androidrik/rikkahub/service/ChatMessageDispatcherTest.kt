@@ -181,16 +181,18 @@ class ChatMessageDispatcherTest {
                 }
             },
             errorReporter = errorReporter,
-            strings = MessageDispatcherStrings(
-                voiceEmpty = "empty voice",
-                voiceResumeQueue = "resume paused queue",
-                voiceToolsBeforeResume = "approve tools first",
-                voiceGenerationFailed = "voice failed",
-                voiceToolApproval = "voice tool approval",
-                sendMessageErrorTitle = "Send Error",
-            ),
+            strings = object : MessageDispatcherStrings {
+                override val voiceEmpty: String get() = voiceEmptyText
+                override val voiceResumeQueue: String get() = "resume paused queue"
+                override val voiceToolsBeforeResume: String get() = "approve tools first"
+                override val voiceGenerationFailed: String get() = "voice failed"
+                override val voiceToolApproval: String get() = "voice tool approval"
+                override val sendMessageErrorTitle: String get() = "Send Error"
+            },
             steeringDispatcher = Dispatchers.Unconfined,
         )
+
+        var voiceEmptyText: String = "empty voice"
 
         fun session(convId: Uuid): ConversationSession =
             sessions.getOrPut(convId) {
@@ -441,8 +443,12 @@ class ChatMessageDispatcherTest {
         val harness = Harness(conv)
         val s = harness.session(convId)
 
-        // Blank voice rejected
-        assertTrue(runCatching { harness.dispatcher.enqueueVoiceMessage(convId, "   ") }.isFailure)
+        // Blank voice rejected (dynamically reads current string getter after language pack change)
+        val blankErr1 = runCatching { harness.dispatcher.enqueueVoiceMessage(convId, "   ") }.exceptionOrNull()
+        assertEquals("empty voice", blankErr1?.message)
+        harness.voiceEmptyText = "语音不能为空"
+        val blankErr2 = runCatching { harness.dispatcher.enqueueVoiceMessage(convId, "   ") }.exceptionOrNull()
+        assertEquals("语音不能为空", blankErr2?.message)
 
         // Paused non-empty queue rejected
         s.messageQueue.pause()

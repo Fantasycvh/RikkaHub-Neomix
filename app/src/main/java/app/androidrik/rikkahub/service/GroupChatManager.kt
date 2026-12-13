@@ -29,10 +29,10 @@ import java.io.OutputStream
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 
-internal data class GroupChatStrings(
-    val deleteBusyCompressing: String,
-    val deleteNotGroup: String,
-)
+internal interface GroupChatStrings {
+    val deleteBusyCompressing: String
+    val deleteNotGroup: String
+}
 
 internal interface GroupConversationAccess {
     fun sessionOrNull(conversationId: Uuid): ConversationSession?

@@ -1,6 +1,5 @@
 package app.androidrik.rikkahub.service
 
-import android.util.Log
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderSetting
@@ -40,8 +39,6 @@ import java.util.Locale
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-private const val TAG = "ChatService"
 
 internal fun interface CompressionTextHandler {
     suspend fun generateText(
@@ -83,8 +80,15 @@ internal data class CompressionSummaryRequest(
  * 负责密钥脱敏、滚动/精炼/单步/截断失败阶梯及确定性痕迹附录拼接。
  */
 internal class CompressionSummaryRunner(
+    private val logInfo: (String) -> Unit,
+    private val logWarn: (String) -> Unit,
     private val handlerFactory: CompressionHandlerFactory,
 ) {
+    constructor(handlerFactory: CompressionHandlerFactory) : this(
+        logInfo = {},
+        logWarn = {},
+        handlerFactory = handlerFactory,
+    )
     suspend fun summarize(request: CompressionSummaryRequest): String {
         val conversationId = request.conversationId
         val settings = request.settings
@@ -220,8 +224,7 @@ internal class CompressionSummaryRunner(
                 val chunkTokens = withContext(Dispatchers.IO) {
                     chunks.map { estimateTokenCount(it) }
                 }
-                Log.i(
-                    TAG,
+                logInfo(
                     "compressToCheckpoint: rolling chunks=${chunks.size} tokens=$chunkTokens " +
                         "budget=$perChunkTokenBudget (conv=$conversationId)",
                 )
@@ -239,8 +242,7 @@ internal class CompressionSummaryRunner(
                     onProgress = onProgress,
                 )
                 latestRollingResult = rolling
-                Log.i(
-                    TAG,
+                logInfo(
                     "compressToCheckpoint: rolling done anchors=${rolling.anchors.size} " +
                         "skipped=${rolling.skippedChunks} containment=${rolling.containmentScores.map { "%.2f".format(it) }} " +
                         "(conv=$conversationId)",
@@ -264,8 +266,7 @@ internal class CompressionSummaryRunner(
                             result.message.toText().trim()
                         },
                     )
-                    Log.i(
-                        TAG,
+                    logInfo(
                         "compressToCheckpoint: refine refined=${outcome.refined} reason=${outcome.reason} " +
                             "facts=${"%.2f".format(outcome.scores.hardFactRatio)} " +
                             "anchors=${"%.2f".format(outcome.scores.anchorRatio)} " +
@@ -298,7 +299,7 @@ internal class CompressionSummaryRunner(
             ladder.tier != CompressionTier.ROLLING &&
             ladder.tier != CompressionTier.CHUNKED
         ) {
-            Log.w(TAG, "compressToCheckpoint fell to tier=${ladder.tier} for $conversationId (coverage gate / upstream failure)")
+            logWarn("compressToCheckpoint fell to tier=${ladder.tier} for $conversationId (coverage gate / upstream failure)")
         }
         val combined = ladder.summary
         require(!groupCompression || ladder.tier != CompressionTier.TRUNCATED) { "群聊摘要生成失败或覆盖不足，未写入检查点，请重试" }
@@ -318,8 +319,7 @@ internal class CompressionSummaryRunner(
         }
         if (totalRedactionCounts.isNotEmpty()) {
             // 审计日志（§3.3）：只记 kind×次数，不出现原值
-            Log.i(
-                TAG,
+            logInfo(
                 "compressToCheckpoint: redacted secrets " +
                     totalRedactionCounts.entries.joinToString(", ") { "${it.key}×${it.value}" } +
                     " (conv=$conversationId)",

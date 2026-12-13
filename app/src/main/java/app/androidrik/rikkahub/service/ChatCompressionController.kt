@@ -1,6 +1,5 @@
 package app.androidrik.rikkahub.service
 
-import android.util.Log
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
@@ -53,8 +52,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-private const val TAG = "ChatService"
-
 internal interface CompressionStrings {
     val compressErrorTitle: String
     val notEnoughMessages: String
@@ -98,6 +95,9 @@ internal class ChatCompressionController(
     private val notifyNoticeDelivery: () -> Unit,
     private val forkFromCompressionWindow: suspend (Uuid) -> Conversation?,
     private val onManualCompressionFinished: (Uuid) -> Unit,
+    private val logInfo: (String) -> Unit = {},
+    private val logWarn: (String, Throwable?) -> Unit = { _, _ -> },
+    private val logError: (String, Throwable) -> Unit = { _, _ -> },
 ) {
     /** 每会话的后台预压缩任务（自动压缩提前化；与发送路径的自动压缩串行） */
     private val preCompressJobs = ConcurrentHashMap<Uuid, Job>()
@@ -312,8 +312,7 @@ internal class ChatCompressionController(
                     }
                     CompressionSavings(beforeTokens = windowTokensBefore, afterTokens = afterTokens)
                 }.onSuccess { savings ->
-                    Log.i(
-                        TAG,
+                    logInfo(
                         "compression saved ~${savings.savedTokens} tokens " +
                             "(${savings.beforeTokens} → ${savings.afterTokens}, conv=$conversationId)",
                     )
@@ -321,7 +320,7 @@ internal class ChatCompressionController(
                 }
                 saved
             }.onFailure {
-                Log.e(TAG, "compressToCheckpoint failed for $conversationId", it)
+                logError("compressToCheckpoint failed for $conversationId", it)
             }
         }
 
@@ -344,7 +343,7 @@ internal class ChatCompressionController(
         } else content
         val updated = checkpoints.updateCompressionCheckpointContent(summaryId, storedContent)
         if (!updated) {
-            Log.w(TAG, "compression summary #$summaryId no longer exists (conv=$conversationId)")
+            logWarn("compression summary #$summaryId no longer exists (conv=$conversationId)", null)
             return false
         }
         conversations.updateConversationState(conversationId) { latest ->
@@ -354,7 +353,7 @@ internal class ChatCompressionController(
                 }
             )
         }
-        Log.i(TAG, "compression summary #$summaryId edited (conv=$conversationId)")
+        logInfo("compression summary #$summaryId edited (conv=$conversationId)")
         return true
     }
 
@@ -370,12 +369,12 @@ internal class ChatCompressionController(
             val session = conversations.sessionOrNull(conversationId)
             if (session?.isGenerating == true ||
                 (session?.state?.value?.groupChat != null && session.messageQueue.state.value.messages.isNotEmpty())) {
-                Log.w(TAG, "deleteCompressionCheckpoint rejected: generation in progress (conv=$conversationId)")
+                logWarn("deleteCompressionCheckpoint rejected: generation in progress (conv=$conversationId)", null)
                 return@withLock false
             }
             val deleted = checkpoints.deleteCompressionCheckpoint(summaryId)
             if (!deleted) {
-                Log.w(TAG, "compression summary #$summaryId no longer exists for deletion (conv=$conversationId)")
+                logWarn("compression summary #$summaryId no longer exists for deletion (conv=$conversationId)", null)
                 return@withLock false
             }
             conversations.updateConversationState(conversationId) { latest ->
@@ -386,7 +385,7 @@ internal class ChatCompressionController(
             if (conversations.sessionOrNull(conversationId)?.state?.value?.isSparse == true) {
                 conversations.hydrateAll(conversationId)
             }
-            Log.i(TAG, "compression summary #$summaryId deleted (reverted, conv=$conversationId)")
+            logInfo("compression summary #$summaryId deleted (reverted, conv=$conversationId)")
             true
         }
 
@@ -406,7 +405,7 @@ internal class ChatCompressionController(
         val usedTokens = conversation.estimateWindowTokens(model)
         if (!shouldAutoCompress(usedTokens, windowTokens, settings.autoCompressThresholdPercent)) return
 
-        Log.i(TAG, "auto compress triggered: $usedTokens / $windowTokens tokens")
+        logInfo("auto compress triggered: $usedTokens / $windowTokens tokens")
         compressToCheckpoint(
             conversationId = conversationId,
             windowTokens = windowTokens,
@@ -414,7 +413,7 @@ internal class ChatCompressionController(
             retainRatio = settings.autoCompressRetainPercent / 100.0,
             followModel = model,
         ).onFailure { error ->
-            Log.w(TAG, "auto compress failed for $conversationId", error)
+            logWarn("auto compress failed for $conversationId", error)
             errorReporter.addError(
                 error,
                 conversationId = conversationId,
@@ -443,7 +442,7 @@ internal class ChatCompressionController(
         val usedTokens = conversation.estimateWindowTokens(model)
         if (!shouldAutoCompress(usedTokens, windowTokens, settings.autoCompressThresholdPercent)) return
 
-        Log.i(TAG, "auto pre-compress triggered: $usedTokens / $windowTokens tokens")
+        logInfo("auto pre-compress triggered: $usedTokens / $windowTokens tokens")
         val job = appScope.launch(start = CoroutineStart.LAZY) {
             try {
                 compressToCheckpoint(
@@ -453,7 +452,7 @@ internal class ChatCompressionController(
                     retainRatio = settings.autoCompressRetainPercent / 100.0,
                     followModel = model,
                 ).onFailure {
-                    Log.w(TAG, "auto pre-compress failed for $conversationId", it)
+                    logWarn("auto pre-compress failed for $conversationId", it)
                 }
             } finally {
                 preCompressJobs.remove(conversationId)
@@ -541,7 +540,7 @@ internal class ChatCompressionController(
             }
             .onFailure {
                 if (it is CancellationException) throw it
-                Log.w(TAG, "manual compress failed for ${params.conversationId}", it)
+                logWarn("manual compress failed for ${params.conversationId}", it)
                 errorReporter.addError(
                     it,
                     conversationId = params.conversationId,

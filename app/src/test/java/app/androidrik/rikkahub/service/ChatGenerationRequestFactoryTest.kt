@@ -171,14 +171,14 @@ class ChatGenerationRequestFactoryTest {
                 ): GroupMemoryEntry? = null
             },
             errorReporter = errorReporter,
-            strings = GenerationRequestStrings(
-                noModelError = "No model",
-                generationErrorTitle = "Generation Error",
-                defaultAssistantName = "Default Assistant",
-                toolsWarning = "Tools unavailable",
-                toolUnavailableTitle = "Tool Unavailable",
-                pluginToolConflictTitle = "Plugin tool conflict",
-            ),
+            strings = object : GenerationRequestStrings {
+                override val noModelError = "No model"
+                override val generationErrorTitle = "Generation Error"
+                override val defaultAssistantName = "Default Assistant"
+                override val toolsWarning = "Tools unavailable"
+                override val toolUnavailableTitle = "Tool Unavailable"
+                override val pluginToolConflictTitle = "Plugin tool conflict"
+            },
             elapsedRealtimeMs = {
                 val cur = nowMs
                 nowMs += 15L

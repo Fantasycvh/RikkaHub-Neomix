@@ -153,14 +153,14 @@ internal interface GenerationToolGateway {
     ): GroupMemoryEntry?
 }
 
-internal data class GenerationRequestStrings(
-    val noModelError: String,
-    val generationErrorTitle: String,
-    val defaultAssistantName: String,
-    val toolsWarning: String,
-    val toolUnavailableTitle: String,
-    val pluginToolConflictTitle: String,
-)
+internal interface GenerationRequestStrings {
+    val noModelError: String
+    val generationErrorTitle: String
+    val defaultAssistantName: String
+    val toolsWarning: String
+    val toolUnavailableTitle: String
+    val pluginToolConflictTitle: String
+}
 
 /**
  * 生成请求的两阶段制备工厂（P13 从 `ChatService` 拆出）：

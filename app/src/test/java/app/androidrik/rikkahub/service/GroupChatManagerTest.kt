@@ -164,12 +164,15 @@ class GroupChatManagerTest {
                 }
             },
             workspaceManager = GroupWorkspaceManager(workspaceDir),
-            strings = GroupChatStrings(
-                deleteBusyCompressing = "busy compressing",
-                deleteNotGroup = "not group",
-            ),
+            strings = object : GroupChatStrings {
+                override val deleteBusyCompressing: String get() = busyCompressingString
+                override val deleteNotGroup: String get() = notGroupString
+            },
             clockMs = { 12_345L },
         )
+
+        var busyCompressingString: String = "busy compressing"
+        var notGroupString: String = "not group"
     }
 
     @Test

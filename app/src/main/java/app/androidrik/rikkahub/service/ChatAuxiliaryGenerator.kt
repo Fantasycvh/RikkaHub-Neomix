@@ -1,6 +1,5 @@
 package app.androidrik.rikkahub.service
 
-import android.util.Log
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
@@ -16,8 +15,6 @@ import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.utils.applyPlaceholders
 import java.util.Locale
 import kotlin.uuid.Uuid
-
-private const val TAG = "ChatService"
 
 internal interface AuxGenerationStrings {
     val modelUnconfiguredTitle: String
@@ -51,6 +48,7 @@ internal class ChatAuxiliaryGenerator(
     private val errorReporter: ChatErrorReporter,
     private val strings: AuxGenerationStrings,
     private val metadataStore: AuxMetadataStore,
+    private val logWarn: (String) -> Unit = {},
 ) {
     suspend fun generateTitle(
         conversationId: Uuid,
@@ -74,8 +72,7 @@ internal class ChatAuxiliaryGenerator(
             val settings = loadSettings()
             val model = settings.findModelById(settings.titleModelId, fallback = settings.fastModelId)
             if (model == null) {
-                Log.w(
-                    TAG,
+                logWarn(
                     "generateTitle: no title model (titleModelId=${settings.titleModelId}, " +
                         "fastModelId=${settings.fastModelId}); 提示用户去配置",
                 )
@@ -89,7 +86,7 @@ internal class ChatAuxiliaryGenerator(
             }
             val provider = model.findProvider(settings.providers)
             if (provider == null) {
-                Log.w(TAG, "generateTitle: model ${model.id} has no provider; 提示用户去配置")
+                logWarn("generateTitle: model ${model.id} has no provider; 提示用户去配置")
                 errorReporter.addConfigErrorOnce(
                     conversationId = conversationId,
                     error = IllegalStateException(strings.modelUnconfiguredDesc),
@@ -135,7 +132,7 @@ internal class ChatAuxiliaryGenerator(
             if (!settings.enableSuggestion) return
             val model = settings.findModelById(settings.suggestionModelId, fallback = settings.fastModelId)
             if (model == null) {
-                Log.w(TAG, "generateSuggestion: no suggestion model; 已按去重规则提示用户")
+                logWarn("generateSuggestion: no suggestion model; 已按去重规则提示用户")
                 errorReporter.addConfigErrorOnce(
                     conversationId = conversationId,
                     error = IllegalStateException(strings.modelUnconfiguredDesc),
@@ -146,7 +143,7 @@ internal class ChatAuxiliaryGenerator(
             }
             val provider = model.findProvider(settings.providers)
             if (provider == null) {
-                Log.w(TAG, "generateSuggestion: model ${model.id} has no provider; 已按去重规则提示用户")
+                logWarn("generateSuggestion: model ${model.id} has no provider; 已按去重规则提示用户")
                 errorReporter.addConfigErrorOnce(
                     conversationId = conversationId,
                     error = IllegalStateException(strings.modelUnconfiguredDesc),

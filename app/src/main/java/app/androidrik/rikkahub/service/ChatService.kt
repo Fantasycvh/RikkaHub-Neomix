@@ -18,22 +18,17 @@ import app.androidrik.rikkahub.data.task.AppendNoticeResult
 import app.androidrik.rikkahub.data.task.NoticeDelivery
 import app.androidrik.ai.ui.semanticRole
 import kotlinx.coroutines.channels.Channel
-import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -41,23 +36,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.jsonObject
 import kotlin.time.Duration.Companion.seconds
 import app.androidrik.ai.core.MessageRole
-import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderManager
-import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.ui.appendInterruptionNotice
 import app.androidrik.ai.ui.isOutputLimitTruncation
-import app.androidrik.ai.ui.isProviderSigned
 import app.androidrik.ai.ui.ToolApprovalState
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
@@ -78,21 +68,16 @@ import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.LoopGateConfig
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionOutcome
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionRequest
-import app.androidrik.rikkahub.data.ai.withProviderErrorHint
 import app.androidrik.rikkahub.data.ai.parseLoopGuardSensitivity
 import app.androidrik.rikkahub.data.ai.loopGuardConfiguration
 import app.androidrik.rikkahub.data.ai.parseRuleReminderSensitivity
 import app.androidrik.rikkahub.data.ai.PromptInspection
-import app.androidrik.rikkahub.data.ai.refineTokens
 import app.androidrik.rikkahub.data.ai.PromptInspectionLabels
 import app.androidrik.rikkahub.data.ai.anchorIdsOf
 import app.androidrik.rikkahub.data.ai.fileAnchorIds
 import app.androidrik.rikkahub.data.ai.fileAnchorSnapshot
 import app.androidrik.rikkahub.data.ai.frozenFileAnchorIds
 import app.androidrik.rikkahub.data.ai.memoryId
-import app.androidrik.rikkahub.data.ai.inspectPrompt
-import app.androidrik.rikkahub.data.ai.WorkspaceTurnBudget
-import app.androidrik.rikkahub.data.ai.ThinkingDegenerationGuard
 import app.androidrik.rikkahub.data.ai.UsageRecorder
 import app.androidrik.rikkahub.data.ai.UsageSource
 import app.androidrik.rikkahub.data.ai.UsageTag
@@ -114,8 +99,6 @@ import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.plugin.manager.PluginManager
 import app.androidrik.rikkahub.utils.DEFAULT_CONTEXT_LENGTH
-import app.androidrik.rikkahub.utils.conversationTokenTexts
-import app.androidrik.rikkahub.utils.countTokensInParallel
 import app.androidrik.rikkahub.utils.effectiveContextLength
 import app.androidrik.rikkahub.utils.estimateWindowTokens
 import app.androidrik.rikkahub.utils.estimateTokenCount
@@ -129,24 +112,15 @@ import app.androidrik.rikkahub.data.model.mergeGenerationMessages
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.Conversation
-import app.androidrik.rikkahub.service.QueuedMessage
-import app.androidrik.rikkahub.service.MessageQueueState
 import app.androidrik.rikkahub.data.model.Assistant
-import app.androidrik.rikkahub.data.model.contextFor
 import app.androidrik.rikkahub.data.model.groupChat
-import app.androidrik.rikkahub.data.model.forGroupChat
-import app.androidrik.rikkahub.data.model.resolveMember
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import app.androidrik.rikkahub.data.model.GroupMemberOverrides
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupDiscussionPhase
 import app.androidrik.rikkahub.data.model.GroupDiscussionState
 import app.androidrik.rikkahub.data.model.GroupDiscussionStopReason
 import app.androidrik.ai.core.TokenUsage
-import app.androidrik.rikkahub.utils.estimateTokenCount
-import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
@@ -160,7 +134,6 @@ import app.androidrik.rikkahub.data.repository.SharedMemoryRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.web.NotFoundException
 import java.time.Instant
-import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.uuid.Uuid
@@ -244,17 +217,21 @@ class ChatService(
     private val sessionRegistry = ConversationSessionRegistry(::createSession)
     private val sessions get() = sessionRegistry.current
 
-    private val compressionSummaryRunner = CompressionSummaryRunner { provider, conversationId, onRequestFinished, requestObserver ->
-        val wrapped = usageRecorder.wrap(
-            providerManager.getProviderByType(provider),
-            UsageTag(UsageSource.COMPRESSION, conversationId = conversationId),
-            onRequestFinished = onRequestFinished,
-            requestObserver = requestObserver,
-        )
-        CompressionTextHandler { p, messages, params ->
-            wrapped.generateText(providerSetting = p, messages = messages, params = params)
-        }
-    }
+    private val compressionSummaryRunner = CompressionSummaryRunner(
+        logInfo = { Log.i(TAG, it) },
+        logWarn = { Log.w(TAG, it) },
+        handlerFactory = CompressionHandlerFactory { provider, conversationId, onRequestFinished, requestObserver ->
+            val wrapped = usageRecorder.wrap(
+                providerManager.getProviderByType(provider),
+                UsageTag(UsageSource.COMPRESSION, conversationId = conversationId),
+                onRequestFinished = onRequestFinished,
+                requestObserver = requestObserver,
+            )
+            CompressionTextHandler { p, messages, params ->
+                wrapped.generateText(providerSetting = p, messages = messages, params = params)
+            }
+        },
+    )
 
     // 错误状态
     /** 错误卡状态与上报（批次 8 拆出，见 [ChatErrorReporter]）。 */
@@ -324,6 +301,9 @@ class ChatService(
             onManualCompressionFinished = { id ->
                 appScope.launch { dispatchNextQueuedMessage(id) }
             },
+            logInfo = { Log.i(TAG, it) },
+            logWarn = { message, error -> if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message) },
+            logError = { message, error -> Log.e(TAG, message, error) },
         )
     }
 
@@ -413,10 +393,12 @@ class ChatService(
                 }
             },
             workspaceManager = groupWorkspaceManager,
-            strings = GroupChatStrings(
-                deleteBusyCompressing = context.getString(R.string.group_delete_busy_compressing),
-                deleteNotGroup = context.getString(R.string.group_delete_not_group),
-            ),
+            strings = object : GroupChatStrings {
+                override val deleteBusyCompressing: String
+                    get() = context.getString(R.string.group_delete_busy_compressing)
+                override val deleteNotGroup: String
+                    get() = context.getString(R.string.group_delete_not_group)
+            },
         )
     }
 
@@ -476,6 +458,8 @@ class ChatService(
             },
             errorReporter = errorReporter,
             onGenerationDone = { conversationId -> _generationDoneFlow.emit(conversationId) },
+            clockMs = SystemClock::elapsedRealtime,
+            logWarn = { message, error -> Log.w(TAG, message, error) },
         )
     }
 
@@ -602,14 +586,20 @@ class ChatService(
                 ) = this@ChatService.changeGroupMemory(conversationId, change, actor)
             },
             errorReporter = errorReporter,
-            strings = GenerationRequestStrings(
-                noModelError = context.getString(R.string.agent_run_error_no_model),
-                generationErrorTitle = context.getString(R.string.error_title_generation),
-                defaultAssistantName = context.getString(R.string.assistant_page_default_assistant),
-                toolsWarning = context.getString(R.string.tools_warning),
-                toolUnavailableTitle = context.getString(R.string.error_title_tool_unavailable),
-                pluginToolConflictTitle = "插件工具名称冲突，该插件的工具本轮未启用",
-            ),
+            strings = object : GenerationRequestStrings {
+                override val noModelError: String
+                    get() = context.getString(R.string.agent_run_error_no_model)
+                override val generationErrorTitle: String
+                    get() = context.getString(R.string.error_title_generation)
+                override val defaultAssistantName: String
+                    get() = context.getString(R.string.assistant_page_default_assistant)
+                override val toolsWarning: String
+                    get() = context.getString(R.string.tools_warning)
+                override val toolUnavailableTitle: String
+                    get() = context.getString(R.string.error_title_tool_unavailable)
+                override val pluginToolConflictTitle: String
+                    get() = "插件工具名称冲突，该插件的工具本轮未启用"
+            },
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
             logInfo = { Log.i(TAG, it) },
             logWarn = { Log.w(TAG, it) },
@@ -700,14 +690,20 @@ class ChatService(
                     _generationDoneFlow.emit(conversationId)
             },
             errorReporter = errorReporter,
-            strings = MessageDispatcherStrings(
-                voiceEmpty = context.getString(R.string.chat_page_voice_empty),
-                voiceResumeQueue = context.getString(R.string.chat_page_voice_resume_queue),
-                voiceToolsBeforeResume = context.getString(R.string.chat_page_voice_tools_before_resume),
-                voiceGenerationFailed = context.getString(R.string.chat_page_voice_generation_failed),
-                voiceToolApproval = context.getString(R.string.chat_page_voice_tool_approval),
-                sendMessageErrorTitle = context.getString(R.string.error_title_send_message),
-            ),
+            strings = object : MessageDispatcherStrings {
+                override val voiceEmpty: String
+                    get() = context.getString(R.string.chat_page_voice_empty)
+                override val voiceResumeQueue: String
+                    get() = context.getString(R.string.chat_page_voice_resume_queue)
+                override val voiceToolsBeforeResume: String
+                    get() = context.getString(R.string.chat_page_voice_tools_before_resume)
+                override val voiceGenerationFailed: String
+                    get() = context.getString(R.string.chat_page_voice_generation_failed)
+                override val voiceToolApproval: String
+                    get() = context.getString(R.string.chat_page_voice_tool_approval)
+                override val sendMessageErrorTitle: String
+                    get() = context.getString(R.string.error_title_send_message)
+            },
             logWarn = { message, error -> Log.w(TAG, message, error) },
         )
     }
@@ -779,6 +775,7 @@ class ChatService(
                 )
             }
         },
+        logWarn = { Log.w(TAG, it) },
     )
 
     // 生成完成流

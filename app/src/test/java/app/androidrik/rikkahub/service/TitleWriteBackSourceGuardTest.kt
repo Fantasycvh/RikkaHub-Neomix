@@ -22,20 +22,31 @@ class TitleWriteBackSourceGuardTest {
         return file.readText().replace("\r\n", "\n")
     }
 
-    /** 截出 `suspend fun <name>(` 到下一个同级 `suspend fun` / 文件尾之间的源码。 */
+    /** 截出类成员 `suspend fun <name>(` 到下一个同级 `suspend fun` / 文件尾之间的源码。 */
     private fun functionBody(source: String, name: String): String {
-        val start = source.indexOf("suspend fun $name(")
+        val marker = "\n    suspend fun $name("
+        val start = source.indexOf(marker)
         check(start >= 0) { "源码里找不到 suspend fun $name" }
-        val next = source.indexOf("\n    suspend fun ", start + 1)
+        val next = source.indexOf("\n    suspend fun ", start + marker.length)
             .let { if (it < 0) source.length else it }
-        return source.substring(start, next)
+        return source.substring(start + 1, next)
+    }
+
+    /** 截出适配器匿名类内 `override suspend fun <name>(` 到下一个同级 `override suspend fun` / 块尾的源码。 */
+    private fun adapterFunctionBody(adapterBlock: String, name: String): String {
+        val marker = "\n            override suspend fun $name("
+        val start = adapterBlock.indexOf(marker)
+        check(start >= 0) { "适配器里找不到 override suspend fun $name" }
+        val next = adapterBlock.indexOf("\n            override suspend fun ", start + marker.length)
+            .let { if (it < 0) adapterBlock.length else it }
+        return adapterBlock.substring(start + 1, next)
     }
 
     private fun auxMetadataStoreBlock(chatServiceSource: String): String {
         val marker = "metadataStore = object : AuxMetadataStore"
         val start = chatServiceSource.indexOf(marker)
         check(start >= 0) { "ChatService.kt 里找不到 $marker" }
-        val end = chatServiceSource.indexOf("\n    )", start)
+        val end = chatServiceSource.indexOf("\n        },", start)
         check(end > start) { "ChatService.kt 里找不到 AuxMetadataStore 结束边界" }
         return chatServiceSource.substring(start, end)
     }
@@ -60,7 +71,8 @@ class TitleWriteBackSourceGuardTest {
         val chatService = serviceSource("ChatService.kt")
         val delegate = functionBody(chatService, "generateTitle")
         assertTrue("ChatService.generateTitle 必须委托给 auxiliaryGenerator", "auxiliaryGenerator.generateTitle(" in delegate)
-        val adapter = functionBody(auxMetadataStoreBlock(chatService), "updateTitle")
+        val adapter = adapterFunctionBody(auxMetadataStoreBlock(chatService), "updateTitle")
+        assertFalse("updateTitle 切片不能越界串到 updateSuggestions：$adapter", "override suspend fun updateSuggestions(" in adapter)
         assertTrue("自动标题必须走单列写原语 conversationRepo.updateTitle(：$adapter", "conversationRepo.updateTitle(" in adapter)
         assertFalse("不得读 DB 整对象：$adapter", "getConversationById(" in adapter)
         assertFalse("不得整对象写回：$adapter", "saveConversation(" in adapter)
@@ -86,7 +98,7 @@ class TitleWriteBackSourceGuardTest {
         val chatService = serviceSource("ChatService.kt")
         val delegate = functionBody(chatService, "generateSuggestion")
         assertTrue("ChatService.generateSuggestion 必须委托给 auxiliaryGenerator", "auxiliaryGenerator.generateSuggestion(" in delegate)
-        val adapter = functionBody(auxMetadataStoreBlock(chatService), "updateSuggestions")
+        val adapter = adapterFunctionBody(auxMetadataStoreBlock(chatService), "updateSuggestions")
         assertTrue("聊天建议必须走单列写原语 conversationRepo.updateChatSuggestions(：$adapter", "conversationRepo.updateChatSuggestions(" in adapter)
         assertFalse("不得读 DB 整对象：$adapter", "getConversationById(" in adapter)
         assertFalse("不得整对象写回：$adapter", "saveConversation(" in adapter)
@@ -96,7 +108,7 @@ class TitleWriteBackSourceGuardTest {
     fun `both write-backs go through the shared metadata entry point`() {
         val adapterBlock = auxMetadataStoreBlock(serviceSource("ChatService.kt"))
         listOf("updateTitle", "updateSuggestions").forEach { name ->
-            val body = functionBody(adapterBlock, name)
+            val body = adapterFunctionBody(adapterBlock, name)
             assertTrue(
                 "$name 必须走 updateConversationMetadata（基线 = 当前内存值）：$body",
                 "updateConversationMetadata(" in body,

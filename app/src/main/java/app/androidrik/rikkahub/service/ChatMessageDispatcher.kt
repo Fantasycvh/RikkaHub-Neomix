@@ -76,14 +76,14 @@ internal interface MessageDispatcherTurnHooks {
     suspend fun onGenerationDone(conversationId: Uuid)
 }
 
-internal data class MessageDispatcherStrings(
-    val voiceEmpty: String,
-    val voiceResumeQueue: String,
-    val voiceToolsBeforeResume: String,
-    val voiceGenerationFailed: String,
-    val voiceToolApproval: String,
-    val sendMessageErrorTitle: String,
-)
+internal interface MessageDispatcherStrings {
+    val voiceEmpty: String
+    val voiceResumeQueue: String
+    val voiceToolsBeforeResume: String
+    val voiceGenerationFailed: String
+    val voiceToolApproval: String
+    val sendMessageErrorTitle: String
+}
 
 /**
  * 消息发送、插队/保任务打断、队列调度与轮中引导控制器（P14 从 `ChatService` 拆出）。
