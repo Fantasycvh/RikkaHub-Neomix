@@ -97,6 +97,7 @@ import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.files.FilesManager
+import app.androidrik.rikkahub.data.files.GroupWorkspaceManager
 import app.androidrik.plugin.manager.PluginManager
 import app.androidrik.rikkahub.utils.DEFAULT_CONTEXT_LENGTH
 import app.androidrik.rikkahub.utils.effectiveContextLength
@@ -166,8 +167,7 @@ class ChatService(
     private val memoryFiles: MemoryFileRepository,
     private val chatDraftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
     private val worldBookTimingRepository: WorldBookTimingRepository? = null,
-    private val groupWorkspaceManager: app.androidrik.rikkahub.data.files.GroupWorkspaceManager =
-        app.androidrik.rikkahub.data.files.GroupWorkspaceManager(context.filesDir),
+    private val groupWorkspaceManager: GroupWorkspaceManager,
 ) {
     // App-scope FIFO writes survive turn cancellation; the next send/preview waits before reading.
     private val worldBookTimingWrites = ConcurrentHashMap<Uuid, Job>()

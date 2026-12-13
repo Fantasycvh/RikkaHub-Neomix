@@ -137,10 +137,7 @@ class ChatToolFactory(
     private val subagentDispatcher: () -> SubagentDispatcher? = { null },
     private val memoryFiles: MemoryFileRepository? = null,
     internal val groupShellExecutor: GroupShellExecutor? = null,
-    private val groupWorkspaceManager: GroupWorkspaceManager = GroupWorkspaceManager(
-        filesDir = java.io.File(filesDirPath),
-        skillManager = skillManager,
-    ),
+    private val groupWorkspaceManager: GroupWorkspaceManager,
     internal val groupLinuxExecutor: app.androidrik.rikkahub.service.GroupLinuxExecutor? = null,
 ) {
 
