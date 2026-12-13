@@ -121,7 +121,8 @@ class ChatLazyRenderingInstrumentedTest {
     }
 
     private fun mountList(nodes: List<MessageNode>, restoration: StateRestorationTester? = null, internalController: Boolean = false,
-        initiallyLoading: Boolean = false, expectSplit: Boolean = true) {
+        initiallyLoading: Boolean = false, expectSplit: Boolean = true,
+        previewMode: State<Boolean>? = null, onJump: (MessageNode) -> Unit = {}) {
         conversation.value = Conversation.ofId(conversation.value.id, assistant.id, nodes)
         loading.value = initiallyLoading
         val content: @Composable () -> Unit = {
@@ -130,7 +131,8 @@ class ChatLazyRenderingInstrumentedTest {
                     LocalNavController provides Navigator(mutableListOf()), LocalToaster provides rememberToasterState(),
                     LocalTTSState provides BaselineTts, LocalASRState provides BaselineAsr, LocalTextToolbar provides toolbar,
                     LocalClipboard provides clipboardBackend) {
-                    ChatList(PaddingValues(), conversation.value, state, loading = loading.value, previewMode = false,
+                    ChatList(PaddingValues(), conversation.value, state, loading = loading.value,
+                        previewMode = previewMode?.value == true, onJumpToMessage = onJump,
                         settings = settings.value, hazeState = remember { HazeState() }, glassHazeState = remember { HazeState() },
                         onUpdateMessage = { updated ->
                             val current = conversation.value
@@ -164,6 +166,50 @@ class ChatLazyRenderingInstrumentedTest {
             val diagnostic = "focus=${activity.window.decorView.hasWindowFocus()}"
             throw AssertionError("clipboard expected length=${expected.length}, actual length=${actual?.length}; $diagnostic", e)
         }
+    }
+
+    /** design-longfile-architecture-2026-12-13 P3 · ui/pages/chat/ChatList.kt */
+    @Test fun previewSearchUsesFullTextAndJumpsByCheckpointOrigin() {
+        val imported = UIMessage.assistant("<compressed-summary>imported_marker</compressed-summary>")
+            .copy(isContextCheckpoint = true).toMessageNode()
+        val boundary = UIMessage.user("boundary").toMessageNode().copy(parentId = imported.id)
+        val target = UIMessage.assistant("x".repeat(400) + "DeepMatch").toMessageNode().copy(parentId = boundary.id)
+        val nodes = mutableListOf(imported, boundary, target)
+        repeat(50) { nodes += UIMessage.user("tail_$it").toMessageNode().copy(parentId = nodes.last().id) }
+        val preview = mutableStateOf(true)
+        val jumps = mutableListOf<Uuid>()
+        mountList(nodes, expectSplit = false, previewMode = preview, onJump = { jumps += it.id })
+        val summary = CompressionSummary(conversationId = conversation.value.id, content = "native_marker",
+            messageCount = 2, boundaryNodeId = boundary.id.toString())
+        compose.runOnIdle { conversation.value = conversation.value.copy(compressionSummaries = listOf(summary)) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(40)
+        val search = compose.onNode(hasSetTextAction())
+        search.performClick()
+        search.performTextInput("deep")
+        search.performTextInput("match")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("...DeepMatch").fetchSemanticsNodes().isNotEmpty()
+        }
+        search.assertIsFocused().assertTextContains("deepmatch")
+        compose.onNodeWithText("...DeepMatch").performClick()
+        search.performTextReplacement("native")
+        compose.onNodeWithText("native_marker").performClick()
+        search.performTextReplacement("imported")
+        compose.onNodeWithText("imported_marker").performClick()
+        compose.onNodeWithContentDescription("Clear").performClick()
+        compose.onNodeWithText("boundary").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(listOf(target.id, target.id, imported.id), jumps)
+            conversation.value = conversation.value.copy(compressionSummaries = listOf(
+                summary.copy(boundaryNodeId = Uuid.random().toString())
+            ))
+        }
+        compose.onNodeWithText("native_marker").assertDoesNotExist()
+        compose.runOnIdle { preview.value = false }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.runOnIdle { preview.value = true }
+        compose.onNodeWithText("imported_marker").assertIsDisplayed()
     }
 
     @Test fun staticListVirtualizesKeepsReadingAnchorAndJumpsByMessage() {
@@ -321,11 +367,11 @@ class ChatLazyRenderingInstrumentedTest {
         mountList(listOf(reply, nextTurn), expectSplit = false)
 
         compose.onNodeWithText("Original historical reply").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Next").performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_branch_next_candidate)).performClick()
         compose.onNodeWithText("Original historical reply").assertDoesNotExist()
         compose.onNodeWithText("37 tokens").assertIsDisplayed()
         compose.onNodeWithText("2/2").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Prev").performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_branch_prev_candidate)).performClick()
         compose.onNodeWithText("1/2").assertIsDisplayed()
         compose.onNodeWithText("Original historical reply").assertIsDisplayed()
         compose.onNodeWithText("Following question").assertIsDisplayed()
