@@ -107,7 +107,6 @@ import app.androidrik.rikkahub.data.ai.frozenFileAnchorIds
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.inspectPrompt
 import app.androidrik.rikkahub.data.ai.WorkspaceTurnBudget
-import app.androidrik.rikkahub.data.ai.shouldGenerateTitle
 import app.androidrik.rikkahub.data.ai.ThinkingDegenerationGuard
 import app.androidrik.rikkahub.data.ai.UsageRecorder
 import app.androidrik.rikkahub.data.ai.UsageSource
@@ -355,12 +354,55 @@ class ChatService(
 
     fun clearAllErrors() = errorReporter.clearAllErrors()
 
-    private fun addConfigErrorOnce(
-        conversationId: Uuid,
-        error: Throwable,
-        title: String,
-        solution: ChatErrorSolution,
-    ) = errorReporter.addConfigErrorOnce(conversationId, error, title, solution)
+    private val auxiliaryGenerator = ChatAuxiliaryGenerator(
+        loadSettings = { settingsStore.settingsFlow.first() },
+        completeText = { provider, messages, params, tag ->
+            val providerHandler = usageRecorder.wrap(
+                providerManager.getProviderByType(provider),
+                tag,
+            )
+            providerHandler.generateText(
+                providerSetting = provider,
+                messages = messages,
+                params = params,
+            )
+        },
+        errorReporter = errorReporter,
+        strings = object : AuxGenerationStrings {
+            override val modelUnconfiguredTitle: String
+                get() = context.getString(R.string.error_title_model_unconfigured)
+            override val modelUnconfiguredDesc: String
+                get() = context.getString(R.string.error_title_model_unconfigured_desc)
+            override val generateTitleFailedTitle: String
+                get() = context.getString(R.string.error_title_generate_title)
+        },
+        metadataStore = object : AuxMetadataStore {
+            override suspend fun clearSuggestionsInMemory(conversationId: Uuid) {
+                sessions[conversationId]?.let { session ->
+                    session.updateMetadata(
+                        update = { it.copy(chatSuggestions = emptyList()) },
+                        persist = { },
+                    )
+                }
+            }
+
+            override suspend fun updateTitle(conversationId: Uuid, title: String) {
+                updateConversationMetadata(
+                    conversationId = conversationId,
+                    update = { it.copy(title = title) },
+                    persist = { conversationRepo.updateTitle(conversationId, it.title) },
+                )
+            }
+
+            override suspend fun updateSuggestions(conversationId: Uuid, suggestions: List<String>) {
+                updateConversationMetadata(
+                    conversationId = conversationId,
+                    update = { it.copy(chatSuggestions = suggestions) },
+                    persist = { conversationRepo.updateChatSuggestions(conversationId, suggestions) },
+                )
+            }
+        },
+    )
 
     // 生成完成流
     private val _generationDoneFlow = MutableSharedFlow<Uuid>()
@@ -3201,184 +3243,16 @@ class ChatService(
         saveConversation(conversationId, updatedConversation)
     }
 
-    // ---- 生成标题 ----
+    // ---- 生成标题 / 建议（P9 已拆出至 ChatAuxiliaryGenerator）----
 
     suspend fun generateTitle(
         conversationId: Uuid,
         conversation: Conversation,
         force: Boolean = false
-    ): Boolean {
-        // 开关关着时不生成自动标题（判定是纯函数，见 TitleGenerationPolicy）。
-        // runCatching + 默认 true：读设置失败时保持"照旧尝试"的老行为，不让读盘抖动改变语义。
-        val autoTitleEnabled = runCatching { settingsStore.settingsFlow.first().enableAutoTitle }
-            .getOrDefault(true)
-        val shouldGenerate = shouldGenerateTitle(
-            force = force,
-            autoEnabled = autoTitleEnabled,
-            currentTitle = conversation.title,
-        )
-        if (!shouldGenerate) return true
+    ): Boolean = auxiliaryGenerator.generateTitle(conversationId, conversation, force)
 
-        // 「模型没配好」必须**给出反馈**（#1975）：此前这两处是静默 `return`，用户点
-        // 「重新生成标题」后「app 没有任何动静」。返回 false 让调用方能再补一条即时 toast
-        // （抽屉路径下错误卡被抽屉挡住，见 ChatDrawer 的 onRegenerateTitle）。
-        var started = false
-        runCatching {
-            val settings = settingsStore.settingsFlow.first()
-            val model = settings.findModelById(settings.titleModelId, fallback = settings.fastModelId)
-            if (model == null) {
-                Log.w(
-                    TAG,
-                    "generateTitle: no title model (titleModelId=${settings.titleModelId}, " +
-                        "fastModelId=${settings.fastModelId}); 提示用户去配置",
-                )
-                addConfigErrorOnce(
-                    conversationId = conversationId,
-                    // 消息用**本地化**的可操作说明；技术细节（哪个 id 缺失）已在上面 Log.w
-                    error = IllegalStateException(
-                        context.getString(R.string.error_title_model_unconfigured_desc),
-                    ),
-                    title = context.getString(R.string.error_title_model_unconfigured),
-                    solution = ChatErrorSolution.CheckTitleModelSettings,
-                )
-                return@runCatching
-            }
-            val provider = model.findProvider(settings.providers)
-            if (provider == null) {
-                Log.w(TAG, "generateTitle: model ${model.id} has no provider; 提示用户去配置")
-                addConfigErrorOnce(
-                    conversationId = conversationId,
-                    error = IllegalStateException(
-                        context.getString(R.string.error_title_model_unconfigured_desc),
-                    ),
-                    title = context.getString(R.string.error_title_model_unconfigured),
-                    solution = ChatErrorSolution.CheckTitleModelSettings,
-                )
-                return@runCatching
-            }
-
-            started = true
-            // 标题生成同样计费：包一层流水，source=TITLE（统计页来源拆分里单独一项）
-            val providerHandler = usageRecorder.wrap(
-                providerManager.getProviderByType(provider),
-                UsageTag(UsageSource.TITLE, assistantId = conversation.assistantId, conversationId = conversationId),
-            )
-            val result = providerHandler.generateText(
-                providerSetting = provider,
-                messages = listOf(
-                    UIMessage.user(
-                        prompt = settings.titlePrompt.applyPlaceholders(
-                            "locale" to Locale.getDefault().displayName,
-                            "content" to conversation.currentMessages.messagesForAuxGeneration()
-                                .takeLast(4).joinToString("\n\n") { it.summaryAsText(maxLength = 500) })
-                    ),
-                ),
-                params = backgroundTextGenerationParams(model),
-            )
-
-            // 生成完，回写**只写 title 一列**、且基线是**当前内存值**：
-            // 起名是数秒的网络请求，期间可能还在流式接收；旧写法「重新读 DB 整对象 → 改标题 →
-            // saveConversation」会把请求发出那一刻的 messageNodes 盖回内存态（在途正文消失），
-            // 而本入口每轮自动触发 ⇒ 是默认路径上的数据丢失。
-            updateConversationMetadata(
-                conversationId = conversationId,
-                update = { it.copy(title = result.message.toText()?.trim().orEmpty()) },
-                persist = { conversationRepo.updateTitle(conversationId, it.title) },
-            )
-        }.onFailure {
-            it.printStackTrace()
-            addError(
-                error = it,
-                conversationId = conversationId,
-                title = context.getString(R.string.error_title_generate_title),
-                solution = ChatErrorSolution.CheckTitleModelSettings,
-            )
-        }
-        return started
-    }
-
-    // ---- 生成建议 ----
-
-    suspend fun generateSuggestion(conversationId: Uuid, conversation: Conversation) {
-        runCatching {
-            val settings = settingsStore.settingsFlow.first()
-            if (!settings.enableSuggestion) return
-            val model = settings.findModelById(settings.suggestionModelId, fallback = settings.fastModelId)
-            if (model == null) {
-                // 与标题共用同一个 ChatErrorSolution ⇒ addConfigErrorOnce 会把两者的提示
-                // 合成一张卡（同一轮里标题先报，这里就被去重掉），不会因为「建议每轮都试」
-                // 而把用户刷屏（#1975）。
-                Log.w(TAG, "generateSuggestion: no suggestion model; 已按去重规则提示用户")
-                addConfigErrorOnce(
-                    conversationId = conversationId,
-                    error = IllegalStateException(
-                        context.getString(R.string.error_title_model_unconfigured_desc),
-                    ),
-                    title = context.getString(R.string.error_title_model_unconfigured),
-                    solution = ChatErrorSolution.CheckTitleModelSettings,
-                )
-                return@runCatching
-            }
-            val provider = model.findProvider(settings.providers)
-            if (provider == null) {
-                Log.w(TAG, "generateSuggestion: model ${model.id} has no provider; 已按去重规则提示用户")
-                addConfigErrorOnce(
-                    conversationId = conversationId,
-                    error = IllegalStateException(
-                        context.getString(R.string.error_title_model_unconfigured_desc),
-                    ),
-                    title = context.getString(R.string.error_title_model_unconfigured),
-                    solution = ChatErrorSolution.CheckTitleModelSettings,
-                )
-                return@runCatching
-            }
-
-            // 清掉旧建议：这是内存态的**字段变换**（不是整对象替换），生成中的正文不受影响；
-            // 落库留到拿到新建议时一起写（旧建议在生成期间短暂留在库里的行为保持不变）。
-            sessions[conversationId]?.let { session ->
-                session.updateMetadata(
-                    update = { it.copy(chatSuggestions = emptyList()) },
-                    persist = { },
-                )
-            }
-
-            // 建议生成是每轮都可能发生的后台请求，同样计入用量（source=SUGGESTION）
-            val providerHandler = usageRecorder.wrap(
-                providerManager.getProviderByType(provider),
-                UsageTag(
-                    UsageSource.SUGGESTION,
-                    assistantId = conversation.assistantId,
-                    conversationId = conversationId,
-                ),
-            )
-            val result = providerHandler.generateText(
-                providerSetting = provider,
-                messages = listOf(
-                    UIMessage.user(
-                        settings.suggestionPrompt.applyPlaceholders(
-                            "locale" to Locale.getDefault().displayName,
-                            "content" to conversation.currentMessages.messagesForAuxGeneration()
-                                .takeLast(8).joinToString("\n\n") { it.summaryAsText(maxLength = 500) }),
-                    )
-                ),
-                params = backgroundTextGenerationParams(model),
-            )
-            val suggestions =
-                result.message.toText()?.split("\n")?.map { it.trim() }
-                    ?.filter { it.isNotBlank() } ?: emptyList()
-
-            // 回写**只写 suggestions 一列**、基线是当前内存值：与 generateTitle 同款理由
-            // （数秒网络请求 + 每轮自动触发 ⇒ 整对象写回会盖掉在途的流式正文）。
-            val finalized = suggestions.take(10)
-            updateConversationMetadata(
-                conversationId = conversationId,
-                update = { it.copy(chatSuggestions = finalized) },
-                persist = { conversationRepo.updateChatSuggestions(conversationId, finalized) },
-            )
-        }.onFailure {
-            it.printStackTrace()
-        }
-    }
+    suspend fun generateSuggestion(conversationId: Uuid, conversation: Conversation) =
+        auxiliaryGenerator.generateSuggestion(conversationId, conversation)
 
     /**
      * 压缩切分公共段（#2294）：[previewCompressionPlan]（预览）与 [compressToCheckpoint]（执行）

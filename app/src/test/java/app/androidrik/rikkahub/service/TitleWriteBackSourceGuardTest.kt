@@ -8,46 +8,45 @@ import org.junit.Test
 /**
  * ③ 的**源码级守卫**：自动标题 / 聊天建议的回写必须走「单列写原语」，不得整对象写回。
  *
- * 为什么必须是源码扫描：这两处的缺陷是「时序 + 数据来源」问题——网络请求（数秒）返回后
- * 重新读 DB 拿快照、改字段、`saveConversation` 整对象写回，把请求期间收到的流式正文盖掉。
- * 行为断言需要一个能跑协程的 ChatService（依赖 Application / Room / 一大堆仓库，JVM 单测
- * 起不来），而 `updateMetadataSafely` 的单测只覆盖「原语本身正确」，钉不住**调用点**。
- * 所以用源码扫描把调用点的形态钉死（本仓既有同类做法，见 `ProviderTypeLabelSourceGuardTest`、
- * `EditOrderMoveGuardsTest`）。
- *
- * 钉的两条：
- * 1. 两个入口都出现 `conversationRepo.updateTitle(` / `conversationRepo.updateChatSuggestions(`
- *    ——单列写原语（改回 `saveConversation` 即红）；
- * 2. 两个函数体里**不出现** `getConversationById(` / `saveConversation(` ——不读 DB 快照当基线、
- *    不整对象写回。
+ * 2026-12-13 P9 拆分后，`generateTitle` / `generateSuggestion` 核心逻辑迁至 [ChatAuxiliaryGenerator]，
+ * `ChatService` 保留公开委托及 `AuxMetadataStore` 落地实现；本守卫同步校验委托链、控制器与回写适配器。
  */
 class TitleWriteBackSourceGuardTest {
 
-    private fun chatServiceSource(): String {
+    private fun serviceSource(fileName: String): String {
         val file = listOf(
-            "src/main/java/app/androidrik/rikkahub/service/ChatService.kt",
-            "app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt",
+            "src/main/java/app/androidrik/rikkahub/service/$fileName",
+            "app/src/main/java/app/androidrik/rikkahub/service/$fileName",
         ).map(::File).firstOrNull { it.exists() }
-            ?: error("找不到 ChatService.kt（工作目录=${File(".").absolutePath}）")
+            ?: error("找不到 $fileName（工作目录=${File(".").absolutePath}）")
         return file.readText().replace("\r\n", "\n")
     }
 
     /** 截出 `suspend fun <name>(` 到下一个同级 `suspend fun` / 文件尾之间的源码。 */
     private fun functionBody(source: String, name: String): String {
         val start = source.indexOf("suspend fun $name(")
-        check(start >= 0) { "ChatService.kt 里找不到 suspend fun $name" }
+        check(start >= 0) { "源码里找不到 suspend fun $name" }
         val next = source.indexOf("\n    suspend fun ", start + 1)
             .let { if (it < 0) source.length else it }
         return source.substring(start, next)
     }
 
+    private fun auxMetadataStoreBlock(chatServiceSource: String): String {
+        val marker = "metadataStore = object : AuxMetadataStore"
+        val start = chatServiceSource.indexOf(marker)
+        check(start >= 0) { "ChatService.kt 里找不到 $marker" }
+        val end = chatServiceSource.indexOf("\n    )", start)
+        check(end > start) { "ChatService.kt 里找不到 AuxMetadataStore 结束边界" }
+        return chatServiceSource.substring(start, end)
+    }
+
     @Test
     fun `generateTitle writes the title column only`() {
-        val body = functionBody(chatServiceSource(), "generateTitle")
-
+        val generatorSource = serviceSource("ChatAuxiliaryGenerator.kt")
+        val body = functionBody(generatorSource, "generateTitle")
         assertTrue(
-            "自动标题必须走单列写原语 conversationRepo.updateTitle(：$body",
-            "conversationRepo.updateTitle(" in body,
+            "ChatAuxiliaryGenerator.generateTitle 必须走 metadataStore.updateTitle(：$body",
+            "metadataStore.updateTitle(" in body,
         )
         assertFalse(
             "自动标题不得重新读 DB 整对象当基线（会把生成中的在途正文盖掉）：$body",
@@ -57,15 +56,23 @@ class TitleWriteBackSourceGuardTest {
             "自动标题不得整对象写回（saveConversation）：$body",
             "saveConversation(" in body,
         )
+
+        val chatService = serviceSource("ChatService.kt")
+        val delegate = functionBody(chatService, "generateTitle")
+        assertTrue("ChatService.generateTitle 必须委托给 auxiliaryGenerator", "auxiliaryGenerator.generateTitle(" in delegate)
+        val adapter = functionBody(auxMetadataStoreBlock(chatService), "updateTitle")
+        assertTrue("自动标题必须走单列写原语 conversationRepo.updateTitle(：$adapter", "conversationRepo.updateTitle(" in adapter)
+        assertFalse("不得读 DB 整对象：$adapter", "getConversationById(" in adapter)
+        assertFalse("不得整对象写回：$adapter", "saveConversation(" in adapter)
     }
 
     @Test
     fun `generateSuggestion writes the suggestions column only`() {
-        val body = functionBody(chatServiceSource(), "generateSuggestion")
-
+        val generatorSource = serviceSource("ChatAuxiliaryGenerator.kt")
+        val body = functionBody(generatorSource, "generateSuggestion")
         assertTrue(
-            "聊天建议必须走单列写原语 conversationRepo.updateChatSuggestions(：$body",
-            "conversationRepo.updateChatSuggestions(" in body,
+            "ChatAuxiliaryGenerator.generateSuggestion 必须走 metadataStore.updateSuggestions(：$body",
+            "metadataStore.updateSuggestions(" in body,
         )
         assertFalse(
             "聊天建议不得重新读 DB 整对象当基线：$body",
@@ -75,13 +82,21 @@ class TitleWriteBackSourceGuardTest {
             "聊天建议不得整对象写回（saveConversation）：$body",
             "saveConversation(" in body,
         )
+
+        val chatService = serviceSource("ChatService.kt")
+        val delegate = functionBody(chatService, "generateSuggestion")
+        assertTrue("ChatService.generateSuggestion 必须委托给 auxiliaryGenerator", "auxiliaryGenerator.generateSuggestion(" in delegate)
+        val adapter = functionBody(auxMetadataStoreBlock(chatService), "updateSuggestions")
+        assertTrue("聊天建议必须走单列写原语 conversationRepo.updateChatSuggestions(：$adapter", "conversationRepo.updateChatSuggestions(" in adapter)
+        assertFalse("不得读 DB 整对象：$adapter", "getConversationById(" in adapter)
+        assertFalse("不得整对象写回：$adapter", "saveConversation(" in adapter)
     }
 
     @Test
     fun `both write-backs go through the shared metadata entry point`() {
-        val source = chatServiceSource()
-        listOf("generateTitle", "generateSuggestion").forEach { name ->
-            val body = functionBody(source, name)
+        val adapterBlock = auxMetadataStoreBlock(serviceSource("ChatService.kt"))
+        listOf("updateTitle", "updateSuggestions").forEach { name ->
+            val body = functionBody(adapterBlock, name)
             assertTrue(
                 "$name 必须走 updateConversationMetadata（基线 = 当前内存值）：$body",
                 "updateConversationMetadata(" in body,
