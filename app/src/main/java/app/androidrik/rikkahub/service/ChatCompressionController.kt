@@ -443,7 +443,8 @@ internal class ChatCompressionController(
         if (!shouldAutoCompress(usedTokens, windowTokens, settings.autoCompressThresholdPercent)) return
 
         logInfo("auto pre-compress triggered: $usedTokens / $windowTokens tokens")
-        val job = appScope.launch(start = CoroutineStart.LAZY) {
+        lateinit var job: Job
+        job = appScope.launch(start = CoroutineStart.LAZY) {
             try {
                 compressToCheckpoint(
                     conversationId = conversationId,
@@ -455,7 +456,7 @@ internal class ChatCompressionController(
                     logWarn("auto pre-compress failed for $conversationId", it)
                 }
             } finally {
-                preCompressJobs.remove(conversationId)
+                preCompressJobs.remove(conversationId, job)
             }
         }
         preCompressJobs[conversationId] = job

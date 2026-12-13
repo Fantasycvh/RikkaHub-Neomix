@@ -156,8 +156,8 @@ internal class ChatMessageDispatcher(
                 session.withRefSuspend {
                     session.taskHandoffInProgress = true
                     try {
-                        synchronized(session) {
-                            if (session.deleting) return@synchronized
+                        val enqueued = synchronized(session) {
+                            if (session.deleting) return@synchronized false
                             session.messageQueue.enqueueFirst(
                                 content,
                                 answer,
@@ -168,9 +168,15 @@ internal class ChatMessageDispatcher(
                                 groupReplyMode = session.state.value.groupChat?.replyMode,
                                 groupDiscussion = session.state.value.groupChat?.discussion,
                             )
+                            true
                         }
+                        if (!enqueued) return@withRefSuspend
                         turnHooks.stopGeneration(conversationId, reason = InterruptReason.QueueJumped, preserveTasks = true)
                         synchronized(session) {
+                            if (session.deleting) {
+                                session.taskHandoffInProgress = false
+                                return@synchronized
+                            }
                             session.messageQueue.resume()
                             session.taskHandoffInProgress = false
                             dispatchNextQueuedMessage(conversationId)
@@ -181,8 +187,11 @@ internal class ChatMessageDispatcher(
                         // Input remains in the paused queue if durable handoff cannot be completed.
                         errorReporter.addError(e, conversationId)
                     } finally {
-                        session.taskHandoffInProgress = false
-                        turnHooks.requestNoticeDelivery()
+                        val deleting = synchronized(session) {
+                            session.taskHandoffInProgress = false
+                            session.deleting
+                        }
+                        if (!deleting) turnHooks.requestNoticeDelivery()
                     }
                 }
             }

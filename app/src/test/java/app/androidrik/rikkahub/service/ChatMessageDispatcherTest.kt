@@ -513,4 +513,39 @@ class ChatMessageDispatcherTest {
         blocker.complete(Unit)
         harness.scope.cancel()
     }
+
+    @Test
+    fun `sendRetainingTasks stops immediately when session is deleting before or during handoff`() = runBlocking {
+        // Case 1: deleting before sendRetainingTasks -> no enqueue, no stopGeneration, no notice delivery
+        val deletedConvId = Uuid.random()
+        val preDeletedHarness = Harness(Conversation(id = deletedConvId, assistantId = assistantId, messageNodes = emptyList()))
+        val preDeletedSession = preDeletedHarness.session(deletedConvId)
+        preDeletedSession.deleting = true
+        preDeletedHarness.dispatcher.sendRetainingTasks(deletedConvId, listOf(UIMessagePart.Text("ignored")))
+        assertFalse(preDeletedSession.taskHandoffInProgress)
+        assertTrue(preDeletedSession.messageQueue.state.value.messages.isEmpty())
+        assertTrue(preDeletedHarness.events.none {
+            it.startsWith("stopGeneration") || it == "requestNoticeDelivery" || it == "completeSingleReply"
+        })
+
+        // Case 2: deleting flipped while stopGeneration runs -> queue stays paused, no dispatch, no notice delivery
+        val raceConvId = Uuid.random()
+        val raceHarness = Harness(Conversation(id = raceConvId, assistantId = assistantId, messageNodes = emptyList()))
+        val raceSession = raceHarness.session(raceConvId)
+        raceSession.messageQueue.pause()
+        raceHarness.stopGenerationHook = { id, _, _, _ ->
+            raceHarness.events += "stopGeneration"
+            raceHarness.session(id).deleting = true
+        }
+        raceHarness.dispatcher.sendRetainingTasks(raceConvId, listOf(UIMessagePart.Text("aborted handoff")))
+        assertFalse(raceSession.taskHandoffInProgress)
+        assertTrue(raceSession.messageQueue.state.value.paused)
+        assertEquals(1, raceSession.messageQueue.state.value.messages.size)
+        assertTrue("stopGeneration" in raceHarness.events)
+        assertFalse("requestNoticeDelivery" in raceHarness.events)
+        assertFalse("completeSingleReply" in raceHarness.events)
+
+        preDeletedHarness.scope.cancel()
+        raceHarness.scope.cancel()
+    }
 }

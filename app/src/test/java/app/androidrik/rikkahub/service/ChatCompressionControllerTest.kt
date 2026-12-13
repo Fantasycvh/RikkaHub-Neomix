@@ -24,12 +24,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -550,6 +552,79 @@ class ChatCompressionControllerTest {
         delay(30)
         assertFalse("maybeAutoCompress must wait for active pre-compress job", autoDone)
         preGate.complete(Unit)
+        autoJob.join()
+        assertTrue(autoDone)
+        assertTrue(session.state.value.compressionSummaries.isNotEmpty())
+    }
+
+    @Test
+    fun `maybePreCompress cleanup uses ABA-safe removal so finished older job never evicts successor`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val smallModel = Model(modelId = "small-comp", displayName = "Small", contextLength = 1_200)
+        val smallProvider = ProviderSetting.OpenAI(models = listOf(smallModel), apiKey = "k")
+        val conv = multiTurnConversation()
+        val settings = Settings(
+            autoCompressEnabled = true,
+            autoCompressThresholdPercent = 10,
+            autoCompressRetainPercent = 20,
+            compressModelId = smallModel.id,
+            chatModelId = smallModel.id,
+            providers = listOf(smallProvider),
+        )
+        var compressCalls = 0
+        val job1Entered = CompletableDeferred<Unit>()
+        val job1InCleanup = CompletableDeferred<Unit>()
+        val job1ReleaseCleanup = CompletableDeferred<Unit>()
+        val job2Entered = CompletableDeferred<Unit>()
+        val job2Gate = CompletableDeferred<Unit>()
+        val harness = Harness(
+            conv, scope, settings,
+            runnerBlock = {
+                compressCalls++
+                if (compressCalls == 1) {
+                    try {
+                        job1Entered.complete(Unit)
+                        awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) {
+                            job1InCleanup.complete(Unit)
+                            job1ReleaseCleanup.await()
+                        }
+                    }
+                } else {
+                    job2Entered.complete(Unit)
+                    job2Gate.await()
+                    "Successor compressed"
+                }
+            },
+        )
+        val session = harness.sessions.getOrPut(conv.id) { ConversationSession(conv.id, conv, scope, {}) }
+
+        harness.controller.maybePreCompress(conv.id)
+        job1Entered.await()
+
+        val cancelJob = launch { harness.controller.cancelAndJoinPreCompress(conv.id) }
+        job1InCleanup.await()
+
+        // Start successor job2 before job1 leaves its cleanup and runs finally { preCompressJobs.remove(id, job) }.
+        harness.controller.maybePreCompress(conv.id)
+        job1ReleaseCleanup.complete(Unit)
+        cancelJob.join()
+        job2Entered.await()
+
+        harness.controller.maybePreCompress(conv.id)
+        assertEquals(2, compressCalls)
+
+        var autoDone = false
+        val autoJob = launch {
+            harness.controller.maybeAutoCompress(conv.id, settings, smallModel)
+            autoDone = true
+        }
+        delay(30)
+        assertFalse("successor pre-compress job must still be registered for maybeAutoCompress to join", autoDone)
+        assertEquals(2, compressCalls)
+
+        job2Gate.complete(Unit)
         autoJob.join()
         assertTrue(autoDone)
         assertTrue(session.state.value.compressionSummaries.isNotEmpty())
