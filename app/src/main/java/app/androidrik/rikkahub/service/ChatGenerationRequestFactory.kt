@@ -102,7 +102,6 @@ internal class PreparedChatGeneration(
     val sharedMemory: SharedMemorySession?,
     val assembledTools: List<Tool>,
     val frozenAnchorIds: Set<String>?,
-    val frozenFileAnchorIds: Set<String>?,
     val worldBookTimingSession: WorldBookTimingSession?,
     val transformerChains: TransformerChains,
     val compressionWindow: Conversation.CompressionWindow?,
@@ -448,13 +447,6 @@ internal class ChatGenerationRequestFactory(
         } else {
             null
         }
-        val frozenFileAnchorIds = if (assistant.memoryMode == MemoryMode.FILES &&
-            assistant.enableMemory && !conversation.memoryDisabled
-        ) {
-            memories.ensureFrozenFileAnchors(conversation, assistant.memoryId())
-        } else {
-            null
-        }
         val generationMessages = if (groupContext != null && options.initialRecoveryHint == null && !options.resumeGroupTools) {
             promptMessages.withGroupReplyPlaceholder(
                 groupContext,
@@ -464,6 +456,14 @@ internal class ChatGenerationRequestFactory(
         } else {
             promptMessages
         }
+        // Group members start a fresh reply even after an ASSISTANT tail. Track that new ID
+        // before its first token, so stopping the next member cannot interrupt the previous one.
+        session.replyMessageId.value = generationMessages.lastOrNull()
+            ?.takeIf { it.role == MessageRole.ASSISTANT }?.id
+        // 新一轮生成：清掉上一轮遗留的「未确认回填」快照（见 ConversationSession.lastCommittedMessages）。
+        // 不清的话，本轮若在**任何工具回填之前**被取消，停止路径会把上一轮的旧快照并进内存态。
+        session.lastCommittedMessages.value = null
+        session.interruptedStreamMessages.value = null
         val generationOwner = session.backgroundTaskOwner
         val transformerChains = tools.snapshotTransformers()
         val compressionWindow = if (options.messageRange != null) null else conversation.compressionWindow()
@@ -496,7 +496,6 @@ internal class ChatGenerationRequestFactory(
             sharedMemory = sharedMemory,
             assembledTools = assembledTools,
             frozenAnchorIds = frozenAnchorIds,
-            frozenFileAnchorIds = frozenFileAnchorIds,
             worldBookTimingSession = worldBookTimingSession,
             transformerChains = transformerChains,
             compressionWindow = compressionWindow,
@@ -505,6 +504,12 @@ internal class ChatGenerationRequestFactory(
             mayNeedScheduledMemorySync = mayNeedScheduledMemorySync,
             scheduledMemorySyncAvailable = scheduledMemorySyncAvailable,
         )
+    }
+
+    // 文件读取会挂起，等本轮恢复状态与转换器快照就绪后，在 generateText 调用处冻结。
+    suspend fun freezeFileAnchors(assistant: Assistant, conversation: Conversation): Set<String>? {
+        if (assistant.memoryMode != MemoryMode.FILES || !assistant.enableMemory || conversation.memoryDisabled) return null
+        return memories.ensureFrozenFileAnchors(conversation, assistant.memoryId())
     }
 
     // ---- 检查无效消息 ----

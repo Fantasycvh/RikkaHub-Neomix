@@ -34,9 +34,14 @@ class ChatTurnWiringTest {
 
     @Test
     fun snapshotRecoveryCheckpointsAndNoticeSuppressionRemainOrdered() {
+        requestFactory.substringAfter("suspend fun prepareContext(").ordered(
+            "val generationMessages =", "session.replyMessageId.value =", "session.lastCommittedMessages.value = null",
+            "session.interruptedStreamMessages.value = null", "val generationOwner =", "tools.snapshotTransformers()",
+        )
         turn.ordered(
-            "maybeAutoCompress(", "generationRequestFactory.prepareContext(", "session.lastCommittedMessages.value = null",
-            "session.interruptedStreamMessages.value = null", "generationHandler.generateText(",
+            "maybeAutoCompress(", "generationRequestFactory.prepareContext(", "val turnCompression = TurnCompression(",
+            "withContext(Dispatchers.Main.immediate)", "generationHandler.generateText(",
+            "frozenFileAnchorIds = generationRequestFactory.freezeFileAnchors(assistant, conversation)",
             "session.lastCommittedMessages.value = committed", "session.interruptedStreamMessages.value = interrupted",
             "coalesceMessageUpdates(", ".onCompletion", "restoreInterruptedStream(session)",
             "withoutEmptyGenerationCandidate(", "AppEvent.ChatGenerationEnded(", ".collect { chunk ->",

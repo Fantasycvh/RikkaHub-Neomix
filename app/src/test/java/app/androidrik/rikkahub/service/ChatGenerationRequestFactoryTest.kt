@@ -75,6 +75,7 @@ class ChatGenerationRequestFactoryTest {
         var lastSharedMemoryOwnIds: Set<String>? = null
         var lastStillEnabledCheck: (() -> Boolean)? = null
         var timingPersistedCount = 0
+        var onFileAnchorRead: suspend () -> Unit = {}
 
         val factory = ChatGenerationRequestFactory(
             awaitSettings = { settings },
@@ -131,6 +132,7 @@ class ChatGenerationRequestFactoryTest {
                     storeId: String,
                 ): Set<String> {
                     events += "ensureFrozenFileAnchors:$storeId"
+                    onFileAnchorRead()
                     return setOf("frozen-file-1")
                 }
 
@@ -146,8 +148,10 @@ class ChatGenerationRequestFactoryTest {
             tools = object : GenerationToolGateway {
                 override fun hasAvailableMcpTools(): Boolean = hasMcpTools
 
-                override fun snapshotTransformers(): TransformerChains =
-                    TransformerChains(emptyList(), emptyList())
+                override fun snapshotTransformers(): TransformerChains {
+                    events += "snapshotTransformers"
+                    return TransformerChains(emptyList(), emptyList())
+                }
 
                 override suspend fun assembleTools(request: ToolAssemblyRequest): List<Tool> {
                     events += "assembleTools"
@@ -437,13 +441,44 @@ class ChatGenerationRequestFactoryTest {
         // Timing log, entry anchors (no file anchors for ENTRIES), WorldBook session, maxSteps, scheduled sync flags
         assertTrue(harness.infoLogs.single().startsWith("turn prep phases on "))
         assertEquals(setOf("frozen-entry-1"), prepared.frozenAnchorIds)
-        assertNull(prepared.frozenFileAnchorIds)
+        assertNull(harness.factory.freezeFileAnchors(base.assistant, prepared.conversation))
         assertNotNull(prepared.worldBookTimingSession)
         assertTrue("loadWorldBookTimingState" in harness.events)
         assertEquals(256, prepared.maxSteps)
         assertTrue(prepared.mayNeedScheduledMemorySync)
         assertTrue(prepared.scheduledMemorySyncAvailable)
         assertSame(dummyTool, prepared.assembledTools.single())
+    }
+
+    @Test
+    fun `cancellation during file anchor IO sees the new reply and no stale recovery snapshots`() = runBlocking {
+        val assistant = Assistant(id = assistantId, chatModelId = baseModel.id,
+            enableMemory = true, memoryMode = MemoryMode.FILES)
+        val settings = Settings(
+            chatModelId = baseModel.id,
+            providers = listOf(ProviderSetting.OpenAI(models = listOf(baseModel), apiKey = "k")),
+            assistants = listOf(assistant),
+        )
+        val reply = UIMessage.assistant("continue")
+        val conv = Conversation(id = Uuid.random(), assistantId = assistantId, messageNodes = listOf(reply.toMessageNode()))
+        val harness = Harness(conv, settings)
+        val session = newSession(conv)
+        session.lastCommittedMessages.value = listOf(UIMessage.assistant("old commit"))
+        session.interruptedStreamMessages.value = listOf(UIMessage.assistant("old stream"))
+        val cancelled = kotlinx.coroutines.CancellationException("cancel file read")
+        harness.onFileAnchorRead = { throw cancelled }
+        val options = ChatGenerationOptions()
+        val base = harness.factory.prepareBase(conv.id, session, options)!!
+        val error = runCatching {
+            val prepared = harness.factory.prepareContext(conv.id, session, base, options, 0L, 10L)
+            harness.factory.freezeFileAnchors(base.assistant, prepared.conversation)
+        }.exceptionOrNull()
+        assertSame(cancelled, error)
+        assertEquals(reply.id, session.replyMessageId.value)
+        assertNull(session.lastCommittedMessages.value)
+        assertNull(session.interruptedStreamMessages.value)
+        assertEquals(listOf("snapshotTransformers", "ensureFrozenFileAnchors:${assistant.memoryId()}"),
+            harness.events.takeLast(2))
     }
 
     @Test
@@ -477,7 +512,10 @@ class ChatGenerationRequestFactoryTest {
         val filesPrepared = filesHarness.factory.prepareContext(convId, filesSession, filesBase, filesOpts, 0L, 10L)
         assertFalse("loadMemories" in filesHarness.events)
         assertNull(filesPrepared.frozenAnchorIds)
-        assertEquals(setOf(filesAssistant.id.toString()), setOf(filesAssistant.memoryId()).takeIf { filesPrepared.frozenFileAnchorIds == setOf("frozen-file-1") })
+        assertFalse(filesHarness.events.any { it.startsWith("ensureFrozenFileAnchors") })
+        assertNull(filesHarness.factory.freezeFileAnchors(filesBase.assistant, directConv.copy(memoryDisabled = true)))
+        assertEquals(setOf("frozen-file-1"), filesHarness.factory.freezeFileAnchors(filesBase.assistant, filesPrepared.conversation))
+        assertEquals("ensureFrozenFileAnchors:${filesAssistant.memoryId()}", filesHarness.events.last())
         assertNull(filesPrepared.compressionWindow)
         assertEquals(1, filesPrepared.promptMessages.size)
 

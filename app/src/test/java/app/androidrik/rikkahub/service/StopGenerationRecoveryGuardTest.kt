@@ -66,9 +66,14 @@ class StopGenerationRecoveryGuardTest {
             "onMessagesCommitted = {" in source && "lastCommittedMessages.value = committed" in source,
         )
         // 起新一轮时清空（上一轮的快照与这一轮无关）
-        val resetAt = source.indexOf("session.lastCommittedMessages.value = null")
-        val generateAt = source.indexOf("generationHandler.generateText(")
-        assertTrue("新一轮开始前必须清空上一轮遗留快照", resetAt in 0..<generateAt)
+        val factory = locate(
+            "src/main/java/app/androidrik/rikkahub/service/ChatGenerationRequestFactory.kt",
+            "app/src/main/java/app/androidrik/rikkahub/service/ChatGenerationRequestFactory.kt",
+        ).readText().substringAfter("suspend fun prepareContext(")
+        val resetAt = factory.indexOf("session.lastCommittedMessages.value = null")
+        assertTrue("返回请求之前必须清空上一轮遗留快照", resetAt in 0..<factory.indexOf("return PreparedChatGeneration("))
+        val prepareAt = source.indexOf("generationRequestFactory.prepareContext(")
+        assertTrue("新一轮开始前必须制备请求", prepareAt in 0..<source.indexOf("generationHandler.generateText("))
     }
 
     @Test

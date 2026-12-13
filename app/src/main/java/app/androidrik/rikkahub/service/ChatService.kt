@@ -2016,14 +2016,6 @@ class ChatService(
             )
             val conversation = prepared.conversation
             val generationOwner = prepared.generationOwner
-            // Group members start a fresh reply even after an ASSISTANT tail. Track that new ID
-            // before its first token, so stopping the next member cannot interrupt the previous one.
-            session.replyMessageId.value = prepared.generationMessages.lastOrNull()
-                ?.takeIf { it.role == MessageRole.ASSISTANT }?.id
-            // 新一轮生成：清掉上一轮遗留的「未确认回填」快照（见 ConversationSession.lastCommittedMessages）。
-            // 不清的话，本轮若在**任何工具回填之前**被取消，停止路径会把上一轮的旧快照并进内存态。
-            session.lastCommittedMessages.value = null
-            session.interruptedStreamMessages.value = null
 
             // ---- 中途自动压缩（上游 bcc649abc；本仓落点）----
             // 状态放在**本轮**（本函数调用）的作用域里：一次 handleMessageComplete = 一轮。
@@ -2124,7 +2116,7 @@ class ChatService(
                             loopGate = session.turnLoopGate,
                             memoryDisabled = conversation.memoryDisabled,
                             frozenAnchorIds = prepared.frozenAnchorIds,
-                            frozenFileAnchorIds = prepared.frozenFileAnchorIds,
+                            frozenFileAnchorIds = generationRequestFactory.freezeFileAnchors(assistant, conversation),
                             // GenerationHandler logs the actual shared plan; no second selection/tokenization for logs.
                             memories = prepared.loadedMemories + prepared.sharedMemory?.entries.orEmpty(),
                             sharedMemory = prepared.sharedMemory,
