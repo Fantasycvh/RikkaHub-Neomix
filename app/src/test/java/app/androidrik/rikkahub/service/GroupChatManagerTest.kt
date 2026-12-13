@@ -1,0 +1,380 @@
+package app.androidrik.rikkahub.service
+
+import app.androidrik.ai.provider.Model
+import app.androidrik.ai.provider.ProviderSetting
+import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.files.GroupWorkspaceManager
+import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.GroupChatConfig
+import app.androidrik.rikkahub.data.model.GroupChatContext
+import app.androidrik.rikkahub.data.model.GroupChatMember
+import app.androidrik.rikkahub.data.model.GroupFloatOverride
+import app.androidrik.rikkahub.data.model.GroupMemberOverrides
+import app.androidrik.rikkahub.data.model.GroupReplyMode
+import app.androidrik.rikkahub.data.model.GroupToolCapability
+import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
+import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.model.groupPublicSources
+import app.androidrik.rikkahub.data.model.toMessageNode
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** design-chatservice-responsibility-refactoring-2026-12-13 P11b · service/ChatService.kt */
+class GroupChatManagerTest {
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    private val model = Model(modelId = "chat-model", displayName = "Chat", contextLength = 10_000)
+    private val provider = ProviderSetting.OpenAI(models = listOf(model), apiKey = "k")
+    private val memberA = Uuid.random()
+    private val memberB = Uuid.random()
+    private val memberC = Uuid.random()
+
+    private fun testSettings(): Settings = Settings(
+        chatModelId = model.id,
+        providers = listOf(provider),
+        assistants = listOf(
+            Assistant(id = memberA, name = "Alpha", chatModelId = model.id),
+            Assistant(id = memberB, name = "Beta", chatModelId = model.id),
+            Assistant(id = memberC, name = "", chatModelId = model.id),
+        ),
+    )
+
+    private class Harness(
+        val settings: Settings,
+        workspaceDir: java.io.File,
+        private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+    ) {
+        val db = linkedMapOf<Uuid, Conversation>()
+        val sessions = linkedMapOf<Uuid, ConversationSession>()
+        val events = mutableListOf<String>()
+        var manualCompressing = false
+        var activeTitlePersistCalls = 0
+        var lastPersistedTitle: String? = null
+
+        val manager = GroupChatManager(
+            awaitSettings = { settings },
+            currentSettings = { settings },
+            conversations = object : GroupConversationAccess {
+                override fun sessionOrNull(conversationId: Uuid) = sessions[conversationId]
+                override fun getOrCreateSession(conversationId: Uuid) =
+                    sessions.getOrPut(conversationId) {
+                        val initial = db[conversationId] ?: Conversation.ofId(conversationId)
+                        ConversationSession(conversationId, initial, scope, {})
+                    }
+                override fun currentConversation(conversationId: Uuid) =
+                    sessions[conversationId]?.state?.value ?: db[conversationId] ?: Conversation.ofId(conversationId)
+                override fun putConversation(conversationId: Uuid, conversation: Conversation) {
+                    getOrCreateSession(conversationId).state.value = conversation
+                }
+                override suspend fun updateMetadata(
+                    conversationId: Uuid,
+                    update: (Conversation) -> Conversation,
+                    persist: suspend (Conversation) -> Unit,
+                ) = updateMetadataSafely(
+                    session = sessions[conversationId],
+                    loadCurrent = { db[conversationId] },
+                    update = update,
+                    persist = persist,
+                )
+                override fun removeSession(conversationId: Uuid) {
+                    events += "removeSession"
+                    sessions.remove(conversationId)
+                }
+            },
+            persistence = object : GroupConversationPersistence {
+                override suspend fun insertConversation(conversation: Conversation) {
+                    db[conversation.id] = conversation
+                }
+                override suspend fun getConversationById(conversationId: Uuid): Conversation? {
+                    events += "getConversationById"
+                    return db[conversationId]
+                }
+                override suspend fun existsConversationById(conversationId: Uuid) = conversationId in db
+                override suspend fun updateUpstreamConfig(conversationId: Uuid, upstreamConfig: UpstreamConversationConfig?) {
+                    db[conversationId] = db.getValue(conversationId).copy(upstreamConfig = upstreamConfig)
+                }
+                override suspend fun updateUpstreamConfigAndTitle(
+                    conversationId: Uuid,
+                    upstreamConfig: UpstreamConversationConfig?,
+                    titleToPersist: String?,
+                ) {
+                    val base = db.getValue(conversationId).copy(upstreamConfig = upstreamConfig)
+                    if (titleToPersist != null) {
+                        activeTitlePersistCalls++
+                        lastPersistedTitle = titleToPersist
+                        db[conversationId] = base.copy(title = titleToPersist)
+                    } else {
+                        db[conversationId] = base
+                    }
+                }
+                override suspend fun updateUpstreamConfigAndMemoryDisabled(
+                    conversationId: Uuid,
+                    upstreamConfig: UpstreamConversationConfig?,
+                    memoryDisabled: Boolean,
+                ) {
+                    db[conversationId] = db.getValue(conversationId).copy(
+                        upstreamConfig = upstreamConfig,
+                        memoryDisabled = memoryDisabled,
+                    )
+                }
+                override suspend fun deleteConversation(conversation: Conversation, deleteFiles: Boolean) {
+                    events += "deleteConversation(deleteFiles=$deleteFiles)"
+                    db.remove(conversation.id)
+                }
+            },
+            deletionHooks = object : GroupDeletionHooks {
+                override fun isManualCompressionActive(conversationId: Uuid): Boolean {
+                    events += "isManualCompressionActive"
+                    return manualCompressing
+                }
+                override fun cancelAuxJobs(conversationId: Uuid) {
+                    events += "cancelAuxJobs"
+                }
+                override suspend fun cancelAndJoinPreCompress(conversationId: Uuid) {
+                    val deletingFlag = sessions[conversationId]?.deleting == true
+                    events += "cancelAndJoinPreCompress(deleting=$deletingFlag)"
+                }
+                override suspend fun stopGenerationWithoutPersist(conversationId: Uuid) {
+                    events += "stopGenerationWithoutPersist"
+                }
+                override fun cleanupQueuedAttachments(message: QueuedMessage) {
+                    events += "cleanupQueuedAttachments"
+                }
+                override fun dismissConversationErrors(conversationId: Uuid) {
+                    events += "dismissConversationErrors"
+                }
+            },
+            workspaceManager = GroupWorkspaceManager(workspaceDir),
+            strings = GroupChatStrings(
+                deleteBusyCompressing = "busy compressing",
+                deleteNotGroup = "not group",
+            ),
+            clockMs = { 12_345L },
+        )
+    }
+
+    @Test
+    fun `createGroupConversation builds default title, sets memoryDisabled, and rejects missing assistant`() = runBlocking {
+        val harness = Harness(testSettings(), temp.newFolder("w1"))
+
+        val createdId = harness.manager.createGroupConversation("", listOf(memberA, memberC))
+        val saved = harness.db.getValue(createdId)
+        assertTrue(saved.memoryDisabled)
+        assertEquals("群聊 · Alpha、未命名助手", saved.title)
+        assertEquals(listOf(memberA, memberC), saved.groupChat?.members?.map { it.assistantId })
+
+        val missingErr = runCatching {
+            harness.manager.createGroupConversation("bad", listOf(memberA, Uuid.random()))
+        }.exceptionOrNull()
+        assertTrue(missingErr is IllegalArgumentException)
+    }
+
+    @Test
+    fun `updateGroupChat and updateGroupReplySelection preserve member overrides and honor title guard`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val harness = Harness(testSettings(), temp.newFolder("w2"), scope)
+        val convId = harness.manager.createGroupConversation("Room", listOf(memberA, memberB))
+
+        harness.manager.updateGroupMemberOverrides(convId, memberA) {
+            GroupMemberOverrides(temperature = GroupFloatOverride(0.25f))
+        }
+        harness.manager.updateGroupCapabilities(
+            conversationId = convId,
+            memoryEnabled = true,
+            allowed = setOf(GroupToolCapability.TIME),
+            members = mapOf(memberA to setOf(GroupToolCapability.MEMORY_WRITE)),
+        )
+        assertFalse(harness.db.getValue(convId).memoryDisabled)
+
+        // Busy session rejects updateGroupChat
+        val busyJob: Job = scope.launch { awaitCancellation() }
+        harness.sessions.getValue(convId).setJob(busyJob)
+        assertTrue(runCatching {
+            harness.manager.updateGroupChat(
+                convId,
+                GroupChatConfig(listOf(GroupChatMember(memberA, "Alpha"), GroupChatMember(memberB, "Beta"))),
+                title = "Blocked",
+            )
+        }.isFailure)
+        busyJob.cancel()
+
+        // Updating roster without title leaves persisted title untouched and preserves member overrides & grants
+        harness.manager.updateGroupChat(
+            convId,
+            GroupChatConfig(
+                members = listOf(GroupChatMember(memberA, "Alpha"), GroupChatMember(memberB, "Beta"), GroupChatMember(memberC, "Gamma")),
+                selectedSpeakerId = memberB,
+                replyMode = GroupReplyMode.IN_ORDER,
+            ),
+            title = null,
+        )
+        assertEquals(0, harness.activeTitlePersistCalls)
+        val updatedGroup = harness.db.getValue(convId).groupChat!!
+        assertEquals(0.25f, updatedGroup.members.first { it.assistantId == memberA }.overrides.temperature?.value)
+        assertEquals(setOf(GroupToolCapability.MEMORY_WRITE), updatedGroup.members.first { it.assistantId == memberA }.allowedTools)
+        assertEquals(memberB, updatedGroup.selectedSpeakerId)
+
+        // Supplying title persists title
+        harness.manager.updateGroupChat(convId, updatedGroup, title = "Renamed Room")
+        assertEquals(1, harness.activeTitlePersistCalls)
+        assertEquals("Renamed Room", harness.db.getValue(convId).title)
+
+        // updateGroupReplySelection only updates selection, ignoring altered roster/overrides in snapshot
+        val spoofedSnapshot = GroupChatConfig(
+            members = listOf(
+                GroupChatMember(memberA, "Tampered", overrides = GroupMemberOverrides(temperature = GroupFloatOverride(1.9f))),
+                GroupChatMember(memberC, "Gamma"),
+            ),
+            selectedSpeakerId = memberC,
+            replyMode = GroupReplyMode.CUSTOM,
+            replyOrder = listOf(memberC, memberA),
+        )
+        harness.manager.updateGroupReplySelection(convId, spoofedSnapshot)
+        val afterSelection = harness.db.getValue(convId).groupChat!!
+        assertEquals(3, afterSelection.members.size)
+        assertEquals(0.25f, afterSelection.members.first { it.assistantId == memberA }.overrides.temperature?.value)
+        assertEquals(GroupReplyMode.CUSTOM, afterSelection.replyMode)
+        assertEquals(listOf(memberC, memberA), afterSelection.replyOrder)
+    }
+
+    @Test
+    fun `changeGroupMemory and restoreGroupMemory enforce permissions, evidence, and compression lock`() = runBlocking {
+        val harness = Harness(testSettings(), temp.newFolder("w3"))
+        val convId = harness.manager.createGroupConversation("Mem", listOf(memberA, memberB))
+        val sourceMsg = UIMessage.user("Important shared decision")
+        val sourceNode = sourceMsg.toMessageNode()
+        val withMsg = harness.db.getValue(convId).copy(
+            messageNodes = listOf(sourceNode),
+            activeLeafNodeId = sourceNode.id,
+        )
+        harness.db[convId] = withMsg
+        harness.sessions.getValue(convId).state.value = withMsg
+
+        harness.manager.updateGroupCapabilities(
+            conversationId = convId,
+            memoryEnabled = true,
+            allowed = setOf(GroupToolCapability.TIME, GroupToolCapability.MEMORY_WRITE),
+            members = mapOf(memberA to setOf(GroupToolCapability.TIME, GroupToolCapability.MEMORY_WRITE)),
+        )
+
+        val currentConv = harness.sessions.getValue(convId).state.value
+        val validSources = currentConv.groupPublicSources()
+        assertEquals(1, validSources.size)
+        val actorCtx = GroupChatContext(
+            speaker = GroupChatMember(memberA, "Alpha"),
+            members = currentConv.groupChat!!.members,
+            conversationId = convId,
+            publicMemory = currentConv.groupChat!!.memory,
+            publicSources = validSources,
+            writeEvidence = validSources,
+            allowedTools = setOf(GroupToolCapability.MEMORY_WRITE),
+        )
+
+        // Stale evidence rejection
+        val badSourceErr = runCatching {
+            harness.manager.changeGroupMemory(
+                convId,
+                GroupMemoryChange(content = "Fact", sourceMessageIds = listOf(Uuid.random())),
+                actor = actorCtx,
+            )
+        }.exceptionOrNull()
+        assertTrue(badSourceErr is IllegalArgumentException)
+
+        // Valid write
+        val entry = harness.manager.changeGroupMemory(
+            convId,
+            GroupMemoryChange(content = "Agreed architecture", sourceMessageIds = listOf(sourceMsg.id)),
+            actor = actorCtx,
+        )
+        assertNotNull(entry)
+        assertEquals(1, harness.db.getValue(convId).groupChat!!.memory.entries.size)
+
+        // Delete & restore via event history
+        val revisionAfterAdd = harness.db.getValue(convId).groupChat!!.memory.revision
+        val deleted = harness.manager.changeGroupMemory(
+            convId,
+            GroupMemoryChange(id = entry!!.id, content = null, expectedRevision = revisionAfterAdd),
+        )
+        assertNull(deleted)
+        assertTrue(harness.db.getValue(convId).groupChat!!.memory.entries.isEmpty())
+
+        val deleteEventId = harness.db.getValue(convId).groupChat!!.memory.history.last().id
+        // Deleted entry has old == null so expectedCurrentRevision must be null
+        harness.manager.restoreGroupMemory(convId, deleteEventId, expectedCurrentRevision = null)
+        assertEquals(1, harness.db.getValue(convId).groupChat!!.memory.entries.size)
+
+        // Manual compression blocks memory mutation
+        harness.manualCompressing = true
+        assertTrue(runCatching {
+            harness.manager.restoreGroupMemory(convId, deleteEventId, null)
+        }.isFailure)
+    }
+
+    @Test
+    fun `deleteGroupConversation guards state and preserves exact 12-step deletion order`() = runBlocking {
+        val harness = Harness(testSettings(), temp.newFolder("w4"))
+        val convId = harness.manager.createGroupConversation("Del", listOf(memberA, memberB))
+        val session = harness.sessions.getValue(convId)
+        val userNode = UIMessage.user("hello").toMessageNode()
+        val loadedConv = harness.db.getValue(convId).copy(messageNodes = listOf(userNode), activeLeafNodeId = userNode.id)
+        harness.db[convId] = loadedConv
+        session.state.value = loadedConv
+        session.messageQueue.enqueue(parts = listOf(UIMessagePart.Text("queued 1")))
+
+        // Busy compression rejected before touching anything
+        harness.manualCompressing = true
+        val busyErr = runCatching { harness.manager.deleteGroupConversation(convId) }.exceptionOrNull()
+        assertEquals("busy compressing", busyErr?.message)
+        assertFalse("cancelAuxJobs" in harness.events)
+        harness.manualCompressing = false
+        harness.events.clear()
+
+        // Non-group rejected
+        val privateId = Uuid.random()
+        harness.db[privateId] = Conversation.ofId(privateId)
+        val nonGroupErr = runCatching { harness.manager.deleteGroupConversation(privateId) }.exceptionOrNull()
+        assertEquals("not group", nonGroupErr?.message)
+        harness.events.clear()
+
+        // Execute real 12-step deletion
+        harness.manager.deleteGroupConversation(convId)
+
+        assertEquals(
+            listOf(
+                "isManualCompressionActive",
+                "getConversationById",
+                "cancelAuxJobs",
+                "cancelAndJoinPreCompress(deleting=true)",
+                "stopGenerationWithoutPersist",
+                "getConversationById",
+                "deleteConversation(deleteFiles=true)",
+                "cleanupQueuedAttachments",
+                "dismissConversationErrors",
+                "removeSession",
+            ),
+            harness.events,
+        )
+        assertNull(harness.db[convId])
+        assertNull(harness.sessions[convId])
+        assertTrue(session.state.value.messageNodes.isEmpty())
+    }
+}

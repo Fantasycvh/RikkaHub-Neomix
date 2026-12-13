@@ -365,6 +365,99 @@ class ChatService(
         )
     }
 
+    private val groupChatManager: GroupChatManager by lazy {
+        GroupChatManager(
+            awaitSettings = ::awaitSettings,
+            currentSettings = { settingsStore.settingsFlow.value },
+            conversations = object : GroupConversationAccess {
+                override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
+                    sessions[conversationId]
+
+                override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
+                    this@ChatService.getOrCreateSession(conversationId)
+
+                override fun currentConversation(conversationId: Uuid): Conversation =
+                    getConversationFlow(conversationId).value
+
+                override fun putConversation(conversationId: Uuid, conversation: Conversation) =
+                    updateConversation(conversationId, conversation)
+
+                override suspend fun updateMetadata(
+                    conversationId: Uuid,
+                    update: (Conversation) -> Conversation,
+                    persist: suspend (Conversation) -> Unit,
+                ) = updateConversationMetadata(conversationId, update, persist)
+
+                override fun removeSession(conversationId: Uuid) =
+                    this@ChatService.removeSession(conversationId)
+            },
+            persistence = object : GroupConversationPersistence {
+                override suspend fun insertConversation(conversation: Conversation) =
+                    conversationRepo.insertConversation(conversation)
+
+                override suspend fun getConversationById(conversationId: Uuid): Conversation? =
+                    conversationRepo.getConversationById(conversationId)
+
+                override suspend fun existsConversationById(conversationId: Uuid): Boolean =
+                    conversationRepo.existsConversationById(conversationId)
+
+                override suspend fun updateUpstreamConfig(
+                    conversationId: Uuid,
+                    upstreamConfig: app.androidrik.rikkahub.data.model.UpstreamConversationConfig?,
+                ) = conversationRepo.updateConversationUpstreamConfig(conversationId, upstreamConfig)
+
+                override suspend fun updateUpstreamConfigAndTitle(
+                    conversationId: Uuid,
+                    upstreamConfig: app.androidrik.rikkahub.data.model.UpstreamConversationConfig?,
+                    titleToPersist: String?,
+                ) = database.withTransaction {
+                    conversationRepo.updateConversationUpstreamConfig(conversationId, upstreamConfig)
+                    if (titleToPersist != null) conversationRepo.updateTitle(conversationId, titleToPersist)
+                }
+
+                override suspend fun updateUpstreamConfigAndMemoryDisabled(
+                    conversationId: Uuid,
+                    upstreamConfig: app.androidrik.rikkahub.data.model.UpstreamConversationConfig?,
+                    memoryDisabled: Boolean,
+                ) = database.withTransaction {
+                    conversationRepo.updateConversationUpstreamConfig(conversationId, upstreamConfig)
+                    conversationRepo.updateConversationMemoryDisabled(conversationId, memoryDisabled)
+                }
+
+                override suspend fun deleteConversation(conversation: Conversation, deleteFiles: Boolean) =
+                    conversationRepo.deleteConversation(conversation, deleteFiles = deleteFiles)
+            },
+            deletionHooks = object : GroupDeletionHooks {
+                override fun isManualCompressionActive(conversationId: Uuid): Boolean =
+                    compressionController.isManualCompressionActive(conversationId)
+
+                override fun cancelAuxJobs(conversationId: Uuid) {
+                    auxJobs.cancelAll(conversationId)
+                }
+
+                override suspend fun cancelAndJoinPreCompress(conversationId: Uuid) =
+                    compressionController.cancelAndJoinPreCompress(conversationId)
+
+                override suspend fun stopGenerationWithoutPersist(conversationId: Uuid) =
+                    stopGeneration(conversationId, persistStoppedContent = false)
+
+                override fun cleanupQueuedAttachments(message: QueuedMessage) =
+                    this@ChatService.cleanupQueuedAttachments(message)
+
+                override fun dismissConversationErrors(conversationId: Uuid) {
+                    errorReporter.errors.value
+                        .filter { it.conversationId == conversationId }
+                        .forEach { dismissError(it.id) }
+                }
+            },
+            workspaceManager = groupWorkspaceManager,
+            strings = GroupChatStrings(
+                deleteBusyCompressing = context.getString(R.string.group_delete_busy_compressing),
+                deleteNotGroup = context.getString(R.string.group_delete_not_group),
+            ),
+        )
+    }
+
     /** 手动压缩的阶段进度（按会话 id 映射；聊天页提示条据此渲染，§4.2） */
     val compressionStates: StateFlow<Map<Uuid, CompressionProgress>>
         get() = compressionController.compressionStates
@@ -717,281 +810,80 @@ class ChatService(
         }
     }
 
-    suspend fun createGroupConversation(title: String, memberIds: List<Uuid>): Uuid {
-        val settings = awaitSettings()
-        val members = memberIds.map { id ->
-            val member = requireNotNull(settings.getAssistantById(id)) { "群成员已删除，请重新选择" }
-            GroupChatMember(id, member.name.ifBlank { "未命名助手" })
-        }
-        val group = GroupChatConfig(members)
-        val conversation = Conversation.ofId(Uuid.random(), members.first().assistantId, newConversation = true).copy(
-            title = title.trim().ifBlank { "群聊 · ${members.joinToString("、") { it.name }}" },
-            memoryDisabled = true,
-            upstreamConfig = app.androidrik.rikkahub.data.model.UpstreamConversationConfig(groupChat = group),
-        )
-        conversationRepo.insertConversation(conversation)
-        updateConversation(conversation.id, conversation)
-        return conversation.id
-    }
+    // ---- 群聊管理（P11b 已拆出至 GroupChatManager）----
 
-    suspend fun updateGroupChat(conversationId: Uuid, config: GroupChatConfig, title: String? = null) {
-        val session = getOrCreateSession(conversationId)
-        require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
-        val settings = awaitSettings()
-        require(config.members.all { settings.getAssistantById(it.assistantId) != null }) { "请先移除已删除的助手" }
-        updateConversationMetadata(conversationId,
-            update = { current ->
-                require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
-                require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-                val existing = requireNotNull(current.groupChat) { "请新建空白群聊，不会直接共享私聊历史" }
-                // Roster controls do not own parameter fields; a stale frame must not undo a just-saved override.
-                val roster = existing.withMembers(config.members.map { member ->
-                    existing.members.find { it.assistantId == member.assistantId }?.let {
-                        member.copy(overrides = it.overrides, allowedTools = it.allowedTools, mcpGrants = it.mcpGrants, skillGrants = it.skillGrants,
-                            workspacePermissions = it.workspacePermissions)
-                    } ?: member.copy(allowedTools = emptySet(), mcpGrants = emptySet(), skillGrants = emptySet(), workspacePermissions = emptySet())
-                }).copy(
-                    selectedSpeakerId = config.selectedSpeakerId,
-                    replyMode = config.replyMode,
-                    replyOrder = config.replyOrder,
-                    discussion = config.discussion,
-                )
-                current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = roster),
-                    title = title?.trim()?.takeIf { it.isNotBlank() } ?: current.title)
-            }, persist = { updated -> database.withTransaction {
-                conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig)
-                if (title != null) conversationRepo.updateTitle(conversationId, updated.title)
-            } })
-    }
+    suspend fun createGroupConversation(title: String, memberIds: List<Uuid>): Uuid =
+        groupChatManager.createGroupConversation(title, memberIds)
 
-    /**
-     * 删除群聊：先校验未处于手动压缩中与群聊类型，再撤空并暂停待发队列、取消辅助任务、
-     * 停止在途生成/讨论（不回写中断内容）、执行仓库级删除，最后清空内存会话节点并回收队列附件。
-     */
-    suspend fun deleteGroupConversation(conversationId: Uuid) {
-        require(!compressionController.isManualCompressionActive(conversationId)) {
-            context.getString(R.string.group_delete_busy_compressing)
-        }
-        val existing = conversationRepo.getConversationById(conversationId)
-        if (existing != null) {
-            require(existing.groupChat != null) {
-                context.getString(R.string.group_delete_not_group)
-            }
-        } else {
-            sessions[conversationId]?.state?.value?.let { inMemory ->
-                if (inMemory.messageNodes.isNotEmpty() && inMemory.groupChat == null) {
-                    throw IllegalArgumentException(context.getString(R.string.group_delete_not_group))
-                }
-            }
-        }
-        auxJobs.cancelAll(conversationId)
-        val session = sessions[conversationId]
-        synchronized(session ?: this) { session?.deleting = true }
-        compressionController.cancelAndJoinPreCompress(conversationId)
-        val clearedQueue = session?.let(::drainSessionForDeletion).orEmpty()
-        stopGeneration(conversationId, persistStoppedContent = false)
-        val target = conversationRepo.getConversationById(conversationId) ?: existing
-        if (target != null) {
-            require(target.groupChat != null) {
-                context.getString(R.string.group_delete_not_group)
-            }
-            conversationRepo.deleteConversation(target, deleteFiles = true)
-        }
-        sessions[conversationId]?.let { session ->
-            resetDeletedSessionState(session, target?.assistantId ?: Uuid.random())
-        }
-        clearedQueue.forEach(::cleanupQueuedAttachments)
-        errorReporter.errors.value
-            .filter { it.conversationId == conversationId }
-            .forEach { dismissError(it.id) }
-        removeSession(conversationId)
-    }
+    suspend fun updateGroupChat(conversationId: Uuid, config: GroupChatConfig, title: String? = null) =
+        groupChatManager.updateGroupChat(conversationId, config, title)
+
+    suspend fun deleteGroupConversation(conversationId: Uuid) =
+        groupChatManager.deleteGroupConversation(conversationId)
 
     /** Field transform on latest metadata; never writes the sanitized runtime assistant to Settings. */
     suspend fun updateGroupMemberOverrides(
         conversationId: Uuid,
         memberId: Uuid,
         transform: (GroupMemberOverrides) -> GroupMemberOverrides,
-    ) {
-        val settings = awaitSettings()
-        updateConversationMetadata(conversationId, update = { current ->
-            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-            val group = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
-            require(group.members.any { it.assistantId == memberId }) { "群成员已移除" }
-            val updated = group.copy(members = group.members.map { member ->
-                if (member.assistantId == memberId) member.copy(overrides = transform(member.overrides)) else member
-            })
-            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated)).also {
-                it.resolveGroupMember(settings, memberId)
-            }
-        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
-    }
+    ) = groupChatManager.updateGroupMemberOverrides(conversationId, memberId, transform)
 
     private fun captureGroupParameters(session: ConversationSession): List<GroupTurnParameters> =
         session.state.value.groupChat?.capturePlan(settingsStore.settingsFlow.value).orEmpty()
 
     /** Group-owned settings never accept an assistant/global memory-store ID or a private capability object. */
     suspend fun updateGroupCapabilities(
-        conversationId: Uuid, memoryEnabled: Boolean,
+        conversationId: Uuid,
+        memoryEnabled: Boolean,
         allowed: Set<app.androidrik.rikkahub.data.model.GroupToolCapability>,
         members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupToolCapability>>,
-    ) {
-        updateConversationMetadata(conversationId, update = { current ->
-            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-            val group = requireNotNull(current.groupChat)
-            require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
-            val updated = group.copy(memory = group.memory.copy(enabled = memoryEnabled), allowedTools = allowed.toSet(),
-                members = group.members.map { it.copy(allowedTools = members[it.assistantId].orEmpty().toSet()) })
-            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated),
-                memoryDisabled = if (memoryEnabled != group.memory.enabled) !memoryEnabled else current.memoryDisabled)
-        }, persist = { updated -> database.withTransaction {
-            conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig)
-            conversationRepo.updateConversationMemoryDisabled(conversationId, updated.memoryDisabled)
-        } })
-    }
+    ) = groupChatManager.updateGroupCapabilities(conversationId, memoryEnabled, allowed, members)
 
-    suspend fun updateGroupMcpGrants(conversationId: Uuid,
+    suspend fun updateGroupMcpGrants(
+        conversationId: Uuid,
         grants: Set<app.androidrik.rikkahub.data.model.GroupMcpGrant>,
         members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupMcpGrant>>,
-    ) {
-        updateConversationMetadata(conversationId, update = { current ->
-            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-            val group = requireNotNull(current.groupChat)
-            require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
-            val servers = settingsStore.settingsFlow.value.mcpServers
-            fun validate(added: Set<app.androidrik.rikkahub.data.model.GroupMcpGrant>) {
-                require(added.all { app.androidrik.rikkahub.data.model.availableGroupMcpTools(servers, setOf(it)).size == 1 }) {
-                    "MCP 工具或服务已变化，请重新打开后授权"
-                }
-            }
-            validate(grants - group.mcpGrants)
-            group.members.forEach { validate(members[it.assistantId].orEmpty() - it.mcpGrants) }
-            val updated = group.copy(mcpGrants = grants.toSet(), members = group.members.map {
-                it.copy(mcpGrants = members[it.assistantId].orEmpty().toSet())
-            })
-            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated))
-        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
-    }
+    ) = groupChatManager.updateGroupMcpGrants(conversationId, grants, members)
 
-    suspend fun updateGroupSkillGrants(conversationId: Uuid,
+    suspend fun updateGroupSkillGrants(
+        conversationId: Uuid,
         grants: Set<app.androidrik.rikkahub.data.model.GroupSkillGrant>,
         members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupSkillGrant>>,
-    ) {
-        val requested = grants + members.values.flatten()
-        require(requested.size <= 16 * 9) { "技能授权过多" }
-        val available = requested.associateWith {
-            try { groupWorkspaceManager.readGroupSkill(it.name)?.grant == it }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { false }
-        }
-        updateConversationMetadata(conversationId, update = { current ->
-            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-            val group = requireNotNull(current.groupChat)
-            require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
-            fun validate(added: Set<app.androidrik.rikkahub.data.model.GroupSkillGrant>) {
-                require(added.all { available[it] == true }) { "技能缺失、过大或内容已变化，请重新授权" }
-            }
-            validate(grants - group.skillGrants)
-            group.members.forEach { validate(members[it.assistantId].orEmpty() - it.skillGrants) }
-            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(skillGrants = grants.toSet(),
-                members = group.members.map { it.copy(skillGrants = members[it.assistantId].orEmpty().toSet()) })))
-        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
-    }
+    ) = groupChatManager.updateGroupSkillGrants(conversationId, grants, members)
 
-    suspend fun updateGroupWorkspacePermissions(conversationId: Uuid, enabled: Boolean,
+    suspend fun updateGroupWorkspacePermissions(
+        conversationId: Uuid,
+        enabled: Boolean,
         permissions: Set<app.androidrik.rikkahub.data.model.GroupWorkspacePermission>,
         members: Map<Uuid, Set<app.androidrik.rikkahub.data.model.GroupWorkspacePermission>>,
-    ) {
-        updateConversationMetadata(conversationId, update = { current ->
-            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-            val group = requireNotNull(current.groupChat)
-            require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
-            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(
-                workspaceEnabled = enabled, workspacePermissions = permissions.toSet(), members = group.members.map {
-                    it.copy(workspacePermissions = members[it.assistantId].orEmpty().toSet())
-                })))
-        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
-    }
+    ) = groupChatManager.updateGroupWorkspacePermissions(conversationId, enabled, permissions, members)
 
-    private suspend fun requireGroupFileOwner(id: Uuid) {
-        require(getConversationFlow(id).value.groupChat != null && conversationRepo.existsConversationById(id)) { "群聊不存在" }
-    }
-    suspend fun groupLinuxImages() = groupWorkspaceManager.listLinuxImages()
-    suspend fun installGroupLinuxImage(input: java.io.InputStream) = groupWorkspaceManager.installLinuxImage(input)
-    suspend fun removeGroupLinuxImage(image: String) = groupWorkspaceManager.removeLinuxImage(image)
-    suspend fun groupLinuxImageInfo(image: String) = groupWorkspaceManager.readLinuxImageInfo(image)
-    suspend fun selectGroupLinuxImage(conversationId: Uuid, image: String?) {
-        if (image != null) groupWorkspaceManager.ensureLinuxImageInstalled(image)
-        updateConversationMetadata(conversationId, update = { current ->
-            val group = requireNotNull(current.groupChat)
-            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(linuxImageId = image)))
-        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
-    }
-    suspend fun listGroupWorkspaceFiles(id: Uuid) = groupWorkspaceManager.listFiles(id) { requireGroupFileOwner(id) }
-    suspend fun readGroupWorkspaceFile(id: Uuid, path: String) = groupWorkspaceManager.readFile(id, path) { requireGroupFileOwner(id) }
+    suspend fun groupLinuxImages() = groupChatManager.groupLinuxImages()
+    suspend fun installGroupLinuxImage(input: java.io.InputStream) = groupChatManager.installGroupLinuxImage(input)
+    suspend fun removeGroupLinuxImage(image: String) = groupChatManager.removeGroupLinuxImage(image)
+    suspend fun groupLinuxImageInfo(image: String) = groupChatManager.groupLinuxImageInfo(image)
+    suspend fun selectGroupLinuxImage(conversationId: Uuid, image: String?) =
+        groupChatManager.selectGroupLinuxImage(conversationId, image)
+    suspend fun listGroupWorkspaceFiles(id: Uuid) = groupChatManager.listGroupWorkspaceFiles(id)
+    suspend fun readGroupWorkspaceFile(id: Uuid, path: String) = groupChatManager.readGroupWorkspaceFile(id, path)
     suspend fun writeGroupWorkspaceFile(id: Uuid, path: String, content: String?, expected: String?) =
-        groupWorkspaceManager.writeFile(id, path, content, expected) { requireGroupFileOwner(id) }
+        groupChatManager.writeGroupWorkspaceFile(id, path, content, expected)
     suspend fun exportGroupWorkspace(id: Uuid, output: java.io.OutputStream) =
-        groupWorkspaceManager.exportWorkspace(id, output) { requireGroupFileOwner(id) }
+        groupChatManager.exportGroupWorkspace(id, output)
 
     internal suspend fun changeGroupMemory(
-        conversationId: Uuid, change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange,
+        conversationId: Uuid,
+        change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange,
         actor: app.androidrik.rikkahub.data.model.GroupChatContext? = null,
-    ): app.androidrik.rikkahub.data.model.GroupMemoryEntry? {
-        var result: app.androidrik.rikkahub.data.model.GroupMemoryEntry? = null
-        updateConversationMetadata(conversationId, update = { current ->
-            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-            val group = requireNotNull(current.groupChat)
-            if (actor != null) {
-                val write = app.androidrik.rikkahub.data.model.GroupToolCapability.MEMORY_WRITE
-                require(actor.conversationId == current.id && group.memory.enabled && actor.publicMemory.enabled && !current.memoryDisabled)
-                require(write in actor.allowedTools && write in group.toolsFor(actor.speaker.assistantId)) { "群记忆写入权限已撤销" }
-                require(settingsStore.settingsFlow.value.getAssistantById(actor.speaker.assistantId) != null) { "记忆写入成员已删除" }
-                require(change.content == null || change.sourceMessageIds.isNotEmpty()) { "必须引用本群公开来源" }
-            }
-            val currentSources = current.groupPublicSources()
-            val sources = change.sourceMessageIds.distinct().map { id ->
-                val evidence = actor?.let { it.writeEvidence ?: it.publicSources }
-                if (actor != null) require(evidence.orEmpty().any { it.messageId == id }) { "来源不在本轮公开索引中" }
-                val source = requireNotNull(currentSources.find { it.messageId == id }
-                    ?: if (actor == null) group.memory.entries.find { it.id == change.id }?.sources?.find { it.messageId == id } else null) {
-                    "来源已不在本群当前分支，请重新提取"
-                }
-                if (actor != null) require(source == evidence.orEmpty().find { it.messageId == id }) { "公开来源已变化，请重新提取后审批" }
-                source
-            }
-            val bank = group.memory.change(change.id, change.content, change.expectedRevision, sources,
-                actor?.speaker?.assistantId, actor?.speaker?.name ?: "用户", System.currentTimeMillis())
-            result = if (change.content != null) bank.entries.last() else null
-            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(memory = bank)))
-        }, persist = { updated -> conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig) })
-        return result
-    }
+    ): app.androidrik.rikkahub.data.model.GroupMemoryEntry? =
+        groupChatManager.changeGroupMemory(conversationId, change, actor)
 
-    suspend fun restoreGroupMemory(conversationId: Uuid, eventId: Uuid, expectedCurrentRevision: Long?) {
-        updateConversationMetadata(conversationId, update = { current ->
-            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-            val group = requireNotNull(current.groupChat)
-            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = group.copy(
-                memory = group.memory.restore(eventId, expectedCurrentRevision, System.currentTimeMillis()))))
-        }, persist = { updated -> conversationRepo.updateConversationUpstreamConfig(conversationId, updated.upstreamConfig) })
-    }
+    suspend fun restoreGroupMemory(conversationId: Uuid, eventId: Uuid, expectedCurrentRevision: Long?) =
+        groupChatManager.restoreGroupMemory(conversationId, eventId, expectedCurrentRevision)
 
     /** Selection can change for the next send while the active/queued rounds retain their frozen plans. */
-    suspend fun updateGroupReplySelection(conversationId: Uuid, selection: GroupChatConfig) {
-        updateConversationMetadata(conversationId, update = { current ->
-            require(!compressionController.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
-            val latest = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
-            // Deliberately copy no roster or member parameters from the UI snapshot.
-            val updated = latest.copy(
-                selectedSpeakerId = selection.selectedSpeakerId,
-                replyMode = selection.replyMode,
-                replyOrder = selection.replyOrder.toList(),
-                discussion = selection.discussion,
-            )
-            current.copy(upstreamConfig = requireNotNull(current.upstreamConfig).copy(groupChat = updated))
-        }, persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) })
-    }
+    suspend fun updateGroupReplySelection(conversationId: Uuid, selection: GroupChatConfig) =
+        groupChatManager.updateGroupReplySelection(conversationId, selection)
 
     /** Explicit user request without inventing a user message in the transcript. */
     fun requestGroupReply(conversationId: Uuid, speakerId: Uuid) {
