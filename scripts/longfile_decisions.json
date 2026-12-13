@@ -53,6 +53,11 @@
       "verdict": "split",
       "reason": "P3 已独立聊天预览、搜索与检查点卡片。保留现有模式切换、跳转交接和常规列表滚动逻辑。",
       "decided": "2026-12-13"
+    },
+    "app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatPage.kt": {
+      "verdict": "split",
+      "reason": "P4 已抽出重试、继续、停止判断及删除与凭据确认弹窗。保留页面输入状态、清空与执行时序。",
+      "decided": "2026-12-13"
     }
   }
 }

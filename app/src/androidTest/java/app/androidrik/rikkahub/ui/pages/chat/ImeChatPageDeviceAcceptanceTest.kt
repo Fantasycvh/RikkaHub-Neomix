@@ -21,6 +21,7 @@ import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.RouteActivity
 import app.androidrik.rikkahub.data.datastore.ChatListScrollMode
@@ -63,7 +64,10 @@ class ImeChatPageDeviceAcceptanceTest {
     ).use { it.readBytes().toString(Charsets.UTF_8) }
 
     private suspend fun ready() {
-        check(context.packageName == "app.androidrik.rikkahub.nativeverification.debug")
+        check(context.packageName in setOf(
+            "app.androidrik.rikkahub.nativeverification.debug",
+            "app.androidrik.rikkahub.refactorverification.debug",
+        ))
         check((context.applicationContext as RikkaHubApp).awaitBootReady(30_000))
         koin.get<SettingsStore>().awaitLoaded()
     }
@@ -257,6 +261,53 @@ class ImeChatPageDeviceAcceptanceTest {
         })
         assertTrue("No real keyboard frames captured", frames.samples.any { it.ime > 100 })
         assertTrue("No hidden keyboard frames captured", frames.samples.any { it.ime == 0 })
+    }
+
+    /** design-longfile-architecture-2026-12-13 P4 · ui/pages/chat/ChatPage.kt */
+    @Test fun slashCommandsPreserveRejectedInputAndStopRunningReplies() = runBlocking {
+        withChat(ChatListScrollMode.ANCHOR_START) { id, decor, server ->
+            val input = compose.onNodeWithTag("chat_input")
+            val send = compose.onNodeWithTag("chat_send_button")
+            val messages = withContext(Dispatchers.Main) { chat.getConversationFlow(id) }
+            val before = messages.first { it.currentMessages.isNotEmpty() }.currentMessages.size
+            fun enter(text: String) {
+                input.performTextReplacement(text)
+                send.performClick()
+            }
+            input.performTouchInput { click() }
+            awaitCondition("keyboard did not open") { imeHeight(decor) > 100 }
+            val note = "/note Bearer 0123456789abcdef0123456789abcdef"
+            enter(note)
+            val cancel = compose.onNodeWithText(context.getString(R.string.cancel))
+            awaitCondition("missing credential confirmation") {
+                compose.onAllNodesWithText(context.getString(R.string.chat_credential_warning_title))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            cancel.performClick()
+            input.assertTextContains(note)
+            assertEquals(before, messages.value.currentMessages.size)
+
+            enter("/note local marker")
+            awaitCondition("note was not stored") { messages.value.currentMessages.last().toText() == "local marker" }
+            enter("/continue")
+            awaitCondition("missing continue rejection") {
+                compose.onAllNodesWithText(context.getString(R.string.chat_toast_cannot_continue))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            input.assertTextContains("/continue")
+            assertEquals(before + 1, messages.value.currentMessages.size)
+
+            server.plans.put(Plan())
+            enter("/retry")
+            awaitCondition("retry did not stream") {
+                messages.value.currentMessages.last().toText().contains("IME_ACCEPTANCE_REPLY")
+            }
+            val job = chat.getGenerationJobStateFlow(id).first()
+            assertTrue(job?.isActive == true)
+            enter("/stop")
+            awaitCondition("stop did not cancel generation") { job?.isActive == false }
+            assertEquals("", input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        }
     }
 
     @Test fun fastAndDelayedRepliesKeepAnchorAcrossRealKeyboardCloseAndNextRound() = runBlocking {

@@ -101,7 +101,6 @@ import kotlinx.coroutines.withContext
 import app.androidrik.rikkahub.ui.pages.share.handler.SharedFileInfo
 import app.androidrik.rikkahub.ui.pages.share.handler.importSharedAttachments
 import app.androidrik.ai.provider.ModelAbility
-import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
@@ -719,6 +718,16 @@ private fun ChatPageContent(
     var showCompressDialog by remember { mutableStateOf(false) }
     // 重生成 scope 选择：非空时显示 RegenerateScopeDialog（仅当有下游时才需要选/确认）
     var regenerateScopeFor by remember { mutableStateOf<UIMessage?>(null) }
+
+    fun requestRegenerate(message: UIMessage) {
+        // 有下游才需要选择/确认；无下游时两个 scope 等价，直接执行非破坏的 A
+        if (conversation.requiresRegenerateScope(message)) {
+            regenerateScopeFor = message
+        } else {
+            doRegenerate(message, ChatService.RegenerateScope.THIS_ONLY)
+        }
+    }
+
     // 「导出后继续」：导出下游消息的 sheet；关闭后执行 scope B
     var exportThenRegenerateFor by remember { mutableStateOf<UIMessage?>(null) }
     // 剪枝确认：删除整节点 = 剪掉其子树（含全部下游，不可恢复），有下游时先确认（树形分支 P1）
@@ -728,10 +737,7 @@ private fun ChatPageContent(
         (inputState.editingMessage?.let { conversation.followingCount(it) } ?: 0) > 0
 
     val isEditing = inputState.isEditing()
-    val lastActiveMessage = conversation.currentMessages.lastOrNull()
-    val canContinueLastMessage = loadingJob == null &&
-        lastActiveMessage?.role == MessageRole.ASSISTANT &&
-        lastActiveMessage.parts.none { it is UIMessagePart.ServerTool }
+    val canContinueLastMessage = conversation.currentMessages.lastOrNull().canContinueReply(loadingJob != null)
     val slashAvailability = remember(
         conversation.currentMessages.size,
         canContinueLastMessage,
@@ -879,26 +885,23 @@ private fun ChatPageContent(
             }
 
             BuiltinSlashCommand.RETRY -> {
-                val target = conversation.currentMessages.lastOrNull()
-                if (loadingJob != null) {
-                    toaster.show(resources.getString(R.string.chat_vm_stop_generation_before_edit), type = ToastType.Error)
-                } else if (target == null) {
-                    toaster.show(resources.getString(R.string.chat_toast_no_retry_target), type = ToastType.Info)
-                } else {
-                    inputState.clearInput()
-                    if (conversation.followingCount(target.id) > 0) {
-                        regenerateScopeFor = target
-                    } else {
-                        doRegenerate(target, ChatService.RegenerateScope.THIS_ONLY)
+                when (val target = conversation.retryTarget(loadingJob != null)) {
+                    RetryTarget.Generating -> toaster.show(
+                        resources.getString(R.string.chat_vm_stop_generation_before_edit), type = ToastType.Error
+                    )
+                    RetryTarget.Missing -> toaster.show(
+                        resources.getString(R.string.chat_toast_no_retry_target), type = ToastType.Info
+                    )
+                    is RetryTarget.Ready -> {
+                        inputState.clearInput()
+                        requestRegenerate(target.message)
                     }
                 }
             }
 
             BuiltinSlashCommand.CONTINUE -> {
                 val target = conversation.currentMessages.lastOrNull()
-                val canContinue = loadingJob == null &&
-                    target?.role == MessageRole.ASSISTANT &&
-                    target.parts.none { it is UIMessagePart.ServerTool }
+                val canContinue = target.canContinueReply(loadingJob != null)
                 if (loadingJob != null) {
                     toaster.show(resources.getString(R.string.chat_vm_stop_generation_before_edit), type = ToastType.Error)
                 } else if (!canContinue) {
@@ -925,10 +928,10 @@ private fun ChatPageContent(
 
             BuiltinSlashCommand.STOP -> {
                 inputState.clearInput()
-                when {
-                    loadingJob != null -> vm.stopGeneration()
-                    compressionStates.containsKey(conversation.id) -> vm.cancelManualCompression()
-                    else -> toaster.show(resources.getString(R.string.chat_toast_nothing_to_stop), type = ToastType.Info)
+                when (stopTarget(loadingJob != null, compressionStates.containsKey(conversation.id))) {
+                    StopTarget.GENERATION -> vm.stopGeneration()
+                    StopTarget.COMPRESSION -> vm.cancelManualCompression()
+                    StopTarget.NONE -> toaster.show(resources.getString(R.string.chat_toast_nothing_to_stop), type = ToastType.Info)
                 }
             }
 
@@ -1476,14 +1479,7 @@ private fun ChatPageContent(
                     vm.deleteCompressionSummary(summaryId, onResult)
                 },
                 onClearAllErrors = onClearAllErrors,
-                onRegenerate = { message ->
-                    // 有下游才需要选择/确认；无下游时两个 scope 等价，直接执行非破坏的 A
-                    if (conversation.followingCount(message.id) > 0) {
-                        regenerateScopeFor = message
-                    } else {
-                        doRegenerate(message, ChatService.RegenerateScope.THIS_ONLY)
-                    }
-                },
+                onRegenerate = ::requestRegenerate,
                 onContinue = {
                     // 续写是「同一条消息往下写」，无下游语义问题（只作用于末条）
                     vm.continueMessage()
@@ -1814,29 +1810,12 @@ private fun ChatPageContent(
 
         // 剪枝确认：删除整节点会连子树（全部下游）一起移除且不可恢复
         deleteConfirmFor?.let { message ->
-            AlertDialog(
-                onDismissRequest = { deleteConfirmFor = null },
-                title = { Text(stringResource(R.string.chat_page_delete)) },
-                text = {
-                    Text(
-                        stringResource(
-                            R.string.chat_delete_branch_confirm,
-                            conversation.followingCount(message.id),
-                        )
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        deleteConfirmFor = null
-                        vm.deleteMessage(message)
-                    }) {
-                        Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { deleteConfirmFor = null }) {
-                        Text(stringResource(R.string.cancel))
-                    }
+            ChatBranchDeleteDialog(
+                pruneCount = conversation.followingCount(message.id),
+                onDismiss = { deleteConfirmFor = null },
+                onConfirm = {
+                    deleteConfirmFor = null
+                    vm.deleteMessage(message)
                 },
             )
         }
@@ -1878,67 +1857,23 @@ private fun ChatPageContent(
             val pruneCount = conversation.messageNodes
                 .subtreeIdsOf(node.id)
                 .sumOf { id -> conversation.messageNodes.first { it.id == id }.messages.size }
-            AlertDialog(
-                onDismissRequest = { treePruneConfirmFor = null },
-                title = { Text(stringResource(R.string.chat_page_delete)) },
-                text = {
-                    Text(stringResource(R.string.chat_delete_branch_confirm, pruneCount))
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        treePruneConfirmFor = null
-                        vm.pruneNodeSubtree(node)
-                    }) {
-                        Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { treePruneConfirmFor = null }) {
-                        Text(stringResource(R.string.cancel))
-                    }
+            ChatBranchDeleteDialog(
+                pruneCount = pruneCount,
+                onDismiss = { treePruneConfirmFor = null },
+                onConfirm = {
+                    treePruneConfirmFor = null
+                    vm.pruneNodeSubtree(node)
                 },
             )
         }
 
         pendingCredentialConfirm?.let { (warning, proceed) ->
-            val kindLabels = warning.kinds.map { kind ->
-                stringResource(
-                    when (kind) {
-                        ComposerCredentialDetector.Kind.PRIVATE_KEY -> R.string.chat_credential_kind_private_key
-                        ComposerCredentialDetector.Kind.REGISTERED_CREDENTIAL -> R.string.chat_credential_kind_registered
-                        ComposerCredentialDetector.Kind.API_KEY -> R.string.chat_credential_kind_api_key
-                        ComposerCredentialDetector.Kind.TOKEN -> R.string.chat_credential_kind_token
-                        ComposerCredentialDetector.Kind.BEARER_TOKEN -> R.string.chat_credential_kind_bearer
-                    }
-                )
-            }.joinToString(", ")
-            AlertDialog(
-                onDismissRequest = { pendingCredentialConfirm = null },
-                title = { Text(stringResource(R.string.chat_credential_warning_title)) },
-                text = {
-                    Text(
-                        stringResource(
-                            R.string.chat_credential_warning_desc,
-                            warning.totalCount,
-                            kindLabels,
-                        )
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        pendingCredentialConfirm = null
-                        proceed()
-                    }) {
-                        Text(
-                            stringResource(R.string.chat_credential_warning_send_anyway),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingCredentialConfirm = null }) {
-                        Text(stringResource(R.string.cancel))
-                    }
+            ChatCredentialConfirmationDialog(
+                warning = warning,
+                onDismiss = { pendingCredentialConfirm = null },
+                onConfirm = {
+                    pendingCredentialConfirm = null
+                    proceed()
                 },
             )
         }
