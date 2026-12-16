@@ -60,7 +60,9 @@ class ChatTurnWiringTest {
         )
         val moduleSrc = root.parentFile!!.resolve("di/ChatServiceModule.kt").readText()
         assertTrue(moduleSrc.contains("DefaultGenerationToolGateway("))
-        assertTrue(root.resolve("ChatService.kt").readText().contains("generationToolGatewayFactory.create("))
+        val factories = root.resolve("ChatCoordinatorFactories.kt").readText()
+        assertTrue(factories.contains("generationToolGatewayFactory.create("))
+        assertTrue(root.resolve("ChatService.kt").readText().contains("coordinators.createGenerationRequestFactory("))
     }
 
     @Test

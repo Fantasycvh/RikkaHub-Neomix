@@ -88,10 +88,14 @@ class ChatServiceModuleTest {
             "DefaultGenerationMemoryGateway(",
             "GenerationToolGatewayFactory {",
             "DefaultGenerationToolGateway(",
+            "ChatCoordinatorFactories(",
         )
         expectedBindings.forEach { binding ->
             assertTrue("ChatServiceModule 缺少显式绑定：$binding", binding in moduleSrc)
         }
+        val chatServiceBlock = appModuleSrc.substringAfter("ChatService(").substringBefore("\n        )")
+        assertTrue("AppModule 的 ChatService 必须注入 coordinators = get()", "coordinators = get()," in chatServiceBlock)
+        assertTrue("AppModule 的 ChatService 不应再直接传递被工厂收口的底层依赖", "groupWorkspaceManager" !in chatServiceBlock)
     }
 
     @Test

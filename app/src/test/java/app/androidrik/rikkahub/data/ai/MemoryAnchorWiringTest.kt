@@ -103,10 +103,15 @@ class MemoryAnchorWiringTest {
             moduleSrc.contains("single<GenerationMemoryGateway>") && moduleSrc.contains("DefaultGenerationMemoryGateway("),
         )
 
+        val factories = source("app/androidrik/rikkahub/service/ChatCoordinatorFactories.kt")
+        assertTrue(
+            "ChatCoordinatorFactories 必须把 generationMemoryGateway 接入 ChatGenerationRequestFactory",
+            factories.contains("memories = generationMemoryGateway"),
+        )
         val service = source("app/androidrik/rikkahub/service/ChatService.kt")
         assertTrue(
-            "ChatService 必须将 generationMemoryGateway 接入生成请求工厂",
-            service.contains("memories = generationMemoryGateway"),
+            "ChatService 必须经 ChatCoordinatorFactories 创建生成请求工厂",
+            service.contains("coordinators.createGenerationRequestFactory("),
         )
         val prepIdx = service.indexOf("generationRequestFactory.prepareContext(")
         val generateIdx = service.indexOf("generationHandler.generateText(", prepIdx)

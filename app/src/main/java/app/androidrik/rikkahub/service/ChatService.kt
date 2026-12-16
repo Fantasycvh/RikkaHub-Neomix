@@ -86,7 +86,6 @@ import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.files.FilesManager
-import app.androidrik.rikkahub.data.files.GroupWorkspaceManager
 import app.androidrik.rikkahub.utils.DEFAULT_CONTEXT_LENGTH
 import app.androidrik.rikkahub.utils.effectiveContextLength
 import app.androidrik.rikkahub.utils.estimateWindowTokens
@@ -136,7 +135,6 @@ class ChatService internal constructor(
     private val conversationRepo: ConversationRepository,
     private val memoryRepository: MemoryRepository,
     private val generationHandler: GenerationHandler,
-    private val chatMediaGeneration: app.androidrik.rikkahub.data.media.ChatMediaGeneration,
     val mcpManager: McpManager,
     private val filesManager: FilesManager,
     private val workspaceRepository: WorkspaceRepository,
@@ -144,21 +142,11 @@ class ChatService internal constructor(
     private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
     private val memoryFiles: MemoryFileRepository,
     private val chatDraftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
-    private val groupWorkspaceManager: GroupWorkspaceManager,
     private val errorReporter: ChatErrorReporter = ChatErrorReporter(),
     private val auxJobs: AuxJobRegistry = AuxJobRegistry(),
-    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
-    private val chatStrings: AndroidChatStrings,
-    private val compressionSummaryRunner: CompressionSummaryRunner,
-    private val groupModeratorCompleter: GroupModeratorCompleter,
-    private val compressionCheckpoints: CompressionCheckpointPersistence,
-    private val groupPersistence: GroupConversationPersistence,
-    private val messageEditorPersistence: MessageEditorPersistence,
-    private val attachmentStore: MessageDispatcherAttachmentStore,
     private val auxiliaryGenerator: ChatAuxiliaryGenerator,
     private val promptInspection: PromptInspectionController,
-    private val generationMemoryGateway: GenerationMemoryGateway,
-    private val generationToolGatewayFactory: GenerationToolGatewayFactory,
+    private val coordinators: ChatCoordinatorFactories,
 ) {
     private val sessionRegistry = ConversationSessionRegistry(::createSession)
     private val sessions get() = sessionRegistry.current
@@ -206,15 +194,8 @@ class ChatService internal constructor(
     val errors: StateFlow<List<ChatError>> get() = errorReporter.errors
 
     private val compressionController: ChatCompressionController by lazy {
-        ChatCompressionController(
-            appScope = appScope,
-            awaitSettings = ::awaitSettings,
-            latestSettings = { settingsStore.settingsFlow.first() },
-            conversations = sessionStore,
-            checkpoints = compressionCheckpoints,
-            summaryRunner = compressionSummaryRunner,
-            errorReporter = errorReporter,
-            strings = chatStrings,
+        coordinators.createCompressionController(
+            sessions = sessionStore,
             notifyNoticeDelivery = { noticeRequests.trySend(Unit) },
             forkFromCompressionWindow = { conversationId ->
                 messageEditor.forkConversationFromCompressionWindow(conversationId)
@@ -222,19 +203,12 @@ class ChatService internal constructor(
             onManualCompressionFinished = { id ->
                 appScope.launch { dispatchNextQueuedMessage(id) }
             },
-            manualCompressRegistry = manualCompressRegistry,
-            logInfo = { Log.i(TAG, it) },
-            logWarn = { message, error -> if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message) },
-            logError = { message, error -> Log.e(TAG, message, error) },
         )
     }
 
     private val groupChatManager: GroupChatManager by lazy {
-        GroupChatManager(
-            awaitSettings = ::awaitSettings,
-            currentSettings = { settingsStore.settingsFlow.value },
-            conversations = sessionStore,
-            persistence = groupPersistence,
+        coordinators.createGroupChatManager(
+            sessions = sessionStore,
             deletionHooks = object : GroupDeletionHooks {
                 override suspend fun cancelAndJoinPreCompress(conversationId: Uuid) =
                     compressionController.cancelAndJoinPreCompress(conversationId)
@@ -245,19 +219,11 @@ class ChatService internal constructor(
                 override fun cleanupQueuedAttachments(message: QueuedMessage) =
                     this@ChatService.cleanupQueuedAttachments(message)
             },
-            workspaceManager = groupWorkspaceManager,
-            strings = chatStrings,
-            manualCompressRegistry = manualCompressRegistry,
-            auxJobs = auxJobs,
-            errorReporter = errorReporter,
         )
     }
 
     private val groupDiscussionCoordinator: GroupDiscussionCoordinator by lazy {
-        GroupDiscussionCoordinator(
-            appScope = appScope,
-            awaitSettings = ::awaitSettings,
-            currentSettings = { settingsStore.settingsFlow.value },
+        coordinators.createGroupDiscussionCoordinator(
             sessions = sessionStore,
             compressForGroupRound = GroupRoundCompressor { conversationId, windowTokens, targetTokens, retainRatio, followModel, requestObserver ->
                 compressionController.compressToCheckpoint(
@@ -270,7 +236,6 @@ class ChatService internal constructor(
                     requestObserver = requestObserver,
                 )
             },
-            completeModerator = groupModeratorCompleter,
             completeMemberTurn = GroupMemberTurnExecutor { conversationId, groupSpeakerId, groupParameters, resumeGroupTools, groupDecisionAnnotation, groupTurnGuidance, groupMaxStepsOverride, groupRequestObserver ->
                 handleMessageComplete(
                     conversationId = conversationId,
@@ -283,50 +248,28 @@ class ChatService internal constructor(
                     groupRequestObserver = groupRequestObserver,
                 )
             },
-            errorReporter = errorReporter,
             onGenerationDone = { conversationId -> _generationDoneFlow.emit(conversationId) },
-            manualCompressRegistry = manualCompressRegistry,
-            clockMs = SystemClock::elapsedRealtime,
-            logWarn = { message, error -> Log.w(TAG, message, error) },
         )
     }
 
     private val messageEditor: ChatMessageEditor by lazy {
-        ChatMessageEditor(
-            latestSettings = { settingsStore.settingsFlow.first() },
-            conversations = sessionStore,
-            persistence = messageEditorPersistence,
+        coordinators.createMessageEditor(
+            sessions = sessionStore,
             onBranchStructureChanged = { workspaceNoticeInbox.request() },
         )
     }
 
     private val generationRequestFactory: ChatGenerationRequestFactory by lazy {
-        ChatGenerationRequestFactory(
-            awaitSettings = ::awaitSettings,
-            currentSettings = { settingsStore.settingsFlow.value },
+        coordinators.createGenerationRequestFactory(
             sessions = sessionStore,
-            memories = generationMemoryGateway,
-            tools = generationToolGatewayFactory.create(
-                collectAwaitableTasks = this@ChatService::collectAwaitableBackgroundTasks,
-                onChangeGroupMemory = this@ChatService::changeGroupMemory,
-            ),
-            errorReporter = errorReporter,
-            strings = chatStrings,
-            manualCompressRegistry = manualCompressRegistry,
-            snapshotMedia = chatMediaGeneration::snapshot,
-            elapsedRealtimeMs = SystemClock::elapsedRealtime,
-            logInfo = { Log.i(TAG, it) },
-            logWarn = { Log.w(TAG, it) },
+            collectAwaitableBackgroundTasks = this@ChatService::collectAwaitableBackgroundTasks,
+            changeGroupMemory = this@ChatService::changeGroupMemory,
         )
     }
 
     private val messageDispatcher: ChatMessageDispatcher by lazy {
-        ChatMessageDispatcher(
-            appScope = appScope,
-            awaitSettings = ::awaitSettings,
-            currentSettings = { settingsStore.settingsFlow.value },
+        coordinators.createMessageDispatcher(
             sessions = sessionStore,
-            attachments = attachmentStore,
             turnHooks = object : MessageDispatcherTurnHooks {
                 override suspend fun stopGeneration(
                     session: ConversationSession,
@@ -367,11 +310,6 @@ class ChatService internal constructor(
                 override suspend fun onGenerationDone(conversationId: Uuid) =
                     _generationDoneFlow.emit(conversationId)
             },
-            errorReporter = errorReporter,
-            strings = chatStrings,
-            manualCompressRegistry = manualCompressRegistry,
-            auxJobs = auxJobs,
-            logWarn = { message, error -> Log.w(TAG, message, error) },
         )
     }
 

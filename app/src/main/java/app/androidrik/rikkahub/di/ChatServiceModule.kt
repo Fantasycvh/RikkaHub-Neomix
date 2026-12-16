@@ -15,6 +15,7 @@ import app.androidrik.rikkahub.service.AuxMetadataStore
 import app.androidrik.rikkahub.service.AuxTextCompleter
 import app.androidrik.rikkahub.service.ChatAuxMetadataStore
 import app.androidrik.rikkahub.service.ChatAuxiliaryGenerator
+import app.androidrik.rikkahub.service.ChatCoordinatorFactories
 import app.androidrik.rikkahub.service.ChatErrorReporter
 import app.androidrik.rikkahub.service.ChatService
 import app.androidrik.rikkahub.service.ChatSessionReadAccess
@@ -165,5 +166,26 @@ internal val chatServiceModule = module {
                 onChangeGroupMemory = onChangeGroupMemory,
             )
         }
+    }
+
+    single {
+        ChatCoordinatorFactories(
+            appScope = get(),
+            settingsStore = get(),
+            compressionCheckpoints = get(),
+            compressionSummaryRunner = get(),
+            manualCompressRegistry = get(),
+            auxJobs = get(),
+            errorReporter = get(),
+            chatStrings = get(),
+            groupPersistence = get(),
+            groupWorkspaceManager = get(),
+            groupModeratorCompleter = get(),
+            messageEditorPersistence = get(),
+            chatMediaGeneration = get(),
+            generationMemoryGateway = get(),
+            generationToolGatewayFactory = get(),
+            attachmentStore = get(),
+        )
     }
 }

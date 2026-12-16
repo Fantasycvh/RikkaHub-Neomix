@@ -48,6 +48,7 @@ class TurnBackgroundTaskCancelGuardTest {
 
         val service = source("src/main/java/app/androidrik/rikkahub/service/ChatService.kt")
         val adapters = source("src/main/java/app/androidrik/rikkahub/service/ChatServiceKoinAdapters.kt")
+        val factories = source("src/main/java/app/androidrik/rikkahub/service/ChatCoordinatorFactories.kt")
         val module = source("src/main/java/app/androidrik/rikkahub/di/ChatServiceModule.kt")
         val requestFactory = source("src/main/java/app/androidrik/rikkahub/service/ChatGenerationRequestFactory.kt")
         assertTrue(
@@ -61,9 +62,10 @@ class TurnBackgroundTaskCancelGuardTest {
                 "turnOwner = request.turnOwner," in toolGatewayBlock,
         )
         assertTrue(
-            "ChatServiceModule 与 ChatService 必须接入 DefaultGenerationToolGateway",
+            "ChatServiceModule、ChatCoordinatorFactories 与 ChatService 必须完整串联 DefaultGenerationToolGateway",
             "DefaultGenerationToolGateway(" in module &&
-                "generationToolGatewayFactory.create(" in service,
+                "generationToolGatewayFactory.create(" in factories &&
+                "coordinators.createGenerationRequestFactory(" in service,
         )
         assertTrue(
             "onTurnCancelled 必须接到按 owner 收尾的实现上",
