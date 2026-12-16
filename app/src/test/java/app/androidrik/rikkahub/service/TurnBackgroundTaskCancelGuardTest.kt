@@ -69,7 +69,8 @@ class TurnBackgroundTaskCancelGuardTest {
         )
         assertTrue(
             "onTurnCancelled 必须接到按 owner 收尾的实现上",
-            "onTurnCancelled = { owner -> killBackgroundTasksOfCancelledTurn(owner) }" in service,
+            "onTurnCancelled = ::killBackgroundTasksOfCancelledTurn," in service &&
+                "onTurnCancelled = onTurnCancelled," in source("src/main/java/app/androidrik/rikkahub/service/ChatSessionLifecycle.kt"),
         )
         assertTrue(
             "收尾必须真的调用仓库的 killBackgroundTasksByScope（P3 类型化 scope）",

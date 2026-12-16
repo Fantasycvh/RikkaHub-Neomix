@@ -61,9 +61,6 @@ import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.LoopGateConfig
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionOutcome
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionRequest
-import app.androidrik.rikkahub.data.ai.parseLoopGuardSensitivity
-import app.androidrik.rikkahub.data.ai.loopGuardConfiguration
-import app.androidrik.rikkahub.data.ai.parseRuleReminderSensitivity
 import app.androidrik.rikkahub.data.ai.PromptInspection
 import app.androidrik.rikkahub.data.ai.PromptInspectionLabels
 import app.androidrik.rikkahub.data.ai.UsageSource
@@ -77,7 +74,6 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.getAssistantById
-import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.utils.DEFAULT_CONTEXT_LENGTH
 import app.androidrik.rikkahub.utils.effectiveContextLength
@@ -137,8 +133,17 @@ class ChatService internal constructor(
     private val promptInspection: PromptInspectionController,
     private val coordinators: ChatCoordinatorFactories,
 ) {
-    private val sessionRegistry = ConversationSessionRegistry(::createSession)
-    private val sessions get() = sessionRegistry.current
+    private val sessionLifecycle = ChatSessionLifecycle(
+        appScope = appScope,
+        currentSettings = { settingsStore.settingsFlow.value },
+        getOrCreateSession = ::getOrCreateSession,
+        onTurnCancelled = ::killBackgroundTasksOfCancelledTurn,
+        approvalMessage = { context.getString(R.string.chat_page_voice_tool_approval) },
+        dispatchNextQueuedMessage = { dispatchNextQueuedMessage(it) },
+        notifyNoticeDelivery = { noticeRequests.trySend(Unit) },
+        maybePreCompress = ::maybePreCompress,
+    )
+    private val sessions get() = sessionLifecycle.sessions
 
     // 会话访问统一入口（收敛原有 6 套重复会话访问接口；唯一状态源与写删守卫仍在 ChatService）
     internal val sessionStore: ChatSessionStore = object : ChatSessionStore {
@@ -176,7 +181,7 @@ class ChatService internal constructor(
             this@ChatService.saveConversation(conversationId, conversation)
 
         override fun removeSession(conversationId: Uuid) =
-            this@ChatService.removeSession(conversationId)
+            sessionLifecycle.removeSession(conversationId)
     }
 
     // 错误状态
@@ -325,7 +330,7 @@ class ChatService internal constructor(
     private val _generationDoneFlow = MutableSharedFlow<Uuid>()
     val generationDoneFlow: SharedFlow<Uuid> = _generationDoneFlow.asSharedFlow()
 
-    fun cleanup() = sessionRegistry.cleanup()
+    fun cleanup() = sessionLifecycle.cleanup()
 
     private val workspaceNoticeInbox = WorkspaceNoticeInbox(
         database, workspaceRepository.observePendingTaskTerminals(), workspaceRepository::acknowledgeTaskTerminal,
@@ -436,75 +441,15 @@ class ChatService internal constructor(
 
     @Synchronized
     private fun getOrCreateSession(conversationId: Uuid): ConversationSession =
-        sessionRegistry.getOrCreate(conversationId)
-
-    private fun createSession(id: Uuid): ConversationSession {
-        val settings = settingsStore.settingsFlow.value
-        return ConversationSession(
-            id = id,
-            initial = Conversation.ofId(
-                id = id,
-                assistantId = settings.getCurrentAssistant().id
-            ),
-            scope = appScope,
-            loopGuardSensitivity = parseLoopGuardSensitivity(settings.loopGuardSensitivity),
-            loopGuardRepeatLimit = settings.loopGuardRepeatLimit,
-            loopGuardConfigurationProvider = { settingsStore.settingsFlow.value.loopGuardConfiguration() },
-            ruleReminderEnabled = settings.ruleReminderEnabled,
-            ruleReminderSensitivity = parseRuleReminderSensitivity(settings.ruleReminderSensitivity),
-            turnBudgetChars = settings.workspaceTurnBudgetChars,
-            turnBudgetSteps = settings.workspaceTurnMaxSteps,
-            phoneUseTurnMaxSteps = settings.phoneUseTurnMaxSteps,
-            onIdle = { removeSession(it) },
-            onTurnCancelled = { owner -> killBackgroundTasksOfCancelledTurn(owner) },
-            onGenerationFinished = { sessionId, cause ->
-                val session = sessions[sessionId]
-                // 取消只来自停止（stopGeneration 已自行暂停）或删除会话，这里再暂停会
-                // 盖掉停止后用户发送时恢复的队列（同上游 281c9525a）
-                if (cause != null && cause !is CancellationException) session?.messageQueue?.pause()
-                // 本轮停在工具审批：语音模式的 reply 等待者等不到文本，直接失败提示
-                if (session?.state?.value?.currentMessages?.any { message ->
-                        message.parts.any { it is UIMessagePart.Tool && it.isPending }
-                    } == true) {
-                    session.messageQueue.failReplyWaiters(
-                        context.getString(R.string.chat_page_voice_tool_approval)
-                    )
-                }
-                appScope.launch {
-                    dispatchNextQueuedMessage(sessionId)
-                    noticeRequests.trySend(Unit)
-                    // 自动压缩提前化：本轮正常结束后若已过阈值，先在后台压好，
-                    // 下一次发送不再把压缩耗时算进等待里
-                    if (cause == null) maybePreCompress(sessionId)
-                }
-            }
-        )
-    }
-
-    private fun removeSession(conversationId: Uuid) = sessionRegistry.removeSession(conversationId)
+        sessionLifecycle.getOrCreateUnderServiceLock(conversationId)
 
     // ---- 引用管理 ----
 
-    fun addConversationReference(conversationId: Uuid) {
-        getOrCreateSession(conversationId).acquire()
-        noticeRequests.trySend(Unit)
-    }
+    fun addConversationReference(conversationId: Uuid) =
+        sessionLifecycle.addConversationReference(conversationId)
 
-    fun removeConversationReference(conversationId: Uuid) {
-        sessions[conversationId]?.release()
-    }
-
-    private fun launchWithConversationReference(
-        conversationId: Uuid,
-        block: suspend () -> Unit
-    ): Job = appScope.launch {
-        addConversationReference(conversationId)
-        try {
-            block()
-        } finally {
-            removeConversationReference(conversationId)
-        }
-    }
+    fun removeConversationReference(conversationId: Uuid) =
+        sessionLifecycle.removeConversationReference(conversationId)
 
     /** 辅助生成（标题/建议）单飞：同键 cancel-and-replace，任务结束自动注销。 */
     private fun launchAuxJob(
@@ -512,7 +457,7 @@ class ChatService internal constructor(
         kind: AuxJobRegistry.Kind,
         block: suspend () -> Unit,
     ) {
-        val job = launchWithConversationReference(conversationId, block)
+        val job = sessionLifecycle.launchWithConversationReference(conversationId, block)
         auxJobs.replace(conversationId, kind, job)
     }
 
@@ -533,7 +478,7 @@ class ChatService internal constructor(
      * 给设置页「切换从下一轮生效」提示用：Phone Use 的操作目标在每轮开始时冻结，
      * 轮进行中切模式不影响当前轮，需要如实告知用户。
      */
-    fun isAnyTurnProcessing(): Boolean = sessionRegistry.isAnyTurnProcessing()
+    fun isAnyTurnProcessing(): Boolean = sessionLifecycle.isAnyTurnProcessing()
 
     internal suspend fun refreshLanConversations(changed: Collection<Uuid>) {
         for (id in changed) {
@@ -568,9 +513,9 @@ class ChatService internal constructor(
         getOrCreateSession(conversationId).generationStartedAt
 
     /** 待审批时可能已经没有 Job，仍须允许切后台后继续审批。 */
-    fun getFloatingConversationIds(): Flow<Map<Uuid, Long>> = sessionRegistry.getFloatingConversationIds()
+    fun getFloatingConversationIds(): Flow<Map<Uuid, Long>> = sessionLifecycle.getFloatingConversationIds()
 
-    fun getConversationJobs(): Flow<Map<Uuid, Job?>> = sessionRegistry.getConversationJobs()
+    fun getConversationJobs(): Flow<Map<Uuid, Job?>> = sessionLifecycle.getConversationJobs()
 
     // ---- 初始化对话 ----
 

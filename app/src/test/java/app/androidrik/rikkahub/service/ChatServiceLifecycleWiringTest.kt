@@ -10,6 +10,7 @@ class ChatServiceLifecycleWiringTest {
     private val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         .resolve("app/androidrik/rikkahub/service")
     private val service = root.resolve("ChatService.kt").readText().replace("\r\n", "\n")
+    private val lifecycle = root.resolve("ChatSessionLifecycle.kt").readText()
 
     private fun String.assertOrder(vararg steps: String) {
         var cursor = 0
@@ -63,8 +64,14 @@ class ChatServiceLifecycleWiringTest {
     @Test
     fun creationPublishesAfterInsertionAndIdleRemovalCleansUpBeforePublishing() {
         service.assertOrder(
-            "@Synchronized\n    private fun getOrCreateSession(", "sessionRegistry.getOrCreate(conversationId)",
-            "private fun removeSession(", "sessionRegistry.removeSession(conversationId)",
+            "private val sessionLifecycle = ChatSessionLifecycle(", "getOrCreateSession = ::getOrCreateSession",
+            "override fun removeSession(", "sessionLifecycle.removeSession(conversationId)",
+            "@Synchronized\n    private fun getOrCreateSession(", "sessionLifecycle.getOrCreateUnderServiceLock(conversationId)",
+        )
+        lifecycle.assertOrder(
+            "ConversationSessionRegistry(::createSession)", "registry.getOrCreate(conversationId)",
+            "registry.removeSession(conversationId)", "val settings = currentSettings()",
+            "loopGuardConfigurationProvider = { currentSettings().loopGuardConfiguration() }", "onIdle = ::removeSession",
         )
         root.resolve("ConversationSessionRegistry.kt").readText().assertOrder(
             "fun getOrCreate(", "sessions.computeIfAbsent(",
@@ -76,8 +83,13 @@ class ChatServiceLifecycleWiringTest {
     @Test
     fun referenceAcquisitionNotifiesAndAuxiliaryCancellationReleasesInFinally() {
         // design-chatservice-session-stop-2026-12-17 P22
-        service.substringAfter("fun addConversationReference(").assertOrder(
-            "getOrCreateSession(conversationId).acquire()", "noticeRequests.trySend(Unit)",
+        service.assertOrder(
+            "sessionLifecycle.addConversationReference(conversationId)",
+            "sessionLifecycle.removeConversationReference(conversationId)",
+            "sessionLifecycle.launchWithConversationReference(conversationId, block)",
+        )
+        lifecycle.substringAfter("fun addConversationReference(").assertOrder(
+            "getOrCreateSession(conversationId).acquire()", "notifyNoticeDelivery()",
             "fun removeConversationReference(", "sessions[conversationId]?.release()",
             "fun launchWithConversationReference(", "appScope.launch {", "addConversationReference(conversationId)",
             "try {", "block()", "finally {", "removeConversationReference(conversationId)",
@@ -104,9 +116,14 @@ class ChatServiceLifecycleWiringTest {
 
     @Test
     fun turnCompletionStillDispatchesQueuedMessagesBeforeNoticesAndOptionalPrecompression() {
-        service.substringAfter("onGenerationFinished = { sessionId, cause ->").assertOrder(
+        service.substringAfter("private val sessionLifecycle = ChatSessionLifecycle(").substringBefore("private val sessions").assertOrder(
+            "dispatchNextQueuedMessage = { dispatchNextQueuedMessage(it) }",
+            "notifyNoticeDelivery = { noticeRequests.trySend(Unit) }", "maybePreCompress = ::maybePreCompress",
+        )
+        lifecycle.substringAfter("onGenerationFinished = ::onGenerationFinished,").assertOrder(
+            "private fun onGenerationFinished(",
             "cause !is CancellationException", "messageQueue?.pause()", "failReplyWaiters(",
-            "dispatchNextQueuedMessage(sessionId)", "noticeRequests.trySend(Unit)",
+            "appScope.launch {", "dispatchNextQueuedMessage(sessionId)", "notifyNoticeDelivery()",
             "if (cause == null) maybePreCompress(sessionId)",
         )
     }
