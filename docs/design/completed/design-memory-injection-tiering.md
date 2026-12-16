@@ -238,15 +238,9 @@ L2 已不在前缀里，套桶反而会让"同桶内按写入先后"盖掉相关
 - ✅ **第 2 段（接线，本次）**：
   1. **穿透**：`ChatService` → `GenerationHandler.generateText` → `generateInternal`
      → `buildInternalMessages`，全程新增参数、不从 messages 反推。
-  2. **会话开始冻结**：`ChatService.ensureFrozenAnchors` 在首次生成**之前**写下锚点 id 集合
-     （见 §5.1：冻 id 不冻文本）；无锚点写 `""` 而非留 null，保证不变式。
-  3. **手动刷新**：`ChatService.refreshFrozenAnchorsForAssistant` —— **先同步活跃 session 的
-     内存态、再一条批量 UPDATE**（顺序反了会留下「库已换档、内存态仍旧」的窗口，
-     同 `moveConversationToFolder` 的教训）。由记忆页 `AssistantDetailVM.updateMemory` 调用，
-     且只在「锚点翻转 || 本条本来就是锚点」时调用——改一条非锚点记忆的内容不该白废
-     该助手每个会话的前缀缓存。
-  4. **换助手即清空**：`moveConversationToAssistant` 一并置 `frozenAnchors = null`，
-     否则上一个助手的锚点会跨助手串味。
+  2. **会话开始冻结**。2026-12-16 复核，首次生成前由 [DefaultGenerationMemoryGateway](../../../app/src/main/java/app/androidrik/rikkahub/service/ChatServiceKoinAdapters.kt) 写下锚点 ID 集合。普通记忆没有锚点时写 `""`，文件记忆保留存储标识。
+  3. **手动刷新**。P16 由 [ConversationAnchorManager](../../../app/src/main/java/app/androidrik/rikkahub/service/ConversationAnchorManager.kt) 处理。记忆页通过 `AssistantDetailVM.freezeMemoryAnchors` 显式触发，先同步匹配的活跃会话，再按助手批量更新数据库。聊天菜单通过 `ChatVM.freezeMemoryAnchors` 只更新当前会话。编辑记忆本身不刷新已有会话。
+  4. **换助手即清空**。P15 的 `ConversationOrganizer` 将普通和文件锚点重置为 `null`，下次生成按新助手重新冻结。
   5. **写入点唯一**：`frozen_anchors` **移出** `updateMetadata` 的列清单，改由两条专用
      单列语句写（与 `sort_order` 同款）。理由：冻结发生在「会话开始」与「记忆页固化」两处，
      而那两处之后调用方手里的 `Conversation` 可能还是旧副本 ⇒ 留在列清单里会被

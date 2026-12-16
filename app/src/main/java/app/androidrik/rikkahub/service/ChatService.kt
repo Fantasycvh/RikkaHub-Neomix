@@ -5,8 +5,6 @@ import app.androidrik.rikkahub.data.ai.isMemoryTool
 import app.androidrik.rikkahub.data.task.applyScheduledMemoryDecisions
 import app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools
 import app.androidrik.rikkahub.data.ai.SharedMemoryChanged
-import app.androidrik.rikkahub.data.model.MemoryMode
-import app.androidrik.rikkahub.data.repository.MemoryFileRepository
 
 import android.app.Application
 import androidx.room.withTransaction
@@ -69,10 +67,6 @@ import app.androidrik.rikkahub.data.ai.loopGuardConfiguration
 import app.androidrik.rikkahub.data.ai.parseRuleReminderSensitivity
 import app.androidrik.rikkahub.data.ai.PromptInspection
 import app.androidrik.rikkahub.data.ai.PromptInspectionLabels
-import app.androidrik.rikkahub.data.ai.anchorIdsOf
-import app.androidrik.rikkahub.data.ai.fileAnchorIds
-import app.androidrik.rikkahub.data.ai.fileAnchorSnapshot
-import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.UsageSource
 import app.androidrik.rikkahub.data.ai.UsageTag
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
@@ -100,7 +94,6 @@ import app.androidrik.rikkahub.data.model.mergeGenerationMessages
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.Conversation
-import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
 import app.androidrik.rikkahub.data.model.GroupMemberOverrides
@@ -109,14 +102,12 @@ import app.androidrik.rikkahub.data.model.GroupDiscussionPhase
 import app.androidrik.rikkahub.data.model.GroupDiscussionState
 import app.androidrik.rikkahub.data.model.GroupDiscussionStopReason
 import app.androidrik.ai.core.TokenUsage
-import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
 import app.androidrik.rikkahub.data.model.regenerateBaselineRange
 import app.androidrik.rikkahub.data.model.regenerateReplyNodeIndex
 import app.androidrik.rikkahub.data.model.withoutEmptyGenerationCandidate
 import app.androidrik.rikkahub.data.repository.ConversationRepository
-import app.androidrik.rikkahub.data.repository.MemoryRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.web.NotFoundException
 import java.time.Instant
@@ -132,14 +123,13 @@ class ChatService internal constructor(
     private val appEventBus: AppEventBus,
     private val settingsStore: SettingsStore,
     private val conversationRepo: ConversationRepository,
-    private val memoryRepository: MemoryRepository,
     private val generationHandler: GenerationHandler,
     val mcpManager: McpManager,
     private val filesManager: FilesManager,
     private val workspaceRepository: WorkspaceRepository,
     private val organizer: ConversationOrganizer,
     private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
-    private val memoryFiles: MemoryFileRepository,
+    private val anchorManager: ConversationAnchorManager,
     private val chatDraftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
     private val errorReporter: ChatErrorReporter,
     private val auxJobs: AuxJobRegistry,
@@ -2282,112 +2272,13 @@ class ChatService internal constructor(
         )
     }
 
-    /**
-     * **L1 锚点集合：会话开始冻结**（`docs/design/design-memory-injection-tiering.md` §5）。
-     *
-     * 已冻结（非 null）⇒ 原样返回，本会话内不再漂移；未冻结（null）⇒ 记下当前的锚点 id、
-     * 落库并返回。调用点在首次生成之前（[handleMessageComplete]），因此**首次请求就用到的
-     * 集合**与写进库的是同一份。
-     *
-     * 为什么值得冻结：L1 在 system（位置 0），它一变、其后整段前缀全部重算——真机实测
-     * 命中率 98% → 0%（设计稿 §2）。冻结把这份代价从「每次改锚点」压到「每个会话一次」。
-     *
-     * **冻的是 id 集合、不是渲染好的文本**（`Conversation.frozenAnchors` 的注释里有完整理由）：
-     * 记忆库有做梦整理与上限淘汰两条**自动**删除路径，冻文本会让已删的记忆永远留在 system 里。
-     *
-     * 为什么没有锚点也要写 `""` 而不是留 null：`null` 是「未冻结」的**有效取值**，留 null 会让
-     * 下一轮再冻一次（每轮重算）且语义上永远"没冻过"。空串 = 已冻结且当时无锚点
-     * ⇒ 不产生 system 块（不变式：无锚点 ⇒ 无块），输出与加 L1 之前逐字节一致。
-     */
-    /**
-     * **L1 锚点集合：助手指级的手动刷新点** —— 记忆页的「固化记忆」按钮。
-     *
-     * 作用域 = 该助手的**全部会话**，一条批量 UPDATE 换档（+ 同步活跃 session 的内存态）。
-     * 与 [freezeAnchorsForConversation]（会话级）是**两个都显式**的入口，分工：
-     * 这里一次改完所有，代价是该助手每条会话下次回来各吃一次前缀 miss；
-     * 那里只让你选中的那一条付代价。
-     *
-     * **改锚点本身不再顺带刷新任何已有会话**（这一点是刻意的）：静默地作废一批会话的
-     * 前缀缓存，正是这套分层设计要消灭的东西。改锚点只影响**新会话**——它们开始时按
-     * 当时的集合冻结；已有会话要采纳就得有人**按下**这两个按钮之一。
-     *
-     * 两件事必须**一起**做，否则会分叉成「库已换档、内存态仍旧」：
-     * 1. 先同步**活跃 session** 的内存态（沿用 [moveConversationToFolder] 的教训：只改库，
-     *    内存里那份 `Conversation` 仍是旧快照，预览读的就是它）；
-     * 2. 再一条批量 UPDATE 覆盖没有活跃 session 的会话。
-     *
-     * 顺序不能反：先写库的话，这中间任何一次整对象保存都会用内存里的旧值把库盖回去。
-     *
-     * @return 更新到的会话数（UI 用它给用户一个"作用面"的反馈——否则这个按钮看起来什么也没做）
-     */
-    suspend fun refreshFrozenAnchorsForAssistant(assistantId: Uuid): Int {
-        val settings = settingsStore.settingsFlow.first()
-        val assistant = settings.getAssistantById(assistantId) ?: return 0
-        if (assistant.memoryMode == MemoryMode.FILES) {
-            val storeId = assistant.memoryId()
-            val frozen = fileAnchorSnapshot(storeId, fileAnchorIds(memoryFiles.list(storeId)))
-            sessions.forEach { (conversationId, session) ->
-                if (session.state.value.assistantId != assistantId) return@forEach
-                session.updateMetadata(
-                    update = { it.copy(frozenFileAnchors = frozen) },
-                    persist = { conversationRepo.updateConversationFrozenFileAnchors(conversationId, frozen) },
-                )
-            }
-            return conversationRepo.updateFrozenFileAnchorsForAssistant(assistantId, frozen)
-        }
-        val frozen = anchorIdsOf(currentMemoriesFor(assistant)).joinToString(",")
-        sessions.forEach { (conversationId, session) ->
-            if (session.state.value.assistantId != assistantId) return@forEach
-            session.updateMetadata(
-                update = { it.copy(frozenAnchors = frozen) },
-                persist = { conversationRepo.updateConversationFrozenAnchors(conversationId, frozen) },
-            )
-        }
-        return conversationRepo.updateFrozenAnchorsForAssistant(assistantId, frozen)
-    }
+    /** 刷新该助手全部会话的记忆锚点，返回更新的会话数。传递实时视图，读取记忆后再遍历。 */
+    suspend fun refreshFrozenAnchorsForAssistant(assistantId: Uuid): Int =
+        anchorManager.refreshFrozenAnchorsForAssistant(assistantId, sessions)
 
-    /**
-     * **L1 锚点集合：会话级的手动刷新点** —— 会话菜单的「本对话固化记忆」。
-     *
-     * 只让**这一条**会话采纳当前锚点集合：一次单列 UPDATE + 同步该会话的内存态。
-     * 代价被限制在「你主动选中的那一条」上——这是与 [refreshFrozenAnchorsForAssistant]
-     * 的关键差别（后者让该助手每条会话在下次回来时各吃一次前缀 miss，而那往往是冷启动、
-     * 最需要命中的时刻）。
-     *
-     * @param assistantId 该会话所属助手（调用方从会话上取；本方法不自己去查会话，
-     *   避免为了拿一个字段而把 session 建起来）
-     * @return 固化进去的**锚点条数**（给用户的作用面反馈；0 = 该会话此后不含锚点块）
-     */
-    suspend fun freezeAnchorsForConversation(conversationId: Uuid, assistantId: Uuid): Int {
-        if (getConversationFlow(conversationId).value.groupChat != null) return 0
-        val settings = settingsStore.settingsFlow.first()
-        val assistant = settings.getAssistantById(assistantId) ?: return 0
-        if (assistant.memoryMode == MemoryMode.FILES) {
-            val storeId = assistant.memoryId()
-            val ids = fileAnchorIds(memoryFiles.list(storeId))
-            val frozen = fileAnchorSnapshot(storeId, ids)
-            updateConversationMetadata(
-                conversationId = conversationId,
-                update = { it.copy(frozenFileAnchors = frozen) },
-                persist = { conversationRepo.updateConversationFrozenFileAnchors(conversationId, frozen) },
-            )
-            return ids.size
-        }
-        val ids = anchorIdsOf(currentMemoriesFor(assistant))
-        val frozen = ids.joinToString(",")
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(frozenAnchors = frozen) },
-            persist = { conversationRepo.updateConversationFrozenAnchors(conversationId, frozen) },
-        )
-        return ids.size
-    }
-
-    /**
-     * 该助手锚点层的记忆来源（全局记忆助手看全局库），委托共享 helper 保证与生成制备网关同口径。
-     */
-    private suspend fun currentMemoriesFor(assistant: Assistant): List<AssistantMemory> =
-        memoryRepository.loadMemoriesForAssistant(assistant)
+    /** 只固化当前对话，返回写入的锚点条数。 */
+    suspend fun freezeAnchorsForConversation(conversationId: Uuid, assistantId: Uuid): Int =
+        anchorManager.freezeAnchorsForConversation(conversationId, assistantId)
 
     suspend fun moveConversationsToAssistant(
         ids: Collection<Uuid>,

@@ -23,6 +23,7 @@ import app.androidrik.rikkahub.service.ChatSessionReadAccess
 import app.androidrik.rikkahub.service.ChatSessionStore
 import app.androidrik.rikkahub.service.CompressionCheckpointPersistence
 import app.androidrik.rikkahub.service.CompressionStrings
+import app.androidrik.rikkahub.service.ConversationAnchorManager
 import app.androidrik.rikkahub.service.ConversationOrganizer
 import app.androidrik.rikkahub.service.DefaultGenerationMemoryGateway
 import app.androidrik.rikkahub.service.DefaultGenerationToolGateway
@@ -115,6 +116,16 @@ internal val chatServiceModule = module {
                 conversations = get(),
                 folders = get(),
             ),
+        )
+    }
+
+    single {
+        ConversationAnchorManager(
+            sessions = get(),
+            settingsStore = get(),
+            conversationRepo = get(),
+            memoryRepository = get(),
+            memoryFiles = get(),
         )
     }
 

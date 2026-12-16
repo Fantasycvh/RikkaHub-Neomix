@@ -140,12 +140,20 @@ class MemoryAnchorWiringTest {
         )
 
         val service = source("app/androidrik/rikkahub/service/ChatService.kt")
-        val start = service.indexOf("suspend fun refreshFrozenAnchorsForAssistant(")
-        assertTrue("找不到 refreshFrozenAnchorsForAssistant", start >= 0)
-        val body = service.substring(start).substringBefore("\n    /**")
-
+        val facade = service.substringAfter("suspend fun refreshFrozenAnchorsForAssistant(")
+            .substringBefore("suspend fun freezeAnchorsForConversation(")
+        assertTrue(facade.contains("anchorManager.refreshFrozenAnchorsForAssistant(assistantId, sessions)"))
+        val manager = source("app/androidrik/rikkahub/service/ConversationAnchorManager.kt")
+        val refresh = manager.substringAfter("suspend fun refreshFrozenAnchorsForAssistant(")
+            .substringBefore("suspend fun freezeAnchorsForConversation(")
+        for (write in listOf("updateFrozenAnchorsForAssistant", "updateFrozenFileAnchorsForAssistant")) {
+            val branch = refresh.split("return refreshAnchorSnapshots(").drop(1)
+                .single { "conversationRepo.$write(" in it }.substringBefore("conversationRepo.$write(")
+            assertTrue("两种记忆均须走活跃会话同步后批量落库", branch.trimEnd().endsWith("bulkUpdate = {"))
+        }
+        val body = manager.substringAfter("internal suspend fun refreshAnchorSnapshots(")
         val sessionSyncIdx = body.indexOf("session.updateMetadata(")
-        val bulkWriteIdx = body.indexOf("updateFrozenAnchorsForAssistant(")
+        val bulkWriteIdx = body.indexOf("return bulkUpdate()")
         assertTrue("刷新点必须同步活跃 session 的内存态", sessionSyncIdx >= 0)
         assertTrue("刷新点必须批量落库（覆盖没有活跃 session 的会话）", bulkWriteIdx >= 0)
         assertTrue(
