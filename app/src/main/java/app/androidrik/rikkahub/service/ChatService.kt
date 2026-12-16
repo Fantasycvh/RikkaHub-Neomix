@@ -1078,10 +1078,6 @@ class ChatService internal constructor(
     // ---- 处理工具调用审批 ----
 
     /**
-     * Phone Use 的回合授权/拒绝要覆盖**同批所有** Pending 的 `phone_use`：
-     * 模型可能一次发多个动作，批准一个后其余仍停在 Pending 会等一张不会再出现的卡。
-     */
-    /**
      * 待批的 Phone Use 超过 60s 无人处理：按拒绝落地。
      * 用户在此之前批准/拒绝时，计时到点会看到「已不再是 Pending」而自动作废。
      */
@@ -1103,42 +1099,6 @@ class ChatService internal constructor(
                 )
             }
         }
-    }
-
-    private fun applyPhoneUseBatchDecision(
-        conversation: Conversation,
-        approved: Boolean,
-        reason: String,
-    ): Conversation {
-        val state = if (approved) ToolApprovalState.Approved else ToolApprovalState.Denied(reason)
-        var changed = false
-        val nodes = conversation.messageNodes.map { node ->
-            var nodeChanged = false
-            val messages = node.messages.map { msg ->
-                var msgChanged = false
-                val parts = msg.parts.map { part ->
-                    if (part is UIMessagePart.Tool && part.isPending && part.toolName == PHONE_USE_TOOL_NAME) {
-                        msgChanged = true
-                        part.copy(approvalState = state)
-                    } else {
-                        part
-                    }
-                }
-                if (msgChanged) {
-                    nodeChanged = true
-                    msg.copy(parts = parts)
-                } else {
-                    msg
-                }
-            }
-            if (nodeChanged) {
-                changed = true
-                node.copy(messages = messages)
-            } else {
-                node
-            }
-        }
-        return if (changed) conversation.copy(messageNodes = nodes) else conversation
     }
 
     fun handleToolApproval(
@@ -1171,71 +1131,16 @@ class ChatService internal constructor(
                 //（55506496 修复：旧实现 setJob 会 cancel 前任 → 连续工具审批丢失）。
                 afterPreviousGeneration(previousJob) {
                     val conversation = session.state.value
-                    val pendingMessage = conversation.currentMessages.firstOrNull { it.id == target.messageId }
-                        ?: return@afterPreviousGeneration
-                    val pendingTool = pendingMessage.getTools().getOrNull(target.ordinal)
-                    if (pendingTool != target.tool) return@afterPreviousGeneration
-                    val groupApprovalSpeaker = pendingMessage.groupSpeakerId
+                    val pending = conversation.resolveApprovalTarget(target) ?: return@afterPreviousGeneration
                     // Phone Use：批准 = 本轮后续动作也不再问；拒绝 = 本轮后续变更动作不再装配。
-                    val phoneUseApproval = target.tool.toolName == PHONE_USE_TOOL_NAME
-                    if (phoneUseApproval) {
+                    if (pending.tool.toolName == PHONE_USE_TOOL_NAME) {
                         if (approved && !skip) {
                             session.phoneUseApprovedForTurn = true
                         } else {
                             session.phoneUseDeniedForTurn = true
                         }
                     }
-                    val skipped = InterruptReason.SkippedQuestion
-                    val newApprovalState = when {
-                        answer != null -> ToolApprovalState.Answered(answer)
-                        approved -> ToolApprovalState.Approved
-                        else -> ToolApprovalState.Denied(reason)
-                    }
-
-                    // 内存态更新：短路重建，只有包含目标 tool 的分支才深拷贝，
-                    // 避免每次批准都全量重建整棵消息树（大量命令批准时主线程累积阻塞 → ANR）。
-                    val updatedNodes = conversation.messageNodes.map { node ->
-                        val targetMsgIndex = node.messages.indexOfFirst { it.id == target.messageId }
-                        if (targetMsgIndex < 0) {
-                            node
-                        } else {
-                            val targetMsg = node.messages[targetMsgIndex]
-                            val updatedParts = targetMsg.parts.map { part ->
-                                if (part === pendingTool && part is UIMessagePart.Tool) {
-                                    if (skip) {
-                                        part.copy(
-                                            output = listOf(
-                                                UIMessagePart.Text(
-                                                    """{"status":"${skipped.toolStatus}","error":"${skipped.toolOutputError}"}"""
-                                                )
-                                            ),
-                                            approvalState = ToolApprovalState.Denied(reason = skipped.approvalReason),
-                                        )
-                                    } else {
-                                        part.copy(approvalState = newApprovalState)
-                                    }
-                                } else {
-                                    part
-                                }
-                            }
-                            node.copy(
-                                messages = node.messages.mapIndexed { i, msg ->
-                                    if (i == targetMsgIndex) msg.copy(parts = updatedParts) else msg
-                                }
-                            )
-                        }
-                    }
-                    // 同批可能还有别的 phone_use 在 Pending：本轮授权/拒绝要一并落地，
-                    // 否则批准后它们继续等一张不会再出现的卡（工具已从本轮装配里移除）。
-                    val decidedConversation = if (phoneUseApproval) {
-                        applyPhoneUseBatchDecision(
-                            conversation = conversation.copy(messageNodes = updatedNodes),
-                            approved = approved && !skip,
-                            reason = reason,
-                        )
-                    } else {
-                        conversation.copy(messageNodes = updatedNodes)
-                    }
+                    val decidedConversation = conversation.withToolDecision(pending, approved, reason, answer, skip)
 
                     // 持久化移 IO 线程：Room 写 + 深拷贝不在主线程执行
                     withContext(Dispatchers.IO) {
@@ -1254,7 +1159,7 @@ class ChatService internal constructor(
                         // β: yield 让出主线程，先让"批准状态更新 → Compose 重组"完成渲染，
                         // 再重启生成，避免状态更新与生成首帧双重组在同一帧竞争主线程（交互卡顿）
                         yield()
-                        resumeAfterGroupApproval(conversationId, groupApprovalSpeaker, approved && !skip)
+                        resumeAfterGroupApproval(conversationId, pending.groupSpeakerId, approved && !skip)
                     }
 
                     _generationDoneFlow.emit(conversationId)
@@ -1309,40 +1214,17 @@ class ChatService internal constructor(
 
         val job = appScope.launch {
             try {
-                val conversation = session.state.value
-                // 找到所有 pending tools，统一置 Approved
-                var approvedCount = 0
-                val updatedNodes = conversation.messageNodes.map { node ->
-                    var nodeChanged = false
-                    val updatedMessages = node.messages.map { msg ->
-                        val updatedParts = msg.parts.map { part ->
-                            if (part is UIMessagePart.Tool && part.isPending) {
-                                nodeChanged = true
-                                approvedCount++
-                                if (part.toolName == PHONE_USE_TOOL_NAME) {
-                                    session.phoneUseApprovedForTurn = true
-                                }
-                                part.copy(approvalState = ToolApprovalState.Approved)
-                            } else {
-                                part
-                            }
-                        }
-                        if (nodeChanged) msg.copy(parts = updatedParts) else msg
-                    }
-                    if (nodeChanged) node.copy(messages = updatedMessages) else node
-                }
-                if (approvedCount == 0) return@launch // 没有待批准工具，无需处理
-
-                val groupApprovalSpeaker = conversation.currentMessages.lastOrNull { message -> message.getTools().any { it.isPending } }?.groupSpeakerId
-                val updatedConversation = conversation.copy(messageNodes = updatedNodes)
+                val batch = session.state.value.approveAllPendingTools {
+                    session.phoneUseApprovedForTurn = true
+                } ?: return@launch
                 withContext(Dispatchers.IO) {
-                    saveConversation(conversationId, updatedConversation)
+                    saveConversation(conversationId, batch.conversation)
                 }
 
                 // 批量批准后没有 pending，继续生成
                 // β: yield 让出主线程，先完成"批量批准状态 → 重组"渲染，再重启生成
                 yield()
-                resumeAfterGroupApproval(conversationId, groupApprovalSpeaker)
+                resumeAfterGroupApproval(conversationId, batch.groupSpeakerId)
                 _generationDoneFlow.emit(conversationId)
             } catch (e: Exception) {
                 addError(e, conversationId, title = context.getString(R.string.error_title_tool_approval))
