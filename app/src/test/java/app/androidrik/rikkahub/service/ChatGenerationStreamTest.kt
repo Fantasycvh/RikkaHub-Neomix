@@ -1,0 +1,160 @@
+package app.androidrik.rikkahub.service
+
+import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.ai.GenerationChunk
+import app.androidrik.rikkahub.data.ai.GenerationNotice
+import app.androidrik.rikkahub.data.ai.GenerationPartialFailureException
+import app.androidrik.rikkahub.data.ai.coalesceMessageUpdates
+import app.androidrik.rikkahub.data.event.AppEvent
+import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.toMessageNode
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** P21b · design-chatservice-business-boundaries-2026-12-16. Exercise real snapshots and coalesced flows. */
+class ChatGenerationStreamTest {
+    private val id = Uuid.random()
+    private val user = UIMessage.user("prompt")
+    private val reply = UIMessage.assistant("reply")
+    private val trace = mutableListOf<String>()
+    private val updates = mutableListOf<AppEvent.ChatGenerationUpdate>()
+    private val sessions = FakeChatSessionStore(
+        onPutStreamingConversation = { _, _ -> trace += "stream" },
+        onPutConversation = { _, _ -> trace += "complete" },
+        onSaveConversation = { _, _ -> error("stream must not save") },
+    )
+    private val session = sessions.getOrCreateSession(id).also {
+        it.state.value = Conversation.ofId(id, messages = listOf(user.toMessageNode()))
+    }
+
+    private fun stream(sync: (suspend (List<UIMessage>) -> Unit)? = null) = ChatGenerationStream(
+        sessions = sessions,
+        session = session,
+        senderName = "sender",
+        syncScheduledMemory = sync,
+        scheduleCheckpoint = { row, latest ->
+            assertSame(session.state.value, row)
+            trace += "checkpoint"
+            if (latest != null) assertEquals(latest, row.currentMessages.last())
+            assertEquals(latest?.takeIf { it.role == reply.role }?.id, session.replyMessageId.value)
+        },
+        emitUpdate = { trace += "update"; updates += it },
+        suppressNotices = { trace += "suppress:$it" },
+        reportNotice = { trace += "notice" },
+    )
+
+    @Test
+    fun deltaPublishesBeforeMemorySyncAndCheckpointsOnlyAfterSyncAndReplyTracking() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val handler = stream { messages ->
+            trace += "sync"
+            assertEquals(listOf(user, reply), messages)
+            assertEquals(messages, session.state.value.currentMessages)
+            assertNull(session.replyMessageId.value)
+            started.complete(Unit)
+            release.await()
+        }
+        val job = async { handler.onChunk(GenerationChunk.Messages(listOf(reply), isDelta = true)) }
+        started.await()
+        assertEquals(listOf("stream", "sync"), trace)
+        assertFalse(job.isCompleted)
+        release.complete(Unit)
+        job.await()
+        assertEquals(reply.id, session.replyMessageId.value)
+        assertEquals(listOf("stream", "sync", "checkpoint", "update"), trace)
+        assertEquals(AppEvent.ChatGenerationUpdate(id, reply, "sender"), updates.single())
+    }
+
+    @Test
+    fun fullSnapshotSyncUsesOriginalListAndUserTailClearsReplyId() = runTest {
+        val original = listOf(user, reply)
+        val handler = stream { assertSame(original, it) }
+        handler.onChunk(GenerationChunk.Messages(original))
+        assertEquals(reply.id, session.replyMessageId.value)
+        val followUp = UIMessage.user("next")
+        stream().onChunk(GenerationChunk.Messages(listOf(followUp), isDelta = true))
+        assertNull(session.replyMessageId.value)
+        assertEquals(followUp, updates.last().lastMessage)
+    }
+
+    @Test
+    fun emptyDeltaClearsReplyIdWithoutPublishingAnUpdate() = runTest {
+        session.replyMessageId.value = reply.id
+        stream().onChunk(GenerationChunk.Messages(emptyList(), isDelta = true))
+        assertNull(session.replyMessageId.value)
+        assertEquals(listOf("stream", "checkpoint"), trace)
+        assertTrue(updates.isEmpty())
+    }
+
+    @Test
+    fun undeliveredTailUsesLatestTitleAndDoesNotScheduleOtherEffects() {
+        val handler = stream { error("undelivered tail must not sync") }
+        session.state.value = session.state.value.copy(title = "edited")
+        handler.onUndelivered(GenerationChunk.Messages(listOf(reply), isDelta = true))
+        assertEquals("edited", session.state.value.title)
+        assertEquals(listOf(user, reply), session.state.value.currentMessages)
+        assertNull(session.replyMessageId.value)
+        assertEquals(listOf("stream"), trace)
+    }
+
+    @Test
+    fun terminalNoticeSuppressesCurrentRootBeforeReportingAndEvictionOnlyReports() = runTest {
+        val handler = stream()
+        session.externalNoticeRootScope = "root"
+        val terminal = GenerationChunk.Notice(GenerationNotice.ToolLoopStopped("same", 3))
+        handler.onChunk(terminal)
+        session.externalNoticeRootScope = null
+        handler.onChunk(terminal)
+        handler.onChunk(GenerationChunk.Notice(GenerationNotice.ToolOutputEvictedOnOverflow("tool", "call", 9, 2, 1)))
+        assertEquals(listOf("suppress:root", "notice", "suppress:${session.backgroundTaskOwner}", "notice", "notice"), trace)
+        assertEquals(listOf(user), session.state.value.currentMessages)
+    }
+
+    @Test
+    fun emptyReplyIsRemovedBeforeErrorAndPreviewDoesNotLeakUserText() = runTest {
+        val handler = stream()
+        val empty = reply.copy(parts = emptyList())
+        handler.onChunk(GenerationChunk.Messages(listOf(user, empty)))
+        val ended = handler.finish {
+            assertEquals(listOf(user), session.state.value.currentMessages)
+            trace += "empty"
+        }
+        assertEquals(listOf("stream", "checkpoint", "update", "complete", "empty"), trace)
+        assertEquals(AppEvent.ChatGenerationEnded(id, "sender", ""), ended)
+    }
+
+    @Test
+    fun failedFlowDeliversFinalSnapshotBeforeCompletionAndRetainsOriginalCause() = runTest {
+        val handler = stream()
+        val tail = reply.copy(parts = listOf(UIMessagePart.Text("  " + "x".repeat(60))))
+        val failure = GenerationPartialFailureException(IllegalStateException("partial"), listOf(user, tail))
+        val result = runCatching {
+            flow<GenerationChunk> {
+                emit(GenerationChunk.Messages(listOf(user, reply)))
+                emit(GenerationChunk.Messages(listOf(tail), coalescible = true, isDelta = true))
+                throw failure
+            }.coalesceMessageUpdates(onUndelivered = handler::onUndelivered)
+                .onCompletion { cause ->
+                    assertSame(failure, cause)
+                    val ended = handler.finish { error("not empty") }
+                    assertEquals("x".repeat(48), ended.contentPreview)
+                    trace += "end"
+                }.collect { handler.onChunk(it) }
+        }
+        assertSame(failure, result.exceptionOrNull())
+        assertEquals(tail, session.state.value.currentMessages.last())
+        assertEquals(listOf("stream", "checkpoint", "update", "stream", "checkpoint", "update", "complete", "end"), trace)
+    }
+}

@@ -98,7 +98,9 @@ class ThinkingDegenerationWiringTest {
         assertTrue(
             "聊天路径必须消费（用户可见提示）",
             read("app/androidrik/rikkahub/service/ChatService.kt")
-                .contains("errorReporter.reportGenerationNotice(chunk.notice") &&
+                .contains("reportNotice = { errorReporter.reportGenerationNotice(it, conversationId, session, context)") &&
+                read("app/androidrik/rikkahub/service/ChatGenerationStream.kt")
+                    .contains("reportNotice(chunk.notice)") &&
                 read("app/androidrik/rikkahub/service/ChatGenerationNotices.kt")
                     .contains("is GenerationNotice.ThinkingDegenerationStopped ->"),
         )

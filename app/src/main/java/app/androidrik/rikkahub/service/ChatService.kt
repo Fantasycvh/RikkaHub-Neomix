@@ -54,7 +54,6 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.CONTINUE_TRUNCATED_HINT
 import app.androidrik.rikkahub.data.ai.CONTINUE_INCOMPLETE_HINT
 import app.androidrik.rikkahub.data.ai.GenerationChunk
-import app.androidrik.rikkahub.data.ai.isTerminalStop
 import app.androidrik.rikkahub.data.ai.GenerationPartialFailureException
 import app.androidrik.rikkahub.data.ai.GenerationHandler
 import app.androidrik.rikkahub.data.ai.coalesceMessageUpdates
@@ -106,7 +105,6 @@ import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
 import app.androidrik.rikkahub.data.model.regenerateBaselineRange
 import app.androidrik.rikkahub.data.model.regenerateReplyNodeIndex
-import app.androidrik.rikkahub.data.model.withoutEmptyGenerationCandidate
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.web.NotFoundException
@@ -1345,6 +1343,20 @@ class ChatService internal constructor(
                 coroutineScope {
                     val checkpoints = StreamCheckpointWriter(this, conversationRepo::checkpointGeneratingNode)
                     try {
+                        val stream = ChatGenerationStream(
+                            sessions = sessionStore,
+                            session = session,
+                            senderName = senderName,
+                            syncScheduledMemory = if (prepared.mayNeedScheduledMemorySync) {
+                                { messages ->
+                                    recordScheduledMemorySync(session, messages, prepared.scheduledMemorySyncAvailable, generationOwner)
+                                }
+                            } else null,
+                            scheduleCheckpoint = { updated, latest -> checkpoints.schedule(updated, latest) },
+                            emitUpdate = { appEventBus.tryEmit(it) },
+                            suppressNotices = workspaceNoticeInbox::suppress,
+                            reportNotice = { errorReporter.reportGenerationNotice(it, conversationId, session, context) },
+                        )
                         generationHandler.generateText(
                             settings = settings,
                             model = model,
@@ -1435,90 +1447,35 @@ class ChatService internal constructor(
                             ),
                             emitIncrementalUpdates = true,
                             requestObserver = groupRequestObserver,
-                        ).coalesceMessageUpdates(onUndelivered = { pending ->
-                            // Cancellation can interrupt a 50ms display window. Preserve its complete
-                            // tail synchronously before completion/stop cleanup persists the conversation.
-                            val current = getConversationFlow(conversationId).value
-                            updateConversationStreaming(conversationId, current.applyGenerationChunk(pending))
-                        }).onCompletion { completionCause ->
-                            // 上游取消安全回调已经在 Flow 子协程退出前提交；先合入再清理空候选。
-                            restoreInterruptedStream(session)
-                            // 可能被取消了，或者意外结束，兜底更新
-                            val updatedConversation = getConversationFlow(conversationId).value.finishGenerationReasoning()
-                            // #2317 治本（B）：模型整轮零输出时空候选不落库——留着会被后续轮次当作上下文
-                            // 原样发出（messagesForRequest 不过滤空消息），UI 上也是一条「隐形回复」。
-                            // 摘除目标按 id 寻址（replyMessageId），守卫见 withoutEmptyGenerationCandidate；
-                            // 摘除后补一条可见提示（空回复也是一次失败，不能静默）。
-                            val trimmed = session.replyMessageId.value
-                                ?.let { updatedConversation.withoutEmptyGenerationCandidate(it) }
-                            updateConversation(conversationId, trimmed ?: updatedConversation)
-                            if (trimmed != null && (groupContext == null || completionCause !is CancellationException)) {
-                                addError(
-                                    IllegalStateException(context.getString(R.string.chat_generation_empty_reply)),
-                                    conversationId,
-                                    title = context.getString(R.string.error_title_operation),
-                                )
-                            }
-
-                            // 生成结束：取消 Live Update 通知，后台时发送完成通知
-                            appEventBus.emit(
-                                AppEvent.ChatGenerationEnded(
-                                    conversationId = conversationId,
-                                    senderName = senderName,
-                                    contentPreview = updatedConversation.currentMessages.lastOrNull()
-                                        ?.toText()?.take(50)?.trim() ?: "",
-                                )
-                            )
-                        }.collect { chunk ->
-                            val chunkStartedAt = SystemClock.elapsedRealtime()
-                            try {
-                            when (chunk) {
-                                is GenerationChunk.Messages -> {
-                                    val updatedConversation = getConversationFlow(conversationId).value
-                                        .applyGenerationChunk(chunk)
-                                    updateConversationStreaming(conversationId, updatedConversation)
-                                    if (prepared.mayNeedScheduledMemorySync) {
-                                        val syncMessages = if (chunk.isDelta) {
-                                            updatedConversation.currentMessages
-                                        } else {
-                                            chunk.messages
-                                        }
-                                        recordScheduledMemorySync(session, syncMessages, prepared.scheduledMemorySyncAvailable, generationOwner)
-                                    }
-                                    val latestMessage = chunk.messages.lastOrNull()
-                                    session.replyMessageId.value = latestMessage
-                                        ?.takeIf { it.role == MessageRole.ASSISTANT }?.id
-
-                                    // 流式检查点：单飞异步 IO + 按消息体量自适应节流，不阻塞收集协程与主线程。
-                                    checkpoints.schedule(updatedConversation, latestMessage)
-
-                                    // 通知等边缘副作用由 ChatNotificationManager 消费；
-                                    // tryEmit 不挂起，事件丢失只影响单次通知更新，不能反压生成链
-                                    latestMessage?.let { lastMessage ->
-                                        appEventBus.tryEmit(
-                                            AppEvent.ChatGenerationUpdate(conversationId, lastMessage, senderName)
+                        ).coalesceMessageUpdates(onUndelivered = stream::onUndelivered)
+                            .onCompletion { completionCause ->
+                                // 上游取消安全回调已经在 Flow 子协程退出前提交；先合入再清理空候选。
+                                restoreInterruptedStream(session)
+                                val ended = stream.finish {
+                                    if (groupContext == null || completionCause !is CancellationException) {
+                                        addError(
+                                            IllegalStateException(context.getString(R.string.chat_generation_empty_reply)),
+                                            conversationId,
+                                            title = context.getString(R.string.error_title_operation),
                                         )
                                     }
                                 }
-
-                                is GenerationChunk.Notice -> {
-                                    if (chunk.notice.isTerminalStop) {
-                                        workspaceNoticeInbox.suppress(session.externalNoticeRootScope ?: session.backgroundTaskOwner)
+                                appEventBus.emit(ended)
+                            }.collect { chunk ->
+                                val chunkStartedAt = SystemClock.elapsedRealtime()
+                                try {
+                                    stream.onChunk(chunk)
+                                } finally {
+                                    val took = SystemClock.elapsedRealtime() - chunkStartedAt
+                                    if (took > 200) {
+                                        Log.w(
+                                            TAG,
+                                            "slow chunk ${chunk::class.simpleName} took ${took}ms on " +
+                                                "${Thread.currentThread().name} (conv=$conversationId)",
+                                        )
                                     }
-                                    errorReporter.reportGenerationNotice(chunk.notice, conversationId, session, context)
                                 }
                             }
-                            } finally {
-                                val took = SystemClock.elapsedRealtime() - chunkStartedAt
-                                if (took > 200) {
-                                    Log.w(
-                                        TAG,
-                                        "slow chunk ${chunk::class.simpleName} took ${took}ms on " +
-                                            "${Thread.currentThread().name} (conv=$conversationId)",
-                                    )
-                                }
-                            }
-                        }
                         checkpoints.join()
                     } catch (t: Throwable) {
                         withContext(NonCancellable) {
