@@ -44,12 +44,12 @@ class ChatTurnWiringTest {
             "frozenFileAnchorIds = generationRequestFactory.freezeFileAnchors(assistant, conversation)",
             "session.lastCommittedMessages.value = committed", "session.interruptedStreamMessages.value = interrupted",
             "coalesceMessageUpdates(", ".onCompletion", "restoreInterruptedStream(session)",
-            "withoutEmptyGenerationCandidate(", "AppEvent.ChatGenerationEnded(", ".collect { chunk ->",
+            "finishGenerationReasoning()", "withoutEmptyGenerationCandidate(", "AppEvent.ChatGenerationEnded(", ".collect { chunk ->",
             "updateConversationStreaming(", "recordScheduledMemorySync(", "session.replyMessageId.value =",
             "checkpoints.schedule(updatedConversation, latestMessage)", "AppEvent.ChatGenerationUpdate(", "chunk.notice.isTerminalStop",
             "workspaceNoticeInbox.suppress(", "errorReporter.reportGenerationNotice(chunk.notice",
             "checkpoints.join()", "withContext(NonCancellable)", "checkpoints.cancelAndJoin()", "throw t",
-            "is GenerationPartialFailureException", "message.finishReasoning()", "UIMessageAnnotation.PartialFailure",
+            "is GenerationPartialFailureException", "message.finishReasoning()", "partialMessages.annotatePartialDraft()",
             "updateConversation(conversationId, updatedConversation)", "saveConversation(conversationId, updatedConversation)",
         )
         assertTrue(requestFactory.contains("tools.assembleTools("))

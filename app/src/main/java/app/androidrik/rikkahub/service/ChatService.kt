@@ -110,7 +110,6 @@ import app.androidrik.rikkahub.data.model.withoutEmptyGenerationCandidate
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.web.NotFoundException
-import java.time.Instant
 import java.util.Locale
 import kotlin.uuid.Uuid
 
@@ -1445,13 +1444,7 @@ class ChatService internal constructor(
                             // 上游取消安全回调已经在 Flow 子协程退出前提交；先合入再清理空候选。
                             restoreInterruptedStream(session)
                             // 可能被取消了，或者意外结束，兜底更新
-                            val flowValue = getConversationFlow(conversationId).value
-                            val updatedConversation = flowValue.copy(
-                                messageNodes = flowValue.messageNodes.map { node ->
-                                    node.copy(messages = node.messages.map { it.finishReasoning() })
-                                },
-                                updateAt = Instant.now()
-                            )
+                            val updatedConversation = getConversationFlow(conversationId).value.finishGenerationReasoning()
                             // #2317 治本（B）：模型整轮零输出时空候选不落库——留着会被后续轮次当作上下文
                             // 原样发出（messagesForRequest 不过滤空消息），UI 上也是一条「隐形回复」。
                             // 摘除目标按 id 寻址（replyMessageId），守卫见 withoutEmptyGenerationCandidate；
@@ -1554,15 +1547,7 @@ class ChatService internal constructor(
                 val partialMessages = it.partialMessages.map { message ->
                     filesManager.convertBase64ImagePartToLocalFile(message.finishReasoning())
                 }
-                val annotated = partialMessages.mapIndexed { index, message ->
-                    if (index == partialMessages.lastIndex && message.role == MessageRole.ASSISTANT) {
-                        message.copy(
-                            annotations = message.annotations + UIMessageAnnotation.PartialFailure
-                        )
-                    } else {
-                        message
-                    }
-                }
+                val annotated = partialMessages.annotatePartialDraft()
                 val updatedConversation = getConversationFlow(conversationId).value
                     .mergeGenerationMessages(annotated)
                 updateConversation(conversationId, updatedConversation)
