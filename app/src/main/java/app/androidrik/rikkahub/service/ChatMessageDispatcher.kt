@@ -35,16 +35,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal interface MessageDispatcherSessionAccess {
-    fun getOrCreateSession(conversationId: Uuid): ConversationSession
-    fun sessionOrNull(conversationId: Uuid): ConversationSession?
-    fun allSessions(): List<ConversationSession>
-    fun isManualCompressionActive(conversationId: Uuid): Boolean
-    fun cancelAuxJobs(conversationId: Uuid)
-    fun putStreamingConversation(conversationId: Uuid, conversation: Conversation)
-    suspend fun saveConversation(conversationId: Uuid, conversation: Conversation)
-}
-
 internal interface MessageDispatcherAttachmentStore {
     suspend fun hasDraft(conversationId: Uuid): Boolean
     fun hasDraftImmediate(conversationId: Uuid): Boolean
@@ -93,11 +83,13 @@ internal class ChatMessageDispatcher(
     private val appScope: CoroutineScope,
     private val awaitSettings: suspend () -> Settings,
     private val currentSettings: () -> Settings,
-    private val sessions: MessageDispatcherSessionAccess,
+    private val sessions: ChatSessionStore,
     private val attachments: MessageDispatcherAttachmentStore,
     private val turnHooks: MessageDispatcherTurnHooks,
     private val errorReporter: ChatErrorReporter,
     private val strings: MessageDispatcherStrings,
+    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
+    private val auxJobs: AuxJobRegistry = AuxJobRegistry(),
     private val steeringDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val logWarn: (String, Throwable) -> Unit = { _, _ -> },
 ) {
@@ -448,7 +440,7 @@ internal class ChatMessageDispatcher(
         val session = sessions.sessionOrNull(conversationId) ?: return null
         synchronized(session) {
             if (session.deleting ||
-                (session.state.value.groupChat != null && sessions.isManualCompressionActive(conversationId)) ||
+                (session.state.value.groupChat != null && manualCompressRegistry.isActive(conversationId)) ||
                 session.getJob() != null ||
                 session.state.value.currentMessages.any { message ->
                     message.parts.any { it is UIMessagePart.Tool && it.isPending }
@@ -463,7 +455,7 @@ internal class ChatMessageDispatcher(
     private fun sendQueuedMessage(session: ConversationSession, queued: QueuedMessage): Job {
         val conversationId = session.id
         // 新一轮开始：上一轮还在飞的标题/建议直接作废（用户已经在发新消息，旧结果没有意义）
-        sessions.cancelAuxJobs(conversationId)
+        auxJobs.cancelAll(conversationId)
         val content = queued.parts
         val answer = queued.answer
         val previousAssistantIds = session.state.value.currentMessages.map { it.id }.toSet()

@@ -38,12 +38,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal interface GroupDiscussionSessionAccess {
-    fun sessionOrNull(conversationId: Uuid): ConversationSession?
-    fun getOrCreateSession(conversationId: Uuid): ConversationSession
-    fun currentConversation(conversationId: Uuid): Conversation
-}
-
 internal fun interface GroupModeratorCompleter {
     suspend fun complete(
         conversationId: Uuid,
@@ -87,13 +81,13 @@ internal class GroupDiscussionCoordinator(
     private val appScope: CoroutineScope,
     private val awaitSettings: suspend () -> Settings,
     private val currentSettings: () -> Settings,
-    private val sessions: GroupDiscussionSessionAccess,
-    private val isManualCompressionActive: (Uuid) -> Boolean,
+    private val sessions: ChatSessionReadAccess,
     private val compressForGroupRound: GroupRoundCompressor,
     private val completeModerator: GroupModeratorCompleter,
     private val completeMemberTurn: GroupMemberTurnExecutor,
     private val errorReporter: ChatErrorReporter,
     private val onGenerationDone: suspend (Uuid) -> Unit,
+    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val logWarn: (String, Throwable) -> Unit = { _, _ -> },
 ) {
@@ -103,7 +97,7 @@ internal class GroupDiscussionCoordinator(
         synchronized(session) {
             require(session.state.value.groupChat?.members?.any { it.assistantId == speakerId } == true) { "发言者已不在群中" }
             require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请等待当前轮次结束" }
-            require(!isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
             val currentSettingsSnapshot = currentSettings()
             val parameters = if (currentSettingsSnapshot.init) null else requireNotNull(session.state.value.groupChat).captureParameters(currentSettingsSnapshot, speakerId)
             session.beginNewTurn()

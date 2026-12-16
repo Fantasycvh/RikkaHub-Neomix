@@ -172,6 +172,45 @@ class ChatService internal constructor(
     private val sessionRegistry = ConversationSessionRegistry(::createSession)
     private val sessions get() = sessionRegistry.current
 
+    // 会话访问统一入口（收敛原有 6 套重复会话访问接口；唯一状态源与写删守卫仍在 ChatService）
+    internal val sessionStore: ChatSessionStore = object : ChatSessionStore {
+        override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
+            sessions[conversationId]
+
+        override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
+            this@ChatService.getOrCreateSession(conversationId)
+
+        override fun allSessions(): List<ConversationSession> =
+            sessions.values.toList()
+
+        override fun currentConversation(conversationId: Uuid): Conversation =
+            getConversationFlow(conversationId).value
+
+        override fun putConversation(conversationId: Uuid, conversation: Conversation) =
+            updateConversation(conversationId, conversation)
+
+        override fun putStreamingConversation(conversationId: Uuid, conversation: Conversation) =
+            updateConversationStreaming(conversationId, conversation)
+
+        override fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation) =
+            this@ChatService.updateConversationState(conversationId, update)
+
+        override suspend fun updateMetadata(
+            conversationId: Uuid,
+            update: (Conversation) -> Conversation,
+            persist: suspend (Conversation) -> Unit,
+        ) = updateConversationMetadata(conversationId, update, persist)
+
+        override suspend fun hydrateAll(conversationId: Uuid) =
+            this@ChatService.hydrateAll(conversationId)
+
+        override suspend fun saveConversation(conversationId: Uuid, conversation: Conversation) =
+            this@ChatService.saveConversation(conversationId, conversation)
+
+        override fun removeSession(conversationId: Uuid) =
+            this@ChatService.removeSession(conversationId)
+    }
+
     // 错误状态
     val errors: StateFlow<List<ChatError>> get() = errorReporter.errors
 
@@ -180,22 +219,7 @@ class ChatService internal constructor(
             appScope = appScope,
             awaitSettings = ::awaitSettings,
             latestSettings = { settingsStore.settingsFlow.first() },
-            conversations = object : CompressionConversationAccess {
-                override fun currentConversation(conversationId: Uuid): Conversation =
-                    getConversationFlow(conversationId).value
-
-                override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
-                    sessions[conversationId]
-
-                override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
-                    this@ChatService.getOrCreateSession(conversationId)
-
-                override fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation) =
-                    this@ChatService.updateConversationState(conversationId, update)
-
-                override suspend fun hydrateAll(conversationId: Uuid) =
-                    this@ChatService.hydrateAll(conversationId)
-            },
+            conversations = sessionStore,
             checkpoints = compressionCheckpoints,
             summaryRunner = compressionSummaryRunner,
             errorReporter = errorReporter,
@@ -218,37 +242,9 @@ class ChatService internal constructor(
         GroupChatManager(
             awaitSettings = ::awaitSettings,
             currentSettings = { settingsStore.settingsFlow.value },
-            conversations = object : GroupConversationAccess {
-                override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
-                    sessions[conversationId]
-
-                override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
-                    this@ChatService.getOrCreateSession(conversationId)
-
-                override fun currentConversation(conversationId: Uuid): Conversation =
-                    getConversationFlow(conversationId).value
-
-                override fun putConversation(conversationId: Uuid, conversation: Conversation) =
-                    updateConversation(conversationId, conversation)
-
-                override suspend fun updateMetadata(
-                    conversationId: Uuid,
-                    update: (Conversation) -> Conversation,
-                    persist: suspend (Conversation) -> Unit,
-                ) = updateConversationMetadata(conversationId, update, persist)
-
-                override fun removeSession(conversationId: Uuid) =
-                    this@ChatService.removeSession(conversationId)
-            },
+            conversations = sessionStore,
             persistence = groupPersistence,
             deletionHooks = object : GroupDeletionHooks {
-                override fun isManualCompressionActive(conversationId: Uuid): Boolean =
-                    compressionController.isManualCompressionActive(conversationId)
-
-                override fun cancelAuxJobs(conversationId: Uuid) {
-                    auxJobs.cancelAll(conversationId)
-                }
-
                 override suspend fun cancelAndJoinPreCompress(conversationId: Uuid) =
                     compressionController.cancelAndJoinPreCompress(conversationId)
 
@@ -257,12 +253,12 @@ class ChatService internal constructor(
 
                 override fun cleanupQueuedAttachments(message: QueuedMessage) =
                     this@ChatService.cleanupQueuedAttachments(message)
-
-                override fun dismissConversationErrors(conversationId: Uuid) =
-                    errorReporter.dismissByConversation(conversationId)
             },
             workspaceManager = groupWorkspaceManager,
             strings = chatStrings,
+            manualCompressRegistry = manualCompressRegistry,
+            auxJobs = auxJobs,
+            errorReporter = errorReporter,
         )
     }
 
@@ -271,17 +267,7 @@ class ChatService internal constructor(
             appScope = appScope,
             awaitSettings = ::awaitSettings,
             currentSettings = { settingsStore.settingsFlow.value },
-            sessions = object : GroupDiscussionSessionAccess {
-                override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
-                    sessions[conversationId]
-
-                override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
-                    this@ChatService.getOrCreateSession(conversationId)
-
-                override fun currentConversation(conversationId: Uuid): Conversation =
-                    getConversationFlow(conversationId).value
-            },
-            isManualCompressionActive = compressionController::isManualCompressionActive,
+            sessions = sessionStore,
             compressForGroupRound = GroupRoundCompressor { conversationId, windowTokens, targetTokens, retainRatio, followModel, requestObserver ->
                 compressionController.compressToCheckpoint(
                     conversationId = conversationId,
@@ -308,6 +294,7 @@ class ChatService internal constructor(
             },
             errorReporter = errorReporter,
             onGenerationDone = { conversationId -> _generationDoneFlow.emit(conversationId) },
+            manualCompressRegistry = manualCompressRegistry,
             clockMs = SystemClock::elapsedRealtime,
             logWarn = { message, error -> Log.w(TAG, message, error) },
         )
@@ -316,19 +303,7 @@ class ChatService internal constructor(
     private val messageEditor: ChatMessageEditor by lazy {
         ChatMessageEditor(
             latestSettings = { settingsStore.settingsFlow.first() },
-            conversations = object : MessageEditorConversationAccess {
-                override fun currentConversation(conversationId: Uuid): Conversation =
-                    getConversationFlow(conversationId).value
-
-                override suspend fun hydrateAll(conversationId: Uuid) =
-                    this@ChatService.hydrateAll(conversationId)
-
-                override fun putConversation(conversationId: Uuid, conversation: Conversation) =
-                    updateConversation(conversationId, conversation)
-
-                override suspend fun saveConversation(conversationId: Uuid, conversation: Conversation) =
-                    this@ChatService.saveConversation(conversationId, conversation)
-            },
+            conversations = sessionStore,
             persistence = messageEditorPersistence,
             onBranchStructureChanged = { workspaceNoticeInbox.request() },
         )
@@ -338,19 +313,7 @@ class ChatService internal constructor(
         ChatGenerationRequestFactory(
             awaitSettings = ::awaitSettings,
             currentSettings = { settingsStore.settingsFlow.value },
-            sessions = object : GenerationSessionGateway {
-                override fun currentConversation(conversationId: Uuid): Conversation =
-                    getConversationFlow(conversationId).value
-
-                override fun putConversation(conversationId: Uuid, conversation: Conversation) =
-                    updateConversation(conversationId, conversation)
-
-                override fun isManualCompressionActive(conversationId: Uuid): Boolean =
-                    compressionController.isManualCompressionActive(conversationId)
-
-                override suspend fun snapshotMedia(conversation: Conversation): Conversation =
-                    chatMediaGeneration.snapshot(conversation)
-            },
+            sessions = sessionStore,
             memories = object : GenerationMemoryGateway {
                 override suspend fun loadMemories(assistant: Assistant): List<AssistantMemory> =
                     currentMemoriesFor(assistant)
@@ -428,6 +391,8 @@ class ChatService internal constructor(
             },
             errorReporter = errorReporter,
             strings = chatStrings,
+            manualCompressRegistry = manualCompressRegistry,
+            snapshotMedia = chatMediaGeneration::snapshot,
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
             logInfo = { Log.i(TAG, it) },
             logWarn = { Log.w(TAG, it) },
@@ -439,28 +404,7 @@ class ChatService internal constructor(
             appScope = appScope,
             awaitSettings = ::awaitSettings,
             currentSettings = { settingsStore.settingsFlow.value },
-            sessions = object : MessageDispatcherSessionAccess {
-                override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
-                    this@ChatService.getOrCreateSession(conversationId)
-
-                override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
-                    sessions[conversationId]
-
-                override fun allSessions(): List<ConversationSession> =
-                    sessions.values.toList()
-
-                override fun isManualCompressionActive(conversationId: Uuid): Boolean =
-                    compressionController.isManualCompressionActive(conversationId)
-
-                override fun cancelAuxJobs(conversationId: Uuid) =
-                    auxJobs.cancelAll(conversationId)
-
-                override fun putStreamingConversation(conversationId: Uuid, conversation: Conversation) =
-                    updateConversationStreaming(conversationId, conversation)
-
-                override suspend fun saveConversation(conversationId: Uuid, conversation: Conversation) =
-                    this@ChatService.saveConversation(conversationId, conversation)
-            },
+            sessions = sessionStore,
             attachments = attachmentStore,
             turnHooks = object : MessageDispatcherTurnHooks {
                 override suspend fun stopGeneration(
@@ -504,6 +448,8 @@ class ChatService internal constructor(
             },
             errorReporter = errorReporter,
             strings = chatStrings,
+            manualCompressRegistry = manualCompressRegistry,
+            auxJobs = auxJobs,
             logWarn = { message, error -> Log.w(TAG, message, error) },
         )
     }

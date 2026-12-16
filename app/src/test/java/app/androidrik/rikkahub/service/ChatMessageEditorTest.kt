@@ -27,6 +27,9 @@ import app.androidrik.rikkahub.web.BadRequestException
 import app.androidrik.rikkahub.web.NotFoundException
 import java.time.Instant
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -51,33 +54,34 @@ class ChatMessageEditorTest {
         private val fileCopies: Map<String, String> = emptyMap(),
     ) {
         val db = linkedMapOf(initial.id to initial)
-        val memory = linkedMapOf(initial.id to initial)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val sessions = linkedMapOf(
+            initial.id to ConversationSession(initial.id, initial, scope, {})
+        )
         val events = mutableListOf<String>()
         var branchNotices = 0
         var savedCheckpointId = 42L
 
+        private val sessionStore: FakeChatSessionStore = FakeChatSessionStore(
+            db = db,
+            sessions = sessions,
+            defaultAssistantId = initial.assistantId,
+            sessionScope = scope,
+            onPutConversation = { id, _ ->
+                events += "putConversation:$id"
+            },
+            onHydrateAll = { id ->
+                events += "hydrateAll:$id"
+                sessionStore.getOrCreateSession(id).state.value = hydratedConversation
+            },
+            onSaveConversation = { id, _ ->
+                events += "saveConversation:$id"
+            },
+        )
+
         val editor = ChatMessageEditor(
             latestSettings = { settings },
-            conversations = object : MessageEditorConversationAccess {
-                override fun currentConversation(conversationId: Uuid): Conversation =
-                    memory.getValue(conversationId)
-
-                override suspend fun hydrateAll(conversationId: Uuid) {
-                    events += "hydrateAll:$conversationId"
-                    memory[conversationId] = hydratedConversation
-                }
-
-                override fun putConversation(conversationId: Uuid, conversation: Conversation) {
-                    events += "putConversation:$conversationId"
-                    memory[conversationId] = conversation
-                }
-
-                override suspend fun saveConversation(conversationId: Uuid, conversation: Conversation) {
-                    events += "saveConversation:$conversationId"
-                    memory[conversationId] = conversation
-                    db[conversationId] = conversation
-                }
-            },
+            conversations = sessionStore,
             persistence = object : MessageEditorPersistence {
                 override suspend fun getTitlesOfAssistant(assistantId: Uuid): Set<String> {
                     events += "getTitlesOfAssistant"

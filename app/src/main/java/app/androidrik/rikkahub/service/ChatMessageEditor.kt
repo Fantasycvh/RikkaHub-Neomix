@@ -27,13 +27,6 @@ import kotlin.uuid.Uuid
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 
-internal interface MessageEditorConversationAccess {
-    fun currentConversation(conversationId: Uuid): Conversation
-    suspend fun hydrateAll(conversationId: Uuid)
-    fun putConversation(conversationId: Uuid, conversation: Conversation)
-    suspend fun saveConversation(conversationId: Uuid, conversation: Conversation)
-}
-
 internal interface MessageEditorPersistence {
     suspend fun getTitlesOfAssistant(assistantId: Uuid): Set<String>
     suspend fun addCompressionCheckpoint(checkpoint: CompressionSummary): CompressionSummary
@@ -45,7 +38,7 @@ internal interface MessageEditorPersistence {
  */
 internal class ChatMessageEditor(
     private val latestSettings: suspend () -> Settings,
-    private val conversations: MessageEditorConversationAccess,
+    private val conversations: ChatSessionStore,
     private val persistence: MessageEditorPersistence,
     private val onBranchStructureChanged: () -> Unit,
 ) {

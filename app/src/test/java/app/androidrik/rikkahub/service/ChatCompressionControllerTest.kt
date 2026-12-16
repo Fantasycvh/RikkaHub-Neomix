@@ -68,29 +68,18 @@ class ChatCompressionControllerTest {
             override val notEnoughMessagesKeepRecent = "not enough messages keep recent"
         }
 
-        private val convAccess = object : CompressionConversationAccess {
-            override fun currentConversation(conversationId: Uuid): Conversation =
-                getOrCreateSession(conversationId).state.value
-
-            override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
-                sessions[conversationId]
-
-            override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
-                sessions.getOrPut(conversationId) {
-                    ConversationSession(id = conversationId, initial = initialConversation, scope = scope, onIdle = {})
-                }
-
-            override fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation) {
-                val session = getOrCreateSession(conversationId)
-                events += "updateConversationState"
-                session.state.value = update(session.state.value)
-            }
-
-            override suspend fun hydrateAll(conversationId: Uuid) {
+        private val convAccess: FakeChatSessionStore = FakeChatSessionStore(
+            db = linkedMapOf(initialConversation.id to initialConversation),
+            sessions = sessions,
+            sessionFactory = { id, _ ->
+                ConversationSession(id = id, initial = initialConversation, scope = scope, onIdle = {})
+            },
+            onUpdateConversationState = { events += "updateConversationState" },
+            onHydrateAll = { id ->
                 events += "hydrateAll"
-                updateConversationState(conversationId) { it.copy(nodeSummaries = emptyList()) }
-            }
-        }
+                convAccess.updateConversationState(id) { it.copy(nodeSummaries = emptyList()) }
+            },
+        )
 
         private val checkpointPersistence = object : CompressionCheckpointPersistence {
             override suspend fun addCompressionCheckpoint(checkpoint: CompressionSummary): CompressionSummary {
@@ -254,21 +243,12 @@ class ChatCompressionControllerTest {
             appScope = scope,
             awaitSettings = { settings },
             latestSettings = { settings },
-            conversations = object : CompressionConversationAccess {
-                override fun currentConversation(conversationId: Uuid) = commitHarness.sessions.getOrPut(conversationId) {
-                    ConversationSession(conversationId, conv, scope, {})
-                }.state.value
-                override fun sessionOrNull(conversationId: Uuid) = commitHarness.sessions[conversationId]
-                override fun getOrCreateSession(conversationId: Uuid) = commitHarness.sessions.getOrPut(conversationId) {
-                    ConversationSession(conversationId, conv, scope, {})
-                }
-                override fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation) {
-                    commitHarness.events += "stateUpdated"
-                    val s = getOrCreateSession(conversationId)
-                    s.state.value = update(s.state.value)
-                }
-                override suspend fun hydrateAll(conversationId: Uuid) = Unit
-            },
+            conversations = FakeChatSessionStore(
+                db = linkedMapOf(conv.id to conv),
+                sessions = commitHarness.sessions,
+                sessionFactory = { id, _ -> ConversationSession(id, conv, scope, {}) },
+                onUpdateConversationState = { commitHarness.events += "stateUpdated" },
+            ),
             checkpoints = object : CompressionCheckpointPersistence {
                 override suspend fun addCompressionCheckpoint(checkpoint: CompressionSummary): CompressionSummary {
                     commitEntered.complete(Unit)
@@ -365,15 +345,10 @@ class ChatCompressionControllerTest {
             appScope = scope,
             awaitSettings = { settings },
             latestSettings = { settings },
-            conversations = object : CompressionConversationAccess {
-                override fun currentConversation(conversationId: Uuid) = staleSession.state.value
-                override fun sessionOrNull(conversationId: Uuid) = staleSession
-                override fun getOrCreateSession(conversationId: Uuid) = staleSession
-                override fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation) {
-                    staleSession.state.value = update(staleSession.state.value)
-                }
-                override suspend fun hydrateAll(conversationId: Uuid) = Unit
-            },
+            conversations = FakeChatSessionStore(
+                db = linkedMapOf(groupConv.id to groupConv),
+                sessions = linkedMapOf(groupConv.id to staleSession),
+            ),
             checkpoints = object : CompressionCheckpointPersistence {
                 override suspend fun addCompressionCheckpoint(checkpoint: CompressionSummary): CompressionSummary {
                     error("must not persist stale group checkpoint")

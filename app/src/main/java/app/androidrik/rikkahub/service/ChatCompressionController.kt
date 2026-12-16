@@ -58,14 +58,6 @@ internal interface CompressionStrings {
     val notEnoughMessagesKeepRecent: String
 }
 
-internal interface CompressionConversationAccess {
-    fun currentConversation(conversationId: Uuid): Conversation
-    fun sessionOrNull(conversationId: Uuid): ConversationSession?
-    fun getOrCreateSession(conversationId: Uuid): ConversationSession
-    fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation)
-    suspend fun hydrateAll(conversationId: Uuid)
-}
-
 internal interface CompressionCheckpointPersistence {
     suspend fun addCompressionCheckpoint(checkpoint: CompressionSummary): CompressionSummary
     suspend fun trimCompressionCheckpoints(conversationId: Uuid)
@@ -87,7 +79,7 @@ internal class ChatCompressionController(
     private val appScope: CoroutineScope,
     private val awaitSettings: suspend () -> Settings,
     private val latestSettings: suspend () -> Settings,
-    private val conversations: CompressionConversationAccess,
+    private val conversations: ChatSessionStore,
     private val checkpoints: CompressionCheckpointPersistence,
     private val summaryRunner: CompressionSummaryRunner,
     private val errorReporter: ChatErrorReporter,

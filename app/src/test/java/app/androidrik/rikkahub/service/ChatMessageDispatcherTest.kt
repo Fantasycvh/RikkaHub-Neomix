@@ -24,6 +24,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -54,8 +55,23 @@ class ChatMessageDispatcherTest {
         val draftUrls = mutableSetOf<String>()
         var hasDraftAsync = false
         var hasDraftSync = false
-        var manualCompressionActive = false
+        val manualCompressRegistry = ManualCompressionRegistry()
+        val auxJobs = AuxJobRegistry()
         val errorReporter = ChatErrorReporter()
+
+        fun armAuxJob(conversationId: Uuid = db.keys.first()) {
+            val job = Job()
+            job.invokeOnCompletion { events += "cancelAuxJobs" }
+            auxJobs.replace(conversationId, AuxJobRegistry.Kind.TITLE, job)
+        }
+
+        fun setManualCompressing(conversationId: Uuid, active: Boolean) {
+            if (active) {
+                manualCompressRegistry.replace(conversationId, Job(), ManualCompressionParams(conversationId, 1_000))
+            } else {
+                manualCompressRegistry.cancel(conversationId)
+            }
+        }
 
         private val testDispatcher = object : CoroutineDispatcher() {
             override fun dispatch(context: CoroutineContext, block: Runnable) {
@@ -102,37 +118,13 @@ class ChatMessageDispatcherTest {
             appScope = scope,
             awaitSettings = { settings },
             currentSettings = { settings },
-            sessions = object : MessageDispatcherSessionAccess {
-                override fun getOrCreateSession(conversationId: Uuid): ConversationSession =
-                    sessions.getOrPut(conversationId) {
-                        val initial = db[conversationId] ?: Conversation.ofId(conversationId, assistantId)
-                        ConversationSession(conversationId, initial, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), {})
-                    }
-
-                override fun sessionOrNull(conversationId: Uuid): ConversationSession? =
-                    sessions[conversationId]
-
-                override fun allSessions(): List<ConversationSession> =
-                    sessions.values.toList()
-
-                override fun isManualCompressionActive(conversationId: Uuid): Boolean =
-                    manualCompressionActive
-
-                override fun cancelAuxJobs(conversationId: Uuid) {
-                    events += "cancelAuxJobs"
-                }
-
-                override fun putStreamingConversation(conversationId: Uuid, conversation: Conversation) {
-                    events += "putStreamingConversation"
-                    sessions[conversationId]?.state?.value = conversation
-                }
-
-                override suspend fun saveConversation(conversationId: Uuid, conversation: Conversation) {
-                    events += "saveConversation:${conversation.messageNodes.size}"
-                    db[conversationId] = conversation
-                    sessions[conversationId]?.state?.value = conversation
-                }
-            },
+            sessions = FakeChatSessionStore(
+                db = db,
+                sessions = sessions,
+                defaultAssistantId = assistantId,
+                onPutStreamingConversation = { _, _ -> events += "putStreamingConversation" },
+                onSaveConversation = { _, conversation -> events += "saveConversation:${conversation.messageNodes.size}" },
+            ),
             attachments = object : MessageDispatcherAttachmentStore {
                 override suspend fun hasDraft(conversationId: Uuid): Boolean = hasDraftAsync
                 override fun hasDraftImmediate(conversationId: Uuid): Boolean = hasDraftSync
@@ -189,6 +181,8 @@ class ChatMessageDispatcherTest {
                 override val voiceToolApproval: String get() = "voice tool approval"
                 override val sendMessageErrorTitle: String get() = "Send Error"
             },
+            manualCompressRegistry = manualCompressRegistry,
+            auxJobs = auxJobs,
             steeringDispatcher = Dispatchers.Unconfined,
         )
 
@@ -219,6 +213,7 @@ class ChatMessageDispatcherTest {
         assertTrue(harness.events.isEmpty())
 
         // Scheduled send sets turnOwner & loopGate synchronously BEFORE appScope.launch and bridges memory approvals
+        harness.armAuxJob(convId)
         harness.dispatcher.sendMessage(
             conversationId = convId,
             content = listOf(UIMessagePart.Text("raw prompt")),
@@ -291,6 +286,7 @@ class ChatMessageDispatcherTest {
 
         // sendInterrupting stops BEFORE enqueue + dispatch
         val interruptHarness = Harness(conv)
+        interruptHarness.armAuxJob(convId)
         interruptHarness.dispatcher.sendInterrupting(
             conversationId = convId,
             content = listOf(UIMessagePart.Text("cut in")),
@@ -419,10 +415,10 @@ class ChatMessageDispatcherTest {
                 upstreamConfig = UpstreamConversationConfig(groupChat = groupConfig),
             )
         )
-        groupHarness.manualCompressionActive = true
+        groupHarness.setManualCompressing(groupConvId, true)
         groupHarness.dispatcher.sendMessage(groupConvId, listOf(UIMessagePart.Text("wait for compress")))
         assertEquals(1, groupHarness.session(groupConvId).messageQueue.state.value.messages.size)
-        groupHarness.manualCompressionActive = false
+        groupHarness.setManualCompressing(groupConvId, false)
         groupHarness.dispatcher.resumeMessageQueue(groupConvId)
         assertTrue("executeQueuedGroupReply(speakers=2)" in groupHarness.events)
 

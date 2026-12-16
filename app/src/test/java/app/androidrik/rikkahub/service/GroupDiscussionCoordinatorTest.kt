@@ -108,20 +108,15 @@ class GroupDiscussionCoordinatorTest {
         val conv = groupConversation(settings)
         val session = ConversationSession(conv.id, conv, scope, {})
         val errorReporter = ChatErrorReporter()
+        val manualCompressRegistry = ManualCompressionRegistry()
         val doneEvents = mutableListOf<Uuid>()
         val memberCalls = mutableListOf<Uuid?>()
-        var manualCompressing = false
 
         val coordinator = GroupDiscussionCoordinator(
             appScope = scope,
             awaitSettings = { settings },
             currentSettings = { settings },
-            sessions = object : GroupDiscussionSessionAccess {
-                override fun sessionOrNull(conversationId: Uuid) = session
-                override fun getOrCreateSession(conversationId: Uuid) = session
-                override fun currentConversation(conversationId: Uuid) = session.state.value
-            },
-            isManualCompressionActive = { manualCompressing },
+            sessions = FakeChatSessionStore(sessions = linkedMapOf(conv.id to session), sessionScope = scope),
             compressForGroupRound = GroupRoundCompressor { _, _, _, _, _, _ -> Result.success(null) },
             completeModerator = GroupModeratorCompleter { _, _, _, _, _, _, _ -> error("unused") },
             completeMemberTurn = GroupMemberTurnExecutor { _, groupSpeakerId, _, _, _, _, _, _ ->
@@ -135,6 +130,7 @@ class GroupDiscussionCoordinatorTest {
             },
             errorReporter = errorReporter,
             onGenerationDone = { doneEvents += it },
+            manualCompressRegistry = manualCompressRegistry,
         )
 
         // Unknown speaker rejected
@@ -147,9 +143,9 @@ class GroupDiscussionCoordinatorTest {
         activeJob.cancel()
 
         // Active manual compression rejected
-        manualCompressing = true
+        manualCompressRegistry.replace(conv.id, Job(), ManualCompressionParams(conv.id, 1_000))
         assertTrue(runCatching { coordinator.requestGroupReply(conv.id, speakerA) }.isFailure)
-        manualCompressing = false
+        manualCompressRegistry.cancel(conv.id)
 
         val ownerBefore = session.backgroundTaskOwner
         val revBefore = session.turnRevision.value
@@ -178,12 +174,7 @@ class GroupDiscussionCoordinatorTest {
             appScope = scope,
             awaitSettings = { settings },
             currentSettings = { settings },
-            sessions = object : GroupDiscussionSessionAccess {
-                override fun sessionOrNull(conversationId: Uuid) = session
-                override fun getOrCreateSession(conversationId: Uuid) = session
-                override fun currentConversation(conversationId: Uuid) = session.state.value
-            },
-            isManualCompressionActive = { false },
+            sessions = FakeChatSessionStore(sessions = linkedMapOf(conv.id to session), sessionScope = scope),
             compressForGroupRound = GroupRoundCompressor { _, _, _, _, _, _ -> Result.success(null) },
             completeModerator = GroupModeratorCompleter { _, _, _, _, _, _, _ -> error("unused") },
             completeMemberTurn = GroupMemberTurnExecutor { _, speakerId, _, resumeGroupTools, _, _, _, _ ->
@@ -275,12 +266,7 @@ class GroupDiscussionCoordinatorTest {
             appScope = scope,
             awaitSettings = { settings },
             currentSettings = { settings },
-            sessions = object : GroupDiscussionSessionAccess {
-                override fun sessionOrNull(conversationId: Uuid) = session
-                override fun getOrCreateSession(conversationId: Uuid) = session
-                override fun currentConversation(conversationId: Uuid) = session.state.value
-            },
-            isManualCompressionActive = { false },
+            sessions = FakeChatSessionStore(sessions = linkedMapOf(conv.id to session), sessionScope = scope),
             compressForGroupRound = GroupRoundCompressor { _, _, _, _, _, _ -> Result.success(null) },
             completeModerator = GroupModeratorCompleter { _, _, _, _, _, _, _ ->
                 TextGenerationResult(message = UIMessage.assistant("{}"))
@@ -323,12 +309,7 @@ class GroupDiscussionCoordinatorTest {
             appScope = scope,
             awaitSettings = { settings },
             currentSettings = { settings },
-            sessions = object : GroupDiscussionSessionAccess {
-                override fun sessionOrNull(conversationId: Uuid) = session
-                override fun getOrCreateSession(conversationId: Uuid) = session
-                override fun currentConversation(conversationId: Uuid) = session.state.value
-            },
-            isManualCompressionActive = { false },
+            sessions = FakeChatSessionStore(sessions = linkedMapOf(conv.id to session), sessionScope = scope),
             compressForGroupRound = GroupRoundCompressor { _, _, _, _, _, _ ->
                 observedStatuses += session.processingStatus.value
                 compressedCalled = true

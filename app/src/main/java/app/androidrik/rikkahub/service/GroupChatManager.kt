@@ -37,19 +37,6 @@ internal interface GroupChatStrings {
     val deleteNotGroup: String
 }
 
-internal interface GroupConversationAccess {
-    fun sessionOrNull(conversationId: Uuid): ConversationSession?
-    fun getOrCreateSession(conversationId: Uuid): ConversationSession
-    fun currentConversation(conversationId: Uuid): Conversation
-    fun putConversation(conversationId: Uuid, conversation: Conversation)
-    suspend fun updateMetadata(
-        conversationId: Uuid,
-        update: (Conversation) -> Conversation,
-        persist: suspend (Conversation) -> Unit,
-    )
-    fun removeSession(conversationId: Uuid)
-}
-
 internal interface GroupConversationPersistence {
     suspend fun insertConversation(conversation: Conversation)
     suspend fun getConversationById(conversationId: Uuid): Conversation?
@@ -69,12 +56,9 @@ internal interface GroupConversationPersistence {
 }
 
 internal interface GroupDeletionHooks {
-    fun isManualCompressionActive(conversationId: Uuid): Boolean
-    fun cancelAuxJobs(conversationId: Uuid)
     suspend fun cancelAndJoinPreCompress(conversationId: Uuid)
     suspend fun stopGenerationWithoutPersist(session: ConversationSession)
     fun cleanupQueuedAttachments(message: QueuedMessage)
-    fun dismissConversationErrors(conversationId: Uuid)
 }
 
 /**
@@ -83,11 +67,14 @@ internal interface GroupDeletionHooks {
 internal class GroupChatManager(
     private val awaitSettings: suspend () -> Settings,
     private val currentSettings: () -> Settings,
-    private val conversations: GroupConversationAccess,
+    private val conversations: ChatSessionStore,
     private val persistence: GroupConversationPersistence,
     private val deletionHooks: GroupDeletionHooks,
     private val workspaceManager: GroupWorkspaceManager,
     private val strings: GroupChatStrings,
+    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
+    private val auxJobs: AuxJobRegistry = AuxJobRegistry(),
+    private val errorReporter: ChatErrorReporter = ChatErrorReporter(),
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun createGroupConversation(title: String, memberIds: List<Uuid>): Uuid {
@@ -116,7 +103,7 @@ internal class GroupChatManager(
             conversationId,
             update = { current ->
                 require(session.getJob() == null && session.messageQueue.state.value.messages.isEmpty()) { "请先停止生成并处理待发消息" }
-                require(!deletionHooks.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val existing = requireNotNull(current.groupChat) { "请新建空白群聊，不会直接共享私聊历史" }
                 // Roster controls do not own parameter fields; a stale frame must not undo a just-saved override.
                 val roster = existing.withMembers(config.members.map { member ->
@@ -173,7 +160,7 @@ internal class GroupChatManager(
 
     private suspend fun deleteGroupConversationLocked(session: ConversationSession) {
         val conversationId = session.id
-        require(!deletionHooks.isManualCompressionActive(conversationId)) {
+        require(!manualCompressRegistry.isActive(conversationId)) {
             strings.deleteBusyCompressing
         }
         val existing = persistence.getConversationById(conversationId)
@@ -183,7 +170,7 @@ internal class GroupChatManager(
             val inMemory = session.state.value
             require(inMemory.messageNodes.isEmpty() || inMemory.groupChat != null) { strings.deleteNotGroup }
         }
-        deletionHooks.cancelAuxJobs(conversationId)
+        auxJobs.cancelAll(conversationId)
         synchronized(session) { session.deleting = true }
         try {
             deletionHooks.cancelAndJoinPreCompress(conversationId)
@@ -196,7 +183,7 @@ internal class GroupChatManager(
             }
             resetDeletedSessionState(session, target?.assistantId ?: Uuid.random())
             clearedQueue.forEach(deletionHooks::cleanupQueuedAttachments)
-            deletionHooks.dismissConversationErrors(conversationId)
+            errorReporter.dismissByConversation(conversationId)
         } catch (failure: Throwable) {
             // 文件清理失败时，数据库可能已提交删除。只允许仍有记录的会话再次接收写入。
             val exists = withContext(NonCancellable) {
@@ -222,7 +209,7 @@ internal class GroupChatManager(
         conversations.updateMetadata(
             conversationId,
             update = { current ->
-                require(!deletionHooks.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val group = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
                 require(group.members.any { it.assistantId == memberId }) { "群成员已移除" }
                 val updated = group.copy(members = group.members.map { member ->
@@ -246,7 +233,7 @@ internal class GroupChatManager(
         conversations.updateMetadata(
             conversationId,
             update = { current ->
-                require(!deletionHooks.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val group = requireNotNull(current.groupChat)
                 require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
                 val updated = group.copy(
@@ -277,7 +264,7 @@ internal class GroupChatManager(
         conversations.updateMetadata(
             conversationId,
             update = { current ->
-                require(!deletionHooks.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val group = requireNotNull(current.groupChat)
                 require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
                 val servers = currentSettings().mcpServers
@@ -317,7 +304,7 @@ internal class GroupChatManager(
         conversations.updateMetadata(
             conversationId,
             update = { current ->
-                require(!deletionHooks.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val group = requireNotNull(current.groupChat)
                 require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
                 fun validate(added: Set<GroupSkillGrant>) {
@@ -347,7 +334,7 @@ internal class GroupChatManager(
         conversations.updateMetadata(
             conversationId,
             update = { current ->
-                require(!deletionHooks.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val group = requireNotNull(current.groupChat)
                 require(members.keys.all { id -> group.members.any { it.assistantId == id } }) { "群成员已变更，请重新打开" }
                 current.copy(
@@ -416,7 +403,7 @@ internal class GroupChatManager(
         conversations.updateMetadata(
             conversationId,
             update = { current ->
-                require(!deletionHooks.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val group = requireNotNull(current.groupChat)
                 if (actor != null) {
                     val write = GroupToolCapability.MEMORY_WRITE
@@ -457,7 +444,7 @@ internal class GroupChatManager(
         conversations.updateMetadata(
             conversationId,
             update = { current ->
-                require(!deletionHooks.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val group = requireNotNull(current.groupChat)
                 current.copy(
                     upstreamConfig = requireNotNull(current.upstreamConfig).copy(
@@ -476,7 +463,7 @@ internal class GroupChatManager(
         conversations.updateMetadata(
             conversationId,
             update = { current ->
-                require(!deletionHooks.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+                require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
                 val latest = requireNotNull(current.groupChat) { "群聊已删除或不存在" }
                 // Deliberately copy no roster or member parameters from the UI snapshot.
                 val updated = latest.copy(

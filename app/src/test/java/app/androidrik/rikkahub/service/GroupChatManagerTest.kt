@@ -67,42 +67,31 @@ class GroupChatManagerTest {
         val db = linkedMapOf<Uuid, Conversation>()
         val sessions = linkedMapOf<Uuid, ConversationSession>()
         val events = mutableListOf<String>()
-        var manualCompressing = false
+        val manualCompressRegistry = ManualCompressionRegistry()
+        val auxJobs = AuxJobRegistry()
+        val errorReporter = ChatErrorReporter()
         var failBeforeDelete = false
         var failAfterDelete = false
         var activeTitlePersistCalls = 0
         var lastPersistedTitle: String? = null
 
+        fun setManualCompressing(conversationId: Uuid, active: Boolean) {
+            if (active) {
+                manualCompressRegistry.replace(conversationId, Job(), ManualCompressionParams(conversationId, 1_000))
+            } else {
+                manualCompressRegistry.cancel(conversationId)
+            }
+        }
+
         val manager = GroupChatManager(
             awaitSettings = { settings },
             currentSettings = { settings },
-            conversations = object : GroupConversationAccess {
-                override fun sessionOrNull(conversationId: Uuid) = sessions[conversationId]
-                override fun getOrCreateSession(conversationId: Uuid) =
-                    sessions.getOrPut(conversationId) {
-                        val initial = db[conversationId] ?: Conversation.ofId(conversationId)
-                        ConversationSession(conversationId, initial, scope, {})
-                    }
-                override fun currentConversation(conversationId: Uuid) =
-                    sessions[conversationId]?.state?.value ?: db[conversationId] ?: Conversation.ofId(conversationId)
-                override fun putConversation(conversationId: Uuid, conversation: Conversation) {
-                    getOrCreateSession(conversationId).state.value = conversation
-                }
-                override suspend fun updateMetadata(
-                    conversationId: Uuid,
-                    update: (Conversation) -> Conversation,
-                    persist: suspend (Conversation) -> Unit,
-                ) = updateMetadataSafely(
-                    session = sessions[conversationId],
-                    loadCurrent = { db[conversationId] },
-                    update = update,
-                    persist = persist,
-                )
-                override fun removeSession(conversationId: Uuid) {
-                    events += "removeSession"
-                    sessions.remove(conversationId)
-                }
-            },
+            conversations = FakeChatSessionStore(
+                db = db,
+                sessions = sessions,
+                sessionScope = scope,
+                onRemoveSession = { events += "removeSession" },
+            ),
             persistence = object : GroupConversationPersistence {
                 override suspend fun insertConversation(conversation: Conversation) {
                     db[conversation.id] = conversation
@@ -147,13 +136,6 @@ class GroupChatManagerTest {
                 }
             },
             deletionHooks = object : GroupDeletionHooks {
-                override fun isManualCompressionActive(conversationId: Uuid): Boolean {
-                    events += "isManualCompressionActive"
-                    return manualCompressing
-                }
-                override fun cancelAuxJobs(conversationId: Uuid) {
-                    events += "cancelAuxJobs"
-                }
                 override suspend fun cancelAndJoinPreCompress(conversationId: Uuid) {
                     val deletingFlag = sessions[conversationId]?.deleting == true
                     events += "cancelAndJoinPreCompress(deleting=$deletingFlag)"
@@ -166,15 +148,15 @@ class GroupChatManagerTest {
                 override fun cleanupQueuedAttachments(message: QueuedMessage) {
                     events += "cleanupQueuedAttachments"
                 }
-                override fun dismissConversationErrors(conversationId: Uuid) {
-                    events += "dismissConversationErrors"
-                }
             },
             workspaceManager = GroupWorkspaceManager(workspaceDir),
             strings = object : GroupChatStrings {
                 override val deleteBusyCompressing: String get() = busyCompressingString
                 override val deleteNotGroup: String get() = notGroupString
             },
+            manualCompressRegistry = manualCompressRegistry,
+            auxJobs = auxJobs,
+            errorReporter = errorReporter,
             clockMs = { 12_345L },
         )
 
@@ -333,10 +315,11 @@ class GroupChatManagerTest {
         assertEquals(1, harness.db.getValue(convId).groupChat!!.memory.entries.size)
 
         // Manual compression blocks memory mutation
-        harness.manualCompressing = true
+        harness.setManualCompressing(convId, true)
         assertTrue(runCatching {
             harness.manager.restoreGroupMemory(convId, deleteEventId, null)
         }.isFailure)
+        harness.setManualCompressing(convId, false)
     }
 
     @Test(timeout = 10_000)
@@ -390,12 +373,21 @@ class GroupChatManagerTest {
         session.state.value = loadedConv
         session.messageQueue.enqueue(parts = listOf(UIMessagePart.Text("queued 1")))
 
+        val activeAuxJob = Job().apply {
+            invokeOnCompletion { harness.events += "cancelAuxJobs" }
+        }
+        harness.auxJobs.replace(convId, AuxJobRegistry.Kind.TITLE, activeAuxJob)
+        val unrelatedConvId = Uuid.random()
+        harness.errorReporter.addError(IllegalStateException("group error"), conversationId = convId)
+        harness.errorReporter.addError(IllegalStateException("other error"), conversationId = unrelatedConvId)
+
         // Busy compression rejected before touching anything
-        harness.manualCompressing = true
+        harness.setManualCompressing(convId, true)
         val busyErr = runCatching { harness.manager.deleteGroupConversation(convId) }.exceptionOrNull()
         assertEquals("busy compressing", busyErr?.message)
+        assertFalse(activeAuxJob.isCancelled)
         assertFalse("cancelAuxJobs" in harness.events)
-        harness.manualCompressing = false
+        harness.setManualCompressing(convId, false)
         harness.events.clear()
 
         // Non-group rejected
@@ -408,9 +400,10 @@ class GroupChatManagerTest {
         // Execute real 12-step deletion
         harness.manager.deleteGroupConversation(convId)
 
+        assertTrue(activeAuxJob.isCancelled)
+        assertEquals(listOf(unrelatedConvId), harness.errorReporter.errors.value.map { it.conversationId })
         assertEquals(
             listOf(
-                "isManualCompressionActive",
                 "getConversationById",
                 "cancelAuxJobs",
                 "cancelAndJoinPreCompress(deleting=true)",
@@ -418,7 +411,6 @@ class GroupChatManagerTest {
                 "getConversationById",
                 "deleteConversation(deleteFiles=true)",
                 "cleanupQueuedAttachments",
-                "dismissConversationErrors",
                 "removeSession",
             ),
             harness.events,

@@ -111,13 +111,6 @@ internal class PreparedChatGeneration(
     val scheduledMemorySyncAvailable: Boolean,
 )
 
-internal interface GenerationSessionGateway {
-    fun currentConversation(conversationId: Uuid): Conversation
-    fun putConversation(conversationId: Uuid, conversation: Conversation)
-    fun isManualCompressionActive(conversationId: Uuid): Boolean
-    suspend fun snapshotMedia(conversation: Conversation): Conversation
-}
-
 internal interface GenerationMemoryGateway {
     suspend fun loadMemories(assistant: Assistant): List<AssistantMemory>
     suspend fun openSharedMemory(
@@ -169,11 +162,13 @@ internal interface GenerationRequestStrings {
 internal class ChatGenerationRequestFactory(
     private val awaitSettings: suspend () -> Settings,
     private val currentSettings: () -> Settings,
-    private val sessions: GenerationSessionGateway,
+    private val sessions: ChatSessionStore,
     private val memories: GenerationMemoryGateway,
     private val tools: GenerationToolGateway,
     private val errorReporter: ChatErrorReporter,
     private val strings: GenerationRequestStrings,
+    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
+    private val snapshotMedia: suspend (Conversation) -> Conversation = { it },
     private val elapsedRealtimeMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val budgetDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val logInfo: (String) -> Unit = {},
@@ -224,7 +219,7 @@ internal class ChatGenerationRequestFactory(
             resolved.copy(assistant = resolved.assistant.copy(groupChatContext = enrichedContext))
         }
         if (resolvedGroup != null) {
-            require(!sessions.isManualCompressionActive(conversationId)) { "请等待本群压缩完成" }
+            require(!manualCompressRegistry.isActive(conversationId)) { "请等待本群压缩完成" }
             // Multi-member sends already prepared the whole plan; this check never moves a boundary.
             if (options.messageRange == null) require(withContext(budgetDispatcher) {
                 initialConversation.groupContextBudget(settings, resolvedGroup).fits
@@ -329,7 +324,7 @@ internal class ChatGenerationRequestFactory(
             liveConversation.mergeGenerationMessages(listOf(tagged)).also {
                 sessions.putConversation(conversationId, it)
             }
-        }.let { sessions.snapshotMedia(it) }
+        }.let { snapshotMedia(it) }
         val afterCompressAt = elapsedRealtimeMs()
 
         // start generating

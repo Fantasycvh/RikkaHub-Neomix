@@ -31,6 +31,7 @@ import app.androidrik.rikkahub.data.model.toMessageNode
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -68,6 +69,11 @@ class ChatGenerationRequestFactoryTest {
         val infoLogs = mutableListOf<String>()
         val warnLogs = mutableListOf<String>()
         val errorReporter = ChatErrorReporter()
+        val manualCompressRegistry = ManualCompressionRegistry().apply {
+            if (manualCompressionActive) {
+                replace(initialConversation.id, Job(), ManualCompressionParams(initialConversation.id, 1_000))
+            }
+        }
         var nowMs = 100L
         var lastToolRequest: ToolAssemblyRequest? = null
         var lastSharedMemoryDisabled: Boolean? = null
@@ -80,23 +86,13 @@ class ChatGenerationRequestFactoryTest {
         val factory = ChatGenerationRequestFactory(
             awaitSettings = { settings },
             currentSettings = { settings },
-            sessions = object : GenerationSessionGateway {
-                override fun currentConversation(conversationId: Uuid): Conversation =
-                    memory.getValue(conversationId)
-
-                override fun putConversation(conversationId: Uuid, conversation: Conversation) {
+            sessions = FakeChatSessionStore(
+                db = memory,
+                onPutConversation = { id, conv ->
                     events += "putConversation"
-                    memory[conversationId] = conversation
-                }
-
-                override fun isManualCompressionActive(conversationId: Uuid): Boolean =
-                    manualCompressionActive
-
-                override suspend fun snapshotMedia(conversation: Conversation): Conversation {
-                    events += "snapshotMedia"
-                    return conversation
-                }
-            },
+                    memory[id] = conv
+                },
+            ),
             memories = object : GenerationMemoryGateway {
                 override suspend fun loadMemories(assistant: Assistant): List<AssistantMemory> {
                     events += "loadMemories"
@@ -182,6 +178,11 @@ class ChatGenerationRequestFactoryTest {
                 override val toolsWarning = "Tools unavailable"
                 override val toolUnavailableTitle = "Tool Unavailable"
                 override val pluginToolConflictTitle = "Plugin tool conflict"
+            },
+            manualCompressRegistry = manualCompressRegistry,
+            snapshotMedia = { conversation ->
+                events += "snapshotMedia"
+                conversation
             },
             elapsedRealtimeMs = {
                 val cur = nowMs
