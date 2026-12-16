@@ -12,7 +12,13 @@ internal class AndroidChatStrings(
     GroupChatStrings,
     GenerationRequestStrings,
     MessageDispatcherStrings,
-    AuxGenerationStrings {
+    AuxGenerationStrings,
+    MessageTranslationStrings {
+    override val translating: String
+        get() = context.getString(R.string.translating)
+    override val translationErrorTitle: String
+        get() = context.getString(R.string.error_title_translate_message)
+
     override val compressErrorTitle: String
         get() = context.getString(R.string.error_title_compress_conversation)
     override val notEnoughMessages: String

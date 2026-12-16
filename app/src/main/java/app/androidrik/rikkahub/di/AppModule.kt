@@ -297,6 +297,7 @@ val appModule = module {
             mcpManager = get(),
             filesManager = get(),
             workspaceRepository = get(),
+            translationController = get(),
             metadataEditor = get(),
             organizer = get(),
             taskHandoffs = get(),

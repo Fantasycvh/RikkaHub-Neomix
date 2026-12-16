@@ -127,6 +127,7 @@ class ChatService internal constructor(
     val mcpManager: McpManager,
     private val filesManager: FilesManager,
     private val workspaceRepository: WorkspaceRepository,
+    private val translationController: MessageTranslationController,
     private val metadataEditor: ConversationMetadataEditor,
     private val organizer: ConversationOrganizer,
     private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
@@ -2292,63 +2293,7 @@ class ChatService internal constructor(
         conversationId: Uuid,
         message: UIMessage,
         targetLanguage: Locale
-    ) {
-        appScope.launch(Dispatchers.IO) {
-            try {
-                val settings = settingsStore.settingsFlow.first()
-
-                val messageText = message.parts.filterIsInstance<UIMessagePart.Text>()
-                    .joinToString("\n\n") { it.text }
-                    .trim()
-
-                if (messageText.isBlank()) return@launch
-
-                // Set loading state for translation
-                val loadingText = context.getString(R.string.translating)
-                updateTranslationField(conversationId, message.id, loadingText)
-
-                generationHandler.translateText(
-                    settings = settings,
-                    sourceText = messageText,
-                    targetLanguage = targetLanguage
-                ) { translatedText ->
-                    // Update translation field in real-time
-                    updateTranslationField(conversationId, message.id, translatedText)
-                }.collect { /* Final translation already handled in onStreamUpdate */ }
-
-                // Save the conversation after translation is complete
-                saveConversation(conversationId, getConversationFlow(conversationId).value)
-            } catch (e: Exception) {
-                // Clear translation field on error
-                clearTranslationField(conversationId, message.id)
-                addError(e, conversationId, title = context.getString(R.string.error_title_translate_message))
-            }
-        }
-    }
-
-    private fun updateTranslationField(
-        conversationId: Uuid,
-        messageId: Uuid,
-        translationText: String
-    ) {
-        val currentConversation = getConversationFlow(conversationId).value
-        val updatedNodes = currentConversation.messageNodes.map { node ->
-            if (node.messages.any { it.id == messageId }) {
-                val updatedMessages = node.messages.map { msg ->
-                    if (msg.id == messageId) {
-                        msg.copy(translation = translationText)
-                    } else {
-                        msg
-                    }
-                }
-                node.copy(messages = updatedMessages)
-            } else {
-                node
-            }
-        }
-
-        updateConversation(conversationId, currentConversation.copy(messageNodes = updatedNodes))
-    }
+    ) = translationController.translateMessage(conversationId, message, targetLanguage)
 
     // ---- 消息操作 ----
 
@@ -2432,32 +2377,15 @@ class ChatService internal constructor(
         message: UIMessage,
     ) = messageEditor.deleteMessage(conversationId, message)
 
-    fun clearTranslationField(conversationId: Uuid, messageId: Uuid) {
-        val currentConversation = getConversationFlow(conversationId).value
-        val updatedNodes = currentConversation.messageNodes.map { node ->
-            if (node.messages.any { it.id == messageId }) {
-                val updatedMessages = node.messages.map { msg ->
-                    if (msg.id == messageId) {
-                        msg.copy(translation = null)
-                    } else {
-                        msg
-                    }
-                }
-                node.copy(messages = updatedMessages)
-            } else {
-                node
-            }
-        }
-
-        updateConversation(conversationId, currentConversation.copy(messageNodes = updatedNodes))
-    }
+    fun clearTranslationField(conversationId: Uuid, messageId: Uuid) =
+        translationController.clearTranslationField(conversationId, messageId)
 
     /**
      * #1929 编辑思考过程：按 messageId + Reasoning part 的创建时刻**原地**替换推理文本。
      *
      * 刻意**不复用** [editMessage]——它有三个对「只改推理」而言错误的副作用：新建分支、
      * 跑 USER 作用域预处理（正则）、按 `MAX_USER_INPUT_CHARS` 截断（助手长推理会被悄悄剪短）。
-     * 这里（照 `updateTranslationField` 模板）：
+     * 这里与 [withMessageTranslation] 同样保留原有候选结构。
      * - **原地改**：分支结构与 `selectIndex` 不动；
      * - 只替换目标 Reasoning part 的文本，**createdAt/finishedAt 保留**（“思考了 X 秒”不失真）；
      * - 其余 part 一个不动；

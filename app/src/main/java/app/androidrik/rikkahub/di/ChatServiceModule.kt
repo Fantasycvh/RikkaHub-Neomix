@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.di
 
 import android.util.Log
 import app.androidrik.rikkahub.AppScope
+import app.androidrik.rikkahub.data.ai.GenerationHandler
 import app.androidrik.rikkahub.data.ai.transformers.TemplateTransformer
 import app.androidrik.rikkahub.data.ai.transformers.TransformerChainRegistry
 import app.androidrik.rikkahub.data.ai.transformers.WorkspaceReminderTransformer
@@ -39,6 +40,8 @@ import app.androidrik.rikkahub.service.ManualCompressionRegistry
 import app.androidrik.rikkahub.service.MessageDispatcherAttachmentStore
 import app.androidrik.rikkahub.service.MessageDispatcherStrings
 import app.androidrik.rikkahub.service.MessageEditorPersistence
+import app.androidrik.rikkahub.service.MessageTranslationController
+import app.androidrik.rikkahub.service.MessageTranslationStrings
 import app.androidrik.rikkahub.service.PromptInspectionController
 import app.androidrik.rikkahub.service.ProviderAuxTextCompleter
 import app.androidrik.rikkahub.service.ProviderGroupModeratorCompleter
@@ -81,6 +84,7 @@ internal val chatServiceModule = module {
     single<GenerationRequestStrings> { get<AndroidChatStrings>() }
     single<MessageDispatcherStrings> { get<AndroidChatStrings>() }
     single<AuxGenerationStrings> { get<AndroidChatStrings>() }
+    single<MessageTranslationStrings> { get<AndroidChatStrings>() }
 
     single { createCompressionSummaryRunner(providerManager = get(), usageRecorder = get()) }
     single<AuxTextCompleter> { ProviderAuxTextCompleter(providerManager = get(), usageRecorder = get()) }
@@ -129,6 +133,19 @@ internal val chatServiceModule = module {
             conversationRepo = get(),
             memoryRepository = get(),
             memoryFiles = get(),
+        )
+    }
+
+    single {
+        val settingsStore = get<SettingsStore>()
+        val generation = get<GenerationHandler>()
+        MessageTranslationController(
+            appScope = get<AppScope>(),
+            sessions = get(),
+            loadSettings = { settingsStore.settingsFlow.first() },
+            translateText = generation::translateText,
+            strings = get(),
+            errorReporter = get(),
         )
     }
 
