@@ -128,6 +128,7 @@ class ChatService internal constructor(
     private val filesManager: FilesManager,
     private val workspaceRepository: WorkspaceRepository,
     private val translationController: MessageTranslationController,
+    private val historyLoader: ConversationHistoryLoader,
     private val metadataEditor: ConversationMetadataEditor,
     private val organizer: ConversationOrganizer,
     private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
@@ -576,35 +577,8 @@ class ChatService internal constructor(
 
     // ---- 初始化对话 ----
 
-    suspend fun initializeConversation(conversationId: Uuid) {
-        val session = getOrCreateSession(conversationId) // 确保 session 存在
-        // 阶段 4：存在有效压缩检查点时只载入边界之后的窗口（摘要全量），其余情况回退全量。
-        val conversation = conversationRepo.getConversationByIdSparse(conversationId)
-        if (session.isGenerating) {
-            // **加载守卫**（b1273a72 同族）：生成中的会话内存态比 DB 新——流式内容只走
-            // updateConversation 纯内存，落库点仅在轮次结束/取消收尾。此时无条件用 DB
-            // 覆盖内存会把半截内容静默抹掉（web 路由的消息/编辑/分叉/删除/分支切换等
-            // 入口、以及重开会话页都会走到这里）。只保证 session 存在与「当前助手」
-            // 指针，不覆盖内容；生成结束后再初始化会走下面的正常加载。
-            if (conversation != null && conversation.groupChat == null) settingsStore.updateAssistant(conversation.assistantId)
-            Log.i(TAG, "initializeConversation: $conversationId is generating, skip DB overwrite")
-            return
-        }
-        if (conversation != null) {
-            updateConversation(conversationId, conversation)
-            if (conversation.groupChat == null) settingsStore.updateAssistant(conversation.assistantId)
-        } else {
-            // 新建对话, 并添加预设消息
-            val currentSettings = settingsStore.settingsFlowRaw.first()
-            val assistant = currentSettings.getCurrentAssistant()
-            val newConversation = Conversation.ofId(
-                id = conversationId,
-                assistantId = assistant.id,
-                newConversation = true
-            ).mergeGenerationMessages(assistant.presetMessages)
-            updateConversation(conversationId, newConversation)
-        }
-    }
+    suspend fun initializeConversation(conversationId: Uuid) =
+        historyLoader.initializeConversation(conversationId)
 
     // ---- 群聊管理（P11b 已拆出至 GroupChatManager）----
 
@@ -713,44 +687,9 @@ class ChatService internal constructor(
         return conversationId
     }
 
-    /**
-     * 后台入口（定时任务）用：**session 尚未存在时**才从 DB 载入会话。
-     *
-     * 为什么不能直接复用 [initializeConversation]：那条路径会无条件用 DB 覆盖内存态，而
-     * 「待审批工具」时 session 的 job 可能为 null（[initializeConversation] 的生成中守卫挡不住），
-     * 覆盖会把内存里的待审批状态抹掉。定时任务是**非用户发起**的入口，没有资格重置用户
-     * 正在看的会话，所以只在 session 缺席时载入——这正是后台冷启动的形状（进程被 WorkManager
-     * 拉起，内存里没有任何会话）。
-     *
-     * 不载入的后果（2026-10-30 真机事故的一半）：`getOrCreateSession` 会给一个磁盘中不存在的
-     * 空 `Conversation.ofId`，注入后的 `saveConversation` 再按这个空内存态整行写回 ⇒ 目标
-     * 会话的历史消息、标题、工作区、注入绑定一起被抹掉。
-     *
-     * @return false 表示会话行已不存在（调用方据此记 TARGET_GONE）
-     */
-    suspend fun ensureConversationLoaded(conversationId: Uuid): Boolean {
-        val stored = conversationRepo.getConversationByIdSparse(conversationId) ?: return false
-        val session = sessions[conversationId]
-        if (session == null) {
-            updateConversation(conversationId, stored)
-            Log.i(TAG, "ensureConversationLoaded: $conversationId (nodes=${stored.messageNodes.size})")
-            return true
-        }
-        // 已有 session：**只在内存态明显未初始化时**才用 DB 覆盖。判据取最保守的一侧——
-        // 内存里一条消息都没有、DB 有内容、且没有在途生成/排队。这样既兜住「别处用
-        // getConversationFlow 顺手建了个空 session」的漏洞，又不会覆盖用户正在看的会话
-        // （待审批工具时内存有节点、生成中有守卫、队列非空说明有发起方）。
-        val memory = session.state.value
-        val uninitialized = memory.messageNodes.isEmpty() &&
-            stored.messageNodes.isNotEmpty() &&
-            !session.isGenerating &&
-            session.messageQueue.state.value.messages.isEmpty()
-        if (uninitialized) {
-            updateConversation(conversationId, stored)
-            Log.i(TAG, "ensureConversationLoaded: $conversationId (recover empty in-memory, nodes=${stored.messageNodes.size})")
-        }
-        return true
-    }
+    /** 后台入口只恢复缺失会话或空占位。会话行已删除时返回 false。 */
+    suspend fun ensureConversationLoaded(conversationId: Uuid): Boolean =
+        historyLoader.ensureConversationLoaded(conversationId)
 
     /**
      * 冷启动安全的设置读取（`settingsFlow` 起手是 `Settings.dummy()`）。
@@ -764,66 +703,15 @@ class ChatService internal constructor(
      */
     private suspend fun awaitSettings(): Settings = settingsStore.awaitSettingsOrCurrent()
 
-    // ---- 稀疏加载的按需 hydrate（阶段 4）----
+    suspend fun hydrateNodes(conversationId: Uuid, nodeIds: Collection<Uuid>) =
+        historyLoader.hydrateNodes(conversationId, nodeIds)
 
-    /**
-     * 把指定节点的正文补进内存（已加载的忽略）。稀疏模式下路径/发送窗口据此扩展。
-     *
-     * 只在内存态替换 messageNodes（保留 nodeSummaries），不落库——hydrate 是读路径。
-     */
-    suspend fun hydrateNodes(conversationId: Uuid, nodeIds: Collection<Uuid>) {
-        val current = sessions[conversationId]?.state?.value ?: return
-        if (!current.isSparse) return
-        val missing = nodeIds.filter { id -> current.messageNodes.none { it.id == id } }
-        if (missing.isEmpty()) return
-        val loaded = conversationRepo.loadNodesByIds(conversationId, missing)
-        if (loaded.isEmpty()) return
-        updateConversationState(conversationId) { latest ->
-            val order = latest.nodeSummaries
-                .mapIndexed { index, summary -> summary.id to index }
-                .toMap()
-            val merged = (latest.messageNodes + loaded)
-                .distinctBy { it.id }
-                .sortedBy { order[it.id] ?: Int.MAX_VALUE }
-            latest.copy(messageNodes = merged)
-        }
-    }
+    suspend fun loadEarlierMessages(conversationId: Uuid, limit: Int = 80) =
+        historyLoader.loadEarlierMessages(conversationId, limit)
 
-    /**
-     * 「加载更早」：按摘要路径向前补一页正文（不越过路径起点）。
-     *
-     * 用摘要路径而非 `node_index` 区间：分支会话里创建序含 off-path 节点，按创建序取页会把
-     * 旁支正文也拉进内存（占预算且不出现在激活路径上）。
-     */
-    suspend fun loadEarlierMessages(conversationId: Uuid, limit: Int = 80) {
-        val current = sessions[conversationId]?.state?.value ?: return
-        if (!current.isSparse) return
-        val loadedIds = current.messageNodes.mapTo(HashSet()) { it.id }
-        val pathIds = current.summaryPathNodeIds()
-        val firstLoaded = pathIds.indexOfFirst { it in loadedIds }
-        if (firstLoaded <= 0) return
-        val start = (firstLoaded - limit).coerceAtLeast(0)
-        hydrateNodes(conversationId, pathIds.subList(start, firstLoaded))
-    }
+    suspend fun hydrateAll(conversationId: Uuid) = historyLoader.hydrateAll(conversationId)
 
-    /**
-     * 全量补齐：把稀疏会话换回完整节点集（树面板/分支切换/剪枝/分叉等需要整棵树的入口）。
-     *
-     * 生成中不动内存态（DL 路径的守卫同款）——此时后续保存会以内存为唯一权威，
-     * 换掉它等于丢弃在途内容。
-     */
-    suspend fun hydrateAll(conversationId: Uuid) {
-        val session = sessions[conversationId] ?: return
-        if (!session.state.value.isSparse || session.isGenerating) return
-        // 全量载入的解码/映射在 Default 上跑：入口多在 Main（树面板、压缩、分叉），不卸载会卡 UI
-        val full = withContext(Dispatchers.Default) {
-            conversationRepo.getConversationById(conversationId)
-        } ?: return
-        updateConversation(conversationId, full)
-    }
-
-    /** 树面板：稀疏会话的轻量树信息（不解码正文）。 */
-    suspend fun loadNodeTreeInfo(conversationId: Uuid) = conversationRepo.loadNodeTreeInfo(conversationId)
+    suspend fun loadNodeTreeInfo(conversationId: Uuid) = historyLoader.loadNodeTreeInfo(conversationId)
 
     // ---- 发送消息 ----
 

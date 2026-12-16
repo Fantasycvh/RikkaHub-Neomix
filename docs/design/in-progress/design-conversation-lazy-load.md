@@ -185,16 +185,18 @@ getNodesBefore` 已加入 DAO；`ConversationLoadWindow` 纯函数按「压缩�
 
 **阶段 4 稀疏接线与按需 hydrate（2026-11-15）**：
 
-- **启用条件**：`ChatService.initializeConversation / ensureConversationLoaded` 改走
-  `ConversationRepository.getConversationByIdSparse`。只有「最新检查点的边界在摘要路径上、
+- **启用条件**　P19 后，`ChatService.initializeConversation` 和 `ensureConversationLoaded`
+  分别委托给 [ConversationHistoryLoader](../../../app/src/main/java/app/androidrik/rikkahub/service/ConversationHistoryLoader.kt) 的同名方法，
+  两者都调用 `ConversationRepository.getConversationByIdSparse`。只有「最新检查点的边界在摘要路径上、
   且边界节点不是导入的原版检查点消息」才稀疏；无检查点/无边/边界被剪枝/窗口为空一律
   回退全量——宁可慢，不可静默截断发送上下文。导出/备份/Web 仍走全量 `getConversationById`。
-- **模型**：`Conversation.nodeSummaries`（`@Transient`，非空即稀疏）+ `summaryPathNodeIds()`；
+- **模型**：`Conversation.nodeSummaries`（`@Transient`，摘要非空且正文节点数少于摘要数时为稀疏）+ `summaryPathNodeIds()`；
   `activeCompression()` 的边界存在性改在**摘要路径**上判定；稀疏且边界正文未加载时信任
   落库指纹（摘要层无法校验，阶段 5 摘要化）。稀疏窗口用 `boundaryIndex = -1` 哨兵表示
   「传入消息全在边界之后」；若「加载更早」把边界节点本身 hydrate 回来，则改用真实下标，
   避免边界原文重复发送。本轮新生成/写入的尾部节点不在摘要快照里，按创建序追加到路径末尾。
-- **按需 hydrate**：`ChatService.hydrateNodes(ids)`（按 id 补正文并按摘要序合并）、
+- **按需 hydrate**　以下入口也由 `ChatService` 委托给 `ConversationHistoryLoader`。
+  `hydrateNodes(conversationId, nodeIds)`（按 id 补正文并按摘要序合并）、
   `loadEarlierMessages()`（按摘要路径向前补一页）、`hydrateAll()`（全量补齐）。
   `editMessage / selectMessageNode` 目标缺失时自动全量补齐；树面板打开、分支切换、
   树内分叉、剪枝/删除、整会话分叉、压缩（含中途压缩）与「压缩后在新会话继续」入口

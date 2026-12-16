@@ -298,6 +298,7 @@ val appModule = module {
             filesManager = get(),
             workspaceRepository = get(),
             translationController = get(),
+            historyLoader = get(),
             metadataEditor = get(),
             organizer = get(),
             taskHandoffs = get(),

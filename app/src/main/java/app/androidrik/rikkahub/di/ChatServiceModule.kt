@@ -25,6 +25,7 @@ import app.androidrik.rikkahub.service.ChatSessionStore
 import app.androidrik.rikkahub.service.CompressionCheckpointPersistence
 import app.androidrik.rikkahub.service.CompressionStrings
 import app.androidrik.rikkahub.service.ConversationAnchorManager
+import app.androidrik.rikkahub.service.ConversationHistoryLoader
 import app.androidrik.rikkahub.service.ConversationMetadataEditor
 import app.androidrik.rikkahub.service.ConversationOrganizer
 import app.androidrik.rikkahub.service.DefaultGenerationMemoryGateway
@@ -112,6 +113,15 @@ internal val chatServiceModule = module {
         DeferredChatSessionStore { get<ChatService>().sessionStore }
     }
     single<ChatSessionReadAccess> { get<ChatSessionStore>() }
+
+    single {
+        ConversationHistoryLoader(
+            sessions = get(),
+            conversationRepo = get(),
+            settingsStore = get(),
+            logInfo = { Log.i("ChatService", it) },
+        )
+    }
 
     single { ConversationMetadataEditor(sessions = get(), conversationRepo = get()) }
 
