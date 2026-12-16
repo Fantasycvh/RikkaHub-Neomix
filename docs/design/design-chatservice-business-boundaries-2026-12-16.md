@@ -1,8 +1,8 @@
 # ChatService 下一轮职责划分 · P15–P21
 
-2026-12-16 · P15、P16 已实施 · 变更前基线 `572f7118ae` · P17–P21 待评审
+2026-12-16 · P15–P19 已实施 · 变更前基线 `572f7118ae` · P20、P21 待评审
 
-第一阶段已将会话迁移、文件夹管理和手动记忆锚点刷新从聊天生命周期中分离。`ChatService` 从 3,011 行降至 2,822 行，构造参数从 20 个降至 19 个。后续字段写回、翻译、历史加载、审批和生成收尾仍按批次评审。
+第一阶段已将会话迁移、文件夹管理和手动记忆锚点刷新从聊天生命周期中分离。`ChatService` 从 3,011 行降至 2,822 行，构造参数从 20 个降至 19 个。第二阶段分离字段写回、翻译和历史加载，门面降至 2,582 行。三个新组件直接注入，构造参数增至 22 个。审批与生成收尾仍需单独评审。
 
 ## 1. 实施前基线
 
@@ -62,15 +62,15 @@ UI / Web / 定时任务
 
 **阶段复核**　7 个公开入口只保留委托，3 个仓库从门面移除，新增 2 个业务依赖，构造参数由 20 降至 19。核对 [AppModule](../../app/src/main/java/app/androidrik/rikkahub/di/AppModule.kt) 和实际解析结果。若业务仍需反向持有服务，或总工厂开始承接上述业务判断，暂停下一批并重新划界。
 
-## 4. 后续候选与顺序
+## 4. 第二阶段边界与后续候选
 
-按风险依次评审。以下名称是设计候选，先以已有方法作为边界，再决定是否需要新类。
+P17–P19 的实现及验证见第 8 节。P20、P21 仍为候选，涉及任务交接与协程边界。
 
 | 批次 | 迁出目标 | 需先证明的行为 |
 |---|---|---|
-| P17 会话字段 | `ConversationMetadataEditor` 接管标题、置顶、注入、目标、工作目录、上游配置、记忆开关、隐藏及两种导出配置。共用 `ChatSessionStore.updateMetadata` | 活跃会话从锁内最新值生成更新，先更新内存再持久化。无会话时从库读取，缺失时无操作。保留群聊记忆限制和单列写入。系统提示词单独保留在门面，空白归一化后只有更新 0 行且内容非空才 `force = true`，不为此扩大会话接口 |
+| P17 会话字段 | `ConversationMetadataEditor` 接管标题、置顶、注入、目标、工作目录、上游配置、记忆开关、隐藏及两种导出配置。共用 `ChatSessionStore.updateMetadata` | 活跃会话从锁内最新值生成更新，先更新内存再持久化。统一元数据入口在会话未加载时读库，缺失时无操作。记忆开关保留原有的 `currentConversation` 群聊检查，该检查可能创建占位会话。保留各字段的单列写入。系统提示词单独保留在门面，空白归一化后只有更新 0 行且内容非空才 `force = true`，不为此扩大会话接口 |
 | P18 消息翻译 | `MessageTranslationController` 接管开始、流式回调、清除和报错。先抽出按消息 ID 写入可空翻译值的纯函数，覆盖所有节点中的候选 | 只取文本段，空文本直接返回。保留 IO 启动、动态资源字符串、加载提示、最后回调与最终保存顺序。失败清空再报告。手动清除保持原来的内存更新语义，不在本批改变取消处理或并发策略 |
-| P19 历史加载 | 先提取稀疏路径选取与节点合并，后评估 `ConversationHistoryLoader`。保留 `initializeConversation`、`ensureConversationLoaded` 两个语义不同的入口 | 页面初始化允许按条件同步当前助手。后台加载只读库，不创建缺失记录，不覆盖生成中或有排队消息的现场。稀疏补载从最新值合并、按 ID 去重、按摘要排序。全量加载保留生成守卫。LAN 刷新独立保留前后两次生成检查 |
+| P19 历史加载 | `ConversationHistoryLoader` 接管初始化、后台加载、稀疏路径选取、节点合并及树信息读取。保留 `initializeConversation`、`ensureConversationLoaded` 两个语义不同的入口 | 页面初始化允许按条件同步当前助手。后台加载只读库，不创建缺失记录，不覆盖生成中或有排队消息的现场。稀疏补载从最新值合并、按 ID 去重、按摘要排序。全量加载保留生成守卫。LAN 刷新独立保留前后两次生成检查 |
 | P20 审批 | 先分离单项、批量和 Phone Use 的纯决策变换。定时记忆审批沿用现有桥接。等待前任任务、持久化和恢复生成留在门面 | 单项等待前任后重新定位消息、工具序号和工具内容，保留 `cancelPrevious = false`。全批批准有独立的取消路径。超时复查待批状态，定时决策按 owner 隔离，保存完成后按剩余待批项决定是否续跑。群聊恢复原发言者 |
 | P21 生成收尾 | 分两次评审。先提取消息投影和失败草稿标注，再决定是否提取流式事件处理。保留一个可读的 `handleMessageComplete` 编排入口 | 对正常、空回复、半截失败、OOM、群聊预算取消、用户停止与保存失败分别断言事件、保存次数、队列和辅助任务。缺少任一路径的行为证据时，不移动协程边界 |
 
@@ -106,7 +106,7 @@ P17 后检查 [ConversationRouteMetadataWriteBackGuardTest](../../app/src/test/j
 | 装配 | 两个组件在 `ChatServiceModule` 注册，复用延迟的 `ChatSessionStore`。总工厂仍负责原有六个组件。各组件不持有 `ChatService`，门面不再直接持有文件夹、普通记忆和文件记忆仓库 |
 | 设备 | [会话管理用例](../../app/src/androidTest/java/app/androidrik/rikkahub/service/ConversationManagementDeviceTest.kt) 使用隔离包与真实 Room。应用启动和设置加载各自等待完成后再创建临时助手和会话 |
 
-P17–P21 仍为候选。本轮保留 110 个公开方法，生成、停止、删除互斥和流式保存范围未迁移。
+P15、P16 保留 110 个公开方法，生成、停止、删除互斥和流式保存范围未迁移。
 
 ### 2026-12-16 验证记录
 
@@ -115,3 +115,22 @@ P17–P21 仍为候选。本轮保留 110 个公开方法，生成、停止、�
 - 小米 23076RA4BC，Android 15，使用 `app.androidrik.rikkahub.nativeverification.debug` 同包测试宿主。独立构建目录重新打包并核对 DEX 后，聊天服务 3 项、草稿 3 项、会话管理 2 项全部通过。会话管理单独冷启动复跑 2 项通过。设置夹具须先等待 `SettingsStore.awaitLoaded()`，仅等待应用启动可能导致临时助手写入被跳过。
 - 临时宿主另做跨进程检查。先迁移会话并冻结空记忆，再强制停止隔离应用，由不同 PID 加载同一条记录。目标助手、目标文件夹名称及归属、普通锚点空串、文件锚点 null 全部符合预期，随后清理夹具。该检查独立于上述 8 项常规用例。
 - IME 审计 A 和 A' 均为 0，文档审计 L、P、N 均为 0。长文件审计仍命中 58 个文件，46 个待裁决。两个新组件分别为 140、97 行。
+
+## 8. P17–P19 实施结果
+
+| 范围 | 实现与测试 |
+|---|---|
+| P17 | [ConversationMetadataEditor](../../app/src/main/java/app/androidrik/rikkahub/service/ConversationMetadataEditor.kt)（116 行）接管十个字段入口。复用现有会话锁和分列持久化。[Web 写回测试](../../app/src/test/java/app/androidrik/rikkahub/web/routes/ConversationRouteMetadataWriteBackGuardTest.kt) 分别检查路由、门面和编辑器。系统提示词更新 0 行后的强制保存保留在门面 |
+| P18 | [MessageTranslationController](../../app/src/main/java/app/androidrik/rikkahub/service/MessageTranslationController.kt)（66 行）复用应用协程域、动态文案和错误流。[翻译测试](../../app/src/test/java/app/androidrik/rikkahub/service/MessageTranslationControllerTest.kt) 用可控回调验证分支、文本筛选、更新期间标题变更及失败清理 |
+| P19 | [ConversationHistoryLoader](../../app/src/main/java/app/androidrik/rikkahub/service/ConversationHistoryLoader.kt)（140 行）接管六个入口。[历史加载测试](../../app/src/test/java/app/androidrik/rikkahub/service/ConversationHistoryLoaderTest.kt) 覆盖按激活路径取页、合并去重、生成与排队期间的空占位保护。LAN 刷新仍独立执行两次生成检查 |
+
+相对 `280567d05d`，门面减少 240 行，保留 110 个公开方法。三个组件由 Koin 直接注入，共用原有会话代理。这样每项业务都有独立的依赖声明，代价是门面的构造参数从 19 个增加到 22 个。`ChatCoordinatorFactories` 仍有 17 个构造参数，没有增加生命周期回调。
+
+### 2026-12-16 验证记录
+
+- 迁移前在隔离真机上运行 [会话操作用例](../../app/src/androidTest/java/app/androidrik/rikkahub/service/ChatConversationOperationsDeviceTest.kt)，4 项通过。覆盖十个字段入口和系统提示词空值、群聊记忆限制、清除指定候选译文、按压缩边界补载和恢复全量历史。迁移后在原用例中追加群聊初始化不切换助手、后台加载缺失记录不创建占位两项断言。
+- 迁移后 14 组定向 JVM 测试共 78 项通过。Debug 构建、Android 测试编译及全量 JVM 回归通过。604 份 XML 共 4,743 项，4,741 项通过，0 失败，2 项跳过，仍为 `PurgeCausalityExperimentTest` 的三组实验与 `StorageUsageManagerTest` 的目录符号链接用例。
+- 与 `280567d05d` 对照，公开方法名称、参数和默认值保持一致。`handleMessageComplete`、`stopGeneration`、`refreshLanConversations`、`saveConversation`、`setConversationSystemPrompt` 的实现未改动。
+- 小米 23076RA4BC，Android 15。核对隔离包 `app.androidrik.rikkahub.nativeverification.debug`、测试目标和 DEX 后，使用同包宿主运行 12 项，全部通过。会话操作 4 项、聊天服务 3 项、草稿 3 项、会话管理 2 项。强制停止隔离应用后，单独复跑会话操作 4 项通过。真机覆盖清除译文，翻译流使用 JVM 可控回调，未调用线上翻译服务。
+- 临时宿主分别在两次冷启动后先请求业务组件或先请求服务，两次检查均通过。三个组件均与门面实际注入的实例相同，且共享 `ChatSessionStore`。翻译控制器复用同一 `ChatErrorReporter` 和文案实例。这两项临时检查不计入常规 12 项。
+- IME 审计 A、A' 均为 0。更新注入字段的过期行号引用后，文档审计 L、P、N 均为 0。长文件审计命中 58 个文件，46 个待裁决，`ChatService` 继续标记为拆分。

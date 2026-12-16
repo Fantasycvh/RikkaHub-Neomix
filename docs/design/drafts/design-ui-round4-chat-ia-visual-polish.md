@@ -115,7 +115,7 @@
 #### 1. 修复 `onUpdateConversation` 静默丢失 `modeInjectionIds` / `lorebookIds`
 - **根因**：`ExtensionSelector`（`app/src/main/java/app/androidrik/rikkahub/ui/components/ui/ExtensionSelector.kt:66-67, 153-154, 192-193`）在 `assistant.allowConversationPromptInjection == true` 时通过 `onUpdateConversation` 回写注入/世界书 ID；但 `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatConfigSheet.kt:379` 与 `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatFilesPickerSheet.kt:285-289` 均将其写成 `{ vm.setWorkspaceCwd(it.workspaceCwd) }`，导致静默丢写。
 - **修复契约（严禁整对象覆盖在途流）**：
-  - 复用 `app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt:2659-2675` 已有的原子双列安全更新 `setConversationInjections(conversationId, modeInjectionIds, lorebookIds)`。
+  - 复用 `ChatService.setConversationInjections(conversationId, modeInjectionIds, lorebookIds)`。P17 后由 [ConversationMetadataEditor](../../../app/src/main/java/app/androidrik/rikkahub/service/ConversationMetadataEditor.kt) 执行原子双列更新。
   - 在 `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatVM.kt` 新增 `fun setConversationInjections(modeInjectionIds: Set<Uuid>, lorebookIds: Set<Uuid>)`（空新会话尚未建 DB 行时确保内存态更新并在首条发送/落库时保留，与 `setWorkspaceCwd` 同口径）。
   - 在 `app/src/main/java/app/androidrik/rikkahub/ui/components/ai/ChatExtensionsSection.kt` 中将 `ChatExtensionsRow` / `ChatExtensionsTile` / `ChatExtensionsSheet` 的歧义回调 `onUpdateConversation: (Conversation) -> Unit` 改为显式 `onUpdateConversationInjections: (Set<Uuid>, Set<Uuid>) -> Unit`，内部转接 `ExtensionSelector` 时仅提取双字段。
   - `ChatConfigSheet.kt:379`、`ChatFilesPickerSheet.kt:285-289` 与 `app/src/main/java/app/androidrik/rikkahub/ui/components/ai/FilesPicker.kt:103, 236` 分别显式接线：`ChatWorkspace*` 只接 `onUpdateWorkspaceCwd`，`ChatExtensions*` 只接 `onUpdateConversationInjections`。
