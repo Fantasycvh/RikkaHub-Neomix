@@ -110,6 +110,14 @@ class PromptInspectionWiringSourceGuardTest {
  */
 class DraftPersistenceWiringSourceGuardTest {
 
+    /** design-chatservice-session-stop-2026-12-17 P23 · 转换按单条直通原文件管理器。 */
+    @Test
+    fun sessionFilesDelegatesConversionToFilesManager() {
+        val files = serviceSource("ChatSessionFiles.kt")
+        assertTrue(files.contains("suspend fun convertBase64ImagePartToLocalFile(message: UIMessage): UIMessage ="))
+        assertTrue(files.contains("filesManager.convertBase64ImagePartToLocalFile(message)"))
+    }
+
     @Test
     fun `partial failure draft converts inline images before persisting`() {
         val block = indentedBlock(
@@ -117,7 +125,7 @@ class DraftPersistenceWiringSourceGuardTest {
             "if (it is GenerationPartialFailureException) {",
         )
 
-        val convertAt = block.indexOf("convertBase64ImagePartToLocalFile(")
+        val convertAt = block.indexOf("sessionFiles.convertBase64ImagePartToLocalFile(message.finishReasoning())")
         val saveAt = block.indexOf("saveConversation(")
         assertTrue(
             "半截草稿必须把 data: 图片转成本地文件（否则 require(!hasBase64Part) 拒绝整轮写入）",
@@ -136,7 +144,7 @@ class DraftPersistenceWiringSourceGuardTest {
         val body = indentedBlock(chatServiceSource(), "private suspend fun persistStoppedGeneration(")
 
         val nonCancellableAt = body.indexOf("withContext(NonCancellable)")
-        val convertAt = body.indexOf("convertBase64ImagePartToLocalFile(")
+        val convertAt = body.indexOf("sessionFiles.convertBase64ImagePartToLocalFile(it.finishReasoning())")
         val saveAt = body.indexOf("saveConversation(")
 
         assertTrue(

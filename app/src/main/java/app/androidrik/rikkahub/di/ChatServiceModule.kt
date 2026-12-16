@@ -20,6 +20,7 @@ import app.androidrik.rikkahub.service.ChatAuxiliaryGenerator
 import app.androidrik.rikkahub.service.ChatCoordinatorFactories
 import app.androidrik.rikkahub.service.ChatErrorReporter
 import app.androidrik.rikkahub.service.ChatService
+import app.androidrik.rikkahub.service.ChatSessionFiles
 import app.androidrik.rikkahub.service.ChatSessionReadAccess
 import app.androidrik.rikkahub.service.ChatSessionStore
 import app.androidrik.rikkahub.service.CompressionCheckpointPersistence
@@ -99,6 +100,12 @@ internal val chatServiceModule = module {
     }
     single<MessageEditorPersistence> {
         RepositoryMessageEditorPersistence(conversationRepo = get(), filesManager = get())
+    }
+    single {
+        ChatSessionFiles(
+            filesManager = get(),
+            chatDraftStore = getOrNull<ChatDraftStore>(),
+        )
     }
     single<MessageDispatcherAttachmentStore> {
         RepositoryMessageDispatcherAttachmentStore(

@@ -74,7 +74,6 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.getAssistantById
-import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.utils.DEFAULT_CONTEXT_LENGTH
 import app.androidrik.rikkahub.utils.effectiveContextLength
 import app.androidrik.rikkahub.utils.estimateWindowTokens
@@ -118,7 +117,7 @@ class ChatService internal constructor(
     private val conversationRepo: ConversationRepository,
     private val generationHandler: GenerationHandler,
     val mcpManager: McpManager,
-    private val filesManager: FilesManager,
+    private val sessionFiles: ChatSessionFiles,
     private val workspaceRepository: WorkspaceRepository,
     private val translationController: MessageTranslationController,
     private val historyLoader: ConversationHistoryLoader,
@@ -126,7 +125,6 @@ class ChatService internal constructor(
     private val organizer: ConversationOrganizer,
     private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
     private val anchorManager: ConversationAnchorManager,
-    private val chatDraftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
     private val errorReporter: ChatErrorReporter,
     private val auxJobs: AuxJobRegistry,
     private val auxiliaryGenerator: ChatAuxiliaryGenerator,
@@ -1447,7 +1445,7 @@ class ChatService internal constructor(
                 // Failure skips onGenerationFinish: convert inline images before saving the draft,
                 // so an oversized/invalid image cannot prevent the already generated text from persisting.
                 val partialMessages = it.partialMessages.map { message ->
-                    filesManager.convertBase64ImagePartToLocalFile(message.finishReasoning())
+                    sessionFiles.convertBase64ImagePartToLocalFile(message.finishReasoning())
                 }
                 val annotated = partialMessages.annotatePartialDraft()
                 val updatedConversation = getConversationFlow(conversationId).value
@@ -1696,7 +1694,7 @@ class ChatService internal constructor(
         if (conversation.id != conversationId) return
         val session = getOrCreateSession(conversationId)
         if (conversation === session.state.value) return
-        checkFilesDelete(conversation, session.state.value)
+        sessionFiles.checkFilesDelete(conversation, session.state.value)
         session.state.value = conversation
     }
 
@@ -1897,19 +1895,6 @@ class ChatService internal constructor(
         organizer.hasGeneratingConversationInFolder(folderId, sessions.values)
 
     suspend fun deleteFolder(folderId: Uuid) = organizer.deleteFolder(folderId, sessions.values)
-
-    private fun checkFilesDelete(newConversation: Conversation, oldConversation: Conversation) {
-        val newFiles = newConversation.files
-        val oldFiles = oldConversation.files
-        val deletedFiles = oldFiles.filter { file ->
-            newFiles.none { it == file } &&
-                chatDraftStore?.referencesLocalFile(file.toString(), filesManager.getFilesDir()) != true
-        }
-        if (deletedFiles.isNotEmpty()) {
-            filesManager.deleteChatFiles(deletedFiles)
-            Log.w(TAG, "checkFilesDelete: $deletedFiles")
-        }
-    }
 
     suspend fun saveConversation(conversationId: Uuid, conversation: Conversation, force: Boolean = false) {
         val exists = conversationRepo.existsConversationById(conversation.id)
@@ -2284,7 +2269,7 @@ class ChatService internal constructor(
                     conversation.copy(
                         messageNodes = withNotice.map { node ->
                             node.copy(messages = node.messages.map {
-                                filesManager.convertBase64ImagePartToLocalFile(it.finishReasoning())
+                                sessionFiles.convertBase64ImagePartToLocalFile(it.finishReasoning())
                             })
                         },
                     ),

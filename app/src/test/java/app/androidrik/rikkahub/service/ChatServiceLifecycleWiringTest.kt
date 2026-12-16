@@ -101,8 +101,14 @@ class ChatServiceLifecycleWiringTest {
     fun attachmentScanPrecedesPublicationAndSparseSaveUsesOnlyInMemoryRemovals() {
         service.substringAfter("private fun updateConversation(").substringBefore("private fun updateConversationStreaming(")
             .assertOrder("if (conversation.id != conversationId) return", "if (conversation === session.state.value) return",
-                "checkFilesDelete(conversation, session.state.value)", "session.state.value = conversation")
+                "sessionFiles.checkFilesDelete(conversation, session.state.value)", "session.state.value = conversation")
         val streaming = service.substringAfter("private fun updateConversationStreaming(").substringBefore("fun updateConversationState(")
+        root.resolve("ChatSessionFiles.kt").readText().assertOrder(
+            "fun checkFilesDelete(", "newConversation.files", "oldConversation.files", "oldFiles.filter",
+            "newFiles.none { it == file }", "chatDraftStore?.referencesLocalFile(file.toString(), filesManager.getFilesDir()) != true",
+            "if (deletedFiles.isNotEmpty())", "filesManager.deleteChatFiles(deletedFiles)",
+        )
+        assertFalse("sessionFiles" in streaming)
         assertFalse("checkFilesDelete" in streaming)
         assertFalse(".files" in streaming)
         streaming.assertOrder("getOrCreateSession(conversationId)", "session.state.value = conversation")

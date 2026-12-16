@@ -41,7 +41,7 @@ class GenerationCompletionWiringTest {
         turn.substringAfter("checkpoints.cancelAndJoin()").ordered(
             "workspaceNoticeInbox.suppress(", "appEventBus.tryEmit(AppEvent.ChatGenerationEnded(",
             "if (groupRequestObserver != null && it is CancellationException) throw it",
-            "if (it is GenerationPartialFailureException)", "convertBase64ImagePartToLocalFile(message.finishReasoning())",
+            "if (it is GenerationPartialFailureException)", "sessionFiles.convertBase64ImagePartToLocalFile(message.finishReasoning())",
             "getConversationFlow(conversationId).value", "mergeGenerationMessages(annotated)",
             "updateConversation(conversationId, updatedConversation)", "saveConversation(conversationId, updatedConversation)",
             "addError(", "partial draft save failed", "return@onFailure",
