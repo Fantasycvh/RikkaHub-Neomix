@@ -127,6 +127,7 @@ class ChatService internal constructor(
     val mcpManager: McpManager,
     private val filesManager: FilesManager,
     private val workspaceRepository: WorkspaceRepository,
+    private val metadataEditor: ConversationMetadataEditor,
     private val organizer: ConversationOrganizer,
     private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
     private val anchorManager: ConversationAnchorManager,
@@ -2054,6 +2055,17 @@ class ChatService internal constructor(
         updateConversation(conversationId, update(current))
     }
 
+    suspend fun setConversationWorkspaceCwd(conversationId: Uuid, cwd: String?) =
+        metadataEditor.setConversationWorkspaceCwd(conversationId, cwd)
+
+    /** Update only an imported snapshot; never replace live message nodes while generating. */
+    suspend fun updateConversationUpstreamConfig(
+        conversationId: Uuid,
+        update: (app.androidrik.rikkahub.data.model.UpstreamConversationConfig) ->
+            app.androidrik.rikkahub.data.model.UpstreamConversationConfig,
+    ) =
+        metadataEditor.updateConversationUpstreamConfig(conversationId, update)
+
     /**
      * 元数据编辑的**统一落地入口**（置顶 / 移动助手 / **自动标题 / 聊天建议**等）。
      *
@@ -2070,27 +2082,6 @@ class ChatService internal constructor(
      *
      * 决策本身在 [updateMetadataSafely]（顶层函数，便于单测覆盖「生成中回写不动消息」）。
      */
-    suspend fun setConversationWorkspaceCwd(conversationId: Uuid, cwd: String?) {
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(workspaceCwd = cwd) },
-            persist = { conversationRepo.updateConversationWorkspaceCwd(conversationId, it.workspaceCwd) },
-        )
-    }
-
-    /** Update only an imported snapshot; never replace live message nodes while generating. */
-    suspend fun updateConversationUpstreamConfig(
-        conversationId: Uuid,
-        update: (app.androidrik.rikkahub.data.model.UpstreamConversationConfig) ->
-            app.androidrik.rikkahub.data.model.UpstreamConversationConfig,
-    ) {
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { current -> current.copy(upstreamConfig = current.upstreamConfig?.let(update)) },
-            persist = { conversationRepo.updateConversationUpstreamConfig(conversationId, it.upstreamConfig) },
-        )
-    }
-
     private suspend fun updateConversationMetadata(
         conversationId: Uuid,
         update: (Conversation) -> Conversation,
@@ -2107,13 +2098,8 @@ class ChatService internal constructor(
      * 工具的目标文本落地（统一元数据入口：单列 UPDATE + 内存态同步）。生成中经工具
      * execute 调用——`update` 作用在当前内存值上，在途正文不丢（见 [updateMetadataSafely]）。
      */
-    suspend fun setConversationGoal(conversationId: Uuid, goal: String?) {
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(goal = goal) },
-            persist = { conversationRepo.updateConversationGoal(it) },
-        )
-    }
+    suspend fun setConversationGoal(conversationId: Uuid, goal: String?) =
+        metadataEditor.setConversationGoal(conversationId, goal)
 
     /**
      * goal 连跑运行态的可观察流（design-minechat-round2-adoption.md 批次 1，聊天页状态 dock 用）。
@@ -2135,13 +2121,8 @@ class ChatService internal constructor(
      * 走统一元数据入口：`update` 作用在内存最新态（在途内容不丢），`persist` 只写 `is_pinned` 单列
      * ——避免历史上「只改 DB 单列、内存仍旧值，随后被整对象保存覆盖回旧值」的星标静默丢失。
      */
-    suspend fun togglePinStatus(conversationId: Uuid) {
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(isPinned = !it.isPinned) },
-            persist = { conversationRepo.updateConversationPinStatus(conversationId, it.isPinned) },
-        )
-    }
+    suspend fun togglePinStatus(conversationId: Uuid) =
+        metadataEditor.togglePinStatus(conversationId)
 
     /**
      * **手动**改标题（Web/API 入口）。
@@ -2153,13 +2134,8 @@ class ChatService internal constructor(
      * 对活跃 session 那等于用 DB 旧快照覆盖内存态（在途正文消失），而且内存里仍是旧标题，
      * 下一次整对象保存还会把刚改好的标题**再写回去**（内存/库各持一版，静默回退）。
      */
-    suspend fun setConversationTitle(conversationId: Uuid, title: String) {
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(title = title) },
-            persist = { conversationRepo.updateTitle(conversationId, it.title) },
-        )
-    }
+    suspend fun setConversationTitle(conversationId: Uuid, title: String) =
+        metadataEditor.setConversationTitle(conversationId, title)
 
     /**
      * **手动**改会话级提示词注入绑定（Web/API 入口；同 [setConversationTitle] 的理由）。
@@ -2170,19 +2146,8 @@ class ChatService internal constructor(
         conversationId: Uuid,
         modeInjectionIds: Set<Uuid>,
         lorebookIds: Set<Uuid>,
-    ) {
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(modeInjectionIds = modeInjectionIds, lorebookIds = lorebookIds) },
-            persist = {
-                conversationRepo.updateConversationInjections(
-                    conversationId = conversationId,
-                    modeInjectionIds = it.modeInjectionIds,
-                    lorebookIds = it.lorebookIds,
-                )
-            },
-        )
-    }
+    ) =
+        metadataEditor.setConversationInjections(conversationId, modeInjectionIds, lorebookIds)
 
     /**
      * 安全写入对话级系统提示词（Batch B2）：
@@ -2215,14 +2180,8 @@ class ChatService internal constructor(
      * 与 [togglePinStatus] 同款：内存态与库各写一次、用同一个新值。
      * 生效面 = **不注入记忆（含清单层）+ 不装配记忆工具**（下一次请求起）。
      */
-    suspend fun setConversationMemoryDisabled(conversationId: Uuid, disabled: Boolean) {
-        if (getConversationFlow(conversationId).value.groupChat?.memory?.enabled == false && !disabled) return
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(memoryDisabled = disabled) },
-            persist = { conversationRepo.updateConversationMemoryDisabled(conversationId, disabled) },
-        )
-    }
+    suspend fun setConversationMemoryDisabled(conversationId: Uuid, disabled: Boolean) =
+        metadataEditor.setConversationMemoryDisabled(conversationId, disabled)
 
     /**
      * 切换隐藏会话（隐形会话的手动开关；`docs/design/design-proactive-task-management.md` §二.3）。
@@ -2230,13 +2189,8 @@ class ChatService internal constructor(
      * 与 [setConversationMemoryDisabled] 同款：内存态与库各写一次、用同一个新值。
      * 「移出隐藏」（false）= 收养进列表；「移入隐藏」（true）数据层支持，v1 UI 只露出移出。
      */
-    suspend fun setConversationHidden(conversationId: Uuid, hidden: Boolean) {
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(hidden = hidden) },
-            persist = { conversationRepo.updateConversationHidden(conversationId, hidden) },
-        )
-    }
+    suspend fun setConversationHidden(conversationId: Uuid, hidden: Boolean) =
+        metadataEditor.setConversationHidden(conversationId, hidden)
 
     /**
      * 设置**本会话**的导出显示覆盖（`null` = 恢复跟随全局设置；只影响 PNG/Markdown/HTML 渲染）。
@@ -2247,13 +2201,8 @@ class ChatService internal constructor(
     suspend fun setConversationExportDisplayConfig(
         conversationId: Uuid,
         config: ExportDisplayConfig?,
-    ) {
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(exportDisplayConfig = config) },
-            persist = { conversationRepo.updateConversationExportDisplayConfig(conversationId, config) },
-        )
-    }
+    ) =
+        metadataEditor.setConversationExportDisplayConfig(conversationId, config)
 
     /**
      * 设置**按消息覆盖的导出显示**（`messageId → config` 整张 map 替换；空 map = 全部清除）。
@@ -2264,13 +2213,8 @@ class ChatService internal constructor(
     suspend fun setConversationExportDisplayOverrides(
         conversationId: Uuid,
         overrides: Map<String, ExportDisplayConfig>,
-    ) {
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(exportDisplayOverrides = overrides) },
-            persist = { conversationRepo.updateConversationExportDisplayOverrides(conversationId, overrides) },
-        )
-    }
+    ) =
+        metadataEditor.setConversationExportDisplayOverrides(conversationId, overrides)
 
     /** 刷新该助手全部会话的记忆锚点，返回更新的会话数。传递实时视图，读取记忆后再遍历。 */
     suspend fun refreshFrozenAnchorsForAssistant(assistantId: Uuid): Int =

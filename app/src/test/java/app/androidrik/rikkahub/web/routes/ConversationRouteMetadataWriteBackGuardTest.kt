@@ -37,9 +37,9 @@ class ConversationRouteMetadataWriteBackGuardTest {
         "app/src/main/java/app/androidrik/rikkahub/web/routes/ConversationRoutes.kt",
     ).readText().replace("\r\n", "\n")
 
-    private fun chatServiceSource(): String = locate(
-        "src/main/java/app/androidrik/rikkahub/service/ChatService.kt",
-        "app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt",
+    private fun serviceSource(file: String): String = locate(
+        "src/main/java/app/androidrik/rikkahub/service/$file",
+        "app/src/main/java/app/androidrik/rikkahub/service/$file",
     ).readText().replace("\r\n", "\n")
 
     /**
@@ -57,7 +57,7 @@ class ConversationRouteMetadataWriteBackGuardTest {
     /** 按成员缩进截到当前块体的结束括号，不把下一成员的 KDoc 当作调用。 */
     private fun functionBody(source: String, name: String): String {
         val start = source.indexOf("suspend fun $name(")
-        check(start >= 0) { "ChatService.kt 里找不到 suspend fun $name" }
+        check(start >= 0) { "ConversationMetadataEditor.kt 里找不到 suspend fun $name" }
         val end = source.indexOf("\n    }\n", start)
         check(end >= 0) { "找不到 $name 的函数体结束位置" }
         return source.substring(start, end + "\n    }".length)
@@ -161,7 +161,8 @@ class ConversationRouteMetadataWriteBackGuardTest {
      */
     @Test
     fun `metadata entry points persist through single-column repository writes`() {
-        val source = chatServiceSource()
+        val facade = serviceSource("ChatService.kt")
+        val editor = serviceSource("ConversationMetadataEditor.kt")
         val expectedPrimitives = mapOf(
             "togglePinStatus" to "conversationRepo.updateConversationPinStatus(",
             "setConversationTitle" to "conversationRepo.updateTitle(",
@@ -169,12 +170,17 @@ class ConversationRouteMetadataWriteBackGuardTest {
         )
 
         expectedPrimitives.forEach { (name, primitive) ->
-            val body = functionBody(source, name)
+            val start = facade.indexOf("suspend fun $name(")
+            assertTrue("ChatService 必须保留 $name", start >= 0)
+            val delegate = facade.substring(start).substringBefore("\n\n")
+            assertTrue("$name 必须委托给字段编辑器", "metadataEditor.$name(" in delegate)
+            assertFalse("门面不得额外整对象写回", "saveConversation(" in delegate || "conversationRepo." in delegate)
+            val body = functionBody(editor, name)
             assertTrue("$name 必须落单列原语 $primitive：$body", primitive in body)
             assertFalse("$name 不得整对象写回（saveConversation）：$body", "saveConversation(" in body)
             assertTrue(
                 "$name 必须走统一元数据入口（基线 = 当前内存值，不接外部快照）：$body",
-                "updateConversationMetadata(" in body,
+                "sessions.updateMetadata(" in body,
             )
             assertFalse(
                 "$name 不得把「读 DB 整对象」当基线（有活跃 session 时内存态才是最新）：$body",
