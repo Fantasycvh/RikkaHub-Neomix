@@ -99,6 +99,8 @@ class ChatServiceModuleTest {
             "single<ChatSessionStore>",
             "DeferredChatSessionStore {",
             "single<ChatSessionReadAccess>",
+            "ConversationOrganizer(",
+            "ConversationAnchorManager(",
             "single<AuxMetadataStore>",
             "ChatAuxMetadataStore(",
             "ChatAuxiliaryGenerator(",
@@ -113,6 +115,12 @@ class ChatServiceModuleTest {
             assertTrue("ChatServiceModule 缺少显式绑定：$binding", binding in moduleSrc)
         }
         val chatServiceBlock = appModuleSrc.substringAfter("ChatService(").substringBefore("\n        )")
+        for (dependency in listOf("organizer", "anchorManager")) {
+            assertTrue("$dependency must use the production binding", "$dependency = get()," in chatServiceBlock)
+        }
+        for (repository in listOf("folderRepository", "memoryRepository", "memoryFiles")) {
+            assertFalse("ChatService should delegate access to $repository", repository in chatServiceBlock)
+        }
         assertTrue("AppModule 的 ChatService 必须注入 coordinators = get()", "coordinators = get()," in chatServiceBlock)
         assertTrue("AppModule 的 ChatService 不应再直接传递被工厂收口的底层依赖", "groupWorkspaceManager" !in chatServiceBlock)
     }
