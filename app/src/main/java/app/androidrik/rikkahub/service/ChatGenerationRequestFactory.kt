@@ -167,7 +167,7 @@ internal class ChatGenerationRequestFactory(
     private val tools: GenerationToolGateway,
     private val errorReporter: ChatErrorReporter,
     private val strings: GenerationRequestStrings,
-    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
+    private val manualCompressRegistry: ManualCompressionRegistry,
     private val snapshotMedia: suspend (Conversation) -> Conversation = { it },
     private val elapsedRealtimeMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val budgetDispatcher: CoroutineDispatcher = Dispatchers.Default,

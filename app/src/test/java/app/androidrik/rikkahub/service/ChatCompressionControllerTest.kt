@@ -142,6 +142,7 @@ class ChatCompressionControllerTest {
             conversations = convAccess,
             checkpoints = checkpointPersistence,
             summaryRunner = runner,
+            manualCompressRegistry = ManualCompressionRegistry(),
             errorReporter = errorReporter,
             strings = strings,
             notifyNoticeDelivery = { events += "notifyNoticeDelivery" },
@@ -271,6 +272,7 @@ class ChatCompressionControllerTest {
             summaryRunner = CompressionSummaryRunner { _, _, _, _ ->
                 CompressionTextHandler { _, _, _ -> TextGenerationResult(message = UIMessage.assistant("mid-turn summary")) }
             },
+            manualCompressRegistry = ManualCompressionRegistry(),
             errorReporter = ChatErrorReporter(),
             strings = object : CompressionStrings {
                 override val compressErrorTitle = "err"
@@ -376,6 +378,7 @@ class ChatCompressionControllerTest {
                     TextGenerationResult(message = UIMessage.assistant("Group consensus on Question 1 alpha and Answer 2 beta (speaker_id=$assistantId)."))
                 }
             },
+            manualCompressRegistry = ManualCompressionRegistry(),
             errorReporter = ChatErrorReporter(),
             strings = object : CompressionStrings {
                 override val compressErrorTitle = "err"

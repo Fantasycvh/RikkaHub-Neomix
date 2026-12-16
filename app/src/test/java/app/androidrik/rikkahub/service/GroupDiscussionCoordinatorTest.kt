@@ -200,6 +200,7 @@ class GroupDiscussionCoordinatorTest {
                 val node = msg.toMessageNode().copy(parentId = cur.activeLeafNodeId)
                 session.state.value = cur.copy(messageNodes = cur.messageNodes + node, activeLeafNodeId = node.id)
             },
+            manualCompressRegistry = ManualCompressionRegistry(),
             errorReporter = errorReporter,
             onGenerationDone = {},
         )
@@ -277,6 +278,7 @@ class GroupDiscussionCoordinatorTest {
                 val node = UIMessage.assistant("resumed").copy(groupSpeakerId = speakerId).toMessageNode().copy(parentId = cur.activeLeafNodeId)
                 session.state.value = cur.copy(messageNodes = cur.messageNodes + node, activeLeafNodeId = node.id)
             },
+            manualCompressRegistry = ManualCompressionRegistry(),
             errorReporter = errorReporter,
             onGenerationDone = {},
         )
@@ -322,6 +324,7 @@ class GroupDiscussionCoordinatorTest {
             },
             completeModerator = GroupModeratorCompleter { _, _, _, _, _, _, _ -> error("unused") },
             completeMemberTurn = GroupMemberTurnExecutor { _, _, _, _, _, _, _, _ -> },
+            manualCompressRegistry = ManualCompressionRegistry(),
             errorReporter = ChatErrorReporter(),
             onGenerationDone = {},
         )

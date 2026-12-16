@@ -72,9 +72,9 @@ internal class GroupChatManager(
     private val deletionHooks: GroupDeletionHooks,
     private val workspaceManager: GroupWorkspaceManager,
     private val strings: GroupChatStrings,
-    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
-    private val auxJobs: AuxJobRegistry = AuxJobRegistry(),
-    private val errorReporter: ChatErrorReporter = ChatErrorReporter(),
+    private val manualCompressRegistry: ManualCompressionRegistry,
+    private val auxJobs: AuxJobRegistry,
+    private val errorReporter: ChatErrorReporter,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun createGroupConversation(title: String, memberIds: List<Uuid>): Uuid {

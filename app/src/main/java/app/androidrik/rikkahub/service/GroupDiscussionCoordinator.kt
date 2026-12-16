@@ -87,7 +87,7 @@ internal class GroupDiscussionCoordinator(
     private val completeMemberTurn: GroupMemberTurnExecutor,
     private val errorReporter: ChatErrorReporter,
     private val onGenerationDone: suspend (Uuid) -> Unit,
-    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
+    private val manualCompressRegistry: ManualCompressionRegistry,
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val logWarn: (String, Throwable) -> Unit = { _, _ -> },
 ) {

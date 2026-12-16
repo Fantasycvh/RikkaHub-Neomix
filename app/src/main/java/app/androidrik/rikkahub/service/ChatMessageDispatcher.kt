@@ -88,8 +88,8 @@ internal class ChatMessageDispatcher(
     private val turnHooks: MessageDispatcherTurnHooks,
     private val errorReporter: ChatErrorReporter,
     private val strings: MessageDispatcherStrings,
-    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
-    private val auxJobs: AuxJobRegistry = AuxJobRegistry(),
+    private val manualCompressRegistry: ManualCompressionRegistry,
+    private val auxJobs: AuxJobRegistry,
     private val steeringDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val logWarn: (String, Throwable) -> Unit = { _, _ -> },
 ) {

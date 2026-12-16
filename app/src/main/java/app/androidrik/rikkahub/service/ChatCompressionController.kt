@@ -87,7 +87,7 @@ internal class ChatCompressionController(
     private val notifyNoticeDelivery: () -> Unit,
     private val forkFromCompressionWindow: suspend (Uuid) -> Conversation?,
     private val onManualCompressionFinished: (Uuid) -> Unit,
-    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
+    private val manualCompressRegistry: ManualCompressionRegistry,
     private val logInfo: (String) -> Unit = {},
     private val logWarn: (String, Throwable?) -> Unit = { _, _ -> },
     private val logError: (String, Throwable) -> Unit = { _, _ -> },
