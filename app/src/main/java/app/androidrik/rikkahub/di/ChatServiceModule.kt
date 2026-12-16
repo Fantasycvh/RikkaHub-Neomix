@@ -23,6 +23,7 @@ import app.androidrik.rikkahub.service.ChatSessionReadAccess
 import app.androidrik.rikkahub.service.ChatSessionStore
 import app.androidrik.rikkahub.service.CompressionCheckpointPersistence
 import app.androidrik.rikkahub.service.CompressionStrings
+import app.androidrik.rikkahub.service.ConversationOrganizer
 import app.androidrik.rikkahub.service.DefaultGenerationMemoryGateway
 import app.androidrik.rikkahub.service.DefaultGenerationToolGateway
 import app.androidrik.rikkahub.service.DeferredChatSessionStore
@@ -40,6 +41,7 @@ import app.androidrik.rikkahub.service.PromptInspectionController
 import app.androidrik.rikkahub.service.ProviderAuxTextCompleter
 import app.androidrik.rikkahub.service.ProviderGroupModeratorCompleter
 import app.androidrik.rikkahub.service.RepositoryCompressionCheckpointPersistence
+import app.androidrik.rikkahub.service.RepositoryConversationOrganizationStore
 import app.androidrik.rikkahub.service.RepositoryGroupConversationPersistence
 import app.androidrik.rikkahub.service.RepositoryMessageDispatcherAttachmentStore
 import app.androidrik.rikkahub.service.RepositoryMessageEditorPersistence
@@ -104,6 +106,17 @@ internal val chatServiceModule = module {
         DeferredChatSessionStore { get<ChatService>().sessionStore }
     }
     single<ChatSessionReadAccess> { get<ChatSessionStore>() }
+
+    single {
+        ConversationOrganizer(
+            sessions = get(),
+            store = RepositoryConversationOrganizationStore(
+                settingsStore = get(),
+                conversations = get(),
+                folders = get(),
+            ),
+        )
+    }
 
     single<AuxMetadataStore> {
         ChatAuxMetadataStore(

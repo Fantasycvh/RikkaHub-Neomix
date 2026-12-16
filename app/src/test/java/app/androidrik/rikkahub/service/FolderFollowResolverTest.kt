@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.service
 import app.androidrik.rikkahub.data.model.Folder
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
@@ -98,6 +99,21 @@ class FolderFollowResolverTest {
         assertEquals(first, second)
         assertEquals("同源只查一次", 1, fake.loadedCount)
         assertEquals(1, fake.createdCount)
+    }
+
+    @Test
+    fun `P15 resolving the same source for two target assistants keeps caches per batch`() = runTest {
+        val source = FakeFolders().sourceFolder("工作")
+        val sources = mutableMapOf<Uuid, Folder?>(source.id to source)
+        val first = FakeFolders()
+        val second = FakeFolders()
+
+        val a = resolver(first, sources).resolve(source.id)
+        val b = resolver(second, sources).resolve(source.id)
+
+        assertEquals(first.targetFolder(source.name), a)
+        assertEquals(second.targetFolder(source.name), b)
+        assertNotEquals(a, b)
     }
 
     @Test
