@@ -24,10 +24,14 @@ import app.androidrik.rikkahub.service.ManualCompressionRegistry
 import app.androidrik.rikkahub.service.WorldBookTimingCoordinator
 import app.androidrik.workspace.WorkspaceManager
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -36,6 +40,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -231,16 +236,20 @@ class ChatServiceModuleTest {
     @Test
     fun `worldBookTimingCoordinator serializes writes FIFO per conversation and load awaits in-flight write`() = runTest {
         val id = Uuid.random()
-        val firstGate = CompletableDeferred<Unit>()
+        val pending = ArrayDeque<Runnable>()
+        val dispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending.addLast(block)
+            }
+        }
+        val writes = mutableListOf<String>()
         var stored: ConversationWorldBookStateEntity? = null
         val fakeDao = object : ConversationWorldBookStateDAO {
             override suspend fun get(conversationId: String): ConversationWorldBookStateEntity? =
                 stored?.takeIf { it.conversationId == conversationId }
 
             override suspend fun upsert(state: ConversationWorldBookStateEntity) {
-                if (state.stateJson.contains("first")) {
-                    firstGate.await()
-                }
+                writes += state.stateJson
                 stored = state
             }
 
@@ -248,8 +257,9 @@ class ChatServiceModuleTest {
                 if (stored?.conversationId == conversationId) stored = null
             }
         }
+        val scope = CoroutineScope(dispatcher)
         val coordinator = WorldBookTimingCoordinator(
-            appScope = backgroundScope,
+            appScope = scope,
             repository = WorldBookTimingRepository(fakeDao),
             logWarn = { _, _ -> },
         )
@@ -263,11 +273,23 @@ class ChatServiceModuleTest {
             effects = mapOf("second" to WorldBookTimingEffect("sig2", 2)),
         )
 
-        coordinator.persist(id, state1)
-        coordinator.persist(id, state2)
-        firstGate.complete(Unit)
+        try {
+            coordinator.persist(id, state1)
+            coordinator.persist(id, state2)
+            val loaded = async(start = CoroutineStart.UNDISPATCHED) { coordinator.load(id) }
+            assertFalse("load must wait for the latest pending write", loaded.isCompleted)
 
-        val loaded = coordinator.load(id)
-        assertEquals(state2, loaded)
+            // Run the successor before the first job can acquire the repository mutex.
+            pending.removeLast().run()
+            assertTrue("successor overtook its predecessor", writes.isEmpty())
+            pending.removeFirst().run()
+            assertEquals(1, writes.size)
+            assertTrue(writes.single().contains("first"))
+            pending.removeFirst().run()
+            assertEquals(2, writes.size)
+            assertEquals(state2, loaded.await())
+        } finally {
+            scope.cancel()
+        }
     }
 }
