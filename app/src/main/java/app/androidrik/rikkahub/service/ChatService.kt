@@ -7,7 +7,6 @@ import app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools
 import app.androidrik.rikkahub.data.ai.SharedMemoryChanged
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
-import app.androidrik.rikkahub.data.repository.WorldBookTimingRepository
 import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingState
 
 import android.app.Application
@@ -20,12 +19,10 @@ import app.androidrik.ai.ui.semanticRole
 import kotlinx.coroutines.channels.Channel
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -46,7 +43,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.seconds
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.provider.Model
-import app.androidrik.ai.provider.ProviderManager
 import app.androidrik.ai.ui.appendInterruptionNotice
 import app.androidrik.ai.ui.isOutputLimitTruncation
 import app.androidrik.ai.ui.ToolApprovalState
@@ -79,21 +75,17 @@ import app.androidrik.rikkahub.data.ai.fileAnchorIds
 import app.androidrik.rikkahub.data.ai.fileAnchorSnapshot
 import app.androidrik.rikkahub.data.ai.frozenFileAnchorIds
 import app.androidrik.rikkahub.data.ai.memoryId
-import app.androidrik.rikkahub.data.ai.UsageRecorder
 import app.androidrik.rikkahub.data.ai.UsageSource
 import app.androidrik.rikkahub.data.ai.UsageTag
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.ai.tools.ChatToolFactory
 import app.androidrik.rikkahub.data.ai.tools.local.PHONE_USE_TOOL_NAME
-import app.androidrik.rikkahub.data.ai.transformers.TemplateTransformer
-import app.androidrik.rikkahub.data.ai.transformers.defaultTransformerChainRegistry
-import app.androidrik.rikkahub.data.ai.transformers.WorkspaceReminderTransformer
+import app.androidrik.rikkahub.data.ai.transformers.TransformerChainRegistry
 import app.androidrik.rikkahub.data.model.applyGenerationChunk
 import app.androidrik.rikkahub.data.event.AppEvent
 import app.androidrik.rikkahub.data.event.AppEventBus
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
-import app.androidrik.rikkahub.data.datastore.awaitLoaded
 import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
@@ -137,12 +129,11 @@ import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.web.NotFoundException
 import java.time.Instant
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatService"
 
-class ChatService(
+class ChatService internal constructor(
     private val context: Application,
     private val database: AppDatabase,
     private val appScope: AppScope,
@@ -152,91 +143,36 @@ class ChatService(
     private val memoryRepository: MemoryRepository,
     private val sharedMemories: SharedMemoryRepository,
     private val generationHandler: GenerationHandler,
-    templateTransformer: TemplateTransformer,
+    private val transformerRegistry: TransformerChainRegistry,
     /** 转换链装配与预览失效检测共用的插件状态真相源。 */
     private val pluginManager: PluginManager,
-    private val providerManager: ProviderManager,
     private val chatToolFactory: ChatToolFactory,
     private val chatMediaGeneration: app.androidrik.rikkahub.data.media.ChatMediaGeneration,
     val mcpManager: McpManager,
     private val filesManager: FilesManager,
     private val workspaceRepository: WorkspaceRepository,
     private val folderRepository: FolderRepository,
-    /** 标题 / 建议 / 压缩这些不走 GenerationHandler 的请求，在这里包一层记用量流水 */
-    private val usageRecorder: UsageRecorder,
     private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
     private val memoryFiles: MemoryFileRepository,
     private val chatDraftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
-    private val worldBookTimingRepository: WorldBookTimingRepository? = null,
+    private val worldBookTiming: WorldBookTimingCoordinator,
     private val groupWorkspaceManager: GroupWorkspaceManager,
+    private val errorReporter: ChatErrorReporter = ChatErrorReporter(),
+    private val auxJobs: AuxJobRegistry = AuxJobRegistry(),
+    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
+    private val chatStrings: AndroidChatStrings,
+    private val compressionSummaryRunner: CompressionSummaryRunner,
+    private val auxTextCompleter: AuxTextCompleter,
+    private val groupModeratorCompleter: GroupModeratorCompleter,
+    private val compressionCheckpoints: CompressionCheckpointPersistence,
+    private val groupPersistence: GroupConversationPersistence,
+    private val messageEditorPersistence: MessageEditorPersistence,
+    private val attachmentStore: MessageDispatcherAttachmentStore,
 ) {
-    // App-scope FIFO writes survive turn cancellation; the next send/preview waits before reading.
-    private val worldBookTimingWrites = ConcurrentHashMap<Uuid, Job>()
-
-    private suspend fun loadWorldBookTimingState(id: Uuid): WorldBookTimingState {
-        worldBookTimingWrites[id]?.join()
-        return try {
-            worldBookTimingRepository?.read(id.toString()) ?: WorldBookTimingState()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Log.w(TAG, "worldbook timing read failed; starting empty", error)
-            WorldBookTimingState()
-        }
-    }
-
-    private fun persistWorldBookTimingState(id: Uuid, state: WorldBookTimingState?) {
-        val repository = worldBookTimingRepository ?: return
-        val job = worldBookTimingWrites.compute(id) { _, previous ->
-            appScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                previous?.join()
-                try {
-                    if (state == null) repository.delete(id.toString()) else repository.save(id.toString(), state)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    // Includes deletion while queued: never stop generation.
-                    Log.w(TAG, "worldbook timing write failed; continuing generation", error)
-                }
-            }
-        }!!
-        job.invokeOnCompletion { worldBookTimingWrites.remove(id, job) }
-        job.start()
-    }
-
-    private val transformerRegistry = defaultTransformerChainRegistry(
-        templateTransformer, WorkspaceReminderTransformer(workspaceRepository),
-    )
-
-    /**
-     * 标题 / 建议生成的单飞注册表（借鉴 rikkahub-agent `AuxJobRegistry`）：
-     * 同会话同类型只保留最新一个，连点「停止→重发→重新生成」不再叠并发请求、
-     * 也不再把本地后端的 prompt cache 顶掉。
-     */
-    private val auxJobs = AuxJobRegistry()
-
     private val sessionRegistry = ConversationSessionRegistry(::createSession)
     private val sessions get() = sessionRegistry.current
 
-    private val compressionSummaryRunner = CompressionSummaryRunner(
-        logInfo = { Log.i(TAG, it) },
-        logWarn = { Log.w(TAG, it) },
-        handlerFactory = CompressionHandlerFactory { provider, conversationId, onRequestFinished, requestObserver ->
-            val wrapped = usageRecorder.wrap(
-                providerManager.getProviderByType(provider),
-                UsageTag(UsageSource.COMPRESSION, conversationId = conversationId),
-                onRequestFinished = onRequestFinished,
-                requestObserver = requestObserver,
-            )
-            CompressionTextHandler { p, messages, params ->
-                wrapped.generateText(providerSetting = p, messages = messages, params = params)
-            }
-        },
-    )
-
     // 错误状态
-    /** 错误卡状态与上报（批次 8 拆出，见 [ChatErrorReporter]）。 */
-    private val errorReporter = ChatErrorReporter()
     val errors: StateFlow<List<ChatError>> get() = errorReporter.errors
 
     private val compressionController: ChatCompressionController by lazy {
@@ -260,41 +196,10 @@ class ChatService(
                 override suspend fun hydrateAll(conversationId: Uuid) =
                     this@ChatService.hydrateAll(conversationId)
             },
-            checkpoints = object : CompressionCheckpointPersistence {
-                override suspend fun addCompressionCheckpoint(checkpoint: CompressionSummary) =
-                    conversationRepo.addCompressionCheckpoint(checkpoint)
-
-                override suspend fun trimCompressionCheckpoints(conversationId: Uuid) =
-                    conversationRepo.trimCompressionCheckpoints(conversationId)
-
-                override suspend fun pruneCompressedPrefix(
-                    conversationId: Uuid,
-                    boundaryNodeId: Uuid,
-                    activeLeafNodeId: Uuid?,
-                    nodeBodies: List<MessageNode>,
-                ) = conversationRepo.pruneCompressedPrefix(
-                    conversationId = conversationId,
-                    boundaryNodeId = boundaryNodeId,
-                    activeLeafNodeId = activeLeafNodeId,
-                    nodeBodies = nodeBodies,
-                )
-
-                override suspend fun updateCompressionCheckpointContent(summaryId: Long, content: String) =
-                    conversationRepo.updateCompressionCheckpointContent(summaryId, content)
-
-                override suspend fun deleteCompressionCheckpoint(summaryId: Long) =
-                    conversationRepo.deleteCompressionCheckpoint(summaryId)
-            },
+            checkpoints = compressionCheckpoints,
             summaryRunner = compressionSummaryRunner,
             errorReporter = errorReporter,
-            strings = object : CompressionStrings {
-                override val compressErrorTitle: String
-                    get() = context.getString(R.string.error_title_compress_conversation)
-                override val notEnoughMessages: String
-                    get() = context.getString(R.string.chat_page_compress_not_enough_messages)
-                override val notEnoughMessagesKeepRecent: String
-                    get() = context.getString(R.string.chat_page_compress_not_enough_messages_keep_recent)
-            },
+            strings = chatStrings,
             notifyNoticeDelivery = { noticeRequests.trySend(Unit) },
             forkFromCompressionWindow = { conversationId ->
                 messageEditor.forkConversationFromCompressionWindow(conversationId)
@@ -302,6 +207,7 @@ class ChatService(
             onManualCompressionFinished = { id ->
                 appScope.launch { dispatchNextQueuedMessage(id) }
             },
+            manualCompressRegistry = manualCompressRegistry,
             logInfo = { Log.i(TAG, it) },
             logWarn = { message, error -> if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message) },
             logError = { message, error -> Log.e(TAG, message, error) },
@@ -334,42 +240,7 @@ class ChatService(
                 override fun removeSession(conversationId: Uuid) =
                     this@ChatService.removeSession(conversationId)
             },
-            persistence = object : GroupConversationPersistence {
-                override suspend fun insertConversation(conversation: Conversation) =
-                    conversationRepo.insertConversation(conversation)
-
-                override suspend fun getConversationById(conversationId: Uuid): Conversation? =
-                    conversationRepo.getConversationById(conversationId)
-
-                override suspend fun existsConversationById(conversationId: Uuid): Boolean =
-                    conversationRepo.existsConversationById(conversationId)
-
-                override suspend fun updateUpstreamConfig(
-                    conversationId: Uuid,
-                    upstreamConfig: app.androidrik.rikkahub.data.model.UpstreamConversationConfig?,
-                ) = conversationRepo.updateConversationUpstreamConfig(conversationId, upstreamConfig)
-
-                override suspend fun updateUpstreamConfigAndTitle(
-                    conversationId: Uuid,
-                    upstreamConfig: app.androidrik.rikkahub.data.model.UpstreamConversationConfig?,
-                    titleToPersist: String?,
-                ) = database.withTransaction {
-                    conversationRepo.updateConversationUpstreamConfig(conversationId, upstreamConfig)
-                    if (titleToPersist != null) conversationRepo.updateTitle(conversationId, titleToPersist)
-                }
-
-                override suspend fun updateUpstreamConfigAndMemoryDisabled(
-                    conversationId: Uuid,
-                    upstreamConfig: app.androidrik.rikkahub.data.model.UpstreamConversationConfig?,
-                    memoryDisabled: Boolean,
-                ) = database.withTransaction {
-                    conversationRepo.updateConversationUpstreamConfig(conversationId, upstreamConfig)
-                    conversationRepo.updateConversationMemoryDisabled(conversationId, memoryDisabled)
-                }
-
-                override suspend fun deleteConversation(conversation: Conversation, deleteFiles: Boolean) =
-                    conversationRepo.deleteConversation(conversation, deleteFiles = deleteFiles)
-            },
+            persistence = groupPersistence,
             deletionHooks = object : GroupDeletionHooks {
                 override fun isManualCompressionActive(conversationId: Uuid): Boolean =
                     compressionController.isManualCompressionActive(conversationId)
@@ -387,19 +258,11 @@ class ChatService(
                 override fun cleanupQueuedAttachments(message: QueuedMessage) =
                     this@ChatService.cleanupQueuedAttachments(message)
 
-                override fun dismissConversationErrors(conversationId: Uuid) {
-                    errorReporter.errors.value
-                        .filter { it.conversationId == conversationId }
-                        .forEach { dismissError(it.id) }
-                }
+                override fun dismissConversationErrors(conversationId: Uuid) =
+                    errorReporter.dismissByConversation(conversationId)
             },
             workspaceManager = groupWorkspaceManager,
-            strings = object : GroupChatStrings {
-                override val deleteBusyCompressing: String
-                    get() = context.getString(R.string.group_delete_busy_compressing)
-                override val deleteNotGroup: String
-                    get() = context.getString(R.string.group_delete_not_group)
-            },
+            strings = chatStrings,
         )
     }
 
@@ -430,21 +293,7 @@ class ChatService(
                     requestObserver = requestObserver,
                 )
             },
-            completeModerator = GroupModeratorCompleter { conversationId, assistantId, provider, model, reasoningLevel, messages, requestObserver ->
-                val providerHandler = usageRecorder.wrap(
-                    providerManager.getProviderByType(provider),
-                    UsageTag(UsageSource.CHAT, assistantId = assistantId, conversationId = conversationId),
-                    requestObserver = requestObserver,
-                )
-                providerHandler.generateText(
-                    providerSetting = provider,
-                    messages = messages,
-                    params = backgroundTextGenerationParams(
-                        model = model,
-                        reasoningLevel = reasoningLevel,
-                    ).copy(sessionId = conversationId.toString()),
-                )
-            },
+            completeModerator = groupModeratorCompleter,
             completeMemberTurn = GroupMemberTurnExecutor { conversationId, groupSpeakerId, groupParameters, resumeGroupTools, groupDecisionAnnotation, groupTurnGuidance, groupMaxStepsOverride, groupRequestObserver ->
                 handleMessageComplete(
                     conversationId = conversationId,
@@ -480,16 +329,7 @@ class ChatService(
                 override suspend fun saveConversation(conversationId: Uuid, conversation: Conversation) =
                     this@ChatService.saveConversation(conversationId, conversation)
             },
-            persistence = object : MessageEditorPersistence {
-                override suspend fun getTitlesOfAssistant(assistantId: Uuid): Set<String> =
-                    conversationRepo.getTitlesOfAssistant(assistantId)
-
-                override suspend fun addCompressionCheckpoint(checkpoint: CompressionSummary): CompressionSummary =
-                    conversationRepo.addCompressionCheckpoint(checkpoint)
-
-                override fun copyLocalFile(url: String): String? =
-                    filesManager.createChatFilesByContents(listOf(url.toUri())).firstOrNull()?.toString()
-            },
+            persistence = messageEditorPersistence,
             onBranchStructureChanged = { workspaceNoticeInbox.request() },
         )
     }
@@ -541,10 +381,10 @@ class ChatService(
                 ): Set<String> = this@ChatService.ensureFrozenFileAnchors(conversation, storeId)
 
                 override suspend fun loadWorldBookTimingState(conversationId: Uuid): WorldBookTimingState =
-                    this@ChatService.loadWorldBookTimingState(conversationId)
+                    worldBookTiming.load(conversationId)
 
                 override fun persistWorldBookTimingState(conversationId: Uuid, state: WorldBookTimingState?) =
-                    this@ChatService.persistWorldBookTimingState(conversationId, state)
+                    worldBookTiming.persist(conversationId, state)
             },
             tools = object : GenerationToolGateway {
                 override fun hasAvailableMcpTools(): Boolean = mcpManager.getAllAvailableTools().isNotEmpty()
@@ -587,20 +427,7 @@ class ChatService(
                 ) = this@ChatService.changeGroupMemory(conversationId, change, actor)
             },
             errorReporter = errorReporter,
-            strings = object : GenerationRequestStrings {
-                override val noModelError: String
-                    get() = context.getString(R.string.agent_run_error_no_model)
-                override val generationErrorTitle: String
-                    get() = context.getString(R.string.error_title_generation)
-                override val defaultAssistantName: String
-                    get() = context.getString(R.string.assistant_page_default_assistant)
-                override val toolsWarning: String
-                    get() = context.getString(R.string.tools_warning)
-                override val toolUnavailableTitle: String
-                    get() = context.getString(R.string.error_title_tool_unavailable)
-                override val pluginToolConflictTitle: String
-                    get() = "插件工具名称冲突，该插件的工具本轮未启用"
-            },
+            strings = chatStrings,
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
             logInfo = { Log.i(TAG, it) },
             logWarn = { Log.w(TAG, it) },
@@ -634,22 +461,7 @@ class ChatService(
                 override suspend fun saveConversation(conversationId: Uuid, conversation: Conversation) =
                     this@ChatService.saveConversation(conversationId, conversation)
             },
-            attachments = object : MessageDispatcherAttachmentStore {
-                override suspend fun hasDraft(conversationId: Uuid): Boolean =
-                    chatDraftStore?.get(conversationId)?.isEmpty == false
-
-                override fun hasDraftImmediate(conversationId: Uuid): Boolean =
-                    chatDraftStore?.getImmediate(conversationId)?.isEmpty == false
-
-                override suspend fun hasPersistedFileReference(url: String): Boolean =
-                    conversationRepo.hasFileReference(url)
-
-                override fun allDraftReferencedLocalFileUrls(): Set<String> =
-                    chatDraftStore?.allReferencedLocalFileUrls().orEmpty()
-
-                override fun deleteChatFileUrls(urls: List<String>) =
-                    filesManager.deleteChatFiles(urls.map { it.toUri() })
-            },
+            attachments = attachmentStore,
             turnHooks = object : MessageDispatcherTurnHooks {
                 override suspend fun stopGeneration(
                     session: ConversationSession,
@@ -691,20 +503,7 @@ class ChatService(
                     _generationDoneFlow.emit(conversationId)
             },
             errorReporter = errorReporter,
-            strings = object : MessageDispatcherStrings {
-                override val voiceEmpty: String
-                    get() = context.getString(R.string.chat_page_voice_empty)
-                override val voiceResumeQueue: String
-                    get() = context.getString(R.string.chat_page_voice_resume_queue)
-                override val voiceToolsBeforeResume: String
-                    get() = context.getString(R.string.chat_page_voice_tools_before_resume)
-                override val voiceGenerationFailed: String
-                    get() = context.getString(R.string.chat_page_voice_generation_failed)
-                override val voiceToolApproval: String
-                    get() = context.getString(R.string.chat_page_voice_tool_approval)
-                override val sendMessageErrorTitle: String
-                    get() = context.getString(R.string.error_title_send_message)
-            },
+            strings = chatStrings,
             logWarn = { message, error -> Log.w(TAG, message, error) },
         )
     }
@@ -730,26 +529,9 @@ class ChatService(
 
     private val auxiliaryGenerator = ChatAuxiliaryGenerator(
         loadSettings = { settingsStore.settingsFlow.first() },
-        completeText = { provider, messages, params, tag ->
-            val providerHandler = usageRecorder.wrap(
-                providerManager.getProviderByType(provider),
-                tag,
-            )
-            providerHandler.generateText(
-                providerSetting = provider,
-                messages = messages,
-                params = params,
-            )
-        },
+        completeText = auxTextCompleter,
         errorReporter = errorReporter,
-        strings = object : AuxGenerationStrings {
-            override val modelUnconfiguredTitle: String
-                get() = context.getString(R.string.error_title_model_unconfigured)
-            override val modelUnconfiguredDesc: String
-                get() = context.getString(R.string.error_title_model_unconfigured_desc)
-            override val generateTitleFailedTitle: String
-                get() = context.getString(R.string.error_title_generate_title)
-        },
+        strings = chatStrings,
         metadataStore = object : AuxMetadataStore {
             override suspend fun clearSuggestionsInMemory(conversationId: Uuid) {
                 sessions[conversationId]?.let { session ->
@@ -1218,9 +1000,7 @@ class ChatService(
      * 超时兜底：DataStore 持续读失败时不能把发送/生成协程挂死；超时退回 dummy，让下游
      * 以**可见错误**收尾（见 [handleMessageComplete] 的模型缺失分支）。
      */
-    private suspend fun awaitSettings(): Settings =
-        withTimeoutOrNull(SETTINGS_AWAIT_TIMEOUT) { settingsStore.awaitLoaded() }
-            ?: settingsStore.settingsFlow.value
+    private suspend fun awaitSettings(): Settings = settingsStore.awaitSettingsOrCurrent()
 
     // ---- 稀疏加载的按需 hydrate（阶段 4）----
 
@@ -1851,7 +1631,7 @@ class ChatService(
         isScheduled = { sessions[it]?.backgroundTaskOwner?.startsWith("sched:") == true },
         memoryFiles = memoryFiles,
         conversationFlow = { getConversationFlow(it) },
-        loadWorldBookTimingState = { loadWorldBookTimingState(it) },
+        loadWorldBookTimingState = { worldBookTiming.load(it) },
     )
     fun prewarmPromptTokenCounts(conversationId: Uuid, labels: PromptInspectionLabels) =
         promptInspection.prewarmPromptTokenCounts(conversationId, labels)
@@ -1865,14 +1645,6 @@ class ChatService(
         promptInspection.inspectPromptAssembly(conversationId, labels, onPartial, caller)
 
     private companion object {
-        const val PERF_TAG = "PromptInspectionPerf"
-
-        /**
-         * 冷启动等设置落盘的兜底上限（见 [awaitSettings]）。正常 DataStore 首读是百毫秒级；
-         * 超时说明读链异常，此时退回 dummy 并让下游报「未配置模型」的可见错误，而不是挂死。
-         */
-        val SETTINGS_AWAIT_TIMEOUT = 15.seconds
-
         /** Phone Use 首次变更动作的审批等待上限：无人应答自动拒绝，避免挂住生成 */
         val PHONE_USE_APPROVAL_TIMEOUT_MS = 60.seconds
         const val PHONE_USE_APPROVAL_TIMEOUT_REASON =

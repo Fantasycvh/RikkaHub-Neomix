@@ -35,6 +35,10 @@ internal class ChatErrorReporter {
         _errors.update { list -> list.filter { it.id != id } }
     }
 
+    fun dismissByConversation(conversationId: Uuid) {
+        _errors.update { list -> list.filterNot { it.conversationId == conversationId } }
+    }
+
     /**
      * 「配置缺失」类提示的**去重**上报（#1975）。
      *

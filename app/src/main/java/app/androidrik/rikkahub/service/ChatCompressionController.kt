@@ -95,19 +95,13 @@ internal class ChatCompressionController(
     private val notifyNoticeDelivery: () -> Unit,
     private val forkFromCompressionWindow: suspend (Uuid) -> Conversation?,
     private val onManualCompressionFinished: (Uuid) -> Unit,
+    private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
     private val logInfo: (String) -> Unit = {},
     private val logWarn: (String, Throwable?) -> Unit = { _, _ -> },
     private val logError: (String, Throwable) -> Unit = { _, _ -> },
 ) {
     /** 每会话的后台预压缩任务（自动压缩提前化；与发送路径的自动压缩串行） */
     private val preCompressJobs = ConcurrentHashMap<Uuid, Job>()
-
-    /**
-     * 手动压缩的后台任务注册与进度状态（design-manual-compress-background §4.1）。
-     * 任务跑在 [appScope]，与页面/VM 生命周期解耦。**有意不复用 `AuxJobRegistry`**：
-     * 压缩与生成是不同槽位，不能被发送路径清场误杀。
-     */
-    private val manualCompressRegistry = ManualCompressionRegistry()
 
     /** 手动压缩的阶段进度（按会话 id 映射；聊天页提示条据此渲染，§4.2） */
     val compressionStates: StateFlow<Map<Uuid, CompressionProgress>> = manualCompressRegistry.states

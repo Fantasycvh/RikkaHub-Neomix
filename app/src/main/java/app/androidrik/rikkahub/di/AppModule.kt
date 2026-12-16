@@ -43,6 +43,8 @@ import app.androidrik.tts.provider.TTSManager
 import org.koin.dsl.module
 
 val appModule = module {
+    includes(chatServiceModule)
+
     single {
         val context = get<Context>()
         val catalog = context.assets.open("group-linux/catalog.json").bufferedReader().use {
@@ -294,21 +296,30 @@ val appModule = module {
             memoryRepository = get(),
             sharedMemories = get(),
             generationHandler = get(),
-            templateTransformer = get(),
+            transformerRegistry = get(),
             pluginManager = get(),
-            providerManager = get(),
             chatToolFactory = get(),
             chatMediaGeneration = get(),
             mcpManager = get(),
             filesManager = get(),
             workspaceRepository = get(),
             folderRepository = get(),
-            usageRecorder = get(),
             taskHandoffs = get(),
             memoryFiles = get(),
             chatDraftStore = get(),
-            worldBookTimingRepository = get(),
+            worldBookTiming = get(),
             groupWorkspaceManager = get(),
+            errorReporter = get(),
+            auxJobs = get(),
+            manualCompressRegistry = get(),
+            chatStrings = get(),
+            compressionSummaryRunner = get(),
+            auxTextCompleter = get(),
+            groupModeratorCompleter = get(),
+            compressionCheckpoints = get(),
+            groupPersistence = get(),
+            messageEditorPersistence = get(),
+            attachmentStore = get(),
         )
     }
 
