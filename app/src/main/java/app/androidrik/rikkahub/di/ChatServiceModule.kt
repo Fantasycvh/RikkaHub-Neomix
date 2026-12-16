@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.di
 
 import android.util.Log
 import app.androidrik.rikkahub.AppScope
+import app.androidrik.rikkahub.data.ai.transformers.TemplateTransformer
 import app.androidrik.rikkahub.data.ai.transformers.TransformerChainRegistry
 import app.androidrik.rikkahub.data.ai.transformers.WorkspaceReminderTransformer
 import app.androidrik.rikkahub.data.ai.transformers.defaultTransformerChainRegistry
@@ -57,7 +58,10 @@ internal val chatServiceModule = module {
     single { ManualCompressionRegistry() }
 
     single<TransformerChainRegistry> {
-        defaultTransformerChainRegistry(get(), WorkspaceReminderTransformer(get()))
+        defaultTransformerChainRegistry(
+            template = get<TemplateTransformer>(),
+            workspaceReminder = WorkspaceReminderTransformer(get()),
+        )
     }
 
     single {

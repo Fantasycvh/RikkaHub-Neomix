@@ -1,10 +1,17 @@
 package app.androidrik.rikkahub.di
 
+import android.content.ContextWrapper
 import app.androidrik.rikkahub.AppScope
+import app.androidrik.rikkahub.data.ai.transformers.TemplateTransformer
+import app.androidrik.rikkahub.data.ai.transformers.TransformerChainRegistry
+import app.androidrik.rikkahub.data.ai.transformers.WorkspaceReminderTransformer
 import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingEffect
 import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingState
+import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.db.dao.ConversationWorldBookStateDAO
+import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
 import app.androidrik.rikkahub.data.db.entity.ConversationWorldBookStateEntity
+import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.WorldBookTimingRepository
 import app.androidrik.rikkahub.service.AuxJobRegistry
@@ -15,11 +22,14 @@ import app.androidrik.rikkahub.service.DeferredChatSessionStore
 import app.androidrik.rikkahub.service.FakeChatSessionStore
 import app.androidrik.rikkahub.service.ManualCompressionRegistry
 import app.androidrik.rikkahub.service.WorldBookTimingCoordinator
+import app.androidrik.workspace.WorkspaceManager
 import java.io.File
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -29,12 +39,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.koin.core.KoinApplication
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatServiceModuleTest {
+    @get:Rule val temporaryFolder = TemporaryFolder()
 
     @Before
     fun setUp() {
@@ -96,6 +110,44 @@ class ChatServiceModuleTest {
         val chatServiceBlock = appModuleSrc.substringAfter("ChatService(").substringBefore("\n        )")
         assertTrue("AppModule 的 ChatService 必须注入 coordinators = get()", "coordinators = get()," in chatServiceBlock)
         assertTrue("AppModule 的 ChatService 不应再直接传递被工厂收口的底层依赖", "groupWorkspaceManager" !in chatServiceBlock)
+    }
+
+    @Test
+    fun `production modules resolve the registry with the registered template transformer`() {
+        // Skip Android startup listeners. Keep the production transformer and repository bindings.
+        val isolatedStorage = module {
+            single {
+                SettingsStore(
+                    ContextWrapper(null),
+                    AppScope().apply { cancel() },
+                    File(temporaryFolder.root, "settings.preferences_pb"),
+                )
+            }
+            single { WorkspaceManager(temporaryFolder.newFolder("workspaces")) }
+            single<WorkspaceDAO> {
+                object : WorkspaceDAO {
+                    override fun listFlow() = flowOf(emptyList<WorkspaceEntity>())
+                    override suspend fun getById(id: String) = null
+                    override suspend fun getByRoot(root: String) = null
+                    override suspend fun getAll() = emptyList<WorkspaceEntity>()
+                    override suspend fun upsert(workspace: WorkspaceEntity) = Unit
+                    override suspend fun updateShellStatus(id: String, shellStatus: String, updatedAt: Long) = 0
+                    override suspend fun setShellCompatibilityMode(id: String, enabled: Boolean, updatedAt: Long) = 0
+                    override suspend fun deleteById(id: String) = 0
+                }
+            }
+        }
+        val app = KoinApplication.init().modules(
+            appModule, viewModelModule, dataSourceModule, repositoryModule, isolatedStorage,
+        )
+        try {
+            val registry = app.koin.get<TransformerChainRegistry>()
+            val chain = registry.snapshot(emptyList()).inputTransformers
+            assertSame(app.koin.get<TemplateTransformer>(), chain.filterIsInstance<TemplateTransformer>().single())
+            assertEquals(1, chain.count { it is WorkspaceReminderTransformer })
+        } finally {
+            app.close()
+        }
     }
 
     @Test
