@@ -5,9 +5,14 @@ import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingEffect
 import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingState
 import app.androidrik.rikkahub.data.db.dao.ConversationWorldBookStateDAO
 import app.androidrik.rikkahub.data.db.entity.ConversationWorldBookStateEntity
+import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.repository.WorldBookTimingRepository
 import app.androidrik.rikkahub.service.AuxJobRegistry
 import app.androidrik.rikkahub.service.ChatErrorReporter
+import app.androidrik.rikkahub.service.ChatSessionReadAccess
+import app.androidrik.rikkahub.service.ChatSessionStore
+import app.androidrik.rikkahub.service.DeferredChatSessionStore
+import app.androidrik.rikkahub.service.FakeChatSessionStore
 import app.androidrik.rikkahub.service.ManualCompressionRegistry
 import app.androidrik.rikkahub.service.WorldBookTimingCoordinator
 import java.io.File
@@ -72,9 +77,65 @@ class ChatServiceModuleTest {
             "single<GroupConversationPersistence>",
             "single<MessageEditorPersistence>",
             "single<MessageDispatcherAttachmentStore>",
+            "single<ChatSessionStore>",
+            "DeferredChatSessionStore {",
+            "single<ChatSessionReadAccess>",
+            "single<AuxMetadataStore>",
+            "ChatAuxMetadataStore(",
+            "ChatAuxiliaryGenerator(",
+            "PromptInspectionController(",
+            "single<GenerationMemoryGateway>",
+            "DefaultGenerationMemoryGateway(",
+            "GenerationToolGatewayFactory {",
+            "DefaultGenerationToolGateway(",
         )
         expectedBindings.forEach { binding ->
             assertTrue("ChatServiceModule 缺少显式绑定：$binding", binding in moduleSrc)
+        }
+    }
+
+    @Test
+    fun `deferredChatSessionStore breaks cycles in both resolution orders and delegates every method`() {
+        class Host(val store: FakeChatSessionStore, val consumer: Any)
+        class Consumer(val store: ChatSessionStore, val readAccess: ChatSessionReadAccess)
+
+        listOf(true, false).forEach { hostFirst ->
+            val backing = FakeChatSessionStore()
+            val app = koinApplication {
+                modules(
+                    module {
+                        single<ChatSessionStore> { DeferredChatSessionStore { get<Host>().store } }
+                        single<ChatSessionReadAccess> { get<ChatSessionStore>() }
+                        single { Consumer(get(), get()) }
+                        single { Host(backing, get<Consumer>()) }
+                    },
+                )
+            }
+            try {
+                val (host, consumer) = if (hostFirst) {
+                    app.koin.get<Host>() to app.koin.get<Consumer>()
+                } else {
+                    val c = app.koin.get<Consumer>()
+                    app.koin.get<Host>() to c
+                }
+                assertSame(consumer.store, consumer.readAccess)
+                val id = Uuid.random()
+                val conv = Conversation.ofId(id, Uuid.random()).copy(title = "initial")
+                backing.db[id] = conv
+                assertEquals("initial", consumer.readAccess.currentConversation(id).title)
+
+                consumer.store.putConversation(id, conv.copy(title = "updated"))
+                assertEquals("updated", host.store.currentConversation(id).title)
+                consumer.store.updateConversationState(id) { it.copy(title = "transformed") }
+                assertEquals("transformed", backing.sessions.getValue(id).state.value.title)
+                assertEquals(1, consumer.readAccess.allSessions().size)
+                assertSame(backing.sessions[id], consumer.readAccess.sessionOrNull(id))
+
+                consumer.store.removeSession(id)
+                assertEquals(0, consumer.readAccess.allSessions().size)
+            } finally {
+                app.close()
+            }
         }
     }
 

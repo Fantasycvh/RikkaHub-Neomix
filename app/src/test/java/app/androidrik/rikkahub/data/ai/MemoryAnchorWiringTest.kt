@@ -88,10 +88,25 @@ class MemoryAnchorWiringTest {
         val branch = factory.substringBefore("memories.ensureFrozenAnchors(conversationId, conversation, loadedMemories)")
         assertTrue("群聊不得冻结私聊记忆锚点", branch.trimEnd().endsWith("if (groupContext == null && assistant.memoryMode == MemoryMode.ENTRIES) {"))
 
+        val adapters = source("app/androidrik/rikkahub/service/ChatServiceKoinAdapters.kt")
+        val gatewayBlock = adapters.substringAfter("internal class DefaultGenerationMemoryGateway(")
+            .substringAfter("override suspend fun ensureFrozenAnchors(")
+            .substringBefore("override suspend fun ensureFrozenFileAnchors(")
+        assertTrue(
+            "DefaultGenerationMemoryGateway.ensureFrozenAnchors 必须走 sessions.updateMetadata 与单列冻结持久化",
+            gatewayBlock.contains("sessions.updateMetadata(") &&
+                gatewayBlock.contains("conversationRepo.updateConversationFrozenAnchors("),
+        )
+        val moduleSrc = source("app/androidrik/rikkahub/di/ChatServiceModule.kt")
+        assertTrue(
+            "ChatServiceModule 必须将 DefaultGenerationMemoryGateway 绑定为 GenerationMemoryGateway",
+            moduleSrc.contains("single<GenerationMemoryGateway>") && moduleSrc.contains("DefaultGenerationMemoryGateway("),
+        )
+
         val service = source("app/androidrik/rikkahub/service/ChatService.kt")
         assertTrue(
-            "ChatService 必须把 ensureFrozenAnchors 接入生成请求工厂",
-            service.contains("this@ChatService.ensureFrozenAnchors(conversationId, conversation, memories)"),
+            "ChatService 必须将 generationMemoryGateway 接入生成请求工厂",
+            service.contains("memories = generationMemoryGateway"),
         )
         val prepIdx = service.indexOf("generationRequestFactory.prepareContext(")
         val generateIdx = service.indexOf("generationHandler.generateText(", prepIdx)

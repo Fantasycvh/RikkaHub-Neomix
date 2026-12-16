@@ -7,7 +7,6 @@ import app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools
 import app.androidrik.rikkahub.data.ai.SharedMemoryChanged
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
-import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingState
 
 import android.app.Application
 import androidx.room.withTransaction
@@ -73,14 +72,11 @@ import app.androidrik.rikkahub.data.ai.PromptInspectionLabels
 import app.androidrik.rikkahub.data.ai.anchorIdsOf
 import app.androidrik.rikkahub.data.ai.fileAnchorIds
 import app.androidrik.rikkahub.data.ai.fileAnchorSnapshot
-import app.androidrik.rikkahub.data.ai.frozenFileAnchorIds
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.UsageSource
 import app.androidrik.rikkahub.data.ai.UsageTag
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
-import app.androidrik.rikkahub.data.ai.tools.ChatToolFactory
 import app.androidrik.rikkahub.data.ai.tools.local.PHONE_USE_TOOL_NAME
-import app.androidrik.rikkahub.data.ai.transformers.TransformerChainRegistry
 import app.androidrik.rikkahub.data.model.applyGenerationChunk
 import app.androidrik.rikkahub.data.event.AppEvent
 import app.androidrik.rikkahub.data.event.AppEventBus
@@ -91,7 +87,6 @@ import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.files.GroupWorkspaceManager
-import app.androidrik.plugin.manager.PluginManager
 import app.androidrik.rikkahub.utils.DEFAULT_CONTEXT_LENGTH
 import app.androidrik.rikkahub.utils.effectiveContextLength
 import app.androidrik.rikkahub.utils.estimateWindowTokens
@@ -124,7 +119,6 @@ import app.androidrik.rikkahub.data.model.withoutEmptyGenerationCandidate
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.FolderRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
-import app.androidrik.rikkahub.data.repository.SharedMemoryRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.web.NotFoundException
 import java.time.Instant
@@ -141,12 +135,7 @@ class ChatService internal constructor(
     private val settingsStore: SettingsStore,
     private val conversationRepo: ConversationRepository,
     private val memoryRepository: MemoryRepository,
-    private val sharedMemories: SharedMemoryRepository,
     private val generationHandler: GenerationHandler,
-    private val transformerRegistry: TransformerChainRegistry,
-    /** 转换链装配与预览失效检测共用的插件状态真相源。 */
-    private val pluginManager: PluginManager,
-    private val chatToolFactory: ChatToolFactory,
     private val chatMediaGeneration: app.androidrik.rikkahub.data.media.ChatMediaGeneration,
     val mcpManager: McpManager,
     private val filesManager: FilesManager,
@@ -155,19 +144,21 @@ class ChatService internal constructor(
     private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
     private val memoryFiles: MemoryFileRepository,
     private val chatDraftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
-    private val worldBookTiming: WorldBookTimingCoordinator,
     private val groupWorkspaceManager: GroupWorkspaceManager,
     private val errorReporter: ChatErrorReporter = ChatErrorReporter(),
     private val auxJobs: AuxJobRegistry = AuxJobRegistry(),
     private val manualCompressRegistry: ManualCompressionRegistry = ManualCompressionRegistry(),
     private val chatStrings: AndroidChatStrings,
     private val compressionSummaryRunner: CompressionSummaryRunner,
-    private val auxTextCompleter: AuxTextCompleter,
     private val groupModeratorCompleter: GroupModeratorCompleter,
     private val compressionCheckpoints: CompressionCheckpointPersistence,
     private val groupPersistence: GroupConversationPersistence,
     private val messageEditorPersistence: MessageEditorPersistence,
     private val attachmentStore: MessageDispatcherAttachmentStore,
+    private val auxiliaryGenerator: ChatAuxiliaryGenerator,
+    private val promptInspection: PromptInspectionController,
+    private val generationMemoryGateway: GenerationMemoryGateway,
+    private val generationToolGatewayFactory: GenerationToolGatewayFactory,
 ) {
     private val sessionRegistry = ConversationSessionRegistry(::createSession)
     private val sessions get() = sessionRegistry.current
@@ -314,81 +305,11 @@ class ChatService internal constructor(
             awaitSettings = ::awaitSettings,
             currentSettings = { settingsStore.settingsFlow.value },
             sessions = sessionStore,
-            memories = object : GenerationMemoryGateway {
-                override suspend fun loadMemories(assistant: Assistant): List<AssistantMemory> =
-                    currentMemoriesFor(assistant)
-
-                override suspend fun openSharedMemory(
-                    assistant: Assistant,
-                    disabled: Boolean,
-                    scheduled: Boolean,
-                    ownPublicIds: Set<String>,
-                    stillEnabled: () -> Boolean,
-                ) = sharedMemories.openSession(
-                    assistant = assistant,
-                    disabled = disabled,
-                    scheduled = scheduled,
-                    ownPublicIds = ownPublicIds,
-                    stillEnabled = stillEnabled,
-                )
-
-                override suspend fun ensureFrozenAnchors(
-                    conversationId: Uuid,
-                    conversation: Conversation,
-                    memories: List<AssistantMemory>,
-                ): Set<String> = this@ChatService.ensureFrozenAnchors(conversationId, conversation, memories)
-
-                override suspend fun ensureFrozenFileAnchors(
-                    conversation: Conversation,
-                    storeId: String,
-                ): Set<String> = this@ChatService.ensureFrozenFileAnchors(conversation, storeId)
-
-                override suspend fun loadWorldBookTimingState(conversationId: Uuid): WorldBookTimingState =
-                    worldBookTiming.load(conversationId)
-
-                override fun persistWorldBookTimingState(conversationId: Uuid, state: WorldBookTimingState?) =
-                    worldBookTiming.persist(conversationId, state)
-            },
-            tools = object : GenerationToolGateway {
-                override fun hasAvailableMcpTools(): Boolean = mcpManager.getAllAvailableTools().isNotEmpty()
-
-                override fun snapshotTransformers() =
-                    transformerRegistry.snapshot(pluginManager.plugins.value)
-
-                override suspend fun assembleTools(request: ToolAssemblyRequest) =
-                    chatToolFactory.createTools(
-                        sharedMemory = request.sharedMemory,
-                        imageMessages = request.imageMessages,
-                        settings = request.settings,
-                        assistant = request.assistant,
-                        model = request.model,
-                        workspaceCwd = request.workspaceCwd,
-                        conversationId = request.conversationId,
-                        turnOwner = request.turnOwner,
-                        workspaceNoticeTarget = request.workspaceNoticeTarget,
-                        awaitBackgroundTasks = request.awaitBackgroundTasks,
-                        memoryDisabled = request.memoryDisabled,
-                        allowPhoneUse = request.allowPhoneUse,
-                        goalRun = request.goalRun,
-                        onGoalPersist = request.onGoalPersist,
-                        onPluginToolsRejected = request.onPluginToolsRejected,
-                        groupAccess = request.groupAccess,
-                    )
-
-                override suspend fun collectAwaitableBackgroundTasks(
-                    conversationId: Uuid,
-                    session: ConversationSession,
-                ): List<String> = this@ChatService.collectAwaitableBackgroundTasks(conversationId, session)
-
-                override suspend fun persistGoal(conversationId: Uuid, goal: String?) =
-                    setConversationGoal(conversationId, goal)
-
-                override suspend fun changeGroupMemory(
-                    conversationId: Uuid,
-                    change: app.androidrik.rikkahub.data.ai.tools.GroupMemoryChange,
-                    actor: app.androidrik.rikkahub.data.model.GroupChatContext,
-                ) = this@ChatService.changeGroupMemory(conversationId, change, actor)
-            },
+            memories = generationMemoryGateway,
+            tools = generationToolGatewayFactory.create(
+                collectAwaitableTasks = this@ChatService::collectAwaitableBackgroundTasks,
+                onChangeGroupMemory = this@ChatService::changeGroupMemory,
+            ),
             errorReporter = errorReporter,
             strings = chatStrings,
             manualCompressRegistry = manualCompressRegistry,
@@ -472,40 +393,6 @@ class ChatService internal constructor(
     fun dismissError(id: Uuid) = errorReporter.dismissError(id)
 
     fun clearAllErrors() = errorReporter.clearAllErrors()
-
-    private val auxiliaryGenerator = ChatAuxiliaryGenerator(
-        loadSettings = { settingsStore.settingsFlow.first() },
-        completeText = auxTextCompleter,
-        errorReporter = errorReporter,
-        strings = chatStrings,
-        metadataStore = object : AuxMetadataStore {
-            override suspend fun clearSuggestionsInMemory(conversationId: Uuid) {
-                sessions[conversationId]?.let { session ->
-                    session.updateMetadata(
-                        update = { it.copy(chatSuggestions = emptyList()) },
-                        persist = { },
-                    )
-                }
-            }
-
-            override suspend fun updateTitle(conversationId: Uuid, title: String) {
-                updateConversationMetadata(
-                    conversationId = conversationId,
-                    update = { it.copy(title = title) },
-                    persist = { conversationRepo.updateTitle(conversationId, it.title) },
-                )
-            }
-
-            override suspend fun updateSuggestions(conversationId: Uuid, suggestions: List<String>) {
-                updateConversationMetadata(
-                    conversationId = conversationId,
-                    update = { it.copy(chatSuggestions = suggestions) },
-                    persist = { conversationRepo.updateChatSuggestions(conversationId, suggestions) },
-                )
-            }
-        },
-        logWarn = { Log.w(TAG, it) },
-    )
 
     // 生成完成流
     private val _generationDoneFlow = MutableSharedFlow<Uuid>()
@@ -1563,22 +1450,7 @@ class ChatService internal constructor(
         session.setJob(job, cancelPrevious = false)
     }
 
-    /** 拼装预览与预热（批次 8 拆出，见 [PromptInspectionController]）。 */
-    private val promptInspection = PromptInspectionController(
-        context = context,
-        appScope = appScope,
-        settingsStore = settingsStore,
-        pluginManager = pluginManager,
-        mcpManager = mcpManager,
-        transformerRegistry = transformerRegistry,
-        chatToolFactory = chatToolFactory,
-        memoryRepository = memoryRepository,
-        sharedMemories = sharedMemories,
-        isScheduled = { sessions[it]?.backgroundTaskOwner?.startsWith("sched:") == true },
-        memoryFiles = memoryFiles,
-        conversationFlow = { getConversationFlow(it) },
-        loadWorldBookTimingState = { worldBookTiming.load(it) },
-    )
+    /** 拼装预览与预热（由 [chatServiceModule] 装配）。 */
     fun prewarmPromptTokenCounts(conversationId: Uuid, labels: PromptInspectionLabels) =
         promptInspection.prewarmPromptTokenCounts(conversationId, labels)
 
@@ -2490,34 +2362,6 @@ class ChatService internal constructor(
      * 下一轮再冻一次（每轮重算）且语义上永远"没冻过"。空串 = 已冻结且当时无锚点
      * ⇒ 不产生 system 块（不变式：无锚点 ⇒ 无块），输出与加 L1 之前逐字节一致。
      */
-    private suspend fun ensureFrozenAnchors(
-        conversationId: Uuid,
-        conversation: Conversation,
-        memories: List<AssistantMemory>,
-    ): Set<String> {
-        conversation.frozenAnchorIds?.let { return it }
-        val ids = anchorIdsOf(memories)
-        val frozen = ids.joinToString(",")
-        updateConversationMetadata(
-            conversationId = conversationId,
-            update = { it.copy(frozenAnchors = frozen) },
-            persist = { conversationRepo.updateConversationFrozenAnchors(conversationId, frozen) },
-        )
-        return ids.toSet()
-    }
-
-    private suspend fun ensureFrozenFileAnchors(conversation: Conversation, storeId: String): Set<String> {
-        conversation.frozenFileAnchorIds(storeId)?.let { return it }
-        val ids = fileAnchorIds(memoryFiles.list(storeId))
-        val frozen = fileAnchorSnapshot(storeId, ids)
-        updateConversationMetadata(
-            conversationId = conversation.id,
-            update = { it.copy(frozenFileAnchors = frozen) },
-            persist = { conversationRepo.updateConversationFrozenFileAnchors(conversation.id, frozen) },
-        )
-        return ids
-    }
-
     /**
      * **L1 锚点集合：助手指级的手动刷新点** —— 记忆页的「固化记忆」按钮。
      *
@@ -2603,19 +2447,10 @@ class ChatService internal constructor(
     }
 
     /**
-     * 该助手锚点层的记忆来源（全局记忆助手看全局库）。
-     *
-     * **三处调用点共用它**：会话开始冻结（[handleMessageComplete]）、会话级固化
-     * （[freezeAnchorsForConversation]）、助手指级固化（[refreshFrozenAnchorsForAssistant]）。
-     * 抽出来是为了让「同一口径」是**结构上**成立的——否则同一个助手在不同入口下可能固化出
-     * 不同的集合，而且是静默的。
+     * 该助手锚点层的记忆来源（全局记忆助手看全局库），委托共享 helper 保证与生成制备网关同口径。
      */
     private suspend fun currentMemoriesFor(assistant: Assistant): List<AssistantMemory> =
-        if (assistant.useGlobalMemory) {
-            memoryRepository.getGlobalMemories()
-        } else {
-            memoryRepository.getMemoriesOfAssistant(assistant.id.toString())
-        }
+        memoryRepository.loadMemoriesForAssistant(assistant)
 
     /**
      * 把会话（单条或批量）移动到另一个助手。

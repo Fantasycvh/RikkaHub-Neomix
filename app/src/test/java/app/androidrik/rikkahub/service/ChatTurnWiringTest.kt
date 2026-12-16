@@ -53,7 +53,14 @@ class ChatTurnWiringTest {
             "updateConversation(conversationId, updatedConversation)", "saveConversation(conversationId, updatedConversation)",
         )
         assertTrue(requestFactory.contains("tools.assembleTools("))
-        assertTrue(root.resolve("ChatService.kt").readText().contains("chatToolFactory.createTools("))
+        val adapters = root.resolve("ChatServiceKoinAdapters.kt").readText()
+        assertTrue(
+            adapters.contains("internal class DefaultGenerationToolGateway(") &&
+                adapters.substringAfter("internal class DefaultGenerationToolGateway(").contains("chatToolFactory.createTools("),
+        )
+        val moduleSrc = root.parentFile!!.resolve("di/ChatServiceModule.kt").readText()
+        assertTrue(moduleSrc.contains("DefaultGenerationToolGateway("))
+        assertTrue(root.resolve("ChatService.kt").readText().contains("generationToolGatewayFactory.create("))
     }
 
     @Test
