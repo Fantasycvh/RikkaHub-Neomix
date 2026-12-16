@@ -15,10 +15,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -26,6 +30,58 @@ import org.junit.Test
 
 /** design-longfile-architecture-2026-12-13 P6 · service/ChatService.kt */
 class ConversationSessionRegistryTest {
+    /** design-chatservice-session-stop-2026-12-17 P22 · 回收期限、重获引用和队列保护。 */
+    @Test
+    fun idleDeadlineRestartsAfterReacquireAndRechecksQueueBeforeRemoval() = runTest {
+        lateinit var sessions: ConversationSessionRegistry
+        sessions = ConversationSessionRegistry { key ->
+            ConversationSession(key, Conversation.ofId(key), this, onIdle = sessions::removeSession)
+        }
+        val original = sessions.getOrCreate(id)
+        original.acquire()
+        original.release()
+        advanceTimeBy(4_999)
+        assertSame(original, sessions.current[id])
+        original.acquire()
+        advanceTimeBy(1)
+        runCurrent()
+        assertSame(original, sessions.current[id])
+        original.messageQueue.enqueue(listOf(UIMessagePart.Text("queued")))
+        original.release()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertSame(original, sessions.current[id])
+        original.messageQueue.clear()
+        original.acquire()
+        original.release()
+        advanceTimeBy(4_999)
+        assertSame(original, sessions.current[id])
+        advanceTimeBy(1)
+        runCurrent()
+        assertNull(sessions.current[id])
+        assertNotSame(original, sessions.getOrCreate(id))
+        sessions.cleanup().getOrThrow()
+    }
+
+    /** design-chatservice-session-stop-2026-12-17 P22 · 旧审批晚结束不能清除新 Job 或触发派发。 */
+    @Test
+    fun onlyCurrentJobFinishesTheTurn() = runTest {
+        val completions = mutableListOf<Throwable?>()
+        val session = ConversationSession(id, Conversation.ofId(id), this, onIdle = {},
+            onGenerationFinished = { _, cause -> completions += cause })
+        val previous = Job()
+        val current = Job()
+        session.setJob(previous)
+        session.setJob(current, cancelPrevious = false)
+        previous.completeExceptionally(IllegalStateException("late"))
+        assertSame(current, session.getJob())
+        assertTrue(completions.isEmpty())
+        current.complete()
+        assertNull(session.getJob())
+        assertEquals(listOf<Throwable?>(null), completions)
+        session.cleanup()
+    }
+
     private val id = Uuid.random()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private var created = 0

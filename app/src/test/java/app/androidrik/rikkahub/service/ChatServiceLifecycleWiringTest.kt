@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.service
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,6 +70,35 @@ class ChatServiceLifecycleWiringTest {
             "fun getOrCreate(", "sessions.computeIfAbsent(",
             "_sessionsVersion.value++", "fun removeSession(", "if (session.isInUse)",
             "sessions.remove(conversationId, session)", "session.cleanup()", "_sessionsVersion.value++",
+        )
+    }
+
+    @Test
+    fun referenceAcquisitionNotifiesAndAuxiliaryCancellationReleasesInFinally() {
+        // design-chatservice-session-stop-2026-12-17 P22
+        service.substringAfter("fun addConversationReference(").assertOrder(
+            "getOrCreateSession(conversationId).acquire()", "noticeRequests.trySend(Unit)",
+            "fun removeConversationReference(", "sessions[conversationId]?.release()",
+            "fun launchWithConversationReference(", "appScope.launch {", "addConversationReference(conversationId)",
+            "try {", "block()", "finally {", "removeConversationReference(conversationId)",
+        )
+    }
+
+    /** design-chatservice-session-stop-2026-12-17 P23 · 普通更新检查附件，流式更新跳过扫描。 */
+    @Test
+    fun attachmentScanPrecedesPublicationAndSparseSaveUsesOnlyInMemoryRemovals() {
+        service.substringAfter("private fun updateConversation(").substringBefore("private fun updateConversationStreaming(")
+            .assertOrder("if (conversation.id != conversationId) return", "if (conversation === session.state.value) return",
+                "checkFilesDelete(conversation, session.state.value)", "session.state.value = conversation")
+        val streaming = service.substringAfter("private fun updateConversationStreaming(").substringBefore("fun updateConversationState(")
+        assertFalse("checkFilesDelete" in streaming)
+        assertFalse(".files" in streaming)
+        streaming.assertOrder("getOrCreateSession(conversationId)", "session.state.value = conversation")
+        service.substringAfter("suspend fun saveConversation(conversationId: Uuid, conversation: Conversation, force:").assertOrder(
+            "if (!force && !exists", "getConversationFlow(conversationId).value.messageNodes",
+            "previousNodes.map { it.id }.filterNot { it in currentNodeIds }", "deleteNodeFavorites(",
+            "updateConversation(conversationId, updatedConversation)", "if (!exists)",
+            "insertConversation(updatedConversation)", "updateConversation(updatedConversation, removedNodeIds)",
         )
     }
 

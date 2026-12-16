@@ -10,6 +10,7 @@ import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
 import app.androidrik.ai.ui.StreamChunk
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.data.datastore.SettingsStore
@@ -38,7 +39,7 @@ import org.junit.runner.RunWith
 /** P21b · design-chatservice-business-boundaries-2026-12-16. Real generation, event bus and Room, local provider only. */
 @RunWith(AndroidJUnit4::class)
 class ChatGenerationStreamDeviceTest {
-    private class PausedProvider : Provider<ProviderSetting.OpenAI> {
+    private class PausedProvider(private val failWithImage: Boolean) : Provider<ProviderSetting.OpenAI> {
         val resume = CompletableDeferred<Unit>()
         override suspend fun listModels(providerSetting: ProviderSetting.OpenAI): List<Model> = emptyList()
 
@@ -52,6 +53,16 @@ class ChatGenerationStreamDeviceTest {
             emit(StreamChunk.TextStart("part"))
             emit(StreamChunk.TextDelta("part", "First half"))
             resume.await()
+            if (failWithImage) {
+                // 超过保留半截回复的默认 50 字符门槛，再送一个 1×1 PNG 后断流。
+                emit(StreamChunk.TextDelta("part", " more".repeat(12)))
+                emit(StreamChunk.TextEnd("part"))
+                emit(StreamChunk.ImageStart("pixel"))
+                emit(StreamChunk.ImageSnapshot("pixel",
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+                emit(StreamChunk.ImageEnd("pixel"))
+                error("fixture interrupted after image")
+            }
             emit(StreamChunk.TextDelta("part", " and last half"))
             emit(StreamChunk.TextEnd("part"))
             emit(StreamChunk.Finish("stop"))
@@ -61,7 +72,10 @@ class ChatGenerationStreamDeviceTest {
     @Test fun completionPersistsFinalSnapshotAndEmitsPreview() = exercise(stop = false)
     @Test fun stopPersistsVisibleTailAndPausesQueue() = exercise(stop = true)
 
-    private fun exercise(stop: Boolean) = runBlocking {
+    /** design-chatservice-session-stop-2026-12-17 P23 · 半截失败保留文本并先将内嵌图片转为文件。 */
+    @Test fun partialFailurePersistsImageAsLocalFile() = exercise(stop = false, failWithImage = true)
+
+    private fun exercise(stop: Boolean, failWithImage: Boolean = false) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName == "app.androidrik.rikkahub.nativeverification.debug")
         assertTrue((context.applicationContext as RikkaHubApp).awaitBootReady(timeoutMs = 30_000))
@@ -70,7 +84,7 @@ class ChatGenerationStreamDeviceTest {
         val original = withTimeout(30_000) { settings.awaitLoaded() }
         val manager = koin.get<ProviderManager>()
         val previous = manager.getProvider("openai")
-        val fixture = PausedProvider()
+        val fixture = PausedProvider(failWithImage)
         val model = Model(modelId = "p21b-local")
         val provider = ProviderSetting.OpenAI(baseUrl = "http://127.0.0.1:1/v1", apiKey = "fixture", models = listOf(model))
         val assistant = Assistant(name = "Stream fixture", enableMemory = false, chatModelId = model.id, streamOutput = true)
@@ -115,6 +129,15 @@ class ChatGenerationStreamDeviceTest {
                 else fixture.resume.complete(Unit)
                 job.join()
                 val saved = checkNotNull(repo.getConversationById(row.id)).currentMessages.last()
+                if (failWithImage) {
+                    assertTrue(UIMessageAnnotation.PartialFailure in saved.annotations)
+                    assertTrue(saved.toText().startsWith("First half" + " more".repeat(12)))
+                    val url = saved.parts.filterIsInstance<UIMessagePart.Image>().single().url
+                    assertTrue(url.startsWith("file:"))
+                    assertTrue(java.io.File(java.net.URI(url)).length() > 0)
+                    assertTrue(chat.errors.value.none { it.conversationId == row.id })
+                    return@withTimeout
+                }
                 val expected = if (stop) "First half" else "First half and last half"
                 assertEquals(expected, preview.await())
                 assertEquals(stop, session.messageQueue.state.value.paused)
