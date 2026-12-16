@@ -1,6 +1,6 @@
 # ChatService 会话生命周期、停止恢复与依赖收敛 · P22–P26
 
-2026-12-17 · 方案草案，待确认 · 基线 `55b7d1d0cb`
+2026-12-17 · P22–P23 已完成，P24–P26 待确认 · 基线 `55b7d1d0cb`
 
 ## 1. 推荐决策
 
@@ -16,7 +16,7 @@
 
 ## 2. 目标分工与依赖方向
 
-以下组件名均为提案。新组件不接收整个服务或 Koin 容器。
+P22–P23 沿用方案中的组件名，后续批次仍为提案。新组件不接收整个服务或 Koin 容器。
 
 | 归属 | 负责 | 明确保留在外部的职责 |
 |---|---|---|
@@ -93,7 +93,7 @@
 
 | 预计变化 | 门面构造参数 |
 |---|---:|
-| 当前及 P22，复用服务已有设置、应用协程域和回调 | 22 |
+| 基线及 P22，复用服务已有设置、应用协程域和回调 | 22 |
 | P23，`FilesManager` 与 `ChatDraftStore` 由 `ChatSessionFiles` 承接 | 21 |
 | P24，纯消息变换 | 21 |
 | P25，`WorkspaceRepository` 与 `TaskHandoffRegistry` 由 `ChatTurnTasks` 承接 | 20 |
@@ -103,4 +103,17 @@
 
 每批运行受影响的 JVM 测试、IME 审计和差异检查，源码断言同时覆盖门面接线和实际实现。阶段收口跑全量 `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin`、长文件与文档审计。用隔离包复跑聊天、审批、草稿、流式停止与本轮新增用例，核对包名、应用启动、设置加载和会话助手身份。分别报告 JVM 故障注入与真实设备覆盖。最终核对 110 个公开方法的签名及默认参数、共享实例身份和调用方差异。
 
-**建议先批准 P22–P23。** 首组完成后核对会话归属和依赖变化，再决定是否进入 P24–P26。本稿仅供评审。
+## 5. 首组实施记录
+
+- **P22**　[ChatSessionLifecycle](../../app/src/main/java/app/androidrik/rikkahub/service/ChatSessionLifecycle.kt) 持有唯一注册表。引用新增通过门面的同步方法获取会话，回调仅在运行时访问派发器、通知和预压缩。保留 `ConversationSession` 的计时器、Job 身份检查和轮次归属。门面降至 2,351 行，构造参数仍为 22 个。
+- **P23**　[ChatSessionFiles](../../app/src/main/java/app/androidrik/rikkahub/service/ChatSessionFiles.kt) 经 Koin 装配，使用已有的 `FilesManager` 与可选 `ChatDraftStore`。门面保留流式快速更新、普通更新的检查时机，以及停止与半截失败的思考收尾、逐条转换和保存顺序。门面降至 2,336 行，构造参数 22 → 21，未扩充 `ChatCoordinatorFactories`。
+- **验证基线**　迁移前 34 项 JVM 测试及 3 项新增隔离真机用例通过。P22 后 38 项定向 JVM 测试通过，覆盖辅助任务取消、动态护栏、待批等待者与完成回调顺序。IME 审计无阻断项。移动附件逻辑前，真机复测 6 项通过，包含本地提供商输出正文和内嵌 PNG 后断流、半截草稿与图片文件落盘。
+
+### 首组验收 · 2026-12-17
+
+- **接口**　与基线逐一比较 110 个公开方法的参数及默认值，并用 `javap` 核对编译后的公开方法（排除构造器、编译器生成的私有访问桥），均一致。未修改 UI、Web 和定时任务调用点。
+- **构建与 JVM**　`:app:testDebugUnitTest` 共 4,772 项，4,770 项通过，2 项既有条件跳过（`PurgeCausalityExperimentTest`、`StorageUsageManagerTest`）。`:app:assembleDebug` 与 `:app:compileDebugAndroidTestKotlin` 通过。
+- **隔离真机**　小米 23076RA4BC，`app.androidrik.rikkahub.nativeverification.debug`，同包测试宿主 22/22 通过。另起两个冷进程分别先取会话存储、先取服务，两个用例均通过。覆盖占位补载、待批浮窗观察流、释放重获和 5 秒回收、审批、草稿附件保护、空会话强制建行、窗口保存保留前缀、正常流式结束、停止与图片断流。流式测试使用本地提供商，浮窗验证到状态流，未操作悬浮窗界面。
+- **审计**　IME 阻断项为零。长文件审计命中 58 项，其中 46 项待裁决，本轮更新 `ChatService` 的拆分记录。
+
+本组范围止于 P23。P24–P26 的停止恢复、后台任务与持锁编排需另行确认。
