@@ -15,6 +15,8 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.awaitLoaded
+import app.androidrik.rikkahub.data.db.AppDatabase
+import app.androidrik.rikkahub.data.db.entity.ScheduledTaskRunEntity
 import app.androidrik.rikkahub.data.event.AppEvent
 import app.androidrik.rikkahub.data.event.AppEventBus
 import app.androidrik.rikkahub.data.model.Assistant
@@ -75,7 +77,18 @@ class ChatGenerationStreamDeviceTest {
     /** design-chatservice-session-stop-2026-12-17 P23 · 半截失败保留文本并先将内嵌图片转为文件。 */
     @Test fun partialFailurePersistsImageAsLocalFile() = exercise(stop = false, failWithImage = true)
 
-    private fun exercise(stop: Boolean, failWithImage: Boolean = false) = runBlocking {
+    /** design-chatservice-generation-scheduled-memory-2026-12-17 P27/P31 · 增量事件前已有证据，保留前台编辑。 */
+    @Test fun annotatedRunWritesEvidenceBeforeUpdateAndKeepsTitle() = exercise(stop = false, annotated = true)
+
+    /** design-chatservice-generation-scheduled-memory-2026-12-17 P30 · 两种重生成都保留旧回复。 */
+    @Test fun regenerateCandidateThenBranchKeepsBothOldReplies() = exercise(stop = false, regenerate = true)
+
+    private fun exercise(
+        stop: Boolean,
+        failWithImage: Boolean = false,
+        annotated: Boolean = false,
+        regenerate: Boolean = false,
+    ) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName == "app.androidrik.rikkahub.nativeverification.debug")
         assertTrue((context.applicationContext as RikkaHubApp).awaitBootReady(timeoutMs = 30_000))
@@ -92,6 +105,8 @@ class ChatGenerationStreamDeviceTest {
         val chat = koin.get<ChatService>()
         val store = koin.get<ChatSessionStore>()
         val repo = koin.get<ConversationRepository>()
+        val dao = koin.get<AppDatabase>().scheduledTaskDao()
+        val runId = row.id.toString()
         val bus = koin.get<AppEventBus>()
         val first = CompletableDeferred<Unit>()
         val preview = CompletableDeferred<String?>()
@@ -117,18 +132,27 @@ class ChatGenerationStreamDeviceTest {
                 }
                 settings.settingsFlow.first { it.assistants.any { item -> item.id == assistant.id } }
                 repo.insertConversation(row)
+                if (annotated) dao.insertRun(ScheduledTaskRunEntity(runId, runId, "fixture", runId,
+                    System.currentTimeMillis(), memorySyncStatus = "unassessed"))
                 val session = withContext(Dispatchers.Main) {
                     check(chat.ensureConversationLoaded(row.id))
-                    chat.sendMessage(row.id, listOf(UIMessagePart.Text("prompt")))
+                    chat.sendMessage(row.id, listOf(UIMessagePart.Text("prompt")),
+                        annotations = if (annotated) listOf(UIMessageAnnotation.ScheduledTrigger(runId)) else emptyList())
                     checkNotNull(store.sessionOrNull(row.id))
                 }
                 withTimeout(25_000) { first.await() }
                 assertEquals("First half", session.state.value.currentMessages.last().toText())
                 val job = checkNotNull(session.getJob())
+                if (annotated) {
+                    assertEquals("disabled", dao.runById(runId)?.memorySyncStatus)
+                    withContext(Dispatchers.Main) { chat.setConversationTitle(row.id, "edited during stream") }
+                }
                 if (stop) withContext(Dispatchers.Main) { chat.stopGeneration(row.id) }
                 else fixture.resume.complete(Unit)
                 job.join()
-                val saved = checkNotNull(repo.getConversationById(row.id)).currentMessages.last()
+                val persisted = checkNotNull(repo.getConversationById(row.id))
+                if (annotated) assertEquals("edited during stream", persisted.title)
+                val saved = persisted.currentMessages.last()
                 if (failWithImage) {
                     assertTrue(UIMessageAnnotation.PartialFailure in saved.annotations)
                     assertTrue(saved.toText().startsWith("First half" + " more".repeat(12)))
@@ -148,6 +172,30 @@ class ChatGenerationStreamDeviceTest {
                 } else {
                     assertEquals(expected, saved.toText())
                 }
+                if (regenerate) {
+                    suspend fun regenerateReply(target: UIMessage, scope: ChatService.RegenerateScope): Conversation {
+                        val owner = session.backgroundTaskOwner
+                        withContext(Dispatchers.Main) {
+                            chat.regenerateAtMessage(row.id, target, scope)
+                            checkNotNull(session.getJob())
+                        }.join()
+                        assertTrue(owner != session.backgroundTaskOwner)
+                        return checkNotNull(repo.getConversationById(row.id))
+                    }
+                    val candidate = regenerateReply(saved, ChatService.RegenerateScope.THIS_ONLY)
+                    val alternative = candidate.currentMessages.last()
+                    assertTrue(alternative.id != saved.id)
+                    assertEquals(expected, alternative.toText())
+                    val originalNode = candidate.messageNodes.single { node -> node.messages.any { it.id == saved.id } }
+                    assertTrue(originalNode.messages.any { it.id == alternative.id })
+                    val branch = regenerateReply(alternative, ChatService.RegenerateScope.INCLUDE_FOLLOWING)
+                    val reply = branch.currentMessages.last()
+                    assertTrue(reply.id != alternative.id && reply.id != saved.id)
+                    assertEquals(expected, reply.toText())
+                    val previous = branch.messageNodes.single { it.id == originalNode.id }
+                    assertEquals(originalNode.messages.map { it.id }, previous.messages.map { it.id })
+                    assertTrue(branch.messageNodes.any { it.id != previous.id && it.currentMessage.id == reply.id })
+                }
                 assertTrue(chat.errors.value.none { it.conversationId == row.id })
             }
         } finally {
@@ -159,6 +207,7 @@ class ChatGenerationStreamDeviceTest {
                 store.removeSession(row.id)
                 koin.get<ChatErrorReporter>().dismissByConversation(row.id)
                 repo.deleteConversation(row)
+                if (annotated) dao.deleteRunsOfTask(runId)
             } finally {
                 manager.registerProvider("openai", previous)
                 settings.update {

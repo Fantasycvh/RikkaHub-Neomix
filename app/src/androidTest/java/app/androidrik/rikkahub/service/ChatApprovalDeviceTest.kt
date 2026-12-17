@@ -82,6 +82,30 @@ class ChatApprovalDeviceTest {
 
     private suspend fun saved(id: Uuid) = checkNotNull(repo.getConversationById(id)).currentMessages.single().getTools()
 
+    /** design-chatservice-generation-scheduled-memory-2026-12-17 P28 · 提前点击只通知原 Job。 */
+    @Test
+    fun scheduledDecisionsStayWithTheWaiterAndFirstClickWins() = isolated(
+        pending("first", "memory_tool"), pending("second", "memory_tool"), pending("ordinary"),
+    ) { session ->
+        val owner = "sched:${Uuid.random()}"
+        session.beginNewTurn(owner)
+        val waiter = Job()
+        session.setJob(waiter)
+        try {
+            chat.handleToolApproval(session.id, "first", approved = true, skip = true)
+            chat.handleToolApproval(session.id, "first", approved = true)
+            chat.handleApproveAllPending(session.id)
+            assertTrue(waiter.isActive && session.getJob() === waiter)
+            val message = session.state.value.currentMessages.single()
+            assertEquals(mapOf("$owner:${message.id}:0" to false, "$owner:${message.id}:1" to true),
+                session.scheduledMemoryDecisions.toMap())
+            assertTrue(saved(session.id).all { it.isPending })
+            assertFalse(session.messageQueue.state.value.paused)
+        } finally {
+            waiter.cancel()
+        }
+    }
+
     /** design-chatservice-session-stop-2026-12-17 P24 · 无 Job 时仍要单独保存审批收尾。 */
     @Test
     fun stopWithoutFinalPersistStillSavesPendingToolsAndRestoresCommittedOutput() = isolated(
