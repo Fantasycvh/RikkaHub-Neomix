@@ -51,7 +51,7 @@ internal class ChatGenerationRunner(
         val conversationId = session.id
         val groupContext = base.groupContext
         val senderName = base.senderName
-        val generationOwner = prepared.generationOwner
+        val generationTurn = prepared.generationTurn
         // 会话状态与前台编辑共用 Main 串行执行；生成/转换仍由 generateText.flowOn(IO)
         // 承担，检查点另起 IO。不能在 Default 上读旧会话再整对象回写。
         withStreamCheckpoints(checkpointGeneratingNode) { checkpoints ->
@@ -62,7 +62,7 @@ internal class ChatGenerationRunner(
                 syncScheduledMemory = if (prepared.mayNeedScheduledMemorySync) {
                     { messages ->
                         scheduledEvidence.recordScheduledMemorySync(
-                            session, messages, prepared.scheduledMemorySyncAvailable, generationOwner,
+                            session, messages, prepared.scheduledMemorySyncAvailable, generationTurn,
                         )
                     }
                 } else null,

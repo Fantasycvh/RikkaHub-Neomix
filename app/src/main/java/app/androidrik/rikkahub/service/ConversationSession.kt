@@ -36,6 +36,21 @@ import kotlin.uuid.Uuid
 private const val TAG = "ConversationSession"
 private const val IDLE_TIMEOUT_MS = 5_000L
 
+/** Per-turn immutable evidence deduplication key: `(runId, state, receipts)`. */
+internal data class ScheduledMemoryEvidenceSnapshot(
+    val runId: String,
+    val state: String,
+    val receipts: String,
+)
+
+/** Per-turn identity and streaming evidence cache. Reference identity (`===`) isolates late writes across turns. */
+internal class ConversationTurn(
+    val owner: String,
+) {
+    @Volatile
+    var lastScheduledMemoryEvidence: ScheduledMemoryEvidenceSnapshot? = null
+}
+
 class ConversationSession(
     val id: Uuid,
     initial: Conversation,
@@ -213,8 +228,11 @@ class ConversationSession(
      * `generateText`），否则审批前起的任务会在审批后失去归属。
      */
     @Volatile
-    var backgroundTaskOwner: String = newTurnToken()
+    internal var currentTurn: ConversationTurn = ConversationTurn(newTurnToken())
         private set
+
+    val backgroundTaskOwner: String
+        get() = currentTurn.owner
 
     /**
      * 「轮」的边界：重置三个护栏 + 换新后台任务归属令牌。
@@ -230,8 +248,6 @@ class ConversationSession(
      *   [QueuedMessage.turnOwner]）。null/空白 = 生成新的 turn 令牌，**所有用户发起路径都不传**，
      *   行为与过去逐位一致。显式令牌同样只在轮边界换、跨审批续跑不换。
      */
-    var lastScheduledMemoryReceipts: String? = null
-    var lastScheduledMemoryState: String? = null
     var externalNoticeRootScope: String? = null
     val scheduledMemoryDecisions = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
@@ -258,8 +274,6 @@ class ConversationSession(
         groupDiscussionState.value = null
         turnLoopGate = null
         externalNoticeRootScope = null
-        lastScheduledMemoryState = null
-        lastScheduledMemoryReceipts = null
         scheduledMemoryDecisions.clear()
         phoneUseAllowedForTurn = false
         phoneUseApprovedForTurn = false
@@ -272,7 +286,7 @@ class ConversationSession(
         ruleEngine.reset()
         // goal 连跑：新一轮用户消息 / 重新生成 / 续写 = 用户接管，停止自动续跑（批次 1）
         goalRun.clear()
-        backgroundTaskOwner = forcedTurnOwner?.takeIf { it.isNotBlank() } ?: newTurnToken()
+        currentTurn = ConversationTurn(forcedTurnOwner?.takeIf { it.isNotBlank() } ?: newTurnToken())
         turnRevision.value++
     }
 

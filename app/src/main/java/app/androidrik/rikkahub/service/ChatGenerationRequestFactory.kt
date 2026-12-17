@@ -97,7 +97,7 @@ internal class PreparedChatGeneration(
     val conversation: Conversation,
     val promptMessages: List<UIMessage>,
     val generationMessages: List<UIMessage>,
-    val generationOwner: String,
+    val generationTurn: ConversationTurn,
     val loadedMemories: List<AssistantMemory>,
     val sharedMemory: SharedMemorySession?,
     val assembledTools: List<Tool>,
@@ -109,7 +109,10 @@ internal class PreparedChatGeneration(
     val maxSteps: Int,
     val mayNeedScheduledMemorySync: Boolean,
     val scheduledMemorySyncAvailable: Boolean,
-)
+) {
+    val generationOwner: String
+        get() = generationTurn.owner
+}
 
 internal interface GenerationMemoryGateway {
     suspend fun loadMemories(assistant: Assistant): List<AssistantMemory>
@@ -459,7 +462,8 @@ internal class ChatGenerationRequestFactory(
         // 不清的话，本轮若在**任何工具回填之前**被取消，停止路径会把上一轮的旧快照并进内存态。
         session.lastCommittedMessages.value = null
         session.interruptedStreamMessages.value = null
-        val generationOwner = session.backgroundTaskOwner
+        val generationTurn = session.currentTurn
+        val generationOwner = generationTurn.owner
         val transformerChains = tools.snapshotTransformers()
         val compressionWindow = if (options.messageRange != null) null else conversation.compressionWindow()
         val contextGuard = ContextBudgetGuard(
@@ -486,7 +490,7 @@ internal class ChatGenerationRequestFactory(
             conversation = conversation,
             promptMessages = promptMessages,
             generationMessages = generationMessages,
-            generationOwner = generationOwner,
+            generationTurn = generationTurn,
             loadedMemories = loadedMemories,
             sharedMemory = sharedMemory,
             assembledTools = assembledTools,

@@ -13,7 +13,9 @@ import app.androidrik.rikkahub.data.model.Conversation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.uuid.Uuid
@@ -215,6 +217,36 @@ class ConversationSessionTest {
             session.setJob(second)
             second.start()
             assertTrue("默认 setJob 应取消前任", first.isCancelled)
+        } finally {
+            session.cleanup()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `beginNewTurn replaces turn identity even with identical owner while beginGroupSpeakerTurn preserves it`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val session = newSession(scope)
+        try {
+            val initialTurn = session.currentTurn
+            assertEquals(initialTurn.owner, session.backgroundTaskOwner)
+            val rev0 = session.turnRevision.value
+
+            session.beginNewTurn("sched:same")
+            val firstSameOwner = session.currentTurn
+            assertNotSame(initialTurn, firstSameOwner)
+            assertEquals("sched:same", session.backgroundTaskOwner)
+            assertEquals(rev0 + 1, session.turnRevision.value)
+
+            session.beginNewTurn("sched:same")
+            val secondSameOwner = session.currentTurn
+            assertNotSame(firstSameOwner, secondSameOwner)
+            assertEquals("sched:same", session.backgroundTaskOwner)
+            assertEquals(rev0 + 2, session.turnRevision.value)
+
+            session.beginGroupSpeakerTurn()
+            assertSame(secondSameOwner, session.currentTurn)
+            assertEquals(rev0 + 2, session.turnRevision.value)
         } finally {
             session.cleanup()
             scope.cancel()
