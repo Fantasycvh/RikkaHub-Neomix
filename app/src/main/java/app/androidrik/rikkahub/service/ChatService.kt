@@ -20,7 +20,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +29,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -46,7 +44,6 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.CONTINUE_TRUNCATED_HINT
 import app.androidrik.rikkahub.data.ai.CONTINUE_INCOMPLETE_HINT
 import app.androidrik.rikkahub.data.ai.GenerationHandler
-import app.androidrik.rikkahub.data.ai.coalesceMessageUpdates
 import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.LoopGateConfig
 import app.androidrik.rikkahub.data.ai.PromptInspection
@@ -1117,6 +1114,11 @@ class ChatService internal constructor(
             consumeSteering = { session, owner, live ->
                 messageDispatcher.consumeMidTurnSteeringAtStep(session, owner, live)
             },
+            context = context,
+            scheduledEvidence = scheduledEvidence,
+            appEventBus = appEventBus,
+            errorReporter = errorReporter,
+            checkpointGeneratingNode = conversationRepo::checkpointGeneratingNode,
         )
     }
 
@@ -1197,7 +1199,6 @@ class ChatService internal constructor(
                 prepStartedAt = prepStartedAt,
                 autoCompressAt = autoCompressAt,
             )
-            val generationOwner = prepared.generationOwner
 
             // ---- 中途自动压缩（上游 bcc649abc；本仓落点）----
             // 状态放在**本轮**（本函数调用）的作用域里：一次 handleMessageComplete = 一轮。
@@ -1226,67 +1227,7 @@ class ChatService internal constructor(
                     addError(error, conversationId, title = context.getString(R.string.error_title_compress_conversation))
                 },
             )
-            // 会话状态与前台编辑共用 Main 串行执行；生成/转换仍由 generateText.flowOn(IO)
-            // 承担，检查点另起 IO。不能在 Default 上读旧会话再整对象回写。
-            withContext(Dispatchers.Main.immediate) {
-                coroutineScope {
-                    val checkpoints = StreamCheckpointWriter(this, conversationRepo::checkpointGeneratingNode)
-                    try {
-                        val stream = ChatGenerationStream(
-                            sessions = sessionStore,
-                            session = session,
-                            senderName = senderName,
-                            syncScheduledMemory = if (prepared.mayNeedScheduledMemorySync) {
-                                { messages ->
-                                    scheduledEvidence.recordScheduledMemorySync(
-                                        session, messages, prepared.scheduledMemorySyncAvailable, generationOwner,
-                                    )
-                                }
-                            } else null,
-                            scheduleCheckpoint = { updated, latest -> checkpoints.schedule(updated, latest) },
-                            emitUpdate = { appEventBus.tryEmit(it) },
-                            suppressNotices = workspaceNoticeInbox::suppress,
-                            reportNotice = { errorReporter.reportGenerationNotice(it, conversationId, session, context) },
-                        )
-                        generationRunner.generate(session, base, options, prepared, turnCompression, groupRequestObserver)
-                            .coalesceMessageUpdates(onUndelivered = stream::onUndelivered)
-                            .onCompletion { completionCause ->
-                                // 上游取消安全回调已经在 Flow 子协程退出前提交；先合入再清理空候选。
-                                sessionStore.restoreInterruptedStream(session)
-                                val ended = stream.finish {
-                                    if (groupContext == null || completionCause !is CancellationException) {
-                                        addError(
-                                            IllegalStateException(context.getString(R.string.chat_generation_empty_reply)),
-                                            conversationId,
-                                            title = context.getString(R.string.error_title_operation),
-                                        )
-                                    }
-                                }
-                                appEventBus.emit(ended)
-                            }.collect { chunk ->
-                                val chunkStartedAt = SystemClock.elapsedRealtime()
-                                try {
-                                    stream.onChunk(chunk)
-                                } finally {
-                                    val took = SystemClock.elapsedRealtime() - chunkStartedAt
-                                    if (took > 200) {
-                                        Log.w(
-                                            TAG,
-                                            "slow chunk ${chunk::class.simpleName} took ${took}ms on " +
-                                                "${Thread.currentThread().name} (conv=$conversationId)",
-                                        )
-                                    }
-                                }
-                            }
-                        checkpoints.join()
-                    } catch (t: Throwable) {
-                        withContext(NonCancellable) {
-                            checkpoints.cancelAndJoin()
-                        }
-                        throw t
-                    }
-                }
-            }
+            generationRunner.run(session, base, options, prepared, turnCompression, groupRequestObserver)
         }.onFailure {
             generationCompletion.failure(conversationId, senderName, groupRequestObserver != null, it)
         }.onSuccess {

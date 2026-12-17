@@ -41,14 +41,19 @@ class ChatTurnWiringTest {
         )
         turn.ordered(
             "maybeAutoCompress(", "generationRequestFactory.prepareContext(", "val turnCompression = TurnCompression(",
-            "withContext(Dispatchers.Main.immediate)", "StreamCheckpointWriter(", "val stream = ChatGenerationStream(",
+            "generationRunner.run(", "generationCompletion.failure(", "generationCompletion.success(",
+        )
+        runner.ordered(
+            "withStreamCheckpoints(checkpointGeneratingNode)", "val stream = ChatGenerationStream(",
             "syncScheduledMemory = if (prepared.mayNeedScheduledMemorySync)", "recordScheduledMemorySync(",
             "checkpoints.schedule(updated, latest)", "appEventBus.tryEmit(it)", "workspaceNoticeInbox::suppress",
-            "errorReporter.reportGenerationNotice(it", "generationRunner.generate(",
+            "errorReporter.reportGenerationNotice(it", "generate(session, base, options, prepared, turnCompression, groupRequestObserver)",
             "coalesceMessageUpdates(onUndelivered = stream::onUndelivered)", ".onCompletion", "restoreInterruptedStream(session)",
             "stream.finish {", "appEventBus.emit(ended)", ".collect { chunk ->", "stream.onChunk(chunk)",
-            "checkpoints.join()", "withContext(NonCancellable)", "checkpoints.cancelAndJoin()", "throw t",
-            "generationCompletion.failure(", "generationCompletion.success(",
+        )
+        runner.substringAfter("internal suspend fun withStreamCheckpoints(").ordered(
+            "withContext(Dispatchers.Main.immediate)", "coroutineScope {", "StreamCheckpointWriter(",
+            "collect(checkpoints)", "checkpoints.join()", "withContext(NonCancellable)", "checkpoints.cancelAndJoin()", "throw t",
         )
         root.resolve("ChatGenerationCompletion.kt").readText().ordered(
             "is GenerationPartialFailureException", "message.finishReasoning()", "partialMessages.annotatePartialDraft()",
@@ -106,7 +111,7 @@ class ChatTurnWiringTest {
         turn.ordered(
             "val turnCompression = TurnCompression(", "compressToCheckpoint(", "keepRecentMessages = request.keepRecentMessages",
             "midTurn = true", "compressAll = request.compressAll", "midTurnMessages = request.messages",
-            "generationRunner.generate(",
+            "generationRunner.run(",
         )
         runner.ordered(
             "if (messageRange != null || groupContext != null) null else turnCompression::compressMidTurn",

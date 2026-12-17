@@ -127,7 +127,7 @@ class StopGenerationRecoveryGuardTest {
         val resetAt = factory.indexOf("session.lastCommittedMessages.value = null")
         assertTrue("返回请求之前必须清空上一轮遗留快照", resetAt in 0..<factory.indexOf("return PreparedChatGeneration("))
         val prepareAt = source.indexOf("generationRequestFactory.prepareContext(")
-        assertTrue("新一轮开始前必须制备请求", prepareAt in 0..<source.indexOf("generationRunner.generate("))
+        assertTrue("新一轮开始前必须制备请求", prepareAt in 0..<source.indexOf("generationRunner.run("))
     }
 
     @Test

@@ -25,7 +25,7 @@ class GenerationCompletionWiringTest {
 
     @Test
     fun interruptedTailAndOriginalPreviewSurviveEmptyCandidateRemoval() {
-        turn.substringAfter(".onCompletion { completionCause ->").substringBefore(".collect { chunk ->").ordered(
+        root.resolve("ChatGenerationRunner.kt").readText().substringAfter(".onCompletion { completionCause ->").substringBefore(".collect { chunk ->").ordered(
             "restoreInterruptedStream(session)", "val ended = stream.finish {",
             "groupContext == null || completionCause !is CancellationException",
             "chat_generation_empty_reply", "appEventBus.emit(ended)",
@@ -40,7 +40,7 @@ class GenerationCompletionWiringTest {
 
     @Test
     fun failureEmitsFallbackBeforeBudgetCancellationAndPersistsDraftBeforeReturning() {
-        turn.ordered("checkpoints.cancelAndJoin()", "}.onFailure {", "generationCompletion.failure(")
+        turn.ordered("generationRunner.run(", "}.onFailure {", "generationCompletion.failure(")
         completion.substringAfter("suspend fun failure(").ordered(
             "suppressNotices(", "emitFallback(AppEvent.ChatGenerationEnded(",
             "if (hasRequestObserver && failure is CancellationException) throw failure",

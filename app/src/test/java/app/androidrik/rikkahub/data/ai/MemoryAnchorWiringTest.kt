@@ -114,7 +114,7 @@ class MemoryAnchorWiringTest {
             service.contains("coordinators.createGenerationRequestFactory("),
         )
         val prepIdx = service.indexOf("generationRequestFactory.prepareContext(")
-        val generateIdx = service.indexOf("generationRunner.generate(", prepIdx)
+        val generateIdx = service.indexOf("generationRunner.run(", prepIdx)
         assertTrue("请求准备必须发生在 generateText 之前", prepIdx >= 0 && generateIdx > prepIdx)
 
         // 且渲染出的快照必须真的传进去

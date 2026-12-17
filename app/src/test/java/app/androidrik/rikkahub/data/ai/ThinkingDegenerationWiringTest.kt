@@ -97,7 +97,7 @@ class ThinkingDegenerationWiringTest {
     fun `both consumers handle the new notice`() {
         assertTrue(
             "聊天路径必须消费（用户可见提示）",
-            read("app/androidrik/rikkahub/service/ChatService.kt")
+            read("app/androidrik/rikkahub/service/ChatGenerationRunner.kt")
                 .contains("reportNotice = { errorReporter.reportGenerationNotice(it, conversationId, session, context)") &&
                 read("app/androidrik/rikkahub/service/ChatGenerationStream.kt")
                     .contains("reportNotice(chunk.notice)") &&
