@@ -14,13 +14,16 @@ import org.junit.Test
 
 /**
  * design-chatservice-generation-scheduled-memory-2026-12-17 P27 · streaming evidence;
- * design-scheduled-memory-evidence-isolation-2026-12-17 P32a · per-turn cache isolation.
+ * design-scheduled-memory-evidence-isolation-2026-12-17 P32a · per-turn cache isolation & P33 · 0-row tracking stop.
  */
 class ScheduledMemoryEvidenceTest {
     private val store = FakeChatSessionStore()
     private val session = store.getOrCreateSession(Uuid.random())
     private val writes = mutableListOf<Triple<String, String, String>>()
-    private val evidence = ScheduledMemoryEvidence { id, status, receipts -> writes += Triple(id, status, receipts) }
+    private val evidence = ScheduledMemoryEvidence { id, status, receipts ->
+        writes += Triple(id, status, receipts)
+        1
+    }
     private val trigger = UIMessage.user("run").copy(annotations = listOf(
         UIMessageAnnotation.ScheduledTrigger("first"), UIMessageAnnotation.ScheduledTrigger("last"),
     ))
@@ -62,11 +65,13 @@ class ScheduledMemoryEvidenceTest {
         val flakey = ScheduledMemoryEvidence { id, status, receipts ->
             if (failNext) error("write")
             writes += Triple(id, status, receipts)
+            1
         }
         assertEquals("write", runCatching {
             flakey.recordScheduledMemorySync(session, listOf(trigger), false, turn)
         }.exceptionOrNull()?.message)
         assertNull(turn.lastScheduledMemoryEvidence)
+        assertFalse(turn.isScheduledMemoryTrackingStopped("last"))
         failNext = false
         flakey.recordScheduledMemorySync(session, listOf(trigger), false, turn)
         assertEquals(listOf(Triple("last", "disabled", "[]")), writes)
@@ -83,6 +88,7 @@ class ScheduledMemoryEvidenceTest {
                 never.await()
             }
             writes += Triple(id, status, receipts)
+            1
         }
         val writing = async {
             cancellable.recordScheduledMemorySync(session, listOf(UIMessage.user("c")), false, cancelTurn)
@@ -91,6 +97,7 @@ class ScheduledMemoryEvidenceTest {
         assertNull(cancelTurn.lastScheduledMemoryEvidence)
         writing.cancelAndJoin()
         assertNull(cancelTurn.lastScheduledMemoryEvidence)
+        assertFalse(cancelTurn.isScheduledMemoryTrackingStopped("cancel-test"))
 
         blockOnWrite = false
         cancellable.recordScheduledMemorySync(session, listOf(UIMessage.user("c")), false, cancelTurn)
@@ -113,6 +120,7 @@ class ScheduledMemoryEvidenceTest {
         }.exceptionOrNull()
         assertTrue(error is CancellationException)
         assertNull(turn.lastScheduledMemoryEvidence)
+        assertFalse(turn.isScheduledMemoryTrackingStopped("prop"))
     }
 
     @Test fun sequentialTurnSwitchWritesOncePerTurn() = runTest {
@@ -137,6 +145,7 @@ class ScheduledMemoryEvidenceTest {
                 entered.complete(Unit)
                 release.await()
             }
+            1
         }
         val jobA = async { gated.recordScheduledMemorySync(session, listOf(UIMessage.user("a")), false, turnA) }
         entered.await()
@@ -167,6 +176,7 @@ class ScheduledMemoryEvidenceTest {
                 entered.complete(Unit)
                 release.await()
             }
+            1
         }
         val jobA = async { gated.recordScheduledMemorySync(session, listOf(UIMessage.user("a")), false, turnA) }
         entered.await()
@@ -198,6 +208,7 @@ class ScheduledMemoryEvidenceTest {
                 entered.complete(Unit)
                 release.await()
             }
+            1
         }
         val jobA1 = async { gated.recordScheduledMemorySync(session, listOf(UIMessage.user("a1")), false, turnA1) }
         entered.await()
@@ -234,6 +245,7 @@ class ScheduledMemoryEvidenceTest {
                 entered.complete(Unit)
                 release.await()
             }
+            1
         }
         val jobA = async { gated.recordScheduledMemorySync(session, listOf(UIMessage.user("a")), false, turnA) }
         entered.await()
@@ -294,5 +306,104 @@ class ScheduledMemoryEvidenceTest {
             ),
             writes,
         )
+    }
+
+    @Test fun zeroRowWriteStopsTrackingOnlyThatRunIdInCurrentTurnWithoutCachingSnapshot() = runTest {
+        session.beginNewTurn()
+        val turn = session.currentTurn
+        val settledEvidence = ScheduledMemoryEvidence { id, status, receipts ->
+            writes += Triple(id, status, receipts)
+            if (id == "settled") 0 else 1
+        }
+        val settledUser = UIMessage.user("u1").copy(annotations = listOf(UIMessageAnnotation.ScheduledTrigger("settled")))
+        val settledTool = UIMessage.assistant("").copy(
+            parts = listOf(UIMessagePart.Tool("c1", "memory_tool", """{"action":"create"}""")),
+        )
+        settledEvidence.recordScheduledMemorySync(session, listOf(settledUser), available = false, turn = turn)
+        assertNull(turn.lastScheduledMemoryEvidence)
+        assertTrue(turn.isScheduledMemoryTrackingStopped("settled"))
+
+        // State/receipt changes for the stopped runId must not re-query the DAO within the same turn.
+        settledEvidence.recordScheduledMemorySync(session, listOf(settledUser), available = true, turn = turn)
+        settledEvidence.recordScheduledMemorySync(session, listOf(settledUser, settledTool), available = true, turn = turn)
+        assertEquals(listOf(Triple("settled", "disabled", "[]")), writes)
+
+        // Same ordinary turn falling back to another runId still writes and caches that runId.
+        val activeUser = UIMessage.user("u2").copy(annotations = listOf(UIMessageAnnotation.ScheduledTrigger("active")))
+        settledEvidence.recordScheduledMemorySync(session, listOf(settledUser, activeUser), available = false, turn = turn)
+        settledEvidence.recordScheduledMemorySync(session, listOf(settledUser, activeUser), available = false, turn = turn)
+        assertEquals(
+            listOf(Triple("settled", "disabled", "[]"), Triple("active", "disabled", "[]")),
+            writes,
+        )
+        assertEquals(
+            ScheduledMemoryEvidenceSnapshot("active", "disabled", "[]"),
+            turn.lastScheduledMemoryEvidence,
+        )
+
+        // New turn gets clean tracking state even for the same runId.
+        session.beginNewTurn()
+        assertFalse(session.currentTurn.isScheduledMemoryTrackingStopped("settled"))
+    }
+
+    @Test fun zeroRowWriteAfterPriorSuccessPreservesCommittedSnapshotAndStopsFutureWrites() = runTest {
+        session.beginNewTurn("sched:run1")
+        val turn = session.currentTurn
+        var nextRows = 1
+        val guarded = ScheduledMemoryEvidence { id, status, receipts ->
+            writes += Triple(id, status, receipts)
+            nextRows
+        }
+        guarded.recordScheduledMemorySync(session, listOf(UIMessage.user("u")), available = false, turn = turn)
+        assertEquals(ScheduledMemoryEvidenceSnapshot("run1", "disabled", "[]"), turn.lastScheduledMemoryEvidence)
+        assertFalse(turn.isScheduledMemoryTrackingStopped("run1"))
+
+        nextRows = 0
+        guarded.recordScheduledMemorySync(session, listOf(UIMessage.user("u")), available = true, turn = turn)
+        assertEquals(ScheduledMemoryEvidenceSnapshot("run1", "disabled", "[]"), turn.lastScheduledMemoryEvidence)
+        assertTrue(turn.isScheduledMemoryTrackingStopped("run1"))
+
+        val withTool = UIMessage.assistant("").copy(
+            parts = listOf(UIMessagePart.Tool("c1", "memory_tool", """{"action":"create"}""")),
+        )
+        guarded.recordScheduledMemorySync(session, listOf(UIMessage.user("u"), withTool), available = true, turn = turn)
+        assertEquals(
+            listOf(Triple("run1", "disabled", "[]"), Triple("run1", "unassessed", "[]")),
+            writes,
+        )
+    }
+
+    @Test fun lateZeroRowReturnFromOldTurnDoesNotStopNewTurnTracking() = runTest {
+        session.beginNewTurn("sched:A")
+        val turnA1 = session.currentTurn
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var first = true
+        val gated = ScheduledMemoryEvidence { id, status, receipts ->
+            writes += Triple(id, status, receipts)
+            if (first) {
+                first = false
+                entered.complete(Unit)
+                release.await()
+                0
+            } else {
+                1
+            }
+        }
+        val jobA1 = async { gated.recordScheduledMemorySync(session, listOf(UIMessage.user("a1")), false, turnA1) }
+        entered.await()
+        session.beginNewTurn("sched:A")
+        val turnA2 = session.currentTurn
+        release.complete(Unit)
+        jobA1.await()
+        assertTrue(turnA1.isScheduledMemoryTrackingStopped("A"))
+        assertFalse(turnA2.isScheduledMemoryTrackingStopped("A"))
+
+        gated.recordScheduledMemorySync(session, listOf(UIMessage.user("a2")), false, turnA2)
+        assertEquals(
+            listOf(Triple("A", "disabled", "[]"), Triple("A", "disabled", "[]")),
+            writes,
+        )
+        assertEquals(ScheduledMemoryEvidenceSnapshot("A", "disabled", "[]"), turnA2.lastScheduledMemoryEvidence)
     }
 }

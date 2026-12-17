@@ -49,6 +49,15 @@ internal class ConversationTurn(
 ) {
     @Volatile
     var lastScheduledMemoryEvidence: ScheduledMemoryEvidenceSnapshot? = null
+
+    private val stoppedScheduledMemoryRunIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun isScheduledMemoryTrackingStopped(runId: String): Boolean =
+        runId in stoppedScheduledMemoryRunIds
+
+    fun stopScheduledMemoryTracking(runId: String) {
+        stoppedScheduledMemoryRunIds.add(runId)
+    }
 }
 
 class ConversationSession(

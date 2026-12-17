@@ -5,6 +5,7 @@ import app.androidrik.rikkahub.data.db.entity.MissPolicy
 import app.androidrik.rikkahub.data.db.entity.ScheduleType
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.db.entity.ScheduledTaskRunEntity
+import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
@@ -183,7 +184,13 @@ class ScheduledTaskRepositoryTest {
             val task = rows[taskId] ?: return
             if (run.taskId == taskId && task.createdAt <= run.startedAt && (task.lastRunAt ?: Long.MAX_VALUE) <= run.startedAt) recordStatus(taskId, status)
         }
-        override suspend fun updateMemoryEvidence(id: String, state: String, receipts: String) { runs[id] = runs[id]!!.copy(memorySyncStatus = state, memoryReceipts = receipts); bump() }
+        override suspend fun updateMemoryEvidence(id: String, state: String, receipts: String): Int {
+            val row = runs[id] ?: return 0
+            if (row.finishedAt != null) return 0
+            runs[id] = row.copy(memorySyncStatus = state, memoryReceipts = receipts)
+            bump()
+            return 1
+        }
         override suspend fun updateMemorySync(id: String, state: String) { runs[id] = runs[id]!!.copy(memorySyncStatus = state); bump() }
         override suspend fun finishWithEvidence(id: String, at: Long, status: String, retries: Int, memory: String, summary: String, receipts: String) {
             runs[id] = runs[id]!!.copy(finishedAt = at, status = status, gateRetries = retries, memorySyncStatus = memory, runSummary = summary, memoryReceipts = receipts); bump()
@@ -483,5 +490,46 @@ class ScheduledTaskRepositoryTest {
         repo.delete(created.id)
         assertNull(dao.byId(created.id))
         assertTrue(dao.runs.values.none { it.taskId == created.id })
+    }
+
+    @Test
+    fun `settled runs reject in-flight evidence updates while crash-interrupted runs stay updatable`() = runTest {
+        val dao = FakeScheduledTaskDAO()
+        val repo = repository(dao, now = 1_000L)
+        val settled = repo.startRun("task", "alarm", "conv-1", startedAt = 100L)
+        val crashed = repo.startRun("task", "alarm", "conv-2", startedAt = 200L)
+
+        // Settled row (finished_at IS NOT NULL) rejects subsequent in-flight updates.
+        repo.finishWithEvidence(settled, "OK", RunEvidence("saved", "final-summary", """[{"id":"m1"}]"""))
+        assertEquals(0, dao.updateMemoryEvidence(settled, "writing", "[]"))
+        val settledRow = dao.runById(settled)!!
+        assertEquals("saved", settledRow.memorySyncStatus)
+        assertEquals("""[{"id":"m1"}]""", settledRow.memoryReceipts)
+        assertEquals("final-summary", settledRow.runSummary)
+        assertEquals("OK", settledRow.status)
+        assertEquals(1_000L, settledRow.finishedAt)
+
+        // Missing runId also returns 0.
+        assertEquals(0, dao.updateMemoryEvidence("missing-run", "disabled", "[]"))
+
+        // Crash-recovery row (interruptOldApprovals keeps finished_at == null) stays updatable.
+        assertEquals(1, dao.updateMemoryEvidence(crashed, "pending_approval", """[{"id":"pending"}]"""))
+        repo.interruptOldApprovals(before = 500L)
+        assertEquals("interrupted", dao.runById(crashed)!!.memorySyncStatus)
+        assertNull(dao.runById(crashed)!!.finishedAt)
+        assertEquals(1, dao.updateMemoryEvidence(crashed, "saved", """[{"id":"recovered"}]"""))
+        assertEquals("saved", dao.runById(crashed)!!.memorySyncStatus)
+        assertEquals("""[{"id":"recovered"}]""", dao.runById(crashed)!!.memoryReceipts)
+
+        // Source guard on real ScheduledTaskDAO SQL.
+        val daoFile = listOf(
+            File("src/main/java/app/androidrik/rikkahub/data/db/dao/ScheduledTaskDAO.kt"),
+            File("app/src/main/java/app/androidrik/rikkahub/data/db/dao/ScheduledTaskDAO.kt"),
+        ).first { it.isFile }.readText()
+        assertTrue(
+            "ScheduledTaskDAO.updateMemoryEvidence must guard finished_at IS NULL and return Int",
+            "UPDATE scheduled_task_runs SET memory_sync_status = :state, memory_receipts = :receipts WHERE id = :id AND finished_at IS NULL" in daoFile &&
+                "suspend fun updateMemoryEvidence(id: String, state: String, receipts: String): Int" in daoFile,
+        )
     }
 }

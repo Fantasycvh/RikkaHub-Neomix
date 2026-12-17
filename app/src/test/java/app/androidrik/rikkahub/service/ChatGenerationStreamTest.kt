@@ -164,7 +164,7 @@ class ChatGenerationStreamTest {
         val staleTurn = session.currentTurn
         session.beginNewTurn("sched:next")
         val writes = mutableListOf<Triple<String, String, String>>()
-        val evidence = ScheduledMemoryEvidence { id, state, receipts -> writes += Triple(id, state, receipts) }
+        val evidence = ScheduledMemoryEvidence { id, state, receipts -> writes += Triple(id, state, receipts); 1 }
         val handler = stream { messages ->
             evidence.recordScheduledMemorySync(session, messages, available = false, turn = staleTurn)
         }
@@ -174,5 +174,26 @@ class ChatGenerationStreamTest {
         assertEquals(listOf(user, reply), session.state.value.currentMessages)
         assertEquals(listOf("stream", "checkpoint", "update"), trace)
         assertEquals(AppEvent.ChatGenerationUpdate(id, reply, "sender"), updates.single())
+    }
+
+    @Test
+    fun zeroRowWriteStopsTrackingAndStillProcessesCurrentAndSubsequentChunks() = runTest {
+        session.beginNewTurn("sched:settled")
+        val turn = session.currentTurn
+        val writes = mutableListOf<Triple<String, String, String>>()
+        val evidence = ScheduledMemoryEvidence { id, state, receipts -> writes += Triple(id, state, receipts); 0 }
+        val handler = stream { messages ->
+            evidence.recordScheduledMemorySync(session, messages, available = true, turn = turn)
+        }
+        handler.onChunk(GenerationChunk.Messages(listOf(reply), isDelta = true))
+        val second = reply.copy(parts = listOf(UIMessagePart.Tool("t1", "memory_tool", """{"action":"create"}""")))
+        handler.onChunk(GenerationChunk.Messages(listOf(second), isDelta = true))
+        assertEquals(listOf(Triple("settled", "unassessed", "[]")), writes)
+        assertTrue(turn.isScheduledMemoryTrackingStopped("settled"))
+        assertNull(turn.lastScheduledMemoryEvidence)
+        assertEquals(second.id, session.replyMessageId.value)
+        assertEquals(listOf(user, second), session.state.value.currentMessages)
+        assertEquals(listOf("stream", "checkpoint", "update", "stream", "checkpoint", "update"), trace)
+        assertEquals(2, updates.size)
     }
 }

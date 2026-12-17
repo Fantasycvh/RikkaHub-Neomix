@@ -497,7 +497,7 @@ class ChatGenerationRequestFactoryTest {
         assertEquals(preparedA.generationOwner, preparedB.generationOwner)
 
         val writes = mutableListOf<Triple<String, String, String>>()
-        val evidence = ScheduledMemoryEvidence { id, status, receipts -> writes += Triple(id, status, receipts) }
+        val evidence = ScheduledMemoryEvidence { id, status, receipts -> writes += Triple(id, status, receipts); 1 }
         evidence.recordScheduledMemorySync(session, preparedA.generationMessages, false, preparedA.generationTurn)
         assertTrue(writes.isEmpty())
         evidence.recordScheduledMemorySync(session, preparedB.generationMessages, false, preparedB.generationTurn)

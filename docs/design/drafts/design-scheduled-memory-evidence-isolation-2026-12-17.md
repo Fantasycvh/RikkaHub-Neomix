@@ -1,6 +1,6 @@
 # 定时记忆证据写入的跨轮隔离 · P32 改进草案
 
-2026-12-17 · 基线 `9ab89f0906` · P32a–P32b 已实施并完成验收；P33 仍待单独决策。承接 [P27–P31 的并发边界记录](../design-chatservice-generation-scheduled-memory-2026-12-17.md#关键证据)。
+2026-12-17 · 基线 `9ab89f0906` · P32a–P32b 已实施并本地提交（`636540ef5a`、`01a9646b59`）；P33（方案 A）已实施并完成验收。承接 [P27–P31 的并发边界记录](../design-chatservice-generation-scheduled-memory-2026-12-17.md#关键证据)。
 
 ## 1. 结论与范围
 
@@ -91,6 +91,18 @@
   - **受控交错（真实 Room 写入后屏障延迟返回）**：`controlledInterleavingIsolatesRealRoomEvidenceAcrossTurnsAndSettlement` 记录 `totalCalls=5`（`abCalls=2`、`cdCalls=3`），延迟的 `runA` 与 `runC` 回调均在换轮后正常到达返回点（`aReturnedNormally=true`、`cReturnedNormally=true`），真实 Room 账本为 `rowA=disabled/[]`、`rowB=disabled/[]`；`runD` 未因 `runC` 延迟返回而重复写 `unassessed`，随后写入 `saved` 回执（`m-p32`）并经 `captureRunEvidence(..., finished = true)` 与 `finishWithEvidence` 结算为 `settledC=OK/disabled`、`settledD=OK/saved`。
   - **自然取消与生命周期（真实 `ChatService` + 本地脚本化 `Provider` + Room）**：`naturalLifecycleCoversTurnSwitchRegenerateContinueCancelAndApprovalResume` 覆盖连续定时轮 A→B（`runA=disabled/OK`、`runB=disabled/OK`）、流中 `regenerateAtMessage` 同步取消并发起新轮（`regenCancelled=true`、`regenCompletedNormally=false`，旧流在暂停点被自然取消未到达正常返回点；覆写 `sentinel` 后新轮回写 `runC=disabled`）、`stopGeneration` + `continueMessage`（`stopCancelled=true`、`stopCompletedNormally=false`，保留半截正文与中断提示，续写同消息并回写 `runD=disabled`）及 `handleToolApproval` 跳过续跑（保留同一 `ConversationTurn` 引用，Room 维持 `approvalRunDedup=sentinel`，未重复写入）。
 
-### 未变动边界
+### P33（方案 A）· 终态保护决策、实施与验收
 
-- **P33（数据库终态保护）**：[ScheduledTaskDAO](../../../app/src/main/java/app/androidrik/rikkahub/data/db/dao/ScheduledTaskDAO.kt) 未作修改，历史续写/事后审批能否更新已结算记录仍待单独决策。
+- **决策依据与选型**：经对照分析，[RikkaHubApp](../../../app/src/main/java/app/androidrik/rikkahub/RikkaHubApp.kt) 启动对账调用 [interruptOldApprovals](../../../app/src/main/java/app/androidrik/rikkahub/data/db/dao/ScheduledTaskDAO.kt) 仅将超期未决的 `memory_sync_status` 标为 `interrupted`，`finished_at` 仍为 `NULL`；而对已结算历史行允许流式改写只会改状态与回执而不刷新 `run_summary`。最终确认采用 **方案 A（严格冻结已结算行）**：仅保护 `finished_at IS NOT NULL` 终态，保留重启后未结算待批工具（`finished_at IS NULL`）的可更新性，并在流式回调收到 `0` 影响行数时于当前轮次停止追踪该 `runId`。
+- **生产改动**：
+  - [ScheduledTaskDAO](../../../app/src/main/java/app/androidrik/rikkahub/data/db/dao/ScheduledTaskDAO.kt)：`updateMemoryEvidence` 增加 `AND finished_at IS NULL` 并改为返回受影响行数 `Int`（其余 SQL 与数据库结构不变）。
+  - [ConversationSession](../../../app/src/main/java/app/androidrik/rikkahub/service/ConversationSession.kt)：`ConversationTurn` 增加线程安全的已终止追踪集合（`isScheduledMemoryTrackingStopped` / `stopScheduledMemoryTracking`），按轮隔离 0 行终止状态。
+  - [ScheduledMemoryEvidence](../../../app/src/main/java/app/androidrik/rikkahub/service/ScheduledMemoryEvidence.kt)：注入回调签名改为返回 `Int`；已终止追踪的 `runId` 直接返回；仅返回 `> 0` 时写入 `turn.lastScheduledMemoryEvidence`，返回 `0` 行时保留已提交快照并终止本轮对该 `runId` 的后续追踪（异常与取消仍按原路径抛回并保持可重试）。
+- **JVM 单元与守卫回归**：
+  - 同步更新 [ScheduledTaskRepositoryTest](../../../app/src/test/java/app/androidrik/rikkahub/data/scheduled/ScheduledTaskRepositoryTest.kt) 中的 `FakeScheduledTaskDAO` 语义与 DAO SQL 源码守卫，并在 [ScheduledMemoryEvidenceTest](../../../app/src/test/java/app/androidrik/rikkahub/service/ScheduledMemoryEvidenceTest.kt) 与 [ChatGenerationStreamTest](../../../app/src/test/java/app/androidrik/rikkahub/service/ChatGenerationStreamTest.kt) 覆盖 0 行终止追踪、前置快照保留、不同 `runId` 回退、旧轮迟到 0 行不污染新轮及流处理继续交付。
+  - 定向 7 组共 65/65 通过（`ScheduledMemoryEvidenceTest` 14/14、`ScheduledTaskRepositoryTest` 17/17、`RunEvidenceTest` 5/5、`ChatGenerationRequestFactoryTest` 7/7、`ChatGenerationStreamTest` 9/9、`ConversationSessionTest` 9/9、`ChatTurnWiringTest` 4/4）。
+  - 全量 `:app:testDebugUnitTest`（616 个测试类、4,815 项测试）：4,813 项通过、0 失败、2 项既有跳过（`PurgeCausalityExperimentTest.threeArmCausalityExperiment`、`StorageUsageManagerTest.symlinked directories are not followed`）。`:app:compileDebugAndroidTestKotlin` 与 `python scripts/audit_ime_trap.py`（`A=0`、`A'=0`）均通过。
+- **真实 Room 真机回归（小米 23076RA4BC / Android 15 / 隔离包 `app.androidrik.rikkahub.nativeverification.debug`）**：
+  - 清理旧产物构建并核对包名与 DEX 后实测 25/25 通过（[ChatGenerationStreamDeviceTest](../../../app/src/androidTest/java/app/androidrik/rikkahub/service/ChatGenerationStreamDeviceTest.kt) 8/8、`ChatApprovalDeviceTest` 12/12、`ChatSessionLifecycleDeviceTest` 5/5）；验证后已删除临时宿主目录并恢复标准 `app.androidrik.rikkahub.debug` 构建产物。
+  - 新增 `settledRunsResistLateSqlAndHistoricalRewriteWhileCrashRecoveryStillUpdates` 实测（`P33DeviceTest` 日志）：在 `OK`（`saved`）、`CANCELLED`（`interrupted`）、`TIMEOUT`（`failed`）三类已结算行及缺失 `runId` 上，`updateMemoryEvidence` 均返回 `0` 并保留原状态/回执/摘要，`daoCalls=4` 验证同一轮次第二次流块未再发出多余 SQL；`interruptOldApprovals` 后 `finished_at` 仍为 `NULL` 的崩溃行恢复写入返回 `1`（`crashRecovered=saved`）并扣减 `retainedSources`；在真实 `ChatService` 对已结算历史轮执行 `regenerateAtMessage` 与 `continueMessage` 后，`runHist` 保持 `histAfterRegenAndCont=saved/settled-hist-summary` 且 `pruneRuns(keep=1)` 正确裁剪已结算旧行同时保留未结算行（`prunedHist=true`、`keptUnsettled=true`）。
+  - 已回退边界说明：如需回退 P33，仅需恢复 `ScheduledTaskDAO.updateMemoryEvidence`（去掉 `AND finished_at IS NULL` 并改回 `Unit`）及对应 `ConversationTurn` / `ScheduledMemoryEvidence` 追踪代码与测试替身，无数据库表结构迁移。

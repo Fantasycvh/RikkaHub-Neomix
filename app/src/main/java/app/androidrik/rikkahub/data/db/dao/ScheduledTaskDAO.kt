@@ -126,8 +126,9 @@ interface ScheduledTaskDAO {
     @Query("UPDATE scheduled_task_runs SET media_session_id = :sessionId WHERE id = :id")
     suspend fun linkMediaSession(id: String, sessionId: String)
 
-    @Query("UPDATE scheduled_task_runs SET memory_sync_status = :state, memory_receipts = :receipts WHERE id = :id")
-    suspend fun updateMemoryEvidence(id: String, state: String, receipts: String)
+    /** In-flight progress only: never overwrite a settled (`finished_at IS NOT NULL`) run record. */
+    @Query("UPDATE scheduled_task_runs SET memory_sync_status = :state, memory_receipts = :receipts WHERE id = :id AND finished_at IS NULL")
+    suspend fun updateMemoryEvidence(id: String, state: String, receipts: String): Int
 
     @Query("UPDATE scheduled_task_runs SET memory_sync_status = :state WHERE id = :id AND memory_sync_status != :state")
     suspend fun updateMemorySync(id: String, state: String)
