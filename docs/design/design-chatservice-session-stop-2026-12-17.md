@@ -1,22 +1,22 @@
 # ChatService 会话生命周期、停止恢复与依赖收敛 · P22–P26
 
-2026-12-17 · P22–P23 已完成，P24–P26 待确认 · 基线 `55b7d1d0cb`
+2026-12-17 · P22–P26 已实施 · 基线 `55b7d1d0cb`
 
-## 1. 推荐决策
+## 1. 架构决策
 
 先明确谁持有会话、谁能创建会话，再拆停止后的数据恢复，最后移动持锁编排。保留 [ChatService](../../app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt) 的公开入口。各批均在现有 `app` 模块内完成，不新增 Gradle 模块，不改 UI、Web、定时任务调用点、数据库结构和消息格式。
 
-[上轮 P15–P21b](design-chatservice-business-boundaries-2026-12-16.md) 完成后，门面有 2,406 行、110 个公开方法、22 个构造参数。[ChatCoordinatorFactories](../../app/src/main/java/app/androidrik/rikkahub/service/ChatCoordinatorFactories.kt) 用 17 个构造参数装配 6 个协调器，其中时钟有默认值。当前有 36 个 JVM 测试文件引用 `ChatService.kt`。每批要核对源码守卫指向，并用实际行为验证补足字符串断言。
+[上轮 P15–P21b](design-chatservice-business-boundaries-2026-12-16.md) 完成后，门面有 2,406 行、110 个公开方法、22 个构造参数。[ChatCoordinatorFactories](../../app/src/main/java/app/androidrik/rikkahub/service/ChatCoordinatorFactories.kt) 用 17 个构造参数装配 6 个协调器，其中时钟有默认值。基线有 36 个 JVM 测试文件引用 `ChatService.kt`。每批要核对源码守卫指向，并用实际行为验证补足字符串断言。
 
 | 路线 | 优点 | 代价与决策 |
 |---|---|---|
-| 按生命周期、数据变换、外部操作分开 | 同一个会话实例贯穿停止和保存，可独立验证各阶段 | 推荐。保留少量门面委托和回调，逐批验证 |
+| 按生命周期、数据变换、外部操作分开 | 同一个会话实例贯穿停止和保存，可独立验证各阶段 | 已采用。保留少量门面委托和回调，逐批验证 |
 | 把会话表直接提升为 Koin 全局单例 | 有机会去掉延迟代理 | 需同时变更构造顺序、完成回调注册、实例归属和清理语义。暂缓 |
 | 将现有服务打包为依赖对象，或继续扩充总工厂 | 构造签名会更短 | 业务仍能访问同样多的仓库，依赖方向更难追踪。放弃 |
 
 ## 2. 目标分工与依赖方向
 
-P22–P23 沿用方案中的组件名，后续批次仍为提案。新组件不接收整个服务或 Koin 容器。
+五个批次均在原服务包内完成。新组件不接收整个服务或 Koin 容器。
 
 | 归属 | 负责 | 明确保留在外部的职责 |
 |---|---|---|
@@ -91,7 +91,7 @@ P22–P23 沿用方案中的组件名，后续批次仍为提案。新组件不�
 
 ## 4. 构造依赖预算与收口
 
-| 预计变化 | 门面构造参数 |
+| 实际变化 | 门面构造参数 |
 |---|---:|
 | 基线及 P22，复用服务已有设置、应用协程域和回调 | 22 |
 | P23，`FilesManager` 与 `ChatDraftStore` 由 `ChatSessionFiles` 承接 | 21 |
@@ -99,7 +99,7 @@ P22–P23 沿用方案中的组件名，后续批次仍为提案。新组件不�
 | P25，`WorkspaceRepository` 与 `TaskHandoffRegistry` 由 `ChatTurnTasks` 承接 | 20 |
 | P26，已持锁协调器使用现有依赖按需构造 | 20 |
 
-目标是移除门面对四个底层对象的直接访问。若仍有调用点需要原依赖，保留并记录原因，不用默认参数、服务定位器或通用容器隐藏依赖。保留 `mcpManager` 的公开属性供 `ChatVM` 使用。`AppDatabase`、`ConversationRepository` 仍负责跨表事务、消息保存等现有工作。总工厂保持 17 个参数，不接手生命周期或停止逻辑。
+门面已移除对 `FilesManager`、`ChatDraftStore`、`WorkspaceRepository`、`TaskHandoffRegistry` 的直接依赖。保留 `mcpManager` 的公开属性供 `ChatVM` 使用。`AppDatabase`、`ConversationRepository` 仍负责跨表事务、消息保存等现有工作。总工厂保持 17 个参数，不接手生命周期或停止逻辑。
 
 每批运行受影响的 JVM 测试、IME 审计和差异检查，源码断言同时覆盖门面接线和实际实现。阶段收口跑全量 `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin`、长文件与文档审计。用隔离包复跑聊天、审批、草稿、流式停止与本轮新增用例，核对包名、应用启动、设置加载和会话助手身份。分别报告 JVM 故障注入与真实设备覆盖。最终核对 110 个公开方法的签名及默认参数、共享实例身份和调用方差异。
 
@@ -116,4 +116,26 @@ P22–P23 沿用方案中的组件名，后续批次仍为提案。新组件不�
 - **隔离真机**　小米 23076RA4BC，`app.androidrik.rikkahub.nativeverification.debug`，同包测试宿主 22/22 通过。另起两个冷进程分别先取会话存储、先取服务，两个用例均通过。覆盖占位补载、待批浮窗观察流、释放重获和 5 秒回收、审批、草稿附件保护、空会话强制建行、窗口保存保留前缀、正常流式结束、停止与图片断流。流式测试使用本地提供商，浮窗验证到状态流，未操作悬浮窗界面。
 - **审计**　IME 阻断项为零。长文件审计命中 58 项，其中 46 项待裁决，本轮更新 `ChatService` 的拆分记录。
 
-本组范围止于 P23。P24–P26 的停止恢复、后台任务与持锁编排需另行确认。
+## 6. P24–P26 实施记录 · 2026-12-17
+
+本组从 `8c4ad90f10` 开始。门面从 2,336 行降至 2,004 行，构造参数从 21 个降至 20 个。逐项核对了 110 个公开方法的签名、默认参数以及编译后的公开方法，均与拆分前一致。总工厂仍有 17 个构造参数。UI、Web、定时任务、数据库结构和消息格式没有变动。
+
+| 批次 | 职责与调用边界 | 门面行数 |
+|---|---|---:|
+| P24 | [GenerationStopRecovery](../../app/src/main/java/app/androidrik/rikkahub/service/GenerationStopRecovery.kt) 按消息与工具身份恢复快照，收尾末节点选中候选，按群聊发言者定位提示。无变化返回原对象。 | 2,201 |
+| P25 | [ChatTurnTasks](../../app/src/main/java/app/androidrik/rikkahub/service/ChatTurnTasks.kt) 负责后台任务查询、取消、终态观察与确认。与 `SubagentRunner` 共用交接注册表。停止只通过 `TurnTaskHandoff` 分阶段标记保留、持久化和过滤回执。 | 2,144 |
+| P26 | [GenerationStopCoordinator](../../app/src/main/java/app/androidrik/rikkahub/service/GenerationStopCoordinator.kt) 按服务延迟创建。调用方维持原锁和引用顺序，协调器不再次加锁。文件中的两个存储扩展分别复用于生成退出时的流尾合并、发送前和定时记忆取消时的待批收尾。 | 2,004 |
+
+### 路径与验证
+
+| 入口 | 锁与引用 | 已验证的结果 |
+|---|---|---|
+| 手动停止 | 先持锁，复查删除和实例，再持引用 | 等待旧任务退出后才读快照。无 Job 待批仍独立保存，取消本轮任务。最终保存受参数和实例检查约束。 |
+| 普通插队 | 派发器持锁后持引用 | 先停止、写入旧审批决定，再将新输入入队。新消息落库并换轮次。 |
+| 保留任务插队 | 派发器持锁后持引用，设置交接标记并将新输入置顶 | 在取消前标记保留，等待退出后交接。成功恢复派发，失败保留暂停队列中的输入，最终清理标记。 |
+| 群聊删除 | 先持引用再加锁，设置删除标记并排空队列 | 持锁停止仍取消活动任务。跳过最终半截保存，删除后无残留会话行。 |
+
+- **拆分前**　117 项应用定向 JVM 测试和 8 项隔离真机测试通过。P24、P25 分别通过 122 项定向 JVM 测试。移动持锁编排前，15 项真机测试通过，覆盖通知根与任务归属不同、等待者取消、回执过滤、插队和删除。
+- **故障注入**　P26 通过 128 项应用定向 JVM 测试，另有工作区归属和后台任务测试 46 项通过。[GenerationStopCoordinatorTest](../../app/src/test/java/app/androidrik/rikkahub/service/GenerationStopCoordinatorTest.kt) 使用真实会话、互斥锁、Job 和内存存储替身。待批保存失败向上传播并阻断后续步骤，最终保存失败保留已落库的待批决定。图片转换期间取消调用方仍完成最终保存。
+- **全量验证**　`:app:testDebugUnitTest` 共 4,783 项，4,781 通过，2 项既有条件跳过（`PurgeCausalityExperimentTest`、`StorageUsageManagerTest`）。`:app:assembleDebug` 和 `:app:compileDebugAndroidTestKotlin` 通过。IME 无阻断项，文档审计 L、P、N 均为零。长文件仍有 58 项命中，其中 46 项待裁决。
+- **真机**　小米 23076RA4BC 的隔离包 `app.androidrik.rikkahub.nativeverification.debug` 通过 30/30 项测试。另起两个冷进程复测先取会话存储和先取服务，均通过。测试使用真实 Koin、Room 和会话任务，使用本地流式提供商、受控协程和测试账本行模拟生成与交接。未连接外部模型、执行真实远程工作区命令或操作 Web 和浮窗界面。
