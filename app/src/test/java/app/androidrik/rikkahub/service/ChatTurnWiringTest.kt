@@ -49,8 +49,11 @@ class ChatTurnWiringTest {
             "coalesceMessageUpdates(onUndelivered = stream::onUndelivered)", ".onCompletion", "restoreInterruptedStream(session)",
             "stream.finish {", "appEventBus.emit(ended)", ".collect { chunk ->", "stream.onChunk(chunk)",
             "checkpoints.join()", "withContext(NonCancellable)", "checkpoints.cancelAndJoin()", "throw t",
+            "generationCompletion.failure(", "generationCompletion.success(",
+        )
+        root.resolve("ChatGenerationCompletion.kt").readText().ordered(
             "is GenerationPartialFailureException", "message.finishReasoning()", "partialMessages.annotatePartialDraft()",
-            "updateConversation(conversationId, updatedConversation)", "saveConversation(conversationId, updatedConversation)",
+            "sessions.putConversation(conversationId, updatedConversation)", "saveConversation(conversationId, updatedConversation)",
         )
         assertTrue(requestFactory.contains("tools.assembleTools("))
         val adapters = root.resolve("ChatServiceKoinAdapters.kt").readText()

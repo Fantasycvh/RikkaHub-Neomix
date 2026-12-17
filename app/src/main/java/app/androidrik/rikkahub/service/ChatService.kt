@@ -3,7 +3,6 @@ package app.androidrik.rikkahub.service
 import app.androidrik.rikkahub.data.ai.pendingApprovalCalls
 import app.androidrik.rikkahub.data.ai.isMemoryTool
 import app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools
-import app.androidrik.rikkahub.data.ai.SharedMemoryChanged
 
 import android.app.Application
 import androidx.room.withTransaction
@@ -42,13 +41,10 @@ import app.androidrik.ai.ui.isOutputLimitTruncation
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
-import app.androidrik.ai.ui.finishReasoning
-import app.androidrik.common.android.Logging
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.CONTINUE_TRUNCATED_HINT
 import app.androidrik.rikkahub.data.ai.CONTINUE_INCOMPLETE_HINT
-import app.androidrik.rikkahub.data.ai.GenerationPartialFailureException
 import app.androidrik.rikkahub.data.ai.GenerationHandler
 import app.androidrik.rikkahub.data.ai.coalesceMessageUpdates
 import app.androidrik.rikkahub.data.ai.GoalRunController
@@ -1116,6 +1112,23 @@ class ChatService internal constructor(
         groupDiscussionCoordinator.resumeAfterGroupApproval(conversationId, speakerId, approved)
     }
 
+    private val generationCompletion by lazy {
+        ChatGenerationCompletion(
+            sessions = sessionStore,
+            suppressNotices = workspaceNoticeInbox::suppress,
+            emitFallback = { appEventBus.tryEmit(it) },
+            convertInlineImage = sessionFiles::convertBase64ImagePartToLocalFile,
+            errors = errorReporter,
+            string = context::getString,
+            launchTitle = { id, conversation ->
+                launchAuxJob(id, AuxJobRegistry.Kind.TITLE) { generateTitle(id, conversation) }
+            },
+            launchSuggestion = { id, conversation ->
+                launchAuxJob(id, AuxJobRegistry.Kind.SUGGESTION) { generateSuggestion(id, conversation) }
+            },
+        )
+    }
+
     private suspend fun handleMessageComplete(
         conversationId: Uuid,
         messageRange: ClosedRange<Int>? = null,
@@ -1364,83 +1377,9 @@ class ChatService internal constructor(
                 }
             }
         }.onFailure {
-            sessions[conversationId]?.let { session ->
-                workspaceNoticeInbox.suppress(session.externalNoticeRootScope ?: session.backgroundTaskOwner)
-            }
-            // 兜底取消 Live Update 通知（生成开始前失败时 onCompletion 不会执行）
-            appEventBus.tryEmit(AppEvent.ChatGenerationEnded(conversationId, senderName, null))
-
-            // Budget cancellation must reach the discussion driver even though the parent Job is still active.
-            if (groupRequestObserver != null && it is CancellationException) throw it
-
-            if (it is GenerationPartialFailureException) {
-                // #1812：半截输出失败 → 保留为草稿候选并立即落库。
-                // 这是失败路径的第一个写库点（正常流程只在 onSuccess 落库），
-                // 同时缓解 #1820（切对话后内存态丢失）。
-                // Failure skips onGenerationFinish: convert inline images before saving the draft,
-                // so an oversized/invalid image cannot prevent the already generated text from persisting.
-                val partialMessages = it.partialMessages.map { message ->
-                    sessionFiles.convertBase64ImagePartToLocalFile(message.finishReasoning())
-                }
-                val annotated = partialMessages.annotatePartialDraft()
-                val updatedConversation = getConversationFlow(conversationId).value
-                    .mergeGenerationMessages(annotated)
-                updateConversation(conversationId, updatedConversation)
-                // D1：落库防护——超大内容(>2MB blob)等写入失败时降级为可见错误，
-                // 不能让草稿保存异常在 onFailure 内静默上抛
-                runCatching { saveConversation(conversationId, updatedConversation) }
-                    .onFailure { saveError ->
-                        addError(
-                            saveError,
-                            conversationId,
-                            title = context.getString(R.string.error_title_generation),
-                        )
-                        Logging.log(TAG, "handleMessageComplete: partial draft save failed: $saveError")
-                    }
-                Logging.log(TAG, "handleMessageComplete: partial generation kept as draft")
-                return@onFailure
-            }
-
-            if (it is OutOfMemoryError) {
-                // 上游 #2365（f37f66b31）：组装请求体时一次性分配上百 MB（多张大图的 base64）
-                // 会 OOM。裸 OOM 栈对用户无意义；且本方法正常返回后 invokeOnCompletion 会继续
-                // 派发队列里的下一条消息，下一轮再 OOM——先暂停队列止损。抛出后那块大分配
-                // 已随栈展开释放，进程可以继续运行。
-                sessions[conversationId]?.messageQueue?.pause()
-                addError(
-                    IllegalStateException(context.getString(R.string.error_generation_oom), it),
-                    conversationId,
-                    title = context.getString(R.string.error_title_generation),
-                )
-                Logging.log(TAG, "handleMessageComplete: out of memory")
-                Logging.log(TAG, it.stackTraceToString())
-                return@onFailure
-            }
-
-            it.printStackTrace()
-            val title = if (it is SharedMemoryChanged) R.string.shared_memory_changed_retry else R.string.error_title_generation
-            addError(it, conversationId, title = context.getString(title))
-            Logging.log(TAG, "handleMessageComplete: $it")
-            Logging.log(TAG, it.stackTraceToString())
+            generationCompletion.failure(conversationId, senderName, groupRequestObserver != null, it)
         }.onSuccess {
-            val finalConversation = getConversationFlow(conversationId).value
-            // D1：落库防护——与 onFailure 半截落库同款降级，防止成功路径写入静默失败
-            runCatching { saveConversation(conversationId, finalConversation) }
-                .onFailure { saveError ->
-                    addError(
-                        saveError,
-                        conversationId,
-                        title = context.getString(R.string.error_title_generation),
-                    )
-                    Logging.log(TAG, "handleMessageComplete: save failed: $saveError")
-                }
-
-            if (groupContext == null) launchAuxJob(conversationId, AuxJobRegistry.Kind.TITLE) {
-                generateTitle(conversationId, finalConversation)
-            }
-            if (groupContext == null) launchAuxJob(conversationId, AuxJobRegistry.Kind.SUGGESTION) {
-                generateSuggestion(conversationId, finalConversation)
-            }
+            generationCompletion.success(conversationId, group = groupContext != null)
         }
     }
 

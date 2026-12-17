@@ -121,11 +121,11 @@ class DraftPersistenceWiringSourceGuardTest {
     @Test
     fun `partial failure draft converts inline images before persisting`() {
         val block = indentedBlock(
-            chatServiceSource(),
-            "if (it is GenerationPartialFailureException) {",
+            serviceSource("ChatGenerationCompletion.kt"),
+            "if (failure is GenerationPartialFailureException) {",
         )
 
-        val convertAt = block.indexOf("sessionFiles.convertBase64ImagePartToLocalFile(message.finishReasoning())")
+        val convertAt = block.indexOf("convertInlineImage(message.finishReasoning())")
         val saveAt = block.indexOf("saveConversation(")
         assertTrue(
             "半截草稿必须把 data: 图片转成本地文件（否则 require(!hasBase64Part) 拒绝整轮写入）",

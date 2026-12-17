@@ -12,6 +12,8 @@ class GenerationCompletionWiringTest {
         .substringAfter("private suspend fun handleMessageComplete(")
         .substringBefore("private suspend fun finishInterruptedPendingTools(")
 
+    private val completion = root.resolve("ChatGenerationCompletion.kt").readText()
+
     private fun String.ordered(vararg steps: String) {
         var offset = 0
         for (step in steps) {
@@ -38,24 +40,27 @@ class GenerationCompletionWiringTest {
 
     @Test
     fun failureEmitsFallbackBeforeBudgetCancellationAndPersistsDraftBeforeReturning() {
-        turn.substringAfter("checkpoints.cancelAndJoin()").ordered(
-            "workspaceNoticeInbox.suppress(", "appEventBus.tryEmit(AppEvent.ChatGenerationEnded(",
-            "if (groupRequestObserver != null && it is CancellationException) throw it",
-            "if (it is GenerationPartialFailureException)", "sessionFiles.convertBase64ImagePartToLocalFile(message.finishReasoning())",
-            "getConversationFlow(conversationId).value", "mergeGenerationMessages(annotated)",
-            "updateConversation(conversationId, updatedConversation)", "saveConversation(conversationId, updatedConversation)",
-            "addError(", "partial draft save failed", "return@onFailure",
-            "if (it is OutOfMemoryError)", "messageQueue?.pause()", "addError(", "return@onFailure",
+        turn.ordered("checkpoints.cancelAndJoin()", "}.onFailure {", "generationCompletion.failure(")
+        completion.substringAfter("suspend fun failure(").ordered(
+            "suppressNotices(", "emitFallback(AppEvent.ChatGenerationEnded(",
+            "if (hasRequestObserver && failure is CancellationException) throw failure",
+            "if (failure is GenerationPartialFailureException)", "convertInlineImage(message.finishReasoning())",
+            "sessions.currentConversation(conversationId)", "mergeGenerationMessages(annotated)",
+            "sessions.putConversation(conversationId, updatedConversation)", "saveConversation(conversationId, updatedConversation)",
+            "addError(", "partial draft save failed", "return",
+            "if (failure is OutOfMemoryError)", "messageQueue?.pause()", "addError(", "return",
         )
     }
 
     @Test
     fun normalSaveAndItsErrorReportingPrecedeDirectChatAuxiliaryJobs() {
-        turn.substringAfter("val finalConversation = getConversationFlow(conversationId).value").ordered(
-            "runCatching { saveConversation(conversationId, finalConversation) }", ".onFailure { saveError ->",
+        turn.ordered("}.onSuccess {", "generationCompletion.success(conversationId, group = groupContext != null)")
+        completion.substringAfter("suspend fun success(").ordered(
+            "val finalConversation = sessions.currentConversation(conversationId)",
+            "runCatching { sessions.saveConversation(conversationId, finalConversation) }", ".onFailure { saveError ->",
             "addError(", "handleMessageComplete: save failed",
-            "if (groupContext == null) launchAuxJob(conversationId, AuxJobRegistry.Kind.TITLE)",
-            "if (groupContext == null) launchAuxJob(conversationId, AuxJobRegistry.Kind.SUGGESTION)",
+            "if (!group) {", "launchTitle(conversationId, finalConversation)",
+            "launchSuggestion(conversationId, finalConversation)",
         )
     }
 }
