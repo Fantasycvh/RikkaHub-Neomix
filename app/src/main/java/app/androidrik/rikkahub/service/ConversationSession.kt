@@ -96,7 +96,7 @@ class ConversationSession(
      * `persistStoppedGeneration` 落库的仍是旧内容。
      *
      * 语义：**最近一次工具回填的快照**（每次回填覆盖；新一轮生成开始时清空）。
-     * 停止路径把它交给 `ChatService.withRestoredToolOutputs`——那里**只补**快照里已完成、
+     * 停止路径把它交给 [Conversation.withRestoredToolOutputs]——那里**只补**快照里已完成、
      * 而内存态还没执行的工具结果，绝不覆盖正文，因此「快照旧 / 内存新」的混合状态也安全。
      * 所以这里不需要「送达即清空」的时序配合：快照只增补，不会把正文改回去。
      */

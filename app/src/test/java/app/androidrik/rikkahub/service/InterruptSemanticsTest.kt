@@ -5,7 +5,9 @@ import app.androidrik.ai.ui.ToolApprovalState
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.canResumeToolExecution
-import app.androidrik.ai.ui.finishPendingTools
+import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.MessageNode
+import kotlin.uuid.Uuid
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -24,15 +26,7 @@ import java.io.File
  * 用户看不出这个工具是被拒绝、还是从未被请求。插队这条新路径上「我这个工具到底怎么了」
  * 必须能回答，所以现在明确写 `Denied` 并带上**区分来源**的理由。
  *
- * ## 本测试能证明什么、不能证明什么
- *
- * - **能**：`InterruptReason` 的两个取值理由互不相同且非空；把「收尾一个 pending 工具」
- *   这套变换（`finishPendingTools` + 写 `output` + 写 `Denied`）作用到真实 `UIMessagePart.Tool`
- *   上之后的**状态契约**——闸门放开（`canResumeToolExecution` 为真、不再 pending），
- *   但 `canResumeExecution` 仍为假（`output` 已填，没有「再批准一次去执行」的余地）。
- * - **不能**：真正调 `ChatService.cancelToolByUser`（private，且构造 `ChatService`
- *   需要 Android Context + Koin 图）。那部分由下面的源码守卫补：钉住「它确实写 Denied、
- *   理由确实取自参数」。
+ * P24 直接验证生产变换，源码守卫覆盖停止和插队入口的理由透传。
  */
 class InterruptSemanticsTest {
 
@@ -76,14 +70,8 @@ class InterruptSemanticsTest {
 
     @Test
     fun `interrupted pending tool is marked denied with the interrupting reason`() {
-        // 复刻 ChatService.cancelToolByUser 的变换（output 填取消结果 + 写 Denied(reason)）
         val reason = InterruptReason.QueueJumped
-        val denied = pendingTool().let { tool ->
-            tool.copy(
-                output = listOf(UIMessagePart.Text("""{"status":"cancelled","error":"${reason.toolOutputError}"}""")),
-                approvalState = ToolApprovalState.Denied(reason = reason.approvalReason),
-            )
-        }
+        val denied = interrupt(reason)
 
         val deniedState = denied.approvalState
         assertTrue("必须是 Denied（不是 Pending）", deniedState is ToolApprovalState.Denied)
@@ -103,33 +91,24 @@ class InterruptSemanticsTest {
         )
     }
 
-    @Test
-    fun `denied reason survives the finishPendingTools transform applied by the service`() {
-        // 服务里真正的调用形态是 finishPendingTools { cancelToolByUser(it, reason) }
-        val reason = InterruptReason.UserCancelled
-        val message = UIMessage(
-            role = MessageRole.ASSISTANT,
-            parts = listOf(pendingTool()),
-        )
-
-        val updated = message.finishPendingTools { tool ->
-            tool.copy(approvalState = ToolApprovalState.Denied(reason = reason.approvalReason))
-        }
-
-        val tool = updated.parts.filterIsInstance<UIMessagePart.Tool>().single()
-        assertEquals(
-            reason.approvalReason,
-            (tool.approvalState as ToolApprovalState.Denied).reason,
-        )
+    private fun interrupt(reason: InterruptReason): UIMessagePart.Tool {
+        val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(pendingTool()))
+        val current = Conversation.ofId(Uuid.random(), messages = listOf(MessageNode.of(message)))
+        return current.withFinishedInterruptedTools(reason).currentMessages.single().getTools().single()
     }
 
-    /**
-     * 源码守卫：`cancelToolByUser` 必须**同时**写 `Denied` 与取自参数的 reason，
-     * 且两条打断路径确实传了不同的 reason。
-     *
-     * 这是**防回退**的钉子：把 `approvalState = ...` 那行删掉，编译与上面那些行为测试
-     * 都不会报（它们复刻的是变换本身，不是服务的调用），只有这条会。
-     */
+    @Test
+    fun allReasonsReachTheApprovalCardAndToolOutput() {
+        for (reason in InterruptReason.entries) {
+            val tool = interrupt(reason)
+            assertEquals(ToolApprovalState.Denied(reason.approvalReason), tool.approvalState)
+            assertEquals(
+                """{"status":"${reason.toolStatus}","error":"${reason.toolOutputError}"}""",
+                (tool.output.single() as UIMessagePart.Text).text,
+            )
+        }
+    }
+
     @Test
     fun `service wires the reason through to both interrupt paths`() {
         val candidates = listOf(File("src/main/java"), File("app/src/main/java"))
@@ -137,11 +116,7 @@ class InterruptSemanticsTest {
             ?: error("找不到源码目录，工作目录=${File(".").absolutePath}")
         val source = root.resolve("app/androidrik/rikkahub/service/ChatService.kt").readText()
 
-        assertTrue(
-            "cancelToolByUser 必须写 approvalState = ToolApprovalState.Denied(...)，" +
-                "否则审批卡片静默消失、用户看不出工具怎么了",
-            source.contains("approvalState = ToolApprovalState.Denied(reason = reason.approvalReason)"),
-        )
+        assertTrue("current.withFinishedInterruptedTools(reason, retainedRuns, retainedShellTasks)" in source)
         assertTrue(
             "stopGeneration 必须能接收打断来源（默认 UserCancelled 保持「点停止」语义）",
             source.contains("reason: InterruptReason = InterruptReason.UserCancelled"),
@@ -160,12 +135,6 @@ class InterruptSemanticsTest {
         assertTrue(
             "ChatMessageDispatcher.sendInterrupting 必须走 turnHooks.stopGeneration 并透传 reason",
             "turnHooks.stopGeneration(" in sendInterruptingBody && "reason = reason," in sendInterruptingBody,
-        )
-        // design-ask-user-interrupt §3：skipped 语义要真正接线
-        assertTrue(
-            "cancelToolByUser 的工具结果必须带 status 字段且取自 reason，" +
-                "否则 skipped 语义到不了模型",
-            source.contains(""""status":"${'$'}{reason.toolStatus}""""),
         )
         assertTrue(
             "中断链必须定义 SkippedQuestion（跳过提问语义，design-ask-user-interrupt §3.1）",
