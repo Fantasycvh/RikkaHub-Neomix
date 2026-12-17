@@ -111,9 +111,13 @@ class StopGenerationRecoveryGuardTest {
     fun `generation wires the commit callback and resets it per turn`() {
         val source = chatServiceSource()
 
+        val runner = locate(
+            "src/main/java/app/androidrik/rikkahub/service/ChatGenerationRunner.kt",
+            "app/src/main/java/app/androidrik/rikkahub/service/ChatGenerationRunner.kt",
+        ).readText()
         assertTrue(
-            "handleMessageComplete 必须把 onMessagesCommitted 接到会话上",
-            "onMessagesCommitted = {" in source && "lastCommittedMessages.value = committed" in source,
+            "生成执行器必须把 onMessagesCommitted 接到会话上",
+            "onMessagesCommitted = {" in runner && "lastCommittedMessages.value = committed" in runner,
         )
         // 起新一轮时清空（上一轮的快照与这一轮无关）
         val factory = locate(
@@ -123,7 +127,7 @@ class StopGenerationRecoveryGuardTest {
         val resetAt = factory.indexOf("session.lastCommittedMessages.value = null")
         assertTrue("返回请求之前必须清空上一轮遗留快照", resetAt in 0..<factory.indexOf("return PreparedChatGeneration("))
         val prepareAt = source.indexOf("generationRequestFactory.prepareContext(")
-        assertTrue("新一轮开始前必须制备请求", prepareAt in 0..<source.indexOf("generationHandler.generateText("))
+        assertTrue("新一轮开始前必须制备请求", prepareAt in 0..<source.indexOf("generationRunner.generate("))
     }
 
     @Test

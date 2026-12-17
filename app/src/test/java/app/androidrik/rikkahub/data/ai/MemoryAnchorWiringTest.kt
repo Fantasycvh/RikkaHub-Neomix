@@ -114,11 +114,13 @@ class MemoryAnchorWiringTest {
             service.contains("coordinators.createGenerationRequestFactory("),
         )
         val prepIdx = service.indexOf("generationRequestFactory.prepareContext(")
-        val generateIdx = service.indexOf("generationHandler.generateText(", prepIdx)
+        val generateIdx = service.indexOf("generationRunner.generate(", prepIdx)
         assertTrue("请求准备必须发生在 generateText 之前", prepIdx >= 0 && generateIdx > prepIdx)
 
         // 且渲染出的快照必须真的传进去
-        val call = service.substring(generateIdx).substringBefore(".onCompletion {")
+        val runner = source("app/androidrik/rikkahub/service/ChatGenerationRunner.kt")
+        assertTrue("generationHandler.generateText(" in runner)
+        val call = runner.substringAfter("generationHandler.generateText(")
         assertTrue(
             "generateText 必须收到 frozenAnchorIds —— 只在库里冻结、不传给装配等于没冻",
             call.contains("frozenAnchorIds = prepared.frozenAnchorIds"),

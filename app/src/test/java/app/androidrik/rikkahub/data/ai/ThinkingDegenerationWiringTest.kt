@@ -70,7 +70,7 @@ class ThinkingDegenerationWiringTest {
         val combined = "$chatService\n$groupCoordinator\n$messageDispatcher"
         assertTrue(
             "generateText 必须用会话上的实例",
-            chatService.contains("thinkingGuard = session.thinkingGuard"),
+            read("app/androidrik/rikkahub/service/ChatGenerationRunner.kt").contains("thinkingGuard = session.thinkingGuard"),
         )
         // P0.5 起队列派发那条边界带归属令牌参数 ⇒ 匹配签名前缀，不限定无参形式
         val resets = Regex("""session\.beginNewTurn\(""").findAll(combined).count()

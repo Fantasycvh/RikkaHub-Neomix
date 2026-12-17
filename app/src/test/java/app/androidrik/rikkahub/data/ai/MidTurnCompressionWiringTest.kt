@@ -55,7 +55,7 @@ class MidTurnCompressionWiringTest {
         val controller = compressionController()
         assertTrue(
             "重生成和群聊必须禁用流式中的压缩",
-            "if (messageRange != null || groupContext != null) null else turnCompression::compressMidTurn" in chatService,
+            "if (messageRange != null || groupContext != null) null else turnCompression::compressMidTurn" in source("src/main/java/app/androidrik/rikkahub/service/ChatGenerationRunner.kt"),
         )
         // 压缩的数据源必须是生成器快照：会话内存态经 coalesceMessageUpdates 节流会落后
         assertTrue("必须把 live 消息交给压缩", "midTurnMessages = request.messages" in chatService)

@@ -13,6 +13,7 @@ class ChatTurnWiringTest {
         .resolve("app/androidrik/rikkahub/service")
     private val turn = root.resolve("ChatService.kt").readText()
         .substringAfter("private suspend fun handleMessageComplete(").substringBefore("private suspend fun finishInterruptedPendingTools(")
+    private val runner = root.resolve("ChatGenerationRunner.kt").readText()
     private val requestFactory = root.resolve("ChatGenerationRequestFactory.kt").readText()
 
     private fun String.ordered(vararg steps: String) {
@@ -43,9 +44,7 @@ class ChatTurnWiringTest {
             "withContext(Dispatchers.Main.immediate)", "StreamCheckpointWriter(", "val stream = ChatGenerationStream(",
             "syncScheduledMemory = if (prepared.mayNeedScheduledMemorySync)", "recordScheduledMemorySync(",
             "checkpoints.schedule(updated, latest)", "appEventBus.tryEmit(it)", "workspaceNoticeInbox::suppress",
-            "errorReporter.reportGenerationNotice(it", "generationHandler.generateText(",
-            "frozenFileAnchorIds = generationRequestFactory.freezeFileAnchors(assistant, conversation)",
-            "session.lastCommittedMessages.value = committed", "session.interruptedStreamMessages.value = interrupted",
+            "errorReporter.reportGenerationNotice(it", "generationRunner.generate(",
             "coalesceMessageUpdates(onUndelivered = stream::onUndelivered)", ".onCompletion", "restoreInterruptedStream(session)",
             "stream.finish {", "appEventBus.emit(ended)", ".collect { chunk ->", "stream.onChunk(chunk)",
             "checkpoints.join()", "withContext(NonCancellable)", "checkpoints.cancelAndJoin()", "throw t",
@@ -54,6 +53,15 @@ class ChatTurnWiringTest {
         root.resolve("ChatGenerationCompletion.kt").readText().ordered(
             "is GenerationPartialFailureException", "message.finishReasoning()", "partialMessages.annotatePartialDraft()",
             "sessions.putConversation(conversationId, updatedConversation)", "saveConversation(conversationId, updatedConversation)",
+        )
+        runner.ordered(
+            "generationHandler.generateText(", "messages = prepared.generationMessages,",
+            "compressionWindow = prepared.compressionWindow,", "refreshCompressionWindow = if (messageRange != null)",
+            "frozenFileAnchorIds = generationRequestFactory.freezeFileAnchors(assistant, conversation)",
+            "consumeStepNotices = if (messageRange == null && groupContext == null)",
+            "consumeMidTurnSteering = if (messageRange == null && groupContext == null)",
+            "session.lastCommittedMessages.value = committed", "session.interruptedStreamMessages.value = interrupted",
+            "emitIncrementalUpdates = true", "requestObserver = groupRequestObserver",
         )
         assertTrue(requestFactory.contains("tools.assembleTools("))
         val adapters = root.resolve("ChatServiceKoinAdapters.kt").readText()
@@ -68,11 +76,39 @@ class ChatTurnWiringTest {
         assertTrue(root.resolve("ChatService.kt").readText().contains("coordinators.createGenerationRequestFactory("))
     }
 
+    /** design-chatservice-generation-scheduled-memory-2026-12-17 P30 · ranges and group turns differ. */
+    @Test
+    fun regenerationAndContinuationKeepDistinctInputsAndPreserveSessionBudgets() {
+        val facade = root.resolve("ChatService.kt").readText()
+        facade.substringAfter("fun regenerateAtMessage(").substringBefore("fun continueMessage(").ordered(
+            "scope == RegenerateScope.INCLUDE_FOLLOWING && replyNodeIndex > 0",
+            "saveConversation(", "handleMessageComplete(", "messageRange = if (branchRoot)",
+            "null", "regenerateBaselineRange(",
+        )
+        facade.substringAfter("fun continueMessage(").substringBefore("private fun schedulePhoneUseApprovalTimeout(").ordered(
+            "session.beginNewTurn()", "handleMessageComplete(", "initialRecoveryHint = if (isOutputLimitTruncation(",
+            "CONTINUE_TRUNCATED_HINT", "CONTINUE_INCOMPLETE_HINT",
+        )
+        turn.ordered("activeSession.replyMessageId.value = null", "val options = ChatGenerationOptions(",
+            "generationRequestFactory.prepareBase(", "?: return", "runCatching {", "preparePreCompression(",
+            "if (messageRange == null && groupContext == null)", "maybeAutoCompress(",
+            "val session = getOrCreateSession(", "generationRequestFactory.prepareContext(")
+        runner.ordered("generationHandler.generateText(", "phoneUseApprovedForTurn = session.phoneUseApprovedForTurn",
+            "loopGuard = session.toolLoopGuard", "ruleEngine = session.ruleEngine",
+            "workspaceBudget = session.workspaceTurnBudget", "phoneUseBudget = session.phoneUseTurnBudget",
+            "goalRun = session.goalRun", "thinkingGuard = session.thinkingGuard",
+            "loopGate = session.turnLoopGate", "tools = prepared.assembledTools",
+            "initialRecoveryHint = options.initialRecoveryHint")
+    }
+
     @Test
     fun recoveryProtectsTheLiveSuffixAndPropagatesCancellation() {
         turn.ordered(
             "val turnCompression = TurnCompression(", "compressToCheckpoint(", "keepRecentMessages = request.keepRecentMessages",
             "midTurn = true", "compressAll = request.compressAll", "midTurnMessages = request.messages",
+            "generationRunner.generate(",
+        )
+        runner.ordered(
             "if (messageRange != null || groupContext != null) null else turnCompression::compressMidTurn",
             "contextOverflowRecover = if (messageRange != null || groupContext != null) null else turnCompression::recoverContextOverflow",
         )
