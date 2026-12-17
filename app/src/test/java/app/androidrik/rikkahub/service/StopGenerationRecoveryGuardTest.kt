@@ -7,30 +7,35 @@ import org.junit.Test
 /**
  * ① 的**接线守卫**：取消安全落点必须三处齐备，缺一处就等于没修。
  *
- * 为什么是源码扫描：这条链跨两个文件三步，而每一步单独看都「看起来正常」——
+ * 为什么是源码扫描：这条链跨多个文件三步，而每一步单独看都「看起来正常」——
  * 1. `GenerationHandler` 回填时同步写快照（`onMessagesCommitted`）；
  * 2. `ChatService.handleMessageComplete` 把它接到 session 上，并在每块送达时清空
  *    （不清空会用旧快照覆盖之后收到的正文）；
  * 3. `ChatService.stopGeneration` 在取消之后、落库之前把快照补进内存态
  *    （不补的话 `persistStoppedGeneration` 落库的仍是缺最后一个工具结果的旧内容）。
  *
- * 行为层能证伪的只有第 1 步（`GenerationToolLoopTest` 的假 provider 用例）与第 3 步的
- * 单行变换；第 2 步的接线（谁调谁）JVM 单测够不到，故用源码钉住。
+ * 行为层覆盖第 1 步（`GenerationToolLoopTest` 的假 provider 用例）与第 3 步的
+ * 停止编排；第 2 步的接线（谁调谁）JVM 单测够不到，故用源码钉住。
  */
 class StopGenerationRecoveryGuardTest {
+
+    private fun coordinatorSource() = locate(
+        "src/main/java/app/androidrik/rikkahub/service/GenerationStopCoordinator.kt",
+        "app/src/main/java/app/androidrik/rikkahub/service/GenerationStopCoordinator.kt",
+    ).readText().replace("\r\n", "\n")
 
     /** design-chatservice-session-stop-2026-12-17 P25–P26 · 取消前标记归属，等待后才恢复及保存。 */
     @Test
     fun stopPreservesTheOwnerAndFinishesInOrder() {
-        val body = chatServiceSource().substringAfter("private suspend fun stopGenerationLocked(")
+        val body = coordinatorSource().substringAfter("suspend fun stopGenerationLocked(")
         var cursor = 0
         for (step in listOf(
             "val stoppedRoot = session.externalNoticeRootScope ?: session.backgroundTaskOwner",
-            "val stoppedOwner = session.backgroundTaskOwner", "workspaceNoticeInbox.suppress(stoppedRoot)",
+            "val stoppedOwner = session.backgroundTaskOwner", "suppressNotices(stoppedRoot)",
             "val awaitingApproval", "val jobs = synchronized(session)", "session.messageQueue.pause()",
             "turnTasks.markRetained(stoppedOwner)", "session.cancelJobs(preserveTasks)",
-            "workspaceNoticeInbox.suppressAndPersist(stoppedRoot)", "jobs.forEach { it.join() }",
-            "turnTasks.retainNotices(stoppedOwner)", "noticeRequests.trySend(Unit)",
+            "suppressAndPersist(stoppedRoot)", "jobs.forEach { it.join() }",
+            "turnTasks.retainNotices(stoppedOwner)", "requestNoticeDelivery()",
             "val pendingCommit = session.lastCommittedMessages.value", "session.lastCommittedMessages.value = null",
             "current.withRestoredToolOutputs(committed)", "restoreInterruptedStream(session)",
             "selectedWorkspaceCompletionEvents(", "selectedSubagentRunIds(", "turnTasks.unreceiptedRuns(stoppedOwner, retainedRuns, receiptedRuns)",
@@ -68,14 +73,22 @@ class StopGenerationRecoveryGuardTest {
         val lock = entry.indexOf("session.immediateSendMutex.withLock {")
         val guard = entry.indexOf("session.deleting || sessions[conversationId] !== session")
         assertTrue(lock in 0..<guard && guard < entry.indexOf("stopGenerationLocked(session,"))
-        val persist = source.substringAfter("private suspend fun persistStoppedGeneration(")
-        val check = persist.indexOf("session.deleting || sessions[conversationId] !== session")
+        val ref = entry.indexOf("session.withRefSuspend {")
+        assertTrue(guard < ref && ref < entry.indexOf("stopGenerationLocked(session,"))
+        assertTrue("stopCoordinator.stopGenerationLocked(session, persistStoppedContent, reason, preserveTasks)" in source)
+        assertTrue("suppressNotices = workspaceNoticeInbox::suppress," in source)
+        assertTrue("suppressAndPersist = workspaceNoticeInbox::suppressAndPersist," in source)
+        assertTrue("requestNoticeDelivery = { noticeRequests.trySend(Unit) }" in source)
+        val coordinator = coordinatorSource()
+        assertTrue("immediateSendMutex.withLock" !in coordinator)
+        val persist = coordinator.substringAfter("private suspend fun persistStoppedGeneration(")
+        val check = persist.indexOf("session.deleting || sessions.sessionOrNull(conversationId) !== session")
         assertTrue(check in 0..<persist.indexOf("saveConversation("))
     }
 
     @Test
     fun `stop generation restores the pending commit before persisting`() {
-        val body = functionBody(chatServiceSource(), "stopGeneration")
+        val body = functionBody(coordinatorSource(), "stopGenerationLocked")
 
         assertTrue(
             "停止路径必须消费取消安全落点（否则工具已算完的结果仍然丢）：$body",

@@ -116,7 +116,10 @@ class InterruptSemanticsTest {
             ?: error("找不到源码目录，工作目录=${File(".").absolutePath}")
         val source = root.resolve("app/androidrik/rikkahub/service/ChatService.kt").readText()
 
-        assertTrue("current.withFinishedInterruptedTools(reason, retainedRuns, retainedShellTasks)" in source)
+        val stop = root.resolve("app/androidrik/rikkahub/service/GenerationStopCoordinator.kt").readText()
+        assertTrue("sessionStore.finishInterruptedPendingTools(conversationId, reason)" in source)
+        assertTrue("sessions.finishInterruptedPendingTools(conversationId, reason, retainedRuns," in stop)
+        assertTrue("current.withFinishedInterruptedTools(reason, retainedRuns, retainedShellTasks)" in stop)
         assertTrue(
             "stopGeneration 必须能接收打断来源（默认 UserCancelled 保持「点停止」语义）",
             source.contains("reason: InterruptReason = InterruptReason.UserCancelled"),

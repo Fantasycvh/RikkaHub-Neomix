@@ -162,15 +162,16 @@ class TurnBackgroundTaskCancelGuardTest {
 
     /**
      * 停在审批上的那一轮**没有活跃 Job**（等用户决定时生成协程已正常结束），
-     * 取消回调不会触发。这条分支是它唯一的收尾路径——写成源码断言，因为它在 JVM 上
-     * 够不到（`stopGeneration` 依赖整个 ChatService 装配）。
+     * 取消回调不会触发。守卫核对门面与协调器的调用路径，行为由 GenerationStopCoordinatorTest 覆盖。
      */
     @Test
     fun `stop generation also covers the turn that stopped at a tool approval`() {
         val service = source("src/main/java/app/androidrik/rikkahub/service/ChatService.kt")
-        val stopAt = service.indexOf("\n    suspend fun stopGeneration(")
+        assertTrue("stopCoordinator.stopGenerationLocked(" in service)
+        val coordinator = source("src/main/java/app/androidrik/rikkahub/service/GenerationStopCoordinator.kt")
+        val stopAt = coordinator.indexOf("\n    suspend fun stopGenerationLocked(")
         assertTrue("找不到 stopGeneration", stopAt >= 0)
-        val body = service.substring(stopAt, minOf(service.length, stopAt + 6_000))
+        val body = coordinator.substring(stopAt).substringBefore("private suspend fun persistStoppedGeneration(")
 
         // 判定必须在收尾之前（finishInterruptedPendingTools 会把 pending 抹掉）
         val detectAt = body.indexOf("val awaitingApproval = hasPendingToolApproval(")

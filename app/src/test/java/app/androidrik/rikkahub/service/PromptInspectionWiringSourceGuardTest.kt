@@ -141,10 +141,11 @@ class DraftPersistenceWiringSourceGuardTest {
 
     @Test
     fun `stopped generation sanitizes images and persists inside NonCancellable`() {
-        val body = indentedBlock(chatServiceSource(), "private suspend fun persistStoppedGeneration(")
+        assertTrue("convertInlineImage = sessionFiles::convertBase64ImagePartToLocalFile" in chatServiceSource())
+        val body = indentedBlock(serviceSource("GenerationStopCoordinator.kt"), "private suspend fun persistStoppedGeneration(")
 
         val nonCancellableAt = body.indexOf("withContext(NonCancellable)")
-        val convertAt = body.indexOf("sessionFiles.convertBase64ImagePartToLocalFile(it.finishReasoning())")
+        val convertAt = body.indexOf("convertInlineImage(it.finishReasoning())")
         val saveAt = body.indexOf("saveConversation(")
 
         assertTrue(
