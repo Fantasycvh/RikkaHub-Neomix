@@ -37,19 +37,29 @@ class ChatTurnWiringTest {
     fun snapshotRecoveryCheckpointsAndNoticeSuppressionRemainOrdered() {
         requestFactory.substringAfter("suspend fun prepareContext(").ordered(
             "val generationMessages =", "session.replyMessageId.value =", "session.lastCommittedMessages.value = null",
-            "session.interruptedStreamMessages.value = null", "val generationOwner =", "tools.snapshotTransformers()",
+            "session.interruptedStreamMessages.value = null", "val generationTurn = session.currentTurn",
+            "val generationOwner = generationTurn.owner", "tools.snapshotTransformers()",
+            "generationTurn = generationTurn,",
         )
         turn.ordered(
             "maybeAutoCompress(", "generationRequestFactory.prepareContext(", "val turnCompression = TurnCompression(",
             "generationRunner.run(", "generationCompletion.failure(", "generationCompletion.success(",
         )
         runner.ordered(
+            "val generationTurn = prepared.generationTurn",
             "withStreamCheckpoints(checkpointGeneratingNode)", "val stream = ChatGenerationStream(",
-            "syncScheduledMemory = if (prepared.mayNeedScheduledMemorySync)", "recordScheduledMemorySync(",
+            "syncScheduledMemory = if (prepared.mayNeedScheduledMemorySync)", "scheduledEvidence.recordScheduledMemorySync(",
+            "generationTurn,",
             "checkpoints.schedule(updated, latest)", "appEventBus.tryEmit(it)", "workspaceNoticeInbox::suppress",
             "errorReporter.reportGenerationNotice(it", "generate(session, base, options, prepared, turnCompression, groupRequestObserver)",
             "coalesceMessageUpdates(onUndelivered = stream::onUndelivered)", ".onCompletion", "restoreInterruptedStream(session)",
             "stream.finish {", "appEventBus.emit(ended)", ".collect { chunk ->", "stream.onChunk(chunk)",
+        )
+        runner.substringAfter("private suspend fun generate(").ordered(
+            "val generationOwner = prepared.generationOwner",
+            "generationHandler.generateText(",
+            "if (session.backgroundTaskOwner == generationOwner) workspaceNoticeInbox.atStep",
+            "consumeSteering(session, generationOwner, live)",
         )
         runner.substringAfter("internal suspend fun withStreamCheckpoints(").ordered(
             "withContext(Dispatchers.Main.immediate)", "coroutineScope {", "StreamCheckpointWriter(",

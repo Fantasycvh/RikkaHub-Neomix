@@ -157,4 +157,22 @@ class ChatGenerationStreamTest {
         assertEquals(tail, session.state.value.currentMessages.last())
         assertEquals(listOf("stream", "checkpoint", "update", "stream", "checkpoint", "update", "complete", "end"), trace)
     }
+
+    @Test
+    fun skippedStaleTurnEvidenceContinuesProcessingCurrentChunk() = runTest {
+        session.beginNewTurn("sched:stale")
+        val staleTurn = session.currentTurn
+        session.beginNewTurn("sched:next")
+        val writes = mutableListOf<Triple<String, String, String>>()
+        val evidence = ScheduledMemoryEvidence { id, state, receipts -> writes += Triple(id, state, receipts) }
+        val handler = stream { messages ->
+            evidence.recordScheduledMemorySync(session, messages, available = false, turn = staleTurn)
+        }
+        handler.onChunk(GenerationChunk.Messages(listOf(reply), isDelta = true))
+        assertTrue(writes.isEmpty())
+        assertEquals(reply.id, session.replyMessageId.value)
+        assertEquals(listOf(user, reply), session.state.value.currentMessages)
+        assertEquals(listOf("stream", "checkpoint", "update"), trace)
+        assertEquals(AppEvent.ChatGenerationUpdate(id, reply, "sender"), updates.single())
+    }
 }

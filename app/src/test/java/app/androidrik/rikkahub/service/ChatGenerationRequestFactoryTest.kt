@@ -37,6 +37,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -448,7 +449,60 @@ class ChatGenerationRequestFactoryTest {
         assertEquals(256, prepared.maxSteps)
         assertTrue(prepared.mayNeedScheduledMemorySync)
         assertTrue(prepared.scheduledMemorySyncAvailable)
+        assertSame(session.currentTurn, prepared.generationTurn)
+        assertEquals("sched:r1", prepared.generationOwner)
         assertSame(dummyTool, prepared.assembledTools.single())
+    }
+
+    @Test
+    fun `prepareContext captures per-turn identity across approval resume, group speaker switch, and same-owner new turn`() = runBlocking {
+        val convId = Uuid.random()
+        val assistant = Assistant(id = assistantId, name = "Alpha", chatModelId = baseModel.id, enableMemory = false)
+        val settings = Settings(
+            chatModelId = baseModel.id,
+            providers = listOf(ProviderSetting.OpenAI(models = listOf(baseModel), apiKey = "k")),
+            assistants = listOf(assistant),
+        )
+        val conv = Conversation(
+            id = convId,
+            assistantId = assistantId,
+            messageNodes = listOf(UIMessage.user("run").toMessageNode()),
+        )
+        val harness = Harness(conv, settings)
+        val session = newSession(conv)
+        session.beginNewTurn("sched:same")
+        val base = harness.factory.prepareBase(convId, session, ChatGenerationOptions())!!
+        val preparedA = harness.factory.prepareContext(convId, session, base, ChatGenerationOptions(), 0L, 10L)
+        val turnA = preparedA.generationTurn
+        assertSame(session.currentTurn, turnA)
+
+        // Approval resume and group speaker switch retain the same ConversationTurn identity.
+        val preparedResume = harness.factory.prepareContext(
+            convId,
+            session,
+            base,
+            ChatGenerationOptions(resumeToolApproval = true),
+            0L,
+            10L,
+        )
+        assertSame(turnA, preparedResume.generationTurn)
+        session.beginGroupSpeakerTurn()
+        assertSame(turnA, session.currentTurn)
+
+        // A new turn with the exact same owner string receives a distinct ConversationTurn.
+        session.beginNewTurn("sched:same")
+        val preparedB = harness.factory.prepareContext(convId, session, base, ChatGenerationOptions(), 0L, 10L)
+        val turnB = preparedB.generationTurn
+        assertNotSame(turnA, turnB)
+        assertEquals(preparedA.generationOwner, preparedB.generationOwner)
+
+        val writes = mutableListOf<Triple<String, String, String>>()
+        val evidence = ScheduledMemoryEvidence { id, status, receipts -> writes += Triple(id, status, receipts) }
+        evidence.recordScheduledMemorySync(session, preparedA.generationMessages, false, preparedA.generationTurn)
+        assertTrue(writes.isEmpty())
+        evidence.recordScheduledMemorySync(session, preparedB.generationMessages, false, preparedB.generationTurn)
+        evidence.recordScheduledMemorySync(session, preparedB.generationMessages, false, preparedB.generationTurn)
+        assertEquals(listOf(Triple("same", "disabled", "[]")), writes)
     }
 
     @Test
