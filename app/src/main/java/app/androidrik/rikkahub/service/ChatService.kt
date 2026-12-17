@@ -12,7 +12,6 @@ import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.data.db.entity.AgentRunEntity
 import app.androidrik.rikkahub.data.task.AppendNoticeResult
 import app.androidrik.rikkahub.data.task.NoticeDelivery
-import app.androidrik.ai.ui.semanticRole
 import kotlinx.coroutines.channels.Channel
 import android.os.SystemClock
 import android.util.Log
@@ -797,17 +796,8 @@ class ChatService internal constructor(
     private fun dispatchNextQueuedMessage(conversationId: Uuid): Job? =
         messageDispatcher.dispatchNextQueuedMessage(conversationId)
 
-    private suspend fun recordScheduledMemorySync(session: ConversationSession, messages: List<UIMessage>, available: Boolean, owner: String) {
-        if (session.backgroundTaskOwner != owner) return
-        val trigger = messages.lastOrNull { it.semanticRole == MessageRole.USER }?.annotations
-            ?.filterIsInstance<UIMessageAnnotation.ScheduledTrigger>()?.lastOrNull()
-        val runId = if (owner.startsWith("sched:")) owner.removePrefix("sched:") else trigger?.runId ?: return
-        val evidence = app.androidrik.rikkahub.data.scheduled.captureRunEvidence(runId, messages, available, finished = false)
-        if (evidence.memorySync != session.lastScheduledMemoryState || evidence.receipts != session.lastScheduledMemoryReceipts) {
-            database.scheduledTaskDao().updateMemoryEvidence(runId, evidence.memorySync, evidence.receipts)
-            session.lastScheduledMemoryState = evidence.memorySync
-            session.lastScheduledMemoryReceipts = evidence.receipts
-        }
+    private val scheduledEvidence = ScheduledMemoryEvidence { id, state, receipts ->
+        database.scheduledTaskDao().updateMemoryEvidence(id, state, receipts)
     }
 
     private fun resolveScheduledMemory(session: ConversationSession, key: String, approved: Boolean) {
@@ -1283,7 +1273,9 @@ class ChatService internal constructor(
                             senderName = senderName,
                             syncScheduledMemory = if (prepared.mayNeedScheduledMemorySync) {
                                 { messages ->
-                                    recordScheduledMemorySync(session, messages, prepared.scheduledMemorySyncAvailable, generationOwner)
+                                    scheduledEvidence.recordScheduledMemorySync(
+                                        session, messages, prepared.scheduledMemorySyncAvailable, generationOwner,
+                                    )
                                 }
                             } else null,
                             scheduleCheckpoint = { updated, latest -> checkpoints.schedule(updated, latest) },
