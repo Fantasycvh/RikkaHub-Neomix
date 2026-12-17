@@ -10,7 +10,7 @@ class GenerationCompletionWiringTest {
         .resolve("app/androidrik/rikkahub/service")
     private val turn = root.resolve("ChatService.kt").readText()
         .substringAfter("private suspend fun handleMessageComplete(")
-        .substringBefore("private suspend fun collectAwaitableBackgroundTasks(")
+        .substringBefore("private suspend fun finishInterruptedPendingTools(")
 
     private fun String.ordered(vararg steps: String) {
         var offset = 0

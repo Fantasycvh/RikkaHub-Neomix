@@ -16,6 +16,8 @@ import app.androidrik.rikkahub.data.model.GroupChatMember
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.repository.ConversationRepository
+import app.androidrik.rikkahub.data.task.AgentNoticeTarget
+import app.androidrik.rikkahub.utils.JsonInstant
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -164,6 +166,73 @@ class ChatApprovalDeviceTest {
             assertEquals(retainedSubagentToolResult(live.getTools().last(), listOf(fresh.id))!!.output, tools.last().output)
         } finally {
             runs.forEach { dao.deleteRun(it.id) }
+        }
+    }
+
+    /** P25 · 查询使用通知 root 与最新提交快照，排除不同 root、父会话和已结束任务。 */
+    @Test
+    fun awaitableRunsFollowTheCommittedPathAndNoticeRoot() = isolated(
+        pending("await", "dispatch_subagent"),
+    ) { session ->
+        val dao = koin.get<AppDatabase>().agentRunDao()
+        val root = "turn:${Uuid.random()}"
+        session.externalNoticeRootScope = root
+        val live = session.state.value.currentMessages.single()
+        val target = AgentNoticeTarget(session.id.toString(), session.state.value.assistantId.toString(),
+            "workspace", live.id.toString(), root, allowWake = true)
+        val run = AgentRunEntity(
+            id = Uuid.random().toString(), entryPoint = AgentRunEntity.ENTRY_POINT_CHAT,
+            status = AgentRunEntity.STATUS_RUNNING, profileAssistantId = "test", profileName = "test",
+            modelId = null, modelName = null, goal = "await", toolEnvelope = "[]", transcript = "[]",
+            resultSummary = null, error = null, parentConversationId = session.id.toString(),
+            createdAt = System.currentTimeMillis(), startedAt = null, finishedAt = null,
+            scopeToken = session.backgroundTaskOwner, deliveryMode = AgentRunEntity.DELIVERY_MODE_RESUME,
+            noticeTarget = JsonInstant.encodeToString(target),
+        )
+        val runs = listOf(
+            run, run.copy(id = Uuid.random().toString(), finishedAt = 1L),
+            run.copy(id = Uuid.random().toString(), parentConversationId = Uuid.random().toString()),
+            run.copy(id = Uuid.random().toString(), deliveryMode = AgentRunEntity.DELIVERY_MODE_AWAIT),
+            run.copy(id = Uuid.random().toString(),
+                noticeTarget = JsonInstant.encodeToString(target.copy(rootScope = session.backgroundTaskOwner))),
+        )
+        try {
+            runs.forEach { dao.insertRun(it) }
+            val tasks = koin.get<ChatTurnTasks>()
+            assertTrue(tasks.collectAwaitableBackgroundTasks(session.id, session).isEmpty())
+            val tool = requireNotNull(retainedSubagentToolResult(live.getTools().single(), runs.map { it.id }))
+            session.lastCommittedMessages.value = listOf(live.copy(parts = listOf(tool)))
+            assertEquals(listOf("run:${run.id}"), tasks.collectAwaitableBackgroundTasks(session.id, session))
+        } finally {
+            session.lastCommittedMessages.value = null
+            runs.forEach { dao.deleteRun(it.id) }
+        }
+    }
+
+    /** P25–P26 · 真实 Koin 注册表必须在取消等待协程之前收到交接标记。 */
+    @Test
+    fun handoffMarksTheSharedRegistryBeforeCancellingTheWaiter() = isolated(
+        pending("wait", "dispatch_subagent"),
+    ) { session ->
+        coroutineScope {
+            val workers = this
+            val release = CompletableDeferred<Unit>()
+            val retained = CompletableDeferred<Unit>()
+            val runId = Uuid.random().toString()
+            val waiter = launch(start = CoroutineStart.UNDISPATCHED) {
+                koin.get<TaskHandoffRegistry>().await(session.backgroundTaskOwner, runId, workers,
+                    onRetained = { retained.complete(Unit) }) { release.await() }
+            }
+            session.setJob(waiter)
+            try {
+                chat.stopGeneration(session.id, reason = InterruptReason.QueueJumped, preserveTasks = true)
+                assertTrue(waiter.isCancelled)
+                assertTrue(retained.isCompleted)
+                val tool = saved(session.id).single()
+                assertEquals(retainedSubagentToolResult(tool, listOf(runId))!!.output, tool.output)
+            } finally {
+                release.complete(Unit)
+            }
         }
     }
 

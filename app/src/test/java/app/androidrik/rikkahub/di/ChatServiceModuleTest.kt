@@ -100,6 +100,7 @@ class ChatServiceModuleTest {
             "DeferredChatSessionStore {",
             "single<ChatSessionReadAccess>",
             "ChatSessionFiles(",
+            "ChatTurnTasks(",
             "ConversationHistoryLoader(",
             "ConversationMetadataEditor(",
             "MessageTranslationController(",
@@ -119,11 +120,16 @@ class ChatServiceModuleTest {
         expectedBindings.forEach { binding ->
             assertTrue("ChatServiceModule 缺少显式绑定：$binding", binding in moduleSrc)
         }
+        val tasks = moduleSrc.substringAfter("ChatTurnTasks(").substringBefore("single<MessageDispatcherAttachmentStore>")
+        assertTrue("appScope = get<AppScope>()," in tasks)
+        assertTrue("taskHandoffs = get()," in tasks)
+        assertTrue("taskHandoffs = get()," in appModuleSrc.substringAfter("SubagentRunner(").substringBefore("\n        )"))
+        assertTrue("single { app.androidrik.rikkahub.service.TaskHandoffRegistry() }" in appModuleSrc)
         val chatServiceBlock = appModuleSrc.substringAfter("ChatService(").substringBefore("\n        )")
-        for (dependency in listOf("organizer", "anchorManager", "metadataEditor", "translationController", "historyLoader", "sessionFiles")) {
+        for (dependency in listOf("organizer", "anchorManager", "metadataEditor", "translationController", "historyLoader", "sessionFiles", "turnTasks")) {
             assertTrue("$dependency must use the production binding", "$dependency = get()," in chatServiceBlock)
         }
-        for (repository in listOf("folderRepository", "memoryRepository", "memoryFiles", "filesManager", "chatDraftStore")) {
+        for (repository in listOf("folderRepository", "memoryRepository", "memoryFiles", "filesManager", "chatDraftStore", "workspaceRepository", "taskHandoffs")) {
             assertFalse("ChatService should delegate access to $repository", repository in chatServiceBlock)
         }
         assertTrue("AppModule 的 ChatService 必须注入 coordinators = get()", "coordinators = get()," in chatServiceBlock)

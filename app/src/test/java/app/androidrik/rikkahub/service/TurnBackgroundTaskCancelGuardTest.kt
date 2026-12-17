@@ -74,7 +74,8 @@ class TurnBackgroundTaskCancelGuardTest {
         )
         assertTrue(
             "收尾必须真的调用仓库的 killBackgroundTasksByScope（P3 类型化 scope）",
-            "killBackgroundTasksByScope(scope)" in service,
+            "turnTasks.killBackgroundTasksOfCancelledTurn(owner)" in service &&
+                "killBackgroundTasksByScope(scope)" in source("src/main/java/app/androidrik/rikkahub/service/ChatTurnTasks.kt"),
         )
     }
 

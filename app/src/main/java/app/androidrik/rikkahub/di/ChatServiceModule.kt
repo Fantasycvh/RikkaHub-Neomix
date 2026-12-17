@@ -23,6 +23,7 @@ import app.androidrik.rikkahub.service.ChatService
 import app.androidrik.rikkahub.service.ChatSessionFiles
 import app.androidrik.rikkahub.service.ChatSessionReadAccess
 import app.androidrik.rikkahub.service.ChatSessionStore
+import app.androidrik.rikkahub.service.ChatTurnTasks
 import app.androidrik.rikkahub.service.CompressionCheckpointPersistence
 import app.androidrik.rikkahub.service.CompressionStrings
 import app.androidrik.rikkahub.service.ConversationAnchorManager
@@ -105,6 +106,14 @@ internal val chatServiceModule = module {
         ChatSessionFiles(
             filesManager = get(),
             chatDraftStore = getOrNull<ChatDraftStore>(),
+        )
+    }
+    single {
+        ChatTurnTasks(
+            appScope = get<AppScope>(),
+            database = get(),
+            workspaceRepository = get(),
+            taskHandoffs = get(),
         )
     }
     single<MessageDispatcherAttachmentStore> {

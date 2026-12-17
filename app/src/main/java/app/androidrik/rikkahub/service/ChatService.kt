@@ -98,7 +98,6 @@ import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
 import app.androidrik.rikkahub.data.model.regenerateBaselineRange
 import app.androidrik.rikkahub.data.model.regenerateReplyNodeIndex
 import app.androidrik.rikkahub.data.repository.ConversationRepository
-import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.web.NotFoundException
 import java.util.Locale
 import kotlin.uuid.Uuid
@@ -115,12 +114,11 @@ class ChatService internal constructor(
     private val generationHandler: GenerationHandler,
     val mcpManager: McpManager,
     private val sessionFiles: ChatSessionFiles,
-    private val workspaceRepository: WorkspaceRepository,
+    private val turnTasks: ChatTurnTasks,
     private val translationController: MessageTranslationController,
     private val historyLoader: ConversationHistoryLoader,
     private val metadataEditor: ConversationMetadataEditor,
     private val organizer: ConversationOrganizer,
-    private val taskHandoffs: TaskHandoffRegistry = TaskHandoffRegistry(),
     private val anchorManager: ConversationAnchorManager,
     private val errorReporter: ChatErrorReporter,
     private val auxJobs: AuxJobRegistry,
@@ -251,7 +249,7 @@ class ChatService internal constructor(
     private val generationRequestFactory: ChatGenerationRequestFactory by lazy {
         coordinators.createGenerationRequestFactory(
             sessions = sessionStore,
-            collectAwaitableBackgroundTasks = this@ChatService::collectAwaitableBackgroundTasks,
+            collectAwaitableBackgroundTasks = turnTasks::collectAwaitableBackgroundTasks,
             changeGroupMemory = this@ChatService::changeGroupMemory,
         )
     }
@@ -328,7 +326,7 @@ class ChatService internal constructor(
     fun cleanup() = sessionLifecycle.cleanup()
 
     private val workspaceNoticeInbox = WorkspaceNoticeInbox(
-        database, workspaceRepository.observePendingTaskTerminals(), workspaceRepository::acknowledgeTaskTerminal,
+        database, turnTasks.observePendingTaskTerminals(), turnTasks::acknowledgeTaskTerminal,
         conversationRepo, settingsStore.settingsFlow,
         loadSession = { id -> if (ensureConversationLoaded(id)) getOrCreateSession(id) else null },
         remainingTokens = { session ->
@@ -1506,32 +1504,6 @@ class ChatService internal constructor(
         }
     }
 
-    private suspend fun collectAwaitableBackgroundTasks(
-        conversationId: Uuid,
-        session: ConversationSession,
-    ): List<String> {
-        val root = session.externalNoticeRootScope ?: session.backgroundTaskOwner
-        check(database.externalNoticeDao().wakeCount(root) < 8) {
-            "Automatic continuation limit reached. Summarize available results and let the user continue explicitly."
-        }
-        val live = session.lastCommittedMessages.value ?: session.state.value.currentMessages
-        val runs = app.androidrik.rikkahub.data.task.selectedSubagentRunIds(live)
-        val events = app.androidrik.rikkahub.data.task.selectedWorkspaceCompletionEvents(live)
-        return buildList {
-            for (id in runs) {
-                val run = database.agentRunDao().getRun(id)
-                if (run?.parentConversationId == conversationId.toString() && run.finishedAt == null &&
-                    run.deliveryMode == AgentRunEntity.DELIVERY_MODE_RESUME && run.noticeTarget?.let {
-                        app.androidrik.rikkahub.utils.JsonInstant.decodeFromString<app.androidrik.rikkahub.data.task.AgentNoticeTarget>(it).rootScope == root
-                    } == true
-                ) add("run:$id")
-            }
-            workspaceRepository.observeBackgroundTasks().first().filter {
-                it.isRunning && it.noticeEventId in events && it.noticeRootScope == root
-            }.forEach { add("task:${it.id}") }
-        }
-    }
-
     private suspend fun finishInterruptedPendingTools(
         conversationId: Uuid,
         reason: InterruptReason,
@@ -1993,32 +1965,9 @@ class ChatService internal constructor(
         reasoningText: String,
     ) = messageEditor.updateMessageReasoning(conversationId, messageId, reasoningCreatedAt, reasoningText)
 
-    /**
-     * 收掉「被打断的那一轮」起的后台任务（挂点见 `ConversationSession.onTurnCancelled`）。
-     *
-     * **为什么必须收**：`workspace_run_background` 的契约是「比一轮对话活得久」，所以它没有
-     * 命令级超时；本轮被取消后模型再也拿不到它的输出、也不会再轮询，进程却在设备上继续跑
-     * （吃 CPU/网络、继续写文件），最长要等 30 分钟时长看门狗才停。取消的语义是「这一轮停」，
-     * 本轮起的进程属于这一轮，就该一起停。
-     *
-     * **只按 owner 收**：更早轮次起的任务（已经写进对话、模型还在 `workspace_task_status`
-     * 轮询的）不受影响——那正是后台任务存在的意义。归属在任务启动那一刻记下，因此也覆盖
-     * 「进程已启动、工具结果还没回填就被取消」这个靠 taskId 覆盖不到的窗口。
-     */
     private fun killBackgroundTasksOfCancelledTurn(owner: String) {
         workspaceNoticeInbox.suppress(owner)
-        // 回调层仍传 wire 字符串（ConversationSession 还承载 forced turn owner 的历史格式），
-        // 到控制面边界才还原成 ExecutionScope；解析失败=无归属，宁可不动手。
-        val scope = app.androidrik.workspace.ExecutionScope.parse(owner) ?: return
-        appScope.launch {
-            runCatching { workspaceRepository.killBackgroundTasksByScope(scope) }
-                .onSuccess { count ->
-                    if (count > 0) {
-                        Log.i(TAG, "cancelled turn killed $count background task(s) of ${scope.wire}")
-                    }
-                }
-                .onFailure { Logging.log(TAG, "killBackgroundTasksOfCancelledTurn failed: $it") }
-        }
+        turnTasks.killBackgroundTasksOfCancelledTurn(owner)
     }
 
     /**
@@ -2090,7 +2039,7 @@ class ChatService internal constructor(
             // onGenerationFinished 的取消路径「顺便」实现；那里改为不因取消暂停后
             // （同上游 281c9525a），必须在这里显式补上，否则停止后队列会继续自动派发。
             session.messageQueue.pause()
-            if (preserveTasks) retainedRuns = taskHandoffs.retain(stoppedOwner)
+            if (preserveTasks) retainedRuns = turnTasks.markRetained(stoppedOwner)
             session.cancelJobs(preserveTasks)
         }
         workspaceNoticeInbox.suppressAndPersist(stoppedRoot)
@@ -2098,10 +2047,7 @@ class ChatService internal constructor(
             jobs.forEach { it.join() }
         }
         val retainedShellTasks = if (preserveTasks) {
-            database.agentRunDao().retainScopeRuns(stoppedOwner)
-            val tasks = app.androidrik.workspace.ExecutionScope.parse(stoppedOwner)?.let {
-                workspaceRepository.retainBackgroundTaskNotices(it)
-            }.orEmpty()
+            val tasks = turnTasks.retainNotices(stoppedOwner)
             noticeRequests.trySend(Unit)
             tasks
         } else emptyList()
@@ -2126,10 +2072,7 @@ class ChatService internal constructor(
         if (preserveTasks) {
             val receiptedRuns = app.androidrik.rikkahub.data.task.selectedSubagentRunIds(
                 getConversationFlow(conversationId).value.currentMessages)
-            retainedRuns = (retainedRuns + database.agentRunDao().observeRunsByScope(stoppedOwner).first()
-                .filter { it.deliveryMode in setOf(AgentRunEntity.DELIVERY_MODE_NOTICE,
-                    AgentRunEntity.DELIVERY_MODE_HANDOFF, AgentRunEntity.DELIVERY_MODE_RESUME) }
-                .map { it.id }).distinct().filter { it !in receiptedRuns }
+            retainedRuns = turnTasks.unreceiptedRuns(stoppedOwner, retainedRuns, receiptedRuns)
         }
         finishInterruptedPendingTools(conversationId, reason, retainedRuns,
             retainedShellTasks.filter { it.noticeEventId !in receiptedEvents })

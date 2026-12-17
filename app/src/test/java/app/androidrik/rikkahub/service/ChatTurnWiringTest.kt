@@ -12,7 +12,7 @@ class ChatTurnWiringTest {
     private val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         .resolve("app/androidrik/rikkahub/service")
     private val turn = root.resolve("ChatService.kt").readText()
-        .substringAfter("private suspend fun handleMessageComplete(").substringBefore("private fun collectAwaitableBackgroundTasks(")
+        .substringAfter("private suspend fun handleMessageComplete(").substringBefore("private suspend fun finishInterruptedPendingTools(")
     private val requestFactory = root.resolve("ChatGenerationRequestFactory.kt").readText()
 
     private fun String.ordered(vararg steps: String) {
