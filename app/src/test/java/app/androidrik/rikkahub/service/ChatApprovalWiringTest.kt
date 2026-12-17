@@ -21,7 +21,7 @@ class ChatApprovalWiringTest {
     @Test
     fun singleApprovalCapturesBeforeWaitingAndPersistsBeforeCheckingForResume() {
         source.substringAfter("fun handleToolApproval(").substringBefore("fun prewarmPromptTokenCounts(").ordered(
-            "pendingApprovalCalls(", "singleOrNull", "resolveScheduledMemory(session, target.queueKey(owner)",
+            "pendingApprovalCalls(", "singleOrNull", "scheduledMemory.resolve(session, target.queueKey(owner)",
             "val previousJob = session.getJob()", "afterPreviousGeneration(previousJob)",
             "val conversation = session.state.value", "conversation.resolveApprovalTarget(target)",
             "conversation.withToolDecision(", "withContext(Dispatchers.IO)",
@@ -34,7 +34,7 @@ class ChatApprovalWiringTest {
     @Test
     fun batchApprovalRoutesScheduledMemoryBeforeCancellationAndPersistsBeforeResume() {
         source.substringAfter("fun handleApproveAllPending(").substringBefore("private suspend fun resumeAfterGroupApproval(").ordered(
-            "pendingScheduledMemoryTools(", "resolveScheduledMemory(", "return", "session.getJob()?.cancel()",
+            "pendingScheduledMemoryTools(", "scheduledMemory.resolve(", "return", "session.getJob()?.cancel()",
             "appScope.launch", "session.state.value.approveAllPendingTools", "session.phoneUseApprovedForTurn = true",
             "return@launch", "withContext(Dispatchers.IO)",
             "saveConversation(", "yield()", "resumeAfterGroupApproval(", "_generationDoneFlow.emit(conversationId)",

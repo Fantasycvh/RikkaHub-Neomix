@@ -106,6 +106,41 @@ class ChatApprovalDeviceTest {
         }
     }
 
+    /** design-chatservice-generation-scheduled-memory-2026-12-17 P28 · 原 Job 收到决定，Room 提交后才续跑。 */
+    @Test
+    fun scheduledBridgeResumesAfterSavingOriginalToolId() = isolated(pending("provider", "memory_tool")) { session ->
+        coroutineScope {
+            val owner = "sched:${Uuid.random()}"
+            session.beginNewTurn(owner)
+            val posted = CompletableDeferred<String>()
+            val cancelled = CompletableDeferred<String>()
+            val coordinator = ScheduledMemoryCoordinator(koin.get(), {
+                ScheduledMemoryNotifications({ true }, { _, _, tools, _ ->
+                    posted.complete(tools.single().toolCallId)
+                }, { cancelled.complete(it) })
+            }, { error("unexpected limit") })
+            var resumes = 0
+            val job = launch(start = CoroutineStart.LAZY) {
+                coordinator.bridge(session, owner) { id ->
+                    assertTrue(session.getJob() === coroutineContext[Job])
+                    assertEquals(owner, cancelled.await())
+                    val tool = saved(id).single()
+                    assertEquals("provider", tool.toolCallId)
+                    assertEquals(ToolApprovalState.Approved, tool.approvalState)
+                    assertTrue(session.scheduledMemoryDecisions.isEmpty())
+                    resumes++
+                }
+            }
+            session.setJob(job)
+            job.start()
+            assertTrue(posted.await().startsWith("$owner:"))
+            chat.handleToolApproval(session.id, "provider", approved = true)
+            job.join()
+            assertEquals(1, resumes)
+            assertFalse(session.messageQueue.state.value.paused)
+        }
+    }
+
     /** design-chatservice-session-stop-2026-12-17 P24 · 无 Job 时仍要单独保存审批收尾。 */
     @Test
     fun stopWithoutFinalPersistStillSavesPendingToolsAndRestoresCommittedOutput() = isolated(

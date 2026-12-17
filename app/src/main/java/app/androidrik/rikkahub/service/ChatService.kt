@@ -2,7 +2,6 @@ package app.androidrik.rikkahub.service
 
 import app.androidrik.rikkahub.data.ai.pendingApprovalCalls
 import app.androidrik.rikkahub.data.ai.isMemoryTool
-import app.androidrik.rikkahub.data.task.applyScheduledMemoryDecisions
 import app.androidrik.rikkahub.data.task.pendingScheduledMemoryTools
 import app.androidrik.rikkahub.data.ai.SharedMemoryChanged
 
@@ -40,7 +39,6 @@ import kotlin.time.Duration.Companion.seconds
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.isOutputLimitTruncation
-import app.androidrik.ai.ui.ToolApprovalState
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
@@ -287,7 +285,7 @@ class ChatService internal constructor(
                 ) = groupDiscussionCoordinator.executeQueuedGroupReply(conversationId, settings, group, queued)
 
                 override suspend fun bridgeScheduledMemoryApprovals(session: ConversationSession, turnOwner: String) =
-                    this@ChatService.bridgeScheduledMemoryApprovals(session, turnOwner)
+                    scheduledMemory.bridge(session, turnOwner) { handleMessageComplete(it) }
 
                 override suspend fun onGenerationDone(conversationId: Uuid) =
                     _generationDoneFlow.emit(conversationId)
@@ -800,60 +798,14 @@ class ChatService internal constructor(
         database.scheduledTaskDao().updateMemoryEvidence(id, state, receipts)
     }
 
-    private fun resolveScheduledMemory(session: ConversationSession, key: String, approved: Boolean) {
-        // 覆盖通知尚未注册时的提前点击。键和等待队列一致，不能跨轮沿用审批决定。
-        val decision = session.scheduledMemoryDecisions.putIfAbsent(key, approved) ?: approved
-        app.androidrik.rikkahub.data.ai.SubagentApprovalQueue.resolve(key, decision)
-    }
-
-    private suspend fun bridgeScheduledMemoryApprovals(session: ConversationSession, owner: String) {
-        val notifications = RunNotifications(context)
-        val approvals = SubagentApprovalNotifications(context, settingsStore, notifications)
-        val started = SystemClock.elapsedRealtime()
-        app.androidrik.rikkahub.data.task.bridgeScheduledMemoryApprovals(
-            pending = {
-                if (session.backgroundTaskOwner != owner) emptyList()
-                else pendingScheduledMemoryTools(session.state.value.currentMessages, owner)
-            },
-            decide = { tools ->
-                val early = tools.mapNotNull { tool -> session.scheduledMemoryDecisions[tool.toolCallId]?.let {
-                    tool.toolCallId to if (it) ToolApprovalState.Approved else ToolApprovalState.Denied(app.androidrik.rikkahub.data.ai.USER_DENIED_REASON)
-                } }.toMap()
-                val waiting = tools.filterNot { it.toolCallId in early }
-                try {
-                    early + if (waiting.isEmpty()) emptyMap() else app.androidrik.rikkahub.data.task.awaitRunApproval(
-                        owner, "定时任务记忆写入", waiting, session.id.toString(), true,
-                        (SubagentRunner.APPROVAL_TIMEOUT_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(1L),
-                        routeAvailable = notifications::approvalRouteAvailable,
-                        postNotification = {
-                            waiting.forEach { tool -> session.scheduledMemoryDecisions[tool.toolCallId]?.let {
-                                app.androidrik.rikkahub.data.ai.SubagentApprovalQueue.resolve(tool.toolCallId, it)
-                            } }
-                            approvals.postApprovalNotification(owner, "定时任务记忆写入", waiting, session.id.toString())
-                        },
-                        cancelNotification = { approvals.cancelApprovalNotification(owner) },
-                    )
-                } catch (e: CancellationException) {
-                    // Scheduled cancellation must release pending tools without pausing unrelated user input.
-                    withContext(NonCancellable) {
-                        if (session.backgroundTaskOwner == owner) finishInterruptedPendingTools(session.id, InterruptReason.UserCancelled)
-                    }
-                    throw e
-                }
-            },
-            apply = { decisions ->
-                if (session.backgroundTaskOwner == owner) {
-                    val current = session.state.value
-                    saveConversation(session.id, current.mergeGenerationMessages(
-                        applyScheduledMemoryDecisions(current.currentMessages, owner, decisions)))
-                    decisions.keys.forEach { session.scheduledMemoryDecisions.remove(it) }
-                }
-            },
-            resume = { if (session.backgroundTaskOwner == owner) handleMessageComplete(session.id) },
-            onLimit = { addError(IllegalStateException("Scheduled memory approval limit reached"), session.id,
-                title = context.getString(R.string.error_title_generation)) },
-        )
-    }
+    private val scheduledMemory = ScheduledMemoryCoordinator(
+        sessions = sessionStore,
+        createNotifications = { scheduledMemoryNotifications(context, settingsStore) },
+        onLimit = { id ->
+            addError(IllegalStateException("Scheduled memory approval limit reached"), id,
+                title = context.getString(R.string.error_title_generation))
+        },
+    )
 
     // ---- 重新生成消息 ----
 
@@ -1041,7 +993,7 @@ class ChatService internal constructor(
             ?: return
         val owner = session.backgroundTaskOwner
         if (owner.startsWith("sched:") && session.getJob() != null && isMemoryTool(target.tool.toolName) && answer == null) {
-            resolveScheduledMemory(session, target.queueKey(owner), approved && !skip)
+            scheduledMemory.resolve(session, target.queueKey(owner), approved && !skip)
             return
         }
         val previousJob = session.getJob()
@@ -1127,7 +1079,7 @@ class ChatService internal constructor(
         if (owner.startsWith("sched:") && session.getJob() != null) {
             val pending = pendingScheduledMemoryTools(session.state.value.currentMessages, owner)
             if (pending.isNotEmpty()) {
-                pending.forEach { resolveScheduledMemory(session, it.toolCallId, true) }
+                pending.forEach { scheduledMemory.resolve(session, it.toolCallId, true) }
                 return
             }
         }
