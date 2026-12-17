@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.androidrik.ai.ui.ToolApprovalState
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.isInterruptedNotice
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.awaitLoaded
@@ -18,9 +19,12 @@ import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import java.io.File
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -154,6 +158,54 @@ class ChatSessionLifecycleDeviceTest {
         } finally {
             sessions.removeSession(id)
             repo.deleteConversation(empty)
+        }
+    }
+
+    /** design-chatservice-session-stop-2026-12-17 P26 · 普通插队和保留任务插队复用持锁停止。 */
+    @Test fun interruptingSendClosesApprovalBeforeDispatch() = interrupt(preserve = false)
+    @Test fun retainingSendClosesApprovalBeforeDispatch() = interrupt(preserve = true)
+
+    private fun interrupt(preserve: Boolean) = runBlocking {
+        val chat = koin.get<ChatService>()
+        val sessions = koin.get<ChatSessionStore>()
+        val repo = koin.get<ConversationRepository>()
+        val assistant = koin.get<SettingsStore>().settingsFlow.value.getCurrentAssistant()
+        val pending = UIMessagePart.Tool("id", "ask_user", "{}", approvalState = ToolApprovalState.Pending)
+        val reply = UIMessage.assistant("").copy(parts = listOf(UIMessagePart.Text("partial"), pending))
+        val row = Conversation.ofId(Uuid.random(), assistant.id, listOf(MessageNode.of(reply)))
+        repo.insertConversation(row)
+        try {
+            withTimeout(20_000) {
+                val session = withContext(Dispatchers.Main) {
+                    check(chat.ensureConversationLoaded(row.id))
+                    checkNotNull(sessions.sessionOrNull(row.id))
+                }
+                assertEquals(assistant.id, session.state.value.assistantId)
+                val previous = session.backgroundTaskOwner
+                val done = async(start = CoroutineStart.UNDISPATCHED) { chat.generationDoneFlow.first { it == row.id } }
+                val input = listOf(UIMessagePart.Text("next"))
+                withContext(Dispatchers.Main) {
+                    if (preserve) chat.sendRetainingTasks(row.id, input, answer = false)
+                    else chat.sendInterrupting(row.id, input, answer = false)
+                }
+                done.await()
+                session.getJob()?.join()
+                val saved = checkNotNull(repo.getConversationById(row.id)).currentMessages
+                assertEquals(2, saved.size)
+                assertEquals(ToolApprovalState.Denied(InterruptReason.QueueJumped.approvalReason),
+                    saved.first().getTools().single().approvalState)
+                assertTrue(saved.first().parts.last().isInterruptedNotice)
+                assertEquals("next", saved.last().toText())
+                assertTrue(previous != session.backgroundTaskOwner)
+                assertFalse(session.immediateSendMutex.isLocked)
+                assertFalse(session.taskHandoffInProgress)
+                assertFalse(session.messageQueue.state.value.paused)
+                assertTrue(session.messageQueue.state.value.messages.isEmpty())
+            }
+        } finally {
+            sessions.sessionOrNull(row.id)?.cancelJobs()?.joinAll()
+            sessions.removeSession(row.id)
+            repo.deleteConversation(row)
         }
     }
 }

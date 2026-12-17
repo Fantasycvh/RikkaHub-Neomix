@@ -8,6 +8,8 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.awaitLoaded
+import app.androidrik.rikkahub.data.db.AppDatabase
+import app.androidrik.rikkahub.data.db.entity.AgentRunEntity
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupChatMember
@@ -15,7 +17,14 @@ import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
@@ -57,6 +66,7 @@ class ChatApprovalDeviceTest {
             withTimeout(30_000) {
                 withContext(Dispatchers.Main) {
                     assertTrue(chat.ensureConversationLoaded(row.id))
+                    assertEquals(row.assistantId, sessions.currentConversation(row.id).assistantId)
                     block(checkNotNull(sessions.sessionOrNull(row.id)))
                 }
             }
@@ -69,6 +79,107 @@ class ChatApprovalDeviceTest {
     }
 
     private suspend fun saved(id: Uuid) = checkNotNull(repo.getConversationById(id)).currentMessages.single().getTools()
+
+    /** design-chatservice-session-stop-2026-12-17 P24 · 无 Job 时仍要单独保存审批收尾。 */
+    @Test
+    fun stopWithoutFinalPersistStillSavesPendingToolsAndRestoresCommittedOutput() = isolated(
+        pending("committed"), pending("skip"),
+    ) { session ->
+        val live = session.state.value.currentMessages.single()
+        val done = live.getTools().first().copy(output = listOf(UIMessagePart.Text("result")))
+        session.lastCommittedMessages.value = listOf(live.copy(parts = listOf(done)))
+        chat.stopGeneration(session.id, persistStoppedContent = false, reason = InterruptReason.SkippedQuestion)
+        val tools = saved(session.id)
+        assertEquals(done.output, tools.first().output)
+        assertEquals(ToolApprovalState.Denied(InterruptReason.SkippedQuestion.approvalReason), tools.last().approvalState)
+        assertTrue(session.messageQueue.state.value.paused)
+        assertTrue(session.lastCommittedMessages.value == null)
+    }
+
+    /** design-chatservice-session-stop-2026-12-17 P26 · 模拟审批写入仍在收尾，停止须在原锁内等待。 */
+    @Test
+    fun stopWaitsForApprovalCommitBeforeReadingSnapshot() = isolated(pending("late")) { session ->
+        coroutineScope {
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val live = session.state.value.currentMessages.single()
+            val done = live.getTools().single().copy(output = listOf(UIMessagePart.Text("late result")))
+            val worker = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) {
+                        started.complete(Unit)
+                        release.await()
+                        session.lastCommittedMessages.value = listOf(live.copy(parts = listOf(done)))
+                    }
+                }
+            }
+            session.setJob(worker)
+            val stop = async { chat.stopGeneration(session.id) }
+            try {
+                started.await()
+                assertTrue(session.immediateSendMutex.isLocked)
+                assertFalse(stop.isCompleted)
+            } finally {
+                release.complete(Unit)
+            }
+            stop.await()
+            assertTrue(worker.isCompleted)
+            assertEquals(done.output, saved(session.id).single().output)
+            assertFalse(session.immediateSendMutex.isLocked)
+        }
+    }
+
+    /** design-chatservice-session-stop-2026-12-17 P25 · 交接只作用于 owner，已回执的 run 不再注入。 */
+    @Test
+    fun retainedRunsUseOwnerInsteadOfNoticeRootAndSkipExistingReceipts() = isolated(
+        pending("seen", "dispatch_subagent"), pending("new", "dispatch_subagent"),
+    ) { session ->
+        val dao = koin.get<AppDatabase>().agentRunDao()
+        val owner = session.backgroundTaskOwner
+        val root = "turn:${Uuid.random()}"
+        session.externalNoticeRootScope = root
+        fun run(scope: String) = AgentRunEntity(
+            id = Uuid.random().toString(), entryPoint = AgentRunEntity.ENTRY_POINT_CHAT,
+            status = AgentRunEntity.STATUS_RUNNING, profileAssistantId = "test", profileName = "test",
+            modelId = null, modelName = null, goal = "handoff", toolEnvelope = "[]", transcript = "[]",
+            resultSummary = null, error = null, parentConversationId = session.id.toString(),
+            createdAt = System.currentTimeMillis(), startedAt = null, finishedAt = null, scopeToken = scope,
+        )
+        val seen = run(owner)
+        val fresh = run(owner)
+        val other = run(root)
+        val runs = listOf(seen, fresh, other)
+        try {
+            runs.forEach { dao.insertRun(it) }
+            val live = session.state.value.currentMessages.single()
+            val receipt = requireNotNull(retainedSubagentToolResult(live.getTools().first(), listOf(seen.id)))
+            session.lastCommittedMessages.value = listOf(live.copy(parts = listOf(receipt)))
+            chat.stopGeneration(session.id, reason = InterruptReason.QueueJumped, preserveTasks = true)
+            assertEquals(AgentRunEntity.DELIVERY_MODE_HANDOFF, dao.getRun(fresh.id)?.deliveryMode)
+            assertEquals(AgentRunEntity.DELIVERY_MODE_AWAIT, dao.getRun(other.id)?.deliveryMode)
+            val tools = saved(session.id)
+            assertEquals(receipt.output, tools.first().output)
+            assertEquals(retainedSubagentToolResult(live.getTools().last(), listOf(fresh.id))!!.output, tools.last().output)
+        } finally {
+            runs.forEach { dao.deleteRun(it.id) }
+        }
+    }
+
+    /** design-chatservice-session-stop-2026-12-17 P26 · 删除入口已经持锁且标记 deleting。 */
+    @Test
+    fun groupDeleteDrainsQueueCancelsJobAndLeavesNoRoomRow() = isolated(pending("delete")) { session ->
+        val active = Job()
+        session.setJob(active)
+        session.messageQueue.enqueue(listOf(UIMessagePart.Text("later")))
+        chat.deleteGroupConversation(session.id)
+        assertTrue(active.isCancelled)
+        assertTrue(session.messageQueue.state.value.messages.isEmpty())
+        assertTrue(session.messageQueue.state.value.paused)
+        assertFalse(repo.existsConversationById(session.id))
+        assertTrue(koin.get<ChatSessionStore>().sessionOrNull(session.id) == null)
+    }
 
     @Test
     fun consecutiveDecisionsWaitForPredecessorAndSaveWithoutResumingWhileBlocked() = isolated(

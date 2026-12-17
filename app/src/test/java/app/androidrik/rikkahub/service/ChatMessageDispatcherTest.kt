@@ -313,10 +313,17 @@ class ChatMessageDispatcherTest {
         // Error during retain still cleans taskHandoffInProgress and calls requestNoticeDelivery in finally
         val failConvId = Uuid.random()
         val failHarness = Harness(Conversation(id = failConvId, assistantId = assistantId, messageNodes = emptyList()))
-        failHarness.stopGenerationHook = { _, _, _, _ -> error("stop failed") }
+        // design-chatservice-session-stop-2026-12-17 P25 · 模拟已暂停队列后持久化交接失败。
+        failHarness.stopGenerationHook = { id, _, _, _ ->
+            val session = failHarness.session(id)
+            check(session.immediateSendMutex.isLocked && session.taskHandoffInProgress)
+            session.messageQueue.pause()
+            error("stop failed")
+        }
         val failSession = failHarness.session(failConvId)
         failHarness.dispatcher.sendRetainingTasks(failConvId, listOf(UIMessagePart.Text("keep safe")))
         assertFalse(failSession.taskHandoffInProgress)
+        assertTrue(failSession.messageQueue.state.value.paused)
         assertTrue("requestNoticeDelivery" in failHarness.events)
         assertEquals(1, failHarness.errorReporter.errors.value.size)
         assertEquals("keep safe", failSession.messageQueue.state.value.messages.single().parts.single().let { (it as UIMessagePart.Text).text })

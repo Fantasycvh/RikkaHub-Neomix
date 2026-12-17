@@ -19,6 +19,31 @@ import org.junit.Test
  */
 class StopGenerationRecoveryGuardTest {
 
+    /** design-chatservice-session-stop-2026-12-17 P25–P26 · 取消前标记归属，等待后才恢复及保存。 */
+    @Test
+    fun stopPreservesTheOwnerAndFinishesInOrder() {
+        val body = chatServiceSource().substringAfter("private suspend fun stopGenerationLocked(")
+        var cursor = 0
+        for (step in listOf(
+            "val stoppedRoot = session.externalNoticeRootScope ?: session.backgroundTaskOwner",
+            "val stoppedOwner = session.backgroundTaskOwner", "workspaceNoticeInbox.suppress(stoppedRoot)",
+            "val awaitingApproval", "val jobs = synchronized(session)", "session.messageQueue.pause()",
+            "taskHandoffs.retain(stoppedOwner)", "session.cancelJobs(preserveTasks)",
+            "workspaceNoticeInbox.suppressAndPersist(stoppedRoot)", "jobs.forEach { it.join() }",
+            "retainScopeRuns(stoppedOwner)", "retainBackgroundTaskNotices(", "noticeRequests.trySend(Unit)",
+            "val pendingCommit = session.lastCommittedMessages.value", "session.lastCommittedMessages.value = null",
+            "current.withRestoredToolOutputs(committed)", "restoreInterruptedStream(session)",
+            "selectedWorkspaceCompletionEvents(", "selectedSubagentRunIds(", "observeRunsByScope(stoppedOwner)",
+            "finishInterruptedPendingTools(", "if (!preserveTasks && jobs.isEmpty() && awaitingApproval)",
+            "killBackgroundTasksOfCancelledTurn(session.backgroundTaskOwner)",
+            "if (persistStoppedContent) persistStoppedGeneration(session, preserveTasks)",
+        )) {
+            val index = body.indexOf(step, cursor)
+            assertTrue("Missing or out of order: $step", index >= 0)
+            cursor = index + step.length
+        }
+    }
+
     private fun chatServiceSource(): String = locate(
         "src/main/java/app/androidrik/rikkahub/service/ChatService.kt",
         "app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt",
