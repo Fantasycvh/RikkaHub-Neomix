@@ -104,7 +104,7 @@
 ### 关键证据
 
 - **定时记忆**　[证据测试](../../app/src/test/java/app/androidrik/rikkahub/service/ScheduledMemoryEvidenceTest.kt) 覆盖轮次对象身份、触发注解、去重、写入失败与取消重试，以及挂起期间换轮隔离。[协调器测试](../../app/src/test/java/app/androidrik/rikkahub/service/ScheduledMemoryCoordinatorTest.kt) 复用真实等待队列，用受控通知与时钟验证先点先得、注册间隙、同一轮取消、保存失败和共享超时。
-- **保留的并发边界（已于 P32 解决，以下为 `9ab89f0906` 历史记录）**　P27–P31 基线阶段保留了「进入记录操作后若旧写入挂起、此时调用 `beginNewTurn`，旧写入返回后仍会更新共享会话缓存」的边界，当时未改变核对 owner 的时机。后续评估与 P32a–P32b 修复见 [定时记忆证据跨轮隔离](drafts/design-scheduled-memory-evidence-isolation-2026-12-17.md)：已改为由 `ConversationSession` 按轮持有独立 `ConversationTurn` 对象，在入口与写回时仅面向所捕获轮次更新不可变的 `(runId, state, receipts)` 快照，不再跨轮污染新轮次去重缓存；原特征测试已按新语义拆分更新。
+- **保留的并发边界（已于 P32–P33 解决，以下为 `9ab89f0906` 历史记录）**　P27–P31 基线阶段保留了「进入记录操作后若旧写入挂起、此时调用 `beginNewTurn`，旧写入返回后仍会更新共享会话缓存」以及「进度 SQL 无终态条件保护」的边界，当时未改变核对 owner 的时机与 DAO 条件。后续评估与 P32a–P32b、P33（方案 A）修复见 [定时记忆证据跨轮隔离与终态保护](design-scheduled-memory-evidence-isolation-2026-12-17.md)：已改为由 `ConversationSession` 按轮持有独立 `ConversationTurn` 对象，仅面向所捕获轮次更新不可变的 `(runId, state, receipts)` 快照，并在 `ScheduledTaskDAO.updateMemoryEvidence` 增加 `AND finished_at IS NULL`（返回 `0` 行时停止本轮对该 `runId` 的后续追踪）；原特征测试已按新语义拆分更新。
 - **生成退出**　[结果测试](../../app/src/test/java/app/androidrik/rikkahub/service/ChatGenerationCompletionTest.kt) 注入保存失败、取消、内存不足和共享记忆冲突。[检查点作用域测试](../../app/src/test/java/app/androidrik/rikkahub/service/GenerationCheckpointScopeTest.kt) 阻塞写入器清理，核对成功、失败和取消三条路径都等待退出。
 - **跨文件接线**　[生成顺序守卫](../../app/src/test/java/app/androidrik/rikkahub/service/ChatTurnWiringTest.kt) 分别核对门面、请求工厂、执行器与收尾方法。锚点、护栏、压缩、图片转换与取消快照的守卫跟随实际调用位置。公开方法 110 个，构造参数 20 个，原有 Koin 注册保持不变。
 

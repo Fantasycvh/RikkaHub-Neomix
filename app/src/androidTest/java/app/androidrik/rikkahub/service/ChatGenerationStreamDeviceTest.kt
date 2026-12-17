@@ -136,11 +136,15 @@ class ChatGenerationStreamDeviceTest {
                 )
             )
         }
+        var heldSession: ConversationSession? = null
         try {
             withTimeout(30_000) {
                 val session = withContext(Dispatchers.Main) {
                     check(chat.ensureConversationLoaded(row.id))
-                    checkNotNull(store.sessionOrNull(row.id))
+                    checkNotNull(store.sessionOrNull(row.id)).also {
+                        it.acquire()
+                        heldSession = it
+                    }
                 }
                 val writes = mutableListOf<Triple<String, String, String>>()
                 val aEntered = CompletableDeferred<Unit>()
@@ -275,6 +279,7 @@ class ChatGenerationStreamDeviceTest {
                 Unit
             }
         } finally {
+            heldSession?.release()
             store.removeSession(row.id)
             repo.deleteConversation(row)
             dao.deleteRunsOfTask(taskId)
@@ -372,6 +377,7 @@ class ChatGenerationStreamDeviceTest {
         val runApproval = "p32-napp-${row.id}"
         val now = System.currentTimeMillis()
 
+        var heldSession: ConversationSession? = null
         manager.registerProvider("openai", fixture)
         try {
             withTimeout(60_000) {
@@ -401,7 +407,10 @@ class ChatGenerationStreamDeviceTest {
 
                 val session = withContext(Dispatchers.Main) {
                     check(chat.ensureConversationLoaded(row.id))
-                    checkNotNull(store.sessionOrNull(row.id))
+                    checkNotNull(store.sessionOrNull(row.id)).also {
+                        it.acquire()
+                        heldSession = it
+                    }
                 }
 
                 // 1) Consecutive scheduled runs A -> B
@@ -588,6 +597,7 @@ class ChatGenerationStreamDeviceTest {
                     if (store.sessionOrNull(row.id)?.isGenerating == true) chat.stopGeneration(row.id)
                 }
                 store.sessionOrNull(row.id)?.cancelJobs()?.joinAll()
+                heldSession?.release()
                 store.removeSession(row.id)
                 koin.get<ChatErrorReporter>().dismissByConversation(row.id)
                 repo.deleteConversation(row)
@@ -663,6 +673,7 @@ class ChatGenerationStreamDeviceTest {
         val missingRun = "p33-missing-${row.id}"
         val now = System.currentTimeMillis()
 
+        var heldSession: ConversationSession? = null
         manager.registerProvider("openai", fixture)
         try {
             withTimeout(60_000) {
@@ -679,7 +690,10 @@ class ChatGenerationStreamDeviceTest {
 
                 val session = withContext(Dispatchers.Main) {
                     check(chat.ensureConversationLoaded(row.id))
-                    checkNotNull(store.sessionOrNull(row.id))
+                    checkNotNull(store.sessionOrNull(row.id)).also {
+                        it.acquire()
+                        heldSession = it
+                    }
                 }
 
                 // A. Opposite SQL order across OK / CANCELLED / TIMEOUT settled rows
@@ -881,6 +895,7 @@ class ChatGenerationStreamDeviceTest {
                     if (store.sessionOrNull(row.id)?.isGenerating == true) chat.stopGeneration(row.id)
                 }
                 store.sessionOrNull(row.id)?.cancelJobs()?.joinAll()
+                heldSession?.release()
                 store.removeSession(row.id)
                 koin.get<ChatErrorReporter>().dismissByConversation(row.id)
                 repo.deleteConversation(row)

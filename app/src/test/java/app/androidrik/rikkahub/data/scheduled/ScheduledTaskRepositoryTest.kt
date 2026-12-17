@@ -191,7 +191,6 @@ class ScheduledTaskRepositoryTest {
             bump()
             return 1
         }
-        override suspend fun updateMemorySync(id: String, state: String) { runs[id] = runs[id]!!.copy(memorySyncStatus = state); bump() }
         override suspend fun finishWithEvidence(id: String, at: Long, status: String, retries: Int, memory: String, summary: String, receipts: String) {
             runs[id] = runs[id]!!.copy(finishedAt = at, status = status, gateRetries = retries, memorySyncStatus = memory, runSummary = summary, memoryReceipts = receipts); bump()
         }
@@ -469,8 +468,8 @@ class ScheduledTaskRepositoryTest {
         val repo = repository(dao, now = 100L)
         val old = repo.startRun("task", "alarm", "source", startedAt = 10L)
         val current = repo.startRun("task", "alarm", "source", startedAt = 200L)
-        dao.updateMemorySync(old, "pending_approval")
-        dao.updateMemorySync(current, "pending_approval")
+        assertEquals(1, dao.updateMemoryEvidence(old, "pending_approval", "[]"))
+        assertEquals(1, dao.updateMemoryEvidence(current, "pending_approval", "[]"))
         repo.interruptOldApprovals(100L)
         assertEquals("interrupted", dao.runs[old]!!.memorySyncStatus)
         assertEquals("pending_approval", dao.runs[current]!!.memorySyncStatus)
@@ -530,6 +529,10 @@ class ScheduledTaskRepositoryTest {
             "ScheduledTaskDAO.updateMemoryEvidence must guard finished_at IS NULL and return Int",
             "UPDATE scheduled_task_runs SET memory_sync_status = :state, memory_receipts = :receipts WHERE id = :id AND finished_at IS NULL" in daoFile &&
                 "suspend fun updateMemoryEvidence(id: String, state: String, receipts: String): Int" in daoFile,
+        )
+        assertFalse(
+            "ScheduledTaskDAO must not expose unguarded updateMemorySync",
+            "fun updateMemorySync(" in daoFile,
         )
     }
 }

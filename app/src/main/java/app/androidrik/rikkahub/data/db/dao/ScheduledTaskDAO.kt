@@ -130,9 +130,6 @@ interface ScheduledTaskDAO {
     @Query("UPDATE scheduled_task_runs SET memory_sync_status = :state, memory_receipts = :receipts WHERE id = :id AND finished_at IS NULL")
     suspend fun updateMemoryEvidence(id: String, state: String, receipts: String): Int
 
-    @Query("UPDATE scheduled_task_runs SET memory_sync_status = :state WHERE id = :id AND memory_sync_status != :state")
-    suspend fun updateMemorySync(id: String, state: String)
-
     @Query("UPDATE scheduled_task_runs SET finished_at = :at, status = :status, gate_retries = :retries, memory_sync_status = :memory, run_summary = :summary, memory_receipts = :receipts WHERE id = :id")
     suspend fun finishWithEvidence(id: String, at: Long, status: String, retries: Int, memory: String, summary: String, receipts: String)
 
