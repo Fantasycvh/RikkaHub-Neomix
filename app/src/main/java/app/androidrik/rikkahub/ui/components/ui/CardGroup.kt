@@ -32,12 +32,14 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -63,9 +65,13 @@ import com.composables.icons.lucide.Lucide
 import app.androidrik.rikkahub.data.model.AppSkinDividerStyle
 import app.androidrik.rikkahub.data.model.AppSkinGroupStyle
 import app.androidrik.rikkahub.data.model.AppSkinGroups
+import app.androidrik.rikkahub.data.model.ChromeStyle
+import app.androidrik.rikkahub.data.model.IconBadgeStyle
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.isReduced
 import app.androidrik.rikkahub.ui.theme.shapeForRadius
 import app.androidrik.rikkahub.ui.theme.toComposeColorOrNull
 
@@ -240,13 +246,29 @@ fun CardGroupIcon(
 ) {
     val shapes = LocalAppSkin.current.skin.shapes
     val tile = shapes.iconTile
-    val shape = tile?.let { shapes.shapeForRadius(it.radiusDp) } ?: CircleShape
+    val iconBadge = LocalComponentStyle.current.iconBadge
+    val shape = when {
+        tile != null -> shapes.shapeForRadius(tile.radiusDp)
+        iconBadge == IconBadgeStyle.EXPRESSIVE_SHAPE -> MaterialShapes.Cookie6Sided.toShape()
+        iconBadge == IconBadgeStyle.TONAL_TILE -> shapes.shapeForRadius(12f)
+        else -> CircleShape
+    }
+    val resolvedContainerColor = if (tile == null && iconBadge == IconBadgeStyle.EXPRESSIVE_SHAPE && containerColor == MaterialTheme.colorScheme.secondaryContainer) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        containerColor
+    }
+    val resolvedContentColor = if (tile == null && iconBadge == IconBadgeStyle.EXPRESSIVE_SHAPE && contentColor == MaterialTheme.colorScheme.onSecondaryContainer) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        contentColor
+    }
     val animatedContainerColor by animateColorAsState(
-        targetValue = containerColor,
+        targetValue = resolvedContainerColor,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
     )
     val animatedContentColor by animateColorAsState(
-        targetValue = contentColor,
+        targetValue = resolvedContentColor,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
     )
     Box(
@@ -324,13 +346,14 @@ private fun CardGroupListItem(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val morphOnPress = isPressed && LocalComponentStyle.current.chrome == ChromeStyle.EXPRESSIVE && !LocalMotionTokens.current.isReduced
 
     val topCorner by animateDpAsState(
-        targetValue = if (!flat) 0.dp else if (isPressed || count == 1 || isFirst) CardGroupCorner else CardGroupInnerCorner,
+        targetValue = if (!flat) 0.dp else if (morphOnPress || count == 1 || isFirst) CardGroupCorner else CardGroupInnerCorner,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
     )
     val bottomCorner by animateDpAsState(
-        targetValue = if (!flat) 0.dp else if (isPressed || count == 1 || isLast) CardGroupCorner else CardGroupInnerCorner,
+        targetValue = if (!flat) 0.dp else if (morphOnPress || count == 1 || isLast) CardGroupCorner else CardGroupInnerCorner,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
     )
 
@@ -482,8 +505,18 @@ fun CardGroup(
         )
     ) {
         if (title != null) {
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
-                ProvideTextStyle(MaterialTheme.typography.titleSmallEmphasized) {
+            val chrome = LocalComponentStyle.current.chrome
+            val titleColor = when (chrome) {
+                ChromeStyle.MINIMAL -> MaterialTheme.colorScheme.onSurfaceVariant
+                ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.primary
+            }
+            val titleStyle = when (chrome) {
+                ChromeStyle.EXPRESSIVE -> MaterialTheme.typography.titleSmallEmphasized
+                ChromeStyle.CLASSIC -> MaterialTheme.typography.titleSmall
+                ChromeStyle.MINIMAL -> MaterialTheme.typography.labelLarge
+            }
+            CompositionLocalProvider(LocalContentColor provides titleColor) {
+                ProvideTextStyle(titleStyle) {
                     Box(modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp)) {
                         title()
                     }

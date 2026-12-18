@@ -30,7 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.ContainedLoadingIndicator
+import app.androidrik.rikkahub.ui.components.ui.AppContainedLoadingIndicator as ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenuItem
 import app.androidrik.rikkahub.ui.components.ui.AppFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton

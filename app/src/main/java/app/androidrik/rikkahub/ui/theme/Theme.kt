@@ -4,9 +4,11 @@ import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import app.androidrik.rikkahub.data.datastore.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -68,41 +70,13 @@ fun RikkahubTheme(
     }
     val amoledDarkMode by rememberAmoledDarkMode()
 
-    val colorScheme = when {
-        skin.skin.palette != null -> remember(skin.skin.palette, darkTheme) {
-            requireNotNull(skin.skin.palette).generateColorScheme(darkTheme)
-        }
-        settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            val seed = settings.dynamicColorSeedColor
-            if (seed == null) {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            } else {
-                // 种子色覆盖：壁纸取色换成用户指定种子（复用 CustomTheme 的 material-color-utilities
-                // 方案生成路径，TONAL_SPOT + 默认对比度，与系统 monet 观感一致）。palette 生成
-                // 有成本，remember 按种子与深浅色缓存。
-                remember(seed, darkTheme) {
-                    CustomTheme(primaryColorArgb = seed).generateColorScheme(dark = darkTheme)
-                }
-            }
-        }
-        else -> {
-            val theme = findThemeById(settings.themeId, settings.customThemes)
-                ?: findPresetTheme(settings.themeId)
-            theme.getColorScheme(dark = darkTheme)
-        }
-    }
-    // 角色覆写（全局层）：作用于任意色源分支（动态取色/预设/自定义）之后、AMOLED 纯黑之前。
-    // AMOLED 覆盖 background/surface 的优先级高于覆写背景（维持既有行为）。
-    val roleOverrides = settings.displaySetting.themeRoleOverrides
-    val colorSchemeOverridden = if (roleOverrides.enabled) {
-        remember(colorScheme, roleOverrides, darkTheme) {
-            colorScheme.withRoleOverrides(roleOverrides.forMode(darkTheme), darkTheme)
-        }
-    } else {
-        colorScheme
-    }
-    val userBubbleColor = if (roleOverrides.enabled) {
+    val colorSchemeOverridden = rememberSkinColorScheme(
+        palette = skin.skin.palette,
+        settings = settings,
+        darkTheme = darkTheme,
+    )
+    val userBubbleColor = if (settings.displaySetting.themeRoleOverrides.enabled) {
+        val roleOverrides = settings.displaySetting.themeRoleOverrides
         remember(roleOverrides, darkTheme) {
             roleOverrides.forMode(darkTheme).userBubbleHex.toComposeColorOrNull()
         }
@@ -110,22 +84,7 @@ fun RikkahubTheme(
         null
     }
     val colorSchemeConverted = remember(darkTheme, amoledDarkMode, colorSchemeOverridden) {
-        if (darkTheme && amoledDarkMode) {
-            colorSchemeOverridden.copy(
-                background = AMOLED_DARK_BACKGROUND,
-                surface = AMOLED_DARK_BACKGROUND,
-                surfaceDim = AMOLED_DARK_BACKGROUND,
-                surfaceContainerLowest = AMOLED_DARK_BACKGROUND,
-                surfaceContainerLow = AMOLED_DARK_CONTAINER_LOW,
-                surfaceContainer = AMOLED_DARK_CONTAINER,
-                surfaceContainerHigh = AMOLED_DARK_CONTAINER_HIGH,
-                surfaceContainerHighest = AMOLED_DARK_CONTAINER_HIGHEST,
-                surfaceBright = AMOLED_DARK_CONTAINER_HIGHEST,
-                surfaceVariant = AMOLED_DARK_CONTAINER_HIGH,
-            )
-        } else {
-            colorSchemeOverridden
-        }
+        applyAmoledColorScheme(colorSchemeOverridden, darkTheme, amoledDarkMode)
     }
     val extendColors = if (darkTheme) ExtendDarkColors else ExtendLightColors
     // 当皮肤自带色板或系统动态取色生效时，基于 AMOLED 覆写前的 surface/onSurface 派生中性灰阶；
@@ -202,6 +161,85 @@ val MaterialTheme.extendColors
     @Composable
     @ReadOnlyComposable
     get() = LocalExtendColors.current
+
+/**
+ * Resolve a preview/host [ColorScheme] for a candidate skin [palette] combined with the user's
+ * global theme settings (dynamic color, custom seed, preset/custom theme, and role overrides).
+ */
+@Composable
+internal fun rememberSkinColorScheme(
+    palette: CustomTheme?,
+    settings: Settings,
+    darkTheme: Boolean,
+): ColorScheme {
+    val colorScheme = when {
+        palette != null -> remember(palette, darkTheme) {
+            palette.generateColorScheme(darkTheme)
+        }
+        settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            val context = LocalContext.current
+            val seed = settings.dynamicColorSeedColor
+            if (seed == null) {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            } else {
+                // 种子色覆盖：壁纸取色换成用户指定种子（复用 CustomTheme 的 material-color-utilities
+                // 方案生成路径，TONAL_SPOT + 默认对比度，与系统 monet 观感一致）。palette 生成
+                // 有成本，remember 按种子与深浅色缓存。
+                remember(seed, darkTheme) {
+                    CustomTheme(primaryColorArgb = seed).generateColorScheme(dark = darkTheme)
+                }
+            }
+        }
+        else -> {
+            val theme = findThemeById(settings.themeId, settings.customThemes)
+                ?: findPresetTheme(settings.themeId)
+            theme.getColorScheme(dark = darkTheme)
+        }
+    }
+    // 角色覆写（全局层）：作用于任意色源分支（动态取色/预设/自定义）之后、AMOLED 纯黑之前。
+    val roleOverrides = settings.displaySetting.themeRoleOverrides
+    return if (roleOverrides.enabled) {
+        remember(colorScheme, roleOverrides, darkTheme) {
+            colorScheme.withRoleOverrides(roleOverrides.forMode(darkTheme), darkTheme)
+        }
+    } else {
+        colorScheme
+    }
+}
+
+internal fun applyAmoledColorScheme(
+    scheme: ColorScheme,
+    darkTheme: Boolean,
+    amoledDarkMode: Boolean,
+): ColorScheme = if (darkTheme && amoledDarkMode) {
+    scheme.copy(
+        background = AMOLED_DARK_BACKGROUND,
+        surface = AMOLED_DARK_BACKGROUND,
+        surfaceDim = AMOLED_DARK_BACKGROUND,
+        surfaceContainerLowest = AMOLED_DARK_BACKGROUND,
+        surfaceContainerLow = AMOLED_DARK_CONTAINER_LOW,
+        surfaceContainer = AMOLED_DARK_CONTAINER,
+        surfaceContainerHigh = AMOLED_DARK_CONTAINER_HIGH,
+        surfaceContainerHighest = AMOLED_DARK_CONTAINER_HIGHEST,
+        surfaceBright = AMOLED_DARK_CONTAINER_HIGHEST,
+        surfaceVariant = AMOLED_DARK_CONTAINER_HIGH,
+    )
+} else {
+    scheme
+}
+
+@Composable
+internal fun rememberPreviewColorScheme(
+    palette: CustomTheme?,
+    settings: Settings,
+    darkTheme: Boolean = LocalDarkMode.current,
+): ColorScheme {
+    val amoledDarkMode by rememberAmoledDarkMode()
+    val overridden = rememberSkinColorScheme(palette, settings, darkTheme)
+    return remember(darkTheme, amoledDarkMode, overridden) {
+        applyAmoledColorScheme(overridden, darkTheme, amoledDarkMode)
+    }
+}
 
 /**
  * 在 [from]（亮端，如 surface）与 [to]（暗端，如 onSurface）之间取第 [step] 档（0..9）

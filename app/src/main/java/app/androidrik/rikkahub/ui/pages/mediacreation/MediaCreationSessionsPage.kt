@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.foundation.shape.CircleShape
+import app.androidrik.rikkahub.data.model.ShapeMorphStyle
+import app.androidrik.rikkahub.ui.components.ui.AppContainedLoadingIndicator as ContainedLoadingIndicator
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -215,7 +219,11 @@ private fun EmptySessionsState(modifier: Modifier = Modifier) {
                 .size(128.dp)
                 .background(
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = MaterialShapes.Cookie9Sided.toShape(),
+                    shape = when (LocalComponentStyle.current.shapeMorph) {
+                        ShapeMorphStyle.EXPRESSIVE -> MaterialShapes.Cookie9Sided.toShape()
+                        ShapeMorphStyle.CLASSIC -> CircleShape
+                        ShapeMorphStyle.MINIMAL -> appSkinRoundedShape(16f)
+                    },
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -270,7 +278,11 @@ private fun SessionItem(
         modifier = modifier,
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceBright),
         leadingContent = {
-            val shape = sessionShapes[session.id.hashCode().mod(sessionShapes.size)].toShape()
+            val shape = when (LocalComponentStyle.current.shapeMorph) {
+                ShapeMorphStyle.EXPRESSIVE -> sessionShapes[session.id.hashCode().mod(sessionShapes.size)].toShape()
+                ShapeMorphStyle.CLASSIC -> CircleShape
+                ShapeMorphStyle.MINIMAL -> appSkinRoundedShape(10f)
+            }
             val cover = session.cover
             when {
                 // 有任务在生成时换成变形的加载指示器

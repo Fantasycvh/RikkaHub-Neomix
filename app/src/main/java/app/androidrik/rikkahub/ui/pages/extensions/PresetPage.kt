@@ -28,7 +28,7 @@ import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalFloatingToolbar
+import app.androidrik.rikkahub.ui.components.ui.AppFloatingToolbar as HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -36,7 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
-import androidx.compose.material3.Switch
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBarDefaults

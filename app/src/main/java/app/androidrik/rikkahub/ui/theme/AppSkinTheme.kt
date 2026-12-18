@@ -22,6 +22,7 @@ import app.androidrik.rikkahub.data.datastore.ChatFontFamily
 import app.androidrik.rikkahub.data.model.AppSkinMotion
 import app.androidrik.rikkahub.data.model.AppSkinShapes
 import app.androidrik.rikkahub.data.model.AppSkinTypography
+import app.androidrik.rikkahub.data.model.resolveComponentStyle
 
 /** Shared by the application root, previews and instrumented component hosts. */
 @Composable
@@ -38,9 +39,16 @@ fun AppSkinTheme(resolved: ResolvedAppSkin, colorScheme: ColorScheme, content: @
     }
     val shapes = remember(tokens.shapes) { appSkinShapes(tokens.shapes) }
     val motionTokens = rememberResolvedMotionTokens(tokens)
-    CompositionLocalProvider(LocalAppSkin provides resolved.copy(skin = tokens), LocalMotionTokens provides motionTokens) {
+    val componentStyle = remember(tokens.designLanguage, tokens.components, tokens.shapes.iconTile) {
+        tokens.resolveComponentStyle()
+    }
+    CompositionLocalProvider(
+        LocalAppSkin provides resolved.copy(skin = tokens, componentStyle = componentStyle),
+        LocalMotionTokens provides motionTokens,
+        LocalComponentStyle provides componentStyle,
+    ) {
         MaterialExpressiveTheme(colorScheme = colorScheme, typography = typography, shapes = shapes,
-            motionScheme = if (tokens.motion == AppSkinMotion.EXPRESSIVE) MotionScheme.expressive() else MotionScheme.standard(),
+            motionScheme = if (tokens.motion == AppSkinMotion.EXPRESSIVE && !motionTokens.isReduced) MotionScheme.expressive() else MotionScheme.standard(),
             content = content)
     }
 }

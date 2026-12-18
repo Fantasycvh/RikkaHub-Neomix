@@ -23,7 +23,7 @@ import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as Outlined
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
@@ -42,8 +42,8 @@ import com.dokar.sonner.ToastType
 import android.content.Context
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.LinearWavyProgressIndicator
+import app.androidrik.rikkahub.ui.components.ui.AppContainedLoadingIndicator as ContainedLoadingIndicator
+import app.androidrik.rikkahub.ui.components.ui.AppLinearProgressIndicator as LinearWavyProgressIndicator
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color

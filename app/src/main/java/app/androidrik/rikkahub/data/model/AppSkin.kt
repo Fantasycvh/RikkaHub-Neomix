@@ -22,11 +22,13 @@ data class AppSkin(
     /** 分组容器形态（CardGroup）；默认 FLAT = 第一批逐行卡片现状。 */
     val groups: AppSkinGroups = AppSkinGroups(),
     val hero: AppSkinHero = AppSkinHero(),
+    val designLanguage: UiDesignLanguage = UiDesignLanguage.LEGACY,
+    val components: AppSkinComponentOverrides = AppSkinComponentOverrides(),
 ) {
     fun normalized() = copy(typography = typography.normalized(), shapes = shapes.normalized(), spacing = spacing.normalized(),
         motionTokens = motionTokens?.normalized(),
         topBar = topBar.normalized(), drawer = drawer.normalized(), cards = cards.normalized(), embedded = embedded.normalized(), resources = resources.normalized(),
-        groups = groups.normalized(), hero = hero.normalized())
+        groups = groups.normalized(), hero = hero.normalized(), components = components.normalized())
 }
 
 @Serializable
@@ -127,7 +129,7 @@ data class AppSkinSpacing(
 }
 
 @Serializable
-enum class AppSkinMotion { EXPRESSIVE, STANDARD, TOKENS }
+enum class AppSkinMotion { EXPRESSIVE, STANDARD, TOKENS, REDUCED }
 
 /**
  * 数值动效档（对照 dsh-go AppMotion 表）：九档时长(ms) + 两组弹簧(时长 + bounce)。
@@ -187,22 +189,37 @@ data class AppSkinOverrides(
     val hero: AppSkinHero? = null,
     /** 用户在主题页一键停用皮肤自带色板时置 true；默认 false 保证旧 JSON 零迁移。 */
     val ignoreSkinPalette: Boolean = false,
+    val designLanguage: UiDesignLanguage? = null,
+    val components: AppSkinComponentOverrides? = null,
 ) {
     fun applyTo(base: AppSkin) = AppSkin(
-        typography ?: base.typography,
-        shapes ?: base.shapes,
-        spacing ?: base.spacing,
-        motion ?: base.motion,
-        motionTokens ?: base.motionTokens,
-        if (ignoreSkinPalette) null else (palette ?: base.palette),
-        topBar ?: base.topBar,
-        drawer ?: base.drawer,
-        cards ?: base.cards,
-        embedded ?: base.embedded,
-        resources ?: base.resources,
-        groups ?: base.groups,
-        hero ?: base.hero,
+        typography = typography ?: base.typography,
+        shapes = shapes ?: base.shapes,
+        spacing = spacing ?: base.spacing,
+        motion = motion ?: base.motion,
+        motionTokens = motionTokens ?: base.motionTokens,
+        palette = if (ignoreSkinPalette) null else (palette ?: base.palette),
+        topBar = topBar ?: base.topBar,
+        drawer = drawer ?: base.drawer,
+        cards = cards ?: base.cards,
+        embedded = embedded ?: base.embedded,
+        resources = resources ?: base.resources,
+        groups = groups ?: base.groups,
+        hero = hero ?: base.hero,
+        designLanguage = designLanguage ?: base.designLanguage,
+        components = components?.mergeOver(base.components) ?: base.components,
     ).normalized()
+
+    /**
+     * Preserve cross-style personalization choices (layout density, motion preference, and
+     * built-in skin palette suppression) when switching design languages, while clearing
+     * style-specific overrides so the newly chosen design language takes effect cleanly.
+     */
+    fun keepPersonalization(): AppSkinOverrides = AppSkinOverrides(
+        spacing = spacing,
+        motion = motion,
+        ignoreSkinPalette = ignoreSkinPalette,
+    )
 
     /** Only edited groups become overrides; untouched groups continue following the selected skin. */
     fun withEdits(before: AppSkin, after: AppSkin): AppSkinOverrides = after.normalized().let { value ->
@@ -215,6 +232,11 @@ data class AppSkinOverrides(
             nextIgnorePalette -> null
             before.palette != value.palette -> value.palette
             else -> palette
+        }
+        val nextComponents = when {
+            before.components == value.components -> components?.takeUnless { it.isEmpty() }
+            value.components.isEmpty() -> null
+            else -> value.components
         }
         copy(
             typography = if (before.typography != value.typography) value.typography else typography,
@@ -231,12 +253,29 @@ data class AppSkinOverrides(
             groups = if (before.groups != value.groups) value.groups else groups,
             hero = if (before.hero != value.hero) value.hero else hero,
             ignoreSkinPalette = nextIgnorePalette,
+            designLanguage = if (before.designLanguage != value.designLanguage) value.designLanguage else designLanguage,
+            components = nextComponents,
         )
     }
 
     companion object {
-        fun from(skin: AppSkin) = AppSkinOverrides(skin.typography, skin.shapes, skin.spacing, skin.motion, skin.motionTokens,
-            skin.palette, skin.topBar, skin.drawer, skin.cards, skin.embedded, skin.resources, skin.groups, skin.hero)
+        fun from(skin: AppSkin) = AppSkinOverrides(
+            typography = skin.typography,
+            shapes = skin.shapes,
+            spacing = skin.spacing,
+            motion = skin.motion,
+            motionTokens = skin.motionTokens,
+            palette = skin.palette,
+            topBar = skin.topBar,
+            drawer = skin.drawer,
+            cards = skin.cards,
+            embedded = skin.embedded,
+            resources = skin.resources,
+            groups = skin.groups,
+            hero = skin.hero,
+            designLanguage = skin.designLanguage,
+            components = skin.components.takeUnless { it.isEmpty() },
+        )
     }
 }
 

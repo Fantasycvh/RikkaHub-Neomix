@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import androidx.compose.runtime.*
 import app.androidrik.rikkahub.R
 import androidx.compose.ui.res.stringResource

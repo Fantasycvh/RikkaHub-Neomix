@@ -151,7 +151,7 @@ class AppSkinTest {
         val preset = builtInAppSkins.first { it.id == "builtin.premium-dark" }
         assertEquals("Sky Blue", preset.name)
         assertEquals(R.string.app_skin_builtin_premium_dark, preset.nameRes)
-        assertEquals(8, builtInAppSkins.size)
+        assertEquals(11, builtInAppSkins.size)
         assertEquals(AppSkinIconTile(), preset.skin.shapes.iconTile)
         assertTrue(preset.skin.shapes.continuous)
         assertEquals(AppSkinGroupStyle.FLAT, preset.skin.groups.style)

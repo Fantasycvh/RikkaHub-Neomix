@@ -29,6 +29,31 @@ fun DisplaySetting.withTopBarMode(mode: TopBarChromeStyle): DisplaySetting {
     return copy(topBarStyle = mode, appSkinOverrides = if (topBar.mode == null) appSkinOverrides
         else appSkinOverrides.copy(topBar = topBar.copy(mode = mode)))
 }
+
+fun AppSkin.chatInputFloatingPill(display: DisplaySetting): Boolean =
+    resolveComponentStyle().floatingInputPill ?: display.chatInputFloatingPill
+
+/** Legacy pill setting remains an effective user override when the active design language picks a default. */
+fun DisplaySetting.withChatInputFloatingPill(enabled: Boolean): DisplaySetting {
+    val baseSkin = resolveAppSkin(
+        copy(appSkinOverrides = appSkinOverrides.copy(components = null))
+    ).skin
+    val baseDefault = baseSkin.resolveComponentStyle().floatingInputPill
+    val nextComponents = if (baseDefault == null) {
+        appSkinOverrides.components
+            ?.copy(floatingInputPill = null)
+            ?.takeUnless { it.isEmpty() }
+    } else {
+        val overridePill = if (enabled == baseDefault) null else enabled
+        (appSkinOverrides.components ?: AppSkinComponentOverrides())
+            .copy(floatingInputPill = overridePill)
+            .takeUnless { it.isEmpty() }
+    }
+    return copy(
+        chatInputFloatingPill = enabled,
+        appSkinOverrides = appSkinOverrides.copy(components = nextComponents),
+    )
+}
 fun AppSkinPanel.shape(fallback: Shape, continuous: Boolean = false): Shape =
     radiusDp?.let { if (continuous) SmoothCornerShape(it.dp) else RoundedCornerShape(it.dp) } ?: fallback
 

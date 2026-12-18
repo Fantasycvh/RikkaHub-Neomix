@@ -25,6 +25,9 @@ data class ResolvedMotionTokens(
     val flingBounce: Float,
 )
 
+val ResolvedMotionTokens.isReduced: Boolean
+    get() = quickMs == 0
+
 val LocalMotionTokens = staticCompositionLocalOf { expressiveMotionTokens() }
 
 /** EXPRESSIVE 档：fling 弹簧保留一点回弹。 */
@@ -60,6 +63,7 @@ fun rememberResolvedMotionTokens(skin: AppSkin): ResolvedMotionTokens {
             AppSkinMotion.TOKENS -> (skin.motionTokens ?: AppSkinMotionTokens()).normalized().toResolved()
             AppSkinMotion.STANDARD -> standardMotionTokens()
             AppSkinMotion.EXPRESSIVE -> expressiveMotionTokens()
+            AppSkinMotion.REDUCED -> standardMotionTokens().zeroed()
         }
         if (reduceMotion) base.zeroed() else base
     }

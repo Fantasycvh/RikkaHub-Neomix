@@ -26,7 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -271,7 +271,15 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         current.copy(appSkinOverrides = current.appSkinOverrides.withEdits(before, after))
                     } },
                     onReset = { updateDisplaySetting { it.copy(appSkinId = null, appSkinOverrides = AppSkinOverrides()) } },
-                    onClearOverrides = { updateDisplaySetting { it.copy(appSkinOverrides = AppSkinOverrides()) } })
+                    onClearOverrides = { updateDisplaySetting { it.copy(appSkinOverrides = AppSkinOverrides()) } },
+                    settings = settings,
+                    onApplyRecommended = { id -> updateDisplaySetting { current ->
+                        current.copy(
+                            appSkinId = id,
+                            appSkinOverrides = current.appSkinOverrides.keepPersonalization(),
+                        )
+                    } },
+                    onUpdateDisplay = ::updateDisplaySetting)
             }
             item(key = "chat_appearance") {
                 ChatAppearanceSettings(

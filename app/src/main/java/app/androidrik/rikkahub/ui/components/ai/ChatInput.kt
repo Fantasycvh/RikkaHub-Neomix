@@ -53,7 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.ui.components.ui.AppTextField as TextField
@@ -131,10 +131,14 @@ import app.androidrik.rikkahub.ui.components.message.MessageQuoteCard
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionRecordAudio
 import app.androidrik.rikkahub.ui.components.ui.permission.rememberPermissionState
+import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.ui.context.LocalASRState
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
+import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.chatInputFloatingPill
 import app.androidrik.rikkahub.ui.hooks.ChatInputState
 import app.androidrik.rikkahub.service.MessageQueueState
 import app.androidrik.rikkahub.ui.pages.chat.VoicePhase
@@ -241,15 +245,20 @@ fun ChatInput(
     val modelPickerProviders = remember(settings.providers, modelProviderLock) {
         modelProviderLock?.filterProviders(settings.providers) ?: settings.providers
     }
+    val chromeStyle = LocalComponentStyle.current.chrome
     // 开启背景效果时容器透明，铺底/着色由效果负责（BLUR/GLASS 两条路线都如此）
-    val hazeTintColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val hazeTintColor = if (chromeStyle == ChromeStyle.MINIMAL) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
     // 键盘弹出时让底部两角变直角，贴合 IME（经典形态）；
     // 浮动 pill 形态（方向 B）保持胶囊 + 键盘上方浮动间距，不再贴底
-    val pill = settings.displaySetting.chatInputFloatingPill
+    val pill = LocalAppSkin.current.skin.chatInputFloatingPill(settings.displaySetting)
     // 会话配置盒模式（design-chat-config-consolidation.md）：关 = 盒与盒入口都不呈现，
     // 搜索/思考/记忆保持原位（经典装配）；开 = 入口进常驻组（盒里的配置不能靠淡出藏起来）。
     // 群聊不提供盒（配置走 GroupChatControls），故入口另带 groupChatContext == null 判定。
@@ -520,7 +529,12 @@ fun ChatInput(
                     ),
                 shape = containerShape,
                 tonalElevation = 0.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(
+                        alpha = if (chromeStyle == ChromeStyle.MINIMAL) 0.85f else 0.5f
+                    ),
+                ),
                 color = if (settings.displaySetting.enableBlurEffect || useInputBackground) {
                     Color.Transparent
                 } else {

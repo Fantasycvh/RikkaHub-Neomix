@@ -713,7 +713,11 @@ object SettingSearchIndex {
             description = R.string.setting_skin_global_desc_1,
             route = Screen.SettingPreferencesUI,
             pageTitle = R.string.setting_page_preferences_ui,
-            keywords = listOf("皮肤", "全局皮肤", "风格", "skin", "pifu", "theme pack"),
+            keywords = listOf(
+                "皮肤", "全局皮肤", "风格", "设计语言", "Material You", "Expressive",
+                "极简", "Minimal", "布局密度", "动效偏好", "skin", "pifu",
+                "theme pack", "design language",
+            ),
         ),
         entry(
             title = R.string.setting_chat_appearance_title,

@@ -1,6 +1,9 @@
 package app.androidrik.rikkahub.ui.pages.mediacreation
 
 import app.androidrik.rikkahub.ui.components.ui.appSkinButtonShapes
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import app.androidrik.rikkahub.data.model.ShapeMorphStyle
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import app.androidrik.rikkahub.ui.context.LocalSettings
@@ -342,7 +345,11 @@ private fun TimelineEmpty(
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHighest
                     },
-                    shape = (if (hasModels) MaterialShapes.Flower else MaterialShapes.Cookie4Sided).toShape(),
+                    shape = when (LocalComponentStyle.current.shapeMorph) {
+                        ShapeMorphStyle.EXPRESSIVE -> (if (hasModels) MaterialShapes.Flower else MaterialShapes.Cookie4Sided).toShape()
+                        ShapeMorphStyle.CLASSIC -> CircleShape
+                        ShapeMorphStyle.MINIMAL -> appSkinRoundedShape(16f)
+                    },
                 ),
             contentAlignment = Alignment.Center,
         ) {

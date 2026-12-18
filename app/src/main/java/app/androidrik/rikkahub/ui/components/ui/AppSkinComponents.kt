@@ -24,7 +24,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import app.androidrik.rikkahub.data.model.ButtonStyle
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
+import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.isReduced
 import app.androidrik.rikkahub.ui.theme.shapeForRadius
 
 @Composable
@@ -85,42 +89,88 @@ fun appSkinButtonShapes(height: Dp? = null): ButtonShapes {
     } else ButtonShapes(RoundedCornerShape(radius.dp), RoundedCornerShape((radius * .7f).dp))
 }
 
-/** Host-owned behavior and accessibility stay in Material; skins only choose visual defaults. */
+/** Host-owned behavior and accessibility stay in Material; skins choose visual defaults and component style. */
 @Composable
 fun AppButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    shape: Shape = appSkinButtonShape(), colors: ButtonColors = ButtonDefaults.buttonColors(),
+    shape: Shape? = null, colors: ButtonColors = ButtonDefaults.buttonColors(),
     elevation: ButtonElevation? = ButtonDefaults.buttonElevation(), border: BorderStroke? = null,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit,
-) = Button(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+) {
+    val buttonStyle = LocalComponentStyle.current.button
+    val reduced = LocalMotionTokens.current.isReduced
+    when {
+        shape != null -> Button(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+        buttonStyle == ButtonStyle.EXPRESSIVE && !reduced ->
+            Button(onClick, appSkinButtonShapes(), modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+        buttonStyle == ButtonStyle.MINIMAL ->
+            Button(onClick, modifier, enabled, appSkinButtonShape(MaterialTheme.shapes.small), colors, null, border, contentPadding, interactionSource, content)
+        else -> Button(onClick, modifier, enabled, appSkinButtonShape(), colors, elevation, border, contentPadding, interactionSource, content)
+    }
+}
 
 @Composable
 fun AppOutlinedButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    shape: Shape = appSkinButtonShape(), colors: ButtonColors = ButtonDefaults.outlinedButtonColors(),
+    shape: Shape? = null, colors: ButtonColors = ButtonDefaults.outlinedButtonColors(),
     elevation: ButtonElevation? = null, border: BorderStroke? = ButtonDefaults.outlinedButtonBorder(enabled),
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit,
-) = OutlinedButton(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+) {
+    val buttonStyle = LocalComponentStyle.current.button
+    val reduced = LocalMotionTokens.current.isReduced
+    when {
+        shape != null -> OutlinedButton(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+        buttonStyle == ButtonStyle.EXPRESSIVE && !reduced ->
+            OutlinedButton(onClick, appSkinButtonShapes(), modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+        buttonStyle == ButtonStyle.MINIMAL ->
+            OutlinedButton(onClick, modifier, enabled, appSkinButtonShape(MaterialTheme.shapes.small), colors, null, border, contentPadding, interactionSource, content)
+        else -> OutlinedButton(onClick, modifier, enabled, appSkinButtonShape(), colors, elevation, border, contentPadding, interactionSource, content)
+    }
+}
 
 @Composable
 fun AppTextButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    shape: Shape = appSkinButtonShape(), colors: ButtonColors = ButtonDefaults.textButtonColors(),
+    shape: Shape? = null, colors: ButtonColors = ButtonDefaults.textButtonColors(),
     elevation: ButtonElevation? = null, border: BorderStroke? = null,
     contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit,
-) = TextButton(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+) {
+    val buttonStyle = LocalComponentStyle.current.button
+    val reduced = LocalMotionTokens.current.isReduced
+    when {
+        shape != null -> TextButton(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+        buttonStyle == ButtonStyle.EXPRESSIVE && !reduced ->
+            TextButton(onClick, appSkinButtonShapes(), modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+        buttonStyle == ButtonStyle.MINIMAL ->
+            TextButton(onClick, modifier, enabled, appSkinButtonShape(MaterialTheme.shapes.small), colors, null, border, contentPadding, interactionSource, content)
+        else -> TextButton(onClick, modifier, enabled, appSkinButtonShape(), colors, elevation, border, contentPadding, interactionSource, content)
+    }
+}
 
 @Composable
 fun AppFilledTonalButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    shape: Shape = appSkinButtonShape(), colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
+    shape: Shape? = null, colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
     elevation: ButtonElevation? = ButtonDefaults.filledTonalButtonElevation(), border: BorderStroke? = null,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit,
-) = FilledTonalButton(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+) {
+    val buttonStyle = LocalComponentStyle.current.button
+    val reduced = LocalMotionTokens.current.isReduced
+    when {
+        shape != null -> FilledTonalButton(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+        buttonStyle == ButtonStyle.EXPRESSIVE && !reduced ->
+            FilledTonalButton(onClick, appSkinButtonShapes(), modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+        buttonStyle == ButtonStyle.MINIMAL -> {
+            val minimalBorder = border ?: if (enabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+            FilledTonalButton(onClick, modifier, enabled, appSkinButtonShape(MaterialTheme.shapes.small), colors, null, minimalBorder, contentPadding, interactionSource, content)
+        }
+        else -> FilledTonalButton(onClick, modifier, enabled, appSkinButtonShape(), colors, elevation, border, contentPadding, interactionSource, content)
+    }
+}
 
 @Composable
 fun AppOutlinedTextField(
@@ -205,7 +255,16 @@ fun AppButton(
     colors: ButtonColors = ButtonDefaults.buttonColors(), elevation: ButtonElevation? = ButtonDefaults.buttonElevation(),
     border: BorderStroke? = null, contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit,
-) = Button(onClick, shapes, modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+) {
+    val buttonStyle = LocalComponentStyle.current.button
+    val reduced = LocalMotionTokens.current.isReduced
+    if (buttonStyle == ButtonStyle.EXPRESSIVE && !reduced) {
+        Button(onClick, shapes, modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+    } else {
+        val fallbackShape = if (buttonStyle == ButtonStyle.MINIMAL) appSkinButtonShape(MaterialTheme.shapes.small) else shapes.shape
+        Button(onClick, modifier, enabled, fallbackShape, colors, if (buttonStyle == ButtonStyle.MINIMAL) null else elevation, border, contentPadding, interactionSource, content)
+    }
+}
 
 @Composable
 fun AppFilledTonalButton(
@@ -213,7 +272,17 @@ fun AppFilledTonalButton(
     colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(), elevation: ButtonElevation? = ButtonDefaults.filledTonalButtonElevation(),
     border: BorderStroke? = null, contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit,
-) = FilledTonalButton(onClick, shapes, modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+) {
+    val buttonStyle = LocalComponentStyle.current.button
+    val reduced = LocalMotionTokens.current.isReduced
+    if (buttonStyle == ButtonStyle.EXPRESSIVE && !reduced) {
+        FilledTonalButton(onClick, shapes, modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+    } else {
+        val fallbackShape = if (buttonStyle == ButtonStyle.MINIMAL) appSkinButtonShape(MaterialTheme.shapes.small) else shapes.shape
+        val minimalBorder = border ?: if (buttonStyle == ButtonStyle.MINIMAL && enabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+        FilledTonalButton(onClick, modifier, enabled, fallbackShape, colors, if (buttonStyle == ButtonStyle.MINIMAL) null else elevation, minimalBorder, contentPadding, interactionSource, content)
+    }
+}
 
 @Composable
 fun AppOutlinedButton(
@@ -221,7 +290,16 @@ fun AppOutlinedButton(
     colors: ButtonColors = ButtonDefaults.outlinedButtonColors(), elevation: ButtonElevation? = null,
     border: BorderStroke? = ButtonDefaults.outlinedButtonBorder(enabled), contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit,
-) = OutlinedButton(onClick, shapes, modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+) {
+    val buttonStyle = LocalComponentStyle.current.button
+    val reduced = LocalMotionTokens.current.isReduced
+    if (buttonStyle == ButtonStyle.EXPRESSIVE && !reduced) {
+        OutlinedButton(onClick, shapes, modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+    } else {
+        val fallbackShape = if (buttonStyle == ButtonStyle.MINIMAL) appSkinButtonShape(MaterialTheme.shapes.small) else shapes.shape
+        OutlinedButton(onClick, modifier, enabled, fallbackShape, colors, if (buttonStyle == ButtonStyle.MINIMAL) null else elevation, border, contentPadding, interactionSource, content)
+    }
+}
 
 @Composable
 fun AppTextButton(
@@ -229,7 +307,16 @@ fun AppTextButton(
     colors: ButtonColors = ButtonDefaults.textButtonColors(), elevation: ButtonElevation? = null,
     border: BorderStroke? = null, contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit,
-) = TextButton(onClick, shapes, modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+) {
+    val buttonStyle = LocalComponentStyle.current.button
+    val reduced = LocalMotionTokens.current.isReduced
+    if (buttonStyle == ButtonStyle.EXPRESSIVE && !reduced) {
+        TextButton(onClick, shapes, modifier, enabled, colors, elevation, border, contentPadding, interactionSource, content)
+    } else {
+        val fallbackShape = if (buttonStyle == ButtonStyle.MINIMAL) appSkinButtonShape(MaterialTheme.shapes.small) else shapes.shape
+        TextButton(onClick, modifier, enabled, fallbackShape, colors, if (buttonStyle == ButtonStyle.MINIMAL) null else elevation, border, contentPadding, interactionSource, content)
+    }
+}
 
 /** The caller's editing state, transformations, scroll and IME callbacks pass through unchanged. */
 @Composable

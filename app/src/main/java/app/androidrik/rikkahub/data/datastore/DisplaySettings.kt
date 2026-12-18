@@ -146,6 +146,9 @@ data class ChainOfThoughtScheme(
  * 纯静态数据放在 data 层，供解析与迁移共用；插件皮肤无条目 = 无推荐方案。
  */
 val builtinSkinChatLink: Map<String, String> = mapOf(
+    "builtin.material_you" to "builtin.chat:material_you",
+    "builtin.material_expressive" to "builtin.chat:material_expressive",
+    "builtin.minimal" to "builtin.chat:minimal",
     "builtin.squircle" to "builtin.chat:glass",
     "builtin.paper" to "builtin.chat:paper",
     "builtin.engineering" to "builtin.chat:engineering",

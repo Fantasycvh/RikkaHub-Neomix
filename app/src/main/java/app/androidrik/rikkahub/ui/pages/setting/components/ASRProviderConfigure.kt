@@ -505,7 +505,7 @@ private fun StepASRConfiguration(
         label = { Text(stringResource(R.string.setting_asr_configure_step_itn)) },
         description = { Text(stringResource(R.string.setting_asr_configure_step_itn_desc)) }
     ) {
-        androidx.compose.material3.Switch(
+        app.androidrik.rikkahub.ui.components.ui.AppSwitch(
             checked = setting.enableItn,
             onCheckedChange = { onValueChange(setting.copy(enableItn = it)) }
         )
@@ -515,7 +515,7 @@ private fun StepASRConfiguration(
         label = { Text(stringResource(R.string.setting_asr_configure_step_timestamp)) },
         description = { Text(stringResource(R.string.setting_asr_configure_step_timestamp_desc)) }
     ) {
-        androidx.compose.material3.Switch(
+        app.androidrik.rikkahub.ui.components.ui.AppSwitch(
             checked = setting.enableTimestamp,
             onCheckedChange = { onValueChange(setting.copy(enableTimestamp = it)) }
         )

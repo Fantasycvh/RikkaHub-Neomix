@@ -3,6 +3,8 @@ package app.androidrik.rikkahub.ui.components.ui
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.LayerOutsets
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -34,8 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import app.androidrik.rikkahub.data.model.MenuStyle
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.isReduced
 
 /** Popup 相对锚点优先出现的一侧, 空间不足时自动翻转 */
 enum class ExpressivePopupPlacement { Above, Below }
@@ -64,30 +69,63 @@ fun ExpressivePopup(
     modifier: Modifier = Modifier.widthIn(min = 112.dp, max = 280.dp),
     placement: ExpressivePopupPlacement = ExpressivePopupPlacement.Below,
     alignment: ExpressivePopupAlignment = ExpressivePopupAlignment.Start,
-    anchorGap: Dp = 8.dp,
+    anchorGap: Dp? = null,
     windowMargin: Dp = 16.dp,
-    shape: CornerBasedShape = appSkinRoundedShape(16f),
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    contentColor: Color = contentColorFor(containerColor),
-    tonalElevation: Dp = 3.dp,
-    shadowElevation: Dp = 6.dp,
-    contentPadding: PaddingValues = PaddingValues(LocalAppSkin.current.skin.spacing.pageDp.dp),
+    shape: Shape? = null,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    tonalElevation: Dp? = null,
+    shadowElevation: Dp? = null,
+    contentPadding: PaddingValues? = null,
     properties: PopupProperties = PopupProperties(focusable = true),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val reduceMotion = LocalMotionTokens.current.quickMs == 0
+    val menuStyle = LocalComponentStyle.current.menu
+    val motion = LocalMotionTokens.current
+    val reduceMotion = motion.isReduced
     val expandedState = remember(reduceMotion) { MutableTransitionState(reduceMotion && expanded) }
     expandedState.targetState = expanded
     if (!expanded && (reduceMotion || !expandedState.currentState)) return
 
+    val resolvedAnchorGap = anchorGap ?: when (menuStyle) {
+        MenuStyle.EXPRESSIVE -> 8.dp
+        MenuStyle.CLASSIC, MenuStyle.MINIMAL -> 4.dp
+    }
+    val resolvedShape = shape ?: when (menuStyle) {
+        MenuStyle.EXPRESSIVE -> appSkinRoundedShape(16f)
+        MenuStyle.CLASSIC, MenuStyle.MINIMAL -> appSkinRoundedShape(8f)
+    }
+    val resolvedContainerColor = containerColor ?: when (menuStyle) {
+        MenuStyle.EXPRESSIVE -> MaterialTheme.colorScheme.surfaceContainerHigh
+        MenuStyle.CLASSIC -> MaterialTheme.colorScheme.surfaceContainer
+        MenuStyle.MINIMAL -> MaterialTheme.colorScheme.surface
+    }
+    val resolvedContentColor = contentColor ?: contentColorFor(resolvedContainerColor)
+    val resolvedTonalElevation = tonalElevation ?: when (menuStyle) {
+        MenuStyle.EXPRESSIVE -> 3.dp
+        MenuStyle.CLASSIC -> 2.dp
+        MenuStyle.MINIMAL -> 0.dp
+    }
+    val resolvedShadowElevation = shadowElevation ?: when (menuStyle) {
+        MenuStyle.EXPRESSIVE -> 6.dp
+        MenuStyle.CLASSIC -> 3.dp
+        MenuStyle.MINIMAL -> 1.dp
+    }
+    val resolvedBorder: BorderStroke? = when (menuStyle) {
+        MenuStyle.EXPRESSIVE -> null
+        MenuStyle.CLASSIC -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        MenuStyle.MINIMAL -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
+    val resolvedContentPadding = contentPadding ?: PaddingValues(LocalAppSkin.current.skin.spacing.pageDp.dp)
+
     val density = LocalDensity.current
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val transformOrigin = remember { mutableStateOf(TransformOrigin.Center) }
-    val positionProvider = remember(placement, alignment, anchorGap, windowMargin, density) {
+    val positionProvider = remember(placement, alignment, resolvedAnchorGap, windowMargin, density) {
         ExpressivePopupPositionProvider(
             placement = placement,
             alignment = alignment,
-            anchorGap = with(density) { anchorGap.roundToPx() },
+            anchorGap = with(density) { resolvedAnchorGap.roundToPx() },
             windowMargin = with(density) { windowMargin.roundToPx() },
             onPositionCalculated = { transformOrigin.value = it },
         )
@@ -100,14 +138,29 @@ fun ExpressivePopup(
     ) {
         val motionScheme = MaterialTheme.motionScheme
         val transition = if (reduceMotion) null else rememberTransition(expandedState, label = "ExpressivePopup")
+        val collapsedScale = when (menuStyle) {
+            MenuStyle.EXPRESSIVE -> 0.8f
+            MenuStyle.CLASSIC -> 0.95f
+            MenuStyle.MINIMAL -> 1f
+        }
         val scale = transition?.animateFloat(
             transitionSpec = {
-                if (targetState) motionScheme.fastSpatialSpec() else motionScheme.fastEffectsSpec()
+                when (menuStyle) {
+                    MenuStyle.EXPRESSIVE -> if (targetState) motionScheme.fastSpatialSpec() else motionScheme.fastEffectsSpec()
+                    MenuStyle.CLASSIC -> tween(durationMillis = motion.quickMs)
+                    MenuStyle.MINIMAL -> tween(durationMillis = motion.pressMs)
+                }
             },
             label = "scale",
-        ) { if (it) 1f else 0.8f }
+        ) { if (it) 1f else collapsedScale }
         val alpha = transition?.animateFloat(
-            transitionSpec = { motionScheme.fastEffectsSpec() },
+            transitionSpec = {
+                when (menuStyle) {
+                    MenuStyle.EXPRESSIVE -> motionScheme.fastEffectsSpec()
+                    MenuStyle.CLASSIC -> tween(durationMillis = motion.quickMs)
+                    MenuStyle.MINIMAL -> tween(durationMillis = motion.pressMs)
+                }
+            },
             label = "alpha",
         ) { if (it) 1f else 0f }
 
@@ -120,19 +173,20 @@ fun ExpressivePopup(
                 scaleY = scaleX
                 this.alpha = alpha?.value ?: 1f
                 this.transformOrigin = transformOrigin.value
-                outsets = LayerOutsets(shadowElevation * 2)
+                outsets = LayerOutsets(resolvedShadowElevation * 2)
             },
-            shape = shape,
-            color = containerColor,
-            contentColor = contentColor,
-            tonalElevation = tonalElevation,
-            shadowElevation = shadowElevation,
+            shape = resolvedShape,
+            color = resolvedContainerColor,
+            contentColor = resolvedContentColor,
+            tonalElevation = resolvedTonalElevation,
+            shadowElevation = resolvedShadowElevation,
+            border = resolvedBorder,
         ) {
             Column(
                 modifier = Modifier
                     .heightIn(max = (windowHeight - windowMargin * 2).coerceAtLeast(0.dp))
                     .verticalScroll(rememberScrollState())
-                    .padding(contentPadding),
+                    .padding(resolvedContentPadding),
                 content = content,
             )
         }

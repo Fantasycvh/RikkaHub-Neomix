@@ -16,8 +16,11 @@ import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.ChatFontFamily
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
+import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.*
 import app.androidrik.rikkahub.ui.components.ui.*
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
+import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.data.files.SkinFontStore
 import app.androidrik.rikkahub.ui.theme.*
@@ -27,39 +30,132 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun AppSkinSettings(display: DisplaySetting, onSelect: (String?) -> Unit,
-    onEdit: (AppSkin, AppSkin) -> Unit, onReset: () -> Unit, onClearOverrides: () -> Unit) {
+fun AppSkinSettings(
+    display: DisplaySetting,
+    onSelect: (String?) -> Unit,
+    onEdit: (AppSkin, AppSkin) -> Unit,
+    onReset: () -> Unit,
+    onClearOverrides: () -> Unit,
+    settings: Settings = LocalSettings.current,
+    onApplyRecommended: (String?) -> Unit = onSelect,
+    onUpdateDisplay: ((DisplaySetting) -> DisplaySetting) -> Unit = {},
+) {
     val presets by AppSkinRegistry.shared.skins.collectAsState()
+    val chatPresets by ChatAppearanceRegistry.shared.presets.collectAsState()
     val resolved = rememberAppSkin(display)
     var editing by remember { mutableStateOf<AppSkin?>(null) }
     var packages by remember { mutableStateOf(false) }
+    var showMorePresets by remember { mutableStateOf(false) }
     var candidate by remember(display.appSkinId) { mutableStateOf(display.appSkinId) }
     val trialFullLabel = stringResource(R.string.setting_skin_trial_full_label)
     val trialInstalledLabel = stringResource(R.string.setting_skin_trial_installed_label)
     val trialEditingLabel = stringResource(R.string.setting_skin_trial_editing_label)
-    CardGroup(title = { Text(stringResource(R.string.setting_skin_section_title)) }) {
-        item(headlineContent = { Text(stringResource(R.string.setting_skin_global_preset_title)) }, supportingContent = {
-            Column {
-                Select(options = listOf<String?>(null) + presets.map { it.id }, selectedOption = candidate,
-                    onOptionSelected = { candidate = it }, optionToString = { id ->
-                        presets.firstOrNull { it.id == id }?.localizedName()
-                            ?: stringResource(if (id == null) R.string.setting_skin_follow_default else R.string.setting_skin_unavailable_fallback)
-                    })
-                Text(stringResource(R.string.setting_skin_global_desc_1))
-                Text(stringResource(R.string.setting_skin_global_desc_2))
-                Row {
-                    AppTextButton(onClick = { editing = resolved.skin }) { Text(stringResource(R.string.setting_skin_edit_global)) }
-                    AppTextButton(onClick = onClearOverrides, enabled = display.appSkinOverrides != AppSkinOverrides()) { Text(stringResource(R.string.setting_skin_clear_overrides)) }
+    CardGroup(
+        modifier = Modifier.padding(horizontal = 8.dp),
+        title = { Text(stringResource(R.string.setting_design_language_title)) },
+    ) {
+        formItem(
+            headlineContent = { Text(stringResource(R.string.setting_skin_global_preset_title)) },
+            supportingContent = { Text(stringResource(R.string.setting_design_language_desc)) },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DesignLanguageCardGrid(
+                    settings = settings,
+                    presets = presets,
+                    activeSkinId = display.appSkinId,
+                    candidateSkinId = candidate,
+                    ignoreSkinPalette = display.appSkinOverrides.ignoreSkinPalette,
+                    onSelectCandidate = { candidate = it },
+                )
+                DesignLanguageMultiSurfacePreview(
+                    settings = settings,
+                    display = display,
+                    candidateSkinId = candidate,
+                    presets = presets,
+                    chatPresets = chatPresets,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppButton(onClick = { onApplyRecommended(candidate) }) {
+                        Text(stringResource(R.string.setting_design_language_apply_recommended))
+                    }
+                    AppOutlinedButton(onClick = {
+                        val target = SkinSelection(candidate, display.appSkinOverrides.keepPersonalization())
+                        SkinTrialController.shared.start(
+                            display,
+                            target,
+                            resolveAppSkin(target.applyTo(display)).skin,
+                            trialFullLabel,
+                        )
+                    }) {
+                        Text(stringResource(R.string.setting_skin_try_full))
+                    }
                 }
-                AppTextButton(onClick = onReset) { Text(stringResource(R.string.setting_skin_reset_default)) }
-                AppTextButton(onClick = { onSelect(candidate) }) { Text(stringResource(R.string.setting_skin_apply_keep_overrides)) }
-                AppTextButton(onClick = { packages = true }) { Text(stringResource(R.string.setting_skin_packages)) }
-                AppTextButton(onClick = {
-                    val target = SkinSelection(candidate, AppSkinOverrides())
-                    SkinTrialController.shared.start(display, target, resolveAppSkin(target.applyTo(display)).skin, trialFullLabel)
-                }) { Text(stringResource(R.string.setting_skin_try_full)) }
+                AppearanceQuickPersonalizationSection(
+                    settings = settings,
+                    display = display,
+                    resolved = resolved,
+                    presets = presets,
+                    chatPresets = chatPresets,
+                    onUpdateDisplay = onUpdateDisplay,
+                )
+                AppTextButton(onClick = { showMorePresets = !showMorePresets }) {
+                    Text(stringResource(R.string.setting_design_language_more_presets))
+                }
+                if (showMorePresets) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Select(
+                            options = listOf<String?>(null) + presets.map { it.id },
+                            selectedOption = candidate,
+                            onOptionSelected = { candidate = it },
+                            optionToString = { id ->
+                                presets.firstOrNull { it.id == id }?.localizedName()
+                                    ?: stringResource(
+                                        if (id == null) R.string.setting_skin_follow_default
+                                        else R.string.setting_skin_unavailable_fallback
+                                    )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = stringResource(R.string.setting_skin_global_desc_1),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = stringResource(R.string.setting_skin_global_desc_2),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            AppTextButton(onClick = { onSelect(candidate) }) {
+                                Text(stringResource(R.string.setting_skin_apply_keep_overrides))
+                            }
+                            AppTextButton(onClick = { editing = resolved.skin }) {
+                                Text(stringResource(R.string.setting_skin_edit_global))
+                            }
+                            AppTextButton(
+                                onClick = onClearOverrides,
+                                enabled = display.appSkinOverrides != AppSkinOverrides(),
+                            ) {
+                                Text(stringResource(R.string.setting_design_language_restore_recommended))
+                            }
+                            AppTextButton(onClick = { packages = true }) {
+                                Text(stringResource(R.string.setting_skin_packages))
+                            }
+                            AppTextButton(onClick = onReset) {
+                                Text(stringResource(R.string.setting_skin_reset_default))
+                            }
+                        }
+                    }
+                }
             }
-        })
+        }
     }
     if (packages) SkinPackageManager(resolved.skin, display.appSkinId, { onSelect(it) }, { packages = false }, onTry = { id ->
         val target = SkinSelection(id, AppSkinOverrides())
@@ -117,6 +213,15 @@ internal fun AppSkinEditor(initial: AppSkin, onSave: (AppSkin) -> Unit, onDismis
                     }
                 }
             }
+            Text(stringResource(R.string.setting_skin_design_language_label), style = MaterialTheme.typography.titleMedium)
+            Select(
+                options = UiDesignLanguage.entries,
+                selectedOption = draft.designLanguage,
+                onOptionSelected = { draft = draft.copy(designLanguage = it) },
+                optionToString = { designLanguageLabel(it) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SkinComponentOverridesControls(draft.components) { draft = draft.copy(components = it) }
             SkinIconTileControls(draft.shapes) { draft = draft.copy(shapes = it) }
             SkinHeroControls(draft.hero, draft.shapes.continuous) { draft = draft.copy(hero = it) }
             // 一项一家：全局字体族在这里，聊天正文的字体族在「显示设置 · 聊天字体族」，同名区分
@@ -165,11 +270,12 @@ internal fun AppSkinEditor(initial: AppSkin, onSave: (AppSkin) -> Unit, onDismis
                     AppSkinMotion.EXPRESSIVE -> stringResource(R.string.setting_skin_motion_expressive)
                     AppSkinMotion.STANDARD -> stringResource(R.string.setting_skin_motion_standard)
                     AppSkinMotion.TOKENS -> stringResource(R.string.setting_skin_motion_tokens)
+                    AppSkinMotion.REDUCED -> stringResource(R.string.setting_skin_motion_reduced)
                 } })
             SkinPanelsControls(draft) { draft = it }
             EmbeddedSkinControls(draft) { draft = it }
             SkinResourceControls(draft, { draft = it }, { importing = it }, enabled = !importing)
-            if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (importing) AppLinearProgressIndicator(Modifier.fillMaxWidth())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (onTry != null) AppOutlinedButton(enabled = canApply, onClick = { onTry(draft.normalized()) }) { Text(stringResource(R.string.setting_skin_try_across_pages)) }
                 AppTextButton(enabled = !importing, onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
@@ -220,4 +326,151 @@ private fun SkinGroupControls(draft: AppSkin, onChange: (AppSkin) -> Unit) {
     AppOutlinedTextField(value = groups.containerColorHex.orEmpty(), onValueChange = { raw ->
         onChange(draft.copy(groups = groups.copy(containerColorHex = raw.ifBlank { null })))
     }, label = { Text(stringResource(R.string.setting_skin_container_color_label)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+}
+
+@Composable
+private fun designLanguageLabel(language: UiDesignLanguage): String = stringResource(
+    when (language) {
+        UiDesignLanguage.LEGACY -> R.string.setting_skin_design_language_legacy
+        UiDesignLanguage.MATERIAL_YOU -> R.string.setting_skin_design_language_material_you
+        UiDesignLanguage.MATERIAL_EXPRESSIVE -> R.string.setting_skin_design_language_material_expressive
+        UiDesignLanguage.HYPER_OS -> R.string.setting_skin_design_language_hyper_os
+        UiDesignLanguage.IOS -> R.string.setting_skin_design_language_ios
+        UiDesignLanguage.MINIMAL -> R.string.setting_skin_design_language_minimal
+        UiDesignLanguage.ENGINEERING -> R.string.setting_skin_design_language_engineering
+    }
+)
+
+@Composable
+private fun SkinComponentOverridesControls(
+    components: AppSkinComponentOverrides,
+    onChange: (AppSkinComponentOverrides) -> Unit,
+) {
+    Text(stringResource(R.string.setting_skin_components_title), style = MaterialTheme.typography.titleMedium)
+    ComponentOverrideSelect(
+        label = stringResource(R.string.setting_skin_component_progress),
+        options = ProgressStyle.entries,
+        selected = components.progress,
+        onSelect = { onChange(components.copy(progress = it)) },
+        optionLabel = { style ->
+            stringResource(
+                when (style) {
+                    ProgressStyle.CLASSIC -> R.string.setting_skin_style_classic
+                    ProgressStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
+                    ProgressStyle.MINIMAL -> R.string.setting_skin_style_minimal
+                }
+            )
+        },
+    )
+    ComponentOverrideSelect(
+        label = stringResource(R.string.setting_skin_component_loading),
+        options = LoadingStyle.entries,
+        selected = components.loading,
+        onSelect = { onChange(components.copy(loading = it)) },
+        optionLabel = { style ->
+            stringResource(
+                when (style) {
+                    LoadingStyle.CLASSIC -> R.string.setting_skin_style_classic
+                    LoadingStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
+                    LoadingStyle.MINIMAL -> R.string.setting_skin_style_minimal
+                }
+            )
+        },
+    )
+    ComponentOverrideSelect(
+        label = stringResource(R.string.setting_skin_component_button),
+        options = ButtonStyle.entries,
+        selected = components.button,
+        onSelect = { onChange(components.copy(button = it)) },
+        optionLabel = { style ->
+            stringResource(
+                when (style) {
+                    ButtonStyle.STANDARD -> R.string.setting_skin_style_standard
+                    ButtonStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
+                    ButtonStyle.MINIMAL -> R.string.setting_skin_style_minimal
+                }
+            )
+        },
+    )
+    ComponentOverrideSelect(
+        label = stringResource(R.string.setting_skin_component_segmented),
+        options = SegmentedStyle.entries,
+        selected = components.segmented,
+        onSelect = { onChange(components.copy(segmented = it)) },
+        optionLabel = { style ->
+            stringResource(
+                when (style) {
+                    SegmentedStyle.CLASSIC -> R.string.setting_skin_style_classic
+                    SegmentedStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
+                    SegmentedStyle.MINIMAL -> R.string.setting_skin_style_minimal
+                }
+            )
+        },
+    )
+    ComponentOverrideSelect(
+        label = stringResource(R.string.setting_skin_component_menu),
+        options = MenuStyle.entries,
+        selected = components.menu,
+        onSelect = { onChange(components.copy(menu = it)) },
+        optionLabel = { style ->
+            stringResource(
+                when (style) {
+                    MenuStyle.CLASSIC -> R.string.setting_skin_style_classic
+                    MenuStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
+                    MenuStyle.MINIMAL -> R.string.setting_skin_style_minimal
+                }
+            )
+        },
+    )
+    ComponentOverrideSelect(
+        label = stringResource(R.string.setting_skin_component_toolbar),
+        options = ToolbarStyle.entries,
+        selected = components.toolbar,
+        onSelect = { onChange(components.copy(toolbar = it)) },
+        optionLabel = { style ->
+            stringResource(
+                when (style) {
+                    ToolbarStyle.CLASSIC -> R.string.setting_skin_style_classic
+                    ToolbarStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
+                    ToolbarStyle.MINIMAL -> R.string.setting_skin_style_minimal
+                }
+            )
+        },
+    )
+    ComponentOverrideSelect(
+        label = stringResource(R.string.setting_skin_component_icon_badge),
+        options = IconBadgeStyle.entries,
+        selected = components.iconBadge,
+        onSelect = { onChange(components.copy(iconBadge = it)) },
+        optionLabel = {
+            stringResource(
+                when (it) {
+                    IconBadgeStyle.NONE -> R.string.setting_skin_icon_badge_none
+                    IconBadgeStyle.TONAL_TILE -> R.string.setting_skin_icon_badge_tonal_tile
+                    IconBadgeStyle.EXPRESSIVE_SHAPE -> R.string.setting_skin_icon_badge_expressive
+                }
+            )
+        },
+    )
+}
+
+@Composable
+private fun <T> ComponentOverrideSelect(
+    label: String,
+    options: List<T>,
+    selected: T?,
+    onSelect: (T?) -> Unit,
+    optionLabel: @Composable (T) -> String,
+) {
+    Text(label, style = MaterialTheme.typography.bodyMedium)
+    Select(
+        options = listOf<T?>(null) + options,
+        selectedOption = selected,
+        onOptionSelected = onSelect,
+        optionToString = { item ->
+            if (item == null) stringResource(R.string.setting_skin_component_follow)
+            else optionLabel(item)
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }

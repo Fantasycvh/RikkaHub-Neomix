@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -17,9 +16,12 @@ import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.LiquidGlassReadabilityMode
 import app.androidrik.rikkahub.data.datastore.TopBarChromeStyle
 import app.androidrik.rikkahub.data.model.AppSkin
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
+import app.androidrik.rikkahub.ui.theme.chatInputFloatingPill
 import app.androidrik.rikkahub.ui.theme.topBarMode
+import app.androidrik.rikkahub.ui.theme.withChatInputFloatingPill
 import app.androidrik.rikkahub.ui.theme.withTopBarMode
 
 /**
@@ -71,19 +73,20 @@ internal fun SettingUiGlassSection(
             onToggle = onAdvancedExpandedChange,
             highlighted = advancedHighlighted,
         ) {
+            val floatingPillActive = skin.chatInputFloatingPill(displaySetting)
             item(
                 headlineContent = { Text(stringResource(R.string.setting_display_page_chat_input_pill_title)) },
                 supportingContent = { Text(stringResource(R.string.setting_display_page_chat_input_pill_desc)) },
                 trailingContent = {
                     Switch(
-                        checked = displaySetting.chatInputFloatingPill,
+                        checked = floatingPillActive,
                         onCheckedChange = { enabled ->
-                            onUpdateDisplaySetting { it.copy(chatInputFloatingPill = enabled) }
+                            onUpdateDisplaySetting { it.withChatInputFloatingPill(enabled) }
                         },
                     )
                 },
             )
-            if (displaySetting.chatInputFloatingPill) {
+            if (floatingPillActive) {
                 item(
                     headlineContent = { Text(stringResource(R.string.setting_display_page_chat_input_icon_fade_title)) },
                     supportingContent = { Text(stringResource(R.string.setting_display_page_chat_input_icon_fade_desc)) },

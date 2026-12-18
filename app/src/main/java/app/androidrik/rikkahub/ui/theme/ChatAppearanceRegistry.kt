@@ -17,6 +17,7 @@ import app.androidrik.rikkahub.data.model.BubbleMaterial
 import app.androidrik.rikkahub.data.model.ChatAppearance
 import app.androidrik.rikkahub.data.model.ChatBubble
 import app.androidrik.rikkahub.data.model.ChatBubbleGeometry
+import app.androidrik.rikkahub.data.model.ChatLayout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -114,6 +115,40 @@ val builtinChatAppearancePresets = listOf(
         ),
         assistantBubble = ChatBubble(visible = false),
     ), R.string.chat_appearance_builtin_premium_dark),
+    ChatAppearancePreset("material_you", "Material You Classic", ChatAppearance(
+        userBubble = ChatBubble(
+            geometry = ChatBubbleGeometry(
+                radiusDp = 16f, tailCornerDp = 6f,
+                paddingHorizontalDp = 12f, paddingVerticalDp = 8f,
+            ),
+        ),
+        assistantBubble = ChatBubble(visible = false),
+    ), R.string.chat_appearance_builtin_material_you),
+    ChatAppearancePreset("material_expressive", "MD3 Expressive", ChatAppearance(
+        userBubble = ChatBubble(
+            geometry = ChatBubbleGeometry(
+                radiusDp = 22f, tailCornerDp = 6f,
+                paddingHorizontalDp = 14f, paddingVerticalDp = 10f,
+            ),
+        ),
+        assistantBubble = ChatBubble(
+            visible = true,
+            geometry = ChatBubbleGeometry(
+                radiusDp = 20f,
+                paddingHorizontalDp = 14f, paddingVerticalDp = 10f,
+            ),
+        ),
+    ), R.string.chat_appearance_builtin_material_expressive),
+    ChatAppearancePreset("minimal", "Minimal", ChatAppearance(
+        layout = ChatLayout(listSpacingDp = 12f),
+        userBubble = ChatBubble(
+            geometry = ChatBubbleGeometry(
+                radiusDp = 10f, tailCornerDp = null,
+                paddingHorizontalDp = 12f, paddingVerticalDp = 8f,
+            ),
+        ),
+        assistantBubble = ChatBubble(visible = false),
+    ), R.string.chat_appearance_builtin_minimal),
 )
 
 fun resolveChatAppearance(

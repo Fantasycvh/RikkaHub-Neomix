@@ -2,7 +2,9 @@ package app.androidrik.rikkahub.ui.components.ui
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.data.model.SwitchStyle
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 
 enum class SwitchSize {
@@ -49,6 +53,7 @@ fun Switch(
     thumbColorUnchecked: Color = MaterialTheme.colorScheme.outline
 ) {
     val motion = LocalMotionTokens.current
+    val switchStyle = LocalComponentStyle.current.switch
     val dimensions = when (size) {
         SwitchSize.Small -> SwitchDimensions(
             trackWidth = 36.dp,
@@ -84,21 +89,32 @@ fun Switch(
 
     val currentTrackColor = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        checked && switchStyle == SwitchStyle.MINIMAL -> MaterialTheme.colorScheme.onSurface
         checked -> trackColor
+        switchStyle == SwitchStyle.MINIMAL -> MaterialTheme.colorScheme.surface
         else -> trackColorUnchecked
     }
 
     val currentThumbColor = when {
         !enabled -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+        checked && switchStyle == SwitchStyle.MINIMAL -> MaterialTheme.colorScheme.surface
         checked -> thumbColor
         else -> thumbColorUnchecked
     }
 
+    val trackShape = RoundedCornerShape(50)
     Box(
         modifier = modifier
             .size(width = dimensions.trackWidth, height = dimensions.trackHeight)
-            .clip(RoundedCornerShape(50))
+            .clip(trackShape)
             .background(currentTrackColor)
+            .then(
+                if (switchStyle == SwitchStyle.MINIMAL && !checked) {
+                    Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), trackShape)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(
                 enabled = enabled,
                 indication = null,
@@ -114,7 +130,7 @@ fun Switch(
                 .offset(x = thumbOffset)
                 .size(dimensions.thumbSize)
                 .shadow(
-                    elevation = if (enabled) 2.dp else 0.dp,
+                    elevation = if (enabled && switchStyle != SwitchStyle.MINIMAL) 2.dp else 0.dp,
                     shape = CircleShape
                 )
                 .clip(CircleShape)

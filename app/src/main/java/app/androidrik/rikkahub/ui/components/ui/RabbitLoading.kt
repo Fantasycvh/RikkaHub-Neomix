@@ -3,7 +3,7 @@ package app.androidrik.rikkahub.ui.components.ui
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.widget.ImageView
 import androidx.appcompat.content.res.AppCompatResources
-import androidx.compose.material3.ContainedLoadingIndicator
+import app.androidrik.rikkahub.ui.components.ui.AppContainedLoadingIndicator as ContainedLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier

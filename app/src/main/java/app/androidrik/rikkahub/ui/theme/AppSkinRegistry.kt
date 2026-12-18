@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.stringResource
 import app.androidrik.plugin.api.RikkaPlugin
 import app.androidrik.rikkahub.R
@@ -54,7 +55,11 @@ class AppSkinRegistry {
     companion object { val shared = AppSkinRegistry() }
 }
 
-data class ResolvedAppSkin(val skin: AppSkin = AppSkin(), val chat: ChatAppearance = ChatAppearance())
+data class ResolvedAppSkin(
+    val skin: AppSkin = AppSkin(),
+    val chat: ChatAppearance = ChatAppearance(),
+    val componentStyle: UiComponentStyle = skin.resolveComponentStyle(),
+)
 
 /** One pure entry for global tokens and the legacy chat domain. Missing plugins retain user overrides. */
 fun resolveAppSkin(
@@ -67,7 +72,8 @@ fun resolveAppSkin(
     val linkedPresetId = if (display.chatAppearanceDetached) null else builtinSkinChatLink[display.appSkinId]
     val chat = chatPresets.firstOrNull { it.id == (linkedPresetId ?: display.chatAppearancePresetId) }?.appearance
         ?: display.toChatAppearance()
-    return ResolvedAppSkin(display.appSkinOverrides.applyTo(base), chat.normalized())
+    val resolvedSkin = display.appSkinOverrides.applyTo(base)
+    return ResolvedAppSkin(resolvedSkin, chat.normalized(), resolvedSkin.resolveComponentStyle())
 }
 
 /** 绑定/解绑状态下实际生效的聊天方案 id（= resolveAppSkin 的 chat 选择口），供设置页 UI 展示。 */
@@ -76,6 +82,7 @@ fun effectiveChatPresetId(display: DisplaySetting): String? =
         ?: display.chatAppearancePresetId
 
 val LocalAppSkin = compositionLocalOf { ResolvedAppSkin() }
+val LocalComponentStyle = staticCompositionLocalOf { UiComponentStyle() }
 
 @Composable
 fun rememberAppSkin(display: DisplaySetting): ResolvedAppSkin {
@@ -173,4 +180,69 @@ val builtInAppSkins = listOf(
             paletteStyle = ThemePaletteStyle.TONAL_SPOT, contrastLevel = 0.0,
         ),
     ), R.string.app_skin_builtin_premium_dark),
+    // 多设计语言首批三套：Material You 经典 / MD3 Expressive / 极简（palette = null 继承全局色彩方案）
+    AppSkinPreset("builtin.material_you", "Material You Classic", AppSkin(
+        designLanguage = UiDesignLanguage.MATERIAL_YOU,
+        typography = AppSkinTypography(expressive = false),
+        shapes = AppSkinShapes(
+            extraSmallDp = 4f, smallDp = 8f, mediumDp = 12f, largeDp = 16f, extraLargeDp = 28f,
+            cardGroupOuterDp = 16f, cardGroupInnerDp = 4f, buttonDp = null, inputDp = 12f, continuous = false,
+        ),
+        spacing = AppSkinSpacing(
+            pageDp = 8f, sectionDp = 16f, groupItemDp = 2f,
+            formHorizontalDp = 16f, formVerticalDp = 12f, formGapDp = 12f,
+        ),
+        motion = AppSkinMotion.STANDARD,
+        topBar = AppSkinTopBar(mode = TopBarChromeStyle.FULL_BAR),
+        groups = AppSkinGroups(style = AppSkinGroupStyle.FLAT),
+        palette = null,
+    ), R.string.app_skin_builtin_material_you),
+    AppSkinPreset("builtin.material_expressive", "MD3 Expressive", AppSkin(
+        designLanguage = UiDesignLanguage.MATERIAL_EXPRESSIVE,
+        typography = AppSkinTypography(expressive = true, weightDelta = 50),
+        shapes = AppSkinShapes(
+            extraSmallDp = 8f, smallDp = 12f, mediumDp = 16f, largeDp = 24f, extraLargeDp = 32f,
+            cardGroupOuterDp = 28f, cardGroupInnerDp = 6f, buttonDp = null, inputDp = 16f, continuous = false,
+        ),
+        spacing = AppSkinSpacing(
+            pageDp = 10f, sectionDp = 20f, groupItemDp = 3f,
+            formHorizontalDp = 16f, formVerticalDp = 14f, formGapDp = 12f,
+        ),
+        motion = AppSkinMotion.EXPRESSIVE,
+        topBar = AppSkinTopBar(
+            mode = TopBarChromeStyle.CAPSULES,
+            panel = AppSkinPanel(radiusDp = 24f, paddingHorizontalDp = 12f, paddingVerticalDp = 8f),
+        ),
+        groups = AppSkinGroups(style = AppSkinGroupStyle.FLAT),
+        palette = null,
+    ), R.string.app_skin_builtin_material_expressive),
+    AppSkinPreset("builtin.minimal", "Minimal", AppSkin(
+        designLanguage = UiDesignLanguage.MINIMAL,
+        typography = AppSkinTypography(expressive = false, weightDelta = -50, letterSpacingSp = 0.05f),
+        shapes = AppSkinShapes(
+            extraSmallDp = 4f, smallDp = 6f, mediumDp = 8f, largeDp = 12f, extraLargeDp = 16f,
+            cardGroupOuterDp = 12f, cardGroupInnerDp = 0f, buttonDp = 8f, inputDp = 8f, continuous = false,
+        ),
+        spacing = AppSkinSpacing(
+            pageDp = 14f, sectionDp = 24f, groupItemDp = 0f,
+            formHorizontalDp = 16f, formVerticalDp = 14f, formGapDp = 14f,
+        ),
+        motion = AppSkinMotion.TOKENS,
+        motionTokens = AppSkinMotionTokens(
+            pressMs = 60, quickMs = 100, standardMs = 150, collapseMs = 160,
+            emphasizedMs = 180, sheetInMs = 200, sheetOutMs = 150, slowMs = 240,
+            layoutSpringMs = 180, layoutBounce = 0f, flingSpringMs = 220, flingBounce = 0f,
+        ),
+        topBar = AppSkinTopBar(
+            mode = TopBarChromeStyle.FULL_BAR,
+            panel = AppSkinPanel(radiusDp = 0f, borderWidthDp = 0.5f),
+        ),
+        groups = AppSkinGroups(
+            style = AppSkinGroupStyle.OUTLINED,
+            divider = AppSkinDividerStyle.FULL,
+            dividerWidthDp = 0.5f,
+            borderWidthDp = 1f,
+        ),
+        palette = null,
+    ), R.string.app_skin_builtin_minimal),
 )

@@ -10,8 +10,12 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Shape
+import app.androidrik.rikkahub.data.model.ShapeMorphStyle
 import app.androidrik.rikkahub.ui.components.motion.rememberSystemReduceMotion
 import app.androidrik.rikkahub.ui.components.motion.rememberVisualWorkActive
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
+import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.isReduced
 import kotlin.math.roundToInt
 
 /**
@@ -23,8 +27,8 @@ fun rememberAvatarShape(
     loading: Boolean,
     animated: Boolean? = null,
 ): Shape {
-    if (!loading) return CircleShape
-    val shouldAnimate = animated ?: (rememberVisualWorkActive() && !rememberSystemReduceMotion())
+    if (!loading || LocalComponentStyle.current.shapeMorph != ShapeMorphStyle.EXPRESSIVE) return CircleShape
+    val shouldAnimate = animated ?: (rememberVisualWorkActive() && !rememberSystemReduceMotion() && !LocalMotionTokens.current.isReduced)
     if (!shouldAnimate) return MaterialShapes.Cookie6Sided.toShape(0)
     val infiniteTransition = rememberInfiniteTransition(label = "avatar_loading")
     val rotateAngle = infiniteTransition.animateFloat(
