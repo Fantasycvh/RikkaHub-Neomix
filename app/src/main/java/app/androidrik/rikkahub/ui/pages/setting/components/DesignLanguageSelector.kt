@@ -66,12 +66,10 @@ import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.theme.AppSkinPanelSurface
 import app.androidrik.rikkahub.ui.theme.AppSkinPreset
 import app.androidrik.rikkahub.ui.theme.AppSkinTheme
-import app.androidrik.rikkahub.ui.theme.ChatAppearancePreset
 import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.ResolvedAppSkin
 import app.androidrik.rikkahub.ui.theme.chatInputFloatingPill
 import app.androidrik.rikkahub.ui.theme.rememberPreviewColorScheme
-import app.androidrik.rikkahub.ui.theme.resolveAppSkin
 import app.androidrik.rikkahub.ui.theme.shapeForRadius
 import app.androidrik.rikkahub.ui.theme.toComposeColorOrNull
 import app.androidrik.rikkahub.ui.theme.topBarMode
@@ -99,7 +97,7 @@ internal fun DesignLanguageCardGrid(
     presets: List<AppSkinPreset>,
     activeSkinId: String?,
     candidateSkinId: String?,
-    ignoreSkinPalette: Boolean,
+    previewSkin: (AppSkinPreset) -> AppSkin,
     onSelectCandidate: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -120,8 +118,7 @@ internal fun DesignLanguageCardGrid(
                 rowPresets.forEach { preset ->
                     DesignLanguageStyleCard(
                         settings = settings,
-                        preset = preset,
-                        ignoreSkinPalette = ignoreSkinPalette,
+                        preset = preset.copy(skin = previewSkin(preset)),
                         isApplied = activeSkinId == preset.id,
                         isSelected = candidateSkinId == preset.id,
                         onClick = { onSelectCandidate(preset.id) },
@@ -140,13 +137,12 @@ internal fun DesignLanguageCardGrid(
 private fun DesignLanguageStyleCard(
     settings: Settings,
     preset: AppSkinPreset,
-    ignoreSkinPalette: Boolean,
     isApplied: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val effectivePalette = if (ignoreSkinPalette) null else preset.skin.palette
+    val effectivePalette = preset.skin.palette
     val cardScheme = rememberPreviewColorScheme(effectivePalette, settings)
     val style = remember(preset.skin) { preset.skin.resolveComponentStyle() }
     val cardShape = appSkinRoundedShape(16f)
@@ -327,32 +323,15 @@ private fun designLanguageTrait(skinId: String): String = stringResource(
 @Composable
 internal fun DesignLanguageMultiSurfacePreview(
     settings: Settings,
-    display: DisplaySetting,
-    candidateSkinId: String?,
-    presets: List<AppSkinPreset>,
-    chatPresets: List<ChatAppearancePreset>,
+    previewDisplay: DisplaySetting,
+    previewResolved: ResolvedAppSkin,
+    previewTitle: String,
     modifier: Modifier = Modifier,
 ) {
     var activeTab by remember { mutableStateOf(PreviewSurfaceTab.CHAT) }
     var previewToggle by remember { mutableStateOf(true) }
 
-    // Match the exact override semantics of applying/trying a candidate style:
-    // keep current advanced overrides when inspecting the active style, and keep cross-style
-    // personalization (density/motion/palette-ignore) when previewing another design language.
-    val previewDisplay = remember(display, candidateSkinId) {
-        val previewOverrides = if (candidateSkinId == display.appSkinId) {
-            display.appSkinOverrides
-        } else {
-            display.appSkinOverrides.keepPersonalization()
-        }
-        display.copy(appSkinId = candidateSkinId, appSkinOverrides = previewOverrides)
-    }
-    val previewResolved = remember(previewDisplay, presets, chatPresets) {
-        resolveAppSkin(previewDisplay, presets, chatPresets)
-    }
     val previewScheme = rememberPreviewColorScheme(previewResolved.skin.palette, settings)
-    val previewTitle = presets.firstOrNull { it.id == candidateSkinId }?.localizedName()
-        ?: stringResource(R.string.app_skin_builtin_default)
 
     Column(
         modifier = modifier.fillMaxWidth(),

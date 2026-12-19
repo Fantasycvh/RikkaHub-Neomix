@@ -51,6 +51,7 @@ internal fun SettingsStore.Companion.encodeSettingsFields(
     preferences[CUSTOM_THEMES] = JsonInstant.encodeToString(settings.customThemes)
     preferences[DEVELOPER_MODE] = settings.developerMode
     preferences[DISPLAY_SETTING] = JsonInstant.encodeToString(settings.displaySetting)
+    preferences[INPUT_PILL_MIGRATION_DONE] = true
     preferences[AVATAR_FRAME_SCHEMES] = JsonInstant.encodeToString(settings.avatarFrameSchemes)
     preferences[COT_STYLE_SCHEMES] = JsonInstant.encodeToString(settings.cotStyleSchemes)
 
@@ -311,12 +312,7 @@ internal fun SettingsStore.Companion.decodePreferenceFields(preferences: Prefere
             JsonInstant.decodeFromString(it)
         } ?: emptyList(),
         developerMode = preferences[DEVELOPER_MODE] == true,
-        displaySetting = JsonInstant.decodeFromString<DisplaySetting>(
-            preferences[DISPLAY_SETTING] ?: "{}")
-            .migrateScrollMode()
-            // 标记未落 = 升级首读窗口，兜底派生（与 migrateChatLinkOnce 写回同一结果）；
-            // 标记已落 = 运行期，覆写槽残留值不再参与判定（否则绑定态被永久误判解绑）
-            .let { if (preferences[CHAT_LINK_MIGRATION_DONE] == true) it else it.migrateChatLink() },
+        displaySetting = decodeDisplaySetting(preferences),
         avatarFrameSchemes = preferences[AVATAR_FRAME_SCHEMES]?.let {
             JsonInstant.decodeFromString(it)
         } ?: emptyList(),
@@ -520,3 +516,10 @@ private fun MutablePreferences.writeRemovedIds(key: Preferences.Key<String>, ids
 
 /** 护栏类设置项的通用口径：`0` = 不受限（原样保留），其余值夹进 [min]..[max]。 */
 private fun Int.unlimitedOrCoerce(min: Int, max: Int): Int = if (this == 0) 0 else coerceIn(min, max)
+
+// Both startup migration and the first read use the same snapshot and independent migration flags.
+internal fun SettingsStore.Companion.decodeDisplaySetting(preferences: Preferences): DisplaySetting =
+    JsonInstant.decodeFromString<DisplaySetting>(preferences[DISPLAY_SETTING] ?: "{}")
+        .migrateScrollMode()
+        .let { if (preferences[CHAT_LINK_MIGRATION_DONE] == true) it else it.migrateChatLink() }
+        .let { if (preferences[INPUT_PILL_MIGRATION_DONE] == true) it else it.migrateFloatingInputPill() }

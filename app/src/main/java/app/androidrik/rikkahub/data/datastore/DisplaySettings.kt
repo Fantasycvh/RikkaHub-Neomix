@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.datastore
 
+import app.androidrik.rikkahub.data.model.AppSkinComponentOverrides
 import app.androidrik.rikkahub.data.model.ChatAppearanceDetails
 import app.androidrik.rikkahub.data.model.Avatar
 import app.androidrik.rikkahub.data.model.ThemeRoleOverrides
@@ -174,6 +175,16 @@ fun DisplaySetting.migrateChatLink(linkMap: Map<String, String> = builtinSkinCha
         else -> false
     }
     return if (detached) copy(chatAppearanceDetached = true) else this
+}
+
+/** These four existing presets gained a non-floating default. Preserve an old opt-in once. */
+internal fun DisplaySetting.migrateFloatingInputPill(): DisplaySetting {
+    if (!chatInputFloatingPill || appSkinId !in setOf(
+            "builtin.squircle", "builtin.paper", "builtin.ios", "builtin.engineering"
+        ) || appSkinOverrides.designLanguage != null || appSkinOverrides.components?.floatingInputPill != null
+    ) return this
+    val components = appSkinOverrides.components ?: AppSkinComponentOverrides()
+    return copy(appSkinOverrides = appSkinOverrides.copy(components = components.copy(floatingInputPill = true)))
 }
 
 /**

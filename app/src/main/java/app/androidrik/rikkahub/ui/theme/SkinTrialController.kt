@@ -10,6 +10,34 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+enum class SkinApplyMode { PRESET, LANGUAGE_ONLY, KEEP_OVERRIDES }
+
+/** Compute once for the preview, trial and direct write. Chat linking remains independent. */
+fun DisplaySetting.skinTarget(
+    preset: AppSkinPreset?,
+    mode: SkinApplyMode = SkinApplyMode.PRESET,
+    presets: List<AppSkinPreset> = AppSkinRegistry.shared.skins.value,
+): SkinSelection {
+    val current = SkinSelection.from(this)
+    val base = presets.firstOrNull { it.id == appSkinId }?.skin ?: AppSkin()
+    return when (mode) {
+        SkinApplyMode.LANGUAGE_ONLY -> {
+            val language = requireNotNull(preset).skin.designLanguage
+            if (language == (appSkinOverrides.designLanguage ?: base.designLanguage)) return current
+            current.copy(overrides = appSkinOverrides.copy(designLanguage = language.takeUnless { it == base.designLanguage }))
+        }
+        SkinApplyMode.KEEP_OVERRIDES -> current.copy(id = preset?.id)
+        SkinApplyMode.PRESET -> {
+            if (preset?.id == appSkinId) return current
+            val kept = appSkinOverrides.keepPersonalization()
+            val overrides = if (kept.motion == AppSkinMotion.TOKENS && kept.motionTokens == null) {
+                kept.copy(motionTokens = base.motionTokens)
+            } else kept
+            SkinSelection(preset?.id, overrides)
+        }
+    }
+}
+
 data class SkinSelection(val id: String?, val overrides: AppSkinOverrides) {
     fun applyTo(display: DisplaySetting) = display.copy(appSkinId = id, appSkinOverrides = overrides)
 
@@ -71,17 +99,41 @@ class SkinTrialController {
         val session = synchronized(this) { working.value = true; trialState.value }
         try {
             check(session?.token == token) { "试穿已被替换，请确认当前方案" }
-            if (session != null) {
-                update { current ->
-                    check(SkinSelection.from(current) == session.before) { "皮肤设置已变化，请重新试穿" }
-                    check(resolve(session.target) == session.skin) { "皮肤方案已更新或卸载，请重新试穿" }
-                    session.target.applyTo(current)
-                }
-                undoState.value = SkinUndo(session.before, session.target, session.skin)
-                trialState.value = null
-            }
+            if (session != null) commit(session.before, session.target, session.skin, update, resolve)
         } finally { finishWrite() }
     } }
+
+    suspend fun applyDirect(
+        display: DisplaySetting,
+        target: SkinSelection,
+        preview: AppSkin,
+        update: suspend ((DisplaySetting) -> DisplaySetting) -> Unit,
+        resolve: (SkinSelection) -> AppSkin = ::resolveTrialSelection,
+    ) = mutex.withLock { withContext(NonCancellable) {
+        synchronized(this) { working.value = true }
+        try {
+            commit(SkinSelection.from(display), target, preview, update, resolve)
+        } finally { finishWrite() }
+    } }
+
+    private suspend fun commit(
+        before: SkinSelection,
+        target: SkinSelection,
+        preview: AppSkin,
+        update: suspend ((DisplaySetting) -> DisplaySetting) -> Unit,
+        resolve: (SkinSelection) -> AppSkin,
+    ) {
+        if (before != target) {
+            update { current ->
+                check(SkinSelection.from(current) == before) { "皮肤设置已变化，请重新选择" }
+                check(resolve(target) == preview) { "皮肤方案已更新或卸载，请重新选择" }
+                target.applyTo(current)
+            }
+            undoState.value = SkinUndo(before, target, preview)
+        }
+        trialState.value = null
+    }
+
     suspend fun undo(update: suspend ((DisplaySetting) -> DisplaySetting) -> Unit,
         resolve: (SkinSelection) -> AppSkin = ::resolveTrialSelection,
         expected: SkinUndo? = undoState.value) = mutex.withLock { withContext(NonCancellable) {

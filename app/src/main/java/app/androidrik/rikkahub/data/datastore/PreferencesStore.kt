@@ -314,6 +314,7 @@ class SettingsStore(
         val LEGACY_DEFAULT_ASSISTANT_MERGED = booleanPreferencesKey("legacy_default_assistant_merged")
         // 皮肤↔聊天方案联动迁移（migrateChatLink）的一次性落盘标记：判定只允许在升级首读时发生，
         // 常驻读路径会把绑定态的覆写槽残留（旧 link 值）误判成解绑（design-skin-chat-binding.md §4）
+        val INPUT_PILL_MIGRATION_DONE = booleanPreferencesKey("input_pill_migration_done")
         val CHAT_LINK_MIGRATION_DONE = booleanPreferencesKey("chat_link_migration_done")
 
         // 助手
@@ -622,15 +623,16 @@ class SettingsStore(
     private suspend fun migrateChatLinkOnce() {
         repeat(3) { attempt ->
             try {
-                val preferences = dataStore.data.first()
-                if (preferences[CHAT_LINK_MIGRATION_DONE] == true) return
-                val migrated = JsonInstant.decodeFromString<DisplaySetting>(
-                    preferences[DISPLAY_SETTING] ?: "{}").migrateScrollMode().migrateChatLink()
-                dataStore.edit {
-                    it[DISPLAY_SETTING] = JsonInstant.encodeToString(migrated)
-                    it[CHAT_LINK_MIGRATION_DONE] = true
+                dataStore.edit { preferences ->
+                    if (preferences[CHAT_LINK_MIGRATION_DONE] == true &&
+                        preferences[INPUT_PILL_MIGRATION_DONE] == true
+                    ) return@edit
+                    val migrated = decodeDisplaySetting(preferences)
+                    preferences[DISPLAY_SETTING] = JsonInstant.encodeToString(migrated)
+                    preferences[CHAT_LINK_MIGRATION_DONE] = true
+                    preferences[INPUT_PILL_MIGRATION_DONE] = true
+                    Log.d(TAG, "chat link migration applied: detached=${migrated.chatAppearanceDetached}")
                 }
-                Log.d(TAG, "chat link migration applied: detached=${migrated.chatAppearanceDetached}")
                 return
             } catch (e: IOException) {
                 Log.w(TAG, "chat link migration write failed (attempt ${attempt + 1}/3)", e)

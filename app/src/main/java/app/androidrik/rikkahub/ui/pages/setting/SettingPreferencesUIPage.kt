@@ -88,7 +88,8 @@ import app.androidrik.rikkahub.ui.theme.resolveChatAppearance
 import app.androidrik.rikkahub.ui.pages.setting.components.ChatAppearanceSettings
 import app.androidrik.rikkahub.ui.pages.setting.components.AppSkinSettings
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
-import app.androidrik.rikkahub.data.model.AppSkinOverrides
+import app.androidrik.rikkahub.ui.theme.SkinTrialController
+import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.rememberChatFontFamily
 import app.androidrik.rikkahub.utils.plus
@@ -123,6 +124,7 @@ import org.koin.compose.koinInject
 fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var displaySetting by remember(settings) { mutableStateOf(settings.displaySetting) }
+    val store = koinInject<SettingsStore>()
     val context = LocalContext.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
@@ -263,22 +265,23 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
         ) {
             item(key = "app_skin") {
                 AppSkinSettings(displaySetting,
-                    onSelect = { id -> updateDisplaySetting { current ->
-                        // 聊天域跟随由解析层按绑定态实时派生（builtinSkinChatLink），换肤只写皮肤档位；
-                        // 解绑态（用户独立设置过聊天域）换肤不碰聊天域
-                        current.copy(appSkinId = id)
-                    } },
+                    settings = settings,
+                    onApply = { target, preview ->
+                        val before = displaySetting
+                        scope.launch {
+                            try {
+                                SkinTrialController.shared.applyDirect(before, target, preview, update = { transform ->
+                                    store.update { it.copy(displaySetting = transform(it.displaySetting)) }
+                                })
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                toaster.show(failure.message.orEmpty(), type = ToastType.Error)
+                            }
+                        }
+                    },
                     onEdit = { before, after -> updateDisplaySetting { current ->
                         SkinSelection.from(current).withEdits(before, after).applyTo(current)
-                    } },
-                    onReset = { updateDisplaySetting { it.copy(appSkinId = null, appSkinOverrides = AppSkinOverrides()) } },
-                    onClearOverrides = { updateDisplaySetting { it.copy(appSkinOverrides = AppSkinOverrides()) } },
-                    settings = settings,
-                    onApplyRecommended = { id -> updateDisplaySetting { current ->
-                        current.copy(
-                            appSkinId = id,
-                            appSkinOverrides = current.appSkinOverrides.keepPersonalization(),
-                        )
                     } },
                     onUpdateDisplay = ::updateDisplaySetting)
             }

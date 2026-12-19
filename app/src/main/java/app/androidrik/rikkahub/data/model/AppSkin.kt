@@ -218,6 +218,7 @@ data class AppSkinOverrides(
     fun keepPersonalization(): AppSkinOverrides = AppSkinOverrides(
         spacing = spacing,
         motion = motion,
+        motionTokens = motionTokens.takeIf { motion == AppSkinMotion.TOKENS },
         ignoreSkinPalette = ignoreSkinPalette,
     )
 

@@ -33,12 +33,9 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AppSkinSettings(
     display: DisplaySetting,
-    onSelect: (String?) -> Unit,
+    onApply: (SkinSelection, AppSkin) -> Unit,
     onEdit: (AppSkin, AppSkin) -> Unit,
-    onReset: () -> Unit,
-    onClearOverrides: () -> Unit,
     settings: Settings = LocalSettings.current,
-    onApplyRecommended: (String?) -> Unit = onSelect,
     onUpdateDisplay: ((DisplaySetting) -> DisplaySetting) -> Unit = {},
 ) {
     val presets by AppSkinRegistry.shared.skins.collectAsState()
@@ -47,7 +44,29 @@ fun AppSkinSettings(
     var editing by remember { mutableStateOf<AppSkin?>(null) }
     var packages by remember { mutableStateOf(false) }
     var showMorePresets by remember { mutableStateOf(false) }
-    var candidate by remember(display.appSkinId) { mutableStateOf(display.appSkinId) }
+    val controller = SkinTrialController.shared
+    val busy by controller.busy.collectAsState()
+    var mode by remember { mutableStateOf(SkinApplyMode.PRESET) }
+    val currentLanguage = display.appSkinOverrides.designLanguage ?: presets.firstOrNull { it.id == display.appSkinId }?.skin?.designLanguage
+    val languageId = presets.firstOrNull {
+        it.id in FEATURED_DESIGN_LANGUAGE_IDS && it.skin.designLanguage == currentLanguage
+    }?.id
+    val active = if (mode == SkinApplyMode.LANGUAGE_ONLY) languageId else display.appSkinId
+    var selectedId by remember(display.appSkinId, display.appSkinOverrides.designLanguage) {
+        mutableStateOf(if (mode == SkinApplyMode.LANGUAGE_ONLY) languageId else display.appSkinId)
+    }
+    val candidate = if (mode == SkinApplyMode.LANGUAGE_ONLY && selectedId !in FEATURED_DESIGN_LANGUAGE_IDS) {
+        languageId
+    } else selectedId
+    val preset = presets.firstOrNull { it.id == candidate }
+    val available = preset != null || (candidate == null && mode != SkinApplyMode.LANGUAGE_ONLY)
+    val target = if (available) display.skinTarget(preset, mode, presets) else SkinSelection.from(display)
+    val previewDisplay = target.applyTo(display)
+    val preview = resolveAppSkin(previewDisplay, presets, chatPresets)
+    fun applySelection(selection: SkinSelection) {
+        onApply(selection, resolveAppSkin(selection.applyTo(display), presets, chatPresets).skin)
+    }
+    fun packageSelection(id: String) = SkinSelection(id, display.appSkinOverrides)
     val trialFullLabel = stringResource(R.string.setting_skin_trial_full_label)
     val trialInstalledLabel = stringResource(R.string.setting_skin_trial_installed_label)
     val trialEditingLabel = stringResource(R.string.setting_skin_trial_editing_label)
@@ -60,36 +79,50 @@ fun AppSkinSettings(
             supportingContent = { Text(stringResource(R.string.setting_design_language_desc)) },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SegmentedPill(
+                    options = listOf(SkinApplyMode.PRESET, SkinApplyMode.LANGUAGE_ONLY),
+                    selectedOption = if (mode == SkinApplyMode.KEEP_OVERRIDES) SkinApplyMode.PRESET else mode,
+                    onOptionSelected = { mode = it },
+                    optionToString = {
+                        stringResource(if (it == SkinApplyMode.PRESET) R.string.setting_design_language_suite
+                            else R.string.setting_design_language_only)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    stringResource(when (mode) {
+                        SkinApplyMode.PRESET -> R.string.setting_design_language_suite_hint
+                        SkinApplyMode.LANGUAGE_ONLY -> R.string.setting_design_language_only_hint
+                        SkinApplyMode.KEEP_OVERRIDES -> R.string.setting_skin_apply_keep_overrides
+                    }),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 DesignLanguageCardGrid(
                     settings = settings,
                     presets = presets,
-                    activeSkinId = display.appSkinId,
+                    activeSkinId = active,
                     candidateSkinId = candidate,
-                    ignoreSkinPalette = display.appSkinOverrides.ignoreSkinPalette,
-                    onSelectCandidate = { candidate = it },
+                    previewSkin = { item ->
+                        resolveAppSkin(display.skinTarget(item, mode, presets).applyTo(display), presets, chatPresets).skin
+                    },
+                    onSelectCandidate = { selectedId = it },
                 )
                 DesignLanguageMultiSurfacePreview(
                     settings = settings,
-                    display = display,
-                    candidateSkinId = candidate,
-                    presets = presets,
-                    chatPresets = chatPresets,
+                    previewDisplay = previewDisplay,
+                    previewResolved = preview,
+                    previewTitle = preset?.localizedName() ?: stringResource(R.string.app_skin_builtin_default),
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AppButton(onClick = { onApplyRecommended(candidate) }) {
+                    AppButton(enabled = available && !busy, onClick = { onApply(target, preview.skin) }) {
                         Text(stringResource(R.string.setting_design_language_apply_recommended))
                     }
-                    AppOutlinedButton(onClick = {
-                        val target = SkinSelection(candidate, display.appSkinOverrides.keepPersonalization())
-                        SkinTrialController.shared.start(
-                            display,
-                            target,
-                            resolveAppSkin(target.applyTo(display)).skin,
-                            trialFullLabel,
-                        )
+                    AppOutlinedButton(enabled = available && !busy, onClick = {
+                        controller.start(display, target, preview.skin, trialFullLabel)
                     }) {
                         Text(stringResource(R.string.setting_skin_try_full))
                     }
@@ -107,10 +140,10 @@ fun AppSkinSettings(
                 }
                 if (showMorePresets) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Select(
+                        if (mode != SkinApplyMode.LANGUAGE_ONLY) Select(
                             options = listOf<String?>(null) + presets.map { it.id },
                             selectedOption = candidate,
-                            onOptionSelected = { candidate = it },
+                            onOptionSelected = { selectedId = it },
                             optionToString = { id ->
                                 presets.firstOrNull { it.id == id }?.localizedName()
                                     ?: stringResource(
@@ -134,14 +167,19 @@ fun AppSkinSettings(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            AppTextButton(onClick = { onSelect(candidate) }) {
-                                Text(stringResource(R.string.setting_skin_apply_keep_overrides))
+                            if (mode != SkinApplyMode.LANGUAGE_ONLY) {
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.setting_skin_apply_keep_overrides), Modifier.weight(1f))
+                                    Switch(checked = mode == SkinApplyMode.KEEP_OVERRIDES, onCheckedChange = {
+                                        mode = if (it) SkinApplyMode.KEEP_OVERRIDES else SkinApplyMode.PRESET
+                                    })
+                                }
                             }
                             AppTextButton(onClick = { editing = resolved.skin }) {
                                 Text(stringResource(R.string.setting_skin_edit_global))
                             }
                             AppTextButton(
-                                onClick = onClearOverrides,
+                                onClick = { applySelection(SkinSelection(display.appSkinId, AppSkinOverrides())) },
                                 enabled = display.appSkinOverrides != AppSkinOverrides(),
                             ) {
                                 Text(stringResource(R.string.setting_design_language_restore_recommended))
@@ -149,7 +187,7 @@ fun AppSkinSettings(
                             AppTextButton(onClick = { packages = true }) {
                                 Text(stringResource(R.string.setting_skin_packages))
                             }
-                            AppTextButton(onClick = onReset) {
+                            AppTextButton(onClick = { applySelection(SkinSelection(null, AppSkinOverrides())) }) {
                                 Text(stringResource(R.string.setting_skin_reset_default))
                             }
                         }
@@ -158,13 +196,12 @@ fun AppSkinSettings(
             }
         }
     }
-    if (packages) SkinPackageManager(resolved.skin, display.appSkinId, { onSelect(it) }, { packages = false }, onTry = { id ->
-        val target = SkinSelection(id, AppSkinOverrides())
+    if (packages) SkinPackageManager(resolved.skin, display.appSkinId, { applySelection(packageSelection(it)) }, { packages = false }, onTry = { id ->
+        val target = packageSelection(id)
         SkinTrialController.shared.start(display, target, resolveAppSkin(target.applyTo(display)).skin, trialInstalledLabel)
         packages = false
     })
     editing?.let { initial -> AppSkinEditor(initial, onTry = { value ->
-        val controller = SkinTrialController.shared
         val selection = controller.trial.value?.target ?: SkinSelection.from(display)
         val available = selection.id == null || presets.any { it.id == selection.id }
         val target = if (available && resolveAppSkin(selection.applyTo(display)).skin == initial) {
@@ -175,7 +212,13 @@ fun AppSkinSettings(
         controller.start(display, target, resolveAppSkin(target.applyTo(display)).skin, trialEditingLabel)
         editing = null
     }, onSave = { value ->
-        onEdit(initial, value); editing = null
+        val trial = controller.trial.value
+        if (trial != null && trial.skin == initial) {
+            applySelection(trial.target.withEdits(initial, value, presets))
+        } else {
+            onEdit(initial, value)
+        }
+        editing = null
     }, onDismiss = { editing = null }) }
 }
 
