@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import app.androidrik.rikkahub.ui.components.ui.AppSlider as Slider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -167,7 +168,7 @@ fun AppSkinSettings(
         val selection = controller.trial.value?.target ?: SkinSelection.from(display)
         val available = selection.id == null || presets.any { it.id == selection.id }
         val target = if (available && resolveAppSkin(selection.applyTo(display)).skin == initial) {
-            selection.copy(overrides = selection.overrides.withEdits(initial, value))
+            selection.withEdits(initial, value, presets)
         } else {
             SkinSelection(null, AppSkinOverrides.from(value))
         }
@@ -340,137 +341,3 @@ private fun designLanguageLabel(language: UiDesignLanguage): String = stringReso
         UiDesignLanguage.ENGINEERING -> R.string.setting_skin_design_language_engineering
     }
 )
-
-@Composable
-private fun SkinComponentOverridesControls(
-    components: AppSkinComponentOverrides,
-    onChange: (AppSkinComponentOverrides) -> Unit,
-) {
-    Text(stringResource(R.string.setting_skin_components_title), style = MaterialTheme.typography.titleMedium)
-    ComponentOverrideSelect(
-        label = stringResource(R.string.setting_skin_component_progress),
-        options = ProgressStyle.entries,
-        selected = components.progress,
-        onSelect = { onChange(components.copy(progress = it)) },
-        optionLabel = { style ->
-            stringResource(
-                when (style) {
-                    ProgressStyle.CLASSIC -> R.string.setting_skin_style_classic
-                    ProgressStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
-                    ProgressStyle.MINIMAL -> R.string.setting_skin_style_minimal
-                }
-            )
-        },
-    )
-    ComponentOverrideSelect(
-        label = stringResource(R.string.setting_skin_component_loading),
-        options = LoadingStyle.entries,
-        selected = components.loading,
-        onSelect = { onChange(components.copy(loading = it)) },
-        optionLabel = { style ->
-            stringResource(
-                when (style) {
-                    LoadingStyle.CLASSIC -> R.string.setting_skin_style_classic
-                    LoadingStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
-                    LoadingStyle.MINIMAL -> R.string.setting_skin_style_minimal
-                }
-            )
-        },
-    )
-    ComponentOverrideSelect(
-        label = stringResource(R.string.setting_skin_component_button),
-        options = ButtonStyle.entries,
-        selected = components.button,
-        onSelect = { onChange(components.copy(button = it)) },
-        optionLabel = { style ->
-            stringResource(
-                when (style) {
-                    ButtonStyle.STANDARD -> R.string.setting_skin_style_standard
-                    ButtonStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
-                    ButtonStyle.MINIMAL -> R.string.setting_skin_style_minimal
-                }
-            )
-        },
-    )
-    ComponentOverrideSelect(
-        label = stringResource(R.string.setting_skin_component_segmented),
-        options = SegmentedStyle.entries,
-        selected = components.segmented,
-        onSelect = { onChange(components.copy(segmented = it)) },
-        optionLabel = { style ->
-            stringResource(
-                when (style) {
-                    SegmentedStyle.CLASSIC -> R.string.setting_skin_style_classic
-                    SegmentedStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
-                    SegmentedStyle.MINIMAL -> R.string.setting_skin_style_minimal
-                }
-            )
-        },
-    )
-    ComponentOverrideSelect(
-        label = stringResource(R.string.setting_skin_component_menu),
-        options = MenuStyle.entries,
-        selected = components.menu,
-        onSelect = { onChange(components.copy(menu = it)) },
-        optionLabel = { style ->
-            stringResource(
-                when (style) {
-                    MenuStyle.CLASSIC -> R.string.setting_skin_style_classic
-                    MenuStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
-                    MenuStyle.MINIMAL -> R.string.setting_skin_style_minimal
-                }
-            )
-        },
-    )
-    ComponentOverrideSelect(
-        label = stringResource(R.string.setting_skin_component_toolbar),
-        options = ToolbarStyle.entries,
-        selected = components.toolbar,
-        onSelect = { onChange(components.copy(toolbar = it)) },
-        optionLabel = { style ->
-            stringResource(
-                when (style) {
-                    ToolbarStyle.CLASSIC -> R.string.setting_skin_style_classic
-                    ToolbarStyle.EXPRESSIVE -> R.string.setting_skin_style_expressive
-                    ToolbarStyle.MINIMAL -> R.string.setting_skin_style_minimal
-                }
-            )
-        },
-    )
-    ComponentOverrideSelect(
-        label = stringResource(R.string.setting_skin_component_icon_badge),
-        options = IconBadgeStyle.entries,
-        selected = components.iconBadge,
-        onSelect = { onChange(components.copy(iconBadge = it)) },
-        optionLabel = {
-            stringResource(
-                when (it) {
-                    IconBadgeStyle.NONE -> R.string.setting_skin_icon_badge_none
-                    IconBadgeStyle.TONAL_TILE -> R.string.setting_skin_icon_badge_tonal_tile
-                    IconBadgeStyle.EXPRESSIVE_SHAPE -> R.string.setting_skin_icon_badge_expressive
-                }
-            )
-        },
-    )
-}
-
-@Composable
-private fun <T> ComponentOverrideSelect(
-    label: String,
-    options: List<T>,
-    selected: T?,
-    onSelect: (T?) -> Unit,
-    optionLabel: @Composable (T) -> String,
-) {
-    Text(label, style = MaterialTheme.typography.bodyMedium)
-    Select(
-        options = listOf<T?>(null) + options,
-        selectedOption = selected,
-        onOptionSelected = onSelect,
-        optionToString = { item ->
-            if (item == null) stringResource(R.string.setting_skin_component_follow)
-            else optionLabel(item)
-        },
-        modifier = Modifier.fillMaxWidth(),
-    )
-}

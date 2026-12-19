@@ -3,7 +3,7 @@ package app.androidrik.rikkahub.ui.pages.setting.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Slider
+import app.androidrik.rikkahub.ui.components.ui.AppSlider as Slider
 import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton

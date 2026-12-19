@@ -247,10 +247,11 @@ fun ChatInput(
     }
     val chromeStyle = LocalComponentStyle.current.chrome
     // 开启背景效果时容器透明，铺底/着色由效果负责（BLUR/GLASS 两条路线都如此）
-    val hazeTintColor = if (chromeStyle == ChromeStyle.MINIMAL) {
-        MaterialTheme.colorScheme.surface
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+    val hazeTintColor = when (chromeStyle) {
+        ChromeStyle.MINIMAL, ChromeStyle.ENGINEERING -> MaterialTheme.colorScheme.surface
+        ChromeStyle.IOS -> MaterialTheme.colorScheme.surfaceContainerLowest
+        ChromeStyle.HYPER_OS -> MaterialTheme.colorScheme.surfaceContainerHigh
+        ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.surfaceContainerLow
     }
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -529,12 +530,13 @@ fun ChatInput(
                     ),
                 shape = containerShape,
                 tonalElevation = 0.dp,
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(
-                        alpha = if (chromeStyle == ChromeStyle.MINIMAL) 0.85f else 0.5f
-                    ),
-                ),
+                border = when (chromeStyle) {
+                    ChromeStyle.ENGINEERING -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ChromeStyle.MINIMAL -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
+                    ChromeStyle.IOS -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                    ChromeStyle.HYPER_OS -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                },
                 color = if (settings.displaySetting.enableBlurEffect || useInputBackground) {
                     Color.Transparent
                 } else {

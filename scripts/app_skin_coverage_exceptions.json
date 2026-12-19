@@ -179,13 +179,6 @@
     {
       "path": "ui/components/ui/CardGroup.kt",
       "kind": "shape",
-      "expression": "RoundedCornerShape(999.dp)",
-      "count": 1,
-      "reason": "Value chip capsule geometry; full pill radius."
-    },
-    {
-      "path": "ui/components/ui/CardGroup.kt",
-      "kind": "shape",
       "expression": "RoundedCornerShape(CardGroupCorner)",
       "count": 1,
       "reason": "Already reads LocalAppSkin.current.skin.shapes.cardGroupOuterDp."

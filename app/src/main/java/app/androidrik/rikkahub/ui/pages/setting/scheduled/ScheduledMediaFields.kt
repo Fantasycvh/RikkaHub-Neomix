@@ -154,7 +154,7 @@ internal fun ScheduledMediaFields(
     selected?.let { model ->
         if (model.model.kind == MediaKind.IMAGE) {
             FormItem(label = { Text(if (form.mediaTemplate) "Images per run" else "Maximum images per run") }) {
-                androidx.compose.material3.Slider(
+                app.androidrik.rikkahub.ui.components.ui.AppSlider(
                     value = form.mediaCount.toFloat(),
                     onValueChange = {
                         val count = it.roundToInt()

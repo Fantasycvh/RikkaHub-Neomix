@@ -3,6 +3,8 @@ package app.androidrik.rikkahub.ui.pages.chat
 // 批次 7 拆出：TopBar + ContextUsageReadout 自 ChatPage.kt 拆出（同包，private→internal）
 
 import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.model.ChromeStyle
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -96,9 +100,19 @@ internal fun ContextUsageReadout(
     val fraction = if (windowTokens > 0) (usedTokens.toFloat() / windowTokens).coerceIn(0f, 1f) else 0f
     val isWarning = windowTokens > 0 && fraction >= CONTEXT_USAGE_WARNING_RATIO
     val remaining = (windowTokens - usedTokens).coerceAtLeast(0)
+    val isEngineering = LocalComponentStyle.current.chrome == ChromeStyle.ENGINEERING
+    val rowModifier = if (isEngineering) {
+        val frameShape = appSkinRoundedShape(4f)
+        Modifier
+            .padding(start = 6.dp)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, frameShape)
+            .padding(horizontal = 5.dp, vertical = 2.dp)
+    } else {
+        Modifier.padding(start = 6.dp)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(start = 6.dp),
+        modifier = rowModifier,
     ) {
         Box(
             modifier = Modifier
@@ -247,129 +261,171 @@ internal fun TopBar(
         }
     }
 
-    TopAppBar(
-        modifier = Modifier.then(if (!capsuleMode && panel.radiusDp != null) Modifier.clip(barShape) else Modifier).then(
-            // 与输入栏同款机制（BackgroundEffectType BLUR/GLASS 二选一）：消费 hazeState
-            // （背景 + 穿底内容）——列表经 contentPadding 从顶栏底下穿过，穿过的部分被
-            // 实时模糊/玻璃化（上游截图同款效果）。顶栏是悬浮层，采样聊天内容不踩
-            // 「blur 容器含可滚动子节点」坑。胶囊档不挂整条效果（按钮各自带胶囊背景）。
-            if (settings.displaySetting.enableTopBarBlur && !capsuleMode && panel.background == null) Modifier.liquidGlassChromeEffect(
-                hazeState = hazeState,
-                effectType = settings.displaySetting.topBarEffectType,
-                readabilityMode = settings.displaySetting.liquidGlassReadabilityMode,
-            ) else Modifier
-        ).then(if (!capsuleMode) Modifier.appSkinPanelBackground(panel, MaterialTheme.colorScheme.surfaceContainerLow, barInk, barShape)
-            .then(if (barBorder != null) Modifier.border(barBorder, barShape) else Modifier) else Modifier),
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent,
-            titleContentColor = barInk, navigationIconContentColor = barInk, actionIconContentColor = barInk),
-        navigationIcon = {
-            if (!bigScreen) {
-                if (capsuleMode) {
-                    TopBarCapsule(
-                        hazeState = hazeState,
-                        displaySetting = settings.displaySetting,
-                        showBackground = showCapsuleBackground,
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.padding(start = 8.dp, end = 4.dp),
-                    ) {
-                        IconButton(onClick = onOpenDrawer) {
-                            Icon(HugeIcons.Menu03, "Messages")
-                        }
-                    }
-                } else {
+    val chromeStyle = LocalComponentStyle.current.chrome
+    val barModifier = Modifier.then(if (!capsuleMode && panel.radiusDp != null) Modifier.clip(barShape) else Modifier).then(
+        // 与输入栏同款机制（BackgroundEffectType BLUR/GLASS 二选一）：消费 hazeState
+        // （背景 + 穿底内容）——列表经 contentPadding 从顶栏底下穿过，穿过的部分被
+        // 实时模糊/玻璃化（上游截图同款效果）。顶栏是悬浮层，采样聊天内容不踩
+        // 「blur 容器含可滚动子节点」坑。胶囊档不挂整条效果（按钮各自带胶囊背景）。
+        if (settings.displaySetting.enableTopBarBlur && !capsuleMode && panel.background == null) Modifier.liquidGlassChromeEffect(
+            hazeState = hazeState,
+            effectType = settings.displaySetting.topBarEffectType,
+            readabilityMode = settings.displaySetting.liquidGlassReadabilityMode,
+        ) else Modifier
+    ).then(if (!capsuleMode) Modifier.appSkinPanelBackground(panel, MaterialTheme.colorScheme.surfaceContainerLow, barInk, barShape)
+        .then(if (barBorder != null) Modifier.border(barBorder, barShape) else Modifier) else Modifier)
+    val barColors = TopAppBarDefaults.topAppBarColors(
+        containerColor = Color.Transparent,
+        titleContentColor = barInk,
+        navigationIconContentColor = barInk,
+        actionIconContentColor = barInk,
+    )
+    val navIconContent: @Composable () -> Unit = {
+        if (!bigScreen) {
+            if (capsuleMode) {
+                TopBarCapsule(
+                    hazeState = hazeState,
+                    displaySetting = settings.displaySetting,
+                    showBackground = showCapsuleBackground,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                ) {
                     IconButton(onClick = onOpenDrawer) {
                         Icon(HugeIcons.Menu03, "Messages")
                     }
                 }
+            } else {
+                IconButton(onClick = onOpenDrawer) {
+                    Icon(HugeIcons.Menu03, "Messages")
+                }
             }
-        },
-        title = {
-            val onTitleClick: () -> Unit = {
-                if (conversation.groupChat != null) onGroupDetails() else onOpenIdentitySwitcher()
-            }
-            val titleBody: @Composable (Modifier) -> Unit = { bodyModifier ->
-                Column(
-                    modifier = bodyModifier,
-                    verticalArrangement = Arrangement.spacedBy((panel.gapDp ?: 1f).dp),
-                ) {
-                    val assistant = settings.getCurrentAssistant()
-                    val model = settings.getCurrentChatModel()
-                    val provider = model?.findProvider(providers = settings.providers, checkOverwrite = false)
-                    Text(
-                        text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
-                        maxLines = 1,
-                        style = MaterialTheme.typography.bodyMedium,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (model != null && provider != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} · ${model.displayName}",
-                                overflow = TextOverflow.Ellipsis,
-                                maxLines = 1,
-                                // 助手/模型可省略，右侧占用读数是精确读数、不可省略
-                                modifier = Modifier.weight(1f, fill = false),
-                                color = LocalContentColor.current.copy(0.65f),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = appSkinTextSize(11.sp),
-                                )
+        }
+    }
+    val centeredIosTitle = !capsuleMode && chromeStyle == ChromeStyle.IOS
+    val titleSlotContent: @Composable () -> Unit = {
+        val onTitleClick: () -> Unit = {
+            if (conversation.groupChat != null) onGroupDetails() else onOpenIdentitySwitcher()
+        }
+        val titleBody: @Composable (Modifier) -> Unit = { bodyModifier ->
+            Column(
+                modifier = bodyModifier,
+                horizontalAlignment = if (centeredIosTitle) Alignment.CenterHorizontally else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy((panel.gapDp ?: 1f).dp),
+            ) {
+                val assistant = settings.getCurrentAssistant()
+                val model = settings.getCurrentChatModel()
+                val provider = model?.findProvider(providers = settings.providers, checkOverwrite = false)
+                Text(
+                    text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
+                    maxLines = 1,
+                    style = MaterialTheme.typography.bodyMedium,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (model != null && provider != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} · ${model.displayName}",
+                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 1,
+                            // 助手/模型可省略，右侧占用读数是精确读数、不可省略
+                            modifier = Modifier.weight(1f, fill = false),
+                            color = LocalContentColor.current.copy(0.65f),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = appSkinTextSize(11.sp),
                             )
-                            ContextUsageReadout(
-                                usedTokens = contextUsage.usedTokens,
-                                windowTokens = contextUsage.windowTokens,
-                            )
-                        }
+                        )
+                        ContextUsageReadout(
+                            usedTokens = contextUsage.usedTokens,
+                            windowTokens = contextUsage.windowTokens,
+                        )
                     }
                 }
             }
-            if (capsuleMode) {
-                TopBarCapsule(
-                    hazeState = hazeState,
-                    displaySetting = settings.displaySetting,
-                    showBackground = showCapsuleBackground,
-                    contentPadding = PaddingValues(
-                        horizontal = (panel.paddingHorizontalDp ?: 14f).dp,
-                        vertical = (panel.paddingVerticalDp ?: 6f).dp,
+        }
+        if (capsuleMode) {
+            TopBarCapsule(
+                hazeState = hazeState,
+                displaySetting = settings.displaySetting,
+                showBackground = showCapsuleBackground,
+                contentPadding = PaddingValues(
+                    horizontal = (panel.paddingHorizontalDp ?: 14f).dp,
+                    vertical = (panel.paddingVerticalDp ?: 6f).dp,
+                ),
+                onClick = onTitleClick,
+                onLongClick = onEditTitleClick,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            ) {
+                titleBody(Modifier)
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .combinedClickable(
+                        onClick = onTitleClick,
+                        onLongClick = onEditTitleClick,
                     ),
-                    onClick = onTitleClick,
-                    onLongClick = onEditTitleClick,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                ) {
-                    titleBody(Modifier)
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.small)
-                        .combinedClickable(
-                            onClick = onTitleClick,
-                            onLongClick = onEditTitleClick,
-                        ),
-                ) {
-                    titleBody(
-                        Modifier.padding(
-                            horizontal = (panel.paddingHorizontalDp ?: 0f).dp,
-                            vertical = (panel.paddingVerticalDp ?: 0f).dp,
-                        )
+            ) {
+                titleBody(
+                    Modifier.padding(
+                        horizontal = (panel.paddingHorizontalDp ?: 0f).dp,
+                        vertical = (panel.paddingVerticalDp ?: 0f).dp,
                     )
-                }
-            }
-        },
-        actions = {
-            if (capsuleMode) {
-                TopBarCapsule(
-                    hazeState = hazeState,
-                    displaySetting = settings.displaySetting,
-                    showBackground = showCapsuleBackground,
-                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
-                    modifier = Modifier.padding(start = 4.dp, end = 8.dp),
-                    content = topBarActions,
                 )
-            } else {
-                topBarActions()
             }
-        },
-    )
+        }
+    }
+    val actionsSlotContent: @Composable RowScope.() -> Unit = {
+        if (capsuleMode) {
+            TopBarCapsule(
+                hazeState = hazeState,
+                displaySetting = settings.displaySetting,
+                showBackground = showCapsuleBackground,
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                modifier = Modifier.padding(start = 4.dp, end = 8.dp),
+                content = topBarActions,
+            )
+        } else {
+            topBarActions()
+        }
+    }
+    val showBottomRule = !capsuleMode && !settings.displaySetting.enableTopBarBlur && barBorder == null
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (centeredIosTitle) {
+            CenterAlignedTopAppBar(
+                modifier = barModifier,
+                colors = barColors,
+                navigationIcon = navIconContent,
+                title = titleSlotContent,
+                actions = actionsSlotContent,
+            )
+        } else {
+            TopAppBar(
+                modifier = barModifier,
+                colors = barColors,
+                navigationIcon = navIconContent,
+                title = titleSlotContent,
+                actions = actionsSlotContent,
+            )
+        }
+        if (showBottomRule) {
+            when (chromeStyle) {
+                ChromeStyle.IOS -> HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+                ChromeStyle.ENGINEERING -> HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                ChromeStyle.MINIMAL -> HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
+                ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE, ChromeStyle.HYPER_OS -> Unit
+            }
+        }
+    }
     if (showTasks) ConversationTasksSheet(conversation.id) { showTasks = false }
     titleState.EditStateContent { title, onUpdate ->
         AlertDialog(

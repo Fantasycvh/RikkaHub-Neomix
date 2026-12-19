@@ -87,17 +87,20 @@ fun Switch(
         label = "thumbOffset"
     )
 
+    val isCapsulePlatform = switchStyle == SwitchStyle.IOS || switchStyle == SwitchStyle.HYPER_OS
     val currentTrackColor = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         checked && switchStyle == SwitchStyle.MINIMAL -> MaterialTheme.colorScheme.onSurface
         checked -> trackColor
         switchStyle == SwitchStyle.MINIMAL -> MaterialTheme.colorScheme.surface
+        isCapsulePlatform -> MaterialTheme.colorScheme.surfaceContainerHighest
         else -> trackColorUnchecked
     }
 
     val currentThumbColor = when {
         !enabled -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
         checked && switchStyle == SwitchStyle.MINIMAL -> MaterialTheme.colorScheme.surface
+        isCapsulePlatform -> Color.White
         checked -> thumbColor
         else -> thumbColorUnchecked
     }

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -61,6 +63,7 @@ import app.androidrik.rikkahub.R
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.util.fastForEach
 import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import app.androidrik.rikkahub.data.model.AppSkinDividerStyle
 import app.androidrik.rikkahub.data.model.AppSkinGroupStyle
@@ -71,6 +74,7 @@ import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.SmoothCornerShape
 import app.androidrik.rikkahub.ui.theme.isReduced
 import app.androidrik.rikkahub.ui.theme.shapeForRadius
 import app.androidrik.rikkahub.ui.theme.toComposeColorOrNull
@@ -358,12 +362,27 @@ private fun CardGroupListItem(
     )
 
     val head = item.advancedHead
+    val chromeStyle = LocalComponentStyle.current.chrome
+    val iosDisclosure: (@Composable () -> Unit)? = if (
+        chromeStyle == ChromeStyle.IOS && item.onClick != null && head == null && item.trailingContent == null
+    ) {
+        {
+            Icon(
+                imageVector = Lucide.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            )
+        }
+    } else {
+        null
+    }
     val trailing: (@Composable () -> Unit)? = when {
         head != null -> AdvancedChevron(head.expanded)
-        item.trailingValue == null -> item.trailingContent
-        item.trailingContent == null -> item.trailingValue
-        // 值 chip 与操作并排：值在前、操作靠右
-        else -> MergedTrailing(requireNotNull(item.trailingValue), requireNotNull(item.trailingContent))
+        item.trailingValue == null -> item.trailingContent ?: iosDisclosure
+        item.trailingContent == null && iosDisclosure == null -> item.trailingValue
+        // 值 chip 与操作/箭头并排：值在前、操作靠右
+        else -> MergedTrailing(requireNotNull(item.trailingValue), item.trailingContent ?: requireNotNull(iosDisclosure))
     }
     val baseColors = item.colors ?: if (flat) CustomColors.listItemColors else ListItemDefaults.colors(containerColor = Color.Transparent)
     val resolvedColors = if (head != null) {
@@ -466,21 +485,62 @@ private fun MergedTrailing(
 /** 行尾「当前值」chip：emphasized=true 用于开/选中态，false 中性（一行放不下时省略号截断）。 */
 @Composable
 fun CardGroupValueChip(text: String, modifier: Modifier = Modifier, emphasized: Boolean = false) {
+    val chrome = LocalComponentStyle.current.chrome
+    if (chrome == ChromeStyle.IOS) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier.widthIn(max = 160.dp),
+        )
+        return
+    }
     val container by animateColorAsState(
-        targetValue = if (emphasized) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        targetValue = when (chrome) {
+            ChromeStyle.ENGINEERING -> MaterialTheme.colorScheme.surface
+            ChromeStyle.MINIMAL -> Color.Transparent
+            ChromeStyle.HYPER_OS -> if (emphasized) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+            ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> if (emphasized) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+            ChromeStyle.IOS -> Color.Transparent
+        },
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
     )
-    val content = if (emphasized) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val content = when (chrome) {
+        ChromeStyle.ENGINEERING -> if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        ChromeStyle.MINIMAL -> if (emphasized) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        ChromeStyle.HYPER_OS, ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE ->
+            if (emphasized) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        ChromeStyle.IOS -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val shape: Shape = when (chrome) {
+        ChromeStyle.ENGINEERING -> appSkinRoundedShape(4f)
+        ChromeStyle.MINIMAL -> appSkinRoundedShape(6f)
+        ChromeStyle.HYPER_OS -> SmoothCornerShape(10.dp)
+        ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE, ChromeStyle.IOS -> appSkinButtonShape(CircleShape)
+    }
+    val borderModifier = when (chrome) {
+        ChromeStyle.ENGINEERING -> Modifier.border(
+            BorderStroke(1.dp, if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+            shape,
+        )
+        ChromeStyle.MINIMAL -> Modifier.border(
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape,
+        )
+        else -> Modifier
+    }
     Box(
         modifier = modifier
             .widthIn(max = 160.dp)
-            // 形状跟随皮肤按钮半径（设计稿 D1-3），无覆盖时仍是 999dp 胶囊
-            .background(container, appSkinButtonShape(RoundedCornerShape(999.dp)))
+            .background(container, shape)
+            .then(borderModifier)
             .padding(horizontal = 10.dp, vertical = 3.dp),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = if (chrome == ChromeStyle.ENGINEERING) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
             color = content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -507,18 +567,43 @@ fun CardGroup(
         if (title != null) {
             val chrome = LocalComponentStyle.current.chrome
             val titleColor = when (chrome) {
-                ChromeStyle.MINIMAL -> MaterialTheme.colorScheme.onSurfaceVariant
-                ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.primary
+                ChromeStyle.MINIMAL, ChromeStyle.IOS -> MaterialTheme.colorScheme.onSurfaceVariant
+                ChromeStyle.HYPER_OS -> MaterialTheme.colorScheme.onSurface
+                ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE, ChromeStyle.ENGINEERING -> MaterialTheme.colorScheme.primary
             }
             val titleStyle = when (chrome) {
                 ChromeStyle.EXPRESSIVE -> MaterialTheme.typography.titleSmallEmphasized
+                ChromeStyle.HYPER_OS -> MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                 ChromeStyle.CLASSIC -> MaterialTheme.typography.titleSmall
+                ChromeStyle.IOS -> MaterialTheme.typography.labelMedium
                 ChromeStyle.MINIMAL -> MaterialTheme.typography.labelLarge
+                ChromeStyle.ENGINEERING -> MaterialTheme.typography.labelSmall
+            }
+            val titlePadding = when (chrome) {
+                ChromeStyle.IOS -> Modifier.padding(start = 16.dp, top = 10.dp, bottom = 6.dp)
+                ChromeStyle.HYPER_OS -> Modifier.padding(start = 8.dp, top = 10.dp, bottom = 8.dp)
+                ChromeStyle.MINIMAL, ChromeStyle.ENGINEERING -> Modifier.padding(start = 4.dp, top = 8.dp, bottom = 6.dp)
+                ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp)
             }
             CompositionLocalProvider(LocalContentColor provides titleColor) {
                 ProvideTextStyle(titleStyle) {
-                    Box(modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp)) {
-                        title()
+                    if (chrome == ChromeStyle.ENGINEERING) {
+                        Row(
+                            modifier = titlePadding,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 2.dp, height = 10.dp)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                            title()
+                        }
+                    } else {
+                        Box(modifier = titlePadding) {
+                            title()
+                        }
                     }
                 }
             }

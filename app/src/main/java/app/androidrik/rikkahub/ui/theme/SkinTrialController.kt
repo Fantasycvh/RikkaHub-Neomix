@@ -12,6 +12,16 @@ import java.util.UUID
 
 data class SkinSelection(val id: String?, val overrides: AppSkinOverrides) {
     fun applyTo(display: DisplaySetting) = display.copy(appSkinId = id, appSkinOverrides = overrides)
+
+    fun withEdits(
+        before: AppSkin,
+        after: AppSkin,
+        skins: List<AppSkinPreset> = AppSkinRegistry.shared.skins.value,
+    ): SkinSelection {
+        val baseComponents = skins.firstOrNull { it.id == id }?.skin?.components ?: AppSkinComponentOverrides()
+        return copy(overrides = overrides.withEdits(before, after, baseComponents))
+    }
+
     companion object { fun from(display: DisplaySetting) = SkinSelection(display.appSkinId, display.appSkinOverrides) }
 }
 data class SkinTrial(val token: String, val before: SkinSelection, val target: SkinSelection, val skin: AppSkin, val name: String,

@@ -21,7 +21,7 @@ import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as Outlined
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import app.androidrik.rikkahub.ui.context.LocalSettings
-import androidx.compose.material3.Slider
+import app.androidrik.rikkahub.ui.components.ui.AppSlider as Slider
 import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults

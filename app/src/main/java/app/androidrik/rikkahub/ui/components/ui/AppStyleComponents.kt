@@ -1,21 +1,28 @@
 package app.androidrik.rikkahub.ui.components.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -33,9 +40,17 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.data.model.LoadingStyle
 import app.androidrik.rikkahub.data.model.ProgressStyle
@@ -52,6 +67,7 @@ fun AppCircularProgressIndicator(
     modifier: Modifier = Modifier,
     color: Color = ProgressIndicatorDefaults.circularColor,
     trackColor: Color? = null,
+    strokeWidth: Dp? = null,
 ) {
     val style = LocalComponentStyle.current.progress
     val reduced = LocalMotionTokens.current.isReduced
@@ -61,15 +77,23 @@ fun AppCircularProgressIndicator(
             color = color,
             trackColor = trackColor ?: ProgressIndicatorDefaults.circularIndeterminateTrackColor,
         )
+        style == ProgressStyle.ENGINEERING -> CircularProgressIndicator(
+            modifier = modifier,
+            color = color,
+            strokeWidth = strokeWidth ?: 2.dp,
+            strokeCap = StrokeCap.Butt,
+            trackColor = trackColor ?: MaterialTheme.colorScheme.outlineVariant,
+        )
         style == ProgressStyle.MINIMAL -> CircularProgressIndicator(
             modifier = modifier,
             color = color,
-            strokeWidth = 2.dp,
+            strokeWidth = strokeWidth ?: 2.dp,
             trackColor = trackColor ?: color.copy(alpha = 0.16f),
         )
         else -> CircularProgressIndicator(
             modifier = modifier,
             color = color,
+            strokeWidth = strokeWidth ?: ProgressIndicatorDefaults.CircularStrokeWidth,
             trackColor = trackColor ?: ProgressIndicatorDefaults.circularIndeterminateTrackColor,
         )
     }
@@ -81,6 +105,7 @@ fun AppCircularProgressIndicator(
     modifier: Modifier = Modifier,
     color: Color = ProgressIndicatorDefaults.circularColor,
     trackColor: Color? = null,
+    strokeWidth: Dp? = null,
 ) {
     val style = LocalComponentStyle.current.progress
     val reduced = LocalMotionTokens.current.isReduced
@@ -91,17 +116,26 @@ fun AppCircularProgressIndicator(
             color = color,
             trackColor = trackColor ?: ProgressIndicatorDefaults.circularDeterminateTrackColor,
         )
+        style == ProgressStyle.ENGINEERING -> CircularProgressIndicator(
+            progress = progress,
+            modifier = modifier,
+            color = color,
+            strokeWidth = strokeWidth ?: 2.dp,
+            strokeCap = StrokeCap.Butt,
+            trackColor = trackColor ?: MaterialTheme.colorScheme.outlineVariant,
+        )
         style == ProgressStyle.MINIMAL -> CircularProgressIndicator(
             progress = progress,
             modifier = modifier,
             color = color,
-            strokeWidth = 2.dp,
+            strokeWidth = strokeWidth ?: 2.dp,
             trackColor = trackColor ?: color.copy(alpha = 0.16f),
         )
         else -> CircularProgressIndicator(
             progress = progress,
             modifier = modifier,
             color = color,
+            strokeWidth = strokeWidth ?: ProgressIndicatorDefaults.CircularStrokeWidth,
             trackColor = trackColor ?: ProgressIndicatorDefaults.circularDeterminateTrackColor,
         )
     }
@@ -121,6 +155,22 @@ fun AppLinearProgressIndicator(
             color = color,
             trackColor = trackColor ?: ProgressIndicatorDefaults.linearTrackColor,
         )
+        style == ProgressStyle.ENGINEERING -> {
+            val frameShape = appSkinRoundedShape(2f)
+            Box(
+                modifier = modifier
+                    .clip(frameShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, frameShape),
+            ) {
+                LinearProgressIndicator(
+                    modifier = Modifier.height(5.dp),
+                    color = color,
+                    trackColor = trackColor ?: MaterialTheme.colorScheme.surfaceContainerLow,
+                    strokeCap = StrokeCap.Butt,
+                    gapSize = 0.dp,
+                )
+            }
+        }
         style == ProgressStyle.MINIMAL -> LinearProgressIndicator(
             modifier = modifier.height(2.dp),
             color = color,
@@ -151,6 +201,24 @@ fun AppLinearProgressIndicator(
             color = color,
             trackColor = trackColor ?: ProgressIndicatorDefaults.linearTrackColor,
         )
+        style == ProgressStyle.ENGINEERING -> {
+            val frameShape = appSkinRoundedShape(2f)
+            Box(
+                modifier = modifier
+                    .clip(frameShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, frameShape),
+            ) {
+                LinearProgressIndicator(
+                    progress = progress,
+                    modifier = Modifier.height(5.dp),
+                    color = color,
+                    trackColor = trackColor ?: MaterialTheme.colorScheme.surfaceContainerLow,
+                    strokeCap = StrokeCap.Butt,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+            }
+        }
         style == ProgressStyle.MINIMAL -> LinearProgressIndicator(
             progress = progress,
             modifier = modifier.height(2.dp),
@@ -362,6 +430,17 @@ fun AppSwitch(
     interactionSource: MutableInteractionSource? = null,
 ) {
     val style = LocalComponentStyle.current.switch
+    if ((style == SwitchStyle.IOS || style == SwitchStyle.HYPER_OS) && thumbContent == null && colors == null) {
+        CapsuleStyleSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            enabled = enabled,
+            isIos = style == SwitchStyle.IOS,
+            interactionSource = interactionSource,
+        )
+        return
+    }
     val resolvedThumbContent: (@Composable () -> Unit)? = when {
         thumbContent != null -> thumbContent
         style == SwitchStyle.EXPRESSIVE && checked -> {
@@ -383,7 +462,7 @@ fun AppSwitch(
             uncheckedTrackColor = MaterialTheme.colorScheme.surface,
             uncheckedBorderColor = MaterialTheme.colorScheme.outline,
         )
-        SwitchStyle.CLASSIC, SwitchStyle.EXPRESSIVE -> SwitchDefaults.colors()
+        SwitchStyle.CLASSIC, SwitchStyle.EXPRESSIVE, SwitchStyle.HYPER_OS, SwitchStyle.IOS -> SwitchDefaults.colors()
     }
     Switch(
         checked = checked,
@@ -394,4 +473,64 @@ fun AppSwitch(
         colors = resolvedColors,
         interactionSource = interactionSource,
     )
+}
+
+@Composable
+private fun CapsuleStyleSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier,
+    enabled: Boolean,
+    isIos: Boolean,
+    interactionSource: MutableInteractionSource?,
+) {
+    val motion = LocalMotionTokens.current
+    val trackWidth = if (isIos) 51.dp else 48.dp
+    val trackHeight = if (isIos) 31.dp else 28.dp
+    val thumbSize = if (isIos) 27.dp else 22.dp
+    val thumbInset = if (isIos) 2.dp else 3.dp
+    val thumbShadow = if (isIos) 2.dp else 1.dp
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.surfaceContainerHighest,
+        animationSpec = tween(durationMillis = motion.quickMs),
+        label = "capsule_switch_track",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) trackWidth - thumbSize - thumbInset * 2 else 0.dp,
+        animationSpec = tween(durationMillis = motion.quickMs),
+        label = "capsule_switch_thumb",
+    )
+    val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+    val toggleModifier = if (onCheckedChange != null) {
+        Modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Switch,
+            interactionSource = resolvedInteraction,
+            indication = null,
+            onValueChange = onCheckedChange,
+        )
+    } else {
+        Modifier
+    }
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.38f)
+            .size(width = trackWidth, height = trackHeight)
+            .clip(CircleShape)
+            .background(trackColor)
+            .then(toggleModifier),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(thumbInset)
+                .offset(x = thumbOffset)
+                .size(thumbSize)
+                .shadow(elevation = if (enabled) thumbShadow else 0.dp, shape = CircleShape)
+                .clip(CircleShape)
+                .background(Color.White),
+        )
+    }
 }

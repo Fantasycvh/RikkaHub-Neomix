@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +46,7 @@ import app.androidrik.rikkahub.data.datastore.TopBarChromeStyle
 import app.androidrik.rikkahub.data.model.AppSkin
 import app.androidrik.rikkahub.data.model.AppSkinGroupStyle
 import app.androidrik.rikkahub.data.model.ButtonStyle
+import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.data.model.IconBadgeStyle
 import app.androidrik.rikkahub.data.model.ProgressStyle
 import app.androidrik.rikkahub.data.model.ShapeMorphStyle
@@ -53,8 +56,10 @@ import app.androidrik.rikkahub.ui.components.ui.AppContainedLoadingIndicator
 import app.androidrik.rikkahub.ui.components.ui.AppFilledTonalButton
 import app.androidrik.rikkahub.ui.components.ui.AppLinearProgressIndicator
 import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
+import app.androidrik.rikkahub.ui.components.ui.AppSlider
 import app.androidrik.rikkahub.ui.components.ui.AppSwitch
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
+import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
 import app.androidrik.rikkahub.ui.components.ui.appSkinButtonShape
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
@@ -184,33 +189,29 @@ private fun DesignLanguageStyleCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Mini top bar chrome
-                    if (preset.skin.topBar.mode == TopBarChromeStyle.CAPSULES) {
-                        Row(
+                    when {
+                        preset.skin.topBar.mode == TopBarChromeStyle.CAPSULES -> Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(
-                                Modifier
-                                    .width(26.dp)
-                                    .height(9.dp)
-                                    .clip(CircleShape)
-                                    .background(cardScheme.surfaceContainerHigh)
-                            )
-                            Box(
-                                Modifier
-                                    .width(18.dp)
-                                    .height(9.dp)
-                                    .clip(CircleShape)
-                                    .background(cardScheme.surfaceContainerHigh)
-                            )
+                            Box(Modifier.width(26.dp).height(9.dp).clip(CircleShape).background(cardScheme.surfaceContainerHigh))
+                            Box(Modifier.width(18.dp).height(9.dp).clip(CircleShape).background(cardScheme.surfaceContainerHigh))
                         }
-                    } else {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(preset.skin.shapes.shapeForRadius(3f))
+                        style.chrome == ChromeStyle.IOS -> Box(
+                            modifier = Modifier.fillMaxWidth().height(9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.width(34.dp).height(5.dp).clip(CircleShape).background(cardScheme.onSurface.copy(alpha = 0.35f)))
+                        }
+                        style.chrome == ChromeStyle.ENGINEERING -> Box(
+                            Modifier.fillMaxWidth().height(8.dp)
+                                .border(0.5.dp, cardScheme.outline, preset.skin.shapes.shapeForRadius(2f))
+                                .background(cardScheme.surface)
+                        )
+                        else -> Box(
+                            Modifier.fillMaxWidth().height(8.dp)
+                                .clip(preset.skin.shapes.shapeForRadius(if (style.chrome == ChromeStyle.HYPER_OS) 5f else 3f))
                                 .background(cardScheme.surfaceContainerHigh)
                         )
                     }
@@ -393,6 +394,7 @@ internal fun DesignLanguageMultiSurfacePreview(
                         isFloatingPill = previewSkin.chatInputFloatingPill(previewDisplay),
                         isCapsuleTopBar = previewSkin.topBarMode(previewDisplay) == TopBarChromeStyle.CAPSULES,
                         morphStyle = previewStyle.shapeMorph,
+                        chromeStyle = previewStyle.chrome,
                     )
                     PreviewSurfaceTab.SETTINGS -> PreviewSettingsSurface(
                         checked = previewToggle,
@@ -412,6 +414,7 @@ private fun PreviewChatSurface(
     isFloatingPill: Boolean,
     isCapsuleTopBar: Boolean,
     morphStyle: ShapeMorphStyle,
+    chromeStyle: ChromeStyle,
 ) {
     val userBubbleColor = resolved.chat.userBubble.colorHex.toComposeColorOrNull()
         ?: MaterialTheme.colorScheme.primaryContainer
@@ -425,8 +428,8 @@ private fun PreviewChatSurface(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Mini top bar
-        if (isCapsuleTopBar) {
-            Row(
+        when {
+            isCapsuleTopBar -> Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -449,19 +452,38 @@ private fun PreviewChatSurface(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Icon(
-                        imageVector = HugeIcons.Sparkles,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .padding(6.dp)
-                            .size(16.dp),
-                    )
+                    Icon(HugeIcons.Sparkles, contentDescription = null, modifier = Modifier.padding(6.dp).size(16.dp))
                 }
             }
-        } else {
-            Surface(
+            chromeStyle == ChromeStyle.IOS -> Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    Icon(HugeIcons.Sparkles, contentDescription = null, modifier = Modifier.size(16.dp).align(Alignment.CenterEnd))
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+            chromeStyle == ChromeStyle.ENGINEERING -> Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(HugeIcons.Sparkles, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            else -> Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = appSkinRoundedShape(8f),
+                shape = appSkinRoundedShape(if (chromeStyle == ChromeStyle.HYPER_OS) 12f else 8f),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 Row(
@@ -469,12 +491,7 @@ private fun PreviewChatSurface(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Text(text = title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(HugeIcons.Sparkles, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
             }
@@ -517,10 +534,11 @@ private fun PreviewChatSurface(
 
         // Mini input composer bar
         val inputShape = if (isFloatingPill) CircleShape else appSkinRoundedShape(14f)
-        val sendShape = when (morphStyle) {
-            ShapeMorphStyle.EXPRESSIVE -> MaterialShapes.Cookie6Sided.toShape()
-            ShapeMorphStyle.CLASSIC -> CircleShape
-            ShapeMorphStyle.MINIMAL -> appSkinRoundedShape(8f)
+        val sendShape = when {
+            chromeStyle == ChromeStyle.ENGINEERING -> appSkinRoundedShape(4f)
+            morphStyle == ShapeMorphStyle.EXPRESSIVE -> MaterialShapes.Cookie6Sided.toShape()
+            morphStyle == ShapeMorphStyle.CLASSIC -> CircleShape
+            else -> appSkinRoundedShape(8f)
         }
         Surface(
             modifier = Modifier
@@ -565,6 +583,7 @@ private fun PreviewSettingsSurface(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    var sliderValue by remember { mutableFloatStateOf(0.6f) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -578,9 +597,18 @@ private fun PreviewSettingsSurface(
                 trailingContent = { AppSwitch(checked = checked, onCheckedChange = onCheckedChange) },
             )
             item(
+                onClick = { onCheckedChange(!checked) },
                 leadingContent = { AppSkinListItemIcon(HugeIcons.Sparkles, null) },
                 headlineContent = { Text(stringResource(R.string.setting_design_language_preview_setting_item_2)) },
+                trailingValue = { CardGroupValueChip(text = "${(sliderValue * 100).toInt()}%", emphasized = checked) },
             )
+            formItem {
+                AppSlider(
+                    value = sliderValue,
+                    onValueChange = { sliderValue = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -598,6 +626,11 @@ private fun PreviewSettingsSurface(
 
 @Composable
 private fun PreviewDrawerSurface(skin: AppSkin) {
+    var drawerTab by remember { mutableStateOf(0) }
+    val tabs = listOf(
+        stringResource(R.string.chat_drawer_panel_chats),
+        stringResource(R.string.chat_drawer_panel_groups),
+    )
     AppSkinPanelSurface(
         panel = skin.drawer.panel,
         modifier = Modifier
@@ -614,6 +647,13 @@ private fun PreviewDrawerSurface(skin: AppSkin) {
                 text = stringResource(R.string.setting_design_language_preview_drawer_header),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
+            )
+            SegmentedPill(
+                options = listOf(0, 1),
+                selectedOption = drawerTab,
+                onOptionSelected = { drawerTab = it },
+                optionToString = { tabs[it] },
+                modifier = Modifier.fillMaxWidth(),
             )
             AppSkinPanelSurface(
                 panel = skin.drawer.item,

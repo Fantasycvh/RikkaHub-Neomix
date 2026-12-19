@@ -1,6 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.setting.components
 
-import androidx.compose.material3.Slider
+import app.androidrik.rikkahub.ui.components.ui.AppSlider as Slider
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable

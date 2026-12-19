@@ -108,12 +108,14 @@ val builtInAppSkins = listOf(
         spacing = AppSkinSpacing(pageDp = 12f, sectionDp = 20f, groupItemDp = 4f, formVerticalDp = 16f, formGapDp = 16f)), R.string.app_skin_builtin_reading),
     // 第三轮档位：气质档 = 完整 token 组合（palette + typography + shapes + spacing + motion）
     AppSkinPreset("builtin.squircle", "Modern Flagship", AppSkin(
+        designLanguage = UiDesignLanguage.HYPER_OS,
         typography = AppSkinTypography(expressive = true),
         shapes = AppSkinShapes(extraSmallDp = 8f, smallDp = 12f, mediumDp = 18f, largeDp = 24f, extraLargeDp = 32f,
             cardGroupOuterDp = 28f, cardGroupInnerDp = 6f, buttonDp = 28f, inputDp = 18f, continuous = true),
         spacing = AppSkinSpacing(pageDp = 12f, sectionDp = 18f),
         motion = AppSkinMotion.EXPRESSIVE), R.string.app_skin_builtin_squircle),
     AppSkinPreset("builtin.paper", "Paper", AppSkin(
+        designLanguage = UiDesignLanguage.MATERIAL_YOU,
         typography = AppSkinTypography(family = ChatFontFamily.SERIF, sizeRatio = 1.05f),
         shapes = AppSkinShapes(extraSmallDp = 4f, smallDp = 6f, mediumDp = 10f, largeDp = 14f, extraLargeDp = 20f,
             cardGroupOuterDp = 18f, cardGroupInnerDp = 4f, buttonDp = 12f, inputDp = 10f),
@@ -123,6 +125,7 @@ val builtInAppSkins = listOf(
             primaryColorArgb = 0xFFA0522D, paletteStyle = ThemePaletteStyle.NEUTRAL)), R.string.app_skin_builtin_paper),
     // 第二批档位：分组容器形态 + 排版细项（工程感 = 冷灰线框；iOS 风 = inset 分组底卡）
     AppSkinPreset("builtin.engineering", "Engineering", AppSkin(
+        designLanguage = UiDesignLanguage.ENGINEERING,
         typography = AppSkinTypography(sizeRatio = 0.98f, letterSpacingSp = 0.05f, tabularNumerals = true, monoLabels = true),
         shapes = AppSkinShapes(extraSmallDp = 2f, smallDp = 4f, mediumDp = 6f, largeDp = 8f, extraLargeDp = 12f,
             cardGroupOuterDp = 10f, cardGroupInnerDp = 0f, buttonDp = 6f, inputDp = 6f),
@@ -136,6 +139,7 @@ val builtInAppSkins = listOf(
         palette = CustomTheme(id = "builtin.engineering.palette", name = "Engineering",
             primaryColorArgb = 0xFF55606B, paletteStyle = ThemePaletteStyle.NEUTRAL)), R.string.app_skin_builtin_engineering),
     AppSkinPreset("builtin.ios", "iOS Style", AppSkin(
+        designLanguage = UiDesignLanguage.IOS,
         typography = AppSkinTypography(letterSpacingSp = -0.05f),
         shapes = AppSkinShapes(extraSmallDp = 8f, smallDp = 10f, mediumDp = 12f, largeDp = 16f, extraLargeDp = 22f,
             cardGroupOuterDp = 16f, cardGroupInnerDp = 16f, buttonDp = null, inputDp = 12f, continuous = true),

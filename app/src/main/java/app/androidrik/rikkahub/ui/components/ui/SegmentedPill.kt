@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,14 +22,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.data.model.SegmentedStyle
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.SmoothCornerShape
 import app.androidrik.rikkahub.ui.theme.isReduced
 import app.androidrik.rikkahub.ui.theme.shapeForRadius
 
@@ -41,6 +45,7 @@ fun <T> SegmentedPill(
     optionToString: @Composable (T) -> String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    optionModifier: (T) -> Modifier = { Modifier },
 ) {
     if (options.isEmpty()) return
 
@@ -86,7 +91,7 @@ fun <T> SegmentedPill(
                         label = "segmented_pill_content",
                     )
                     Box(
-                        modifier = Modifier
+                        modifier = optionModifier(option)
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .clip(shapes.shapeForRadius(cornerDp.value))
@@ -141,7 +146,7 @@ fun <T> SegmentedPill(
                         label = "segmented_classic_content",
                     )
                     Box(
-                        modifier = Modifier
+                        modifier = optionModifier(option)
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .background(container)
@@ -167,6 +172,189 @@ fun <T> SegmentedPill(
                                 .width(1.dp)
                                 .height(if (!isSelected && !nextSelected) 24.dp else 0.dp)
                                 .background(MaterialTheme.colorScheme.outlineVariant)
+                        )
+                    }
+                }
+            }
+        }
+
+        SegmentedStyle.HYPER_OS -> {
+            val outerShape = SmoothCornerShape(16.dp)
+            val thumbShape = SmoothCornerShape(13.dp)
+            Row(
+                modifier = modifier
+                    .alpha(if (enabled) 1f else 0.38f)
+                    .selectableGroup()
+                    .clip(outerShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                options.forEach { option ->
+                    val isSelected = option == selectedOption
+                    val container by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.surfaceContainerLowest
+                        else Color.Transparent,
+                        animationSpec = tween(durationMillis = motion.quickMs),
+                        label = "segmented_hyperos_container",
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = motion.quickMs),
+                        label = "segmented_hyperos_content",
+                    )
+                    Box(
+                        modifier = optionModifier(option)
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .then(if (isSelected) Modifier.shadow(1.dp, thumbShape) else Modifier)
+                            .clip(thumbShape)
+                            .background(container)
+                            .selectable(
+                                selected = isSelected,
+                                enabled = enabled,
+                                role = Role.RadioButton,
+                                onClick = { if (!isSelected) onOptionSelected(option) },
+                            )
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = optionToString(option),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = contentColor,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+
+        SegmentedStyle.IOS -> {
+            val outerShape = SmoothCornerShape(10.dp)
+            val thumbShape = SmoothCornerShape(8.dp)
+            Row(
+                modifier = modifier
+                    .alpha(if (enabled) 1f else 0.38f)
+                    .selectableGroup()
+                    .clip(outerShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                options.forEachIndexed { index, option ->
+                    val isSelected = option == selectedOption
+                    val nextSelected = index + 1 < options.size && options[index + 1] == selectedOption
+                    val container by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.surface
+                        else Color.Transparent,
+                        animationSpec = tween(durationMillis = motion.quickMs),
+                        label = "segmented_ios_container",
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = motion.quickMs),
+                        label = "segmented_ios_content",
+                    )
+                    Box(
+                        modifier = optionModifier(option)
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .then(
+                                if (isSelected) {
+                                    Modifier
+                                        .shadow(1.5.dp, thumbShape)
+                                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thumbShape)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clip(thumbShape)
+                            .background(container)
+                            .selectable(
+                                selected = isSelected,
+                                enabled = enabled,
+                                role = Role.RadioButton,
+                                onClick = { if (!isSelected) onOptionSelected(option) },
+                            )
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = optionToString(option),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = contentColor,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (index != options.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .width(0.5.dp)
+                                .height(if (!isSelected && !nextSelected) 16.dp else 0.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant),
+                        )
+                    }
+                }
+            }
+        }
+
+        SegmentedStyle.ENGINEERING -> {
+            val outerShape = shapes.shapeForRadius(4f)
+            Row(
+                modifier = modifier
+                    .alpha(if (enabled) 1f else 0.38f)
+                    .selectableGroup()
+                    .clip(outerShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, outerShape),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                options.forEachIndexed { index, option ->
+                    val isSelected = option == selectedOption
+                    val container by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface
+                        else Color.Transparent,
+                        animationSpec = tween(durationMillis = motion.pressMs),
+                        label = "segmented_engineering_container",
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.surface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = motion.pressMs),
+                        label = "segmented_engineering_content",
+                    )
+                    Box(
+                        modifier = optionModifier(option)
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .background(container)
+                            .selectable(
+                                selected = isSelected,
+                                enabled = enabled,
+                                role = Role.RadioButton,
+                                onClick = { if (!isSelected) onOptionSelected(option) },
+                            )
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = optionToString(option),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = contentColor,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (index != options.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(48.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant),
                         )
                     }
                 }
@@ -204,7 +392,7 @@ fun <T> SegmentedPill(
                         label = "segmented_minimal_content",
                     )
                     Box(
-                        modifier = Modifier
+                        modifier = optionModifier(option)
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .clip(innerShape)

@@ -33,7 +33,7 @@ import app.androidrik.rikkahub.ui.context.LocalSettings
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
+import app.androidrik.rikkahub.ui.components.ui.AppSlider as Slider
 import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import kotlin.math.roundToInt
 import androidx.compose.material3.Text

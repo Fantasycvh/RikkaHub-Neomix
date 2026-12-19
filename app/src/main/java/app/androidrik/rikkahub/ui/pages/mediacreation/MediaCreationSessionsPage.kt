@@ -18,7 +18,7 @@ import app.androidrik.rikkahub.ui.components.ui.AppContainedLoadingIndicator as 
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
+import app.androidrik.rikkahub.ui.components.ui.AppExtendedFloatingActionButton as ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar

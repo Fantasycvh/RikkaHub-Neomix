@@ -222,7 +222,11 @@ data class AppSkinOverrides(
     )
 
     /** Only edited groups become overrides; untouched groups continue following the selected skin. */
-    fun withEdits(before: AppSkin, after: AppSkin): AppSkinOverrides = after.normalized().let { value ->
+    fun withEdits(
+        before: AppSkin,
+        after: AppSkin,
+        baseComponents: AppSkinComponentOverrides = AppSkinComponentOverrides(),
+    ): AppSkinOverrides = after.normalized().let { value ->
         val nextIgnorePalette = when {
             value.palette != null -> false
             before.palette != null && value.palette == null -> true
@@ -233,11 +237,11 @@ data class AppSkinOverrides(
             before.palette != value.palette -> value.palette
             else -> palette
         }
-        val nextComponents = when {
-            before.components == value.components -> components?.takeUnless { it.isEmpty() }
-            value.components.isEmpty() -> null
-            else -> value.components
-        }
+        val nextComponents = (components ?: AppSkinComponentOverrides()).withEdits(
+            before.components,
+            value.components,
+            value.copy(components = baseComponents).resolveComponentStyle(),
+        )
         copy(
             typography = if (before.typography != value.typography) value.typography else typography,
             shapes = if (before.shapes != value.shapes) value.shapes else shapes,

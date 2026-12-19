@@ -25,7 +25,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
-import androidx.compose.material3.Slider
+import app.androidrik.rikkahub.ui.components.ui.AppSlider as Slider
 import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -58,6 +58,7 @@ import me.rerere.hugeicons.stroke.FileImport
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.SkinSelection
 import app.androidrik.rikkahub.ui.pages.setting.components.SettingUiGlassSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
@@ -268,7 +269,7 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         current.copy(appSkinId = id)
                     } },
                     onEdit = { before, after -> updateDisplaySetting { current ->
-                        current.copy(appSkinOverrides = current.appSkinOverrides.withEdits(before, after))
+                        SkinSelection.from(current).withEdits(before, after).applyTo(current)
                     } },
                     onReset = { updateDisplaySetting { it.copy(appSkinId = null, appSkinOverrides = AppSkinOverrides()) } },
                     onClearOverrides = { updateDisplaySetting { it.copy(appSkinOverrides = AppSkinOverrides()) } },

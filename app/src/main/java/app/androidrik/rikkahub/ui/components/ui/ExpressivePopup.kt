@@ -40,6 +40,7 @@ import app.androidrik.rikkahub.data.model.MenuStyle
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.SmoothCornerShape
 import app.androidrik.rikkahub.ui.theme.isReduced
 
 /** Popup 相对锚点优先出现的一侧, 空间不足时自动翻转 */
@@ -89,30 +90,39 @@ fun ExpressivePopup(
 
     val resolvedAnchorGap = anchorGap ?: when (menuStyle) {
         MenuStyle.EXPRESSIVE -> 8.dp
-        MenuStyle.CLASSIC, MenuStyle.MINIMAL -> 4.dp
+        MenuStyle.HYPER_OS -> 6.dp
+        MenuStyle.CLASSIC, MenuStyle.IOS, MenuStyle.MINIMAL -> 4.dp
     }
     val resolvedShape = shape ?: when (menuStyle) {
         MenuStyle.EXPRESSIVE -> appSkinRoundedShape(16f)
+        MenuStyle.HYPER_OS -> SmoothCornerShape(20.dp)
+        MenuStyle.IOS -> SmoothCornerShape(14.dp)
         MenuStyle.CLASSIC, MenuStyle.MINIMAL -> appSkinRoundedShape(8f)
     }
     val resolvedContainerColor = containerColor ?: when (menuStyle) {
-        MenuStyle.EXPRESSIVE -> MaterialTheme.colorScheme.surfaceContainerHigh
+        MenuStyle.EXPRESSIVE, MenuStyle.HYPER_OS -> MaterialTheme.colorScheme.surfaceContainerHigh
         MenuStyle.CLASSIC -> MaterialTheme.colorScheme.surfaceContainer
+        MenuStyle.IOS -> MaterialTheme.colorScheme.surfaceContainerLow
         MenuStyle.MINIMAL -> MaterialTheme.colorScheme.surface
     }
     val resolvedContentColor = contentColor ?: contentColorFor(resolvedContainerColor)
     val resolvedTonalElevation = tonalElevation ?: when (menuStyle) {
         MenuStyle.EXPRESSIVE -> 3.dp
-        MenuStyle.CLASSIC -> 2.dp
+        MenuStyle.HYPER_OS, MenuStyle.CLASSIC -> 2.dp
+        MenuStyle.IOS -> 1.dp
         MenuStyle.MINIMAL -> 0.dp
     }
     val resolvedShadowElevation = shadowElevation ?: when (menuStyle) {
+        MenuStyle.HYPER_OS -> 10.dp
+        MenuStyle.IOS -> 8.dp
         MenuStyle.EXPRESSIVE -> 6.dp
         MenuStyle.CLASSIC -> 3.dp
         MenuStyle.MINIMAL -> 1.dp
     }
     val resolvedBorder: BorderStroke? = when (menuStyle) {
         MenuStyle.EXPRESSIVE -> null
+        MenuStyle.HYPER_OS -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        MenuStyle.IOS -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         MenuStyle.CLASSIC -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         MenuStyle.MINIMAL -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     }
@@ -140,6 +150,8 @@ fun ExpressivePopup(
         val transition = if (reduceMotion) null else rememberTransition(expandedState, label = "ExpressivePopup")
         val collapsedScale = when (menuStyle) {
             MenuStyle.EXPRESSIVE -> 0.8f
+            MenuStyle.HYPER_OS -> 0.92f
+            MenuStyle.IOS -> 0.94f
             MenuStyle.CLASSIC -> 0.95f
             MenuStyle.MINIMAL -> 1f
         }
@@ -147,7 +159,7 @@ fun ExpressivePopup(
             transitionSpec = {
                 when (menuStyle) {
                     MenuStyle.EXPRESSIVE -> if (targetState) motionScheme.fastSpatialSpec() else motionScheme.fastEffectsSpec()
-                    MenuStyle.CLASSIC -> tween(durationMillis = motion.quickMs)
+                    MenuStyle.CLASSIC, MenuStyle.HYPER_OS, MenuStyle.IOS -> tween(durationMillis = motion.quickMs)
                     MenuStyle.MINIMAL -> tween(durationMillis = motion.pressMs)
                 }
             },
@@ -157,7 +169,7 @@ fun ExpressivePopup(
             transitionSpec = {
                 when (menuStyle) {
                     MenuStyle.EXPRESSIVE -> motionScheme.fastEffectsSpec()
-                    MenuStyle.CLASSIC -> tween(durationMillis = motion.quickMs)
+                    MenuStyle.CLASSIC, MenuStyle.HYPER_OS, MenuStyle.IOS -> tween(durationMillis = motion.quickMs)
                     MenuStyle.MINIMAL -> tween(durationMillis = motion.pressMs)
                 }
             },

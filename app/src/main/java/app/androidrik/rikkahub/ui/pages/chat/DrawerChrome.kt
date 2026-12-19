@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.ui.pages.chat
 // 批次 7 拆出：DrawerActions / DrawerBottomActions / DrawerEntry / DrawerAction / DrawerPanelSwitcher
 // 自 ChatDrawer.kt 拆出（同包，private→internal）
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,9 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -27,16 +25,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.data.model.ChromeStyle
+import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
 import app.androidrik.rikkahub.ui.components.ui.Tooltip
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.context.Navigator
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.AppSkinPanelSurface
+import app.androidrik.rikkahub.ui.theme.SmoothCornerShape
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Lucide
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Image02
@@ -126,13 +132,33 @@ internal fun DrawerEntry(
     onTrailingClick: () -> Unit = {},
 ) {
     val panel = LocalAppSkin.current.skin.drawer.item
-    AppSkinPanelSurface(panel = panel,
+    val chrome = LocalComponentStyle.current.chrome
+    val usesSkinOverride = panel.background != null || panel.borderWidthDp != null
+    val effectivePanel = if (!usesSkinOverride && (chrome == ChromeStyle.ENGINEERING || chrome == ChromeStyle.MINIMAL)) {
+        panel.copy(borderWidthDp = if (chrome == ChromeStyle.ENGINEERING) 1f else 0.5f)
+    } else {
+        panel
+    }
+    val defaultShape: Shape = when (chrome) {
+        ChromeStyle.HYPER_OS -> SmoothCornerShape(14.dp)
+        ChromeStyle.IOS -> SmoothCornerShape(12.dp)
+        ChromeStyle.ENGINEERING -> appSkinRoundedShape(4f)
+        ChromeStyle.MINIMAL -> appSkinRoundedShape(8f)
+        ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> MaterialTheme.shapes.medium
+    }
+    val defaultColor = when (chrome) {
+        ChromeStyle.ENGINEERING, ChromeStyle.MINIMAL -> MaterialTheme.colorScheme.surface
+        ChromeStyle.IOS -> MaterialTheme.colorScheme.surfaceBright
+        ChromeStyle.HYPER_OS -> MaterialTheme.colorScheme.surfaceContainerHigh
+        ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    AppSkinPanelSurface(panel = effectivePanel,
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp),
-        defaultShape = MaterialTheme.shapes.medium,
-        defaultColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        defaultShape = defaultShape,
+        defaultColor = defaultColor,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -175,6 +201,15 @@ internal fun DrawerEntry(
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            } else if (chrome == ChromeStyle.IOS) {
+                Icon(
+                    imageVector = Lucide.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                )
             }
         }
     }
@@ -187,12 +222,37 @@ internal fun DrawerAction(
     label: @Composable () -> Unit,
     onClick: () -> Unit,
 ) {
+    val chrome = LocalComponentStyle.current.chrome
+    val shape: Shape = when (chrome) {
+        ChromeStyle.HYPER_OS -> SmoothCornerShape(14.dp)
+        ChromeStyle.MINIMAL -> appSkinRoundedShape(10f)
+        ChromeStyle.ENGINEERING -> appSkinRoundedShape(4f)
+        ChromeStyle.EXPRESSIVE, ChromeStyle.CLASSIC, ChromeStyle.IOS -> CircleShape
+    }
+    val containerColor = when (chrome) {
+        ChromeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.primaryContainer
+        ChromeStyle.CLASSIC -> MaterialTheme.colorScheme.secondaryContainer
+        ChromeStyle.HYPER_OS, ChromeStyle.IOS -> MaterialTheme.colorScheme.surfaceContainerHigh
+        ChromeStyle.MINIMAL, ChromeStyle.ENGINEERING -> MaterialTheme.colorScheme.surface
+    }
+    val contentColor = when (chrome) {
+        ChromeStyle.CLASSIC -> MaterialTheme.colorScheme.onSecondaryContainer
+        ChromeStyle.IOS -> MaterialTheme.colorScheme.primary
+        ChromeStyle.EXPRESSIVE, ChromeStyle.HYPER_OS, ChromeStyle.MINIMAL, ChromeStyle.ENGINEERING ->
+            MaterialTheme.colorScheme.onSurface
+    }
+    val border = when (chrome) {
+        ChromeStyle.MINIMAL -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ChromeStyle.ENGINEERING -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        else -> null
+    }
     Surface(
         onClick = onClick,
         modifier = modifier.minimumInteractiveComponentSize(),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape = CircleShape,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        color = containerColor,
+        shape = shape,
+        border = border,
+        contentColor = contentColor,
     ) {
         Tooltip(
             tooltip = {
@@ -217,31 +277,26 @@ internal fun DrawerPanelSwitcher(
     onSwitch: (DrawerPanel) -> Unit,
 ) {
     val panels = if (hasFiles) DrawerPanel.entries else listOf(DrawerPanel.CHATS, DrawerPanel.GROUPS)
-    SingleChoiceSegmentedButtonRow(
+    SegmentedPill(
+        options = panels,
+        selectedOption = selected,
+        onOptionSelected = onSwitch,
+        optionToString = { panel ->
+            stringResource(
+                when (panel) {
+                    DrawerPanel.CHATS -> R.string.chat_drawer_panel_chats
+                    DrawerPanel.GROUPS -> R.string.chat_drawer_panel_groups
+                    DrawerPanel.FILES -> R.string.chat_drawer_panel_files
+                }
+            )
+        },
+        optionModifier = { panel ->
+            Modifier.testTag("drawer_tab_${panel.name.lowercase()}")
+        },
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 2.dp),
-    ) {
-        panels.forEachIndexed { index, panel ->
-            SegmentedButton(
-                selected = selected == panel,
-                onClick = { onSwitch(panel) },
-                modifier = Modifier.testTag("drawer_tab_${panel.name.lowercase()}"),
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = panels.size),
-            ) {
-                Text(
-                    stringResource(
-                        when (panel) {
-                            DrawerPanel.CHATS -> R.string.chat_drawer_panel_chats
-                            DrawerPanel.GROUPS -> R.string.chat_drawer_panel_groups
-                            DrawerPanel.FILES -> R.string.chat_drawer_panel_files
-                        }
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
-    }
+    )
 }
 
 internal enum class DrawerPanel { CHATS, GROUPS, FILES }

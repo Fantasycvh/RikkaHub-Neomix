@@ -20,6 +20,7 @@ import app.androidrik.rikkahub.data.model.MenuStyle
 import app.androidrik.rikkahub.data.model.ProgressStyle
 import app.androidrik.rikkahub.data.model.SegmentedStyle
 import app.androidrik.rikkahub.data.model.ShapeMorphStyle
+import app.androidrik.rikkahub.data.model.SliderStyle
 import app.androidrik.rikkahub.data.model.SwitchStyle
 import app.androidrik.rikkahub.data.model.ToolbarStyle
 import app.androidrik.rikkahub.data.model.UiDesignLanguage
@@ -343,5 +344,114 @@ class DesignLanguageTest {
         controller.undo({ transform -> display = transform(display) })
         assertEquals("builtin.material_you", display.appSkinId)
         assertNull(controller.undo.value)
+    }
+
+    @Test
+    fun `hyper_os ios and engineering resolve distinct component styles and upgrade builtin presets`() {
+        val hyperOs = UiDesignLanguage.HYPER_OS.defaultComponentStyle()
+        val ios = UiDesignLanguage.IOS.defaultComponentStyle()
+        val engineering = UiDesignLanguage.ENGINEERING.defaultComponentStyle()
+
+        assertEquals(SegmentedStyle.HYPER_OS, hyperOs.segmented)
+        assertEquals(MenuStyle.HYPER_OS, hyperOs.menu)
+        assertEquals(SwitchStyle.HYPER_OS, hyperOs.switch)
+        assertEquals(SliderStyle.HYPER_OS, hyperOs.slider)
+        assertEquals(IconBadgeStyle.TONAL_TILE, hyperOs.iconBadge)
+        assertEquals(ChromeStyle.HYPER_OS, hyperOs.chrome)
+
+        assertEquals(SegmentedStyle.IOS, ios.segmented)
+        assertEquals(MenuStyle.IOS, ios.menu)
+        assertEquals(SwitchStyle.IOS, ios.switch)
+        assertEquals(SliderStyle.IOS, ios.slider)
+        assertEquals(IconBadgeStyle.NONE, ios.iconBadge)
+        assertEquals(ChromeStyle.IOS, ios.chrome)
+
+        assertEquals(SegmentedStyle.ENGINEERING, engineering.segmented)
+        assertEquals(ProgressStyle.ENGINEERING, engineering.progress)
+        assertEquals(SwitchStyle.MINIMAL, engineering.switch)
+        assertEquals(SliderStyle.ENGINEERING, engineering.slider)
+        assertEquals(ChromeStyle.ENGINEERING, engineering.chrome)
+
+        val squircle = resolveAppSkin(DisplaySetting(appSkinId = "builtin.squircle"), builtInAppSkins, emptyList())
+        val iosPreset = resolveAppSkin(DisplaySetting(appSkinId = "builtin.ios"), builtInAppSkins, emptyList())
+        val engPreset = resolveAppSkin(DisplaySetting(appSkinId = "builtin.engineering"), builtInAppSkins, emptyList())
+        val paperPreset = resolveAppSkin(DisplaySetting(appSkinId = "builtin.paper"), builtInAppSkins, emptyList())
+
+        assertEquals(UiDesignLanguage.HYPER_OS, squircle.skin.designLanguage)
+        assertEquals(SliderStyle.HYPER_OS, squircle.componentStyle.slider)
+        assertEquals(UiDesignLanguage.IOS, iosPreset.skin.designLanguage)
+        assertEquals(SwitchStyle.IOS, iosPreset.componentStyle.switch)
+        assertEquals(UiDesignLanguage.ENGINEERING, engPreset.skin.designLanguage)
+        assertEquals(ProgressStyle.ENGINEERING, engPreset.componentStyle.progress)
+        assertEquals(UiDesignLanguage.MATERIAL_YOU, paperPreset.skin.designLanguage)
+        assertEquals(ProgressStyle.CLASSIC, paperPreset.componentStyle.progress)
+    }
+
+    @Test
+    fun `editing a slider preserves other user slots without pinning the preset switch`() {
+        val base = AppSkin(
+            designLanguage = UiDesignLanguage.MATERIAL_YOU,
+            components = AppSkinComponentOverrides(switch = SwitchStyle.IOS, slider = SliderStyle.HYPER_OS),
+        )
+        val skins = listOf(AppSkinPreset("package:test", "Test", base))
+        val user = AppSkinComponentOverrides(menu = MenuStyle.MINIMAL, floatingInputPill = true)
+        val selection = SkinSelection("package:test", AppSkinOverrides(components = user))
+        val before = selection.overrides.applyTo(base)
+        val edited = before.copy(components = before.components.copy(slider = SliderStyle.CLASSIC))
+        val saved = selection.withEdits(before, edited, skins)
+        // CLASSIC matches Material You, but this preset supplies a different slider.
+        assertEquals(user.copy(slider = SliderStyle.CLASSIC), saved.overrides.components)
+        assertEquals(edited, saved.overrides.applyTo(base))
+
+        val restored = saved.withEdits(edited, before, skins)
+        assertEquals(selection, restored)
+        val updated = base.copy(components = AppSkinComponentOverrides(switch = SwitchStyle.MINIMAL))
+        assertEquals(SwitchStyle.MINIMAL, restored.overrides.applyTo(updated).resolveComponentStyle().switch)
+        assertEquals(selection, saved.withEdits(edited, edited.copy(components = user.copy(switch = SwitchStyle.IOS)), skins))
+    }
+
+    @Test
+    fun `saving an unrelated component does not overwrite a newer user edit`() {
+        val before = AppSkin(designLanguage = UiDesignLanguage.MATERIAL_EXPRESSIVE)
+        val current = AppSkinOverrides(components = AppSkinComponentOverrides(floatingInputPill = false))
+        val after = before.copy(components = AppSkinComponentOverrides(progress = ProgressStyle.MINIMAL))
+        val saved = current.withEdits(before, after)
+        assertEquals(AppSkinComponentOverrides(floatingInputPill = false, progress = ProgressStyle.MINIMAL), saved.components)
+        assertEquals(current, saved.withEdits(after, before))
+    }
+
+    @Test
+    fun `slider override round trips merges per field clears cleanly and tolerates legacy json`() {
+        val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+        val base = AppSkin(
+            designLanguage = UiDesignLanguage.IOS,
+            components = AppSkinComponentOverrides(switch = SwitchStyle.IOS),
+        )
+        val user = AppSkinOverrides(
+            components = AppSkinComponentOverrides(
+                slider = SliderStyle.ENGINEERING,
+                segmented = SegmentedStyle.HYPER_OS,
+                chrome = ChromeStyle.ENGINEERING,
+            ),
+        )
+        val merged = user.applyTo(base)
+        assertEquals(SwitchStyle.IOS, merged.components.switch)
+        assertEquals(SliderStyle.ENGINEERING, merged.components.slider)
+        assertEquals(SegmentedStyle.HYPER_OS, merged.components.segmented)
+        assertEquals(ChromeStyle.ENGINEERING, merged.components.chrome)
+
+        val decoded = json.decodeFromString<AppSkin>(json.encodeToString(AppSkin.serializer(), merged))
+        assertEquals(merged, decoded)
+
+        val legacyOverrides = json.decodeFromString<AppSkinComponentOverrides>("""{"button":"minimal"}""")
+        assertNull(legacyOverrides.slider)
+        assertEquals(ButtonStyle.MINIMAL, legacyOverrides.button)
+
+        val edited = base.copy(components = AppSkinComponentOverrides(slider = SliderStyle.MINIMAL))
+        val afterEdit = AppSkinOverrides().withEdits(base, edited)
+        assertEquals(SliderStyle.MINIMAL, afterEdit.components?.slider)
+        val afterRevert = afterEdit.withEdits(edited, base)
+        assertNull(afterRevert.components)
+        assertEquals(AppSkinOverrides(), afterRevert)
     }
 }
