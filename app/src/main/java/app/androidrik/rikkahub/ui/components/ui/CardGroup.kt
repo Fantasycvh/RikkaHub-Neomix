@@ -43,6 +43,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import app.androidrik.rikkahub.data.model.UiDesignLanguage
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -239,7 +241,9 @@ fun cardGroupItemShape(index: Int, count: Int): Shape {
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
-/** 列表项开头带圆形底色的图标 */
+private val LocalCardGroupIndex = compositionLocalOf { 0 }
+
+/** Use paired container and foreground roles for expressive list icons in both color modes. */
 @Composable
 fun CardGroupIcon(
     icon: ImageVector,
@@ -257,15 +261,14 @@ fun CardGroupIcon(
         iconBadge == IconBadgeStyle.TONAL_TILE -> shapes.shapeForRadius(12f)
         else -> CircleShape
     }
-    val resolvedContainerColor = if (tile == null && iconBadge == IconBadgeStyle.EXPRESSIVE_SHAPE && containerColor == MaterialTheme.colorScheme.secondaryContainer) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        containerColor
-    }
-    val resolvedContentColor = if (tile == null && iconBadge == IconBadgeStyle.EXPRESSIVE_SHAPE && contentColor == MaterialTheme.colorScheme.onSecondaryContainer) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        contentColor
+    val scheme = MaterialTheme.colorScheme
+    val useAccent = tile == null && iconBadge == IconBadgeStyle.EXPRESSIVE_SHAPE &&
+        containerColor == scheme.secondaryContainer && contentColor == scheme.onSecondaryContainer
+    val (resolvedContainerColor, resolvedContentColor) = when {
+        !useAccent -> containerColor to contentColor
+        LocalCardGroupIndex.current % 3 == 1 -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        LocalCardGroupIndex.current % 3 == 2 -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        else -> scheme.primaryContainer to scheme.onPrimaryContainer
     }
     val animatedContainerColor by animateColorAsState(
         targetValue = resolvedContainerColor,
@@ -291,6 +294,13 @@ fun CardGroupIcon(
 }
 
 @Composable
+private fun groupRowColor(): Color = when (LocalComponentStyle.current.designLanguage) {
+    UiDesignLanguage.MATERIAL_YOU -> MaterialTheme.colorScheme.surfaceContainer
+    UiDesignLanguage.MATERIAL_EXPRESSIVE -> MaterialTheme.colorScheme.surfaceBright
+    else -> CustomColors.listItemColors.containerColor
+}
+
+@Composable
 private fun CardGroupFormItem(
     item: CardGroupItem,
     formContent: @Composable ColumnScope.() -> Unit,
@@ -302,7 +312,7 @@ private fun CardGroupFormItem(
     Surface(
         modifier = item.modifier.fillMaxWidth(),
         shape = if (flat) cardGroupItemShape(index, count) else RoundedCornerShape(0.dp),
-        color = if (flat) CustomColors.listItemColors.containerColor else Color.Transparent,
+        color = if (flat) groupRowColor() else Color.Transparent,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = spacing.formHorizontalDp.dp, vertical = spacing.formVerticalDp.dp),
@@ -384,7 +394,9 @@ private fun CardGroupListItem(
         // 值 chip 与操作/箭头并排：值在前、操作靠右
         else -> MergedTrailing(requireNotNull(item.trailingValue), item.trailingContent ?: requireNotNull(iosDisclosure))
     }
-    val baseColors = item.colors ?: if (flat) CustomColors.listItemColors else ListItemDefaults.colors(containerColor = Color.Transparent)
+    val baseColors = item.colors ?: ListItemDefaults.colors(
+        containerColor = if (flat) groupRowColor() else Color.Transparent,
+    )
     val resolvedColors = if (head != null) {
         val motion = LocalMotionTokens.current
         val animatedContainer by animateColorAsState(
@@ -439,11 +451,13 @@ private fun CardGroupListItem(
 
 @Composable
 private fun CardGroupRow(item: CardGroupItem, count: Int, index: Int, flat: Boolean) {
-    val formContent = item.formContent
-    if (formContent != null) {
-        CardGroupFormItem(item = item, formContent = formContent, count = count, index = index, flat = flat)
-    } else {
-        CardGroupListItem(item = item, count = count, index = index, flat = flat)
+    CompositionLocalProvider(LocalCardGroupIndex provides index) {
+        val formContent = item.formContent
+        if (formContent != null) {
+            CardGroupFormItem(item = item, formContent = formContent, count = count, index = index, flat = flat)
+        } else {
+            CardGroupListItem(item = item, count = count, index = index, flat = flat)
+        }
     }
 }
 

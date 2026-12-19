@@ -26,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,12 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.asr.ASRState
 import app.androidrik.rikkahub.R
-import app.androidrik.rikkahub.data.model.ShapeMorphStyle
 import app.androidrik.rikkahub.ui.components.ui.KeepScreenOn
 import app.androidrik.rikkahub.ui.components.ui.ToggleSurface
-import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
-import app.androidrik.rikkahub.ui.components.ui.rememberMorphShape
-import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import app.androidrik.rikkahub.ui.theme.isReduced
 import me.rerere.hugeicons.HugeIcons
@@ -236,20 +231,13 @@ internal fun ChatInputActionRow(
                     ),
             ) {
                 val showStop = loading && !canSend
-                val shapeMorph = LocalComponentStyle.current.shapeMorph
                 val reduced = LocalMotionTokens.current.isReduced
                 val morphProgress by animateFloatAsState(
                     targetValue = if (showStop) 1f else 0f,
                     animationSpec = if (reduced) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
                     label = "send_stop_shape_morph",
                 )
-                val buttonShape = when {
-                    shapeMorph == ShapeMorphStyle.EXPRESSIVE && !reduced ->
-                        rememberMorphShape(MaterialShapes.Circle, MaterialShapes.Square, morphProgress)
-                    shapeMorph == ShapeMorphStyle.CLASSIC && !reduced ->
-                        appSkinRoundedShape(16f - 8f * morphProgress)
-                    else -> if (showStop) appSkinRoundedShape(8f) else CircleShape
-                }
+                val buttonShape = chatSendShape(morphProgress)
                 val containerColor = when {
                     showStop -> MaterialTheme.colorScheme.errorContainer
                     !canSend -> MaterialTheme.colorScheme.surfaceContainerHigh

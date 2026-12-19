@@ -15,10 +15,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.ui.theme.appSkinPanelBackground
-import app.androidrik.rikkahub.ui.theme.shape
-import app.androidrik.rikkahub.ui.theme.ink
 import app.androidrik.rikkahub.ui.theme.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,13 +27,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,7 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -313,7 +311,7 @@ private fun DateHeaderItem(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            color = conversationSectionColor()
         )
     }
 }
@@ -333,14 +331,14 @@ private fun PinnedHeader(
             imageVector = HugeIcons.Pin,
             contentDescription = null,
             modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.primary
+            tint = conversationSectionColor()
         )
         Spacer(Modifier.size(8.dp))
         Text(
             text = stringResource(R.string.pinned_chats),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            color = conversationSectionColor()
         )
     }
 }
@@ -375,17 +373,10 @@ private fun ConversationItem(
     onClick: (Conversation) -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val itemSkin = LocalAppSkin.current.skin
-    val panel = itemSkin.drawer.item
-    val itemShape = panel.shape(RoundedCornerShape(50f), continuous = itemSkin.shapes.continuous)
-    val itemInk = panel.ink(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceContainerLow)
+    val panel = LocalAppSkin.current.skin.drawer.item
+    val row = conversationRowStyle(selected)
+    val itemShape = row.shape
     val itemBorder = panel.border()
-    val backgroundColor = if (selected) {
-        if (panel.background != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-        else MaterialTheme.colorScheme.surfaceColorAtElevation(8.dp)
-    } else {
-        Color.Transparent
-    }
     var showDropdownMenu by remember {
         mutableStateOf(false)
     }
@@ -406,13 +397,14 @@ private fun ConversationItem(
                     }
                 }
             )
-            .appSkinPanelBackground(panel, MaterialTheme.colorScheme.surfaceContainerLow, itemInk, itemShape)
-            .background(backgroundColor)
+            .appSkinPanelBackground(panel, MaterialTheme.colorScheme.surfaceContainerLow, row.ink, itemShape)
+            .background(row.background)
             .then(if (itemBorder != null) Modifier.border(itemBorder, itemShape) else Modifier),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .padding(horizontal = (panel.paddingHorizontalDp ?: 12f).dp, vertical = (panel.paddingVerticalDp ?: 6f).dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -422,12 +414,14 @@ private fun ConversationItem(
                     checked = isSelected,
                     onCheckedChange = { onClick(conversation) }
                 )
+            } else {
+                ConversationRowIcon(selected, conversation.isPinned, row.ink)
             }
             if (hasDraft) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shape = RoundedCornerShape(4.dp),
+                    shape = appSkinRoundedShape(4f),
                     modifier = Modifier.padding(end = 6.dp),
                 ) {
                     Text(
@@ -440,12 +434,12 @@ private fun ConversationItem(
             }
             Text(
                 text = conversation.title.ifBlank { stringResource(id = R.string.chat_page_new_message) },
-                color = itemInk,
+                color = row.ink,
+                fontWeight = if (row.emphasis) FontWeight.SemiBold else null,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.weight(1f))
 
             // 「最近活跃」时间（设计稿 §一.3）：仅自定义顺序下显示——那时日期分组头被隐藏，
             // 这行小字补偿"最近聊过哪条"；自动模式下日期头已表达同样信息，行内重复是噪音。

@@ -44,13 +44,6 @@
       "reason": "Audio waveform bar caps follow the bar width; these are visualization geometry."
     },
     {
-      "path": "ui/components/ai/ChatInput.kt",
-      "kind": "shape",
-      "expression": "RoundedCornerShape(28.dp)",
-      "count": 1,
-      "reason": "Floating pill composer geometry; fixed 28.dp pill corner regardless of multiline expansion."
-    },
-    {
       "path": "ui/components/charts/ChartCard.kt",
       "kind": "shape",
       "expression": "RoundedCornerShape(2.dp)",
@@ -217,13 +210,6 @@
       "expression": "RoundedCornerShape(50)",
       "count": 1,
       "reason": "Progress track end caps; action surfaces already use AppSkin button shapes."
-    },
-    {
-      "path": "ui/pages/chat/ConversationList.kt",
-      "kind": "shape",
-      "expression": "RoundedCornerShape(50f)",
-      "count": 1,
-      "reason": "Default capsule fallback for the dedicated drawer-item slot; explicit panel radius wins."
     },
     {
       "path": "ui/theme/AppSkinPanel.kt",

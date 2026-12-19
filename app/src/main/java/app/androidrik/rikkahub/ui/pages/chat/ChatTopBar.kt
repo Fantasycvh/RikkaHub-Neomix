@@ -389,7 +389,8 @@ internal fun TopBar(
             topBarActions()
         }
     }
-    val showBottomRule = !capsuleMode && !settings.displaySetting.enableTopBarBlur && barBorder == null
+    val showBottomRule = !capsuleMode && barBorder == null &&
+        (chromeStyle == ChromeStyle.MINIMAL || !settings.displaySetting.enableTopBarBlur)
     Column(modifier = Modifier.fillMaxWidth()) {
         if (centeredIosTitle) {
             CenterAlignedTopAppBar(

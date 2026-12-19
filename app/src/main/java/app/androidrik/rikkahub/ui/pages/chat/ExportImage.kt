@@ -105,7 +105,7 @@ import app.androidrik.rikkahub.ui.theme.rememberChatAppearance
 import app.androidrik.rikkahub.ui.theme.rememberChatFontFamily
 import app.androidrik.rikkahub.ui.theme.ChatMessageLayoutHost
 import app.androidrik.rikkahub.ui.theme.LocalChatTextGradient
-import app.androidrik.rikkahub.ui.theme.LocalUserBubbleColor
+import app.androidrik.rikkahub.ui.components.message.chatBubbleBaseColor
 import app.androidrik.rikkahub.ui.theme.RikkahubTheme
 import app.androidrik.rikkahub.ui.theme.adaptiveContentColor
 import app.androidrik.rikkahub.utils.exportImage
@@ -457,9 +457,7 @@ private fun ExportedChatMessage(
                             is UIMessagePart.Text -> {
                                 if (part.text.isNotBlank()) {
                                     val user = message.semanticRole == MessageRole.USER
-                                    val baseColor = if (user) LocalUserBubbleColor.current
-                                        ?: MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    val baseColor = chatBubbleBaseColor(user)
                                     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(
                                         fontFamily = chatFontFamily,
                                         fontSize = MaterialTheme.typography.bodyMedium.fontSize * appearance.typography.sizeRatio,
@@ -470,6 +468,7 @@ private fun ExportedChatMessage(
                                             defaultColor = baseColor,
                                             defaultContentColor = if (user) adaptiveContentColor(baseColor) else MaterialTheme.colorScheme.onSurface,
                                             padWhenHidden = user,
+                                            tailAtEnd = user == appearance.layout.userAlignEnd,
                                         ) {
                                             MarkdownBlock(content = part.text, textGradient = appearance.typography.gradient)
                                         }

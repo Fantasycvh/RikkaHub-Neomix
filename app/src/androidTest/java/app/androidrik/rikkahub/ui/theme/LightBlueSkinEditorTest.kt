@@ -6,7 +6,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalNavController
@@ -118,20 +120,43 @@ class LightBlueSkinEditorTest {
         compose.runOnIdle { assertEquals(trial.target, saved) }
     }
 
+    @Test fun paletteSwitchDoesNotReplaceSkinOrOtherOverrides() {
+        val initial = DisplaySetting(appSkinId = "builtin.material_expressive")
+        val state = mutableStateOf(initial)
+        showSelector(initial, state)
+        val palette = compose.onNode(isToggleable() and hasText(
+            context.getString(R.string.setting_personalization_color_skin_palette)
+        ))
+        palette.performScrollTo().assertHeightIsAtLeast(48.dp).assertIsOn().performClick()
+        palette.assertIsOff()
+        compose.runOnIdle {
+            assertEquals(initial.copy(appSkinOverrides = AppSkinOverrides(ignoreSkinPalette = true)), state.value)
+            assertNull(resolveAppSkin(state.value).skin.palette)
+        }
+        palette.performClick()
+        compose.runOnIdle { assertEquals(initial, state.value) }
+    }
+
     private fun click(id: Int) {
         compose.onNode(hasText(context.getString(id)) and hasClickAction()).performScrollTo().performClick()
     }
 
-    private fun showSelector(initial: DisplaySetting, apply: (SkinSelection, AppSkin) -> Unit = { _, _ -> }) {
+    private fun showSelector(
+        initial: DisplaySetting,
+        state: androidx.compose.runtime.MutableState<DisplaySetting> = mutableStateOf(initial),
+        apply: (SkinSelection, AppSkin) -> Unit = { _, _ -> },
+    ) {
         compose.setContent {
-            AppSkinTheme(rememberAppSkin(initial), lightColorScheme()) {
+            val display = state.value
+            AppSkinTheme(rememberAppSkin(display), lightColorScheme()) {
                 CompositionLocalProvider(
                     LocalToaster provides rememberToasterState(),
-                    LocalSettings provides remember { Settings(displaySetting = initial) },
+                    LocalSettings provides remember(display) { Settings(displaySetting = display) },
                     LocalNavController provides remember { Navigator(mutableListOf()) },
                 ) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        AppSkinSettings(initial, onApply = apply, onEdit = { _, _ -> })
+                        AppSkinSettings(display, onApply = apply, onEdit = { _, _ -> },
+                            onUpdateDisplay = { transform -> state.value = transform(state.value) })
                     }
                 }
             }

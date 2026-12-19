@@ -362,7 +362,7 @@ fun <T> SegmentedPill(
         }
 
         SegmentedStyle.MINIMAL -> {
-            // 极简线框分段：轻量轮廓 + 克制高亮态
+            // 极简线框分段：明暗反差突出选中态
             val outerRadius = shapes.buttonDp ?: shapes.smallDp
             val gap = 2
             val outerShape = shapes.shapeForRadius(outerRadius)
@@ -380,13 +380,13 @@ fun <T> SegmentedPill(
                 options.forEach { option ->
                     val isSelected = option == selectedOption
                     val container by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest
-                        else Color.Transparent,
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
                         animationSpec = tween(durationMillis = motion.pressMs),
                         label = "segmented_minimal_container",
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.surface
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         animationSpec = tween(durationMillis = motion.pressMs),
                         label = "segmented_minimal_content",

@@ -1,5 +1,9 @@
 package app.androidrik.rikkahub.ui.pages.setting.components
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,7 +72,7 @@ internal fun AppearanceQuickPersonalizationSection(
 
     val colorStatus = when {
         resolved.skin.palette != null && !display.appSkinOverrides.ignoreSkinPalette ->
-            stringResource(R.string.setting_personalization_color_skin_palette)
+            resolved.skin.palette.name.ifBlank { skinName }
         settings.dynamicColor && settings.dynamicColorSeedColor != null ->
             stringResource(R.string.setting_personalization_color_custom_seed)
         settings.dynamicColor ->
@@ -121,6 +125,32 @@ internal fun AppearanceQuickPersonalizationSection(
             }
             AppTextButton(onClick = { navController.navigate(Screen.SettingTheme) }) {
                 Text(stringResource(R.string.setting_personalization_color_manage))
+            }
+        }
+
+        val hasPalette = display.appSkinOverrides.palette != null ||
+            presets.any { it.id == display.appSkinId && it.skin.palette != null }
+        if (hasPalette) {
+            val active = !display.appSkinOverrides.ignoreSkinPalette
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                    value = active,
+                    role = Role.Switch,
+                    onValueChange = { enabled ->
+                        onUpdateDisplay { current ->
+                            current.copy(appSkinOverrides = current.appSkinOverrides.copy(ignoreSkinPalette = !enabled))
+                        }
+                    },
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.setting_personalization_color_skin_palette),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                AppSwitch(checked = active, onCheckedChange = null)
             }
         }
 

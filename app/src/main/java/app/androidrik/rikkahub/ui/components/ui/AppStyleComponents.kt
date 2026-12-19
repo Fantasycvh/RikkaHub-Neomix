@@ -34,6 +34,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -517,10 +518,11 @@ private fun CapsuleStyleSwitch(
     Box(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.38f)
+            .then(toggleModifier)
+            .minimumInteractiveComponentSize()
             .size(width = trackWidth, height = trackHeight)
             .clip(CircleShape)
-            .background(trackColor)
-            .then(toggleModifier),
+            .background(trackColor),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(

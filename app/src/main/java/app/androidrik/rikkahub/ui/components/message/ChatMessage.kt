@@ -115,7 +115,6 @@ import app.androidrik.rikkahub.ui.theme.LocalChatFontFamily
 import app.androidrik.rikkahub.ui.theme.LocalChatTextGradient
 import app.androidrik.rikkahub.data.datastore.ChainOfThoughtStyle
 import app.androidrik.rikkahub.ui.theme.rememberChatAppearance
-import app.androidrik.rikkahub.ui.theme.LocalUserBubbleColor
 import app.androidrik.rikkahub.ui.theme.adaptiveContentColor
 import app.androidrik.rikkahub.ui.theme.rememberChatFontFamily
 import app.androidrik.rikkahub.ui.theme.extendColors
@@ -554,8 +553,7 @@ private fun MessageTextContent(
     val segment = markdownSlice?.let { BubbleSegment(it.first, it.last,
         if (fontSize.isSp) with(density) { fontSize.toDp() } else 12.dp, it.group, it.unit.id) }
     val user = role == MessageRole.USER
-    val baseColor = if (user) LocalUserBubbleColor.current ?: MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh
+    val baseColor = chatBubbleBaseColor(user)
     // 助手气泡按空行拆多气泡（#2330）：只在气泡模式、纯文本路径（非切片/非预渲染文档）下生效，
     // 切片路径的 segment（首尾圆角/共享选择组）语义已被占用，不参与拆分
     val splitByParagraph = !user && markdownSlice == null && prepared == null &&

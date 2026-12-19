@@ -11,7 +11,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.content.MediaType
 import androidx.compose.foundation.content.ReceiveContentListener
@@ -41,8 +40,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.BasicAlertDialog
@@ -131,12 +128,10 @@ import app.androidrik.rikkahub.ui.components.message.MessageQuoteCard
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionRecordAudio
 import app.androidrik.rikkahub.ui.components.ui.permission.rememberPermissionState
-import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.ui.context.LocalASRState
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
-import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import app.androidrik.rikkahub.ui.theme.chatInputFloatingPill
 import app.androidrik.rikkahub.ui.hooks.ChatInputState
@@ -245,15 +240,6 @@ fun ChatInput(
     val modelPickerProviders = remember(settings.providers, modelProviderLock) {
         modelProviderLock?.filterProviders(settings.providers) ?: settings.providers
     }
-    val chromeStyle = LocalComponentStyle.current.chrome
-    // 开启背景效果时容器透明，铺底/着色由效果负责（BLUR/GLASS 两条路线都如此）
-    val hazeTintColor = when (chromeStyle) {
-        ChromeStyle.MINIMAL, ChromeStyle.ENGINEERING -> MaterialTheme.colorScheme.surface
-        ChromeStyle.IOS -> MaterialTheme.colorScheme.surfaceContainerLowest
-        ChromeStyle.HYPER_OS -> MaterialTheme.colorScheme.surfaceContainerHigh
-        ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> MaterialTheme.colorScheme.surfaceContainerLow
-    }
-
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -274,14 +260,9 @@ fun ChatInput(
         animationSpec = tween(durationMillis = motion.quickMs),
         label = "chat_input_icon_fade",
     )
-    val containerShape = when {
-        pill -> RoundedCornerShape(28.dp)
-        imeVisible -> MaterialTheme.shapes.largeIncreased.copy(
-            bottomStart = CornerSize(0.dp),
-            bottomEnd = CornerSize(0.dp),
-        )
-        else -> MaterialTheme.shapes.largeIncreased
-    }
+    val inputStyle = chatInputStyle(pill, imeVisible)
+    val containerShape = inputStyle.shape
+    val hazeTintColor = inputStyle.color
 
     /**
      * 订阅对话锁定的发送兜底：助手模型可能在别处（如助手设置页）被改成别家 provider，
@@ -530,13 +511,7 @@ fun ChatInput(
                     ),
                 shape = containerShape,
                 tonalElevation = 0.dp,
-                border = when (chromeStyle) {
-                    ChromeStyle.ENGINEERING -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                    ChromeStyle.MINIMAL -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
-                    ChromeStyle.IOS -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                    ChromeStyle.HYPER_OS -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                    ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                },
+                border = inputStyle.border,
                 color = if (settings.displaySetting.enableBlurEffect || useInputBackground) {
                     Color.Transparent
                 } else {

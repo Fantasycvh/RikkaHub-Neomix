@@ -3,7 +3,10 @@ package app.androidrik.rikkahub.ui.pages.setting.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +52,9 @@ import app.androidrik.rikkahub.data.model.ButtonStyle
 import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.data.model.IconBadgeStyle
 import app.androidrik.rikkahub.data.model.ProgressStyle
-import app.androidrik.rikkahub.data.model.ShapeMorphStyle
+import app.androidrik.rikkahub.ui.components.ai.chatInputStyle
+import app.androidrik.rikkahub.ui.components.ai.chatSendShape
+import app.androidrik.rikkahub.ui.components.message.ChatBubbleSurface
 import app.androidrik.rikkahub.data.model.resolveComponentStyle
 import app.androidrik.rikkahub.ui.components.ui.AppButton
 import app.androidrik.rikkahub.ui.components.ui.AppContainedLoadingIndicator
@@ -61,21 +66,23 @@ import app.androidrik.rikkahub.ui.components.ui.AppSwitch
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
-import app.androidrik.rikkahub.ui.components.ui.appSkinButtonShape
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import app.androidrik.rikkahub.ui.pages.chat.ConversationRowIcon
+import app.androidrik.rikkahub.ui.pages.chat.conversationRowStyle
+import app.androidrik.rikkahub.ui.pages.chat.conversationSectionColor
 import app.androidrik.rikkahub.ui.theme.AppSkinPanelSurface
 import app.androidrik.rikkahub.ui.theme.AppSkinPreset
 import app.androidrik.rikkahub.ui.theme.AppSkinTheme
 import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
+import app.androidrik.rikkahub.ui.components.message.chatBubbleBaseColor
+import app.androidrik.rikkahub.ui.theme.adaptiveContentColor
 import app.androidrik.rikkahub.ui.theme.ResolvedAppSkin
 import app.androidrik.rikkahub.ui.theme.chatInputFloatingPill
 import app.androidrik.rikkahub.ui.theme.rememberPreviewColorScheme
 import app.androidrik.rikkahub.ui.theme.shapeForRadius
-import app.androidrik.rikkahub.ui.theme.toComposeColorOrNull
 import app.androidrik.rikkahub.ui.theme.topBarMode
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowUp02
-import me.rerere.hugeicons.stroke.Message02
 import me.rerere.hugeicons.stroke.PaintBoard
 import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.hugeicons.stroke.Tick01
@@ -106,27 +113,27 @@ internal fun DesignLanguageCardGrid(
     }
     if (featured.isEmpty()) return
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        featured.chunked(2).forEach { rowPresets ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                rowPresets.forEach { preset ->
-                    DesignLanguageStyleCard(
-                        settings = settings,
-                        preset = preset.copy(skin = previewSkin(preset)),
-                        isApplied = activeSkinId == preset.id,
-                        isSelected = candidateSkinId == preset.id,
-                        onClick = { onSelectCandidate(preset.id) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (rowPresets.size == 1) {
-                    Spacer(Modifier.weight(1f))
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().selectableGroup()) {
+        val columns = if (maxWidth < 272.dp || LocalDensity.current.fontScale >= 1.3f) 1 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            featured.chunked(columns).forEach { rowPresets ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rowPresets.forEach { preset ->
+                        DesignLanguageStyleCard(
+                            settings = settings,
+                            preset = preset.copy(skin = previewSkin(preset)),
+                            isApplied = activeSkinId == preset.id,
+                            isSelected = candidateSkinId == preset.id,
+                            onClick = { onSelectCandidate(preset.id) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (rowPresets.size < columns) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -156,7 +163,7 @@ private fun DesignLanguageStyleCard(
     Surface(
         modifier = modifier
             .clip(cardShape)
-            .clickable(role = Role.RadioButton, onClick = onClick),
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick),
         shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(borderWidth, borderColor),
@@ -280,8 +287,6 @@ private fun DesignLanguageStyleCard(
                     text = preset.localizedName(),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = if (isSelected || isApplied) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 if (isSelected || isApplied) {
@@ -300,8 +305,6 @@ private fun DesignLanguageStyleCard(
                 text = designLanguageTrait(preset.id),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -339,6 +342,7 @@ internal fun DesignLanguageMultiSurfacePreview(
     ) {
         Text(
             text = stringResource(R.string.setting_design_language_preview_title),
+            color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleSmall,
         )
         SegmentedPill(
@@ -372,7 +376,6 @@ internal fun DesignLanguageMultiSurfacePreview(
                         resolved = previewResolved,
                         isFloatingPill = previewSkin.chatInputFloatingPill(previewDisplay),
                         isCapsuleTopBar = previewSkin.topBarMode(previewDisplay) == TopBarChromeStyle.CAPSULES,
-                        morphStyle = previewStyle.shapeMorph,
                         chromeStyle = previewStyle.chrome,
                     )
                     PreviewSurfaceTab.SETTINGS -> PreviewSettingsSurface(
@@ -392,14 +395,8 @@ private fun PreviewChatSurface(
     resolved: ResolvedAppSkin,
     isFloatingPill: Boolean,
     isCapsuleTopBar: Boolean,
-    morphStyle: ShapeMorphStyle,
     chromeStyle: ChromeStyle,
 ) {
-    val userBubbleColor = resolved.chat.userBubble.colorHex.toComposeColorOrNull()
-        ?: MaterialTheme.colorScheme.primaryContainer
-    val userShape = resolved.skin.shapes.shapeForRadius(
-        resolved.chat.userBubble.geometry.radiusDp.coerceIn(4f, 24f)
-    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -449,7 +446,7 @@ private fun PreviewChatSurface(
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
-            chromeStyle == ChromeStyle.ENGINEERING -> Column(modifier = Modifier.fillMaxWidth()) {
+            chromeStyle == ChromeStyle.ENGINEERING || chromeStyle == ChromeStyle.MINIMAL -> Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -458,7 +455,7 @@ private fun PreviewChatSurface(
                     Text(text = title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(HugeIcons.Sparkles, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
-                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(thickness = if (chromeStyle == ChromeStyle.MINIMAL) 0.5.dp else 1.dp)
             }
             else -> Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -477,17 +474,23 @@ private fun PreviewChatSurface(
         }
 
         // User bubble
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(
-                shape = userShape,
-                color = userBubbleColor,
+        val userAtEnd = resolved.chat.layout.userAlignEnd
+        val userColor = chatBubbleBaseColor(user = true)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (userAtEnd) Arrangement.End else Arrangement.Start,
+        ) {
+            ChatBubbleSurface(
+                style = resolved.chat.userBubble,
+                defaultColor = userColor,
+                defaultContentColor = adaptiveContentColor(userColor),
+                padWhenHidden = true,
+                tailAtEnd = userAtEnd,
                 modifier = Modifier.fillMaxWidth(0.82f),
             ) {
                 Text(
                     text = stringResource(R.string.setting_design_language_preview_sample_user),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
         }
@@ -499,33 +502,31 @@ private fun PreviewChatSurface(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppContainedLoadingIndicator(modifier = Modifier.size(28.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.setting_design_language_preview_sample_assistant),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                AppLinearProgressIndicator(
-                    progress = { 0.65f },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            ChatBubbleSurface(
+                style = resolved.chat.assistantBubble,
+                defaultColor = chatBubbleBaseColor(user = false),
+                modifier = Modifier.weight(1f),
+                tailAtEnd = !userAtEnd,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.setting_design_language_preview_sample_assistant),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    AppLinearProgressIndicator(progress = { 0.65f }, modifier = Modifier.fillMaxWidth())
+                }
             }
         }
 
-        // Mini input composer bar
-        val inputShape = if (isFloatingPill) CircleShape else appSkinRoundedShape(14f)
-        val sendShape = when {
-            chromeStyle == ChromeStyle.ENGINEERING -> appSkinRoundedShape(4f)
-            morphStyle == ShapeMorphStyle.EXPRESSIVE -> MaterialShapes.Cookie6Sided.toShape()
-            morphStyle == ShapeMorphStyle.CLASSIC -> CircleShape
-            else -> appSkinRoundedShape(8f)
-        }
+        val input = chatInputStyle(isFloatingPill, imeVisible = false)
+        val sendShape = chatSendShape(0f)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = if (isFloatingPill) 6.dp else 0.dp),
-            shape = inputShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+            shape = input.shape,
+            color = input.color,
+            border = input.border,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -534,6 +535,7 @@ private fun PreviewChatSurface(
             ) {
                 Text(
                     text = stringResource(R.string.setting_design_language_preview_input_hint),
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -625,7 +627,7 @@ private fun PreviewDrawerSurface(skin: AppSkin) {
             Text(
                 text = stringResource(R.string.setting_design_language_preview_drawer_header),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = conversationSectionColor(),
             )
             SegmentedPill(
                 options = listOf(0, 1),
@@ -634,44 +636,37 @@ private fun PreviewDrawerSurface(skin: AppSkin) {
                 optionToString = { tabs[it] },
                 modifier = Modifier.fillMaxWidth(),
             )
-            AppSkinPanelSurface(
-                panel = skin.drawer.item,
-                modifier = Modifier.fillMaxWidth(),
-                defaultShape = appSkinButtonShape(CircleShape),
-                defaultColor = MaterialTheme.colorScheme.secondaryContainer,
-                defaultInk = MaterialTheme.colorScheme.onSecondaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            val panel = skin.drawer.item
+            val labels = listOf(
+                stringResource(R.string.setting_design_language_preview_drawer_active),
+                stringResource(R.string.setting_design_language_preview_drawer_recent),
+            )
+            var selected by remember { mutableStateOf(0) }
+            labels.forEachIndexed { index, label ->
+                val active = selected == index
+                val row = conversationRowStyle(active)
+                AppSkinPanelSurface(
+                    panel = panel,
+                    modifier = Modifier.fillMaxWidth(),
+                    defaultShape = row.shape,
+                    defaultColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    defaultInk = row.ink,
+                    onClick = { selected = index },
                 ) {
-                    Icon(HugeIcons.Message02, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = stringResource(R.string.setting_design_language_preview_drawer_active),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().background(row.background).heightIn(min = 48.dp)
+                            .padding(horizontal = (panel.paddingHorizontalDp ?: 12f).dp,
+                                vertical = (panel.paddingVerticalDp ?: 6f).dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ConversationRowIcon(active, index == 0, row.ink)
+                        Text(
+                            text = label, color = row.ink,
+                            fontWeight = if (row.emphasis) FontWeight.SemiBold else null,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 36.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = HugeIcons.Message02,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = stringResource(R.string.setting_design_language_preview_drawer_recent),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

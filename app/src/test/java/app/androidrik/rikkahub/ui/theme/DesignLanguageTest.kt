@@ -179,7 +179,7 @@ class DesignLanguageTest {
     }
 
     @Test
-    fun `new design language presets inherit global palette and link companion chat presets`() {
+    fun `style suites have distinct optional palettes and linked companion chat presets`() {
         val registry = ChatAppearanceRegistry()
         ChatAppearanceRegistry.installBuiltins(registry)
         val chats = registry.presets.value
@@ -188,9 +188,14 @@ class DesignLanguageTest {
         val expressive = builtInAppSkins.first { it.id == "builtin.material_expressive" }
         val minimal = builtInAppSkins.first { it.id == "builtin.minimal" }
 
-        assertNull(you.skin.palette)
-        assertNull(expressive.skin.palette)
-        assertNull(minimal.skin.palette)
+        val suites = listOf(you, expressive, minimal)
+        assertEquals(3, suites.map { requireNotNull(it.skin.palette).primaryColorArgb }.distinct().size)
+        for (suite in suites) {
+            val display = DisplaySetting(appSkinId = suite.id)
+            assertEquals(suite.skin.palette, resolveAppSkin(display).skin.palette)
+            val inherited = display.copy(appSkinOverrides = AppSkinOverrides(ignoreSkinPalette = true))
+            assertNull(resolveAppSkin(inherited).skin.palette)
+        }
 
         assertEquals(UiDesignLanguage.MATERIAL_YOU, you.skin.designLanguage)
         assertEquals(TopBarChromeStyle.FULL_BAR, you.skin.topBar.mode)
@@ -453,5 +458,27 @@ class DesignLanguageTest {
         val afterRevert = afterEdit.withEdits(edited, base)
         assertNull(afterRevert.components)
         assertEquals(AppSkinOverrides(), afterRevert)
+    }
+
+    @Test
+    fun `suite foregrounds contrast with controls and drawer rows in both modes`() {
+        for (id in listOf("builtin.material_you", "builtin.material_expressive", "builtin.minimal")) {
+            val palette = requireNotNull(resolveAppSkin(DisplaySetting(appSkinId = id)).skin.palette)
+            for (dark in listOf(false, true)) {
+                val colors = palette.generateColorScheme(dark)
+                with(colors) {
+                    val pairs = listOf(
+                        primary to onPrimary, primaryContainer to onPrimaryContainer,
+                        secondaryContainer to onSecondaryContainer, tertiaryContainer to onTertiaryContainer,
+                        surface to onSurface, surfaceContainerHigh to onSurface, surfaceBright to onSurface,
+                        surfaceContainerLow to onSurfaceVariant,
+                    )
+                    for ((background, foreground) in pairs) {
+                        val ratio = wcagContrastRatio(background, foreground)
+                        assertTrue("$id dark=$dark $background $foreground ratio=$ratio", ratio >= WCAG_AA_CONTRAST)
+                    }
+                }
+            }
+        }
     }
 }

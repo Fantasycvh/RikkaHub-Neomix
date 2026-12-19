@@ -11,6 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.LocalUserBubbleColor
+import app.androidrik.rikkahub.data.model.ThemePaletteStyle
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
@@ -26,6 +29,17 @@ import app.androidrik.rikkahub.ui.components.haze.bubbleGlassEffect
 import app.androidrik.rikkahub.ui.components.haze.recoverableBlurEnabled
 import app.androidrik.rikkahub.ui.theme.adaptiveContentColor
 import app.androidrik.rikkahub.ui.theme.toComposeColorOrNull
+
+/** Keep neutral chat bubbles readable on both the light and dark monochrome palettes. */
+@Composable
+internal fun chatBubbleBaseColor(user: Boolean): Color {
+    val colors = MaterialTheme.colorScheme
+    if (!user) return colors.surfaceContainerHigh
+    LocalUserBubbleColor.current?.let { return it }
+    return if (LocalAppSkin.current.skin.palette?.paletteStyle == ThemePaletteStyle.MONOCHROME) {
+        colors.surfaceContainerHigh
+    } else colors.primaryContainer
+}
 
 /** Shared bubble host for chat and image export. Material rendering is isolated from message content. */
 data class BubbleSegment(val first: Boolean, val last: Boolean, val spacing: Dp,
@@ -49,8 +63,9 @@ fun ChatBubbleSurface(
     val stack = bubble.stack?.normalized()
     val fill = stack?.layers?.lastOrNull { it.enabled && it.opacity >= 0.5f &&
         (it.kind == BubbleLayerKind.SOLID || it.kind == BubbleLayerKind.GRADIENT || it.kind == BubbleLayerKind.SHADER) }
-    val radius = bubble.geometry.radiusDp.dp
-    val tail = bubble.geometry.tailCornerDp?.dp
+    // Hidden bubbles still host edge-to-edge markdown and progress tracks.
+    val radius = if (bubble.visible) bubble.geometry.radiusDp.dp else 0.dp
+    val tail = if (bubble.visible) bubble.geometry.tailCornerDp?.dp else null
     val shape = when {
         segment == null && tail != null -> if (tailAtEnd) RoundedCornerShape(
             topStart = radius, topEnd = radius, bottomStart = radius, bottomEnd = tail,

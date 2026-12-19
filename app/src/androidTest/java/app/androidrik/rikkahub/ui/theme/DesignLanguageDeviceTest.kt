@@ -1,7 +1,15 @@
 package app.androidrik.rikkahub.ui.theme
 
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.ui.pages.setting.components.DesignLanguageMultiSurfacePreview
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.lightColorScheme
@@ -13,6 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.foundation.layout.size
+import app.androidrik.rikkahub.ui.components.message.ChatBubbleSurface
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.*
@@ -134,6 +146,77 @@ class DesignLanguageDeviceTest {
         assertEquals(original, restored)
         val updated = preset.skin.copy(components = AppSkinComponentOverrides(switch = SwitchStyle.CLASSIC))
         assertEquals(SwitchStyle.CLASSIC, restored.overrides.applyTo(updated).resolveComponentStyle().switch)
+    }
+
+    @Test fun aHiddenBubbleMustNotClipContentToItsFormerCorners() {
+        compose.setContent {
+            AppSkinTheme(ResolvedAppSkin(), lightColorScheme()) {
+                Box(Modifier.background(Color.White).testTag("hidden-bubble")) {
+                    ChatBubbleSurface(
+                        style = ChatBubble(visible = false, geometry = ChatBubbleGeometry(radiusDp = 24f)),
+                        defaultColor = Color.White,
+                    ) {
+                        Box(Modifier.size(80.dp, 32.dp).background(Color.Black))
+                    }
+                }
+            }
+        }
+        val pixels = compose.onNodeWithTag("hidden-bubble").captureToImage().toPixelMap()
+        assertEquals(0f, pixels[2, pixels.height - 3].red, 0.01f)
+        assertEquals(0f, pixels[pixels.width - 3, pixels.height - 3].red, 0.01f)
+    }
+
+    @Test fun threeSuitesShowInteractiveChatDrawerAndSettingsInLightAndLargeDarkPreviews() {
+        val chats = ChatAppearanceRegistry().also { ChatAppearanceRegistry.installBuiltins(it) }.presets.value
+        var dark by mutableStateOf(false)
+        var id by mutableStateOf("builtin.material_you")
+        val settings = Settings(dynamicColor = false)
+        compose.setContent {
+            val display = DisplaySetting(appSkinId = id)
+            val resolved = resolveAppSkin(display, builtInAppSkins, chats)
+            CompositionLocalProvider(
+                LocalDarkMode provides dark,
+                LocalDensity provides Density(LocalDensity.current.density, if (dark) 1.6f else 1f),
+            ) {
+                AppSkinTheme(resolved, rememberPreviewColorScheme(resolved.skin.palette, settings)) {
+                    DesignLanguageMultiSurfacePreview(
+                        settings, display, resolved, builtInAppSkins.single { it.id == id }.localizedName(),
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+            }
+        }
+        fun tab(label: Int) {
+            compose.onNode(hasText(context.getString(label)) and hasClickAction())
+                .performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        }
+        fun sample(label: Int) = compose.onNodeWithText(context.getString(label))
+            .performScrollTo().assertIsDisplayed()
+
+        for (night in listOf(false, true)) {
+            for (suite in listOf("builtin.material_you", "builtin.material_expressive", "builtin.minimal")) {
+                compose.runOnIdle {
+                    dark = night
+                    id = suite
+                }
+                val title = sample(R.string.setting_design_language_preview_title).captureToImage().toPixelMap()
+                val background = title[title.width - 1, title.height - 1]
+                val readable = (0 until title.height).any { y ->
+                    (0 until title.width).any { x -> wcagContrastRatio(title[x, y], background) >= WCAG_AA_CONTRAST }
+                }
+                org.junit.Assert.assertTrue("Preview title has no contrasting ink for $suite dark=$night", readable)
+                tab(R.string.setting_design_language_preview_tab_chat)
+                sample(R.string.setting_design_language_preview_sample_user)
+                sample(R.string.setting_design_language_preview_sample_assistant)
+                sample(R.string.setting_design_language_preview_input_hint)
+                tab(R.string.setting_design_language_preview_tab_drawer)
+                sample(R.string.setting_design_language_preview_drawer_recent).assertHeightIsAtLeast(48.dp).performClick()
+                tab(R.string.setting_design_language_preview_tab_settings)
+                compose.onNode(isToggleable()).performScrollTo().assertIsOn().performClick().assertIsOff()
+                compose.onNode(isToggleable()).performClick().assertIsOn()
+            }
+        }
     }
 
     // Close the writer before reading with a fresh DataStore. Never open the user's settings file.

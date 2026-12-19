@@ -184,7 +184,7 @@ val builtInAppSkins = listOf(
             paletteStyle = ThemePaletteStyle.TONAL_SPOT, contrastLevel = 0.0,
         ),
     ), R.string.app_skin_builtin_premium_dark),
-    // 多设计语言首批三套：Material You 经典 / MD3 Expressive / 极简（palette = null 继承全局色彩方案）
+    // 多设计语言首批三套：Material You 经典 / MD3 Expressive / 极简（停用皮肤配色时继承全局主题）
     AppSkinPreset("builtin.material_you", "Material You Classic", AppSkin(
         designLanguage = UiDesignLanguage.MATERIAL_YOU,
         typography = AppSkinTypography(expressive = false),
@@ -199,7 +199,10 @@ val builtInAppSkins = listOf(
         motion = AppSkinMotion.STANDARD,
         topBar = AppSkinTopBar(mode = TopBarChromeStyle.FULL_BAR),
         groups = AppSkinGroups(style = AppSkinGroupStyle.FLAT),
-        palette = null,
+        palette = CustomTheme(
+            id = "builtin.material_you.palette", name = "Jade", primaryColorArgb = 0xFF086B62,
+            paletteStyle = ThemePaletteStyle.FIDELITY,
+        ),
     ), R.string.app_skin_builtin_material_you),
     AppSkinPreset("builtin.material_expressive", "MD3 Expressive", AppSkin(
         designLanguage = UiDesignLanguage.MATERIAL_EXPRESSIVE,
@@ -218,7 +221,11 @@ val builtInAppSkins = listOf(
             panel = AppSkinPanel(radiusDp = 24f, paddingHorizontalDp = 12f, paddingVerticalDp = 8f),
         ),
         groups = AppSkinGroups(style = AppSkinGroupStyle.FLAT),
-        palette = null,
+        palette = CustomTheme(
+            id = "builtin.material_expressive.palette", name = "Iris", primaryColorArgb = 0xFF6742D9,
+            secondaryColorArgb = 0xFFAC5812, tertiaryColorArgb = 0xFF13745B,
+            paletteStyle = ThemePaletteStyle.VIBRANT,
+        ),
     ), R.string.app_skin_builtin_material_expressive),
     AppSkinPreset("builtin.minimal", "Minimal", AppSkin(
         designLanguage = UiDesignLanguage.MINIMAL,
@@ -239,7 +246,7 @@ val builtInAppSkins = listOf(
         ),
         topBar = AppSkinTopBar(
             mode = TopBarChromeStyle.FULL_BAR,
-            panel = AppSkinPanel(radiusDp = 0f, borderWidthDp = 0.5f),
+            panel = AppSkinPanel(radiusDp = 0f),
         ),
         groups = AppSkinGroups(
             style = AppSkinGroupStyle.OUTLINED,
@@ -247,6 +254,9 @@ val builtInAppSkins = listOf(
             dividerWidthDp = 0.5f,
             borderWidthDp = 1f,
         ),
-        palette = null,
+        palette = CustomTheme(
+            id = "builtin.minimal.palette", name = "Graphite", primaryColorArgb = 0xFF232323,
+            paletteStyle = ThemePaletteStyle.MONOCHROME,
+        ),
     ), R.string.app_skin_builtin_minimal),
 )
