@@ -3,12 +3,14 @@ package app.androidrik.baselineprofile
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
+import androidx.test.platform.app.InstrumentationRegistry
 import app.androidrik.baselineprofile.fixtures.FixtureSpec
 import app.androidrik.baselineprofile.fixtures.FixtureVerifier
 import app.androidrik.baselineprofile.journeys.openChat
 import app.androidrik.baselineprofile.journeys.scrollMessages
 import app.androidrik.baselineprofile.journeys.sendMessage
 import app.androidrik.baselineprofile.journeys.startToChat
+import org.junit.Assume
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
@@ -62,6 +64,13 @@ class JourneyBenchmarks {
     companion object {
         @JvmStatic
         @BeforeClass
-        fun prepareFixture() = FixtureVerifier.prepare()
+        fun prepareFixture() {
+            val enabledRules = InstrumentationRegistry.getArguments().getString("androidx.benchmark.enabledRules")
+            Assume.assumeTrue(
+                "Skipping JourneyBenchmarks fixture check when Macrobenchmark rules are disabled ($enabledRules)",
+                enabledRules == null || enabledRules.split(",").any { it.trim().equals("Macrobenchmark", ignoreCase = true) },
+            )
+            FixtureVerifier.prepare()
+        }
     }
 }

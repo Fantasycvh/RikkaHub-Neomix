@@ -268,7 +268,7 @@ BiliPai 用 AGP `AsmClassVisitorFactory` 给 Compose 库内 `AndroidClipboardMan
 ## 2026-11-28 → 12-19 性能专项增量评估（2026-12-20，`5e17eea67..e44cced2a`，391 提交，v0.10.7 → v0.14.6）
 
 > 同步方式：本地克隆 `F:\build\projects\BiliPai` 直连 `fetch`（`-c http.proxy= -c https.proxy=`），`main` 从 `f87566b86`（v0.7.9-beta.5）快进 **732 提交**至 `e44cced2a`（v0.14.6，旧分支 `ssh-fresh/main` 停在 `5e17eea67` 原样保留）。本节承接上节 11-28 锚点 `5e17eea67`（+391 提交），补做 12-06 / 12-12 / 12-20 标题级复检未深读的 17+ 条 `perf(...)` 源码级精读，并结合本仓源码与现有 Release DEX（`classes.dex` / `classes2.dex` / `classes3.dex`）实测核验。
-> **总评：吸收 0（已立项排期，未改源码）/ 候选 6（P1×3 + P2×3）/ 观察与按需 4（P3×4）/ 已有等价 3 / 不适用其余。** 分批排期与契约红线见 [design-bilipai-perf-adoption-2026-12-20.md](../../design/drafts/design-bilipai-perf-adoption-2026-12-20.md)。
+> **总评：已吸收 7（P1×3 + P2×3 + P3 #8，B1–B4 已落地并真机验收）/ 保留观察 3（P3 #7 / #9 / #10）/ 已有等价 3 / 不适用其余。** 分批排期与契约红线见 [design-bilipai-perf-adoption-2026-12-20.md](../../design/drafts/design-bilipai-perf-adoption-2026-12-20.md)，真机量化验收（Primary DEX `app/androidrik` 0→352 / 78.7%、冷启 `TotalTime` P50 1,132.5→819.5 ms、超大方法 35,800→<4,550、后台 PSS 151.49→110.12 MiB）见 [bilipai-perf-adoption-2026-12-20.md](../../design/verification/bilipai-perf-adoption-2026-12-20.md)。
 
 ### 候选（P1×3 + P2×3）
 

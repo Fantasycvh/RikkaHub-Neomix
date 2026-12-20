@@ -180,6 +180,14 @@ composeCompiler {
     )
 }
 
+baselineProfile {
+    filter {
+        exclude("androidx.tracing.**")
+        exclude("androidx.compose.runtime.tracing.**")
+        exclude("androidx.profileinstaller.ProfileInstallerInitializer")
+    }
+}
+
 tasks.register("buildAll") {
     dependsOn("assembleRelease", "bundleRelease")
     description = "Build both APK and AAB"

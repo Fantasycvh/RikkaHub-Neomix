@@ -5,5 +5,7 @@
     <queries>
         <package android:name="app.androidrik.rikkahub.debug" />
         <package android:name="app.androidrik.rikkahub" />
+        <!-- Xiaomi HyperOS restricts QUERY_ALL_PACKAGES via GET_INSTALLED_APPS; list isolated verification target explicitly. -->
+        <package android:name="app.androidrik.rikkahub.nativeverification" />
     </queries>
 </manifest>

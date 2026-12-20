@@ -46,8 +46,8 @@
     },
     "app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt": {
       "verdict": "split",
-      "reason": "P2 已抽出工具审批标记、执行筛选与结果合并。P8 已独立工具批次预检、调度与回填。生成循环保留请求、权限、退出、压缩和主备切换顺序。",
-      "decided": "2026-12-13"
+      "reason": "P2 已抽出工具审批标记、执行筛选与结果合并。P8 已独立工具批次预检、调度与回填。Batch 3（B3-1，提交 33dd4d365f）将 runLoop 54 捕获变量本地挂起函数拆为 GenerationLoopConfig + GenerationLoopRunner（10 个阶段方法），ART 超大方法由 35,800 压至 <=2,923 code units（>=10,000 清零），清空 DEX 债务基线。生成循环仍保留请求、权限、退出、压缩和主备切换顺序。",
+      "decided": "2026-12-20"
     },
     "app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatList.kt": {
       "verdict": "split",
