@@ -684,6 +684,7 @@ class ConversationRepository(
         }
         // Regular saves derive local message time and merge null fields. LAN receives a full snapshot.
         conversationDAO.setLanMessageMetadata(id, incoming.lastMessageAt?.toEpochMilli(), incoming.activeLeafNodeId?.toString())
+        if (incomingNodes.isEmpty()) conversationDAO.clearMessageMetadataIfEmpty(id)
         // The wire carries the full tree, including changed parents and deterministic order after a conflict.
         messageNodeDAO.insertAll(incomingNodes.mapIndexed { index, node ->
             MessageNodeEntity(node.id.toString(), id, index, encodeSqliteJson(node.messages),
@@ -827,8 +828,7 @@ class ConversationRepository(
                 )
             }
             // 增量保存（不再删全表重插；见 saveMessageNodes）。
-            // **保护**：messageNodes 为空时不动节点——避免误传「轻量 Conversation」
-            // （如 conversationSummaryToConversation 产物）导致整会话节点被清空（不可逆）。
+            // 空列表可能来自轻量投影，只有显式给出删除集合时才允许删除对应行。
             if (conversation.messageNodes.isNotEmpty()) {
                 saveMessageNodes(
                     conversation.id.toString(),
@@ -837,6 +837,13 @@ class ConversationRepository(
                 )
                 // 文件→会话关联（design-file-conversation-link.md §4.2），与节点同一事务
                 syncFileRefsOnSave(conversation, deletedNodeIds)
+            } else if (deletedNodeIds.isNotEmpty()) {
+                val id = conversation.id.toString()
+                deletedNodeIds.map(Uuid::toString).chunked(500).forEach { messageNodeDAO.deleteByIds(id, it) }
+                // 删除最后一条消息后清空列表摘要。稀疏窗口以外仍有节点时保留元信息与文件关联。
+                if (conversationDAO.clearMessageMetadataIfEmpty(id) > 0) {
+                    messageFileRefDAO.deleteByConversation(id)
+                }
             }
         }
         // 稀疏窗口只含尾部：FTS 不能把未加载前缀当成「已删除」。

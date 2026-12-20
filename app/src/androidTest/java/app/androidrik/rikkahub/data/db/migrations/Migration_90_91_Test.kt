@@ -78,6 +78,24 @@ class Migration_90_91_Test {
             node("broken-1", "broken", 1, "[{not json", parentId = "broken-0")
 
             conversation("empty")
+
+            // Eight non-text nodes exhaust the budget. A newer, inactive sibling must stay private.
+            conversation("deep", activeLeafId = "d-8")
+            node("d-0", "deep", 0, JsonInstant.encodeToString(listOf(UIMessage.user("root"))))
+            for (i in 1..8) node("d-$i", "deep", i, "[]", parentId = "d-${i - 1}")
+            node("d-sibling", "deep", 9, JsonInstant.encodeToString(listOf(UIMessage.user("inactive"))), parentId = "d-0")
+
+            conversation("legacy", activeLeafId = "l-1")
+            node("l-0", "legacy", 0, JsonInstant.encodeToString(listOf(UIMessage.user("previous"))))
+            node("l-1", "legacy", 1, "[]")
+            node("l-2", "legacy", 2, JsonInstant.encodeToString(listOf(UIMessage.user("later"))), parentId = "l-0")
+
+            val large = JsonInstant.encodeToString(listOf(UIMessage.assistant("x".repeat(3_000_000))))
+            for (id in listOf("oversized", "linear")) {
+                conversation(id, activeLeafId = if (id == "linear") null else "$id-1")
+                node("$id-0", id, 0, JsonInstant.encodeToString(listOf(UIMessage.user("safe"))))
+                node("$id-1", id, 1, large, parentId = "$id-0")
+            }
             close()
         }
 
@@ -93,6 +111,10 @@ class Migration_90_91_Test {
             assertEquals("分支 A", previews["branched"])
             assertEquals("还能读到的消息", previews["broken"])
             assertNull(previews["empty"])
+            assertNull(previews.getValue("deep"))
+            assertEquals("previous", previews["legacy"])
+            assertEquals("safe", previews["oversized"])
+            assertEquals("safe", previews["linear"])
         }
     }
 }

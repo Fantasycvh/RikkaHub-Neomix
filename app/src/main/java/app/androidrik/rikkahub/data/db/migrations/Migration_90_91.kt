@@ -12,6 +12,9 @@ import app.androidrik.rikkahub.utils.replaceLoneSurrogates
 
 private const val TAG = "Migration_90_91"
 private const val LOOKBACK_NODES = 8
+// 在 SQLite 侧限幅，大节点连同正文读进 CursorWindow 后再捕获 JSON 异常已经太晚。
+private const val PREVIEW_MESSAGES =
+    "CASE WHEN length(CAST(messages AS BLOB)) <= 1048576 THEN messages END"
 
 /**
  * 从单个 `message_node` 的 `messages` JSON 与 `select_index` 提取纯文本摘要。
@@ -29,7 +32,7 @@ internal fun extractPreviewFromNodeJson(raw: String, selectIndex: Int): String? 
 }
 
 private data class MigrationNodeRow(
-    val messages: String,
+    val messages: String?,
     val selectIndex: Int,
     val parentId: String?,
     val nodeIndex: Int,
@@ -39,8 +42,8 @@ private data class MigrationNodeRow(
  * 会话表加可空 `preview` 列并从 `message_node` 倒序回填（本仓 DB 90→91）。
  *
  * 手写而非 AutoMigration：需要**回填**存量会话摘要；回填优先沿 `active_leaf_node_id`
- * 向上最多回溯 [LOOKBACK_NODES] 跳（尊重树形分支），未命中且未到达真正的根节点时再按
- * `node_index DESC` 补查最近 [LOOKBACK_NODES] 个未访问节点。解析失败的节点跳过，不影响迁移。
+ * 向上最多回溯 [LOOKBACK_NODES] 跳。有激活叶子时绝不跨到旁支，旧线性数据缺父指针时
+ * 与 healMissingParents 一样取创建序前驱。仅无激活叶子时按创建序倒查。
  */
 val Migration_90_91 = object : Migration(90, 91) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -79,51 +82,45 @@ val Migration_90_91 = object : Migration(90, 91) {
         conversationId: String,
         activeLeafId: String?,
     ): String? {
-        val visited = HashSet<String>()
-        var reachedTrueRoot = false
-
         if (!activeLeafId.isNullOrBlank()) {
+            val visited = HashSet<String>()
             var currentId: String? = activeLeafId
             repeat(LOOKBACK_NODES) {
-                val nodeId = currentId ?: return@repeat
-                if (!visited.add(nodeId)) return@repeat
+                val nodeId = currentId ?: return null
+                if (!visited.add(nodeId)) return null
                 val row = db.query(
-                    "SELECT messages, select_index, parent_id, node_index FROM message_node " +
+                    "SELECT $PREVIEW_MESSAGES, select_index, parent_id, node_index FROM message_node " +
                         "WHERE id = ? AND conversation_id = ?",
                     arrayOf(nodeId, conversationId),
                 ).use { cursor ->
                     if (!cursor.moveToFirst()) null
                     else MigrationNodeRow(
-                        messages = cursor.getString(0),
+                        messages = if (cursor.isNull(0)) null else cursor.getString(0),
                         selectIndex = cursor.getInt(1),
                         parentId = if (cursor.isNull(2)) null else cursor.getString(2),
                         nodeIndex = cursor.getInt(3),
                     )
-                } ?: run {
-                    currentId = null
-                    return@repeat
-                }
-                extractPreviewFromNodeJson(row.messages, row.selectIndex)?.let { return it }
-                if (row.parentId == null) {
-                    reachedTrueRoot = (row.nodeIndex == 0)
-                    currentId = null
-                } else {
-                    currentId = row.parentId
+                } ?: return null
+                row.messages?.let { extractPreviewFromNodeJson(it, row.selectIndex) }?.let { return it }
+                currentId = row.parentId ?: if (row.nodeIndex <= 0) null else db.query(
+                    "SELECT id FROM message_node WHERE conversation_id = ? AND node_index < ? " +
+                        "ORDER BY node_index DESC LIMIT 1",
+                    arrayOf<Any>(conversationId, row.nodeIndex),
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
                 }
             }
+            return null
         }
 
-        if (!reachedTrueRoot) {
-            db.query(
-                "SELECT id, messages, select_index FROM message_node " +
-                    "WHERE conversation_id = ? ORDER BY node_index DESC LIMIT ?",
-                arrayOf<Any>(conversationId, LOOKBACK_NODES),
-            ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val nodeId = cursor.getString(0)
-                    if (nodeId in visited) continue
-                    extractPreviewFromNodeJson(cursor.getString(1), cursor.getInt(2))?.let { return it }
-                }
+        db.query(
+            "SELECT $PREVIEW_MESSAGES, select_index FROM message_node " +
+                "WHERE conversation_id = ? ORDER BY node_index DESC LIMIT ?",
+            arrayOf<Any>(conversationId, LOOKBACK_NODES),
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.isNull(0)) continue
+                extractPreviewFromNodeJson(cursor.getString(0), cursor.getInt(1))?.let { return it }
             }
         }
 

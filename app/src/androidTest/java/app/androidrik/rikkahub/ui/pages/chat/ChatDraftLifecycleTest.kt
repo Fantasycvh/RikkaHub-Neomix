@@ -106,6 +106,22 @@ class ChatDraftLifecycleTest {
     }
 
     @Test
+    fun emptyProjectionPreservesPreviewButDeletingLastNodeClearsIt() = runBlocking {
+        val node = MessageNode.of(UIMessage.user("private"))
+        val conversation = newConversation().copy(messageNodes = listOf(node), activeLeafNodeId = node.id)
+        repo.insertConversation(conversation)
+        val empty = conversation.copy(messageNodes = emptyList(), activeLeafNodeId = null)
+        repo.updateConversation(empty)
+        assertEquals("private", repo.getConversationById(conversation.id)!!.preview)
+        repo.updateConversation(empty, deletedNodeIds = listOf(node.id))
+        val reloaded = repo.getConversationById(conversation.id)!!
+        assertTrue(reloaded.messageNodes.isEmpty())
+        assertNull(reloaded.preview)
+        assertNull(reloaded.lastMessageAt)
+        assertNull(reloaded.activeLeafNodeId)
+    }
+
+    @Test
     fun undoRestoresDraftIntoTheSurvivingViewModel() = runBlocking {
         val conversation = newConversation()
         repo.insertConversation(conversation)
