@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -29,9 +29,9 @@ fun DotLoading(
     size: Dp = 16.dp,
 ) {
     val gate = rememberDecorativeAnimationGate()
-    val alpha = if (gate.active) {
+    val animatedAlpha: State<Float>? = if (gate.active) {
         val infiniteTransition = rememberInfiniteTransition(label = "dot_loading")
-        val animated by infiniteTransition.animateFloat(
+        infiniteTransition.animateFloat(
             initialValue = 0.3f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -40,9 +40,8 @@ fun DotLoading(
             ),
             label = "dot_alpha"
         )
-        animated
     } else {
-        0.7f
+        null
     }
 
     Box(
@@ -50,7 +49,7 @@ fun DotLoading(
             .then(gate.modifier)
             .size(size)
             .then(modifier)
-            .alpha(alpha)
+            .graphicsLayer { alpha = animatedAlpha?.value ?: 0.7f }
             .background(color = color, shape = CircleShape)
     )
 }
