@@ -85,8 +85,10 @@ import app.androidrik.rikkahub.data.sync.lan.LanSyncService
 import app.androidrik.rikkahub.data.sync.webdav.WebDavSync
 import app.androidrik.search.SearchService
 import app.androidrik.rikkahub.data.sync.S3Sync
+import app.androidrik.rikkahub.ui.hooks.readBooleanPreference
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.logging.HttpLoggingInterceptor
 import org.koin.dsl.module
 import retrofit2.Retrofit
@@ -96,6 +98,13 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+
+/**
+ * 强制 HTTP/1.1 的开关，给 HTTP/2 兼容性不好的代理环境用（上游 `a257c2561`）。
+ * 放在 SharedPreferences 里：OkHttpClient 启动时就会构建，那时 Settings 可能还没读完，
+ * 协议只能在构建时同步决定，改了要重启应用才生效。
+ */
+const val FORCE_HTTP1_PREFERENCE = "network_force_http1"
 
 val dataSourceModule = module {
     single {
@@ -294,6 +303,11 @@ val dataSourceModule = module {
             .followSslRedirects(true)
             .followRedirects(true)
             .retryOnConnectionFailure(true)
+            .apply {
+                if (get<Context>().readBooleanPreference(FORCE_HTTP1_PREFERENCE, false)) {
+                    protocols(listOf(Protocol.HTTP_1_1))
+                }
+            }
             .addInterceptor(UserAgentInterceptor("RikkaHub-Android/${BuildConfig.VERSION_NAME}") {
                 settingsStore.settingsFlow.value.globalUserAgent
             })

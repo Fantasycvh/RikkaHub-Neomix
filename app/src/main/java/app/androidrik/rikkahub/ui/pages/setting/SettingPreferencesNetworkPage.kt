@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.ui.pages.setting
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
@@ -39,9 +41,12 @@ import app.androidrik.rikkahub.data.datastore.GlobalProxySetting
 import app.androidrik.rikkahub.data.datastore.ProxyType
 import app.androidrik.rikkahub.BuildConfig
 import app.androidrik.rikkahub.data.network.isValidUserAgent
+import app.androidrik.rikkahub.di.FORCE_HTTP1_PREFERENCE
 import app.androidrik.rikkahub.ui.components.nav.BackButton
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch
 import app.androidrik.rikkahub.ui.hooks.HiddenTextTransformation
 import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
+import app.androidrik.rikkahub.ui.hooks.rememberSharedPreferenceBoolean
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
@@ -53,6 +58,7 @@ import org.koin.androidx.compose.koinViewModel
 fun SettingPreferencesNetworkPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var proxy by remember(settings) { mutableStateOf(settings.globalProxy) }
+    var forceHttp1 by rememberSharedPreferenceBoolean(FORCE_HTTP1_PREFERENCE, false)
 
     // 非文本控件：本地镜像先反馈，落盘走字段级 transform（不读 settings 快照）。
     fun update(transform: (GlobalProxySetting) -> GlobalProxySetting) {
@@ -115,6 +121,31 @@ fun SettingPreferencesNetworkPage(vm: SettingVM = koinViewModel()) {
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    // 强制 HTTP/1.1：部分代理对 HTTP/2 大请求兼容性不好，长对话会报 stream was reset。
+                    // 协议在 OkHttpClient 构建时决定，切换后需重启应用生效。
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.setting_page_preferences_network_force_http1),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                text = stringResource(R.string.setting_page_preferences_network_force_http1_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        AppSwitch(
+                            checked = forceHttp1,
+                            onCheckedChange = { forceHttp1 = it },
+                        )
+                    }
                 }
             }
 

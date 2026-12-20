@@ -5074,4 +5074,6 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="grp_skill_save_failed">Failed to save skill grants</string>
   <string name="grp_skill_save">Save skill grants</string>
   <string name="grp_mem_source_action_meta">%1$s · %2$s</string>
+  <string name="setting_page_preferences_network_force_http1">Force HTTP/1.1</string>
+  <string name="setting_page_preferences_network_force_http1_desc">Try enabling this if long conversations fail with "stream was reset" behind some proxies. Takes effect after restarting the app.</string>
 </resources>
