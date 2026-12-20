@@ -12,6 +12,8 @@ import app.androidrik.rikkahub.ui.pages.debug.PerfVM
 import app.androidrik.rikkahub.ui.pages.favorite.FavoriteVM
 import app.androidrik.rikkahub.ui.pages.search.SearchVM
 import app.androidrik.rikkahub.ui.pages.history.HistoryVM
+import app.androidrik.rikkahub.ui.pages.home.HomeVM
+import app.androidrik.rikkahub.ui.pages.home.ProfileVM
 import app.androidrik.rikkahub.ui.pages.agentrun.AgentRunsVM
 import app.androidrik.rikkahub.ui.pages.agentrun.AgentRunDetailVM
 import app.androidrik.rikkahub.ui.pages.taskcenter.TaskCenterVM
@@ -45,7 +47,8 @@ import org.koin.dsl.module
 val viewModelModule = module {
     viewModel<ChatVM> { params ->
         ChatVM(
-            id = params.get(),
+            id = params.get(0),
+            assistantId = params.values.getOrNull(1) as? String,
             context = get(),
             settingsStore = get(),
             conversationRepo = get(),
@@ -56,6 +59,8 @@ val viewModelModule = module {
             appScope = get(),
         )
     }
+    viewModelOf(::HomeVM)
+    viewModelOf(::ProfileVM)
     viewModelOf(::ChatDrawerVM)
     viewModelOf(::GroupChatsVM)
     viewModelOf(::SettingVM)

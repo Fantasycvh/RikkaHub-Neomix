@@ -113,6 +113,10 @@ internal fun localDraftFileExists(url: String, filesDir: File): Boolean {
     return runCatching { File(resolved).isFile }.getOrDefault(false)
 }
 
+/** 提取单行草稿预览文本（空白或纯附件返回 null）。 */
+internal fun ChatDraft.previewLine(maxLength: Int = 100): String? =
+    text.trim().replace(Regex("\\s+"), " ").take(maxLength).ifEmpty { null }
+
 /**
  * 本机独立会话草稿仓库：内存缓存 + 防抖 JSON 原子落盘（不进 Room、不进备份/LAN 同步）。
  */
@@ -134,6 +138,9 @@ class ChatDraftStore(
     private val _draftConversationIds = MutableStateFlow<Set<Uuid>>(emptySet())
     val draftConversationIds: StateFlow<Set<Uuid>> = _draftConversationIds.asStateFlow()
 
+    private val _draftPreviews = MutableStateFlow<Map<Uuid, String>>(emptyMap())
+    val draftPreviews: StateFlow<Map<Uuid, String>> = _draftPreviews.asStateFlow()
+
     private val _conversationEvents = MutableSharedFlow<ConversationDraftEvent>(extraBufferCapacity = 32)
     val conversationEvents: SharedFlow<ConversationDraftEvent> = _conversationEvents.asSharedFlow()
 
@@ -151,9 +158,18 @@ class ChatDraftStore(
                     }
                 }
                 trimOldestLocked(pinnedId = null)
-                _draftConversationIds.value = drafts.keys.toSet()
+                publishDraftMetaLocked()
             }
             loaded.complete(Unit)
+        }
+    }
+
+    private fun publishDraftMetaLocked() {
+        _draftConversationIds.value = drafts.keys.toSet()
+        _draftPreviews.value = buildMap(drafts.size) {
+            drafts.forEach { (id, draft) ->
+                draft.previewLine()?.let { put(id, it) }
+            }
         }
     }
 
@@ -198,7 +214,7 @@ class ChatDraftStore(
             } else {
                 drafts[conversationId] = draft.copy(updatedAt = clock())
                 trimOldestLocked(pinnedId = conversationId)
-                _draftConversationIds.value = drafts.keys.toSet()
+                publishDraftMetaLocked()
                 true
             }
         }
@@ -214,7 +230,7 @@ class ChatDraftStore(
             if (wasUnloaded) touchedBeforeLoad.add(conversationId)
             removedDraft = drafts.remove(conversationId)
             if (removedDraft != null) {
-                _draftConversationIds.value = drafts.keys.toSet()
+                publishDraftMetaLocked()
             }
             removedDraft != null || wasUnloaded
         }

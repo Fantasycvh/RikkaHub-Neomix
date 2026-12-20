@@ -1,7 +1,10 @@
 package app.androidrik.rikkahub.service
 
+import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
+import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.groupChat
@@ -29,6 +32,10 @@ internal fun Conversation.withHydratedNodes(loaded: List<MessageNode>): Conversa
     return copy(messageNodes = merged)
 }
 
+/** 新建会话解析目标助手：显式指定且仍存在时优先使用，否则回退当前助手。 */
+internal fun resolveNewConversationAssistant(settings: Settings, explicitAssistantId: Uuid?): Assistant =
+    explicitAssistantId?.let { settings.getAssistantById(it) } ?: settings.getCurrentAssistant()
+
 internal fun ConversationSession.canRestorePlaceholder(stored: Conversation): Boolean =
     state.value.messageNodes.isEmpty() && stored.messageNodes.isNotEmpty() &&
         !isGenerating && messageQueue.state.value.messages.isEmpty()
@@ -40,7 +47,7 @@ internal class ConversationHistoryLoader(
     private val settingsStore: SettingsStore,
     private val logInfo: (String) -> Unit,
 ) {
-    suspend fun initializeConversation(conversationId: Uuid) {
+    suspend fun initializeConversation(conversationId: Uuid, assistantId: Uuid? = null) {
         val session = sessions.getOrCreateSession(conversationId) // 确保 session 存在
         // 阶段 4：存在有效压缩检查点时只载入边界之后的窗口（摘要全量），其余情况回退全量。
         val conversation = conversationRepo.getConversationByIdSparse(conversationId)
@@ -60,13 +67,16 @@ internal class ConversationHistoryLoader(
         } else {
             // 新建对话, 并添加预设消息
             val currentSettings = settingsStore.settingsFlowRaw.first()
-            val assistant = currentSettings.getCurrentAssistant()
+            val assistant = resolveNewConversationAssistant(currentSettings, assistantId)
             val newConversation = Conversation.ofId(
                 id = conversationId,
                 assistantId = assistant.id,
                 newConversation = true
             ).mergeGenerationMessages(assistant.presetMessages)
             sessions.putConversation(conversationId, newConversation)
+            if (assistantId != null && assistant.id != currentSettings.assistantId) {
+                settingsStore.updateAssistant(assistant.id)
+            }
         }
     }
 

@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import java.security.MessageDigest
 import kotlin.math.abs
 import androidx.compose.ui.layout.ContentScale
@@ -110,6 +111,7 @@ fun UIAvatar(
     frame: AvatarFrameStyle = AvatarFrameStyle.NONE,
     frameImagePath: String = "",
     frameParams: AvatarFrameParams? = null,
+    shape: Shape? = null,
     onUpdate: ((Avatar) -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
@@ -150,9 +152,10 @@ fun UIAvatar(
     }
 
     val gate = if (loading) rememberDecorativeAnimationGate() else null
+    val resolvedShape = shape ?: rememberAvatarShape(loading = loading, animated = gate?.active)
     Box(modifier = modifier.then(gate?.modifier ?: Modifier).then(Modifier.size(32.dp))) {
         Surface(
-            shape = rememberAvatarShape(loading = loading, animated = gate?.active),
+            shape = resolvedShape,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(frame.contentInset(frameParams)),

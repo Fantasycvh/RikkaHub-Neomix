@@ -254,7 +254,7 @@ internal fun ChatPageIdentityAndMetadataSheets(
                             !conversationRepo.existsConversationById(conversation.id),
                         assistantId = selected.id,
                     )
-                    navigateToChatPage(navigator = navController, chatId = targetId)
+                    navigateToChatPage(navigator = navController, chatId = targetId, assistantId = selected.id)
                 }
             },
             onOpenAssistantDetail = {

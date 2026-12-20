@@ -5076,4 +5076,19 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_page_preferences_network_force_http1_desc">部分代理环境下长对话请求报 "stream was reset" 时可尝试开启，重启应用后生效</string>
   <string name="chat_page_compress_thinking_locked_anthropic">当前 Anthropic 工具回合的思考签名绑定原始上下文，提交工具结果前无法压缩上下文。</string>
   <string name="chat_page_compress_thinking_locked_gemini">当前 Gemini 工具链尚未完成，提交工具结果前无法压缩带签名的上下文。</string>
+  <string name="setting_page_im_mode">IM 模式首页</string>
+  <string name="setting_page_im_mode_desc">启动后进入跨助手统一会话列表与助手网格，聊天页作为二级页面打开（经典抽屉模式随时可切回）</string>
+  <string name="setting_display_page_create_new_conversation_on_start_im_hint">仅经典模式生效（IM 模式启动后始终进入首页）</string>
+  <string name="home_page_tab_conversations">会话</string>
+  <string name="home_page_tab_assistants">助手</string>
+  <string name="home_page_filter_all">全部</string>
+  <string name="home_page_filter_direct">私聊</string>
+  <string name="home_page_filter_groups">群聊</string>
+  <string name="home_page_replying">正在回复…</string>
+  <string name="home_page_empty_hint">点击下方新建按钮开始对话</string>
+  <string name="home_page_choose_assistant">选择助手</string>
+  <string name="home_page_workspace_files">工作区文件</string>
+  <string name="home_page_delete_confirm_title">删除会话？</string>
+  <string name="home_page_delete_confirm_message">确定删除「%1$s」吗？此操作无法撤销。</string>
+  <string name="profile_page_tools">工具</string>
 </resources>

@@ -51,7 +51,9 @@ import app.androidrik.rikkahub.ui.components.ui.OutlinedNumberInput
 import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
 import app.androidrik.rikkahub.data.ai.ToolCallLoopGuard
 import androidx.compose.foundation.layout.width
+import app.androidrik.rikkahub.IM_MODE_PREFERENCE
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.data.datastore.ChatListScrollMode
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
@@ -108,6 +110,8 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
             verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing())
         ) {
             run {
+                var imMode by rememberSharedPreferenceBoolean(IM_MODE_PREFERENCE, false)
+                val navController = LocalNavController.current
                 var createNewConversationOnStart by rememberSharedPreferenceBoolean(
                     "create_new_conversation_on_start",
                     true
@@ -116,11 +120,35 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                     modifier = Modifier.padding(horizontal = 8.dp),
                 ) {
                     item(
+                        headlineContent = { Text(stringResource(R.string.setting_page_im_mode)) },
+                        supportingContent = { Text(stringResource(R.string.setting_page_im_mode_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = imMode,
+                                onCheckedChange = {
+                                    imMode = it
+                                    navController.applyImMode(it)
+                                },
+                            )
+                        },
+                    )
+                    item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_create_new_conversation_on_start_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_create_new_conversation_on_start_desc)) },
+                        supportingContent = {
+                            Text(
+                                stringResource(
+                                    if (imMode) {
+                                        R.string.setting_display_page_create_new_conversation_on_start_im_hint
+                                    } else {
+                                        R.string.setting_display_page_create_new_conversation_on_start_desc
+                                    }
+                                )
+                            )
+                        },
                         trailingContent = {
                             Switch(
                                 checked = createNewConversationOnStart,
+                                enabled = !imMode,
                                 onCheckedChange = { createNewConversationOnStart = it }
                             )
                         },

@@ -76,8 +76,10 @@ import com.composables.icons.lucide.ListTree
 import com.dokar.sonner.ToastType
 import dev.chrisbanes.haze.HazeState
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.CheckList
+import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
 import me.rerere.hugeicons.stroke.LookTop
 import me.rerere.hugeicons.stroke.Menu03
@@ -158,6 +160,8 @@ internal fun TopBar(
     onOpenIdentitySwitcher: () -> Unit = {},
     onCreateGroup: () -> Unit = {},
     onGroupDetails: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    onOpenWorkspaceFiles: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -259,6 +263,16 @@ internal fun TopBar(
                     },
                     leadingIcon = { Icon(HugeIcons.Share01, null) }
                 )
+                if (onOpenWorkspaceFiles != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.home_page_workspace_files)) },
+                        onClick = {
+                            showMoreMenu = false
+                            onOpenWorkspaceFiles()
+                        },
+                        leadingIcon = { Icon(HugeIcons.Folder01, null) }
+                    )
+                }
             }
         }
     }
@@ -286,7 +300,25 @@ internal fun TopBar(
         actionIconContentColor = barInk,
     )
     val navIconContent: @Composable () -> Unit = {
-        if (!bigScreen) {
+        if (onBack != null) {
+            if (capsuleMode) {
+                TopBarCapsule(
+                    hazeState = hazeState,
+                    displaySetting = settings.displaySetting,
+                    showBackground = showCapsuleBackground,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(HugeIcons.ArrowLeft01, stringResource(R.string.back))
+                    }
+                }
+            } else {
+                IconButton(onClick = onBack) {
+                    Icon(HugeIcons.ArrowLeft01, stringResource(R.string.back))
+                }
+            }
+        } else if (!bigScreen) {
             if (capsuleMode) {
                 TopBarCapsule(
                     hazeState = hazeState,

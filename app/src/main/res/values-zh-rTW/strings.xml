@@ -5062,4 +5062,19 @@
   <string name="setting_page_preferences_network_force_http1_desc">若在部分代理環境下，長時間對話因 "stream was reset" 而失敗，請嘗試啟用此選項。重新啟動應用程式後生效。</string>
   <string name="chat_page_compress_thinking_locked_anthropic">目前 Anthropic 工具回合的思考簽章綁定原始上下文，提交工具結果前無法壓縮上下文。</string>
   <string name="chat_page_compress_thinking_locked_gemini">目前 Gemini 工具鏈尚未完成，提交工具結果前無法壓縮帶簽章的上下文。</string>
+  <string name="setting_page_im_mode">IM 模式首頁</string>
+  <string name="setting_page_im_mode_desc">啟動後進入跨助手統一對話清單與助手格線，聊天頁作為二級頁面開啟（經典抽屜模式隨時可切回）</string>
+  <string name="setting_display_page_create_new_conversation_on_start_im_hint">僅經典模式生效（IM 模式啟動後始終進入首頁）</string>
+  <string name="home_page_tab_conversations">對話</string>
+  <string name="home_page_tab_assistants">助手</string>
+  <string name="home_page_filter_all">全部</string>
+  <string name="home_page_filter_direct">私訊</string>
+  <string name="home_page_filter_groups">群組</string>
+  <string name="home_page_replying">正在回覆…</string>
+  <string name="home_page_empty_hint">點擊下方新增按鈕開始對話</string>
+  <string name="home_page_choose_assistant">選擇助手</string>
+  <string name="home_page_workspace_files">工作區檔案</string>
+  <string name="home_page_delete_confirm_title">刪除對話？</string>
+  <string name="home_page_delete_confirm_message">確定刪除「%1$s」嗎？此操作無法復原。</string>
+  <string name="profile_page_tools">工具</string>
 </resources>

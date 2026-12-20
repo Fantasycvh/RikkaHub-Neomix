@@ -191,6 +191,7 @@ private const val ACTION_TRANSLATE = "app.androidrik.rikkahub.action.TRANSLATE"
 private const val ACTION_IMAGE_GEN = "app.androidrik.rikkahub.action.IMAGE_GEN"
 private const val ACTION_MEDIA_CREATION = "app.androidrik.rikkahub.action.MEDIA_CREATION"
 private const val EXTRA_CONVERSATION_ID = "conversationId"
+const val IM_MODE_PREFERENCE = "im_mode"
 
 /** 打开指定会话的聊天页 */
 fun conversationIntent(context: Context, conversationId: String): Intent =
@@ -324,7 +325,16 @@ open class RouteActivity : ComponentActivity() {
             // 否则沿用会话 id 的老路径
             else -> mediaCreationDestination(intent)
                 ?: intent.getStringExtra("runId")?.let { Screen.AgentRunDetail(it) }
-                ?: intent.getStringExtra(EXTRA_CONVERSATION_ID)?.let { Screen.Chat(it) }
+                ?: intent.getStringExtra(EXTRA_CONVERSATION_ID)?.let { conversationId ->
+                    val chat = Screen.Chat(conversationId)
+                    val navigator = Navigator(backStack)
+                    if (navigator.isImMode) {
+                        if (navigator.currentChat?.id != conversationId) navigator.navigateToChat(chat)
+                        null
+                    } else {
+                        chat
+                    }
+                }
         }
         if (destination != null && backStack.lastOrNull() != destination) {
             backStack.add(destination)
@@ -426,16 +436,20 @@ open class RouteActivity : ComponentActivity() {
         }
         val migrationState by DatabaseMigrationTracker.state.collectAsStateWithLifecycle()
 
-        val startScreen = Screen.Chat(
-            id = if (readBooleanPreference("create_new_conversation_on_start", true)) {
-                Uuid.random().toString()
-            } else {
-                readStringPreference(
-                    "lastConversationId",
+        val startScreen = if (readBooleanPreference(IM_MODE_PREFERENCE, false)) {
+            Screen.Home
+        } else {
+            Screen.Chat(
+                id = if (readBooleanPreference("create_new_conversation_on_start", true)) {
                     Uuid.random().toString()
-                ) ?: Uuid.random().toString()
-            }
-        )
+                } else {
+                    readStringPreference(
+                        "lastConversationId",
+                        Uuid.random().toString()
+                    ) ?: Uuid.random().toString()
+                }
+            )
+        }
 
         // 空 backstack 防线（2026-10-05 真机崩溃修复）：
         // nav3 的 `NavDisplay` 在重组时对空栈直接 `require(backStack.isNotEmpty())`
@@ -450,6 +464,7 @@ open class RouteActivity : ComponentActivity() {
         val backStack = rememberNavBackStack(startScreen).also { stack ->
             stack.repairIfEmpty(startScreen)
         }
+        val imMode by remember(backStack) { derivedStateOf { backStack.firstOrNull() == Screen.Home } }
         SideEffect {
             this@RouteActivity.navStack = backStack
             while (pendingIntents.isNotEmpty()) {
@@ -545,7 +560,7 @@ open class RouteActivity : ComponentActivity() {
                             slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn() togetherWith
                                 slideOutHorizontally { it }
                         },
-                        entryProvider = appEntryProvider(),
+                        entryProvider = appEntryProvider(imMode = imMode),
                     )
                     // 性能采样浮层：覆盖所有 App 页面（Debug 页自身除外，避免与 Perf 页重复），
                     // 采样进行中才显示，点 × 原地停止。

@@ -164,6 +164,11 @@ import app.androidrik.rikkahub.ui.hooks.EditStateContent
 import app.androidrik.rikkahub.ui.hooks.useEditState
 import app.androidrik.rikkahub.utils.base64Decode
 import app.androidrik.rikkahub.ui.navigation.isAllowedFileType
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.fillMaxHeight
+import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
+import app.androidrik.rikkahub.ui.pages.home.NewChatAssistantSheet
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.navigation.navigateToChatPage
 import org.koin.androidx.compose.koinViewModel
@@ -254,6 +259,7 @@ fun ChatPage(
     text: String?,
     files: List<Uri>,
     nodeId: Uuid? = null,
+    assistantId: Uuid? = null,
 ) {
     LifecycleStartEffect(id) {
         val lease = TaskVisibility.acquire("conversation:$id")
@@ -261,7 +267,7 @@ fun ChatPage(
     }
     val vm: ChatVM = koinViewModel(
         parameters = {
-            parametersOf(id.toString())
+            parametersOf(id.toString(), assistantId?.toString())
         }
     )
     val filesManager: FilesManager = koinInject()
@@ -379,7 +385,14 @@ fun ChatPage(
     }
 
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
+    val imMode = navController.isImMode
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(imMode) {
+        if (imMode && drawerOpen) {
+            drawerOpen = false
+        }
+    }
 
     // Handle back press when drawer is open (small screen only)
     val windowAdaptiveInfo = currentWindowDpSize()
@@ -511,6 +524,34 @@ fun ChatPage(
     // 抽屉玻璃的采样 state（方向 C）：抽屉只采背景（垫底层），源注册在 ChatPageContent 的背景上
     val drawerGlassState = rememberRecoverableHazeState(userEnabled = setting.displaySetting.enablePageGlassTheme)
     when {
+        imMode -> {
+            ChatPageContent(
+                inputState = inputState,
+                loadingJob = loadingJob,
+                processingStatus = processingStatus,
+                setting = setting,
+                drawerGlassState = drawerGlassState,
+                conversation = conversation,
+                contextUsage = contextUsage,
+                drawerOpen = false,
+                onOpenDrawer = {},
+                navController = navController,
+                vm = vm,
+                chatListState = chatListState,
+                chatListScrollController = chatListScrollController,
+                enableWebSearch = enableWebSearch,
+                currentChatModel = currentChatModel,
+                messageQueueState = messageQueueState,
+                voiceState = voiceState,
+                startVoiceMode = startVoiceMode,
+                bigScreen = false,
+                imMode = true,
+                errors = errors,
+                onDismissError = { vm.dismissError(it) },
+                onClearAllErrors = { vm.clearAllErrors() },
+            )
+        }
+
         isBigScreen -> {
             PermanentNavigationDrawer(
                 drawerContent = {
@@ -602,6 +643,7 @@ private fun ChatPageContent(
     processingStatus: String? = null,
     setting: Settings,
     bigScreen: Boolean,
+    imMode: Boolean = false,
     drawerGlassState: HazeState,
     conversation: Conversation,
     contextUsage: ContextUsage,
@@ -704,6 +746,18 @@ private fun ChatPageContent(
     var showGroupSkills by remember { mutableStateOf(false) }
     var showGroupWorkspace by remember { mutableStateOf(false) }
     var showGroupLinuxImages by remember { mutableStateOf(false) }
+    var showWorkspaceFilesSheet by remember { mutableStateOf(false) }
+    var showNewChatAssistantPicker by remember { mutableStateOf(false) }
+    val imBoundWorkspaceId = if (imMode && conversation.groupChat == null) assistant.workspaceId else null
+    val startNewChat: () -> Unit = {
+        if (imMode && conversation.groupChat != null && setting.assistants.size >= 2) {
+            showNewChatAssistantPicker = true
+        } else if (conversation.groupChat == null) {
+            navigateToChatPage(navController, assistantId = conversation.assistantId)
+        } else {
+            navigateToChatPage(navController)
+        }
+    }
     // 会话树视图（树形分支 P2 §7.3）：顶栏菜单入口；剪枝确认待办挂在页面级
     var showTreeSheet by remember { mutableStateOf(false) }
     var treePruneConfirmFor by remember { mutableStateOf<MessageNode?>(null) }
@@ -868,7 +922,7 @@ private fun ChatPageContent(
         when (call.command) {
             BuiltinSlashCommand.NEW -> {
                 inputState.clearInput()
-                navigateToChatPage(navController)
+                startNewChat()
             }
 
             BuiltinSlashCommand.COMPRESS -> {
@@ -1178,17 +1232,79 @@ private fun ChatPageContent(
         onSave = { title, config ->
             if (editingGroup) vm.updateGroup(config, title) else {
                 val id = vm.createGroup(title, config)
-                navController.navigate(Screen.Chat(id = id.toString()))
+                navigateToChatPage(navController, chatId = id)
             }
         },
         onDelete = if (editingGroup) {
             {
                 vm.deleteCurrentGroup()
                 toaster.show(resources.getString(R.string.group_chats_deleted_toast))
-                navigateToChatPage(navController)
+                if (imMode) navController.popBackStack() else navigateToChatPage(navController)
             }
         } else null,
     )
+    if (showNewChatAssistantPicker) {
+        NewChatAssistantSheet(
+            settings = setting,
+            onSelect = { selected ->
+                showNewChatAssistantPicker = false
+                navigateToChatPage(navController, assistantId = selected.id)
+            },
+            onCreateGroup = {
+                showNewChatAssistantPicker = false
+                editingGroup = false
+                showGroupSheet = true
+            },
+            onDismiss = { showNewChatAssistantPicker = false },
+        )
+    }
+    if (showWorkspaceFilesSheet && imBoundWorkspaceId != null) {
+        val activity = LocalActivity.current as? ComponentActivity
+        if (activity != null) {
+            val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
+            val workspaceFiles by drawerVm.workspaceFiles.collectAsStateWithLifecycle()
+            val filesPath by drawerVm.filesPath.collectAsStateWithLifecycle()
+            val filesSearchResults by drawerVm.filesSearchResults.collectAsStateWithLifecycle()
+            var filesSearchInput by rememberSaveable(imBoundWorkspaceId.toString()) { mutableStateOf("") }
+            LaunchedEffect(imBoundWorkspaceId) {
+                drawerVm.invalidateFilesCache(imBoundWorkspaceId)
+            }
+            LaunchedEffect(filesPath, imBoundWorkspaceId) {
+                drawerVm.loadWorkspaceFiles(imBoundWorkspaceId)
+            }
+            LaunchedEffect(filesSearchInput, imBoundWorkspaceId) {
+                delay(250)
+                drawerVm.searchWorkspaceFiles(filesSearchInput, imBoundWorkspaceId)
+            }
+            AppModalBottomSheet(onDismissRequest = { showWorkspaceFilesSheet = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.85f)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_page_workspace_files),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    )
+                    WorkspaceFilesPanel(
+                        workspaceId = imBoundWorkspaceId.toString(),
+                        files = workspaceFiles,
+                        path = filesPath,
+                        searchQuery = filesSearchInput,
+                        searchResults = filesSearchResults,
+                        onSearchChange = { filesSearchInput = it },
+                        onEnterDir = { drawerVm.enterFilesDir(it, imBoundWorkspaceId) },
+                        onUpDir = { drawerVm.navigateFilesUp(imBoundWorkspaceId) },
+                        onChanged = { drawerVm.invalidateFilesCache(imBoundWorkspaceId) },
+                        navController = navController,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
 
     // 顶栏胶囊档（上游 b40d7a273）：消息滚到标题栏下方才淡入胶囊背景，
@@ -1223,9 +1339,9 @@ private fun ChatPageContent(
                     hazeState = hazeState,
                     glassHazeState = glassHazeState,
                     showCapsuleBackground = !previewMode && listScrolledUnderTopBar,
-                    onNewChat = {
-                        navigateToChatPage(navController)
-                    },
+                    onNewChat = startNewChat,
+                    onBack = if (imMode) navController::popBackStack else null,
+                    onOpenWorkspaceFiles = imBoundWorkspaceId?.let { { showWorkspaceFilesSheet = true } },
                     onClickMenu = {
                         previewMode = !previewMode
                     },

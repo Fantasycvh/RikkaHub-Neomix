@@ -47,6 +47,8 @@ import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceSshEditorP
 import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalPage
 import app.androidrik.rikkahub.ui.pages.favorite.FavoritePage
 import app.androidrik.rikkahub.ui.pages.history.HistoryPage
+import app.androidrik.rikkahub.ui.pages.home.HomePage
+import app.androidrik.rikkahub.ui.pages.home.ProfilePage
 import app.androidrik.rikkahub.ui.pages.imggen.ImageGenPage
 import app.androidrik.rikkahub.ui.pages.log.LogPage
 import app.androidrik.rikkahub.ui.pages.mediacreation.MediaCreationPage
@@ -97,9 +99,17 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.NavEntry
 
 /** 全部导航 entry（NavDisplay 的 entryProvider 参数）。 */
-internal fun appEntryProvider(): (NavKey) -> NavEntry<NavKey> = entryProvider {
+internal fun appEntryProvider(imMode: Boolean = false): (NavKey) -> NavEntry<NavKey> = entryProvider {
+                    entry<Screen.Home> {
+                        HomePage()
+                    }
+
+                    entry<Screen.Profile> {
+                        ProfilePage()
+                    }
+
                     entry<Screen.Chat>(
-    metadata = NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() }
+    metadata = if (imMode) emptyMap() else NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() }
         + NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
                     ) { key ->
     ChatPage(
@@ -107,6 +117,7 @@ internal fun appEntryProvider(): (NavKey) -> NavEntry<NavKey> = entryProvider {
         text = key.text,
         files = key.files.map { it.toUri() },
         nodeId = key.nodeId?.let { Uuid.parse(it) },
+        assistantId = key.assistantId?.let { runCatching { Uuid.parse(it) }.getOrNull() },
     )
                     }
 

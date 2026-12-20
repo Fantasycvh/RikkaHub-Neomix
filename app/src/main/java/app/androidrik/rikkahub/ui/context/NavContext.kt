@@ -26,6 +26,35 @@ class Navigator(private val backStack: MutableList<NavKey>) {
         backStack.add(screen)
     }
 
+    /** IM 模式下 [Screen.Home] 固定在栈底，聊天页压在它上面；经典模式下聊天页本身就是栈底。 */
+    val isImMode: Boolean get() = backStack.firstOrNull() == Screen.Home
+
+    /** 栈顶的聊天页。 */
+    val currentChat: Screen.Chat? get() = backStack.lastOrNull() as? Screen.Chat
+
+    /** 打开聊天页：经典模式清空整个栈，IM 模式保留栈底的 [Screen.Home] 以保住其状态。 */
+    fun navigateToChat(screen: Screen.Chat) {
+        if (!isImMode) {
+            clearAndNavigate(screen)
+            return
+        }
+        while (backStack.size > 1) backStack.removeLastOrNull()
+        backStack.add(screen)
+    }
+
+    /** 设置里切换 IM 模式时直接改栈底，免重启生效。 */
+    fun applyImMode(enabled: Boolean) {
+        if (enabled == isImMode) return
+        if (enabled) {
+            backStack.add(0, Screen.Home)
+        } else {
+            backStack.removeAt(0)
+            if (backStack.firstOrNull() !is Screen.Chat) {
+                backStack.add(0, Screen.Chat(id = Uuid.random().toString()))
+            }
+        }
+    }
+
     fun clearAndNavigate(screen: Screen) {
         backStack.clear()
         backStack.add(screen)
@@ -36,14 +65,21 @@ class Navigator(private val backStack: MutableList<NavKey>) {
     }
 
     /**
-     * 将已删除会话对应的 [Screen.Chat] 条目从返回栈中替换为回退空白会话，
-     * 防止在群列表/历史页删掉下层会话后，点返回或系统手势退回到已删除的僵尸聊天页。
+     * 将已删除会话对应的 [Screen.Chat] 条目从返回栈中清理：
+     * - IM 模式直接移除对应聊天页，保留栈底 [Screen.Home]（不补空白会话）；
+     * - 经典模式替换为回退空白会话，防止退回到已删除的僵尸聊天页。
      */
     fun replaceDeletedConversationInBackStack(
         deletedId: String,
         fallback: () -> Screen = { Screen.Chat(id = Uuid.random().toString()) },
     ): Boolean {
         if (backStack.none { (it as? Screen.Chat)?.id == deletedId }) return false
+        if (isImMode) {
+            val updated = backStack.filterNot { (it as? Screen.Chat)?.id == deletedId }
+            backStack.clear()
+            backStack.addAll(updated.ifEmpty { listOf(Screen.Home) })
+            return true
+        }
         var replacedFirst = false
         val updated = buildList {
             for (entry in backStack) {

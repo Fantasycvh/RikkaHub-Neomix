@@ -71,6 +71,20 @@ interface ConversationDAO {
     """)
     fun getGroupConversationsPaging(query: String, memberId: String?): PagingSource<Int, LightConversationEntity>
 
+    @Query("""
+        SELECT id, assistant_id as assistantId, title, is_pinned as isPinned,
+            create_at as createAt, update_at as updateAt, folder_id as folderId,
+            last_message_at as lastMessageAt,
+            CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig
+        FROM conversationentity
+        WHERE hidden = 0 AND (:kind IS NULL OR conversation_kind = :kind)
+        ORDER BY $CONVERSATION_ORDER_BY_TIME
+    """)
+    fun getAllLightConversationsPaging(kind: String? = null): PagingSource<Int, LightConversationEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM conversationentity WHERE conversation_kind = 'group' AND hidden = 0)")
+    fun observeHasGroupConversations(): Flow<Boolean>
+
     @Query("SELECT * FROM conversationentity WHERE conversation_kind = 'group' AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY_TIME")
     fun observeGroups(): Flow<List<ConversationEntity>>
 

@@ -7,8 +7,6 @@ import android.util.Log
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
-import androidx.paging.insertSeparators
-import androidx.paging.map
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,11 +29,8 @@ import app.androidrik.rikkahub.data.repository.FolderRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.service.ChatService
-import app.androidrik.rikkahub.utils.toLocalString
 import app.androidrik.workspace.WorkspaceFileEntry
 import app.androidrik.workspace.WorkspaceStorageArea
-import java.time.LocalDate
-import java.time.ZoneId
 import kotlin.uuid.Uuid
 
 class ChatDrawerVM(
@@ -104,15 +99,9 @@ class ChatDrawerVM(
                     conversationRepo.getConversationsOfFolderPaging(folderId)
                 }
                 paging.map { pagingData ->
-                    val wantDateHeader = !customOrder
-                    pagingData
-                        .map { ConversationListItem.Item(it) }
-                        .insertSeparators<ConversationListItem.Item, ConversationListItem> { before, after ->
-                            when {
-                                after == null -> null
-                                else -> listSeparatorBetween(before, after, wantDateHeader, ::getDateLabel)
-                            }
-                        }
+                    pagingData.withConversationHeaders(wantDateHeader = !customOrder) { date ->
+                        context.conversationDateLabel(date)
+                    }
                 }
             }
             .cachedIn(viewModelScope)
@@ -233,8 +222,18 @@ class ChatDrawerVM(
 
     // ---- 抽屉「文件」面板（工作区文件浏览，子集：目录导航 + 缓存 + 文件名搜索）----
 
-    /** 目录级缓存：path（""=根）→ 文件列表，切回时秒开 */
-    private val filesCache: MutableMap<String, List<WorkspaceFileEntry>> = mutableMapOf()
+    /** 目录级缓存：workspaceId → (path → 文件列表)，切回时秒开且避免跨助手串缓存 */
+    private val filesCache: MutableMap<String, MutableMap<String, List<WorkspaceFileEntry>>> = mutableMapOf()
+    private var activeWorkspaceKey: String? = null
+
+    private fun syncWorkspaceContext(workspaceKey: String) {
+        if (activeWorkspaceKey != workspaceKey) {
+            activeWorkspaceKey = workspaceKey
+            _filesPath.value = ""
+            _filesSearchQuery.value = ""
+            _filesSearchResults.value = null
+        }
+    }
 
     private val _filesPath = MutableStateFlow("")
     val filesPath: StateFlow<String> = _filesPath.asStateFlow()
@@ -251,40 +250,55 @@ class ChatDrawerVM(
     /** 当前助手绑定的工作区 id；未绑定返回 null */
     val boundWorkspaceId: Uuid? get() = settingsStore.settingsFlow.value.getCurrentAssistant().workspaceId
 
-    fun enterFilesDir(path: String) {
+    fun enterFilesDir(path: String, workspaceIdOverride: Uuid? = null) {
+        val workspaceId = workspaceIdOverride ?: boundWorkspaceId
+        if (workspaceId != null) syncWorkspaceContext(workspaceId.toString())
         _filesPath.value = path
-        loadWorkspaceFiles()
+        loadWorkspaceFiles(workspaceIdOverride)
     }
 
-    fun navigateFilesUp() {
+    fun navigateFilesUp(workspaceIdOverride: Uuid? = null) {
+        val workspaceId = workspaceIdOverride ?: boundWorkspaceId
+        if (workspaceId != null) syncWorkspaceContext(workspaceId.toString())
         val parent = _filesPath.value.substringBeforeLast('/', "").trim('/')
-        enterFilesDir(parent)
+        enterFilesDir(parent, workspaceIdOverride)
     }
 
-    fun invalidateFilesCache() {
-        filesCache.clear()
+    fun invalidateFilesCache(workspaceIdOverride: Uuid? = null) {
+        val targetKey = (workspaceIdOverride ?: boundWorkspaceId)?.toString()
+        if (targetKey != null) {
+            syncWorkspaceContext(targetKey)
+            filesCache.remove(targetKey)
+        } else {
+            filesCache.clear()
+        }
         // 批量操作（导入/删除/重命名）后立刻重拉当前目录与活动搜索结果，
         // 否则界面继续显示旧列表，已被删除/改名的路径还能被再次操作。
-        loadWorkspaceFiles()
-        if (_filesSearchQuery.value.isNotBlank()) searchWorkspaceFiles(_filesSearchQuery.value)
+        loadWorkspaceFiles(workspaceIdOverride)
+        if (_filesSearchQuery.value.isNotBlank()) searchWorkspaceFiles(_filesSearchQuery.value, workspaceIdOverride)
     }
 
-    fun loadWorkspaceFiles() {
-        val workspaceId = boundWorkspaceId ?: return
+    fun loadWorkspaceFiles(workspaceIdOverride: Uuid? = null) {
+        val workspaceId = workspaceIdOverride ?: boundWorkspaceId ?: return
+        val workspaceKey = workspaceId.toString()
+        syncWorkspaceContext(workspaceKey)
         val path = _filesPath.value
         viewModelScope.launch {
-            val entries = filesCache[path] ?: run {
-                val loaded = workspaceRepo.listFiles(workspaceId.toString(), WorkspaceStorageArea.FILES, path)
-                filesCache[path] = loaded
+            val dirCache = filesCache.getOrPut(workspaceKey) { mutableMapOf() }
+            val entries = dirCache[path] ?: run {
+                val loaded = workspaceRepo.listFiles(workspaceKey, WorkspaceStorageArea.FILES, path)
+                dirCache[path] = loaded
                 loaded
             }
             _workspaceFiles.value = entries
         }
     }
 
-    fun searchWorkspaceFiles(query: String) {
+    fun searchWorkspaceFiles(query: String, workspaceIdOverride: Uuid? = null) {
+        val workspaceId = workspaceIdOverride ?: boundWorkspaceId
+        if (workspaceId != null) syncWorkspaceContext(workspaceId.toString())
         _filesSearchQuery.value = query
-        val workspaceId = boundWorkspaceId ?: return
+        if (workspaceId == null) return
         if (query.isBlank()) {
             _filesSearchResults.value = null
             return
@@ -292,52 +306,5 @@ class ChatDrawerVM(
         viewModelScope.launch {
             _filesSearchResults.value = workspaceRepo.searchFilesByName(workspaceId.toString(), query)
         }
-    }
-
-    private fun getDateLabel(date: LocalDate): String {
-        val today = LocalDate.now()
-        val yesterday = today.minusDays(1)
-        return when (date) {
-            today -> context.getString(R.string.chat_page_today)
-            yesterday -> context.getString(R.string.chat_page_yesterday)
-            else -> date.toLocalString(date.year != today.year)
-        }
-    }
-}
-
-/**
- * 分组头规则的**单一事实源**：相邻两行之间应插入的分组头（分页链的 insertSeparators 与
- * 日期分组测试共用，改规则只改这里）。
- *
- * 语义（与原分页链逐字一致）：
- * - 列表首行是置顶会话 → 置顶头（两模式都保留——它标记的是档位，不是日期）；
- * - 列表首行未置顶且开了日期分组 → 日期头；
- * - 自定义顺序下**不插日期分组头**（顺序由用户定义，按日期分组只会把同一档切成无意义的段落）；
- * - 置顶→未置顶档位边界：自动模式下表现为日期头（展示未置顶档首项的日期），自定义模式下不插；
- * - 未置顶档内跨日 → 日期头；置顶档内不插日期头。
- */
-internal fun listSeparatorBetween(
-    before: ConversationListItem.Item?,
-    after: ConversationListItem.Item,
-    wantDateHeader: Boolean,
-    dateLabel: (LocalDate) -> String,
-): ConversationListItem? {
-    val afterDate = after.conversation.updateAt.atZone(ZoneId.systemDefault()).toLocalDate()
-    return when {
-        before == null -> when {
-            after.conversation.isPinned -> ConversationListItem.PinnedHeader
-            wantDateHeader -> ConversationListItem.DateHeader(date = afterDate, label = dateLabel(afterDate))
-            else -> null
-        }
-
-        before.conversation.isPinned && !after.conversation.isPinned ->
-            if (wantDateHeader) ConversationListItem.DateHeader(date = afterDate, label = dateLabel(afterDate)) else null
-
-        !after.conversation.isPinned && wantDateHeader -> {
-            val beforeDate = before.conversation.updateAt.atZone(ZoneId.systemDefault()).toLocalDate()
-            if (beforeDate != afterDate) ConversationListItem.DateHeader(date = afterDate, label = dateLabel(afterDate)) else null
-        }
-
-        else -> null
     }
 }

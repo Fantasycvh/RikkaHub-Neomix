@@ -5,6 +5,12 @@ import kotlinx.serialization.Serializable
 
 sealed interface Screen : NavKey {
     @Serializable
+    data object Home : Screen
+
+    @Serializable
+    data object Profile : Screen
+
+    @Serializable
     data class Chat(
         val id: String,
         val text: String? = null,
@@ -15,6 +21,8 @@ sealed interface Screen : NavKey {
          * 保留字段可避免升级后恢复旧返回栈时因未知字段反序列化失败。
          */
         val appendDraft: Boolean = false,
+        /** 新建未落库会话时使用的助手 id；为空或会话已存在时忽略。 */
+        val assistantId: String? = null,
     ) : Screen
 
     @Serializable

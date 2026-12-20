@@ -31,6 +31,7 @@ import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
+import app.androidrik.rikkahub.ui.navigation.navigateToChatPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -48,7 +49,7 @@ fun GroupChatsPage(vm: GroupChatsVM = koinViewModel()) {
         GroupChatsContent(
             vm = vm,
             modifier = Modifier.fillMaxSize().padding(padding),
-            onOpen = { navigator.navigate(Screen.Chat(it.toString())) },
+            onOpen = { navigateToChatPage(navigator, it) },
             onDeleted = { deletedId ->
                 navigator.replaceDeletedConversationInBackStack(deletedId.toString())
             },

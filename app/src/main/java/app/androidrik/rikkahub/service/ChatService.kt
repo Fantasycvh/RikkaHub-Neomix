@@ -493,8 +493,8 @@ class ChatService internal constructor(
 
     // ---- 初始化对话 ----
 
-    suspend fun initializeConversation(conversationId: Uuid) =
-        historyLoader.initializeConversation(conversationId)
+    suspend fun initializeConversation(conversationId: Uuid, assistantId: Uuid? = null) =
+        historyLoader.initializeConversation(conversationId, assistantId)
 
     // ---- 群聊管理（P11b 已拆出至 GroupChatManager）----
 

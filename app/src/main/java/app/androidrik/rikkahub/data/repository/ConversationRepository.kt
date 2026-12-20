@@ -107,6 +107,13 @@ class ConversationRepository(
         )
     }
 
+    fun getAllLightConversationsPaging(kind: String? = null): Flow<PagingData<Conversation>> = Pager(
+        config = PagingConfig(pageSize = 30, initialLoadSize = 30, enablePlaceholders = false),
+        pagingSourceFactory = { conversationDAO.getAllLightConversationsPaging(kind) },
+    ).flow.map { page -> page.map(::conversationSummaryToConversation) }
+
+    fun observeHasGroupConversations(): Flow<Boolean> = conversationDAO.observeHasGroupConversations()
+
     fun getGroupConversationsPaging(query: String, memberId: Uuid?): Flow<PagingData<Conversation>> = Pager(
         config = PagingConfig(pageSize = 30, initialLoadSize = 30, enablePlaceholders = false),
         pagingSourceFactory = { conversationDAO.getGroupConversationsPaging(query, memberId?.toString()) },

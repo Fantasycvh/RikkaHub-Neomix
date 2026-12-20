@@ -400,6 +400,12 @@ object SettingSearchIndex {
             pageTitle = R.string.setting_page_preferences_app_identity
         ),
         entry(
+            title = R.string.setting_page_im_mode,
+            description = R.string.setting_page_im_mode_desc,
+            route = Screen.SettingPreferencesGeneral,
+            pageTitle = R.string.setting_page_preferences_general
+        ),
+        entry(
             title = R.string.setting_display_page_create_new_conversation_on_start_title,
             description = R.string.setting_display_page_create_new_conversation_on_start_desc,
             route = Screen.SettingPreferencesGeneral,

@@ -142,9 +142,10 @@ class ConversationSchemaGuardsTest {
             "CONVERSATION_ORDER_BY_TIME 不得引用 sort_order（AI 最近对话 / 搜索结果必须与自定义顺序无关）：$clauseCode",
             !clauseCode.contains("sort_order"),
         )
-        // ②用途：AI「最近对话」、搜索及独立群列表按时间排序，不继承私聊手动顺序。
+        // ②用途：AI「最近对话」、搜索、独立群列表及 IM 首页跨助手时间流按时间排序，不继承私聊手动顺序。
         // （`@Query` 注解与 `fun` 声明分处两行，所以按行号向后看几行取函数名）
         val allowed = setOf(
+            "getAllLightConversationsPaging",
             "getGroupConversationsPaging",
             "observeGroups",
             "getRecentConversationsOfAssistant",

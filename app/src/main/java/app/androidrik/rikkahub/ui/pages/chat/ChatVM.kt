@@ -77,8 +77,11 @@ import app.androidrik.rikkahub.service.ManualCompressionParams
 import app.androidrik.rikkahub.ui.pages.promptinspect.buildPromptInspectionLabels
 import app.androidrik.rikkahub.service.MessageQueueState
 import app.androidrik.rikkahub.service.QueuedMessage
+import app.androidrik.rikkahub.IM_MODE_PREFERENCE
+import app.androidrik.rikkahub.ui.hooks.readBooleanPreference
 import app.androidrik.rikkahub.ui.hooks.writeStringPreference
 import app.androidrik.rikkahub.ui.hooks.ChatInputState
+import kotlinx.coroutines.flow.first
 import java.util.Locale
 import kotlin.uuid.Uuid
 
@@ -108,6 +111,24 @@ internal fun UpstreamConversationConfig.withAssistantChanges(old: Assistant, new
     enabledSkills = if (old.enabledSkills != new.enabledSkills) new.enabledSkills else enabledSkills,
 )
 
+internal fun shouldCleanupEmptyImDraftPlaceholder(
+    imMode: Boolean,
+    skipDraftFlush: Boolean,
+    draftRestored: Boolean,
+    draftIsEmpty: Boolean,
+    draftConversationIndexed: Boolean,
+    isGroupChat: Boolean,
+    hasMessages: Boolean,
+    hasActiveJob: Boolean,
+): Boolean = imMode &&
+    !skipDraftFlush &&
+    draftRestored &&
+    draftIsEmpty &&
+    draftConversationIndexed &&
+    !isGroupChat &&
+    !hasMessages &&
+    !hasActiveJob
+
 class ChatVM(
     id: String,
     private val context: Application,
@@ -118,6 +139,7 @@ class ChatVM(
     private val favoriteRepository: FavoriteRepository,
     private val chatDraftStore: ChatDraftStore,
     private val appScope: AppScope,
+    private val assistantId: String? = null,
 ) : ViewModel() {
     private val _conversationId: Uuid = Uuid.parse(id)
     val conversation: StateFlow<Conversation> = chatService.getConversationFlow(_conversationId)
@@ -289,7 +311,10 @@ class ChatVM(
                     draftRestoreCompleted.complete(Unit)
                 }
             }
-            chatService.initializeConversation(_conversationId)
+            chatService.initializeConversation(
+                conversationId = _conversationId,
+                assistantId = assistantId?.let { runCatching { Uuid.parse(it) }.getOrNull() },
+            )
             conversationInitialized.complete(Unit)
             ensureDraftConversationIndexed()
             reconcileEditingTargetAfterLoad()
@@ -364,6 +389,26 @@ class ChatVM(
 
     override fun onCleared() {
         flushInputDraftNow()
+        val shouldCleanupPlaceholder = shouldCleanupEmptyImDraftPlaceholder(
+            imMode = context.readBooleanPreference(IM_MODE_PREFERENCE, false),
+            skipDraftFlush = skipDraftFlush,
+            draftRestored = draftRestored,
+            draftIsEmpty = inputState.toDraft().isEmpty,
+            draftConversationIndexed = draftConversationIndexed,
+            isGroupChat = conversation.value.groupChat != null,
+            hasMessages = conversation.value.messageNodes.isNotEmpty(),
+            hasActiveJob = conversationJob.value != null,
+        )
+        if (shouldCleanupPlaceholder) {
+            val targetId = _conversationId
+            appScope.launch {
+                val latest = conversationRepo.getConversationById(targetId) ?: return@launch
+                if (latest.groupChat != null || latest.messageNodes.isNotEmpty()) return@launch
+                if (chatDraftStore.getImmediate(targetId) != null) return@launch
+                if (chatService.getConversationJobs().first()[targetId] != null) return@launch
+                conversationRepo.deleteConversation(latest, deleteFiles = false)
+            }
+        }
         super.onCleared()
         // 移除对话引用
         chatService.removeConversationReference(_conversationId)
