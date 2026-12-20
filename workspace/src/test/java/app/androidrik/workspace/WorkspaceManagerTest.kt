@@ -202,6 +202,35 @@ class WorkspaceManagerTest {
         assertTrue(File(linuxDir, "root").isDirectory)
     }
 
+    @Test
+    fun rootfsPatcherRestoresStickyBitOnTempDirs() {
+        Assume.assumeTrue(java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("unix"))
+        val linuxDir = Files.createTempDirectory("rootfs-patch-test").toFile()
+        File(linuxDir, "etc").mkdirs()
+        val tmp = File(linuxDir, "tmp").apply { mkdirs() }.toPath()
+        Files.setAttribute(tmp, "unix:mode", "777".toInt(8))
+
+        RootfsPatcher().patch(linuxDir)
+
+        listOf(tmp, File(linuxDir, "var/tmp").toPath()).forEach { dir ->
+            val mode = Files.getAttribute(dir, "unix:mode") as Int
+            assertEquals("1777", (mode and "7777".toInt(8)).toString(8))
+        }
+    }
+
+    @Test
+    fun rootfsPatcherIgnoresDanglingTempDirLink() {
+        Assume.assumeTrue(java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("unix"))
+        val linuxDir = Files.createTempDirectory("rootfs-patch-test").toFile()
+        File(linuxDir, "etc").mkdirs()
+        File(linuxDir, "var").mkdirs()
+        Files.createSymbolicLink(File(linuxDir, "var/tmp").toPath(), File("/rikkahub-missing/tmp").toPath())
+
+        RootfsPatcher().patch(linuxDir)
+
+        assertTrue(File(linuxDir, "tmp").isDirectory)
+    }
+
     private fun tarGz(vararg entries: TarTestEntry): ByteArray {
         val output = ByteArrayOutputStream()
         GZIPOutputStream(output).use { gzip ->
