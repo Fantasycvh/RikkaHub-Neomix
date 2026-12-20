@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -101,6 +102,8 @@ import app.androidrik.rikkahub.ui.theme.resolveAppSkin
 import app.androidrik.rikkahub.ui.theme.resolveChatAppearance
 import app.androidrik.rikkahub.ui.theme.ChatAppearanceRegistry
 import app.androidrik.rikkahub.ui.components.message.ChatBubbleSurface
+import app.androidrik.rikkahub.ui.theme.ChatFontProvider
+import app.androidrik.rikkahub.ui.theme.LocalChatFontFamily
 import app.androidrik.rikkahub.ui.theme.rememberChatAppearance
 import app.androidrik.rikkahub.ui.theme.rememberChatFontFamily
 import app.androidrik.rikkahub.ui.theme.ChatMessageLayoutHost
@@ -294,6 +297,7 @@ private fun ExportedChatImage(
     messageOverrides: Map<String, ExportDisplayConfig> = emptyMap(),
     options: ImageExportOptions = ImageExportOptions()
 ) {
+    val settings = LocalSettings.current
     val navBackStack = remember { mutableStateListOf<NavKey>() }
     val navigator = Navigator(navBackStack)
     val toasterState = rememberToasterState()
@@ -338,16 +342,18 @@ private fun ExportedChatImage(
                         )
                     }
 
-                    // Messages
-                    messages.forEach { message ->
-                        ExportedChatMessage(
-                            message = message,
-                            assistantName = assistantName,
-                            displayConfig = displayConfig,
-                            messageOverrides = messageOverrides,
-                            options = options,
-                            prevMessage = messages.getOrNull(messages.indexOf(message) - 1)
-                        )
+                    // Messages: 字体只解析一次，所有消息共用（与聊天页 ChatFontProvider 一致）
+                    ChatFontProvider(displaySetting = settings.displaySetting) {
+                        messages.forEach { message ->
+                            ExportedChatMessage(
+                                message = message,
+                                assistantName = assistantName,
+                                displayConfig = displayConfig,
+                                messageOverrides = messageOverrides,
+                                options = options,
+                                prevMessage = messages.getOrNull(messages.indexOf(message) - 1)
+                            )
+                        }
                     }
 
                     // Watermark
@@ -378,7 +384,8 @@ private fun ExportedChatMessage(
     val context = LocalContext.current
     val settings = LocalSettings.current
     val appearance = rememberChatAppearance(settings.displaySetting)
-    val chatFontFamily = rememberChatFontFamily(settings.displaySetting)
+    // 整张图外层已有 ChatFontProvider，直接取已解析的聊天字体，避免每条消息重复加载字体文件
+    val chatFontFamily = LocalChatFontFamily.current ?: rememberChatFontFamily(settings.displaySetting)
     // 导出标签统一走三级优先级的生效配置（消息 > 会话 > 全局；PNG / Markdown / HTML 同一份解析，
     // 见 data/export/ExportDisplayLabel.kt）。图标种子与显示文案**分开**：自定义文案不能拿去选图标。
     val messageDisplayConfig = messageExportDisplayConfig(
@@ -423,7 +430,9 @@ private fun ExportedChatMessage(
                                     is ThinkingStep.ReasoningStep -> {
                                         ExportedReasoningStep(
                                             reasoning = step.reasoning,
-                                            expanded = options.expandReasoning
+                                            expanded = options.expandReasoning,
+                                            fontFamily = chatFontFamily,
+                                            fontSizeRatio = appearance.typography.sizeRatio,
                                         )
                                     }
 
@@ -550,8 +559,16 @@ private fun ExportedChatMessage(
 @Composable
 private fun ChainOfThoughtScope.ExportedReasoningStep(
     reasoning: UIMessagePart.Reasoning,
-    expanded: Boolean
+    expanded: Boolean,
+    fontFamily: FontFamily,
+    fontSizeRatio: Float,
 ) {
+    val bodySmall = MaterialTheme.typography.bodySmall
+    val reasoningTextStyle = bodySmall.copy(
+        fontSize = bodySmall.fontSize * fontSizeRatio,
+        lineHeight = bodySmall.lineHeight * fontSizeRatio,
+        fontFamily = fontFamily,
+    )
     val duration = reasoning.finishedAt?.let { endTime ->
         endTime - reasoning.createdAt
     } ?: (kotlin.time.Clock.System.now() - reasoning.createdAt)
@@ -589,7 +606,7 @@ private fun ChainOfThoughtScope.ExportedReasoningStep(
         content = {
             MarkdownBlock(
                 content = reasoning.reasoning,
-                style = MaterialTheme.typography.bodySmall,
+                style = reasoningTextStyle,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
