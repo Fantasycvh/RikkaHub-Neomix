@@ -10,6 +10,8 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
+import app.androidrik.rikkahub.data.db.AppDatabase
+import app.androidrik.rikkahub.data.draft.ChatDraft
 import app.androidrik.rikkahub.data.draft.ChatDraftStore
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.model.Conversation
@@ -119,6 +121,49 @@ class ChatDraftLifecycleTest {
         assertNull(reloaded.preview)
         assertNull(reloaded.lastMessageAt)
         assertNull(reloaded.activeLeafNodeId)
+    }
+
+    @Test
+    fun cleanupRequiresAnUnchangedPlaceholderCreatedByThisDraft() = runBlocking {
+        val existing = newConversation().copy(title = "keep me")
+        repo.insertConversation(existing)
+        val existingIndex = repo.indexDraftConversation(existing)
+        assertTrue(existingIndex.indexed)
+        assertFalse(repo.removeEmptyDraftPlaceholder(existingIndex))
+        assertTrue(repo.existsConversationById(existing.id))
+
+        val fresh = newConversation()
+        drafts.get(fresh.id)
+        drafts.save(fresh.id, ChatDraft(text = "unsent"))
+        val index = repo.indexDraftConversation(fresh)
+        assertFalse(repo.removeEmptyDraftPlaceholder(index))
+        drafts.remove(fresh.id)
+        assertTrue(repo.removeEmptyDraftPlaceholder(index))
+        assertFalse(repo.existsConversationById(fresh.id))
+
+        val edited = newConversation()
+        drafts.save(edited.id, ChatDraft(text = "draft"))
+        val editedIndex = repo.indexDraftConversation(edited)
+        drafts.remove(edited.id)
+        repo.updateConversationPinStatus(edited.id, true)
+        assertFalse(repo.removeEmptyDraftPlaceholder(editedIndex))
+        assertTrue(repo.existsConversationById(edited.id))
+    }
+
+    @Test
+    fun cleanupPreservesUnreadableNodesInsertedAfterDraftIndexing() = runBlocking {
+        val conversation = newConversation()
+        drafts.get(conversation.id)
+        drafts.save(conversation.id, ChatDraft(text = "unsent"))
+        val index = repo.indexDraftConversation(conversation)
+        drafts.remove(conversation.id)
+        koin.get<AppDatabase>().openHelper.writableDatabase.execSQL(
+            "INSERT INTO message_node (id, conversation_id, node_index, messages, select_index) " +
+                "VALUES (?, ?, 0, 'broken', 0)",
+            arrayOf(Uuid.random().toString(), conversation.id.toString()),
+        )
+        assertFalse(repo.removeEmptyDraftPlaceholder(index))
+        assertTrue(repo.existsConversationById(conversation.id))
     }
 
     @Test

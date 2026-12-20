@@ -63,6 +63,7 @@ import app.androidrik.rikkahub.data.model.NodeTreeInfo
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.NodeFavoriteTarget
 import app.androidrik.rikkahub.data.repository.ConversationRepository
+import app.androidrik.rikkahub.data.repository.DraftIndexResult
 import app.androidrik.rikkahub.data.repository.FavoriteRepository
 import app.androidrik.rikkahub.service.AssistantMoveResult
 import app.androidrik.rikkahub.service.ChatError
@@ -231,7 +232,7 @@ class ChatVM(
     private var skipDraftFlush = false
     private var lastSyncedDraft: ChatDraft = ChatDraft()
     private val conversationInitialized = CompletableDeferred<Unit>()
-    private var draftConversationIndexed = false
+    private var draftIndex = DraftIndexResult(indexed = false)
     private var draftIndexJob: Job? = null
     // Navigation payloads are applied once per ViewModel, including configuration changes.
     internal var initializedShareText: String? = null
@@ -370,11 +371,11 @@ class ChatVM(
     }
 
     private fun ensureDraftConversationIndexed() {
-        if (draftConversationIndexed || skipDraftFlush || draftIndexJob?.isActive == true) return
+        if (draftIndex.indexed || skipDraftFlush || draftIndexJob?.isActive == true) return
         draftIndexJob = appScope.launch {
             conversationInitialized.await()
             if (!skipDraftFlush) {
-                draftConversationIndexed = conversationRepo.ensureDraftConversation(conversation.value)
+                draftIndex = conversationRepo.indexDraftConversation(conversation.value)
             }
         }
     }
@@ -394,7 +395,7 @@ class ChatVM(
             skipDraftFlush = skipDraftFlush,
             draftRestored = draftRestored,
             draftIsEmpty = inputState.toDraft().isEmpty,
-            draftConversationIndexed = draftConversationIndexed,
+            draftConversationIndexed = draftIndex.insertedPlaceholder != null || draftIndexJob?.isActive == true,
             isGroupChat = conversation.value.groupChat != null,
             hasMessages = conversation.value.messageNodes.isNotEmpty(),
             hasActiveJob = conversationJob.value != null,
@@ -402,11 +403,10 @@ class ChatVM(
         if (shouldCleanupPlaceholder) {
             val targetId = _conversationId
             appScope.launch {
-                val latest = conversationRepo.getConversationById(targetId) ?: return@launch
-                if (latest.groupChat != null || latest.messageNodes.isNotEmpty()) return@launch
-                if (chatDraftStore.getImmediate(targetId) != null) return@launch
+                draftIndexJob?.join()
+                if (draftIndex.insertedPlaceholder == null || skipDraftFlush) return@launch
                 if (chatService.getConversationJobs().first()[targetId] != null) return@launch
-                conversationRepo.deleteConversation(latest, deleteFiles = false)
+                conversationRepo.removeEmptyDraftPlaceholder(draftIndex)
             }
         }
         super.onCleared()

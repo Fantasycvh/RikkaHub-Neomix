@@ -69,6 +69,11 @@ data class PrefixPruneResult(
 /** 日志 TAG：沿用历史名（诊断脚本按它 grep），不随类拆分改名。 */
 private const val TAG = "ConversationRepository"
 
+internal data class DraftIndexResult(
+    val indexed: Boolean,
+    internal val insertedPlaceholder: ConversationEntity? = null,
+)
+
 class ConversationRepository(
     private val conversationDAO: ConversationDAO,
     private val messageNodeDAO: MessageNodeDAO,
@@ -609,13 +614,29 @@ class ConversationRepository(
     }
 
     /** 草稿只补建缺失的会话入口，绝不覆盖已发送消息或复活已删除会话。 */
-    suspend fun ensureDraftConversation(conversation: Conversation): Boolean = database.withTransaction {
+    suspend fun ensureDraftConversation(conversation: Conversation): Boolean =
+        indexDraftConversation(conversation).indexed
+
+    internal suspend fun indexDraftConversation(conversation: Conversation): DraftIndexResult = database.withTransaction {
         val id = conversation.id.toString()
-        if (conversationDAO.existsById(id)) return@withTransaction true
+        if (conversationDAO.existsById(id)) return@withTransaction DraftIndexResult(indexed = true)
         if (database.lanConversationTombstoneDao().time(id) != null ||
             chatDraftStore?.getImmediate(conversation.id) == null
-        ) return@withTransaction false
+        ) return@withTransaction DraftIndexResult(indexed = false)
         insertConversation(conversation)
+        val placeholder = if (conversation.messageNodes.isEmpty()) conversationDAO.getConversationById(id) else null
+        DraftIndexResult(indexed = true, insertedPlaceholder = placeholder)
+    }
+
+    /** 仅回收本次草稿索引新建且未再编辑的空行。检查原始节点，避免损坏或超大正文被跳过后误删。 */
+    internal suspend fun removeEmptyDraftPlaceholder(index: DraftIndexResult): Boolean = database.withTransaction {
+        val original = index.insertedPlaceholder ?: return@withTransaction false
+        if (original.conversationKind != "direct" || conversationDAO.getConversationById(original.id) != original ||
+            messageNodeDAO.getNodeSummaries(original.id).isNotEmpty() ||
+            chatDraftStore == null || chatDraftStore.getImmediate(Uuid.parse(original.id)) != null
+        ) return@withTransaction false
+        // 只清数据库，不广播用户删除事件或移除可能在另一页刚写入的新草稿。
+        deleteConversationRows(original, propagatedAt = null)
         true
     }
 
@@ -916,16 +937,7 @@ class ConversationRepository(
         val conversationId = conversation.id.toString()
         database.withTransaction {
             val present = conversationDAO.getConversationById(conversationId) ?: return@withTransaction
-            messageFtsManager.deleteConversation(conversationId)
-            // 收藏表和会话没有外键，节点收藏要单独删（#2299 同构）
-            favoriteDAO.deleteNodeFavoritesOfConversation(conversationId)
-            // 文件→会话关联没有外键，随会话删除一并清（design-file-conversation-link.md §4.3）；
-            // 撤销恢复走 insertConversation，关联会在那里重建
-            messageFileRefDAO.deleteByConversation(conversationId)
-            // message_node 会通过 CASCADE 自动删除
-            conversationDAO.delete(present)
-            val deletedAt = propagatedAt ?: maxOf(System.currentTimeMillis(), present.updateAt + 1)
-            markLanDeletion(conversationId, deletedAt)
+            deleteConversationRows(present, propagatedAt)
         }
         val removedDraft = chatDraftStore?.onConversationDeleted(conversation.id)
         // 历史页撤销场景：deleteFiles=false 时保留附件文件，
@@ -938,6 +950,16 @@ class ConversationRepository(
         } else if (propagatedAt == null && removedDraft != null) {
             pendingUndoDrafts[conversation.id] = removedDraft
         }
+    }
+
+    /** 必须在校验会话的同一事务内调用。收藏和文件引用无外键，message_node 由 CASCADE 删除。 */
+    private suspend fun deleteConversationRows(present: ConversationEntity, propagatedAt: Long?) {
+        messageFtsManager.deleteConversation(present.id)
+        favoriteDAO.deleteNodeFavoritesOfConversation(present.id)
+        messageFileRefDAO.deleteByConversation(present.id)
+        conversationDAO.delete(present)
+        val deletedAt = propagatedAt ?: maxOf(System.currentTimeMillis(), present.updateAt + 1)
+        markLanDeletion(present.id, deletedAt)
     }
 
     /**
