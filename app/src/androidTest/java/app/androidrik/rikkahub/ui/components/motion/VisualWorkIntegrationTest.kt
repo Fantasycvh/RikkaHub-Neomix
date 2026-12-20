@@ -173,8 +173,8 @@ class VisualWorkIntegrationTest {
         val drawTick = mutableIntStateOf(0)
         val frames = Collections.synchronizedList(mutableListOf<DrawFrame>())
         compose.setContent {
-            val topKey = remember { derivedStateOf { NavEntry(stack.last()) {}.contentKey } }
-            val decorator = rememberPageVisualWorkNavEntryDecorator<String>(topKey)
+            val activeKeys = remember { derivedStateOf { setOf(NavEntry(stack.last()) {}.contentKey) } }
+            val decorator = rememberPageVisualWorkNavEntryDecorator<String>(activeKeys)
             NavDisplay(
                 backStack = stack,
                 entryDecorators = listOf(decorator),

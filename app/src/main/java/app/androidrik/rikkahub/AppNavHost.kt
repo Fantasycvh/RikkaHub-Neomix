@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.core.net.toUri
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import app.androidrik.rikkahub.ui.pages.agentrun.AgentRunDetailPage
@@ -47,6 +48,7 @@ import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceSshEditorP
 import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalPage
 import app.androidrik.rikkahub.ui.pages.favorite.FavoritePage
 import app.androidrik.rikkahub.ui.pages.history.HistoryPage
+import app.androidrik.rikkahub.ui.pages.home.HomeDetailPlaceholder
 import app.androidrik.rikkahub.ui.pages.home.HomePage
 import app.androidrik.rikkahub.ui.pages.home.ProfilePage
 import app.androidrik.rikkahub.ui.pages.imggen.ImageGenPage
@@ -100,7 +102,11 @@ import androidx.navigation3.runtime.NavEntry
 
 /** 全部导航 entry（NavDisplay 的 entryProvider 参数）。 */
 internal fun appEntryProvider(imMode: Boolean = false): (NavKey) -> NavEntry<NavKey> = entryProvider {
-                    entry<Screen.Home> {
+                    entry<Screen.Home>(
+                        metadata = ListDetailSceneStrategy.listPane(
+                            detailPlaceholder = { HomeDetailPlaceholder() },
+                        ),
+                    ) {
                         HomePage()
                     }
 
@@ -109,8 +115,12 @@ internal fun appEntryProvider(imMode: Boolean = false): (NavKey) -> NavEntry<Nav
                     }
 
                     entry<Screen.Chat>(
-    metadata = if (imMode) emptyMap() else NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() }
-        + NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
+                        metadata = if (imMode) {
+                            ListDetailSceneStrategy.detailPane()
+                        } else {
+                            NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() } +
+                                NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
+                        }
                     ) { key ->
     ChatPage(
         id = Uuid.parse(key.id),

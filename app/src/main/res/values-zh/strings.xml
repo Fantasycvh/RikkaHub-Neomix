@@ -5090,5 +5090,6 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="home_page_workspace_files">工作区文件</string>
   <string name="home_page_delete_confirm_title">删除会话？</string>
   <string name="home_page_delete_confirm_message">确定删除「%1$s」吗？此操作无法撤销。</string>
+  <string name="home_page_detail_placeholder">选择一个会话开始聊天</string>
   <string name="profile_page_tools">工具</string>
 </resources>

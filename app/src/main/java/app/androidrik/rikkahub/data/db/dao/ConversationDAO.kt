@@ -60,7 +60,7 @@ interface ConversationDAO {
     @Query("""
         SELECT id, assistant_id as assistantId, title, is_pinned as isPinned,
             create_at as createAt, update_at as updateAt, folder_id as folderId,
-            last_message_at as lastMessageAt, upstream_config as upstreamConfig
+            last_message_at as lastMessageAt, upstream_config as upstreamConfig, preview
         FROM conversationentity
         WHERE conversation_kind = 'group' AND hidden = 0 AND title LIKE '%' || :query || '%'
           AND (:memberId IS NULL OR EXISTS (
@@ -75,7 +75,8 @@ interface ConversationDAO {
         SELECT id, assistant_id as assistantId, title, is_pinned as isPinned,
             create_at as createAt, update_at as updateAt, folder_id as folderId,
             last_message_at as lastMessageAt,
-            CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig
+            CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig,
+            preview
         FROM conversationentity
         WHERE hidden = 0 AND (:kind IS NULL OR conversation_kind = :kind)
         ORDER BY $CONVERSATION_ORDER_BY_TIME
@@ -107,17 +108,17 @@ interface ConversationDAO {
     @Query("SELECT title FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0")
     suspend fun getTitlesOfAssistant(assistantId: String): List<String>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig, preview FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
     fun getConversationsOfAssistantPaging(assistantId: String): PagingSource<Int, LightConversationEntity>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND folder_id = '' ORDER BY $CONVERSATION_ORDER_BY")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig, preview FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND folder_id = '' ORDER BY $CONVERSATION_ORDER_BY")
     fun getUnfiledConversationsOfAssistantPaging(assistantId: String): PagingSource<Int, LightConversationEntity>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE folder_id = :folderId AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig, preview FROM conversationentity WHERE folder_id = :folderId AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY")
     fun getConversationsOfFolderPaging(folderId: String): PagingSource<Int, LightConversationEntity>
 
     // 定位入口只依赖可见会话的元数据，避免读取消息正文。
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE id = :id AND hidden = 0")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig, preview FROM conversationentity WHERE id = :id AND hidden = 0")
     fun observeLightConversation(id: String): Flow<LightConversationEntity?>
 
     @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 ORDER BY $CONVERSATION_ORDER_BY_TIME LIMIT :limit")
@@ -126,13 +127,13 @@ interface ConversationDAO {
     @Query("SELECT * FROM conversationentity WHERE hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
     fun searchConversations(searchText: String): Flow<List<ConversationEntity>>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig, preview FROM conversationentity WHERE hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
     fun searchConversationsPaging(searchText: String): PagingSource<Int, LightConversationEntity>
 
     @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
     fun searchConversationsOfAssistant(assistantId: String, searchText: String): Flow<List<ConversationEntity>>
 
-    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
+    @Query("SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, CASE WHEN conversation_kind = 'group' THEN upstream_config ELSE NULL END as upstreamConfig, preview FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND title LIKE '%' || :searchText || '%' ORDER BY $CONVERSATION_ORDER_BY_TIME")
     fun searchConversationsOfAssistantPaging(assistantId: String, searchText: String): PagingSource<Int, LightConversationEntity>
 
     @Query("SELECT * FROM conversationentity WHERE id = :id")
@@ -193,7 +194,8 @@ interface ConversationDAO {
             upstream_config = :upstreamConfig,
             conversation_kind = :conversationKind,
             last_message_at = COALESCE(:lastMessageAt, last_message_at),
-            active_leaf_node_id = COALESCE(:activeLeafNodeId, active_leaf_node_id)
+            active_leaf_node_id = COALESCE(:activeLeafNodeId, active_leaf_node_id),
+            preview = COALESCE(:preview, preview)
         WHERE id = :id
         """
     )
@@ -226,6 +228,11 @@ interface ConversationDAO {
          * 元信息保存（无消息可算）传 null 时不抹掉库里的叶子指向。
          */
         activeLeafNodeId: String?,
+        /**
+         * 最后一条有效消息纯文本摘要（DB v90→91）。COALESCE 保原值——
+         * 元信息保存（无消息可算）传 null 时不抹掉库里的预览。
+         */
+        preview: String?,
     )
 
     @Query("UPDATE conversationentity SET last_message_at = :timestamp, active_leaf_node_id = :leaf WHERE id = :id")
@@ -401,7 +408,8 @@ interface ConversationDAO {
      */
     @Query(
         "SELECT id, assistant_id as assistantId, title, is_pinned as isPinned, create_at as createAt, " +
-            "update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt " +
+            "update_at as updateAt, folder_id as folderId, last_message_at as lastMessageAt, " +
+            "NULL as upstreamConfig, preview " +
             "FROM conversationentity WHERE assistant_id = :assistantId AND conversation_kind = 'direct' AND hidden = 0 AND folder_id = :folderId " +
             "ORDER BY $CONVERSATION_ORDER_BY"
     )

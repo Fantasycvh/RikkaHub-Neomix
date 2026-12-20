@@ -32,6 +32,9 @@ import app.androidrik.rikkahub.ui.components.ui.AppCircularProgressIndicator as 
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -41,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -78,6 +83,8 @@ import app.androidrik.rikkahub.ui.activity.SafeModeActivity
 import app.androidrik.rikkahub.ui.components.haze.DeviceThermalBudgetMonitor
 import app.androidrik.rikkahub.ui.components.haze.LocalGlassThermalTier
 import app.androidrik.rikkahub.ui.components.motion.rememberPageVisualWorkNavEntryDecorator
+import app.androidrik.rikkahub.ui.components.motion.resolveActiveNavEntries
+import app.androidrik.rikkahub.ui.pages.home.homePaneDirective
 import app.androidrik.rikkahub.ui.components.motion.LocalSystemReduceMotion
 import app.androidrik.rikkahub.ui.components.motion.rememberSystemReduceMotionObserver
 import app.androidrik.rikkahub.ui.components.ui.TTSController
@@ -109,7 +116,6 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 
 import androidx.core.net.toUri
-import androidx.navigation3.runtime.NavEntry
 import app.androidrik.rikkahub.ui.pages.agentrun.AgentRunDetailPage
 import app.androidrik.rikkahub.ui.pages.agentrun.AgentRunsPage
 import app.androidrik.rikkahub.ui.pages.assistant.AssistantPage
@@ -464,7 +470,14 @@ open class RouteActivity : ComponentActivity() {
         val backStack = rememberNavBackStack(startScreen).also { stack ->
             stack.repairIfEmpty(startScreen)
         }
-        val imMode by remember(backStack) { derivedStateOf { backStack.firstOrNull() == Screen.Home } }
+        val imModeState = remember(backStack) { derivedStateOf { backStack.firstOrNull() == Screen.Home } }
+        val imMode by imModeState
+        val paneDirective = homePaneDirective()
+        val twoPaneState = rememberUpdatedState(paneDirective.maxHorizontalPartitions > 1)
+        val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(
+            backNavigationBehavior = BackNavigationBehavior.PopLatest,
+            directive = paneDirective,
+        )
         SideEffect {
             this@RouteActivity.navStack = backStack
             while (pendingIntents.isNotEmpty()) {
@@ -486,12 +499,16 @@ open class RouteActivity : ComponentActivity() {
             DeviceThermalBudgetMonitor.ensureStarted(applicationContext, appScope)
         }
         val thermalTierState = DeviceThermalBudgetMonitor.tier.collectAsStateWithLifecycle()
-        val topContentKeyState = remember(backStack) {
+        val activeContentKeysState = remember(backStack) {
             derivedStateOf {
-                backStack.lastOrNull()?.let { NavEntry<NavKey>(it) {}.contentKey }
+                resolveActiveNavEntries(
+                    backStack = backStack,
+                    imMode = imModeState.value,
+                    twoPane = twoPaneState.value,
+                ).mapTo(mutableSetOf()) { NavEntry<NavKey>(it) {}.contentKey }
             }
         }
-        val pageActiveDecorator = rememberPageVisualWorkNavEntryDecorator<NavKey>(topContentKeyState)
+        val pageActiveDecorator = rememberPageVisualWorkNavEntryDecorator<NavKey>(activeContentKeysState)
 
         val baseDensity = LocalDensity.current
         val effectiveUiScale = coerceUiScale(settings.displaySetting.uiScale)
@@ -536,6 +553,7 @@ open class RouteActivity : ComponentActivity() {
                             pageActiveDecorator,
                         ),
                         modifier = Modifier.fillMaxSize(),
+                        sceneStrategies = listOf(listDetailStrategy),
                         // 空栈防线之第二道（首选防线）：只在栈内还有页面时才 pop。
                         // nav3 会按 `entries.size - previousEntries.size` 重复派发 onBack 来
                         // 对齐差值，手势状态过期时可能多投一次；不守卫的话这一次会把根页也弹掉

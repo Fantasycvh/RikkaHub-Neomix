@@ -5092,5 +5092,6 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="home_page_workspace_files">Workspace files</string>
   <string name="home_page_delete_confirm_title">Delete conversation?</string>
   <string name="home_page_delete_confirm_message">Delete "%1$s"? This cannot be undone.</string>
+  <string name="home_page_detail_placeholder">Select a chat to start</string>
   <string name="profile_page_tools">Tools</string>
 </resources>

@@ -133,6 +133,7 @@ import app.androidrik.rikkahub.service.ChatError
 import app.androidrik.rikkahub.service.MessageQueueState
 import app.androidrik.rikkahub.ui.pages.chat.VoiceSessionState
 import app.androidrik.rikkahub.ui.pages.chat.rememberVoiceModeStarter
+import app.androidrik.rikkahub.ui.pages.home.isHomeTwoPane
 import app.androidrik.rikkahub.ui.components.ai.ChatInput
 import app.androidrik.rikkahub.ui.components.ai.ContextUsage
 import app.androidrik.rikkahub.ui.components.ai.FilesPicker
@@ -386,6 +387,7 @@ fun ChatPage(
 
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     val imMode = navController.isImMode
+    val isTwoPaneChat = imMode && isHomeTwoPane() && navController.isChatDirectlyOverHome
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(imMode) {
@@ -546,6 +548,7 @@ fun ChatPage(
                 startVoiceMode = startVoiceMode,
                 bigScreen = false,
                 imMode = true,
+                isTwoPaneChat = isTwoPaneChat,
                 errors = errors,
                 onDismissError = { vm.dismissError(it) },
                 onClearAllErrors = { vm.clearAllErrors() },
@@ -644,6 +647,7 @@ private fun ChatPageContent(
     setting: Settings,
     bigScreen: Boolean,
     imMode: Boolean = false,
+    isTwoPaneChat: Boolean = false,
     drawerGlassState: HazeState,
     conversation: Conversation,
     contextUsage: ContextUsage,
@@ -1340,7 +1344,8 @@ private fun ChatPageContent(
                     glassHazeState = glassHazeState,
                     showCapsuleBackground = !previewMode && listScrolledUnderTopBar,
                     onNewChat = startNewChat,
-                    onBack = if (imMode) navController::popBackStack else null,
+                    onBack = if (imMode && !isTwoPaneChat) navController::popBackStack else null,
+                    showDrawerButton = !imMode && !bigScreen,
                     onOpenWorkspaceFiles = imBoundWorkspaceId?.let { { showWorkspaceFilesSheet = true } },
                     onClickMenu = {
                         previewMode = !previewMode

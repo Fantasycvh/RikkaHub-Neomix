@@ -68,6 +68,7 @@ import app.androidrik.rikkahub.data.db.migrations.Migration_70_71
 import app.androidrik.rikkahub.data.db.migrations.Migration_71_72
 import app.androidrik.rikkahub.data.db.migrations.Migration_86_87
 import app.androidrik.rikkahub.data.db.migrations.Migration_84_85
+import app.androidrik.rikkahub.data.db.migrations.Migration_90_91
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.network.RikkaProxyAuthenticator
 import app.androidrik.rikkahub.data.remote.ModelsDevUpdater
@@ -188,7 +189,7 @@ val dataSourceModule = module {
                 Migration_15_16, Migration_27_28, Migration_28_29, Migration_40_41, Migration_41_42,
                 Migration_43_44, Migration_46_47, Migration_47_48, Migration_68_69, Migration_69_70, Migration_70_71,
                 Migration_71_72,
-                Migration_84_85, Migration_86_87,
+                Migration_84_85, Migration_86_87, Migration_90_91,
             )
             .addCallback(object : RoomDatabase.Callback() {
                 override fun onOpen(db: SupportSQLiteDatabase) {

@@ -85,4 +85,13 @@ class NavigatorImModeTest {
         assertFalse(imNoop)
         assertEquals(listOf<NavKey>(Screen.Home, Screen.GroupChats), imStack)
     }
+
+    @Test
+    fun `isChatDirectlyOverHome is true only when stack is exactly Home and Chat`() {
+        assertFalse(Navigator(mutableListOf<NavKey>(Screen.Home)).isChatDirectlyOverHome)
+        assertTrue(Navigator(mutableListOf<NavKey>(Screen.Home, chatA)).isChatDirectlyOverHome)
+        assertFalse(Navigator(mutableListOf<NavKey>(Screen.Home, Screen.Profile, chatA)).isChatDirectlyOverHome)
+        assertFalse(Navigator(mutableListOf<NavKey>(Screen.Home, Screen.Profile)).isChatDirectlyOverHome)
+        assertFalse(Navigator(mutableListOf<NavKey>(chatA)).isChatDirectlyOverHome)
+    }
 }

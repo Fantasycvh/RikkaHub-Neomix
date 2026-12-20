@@ -108,6 +108,7 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
     val conversationListState = rememberLazyListState()
     val assistantGridState = rememberLazyGridState()
     val deletedGroupMsg = stringResource(R.string.group_chats_deleted_toast)
+    val twoPane = isHomeTwoPane()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -156,7 +157,11 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
                         generatingIds = generatingIds,
                         draftConversationIds = draftConversationIds,
                         draftPreviews = draftPreviews,
-                        selectedId = null,
+                        selectedId = if (twoPane && navController.isChatDirectlyOverHome) {
+                            navController.currentChat?.id
+                        } else {
+                            null
+                        },
                         settings = settings,
                         listState = conversationListState,
                         contentPadding = contentPadding,

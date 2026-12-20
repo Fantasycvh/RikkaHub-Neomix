@@ -161,6 +161,7 @@ internal fun TopBar(
     onCreateGroup: () -> Unit = {},
     onGroupDetails: () -> Unit = {},
     onBack: (() -> Unit)? = null,
+    showDrawerButton: Boolean = !bigScreen,
     onOpenWorkspaceFiles: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -318,7 +319,7 @@ internal fun TopBar(
                     Icon(HugeIcons.ArrowLeft01, stringResource(R.string.back))
                 }
             }
-        } else if (!bigScreen) {
+        } else if (showDrawerButton) {
             if (capsuleMode) {
                 TopBarCapsule(
                     hazeState = hazeState,

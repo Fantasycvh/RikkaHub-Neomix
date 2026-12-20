@@ -823,6 +823,7 @@ class ConversationRepository(
                     upstreamConfig = entity.upstreamConfig,
                     conversationKind = entity.conversationKind,
                     activeLeafNodeId = entity.activeLeafNodeId,
+                    preview = entity.preview,
                 )
             }
             // 增量保存（不再删全表重插；见 saveMessageNodes）。
@@ -1276,6 +1277,7 @@ data class LightConversationEntity(
     /** 末尾消息的 createdAt（毫秒）；旧数据为 null，UI 回退 `updateAt`（见 ConversationEntity 注释） */
     val lastMessageAt: Long? = null,
     val upstreamConfig: String? = null,
+    val preview: String? = null,
 )
 
 data class ConversationPageResult(

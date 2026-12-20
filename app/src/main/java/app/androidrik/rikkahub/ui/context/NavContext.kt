@@ -32,6 +32,10 @@ class Navigator(private val backStack: MutableList<NavKey>) {
     /** 栈顶的聊天页。 */
     val currentChat: Screen.Chat? get() = backStack.lastOrNull() as? Screen.Chat
 
+    /** IM 模式下聊天页是否直接紧贴在首页之上（用于宽屏双栏判断；深层设置页压入的聊天页返回 false）。 */
+    val isChatDirectlyOverHome: Boolean
+        get() = backStack.size == 2 && backStack[0] == Screen.Home && backStack[1] is Screen.Chat
+
     /** 打开聊天页：经典模式清空整个栈，IM 模式保留栈底的 [Screen.Home] 以保住其状态。 */
     fun navigateToChat(screen: Screen.Chat) {
         if (!isImMode) {

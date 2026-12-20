@@ -1,7 +1,7 @@
-# IM 模式首页与现行模式共存设计方案（阶段 1）
+# IM 模式首页与现行模式共存设计方案（阶段 1 + 阶段 2）
 
-> 状态：草稿（已确认决策，待阶段 1 实施与验收）
-> 日期：2026-12-20
+> 状态：草稿（阶段 1 已提交于 `9d9d3f6892`，阶段 2 均已实施并验证）
+> 日期：2026-12-21
 > 参考：上游 `3fd69c8423`（#2432，`feat(chat): 新增 IM 模式首页，会话不再按助手拆分`）
 
 ## 1. 目标、非目标与分期
@@ -10,14 +10,14 @@
 - 引入可免重启热切换的 **IM 模式首页**，与 Neomix 现行经典抽屉模式零破坏共存。
 - 默认关闭（`im_mode = false`），存量用户零感知；经典模式下的 `ChatScalingDrawer` / `PermanentNavigationDrawer`、文件夹、手工排序（`sort_order`）、多选批量管理、抽屉工作区文件面板保持不变。
 
-### 非目标（阶段 1）
-- 不升级数据库版本（保持 DB v90，不新增 `preview` 列）。
-- 不引入 `adaptive-navigation3` / 宽屏双栏 `ListDetailSceneStrategy`。
-- 不改动经典模式任何现有行为，不做 `git commit` / `git push`。
+### 非目标
+- 不改动经典模式任何现有行为，不擅自执行阶段 2 的 `git commit` / `git push`。
 
 ### 两阶段拆分
-- **阶段 1（本轮）**：导航底座与热切换、显式 `assistantId` 透传、`ChatDraftStore` 实时草稿首行预览、IM 0 消息空草稿占位清理、跨助手全量时间流（含群聊筛选与管理）、工作区文件 BottomSheet、个人页、`AppSkin` 对齐、三语 i18n、全量导航入口收口、单元测试与审计门禁。
-- **阶段 2（后续可选）**：DB `v90 → v91` 增加 `preview` 列（迁移从 `message_node` 表倒序回填）、恢复 `adaptive-navigation3` 实现 `≥840dp` 双栏并排并升级 `NavigationVisualWork` 为多活跃 key。
+- **阶段 1（已完成，提交 `9d9d3f6892`）**：导航底座与热切换、显式 `assistantId` 透传、`ChatDraftStore` 实时草稿首行预览、IM 0 消息空草稿占位清理、跨助手全量时间流（含群聊筛选与管理）、工作区文件 BottomSheet、个人页、`AppSkin` 对齐、三语 i18n、全量导航入口收口、单元测试与审计门禁。
+- **阶段 2（本轮已实施）**：
+  - **Batch 2A（DB `v90 → v91` `preview` 列）**：`ConversationEntity` 新增可空 `preview` 列、`Conversation` 增加只读 `@Transient val preview: String? = null` 与基于激活分支 `currentMessages` 的 `computePreview()` / `conversationPreview()`（过滤系统/工具/非文本/检查点/外部通知并剥离常见 Markdown）；同步 6 处护栏点（实体、模型、`LightConversationEntity`、`ConversationEntityMapper`、`ConversationDAO` 全 9 条轻投影查询 + `updateMetadata` `COALESCE`、`AppDatabase` `SCHEMA_VERSION = 91`）；手写 `Migration_90_91` 优先沿 `active_leaf_node_id` 向上回溯 8 跳再兜底按 `node_index DESC` 补查，容忍损坏 JSON 与 SQLite 合并代理对并注册到 `DataSourceModule`；`HomeConversationsTab` 副标题按「正在回复 > 草稿 > 消息预览 > 助手名/群成员摘要」渲染（单 `Text` 节点满足 `ListItem` 规范）。
+  - **Batch 2B（宽屏 `≥840dp` 双栏与多活跃页签）**：引入 `androidx.compose.material3.adaptive:adaptive-navigation3:1.3.0`（同步 `material3AdaptiveNav3 = "1.3.0"`）；新增 `HomePane.kt`（`homePaneDirective()` / `isHomeTwoPane()` / `HomeDetailPlaceholder()`）；`RouteActivity` 接入 `rememberListDetailSceneStrategy(BackNavigationBehavior.PopLatest, directive)`、`AppNavHost` 绑定 `listPane` 与 IM `detailPane`；`Navigator.isChatDirectlyOverHome` 区分直连双栏与深层设置压栈聊天页；`HomePage` 仅直连双栏时高亮当前会话，`ChatTopBar` 新增 `showDrawerButton` 避免宽屏 IM 隐藏返回键时回落显示经典抽屉图标；`NavigationVisualWork` 升级为 `activeContentKeys: State<Set<Any>>` 并抽离纯函数 `resolveActiveNavEntries`，保证 `[Home, Chat]` 并排时左右两栏同时保持活跃。
 
 ## 2. 已确认决策
 
@@ -47,8 +47,8 @@
    - 抽屉头部/底部入口收敛至 `ProfilePage`（头像昵称编辑、`Greeting`、`BackupReminderCard`、历史/收藏/统计磁贴、媒体创作/AI 翻译/按开关显示的任务中心、设置）。助手管理从「助手」Tab 顶栏进入 `Screen.Assistant`。
 2. **显式 `assistantId` 透传**：`Screen.Chat.assistantId` → `ChatPage` → `ChatVM` → `ChatService.initializeConversation(id, assistantId)` → `ConversationHistoryLoader`；仅在新建未落库会话时使用显式 `assistantId` 并同步全局当前助手，已存在会话忽略该参数，无效/已删 id 回退当前助手。
 3. **草稿生命周期**：`ChatDraftStore` 维护 `draftPreviews: StateFlow<Map<Uuid, String>>` 与 `draftConversationIds` 原子发布；IM 首页会话行有草稿时展示 `[草稿]` + 单行预览；结合决策 A3 清理 0 消息空草稿占位行。
-4. **消息预览解耦**：阶段 1 副标题优先级为「正在回复…」>「[草稿] 首行预览」>「助手名 / 群聊成员摘要」；阶段 2 再单独做 DB `v90 → v91` `preview` 列。
-5. **宽屏双栏延后**：阶段 1 不引入 `adaptive-navigation3`，阶段 2 恢复依赖并升级 `NavigationVisualWork`。
+4. **消息预览与 DB `v90 → v91`**：阶段 1 先行解耦；阶段 2 落地可空 `preview` 列、`Migration_90_91` 树形分支感知回填、`COALESCE` 保原值与首页副标题优先级「正在回复…」>「[草稿] 首行预览（回退消息预览/摘要）」>「助手名: 消息预览（群聊直接显示预览）」>「助手名 / 群聊成员摘要」。
+5. **宽屏双栏与多活跃页签**：阶段 2 恢复 `adaptive-navigation3`（`1.3.0`），以 `homePaneDirective()` 统一驱动 `ListDetailSceneStrategy` 与页面内双栏判定；通过 `isChatDirectlyOverHome` 保留深层设置聊天页的返回键，通过 `ChatTopBar.showDrawerButton` 防止隐藏返回键时误显抽屉图标，并升级 `NavigationVisualWork` 为多活跃 key。
 6. **`AppSkin`、i18n 与审计红线**：新增 `ui/pages/home/*` 统一走 `App*` 皮肤封装、禁止 `RoundedCornerShape(...)` 与硬编码中文、控制单文件 ≤ 350 行；`CardGroup`/`ListItem` 的 `supportingContent` 多块内容统一包 `Column`。
 
 ## 5. 全仓 `Screen.Chat` 导航入口收口矩阵
@@ -73,10 +73,10 @@
 - 群聊删除必须走 `ChatService.deleteGroupConversation`，私聊删除加载完整实体后走 `ConversationRepository.deleteConversation`。
 - 验收门禁：
   - `:app:compileDebugKotlin`
-  - 定向单测：`NavigatorImModeTest`、`ConversationHistoryLoader*`、`ConversationHeadersTest`、`ChatDraftStore*`、`ConversationSchemaGuardsTest`、`SchemaVersionConsistencyTest`
+  - 定向单测：`ConversationPreviewTest`、`Migration_90_91_Test`（仪器测试，真机 23076RA4BC 经同包隔离宿主实跑 `OK (1 test)`，0.534s；跨包 runner 在该机报 `Unable to find instrumentation info`）、`NavigationVisualWorkTest`、`NavigatorImModeTest`、`ConversationHistoryLoader*`、`ConversationHeadersTest`、`ChatDraftStore*`、`ConversationSchemaGuardsTest`、`SchemaVersionConsistencyTest`
   - `:app:generateDebugI18nBaseline`（零重复 string key）
-  - `python scripts/audit_app_skin.py`
-  - `python scripts/audit_ime_trap.py`
-  - `python scripts/audit_hardcoded_zh.py`
-  - `python scripts/audit_longfile.py`
-  - `python scripts/audit_docs_status.py`
+  - `python -B scripts/audit_app_skin.py`
+  - `python -B scripts/audit_ime_trap.py`
+  - `python -B scripts/audit_hardcoded_zh.py`
+  - `python -B scripts/audit_longfile.py`
+  - `python -B scripts/audit_docs_status.py`

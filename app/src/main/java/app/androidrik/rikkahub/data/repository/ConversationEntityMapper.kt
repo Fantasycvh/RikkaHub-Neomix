@@ -8,10 +8,12 @@ import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.conversationKind
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.computePreview
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.rikkahub.utils.encodeSqliteJson
 import app.androidrik.rikkahub.utils.decodeSqliteJson
+import app.androidrik.rikkahub.utils.replaceLoneSurrogates
 import java.time.Instant
 import kotlin.uuid.Uuid
 
@@ -70,6 +72,13 @@ internal fun conversationToConversationEntity(conversation: Conversation): Conve
             // ⇒ 按设备时区换算成毫秒（与压缩检查点等处同一惯用法）
             ?.toInstant(TimeZone.currentSystemDefault())
             ?.toEpochMilliseconds(),
+        // 有消息节点时沿激活分支重算摘要（无文本消息时显式写 "" 清掉旧摘要）；
+        // 轻量元信息保存（messageNodes 为空）传 null，由 DAO 的 COALESCE 保原值。
+        preview = if (conversation.messageNodes.isNotEmpty()) {
+            conversation.computePreview().replaceLoneSurrogates()
+        } else {
+            null
+        },
     )
 }
 
@@ -119,6 +128,7 @@ internal fun conversationEntityToConversation(
         activeLeafNodeId = conversationEntity.activeLeafNodeId
             ?.let { runCatching { Uuid.parse(it) }.getOrNull() },
         missingNodeParents = effectiveMissingParents,
+        preview = conversationEntity.preview?.ifEmpty { null },
     )
 }
 
@@ -134,6 +144,7 @@ internal fun conversationSummaryToConversation(entity: LightConversationEntity):
         messageNodes = emptyList(),
         folderId = entity.folderId.ifEmpty { null }?.let { Uuid.parse(it) },
         upstreamConfig = UpstreamConversationConfig.fromLegacyJson(entity.upstreamConfig),
+        preview = entity.preview?.ifEmpty { null },
     )
 }
 

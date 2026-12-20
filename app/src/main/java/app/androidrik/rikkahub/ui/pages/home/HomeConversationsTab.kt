@@ -315,38 +315,64 @@ private fun ConversationRow(
                 )
             },
             supportingContent = {
-                when {
-                    generating -> Text(
-                        text = stringResource(R.string.home_page_replying),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    hasDraft -> {
-                        val badgeColor = MaterialTheme.colorScheme.error
-                        val body = draftPreview ?: fallbackSubtitle
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(SpanStyle(color = badgeColor, fontWeight = FontWeight.Medium)) {
+                val nameColor = MaterialTheme.colorScheme.onSurface
+                val generatingColor = MaterialTheme.colorScheme.primary
+                val draftColor = MaterialTheme.colorScheme.error
+                val replyingText = stringResource(R.string.home_page_replying)
+                val previewText = conversation.preview?.takeIf { it.isNotBlank() }
+                val subtitle = remember(
+                    isGroup,
+                    assistantName,
+                    previewText,
+                    fallbackSubtitle,
+                    generating,
+                    hasDraft,
+                    draftPreview,
+                    draftBadge,
+                    replyingText,
+                    nameColor,
+                    generatingColor,
+                    draftColor,
+                ) {
+                    buildAnnotatedString {
+                        when {
+                            generating -> {
+                                if (!isGroup) {
+                                    withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.Medium)) {
+                                        append(assistantName)
+                                        append(": ")
+                                    }
+                                }
+                                withStyle(SpanStyle(color = generatingColor)) {
+                                    append(replyingText)
+                                }
+                            }
+                            hasDraft -> {
+                                withStyle(SpanStyle(color = draftColor, fontWeight = FontWeight.Medium)) {
                                     append("[$draftBadge] ")
                                 }
-                                append(body)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                                append(draftPreview ?: previewText ?: fallbackSubtitle)
+                            }
+                            previewText != null -> {
+                                if (!isGroup) {
+                                    withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.Medium)) {
+                                        append(assistantName)
+                                        append(": ")
+                                    }
+                                }
+                                append(previewText)
+                            }
+                            else -> append(fallbackSubtitle)
+                        }
                     }
-                    else -> Text(
-                        text = fallbackSubtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             },
             trailingContent = {
                 Text(

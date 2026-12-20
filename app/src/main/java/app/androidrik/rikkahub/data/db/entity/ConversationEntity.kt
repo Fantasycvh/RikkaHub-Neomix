@@ -125,4 +125,7 @@ data class ConversationEntity(
      */
     @ColumnInfo("active_leaf_node_id")
     val activeLeafNodeId: String? = null,
+    /** 最后一条有效用户/助手消息的纯文本摘要（DB v90→91，可空，updateMetadata 用 COALESCE 保原值）。 */
+    @ColumnInfo("preview")
+    val preview: String? = null,
 )
