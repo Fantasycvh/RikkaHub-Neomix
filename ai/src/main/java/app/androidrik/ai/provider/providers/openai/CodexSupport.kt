@@ -18,10 +18,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * Codex 客户端版本。官方 `GET /models?client_version=` 会按它过滤模型，太旧拿不到新模型
  * （与上游 #2186 的 `CODEX_CLIENT_VERSION` 对齐）。
  *
- * 版本号跟随官方 `openai/codex` 的 release 线（0.163.0 → 0.174.0 → 0.177.3，2026-12-12
- * 对齐 `rust-v0.177.3`）；只影响模型目录过滤，不影响登录与请求体。
+ * 版本号跟随官方 `openai/codex` 的 release 线（0.163.0 → 0.174.0 → 0.177.3 → 0.177.4）；
+ * 2026-12-20 对齐上游 `526cc33d9`（`rust-v0.177.4`）；只影响模型目录过滤，不影响登录与请求体。
  */
-internal const val CODEX_CLIENT_VERSION = "0.177.3"
+internal const val CODEX_CLIENT_VERSION = "0.177.4"
 
 /** Codex CLI 的客户端标识，官方后端用于识别来源（上游 #2186 同值）。 */
 internal const val CODEX_ORIGINATOR = "codex_cli_rs"
