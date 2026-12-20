@@ -280,6 +280,7 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
             },
             onDelete = {
                 vm.deleteConversation(group)
+                navController.replaceDeletedConversationInBackStack(group.id.toString())
                 groupToEdit = null
                 toaster.show(deletedGroupMsg)
             },
@@ -317,6 +318,7 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
                         scope.launch {
                             try {
                                 vm.deleteConversation(toDelete)
+                                navController.replaceDeletedConversationInBackStack(toDelete.id.toString())
                                 if (toDelete.groupChat != null) toaster.show(deletedGroupMsg)
                             } catch (cancelled: CancellationException) {
                                 throw cancelled

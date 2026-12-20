@@ -507,6 +507,9 @@ class ChatService internal constructor(
     suspend fun deleteGroupConversation(conversationId: Uuid) =
         groupChatManager.deleteGroupConversation(conversationId)
 
+    suspend fun deleteDirectConversation(conversationId: Uuid) =
+        groupChatManager.deleteDirectConversation(conversationId)
+
     /** Field transform on latest metadata; never writes the sanitized runtime assistant to Settings. */
     suspend fun updateGroupMemberOverrides(
         conversationId: Uuid,

@@ -363,6 +363,34 @@ class GroupChatManagerTest {
     }
 
     @Test
+    fun `direct deletion stops the live session before deleting and cannot delete a group`() = runBlocking {
+        val harness = Harness(testSettings(), temp.newFolder("direct-delete"))
+        val group = harness.manager.createGroupConversation("Group", listOf(memberA, memberB))
+        assertTrue(runCatching { harness.manager.deleteDirectConversation(group) }.isFailure)
+        assertTrue(group in harness.db)
+
+        val id = Uuid.random()
+        val chat = Conversation.ofId(id, memberA)
+        harness.db[id] = chat
+        val session = ConversationSession(id, chat, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), {})
+        harness.sessions[id] = session
+        session.messageQueue.enqueue(parts = listOf(UIMessagePart.Text("queued")))
+        harness.events.clear()
+        harness.manager.deleteDirectConversation(id)
+        assertEquals(
+            listOf(
+                "getConversationById", "cancelAndJoinPreCompress(deleting=true)",
+                "stopGenerationWithoutPersist", "getConversationById", "deleteConversation(deleteFiles=true)",
+                "cleanupQueuedAttachments", "removeSession",
+            ),
+            harness.events,
+        )
+        assertTrue(session.messageQueue.state.value.messages.isEmpty())
+        assertNull(harness.db[id])
+        assertNull(harness.sessions[id])
+    }
+
+    @Test
     fun `deleteGroupConversation guards state and preserves exact 12-step deletion order`() = runBlocking {
         val harness = Harness(testSettings(), temp.newFolder("w4"))
         val convId = harness.manager.createGroupConversation("Del", listOf(memberA, memberB))

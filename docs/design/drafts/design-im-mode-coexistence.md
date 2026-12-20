@@ -70,7 +70,7 @@
 
 - 经典模式行为零回归，不新增任何 `app_skin_coverage_exceptions.json` / `ime_trap_exceptions.json` / `hardcoded_zh_exceptions.json` 豁免。
 - `ConversationDAO` 新查询强制使用 `$CONVERSATION_ORDER_BY_TIME` 与 `hidden = 0`。
-- 群聊删除必须走 `ChatService.deleteGroupConversation`，私聊删除加载完整实体后走 `ConversationRepository.deleteConversation`。
+- IM 首页删除群聊走 `ChatService.deleteGroupConversation`，删除私聊走 `ChatService.deleteDirectConversation`。两者都在会话发送锁内停止生成、清空待发队列并删除记录。删除成功后从返回栈移除对应聊天页，双栏下保留首页。
 - 验收门禁：
   - `:app:compileDebugKotlin`
   - 定向单测：`ConversationPreviewTest`、`Migration_90_91_Test`（仪器测试，真机 23076RA4BC 经同包隔离宿主实跑 `OK (1 test)`，0.534s；跨包 runner 在该机报 `Unable to find instrumentation info`）、`NavigationVisualWorkTest`、`NavigatorImModeTest`、`ConversationHistoryLoader*`、`ConversationHeadersTest`、`ChatDraftStore*`、`ConversationSchemaGuardsTest`、`SchemaVersionConsistencyTest`

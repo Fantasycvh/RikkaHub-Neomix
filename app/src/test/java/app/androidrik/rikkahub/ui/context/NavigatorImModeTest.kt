@@ -97,6 +97,16 @@ class NavigatorImModeTest {
     }
 
     @Test
+    fun `deleting only the visible detail returns to the IM placeholder`() {
+        val stack = mutableListOf<NavKey>(Screen.Home, chatA)
+        val nav = Navigator(stack)
+        assertFalse(nav.replaceDeletedConversationInBackStack(chatB.id))
+        assertEquals(chatA, nav.currentChat)
+        assertTrue(nav.replaceDeletedConversationInBackStack(chatA.id))
+        assertEquals(listOf<NavKey>(Screen.Home), stack)
+    }
+
+    @Test
     fun `isChatDirectlyOverHome is true only when stack is exactly Home and Chat`() {
         assertFalse(Navigator(mutableListOf<NavKey>(Screen.Home)).isChatDirectlyOverHome)
         assertTrue(Navigator(mutableListOf<NavKey>(Screen.Home, chatA)).isChatDirectlyOverHome)

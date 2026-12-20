@@ -146,29 +146,41 @@ internal class GroupChatManager(
      * 删除群聊：先校验未处于手动压缩中与群聊类型，再撤空并暂停待发队列、取消辅助任务、
      * 停止在途生成/讨论（不回写中断内容）、执行仓库级删除，最后清空内存会话节点并回收队列附件。
      */
-    suspend fun deleteGroupConversation(conversationId: Uuid) {
-        // Even a cold group needs a shared lock if a send starts while the repository is loading.
+    suspend fun deleteGroupConversation(conversationId: Uuid) =
+        deleteConversation(conversationId, expectGroup = true)
+
+    /** IM 首页允许直接删除仍在生成的私聊，必须同样串行化发送、停止和落库。 */
+    suspend fun deleteDirectConversation(conversationId: Uuid) =
+        deleteConversation(conversationId, expectGroup = false)
+
+    private suspend fun deleteConversation(conversationId: Uuid, expectGroup: Boolean) {
+        // Even a cold chat needs a shared lock if a send starts while the repository is loading.
         val session = conversations.getOrCreateSession(conversationId)
         session.withRefSuspend {
             session.immediateSendMutex.withLock {
                 if (session.deleting || conversations.sessionOrNull(conversationId) !== session) return
-                deleteGroupConversationLocked(session)
+                deleteConversationLocked(session, expectGroup)
             }
         }
         conversations.removeSession(conversationId)
     }
 
-    private suspend fun deleteGroupConversationLocked(session: ConversationSession) {
+    private suspend fun deleteConversationLocked(session: ConversationSession, expectGroup: Boolean) {
+        fun checkKind(conversation: Conversation) {
+            require((conversation.groupChat != null) == expectGroup) {
+                if (expectGroup) strings.deleteNotGroup else "会话类型已变更，请刷新后重试"
+            }
+        }
         val conversationId = session.id
         require(!manualCompressRegistry.isActive(conversationId)) {
             strings.deleteBusyCompressing
         }
         val existing = persistence.getConversationById(conversationId)
         if (existing != null) {
-            require(existing.groupChat != null) { strings.deleteNotGroup }
+            checkKind(existing)
         } else {
             val inMemory = session.state.value
-            require(inMemory.messageNodes.isEmpty() || inMemory.groupChat != null) { strings.deleteNotGroup }
+            if (inMemory.messageNodes.isNotEmpty() || inMemory.groupChat != null) checkKind(inMemory)
         }
         auxJobs.cancelAll(conversationId)
         synchronized(session) { session.deleting = true }
@@ -178,7 +190,7 @@ internal class GroupChatManager(
             deletionHooks.stopGenerationWithoutPersist(session)
             val target = persistence.getConversationById(conversationId) ?: existing
             if (target != null) {
-                require(target.groupChat != null) { strings.deleteNotGroup }
+                checkKind(target)
                 persistence.deleteConversation(target, deleteFiles = true)
             }
             resetDeletedSessionState(session, target?.assistantId ?: Uuid.random())

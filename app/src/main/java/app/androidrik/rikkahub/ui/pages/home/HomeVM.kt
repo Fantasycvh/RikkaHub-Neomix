@@ -95,8 +95,7 @@ class HomeVM(
             if (conversation.groupChat != null) {
                 chatService.deleteGroupConversation(conversation.id)
             } else {
-                val full = conversationRepo.getConversationById(conversation.id) ?: conversation
-                conversationRepo.deleteConversation(full)
+                chatService.deleteDirectConversation(conversation.id)
             }
         }.await()
     }

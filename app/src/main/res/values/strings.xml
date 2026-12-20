@@ -4080,7 +4080,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="group_chats_delete_confirm_title">Delete group chat</string>
   <string name="group_chats_delete_confirm_message">Delete "%1$s"? All messages and group workspace files in this group will be permanently removed.</string>
   <string name="group_chats_deleted_toast">Group chat deleted</string>
-  <string name="group_delete_busy_compressing">Please wait for group compression to finish before deleting</string>
+  <string name="group_delete_busy_compressing">Please wait for conversation compression to finish before deleting</string>
   <string name="group_delete_not_group">Target conversation is not a group chat</string>
   <string name="group_controls_reply_selected">Reply selected</string>
   <string name="group_controls_reply_in_order">Reply in order</string>

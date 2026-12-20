@@ -4064,7 +4064,7 @@
   <string name="group_chats_delete_confirm_title">刪除群聊</string>
   <string name="group_chats_delete_confirm_message">確定刪除「%1$s」嗎？該群聊的全部訊息與群工作區檔案將被永久清除且無法復原。</string>
   <string name="group_chats_deleted_toast">群聊已刪除</string>
-  <string name="group_delete_busy_compressing">請等待本群壓縮完成後再刪除</string>
+  <string name="group_delete_busy_compressing">請等待對話壓縮完成後再刪除</string>
   <string name="group_delete_not_group">目標會話不是群聊</string>
   <string name="group_controls_reply_selected">點名回覆</string>
   <string name="group_controls_reply_in_order">依序回覆</string>
