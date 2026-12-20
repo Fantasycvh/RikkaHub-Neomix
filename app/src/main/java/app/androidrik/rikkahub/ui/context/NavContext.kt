@@ -32,6 +32,13 @@ class Navigator(private val backStack: MutableList<NavKey>) {
     /** 栈顶的聊天页。 */
     val currentChat: Screen.Chat? get() = backStack.lastOrNull() as? Screen.Chat
 
+    /** 按会话 ID 匹配当前页，保留首页和上层入口，不依赖新建助手、分享或定位参数。 */
+    fun replaceCurrentChat(sourceId: String, destination: Screen.Chat): Boolean {
+        if (currentChat?.id != sourceId) return false
+        backStack[backStack.lastIndex] = destination
+        return true
+    }
+
     /** IM 模式下聊天页是否直接紧贴在首页之上（用于宽屏双栏判断；深层设置页压入的聊天页返回 false）。 */
     val isChatDirectlyOverHome: Boolean
         get() = backStack.size == 2 && backStack[0] == Screen.Home && backStack[1] is Screen.Chat

@@ -304,13 +304,10 @@ fun ChatPage(
                 )
 
                 is CompressionEvent.ForkReady ->
-                    if (event.fromId == id) {
-                        // 仍是源会话页：fork 目标替换当前页（返回仍回列表，不回到旧长会话）
-                        navController.navigate(Screen.Chat(id = event.forkId.toString())) {
-                            popUpToScreen = Screen.Chat(id = id.toString())
-                            popUpToInclusive = true
-                        }
-                    } else {
+                    if (event.fromId != id || !navController.replaceCurrentChat(
+                            id.toString(), Screen.Chat(id = event.forkId.toString()),
+                        )
+                    ) {
                         // 已离开源会话：仅提示，新会话在会话列表可见
                         compressFailureToaster.show(
                             compressFailureResources.getString(R.string.chat_page_compress_background_fork_ready),

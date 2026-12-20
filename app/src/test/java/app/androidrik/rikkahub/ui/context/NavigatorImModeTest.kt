@@ -87,6 +87,16 @@ class NavigatorImModeTest {
     }
 
     @Test
+    fun `fork replaces the selected assistant chat without stacking a second detail`() {
+        val stack = mutableListOf<NavKey>(Screen.Home, chatA.copy(assistantId = Uuid.random().toString()))
+        val nav = Navigator(stack)
+        assertTrue(nav.replaceCurrentChat(chatA.id, chatB))
+        assertTrue(nav.isChatDirectlyOverHome)
+        assertFalse(nav.replaceCurrentChat(chatA.id, chatA))
+        assertEquals(chatB, nav.currentChat)
+    }
+
+    @Test
     fun `isChatDirectlyOverHome is true only when stack is exactly Home and Chat`() {
         assertFalse(Navigator(mutableListOf<NavKey>(Screen.Home)).isChatDirectlyOverHome)
         assertTrue(Navigator(mutableListOf<NavKey>(Screen.Home, chatA)).isChatDirectlyOverHome)
