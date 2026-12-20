@@ -90,6 +90,7 @@ import app.androidrik.rikkahub.utils.BackgroundMemoryTrimController
 import app.androidrik.rikkahub.utils.CrashHandler
 import app.androidrik.rikkahub.utils.DatabaseUtil
 import app.androidrik.rikkahub.utils.TokenCountDiskCache
+import app.androidrik.rikkahub.utils.schedulePostReadyStaggered
 import okhttp3.OkHttpClient
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.workspace.WorkspaceManager
@@ -526,14 +527,6 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
      */
     private fun postReadyInit() {
         get<app.androidrik.rikkahub.data.sync.localsnapshot.LocalSnapshotService>().registerSchedule()
-        // QuickJS native 库预热（#9）：从 onCreate 主线程移到 Ready 之后的后台线程。
-        // Ready 之后没有路径依赖它「立即」就绪——eval_javascript 使用点会幂等补齐，JS 插件
-        // 与自定义 JS 搜索都在聊天开始后才用；失败只记日志不拦启动（QuickJsInit 不置位，
-        // 下次使用会重试）。
-        get<AppScope>().launch(Dispatchers.IO) {
-            runCatching { QuickJsInit.ensureInitialized() }
-                .onFailure { Log.e(TAG, "quickjs preload failed (will retry on first use)", it) }
-        }
 
         // 后台图片缓存温和收敛 + 系统内存压力分级释放（主线程注册 ProcessLifecycleOwner）
         BackgroundMemoryTrimController(
@@ -558,25 +551,6 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         // 做梦墙钟触发（P1）：配置流常驻对账——排首槽 / 错过重排 / 模式切走撤闹钟。
         // 只排闹钟不直接执行（BOOT/后台态的 BG-FGS 限制，见 MemoryTriggerScheduleManager）。
         get<MemoryTriggerScheduleManager>().start()
-
-        // 真 tokenizer 预热（设计：token 预算精度）。**后台装载、不阻塞启动**：
-        // 预热完成前所有 `estimateTokens` 走字符启发式兜底（行为不中断，只是精度低一点）。
-        // 词表是 DeepSeek 官方 API 离线包的 tokenizer.json（gzip 压缩）（Java 资源，见 common/src/main/resources/tokenizer）。
-        get<AppScope>().launch(Dispatchers.Default) {
-            val startedAt = SystemClock.elapsedRealtime()
-            val ok = TokenizerRegistry.installFromClasspath()
-            Log.i(
-                TAG,
-                "tokenizer install ok=$ok vocab=${TokenizerRegistry.current?.vocabSize} " +
-                    "in ${SystemClock.elapsedRealtime() - startedAt}ms",
-            )
-            TokenizerRegistry.lastError?.let { Log.e(TAG, "tokenizer install failed", it) }
-            // 装好词表后挂持久化计数缓存：上次启动算过的精确值直接复用（词表版本不符会自动丢弃）
-            if (ok) {
-                TokenCountDiskCache.attach(filesDir)
-                Log.i(TAG, "token count cache entries=${TokenCountDiskCache.size}")
-            }
-        }
 
         // SCHEMA_VERSION 漂移哨兵（design-db-downgrade-rebuild.md §0）：Room 真实开库版本
         // vs 常量。编译期闸门是 SchemaVersionConsistencyTest（schemas/ 最新 JSON 对账），
@@ -626,43 +600,6 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         // 初始化日志落盘目录 + 应用持久化的落盘开关（在生成/网络发生前就绪）
         initLogToFile()
 
-        // delete temp files
-        deleteTempFiles()
-
-        // purge expired files from the export retention area (files/exports)
-        purgeExpiredExports()
-
-        // cleanup stale tool output files
-        cleanupToolOutputs()
-
-        // cleanup workspace temp dirs (proot + rootfs /tmp)
-        cleanupWorkspaceTempDirs()
-
-        // check workspace integrity (mark workspaces with missing files as broken after backup restore)
-        checkWorkspaceIntegrity()
-
-        // P3 孤儿后台命令扫描：只报告不杀（注册表是内存态，进程重启后旧任务进程会 reparent 到 init）
-        reportOrphanBackgroundTasks()
-
-        // sync upload files to DB
-        syncManagedFiles()
-
-        // 把老版本遗留在 upload/ 的头像搬进 avatars/（上游 #2127 的存量部分）。
-        // 必须早于用户去点「文件管理」清理聊天文件，否则那些头像仍会被删掉。
-        migrateLegacyAvatars()
-
-        // 同款坑的背景图版：老版本的助手背景也在 upload/，搬进 backgrounds/（2026-10-31）。
-        migrateLegacyBackgrounds()
-
-        // Extract builtin skills from assets after install/update (上游 3b346748)
-        extractBuiltinSkills()
-        get<app.androidrik.rikkahub.service.SkillUpdateMonitor>().start()
-
-        // models.dev 模型元数据（上游 41ce12f66）：provider 设置页一打开就会读 registry 的
-        // 模态/能力/上下文长度，所以要在启动链路里尽早装数据；但装数据要读 assets（约 1.5MB）
-        // 或发网络请求，必须后台跑、不阻塞启动，失败也不影响启动（runCatching 兜在 updater 内部）。
-        updateModelsDev()
-
         // Start WebServer if enabled in settings
         startWebServerIfEnabled()
 
@@ -681,7 +618,58 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         // Increment launch count
         incrementLaunchCount()
 
+        // 非首帧工作两级错峰（借鉴 BiliPai 34c73bfe6/35ca60a83）：
+        // 1.5s 后执行可降级预热/元数据装载，3.0s 后执行纯磁盘清理、对账与存量搬迁。
+        schedulePostReadyStaggered(
+            scope = get<AppScope>(),
+            preloadTasks = listOf(
+                "quickjs_preload" to ::preloadQuickJs,
+                "tokenizer_preload" to ::preloadTokenizer,
+                "extract_builtin_skills" to ::extractBuiltinSkills,
+                "update_models_dev" to ::updateModelsDev,
+            ),
+            maintenanceTasks = listOf(
+                "delete_temp_files" to ::deleteTempFiles,
+                "purge_expired_exports" to ::purgeExpiredExports,
+                "cleanup_tool_outputs" to ::cleanupToolOutputs,
+                "cleanup_workspace_temp_dirs" to ::cleanupWorkspaceTempDirs,
+                "check_workspace_integrity" to ::checkWorkspaceIntegrity,
+                "report_orphan_background_tasks" to ::reportOrphanBackgroundTasks,
+                "sync_managed_files" to ::syncManagedFiles,
+                "migrate_legacy_avatars" to ::migrateLegacyAvatars,
+                "migrate_legacy_backgrounds" to ::migrateLegacyBackgrounds,
+                "skill_update_monitor" to { get<app.androidrik.rikkahub.service.SkillUpdateMonitor>().start() },
+            ),
+            onError = { name, e -> Log.e(TAG, "staggered postReadyInit task '$name' failed", e) },
+        )
+
         // Composer.setDiagnosticStackTraceMode(ComposeStackTraceMode.Auto)
+    }
+
+    // QuickJS native 库预热（#9）：Ready 之后无路径依赖它立即就绪，eval_javascript 使用点会幂等补齐。
+    private fun preloadQuickJs() {
+        get<AppScope>().launch(Dispatchers.IO) {
+            runCatching { QuickJsInit.ensureInitialized() }
+                .onFailure { Log.e(TAG, "quickjs preload failed (will retry on first use)", it) }
+        }
+    }
+
+    // 真 tokenizer 预热：预热完成前所有 estimateTokens 走字符启发式兜底，装好后挂持久化计数缓存。
+    private fun preloadTokenizer() {
+        get<AppScope>().launch(Dispatchers.Default) {
+            val startedAt = SystemClock.elapsedRealtime()
+            val ok = TokenizerRegistry.installFromClasspath()
+            Log.i(
+                TAG,
+                "tokenizer install ok=$ok vocab=${TokenizerRegistry.current?.vocabSize} " +
+                    "in ${SystemClock.elapsedRealtime() - startedAt}ms",
+            )
+            TokenizerRegistry.lastError?.let { Log.e(TAG, "tokenizer install failed", it) }
+            if (ok) {
+                TokenCountDiskCache.attach(filesDir)
+                Log.i(TAG, "token count cache entries=${TokenCountDiskCache.size}")
+            }
+        }
     }
 
     private fun resumeMediaCreations() {

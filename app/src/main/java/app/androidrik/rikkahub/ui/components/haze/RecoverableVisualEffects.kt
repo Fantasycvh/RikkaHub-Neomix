@@ -93,7 +93,8 @@ fun Modifier.recoverableHazeBlur(
     style: HazeBlurStyle,
 ): Modifier {
     if (!shouldAllowRenderEffectBackedHazeEffect(Build.VERSION.SDK_INT)) return this
-    val blurEnabled = recoverableBlurEnabled(state)
+    val thermalTier = LocalGlassThermalTier.current.value
+    val blurEnabled = recoverableBlurEnabled(state) && !shouldDisableLiveBlur(thermalTier)
     val gatedStyle = remember(blurEnabled, style) {
         HazeBlurStyle { blurEnabled(blurEnabled) }.then(style)
     }

@@ -23,6 +23,7 @@ import app.androidrik.rikkahub.data.model.BubbleMaterial
 import app.androidrik.rikkahub.data.model.BubbleLayerKind
 import app.androidrik.rikkahub.data.model.effectiveStack
 import app.androidrik.rikkahub.ui.components.haze.LocalBubbleBackdrop
+import app.androidrik.rikkahub.ui.components.haze.LocalGlassThermalTier
 import app.androidrik.rikkahub.ui.components.haze.BubbleGlassBackend
 import app.androidrik.rikkahub.ui.components.haze.bubbleGlassBackend
 import app.androidrik.rikkahub.ui.components.haze.bubbleGlassEffect
@@ -93,7 +94,11 @@ fun ChatBubbleSurface(
     }
     val backdrop = LocalBubbleBackdrop.current
     val liveGlass = bubble.visible && bubble.opacity > 0f && bubble.effectiveStack().glass && backdrop != null &&
-        bubbleGlassBackend(Build.VERSION.SDK_INT, recoverableBlurEnabled(backdrop)) != BubbleGlassBackend.STATIC
+        bubbleGlassBackend(
+            sdkInt = Build.VERSION.SDK_INT,
+            hasActiveBackdrop = recoverableBlurEnabled(backdrop),
+            thermalTier = LocalGlassThermalTier.current.value,
+        ) != BubbleGlassBackend.STATIC
     val glass = if (liveGlass) Modifier.bubbleGlassEffect(requireNotNull(backdrop), override ?: defaultColor, bubble.opacity, shape) else Modifier
     val (coordinateModifier, coordinates) = rememberBubbleCoordinates(segment.takeIf { stack != null })
     // 气泡级限宽：只在测量时收紧最大约束（不改增量渲染管线），与全局正文宽度相乘生效

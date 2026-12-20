@@ -1,6 +1,6 @@
 # BiliPai 性能改进吸收排期稿 · 2026-12-20
 
-> **状态**：Batch 1–4 已实施并完成真机验收（Batch 5 按需池待观察） · 验收报告见 [bilipai-perf-adoption-2026-12-20.md](../verification/bilipai-perf-adoption-2026-12-20.md)
+> **状态**：Batch 1–5 已全部实施并完成真机验收 · [Batch 1–4 报告](../verification/bilipai-perf-adoption-2026-12-20.md) · [Batch 5 报告](../verification/bilipai-perf-batch5-2026-12-20.md)
 > **来源**：[bilipai.md](../../references/other%20projects/bilipai.md)「2026-11-28 → 12-19 性能专项增量评估」（对应 BiliPai `5e17eea67..e44cced2a`，391 提交）
 > **环境前置现状**：真机 `23076RA4BC`（Android API 35，`b311c10e1a7d`）已恢复连接。仍将 #1（Baseline & Startup Profile 重采）拆为 **#1a 生成器拆分与静态校验门禁（Batch 1）** 和 **#1b 真机重采与 A/B 基准验收（Batch 4，放在 Batch 3 拆分 `runLoop` 落定之后一次采齐，避免热路径符号漂移与重复采集）**。
 
@@ -123,4 +123,4 @@
 
 1. **已批准**：暂存两份评估/排期文档，按 **Batch 1 → Batch 2 → Batch 3 → Batch 4** 顺序推进（不擅自 commit/push）。
 2. **已批准**：将 **P3 #8**（设置全局搜索预解析缓存）提前纳入 Batch 2 作为 `B2-5`；**P3 #10** 暂留 Batch 5。
-3. **设备已就绪**：真机 `23076RA4BC`（Android API 35，`b311c10e1a7d`）已连接，已于 2026-12-20 完成隔离包 `app.androidrik.rikkahub.nativeverification` 上的 Batch 4 双 Profile 重采、Primary DEX 核验、冷启 A/B 与后台 PSS 采样验收（详见 [bilipai-perf-adoption-2026-12-20.md](../verification/bilipai-perf-adoption-2026-12-20.md)）。
+3. **设备已就绪**：真机 `23076RA4BC`（Android API 35，`b311c10e1a7d`）已连接，已于 2026-12-20 完成隔离包 `app.androidrik.rikkahub.nativeverification` 上的 Batch 4 与 Batch 5 全部真机验收（详见 [bilipai-perf-adoption-2026-12-20.md](../verification/bilipai-perf-adoption-2026-12-20.md) 与 [bilipai-perf-batch5-2026-12-20.md](../verification/bilipai-perf-batch5-2026-12-20.md)）。

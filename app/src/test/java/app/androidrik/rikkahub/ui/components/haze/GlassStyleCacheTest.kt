@@ -54,11 +54,13 @@ class GlassStyleCacheTest {
         val capsule = standard.copy(preset = GlassStylePreset.CAPSULE)
         val differentCorner = standard.copy(cornerShape = RoundedCornerShape(24.dp))
         val nullCorner = standard.copy(cornerShape = null)
+        val scrolling = standard.copy(scrollActive = true)
 
         assertEquals(standard, sameStandard)
         assertNotEquals(standard, capsule)
         assertNotEquals(standard, differentCorner)
         assertNotEquals(standard, nullCorner)
+        assertNotEquals(standard, scrolling)
     }
 
     @Test

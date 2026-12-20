@@ -8,9 +8,13 @@ val LocalBubbleBackdrop = compositionLocalOf<HazeState?> { null }
 
 enum class BubbleGlassBackend { GLASS, BLUR, STATIC }
 
-fun bubbleGlassBackend(sdkInt: Int, hasActiveBackdrop: Boolean): BubbleGlassBackend = when {
-    !hasActiveBackdrop -> BubbleGlassBackend.STATIC
-    sdkInt >= 33 -> BubbleGlassBackend.GLASS
+fun bubbleGlassBackend(
+    sdkInt: Int,
+    hasActiveBackdrop: Boolean,
+    thermalTier: DeviceThermalTier = DeviceThermalTier.NORMAL,
+): BubbleGlassBackend = when {
+    !hasActiveBackdrop || shouldDisableLiveBlur(thermalTier) -> BubbleGlassBackend.STATIC
+    sdkInt >= 33 && !shouldDowngradeGlassToBlur(thermalTier) -> BubbleGlassBackend.GLASS
     sdkInt >= 31 -> BubbleGlassBackend.BLUR
     else -> BubbleGlassBackend.STATIC
 }

@@ -75,6 +75,8 @@ import app.androidrik.rikkahub.data.event.AppEventBus
 import app.androidrik.rikkahub.data.repository.MediaCreationRepository
 import app.androidrik.rikkahub.service.MediaCreationForegroundService
 import app.androidrik.rikkahub.ui.activity.SafeModeActivity
+import app.androidrik.rikkahub.ui.components.haze.DeviceThermalBudgetMonitor
+import app.androidrik.rikkahub.ui.components.haze.LocalGlassThermalTier
 import app.androidrik.rikkahub.ui.components.motion.rememberPageVisualWorkNavEntryDecorator
 import app.androidrik.rikkahub.ui.components.motion.LocalSystemReduceMotion
 import app.androidrik.rikkahub.ui.components.motion.rememberSystemReduceMotionObserver
@@ -464,6 +466,11 @@ open class RouteActivity : ComponentActivity() {
         }
 
         val systemReduceMotion = rememberSystemReduceMotionObserver()
+        val appScope = koinInject<AppScope>()
+        LaunchedEffect(Unit) {
+            DeviceThermalBudgetMonitor.ensureStarted(applicationContext, appScope)
+        }
+        val thermalTierState = DeviceThermalBudgetMonitor.tier.collectAsStateWithLifecycle()
         val topContentKeyState = remember(backStack) {
             derivedStateOf {
                 backStack.lastOrNull()?.let { NavEntry<NavKey>(it) {}.contentKey }
@@ -490,6 +497,7 @@ open class RouteActivity : ComponentActivity() {
                 LocalTTSState provides tts,
                 LocalASRState provides asr,
                 LocalSystemReduceMotion provides systemReduceMotion,
+                LocalGlassThermalTier provides thermalTierState,
             ) {
                 Toaster(
                     state = toastState,

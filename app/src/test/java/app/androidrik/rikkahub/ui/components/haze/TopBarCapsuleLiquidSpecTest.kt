@@ -61,6 +61,22 @@ class TopBarCapsuleLiquidSpecTest {
     }
 
     @Test
+    fun `active scroll drops dispersion and trims blur and refraction without changing idle optics`() {
+        val autoIdle = resolveLiquidCapsuleOptics(LiquidGlassReadabilityMode.AUTO, darkMode = false, scrollActive = false)
+        val autoScroll = resolveLiquidCapsuleOptics(LiquidGlassReadabilityMode.AUTO, darkMode = false, scrollActive = true)
+        assertEquals(0f, autoScroll.chromaticAberrationStrength, 0.0001f)
+        assertTrue(autoScroll.blurRadiusDp < autoIdle.blurRadiusDp)
+        assertTrue(autoScroll.refractionStrength < autoIdle.refractionStrength)
+        assertTrue(autoIdle.chromaticAberrationStrength > 0f)
+
+        val stableIdle = resolveLiquidCapsuleOptics(LiquidGlassReadabilityMode.STABLE_CONTENT, darkMode = true, scrollActive = false)
+        val stableScroll = resolveLiquidCapsuleOptics(LiquidGlassReadabilityMode.STABLE_CONTENT, darkMode = true, scrollActive = true)
+        assertEquals(0f, stableScroll.chromaticAberrationStrength, 0.0001f)
+        assertTrue(stableScroll.blurRadiusDp < stableIdle.blurRadiusDp)
+        assertTrue(stableScroll.refractionStrength < stableIdle.refractionStrength)
+    }
+
+    @Test
     fun `capsule chrome spec enables gradient rim on glass and respects skin overrides`() {
         val glassLight = resolveTopBarCapsuleChromeSpec(
             effectType = BackgroundEffectType.GLASS,

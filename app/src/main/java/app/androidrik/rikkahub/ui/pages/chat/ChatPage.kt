@@ -60,6 +60,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -87,6 +88,7 @@ import app.androidrik.rikkahub.data.model.followingCount
 import app.androidrik.rikkahub.data.model.followingMessages
 import app.androidrik.rikkahub.service.ChatService
 import dev.chrisbanes.haze.HazeState
+import app.androidrik.rikkahub.ui.components.haze.LocalGlassScrollActive
 import app.androidrik.rikkahub.ui.components.haze.hazeSourceCompat
 import app.androidrik.rikkahub.ui.components.haze.liquidGlassChromeEffect
 import app.androidrik.rikkahub.ui.components.haze.rememberRecoverableHazeState
@@ -1194,7 +1196,11 @@ private fun ChatPageContent(
     val listScrolledUnderTopBar by remember(chatListState) {
         derivedStateOf { chatListState.canScrollBackward }
     }
+    val chatScrollActiveState = remember(chatListState) {
+        derivedStateOf { chatListState.isScrollInProgress }
+    }
 
+    CompositionLocalProvider(LocalGlassScrollActive provides chatScrollActiveState) {
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize()
@@ -1877,5 +1883,6 @@ private fun ChatPageContent(
                 },
             )
         }
+    }
     }
 }

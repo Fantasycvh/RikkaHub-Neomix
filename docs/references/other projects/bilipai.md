@@ -268,7 +268,7 @@ BiliPai 用 AGP `AsmClassVisitorFactory` 给 Compose 库内 `AndroidClipboardMan
 ## 2026-11-28 → 12-19 性能专项增量评估（2026-12-20，`5e17eea67..e44cced2a`，391 提交，v0.10.7 → v0.14.6）
 
 > 同步方式：本地克隆 `F:\build\projects\BiliPai` 直连 `fetch`（`-c http.proxy= -c https.proxy=`），`main` 从 `f87566b86`（v0.7.9-beta.5）快进 **732 提交**至 `e44cced2a`（v0.14.6，旧分支 `ssh-fresh/main` 停在 `5e17eea67` 原样保留）。本节承接上节 11-28 锚点 `5e17eea67`（+391 提交），补做 12-06 / 12-12 / 12-20 标题级复检未深读的 17+ 条 `perf(...)` 源码级精读，并结合本仓源码与现有 Release DEX（`classes.dex` / `classes2.dex` / `classes3.dex`）实测核验。
-> **总评：已吸收 7（P1×3 + P2×3 + P3 #8，B1–B4 已落地并真机验收）/ 保留观察 3（P3 #7 / #9 / #10）/ 已有等价 3 / 不适用其余。** 分批排期与契约红线见 [design-bilipai-perf-adoption-2026-12-20.md](../../design/drafts/design-bilipai-perf-adoption-2026-12-20.md)，真机量化验收（Primary DEX `app/androidrik` 0→352 / 78.7%、冷启 `TotalTime` P50 1,132.5→819.5 ms、超大方法 35,800→<4,550、后台 PSS 151.49→110.12 MiB）见 [bilipai-perf-adoption-2026-12-20.md](../../design/verification/bilipai-perf-adoption-2026-12-20.md)。
+> **总评：已吸收 10（P1×3 + P2×3 + P3×4，Batch 1–5 全部落地并真机验收）/ 已有等价 3 / 不适用其余。** 分批排期与契约红线见 [design-bilipai-perf-adoption-2026-12-20.md](../../design/drafts/design-bilipai-perf-adoption-2026-12-20.md)，Batch 1–4 验收见 [bilipai-perf-adoption-2026-12-20.md](../../design/verification/bilipai-perf-adoption-2026-12-20.md)（Primary DEX `app/androidrik` 0→352 / 78.7%、冷启 `TotalTime` P50 1,132.5→819.5 ms、超大方法 35,800→<4,550），Batch 5 验收见 [bilipai-perf-batch5-2026-12-20.md](../../design/verification/bilipai-perf-batch5-2026-12-20.md)（冷启 `TotalTime` P50 再降至 795.5 ms / P90 821.4 ms、`gfxinfo` P90–P99 400 ms、设置页玻璃滚动 jank 2.23%）。
 
 ### 候选（P1×3 + P2×3）
 
@@ -288,7 +288,7 @@ BiliPai 用 AGP `AsmClassVisitorFactory` 给 Compose 库内 `AndroidClipboardMan
 6. **P2 · Shimmer 零分配 Shader 缓存 + `DotLoading` 消除逐帧重组**（BiliPai `570fe5559` `SkeletonBreathing.kt`）。
    - 本仓实证：[Shimmer.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/modifier/Shimmer.kt#L46-L126) 虽已接视口门控，但仍使用 `composed {}`、`onGloballyPositioned` 写尺寸状态，且在 `drawWithContent` 中每帧新建 `Brush.linearGradient`；[DotLoading.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/DotLoading.kt#L34-L54) 用 `.alpha(alpha)` 在组合阶段读取动画值引发逐帧重组。拟改 `drawWithCache` 缓存单个 `LinearGradient` + 复用 `Matrix.setTranslate`/`setLocalMatrix`，并将 `DotLoading` 的 `.alpha` 移入 `graphicsLayer { alpha = ... }`。
 
-### 观察与按需（P3×4）
+### 已落地原 P3 池（4 项，原按需观察 → 已在 `B2-5` 与 Batch 5 全部吸收）
 
 - **#7 液态玻璃滚动期降负 & 运行时掉帧/温控守卫**（BiliPai `b6a320999` / `8e7cbcab6` / `a70dd7271`）：对照 [GlassStyleCache.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/haze/GlassStyleCache.kt) 与 [RecoverableVisualEffects.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/haze/RecoverableVisualEffects.kt)，当前未做滚动期降采样/色散退避与 `State<Boolean>` 零重组降级通道；建议先借 BiliPai `manual_perf_probe.py`（`401df43a4`）真机采四处玻璃同开的 P95/Jank 再定。
 - **#8 设置全局搜索索引预解析缓存**（BiliPai `1e37d37ae`）：[SettingGlobalSearchPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingGlobalSearchPage.kt#L77-L84) 当前每次键入 `query` 都全量调用 `resources.getString()` 与 `lowercase` 规范化，改为按 `(configuration, resources, taskCenterEnabled)` 预解析缓存约 15 行。

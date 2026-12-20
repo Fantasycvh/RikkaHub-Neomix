@@ -73,19 +73,26 @@ fun Modifier.bubbleGlassEffect(
     color: Color,
     opacity: Float,
     shape: RoundedCornerShape,
-): Modifier = when (bubbleGlassBackend(Build.VERSION.SDK_INT, recoverableBlurEnabled(state))) {
-    BubbleGlassBackend.GLASS -> {
-        @OptIn(ExperimentalHazeApi::class)
-        hazeGlass(
-            input = HazeInput.Sources(state),
-            style = liquidGlassStyle(color, opacity * 0.3f, LocalDarkMode.current, shape),
+): Modifier {
+    val thermalTier = LocalGlassThermalTier.current.value
+    val scrollActive = LocalGlassScrollActive.current.value
+    return when (bubbleGlassBackend(Build.VERSION.SDK_INT, recoverableBlurEnabled(state), thermalTier)) {
+        BubbleGlassBackend.GLASS -> {
+            @OptIn(ExperimentalHazeApi::class)
+            hazeGlass(
+                input = HazeInput.Sources(state),
+                style = liquidGlassStyle(color, opacity * 0.3f, LocalDarkMode.current, shape, scrollActive),
+            )
+        }
+        BubbleGlassBackend.BLUR -> recoverableHazeBlur(
+            state = state,
+            style = cachedBlurStyle(
+                containerColor = color.copy(alpha = opacity * 0.3f),
+                blurRadiusDp = if (scrollActive || shouldDowngradeGlassToBlur(thermalTier)) 10f else 16f,
+            ),
         )
+        BubbleGlassBackend.STATIC -> this
     }
-    BubbleGlassBackend.BLUR -> recoverableHazeBlur(
-        state = state,
-        style = cachedBlurStyle(containerColor = color.copy(alpha = opacity * 0.3f), blurRadiusDp = 16f),
-    )
-    BubbleGlassBackend.STATIC -> this
 }
 
 /** 输入框/悬浮层的共用玻璃样式（`GlassStyle.Material3` + 明暗预设 + 光学参数），经 [GlassStyleCache] 复用。 */
@@ -95,6 +102,7 @@ private fun liquidGlassStyle(
     tintAlpha: Float,
     darkMode: Boolean,
     cornerShape: RoundedCornerShape?,
+    scrollActive: Boolean = false,
 ): GlassStyle {
     val key = GlassStyleCacheKey.of(
         preset = GlassStylePreset.STANDARD,
@@ -103,6 +111,7 @@ private fun liquidGlassStyle(
         darkMode = darkMode,
         readabilityMode = LiquidGlassReadabilityMode.AUTO,
         cornerShape = cornerShape,
+        scrollActive = scrollActive,
     )
     GlassStyleCache.glassStyles.get(key)?.let { return it }
     val created = GlassStyle.Material3(
@@ -113,7 +122,7 @@ private fun liquidGlassStyle(
         // 与背景文字拉开层次，避免玻璃后的内容与玻璃上的文字互相干扰
         optics(
             GlassDefaults.optics.copy(
-                blurRadius = OpticalSizeValue.Fixed(16.dp),
+                blurRadius = OpticalSizeValue.Fixed(if (scrollActive) 10.dp else 16.dp),
                 depth = OpticalSizeValue.Fixed(0.5f),
             )
         )
@@ -137,25 +146,28 @@ fun Modifier.chatInputBackgroundEffect(
     shape: Shape,
 ): Modifier {
     if (!displaySetting.enableBlurEffect) return this
+    val thermalTier = LocalGlassThermalTier.current.value
+    val scrollActive = LocalGlassScrollActive.current.value
     return when (displaySetting.inputEffectType) {
         BackgroundEffectType.BLUR -> recoverableHazeBlur(
             state = hazeState,
             style = cachedBlurStyle(
                 containerColor = MaterialTheme.colorScheme.surface,
-                blurRadiusDp = 12f,
+                blurRadiusDp = if (scrollActive || shouldDowngradeGlassToBlur(thermalTier)) 10f else 12f,
             ),
         )
 
         BackgroundEffectType.GLASS -> {
-            // 前后台/覆盖页 gate：进后台或被覆盖后玻璃停渲染（recoverableBlurEnabled 同时承载回前台重建策略）
+            // 前后台/覆盖页/温控 gate：进后台、被覆盖或温热/省电态退回轻量磨砂
             if (!shouldAllowRuntimeShaderBackedGlassEffect(Build.VERSION.SDK_INT) ||
-                !recoverableBlurEnabled(hazeState)
+                !recoverableBlurEnabled(hazeState) ||
+                shouldDowngradeGlassToBlur(thermalTier)
             ) {
                 recoverableHazeBlur(
                     state = hazeState,
                     style = cachedBlurStyle(
                         containerColor = MaterialTheme.colorScheme.surface,
-                        blurRadiusDp = 12f,
+                        blurRadiusDp = 10f,
                     ),
                 )
             } else {
@@ -169,6 +181,7 @@ fun Modifier.chatInputBackgroundEffect(
                         darkMode = darkMode,
                         // GlassStyleScope.shape 只收 RoundedCornerShape；非圆角输入不写 shape
                         cornerShape = shape as? RoundedCornerShape,
+                        scrollActive = scrollActive,
                     ),
                 )
             }
@@ -197,24 +210,25 @@ internal data class LiquidCapsuleOpticsSpec(
 internal fun resolveLiquidCapsuleOptics(
     mode: LiquidGlassReadabilityMode,
     darkMode: Boolean,
+    scrollActive: Boolean = false,
 ): LiquidCapsuleOpticsSpec = when (mode) {
     LiquidGlassReadabilityMode.AUTO -> LiquidCapsuleOpticsSpec(
-        blurRadiusDp = 9f,
+        blurRadiusDp = if (scrollActive) 6f else 9f,
         depth = 0.82f,
         tintAlpha = if (darkMode) 0.24f else 0.18f,
-        refractionStrength = 0.82f,
+        refractionStrength = if (scrollActive) 0.65f else 0.82f,
         refractionHeightFraction = 0.30f,
-        chromaticAberrationStrength = if (darkMode) 0.14f else 0.12f,
+        chromaticAberrationStrength = if (scrollActive) 0.0f else if (darkMode) 0.14f else 0.12f,
         specularIntensity = if (darkMode) 0.50f else 0.62f,
         fresnelExponent = 2.6f,
         useSquircleProfile = true,
     )
 
     LiquidGlassReadabilityMode.STABLE_CONTENT -> LiquidCapsuleOpticsSpec(
-        blurRadiusDp = 15f,
+        blurRadiusDp = if (scrollActive) 12f else 15f,
         depth = 0.62f,
         tintAlpha = if (darkMode) 0.56f else 0.52f,
-        refractionStrength = 0.55f,
+        refractionStrength = if (scrollActive) 0.45f else 0.55f,
         refractionHeightFraction = 0.22f,
         chromaticAberrationStrength = 0.0f,
         specularIntensity = if (darkMode) 0.42f else 0.52f,
@@ -241,8 +255,9 @@ private fun liquidCapsuleGlassStyle(
     readabilityMode: LiquidGlassReadabilityMode,
     darkMode: Boolean,
     cornerShape: RoundedCornerShape?,
+    scrollActive: Boolean = false,
 ): GlassStyle {
-    val spec = resolveLiquidCapsuleOptics(readabilityMode, darkMode)
+    val spec = resolveLiquidCapsuleOptics(readabilityMode, darkMode, scrollActive)
     val effectiveContainer = when (readabilityMode) {
         LiquidGlassReadabilityMode.AUTO -> containerColor
         LiquidGlassReadabilityMode.STABLE_CONTENT -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -254,6 +269,7 @@ private fun liquidCapsuleGlassStyle(
         darkMode = darkMode,
         readabilityMode = readabilityMode,
         cornerShape = cornerShape,
+        scrollActive = scrollActive,
     )
     GlassStyleCache.glassStyles.get(key)?.let { return it }
     val created = GlassStyle.Material3(
@@ -294,9 +310,13 @@ fun Modifier.topBarCapsuleBackgroundEffect(
 ): Modifier {
     val effectType = resolveTopBarCapsuleEffectType(displaySetting) ?: return this
     val readabilityMode = displaySetting.liquidGlassReadabilityMode
+    val thermalTier = LocalGlassThermalTier.current.value
+    val scrollActive = LocalGlassScrollActive.current.value
+    val lightenBlur = scrollActive || shouldDowngradeGlassToBlur(thermalTier)
     if (effectType == BackgroundEffectType.GLASS &&
         shouldAllowRuntimeShaderBackedGlassEffect(Build.VERSION.SDK_INT) &&
-        recoverableBlurEnabled(hazeState)
+        recoverableBlurEnabled(hazeState) &&
+        !shouldDowngradeGlassToBlur(thermalTier)
     ) {
         val darkMode = LocalDarkMode.current
         @OptIn(ExperimentalHazeApi::class)
@@ -307,6 +327,7 @@ fun Modifier.topBarCapsuleBackgroundEffect(
                 readabilityMode = readabilityMode,
                 darkMode = darkMode,
                 cornerShape = shape as? RoundedCornerShape,
+                scrollActive = scrollActive,
             ),
         )
     }
@@ -315,12 +336,12 @@ fun Modifier.topBarCapsuleBackgroundEffect(
         style = when (readabilityMode) {
             LiquidGlassReadabilityMode.AUTO -> cachedBlurStyle(
                 containerColor = MaterialTheme.colorScheme.surface,
-                blurRadiusDp = 12f,
+                blurRadiusDp = if (lightenBlur) 10f else 12f,
             )
 
             LiquidGlassReadabilityMode.STABLE_CONTENT -> cachedBlurStyle(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                blurRadiusDp = 16f,
+                blurRadiusDp = if (lightenBlur) 12f else 16f,
             )
         },
     )
@@ -340,9 +361,13 @@ fun Modifier.liquidGlassChromeEffect(
     effectType: BackgroundEffectType,
     readabilityMode: LiquidGlassReadabilityMode,
 ): Modifier {
+    val thermalTier = LocalGlassThermalTier.current.value
+    val scrollActive = LocalGlassScrollActive.current.value
+    val lightenBlur = scrollActive || shouldDowngradeGlassToBlur(thermalTier)
     if (effectType == BackgroundEffectType.GLASS &&
         shouldAllowRuntimeShaderBackedGlassEffect(Build.VERSION.SDK_INT) &&
-        recoverableBlurEnabled(hazeState)
+        recoverableBlurEnabled(hazeState) &&
+        !shouldDowngradeGlassToBlur(thermalTier)
     ) {
         val darkMode = LocalDarkMode.current
         @OptIn(ExperimentalHazeApi::class)
@@ -356,12 +381,23 @@ fun Modifier.liquidGlassChromeEffect(
                 tintAlpha = liquidGlassTintAlpha(readabilityMode),
                 darkMode = darkMode,
                 cornerShape = null,
+                scrollActive = scrollActive,
             ),
         )
     }
     return recoverableHazeBlur(
         state = hazeState,
-        style = liquidGlassBlurStyle(readabilityMode),
+        style = if (lightenBlur) {
+            cachedBlurStyle(
+                containerColor = when (readabilityMode) {
+                    LiquidGlassReadabilityMode.AUTO -> MaterialTheme.colorScheme.surface
+                    LiquidGlassReadabilityMode.STABLE_CONTENT -> MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                blurRadiusDp = 12f,
+            )
+        } else {
+            liquidGlassBlurStyle(readabilityMode)
+        },
     )
 }
 

@@ -45,7 +45,7 @@ internal class BoundedEffectCache<K : Any, V : Any>(
     val size: Int get() = synchronized(lock) { entries.size }
 
     companion object {
-        const val DEFAULT_MAX_ENTRIES = 32
+        const val DEFAULT_MAX_ENTRIES = 48
     }
 }
 
@@ -76,6 +76,7 @@ internal data class GlassStyleCacheKey(
     val darkMode: Boolean,
     val readabilityMode: LiquidGlassReadabilityMode,
     val cornerShape: RoundedCornerShape?,
+    val scrollActive: Boolean = false,
 ) {
     companion object {
         fun of(
@@ -85,6 +86,7 @@ internal data class GlassStyleCacheKey(
             darkMode: Boolean,
             readabilityMode: LiquidGlassReadabilityMode,
             cornerShape: RoundedCornerShape?,
+            scrollActive: Boolean = false,
         ): GlassStyleCacheKey = GlassStyleCacheKey(
             preset = preset,
             containerColorRaw = containerColor.value.toLong(),
@@ -92,14 +94,15 @@ internal data class GlassStyleCacheKey(
             darkMode = darkMode,
             readabilityMode = readabilityMode,
             cornerShape = cornerShape,
+            scrollActive = scrollActive,
         )
     }
 }
 
 /** 进程级玻璃/磨砂样式复用池：只存参数化的轻量 style 对象，无像素或 Context 引用。 */
 internal object GlassStyleCache {
-    val blurStyles = BoundedEffectCache<BlurStyleCacheKey, HazeBlurStyle>(maxEntries = 32)
-    val glassStyles = BoundedEffectCache<GlassStyleCacheKey, GlassStyle>(maxEntries = 32)
+    val blurStyles = BoundedEffectCache<BlurStyleCacheKey, HazeBlurStyle>(maxEntries = 48)
+    val glassStyles = BoundedEffectCache<GlassStyleCacheKey, GlassStyle>(maxEntries = 48)
 
     fun clear() {
         blurStyles.clear()
