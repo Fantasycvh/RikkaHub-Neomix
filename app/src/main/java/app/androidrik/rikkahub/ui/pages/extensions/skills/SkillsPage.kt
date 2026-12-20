@@ -85,6 +85,7 @@ import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.plus
+import app.androidrik.rikkahub.utils.rememberSaveableText
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -682,7 +683,7 @@ private fun AddSkillDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String, content: String) -> Unit,
 ) {
-    var content by rememberSaveable { mutableStateOf("") }
+    var content by rememberSaveableText()
 
     // 与导入/AI 保存共用同一套校验：这里提前把「装进去也看不到」的名字挡在对话框里
     val validation = remember(content) { SkillValidator.validate(content) }

@@ -56,6 +56,7 @@ import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.RikkaConfirmDialog
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.plus
+import app.androidrik.rikkahub.utils.rememberSaveableText
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -263,9 +264,10 @@ private fun EditQuickMessageDialog(
     var quickMessageTitle by rememberSaveable(initialQuickMessage?.id) {
         mutableStateOf(initialQuickMessage?.title ?: "")
     }
-    var quickMessageContent by rememberSaveable(initialQuickMessage?.id) {
-        mutableStateOf(initialQuickMessage?.content ?: "")
-    }
+    var quickMessageContent by rememberSaveableText(
+        initialQuickMessage?.id,
+        initial = initialQuickMessage?.content ?: "",
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,

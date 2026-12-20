@@ -66,6 +66,7 @@ import app.androidrik.rikkahub.ui.components.ui.RikkaConfirmDialog
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.plus
+import app.androidrik.rikkahub.utils.rememberSaveableText
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -371,7 +372,7 @@ private fun AddFileDialog(
     onConfirm: (fileName: String, content: String) -> Unit,
 ) {
     var fileName by rememberSaveable { mutableStateOf("") }
-    var content by rememberSaveable { mutableStateOf("") }
+    var content by rememberSaveableText()
     val fileNameError = fileName.isNotBlank() && (fileName.contains('\\'))
 
     AlertDialog(

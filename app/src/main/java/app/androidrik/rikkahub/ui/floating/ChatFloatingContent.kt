@@ -48,7 +48,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -94,6 +93,7 @@ import app.androidrik.rikkahub.ui.components.ui.drawAppLogo
 import app.androidrik.rikkahub.ui.components.ui.logoMorphShape
 import app.androidrik.rikkahub.ui.components.ui.rememberAppLogoLayers
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
+import app.androidrik.rikkahub.utils.rememberSaveableText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -454,7 +454,8 @@ private fun QueueRow(count: Int, paused: Boolean, onResume: () -> Unit) {
 @Composable
 private fun ReplyBar(conversationId: Uuid, generating: Boolean, onSend: (String) -> Unit, onStop: () -> Unit) {
     val focusManager = LocalFocusManager.current
-    var text by rememberSaveable(conversationId) { mutableStateOf("") }
+    // 悬浮窗的草稿：换会话就重置，超上限的长文不进 saved state
+    var text by rememberSaveableText(conversationId)
     fun send() {
         val content = text.trim()
         if (content.isEmpty()) return

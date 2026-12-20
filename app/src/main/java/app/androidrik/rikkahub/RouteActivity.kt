@@ -98,6 +98,7 @@ import app.androidrik.rikkahub.ui.theme.LocalDarkMode
 import app.androidrik.rikkahub.ui.theme.RikkahubTheme
 import app.androidrik.rikkahub.utils.LauncherAlias
 import app.androidrik.rikkahub.utils.NavStats
+import app.androidrik.rikkahub.utils.SavedStateBudget
 import app.androidrik.rikkahub.utils.openUsageAccessSettings
 import java.io.File
 import okhttp3.OkHttpClient
@@ -346,6 +347,19 @@ open class RouteActivity : ComponentActivity() {
     // F6：分享/划词文本换行归一（Windows CRLF 残留防护，turbo 3652fd6 语义）
     private fun String.normalizeNewlines(): String =
         replace("\r\n", "\n").replace('\r', '\n')
+
+    /**
+     * 整包 saved state 跟着 activityStopped 走 Binder，单笔上限约 1MB。
+     * 撑爆的后果不是「这一页状态没恢复」那么轻：整包作废之外，进程还常被系统收拾，
+     * 切回来是冷启动，草稿、滚动位置、面板标签全丢。
+     *
+     * [super] 里 Compose 的 registry 已经写完，所以这里能看见最终体积；
+     * 超预算就摘掉最大的几条叶子，宁可少恢复一点，也不让整包超限。
+     */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        SavedStateBudget.trim(outState)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
