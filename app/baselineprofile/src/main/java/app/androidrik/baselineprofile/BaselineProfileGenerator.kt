@@ -12,18 +12,19 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Baseline Profile 生成器：启动 → 聊天页 → 输入一段 Markdown 并发送 → 滚一下消息列表。
+ * Baseline / Startup Profile 生成器：拆分纯冷启与全路径两条用例，避免聊天输入/Markdown/滚动路径
+ * 挤占 `startup-prof.txt` 与 Primary DEX 布局预算。
  *
  * 生成（任务名以 `./gradlew :app:baselineprofile:tasks --all` 为准，本仓由 app 的
  * `baselineProfile(project(":app:baselineprofile"))` 接线）：
  * ```
  * ./gradlew :app:generateReleaseBaselineProfile
  * ```
- * 生成后 `app/src/release/generated/baselineProfiles/baseline-prof.txt` 会被更新；
- * 生效程度用 [StartupBenchmarks]（none vs partial）对比。
+ * 生成后 `app/src/release/generated/baselineProfiles/{baseline-prof,startup-prof}.txt` 会被更新；
+ * 可用 `scripts/verify_baseline_profile.py` 校验包名与净化规则，并用 [StartupBenchmarks]
+ * （none vs partial）对比生效程度。
  *
- * 覆盖范围只到「启动 + 一次 Markdown 发送 + 一次滚动」；带 fixture 的长对话 journey 由
- * [JourneyBenchmarks] 负责，不混进 profile 生成（生成过程对时序敏感，越短越稳）。
+ * 带 fixture 的长对话 journey 由 [JourneyBenchmarks] 负责，不混进 profile 生成。
  */
 @RunWith(AndroidJUnit4::class)
 @LargeTest
@@ -32,12 +33,24 @@ class BaselineProfileGenerator {
     @get:Rule
     val rule = BaselineProfileRule()
 
+    /** 纯冷启路径：仅写入 `startup-prof.txt` 与 `baseline-prof.txt`，保护 Primary DEX 局部性。 */
     @Test
-    fun generate() {
+    fun generateStartup() {
         rule.collect(
             packageName = PerfConfig.targetPackage,
-            // 启动 profile 会把生成的热路径放进 dex 布局优化（官方推荐保持 true）
             includeInStartupProfile = true,
+        ) {
+            pressHome()
+            openChat()
+        }
+    }
+
+    /** 全路径聊天交互（输入 Markdown + 发送 + 滚动）：仅写入 `baseline-prof.txt`。 */
+    @Test
+    fun generateBaseline() {
+        rule.collect(
+            packageName = PerfConfig.targetPackage,
+            includeInStartupProfile = false,
         ) {
             pressHome()
             openChat()

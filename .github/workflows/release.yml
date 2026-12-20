@@ -136,6 +136,8 @@ jobs:
         run: |
           chmod +x gradlew
           python3 -B -m unittest discover -s scripts -p test_verify_r8_output.py
+          python3 -B -m unittest discover -s scripts -p test_verify_dex_method_size.py
+          python3 -B -m unittest discover -s scripts -p test_verify_baseline_profile.py
           python3 -B -m unittest discover -s scripts -p test_verify_native_16kb.py
           ./gradlew :app:testDebugUnitTest --tests 'app.androidrik.rikkahub.r8.*' --no-build-cache \
             -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
@@ -213,6 +215,7 @@ jobs:
           mapping=app/build/outputs/mapping/release/mapping.txt
           [ -s "$mapping" ] || { echo "::error::mapping.txt 不存在（R8 没跑？）" >&2; exit 1; }
           python3 scripts/verify_r8_output.py
+          python3 scripts/verify_dex_method_size.py
           find app/build/outputs/apk/release -name '*.apk' -print0 |
             while IFS= read -r -d '' native_apk; do
               python3 scripts/verify_native_16kb.py --apk "$native_apk" || exit 1
