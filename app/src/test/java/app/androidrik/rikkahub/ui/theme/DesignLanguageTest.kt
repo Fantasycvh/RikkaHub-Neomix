@@ -462,7 +462,10 @@ class DesignLanguageTest {
 
     @Test
     fun `suite foregrounds contrast with controls and drawer rows in both modes`() {
-        for (id in listOf("builtin.material_you", "builtin.material_expressive", "builtin.minimal")) {
+        for (id in listOf(
+            "builtin.material_you", "builtin.material_expressive", "builtin.minimal",
+            "builtin.ios", "builtin.engineering",
+        )) {
             val palette = requireNotNull(resolveAppSkin(DisplaySetting(appSkinId = id)).skin.palette)
             for (dark in listOf(false, true)) {
                 val colors = palette.generateColorScheme(dark)
@@ -471,7 +474,8 @@ class DesignLanguageTest {
                         primary to onPrimary, primaryContainer to onPrimaryContainer,
                         secondaryContainer to onSecondaryContainer, tertiaryContainer to onTertiaryContainer,
                         surface to onSurface, surfaceContainerHigh to onSurface, surfaceBright to onSurface,
-                        surfaceContainerLow to onSurfaceVariant,
+                        surfaceContainerLow to onSurfaceVariant, surfaceContainerHighest to onSurface,
+                        surfaceContainerLow to primary,
                     )
                     for ((background, foreground) in pairs) {
                         val ratio = wcagContrastRatio(background, foreground)

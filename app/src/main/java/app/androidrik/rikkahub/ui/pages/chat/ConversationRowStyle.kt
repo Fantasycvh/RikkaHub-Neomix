@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -24,6 +26,8 @@ import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.ink
 import app.androidrik.rikkahub.ui.theme.shape
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Lucide
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Message02
 
@@ -43,7 +47,13 @@ internal fun conversationRowStyle(selected: Boolean): ConversationRowStyle {
     val classic = style.chrome == ChromeStyle.CLASSIC
     val expressive = style.chrome == ChromeStyle.EXPRESSIVE && style.designLanguage != UiDesignLanguage.LEGACY
     val minimal = style.chrome == ChromeStyle.MINIMAL
+    val hyper = style.chrome == ChromeStyle.HYPER_OS
+    val ios = style.chrome == ChromeStyle.IOS
+    val engineering = style.chrome == ChromeStyle.ENGINEERING
     val fallback = when {
+        hyper -> appSkinRoundedShape(14f)
+        ios -> appSkinRoundedShape(10f)
+        engineering -> appSkinRoundedShape(6f)
         expressive -> appSkinRoundedShape(11f)
         minimal -> appSkinRoundedShape(8f)
         else -> CircleShape
@@ -51,6 +61,9 @@ internal fun conversationRowStyle(selected: Boolean): ConversationRowStyle {
     val background = when {
         !selected -> Color.Transparent
         panel.background != null -> colors.primary.copy(alpha = 0.16f)
+        hyper -> colors.primaryContainer
+        ios -> colors.surfaceContainerHighest
+        engineering -> colors.secondaryContainer
         classic -> colors.secondaryContainer
         expressive -> colors.primaryContainer
         minimal -> colors.surfaceContainerHigh
@@ -58,7 +71,8 @@ internal fun conversationRowStyle(selected: Boolean): ConversationRowStyle {
     }
     val text = when {
         !selected || panel.background != null -> colors.onSurface
-        classic -> colors.onSecondaryContainer
+        hyper -> colors.onPrimaryContainer
+        classic || engineering -> colors.onSecondaryContainer
         expressive -> colors.onPrimaryContainer
         else -> colors.onSurface
     }
@@ -66,13 +80,13 @@ internal fun conversationRowStyle(selected: Boolean): ConversationRowStyle {
         panel.shape(fallback, continuous = skin.shapes.continuous),
         background,
         panel.ink(text, colors.surfaceContainerLow),
-        emphasis = selected && (classic || expressive || minimal),
+        emphasis = selected && (classic || expressive || minimal || hyper || ios || engineering),
     )
 }
 
 @Composable
 internal fun conversationSectionColor(): Color = when (LocalComponentStyle.current.chrome) {
-    ChromeStyle.MINIMAL, ChromeStyle.CLASSIC -> MaterialTheme.colorScheme.onSurfaceVariant
+    ChromeStyle.MINIMAL, ChromeStyle.CLASSIC, ChromeStyle.IOS -> MaterialTheme.colorScheme.onSurfaceVariant
     else -> MaterialTheme.colorScheme.primary
 }
 
@@ -80,11 +94,19 @@ internal fun conversationSectionColor(): Color = when (LocalComponentStyle.curre
 internal fun ConversationRowIcon(selected: Boolean, pinned: Boolean, tint: Color) {
     val style = LocalComponentStyle.current
     if (style.designLanguage == UiDesignLanguage.LEGACY) return
-    if (style.chrome != ChromeStyle.CLASSIC && style.chrome != ChromeStyle.EXPRESSIVE &&
-        style.chrome != ChromeStyle.MINIMAL) return
     val colors = MaterialTheme.colorScheme
     if (style.iconBadge == IconBadgeStyle.NONE) {
-        Icon(HugeIcons.Message02, null, modifier = Modifier.size(19.dp), tint = tint)
+        when (style.chrome) {
+            ChromeStyle.ENGINEERING -> Spacer(
+                Modifier.width(3.dp).height(22.dp)
+                    .background(if (selected) tint else colors.outlineVariant),
+            )
+            ChromeStyle.IOS -> Icon(
+                if (selected) Lucide.Check else HugeIcons.Message02, null,
+                modifier = Modifier.size(19.dp), tint = if (selected) tint else colors.primary,
+            )
+            else -> Icon(HugeIcons.Message02, null, modifier = Modifier.size(19.dp), tint = tint)
+        }
     } else {
         val shape = when {
             style.iconBadge != IconBadgeStyle.EXPRESSIVE_SHAPE -> appSkinRoundedShape(9f)

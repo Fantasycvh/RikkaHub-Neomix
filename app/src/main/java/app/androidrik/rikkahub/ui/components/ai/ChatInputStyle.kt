@@ -27,6 +27,9 @@ internal fun chatInputStyle(floating: Boolean, imeVisible: Boolean): ChatInputSt
     val legacy = style.designLanguage == UiDesignLanguage.LEGACY
     val base = when {
         floating -> LocalAppSkin.current.skin.shapes.shapeForRadius(28f)
+        style.chrome == ChromeStyle.HYPER_OS -> appSkinRoundedShape(20f)
+        style.chrome == ChromeStyle.IOS -> appSkinRoundedShape(18f)
+        style.chrome == ChromeStyle.ENGINEERING -> appSkinRoundedShape(10f)
         style.chrome == ChromeStyle.MINIMAL -> appSkinRoundedShape(10f)
         style.chrome == ChromeStyle.CLASSIC -> appSkinRoundedShape(16f)
         else -> MaterialTheme.shapes.largeIncreased
@@ -57,13 +60,22 @@ internal fun chatInputStyle(floating: Boolean, imeVisible: Boolean): ChatInputSt
 @Composable
 internal fun chatSendShape(progress: Float): Shape {
     val style = LocalComponentStyle.current
+    val fraction = progress.coerceIn(0f, 1f)
     return when (style.shapeMorph) {
         ShapeMorphStyle.EXPRESSIVE -> rememberMorphShape(
             if (style.designLanguage == UiDesignLanguage.LEGACY) MaterialShapes.Circle else MaterialShapes.Cookie6Sided,
             MaterialShapes.Square,
             progress,
         )
-        ShapeMorphStyle.CLASSIC -> if (progress == 0f) CircleShape else appSkinRoundedShape(16f - 8f * progress)
-        ShapeMorphStyle.MINIMAL -> appSkinRoundedShape(if (style.chrome == ChromeStyle.ENGINEERING) 4f else 8f)
+        ShapeMorphStyle.CLASSIC -> when {
+            style.chrome == ChromeStyle.HYPER_OS -> appSkinRoundedShape(11f - 5f * fraction)
+            fraction == 0f -> CircleShape
+            else -> appSkinRoundedShape(16f - 8f * fraction)
+        }
+        ShapeMorphStyle.MINIMAL -> when (style.chrome) {
+            ChromeStyle.IOS -> CircleShape
+            ChromeStyle.ENGINEERING -> appSkinRoundedShape(4f)
+            else -> appSkinRoundedShape(8f)
+        }
     }
 }

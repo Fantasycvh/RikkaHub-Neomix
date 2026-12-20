@@ -262,7 +262,8 @@ fun CardGroupIcon(
         else -> CircleShape
     }
     val scheme = MaterialTheme.colorScheme
-    val useAccent = tile == null && iconBadge == IconBadgeStyle.EXPRESSIVE_SHAPE &&
+    val useAccent = tile == null && (iconBadge == IconBadgeStyle.EXPRESSIVE_SHAPE ||
+        (iconBadge == IconBadgeStyle.TONAL_TILE && LocalComponentStyle.current.chrome == ChromeStyle.HYPER_OS)) &&
         containerColor == scheme.secondaryContainer && contentColor == scheme.onSecondaryContainer
     val (resolvedContainerColor, resolvedContentColor) = when {
         !useAccent -> containerColor to contentColor

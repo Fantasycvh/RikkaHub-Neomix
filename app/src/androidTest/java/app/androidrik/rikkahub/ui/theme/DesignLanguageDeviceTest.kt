@@ -166,7 +166,7 @@ class DesignLanguageDeviceTest {
         assertEquals(0f, pixels[pixels.width - 3, pixels.height - 3].red, 0.01f)
     }
 
-    @Test fun threeSuitesShowInteractiveChatDrawerAndSettingsInLightAndLargeDarkPreviews() {
+    @Test fun sixSuitesShowInteractiveChatDrawerAndSettingsInLightAndLargeDarkPreviews() {
         val chats = ChatAppearanceRegistry().also { ChatAppearanceRegistry.installBuiltins(it) }.presets.value
         var dark by mutableStateOf(false)
         var id by mutableStateOf("builtin.material_you")
@@ -195,7 +195,10 @@ class DesignLanguageDeviceTest {
             .performScrollTo().assertIsDisplayed()
 
         for (night in listOf(false, true)) {
-            for (suite in listOf("builtin.material_you", "builtin.material_expressive", "builtin.minimal")) {
+            for (suite in listOf(
+                "builtin.material_you", "builtin.material_expressive", "builtin.minimal",
+                "builtin.squircle", "builtin.ios", "builtin.engineering",
+            )) {
                 compose.runOnIdle {
                     dark = night
                     id = suite

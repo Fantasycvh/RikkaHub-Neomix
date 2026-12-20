@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -318,7 +319,12 @@ internal fun TopBar(
                 Text(
                     text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                     maxLines = 1,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = when (chromeStyle) {
+                        ChromeStyle.HYPER_OS -> MaterialTheme.typography.titleMedium
+                        ChromeStyle.IOS -> MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                        ChromeStyle.ENGINEERING -> MaterialTheme.typography.labelLarge
+                        else -> MaterialTheme.typography.bodyMedium
+                    },
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (model != null && provider != null) {
@@ -389,8 +395,7 @@ internal fun TopBar(
             topBarActions()
         }
     }
-    val showBottomRule = !capsuleMode && barBorder == null &&
-        (chromeStyle == ChromeStyle.MINIMAL || !settings.displaySetting.enableTopBarBlur)
+    val showBottomRule = !capsuleMode && barBorder == null
     Column(modifier = Modifier.fillMaxWidth()) {
         if (centeredIosTitle) {
             CenterAlignedTopAppBar(
