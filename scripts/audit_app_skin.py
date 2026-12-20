@@ -13,7 +13,7 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "app/src/main/java/app/androidrik/rikkahub"
 POLICY = ROOT / "scripts/app_skin_coverage_exceptions.json"
-REPORT = ROOT / "docs/design/drafts/app-skin-component-coverage.md"
+REPORT = ROOT / "docs/design/completed/app-skin-component-coverage.md"
 CONTROLS = ("Button", "OutlinedButton", "TextButton", "FilledTonalButton", "OutlinedTextField", "TextField")
 MATERIAL_HOSTS = ("Card", "OutlinedCard", "ElevatedCard", "DropdownMenu", "ExposedDropdownMenu",
                   "AlertDialog", "BasicAlertDialog", "ModalBottomSheet", "TopAppBar", "CenterAlignedTopAppBar",
@@ -90,7 +90,7 @@ def key(item):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write-report", action="store_true", help="Refresh the local draft inventory")
+    parser.add_argument("--write-report", action="store_true", help="Refresh the local inventory after a passing audit")
     args = parser.parse_args()
     policy = json.loads(POLICY.read_text(encoding="utf-8"))
     exceptions = {key(item): item for item in policy["exceptions"]}
@@ -107,10 +107,14 @@ def main():
             errors.append(f"Stale exception: {' | '.join(item_key)}")
     skinned = sum(count for (name, kind), count in controls.items() if kind == "skin")
     raw = sum(count for (name, kind), count in controls.items() if kind == "raw")
-    print(f"AppSkin controls={skinned}, reviewed raw controls={raw}, shape expressions={sum(actual[k] for k in actual if k[1] == 'shape')}")
+    print(f"AppSkin controls={skinned}, raw controls={raw}, shape expressions={sum(actual[k] for k in actual if k[1] == 'shape')}")
+    if errors:
+        for error in errors:
+            print(error)
+        raise SystemExit(1)
     if args.write_report:
-        lines = ["# AppSkin 组件覆盖清单", "", "由 `python scripts/audit_app_skin.py --write-report` 生成；策略和逐项理由保存在",
-                 "`scripts/app_skin_coverage_exceptions.json`。只更新本地草稿，不执行发布或推送。", "",
+        lines = ["# AppSkin 组件覆盖清单", "", "由 `python scripts/audit_app_skin.py --write-report` 生成。策略和逐项理由保存在",
+                 "`scripts/app_skin_coverage_exceptions.json`。仅在审计通过后更新本地清单。", "",
                  "## 基础控件入口", "", "| 控件 | AppSkin 调用 | 保留原生调用 |", "| --- | ---: | ---: |"]
         lines += [f"| {name} | {controls[name, 'skin']} | {controls[name, 'raw']} |" for name in CONTROLS]
         lines += ["", "调用名允许通过 import alias 保持原样；审计根据导入目标判定。统一封装内部的 Material 委托不计入页面调用。",
@@ -125,7 +129,7 @@ def main():
         lines += ["", "## 保留的形状及原生控件", "", "每项注明来源、表达式和保留理由。新增或增加同类绕过会使审计失败；删除条目后也必须清理过期例外。",
                   "", "| 来源 | 表达式 | 理由 |", "| --- | --- | --- |"]
         for item in findings:
-            reason = exceptions.get(key(item), {}).get("reason", "UNREVIEWED")
+            reason = exceptions[key(item)]["reason"]
             source = "../../../app/src/main/java/app/androidrik/rikkahub/" + item["path"]
             expression = item["expression"].replace("|", "\\|")
             lines.append(f"| [{item['path']}:{item['line']}]({source}#L{item['line']}) | `{expression}` | {reason} |")
@@ -140,10 +144,6 @@ def main():
                   "- 已提供 [明暗、大字体、对比度与性能验收基线](design-skin-acceptance.md)，逐路由结果见其生成矩阵；不等同于所有皮肤/状态的无障碍认证。",
                   "- 全局图标集合、全页面壁纸、资源回收、跨进程设置撤销、发布版及更多设备的性能测量仍待完成。", ""]
         REPORT.write_text("\n".join(lines), encoding="utf-8")
-    for error in errors:
-        print(error)
-    if errors:
-        raise SystemExit(1)
     print("AppSkin audit passed")
 
 

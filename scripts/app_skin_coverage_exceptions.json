@@ -65,13 +65,6 @@
       "reason": "Gesture progress drives the outer navigation transform; drawer content has its own AppSkin slot."
     },
     {
-      "path": "ui/components/haze/TopBarCapsule.kt",
-      "kind": "shape",
-      "expression": "RoundedCornerShape(it.dp)",
-      "count": 1,
-      "reason": "Already reads the dedicated top-bar panel radius; explicit slot geometry wins."
-    },
-    {
       "path": "ui/components/message/ChatBubbleSurface.kt",
       "kind": "shape",
       "expression": "RoundedCornerShape( topStart = if (segment.first) radius else 0.dp, topEnd = if (segment.first) radius else 0.dp, bottomStart = if (segment.last) radius else 0.dp, bottomEnd = if (segment.last) radius else 0.dp, )",
@@ -116,35 +109,7 @@
     {
       "path": "ui/components/ui/AppSkinComponents.kt",
       "kind": "shape",
-      "expression": "RoundedCornerShape(LocalAppSkin.current.skin.shapes.inputDp.dp)",
-      "count": 1,
-      "reason": "Token-to-shape adapter; values come from AppSkin, not a fixed host style."
-    },
-    {
-      "path": "ui/components/ui/AppSkinComponents.kt",
-      "kind": "shape",
-      "expression": "RoundedCornerShape(LocalAppSkin.current.skin.shapes.scaledCornerRadius(defaultDp).dp)",
-      "count": 1,
-      "reason": "Token-to-shape adapter; values come from AppSkin, not a fixed host style."
-    },
-    {
-      "path": "ui/components/ui/AppSkinComponents.kt",
-      "kind": "shape",
-      "expression": "RoundedCornerShape(it.dp)",
-      "count": 1,
-      "reason": "Token-to-shape adapter; values come from AppSkin, not a fixed host style."
-    },
-    {
-      "path": "ui/components/ui/AppSkinComponents.kt",
-      "kind": "shape",
       "expression": "RoundedCornerShape(radius.dp)",
-      "count": 1,
-      "reason": "Token-to-shape adapter; values come from AppSkin, not a fixed host style."
-    },
-    {
-      "path": "ui/components/ui/AppSkinComponents.kt",
-      "kind": "shape",
-      "expression": "RoundedCornerShape(topStart = it, topEnd = it)",
       "count": 1,
       "reason": "Token-to-shape adapter; values come from AppSkin, not a fixed host style."
     },
@@ -168,13 +133,6 @@
       "expression": "RoundedCornerShape(0.dp)",
       "count": 1,
       "reason": "Non-flat group item delegates outer corner clipping to the enclosing CardGroup container."
-    },
-    {
-      "path": "ui/components/ui/CardGroup.kt",
-      "kind": "shape",
-      "expression": "RoundedCornerShape(CardGroupCorner)",
-      "count": 1,
-      "reason": "Already reads LocalAppSkin.current.skin.shapes.cardGroupOuterDp."
     },
     {
       "path": "ui/components/ui/ChainOfThought.kt",

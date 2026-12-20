@@ -1,4 +1,7 @@
 """Regression checks for skin bypass detection, without modifying application sources."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -80,6 +83,40 @@ fun Fixture() { AppButton() }
         counts, _, _, findings = audit.scan()
         self.assertEqual(0, sum(counts.values()))
         self.assertEqual([], findings)
+
+    def test_skin_alias_takes_precedence_over_material_wildcard(self):
+        self.source_file("""
+import androidx.compose.material3.*
+import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
+fun Fixture() {
+    OutlinedTextField(state = cycles)
+    TextButton(onClick = {}) {}
+}
+""")
+        counts, _, _, findings = audit.scan()
+        self.assertEqual(1, counts["OutlinedTextField", "skin"])
+        self.assertEqual(["TextButton(...)"], [item["expression"] for item in findings])
+
+    def test_only_exact_exception_counts_can_refresh_the_inventory(self):
+        policy = self.root / "policy.json"
+        report = self.root / "report.md"
+        policy.write_text(json.dumps({"exceptions": [{
+            "path": "ui/pages/Fixture.kt", "kind": "control", "expression": "Button(...)",
+            "count": 1, "reason": "Startup fixture",
+        }]}), encoding="utf-8")
+        with patch.object(audit, "POLICY", policy), patch.object(audit, "REPORT", report), \
+                patch("sys.argv", ["audit_app_skin.py", "--write-report"]), redirect_stdout(StringIO()):
+            self.source_file("fun Fixture() { Button() }")
+            audit.main()
+            valid = report.read_text(encoding="utf-8")
+            self.assertIn("Startup fixture", valid)
+            for calls in ("", "Button()\n Button()", "Button()\n OutlinedTextField()"):
+                with self.subTest(calls=calls):
+                    self.source_file("fun Fixture() { " + calls + " }")
+                    with self.assertRaises(SystemExit) as failed:
+                        audit.main()
+                    self.assertEqual(1, failed.exception.code)
+                    self.assertEqual(valid, report.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
