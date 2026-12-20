@@ -350,4 +350,37 @@ class GenerationRetryTest {
         assertFalse(isInputContextOverflowError(IOException("connection reset")))
         assertFalse(isInputContextOverflowError(CancellationException("stopped by user")))
     }
+
+    @Test
+    fun `transient service failures without status code are retryable`() {
+        assertTrue(isRetryableGenerationError(Exception("stream disconnected before completion")))
+        assertTrue(
+            isRetryableGenerationError(
+                Exception("The service is temporarily unavailable. Please retry your request.")
+            )
+        )
+        assertTrue(isRetryableGenerationError(Exception("upstream_stream_read_error")))
+        assertTrue(isRetryableGenerationError(Exception("model is at capacity")))
+        // 额度耗尽是确定性失败：即使同时带「服务暂不可用」也不重试、不换 key
+        val quota = Exception("insufficient_quota: service temporarily unavailable")
+        assertFalse(isRetryableGenerationError(quota))
+        assertFalse(isKeySwitchingError(Exception("service temporarily unavailable")))
+    }
+
+    @Test
+    fun `throttling with too many tokens is not context overflow`() {
+        // Eta 20be6a88 回归：限流文案含 "Too many tokens"，429 应保留为限流重试而不是超窗恢复
+        val throttled = Exception(
+            "Failed to get response: 429 ThrottlingException: Too many tokens, please wait before trying again."
+        )
+        assertEquals(OverflowConfidence.NONE, classifyInputContextOverflow(throttled))
+        assertTrue(isRetryableGenerationError(throttled))
+        // 无状态码的 SSE 流内限流文案同样不判超窗，且仍可重试
+        val streamThrottled = Exception("ThrottlingException: Too many tokens, please wait before trying again.")
+        assertEquals(OverflowConfidence.NONE, classifyInputContextOverflow(streamThrottled))
+        assertTrue(isRetryableGenerationError(streamThrottled))
+        assertTrue(isKeySwitchingError(streamThrottled))
+        // 真正的超窗文案（含 Too many tokens 以外的明确措辞）不受影响
+        assertTrue(isInputContextOverflowError(Exception("prompt is too long: 210000 tokens > 200000 maximum")))
+    }
 }

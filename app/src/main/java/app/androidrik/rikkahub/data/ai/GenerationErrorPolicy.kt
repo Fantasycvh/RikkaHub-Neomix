@@ -25,6 +25,8 @@ internal fun isRetryableGenerationError(t: Throwable): Boolean {
     if (t.matchesAnyMarker(QUOTA_EXHAUSTED_MARKERS)) return false
     // 限流：等窗口重置可解（无状态码的 SSE 流内限流错误在此兜底）
     if (t.matchesAnyMarker(RATE_LIMITED_MARKERS)) return true
+    // 过载/服务暂不可用/上游断流：与凭证无关，等一会重试即可（无状态码的 SSE error 在此兜底）
+    if (t.matchesAnyMarker(TRANSIENT_SERVICE_ERROR_MARKERS)) return true
     val code = findHttpStatusCode(t.message) ?: return false
     return code == 408 || code == 425 || code == 429 || code in 500..599
 }
@@ -76,9 +78,41 @@ private val QUOTA_EXHAUSTED_MARKERS = listOf(
 
 /** 限流特征（TPM/RPM/速率）：等窗口重置或换 key（换账户）可解；锚定写法防 "tpm-mini" 之类误伤 */
 private val RATE_LIMITED_MARKERS = listOf(
-    "rate limit", "rate_limit", "ratelimit",
+    "rate limit", "rate_limit", "ratelimit", "throttl",
     "too many requests",
     "tpm/rpm", "exceeds tpm", "exceeds rpm", "tpm limit", "rpm limit",
+    "请求过于频繁", "触发限流",
+)
+
+/**
+ * 瞬态服务错误特征（Eta 12-17 `20be6a88` 移植）：过载、服务暂不可用、上游断流、连接被断开等。
+ *
+ * 与凭证/内容无关，等一会重试即可；部分中转站用 HTTP 200 + SSE error 事件或裸字符串抛出，
+ * 没有状态码可提取，只能按文案识别。放在额度耗尽/内容风控之后判断——「额度不足 + 服务暂不可用」
+ * 仍按确定性失败处理，不白等重试。
+ */
+private val TRANSIENT_SERVICE_ERROR_MARKERS = listOf(
+    "overloaded",
+    "server_busy", "servers are currently busy", "currently experiencing high demand",
+    "model is at capacity",
+    "service is temporarily unavailable", "service unavailable", "service_unavailable",
+    "upstream_stream_read_error", "upstream_error", "internal_server_error",
+    "unable to forward upstream",
+    "stream disconnected before completion", "stream was interrupted",
+    "connection reset", "connection closed", "connection refused", "connection lost",
+    "socket hang up",
+    "please retry your request", "try your request again", "you can retry your request",
+    "服务暂不可用", "服务不可用",
+)
+
+/**
+ * 与超窗文案重叠的限流/过载特征（Eta `20be6a88` 的 nonOverflowPattern 移植）：
+ * 例如 `ThrottlingException: Too many tokens, please wait before trying again.` 命中
+ * [CONTEXT_OVERFLOW_MARKERS] 的 `too many tokens`，实际却是 429 限流，不能判成输入超窗。
+ */
+private val NON_OVERFLOW_MARKERS = listOf(
+    "rate limit", "rate_limit", "ratelimit", "too many requests", "throttl",
+    "service unavailable", "service_unavailable", "overloaded",
     "请求过于频繁", "触发限流",
 )
 
@@ -132,7 +166,11 @@ private val POSSIBLE_OVERFLOW_MARKERS = listOf(
 
 /** 将异常归类为「确定超窗 / 也许超窗 / 非超窗」三态（仅确定档触发反应式恢复与工具结果撤回）。 */
 internal fun classifyInputContextOverflow(t: Throwable): OverflowConfidence {
-    if (t.matchesAnyMarker(CONTEXT_OVERFLOW_MARKERS)) return OverflowConfidence.DEFINITE
+    val message = t.message?.lowercase()
+    // 限流/过载文案可能含 "too many tokens" 等重叠词：先排除，避免把 429 限流误判成超窗
+    if (message != null && NON_OVERFLOW_MARKERS.none { it in message }) {
+        if (CONTEXT_OVERFLOW_MARKERS.any { it in message }) return OverflowConfidence.DEFINITE
+    }
     if (t.matchesAnyMarker(POSSIBLE_OVERFLOW_MARKERS) || findHttpStatusCode(t.message) == 413) {
         return OverflowConfidence.POSSIBLE
     }
