@@ -209,7 +209,7 @@
 | 流程与发布 | 发布链的坑都是「顺序/身份」：draft target 用完整 SHA、改 notes 重置 `tag_name`、同 versionCode 两份内容、`gh` 猜上游 repo（2026-09-17 ~ 10-21） |
 | 流程与文档 | 「文档标已落地」≠ 承诺项全做到，收尾要逐条比对设计稿明细；排障先证伪观测手段（诊断日志自身曾是真凶）（2026-09-16 / 2026-10） |
 
-## 四、当前挂账快照（2026-12-12 更新）
+## 四、当前挂账快照（2026-12-20 更新）
 
 - upstream 同步点 `64452581d`（**3.2.0**，11-10/11-11/11-14 三轮评毕）；**#2271 Mistral 422 挂账正式关闭**（本仓独立修复与上游 d3ef8174b 语义一致）；上游侧未推送差 ≈1419+；**推送/发版等授权**。
 - upstream 挂账：任务完成主动通知模型（Notice/收件箱协议，唯一实质缺口）· ~~#2271 Mistral 422~~（**2026-11-14 关闭**：本仓独立修复与上游 d3ef8174b 语义一致，见 §七）· #2304 SSH workspace 待复现 · `ae599e8d7` 磁盘编码缓存增强。
@@ -223,6 +223,7 @@
 - **2026-12-06 新增来源 #20 Eta（常设跟踪）**：Android 系统级 AI 助手 / 手机 Agent（GPL-3.0，HEAD `33be0314b`，579 提交 / 1010 个 `.kt`）。首轮文档全量 + `agent/` 源码抽样：候选 5（P2×3：中断工具批次补桩、签名工具回合禁止压缩、敏感工具身份级瞬态化；P2/P3×1：AlarmManager 单闹钟；P3×1：关闭思考后剥离 custom body 覆盖键）、设计参照 8 组（执行租约/停止队列、出站 tool_call ID 修复、MCP 目录冻结、压缩快照三量对账、摘要复用主调查前缀、GUI 控制权、终端三入口、Skills 恢复日志）、已有等价 20 类、不跟 8 类。**只评不施**，明细见 §十三与 [eta.md](references/other%20projects/eta.md)。
 - **2026-12-06 全量克隆同步（20 来源复检）**：零新增 7 源（rikkahub-agent `a88f5854b`、SoLab `72d28b1`、Yuihub `08825f5a`、senera `614b1117`、agentd `eb554bf`、L3Hub `594e33367`、Eta `33be0314b`）；上游按**评估点口径** +9（`496c6311d3..8dd1d5824`，已在 12-06 同步轮逐条评估，见 [upstream-analysis](upstream-analysis.md)；此前记的「+204」是 fork 累计差异、非待评估量）。有增量 10 源（NMoi 60 / BiliPai 411 / Miffan 2 / dsh-Go 3907 / OpenHands 212 + SDK 163 / billion-context 160 / archify 7 / Cuplivo 116 / Kelivo 243 / bigeye 1 旧账）。总判决 **吸收 0 / 新候选 P3×5 / 判据 4 / 已有等价 ~10**，明细见 §十四。SillyTavern remote 失效（`Repository not found`）、华灯本地分支停在旧历史（远端停在 11-26，上轮已覆盖），两源标未复检/需重建。
 - **2026-12-12 全量克隆同步（23 克隆复检）+ 上游同步**：上游到 `077924ae2c`（3.4.0，9 提交，issues 扫到 #2450）；peer 13 源有新增约 506 条、10 源零新增；SillyTavern 按 URL 直取成功、Cuplivo 锚点因历史重写失效后已重建。总判决 **评估时吸收 0 / 新候选 7（均 P3：上游 4 + peer 3）/ 需拍板 2 / 判据 16 / 已有等价 14**，明细见 §十五与 upstream-analysis 12-12 节。**当日拍板**：候选 1–6 已落地（`db397df2e4` / `fbfc325ad0` / `de138305a7` / `8d1ff646a7` / `14ef95ce4b` / `46a4f79ae3` / `72bcc2ee1b` 共 7 笔，已推送并随 `1.0.28-beta.29` 发布；待真机的四项见 upstream-analysis 12-12「落地回写」），候选 7（任务清单回执瘦身）暂缓，需拍板 2（ChatGPT 订阅登录迁移、IM 模式首页）搁置。**挂账清单以本条为准**：12-05 那条里的「任务完成主动通知模型」已由 `WorkspaceNoticeInbox` 覆盖，悬浮球阴影缓存 OOM 在 11-28 就已落地（`4f7e810a28`）；仍开的是 12-09 的思考链信息架构与依赖批、Thinking Machines 图标（用户要求跳过）、Eta #22–#24、L3Hub #10 SSH 凭据清理，加本轮暂缓的候选 7 与搁置的需拍板 2。
+- **2026-12-20 全量克隆同步（23 克隆复检）+ 上游同步**：上游 `077924ae2c..5ba2690245`（10 提交，仍 3.4.0，未扫 issue）：候选 5（均 P3：强制 HTTP/1.1 开关、/tmp 粘滞位、proot 5.1.107.105、导出图片思考链字体缩放、Codex 0.177.4）/ 需拍板 1（自研悬浮窗替换 FloatingX，需 `:ui` 模块与 5 处调用面）/ 不跟 1（砂糖酒馆推荐提供商）；peer 13 源有新增合计约 1816 条（L3Hub 235、华灯 14、Eta 54、Cuplivo 23、Kelivo 45、NMoi 94、SillyTavern 131、SDK 85、OpenHands 119、billion-context 333、BiliPai 155、archify 441、dsh-Go 82、Miffan 5）+ 9 源零新增；候选 3（SavedState 闸门 P3、`usage.reasoning_tokens` P3、瞬态错误文案 P3）/ 需拍板 1（出站敏感过滤与明文凭据原地脱敏）；已有等价 9 类、判据 7 条；Cuplivo 锚点再次因历史重写失效（新链 `bbf714e47..64eb59606f`）。明细见 §十六与 upstream-analysis 12-20 节。本轮**只评不施**，候选均未实施；旧挂账（12-09 思考链信息架构与依赖批、Eta #22–#24、L3Hub SSH 凭据清理、12-12 暂缓的候选 7 与搁置的需拍板 2）均未动。
 
 ## 五、本轮增量判决（2026-11-08：NMoi 173 提交 + BiliPai 108 提交）
 
@@ -797,3 +798,87 @@ purrcat `0f891251ee`（12-09）、Miffan `f4bbedf70d`（12-08）、MineChat `32d
 - **锚点先验祖先再信区间**：Cuplivo 的 `6ae01cfbd..origin/master` 报 155 条，看着像大增量，其实是 `git merge-base --is-ancestor` 判否——12-04 的历史重写让旧锚点脱离了 master。区间数字先过这一关。
 - **GBK 双重编码的提交信息**：用一个小脚本逐行 `encode('gbk').decode('utf-8')`（失败保留原文）再读，比在 shell 里拼管道稳；脚本放仓库外的临时目录，`python -I` 执行。
 - **工具调用被中断时先查文件再重试**：一次 Edit 在流式恢复里被打断，重试前先 grep 确认旧串还在、新串没进去，避免改两遍。
+
+## 十六、2026-12-20 全量克隆同步轮判决（23 克隆复检）
+
+> 范围：`<work>\projects` 本地克隆逐仓就地 `git fetch`（`-c http.proxy=` 直连，24 仓全部通过，异常见 16.8）。计数取「旧锚点..<新 tip>」的总数，括号内是 `--no-merges` 值。证据级别：上游 10 提交逐条读 diff 并回本仓代码核对；L3Hub、NMoi、Eta、华灯、Cuplivo 的相关提交读 diff、提交说明或回本仓代码；Kelivo 与 dsh-Go 为提交说明级；SillyTavern、SDK、OpenHands、billion-context、BiliPai、archify、Miffan 为标题级。上游 10 提交的逐条判定在 [upstream-analysis「2026-12-20 同步」](upstream-analysis.md)，本节不重复。本轮**只评不施**（未改源码、未提交）。
+
+### 16.1 各源同步点与增量
+
+| 来源 | 旧锚点 → 新 tip | 新增 | 结论 |
+|---|---|---|---|
+| 上游 RikkaHub | `077924ae2c` → `5ba2690245`（12-19） | 10 | 见 upstream-analysis 12-20 节：候选 5（P3）/ 需拍板 1 / 不跟 1 / 不适用 3 |
+| L3Hub | `97dcb20b58` → `040208e1ae`（12-18） | 235（230） | 候选 1（SavedState 闸门，P3）；需拍板 1（出站敏感过滤）；已有等价 3；负面样本 1 |
+| 华灯 | `dc7d2ea2c` → `0833c31821`（12-19） | 14（11） | 合入上游 3.3.2~3.4.0 修复（与本轮上游逐条对上）；主动消息/无头工具集（不同构）；候选 0 |
+| Eta | `3dc41f20b5` → `87a9f5c12b`（12-17） | 54 | 候选 1（瞬态错误文案，P3）；已有等价 3；判据 2 |
+| Cuplivo | 锚点失效（重写）→ `64eb59606f`（12-19） | 新链 `bbf714e47..` 23 | 6.2.0–6.4.0；LAN sync 大小写折叠路径（判据）；插件系统/群聊主题（观察） |
+| Kelivo | `5275d06601` → `f4d25d0593`（12-15） | 45 | 自身产品线（模型/供应商、生图分层、语音克隆、子代理隔离）；观察 3；候选 0 |
+| NMoi | `9618fdf449` → `abecca71e2`（12-20） | 94 | 候选 1（`usage.reasoning_tokens`，P3）；需拍板 1（明文凭据原地脱敏）；已有等价 1；观察 2 |
+| SillyTavern | `1bcdeee8f1` → `8a0aec666a`（12-20） | 131（130） | 服务端多用户/安全加固为主，不适用；记账 2 |
+| software-agent-sdk | `09115bcf24` → `e677905b39`（12-19） | 85 | 依赖 bump 与推理回放路由；判据 2 |
+| OpenHands | `81aeb84a75` → `5bb24e7224`（12-19） | 119 | Web 端功能与 lint 重构，不适用 |
+| billion-context | `935d3ae325` → `ccbe45e445`（12-19） | 333（246） | egress 平面/记录协议内部重构，不适用；判据 2 |
+| BiliPai | `bc7031e1aa` → `e44cced2a4`（12-19） | 155（148） | B 站客户端与插件运行时 v2，不适用；观察 1 |
+| archify | `e49d268e89` → `7b8bf79125`（12-20） | 441（320） | 官网/导出算法，不适用 |
+| dsh-Go | `5f8d072ea3` → `64a9e4fd2b`（12-20） | 82（80） | v2.x 多 Agent 后端/蜂巢/插件插槽；已有等价 1（SSH 密钥不预填）；观察 1 |
+| Miffan | `f4bbedf70d` → `702c19a835`（12-20） | 5 | desktop computer-use 驱动与信任授权，不适用 |
+| 零新增 9 源 | 见 16.7 | 0 | — |
+
+**总评：评估时吸收 0 / 候选 8（均 P3：上游 5 + L3Hub 1 + NMoi 1 + Eta 1）/ 需拍板 2（自研悬浮窗替换 FloatingX、出站/落盘敏感凭据处理）/ 已有等价 9 类 / 判据记账 7 条 / 不适用与观察若干 / 零新增 9 源 / 锚点失效 1 源（Cuplivo，已按新链重建）。**
+
+### 16.2 候选池（均 P3，落地前回源码）
+
+1. **强制 HTTP/1.1 开关**（上游 `a257c2561`，约 30 行 + 2 个字符串键×3 语）。[DataSourceModule.kt:288-300](../app/src/main/java/app/androidrik/rikkahub/di/DataSourceModule.kt#L288) 的 `OkHttpClient.Builder` 链无 `protocols`，[SettingPreferencesNetworkPage.kt](../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesNetworkPage.kt) 无开关。上游键名 `network_force_http1`，存 SharedPreferences，client 启动即构建所以需重启生效。注意本仓该 builder 还挂了 `SettingsProxySelector` / 代理认证 / `SocksCredentialRegistry`（两层代理，见 [design-proxy-two-layer.md](design/completed/design-proxy-two-layer.md)），开关只是追加 `.protocols(listOf(Protocol.HTTP_1_1))`，不动代理链；若仓库另有手写 `OkHttpClient`（WebDAV / TTS / MCP 等不挂 DI 的覆盖面在代理设计稿里列过）需一并核。动因 #2456 与本仓 12-12 已判的 #2450「IOException 重试」是同一代理 HTTP/2 大请求重置问题的兜底与根因两面。
+2. **`/tmp` 粘滞位**（上游 `5ba269024`，约 15 行 + 2 个单测）。[RootfsPatcher.kt:249-262](../workspace/src/main/java/app/androidrik/workspace/RootfsPatcher.kt#L249) `ensureTempDirs` 只设 `setReadable/setWritable/setExecutable(true, false)`，无粘滞位；上游对 `tmp` / `var/tmp` 设 `unix:mode = 0b001_111_111`（1777），`runCatching` 跳过宿主侧解析不到的绝对路径软链接。注释给的理由：无粘滞位的 `/tmp` 会被 Claude Code 等判为不安全而拒绝在里面建 socket。每次开终端/跑命令都会经过这里，已有工作区无需重装；`Files.setAttribute` 需 API 26+，本仓已满足。
+3. **proot 升到 `5.1.107.105`**（上游 `7336c1857`，依赖升级）。本仓 [libproot_exec.so](../workspace/src/main/jniLibs/arm64-v8a/libproot_exec.so) 为 `5.1.107.96`（274352 字节，10-17）；上游 `.105` 为 arm64 322720、x86_64 339504（loader 不变）。修复点：`/proc/self/uid_map` 读出不再为空、跨 PRoot 实例 socket 对端身份一致（根因治 Claude Code 跨会话消息 socket）、共享存储硬链失败不再把原文件改名成 `.l2s.*`、信号杀死命令退出码 128+N。so 由 `rikkahub/termux-packages@f43b50c5d1` 的 CI 构建——与 12-12 记的 dsh-Go 钉 `.105` 同一版本号，本轮首次有了可追溯的构建来源；落地前核 `.96→.105` 的 Termux 提交与 fork 的静态链接来源，并同步 [WorkspaceReminderTransformer.kt:248-251](../app/src/main/java/app/androidrik/rikkahub/data/ai/transformers/WorkspaceReminderTransformer.kt#L248) 的旧提示文本（仍在说硬链失败会改名 `.l2s.*`）。
+4. **导出图片思考链跟随聊天字体与字号缩放**（上游 `52c54de5d`，约 10 行）。本仓 [ExportImage.kt:381](../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ExportImage.kt#L381) 已取 `rememberChatFontFamily(settings.displaySetting)`，正文 `:463-464` 已 `fontSize * appearance.typography.sizeRatio`；缺口只在思考链 [ExportedReasoningStep](../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ExportImage.kt#L551)（调用点 `:424`）的 `MarkdownBlock(style = MaterialTheme.typography.bodySmall)` 未带 `fontFamily` 与缩放。
+5. **Codex 客户端版本 `0.177.4`**（上游 `526cc33d9`，一行）。[CodexSupport.kt:24](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/CodexSupport.kt#L24) 为 `0.177.3`；`ChatGPTProvider.kt` 用它拼 `/models?client_version=`，同文件 `:19` 的注释一并更新。
+6. **SavedState 体积闸门**（L3Hub `661a3bc07`，约 0.5 天）。L3Hub 新增 `SavedStateBudget.kt`（161 行）/`SavedStateText.kt`（53）/`SavedStateTrimPlan.kt`（40）+ 3 个单测，并在 `RouteActivity` 与 5 个页面把长文本 `rememberSaveable` 换成预算保存器（超限即丢、保留其余状态）。本仓 [RouteActivity.kt](../app/src/main/java/app/androidrik/rikkahub/RouteActivity.kt) 没有 `onSaveInstanceState` 闸门，[SkillsPage.kt:685](../app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/skills/SkillsPage.kt#L685) 的 `content`、[QuickMessagesPage.kt:266](../app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/QuickMessagesPage.kt#L266) 的长文本、`SkillDetailPage.kt:374`、[ChatFloatingContent.kt:777](../app/src/main/java/app/androidrik/rikkahub/ui/floating/ChatFloatingContent.kt#L777) 的草稿都整段进 `Bundle`；`TransactionTooLargeException` 不可捕获，属同构缺口。
+7. **`usage.reasoning_tokens` 落库**（NMoi `ba0f922`，约 30 行）。本仓 [Usage.kt:10-21](../ai/src/main/java/app/androidrik/ai/core/Usage.kt#L10) 的 `TokenUsage` 有 `promptTokens`/`completionTokens`/`cachedTokens`/`totalTokens`/`toolSearch`/`toolFetch`/`toolImageSearch`，无 `reasoningTokens`。补字段要连着 provider 解析、旧消息宽容解码（默认 0）与统计页是否展示一起定。
+8. **瞬态错误文案扩展**（Eta `20be6a88`，约 15 行，先观察）。本仓 [GenerationErrorPolicy.kt](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt) 的限流/额度/内容风控/超窗标记都是锚定词组；Eta 针对无状态码的流内错误补了 transient 文案并给超窗判断加了排除（防止限流文案落进超窗）。本仓 `IOException` 已重试、SSE 流内无状态码错误只认 `RATE_LIMITED_MARKERS`，缺的是 `overloaded` / `upstream_stream_read_error` / `socket hang up` 这类；落地要逐词确认不会把 400 参数错误误重试，建议有报错样本再扩。
+
+### 16.3 需拍板（本轮不立项）
+
+- **自研悬浮窗替换 FloatingX**（上游 `dd4325200` + `f635764d4`，约 1–2 天）。上游根因：FloatingX 首次定位前把系统窗口设 `GONE`，Android 10 及以下 WMS 不给 GONE 窗口布局，内容量成 0×0。上游新增 `:ui` 模块（`OverlayWindow.kt` 449 行、`DraggableOverlay.kt` 60 行），删 `FloatingWindow.kt`，重写 `TTSController`/`ChatFloatingWindows`，Manifest 补 `SYSTEM_ALERT_WINDOW`。本仓没有 `:ui` 模块，FloatingX 被 [FloatingWindow.kt](../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/FloatingWindow.kt)、[TTSController.kt](../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/TTSController.kt)、[ChatFloatingWindows.kt](../app/src/main/java/app/androidrik/rikkahub/ui/floating/ChatFloatingWindows.kt)、`PerfFloatingWindows.kt`、Phone Use 的 `PhoneUseDisplayOverlay.kt`（fork 独有虚拟屏保活）与 `androidTest/.../FloatingWindowTest.kt` 使用，并有 fork 自己的权限降级（`Settings.canDrawOverlays`）。整体移植 ≈ 新模块 + 5 处调用面；不立项则 Android 10 机型仍有 #2466（不显示）。
+- **出站敏感文本过滤 / 明文凭据原地脱敏**（L3Hub `6fc592b62`、NMoi `64871d9`）。两者分别改「发给 provider 的请求内容」（opt-in provider 级过滤，`ContentFilteringProvider` + `SensitiveTextFilter`）与「落盘的明文凭据」（扫描 + 原地替换，闭环在 `f4bd550`）。本仓已有 [Redactor.kt](../app/src/main/java/app/androidrik/rikkahub/data/ai/Redactor.kt)（日志/展示脱敏）、[ComposerCredentialDetector.kt](../app/src/main/java/app/androidrik/rikkahub/data/ai/ComposerCredentialDetector.kt)（L1/L2/L3 检测）与 `CompressionTraces` 的脱敏计数，缺的是这两层；都会改用户数据，需先定策略（默认关 / 每提供商开关 / 命中后拦截还是替换 / 是否提示）。
+
+### 16.4 已有等价（勿立项）
+
+- **L3Hub 自动压缩与 MAX 门限改用 input tokens**（`6cf6ab549`）→ 本仓 [ContextBudgetPlanner.kt:88-89](../app/src/main/java/app/androidrik/rikkahub/data/ai/ContextBudgetPlanner.kt#L88) 只取助手消息的 `usage.promptTokens`，不计 output。
+- **L3Hub 大段 Custom JS 编辑卡死**（`1af0dbdb4`）→ 本仓 [HighlightCodeBlock.kt:681-685](../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/HighlightCodeBlock.kt#L681) `CODE_HIGHLIGHT_MAX_CHARS = 20_000` + `shouldHighlightCode`（`CodeHighlightGuardTest`），[SettingSearchDetailPage.kt:976/1012](../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingSearchDetailPage.kt#L976) 两个 JS 编辑器走 `HighlightCodeVisualTransformation`，与上游同档 20k 上限。
+- **L3Hub 原版 RikkaHub 备份按列名合并**（`1751f282b`）→ 本仓 [LegacyBackupConverter.kt](../app/src/main/java/app/androidrik/rikkahub/data/sync/LegacyBackupConverter.kt) 按 `PRAGMA table_info` 列名映射共享列 `INSERT OR REPLACE`、缺必需列跳过，不按列序。
+- **NMoi shellguard 换行绕过**（`f4bd550`）→ 本仓 [ShellCommandApproval.kt](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/ShellCommandApproval.kt) 已把 `\n` 当分段符（`| && || ; \n` 与子 shell / `eval` / `source` / `.` 递归）。
+- **华灯合入上游 3.3.2~3.4.0 修复**（`4790cf091`）→ 逐项对上本轮与 12-12 的上游条目：Codex 0.177.4（候选 5）、强制 HTTP/1.1（候选 1）、落单代理字符（本仓 `SurrogateUtils.replaceLoneSurrogates` 已有）、大段 Custom JS（已有等价）、原版备份导入闪退（已有等价）、Web LaTeX（12-12 已落地 `ae9cb7ebfc`）。
+- **dsh-Go 已存 SSH 密钥不预填表单**（`196493ec1`）→ 本仓 [WorkspaceSshEditorPage.kt](../app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/workspace/WorkspaceSshEditorPage.kt) 的 `SshJumpDraft` 编辑已有工作区时密码/私钥/口令留空沿用已存密文（[SshWorkspaceSettings.kt](../app/src/main/java/app/androidrik/rikkahub/data/model/SshWorkspaceSettings.kt) 的 `encryptedPassword`/`encryptedPrivateKey`/`encryptedPassphrase` 经 `SecretCipher` 加密），不把已存密钥读进明文草稿。
+- **Eta Chat Completions 同源推理回放 + Mistral 兼容**（`df63c3f5`）→ 本仓 [ChatCompletionsAPI.kt:409/779](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsAPI.kt#L409) Mistral 不接受 `reasoning_content`（思考并入 content 的 thinking 块）、`:786-808` 回填，[ToolReasoningBackfill.kt](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/ToolReasoningBackfill.kt) 记有 DeepSeek/GLM/Qwen/Kimi 实测；本仓按消息原样保留 reasoning 分片，不需要「跨模型切换剥离异源思考块」。
+- **Eta MCP 工具超过 64 自动切换目录检索模式**（`c29df3a4`）→ 本仓 [DeferredToolCatalog.kt:60](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/DeferredToolCatalog.kt#L60) 含 `ask_user`，[ChatToolFactory.kt:498-655](../app/src/main/java/app/androidrik/rikkahub/data/ai/ChatToolFactory.kt#L498) 的 `nativeDeferredToolLoading` / `DeferredToolProtocol` 已是延迟加载目录；机制不同（本仓按开关挂目录工具），是否按 64 阈值自动切换未核。
+- **Eta Gemini functionResponse 与 steering 用户回合隔离**（`6d293584`）→ 本仓 [GoogleProvider.kt](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt) 逐条 `functionCall` / `functionResponse` 成对写 `model` / `user`，没有把用户 steering 与工具结果并成同一 turn 的扁平化路径。
+
+### 16.5 判据记账（进 §二 口径的增量）
+
+- **脱敏点分三层，别混为一谈**（L3Hub `6fc592b62` / NMoi `64871d9` / `f4bd550`）：显示与日志（本仓 `Redactor`）、出站请求（发 provider 前）、落盘（工作区/备份里的明文凭据）。每层威胁模型不同（provider 侧留痕 / 本机其他应用 / 备份外泄），开关与默认值必须各自决定。
+- **导入/迁移一律按列名映射，不按列序**（L3Hub `1751f282b`）：旧版备份列序漂移会让会话错位——本仓 `LegacyBackupConverter` 的 `PRAGMA table_info` 正例记录；新增导出字段时保持该路径与单测。
+- **大文本不进 Compose saved state**（L3Hub `661a3bc07`）：`rememberSaveable` 的 String 进 `Bundle`，`TransactionTooLargeException` 不可捕获；长文本编辑页要么自持状态、要么走体积预算保存器（超限丢正文、保留关键 UI 状态）。
+- **导入/解压前先核尺寸与体积上限**（NMoi `1cb4ade` / `25bedf4`）：先 `stat`/查头再展开，写回前问磁盘余量；本仓导入线已有部分校验，待专项核对。
+- **瞬态错误判定要有负向排除**（Eta `20be6a88`）：放宽 transient 文案时不能让限流/风控文案落进超窗分类。本仓 `CONTEXT_OVERFLOW_MARKERS` 全是明确词组、`POSSIBLE` 只认 payload 类，当前不会误判（正例记录）；扩文案时保持同一纪律。
+- **usage 字段要可往返**（NMoi `ba0f922`）：`reasoning_tokens` 不落库的话写入后读回不一致；本仓 `TokenUsage` 无此字段（候选 7）。
+- **profile / 名称类标识的大小写折叠去重**（SDK `a5d5a9794`）：仅大小写不同的名字保存前要拒；本仓助手/提供商重名规则待核，先记账。
+- **跨 PRoot 实例的 socket 对端身份一致**（上游 `7336c1857` 的 `.105` 修复主题）：同一 workspace 下多个终端实例互连（Claude Code 跨会话消息）依赖它；本仓 `.96` 未含，随候选 3 一起核。
+
+### 16.6 负面样本
+
+- **L3Hub 多批提交自述未跑编译/单测**：`01e57617a` / `4546b79e1` / `01bc8140e`（todo 三条修复）等提交说明写明 Kotlin compilation/type checks/unit tests 没有运行，靠后续 CI 兜。与 12-12 记的「功能先上、缺陷分批补」同一形态：评估时只取判据与设计，不搬其实现。
+- **Cuplivo 第二次继续在重写后的历史上推进**：12-04 的 `feat!: Cuplivo identity on the Kelivo v1.3.10 baseline`（`bbf714e47`）再次让旧锚点脱离 `origin/master`（merge-base `885be3b2e4`），这是继 12-06、12-12 之后第三轮遇到同一坑。结论固化：每个 peer 每轮先 `merge-base --is-ancestor`，失败后按自身新链重建锚点并在 16.1 注明。
+- **FloatingX 的 GONE 优化在 Android 10 上反噬**（上游 #2466）：为省电/省布局把首次定位前的窗口设 `GONE`，恰恰让低版本 WMS 不再布局、永远等不到定位回调。本仓用同一库，属「第三方库版本行为随系统版本变」的样本：升级依赖或替换前要在最低支持版本真机过一遍。
+
+### 16.7 零新增的锚点（下轮核对用）
+
+purrcat `0f891251ee`（12-09）、MineChat `32d4b05962`（11-22）、RP-Hub `9124647ff4`（11-06）、bigeye `4f4c0cf71e`（11-09）、agentd `eb554bfa9b`（10-14）、senera `614b11176b`（11-02）、Yuihub `08825f5a74`（10-26）、rikkahub-agent `a88f5854b4`（09-24）、SoLab `72d28b149f`（09-12）。
+
+### 16.8 异常与方法论
+
+- **fetch 超时先换显式 refspec，不要急着换协议**：kelivo 与 software-agent-sdk 首次并行 fetch 报 `fetch-pack: invalid index-pack output` / 断连，单仓 `git fetch --no-tags <url> '+refs/heads/master:refs/remotes/origin/master'`（sdk 是 `main`）重试即成功。并行子 shell 的日志没落盘时，以 `git rev-parse` 已更新为准，别据日志缺失重跑。
+- **remote URL 失效时临时改、用完恢复**：OpenHands 的 `origin` 配成 `https://ghfast.top/https://github.com/OpenHands/OpenHands.git`（镜像域名不可解析）且是 partial clone；临时 `remote set-url` 回 GitHub 官方地址，`fetch --no-tags --filter=blob:none origin '+refs/heads/main:refs/remotes/origin/main'`，随后立刻 `remote set-url` 恢复并 `git remote -v` 复核。不改 remote 配置的纪律本轮以「临时改 + 复原 + 复核」方式满足。
+- **SillyTavern 仍按 ref 而不是 remote 名取**：克隆没有 `upstream` remote、默认分支是 `release`，按 12-12 做法直取 `+refs/heads/staging:refs/remotes/upstream/staging`。
+- **Cuplivo 锚点失效第二次重建**：旧锚点 `54df9e1866` 非祖先，新链锚点取 `bbf714e47`（12-04 identity 提交），`bbf714e47..64eb59606f` 共 23 条（等于 `--no-merges`）。
+- **只评不施**：本轮除本文件、`upstream-analysis.md`、`peer-apps-benchmark.md` 与 memory 外未改任何文件；候选落地、提交、推送均待用户拍板与授权。

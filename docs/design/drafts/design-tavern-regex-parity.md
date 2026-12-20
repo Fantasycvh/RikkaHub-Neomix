@@ -49,7 +49,7 @@
 | 位置 | 行为 |
 |---|---|
 | `app/src/main/java/app/androidrik/rikkahub/data/model/Assistant.kt:503-557` | `AssistantRegex` 7 字段：`name/enabled/findRegex/replaceString/affectingScope/visualOnly`；作用域只有 USER / ASSISTANT；`replaceRegexes()` 用 `Regex.replace(String)` |
-| `app/src/main/java/app/androidrik/rikkahub/service/ChatService.kt:5798-5804` | USER 非仅显示：发送时执行一次并落库，随后截断 200k |
+| `app/src/main/java/app/androidrik/rikkahub/service/ChatMessagePreprocessing.kt:45-62` | USER 非仅显示：发送时执行一次并落库，随后截断 200k |
 | `app/src/main/java/app/androidrik/rikkahub/data/ai/transformers/RegexOutputTransformer.kt:10-76` | ASSISTANT 非仅显示：每个工具步/流式块执行，结果回填并落库；只处理 Text / Reasoning |
 | `app/src/main/java/app/androidrik/rikkahub/ui/components/message/ChatMessage.kt:1124-1128`、`ChatMessageReasoning.kt:211-222` | 仅显示规则：渲染时从落库原文现算 |
 | `app/src/main/java/app/androidrik/rikkahub/data/model/AssistantRegexDiagnosis.kt` | 编辑期诊断：非法正则 / 未勾作用域 / 自我放大 |

@@ -32,6 +32,8 @@
 
 > **2026-12-05 新增 #19 L3Hub**：同源 fork 全量面首轮（增量 `e5f7e196..594e33367`，764 提交；相对上游 3.3.3 +12.3 万行）。候选 14 项（P2×2：Shell 命令分档免审批、多态列表逐条宽容解码；P3×12），已有等价 10 类，不跟 9 类；另记 10 条判据与 6 条负面样本（UI 框架两周四换后回滚、守卫加了又删、文档漂移）。权限三档与备份互通是本仓在审设计的对照件；子代理线沿用 11-02 决议。本轮**只评不施**。原文 [`l3hub.md`](references/other%20projects/l3hub.md)。
 
+> **2026-12-20 全量克隆同步（23 克隆复检）**：上游 `077924ae2c..5ba2690245`（10 提交，仍 `3.4.0`；逐条见 [upstream-analysis 12-20 节](upstream-analysis.md)）：**候选 5（均 P3）**——强制 HTTP/1.1 开关、`/tmp` 粘滞位、proot 5.1.107.105、导出图片思考链字体缩放、Codex 0.177.4；**需拍板 1**——自研悬浮窗替换 FloatingX（新增 `:ui` 模块；本仓 5 处调用面，含 Phone Use 虚拟屏）；**不跟 1**——砂糖酒馆推荐提供商。peer 侧 13 源有新增约 1816 条（L3Hub 235 / 华灯 14 / Eta 54 / Cuplivo 23 / Kelivo 45 / NMoi 94 / SillyTavern 131 / SDK 85 / OpenHands 119 / billion-context 333 / BiliPai 155 / archify 441 / dsh-Go 82 / Miffan 5）+ 9 源零新增（锚点见 [peer-verdicts §十六](peer-verdicts-2026-11-08.md)）；**peer 候选 3（P3）**——SavedState 体积闸门（L3Hub）、`usage.reasoning_tokens` 落库（NMoi）、瞬态错误文案扩展（Eta）；**需拍板 1**——出站敏感文本过滤 / 明文凭据原地脱敏（L3Hub / NMoi）；已有等价 9 类、判据 7 条。Cuplivo 锚点再次因历史重写失效（新链 `bbf714e47..64eb59606f`）。本轮**只评不施**，判决汇总见 [peer-verdicts §十六](peer-verdicts-2026-11-08.md)，明细见 [upstream-analysis 12-20 节](upstream-analysis.md)。
+
 **怎么读这份文档**：
 
 1. 要**做事** → 直接看 §三「落地顺序与状态」（唯一口径的当前状态）。
