@@ -150,13 +150,14 @@ fun List<CustomBody>.reasoningOverrideKeys(): Set<String> =
         body.key.trim().takeIf { it.isReasoningOverrideBodyKey() }
     }
 
+// 仅沿已知的协议配置路径向下查找，例如 extra_body.chat_template_kwargs.enable_thinking。
+private val REASONING_CONFIG_CONTAINERS = setOf(
+    "options", "extra", "extra_body", "chat_template_kwargs", "generation_config", "generationconfig",
+)
+
 /**
- * 递归剥离自定义请求体里的思考覆盖键（Eta `AgentRuntimePolicy.stripThinkingOverrides` 移植）。
- *
- * - 顶层 [CustomBody.key] 命中则整条移除；
- * - 其它条目的 [CustomBody.value] 递归清理：JsonObject 去掉命中键，JsonArray 逐项递归；
- * - 深度上限 [MAX_JSON_MERGE_DEPTH]：超深时原样返回该子树，防止恶意/异常深嵌套触发
- *   StackOverflowError（与 [removeElements] 同一策略）。
+ * 剥离顶层与已知配置对象中的思考覆盖键。其它对象和数组中的同名字段可能属于
+ * 输出 schema、工具参数、消息或业务数据，必须原样保留。
  *
  * 用途：[app.androidrik.ai.provider.TextGenerationParams.effectiveCustomBody] 在思考档位为
  * OFF 时剥离——否则 `mergeCustomBody` 会在 provider 写入 `thinking: disabled` /
@@ -165,28 +166,27 @@ fun List<CustomBody>.reasoningOverrideKeys(): Set<String> =
 fun List<CustomBody>.stripReasoningOverrides(): List<CustomBody> =
     mapNotNull { body ->
         if (body.key.isReasoningOverrideBodyKey()) return@mapNotNull null
-        val stripped = stripReasoningOverridesFromElement(body.value)
-        if (stripped == body.value) body else body.copy(value = stripped)
+        val stripped = stripReasoningConfig(body.key, body.value)
+        if (stripped === body.value) body else body.copy(value = stripped)
     }
 
-private fun stripReasoningOverridesFromElement(
+private fun stripReasoningConfig(
+    key: String,
     element: JsonElement,
     depth: Int = 0,
 ): JsonElement {
-    if (depth >= MAX_JSON_MERGE_DEPTH) return element
-    return when (element) {
-        is JsonObject -> {
-            val result = LinkedHashMap<String, JsonElement>(element.size)
-            for ((key, value) in element) {
-                if (key.isReasoningOverrideBodyKey()) continue
-                result[key] = stripReasoningOverridesFromElement(value, depth + 1)
-            }
-            JsonObject(result)
-        }
-
-        is JsonArray -> JsonArray(element.map { stripReasoningOverridesFromElement(it, depth + 1) })
-        else -> element
+    if (element !is JsonObject || depth >= MAX_JSON_MERGE_DEPTH) return element
+    val container = normalizeReasoningOverrideKey(key)
+    if (container !in REASONING_CONFIG_CONTAINERS) return element
+    val generationConfig = container == "generation_config" || container == "generationconfig"
+    val result = LinkedHashMap<String, JsonElement>(element.size)
+    for ((name, value) in element) {
+        val normalized = normalizeReasoningOverrideKey(name)
+        if (normalized in REASONING_OVERRIDE_BODY_KEYS) continue
+        if (generationConfig && (normalized == "thinkingconfig" || normalized == "thinking_config")) continue
+        result[name] = stripReasoningConfig(name, value, depth + 1)
     }
+    return JsonObject(result)
 }
 
 /**
