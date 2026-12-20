@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +18,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.MemoryConsolidationBudget
 import app.androidrik.rikkahub.data.ai.ToolContextPreset
 import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
 import app.androidrik.rikkahub.ui.pages.setting.SettingVM

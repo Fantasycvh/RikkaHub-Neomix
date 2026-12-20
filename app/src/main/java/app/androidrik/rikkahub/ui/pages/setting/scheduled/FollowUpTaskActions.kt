@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.model.MemoryMode

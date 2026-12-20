@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,6 +48,7 @@ import app.androidrik.rikkahub.security.AppLockSetting
 import app.androidrik.rikkahub.security.MAX_APP_LOCK_PIN_LENGTH
 import app.androidrik.rikkahub.security.MIN_APP_LOCK_PIN_LENGTH
 import app.androidrik.rikkahub.security.verifyAppLockPin
+import app.androidrik.rikkahub.ui.components.ui.AppFilledTonalButton as FilledTonalButton
 import app.androidrik.rikkahub.ui.components.ui.AppButton as Button
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import com.composables.icons.lucide.Delete

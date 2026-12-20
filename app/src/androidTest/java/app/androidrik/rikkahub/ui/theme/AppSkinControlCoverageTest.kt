@@ -21,9 +21,15 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.SketchTestHostActivity
 import app.androidrik.rikkahub.data.model.*
+import app.androidrik.rikkahub.security.AppLockSetting
+import app.androidrik.rikkahub.ui.components.security.AppLockGate
 import app.androidrik.rikkahub.ui.components.ui.*
+import app.androidrik.rikkahub.ui.pages.assistant.detail.FollowUpTimeControls
+import app.androidrik.rikkahub.ui.pages.chat.GroupDiscussionSheet
+import app.androidrik.rikkahub.ui.pages.setting.components.FEATURED_DESIGN_LANGUAGE_IDS
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -154,6 +160,69 @@ class AppSkinControlCoverageTest {
         compose.onNodeWithTag("click").performClick()
         compose.onNodeWithTag("disabled").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test fun groupDiscussionKeepsEditingAndValidationAcrossFeaturedSkins() {
+        val assistants = listOf(Assistant(name = "A"), Assistant(name = "B"))
+        val group = GroupChatConfig(members = assistants.map { GroupChatMember(it.id, it.name) })
+        var skin by mutableStateOf(AppSkin())
+        var saved: GroupDiscussionConfig? = null
+        compose.setContent {
+            AppSkinTheme(ResolvedAppSkin(skin), lightColorScheme()) {
+                GroupDiscussionSheet(group, assistants, GroupReplyMode.ROUND_ROBIN,
+                    onDismiss = {}, onSave = { _, config -> saved = config }, locked = false)
+            }
+        }
+        val cycles = compose.onNodeWithTag("group_discussion_cycles")
+        val save = compose.onNodeWithTag("group_discussion_save")
+        cycles.performScrollTo().performClick().performTextReplacement("0")
+        save.assertIsNotEnabled()
+        cycles.performTextReplacement("3")
+        for (id in FEATURED_DESIGN_LANGUAGE_IDS) {
+            compose.runOnIdle { skin = builtInAppSkins.single { it.id == id }.skin }
+            cycles.assertIsFocused().assertTextContains("3")
+            save.assertIsEnabled()
+        }
+        save.performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(3, saved?.roundRobinCycles) }
+    }
+
+    @Test fun lockKeypadRemainsCircularAndKeepsInputWhenTheSkinChanges() {
+        val setting = AppLockSetting(enabled = true, pinHash = "test", pinSalt = "test", allowDeviceCredential = false)
+        var skin by mutableStateOf(AppSkin(shapes = AppSkinShapes(buttonDp = 0f)))
+        compose.setContent {
+            AppSkinTheme(ResolvedAppSkin(skin), lightColorScheme(background = Color.White, secondaryContainer = Color.Blue)) {
+                AppLockGate(setting) { Text("unlocked") }
+            }
+        }
+        val unlock = compose.onNodeWithText(target.getString(R.string.app_lock_gate_unlock))
+        unlock.assertIsNotEnabled()
+        val digit = compose.onNodeWithText("1").assertWidthIsEqualTo(68.dp).assertHeightIsEqualTo(68.dp)
+        val pixels = digit.captureToImage().toPixelMap()
+        assertTrue(pixels[2, 2].red > .9f)
+        assertTrue(pixels[pixels.width / 4, pixels.height / 2].red < .1f)
+        digit.performClick()
+        compose.runOnIdle { skin = skin.copy(designLanguage = UiDesignLanguage.MATERIAL_EXPRESSIVE) }
+        unlock.assertIsEnabled()
+        compose.onNodeWithText(target.getString(R.string.app_lock_gate_clear)).performClick()
+        unlock.assertIsNotEnabled()
+        compose.onNodeWithText("unlocked").assertDoesNotExist()
+    }
+
+    @Test fun followUpTimePickerKeepsDisabledAndCancelBehavior() {
+        var enabled by mutableStateOf(false)
+        var changes = 0
+        compose.setContent {
+            AppSkinTheme(ResolvedAppSkin(AppSkin(designLanguage = UiDesignLanguage.ENGINEERING)), darkColorScheme()) {
+                Column { FollowUpTimeControls(0L, enabled, { changes++ }, 8, 18) { _, _ -> changes++ } }
+            }
+        }
+        val time = compose.onNodeWithTag("follow_up_custom_time")
+        time.assertIsNotEnabled()
+        compose.runOnIdle { enabled = true }
+        time.assertIsEnabled().performClick()
+        compose.onNodeWithText(target.getString(R.string.cancel)).performClick()
+        compose.runOnIdle { assertEquals(0, changes) }
     }
 
     private fun assertSamePixels(a: String, b: String) {
