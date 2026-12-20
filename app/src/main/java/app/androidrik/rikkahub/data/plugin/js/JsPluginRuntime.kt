@@ -11,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.androidrik.rikkahub.data.plugin.net.PluginHttpRequest
 import app.androidrik.rikkahub.data.plugin.net.PluginHttpGateway
+import app.androidrik.rikkahub.ui.components.webview.WebViewProcessTimerBudget
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
@@ -70,6 +71,7 @@ class JsPluginRuntime(
     @Volatile private var evaluationScope: CoroutineScope? = null
     @Volatile private var activeEvaluation = false
     private var bridgeCalls = 0
+    private val timerOwner = Any()
 
     /** 工具返回任意 JSON，文本钩子仍保持 string/{text}/null 契约。 */
     suspend fun runTool(name: String, arguments: JsonElement): Result<JsonElement> =
@@ -158,12 +160,16 @@ class JsPluginRuntime(
 
     private suspend fun ensureLoaded(): WebView {
         webView?.let { view ->
-            if (loaded?.isCompleted == true) return view
+            if (loaded?.isCompleted == true) {
+                WebViewProcessTimerBudget.activate(timerOwner, view)
+                return view
+            }
         }
         val deferred = CompletableDeferred<Boolean>()
         loaded = deferred
         val view = createWebView()
         webView = view
+        WebViewProcessTimerBudget.activate(timerOwner, view)
         view.loadDataWithBaseURL(
             null,
             buildHtml(),
@@ -218,6 +224,7 @@ class JsPluginRuntime(
 
     private fun destroyView(view: WebView?) {
         if (view == null) return
+        WebViewProcessTimerBudget.deactivate(timerOwner)
         runCatching {
             view.stopLoading()
             view.removeJavascriptInterface("RikkaHost")

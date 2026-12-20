@@ -5,6 +5,7 @@ import android.content.Context
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import app.androidrik.rikkahub.ui.components.webview.WebViewProcessTimerBudget
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -34,6 +35,8 @@ class WebViewJsSyntaxChecker(private val context: Context) : JsSyntaxChecker {
     @SuppressLint("SetJavaScriptEnabled")
     override suspend fun compile(source: String): String? = withContext(Dispatchers.Main) {
         val view = WebView(context)
+        val timerOwner = Any()
+        WebViewProcessTimerBudget.activate(timerOwner, view)
         try {
             view.settings.let { s ->
                 s.javaScriptEnabled = true
@@ -87,6 +90,7 @@ class WebViewJsSyntaxChecker(private val context: Context) : JsSyntaxChecker {
         } catch (e: Exception) {
             "语法检查失败: ${e.message}"
         } finally {
+            WebViewProcessTimerBudget.deactivate(timerOwner)
             view.destroy()
         }
     }
@@ -94,6 +98,8 @@ class WebViewJsSyntaxChecker(private val context: Context) : JsSyntaxChecker {
     @SuppressLint("SetJavaScriptEnabled")
     override suspend fun evaluateTopLevel(source: String): String? = withContext(Dispatchers.Main) {
         val view = WebView(context)
+        val timerOwner = Any()
+        WebViewProcessTimerBudget.activate(timerOwner, view)
         try {
             view.settings.let { s ->
                 s.javaScriptEnabled = true
@@ -146,6 +152,7 @@ class WebViewJsSyntaxChecker(private val context: Context) : JsSyntaxChecker {
         } catch (e: Exception) {
             "smoke 求值失败: ${e.message}"
         } finally {
+            WebViewProcessTimerBudget.deactivate(timerOwner)
             view.destroy()
         }
     }

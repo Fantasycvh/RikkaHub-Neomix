@@ -86,7 +86,10 @@ fun WebViewPage(url: String, contentId: String) {
         state.goBack()
     }
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+    GlassTopBarScaffold(
+        displaySetting = LocalSettings.current.displaySetting,
+        // WebView Surface 绝不入 Haze 玻璃采样源（避免每帧捕获掉帧/黑帧）
+        enableContentBackdropSource = false,
         topBar = {
             TopAppBar(
                     colors = pageGlassTopBarColors(CustomColors.topBarColors),

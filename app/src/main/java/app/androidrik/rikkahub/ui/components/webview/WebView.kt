@@ -30,6 +30,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -187,6 +190,49 @@ fun WebView(
     val webViewClient = remember(state) { MyWebViewClient(state) }
     val webSkin = rememberWebSkinStyle()
     val skinScript = remember(webSkin) { webSkin.script() }
+    val timerOwner = remember { Any() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, state.webView, state.renderProcessCrashed) {
+        val activeView = state.webView
+        val crashed = state.renderProcessCrashed
+        if (activeView == null) {
+            if (crashed) WebViewProcessTimerBudget.discard(timerOwner)
+            onDispose { }
+        } else if (crashed) {
+            WebViewProcessTimerBudget.discard(timerOwner)
+            onDispose { }
+        } else {
+            val lifecycle = lifecycleOwner.lifecycle
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                runCatching { activeView.onResume() }
+                WebViewProcessTimerBudget.activate(timerOwner, activeView)
+            }
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> {
+                        runCatching { activeView.onResume() }
+                        WebViewProcessTimerBudget.activate(timerOwner, activeView)
+                    }
+                    Lifecycle.Event.ON_PAUSE -> {
+                        runCatching { activeView.onPause() }
+                        WebViewProcessTimerBudget.deactivate(timerOwner)
+                    }
+                    else -> Unit
+                }
+            }
+            lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.removeObserver(observer)
+                if (state.renderProcessCrashed) {
+                    WebViewProcessTimerBudget.discard(timerOwner)
+                } else {
+                    runCatching { activeView.onPause() }
+                    WebViewProcessTimerBudget.deactivate(timerOwner)
+                }
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -250,6 +296,7 @@ fun WebView(
                     Log.d(TAG, "AndroidView: Resetting WebView")
                 },
                 onRelease = {
+                    WebViewProcessTimerBudget.deactivate(timerOwner)
                     if (state.webView === it) {
                         state.webView = null
                     }

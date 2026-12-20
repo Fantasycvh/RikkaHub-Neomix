@@ -54,9 +54,10 @@ fun GlassTopBarScaffold(
     bottomBar: (@Composable () -> Unit)? = null,
     floatingActionButton: (@Composable () -> Unit)? = null,
     snackbarHost: (@Composable () -> Unit)? = null,
+    enableContentBackdropSource: Boolean = true,
     content: @Composable (contentPadding: PaddingValues) -> Unit,
 ) {
-    val glassOn = displaySetting.enablePageGlassTheme && !rememberAmoledDarkMode().value
+    val glassOn = enableContentBackdropSource && displaySetting.enablePageGlassTheme && !rememberAmoledDarkMode().value
     val hazeState = rememberRecoverableHazeState(userEnabled = glassOn)
     val glassModifier = if (glassOn) {
         Modifier.liquidGlassChromeEffect(
