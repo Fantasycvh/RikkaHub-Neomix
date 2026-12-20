@@ -70,7 +70,6 @@ import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.files.AvatarMigration
 import app.androidrik.rikkahub.data.files.BackgroundsMigration
 import app.androidrik.rikkahub.data.files.SkillManager
-import app.androidrik.rikkahub.data.storage.StorageCategoryId
 import app.androidrik.rikkahub.data.storage.StorageUsageManager
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.remote.ModelsDevUpdater
@@ -334,6 +333,13 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
                 }.getOrElse { emptyList() }
             } else emptyList(),
         )
+        // Ready 之后裁剪图片和 PRoot 都可能立即写入临时目录，只允许延迟清理已移开的旧目录。
+        runCatching {
+            val workspaceDirs = get<WorkspaceManager>().startupTempDirs()
+            val failures = get<StorageUsageManager>().retireStartupTemps(workspaceDirs)
+            if (failures.isNotEmpty()) Log.w(TAG, "Skipped ${failures.size} busy startup temp directories")
+        }.onFailure { Log.w(TAG, "Failed to retire startup temp directories", it) }
+        val readyAt = System.currentTimeMillis()
         _startupState.value = StartupState.Ready
         // 同步外置语言包设置（含安全模式重置与备份恢复后的状态对齐）
         get<AppScope>().launch(Dispatchers.IO) {
@@ -364,7 +370,7 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         // 失败不置 done 标记，冷启动自然重试。
         backfillFileRefsIfPending()
         // 原 onCreate 里 startKoin 之后的所有步骤原样后移（依赖 Koin 或 Ready 语义）
-        withContext(Dispatchers.Main) { postReadyInit() }
+        withContext(Dispatchers.Main) { postReadyInit(readyAt) }
     }
 
     /** 逻辑对象快照不含 FTS，恢复换库后由这里全量重建搜索索引；状态经 [SearchIndexRebuildSignal] 上报 UI。 */
@@ -525,7 +531,7 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
      * 原 onCreate 中 startKoin 之后的步骤，顺序原样保留。
      * **主线程调用**（MemoryConsolidationRuntime 注册 ProcessLifecycleOwner 观察者的约束）。
      */
-    private fun postReadyInit() {
+    private fun postReadyInit(readyAt: Long) {
         get<app.androidrik.rikkahub.data.sync.localsnapshot.LocalSnapshotService>().registerSchedule()
 
         // 后台图片缓存温和收敛 + 系统内存压力分级释放（主线程注册 ProcessLifecycleOwner）
@@ -629,10 +635,9 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
                 "update_models_dev" to ::updateModelsDev,
             ),
             maintenanceTasks = listOf(
-                "delete_temp_files" to ::deleteTempFiles,
-                "purge_expired_exports" to ::purgeExpiredExports,
+                "delete_temp_files" to ::deleteRetiredTempFiles,
+                "purge_expired_exports" to { purgeExpiredExports(readyAt) },
                 "cleanup_tool_outputs" to ::cleanupToolOutputs,
-                "cleanup_workspace_temp_dirs" to ::cleanupWorkspaceTempDirs,
                 "check_workspace_integrity" to ::checkWorkspaceIntegrity,
                 "report_orphan_background_tasks" to ::reportOrphanBackgroundTasks,
                 "sync_managed_files" to ::syncManagedFiles,
@@ -734,16 +739,6 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         }
     }
 
-    private fun cleanupWorkspaceTempDirs() {
-        get<AppScope>().launch(Dispatchers.IO) {
-            runCatching {
-                get<WorkspaceManager>().cleanupAllTempDirs()
-            }.onFailure {
-                Log.e(TAG, "cleanupWorkspaceTempDirs failed", it)
-            }
-        }
-    }
-
     private fun checkWorkspaceIntegrity() {
         get<AppScope>().launch(Dispatchers.IO) {
             runCatching {
@@ -778,20 +773,14 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         }
     }
 
-    private fun deleteTempFiles() {
+    private fun deleteRetiredTempFiles() {
         get<AppScope>().launch(Dispatchers.IO) {
-            // 与「缓存管理」共用同一份目录口径（StoragePaths.TEMP）；只清内容、保留目录
             runCatching {
-                get<StorageUsageManager>().clear(StorageCategoryId.TEMP)
-            }.onSuccess { result ->
-                if (!result.success) {
-                    Log.w(
-                        TAG,
-                        "deleteTempFiles: ${result.failures.size} item(s) could not be removed",
-                    )
-                }
+                get<StorageUsageManager>().clearRetiredTemps()
+            }.onSuccess { failures ->
+                if (failures.isNotEmpty()) Log.w(TAG, "Failed to remove ${failures.size} retired directories")
             }.onFailure {
-                Log.e(TAG, "deleteTempFiles failed", it)
+                Log.e(TAG, "deleteRetiredTempFiles failed", it)
             }
         }
     }
@@ -799,7 +788,7 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
     /**
      * 清理导出留存区（`files/exports`）中已过期的文件。
      *
-     * 与 [deleteTempFiles] 的"清空"不同：留存区是**用户想留的产物**，按 TTL 清理
+     * 与 [deleteRetiredTempFiles] 的"清空"不同：留存区是**用户想留的产物**，按 TTL 清理
      * （`Settings.exportRetentionDays`，0 = 不清理）。见 `docs/design/design-export-retention.md` §4.3。
      *
      * **必须读 `settingsFlowRaw.first()`** 而不是 `settingsFlow.value`——后者在 DataStore
@@ -809,14 +798,14 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
      * 顺带清掉写入中断残留的临时文件（`.tmp-` 前缀）：它们未被登记进 `managed_files`，
      * 若不清理会永远留在盘上。
      */
-    private fun purgeExpiredExports() {
+    private fun purgeExpiredExports(readyAt: Long) {
         get<AppScope>().launch(Dispatchers.IO) {
             runCatching {
                 val dir = File(filesDir, FileFolders.EXPORTS)
                 if (!dir.isDirectory) return@runCatching
-                // 残留临时文件无条件清（未登记、无引用价值）
+                // 延迟执行时本次启动的导出可能仍在写入，只处理 Ready 之前的残留。
                 dir.listFiles()
-                    ?.filter { it.isFile && it.name.startsWith(EXPORT_TEMP_PREFIX) }
+                    ?.filter { it.isFile && it.name.startsWith(EXPORT_TEMP_PREFIX) && it.lastModified() < readyAt }
                     ?.forEach { file ->
                         if (!file.delete()) {
                             Log.w(TAG, "purgeExpiredExports: failed to delete temp ${file.name}")

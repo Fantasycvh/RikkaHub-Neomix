@@ -12,6 +12,20 @@ import java.util.zip.GZIPOutputStream
 
 class WorkspaceManagerTest {
     @Test
+    fun startupCleanupSelectsOnlyWorkspaceScratchDirectories() {
+        val base = Files.createTempDirectory("startup-workspaces").toFile()
+        val manager = WorkspaceManager(base)
+        val root = "test-workspace"
+        manager.ensureWorkspace(root)
+        val linux = manager.linuxDir(root)
+        val tmp = File(linux, "tmp").apply { mkdirs() }
+        val varTmp = File(linux, "var/tmp").apply { mkdirs() }
+        File(manager.filesDir(root), "tmp").mkdirs()
+        assertEquals(setOf(manager.tempDir(root), tmp, varTmp), manager.startupTempDirs().toSet())
+        assertTrue(tmp.exists())
+    }
+
+    @Test
     fun fileOperationsWorkInsideWorkspaceRoot() {
         val root = Files.createTempDirectory("workspace-test").toFile()
         val fileSystem = WorkspaceFileSystem()

@@ -579,16 +579,17 @@ class WorkspaceManager(
         WorkspaceStorageArea.LINUX -> linuxDir(root)
     }
 
-    fun cleanupAllTempDirs() {
-        val roots = baseDir.listFiles()?.filter { it.isDirectory } ?: return
-        for (dir in roots) {
+    /** 启动时提供旧临时目录。跳过指向工作区外的软链接，清理方不得延后删除这些活动路径。 */
+    fun startupTempDirs(): List<File> = buildList {
+        for (dir in baseDir.listFiles().orEmpty()) {
             val root = dir.name
-            if (!root.matches(ROOT_NAME_REGEX)) continue
-            // PRoot temp files
-            tempDir(root).let { if (it.exists()) it.deleteRecursively() }
-            // Rootfs /tmp and /var/tmp
-            File(linuxDir(root), "tmp").let { if (it.exists()) it.deleteRecursively() }
-            File(linuxDir(root), "var/tmp").let { if (it.exists()) it.deleteRecursively() }
+            if (!root.matches(ROOT_NAME_REGEX) || !dir.isDirectory) continue
+            val linux = linuxDir(root)
+            for (temp in listOf(tempDir(root), File(linux, "tmp"), File(linux, "var/tmp"))) {
+                if (temp.isDirectory && temp.canonicalFile == File(baseDir.canonicalFile, temp.relativeTo(baseDir).path)) {
+                    add(temp)
+                }
+            }
         }
     }
 

@@ -73,6 +73,23 @@ class StorageUsageManager internal constructor(
         clearLogs = Logging::clearLogFile,
     )
 
+    private val retiredTempDir get() = File(cacheDir, "retired_startup_temp")
+
+    /** Ready 前只做同盘重命名。失败时保留原目录，绝不在 Ready 后重试删除活动路径。 */
+    internal fun retireStartupTemps(workspaceDirs: List<File>): List<File> {
+        val retired = retiredTempDir
+        if (isSymlink(retired)) return emptyList()
+        return (categoryDirs(StorageCategoryId.TEMP) + workspaceDirs).filter { dir ->
+            if (!dir.isDirectory || isSymlink(dir)) return@filter false
+            retired.mkdirs()
+            !dir.renameTo(File(retired, java.util.UUID.randomUUID().toString()))
+        }
+    }
+
+    /** 包含上次进程被杀时尚未来得及清理的目录。 */
+    internal fun clearRetiredTemps(): List<String> =
+        if (isSymlink(retiredTempDir)) emptyList() else clearDirContents(retiredTempDir)
+
     suspend fun scan(): List<StorageCategory> = withContext(Dispatchers.IO) {
         coroutineScope {
             StorageCategoryId.entries

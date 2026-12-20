@@ -50,6 +50,22 @@ class StorageUsageManagerTest {
         scan().first { it.id == id }
 
     @Test
+    fun `delayed cleanup cannot remove newly created temp files at reused paths`() {
+        val manager = manager()
+        val appTemp = "cache/${StoragePaths.TEMP}/crop.png"
+        val shellTemp = "files/workspace/linux/tmp/session"
+        file(appTemp, 5)
+        val workspace = file(shellTemp, 8).parentFile!!
+        assertTrue(manager.retireStartupTemps(listOf(workspace)).isEmpty())
+        assertFalse(workspace.exists())
+        val crop = file(appTemp, 10)
+        val session = file(shellTemp, 20)
+        assertTrue(manager.clearRetiredTemps().isEmpty())
+        assertEquals(10L, crop.length())
+        assertEquals(20L, session.length())
+    }
+
+    @Test
     fun `scan returns every category in enum order`() = runTest {
         assertEquals(StorageCategoryId.entries, manager().scan().map { it.id })
     }
