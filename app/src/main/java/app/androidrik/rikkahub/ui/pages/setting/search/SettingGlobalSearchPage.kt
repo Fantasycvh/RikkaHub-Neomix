@@ -72,14 +72,19 @@ fun SettingGlobalSearchPage() {
     val focusRequester = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
 
-    // 索引只读、字符串只有在查询/语言变化时才需要重解析
+    // 索引与本地化文本按语言/开关预解析一次，输入 query 时直接匹配缓存快照
     val taskCenterEnabled = LocalSettings.current.taskCenterEnabled
-    val hits = remember(query, configuration, resources, taskCenterEnabled) {
-        SettingSearchMatcher.search(
-            query = query,
+    val preparedEntries = remember(configuration, resources, taskCenterEnabled) {
+        SettingSearchMatcher.prepare(
             entries = SettingSearchIndex.entries.filter { taskCenterEnabled || it.route != Screen.TaskCenter },
             titleOf = { resources.getString(it) },
             descriptionOf = { resources.getString(it) },
+        )
+    }
+    val hits = remember(query, preparedEntries) {
+        SettingSearchMatcher.searchPrepared(
+            query = query,
+            prepared = preparedEntries,
         )
     }
 

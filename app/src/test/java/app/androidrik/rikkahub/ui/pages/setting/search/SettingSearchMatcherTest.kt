@@ -123,4 +123,35 @@ class SettingSearchMatcherTest {
         )
         assertEquals(10, hits.size)
     }
+
+    @Test
+    fun `prepare resolves resources once and matches search identically`() {
+        var titleCalls = 0
+        var descriptionCalls = 0
+        val e1 = register(entry("theme", "主题设置", description = "切换深色模式"), "主题设置", "切换深色模式")
+        val e2 = register(entry("font", "字体大小", keywords = listOf("font")), "字体大小")
+        val list = listOf(e1, e2)
+
+        val prepared = SettingSearchMatcher.prepare(
+            entries = list,
+            titleOf = {
+                titleCalls += 1
+                strings[it] ?: ""
+            },
+            descriptionOf = {
+                descriptionCalls += 1
+                strings[it]
+            },
+        )
+
+        val q1 = SettingSearchMatcher.searchPrepared("主题", prepared)
+        val q2 = SettingSearchMatcher.searchPrepared("深色", prepared)
+        val q3 = SettingSearchMatcher.searchPrepared("FONT", prepared)
+
+        assertEquals(2, titleCalls)
+        assertEquals(1, descriptionCalls)
+        assertEquals(search("主题", list), q1)
+        assertEquals(search("深色", list), q2)
+        assertEquals(search("FONT", list), q3)
+    }
 }

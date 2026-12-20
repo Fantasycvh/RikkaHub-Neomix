@@ -33,6 +33,14 @@ data class SettingSearchHit(
     val matchedInDescription: Boolean = false,
 )
 
+/** 预解析并规范化后的设置搜索条目，避免每次键入重复读取资源字符串与 lowercase。 */
+data class PreparedSettingSearchEntry(
+    val entry: SettingSearchEntry,
+    val normalizedTitle: String,
+    val normalizedDescription: String,
+    val normalizedKeywords: List<String>,
+)
+
 /**
  * 设置项搜索的**纯匹配逻辑**（不碰 Compose / 资源，便于单测）。
  *
@@ -54,29 +62,49 @@ object SettingSearchMatcher {
     /** 结果上限：设置项总量有限，但 UI 不需要一次渲染几百条。 */
     const val DEFAULT_LIMIT = 80
 
+    fun prepare(
+        entries: List<SettingSearchEntry>,
+        titleOf: (Int) -> String,
+        descriptionOf: (Int) -> String?,
+    ): List<PreparedSettingSearchEntry> = entries.map { entry ->
+        PreparedSettingSearchEntry(
+            entry = entry,
+            normalizedTitle = normalize(titleOf(entry.title)),
+            normalizedDescription = entry.description?.let { normalize(descriptionOf(it) ?: "") }.orEmpty(),
+            normalizedKeywords = entry.keywords.map(::normalize),
+        )
+    }
+
     fun search(
         query: String,
         entries: List<SettingSearchEntry>,
         titleOf: (Int) -> String,
         descriptionOf: (Int) -> String?,
         limit: Int = DEFAULT_LIMIT,
+    ): List<SettingSearchHit> = searchPrepared(
+        query = query,
+        prepared = prepare(entries, titleOf, descriptionOf),
+        limit = limit,
+    )
+
+    fun searchPrepared(
+        query: String,
+        prepared: List<PreparedSettingSearchEntry>,
+        limit: Int = DEFAULT_LIMIT,
     ): List<SettingSearchHit> {
         val tokens = tokenize(query)
         if (tokens.isEmpty()) return emptyList()
 
         val hits = ArrayList<SettingSearchHit>()
-        entries.forEach { entry ->
-            val title = normalize(titleOf(entry.title))
-            val description = entry.description?.let { normalize(descriptionOf(it) ?: "") }.orEmpty()
-            val keywords = entry.keywords.map(::normalize)
+        prepared.forEach { item ->
             var total = 0
             var matchedInDescription = false
             var allMatched = true
             for (token in tokens) {
                 var best = 0
-                best = maxOf(best, scoreAgainstTitle(title, token))
-                keywords.forEach { keyword -> best = maxOf(best, scoreAgainstKeyword(keyword, token)) }
-                if (best == 0 && description.isNotEmpty() && description.contains(token)) {
+                best = maxOf(best, scoreAgainstTitle(item.normalizedTitle, token))
+                item.normalizedKeywords.forEach { keyword -> best = maxOf(best, scoreAgainstKeyword(keyword, token)) }
+                if (best == 0 && item.normalizedDescription.isNotEmpty() && item.normalizedDescription.contains(token)) {
                     best = SCORE_DESCRIPTION_CONTAINS
                     matchedInDescription = true
                 }
@@ -87,7 +115,7 @@ object SettingSearchMatcher {
                 total += best
             }
             if (allMatched) {
-                hits += SettingSearchHit(entry, total, matchedInDescription)
+                hits += SettingSearchHit(item.entry, total, matchedInDescription)
             }
         }
         // 稳定排序：同分时保持索引声明顺序（页面顺序），用户看到的分组不会跳来跳去
