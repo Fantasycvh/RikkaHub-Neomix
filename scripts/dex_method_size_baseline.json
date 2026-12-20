@@ -2,13 +2,7 @@
   "schemaVersion": 1,
   "hardCeilingInsns": 10000,
   "warnThresholdInsns": 7000,
-  "debt_over_ceiling": {
-    "rikkahub.data.ai.GenerationHandler$generateText$1.invokeSuspend$runLoop": {
-      "insns": 35800,
-      "reason": "Pre-existing giant coroutine state machine (54 captured vars, 745 registers); skips ART AOT (>10,000).",
-      "tracking": "docs/design/drafts/design-bilipai-perf-adoption-2026-12-20.md#B3-1"
-    }
-  },
+  "debt_over_ceiling": {},
   "tracked_warn": {
     "rikkahub.data.db.AppDatabase_Impl$createOpenDelegate$_openDelegate$1.onValidateSchema": 8707,
     "rikkahub.ui.pages.setting.ComposableSingletons$SettingMcpPageKt.<clinit>": 7903,

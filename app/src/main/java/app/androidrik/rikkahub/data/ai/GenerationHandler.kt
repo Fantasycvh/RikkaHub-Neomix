@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.data.ai
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
+import app.androidrik.rikkahub.phoneuse.PhoneUseDisplayTarget
 
 import android.content.Context
 import android.util.Log
@@ -23,6 +24,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -526,837 +528,1089 @@ class GenerationHandler(
         }
 
         var committedNoticeMessages: List<UIMessage>? = null
-        suspend fun runLoop(
-            targetModel: Model,
-            targetProvider: ProviderSetting,
-            targetProviderImpl: Provider<ProviderSetting>,
-        ) {
-            var messages: List<UIMessage> = committedNoticeMessages ?: messages
-            val memoryBinding = memoryToolBinding ?: assistant.memoryContext(memoryDisabled)
-            // An approval may resume after every grant was revoked. It is still the same reply.
-            val continuingSharedReply = messages.lastOrNull()?.let {
-                it.role == MessageRole.ASSISTANT && it.sharedMemoryUsed
-            } == true
-            fun sawSharedMemory() = continuingSharedReply || sharedMemory?.used == true
+        val loopConfig = GenerationLoopConfig(
+            settings = settings,
+            primaryProvider = provider,
+            compressionWindow = compressionWindow,
+            midTurnCompress = midTurnCompress,
+            refreshCompressionWindow = refreshCompressionWindow,
+            contextOverflowRecover = contextOverflowRecover,
+            inputTransformers = inputTransformers,
+            outputTransformers = outputTransformers,
+            assistant = assistant,
+            memories = memories,
+            memoryDisabled = memoryDisabled,
+            frozenAnchorIds = frozenAnchorIds,
+            frozenFileAnchorIds = frozenFileAnchorIds,
+            tools = tools,
+            maxSteps = maxSteps,
+            loopGuard = loopGuard,
+            ruleEngine = ruleEngine,
+            thinkingGuard = thinkingGuard,
+            debugKey = debugKey,
+            sessionId = sessionId,
+            workspaceBudget = workspaceBudget,
+            phoneUseBudget = phoneUseBudget,
+            goalRun = goalRun,
+            autoDenyApproval = autoDenyApproval,
+            phoneUseApprovedForTurn = phoneUseApprovedForTurn,
+            onPhoneUseApprovalPending = onPhoneUseApprovalPending,
+            denialGuard = denialGuard,
+            contextGuard = contextGuard,
+            processingStatus = processingStatus,
+            conversationSystemPrompt = conversationSystemPrompt,
+            conversationModeInjectionIds = conversationModeInjectionIds,
+            conversationLorebookIds = conversationLorebookIds,
+            workspaceCwd = workspaceCwd,
+            loopGate = loopGate,
+            initialRecoveryHint = initialRecoveryHint,
+            onMessagesCommitted = onMessagesCommitted,
+            onStreamInterrupted = onStreamInterrupted,
+            consumeStepNotices = consumeStepNotices,
+            consumeMidTurnSteering = consumeMidTurnSteering,
+            memoryToolBinding = memoryToolBinding,
+            emitIncrementalUpdates = emitIncrementalUpdates,
+            worldBookTimingSession = worldBookTimingSession,
+            sharedMemory = sharedMemory,
+            phoneUseDisplay = phoneUseDisplay,
+            fallbackModel = fallbackModel,
+        )
 
-            // 本轮的工具调用失控护栏：**由调用方传入**（挂在会话上），跨「审批续跑」累积。
-            // 这里刻意不新建实例——真机实测每次批准都会重新进入 runLoop（step #0 重来），
-            // 自建实例每次都被重置，护栏对审批类工具等于失效。
-            // 护栏停止提示（三个来源共用、先到先得）：同签名循环 / workspace 预算耗尽 /
-            // 重复拒绝达阈值。设一次，本批结果回填后停本轮（优雅停止）。
-            var stopNotice: GenerationNotice? = null
-            var stepsExecuted = 0
-            // 发送窗口：中途压缩成功后检查点边界会变（见 [refreshCompressionWindow]），
-            // 故本步用的窗口是可变值；未压缩时与入参逐位相同。
-            var window: Conversation.CompressionWindow? = compressionWindow
-
-            // 上下文预算的固定开销（system 正文 + 工具 schema）：每轮不变量，故只算一次。
-            // 有 usage 锚点时它会被忽略（锚点已包含这些），只在第一步无锚点时才起作用。
-            // 用 `tools` 而不是循环内的 `toolsInternal`：后者就是 `buildList { addAll(tools) }`。
-            val overheadTokens = if (contextGuard == null) {
-                0
+        // 主模型整轮失败（重试耗尽、非半截、非取消）时切 fallback 模型重跑整轮。
+        // 半截输出（GenerationPartialFailureException）保留草稿不 fallback——#1812 约束。
+        try {
+            GenerationLoopRunner(
+                config = loopConfig,
+                targetModel = model,
+                targetProvider = provider,
+                targetProviderImpl = providerImpl,
+                collector = this,
+                initialMessages = committedNoticeMessages ?: messages,
+                onCommittedNoticeMessages = { committedNoticeMessages = it },
+            ).run()
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            if (e is GenerationPartialFailureException) throw e
+            if (e is SharedMemoryChanged) throw e
+            if (fallbackModel != null && fallbackProviderImpl != null) {
+                val lockedProvider = assistant.groupChatContext?.providerLockId
+                require(lockedProvider == null || settings.providers.any { it.id == lockedProvider && it.models.any { candidate -> candidate.id == fallbackModel.id } }) {
+                    "该群成员的历史只能在原订阅提供商内继续，备用模型不属于该提供商"
+                }
+                Log.w(TAG, "primary model failed, fallback to ${fallbackModel.id}: ${e.message}")
+                GenerationLoopRunner(
+                    config = loopConfig,
+                    targetModel = fallbackModel,
+                    targetProvider = fallbackProvider,
+                    targetProviderImpl = fallbackProviderImpl,
+                    collector = this,
+                    initialMessages = committedNoticeMessages ?: messages,
+                    onCommittedNoticeMessages = { committedNoticeMessages = it },
+                ).run()
             } else {
-                runCatching {
-                    val providerType = targetModel.findProvider(settings.providers, checkOverwrite = false)
-                    estimateTokens(assistant.systemPrompt) +
-                        ToolSchemaSize.estimate(tools, providerType, json)
-                }.getOrDefault(0)
+                throw e
             }
+        }
+    }.flowOn(Dispatchers.IO)
 
-            // 空回复补救（Yuihub `8a3a37ac` 同源）：多步操作后模型可能只输出思考、
-            // 无可见正文也无工具调用——直接结束会让用户看到「思考完就不回复」。
-            // 只重试一次；恢复提示只作用于下一次请求的系统提示，不写入对话历史。
-            var visibleAnswerRecovered = false
-            var pendingRecoveryHint: String? = initialRecoveryHint
-            var autoContinuations = 0
-            // 输入超窗恢复（§3.1）：一次生成内最多试一次——恢复后再撞窗说明保护区自身
-            // 就装不下，再压也是白烧摘要 token，交给超窗工具结果撤回 / fallback / 最终报错。
-            var overflowRecoveryTried = false
-            // 超窗撤回最大工具结果（NMoi 11-17 轮，与反应式压缩互补）：
-            // 请求面投影表（toolCallId → 极简句柄桩），DB/UI 原始消息不动。
-            val overflowEvictions = linkedMapOf<String, String>()
-            var overflowEvictionCount = 0
+    private class GenerationLoopConfig(
+        val settings: Settings,
+        val primaryProvider: ProviderSetting,
+        val compressionWindow: Conversation.CompressionWindow?,
+        val midTurnCompress: (suspend (MidTurnCompressionRequest) -> MidTurnCompressionOutcome)?,
+        val refreshCompressionWindow: (() -> Conversation.CompressionWindow?)?,
+        val contextOverflowRecover: (suspend (ContextOverflowRecoveryRequest) -> Boolean)?,
+        val inputTransformers: List<InputMessageTransformer>,
+        val outputTransformers: List<OutputMessageTransformer>,
+        val assistant: Assistant,
+        val memories: List<AssistantMemory>?,
+        val memoryDisabled: Boolean,
+        val frozenAnchorIds: Set<String>?,
+        val frozenFileAnchorIds: Set<String>?,
+        val tools: List<Tool>,
+        val maxSteps: Int,
+        val loopGuard: ToolCallLoopGuard,
+        val ruleEngine: RuleEngine,
+        val thinkingGuard: ThinkingDegenerationGuard,
+        val debugKey: String?,
+        val sessionId: String?,
+        val workspaceBudget: WorkspaceTurnBudget,
+        val phoneUseBudget: PhoneUseTurnBudget,
+        val goalRun: GoalRunController?,
+        val autoDenyApproval: Boolean,
+        val phoneUseApprovedForTurn: Boolean,
+        val onPhoneUseApprovalPending: ((String) -> Unit)?,
+        val denialGuard: DenialGuard?,
+        val contextGuard: ContextBudgetGuard?,
+        val processingStatus: MutableStateFlow<String?>,
+        val conversationSystemPrompt: String?,
+        val conversationModeInjectionIds: Set<Uuid>,
+        val conversationLorebookIds: Set<Uuid>,
+        val workspaceCwd: String?,
+        val loopGate: LoopGateConfig?,
+        val initialRecoveryHint: String?,
+        val onMessagesCommitted: ((List<UIMessage>) -> Unit)?,
+        val onStreamInterrupted: ((List<UIMessage>) -> Unit)?,
+        val consumeStepNotices: (suspend (List<UIMessage>) -> List<UIMessage>)?,
+        val consumeMidTurnSteering: (suspend (List<UIMessage>) -> List<UIMessage>)?,
+        val memoryToolBinding: String?,
+        val emitIncrementalUpdates: Boolean,
+        val worldBookTimingSession: WorldBookTimingSession?,
+        val sharedMemory: SharedMemorySession?,
+        val phoneUseDisplay: PhoneUseDisplayTarget?,
+        val fallbackModel: Model?,
+    )
 
-            // 计划提醒（`plan_missing`）的两个输入，**每轮只算一次**：
-            // ①本轮开始时分支里是否已有「仍在进行」的计划 —— 全完成的旧清单不算，否则同一会话里
-            //   开新任务永远会被上一轮做完的清单压住；②计划工具是否可用 —— 不可用时绝不能叫模型
-            //   去调一个不存在的工具（那只会白制造一次失败调用）。
-            // 中途新建的计划由 `planWrittenThisTurn` 捕获，不必重扫消息。
-            val planAtTurnStart = latestTodoPlan(messages).hasUnfinishedItems()
-            // "计划工具可用"要**两层都成立**：①助手启用了 `todo_write`；②**模型真的收得到工具** ——
-            // 请求体里 `tools` 的发送条件正是 `model.abilities.contains(TOOL)`（ChatCompletionsAPI:526）。
-            // 只查 ① 会在"模型不支持工具"时叫模型去调一个它根本看不到的工具：
-            // 真机假上游复现时踩到的就是这个 —— 临时 mock 模型没有 TOOL 能力、请求里一个 tools 都没有，
-            // 提醒却照样发了（**这道闸门要防的正是这件事**，只是我原先只看了助手那一侧）。
-            val planToolAvailable = tools.any { it.name == TODO_TOOL_NAME } &&
-                targetModel.abilities.contains(ModelAbility.TOOL)
-            var planWrittenThisTurn = false
+    private enum class ModelStepOutcome { COMPLETED, RETRY_STEP, HARD_STOPPED }
+    private enum class NoToolOutcome { BREAK, CONTINUE }
 
-            val toolExecutor = GenerationToolExecutor(
-                context = context,
-                json = json,
-                settings = settings,
-                targetModel = targetModel,
-                memoryBinding = memoryBinding,
-                sharedMemory = sharedMemory,
-                phoneUseDisplay = phoneUseDisplay,
-                ruleEngine = ruleEngine,
-                loopGuard = loopGuard,
-                denialGuard = denialGuard,
-                contextGuard = contextGuard,
-                overheadTokens = overheadTokens,
-                workspaceBudget = workspaceBudget,
-                phoneUseBudget = phoneUseBudget,
-                onMessagesCommitted = onMessagesCommitted,
-            ) { committed ->
-                emit(
-                    GenerationChunk.Messages(
-                        committed.streamOutputTransforms(
-                            transformers = outputTransformers,
-                            context = context,
-                            model = targetModel,
-                            assistant = assistant,
-                            settings = settings
-                        )
+    private inner class GenerationLoopRunner(
+        private val config: GenerationLoopConfig,
+        private val targetModel: Model,
+        private val targetProvider: ProviderSetting,
+        private val targetProviderImpl: Provider<ProviderSetting>,
+        private val collector: FlowCollector<GenerationChunk>,
+        initialMessages: List<UIMessage>,
+        private val onCommittedNoticeMessages: (List<UIMessage>) -> Unit,
+    ) {
+        private var messages: List<UIMessage> = initialMessages
+        private val memoryBinding = config.memoryToolBinding ?: config.assistant.memoryContext(config.memoryDisabled)
+        // An approval may resume after every grant was revoked. It is still the same reply.
+        private val continuingSharedReply = messages.lastOrNull()?.let {
+            it.role == MessageRole.ASSISTANT && it.sharedMemoryUsed
+        } == true
+
+        private fun sawSharedMemory() = continuingSharedReply || config.sharedMemory?.used == true
+
+        // 本轮的工具调用失控护栏：**由调用方传入**（挂在会话上），跨「审批续跑」累积。
+        // 这里刻意不新建实例——真机实测每次批准都会重新进入 runLoop（step #0 重来），
+        // 自建实例每次都被重置，护栏对审批类工具等于失效。
+        // 护栏停止提示（三个来源共用、先到先得）：同签名循环 / workspace 预算耗尽 /
+        // 重复拒绝达阈值。设一次，本批结果回填后停本轮（优雅停止）。
+        private var stopNotice: GenerationNotice? = null
+        private var stepsExecuted = 0
+        // 发送窗口：中途压缩成功后检查点边界会变（见 [refreshCompressionWindow]），
+        // 故本步用的窗口是可变值；未压缩时与入参逐位相同。
+        private var window: Conversation.CompressionWindow? = config.compressionWindow
+
+        // 上下文预算的固定开销（system 正文 + 工具 schema）：每轮不变量，故只算一次。
+        // 有 usage 锚点时它会被忽略（锚点已包含这些），只在第一步无锚点时才起作用。
+        // 用 `tools` 而不是循环内的 `toolsInternal`：后者就是 `buildList { addAll(tools) }`。
+        private val overheadTokens = if (config.contextGuard == null) {
+            0
+        } else {
+            runCatching {
+                val providerType = targetModel.findProvider(config.settings.providers, checkOverwrite = false)
+                estimateTokens(config.assistant.systemPrompt) +
+                    ToolSchemaSize.estimate(config.tools, providerType, json)
+            }.getOrDefault(0)
+        }
+
+        // 空回复补救（Yuihub `8a3a37ac` 同源）：多步操作后模型可能只输出思考、
+        // 无可见正文也无工具调用——直接结束会让用户看到「思考完就不回复」。
+        // 只重试一次；恢复提示只作用于下一次请求的系统提示，不写入对话历史。
+        private var visibleAnswerRecovered = false
+        private var pendingRecoveryHint: String? = config.initialRecoveryHint
+        private var autoContinuations = 0
+        // 输入超窗恢复（§3.1）：一次生成内最多试一次——恢复后再撞窗说明保护区自身
+        // 就装不下，再压也是白烧摘要 token，交给超窗工具结果撤回 / fallback / 最终报错。
+        private var overflowRecoveryTried = false
+        // 超窗撤回最大工具结果（NMoi 11-17 轮，与反应式压缩互补）：
+        // 请求面投影表（toolCallId → 极简句柄桩），DB/UI 原始消息不动。
+        private val overflowEvictions = linkedMapOf<String, String>()
+        private var overflowEvictionCount = 0
+
+        // 计划提醒（`plan_missing`）的两个输入，**每轮只算一次**：
+        // ①本轮开始时分支里是否已有「仍在进行」的计划 —— 全完成的旧清单不算，否则同一会话里
+        //   开新任务永远会被上一轮做完的清单压住；②计划工具是否可用 —— 不可用时绝不能叫模型
+        //   去调一个不存在的工具（那只会白制造一次失败调用）。
+        // 中途新建的计划由 `planWrittenThisTurn` 捕获，不必重扫消息。
+        private val planAtTurnStart = latestTodoPlan(messages).hasUnfinishedItems()
+        // "计划工具可用"要**两层都成立**：①助手启用了 `todo_write`；②**模型真的收得到工具** ——
+        // 请求体里 `tools` 的发送条件正是 `model.abilities.contains(TOOL)`（ChatCompletionsAPI:526）。
+        // 只查 ① 会在"模型不支持工具"时叫模型去调一个它根本看不到的工具：
+        // 真机假上游复现时踩到的就是这个 —— 临时 mock 模型没有 TOOL 能力、请求里一个 tools 都没有，
+        // 提醒却照样发了（**这道闸门要防的正是这件事**，只是我原先只看了助手那一侧）。
+        private val tools = config.tools
+        private val planToolAvailable = tools.any { it.name == TODO_TOOL_NAME } &&
+            targetModel.abilities.contains(ModelAbility.TOOL)
+        private var planWrittenThisTurn = false
+
+        private val toolExecutor = GenerationToolExecutor(
+            context = context,
+            json = json,
+            settings = config.settings,
+            targetModel = targetModel,
+            memoryBinding = memoryBinding,
+            sharedMemory = config.sharedMemory,
+            phoneUseDisplay = config.phoneUseDisplay,
+            ruleEngine = config.ruleEngine,
+            loopGuard = config.loopGuard,
+            denialGuard = config.denialGuard,
+            contextGuard = config.contextGuard,
+            overheadTokens = overheadTokens,
+            workspaceBudget = config.workspaceBudget,
+            phoneUseBudget = config.phoneUseBudget,
+            onMessagesCommitted = config.onMessagesCommitted,
+        ) { committed ->
+            collector.emit(
+                GenerationChunk.Messages(
+                    committed.streamOutputTransforms(
+                        transformers = config.outputTransformers,
+                        context = context,
+                        model = targetModel,
+                        assistant = config.assistant,
+                        settings = config.settings
                     )
                 )
-            }
+            )
+        }
 
-            // 已通过全量包建过节点/候选的助手消息 id；后续可合并增量对这些 id 仅发单条 delta。
-            val emittedAssistantIds = mutableSetOf<Uuid>()
+        // 已通过全量包建过节点/候选的助手消息 id；后续可合并增量对这些 id 仅发单条 delta。
+        private val emittedAssistantIds = mutableSetOf<Uuid>()
 
-            /**
-             * 在安全步骤边界消费轮中引导消息：将前序助手回复收尾（结束推理并落 stepCount），
-             * 追加正式 USER 引导消息节点，重置本段落步数与恢复计数，随后由下一步继续生成。
-             */
-            suspend fun tryConsumeMidTurnSteering(): Boolean {
-                val consume = consumeMidTurnSteering ?: return false
-                val base = messages.withoutTrailingEmptyAssistantForRequest()
-                val finalizedBase = base.lastOrNull()
-                    ?.takeIf { it.role == MessageRole.ASSISTANT }
-                    ?.let { lastAssistant ->
-                        val finished = lastAssistant.finishReasoning().let { msg ->
-                            if (stepsExecuted > 1) msg.copy(stepCount = stepsExecuted) else msg
-                        }
-                        if (finished == lastAssistant) base else base.dropLast(1) + finished
-                    } ?: base
-                val updated = consume(finalizedBase)
-                if (updated == finalizedBase || updated.size <= finalizedBase.size) return false
-                messages = updated
-                committedNoticeMessages = updated
-                stepsExecuted = 0
-                visibleAnswerRecovered = false
-                autoContinuations = 0
-                pendingRecoveryHint = null
-                overflowRecoveryTried = false
-                loopGuard.reset()
-                thinkingGuard.reset()
-                onMessagesCommitted?.invoke(messages)
-                emit(GenerationChunk.Messages(messages))
-                Log.i(
-                    TAG,
-                    "streamText: consumed ${updated.size - finalizedBase.size} mid-turn steering message(s)",
-                )
-                return true
-            }
-
+        suspend fun run() {
+            val maxSteps = config.maxSteps
+            val ruleEngine = config.ruleEngine
+            val workspaceBudget = config.workspaceBudget
             for (stepIndex in 0 until maxSteps) {
                 Log.i(TAG, "streamText: start step #$stepIndex (${targetModel.id})")
 
-            val toolsInternal = buildList {
-                Log.i(TAG, "generateInternal: build tools($assistant)")
-                // 工具集（含记忆工具）已由 ChatToolFactory 装配后经 tools 传入。
-                // 早前记忆工具在此处内层叠加，是第二个装配点；集中到 factory 后此处只透传。
-                addAll(tools)
-            }
-
-            // Check if we have tool calls ready to continue after user interaction.
-            val pendingTools = messages.lastOrNull()?.getTools()?.filter {
-                it.canResumeExecution
-            } ?: emptyList()
-
-            val toolsToProcess: List<UIMessagePart.Tool>
-
-            // Only between completed tool batches, never before approved tools or across an approval/guard stop.
-            if (pendingTools.isEmpty() && messages.none { m -> m.getTools().any { it.isPending } }) {
-                consumeStepNotices?.let { consume ->
-                    val updated = consume(messages)
-                    if (updated != messages) {
-                        messages = updated
-                        committedNoticeMessages = updated
-                        onMessagesCommitted?.invoke(messages)
-                        emit(GenerationChunk.Messages(messages))
-                    }
+                val toolsInternal = buildList {
+                    Log.i(TAG, "generateInternal: build tools(${config.assistant})")
+                    // 工具集（含记忆工具）已由 ChatToolFactory 装配后经 tools 传入。
+                    // 早前记忆工具在此处内层叠加，是第二个装配点；集中到 factory 后此处只透传。
+                    addAll(config.tools)
                 }
-            }
-            // Skip generation if we have approved/denied tool calls to handle
-            if (pendingTools.isEmpty()) {
-                // 规则提醒：**每一步拼装前**求值 ⇒ 作用于下一步（本仓工具循环每步重拼提示词）。
-                // 刻意放在 `if` 内：`reminder()` 有副作用（标记已提醒），算了不发等于白丢一次提醒。
-                // 三个输入都是显式传参：预算比例取自会话上的 WorkspaceTurnBudget（撞上限前的那次
-                // 提醒）、计划状态取自本轮开始时的分支 + 本轮的 todo_write、工具可用性取自工具表。
-                val ruleReminder = ruleEngine.reminder(
-                    RuleSnapshot(
-                        budgetRatio = workspaceBudget.usageRatio(),
-                        hasActivePlan = planAtTurnStart || planWrittenThisTurn,
-                        planToolAvailable = planToolAvailable,
-                    ),
-                )
-                // 零增量判据（§3.1 恢复前置条件）：本步请求是否产生过文本/推理/工具调用增量。
-                // 回调的 coalescible 恰好只在增量类 chunk 时为真（Usage 也标 true，但超窗 400
-                // 是「无任何 chunk 直接抛错」的形态，实际不可达）；流中途失败时增量已到达 ⇒
-                // 有过部分输出（回滚后重试再失败也不恢复，宁可保守）。每步重置。
-                var sawRequestDelta = false
-                try {
-                    generateInternal(
-                        assistant = assistant,
-                        settings = settings,
-                        messages = messages,
-                        compressionWindow = window,
-                        recoveryHint = pendingRecoveryHint,
-                        ruleReminder = ruleReminder,
-                        memoryDisabled = memoryDisabled,
-                        memoryToolBinding = memoryToolBinding,
-                        sharedMemory = sharedMemory,
-                        worldBookTimingSession = worldBookTimingSession,
-                        frozenAnchorIds = frozenAnchorIds,
-                        frozenFileAnchorIds = frozenFileAnchorIds,
-                        debugKey = debugKey,
-                        sessionId = sessionId,
-                        onStreamInterrupted = { interrupted ->
-                            val tail = interrupted.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
-                            if (tail != null && onStreamInterrupted != null) {
-                                val tagged = listOf(tail.copy(memoryContext = memoryBinding,
-                                    sharedMemoryUsed = tail.sharedMemoryUsed || sawSharedMemory(),
-                                    groupSpeakerId = assistant.groupChatContext?.speaker?.assistantId ?: tail.groupSpeakerId,
-                                    groupSpeakerName = assistant.groupChatContext?.speaker?.name ?: tail.groupSpeakerName,
-                                ))
-                                val snapshot = runCatching {
-                                    tagged.streamOutputTransforms(outputTransformers, context, targetModel, assistant, settings)
-                                        .streamVisualTransforms(outputTransformers, context, targetModel, assistant, settings)
-                                }.getOrElse { error ->
-                                    Log.w(TAG, "interrupted stream transform failed; keeping raw snapshot", error)
-                                    tagged
-                                }
-                                onStreamInterrupted(snapshot)
-                            }
-                        },
-                        onUpdateMessages = { rawUpdated, coalescible ->
-                            val updated = assistant.groupChatContext?.let { group ->
-                                val last = rawUpdated.lastOrNull()
-                                if (last?.role == MessageRole.ASSISTANT) rawUpdated.dropLast(1) + last.copy(
-                                    groupSpeakerId = group.speaker.assistantId, groupSpeakerName = group.speaker.name,
-                                    modelId = targetModel.id, modelNameSnapshot = targetModel.displayName, providerNameSnapshot = targetProvider.name,
-                                    parts = last.parts.map { part -> if (part is UIMessagePart.Tool)
-                                        app.androidrik.rikkahub.data.ai.tools.stampGroupToolEvidence(part, group) else part },
-                                ) else rawUpdated
-                            } ?: rawUpdated
-                            if (coalescible) sawRequestDelta = true
-                            val last = updated.lastOrNull()
-                            val tagged = if (last?.role == MessageRole.ASSISTANT) {
-                                val sawShared = last.sharedMemoryUsed || sawSharedMemory()
-                                val needsMessageTag = last.memoryContext != memoryBinding || sawShared != last.sharedMemoryUsed
-                                val hasMemoryTools = last.parts.any { it is UIMessagePart.Tool && isMemoryTool(it.toolName) }
-                                if (!needsMessageTag && !hasMemoryTools) {
-                                    updated
-                                } else {
-                                    val newParts = if (!hasMemoryTools) {
-                                        last.parts
-                                    } else {
-                                        var partsChanged = false
-                                        val mapped = last.parts.map { part ->
-                                            // 已执行结果自带本次读取的授权凭据。仅给新调用绑定记忆库，
-                                            // 不能从另一个同 ID 调用继承或清空 sharedMemoryAccess。
-                                            if (part is UIMessagePart.Tool && !part.isExecuted &&
-                                                part.memoryContext == null && isMemoryTool(part.toolName)
-                                            ) {
-                                                partsChanged = true
-                                                part.copy(memoryContext = memoryBinding)
-                                            } else {
-                                                part
-                                            }
-                                        }
-                                        if (partsChanged) mapped else last.parts
-                                    }
-                                    if (!needsMessageTag && newParts === last.parts) {
-                                        updated
-                                    } else {
-                                        updated.dropLast(1) + last.copy(
-                                            memoryContext = memoryBinding,
-                                            sharedMemoryUsed = sawShared,
-                                            parts = newParts,
-                                        )
-                                    }
-                                }
-                            } else {
-                                updated
-                            }
-                            messages = tagged.streamOutputTransforms(
-                                transformers = outputTransformers,
-                                context = context,
-                                model = targetModel,
-                                assistant = assistant,
-                                settings = settings
-                            )
-                            val visualMessages = messages.streamVisualTransforms(
-                                transformers = outputTransformers,
-                                context = context,
-                                model = targetModel,
-                                assistant = assistant,
-                                settings = settings
-                            )
-                            val displayMessages = if (toolsInternal.isNotEmpty()) {
-                                maskStreamingDsmlInMessages(visualMessages)
-                            } else {
-                                visualMessages
-                            }
-                            val tail = displayMessages.lastOrNull()
-                            if (emitIncrementalUpdates && tail != null && tail.role == MessageRole.ASSISTANT) {
-                                val alreadyEmitted = tail.id in emittedAssistantIds
-                                if (alreadyEmitted && coalescible) {
-                                    emit(
-                                        GenerationChunk.Messages(
-                                            messages = listOf(tail),
-                                            coalescible = true,
-                                            isDelta = true,
-                                        )
-                                    )
-                                } else {
-                                    emittedAssistantIds += tail.id
-                                    emit(
-                                        GenerationChunk.Messages(
-                                            messages = displayMessages,
-                                            coalescible = coalescible && alreadyEmitted,
-                                            isDelta = false,
-                                        )
-                                    )
-                                }
-                            } else {
-                                emit(
-                                    GenerationChunk.Messages(
-                                        displayMessages,
-                                        coalescible = coalescible,
-                                    )
-                                )
-                            }
-                        },
-                        transformers = inputTransformers,
-                        model = targetModel,
-                        providerImpl = targetProviderImpl,
-                        provider = targetProvider,
-                        tools = toolsInternal,
-                        memories = memories ?: emptyList(),
-                        stream = assistant.streamOutput,
-                        processingStatus = processingStatus,
-                        degenerationGuard = thinkingGuard,
-                        conversationSystemPrompt = conversationSystemPrompt,
-                        conversationModeInjectionIds = conversationModeInjectionIds,
-                        conversationLorebookIds = conversationLorebookIds,
-                        workspaceCwd = workspaceCwd,
-                        overflowEvictions = overflowEvictions,
-                        // 有 fallback 时压缩主模型重试预算（最多 2 次），快速切备用模型——
-                        // 否则连接类故障会先等完整个延迟序列（默认可达 100s+）才降级
-                        retryBudgetOverride = if (fallbackModel != null) 2 else null,
+
+                // Check if we have tool calls ready to continue after user interaction.
+                val pendingTools = messages.lastOrNull()?.getTools()?.filter {
+                    it.canResumeExecution
+                } ?: emptyList()
+
+                val toolsToProcess: List<UIMessagePart.Tool>
+
+                // Only between completed tool batches, never before approved tools or across an approval/guard stop.
+                if (pendingTools.isEmpty() && messages.none { m -> m.getTools().any { it.isPending } }) {
+                    consumeStepNoticesIfNeeded()
+                }
+                // Skip generation if we have approved/denied tool calls to handle
+                if (pendingTools.isEmpty()) {
+                    // 规则提醒：**每一步拼装前**求值 ⇒ 作用于下一步（本仓工具循环每步重拼提示词）。
+                    // 刻意放在 `if` 内：`reminder()` 有副作用（标记已提醒），算了不发等于白丢一次提醒。
+                    // 三个输入都是显式传参：预算比例取自会话上的 WorkspaceTurnBudget（撞上限前的那次
+                    // 提醒）、计划状态取自本轮开始时的分支 + 本轮的 todo_write、工具可用性取自工具表。
+                    val ruleReminder = ruleEngine.reminder(
+                        RuleSnapshot(
+                            budgetRatio = workspaceBudget.usageRatio(),
+                            hasActivePlan = planAtTurnStart || planWrittenThisTurn,
+                            planToolAvailable = planToolAvailable,
+                        ),
                     )
-                } catch (e: ContextGateHardStop) {
-                    // 上下文闸 B 硬限：卸载后仍 ≥90%。此异常发生在**请求发出之前**（装配期），
-                    // 不会进重试/fallback；本轮已生成内容都已在前面 emit，直接发停止提示收束。
-                    // 不走 stopNotice 变量：executedTools 为空会先 break、丢通知（见循环尾注释）。
-                    Log.w(
-                        TAG,
-                        "generateText: context gate hard stop (${e.usedTokens}/${e.windowTokens} tokens), stopping turn"
-                    )
-                    emit(
-                        GenerationChunk.Notice(
-                            GenerationNotice.ContextBudgetExhausted(
-                                usedTokens = e.usedTokens,
-                                windowTokens = e.windowTokens,
-                            )
-                        )
-                    )
-                    return
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: GenerationPartialFailureException) {
-                    // 半截输出已走 #1812 草稿通路：恢复重发会把已计费内容再生成一遍 ⇒ 不恢复
-                    throw e
-                } catch (e: Throwable) {
-                    // 输入超窗两档分类（NMoi 11-17 轮）：仅确定档（DEFINITE）+ 零增量才进入恢复；
-                    // 也许档（POSSIBLE，如裸 413 payload too large）不盲目摘工具结果，直接透传。
-                    val overflowConfidence = classifyInputContextOverflow(e)
-                    if (overflowConfidence == OverflowConfidence.POSSIBLE && !sawRequestDelta) {
-                        Log.i(
-                            TAG,
-                            "generateText: possible overflow (payload/413, not definite context window), " +
-                                "skipping eviction/compaction: ${e.message?.take(200)}",
-                        )
-                        throw e
+                    when (runModelStep(stepIndex, toolsInternal, ruleReminder)) {
+                        ModelStepOutcome.HARD_STOPPED -> return
+                        ModelStepOutcome.RETRY_STEP -> continue
+                        ModelStepOutcome.COMPLETED -> Unit
                     }
-                    if (overflowConfidence != OverflowConfidence.DEFINITE || sawRequestDelta) {
-                        throw e
-                    }
-                    // 第一道：反应式历史压缩（保留当前用户轮保护区，压较早历史；一次生成内最多试一次）
-                    if (!overflowRecoveryTried && contextOverflowRecover != null) {
-                        overflowRecoveryTried = true
-                        Log.w(
-                            TAG,
-                            "generateText: input context overflow (zero-increment), " +
-                                "attempting compression recovery: ${e.message?.take(200)}"
-                        )
-                        val recovered = try {
-                            contextOverflowRecover(
-                                ContextOverflowRecoveryRequest(
-                                    messages = messages,
-                                    stepsExecuted = stepsExecuted,
-                                    modelId = targetModel.id,
-                                    windowTokens = targetModel.effectiveContextLength(settings),
-                                    errorMessage = e.message,
-                                )
-                            )
-                        } catch (recoveryError: CancellationException) {
-                            throw recoveryError
-                        } catch (recoveryError: Throwable) {
-                            Log.w(TAG, "generateText: overflow recovery failed", recoveryError)
-                            false
-                        }
-                        if (recovered) {
-                            // 检查点已落盘：刷新压缩窗口后重试同一步（同模型；失败步不计入步数徽标）
-                            window = refreshCompressionWindow?.invoke() ?: window
-                            Log.i(TAG, "generateText: overflow recovery committed a checkpoint, retrying step #$stepIndex")
-                            continue
-                        }
-                    }
-                    // 第二道（互补）：确定超窗且压缩未启用/无收益/压完仍超窗时，摘掉当前发送窗口里
-                    // 体积最大的未撤回工具结果（请求面投影为句柄桩，全文保底落盘），同轮重发。
-                    if (overflowEvictionCount < MAX_OVERFLOW_TOOL_EVICTIONS) {
-                        val activeWindowMessages = window?.applyTo(messages) ?: messages
-                        val candidate = findLargestEvictableToolResult(
-                            messages = activeWindowMessages,
-                            alreadyEvicted = overflowEvictions.keys,
-                        )
-                        if (candidate != null) {
-                            val hasShellAccess = toolsInternal.any { it.name == "workspace_shell" }
-                            val workspaceBound = toolsInternal.any { it.name == "workspace_read_file" }
-                            val (stub, record) = evictToolResultForOverflow(
-                                context = context,
-                                candidate = candidate,
-                                workspaceBound = workspaceBound,
-                                hasShellAccess = hasShellAccess,
-                            )
-                            overflowEvictions[record.toolCallId] = stub
-                            overflowEvictionCount++
-                            Log.w(
-                                TAG,
-                                "generateText: definite overflow, evicted largest tool result " +
-                                    "tool=${record.toolName} callId=${record.toolCallId} " +
-                                    "shrunk=${record.originalChars - record.stubChars} chars " +
-                                    "(${record.originalChars} -> ${record.stubChars}, " +
-                                    "attempt=$overflowEvictionCount/$MAX_OVERFLOW_TOOL_EVICTIONS), retrying step #$stepIndex",
-                            )
-                            emit(
-                                GenerationChunk.Notice(
-                                    GenerationNotice.ToolOutputEvictedOnOverflow(
-                                        toolName = record.toolName,
-                                        toolCallId = record.toolCallId,
-                                        originalChars = record.originalChars,
-                                        shrunkChars = record.stubChars,
-                                        attempt = overflowEvictionCount,
-                                    )
-                                )
-                            )
-                            continue
-                        }
-                    }
-                    throw e
-                }
-                messages = messages.visualTransforms(
-                    transformers = outputTransformers,
-                    context = context,
-                    model = targetModel,
-                    assistant = assistant,
-                    settings = settings
-                )
-                messages = messages.onGenerationFinish(
-                    transformers = outputTransformers,
-                    context = context,
-                    model = targetModel,
-                    assistant = assistant,
-                    settings = settings
-                )
-                messages = messages.slice(0 until messages.lastIndex) + messages.last().copy(
-                    finishedAt = Clock.System.now()
-                        .toLocalDateTime(TimeZone.currentSystemDefault())
-                )
-                // 工具调用兼容（别名归一化 + DSML 文本工具调用兜底）：
-                // 放在 thinkingGuard / 空回复补救 / 审批闸门之前，使提取出的工具完整走齐
-                // 记忆绑定、群聊证据戳、审批与护栏链路，且对无工具/正常 function calling 零开销。
-                if (toolsInternal.isNotEmpty()) {
-                    val availableToolNames = toolsInternal.mapTo(HashSet()) { it.name }
-                    val lastAssistant = messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
-                    if (lastAssistant != null) {
-                        var compatAssistant = normalizeToolCallAliases(lastAssistant, availableToolNames)
-                        val dsmlResult = extractDsmlToolCallsFromMessage(
-                            message = compatAssistant,
-                            availableTools = availableToolNames,
-                        )
-                        if (dsmlResult != null) {
-                            Log.w(TAG, "Parsed ${dsmlResult.extractedTools.size} DSML tool calls from text output")
-                            compatAssistant = dsmlResult.message
-                        }
-                        if (compatAssistant !== lastAssistant) {
-                            val group = assistant.groupChatContext
-                            val stampedParts = compatAssistant.parts.map { part ->
-                                if (part is UIMessagePart.Tool && !part.isExecuted) {
-                                    var stamped = part
-                                    if (isMemoryTool(stamped.toolName) && stamped.memoryContext == null) {
-                                        stamped = stamped.copy(memoryContext = memoryBinding)
-                                    }
-                                    if (group != null) {
-                                        stamped = app.androidrik.rikkahub.data.ai.tools.stampGroupToolEvidence(stamped, group)
-                                    }
-                                    stamped
-                                } else {
-                                    part
-                                }
-                            }
-                            messages = messages.dropLast(1) + compatAssistant.copy(
-                                memoryContext = compatAssistant.memoryContext ?: memoryBinding,
-                                parts = stampedParts,
-                            )
-                        }
-                    }
-                }
-                emit(GenerationChunk.Messages(messages))
+                    finalizeModelOutput(toolsInternal)
 
-                // 思考退化护栏（家族第四员）：调用内已断流，或本步属于「纯思考 / 复述上一步」的连续计数
-                // 达阈值 ⇒ 记停止提示。**先于**空回复补救与续写判定生效——两者都会再发一次请求，
-                // 而对一个已经退化的模型续跑只是重复计费（社区插件的同款取舍：不做 fallback/不自动重试）。
-                if (stopNotice == null) {
-                    val cut = thinkingGuard.takeCut()
-                    val lastAssistant = messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
-                    val callVerdict = lastAssistant?.let {
-                        thinkingGuard.onCallFinished(
-                            reasoning = it.reasoningText(),
-                            hasVisibleText = it.hasVisibleTextOutput(),
-                            hasToolCalls = it.hasToolCalls(),
-                        )
-                    }
-                    val stalled = callVerdict as? ThinkingDegenerationGuard.Verdict.Stalled
-                    if (cut != null || stalled != null) {
-                        Log.w(
-                            TAG,
-                            "streamText: thinking degeneration " +
-                                "(cut=${cut?.rule}/${cut?.repeated}, stalled=${stalled?.stalledCalls}, " +
-                                "restated=${stalled?.restated}), stopping this turn",
-                        )
-                        // §14：续写路径的复述判据存在假阳性 ⇒ 该会话的命中率不可信，标记后
-                        // 从 P0 决策门口的分子/分母里整体排除（保守口径，见 store 类注释）
-                        debugKey?.let { key ->
-                            runCatching { PurgeObservationStore.markGuardStopped(context.filesDir, key) }
+                    // 本步已完整发起并收完一次 LLM 请求（置于各 break 之前防 off-by-one；
+                    // 审批恢复的迭代走 else 分支、不发请求，不计）
+                    stepsExecuted++
+
+                    val unexecutedTools = messages.last().getTools().filter { !it.isExecuted }
+                    if (unexecutedTools.isEmpty()) {
+                        when (handleNoToolCalls(stepIndex)) {
+                            NoToolOutcome.BREAK -> break
+                            NoToolOutcome.CONTINUE -> continue
                         }
-                        stopNotice = GenerationNotice.ThinkingDegenerationStopped(
-                            stalledCalls = stalled?.stalledCalls ?: thinkingGuard.stalledCallCount,
-                            restated = stalled?.restated == true,
-                            cutRule = cut?.rule,
-                            repeated = cut?.repeated ?: 0,
-                        )
                     }
+
+                    toolsToProcess = resolveApprovalsAndExecutableTools(unexecutedTools, toolsInternal)
+                } else {
+                    // Resuming after user interaction: 执行**所有尚未执行**的调用（含 Auto）。
+                    // 不能筛 `canResumeExecution`——`Auto → false`，同批里只要还有一条待审批的调用，
+                    // 自动调用就会被整批漏掉（bug）。
+                    Log.i(TAG, "generateText: resuming with ${pendingTools.size} resumable tools")
+                    toolsToProcess = toolsToExecute(messages.last().getTools())
                 }
 
-                // 本步已完整发起并收完一次 LLM 请求（置于各 break 之前防 off-by-one；
-                // 审批恢复的迭代走 else 分支、不发请求，不计）
-                stepsExecuted++
+                if (handleUnauthorizedGroupToolsIfNeeded(toolsToProcess)) {
+                    break
+                }
+                val batch = toolExecutor.executeBatch(
+                    messages = messages,
+                    toolsInternal = toolsInternal,
+                    toolsToProcess = toolsToProcess,
+                    window = window,
+                    overflowEvictions = overflowEvictions,
+                    stopNotice = stopNotice,
+                    planWrittenThisTurn = planWrittenThisTurn,
+                )
+                messages = batch.messages
+                stopNotice = batch.stopNotice
+                planWrittenThisTurn = batch.planWrittenThisTurn
+                val endTurnAfterTools = batch.endTurnAfterTools
 
-                val tools = messages.last().getTools().filter { !it.isExecuted }
-                if (tools.isEmpty()) {
-                    // 思考退化：不补救、不续写，直接停本轮（提示已备好）
-                    stopNotice?.let { stopped ->
-                        emit(GenerationChunk.Notice(stopped))
-                        break
-                    }
-                    val last = messages.lastOrNull()
-                    // 空回复补救：最后一次请求只产出思考、无可见正文也无工具调用时，
-                    // 注入一次性恢复提示再请求一轮（见循环前的注释）
-                    val hasVisibleOutput = last?.takeIf { it.role == MessageRole.ASSISTANT }
-                        ?.parts.orEmpty().any { part ->
-                            when (part) {
-                                is UIMessagePart.Text -> part.text.isNotBlank()
-                                is UIMessagePart.Image -> part.url.isNotBlank()
-                                is UIMessagePart.Audio -> part.url.isNotBlank()
-                                is UIMessagePart.Video -> part.url.isNotBlank()
-                                is UIMessagePart.Document -> part.url.isNotBlank()
-                                else -> false
-                            }
-                        }
-                    // Safety refusals are explicit outcomes, not invitations to resend the prompt.
-                    if (isContentFilterTruncation(last?.finishReason)) break
-                    // DeepSeek 内置 web tools 官方约束（配料 01 §8 W10）：用过内置工具的回复
-                    // **不能续写**（续写请求 400）。本轮出现过 ServerTool 时直接放弃自动续写与截断压缩重试。
-                    val usedServerTool = last?.parts?.any { it is UIMessagePart.ServerTool } == true
-                    // 截断被上下文挤占时自动压缩重试（最多 1 次，与输入超窗恢复共用一次性旗标）：
-                    // 响应撞输出上限（finishReason=length 等）且输入上下文占比 ≥ 80% 时，先压缩较早历史
-                    // （保留当前用户轮保护区），刷新窗口后再续写/补答一次。放在空回复补救之前，避免
-                    // 思考把剩余预算耗尽导致空正文截断时，未压缩就盲目重试再次截断。
-                    if (contextOverflowRecover != null && !overflowRecoveryTried) {
-                        val truncationWindowTokens = targetModel.effectiveContextLength(settings)
-                        val reportedPromptTokens = last?.usage?.promptTokens?.takeIf { it > 0 } ?: 0
-                        val truncationInputTokens = if (reportedPromptTokens > 0) {
-                            reportedPromptTokens
-                        } else {
-                            val activeWindowMessages = window?.applyTo(messages) ?: messages
-                            val requestInputMessages = if (activeWindowMessages.lastOrNull()?.id == last?.id) {
-                                activeWindowMessages.dropLast(1)
-                            } else {
-                                activeWindowMessages
-                            }
-                            runCatching {
-                                estimateTokenCount(requestInputMessages) + overheadTokens.coerceAtLeast(0)
-                            }.getOrDefault(0)
-                        }
-                        if (
-                            shouldCompressAndRetryOnTruncation(
-                                finishIncomplete = last?.finishIncomplete == true,
-                                finishReason = last?.finishReason,
-                                usedServerTool = usedServerTool,
-                                inputTokens = truncationInputTokens,
-                                windowTokens = truncationWindowTokens,
-                                alreadyCompressedOnTruncation = overflowRecoveryTried,
-                            )
-                        ) {
-                            overflowRecoveryTried = true
-                            Log.w(
-                                TAG,
-                                "streamText: length truncation squeezed by context " +
-                                    "($truncationInputTokens/$truncationWindowTokens tokens, " +
-                                    "finishReason=${last?.finishReason}), attempting compression recovery",
-                            )
-                            val recovered = try {
-                                contextOverflowRecover(
-                                    ContextOverflowRecoveryRequest(
-                                        messages = messages,
-                                        stepsExecuted = stepsExecuted,
-                                        modelId = targetModel.id,
-                                        windowTokens = truncationWindowTokens,
-                                        errorMessage = "finish_reason=${last?.finishReason} " +
-                                            "($truncationInputTokens/$truncationWindowTokens input tokens)",
-                                        trigger = ContextOverflowRecoveryTrigger.LENGTH_TRUNCATION_SQUEEZED,
-                                    )
-                                )
-                            } catch (recoveryError: CancellationException) {
-                                throw recoveryError
-                            } catch (recoveryError: Throwable) {
-                                Log.w(TAG, "streamText: truncation overflow recovery failed", recoveryError)
-                                false
-                            }
-                            if (recovered) {
-                                window = refreshCompressionWindow?.invoke() ?: window
-                                pendingRecoveryHint = if (hasVisibleOutput) {
-                                    CONTINUE_TRUNCATED_HINT
-                                } else {
-                                    visibleAnswerRecovered = true
-                                    VISIBLE_ANSWER_RECOVERY_HINT
-                                }
-                                Log.i(
-                                    TAG,
-                                    "streamText: truncation overflow recovery committed a checkpoint, " +
-                                        "retrying with compressed context",
-                                )
-                                continue
-                            }
-                        }
-                    }
-                    if (!hasVisibleOutput && !visibleAnswerRecovered) {
-                        visibleAnswerRecovered = true
-                        pendingRecoveryHint = VISIBLE_ANSWER_RECOVERY_HINT
-                        Log.i(TAG, "streamText: empty visible reply, requesting visible answer once")
-                        continue
-                    }
-                    // 续写（本批新增，见 `docs/peer-apps-benchmark.md` §四.7 D）：输出不完整时
-                    // 就地从停处接着写，续写追加到**同一条助手消息**（不新建候选、不重发全轮）。
-                    //
-                    // 两类成因的策略不同（成本权衡）：
-                    // - 裸断流（finishIncomplete）：网关/中转提前切连接，**非模型本意** ⇒ 自动续写。
-                    //   每次续写都要重发整个上下文，故设上限（CONTINUE_LIMIT）防「中转一直切、
-                    //   一直重发」的烧费。
-                    // - 撞输出上限（finishReason=length 等）：模型确实写满了配额，续写多半是
-                    //   用户想要的长文；但连烧 3 轮的成本由用户承担 ⇒ **默认只提示、由用户手动继续**
-                    //   （设置里可开自动，见 RetrySetting.autoContinueOnLengthTruncation）。
-                    val continuationSettings = provider.retryOption ?: settings.retrySetting
-                    val continueHint = if (usedServerTool) {
-                        null
-                    } else {
-                        autoContinueHintFor(
-                            finishIncomplete = last?.finishIncomplete == true,
-                            finishReason = last?.finishReason,
-                            autoContinueOnLengthTruncation =
-                                continuationSettings.autoContinueOnLengthTruncation,
-                            alreadyContinued = autoContinuations,
-                            autoContinueOnIncomplete = continuationSettings.autoContinueOnIncomplete,
-                            maxAutoContinuations = continuationSettings.effectiveMaxAutoContinuations,
-                        )
-                    }
-                    if (continueHint != null) {
-                        autoContinuations++
-                        pendingRecoveryHint = continueHint
-                        Log.i(
-                            TAG,
-                            "streamText: incomplete output (incomplete=${last?.finishIncomplete}, " +
-                                "finishReason=${last?.finishReason}), auto-continuing " +
-                                "($autoContinuations/${continuationSettings.effectiveMaxAutoContinuations})"
-                        )
-                        continue
-                    }
-                    // no tool calls — 唯一自然出口（模型宣告结束）。收尾闸门
-                    // （design-deliverable-gate.md §三）只挂在这一个出口：stopNotice /
-                    // 上下文硬限 / maxSteps 耗尽 / 待审批等**环境掐断**的出口一律不触发
-                    // （模型没宣告结束，打回只会雪上加霜）。普通聊天路径 loopGate 恒 null。
-                    if (loopGate != null) {
-                        when (val verdict = evaluateLoopGate(loopGate)) {
-                            is LoopGateVerdict.Retry -> {
-                                Log.i(TAG, "generateText: loop gate retry #${loopGate.retries}")
-                                // 打回 = 一条**新的用户指令**（「补齐交付物/自检」），打回后模型
-                                // 重复上一步的调用是合理复查而非失控——重置 LoopGuard 滑动窗口，
-                                // 否则「闸门要求的复查」会被护栏误判成工具循环提前掐轮
-                                // （2026-10-31 用户决议；详见 design-deliverable-gate.md §3.3）。
-                                loopGuard.reset()
-                                messages = messages + UIMessage.user(verdict.prompt)
-                                emit(GenerationChunk.Messages(messages))
-                                continue
-                            }
-                            LoopGateVerdict.Pass -> Unit
-                        }
-                    }
-
-                    // 出口审计 R1（bigeye `action_chain.py` 动作对账，见 RuleEngine.unverifiedCompletionHint）：
-                    // 声称完成、但最后一次写之后没有「跑一次 / 读回」的证据 ⇒ 注入一条提醒再给一轮机会。
-                    // 不拦截：模型可以补验证，也可以明说未验证；每轮最多一次（引擎内 latch）。
-                    val answerText = last?.parts.orEmpty()
-                        .filterIsInstance<UIMessagePart.Text>()
-                        .joinToString("\n") { it.text }
-                    val completionEvidenceHint = ruleEngine.unverifiedCompletionHint(answerText)
-                    if (completionEvidenceHint != null) {
-                        Log.i(TAG, "streamText: unverified completion claim, injecting verification reminder")
-                        // 与收尾闸门同理：提醒后的补验证不是失控，别让轮次循环护栏误判成打转
-                        loopGuard.reset()
-                        messages = messages + UIMessage.user(completionEvidenceHint)
-                        emit(GenerationChunk.Messages(messages))
-                        continue
-                    }
-                    // 轮中引导（非工具自然出口）：模型刚完成文本输出且用户在流式期间发出了引导消息时，
-                    // 将引导落为正式 USER 节点后直接进入下一步继续生成（优先于自治 goal 连跑）。
-                    if (stepIndex < maxSteps - 1 && tryConsumeMidTurnSteering()) {
-                        continue
-                    }
-                    // goal 连跑（批次 1）：**唯一自然出口**上的受控自唤醒。护栏/闸门/上限之外
-                    // 的「环境掐断」出口（stopNotice / 上下文硬限 / maxSteps / 待审批 / 空回复）
-                    // 都在更早的 break/continue 处离开，到不了这里——只有模型自己宣告结束
-                    // 且收尾闸门与完成度证据都通过时才判定要不要续跑。
-                    // 不 reset LoopGuard：连跑轮之间的新工作是常态，护栏照常累计（受控自唤醒
-                    // ≠ 打回复查）；若护栏在续跑轮内优雅停止，走的是更早的 stopNotice 出口，
-                    // 目标挂起等用户接管，与「达上限」同款语义。
-                    if (goalRun != null) {
-                        when (val goalVerdict = goalRun.onTurnEnd()) {
-                            is GoalRunController.Verdict.Continue -> {
-                                Log.i(
-                                    TAG,
-                                    "generateText: goal continuation #${goalVerdict.round}/${goalVerdict.maxRounds}",
-                                )
-                                messages = messages + UIMessage.user(
-                                    goalContinuationPrompt(goalVerdict.goal, goalVerdict.round, goalVerdict.maxRounds),
-                                )
-                                emit(GenerationChunk.Messages(messages))
-                                continue
-                            }
-                            is GoalRunController.Verdict.LimitReached -> {
-                                Log.w(
-                                    TAG,
-                                    "generateText: goal round limit reached " +
-                                        "(${goalVerdict.rounds}/${goalVerdict.maxRounds}), suspending",
-                                )
-                                emit(
-                                    GenerationChunk.Notice(
-                                        GenerationNotice.GoalRoundLimitReached(
-                                            goal = goalVerdict.goal,
-                                            rounds = goalVerdict.rounds,
-                                            maxRounds = goalVerdict.maxRounds,
-                                        )
-                                    )
-                                )
-                                break
-                            }
-                            GoalRunController.Verdict.Idle -> Unit
-                        }
-                    }
+                if (!batch.hasResults) {
+                    // No results to add (all tools were pending)
                     break
                 }
 
-                // Check for tools that need approval
-                // 审批判定留一条永远开着的诊断行：审批类问题（"该问却没问" / "不该问却问了"）
-                // 只看结果无从判断，而这一行同时给出"工具定义在不在、要不要批、当前策略"
-                val updatedTools = markPendingApprovals(
-                    tools = tools,
-                    requiresApproval = { tool ->
-                        val toolDef = toolsInternal.find { it.name == tool.toolName }
-                        val args = tool.inputAsJson()
-                        val sharedWrite = sawSharedMemory() && tool.toolName == ENTRY_MEMORY_TOOL &&
-                            ((args as? JsonObject)?.get("action") as? JsonPrimitive)?.content in setOf("create", "edit")
-                        val requiresApproval = toolDef != null && (sharedWrite || toolDef.needsApproval(args)) &&
-                            !(phoneUseApprovedForTurn && tool.toolName == PHONE_USE_TOOL_NAME)
-                        if (requiresApproval) {
-                            Log.i(
-                                TAG,
-                                "approval check: tool=${tool.toolName} state=${tool.approvalState} " +
-                                    "autoDeny=$autoDenyApproval phoneUseGranted=$phoneUseApprovedForTurn",
-                            )
-                        }
-                        requiresApproval
-                    },
-                    autoDeny = autoDenyApproval,
-                )
+                // 注：本批结果已在上面的执行段**逐个**回填并 emit（取消时已完成的不会丢），
+                // 这里不再做整批回填。
 
-                // Phone Use 审批超时：只对新出现的 Pending 起计时，续跑时不重复起
-                onPhoneUseApprovalPending?.let { notify ->
-                    val alreadyPending = tools.filter { it.isPending }.map { it.toolCallId }.toSet()
-                    updatedTools
-                        .filter {
-                            it.isPending && it.toolName == PHONE_USE_TOOL_NAME &&
-                                it.toolCallId !in alreadyPending
-                        }
-                        .forEach { notify(it.toolCallId) }
+                // 护栏命中（同签名循环 或 workspace 预算耗尽）：结果已全部回填（协议要求每个
+                // toolCallId 都有结果，不能半途丢），现在提前结束本轮。**走正常结束路径**而非抛
+                // 异常——抛异常会让本轮已生成内容只停留在内存（onSuccess 才落库），把护栏的
+                // 「防失控」变成「丢内容」。
+                stopNotice?.let { stopped ->
+                    collector.emit(GenerationChunk.Notice(stopped))
+                    break
                 }
 
-                // If any tools were updated to Pending, update the message so the UI can ask
-                if (updatedTools != tools) {
-                    val lastMessage = messages.last()
-                    // 只回写尚未执行的调用：同 id 的上一轮旧调用已执行，不能被进行中调用的审批态覆盖
-                    val updatedParts = lastMessage.parts.map { part ->
-                        if (part is UIMessagePart.Tool && !part.isExecuted) {
-                            updatedTools.find { it.toolCallId == part.toolCallId } ?: part
-                        } else {
-                            part
-                        }
-                    }
-                    messages = messages.dropLast(1) + lastMessage.copy(parts = updatedParts)
-                    emit(GenerationChunk.Messages(messages))
+                // 仍有待审批的调用：本轮里不需要审批的调用已经执行完并回填，现在结束等用户批准。
+                // （审批阶段不能提前 break——那正是「同批自动调用被跳过」的 bug。）
+                if (messages.last().getTools().any { it.isPending }) {
+                    Log.i(TAG, "generateText: waiting for tool approval")
+                    break
                 }
+                // A successful wait releases this generation normally; completed task events resume later.
+                if (endTurnAfterTools) break
 
-                // **不在这里 break**：本批里不需要审批的调用必须照常在本轮执行，
-                // 待审批的那些由下方的「仍有待审批」判定在结果回填**之后**收尾。
-                toolsToProcess = toolsToExecute(updatedTools)
-            } else {
-                // Resuming after user interaction: 执行**所有尚未执行**的调用（含 Auto）。
-                // 不能筛 `canResumeExecution`——`Auto → false`，同批里只要还有一条待审批的调用，
-                // 自动调用就会被整批漏掉（bug）。
-                Log.i(TAG, "generateText: resuming with ${pendingTools.size} resumable tools")
-                toolsToProcess = toolsToExecute(messages.last().getTools())
+                maybeRunMidTurnCompression(stepIndex)
+
+                // 轮中引导（工具步之后）：所有工具结果已回填且无待审批，消费待引导消息落为正式 USER 节点，
+                // 下一步基于该用户指导继续生成，不打断已完成工作。
+                if (stepIndex < maxSteps - 1) {
+                    tryConsumeMidTurnSteering()
+                }
             }
 
-            if (assistant.groupChatContext != null && toolsToProcess.any { call -> tools.none { it.name == call.toolName } }) {
+            // 轮级步数（上游 660b5d65f 面）：落在最后一条 assistant 消息上，>1 时统计行显示徽标。
+            // 审批恢复是新一次 runLoop ⇒ 各自计数；取消中途不落。
+            if (stepsExecuted > 1) {
+                val lastMessage = messages.lastOrNull()
+                if (lastMessage?.role == MessageRole.ASSISTANT) {
+                    messages = messages.dropLast(1) + lastMessage.copy(stepCount = stepsExecuted)
+                    collector.emit(GenerationChunk.Messages(messages))
+                }
+            }
+        }
+
+        private suspend fun consumeStepNoticesIfNeeded() {
+            config.consumeStepNotices?.let { consume ->
+                val updated = consume(messages)
+                if (updated != messages) {
+                    messages = updated
+                    onCommittedNoticeMessages(updated)
+                    config.onMessagesCommitted?.invoke(messages)
+                    collector.emit(GenerationChunk.Messages(messages))
+                }
+            }
+        }
+
+        private suspend fun runModelStep(
+            stepIndex: Int,
+            toolsInternal: List<Tool>,
+            ruleReminder: String?,
+        ): ModelStepOutcome {
+            val thinkingGuard = config.thinkingGuard
+            // 零增量判据（§3.1 恢复前置条件）：本步请求是否产生过文本/推理/工具调用增量。
+            // 回调的 coalescible 恰好只在增量类 chunk 时为真（Usage 也标 true，但超窗 400
+            // 是「无任何 chunk 直接抛错」的形态，实际不可达）；流中途失败时增量已到达 ⇒
+            // 有过部分输出（回滚后重试再失败也不恢复，宁可保守）。每步重置。
+            var sawRequestDelta = false
+            return try {
+                generateInternal(
+                    assistant = config.assistant,
+                    settings = config.settings,
+                    messages = messages,
+                    compressionWindow = window,
+                    recoveryHint = pendingRecoveryHint,
+                    ruleReminder = ruleReminder,
+                    memoryDisabled = config.memoryDisabled,
+                    memoryToolBinding = memoryBinding,
+                    sharedMemory = config.sharedMemory,
+                    worldBookTimingSession = config.worldBookTimingSession,
+                    frozenAnchorIds = config.frozenAnchorIds,
+                    frozenFileAnchorIds = config.frozenFileAnchorIds,
+                    debugKey = config.debugKey,
+                    sessionId = config.sessionId,
+                    onStreamInterrupted = ::handleStreamInterrupted,
+                    onUpdateMessages = { rawUpdated, coalescible ->
+                        if (coalescible) sawRequestDelta = true
+                        handleStreamUpdate(rawUpdated, coalescible, toolsInternal)
+                    },
+                    transformers = config.inputTransformers,
+                    model = targetModel,
+                    providerImpl = targetProviderImpl,
+                    provider = targetProvider,
+                    tools = toolsInternal,
+                    memories = config.memories ?: emptyList(),
+                    stream = config.assistant.streamOutput,
+                    processingStatus = config.processingStatus,
+                    degenerationGuard = thinkingGuard,
+                    conversationSystemPrompt = config.conversationSystemPrompt,
+                    conversationModeInjectionIds = config.conversationModeInjectionIds,
+                    conversationLorebookIds = config.conversationLorebookIds,
+                    workspaceCwd = config.workspaceCwd,
+                    overflowEvictions = overflowEvictions,
+                    // 有 fallback 时压缩主模型重试预算（最多 2 次），快速切备用模型——
+                    // 否则连接类故障会先等完整个延迟序列（默认可达 100s+）才降级
+                    retryBudgetOverride = if (config.fallbackModel != null) 2 else null,
+                )
+                ModelStepOutcome.COMPLETED
+            } catch (e: ContextGateHardStop) {
+                // 上下文闸 B 硬限：卸载后仍 ≥90%。此异常发生在**请求发出之前**（装配期），
+                // 不会进重试/fallback；本轮已生成内容都已在前面 emit，直接发停止提示收束。
+                // 不走 stopNotice 变量：executedTools 为空会先 break、丢通知（见循环尾注释）。
+                Log.w(
+                    TAG,
+                    "generateText: context gate hard stop (${e.usedTokens}/${e.windowTokens} tokens), stopping turn"
+                )
+                collector.emit(
+                    GenerationChunk.Notice(
+                        GenerationNotice.ContextBudgetExhausted(
+                            usedTokens = e.usedTokens,
+                            windowTokens = e.windowTokens,
+                        )
+                    )
+                )
+                ModelStepOutcome.HARD_STOPPED
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GenerationPartialFailureException) {
+                // 半截输出已走 #1812 草稿通路：恢复重发会把已计费内容再生成一遍 ⇒ 不恢复
+                throw e
+            } catch (e: Throwable) {
+                if (handleOverflowError(e, stepIndex, toolsInternal, sawRequestDelta)) {
+                    ModelStepOutcome.RETRY_STEP
+                } else {
+                    throw e
+                }
+            }
+        }
+
+        private suspend fun handleStreamInterrupted(interrupted: List<UIMessage>) {
+            val onStreamInterrupted = config.onStreamInterrupted ?: return
+            val tail = interrupted.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT } ?: return
+            val tagged = listOf(tail.copy(memoryContext = memoryBinding,
+                sharedMemoryUsed = tail.sharedMemoryUsed || sawSharedMemory(),
+                groupSpeakerId = config.assistant.groupChatContext?.speaker?.assistantId ?: tail.groupSpeakerId,
+                groupSpeakerName = config.assistant.groupChatContext?.speaker?.name ?: tail.groupSpeakerName,
+            ))
+            val snapshot = runCatching {
+                tagged.streamOutputTransforms(config.outputTransformers, context, targetModel, config.assistant, config.settings)
+                    .streamVisualTransforms(config.outputTransformers, context, targetModel, config.assistant, config.settings)
+            }.getOrElse { error ->
+                Log.w(TAG, "interrupted stream transform failed; keeping raw snapshot", error)
+                tagged
+            }
+            onStreamInterrupted(snapshot)
+        }
+
+        private suspend fun handleStreamUpdate(
+            rawUpdated: List<UIMessage>,
+            coalescible: Boolean,
+            toolsInternal: List<Tool>,
+        ) {
+            val updated = config.assistant.groupChatContext?.let { group ->
+                val last = rawUpdated.lastOrNull()
+                if (last?.role == MessageRole.ASSISTANT) rawUpdated.dropLast(1) + last.copy(
+                    groupSpeakerId = group.speaker.assistantId, groupSpeakerName = group.speaker.name,
+                    modelId = targetModel.id, modelNameSnapshot = targetModel.displayName, providerNameSnapshot = targetProvider.name,
+                    parts = last.parts.map { part -> if (part is UIMessagePart.Tool)
+                        app.androidrik.rikkahub.data.ai.tools.stampGroupToolEvidence(part, group) else part },
+                ) else rawUpdated
+            } ?: rawUpdated
+            val last = updated.lastOrNull()
+            val tagged = if (last?.role == MessageRole.ASSISTANT) {
+                val sawShared = last.sharedMemoryUsed || sawSharedMemory()
+                val needsMessageTag = last.memoryContext != memoryBinding || sawShared != last.sharedMemoryUsed
+                val hasMemoryTools = last.parts.any { it is UIMessagePart.Tool && isMemoryTool(it.toolName) }
+                if (!needsMessageTag && !hasMemoryTools) {
+                    updated
+                } else {
+                    val newParts = if (!hasMemoryTools) {
+                        last.parts
+                    } else {
+                        var partsChanged = false
+                        val mapped = last.parts.map { part ->
+                            // 已执行结果自带本次读取的授权凭据。仅给新调用绑定记忆库，
+                            // 不能从另一个同 ID 调用继承或清空 sharedMemoryAccess。
+                            if (part is UIMessagePart.Tool && !part.isExecuted &&
+                                part.memoryContext == null && isMemoryTool(part.toolName)
+                            ) {
+                                partsChanged = true
+                                part.copy(memoryContext = memoryBinding)
+                            } else {
+                                part
+                            }
+                        }
+                        if (partsChanged) mapped else last.parts
+                    }
+                    if (!needsMessageTag && newParts === last.parts) {
+                        updated
+                    } else {
+                        updated.dropLast(1) + last.copy(
+                            memoryContext = memoryBinding,
+                            sharedMemoryUsed = sawShared,
+                            parts = newParts,
+                        )
+                    }
+                }
+            } else {
+                updated
+            }
+            messages = tagged.streamOutputTransforms(
+                transformers = config.outputTransformers,
+                context = context,
+                model = targetModel,
+                assistant = config.assistant,
+                settings = config.settings
+            )
+            val visualMessages = messages.streamVisualTransforms(
+                transformers = config.outputTransformers,
+                context = context,
+                model = targetModel,
+                assistant = config.assistant,
+                settings = config.settings
+            )
+            val displayMessages = if (toolsInternal.isNotEmpty()) {
+                maskStreamingDsmlInMessages(visualMessages)
+            } else {
+                visualMessages
+            }
+            val tail = displayMessages.lastOrNull()
+            if (config.emitIncrementalUpdates && tail != null && tail.role == MessageRole.ASSISTANT) {
+                val alreadyEmitted = tail.id in emittedAssistantIds
+                if (alreadyEmitted && coalescible) {
+                    collector.emit(
+                        GenerationChunk.Messages(
+                            messages = listOf(tail),
+                            coalescible = true,
+                            isDelta = true,
+                        )
+                    )
+                } else {
+                    emittedAssistantIds += tail.id
+                    collector.emit(
+                        GenerationChunk.Messages(
+                            messages = displayMessages,
+                            coalescible = coalescible && alreadyEmitted,
+                            isDelta = false,
+                        )
+                    )
+                }
+            } else {
+                collector.emit(
+                    GenerationChunk.Messages(
+                        displayMessages,
+                        coalescible = coalescible,
+                    )
+                )
+            }
+        }
+
+        private suspend fun handleOverflowError(
+            e: Throwable,
+            stepIndex: Int,
+            toolsInternal: List<Tool>,
+            sawRequestDelta: Boolean,
+        ): Boolean {
+            // 输入超窗两档分类（NMoi 11-17 轮）：仅确定档（DEFINITE）+ 零增量才进入恢复；
+            // 也许档（POSSIBLE，如裸 413 payload too large）不盲目摘工具结果，直接透传。
+            val overflowConfidence = classifyInputContextOverflow(e)
+            if (overflowConfidence == OverflowConfidence.POSSIBLE && !sawRequestDelta) {
+                Log.i(
+                    TAG,
+                    "generateText: possible overflow (payload/413, not definite context window), " +
+                        "skipping eviction/compaction: ${e.message?.take(200)}",
+                )
+                return false
+            }
+            if (overflowConfidence != OverflowConfidence.DEFINITE || sawRequestDelta) {
+                return false
+            }
+            // 第一道：反应式历史压缩（保留当前用户轮保护区，压较早历史；一次生成内最多试一次）
+            val overflowRecover = config.contextOverflowRecover
+            if (!overflowRecoveryTried && overflowRecover != null) {
+                overflowRecoveryTried = true
+                Log.w(
+                    TAG,
+                    "generateText: input context overflow (zero-increment), " +
+                        "attempting compression recovery: ${e.message?.take(200)}"
+                )
+                val recovered = try {
+                    overflowRecover(
+                        ContextOverflowRecoveryRequest(
+                            messages = messages,
+                            stepsExecuted = stepsExecuted,
+                            modelId = targetModel.id,
+                            windowTokens = targetModel.effectiveContextLength(config.settings),
+                            errorMessage = e.message,
+                        )
+                    )
+                } catch (recoveryError: CancellationException) {
+                    throw recoveryError
+                } catch (recoveryError: Throwable) {
+                    Log.w(TAG, "generateText: overflow recovery failed", recoveryError)
+                    false
+                }
+                if (recovered) {
+                    // 检查点已落盘：刷新压缩窗口后重试同一步（同模型；失败步不计入步数徽标）
+                    window = config.refreshCompressionWindow?.invoke() ?: window
+                    Log.i(TAG, "generateText: overflow recovery committed a checkpoint, retrying step #$stepIndex")
+                    return true
+                }
+            }
+            // 第二道（互补）：确定超窗且压缩未启用/无收益/压完仍超窗时，摘掉当前发送窗口里
+            // 体积最大的未撤回工具结果（请求面投影为句柄桩，全文保底落盘），同轮重发。
+            if (overflowEvictionCount < MAX_OVERFLOW_TOOL_EVICTIONS) {
+                val activeWindowMessages = window?.applyTo(messages) ?: messages
+                val candidate = findLargestEvictableToolResult(
+                    messages = activeWindowMessages,
+                    alreadyEvicted = overflowEvictions.keys,
+                )
+                if (candidate != null) {
+                    val hasShellAccess = toolsInternal.any { it.name == "workspace_shell" }
+                    val workspaceBound = toolsInternal.any { it.name == "workspace_read_file" }
+                    val (stub, record) = evictToolResultForOverflow(
+                        context = context,
+                        candidate = candidate,
+                        workspaceBound = workspaceBound,
+                        hasShellAccess = hasShellAccess,
+                    )
+                    overflowEvictions[record.toolCallId] = stub
+                    overflowEvictionCount++
+                    Log.w(
+                        TAG,
+                        "generateText: definite overflow, evicted largest tool result " +
+                            "tool=${record.toolName} callId=${record.toolCallId} " +
+                            "shrunk=${record.originalChars - record.stubChars} chars " +
+                            "(${record.originalChars} -> ${record.stubChars}, " +
+                            "attempt=$overflowEvictionCount/$MAX_OVERFLOW_TOOL_EVICTIONS), retrying step #$stepIndex",
+                    )
+                    collector.emit(
+                        GenerationChunk.Notice(
+                            GenerationNotice.ToolOutputEvictedOnOverflow(
+                                toolName = record.toolName,
+                                toolCallId = record.toolCallId,
+                                originalChars = record.originalChars,
+                                shrunkChars = record.stubChars,
+                                attempt = overflowEvictionCount,
+                            )
+                        )
+                    )
+                    return true
+                }
+            }
+            return false
+        }
+
+        private suspend fun finalizeModelOutput(toolsInternal: List<Tool>) {
+            val thinkingGuard = config.thinkingGuard
+            messages = messages.visualTransforms(
+                transformers = config.outputTransformers,
+                context = context,
+                model = targetModel,
+                assistant = config.assistant,
+                settings = config.settings
+            )
+            messages = messages.onGenerationFinish(
+                transformers = config.outputTransformers,
+                context = context,
+                model = targetModel,
+                assistant = config.assistant,
+                settings = config.settings
+            )
+            messages = messages.slice(0 until messages.lastIndex) + messages.last().copy(
+                finishedAt = Clock.System.now()
+                    .toLocalDateTime(TimeZone.currentSystemDefault())
+            )
+            // 工具调用兼容（别名归一化 + DSML 文本工具调用兜底）：
+            // 放在 thinkingGuard / 空回复补救 / 审批闸门之前，使提取出的工具完整走齐
+            // 记忆绑定、群聊证据戳、审批与护栏链路，且对无工具/正常 function calling 零开销。
+            if (toolsInternal.isNotEmpty()) {
+                val availableToolNames = toolsInternal.mapTo(HashSet()) { it.name }
+                val lastAssistant = messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
+                if (lastAssistant != null) {
+                    var compatAssistant = normalizeToolCallAliases(lastAssistant, availableToolNames)
+                    val dsmlResult = extractDsmlToolCallsFromMessage(
+                        message = compatAssistant,
+                        availableTools = availableToolNames,
+                    )
+                    if (dsmlResult != null) {
+                        Log.w(TAG, "Parsed ${dsmlResult.extractedTools.size} DSML tool calls from text output")
+                        compatAssistant = dsmlResult.message
+                    }
+                    if (compatAssistant !== lastAssistant) {
+                        val group = config.assistant.groupChatContext
+                        val stampedParts = compatAssistant.parts.map { part ->
+                            if (part is UIMessagePart.Tool && !part.isExecuted) {
+                                var stamped = part
+                                if (isMemoryTool(stamped.toolName) && stamped.memoryContext == null) {
+                                    stamped = stamped.copy(memoryContext = memoryBinding)
+                                }
+                                if (group != null) {
+                                    stamped = app.androidrik.rikkahub.data.ai.tools.stampGroupToolEvidence(stamped, group)
+                                }
+                                stamped
+                            } else {
+                                part
+                            }
+                        }
+                        messages = messages.dropLast(1) + compatAssistant.copy(
+                            memoryContext = compatAssistant.memoryContext ?: memoryBinding,
+                            parts = stampedParts,
+                        )
+                    }
+                }
+            }
+            collector.emit(GenerationChunk.Messages(messages))
+
+            // 思考退化护栏（家族第四员）：调用内已断流，或本步属于「纯思考 / 复述上一步」的连续计数
+            // 达阈值 ⇒ 记停止提示。**先于**空回复补救与续写判定生效——两者都会再发一次请求，
+            // 而对一个已经退化的模型续跑只是重复计费（社区插件的同款取舍：不做 fallback/不自动重试）。
+            if (stopNotice == null) {
+                val cut = thinkingGuard.takeCut()
+                val lastAssistant = messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
+                val callVerdict = lastAssistant?.let {
+                    thinkingGuard.onCallFinished(
+                        reasoning = it.reasoningText(),
+                        hasVisibleText = it.hasVisibleTextOutput(),
+                        hasToolCalls = it.hasToolCalls(),
+                    )
+                }
+                val stalled = callVerdict as? ThinkingDegenerationGuard.Verdict.Stalled
+                if (cut != null || stalled != null) {
+                    Log.w(
+                        TAG,
+                        "streamText: thinking degeneration " +
+                            "(cut=${cut?.rule}/${cut?.repeated}, stalled=${stalled?.stalledCalls}, " +
+                            "restated=${stalled?.restated}), stopping this turn",
+                    )
+                    // §14：续写路径的复述判据存在假阳性 ⇒ 该会话的命中率不可信，标记后
+                    // 从 P0 决策门口的分子/分母里整体排除（保守口径，见 store 类注释）
+                    config.debugKey?.let { key ->
+                        runCatching { PurgeObservationStore.markGuardStopped(context.filesDir, key) }
+                    }
+                    stopNotice = GenerationNotice.ThinkingDegenerationStopped(
+                        stalledCalls = stalled?.stalledCalls ?: thinkingGuard.stalledCallCount,
+                        restated = stalled?.restated == true,
+                        cutRule = cut?.rule,
+                        repeated = cut?.repeated ?: 0,
+                    )
+                }
+            }
+        }
+
+        private suspend fun handleNoToolCalls(stepIndex: Int): NoToolOutcome {
+            val loopGuard = config.loopGuard
+            val loopGate = config.loopGate
+            // 思考退化：不补救、不续写，直接停本轮（提示已备好）
+            stopNotice?.let { stopped ->
+                collector.emit(GenerationChunk.Notice(stopped))
+                return NoToolOutcome.BREAK
+            }
+            val last = messages.lastOrNull()
+            // 空回复补救：最后一次请求只产出思考、无可见正文也无工具调用时，
+            // 注入一次性恢复提示再请求一轮（见循环前的注释）
+            val hasVisibleOutput = last?.takeIf { it.role == MessageRole.ASSISTANT }
+                ?.parts.orEmpty().any { part ->
+                    when (part) {
+                        is UIMessagePart.Text -> part.text.isNotBlank()
+                        is UIMessagePart.Image -> part.url.isNotBlank()
+                        is UIMessagePart.Audio -> part.url.isNotBlank()
+                        is UIMessagePart.Video -> part.url.isNotBlank()
+                        is UIMessagePart.Document -> part.url.isNotBlank()
+                        else -> false
+                    }
+                }
+            // Safety refusals are explicit outcomes, not invitations to resend the prompt.
+            if (isContentFilterTruncation(last?.finishReason)) return NoToolOutcome.BREAK
+            // DeepSeek 内置 web tools 官方约束（配料 01 §8 W10）：用过内置工具的回复
+            // **不能续写**（续写请求 400）。本轮出现过 ServerTool 时直接放弃自动续写与截断压缩重试。
+            val usedServerTool = last?.parts?.any { it is UIMessagePart.ServerTool } == true
+            if (tryRecoverLengthTruncation(last, hasVisibleOutput, usedServerTool)) {
+                return NoToolOutcome.CONTINUE
+            }
+            if (!hasVisibleOutput && !visibleAnswerRecovered) {
+                visibleAnswerRecovered = true
+                pendingRecoveryHint = VISIBLE_ANSWER_RECOVERY_HINT
+                Log.i(TAG, "streamText: empty visible reply, requesting visible answer once")
+                return NoToolOutcome.CONTINUE
+            }
+            // 续写（本批新增，见 `docs/peer-apps-benchmark.md` §四.7 D）：输出不完整时
+            // 就地从停处接着写，续写追加到**同一条助手消息**（不新建候选、不重发全轮）。
+            //
+            // 两类成因的策略不同（成本权衡）：
+            // - 裸断流（finishIncomplete）：网关/中转提前切连接，**非模型本意** ⇒ 自动续写。
+            //   每次续写都要重发整个上下文，故设上限（CONTINUE_LIMIT）防「中转一直切、
+            //   一直重发」的烧费。
+            // - 撞输出上限（finishReason=length 等）：模型确实写满了配额，续写多半是
+            //   用户想要的长文；但连烧 3 轮的成本由用户承担 ⇒ **默认只提示、由用户手动继续**
+            //   （设置里可开自动，见 RetrySetting.autoContinueOnLengthTruncation）。
+            val continuationSettings = config.primaryProvider.retryOption ?: config.settings.retrySetting
+            val continueHint = if (usedServerTool) {
+                null
+            } else {
+                autoContinueHintFor(
+                    finishIncomplete = last?.finishIncomplete == true,
+                    finishReason = last?.finishReason,
+                    autoContinueOnLengthTruncation =
+                        continuationSettings.autoContinueOnLengthTruncation,
+                    alreadyContinued = autoContinuations,
+                    autoContinueOnIncomplete = continuationSettings.autoContinueOnIncomplete,
+                    maxAutoContinuations = continuationSettings.effectiveMaxAutoContinuations,
+                )
+            }
+            if (continueHint != null) {
+                autoContinuations++
+                pendingRecoveryHint = continueHint
+                Log.i(
+                    TAG,
+                    "streamText: incomplete output (incomplete=${last?.finishIncomplete}, " +
+                        "finishReason=${last?.finishReason}), auto-continuing " +
+                        "($autoContinuations/${continuationSettings.effectiveMaxAutoContinuations})"
+                )
+                return NoToolOutcome.CONTINUE
+            }
+            // no tool calls — 唯一自然出口（模型宣告结束）。收尾闸门
+            // （design-deliverable-gate.md §三）只挂在这一个出口：stopNotice /
+            // 上下文硬限 / maxSteps 耗尽 / 待审批等**环境掐断**的出口一律不触发
+            // （模型没宣告结束，打回只会雪上加霜）。普通聊天路径 loopGate 恒 null。
+            if (loopGate != null) {
+                when (val verdict = evaluateLoopGate(loopGate)) {
+                    is LoopGateVerdict.Retry -> {
+                        Log.i(TAG, "generateText: loop gate retry #${loopGate.retries}")
+                        // 打回 = 一条**新的用户指令**（「补齐交付物/自检」），打回后模型
+                        // 重复上一步的调用是合理复查而非失控——重置 LoopGuard 滑动窗口，
+                        // 否则「闸门要求的复查」会被护栏误判成工具循环提前掐轮
+                        // （2026-10-31 用户决议；详见 design-deliverable-gate.md §3.3）。
+                        loopGuard.reset()
+                        messages = messages + UIMessage.user(verdict.prompt)
+                        collector.emit(GenerationChunk.Messages(messages))
+                        return NoToolOutcome.CONTINUE // continue
+                    }
+                    LoopGateVerdict.Pass -> Unit
+                }
+            }
+
+            // 出口审计 R1（bigeye `action_chain.py` 动作对账，见 RuleEngine.unverifiedCompletionHint）：
+            // 声称完成、但最后一次写之后没有「跑一次 / 读回」的证据 ⇒ 注入一条提醒再给一轮机会。
+            // 不拦截：模型可以补验证，也可以明说未验证；每轮最多一次（引擎内 latch）。
+            val answerText = last?.parts.orEmpty()
+                .filterIsInstance<UIMessagePart.Text>()
+                .joinToString("\n") { it.text }
+            val completionEvidenceHint = config.ruleEngine.unverifiedCompletionHint(answerText)
+            if (completionEvidenceHint != null) {
+                Log.i(TAG, "streamText: unverified completion claim, injecting verification reminder")
+                // 与收尾闸门同理：提醒后的补验证不是失控，别让轮次循环护栏误判成打转
+                loopGuard.reset()
+                messages = messages + UIMessage.user(completionEvidenceHint)
+                collector.emit(GenerationChunk.Messages(messages))
+                return NoToolOutcome.CONTINUE
+            }
+            // 轮中引导（非工具自然出口）：模型刚完成文本输出且用户在流式期间发出了引导消息时，
+            // 将引导落为正式 USER 节点后直接进入下一步继续生成（优先于自治 goal 连跑）。
+            if (stepIndex < config.maxSteps - 1 && tryConsumeMidTurnSteering()) {
+                return NoToolOutcome.CONTINUE
+            }
+            // goal 连跑（批次 1）：**唯一自然出口**上的受控自唤醒。护栏/闸门/上限之外
+            // 的「环境掐断」出口（stopNotice / 上下文硬限 / maxSteps / 待审批 / 空回复）
+            // 都在更早的 break/continue 处离开，到不了这里——只有模型自己宣告结束
+            // 且收尾闸门与完成度证据都通过时才判定要不要续跑。
+            // 不 reset LoopGuard：连跑轮之间的新工作是常态，护栏照常累计（受控自唤醒
+            // ≠ 打回复查）；若护栏在续跑轮内优雅停止，走的是更早的 stopNotice 出口，
+            // 目标挂起等用户接管，与「达上限」同款语义。
+            val goalRun = config.goalRun
+            if (goalRun != null) {
+                when (val goalVerdict = goalRun.onTurnEnd()) {
+                    is GoalRunController.Verdict.Continue -> {
+                        Log.i(
+                            TAG,
+                            "generateText: goal continuation #${goalVerdict.round}/${goalVerdict.maxRounds}",
+                        )
+                        messages = messages + UIMessage.user(
+                            goalContinuationPrompt(goalVerdict.goal, goalVerdict.round, goalVerdict.maxRounds),
+                        )
+                        collector.emit(GenerationChunk.Messages(messages))
+                        return NoToolOutcome.CONTINUE
+                    }
+                    is GoalRunController.Verdict.LimitReached -> {
+                        Log.w(
+                            TAG,
+                            "generateText: goal round limit reached " +
+                                "(${goalVerdict.rounds}/${goalVerdict.maxRounds}), suspending",
+                        )
+                        collector.emit(
+                            GenerationChunk.Notice(
+                                GenerationNotice.GoalRoundLimitReached(
+                                    goal = goalVerdict.goal,
+                                    rounds = goalVerdict.rounds,
+                                    maxRounds = goalVerdict.maxRounds,
+                                )
+                            )
+                        )
+                        return NoToolOutcome.BREAK
+                    }
+                    GoalRunController.Verdict.Idle -> Unit
+                }
+            }
+            return NoToolOutcome.BREAK
+        }
+
+        private suspend fun tryRecoverLengthTruncation(
+            last: UIMessage?,
+            hasVisibleOutput: Boolean,
+            usedServerTool: Boolean,
+        ): Boolean {
+            // 截断被上下文挤占时自动压缩重试（最多 1 次，与输入超窗恢复共用一次性旗标）：
+            // 响应撞输出上限（finishReason=length 等）且输入上下文占比 ≥ 80% 时，先压缩较早历史
+            // （保留当前用户轮保护区），刷新窗口后再续写/补答一次。放在空回复补救之前，避免
+            // 思考把剩余预算耗尽导致空正文截断时，未压缩就盲目重试再次截断。
+            val overflowRecover = config.contextOverflowRecover ?: return false
+            if (overflowRecoveryTried) return false
+            val truncationWindowTokens = targetModel.effectiveContextLength(config.settings)
+            val reportedPromptTokens = last?.usage?.promptTokens?.takeIf { it > 0 } ?: 0
+            val truncationInputTokens = if (reportedPromptTokens > 0) {
+                reportedPromptTokens
+            } else {
+                val activeWindowMessages = window?.applyTo(messages) ?: messages
+                val requestInputMessages = if (activeWindowMessages.lastOrNull()?.id == last?.id) {
+                    activeWindowMessages.dropLast(1)
+                } else {
+                    activeWindowMessages
+                }
+                runCatching {
+                    estimateTokenCount(requestInputMessages) + overheadTokens.coerceAtLeast(0)
+                }.getOrDefault(0)
+            }
+            if (
+                !shouldCompressAndRetryOnTruncation(
+                    finishIncomplete = last?.finishIncomplete == true,
+                    finishReason = last?.finishReason,
+                    usedServerTool = usedServerTool,
+                    inputTokens = truncationInputTokens,
+                    windowTokens = truncationWindowTokens,
+                    alreadyCompressedOnTruncation = overflowRecoveryTried,
+                )
+            ) {
+                return false
+            }
+            overflowRecoveryTried = true
+            Log.w(
+                TAG,
+                "streamText: length truncation squeezed by context " +
+                    "($truncationInputTokens/$truncationWindowTokens tokens, " +
+                    "finishReason=${last?.finishReason}), attempting compression recovery",
+            )
+            val recovered = try {
+                overflowRecover(
+                    ContextOverflowRecoveryRequest(
+                        messages = messages,
+                        stepsExecuted = stepsExecuted,
+                        modelId = targetModel.id,
+                        windowTokens = truncationWindowTokens,
+                        errorMessage = "finish_reason=${last?.finishReason} " +
+                            "($truncationInputTokens/$truncationWindowTokens input tokens)",
+                        trigger = ContextOverflowRecoveryTrigger.LENGTH_TRUNCATION_SQUEEZED,
+                    )
+                )
+            } catch (recoveryError: CancellationException) {
+                throw recoveryError
+            } catch (recoveryError: Throwable) {
+                Log.w(TAG, "streamText: truncation overflow recovery failed", recoveryError)
+                false
+            }
+            if (recovered) {
+                window = config.refreshCompressionWindow?.invoke() ?: window
+                pendingRecoveryHint = if (hasVisibleOutput) {
+                    CONTINUE_TRUNCATED_HINT
+                } else {
+                    visibleAnswerRecovered = true
+                    VISIBLE_ANSWER_RECOVERY_HINT
+                }
+                Log.i(
+                    TAG,
+                    "streamText: truncation overflow recovery committed a checkpoint, " +
+                        "retrying with compressed context",
+                )
+                return true
+            }
+            return false
+        }
+
+        private suspend fun resolveApprovalsAndExecutableTools(
+            unexecutedTools: List<UIMessagePart.Tool>,
+            toolsInternal: List<Tool>,
+        ): List<UIMessagePart.Tool> {
+            // Check for tools that need approval
+            // 审批判定留一条永远开着的诊断行：审批类问题（"该问却没问" / "不该问却问了"）
+            // 只看结果无从判断，而这一行同时给出"工具定义在不在、要不要批、当前策略"
+            val updatedTools = markPendingApprovals(
+                tools = unexecutedTools,
+                requiresApproval = { tool ->
+                    val toolDef = toolsInternal.find { it.name == tool.toolName }
+                    val args = tool.inputAsJson()
+                    val sharedWrite = sawSharedMemory() && tool.toolName == ENTRY_MEMORY_TOOL &&
+                        ((args as? JsonObject)?.get("action") as? JsonPrimitive)?.content in setOf("create", "edit")
+                    val requiresApproval = toolDef != null && (sharedWrite || toolDef.needsApproval(args)) &&
+                        !(config.phoneUseApprovedForTurn && tool.toolName == PHONE_USE_TOOL_NAME)
+                    if (requiresApproval) {
+                        Log.i(
+                            TAG,
+                            "approval check: tool=${tool.toolName} state=${tool.approvalState} " +
+                                "autoDeny=${config.autoDenyApproval} phoneUseGranted=${config.phoneUseApprovedForTurn}",
+                        )
+                    }
+                    requiresApproval
+                },
+                autoDeny = config.autoDenyApproval,
+            )
+
+            // Phone Use 审批超时：只对新出现的 Pending 起计时，续跑时不重复起
+            config.onPhoneUseApprovalPending?.let { notify ->
+                val alreadyPending = unexecutedTools.filter { it.isPending }.map { it.toolCallId }.toSet()
+                updatedTools
+                    .filter {
+                        it.isPending && it.toolName == PHONE_USE_TOOL_NAME &&
+                            it.toolCallId !in alreadyPending
+                    }
+                    .forEach { notify(it.toolCallId) }
+            }
+
+            // If any tools were updated to Pending, update the message so the UI can ask
+            if (updatedTools != unexecutedTools) {
+                val lastMessage = messages.last()
+                // 只回写尚未执行的调用：同 id 的上一轮旧调用已执行，不能被进行中调用的审批态覆盖
+                val updatedParts = lastMessage.parts.map { part ->
+                    if (part is UIMessagePart.Tool && !part.isExecuted) {
+                        updatedTools.find { it.toolCallId == part.toolCallId } ?: part
+                    } else {
+                        part
+                    }
+                }
+                messages = messages.dropLast(1) + lastMessage.copy(parts = updatedParts)
+                collector.emit(GenerationChunk.Messages(messages))
+            }
+
+            // **不在这里 break**：本批里不需要审批的调用必须照常在本轮执行，
+            // 待审批的那些由下方的「仍有待审批」判定在结果回填**之后**收尾。
+            return toolsToExecute(updatedTools)
+        }
+
+        private suspend fun handleUnauthorizedGroupToolsIfNeeded(
+            toolsToProcess: List<UIMessagePart.Tool>,
+        ): Boolean {
+            if (config.assistant.groupChatContext != null && toolsToProcess.any { call -> config.tools.none { it.name == call.toolName } }) {
                 // Permission may have been revoked during approval. End this entire batch without executing
                 // any call, but commit terminal receipts instead of leaving Approved/Auto calls unresolved.
                 val reason = "群工具权限已撤销或本轮不可用，已停止本轮；请重新授权后重新请求"
                 val unauthorizedNames = toolsToProcess
-                    .filter { call -> tools.none { it.name == call.toolName } }
+                    .filter { call -> config.tools.none { it.name == call.toolName } }
                     .map { it.toolName }
                     .distinct()
                 val committed = withContext(NonCancellable) {
@@ -1367,11 +1621,11 @@ class GenerationHandler(
                             output = listOf(UIMessagePart.Text(json.encodeToString(buildJsonObject { put("error", reason) }))),
                         ) else part
                     })
-                    onMessagesCommitted?.invoke(messages)
+                    config.onMessagesCommitted?.invoke(messages)
                     messages
                 }
-                emit(GenerationChunk.Messages(committed))
-                emit(
+                collector.emit(GenerationChunk.Messages(committed))
+                collector.emit(
                     GenerationChunk.Notice(
                         GenerationNotice.GroupToolUnauthorized(
                             reason = reason,
@@ -1379,48 +1633,12 @@ class GenerationHandler(
                         )
                     )
                 )
-                break
+                return true
             }
-            val batch = toolExecutor.executeBatch(
-                messages = messages,
-                toolsInternal = toolsInternal,
-                toolsToProcess = toolsToProcess,
-                window = window,
-                overflowEvictions = overflowEvictions,
-                stopNotice = stopNotice,
-                planWrittenThisTurn = planWrittenThisTurn,
-            )
-            messages = batch.messages
-            stopNotice = batch.stopNotice
-            planWrittenThisTurn = batch.planWrittenThisTurn
-            val endTurnAfterTools = batch.endTurnAfterTools
+            return false
+        }
 
-            if (!batch.hasResults) {
-                // No results to add (all tools were pending)
-                break
-            }
-
-            // 注：本批结果已在上面的执行段**逐个**回填并 emit（取消时已完成的不会丢），
-            // 这里不再做整批回填。
-
-            // 护栏命中（同签名循环 或 workspace 预算耗尽）：结果已全部回填（协议要求每个
-            // toolCallId 都有结果，不能半途丢），现在提前结束本轮。**走正常结束路径**而非抛
-            // 异常——抛异常会让本轮已生成内容只停留在内存（onSuccess 才落库），把护栏的
-            // 「防失控」变成「丢内容」。
-            stopNotice?.let { stopped ->
-                emit(GenerationChunk.Notice(stopped))
-                break
-            }
-
-            // 仍有待审批的调用：本轮里不需要审批的调用已经执行完并回填，现在结束等用户批准。
-            // （审批阶段不能提前 break——那正是「同批自动调用被跳过」的 bug。）
-            if (messages.last().getTools().any { it.isPending }) {
-                Log.i(TAG, "generateText: waiting for tool approval")
-                break
-            }
-            // A successful wait releases this generation normally; completed task events resume later.
-            if (endTurnAfterTools) break
-
+        private suspend fun maybeRunMidTurnCompression(stepIndex: Int) {
             // ---- 中途自动压缩（上游 bcc649abc 语义；本仓落点）----
             // 判据一：必须在一批工具**全部回填之后**。工具协议要求 tool_use 与 tool_result 成对出现，
             //   切在批中间会让发送窗口里出现「有调用没结果」的助手消息（部分 provider 直接 400），
@@ -1429,11 +1647,10 @@ class GenerationHandler(
             //   最后一步都已有收尾结论，这时再花一次压缩请求毫无收益（压缩是预防手段），
             //   而且压缩请求自身也可能撞窗。
             // 判据三（做不做、压不压得动）在回调里：开关、阈值、同一条回复只试一次、防抖。
-            if (midTurnCompress != null &&
-                stepIndex < maxSteps - 1 &&
-                messages.last().role == MessageRole.ASSISTANT
-            ) {
-                val budget = contextGuard?.evaluate(toolBudgetMessages(messages, window, overflowEvictions), overheadTokens)
+            val midTurnCompress = config.midTurnCompress ?: return
+            val refreshCompressionWindow = config.refreshCompressionWindow
+            if (stepIndex < config.maxSteps - 1 && messages.last().role == MessageRole.ASSISTANT) {
+                val budget = config.contextGuard?.evaluate(toolBudgetMessages(messages, window, overflowEvictions), overheadTokens)
                 // 占用口径：守卫的 usage 锚点是「**上一次请求**发出去的量」，不含刚回填的
                 // 工具输出（它们要下一次请求才计入）。而中途压缩的触发恰恰来自这批输出——
                 // 只看锚点会晚一批，若这批输出直接把窗口撞满，压缩就来不及了（请求 400）。
@@ -1472,45 +1689,43 @@ class GenerationHandler(
                     MidTurnCompressionOutcome.NotNeeded -> Unit
                 }
             }
-
-            // 轮中引导（工具步之后）：所有工具结果已回填且无待审批，消费待引导消息落为正式 USER 节点，
-            // 下一步基于该用户指导继续生成，不打断已完成工作。
-            if (stepIndex < maxSteps - 1) {
-                tryConsumeMidTurnSteering()
-            }
         }
 
-        // 轮级步数（上游 660b5d65f 面）：落在最后一条 assistant 消息上，>1 时统计行显示徽标。
-        // 审批恢复是新一次 runLoop ⇒ 各自计数；取消中途不落。
-        if (stepsExecuted > 1) {
-            val lastMessage = messages.lastOrNull()
-            if (lastMessage?.role == MessageRole.ASSISTANT) {
-                messages = messages.dropLast(1) + lastMessage.copy(stepCount = stepsExecuted)
-                emit(GenerationChunk.Messages(messages))
-            }
+        /**
+         * 在安全步骤边界消费轮中引导消息：将前序助手回复收尾（结束推理并落 stepCount），
+         * 追加正式 USER 引导消息节点，重置本段落步数与恢复计数，随后由下一步继续生成。
+         */
+        private suspend fun tryConsumeMidTurnSteering(): Boolean {
+            val consume = config.consumeMidTurnSteering ?: return false
+            val base = messages.withoutTrailingEmptyAssistantForRequest()
+            val finalizedBase = base.lastOrNull()
+                ?.takeIf { it.role == MessageRole.ASSISTANT }
+                ?.let { lastAssistant ->
+                    val finished = lastAssistant.finishReasoning().let { msg ->
+                        if (stepsExecuted > 1) msg.copy(stepCount = stepsExecuted) else msg
+                    }
+                    if (finished == lastAssistant) base else base.dropLast(1) + finished
+                } ?: base
+            val updated = consume(finalizedBase)
+            if (updated == finalizedBase || updated.size <= finalizedBase.size) return false
+            messages = updated
+            onCommittedNoticeMessages(updated)
+            stepsExecuted = 0
+            visibleAnswerRecovered = false
+            autoContinuations = 0
+            pendingRecoveryHint = null
+            overflowRecoveryTried = false
+            config.loopGuard.reset()
+            config.thinkingGuard.reset()
+            config.onMessagesCommitted?.invoke(messages)
+            collector.emit(GenerationChunk.Messages(messages))
+            Log.i(
+                TAG,
+                "streamText: consumed ${updated.size - finalizedBase.size} mid-turn steering message(s)",
+            )
+            return true
         }
-        }
-
-        // 主模型整轮失败（重试耗尽、非半截、非取消）时切 fallback 模型重跑整轮。
-        // 半截输出（GenerationPartialFailureException）保留草稿不 fallback——#1812 约束。
-        try {
-            runLoop(model, provider, providerImpl)
-        } catch (e: Throwable) {
-            if (e is CancellationException) throw e
-            if (e is GenerationPartialFailureException) throw e
-            if (e is SharedMemoryChanged) throw e
-            if (fallbackModel != null && fallbackProviderImpl != null) {
-                val lockedProvider = assistant.groupChatContext?.providerLockId
-                require(lockedProvider == null || settings.providers.any { it.id == lockedProvider && it.models.any { candidate -> candidate.id == fallbackModel.id } }) {
-                    "该群成员的历史只能在原订阅提供商内继续，备用模型不属于该提供商"
-                }
-                Log.w(TAG, "primary model failed, fallback to ${fallbackModel.id}: ${e.message}")
-                runLoop(fallbackModel, fallbackProvider!!, fallbackProviderImpl)
-            } else {
-                throw e
-            }
-        }
-    }.flowOn(Dispatchers.IO)
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun generateInternal(
