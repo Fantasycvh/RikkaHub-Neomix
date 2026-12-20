@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalView
 import android.graphics.Rect
 import androidx.compose.runtime.DisposableEffect
 import android.view.ViewTreeObserver
-import android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
 import android.app.Application
 import android.app.AppOpsManager
 import kotlinx.coroutines.channels.awaitClose
@@ -22,7 +21,6 @@ import kotlinx.coroutines.CancellationException
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
@@ -39,18 +37,6 @@ import androidx.core.net.toUri
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.petterp.floatingx.compose.compose
-import com.petterp.floatingx.core.FloatingX
-import com.petterp.floatingx.core.FxControl
-import com.petterp.floatingx.core.animation.FxAnimations
-import com.petterp.floatingx.core.gesture.FxDrag
-import com.petterp.floatingx.core.gesture.FxGesture
-import com.petterp.floatingx.core.layout.FxAdsorb
-import com.petterp.floatingx.core.layout.FxGravity
-import com.petterp.floatingx.core.storage.FxSpStorage
-import com.petterp.floatingx.system.container.FxWindowContainer
-import com.petterp.floatingx.system.permission.FxPermissionStrategy
-import com.petterp.floatingx.system.systemHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -82,14 +68,22 @@ import app.androidrik.rikkahub.service.MessageQueueState
 import app.androidrik.rikkahub.ui.theme.RikkahubTheme
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.hooks.rememberUserSettingsState
+import app.androidrik.ui.overlay.OverlayAnimation
+import app.androidrik.ui.overlay.OverlayDock
+import app.androidrik.ui.overlay.OverlayEdge
+import app.androidrik.ui.overlay.OverlayPlacement
+import app.androidrik.ui.overlay.OverlayWindow
+import app.androidrik.ui.overlay.canDrawOverlays
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatFloatingWindows"
-private const val BUBBLE_TAG = "chat_floating_bubble"
-private const val PANEL_TAG = "chat_floating_panel"
+private const val PREFS_NAME = "chat_floating_window"
+private const val KEY_BUBBLE_EDGE = "bubble_edge"
+private const val KEY_BUBBLE_BIAS = "bubble_bias"
+private val DEFAULT_BUBBLE_DOCK = OverlayDock(OverlayEdge.Right, verticalBias = 0.4f)
 private const val PANEL_TOP_OFFSET_DP = 8f
 
-/** 显示 tracker 选择的会话。FloatingX 操作均运行在主线程 AppScope 上。 */
+/** 显示 tracker 选择的会话。系统悬浮窗用 [OverlayWindow]，窗口操作均运行在主线程 AppScope 上。 */
 class ChatFloatingWindows(
     private val context: Application,
     private val appScope: AppScope,
@@ -98,9 +92,8 @@ class ChatFloatingWindows(
     lazyChatService: Lazy<ChatService>,
 ) {
     private val chatService by lazyChatService
-    private val windowManager = context.getSystemService(WindowManager::class.java)
-    private var bubble: FxControl? = null
-    private var panel: FxControl? = null
+    private var bubble: OverlayWindow? = null
+    private var panel: OverlayWindow? = null
 
     /** Phone Use 截图/手势期间悬浮窗让位；render 重建窗口后要重新应用 */
     private var yielding = false
@@ -109,21 +102,20 @@ class ChatFloatingWindows(
     private var preMaximize by mutableStateOf<WindowGeometry?>(null)
 
     /**
-     * 系统是否**真的**允许 overlay。FloatingX 的 `FxPermission` 在部分 ROM 上会把
-     * 「AppOps 允许但系统仍拒绝」判成 true；随后 `install` / `show` 抛
-     * `BadTokenException` 直接崩进程（上游 #2440）。权限以系统 API 为准，
+     * 系统是否**真的**允许 overlay。窗口统一以系统 API 为准：部分 ROM 上
+     * 「AppOps 允许但系统仍拒绝」时 addView 会抛 SecurityException / BadTokenException；
      * AppOps 监听只负责「权限变了」这个信号。
      */
-    private fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(context)
+    private fun hasOverlayPermission(): Boolean = canDrawOverlays(context)
 
     private fun clearWindows() {
-        runCatching { bubble?.cancel() }
-        runCatching { panel?.cancel() }
+        runCatching { bubble?.dispose() }
+        runCatching { panel?.dispose() }
         bubble = null
         panel = null
     }
 
-    /** FloatingX 的窗口操作失败时清掉两个窗口并放弃本次渲染，不让异常穿到主线程。 */
+    /** 窗口操作失败时清掉两个窗口并放弃本次渲染，不让异常穿到主线程。 */
     private inline fun <T> withFloatingWindow(action: String, block: () -> T): T? =
         try {
             block()
@@ -203,7 +195,7 @@ class ChatFloatingWindows(
             }
         }
         appOps.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, context.packageName, listener)
-        // 初值与变更都用系统权限，不用 FloatingX 的缓存判断。
+        // 初值与变更都用系统权限。
         trySend(hasOverlayPermission())
         awaitClose { appOps.stopWatchingMode(listener) }
     }
@@ -233,18 +225,20 @@ class ChatFloatingWindows(
             clearWindows()
             return
         }
-        val bubbleControl = bubble ?: withFloatingWindow("install bubble") { installBubble() }
+        val bubbleWindow = bubble ?: withFloatingWindow("create bubble") { createBubble() }
             ?.also { bubble = it }
             ?: return
         if (expanded) {
-            withFloatingWindow("hide bubble") { bubbleControl.hide() }
-            val panelControl = panel ?: withFloatingWindow("install panel") { installPanel() }
+            withFloatingWindow("hide bubble") { bubbleWindow.hide() }
+            val panelWindow = panel ?: withFloatingWindow("create panel") { createPanel() }
                 ?.also { panel = it }
                 ?: return
-            withFloatingWindow("show panel") { panelControl.show() } ?: return
+            withFloatingWindow("show panel") { panelWindow.show() }
+            if (!panelWindow.isShowing) return
         } else {
             panel?.let { withFloatingWindow("hide panel") { it.hide() } }
-            withFloatingWindow("show bubble") { bubbleControl.show() } ?: return
+            withFloatingWindow("show bubble") { bubbleWindow.show() }
+            if (!bubbleWindow.isShowing) return
         }
         applyYield()
     }
@@ -262,15 +256,10 @@ class ChatFloatingWindows(
     }
 
     private fun applyYield() {
-        listOfNotNull(bubble, panel).forEach { control ->
+        listOfNotNull(bubble, panel).forEach { window ->
             try {
-                val window = generateSequence(control.contentView?.parent) { it.parent }
-                    .filterIsInstance<FxWindowContainer>()
-                    .firstOrNull() ?: return@forEach
-                window.windowParams.alpha = if (yielding) 0f else 1f
-                window.setWindowTouchable(!yielding)
-                // setWindowTouchable 在标志没变时不会提交，透明度单独提交一次
-                if (window.isAttachedToWm) windowManager.updateViewLayout(window, window.windowParams)
+                window.alpha = if (yielding) 0f else 1f
+                window.touchable = !yielding
             } catch (e: Exception) {
                 // 窗口可能刚好被系统移除；让位只是尽力而为，不能因此崩掉前台服务。
                 Log.w(TAG, "applyYield failed", e)
@@ -278,136 +267,144 @@ class ChatFloatingWindows(
         }
     }
 
-    private fun installBubble(): FxControl = FloatingX.install(BUBBLE_TAG) {
-        compose {
-            WindowContent { state -> ChatFloatingBubble(state = state, onClick = tracker::expand) }
-        }
-        anchor(FxGravity.CENTER_END, dy = -dp(96f))
-        margin(left = dp(8f), right = dp(8f))
-        adsorb(FxAdsorb.horizontal())
-        persist(FxSpStorage(context))
-        animation(FxAnimations.scale())
-        systemHost(context) { permission(FxPermissionStrategy.skip()) }
+    private fun createBubble(): OverlayWindow = OverlayWindow(
+        context = context,
+        placement = OverlayPlacement.EdgeDocked(
+            margin = 8.dp,
+            initial = loadBubbleDock(),
+            onDockChanged = ::saveBubbleDock,
+        ),
+        animation = OverlayAnimation.Scale,
+    ) {
+        WindowContent { state -> ChatFloatingBubble(state = state, onClick = tracker::expand) }
     }
 
-    private fun installPanel(): FxControl = FloatingX.install(PANEL_TAG) {
-        compose {
-            WindowContent { state ->
-                val conversationId = state.conversationId
-                val configuration = LocalConfiguration.current
-                val density = LocalDensity.current
-                val screenHeight = rememberPanelMaxHeight()
-                val view = LocalView.current
-                var visibleHeight by remember { mutableStateOf(screenHeight) }
-                DisposableEffect(view, screenHeight, density) {
-                    val listener = ViewTreeObserver.OnGlobalLayoutListener {
-                        val rect = Rect()
-                        view.getWindowVisibleDisplayFrame(rect)
-                        if (rect.height() > 0) {
-                            visibleHeight = with(density) { rect.height().toDp() }.coerceAtMost(screenHeight)
-                        }
+    private fun createPanel(): OverlayWindow = OverlayWindow(
+        context = context,
+        placement = OverlayPlacement.Free,
+        animation = OverlayAnimation.Fade,
+        // 面板里有输入框，窗口要能获得焦点才能弹键盘；收起时窗口不可见，不会抢走其他应用的焦点
+        focusable = true,
+        onBackPressed = {
+            tracker.collapse()
+            true
+        },
+        softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+    ) {
+        WindowContent { state ->
+            val conversationId = state.conversationId
+            val configuration = LocalConfiguration.current
+            val density = LocalDensity.current
+            val screenHeight = rememberPanelMaxHeight()
+            val view = LocalView.current
+            var visibleHeight by remember { mutableStateOf(screenHeight) }
+            DisposableEffect(view, screenHeight, density) {
+                val listener = ViewTreeObserver.OnGlobalLayoutListener {
+                    val rect = Rect()
+                    view.getWindowVisibleDisplayFrame(rect)
+                    if (rect.height() > 0) {
+                        visibleHeight = with(density) { rect.height().toDp() }.coerceAtMost(screenHeight)
                     }
-                    view.viewTreeObserver.addOnGlobalLayoutListener(listener)
-                    onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
                 }
-                val imeHeight = with(density) { WindowInsets.ime.getBottom(this).toDp() }
-                val availableHeight = minOf(visibleHeight, screenHeight - imeHeight).coerceAtLeast(1.dp)
-                val scale = density.density
-                val sw = (configuration.screenWidthDp * scale).toInt().coerceAtLeast(1)
-                val sh = with(density) { screenHeight.roundToPx() }.coerceAtLeast(1)
-                val minW = Geometry.minWidthPx(scale)
-                val minH = Geometry.minHeightPx(scale)
-                val base = preferredGeometry ?: Geometry.defaultGeometry(sw, sh, scale).let { default ->
-                    WindowGeometry(
-                        (sizePreferences.getFloat("x_dp", default.x / scale) * scale).toInt(),
-                        (sizePreferences.getFloat("y_dp", default.y / scale) * scale).toInt(),
-                        (sizePreferences.getFloat("width_dp", default.width / scale) * scale).toInt(),
-                        (sizePreferences.getFloat("height_dp", default.height / scale) * scale).toInt(),
-                    )
-                }
-                val normal = Geometry.clamp(if (preMaximize != null) Geometry.maximized(sw, sh) else base, sw, sh, minW, minH)
-                SideEffect { if (preferredGeometry != normal) preferredGeometry = normal }
-                val displayed = Geometry.aboveIme(normal, sw, sh,
-                    (sh - with(density) { availableHeight.roundToPx() }).coerceAtLeast(0), minW, minH)
-                val currentGeometry = androidx.compose.runtime.rememberUpdatedState(displayed)
-                val change: (WindowGeometry, app.androidrik.rikkahub.service.floating.ResizeEdge?, Int, Int) -> Unit =
-                    { origin, edge, dx, dy ->
-                        // IME geometry is temporary: don't turn a keyboard-shrunken window into a saved preference.
-                        if (availableHeight >= screenHeight) {
-                            preMaximize = null
-                            preferredGeometry = if (edge == null) Geometry.dragged(origin, dx, dy, sw, sh)
-                            else Geometry.resized(origin, edge, dx, dy, sw, sh, minW, minH)
-                        }
-                    }
-                val finish = {
-                    preferredGeometry = Geometry.snapped(preferredGeometry ?: normal, sw, Geometry.edgeSnapPx(scale))
-                    saveGeometry()
-                }
-                SideEffect { panel?.moveTo(displayed.x.toFloat(), displayed.y.toFloat(), false) }
-                ChatFloatingPanel(
-                    state = state,
-                    maxHeight = with(density) { displayed.height.toDp() },
-                    panelWidth = with(density) { displayed.width.toDp() },
-                    windowModifier = Modifier.windowGeometryGesture(20f * scale, { currentGeometry.value }, true, change, finish),
-                    titleModifier = Modifier.windowGeometryGesture(0f, { currentGeometry.value }, false, change, finish),
-                    onToggleMaximize = {
-                        if (preMaximize != null) {
-                            preferredGeometry = preMaximize
-                            preMaximize = null
-                        } else {
-                            preMaximize = normal
-                            preferredGeometry = Geometry.maximized(sw, sh)
-                        }
-                        saveGeometry()
-                    },
-                    maximized = preMaximize != null,
-                    onResetSize = {
-                        preMaximize = null
-                        preferredGeometry = Geometry.defaultGeometry(sw, sh, scale)
-                        saveGeometry()
-                    },
-                    onCollapse = tracker::collapse,
-                    onDismiss = {
-                        PhoneUseVirtualDisplays.current.value?.close()
-                        tracker.dismiss()
-                    },
-                    onOpenConversation = { openConversation(conversationId) },
-                    onToolApproval = { toolCallId, approved ->
-                        // 仅普通会话工具；子代理审批必须走独立队列/回调。
-                        chatService.handleToolApproval(conversationId, toolCallId, approved)
-                    },
-                    onSubagentApproval = { request, approved ->
-                        // Revalidate membership: stale panel buttons must never answer another parent's run.
-                        if (request.parentConversationId == conversationId.toString()) {
-                            SubagentApprovalQueue.resolve(request, approved)
-                        }
-                    },
-                    onStop = { appScope.launch { chatService.stopGeneration(conversationId) } },
-                    phoneUsePreview = {
-                        PhoneUseExperimentPreview {
-                            appScope.launch { chatService.stopGeneration(conversationId) }
-                        }
-                    },
-                    onSend = { text -> chatService.sendMessage(conversationId, listOf(UIMessagePart.Text(text))) },
-                    onResumeQueue = { chatService.resumeMessageQueue(conversationId) },
+                view.viewTreeObserver.addOnGlobalLayoutListener(listener)
+                onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
+            }
+            val imeHeight = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+            val availableHeight = minOf(visibleHeight, screenHeight - imeHeight).coerceAtLeast(1.dp)
+            val scale = density.density
+            val sw = (configuration.screenWidthDp * scale).toInt().coerceAtLeast(1)
+            val sh = with(density) { screenHeight.roundToPx() }.coerceAtLeast(1)
+            val minW = Geometry.minWidthPx(scale)
+            val minH = Geometry.minHeightPx(scale)
+            val base = preferredGeometry ?: Geometry.defaultGeometry(sw, sh, scale).let { default ->
+                WindowGeometry(
+                    (sizePreferences.getFloat("x_dp", default.x / scale) * scale).toInt(),
+                    (sizePreferences.getFloat("y_dp", default.y / scale) * scale).toInt(),
+                    (sizePreferences.getFloat("width_dp", default.width / scale) * scale).toInt(),
+                    (sizePreferences.getFloat("height_dp", default.height / scale) * scale).toInt(),
                 )
             }
-        }
-        anchor(FxGravity.TOP_START, dx = dp(8f), dy = dp(PANEL_TOP_OFFSET_DP))
-        gesture(FxGesture(click = false, longPress = false, drag = FxDrag.DISABLED))
-        animation(FxAnimations.fade())
-        systemHost(context) {
-            permission(FxPermissionStrategy.skip())
-            layoutParams {
-                it.flags = it.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-                it.width = WindowManager.LayoutParams.WRAP_CONTENT
-                it.softInputMode = SOFT_INPUT_ADJUST_RESIZE
+            val normal = Geometry.clamp(if (preMaximize != null) Geometry.maximized(sw, sh) else base, sw, sh, minW, minH)
+            SideEffect { if (preferredGeometry != normal) preferredGeometry = normal }
+            val displayed = Geometry.aboveIme(normal, sw, sh,
+                (sh - with(density) { availableHeight.roundToPx() }).coerceAtLeast(0), minW, minH)
+            val currentGeometry = androidx.compose.runtime.rememberUpdatedState(displayed)
+            val change: (WindowGeometry, app.androidrik.rikkahub.service.floating.ResizeEdge?, Int, Int) -> Unit =
+                { origin, edge, dx, dy ->
+                    // IME geometry is temporary: don't turn a keyboard-shrunken window into a saved preference.
+                    if (availableHeight >= screenHeight) {
+                        preMaximize = null
+                        preferredGeometry = if (edge == null) Geometry.dragged(origin, dx, dy, sw, sh)
+                        else Geometry.resized(origin, edge, dx, dy, sw, sh, minW, minH)
+                    }
+                }
+            val finish = {
+                preferredGeometry = Geometry.snapped(preferredGeometry ?: normal, sw, Geometry.edgeSnapPx(scale))
+                saveGeometry()
             }
-            onBackPressed {
-                tracker.collapse()
-                true
-            }
+            SideEffect { panel?.moveTo(displayed.x, displayed.y) }
+            ChatFloatingPanel(
+                state = state,
+                maxHeight = with(density) { displayed.height.toDp() },
+                panelWidth = with(density) { displayed.width.toDp() },
+                windowModifier = Modifier.windowGeometryGesture(20f * scale, { currentGeometry.value }, true, change, finish),
+                titleModifier = Modifier.windowGeometryGesture(0f, { currentGeometry.value }, false, change, finish),
+                onToggleMaximize = {
+                    if (preMaximize != null) {
+                        preferredGeometry = preMaximize
+                        preMaximize = null
+                    } else {
+                        preMaximize = normal
+                        preferredGeometry = Geometry.maximized(sw, sh)
+                    }
+                    saveGeometry()
+                },
+                maximized = preMaximize != null,
+                onResetSize = {
+                    preMaximize = null
+                    preferredGeometry = Geometry.defaultGeometry(sw, sh, scale)
+                    saveGeometry()
+                },
+                onCollapse = tracker::collapse,
+                onDismiss = {
+                    PhoneUseVirtualDisplays.current.value?.close()
+                    tracker.dismiss()
+                },
+                onOpenConversation = { openConversation(conversationId) },
+                onToolApproval = { toolCallId, approved ->
+                    // 仅普通会话工具；子代理审批必须走独立队列/回调。
+                    chatService.handleToolApproval(conversationId, toolCallId, approved)
+                },
+                onSubagentApproval = { request, approved ->
+                    // Revalidate membership: stale panel buttons must never answer another parent's run.
+                    if (request.parentConversationId == conversationId.toString()) {
+                        SubagentApprovalQueue.resolve(request, approved)
+                    }
+                },
+                onStop = { appScope.launch { chatService.stopGeneration(conversationId) } },
+                phoneUsePreview = {
+                    PhoneUseExperimentPreview {
+                        appScope.launch { chatService.stopGeneration(conversationId) }
+                    }
+                },
+                onSend = { text -> chatService.sendMessage(conversationId, listOf(UIMessagePart.Text(text))) },
+                onResumeQueue = { chatService.resumeMessageQueue(conversationId) },
+            )
         }
+    }
+
+    private fun loadBubbleDock(): OverlayDock {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val edge = prefs.getString(KEY_BUBBLE_EDGE, null)?.let { name -> OverlayEdge.entries.find { it.name == name } }
+            ?: return DEFAULT_BUBBLE_DOCK
+        return OverlayDock(edge, prefs.getFloat(KEY_BUBBLE_BIAS, DEFAULT_BUBBLE_DOCK.verticalBias))
+    }
+
+    private fun saveBubbleDock(dock: OverlayDock) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_BUBBLE_EDGE, dock.edge.name)
+            .putFloat(KEY_BUBBLE_BIAS, dock.verticalBias)
+            .apply()
     }
 
     // 隐藏时生命周期退回 STARTED，暂停流式输出引发的重组。

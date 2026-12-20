@@ -484,7 +484,6 @@ open class RouteActivity : ComponentActivity() {
                     alignment = Alignment.TopCenter,
                     showCloseButton = true,
                 )
-                TTSController()
                 AppLockGate(setting = settings.appLock) {
                 Box(
                     modifier = Modifier
@@ -574,6 +573,7 @@ open class RouteActivity : ComponentActivity() {
                             }
                         }
                     }
+                    TTSController(modifier = Modifier.matchParentSize())
                 }
                 }
             }

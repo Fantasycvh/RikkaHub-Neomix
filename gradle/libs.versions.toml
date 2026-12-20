@@ -54,7 +54,6 @@ browser = "1.10.0"
 appcompat = "1.7.1"
 material = "1.14.0"
 ucrop = "2.2.11-native"
-floatingx = "3.0.0"
 haze = "2.0.1"
 uiautomator = "2.4.0"
 benchmarkMacroJunit4 = "1.4.1"
@@ -174,9 +173,6 @@ androidx-browser = { group = "androidx.browser", name = "browser", version.ref =
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 ucrop = { group = "com.github.yalantis", name = "ucrop", version.ref = "ucrop" }
-floatingx-app = { group = "io.github.petterpx", name = "floatingx-app", version.ref = "floatingx" }
-floatingx-compose = { group = "io.github.petterpx", name = "floatingx-compose", version.ref = "floatingx" }
-floatingx-system = { group = "io.github.petterpx", name = "floatingx-system", version.ref = "floatingx" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
 haze-blur-material3 = { module = "dev.chrisbanes.haze:haze-blur-material3", version.ref = "haze" }

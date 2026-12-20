@@ -69,7 +69,7 @@ val appModule = module {
     // Debug Mode 性能采样器：进程级单例，切到其他界面/离开 Debug 页后仍可继续采样（浮层用）。
     single { PerformanceSampler() }
 
-    // 系统级性能浮层（其他 App 之上）：复用聊天浮窗的 SYSTEM_ALERT_WINDOW 权限与 FloatingX 设施。
+    // 系统级性能浮层（其他 App 之上）：复用聊天浮窗的 SYSTEM_ALERT_WINDOW 权限与 OverlayWindow 设施。
     single {
         PerfFloatingWindows(
             context = get(),

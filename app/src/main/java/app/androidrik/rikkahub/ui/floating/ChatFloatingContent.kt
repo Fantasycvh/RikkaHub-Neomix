@@ -155,7 +155,7 @@ fun ChatFloatingBubble(state: FloatingChatUiState, onClick: () -> Unit) {
         }
     }
     val logoShape = logoMorphShape(shapePosition.value, extraRotation = spin.value)
-    // 不用 Surface，拖动交给 FloatingX；凹轮廓不能用 elevation 阴影以免阻塞 RenderThread。
+    // 不用 Surface，拖动交给外层浮窗；凹轮廓不能用 elevation 阴影以免阻塞 RenderThread。
     Box(modifier = Modifier.padding(6.dp)) {
         Box(
             modifier = Modifier

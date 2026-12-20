@@ -25,46 +25,56 @@ import app.androidrik.rikkahub.data.ai.tools.local.PHONE_USE_BLOCKED_APPS
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.hooks.rememberUserSettingsState
 import app.androidrik.rikkahub.ui.theme.RikkahubTheme
+import app.androidrik.ui.overlay.OverlayAnimation
+import app.androidrik.ui.overlay.OverlayDock
+import app.androidrik.ui.overlay.OverlayEdge
+import app.androidrik.ui.overlay.OverlayPlacement
+import app.androidrik.ui.overlay.OverlayWindow
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
-import com.petterp.floatingx.compose.compose
-import com.petterp.floatingx.core.FloatingX
-import com.petterp.floatingx.core.FxControl
-import com.petterp.floatingx.core.layout.FxGravity
-import com.petterp.floatingx.system.permission.FxPermissionStrategy
-import com.petterp.floatingx.system.systemHost
 
 /**
- * 虚拟屏观察窗：FloatingX 系统浮层（TYPE_APPLICATION_OVERLAY），可拖拽，实时帧直出。
+ * 虚拟屏观察窗：OverlayWindow 系统浮层（TYPE_APPLICATION_OVERLAY），可拖拽，实时帧直出。
  * 虚拟屏启动后自动弹出，关闭（X 或屏关）后自动收起；面板里有「Screen window」重新打开。
  */
 internal object PhoneUseDisplayOverlay {
-    private const val TAG = "phone_use_screen"
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var control: FxControl? = null
+    private var window: OverlayWindow? = null
 
     /** 幂等：已显示时再次调用只把它带回前台。 */
     fun show(context: Context) {
         mainHandler.post {
-            if (control != null) {
-                runCatching { control?.show() }
+            window?.let { existing ->
+                runCatching { existing.show() }
                 return@post
             }
             val app = context.applicationContext
-            control = runCatching {
-                FloatingX.install(TAG) {
-                    compose { PhoneUseScreenWindowContent() }
-                    anchor(FxGravity.TOP_END)
-                    systemHost(app) { permission(FxPermissionStrategy.skip()) }
-                }.also { it.show() }
-            }.getOrNull()
+            val created = runCatching {
+                OverlayWindow(
+                    context = app,
+                    placement = OverlayPlacement.EdgeDocked(
+                        margin = 8.dp,
+                        initial = OverlayDock(OverlayEdge.Right, verticalBias = 0f),
+                        onDockChanged = {},
+                    ),
+                    animation = OverlayAnimation.Fade,
+                ) {
+                    PhoneUseScreenWindowContent()
+                }
+            }.getOrNull() ?: return@post
+            runCatching { created.show() }
+            if (created.isShowing) {
+                window = created
+            } else {
+                runCatching { created.dispose() }
+            }
         }
     }
 
     fun hide() {
         mainHandler.post {
-            runCatching { control?.cancel() }
-            control = null
+            runCatching { window?.dispose() }
+            window = null
         }
     }
 }

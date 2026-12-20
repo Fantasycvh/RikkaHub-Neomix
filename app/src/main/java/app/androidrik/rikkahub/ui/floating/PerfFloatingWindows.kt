@@ -38,16 +38,12 @@ import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.hooks.rememberUserSettingsState
 import app.androidrik.rikkahub.ui.theme.JetbrainsMono
 import app.androidrik.rikkahub.ui.theme.RikkahubTheme
+import app.androidrik.ui.overlay.OverlayAnimation
+import app.androidrik.ui.overlay.OverlayPlacement
+import app.androidrik.ui.overlay.OverlayWindow
+import app.androidrik.ui.overlay.canDrawOverlays
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
-import com.petterp.floatingx.compose.compose
-import com.petterp.floatingx.core.FloatingX
-import com.petterp.floatingx.core.FxControl
-import com.petterp.floatingx.core.animation.FxAnimations
-import com.petterp.floatingx.core.layout.FxGravity
-import com.petterp.floatingx.system.permission.FxPermission
-import com.petterp.floatingx.system.permission.FxPermissionStrategy
-import com.petterp.floatingx.system.systemHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -62,7 +58,6 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private const val TAG = "PerfFloatingWindows"
-private const val HUD_TAG = "perf_hud"
 private const val PREFS_NAME = "perf_floating_window"
 private const val KEY_ENABLED = "enabled"
 
@@ -70,7 +65,7 @@ private const val KEY_ENABLED = "enabled"
  * 系统级性能浮层（TYPE_APPLICATION_OVERLAY，复用聊天浮窗已有的 SYSTEM_ALERT_WINDOW 权限）。
  *
  * 采样进行中且用户显式开启时，在**任何 App 之上**显示单核/进程/GPU 实时值与峰值，支持复制报告、
- * 原地停止。窗口由 FloatingX 的 systemHost 管理（与聊天悬浮窗同一套设施），进程存活期间一直显示。
+ * 原地停止。窗口由 [OverlayWindow] 管理（与聊天悬浮窗同一套设施），进程存活期间一直显示。
  *
  * 开关状态持久化到 SharedPreferences；没有悬浮窗权限时窗口不创建，由 Perf 页引导授权。
  */
@@ -88,7 +83,7 @@ class PerfFloatingWindows(
     private val _active = MutableStateFlow(false)
     val active: StateFlow<Boolean> = _active.asStateFlow()
 
-    private var control: FxControl? = null
+    private var window: OverlayWindow? = null
 
     init {
         appScope.launch {
@@ -109,61 +104,66 @@ class PerfFloatingWindows(
         preferences.edit().putBoolean(KEY_ENABLED, value).apply()
     }
 
-    fun hasPermission(): Boolean = FxPermission.isGranted(context)
+    fun hasPermission(): Boolean = canDrawOverlays(context)
 
     private fun overlayPermission(): Flow<Boolean> = callbackFlow {
         val appOps = context.getSystemService(AppOpsManager::class.java)
         val listener = AppOpsManager.OnOpChangedListener { op, packageName ->
             if (op == AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW && packageName == context.packageName) {
-                trySend(FxPermission.isGranted(context))
+                trySend(hasPermission())
             }
         }
         appOps.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, context.packageName, listener)
-        trySend(FxPermission.isGranted(context))
+        trySend(hasPermission())
         awaitClose { appOps.stopWatchingMode(listener) }
     }
 
-    /** 所有 FloatingX 操作都在主线程 AppScope 上执行（与 ChatFloatingWindows 一致）。 */
+    /** 所有浮窗操作都在主线程 AppScope 上执行（与 ChatFloatingWindows 一致）。 */
     private fun render(show: Boolean) {
         if (!show) {
-            runCatching { control?.cancel() }
-            control = null
+            runCatching { window?.dispose() }
+            window = null
             _active.value = false
             return
         }
-        if (!FxPermission.isGranted(context)) {
+        if (!hasPermission()) {
+            runCatching { window?.dispose() }
+            window = null
             _active.value = false
             return
         }
-        val existing = control
+        val existing = window
         if (existing != null) {
             existing.show()
-            _active.value = true
+            _active.value = existing.isShowing
             return
         }
         try {
-            control = FloatingX.install(HUD_TAG) {
-                compose { PerfHudContent(sampler = sampler) }
-                anchor(FxGravity.TOP_START, dx = dp(8f), dy = dp(56f))
-                animation(FxAnimations.fade())
-                systemHost(context) { permission(FxPermissionStrategy.skip()) }
-            }.also {
-                // install 只建窗口对象，不 show 就不会真正 addView（聊天浮窗也是 install 后再 show）。
-                it.show()
-                _active.value = true
+            val created = OverlayWindow(
+                context = context,
+                placement = OverlayPlacement.Fixed(x = 8.dp, y = 56.dp),
+                animation = OverlayAnimation.Fade,
+            ) {
+                PerfHudContent(sampler = sampler)
             }
+            created.show()
+            if (!created.isShowing) {
+                // 权限可能在 AppOps 检查与 addView 之间被撤销。
+                runCatching { created.dispose() }
+                _active.value = false
+                return
+            }
+            window = created
+            _active.value = true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // 权限可能在 AppOps 检查与 addView 之间被撤销。
             Log.w(TAG, "Unable to show perf HUD", e)
-            runCatching { control?.cancel() }
-            control = null
+            runCatching { window?.dispose() }
+            window = null
             _active.value = false
         }
     }
-
-    private fun dp(value: Float): Float = value * context.resources.displayMetrics.density
 }
 
 /** 浮层内容自给自足：独立 ComposeView，不依赖 Activity 的 CompositionLocal（toast 用内联文字代替）。 */

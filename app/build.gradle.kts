@@ -584,6 +584,7 @@ dependencies {
     implementation(project(":speech"))
     implementation(project(":common"))
     implementation(project(":material3"))
+    implementation(project(":ui"))
     implementation(project(":plugin-api"))
     implementation(project(":plugin-manager"))
     implementation(project(":workspace"))

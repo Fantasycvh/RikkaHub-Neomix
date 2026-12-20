@@ -1,9 +1,16 @@
 package app.androidrik.rikkahub.ui.components.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
@@ -24,8 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.androidrik.ui.overlay.DraggableOverlay
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.ArrowRight01
@@ -39,8 +46,7 @@ import app.androidrik.tts.model.PlaybackState
 import app.androidrik.tts.model.PlaybackStatus
 
 @Composable
-fun TTSController() {
-    val context = LocalContext.current
+fun TTSController(modifier: Modifier = Modifier) {
     val ttsState = LocalTTSState.current
 
     val isSpeaking by ttsState.isSpeaking.collectAsState()
@@ -53,58 +59,61 @@ fun TTSController() {
         }
     }
 
-    FloatingWindow(
-        tag = "tts_controller",
-        visibility = isVisible
+    // 默认在左下角，会压住输入栏左侧的按钮，用户可以拖开
+    DraggableOverlay(
+        modifier = modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
+        alignment = Alignment.BottomStart,
     ) {
-        val playbackState by ttsState.playbackState.collectAsState()
-        var expand by remember { mutableStateOf(false) }
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 4.dp,
-            modifier = Modifier.padding(8.dp),
-            shadowElevation = 4.dp,
-        ) {
-            Row(
-                modifier = Modifier.padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        AnimatedVisibility(visible = isVisible, enter = fadeIn(), exit = fadeOut()) {
+            val playbackState by ttsState.playbackState.collectAsState()
+            var expand by remember { mutableStateOf(false) }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp,
+                modifier = Modifier.padding(8.dp),
+                shadowElevation = 4.dp,
             ) {
-                PlayPauseButton(playbackState = playbackState, ttsState = ttsState)
-
-                IconButton(
-                    onClick = {
-                        ttsState.stop()
-                        isVisible = false
-                    }
+                Row(
+                    modifier = Modifier.padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = HugeIcons.Cancel01,
-                        contentDescription = null,
-                    )
-                }
+                    PlayPauseButton(playbackState = playbackState, ttsState = ttsState)
 
-                AnimatedVisibility(expand) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    IconButton(
+                        onClick = {
+                            ttsState.stop()
+                            isVisible = false
+                        }
                     ) {
-                        SpeedButton(playbackState, ttsState)
-
-                        FastForwardButton(ttsState = ttsState)
+                        Icon(
+                            imageVector = HugeIcons.Cancel01,
+                            contentDescription = null,
+                        )
                     }
-                }
 
-                IconButton(
-                    onClick = {
-                        expand = !expand
+                    AnimatedVisibility(expand) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SpeedButton(playbackState, ttsState)
+
+                            FastForwardButton(ttsState = ttsState)
+                        }
                     }
-                ) {
-                    Icon(
-                        imageVector = if (expand) HugeIcons.ArrowLeft01 else HugeIcons.ArrowRight01,
-                        contentDescription = null,
-                    )
+
+                    IconButton(
+                        onClick = {
+                            expand = !expand
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (expand) HugeIcons.ArrowLeft01 else HugeIcons.ArrowRight01,
+                            contentDescription = null,
+                        )
+                    }
                 }
             }
         }
