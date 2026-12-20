@@ -5,7 +5,7 @@ import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.scheduled.MemoryFollowUp
 import app.androidrik.rikkahub.data.scheduled.SchedulePayload
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
@@ -50,17 +50,75 @@ class ScheduledTaskAlarmTest {
     }
 
     @Test
-    fun `request code is stable per task and distinct across tasks`() {
-        val a = "71a0ca9b-d3b0-4bdb-aa8b-26c1c01c7582"
-        val b = "1dbb5d02-0c94-485e-87dc-7ab9e2d401c3"
+    fun `alarm request code is one global constant independent of tasks`() {
+        assertEquals(1001, ScheduledTaskAlarmScheduler.ALARM_REQUEST_CODE)
+    }
+
+    private fun onceTask(
+        id: String,
+        nextRunAt: Long,
+        enabled: Boolean = true,
+        followUp: MemoryFollowUp? = null,
+    ) = ScheduledTaskEntity(
+        id = id,
+        conversationId = "conv",
+        title = id,
+        prompt = "",
+        scheduleType = ScheduleType.ONCE.name,
+        schedulePayload = SchedulePayload(runAt = nextRunAt, memoryFollowUp = followUp).encode(),
+        nextRunAt = nextRunAt,
+        missPolicy = app.androidrik.rikkahub.data.db.entity.MissPolicy.RUN_LATE.name,
+        idleOnly = false,
+        enabled = enabled,
+        createdAt = nextRunAt - 60_000L,
+    )
+
+    @Test
+    fun `earliest arm target picks minimum across enabled tasks and ignores disabled`() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val tasks = listOf(
+            onceTask("later", now + 60_000L),
+            onceTask("first", now + 30_000L),
+            onceTask("disabled-sooner", now + 10_000L, enabled = false),
+            onceTask("last", now + 120_000L),
+        )
+
+        assertEquals(now + 30_000L, earliestArmTarget(tasks, now, zone = zone))
+        assertNull(earliestArmTarget(tasks.map { it.copy(enabled = false) }, now, zone = zone))
+        assertNull(earliestArmTarget(emptyList(), now, zone = zone))
+    }
+
+    @Test
+    fun `earliest arm target respects quiet hours deferral and explicit deferral`() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val evening = LocalDateTime.of(2026, 12, 1, 21, 30).atZone(zone).toInstant().toEpochMilli()
+        val nextMorning = LocalDateTime.of(2026, 12, 2, 9, 0).atZone(zone).toInstant().toEpochMilli()
+        val expiresLater = LocalDateTime.of(2026, 12, 3, 9, 0).atZone(zone).toInstant().toEpochMilli()
+        val followUp = MemoryFollowUp("a", "s", "m", expiresLater, startHour = 9, endHour = 21)
+        val quietTask = onceTask(
+            id = followUp.taskId(),
+            nextRunAt = evening - 60_000L,
+            followUp = followUp,
+        )
+        val regularTask = onceTask("regular", evening + 30 * 60_000L)
+
+        // followUp is deferred to next morning, so the regular evening task wins
         assertEquals(
-            ScheduledTaskAlarmScheduler.alarmRequestCode(a),
-            ScheduledTaskAlarmScheduler.alarmRequestCode(a),
+            evening + 30 * 60_000L,
+            earliestArmTarget(listOf(quietTask, regularTask), evening, zone = zone),
         )
-        assertNotEquals(
-            ScheduledTaskAlarmScheduler.alarmRequestCode(a),
-            ScheduledTaskAlarmScheduler.alarmRequestCode(b),
+        // Explicit deferral pushes the regular task past next morning, so followUp wins
+        assertEquals(
+            nextMorning,
+            earliestArmTarget(
+                listOf(quietTask, regularTask),
+                evening,
+                deferredUntil = mapOf("regular" to nextMorning + 60 * 60_000L),
+                zone = zone,
+            ),
         )
+        // Quiet-hours task alone arms at the next allowed window
+        assertEquals(nextMorning, earliestArmTarget(listOf(quietTask), evening, zone = zone))
     }
 
     @Test

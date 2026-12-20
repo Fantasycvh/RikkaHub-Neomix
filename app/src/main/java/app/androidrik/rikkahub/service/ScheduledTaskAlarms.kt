@@ -12,6 +12,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import app.androidrik.rikkahub.RikkaHubApp
 import app.androidrik.rikkahub.RouteActivity
+import app.androidrik.rikkahub.data.db.entity.ScheduledTaskEntity
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
+import java.time.ZoneId
 
 /**
  * 定时任务的**闹钟唤醒层**（docs/design/design-scheduled-ai-tasks.md §六「触发层」）。
@@ -32,15 +34,18 @@ import org.koin.core.context.GlobalContext
  * 档位（详见 [arm] 的 KDoc）：`setAlarmClock`（主，闹钟语义）→ `setExactAndAllowWhileIdle`
  * （需「闹钟和提醒」授权）→ `setAndAllowWhileIdle`（无需授权的不精确档）。
  *
- * 一次只排一个闹钟：PendingIntent 的 requestCode 由 taskId 派生，`FLAG_UPDATE_CURRENT` 覆盖式
- * 重排；任务停用/删除时由 [ScheduledTaskSweeperKeeper.rearm] 显式 cancel。
+ * **全局只保留一个 PendingIntent**（固定 [ALARM_REQUEST_CODE]，不按任务派生）：每次对账由
+ * [earliestArmTarget] 选出所有启用任务里最早的有效到期点调用 [arm]，`FLAG_UPDATE_CURRENT`
+ * 覆盖式重排；没有启用任务时 [cancel]。闹钟到点只负责拉起 [ScheduledTaskRunService]，
+ * 由执行器当场查全部到期任务（不再靠闹钟携带 taskId）——多任务共享一个闹钟，系统里也
+ * 不会堆一排状态栏闹钟图标。
  */
 class ScheduledTaskAlarmScheduler(private val context: Context) {
     private val alarmManager: AlarmManager? =
         context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
 
     /**
-     * 为任务排下一次到点闹钟（覆盖旧闹钟）。
+     * 为全局最近到期任务排下一次闹钟（覆盖旧闹钟）。
      *
      * 三条投递路径，按「系统压制」的强弱排序（2026-10-30 真机实测决定）：
      *
@@ -56,44 +61,44 @@ class ScheduledTaskAlarmScheduler(private val context: Context) {
      * `prevent start ... by broadcast system[alarmManger]`，所以用户仍须把本应用加进
      * 「应用启动管理 / 允许自启动 + 后台活动」（设置页有引导）。
      */
-    fun arm(taskId: String, nextRunAt: Long, now: Long) {
+    fun arm(nextRunAt: Long, now: Long) {
         val alarmManager = alarmManager ?: return
-        val pendingIntent = pendingIntent(taskId, create = true) ?: return
+        val pendingIntent = pendingIntent(create = true) ?: return
         val triggerAt = alarmTriggerAt(nextRunAt, now)
 
         // 1. 闹钟档：无需权限，Doze/应用待机都不压（ROM 启动管理除外）
         try {
             alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showIntent()), pendingIntent)
-            Log.i(TAG, "arm: task=$taskId at=$triggerAt mode=alarmClock")
+            Log.i(TAG, "arm: next=$triggerAt mode=alarmClock")
             return
         } catch (e: Exception) {
-            Log.w(TAG, "arm: setAlarmClock failed, fallback to exact/inexact task=$taskId", e)
+            Log.w(TAG, "arm: setAlarmClock failed, fallback to exact/inexact", e)
         }
 
         // 2/3. 精确档 / 不精确档（Android 12+ 需「闹钟和提醒」授权）
         try {
             if (canScheduleExactAlarms()) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-                Log.i(TAG, "arm: task=$taskId at=$triggerAt mode=exact")
+                Log.i(TAG, "arm: next=$triggerAt mode=exact")
             } else {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-                Log.i(TAG, "arm: task=$taskId at=$triggerAt mode=inexact")
+                Log.i(TAG, "arm: next=$triggerAt mode=inexact")
             }
         } catch (e: SecurityException) {
             // 权限在「设置里刚被撤销」与「canScheduleExactAlarms 返回 true」之间有窗口，兜一手
-            Log.w(TAG, "arm: exact denied, falling back to inexact task=$taskId", e)
+            Log.w(TAG, "arm: exact denied, falling back to inexact", e)
             runCatching {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-            }.onFailure { Log.w(TAG, "arm: inexact also failed task=$taskId", it) }
+            }.onFailure { Log.w(TAG, "arm: inexact also failed", it) }
         }
     }
 
-    /** 撤销任务的到点闹钟（任务停用/删除/已执行）。 */
-    fun cancel(taskId: String) {
-        val pendingIntent = pendingIntent(taskId, create = false) ?: return
+    /** 撤销全局到点闹钟（没有启用任务 / 全部停用删除）。 */
+    fun cancel() {
+        val pendingIntent = pendingIntent(create = false) ?: return
         runCatching { alarmManager?.cancel(pendingIntent) }
         pendingIntent.cancel()
-        Log.i(TAG, "cancel: task=$taskId")
+        Log.i(TAG, "cancel")
     }
 
     /** 精确档是否可用（Android 12+ 需用户在系统设置里授予「闹钟和提醒」）。 */
@@ -102,14 +107,13 @@ class ScheduledTaskAlarmScheduler(private val context: Context) {
         return alarmManager?.canScheduleExactAlarms() == true
     }
 
-    private fun pendingIntent(taskId: String, create: Boolean): PendingIntent? {
+    private fun pendingIntent(create: Boolean): PendingIntent? {
         val intent = Intent(context, ScheduledTaskAlarmReceiver::class.java).apply {
             action = ScheduledTaskAlarmReceiver.ACTION_RUN
-            putExtra(ScheduledTaskAlarmReceiver.EXTRA_TASK_ID, taskId)
         }
         val flags = PendingIntent.FLAG_IMMUTABLE or
             (if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE)
-        return PendingIntent.getBroadcast(context, alarmRequestCode(taskId), intent, flags)
+        return PendingIntent.getBroadcast(context, ALARM_REQUEST_CODE, intent, flags)
     }
 
     /**
@@ -137,13 +141,30 @@ class ScheduledTaskAlarmScheduler(private val context: Context) {
         fun alarmTriggerAt(nextRunAt: Long, now: Long): Long =
             maxOf(nextRunAt, now) + SLOP_MS
 
-        /** taskId → PendingIntent requestCode（同任务稳定，不同任务碰撞概率可忽略）。 */
-        fun alarmRequestCode(taskId: String): Int = taskId.hashCode()
+        /** 全局唯一 PendingIntent 的 requestCode（不随任务变化）。 */
+        const val ALARM_REQUEST_CODE = 1001
     }
 }
 
 /**
- * 闹钟到点广播：拉起 [ScheduledTaskRunService] 执行。
+ * 从所有任务里选出下一次全局闹钟应排的时刻（纯函数，可单测）。
+ *
+ * - 只考虑启用任务（停用/删除不参与）；
+ * - 每个任务的目标时刻由 [effectiveArmTarget] 计算（含免打扰顺延、显式退避与 expiresAt 封顶）；
+ * - 取最早的一个；没有启用任务返回 null（调用方据此 [ScheduledTaskAlarmScheduler.cancel]）。
+ */
+internal fun earliestArmTarget(
+    tasks: List<ScheduledTaskEntity>,
+    now: Long,
+    deferredUntil: Map<String, Long> = emptyMap(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): Long? = tasks.asSequence()
+    .filter { it.enabled }
+    .map { task -> effectiveArmTarget(task, now, deferredUntil[task.id], zone) }
+    .minOrNull()
+
+/**
+ * 全局闹钟到点广播：拉起 [ScheduledTaskRunService]，由执行器当场查全部到期任务。
  *
  * 接收器里**只做拉起**，不做任何执行——`onReceive` 有 10s 上限，而一轮生成要几十秒到几分钟。
  * 前台服务启动失败（理论上只在 ROM 剥夺闹钟豁免时发生）时退化到 WorkManager 一次性作业，
@@ -152,8 +173,7 @@ class ScheduledTaskAlarmScheduler(private val context: Context) {
 class ScheduledTaskAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_RUN) return
-        val taskId = intent.getStringExtra(EXTRA_TASK_ID).orEmpty()
-        Log.i(TAG, "alarm fired: task=$taskId")
+        Log.i(TAG, "alarm fired")
         if (ScheduledTaskRunService.start(context)) return
         Log.w(TAG, "alarm: foreground service rejected, fallback to one-time work")
         runCatching {
@@ -167,7 +187,6 @@ class ScheduledTaskAlarmReceiver : BroadcastReceiver() {
     companion object {
         const val TAG = "ScheduledTaskAlarm"
         const val ACTION_RUN = "app.androidrik.rikkahub.action.SCHEDULED_TASK_ALARM"
-        const val EXTRA_TASK_ID = "task_id"
     }
 }
 

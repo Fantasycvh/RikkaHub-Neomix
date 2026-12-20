@@ -149,11 +149,12 @@ internal fun promptWorkPlan(nextRunAt: Long, now: Long): PromptWorkPlan {
 /**
  * 唤醒层的排/撤（App 启动与任务增删改后对账）。
  *
- * 每个启用任务同时排**两条** Trigger：
- * - 一次性闹钟（主路径，Doze 也放行；精确档需要 `SCHEDULE_EXACT_ALARM` 特殊权限，
- *   未授权时退化为 `setAndAllowWhileIdle` 不精确档）；
- * - 一次性 WorkManager 唤醒作业（兜底；闹钟被系统抑制时仍有概率触发。**未来时刻不能
- *   expedited**，见 [promptWorkPlan]）。
+ * 两条 Trigger 分工：
+ * - **全局单个**一次性闹钟（主路径，Doze 也放行；精确档需要 `SCHEDULE_EXACT_ALARM` 特殊权限，
+ *   未授权时退化为 `setAndAllowWhileIdle` 不精确档）：按 [earliestArmTarget] 取所有启用任务
+ *   最早的到期点排一个闹钟，到点拉起服务查全部到期任务；
+ * - **每个启用任务**各自一个一次性 WorkManager 唤醒作业（兜底；闹钟被系统抑制时仍有概率触发。
+ *   **未来时刻不能 expedited**，见 [promptWorkPlan]）。
  *
  * 周期 sweep 只按「是否有启用任务」保留/取消，不因对账重置相位。
  */
@@ -176,16 +177,12 @@ class ScheduledTaskSweeperKeeper(private val context: Context) {
     }
 
     /**
-     * 为单个任务排「到点唤醒」。
+     * 为单个启用任务排 WorkManager 兜底唤醒作业（全局闹钟由 [rearm] 单独统一排）。
      *
-     * 闹钟用 taskId 派生的固定 requestCode 覆盖式重排（`FLAG_UPDATE_CURRENT`），所以同一任务
-     * 任意次对账只留最近一个闹钟；WorkManager 唤醒名含 `nextRunAt`，认领推进后旧名自然退役
-     * （跑完即完，不积累运行中工作），**永不与运行中的 sweep 同名**——因此不会出现
-     * REPLACE/KEEP 在「自己取消自己」上的两难。
+     * WorkManager 唤醒名含 `nextRunAt`，认领推进后旧名自然退役（跑完即完，不积累运行中工作），
+     * **永不与运行中的 sweep 同名**——因此不会出现 REPLACE/KEEP 在「自己取消自己」上的两难。
      */
     fun armPrompt(taskId: String, nextRunAt: Long, now: Long) {
-        alarmScheduler.arm(taskId, nextRunAt, now)
-
         val plan = promptWorkPlan(nextRunAt, now)
         val builder = OneTimeWorkRequestBuilder<ScheduledTaskSweeperWorker>()
             .setConstraints(networkConstraints())
@@ -221,6 +218,13 @@ class ScheduledTaskSweeperKeeper(private val context: Context) {
         val enabled = tasks.filter { it.enabled }
         reconcile(enabled.isNotEmpty())
         val now = System.currentTimeMillis()
+        // 全局单闹钟：所有启用任务里取最早的有效到期点；没有启用任务就撤掉
+        try {
+            val nextAlarmAt = earliestArmTarget(tasks, now, deferredUntil)
+            if (nextAlarmAt == null) alarmScheduler.cancel() else alarmScheduler.arm(nextAlarmAt, now)
+        } catch (e: Exception) {
+            Log.w(TAG, "armNext failed", e)
+        }
         enabled.forEach { task ->
             try {
                 armPrompt(task.id, effectiveArmTarget(task, now, deferredUntil[task.id]), now)
@@ -230,8 +234,6 @@ class ScheduledTaskSweeperKeeper(private val context: Context) {
                 Log.w(TAG, "armPrompt failed for ${task.id}", e)
             }
         }
-        // 停用/被删的任务：闹钟是一次性 PendingIntent，不清会留下「到点白跑一轮」的残留
-        tasks.filter { !it.enabled }.forEach { alarmScheduler.cancel(it.id) }
     }
 
     private fun networkConstraints(): Constraints = Constraints.Builder()

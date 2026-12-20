@@ -109,6 +109,28 @@ class ScheduledTaskGuardTest {
     }
 
     @Test
+    fun `alarm is a single global pending intent picking the earliest arm target`() {
+        val alarms = alarms()
+        assertTrue(
+            "全局唯一闹钟必须用固定 requestCode（不再按 taskId 派生）",
+            "ALARM_REQUEST_CODE" in alarms,
+        )
+        assertTrue(
+            "闹钟广播不再携带任务 id，由执行器查全部到期任务",
+            "EXTRA_TASK_ID" !in alarms,
+        )
+        assertTrue(
+            "重排必须从全部启用任务里取最早的有效到期点",
+            "earliestArmTarget(" in sweeper(),
+        )
+        val rearm = sweeper().substringAfter("suspend fun rearm(")
+        assertTrue(
+            "全局闹钟必须按最早到期点排、无任务时撤销",
+            "if (nextAlarmAt == null) alarmScheduler.cancel() else alarmScheduler.arm(nextAlarmAt, now)" in rearm,
+        )
+    }
+
+    @Test
     fun `run service protects generation with foreground service and wakelock`() {
         val service = runService()
         assertTrue(
