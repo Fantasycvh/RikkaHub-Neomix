@@ -37,7 +37,12 @@ fun NotificationPermissionCard(
             supportingContent = {
                 Text(stringResource(R.string.permission_notification_desc))
             },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+            colors = ListItemDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                headlineColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                supportingColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                leadingIconColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            ),
         )
     }
 }

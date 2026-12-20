@@ -37,7 +37,12 @@ fun LocalNetworkPermissionCard(
             supportingContent = {
                 Text(stringResource(R.string.permission_local_network_desc))
             },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+            colors = ListItemDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                headlineColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                supportingColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                leadingIconColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            ),
         )
     }
 }

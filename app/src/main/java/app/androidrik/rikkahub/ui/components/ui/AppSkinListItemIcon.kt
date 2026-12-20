@@ -1,8 +1,6 @@
 package app.androidrik.rikkahub.ui.components.ui
 
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.data.model.ChromeStyle
@@ -25,7 +23,6 @@ fun AppSkinListItemIcon(
             imageVector = icon,
             contentDescription = contentDescription,
             modifier = if (chrome == ChromeStyle.ENGINEERING) modifier.size(20.dp) else modifier,
-            tint = if (chrome == ChromeStyle.IOS) MaterialTheme.colorScheme.primary else LocalContentColor.current,
         )
     } else {
         CardGroupIcon(icon = icon, modifier = modifier, contentDescription = contentDescription)

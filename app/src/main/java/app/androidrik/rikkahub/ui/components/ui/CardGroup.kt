@@ -397,6 +397,7 @@ private fun CardGroupListItem(
     }
     val baseColors = item.colors ?: ListItemDefaults.colors(
         containerColor = if (flat) groupRowColor() else Color.Transparent,
+        leadingIconColor = if (chromeStyle == ChromeStyle.IOS) MaterialTheme.colorScheme.primary else Color.Unspecified,
     )
     val resolvedColors = if (head != null) {
         val motion = LocalMotionTokens.current

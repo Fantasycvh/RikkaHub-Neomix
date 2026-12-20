@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -199,26 +198,25 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.setting_page_general_settings)) },
                 ) {
-                    item(
+                    formItem(
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Sun01, null) },
-                        trailingContent = {
-                            SegmentedPill(
-                                options = ColorMode.entries,
-                                selectedOption = colorMode,
-                                onOptionSelected = { colorMode = it },
-                                optionToString = {
-                                    when (it) {
-                                        ColorMode.SYSTEM -> stringResource(R.string.setting_page_color_mode_system)
-                                        ColorMode.LIGHT -> stringResource(R.string.setting_page_color_mode_light)
-                                        ColorMode.DARK -> stringResource(R.string.setting_page_color_mode_dark)
-                                    }
-                                },
-                                modifier = Modifier.width(162.dp)
-                            )
-                        },
                         headlineContent = { Text(stringResource(R.string.setting_page_color_mode)) },
-                        supportingContent = { Text(selectedColorModeText) },
-                    )
+                        trailingContent = { Text(selectedColorModeText, style = MaterialTheme.typography.labelMedium) },
+                    ) {
+                        SegmentedPill(
+                            options = ColorMode.entries,
+                            selectedOption = colorMode,
+                            onOptionSelected = { colorMode = it },
+                            optionToString = {
+                                when (it) {
+                                    ColorMode.SYSTEM -> stringResource(R.string.setting_page_color_mode_system)
+                                    ColorMode.LIGHT -> stringResource(R.string.setting_page_color_mode_light)
+                                    ColorMode.DARK -> stringResource(R.string.setting_page_color_mode_dark)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     item(
                         onClick = { navController.navigate(Screen.SettingPreferences) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },

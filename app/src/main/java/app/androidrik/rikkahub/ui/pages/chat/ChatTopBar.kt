@@ -24,7 +24,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -48,7 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.layout.Arrangement
 import app.androidrik.rikkahub.ui.theme.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -275,8 +276,11 @@ internal fun TopBar(
         ) else Modifier
     ).then(if (!capsuleMode) Modifier.appSkinPanelBackground(panel, MaterialTheme.colorScheme.surfaceContainerLow, barInk, barShape)
         .then(if (barBorder != null) Modifier.border(barBorder, barShape) else Modifier) else Modifier)
+    // The list scrolls under this bar. When blur is off it still needs an opaque backing.
+    val solidBar = showCapsuleBackground && !capsuleMode && !settings.displaySetting.enableTopBarBlur &&
+        panel.background == null
     val barColors = TopAppBarDefaults.topAppBarColors(
-        containerColor = Color.Transparent,
+        containerColor = if (solidBar) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent,
         titleContentColor = barInk,
         navigationIconContentColor = barInk,
         actionIconContentColor = barInk,
@@ -303,6 +307,10 @@ internal fun TopBar(
         }
     }
     val centeredIosTitle = !capsuleMode && chromeStyle == ChromeStyle.IOS
+    val model = settings.getCurrentChatModel()
+    val provider = model?.findProvider(providers = settings.providers, checkOverwrite = false)
+    // Capsule paddings also leave too little width for the exact token counts at normal scale.
+    val separateUsage = model != null && provider != null && (capsuleMode || LocalDensity.current.fontScale >= 1.3f)
     val titleSlotContent: @Composable () -> Unit = {
         val onTitleClick: () -> Unit = {
             if (conversation.groupChat != null) onGroupDetails() else onOpenIdentitySwitcher()
@@ -314,8 +322,6 @@ internal fun TopBar(
                 verticalArrangement = Arrangement.spacedBy((panel.gapDp ?: 1f).dp),
             ) {
                 val assistant = settings.getCurrentAssistant()
-                val model = settings.getCurrentChatModel()
-                val provider = model?.findProvider(providers = settings.providers, checkOverwrite = false)
                 Text(
                     text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                     maxLines = 1,
@@ -340,7 +346,7 @@ internal fun TopBar(
                                 fontSize = appSkinTextSize(11.sp),
                             )
                         )
-                        ContextUsageReadout(
+                        if (!separateUsage) ContextUsageReadout(
                             usedTokens = contextUsage.usedTokens,
                             windowTokens = contextUsage.windowTokens,
                         )
@@ -413,6 +419,17 @@ internal fun TopBar(
                 title = titleSlotContent,
                 actions = actionsSlotContent,
             )
+        }
+        if (separateUsage) {
+            Surface(
+                modifier = if (solidBar) Modifier.fillMaxWidth() else Modifier.align(Alignment.CenterHorizontally),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = if (solidBar) RectangleShape else appSkinRoundedShape(12f),
+            ) {
+                Box(Modifier.padding(end = 6.dp, bottom = 2.dp), contentAlignment = Alignment.Center) {
+                    ContextUsageReadout(contextUsage.usedTokens, contextUsage.windowTokens)
+                }
+            }
         }
         if (showBottomRule) {
             when (chromeStyle) {
