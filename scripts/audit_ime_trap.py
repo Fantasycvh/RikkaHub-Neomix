@@ -186,7 +186,9 @@ def scan(root: str) -> tuple[list, list, list, list, list, list]:
                     nested_warns.append((p, line_of(c, k)))
 
             # C（告警）：AlertDialog + 文件内 >=2 TextField + 窗口内无滚动/ime 处理
-            if "AlertDialog" in c and len(TF.findall(c)) >= 2:
+            # A skin import such as AppOutlinedTextField as OutlinedTextField names
+            # the same control twice. Count fields in the body, keeping original offsets below.
+            if "AlertDialog" in c and len(TF.findall(re.sub(r"(?m)^[ \t]*import[ \t]+[^;\n]*", "", c))) >= 2:
                 for m in re.finditer(r'AlertDialog\s*\(', c):
                     seg = c[m.start():m.start() + 1500]
                     if not re.search(r'verticalScroll|imePadding|LazyColumn', seg):

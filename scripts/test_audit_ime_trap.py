@@ -28,6 +28,19 @@ class ImeTrapAuditTest(unittest.TestCase):
             json.dumps({"version": 1, "exceptions": entries}), encoding="utf-8"
         )
 
+    def test_skin_import_alias_is_not_a_dialog_field(self):
+        header = "import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField\n"
+        self.source_file(header + "fun Fixture() { OutlinedTextField(state = search); AlertDialog(text = {}) }")
+        self.assertEqual([], self.scan()[3])
+        self.source_file(header + """fun Fixture() {
+    AlertDialog(text = {
+        OutlinedTextField(state = title)
+        OutlinedTextField(state = body)
+    })
+}
+""")
+        self.assertEqual([3], [line for _, line in self.scan()[3]])
+
     # ---- A：Lazy item key 内容哈希 ----
     def test_hash_code_key_in_lazy_items_is_blocking(self):
         self.source_file("""
