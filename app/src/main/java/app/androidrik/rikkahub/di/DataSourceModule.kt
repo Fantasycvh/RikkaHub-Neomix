@@ -86,11 +86,16 @@ import app.androidrik.rikkahub.data.sync.webdav.WebDavSync
 import app.androidrik.search.SearchService
 import app.androidrik.rikkahub.data.sync.S3Sync
 import app.androidrik.rikkahub.ui.hooks.readBooleanPreference
+import okhttp3.Authenticator
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.logging.HttpLoggingInterceptor
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
+import java.net.ProxySelector
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.io.File
@@ -105,6 +110,53 @@ import kotlinx.coroutines.flow.collect
  * 协议只能在构建时同步决定，改了要重启应用才生效。
  */
 const val FORCE_HTTP1_PREFERENCE = "network_force_http1"
+
+internal val IMAGE_OKHTTP_QUALIFIER = named("image_okhttp")
+
+internal fun buildImageOkHttpClient(
+    settingsStore: SettingsStore,
+    forceHttp1: Boolean,
+): OkHttpClient = buildImageOkHttpClient(
+    proxySelector = SettingsProxySelector(settingsStore),
+    proxyAuthenticator = SettingsProxyAuthenticator(settingsStore),
+    userAgentProvider = { settingsStore.settingsFlow.value.globalUserAgent },
+    forceHttp1 = forceHttp1,
+)
+
+/**
+ * 专供 Coil 图片加载的轻量客户端：
+ * - 独立连接池与调度器，避免远端图片与长寿命 LLM SSE/MCP 争用连接；
+ * - 保留两层代理与 `FORCE_HTTP1_PREFERENCE`，收紧超时为 15s / 30s / 15s；
+ * - 不挂 `RequestLoggingInterceptor` / `AIRequestInterceptor` / JSON 头改写与 HTTP 日志拦截器。
+ */
+internal fun buildImageOkHttpClient(
+    proxySelector: ProxySelector,
+    proxyAuthenticator: Authenticator,
+    userAgentProvider: () -> String,
+    forceHttp1: Boolean,
+): OkHttpClient = OkHttpClient.Builder()
+    .proxySelector(proxySelector)
+    .proxyAuthenticator(proxyAuthenticator)
+    .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
+    .dispatcher(
+        Dispatcher().apply {
+            maxRequests = 24
+            maxRequestsPerHost = 12
+        }
+    )
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(30, TimeUnit.SECONDS)
+    .writeTimeout(15, TimeUnit.SECONDS)
+    .followSslRedirects(true)
+    .followRedirects(true)
+    .retryOnConnectionFailure(true)
+    .apply {
+        if (forceHttp1) {
+            protocols(listOf(Protocol.HTTP_1_1))
+        }
+    }
+    .addInterceptor(UserAgentInterceptor("RikkaHub-Android/${BuildConfig.VERSION_NAME}", userAgentProvider))
+    .build()
 
 val dataSourceModule = module {
     single {
@@ -356,6 +408,15 @@ val dataSourceModule = module {
                 }
             }
             .build().also { SearchService.init(it, get()) }
+    }
+
+    single<OkHttpClient>(IMAGE_OKHTTP_QUALIFIER) {
+        val settingsStore: SettingsStore = get()
+        val forceHttp1 = get<Context>().readBooleanPreference(FORCE_HTTP1_PREFERENCE, false)
+        buildImageOkHttpClient(
+            settingsStore = settingsStore,
+            forceHttp1 = forceHttp1,
+        )
     }
 
     single {

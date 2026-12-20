@@ -205,7 +205,7 @@ open class RouteActivity : ComponentActivity() {
     override fun getResources(): android.content.res.Resources =
         app.androidrik.rikkahub.data.i18n.LanguagePackRuntime.wrapResources(super.getResources())
 
-    private val okHttpClient by inject<OkHttpClient>()
+    private val imageOkHttpClient by inject<OkHttpClient>(app.androidrik.rikkahub.di.IMAGE_OKHTTP_QUALIFIER)
     private val settingsStore by inject<SettingsStore>()
     private val mediaCreationRepository by inject<MediaCreationRepository>()
     private var navStack: MutableList<NavKey>? = null
@@ -275,7 +275,7 @@ open class RouteActivity : ComponentActivity() {
                 // 本进程不重启就会继续在旧库上写、写入在下次启动被覆盖（审计 #16）。
                 // 闸门放根 UI 外层，用户离开备份页也无法绕过。
                 StartupState.Ready -> RikkahubTheme {
-                    RestoreRestartGate { SearchIndexRebuildBanner { AppStartupGateContent(okHttpClient) { AppRoutes() } } }
+                    RestoreRestartGate { SearchIndexRebuildBanner { AppStartupGateContent(imageOkHttpClient) { AppRoutes() } } }
                     // 降级告知 / 恢复提示（design-db-downgrade-rebuild.md §4.5/§5）
                     DowngradeDialogs(startupApp)
                 }

@@ -24,14 +24,15 @@ import okhttp3.OkHttpClient
  * 设计要点：
  * 1. **切后台温和阶梯收敛**：刚切到多任务/桌面只把图片内存缓存收敛到 [BACKGROUND_IMAGE_CACHE_LIGHT_MAX_BYTES]
  *    （64 MiB），避免短切回来时整屏图片重新磁盘解码抢占主线程；持续后台超过 [BACKGROUND_IMAGE_TRIM_DELAY_MS]
- *    （45s）后再收敛到 [BACKGROUND_IMAGE_CACHE_DEEP_MAX_BYTES]（32 MiB），回前台即取消延迟任务。
+ *    （6s，抢在 Android 12+ Cached Apps Freezer 5–10s 冻结窗口前）后再收敛到 [BACKGROUND_IMAGE_CACHE_DEEP_MAX_BYTES]
+ *    （16 MiB）并清可重建派生缓存，回前台即取消延迟任务。
  * 2. **系统压力分级响应**：图片缓存由 Coil 自己的 ComponentCallbacks2 独占处理
  *    （RUNNING_LOW/CRITICAL 减半，BACKGROUND 及以上清空）；这里仅在 CRITICAL 及以上
  *    清派生缓存与空闲连接，避免两个回调对同一缓存重复按比例裁剪。
  */
-internal const val BACKGROUND_IMAGE_TRIM_DELAY_MS = 45_000L
+internal const val BACKGROUND_IMAGE_TRIM_DELAY_MS = 6_000L
 internal const val BACKGROUND_IMAGE_CACHE_LIGHT_MAX_BYTES = 64L * 1024 * 1024
-internal const val BACKGROUND_IMAGE_CACHE_DEEP_MAX_BYTES = 32L * 1024 * 1024
+internal const val BACKGROUND_IMAGE_CACHE_DEEP_MAX_BYTES = 16L * 1024 * 1024
 
 internal data class MemoryTrimPlan(
     val evictDerivedCaches: Boolean,
@@ -100,7 +101,7 @@ internal object SingletonImageLoaderGuard {
 internal class BackgroundMemoryTrimController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val okHttpClientProvider: () -> OkHttpClient?,
+    private val okHttpClientsProvider: () -> List<OkHttpClient>,
 ) {
     private val registered = AtomicBoolean(false)
     @Volatile
@@ -122,6 +123,7 @@ internal class BackgroundMemoryTrimController(
                     delayedTrimJob = scope.launch(Dispatchers.Default) {
                         delay(BACKGROUND_IMAGE_TRIM_DELAY_MS)
                         trimImageCacheForBackground(backgroundElapsedMs = BACKGROUND_IMAGE_TRIM_DELAY_MS)
+                        evictDerivedCaches(reason = "backgroundDelay")
                     }
                 }
             }
@@ -160,18 +162,24 @@ internal class BackgroundMemoryTrimController(
     private fun applyPlan(plan: MemoryTrimPlan, reason: String) {
         // Application.super.onTrimMemory 已分发给 Coil；不要再次触碰图片缓存。
         if (plan.evictDerivedCaches) {
-            runCatching {
-                BubbleShaderTiles.evictAll()
-                GlassStyleCache.clear()
-            }.onFailure { Log.w(TAG, "derived cache evict ($reason) failed", it) }
+            evictDerivedCaches(reason)
         }
 
         if (plan.evictIdleConnections) {
             scope.launch(Dispatchers.IO) {
-                runCatching { okHttpClientProvider()?.connectionPool?.evictAll() }
-                    .onFailure { Log.w(TAG, "okhttp idle pool evict ($reason) failed", it) }
+                okHttpClientsProvider().forEach { client ->
+                    runCatching { client.connectionPool.evictAll() }
+                        .onFailure { Log.w(TAG, "okhttp idle pool evict ($reason) failed", it) }
+                }
             }
         }
+    }
+
+    private fun evictDerivedCaches(reason: String) {
+        runCatching {
+            BubbleShaderTiles.evictAll()
+            GlassStyleCache.clear()
+        }.onFailure { Log.w(TAG, "derived cache evict ($reason) failed", it) }
     }
 
     private fun activeImageMemoryCache(): MemoryCache? {

@@ -257,7 +257,7 @@ class VisualWorkIntegrationTest {
         val cache = MemoryCache.Builder().maxSizeBytes(1024 * 1024L).build()
         val loader = ImageLoader.Builder(target).memoryCache(cache).build()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val controller = BackgroundMemoryTrimController(target, scope) { null }
+        val controller = BackgroundMemoryTrimController(target, scope) { emptyList() }
         val previousLoader = SingletonImageLoader.get(target)
         SingletonImageLoader.setUnsafe(loader)
         SingletonImageLoaderGuard.markInitialized()

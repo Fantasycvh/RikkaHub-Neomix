@@ -13,7 +13,10 @@ class BackgroundMemoryTrimPolicyTest {
     fun `background image cache budget steps down after delay`() {
         val bigCache = 120L * 1024 * 1024
         val midCache = 48L * 1024 * 1024
-        val smallCache = 16L * 1024 * 1024
+        val smallCache = 8L * 1024 * 1024
+
+        assertEquals(6_000L, BACKGROUND_IMAGE_TRIM_DELAY_MS)
+        assertEquals(16L * 1024 * 1024, BACKGROUND_IMAGE_CACHE_DEEP_MAX_BYTES)
 
         // 刚进后台与延迟门槛之前：轻度上限 64 MiB
         assertEquals(
@@ -25,7 +28,7 @@ class BackgroundMemoryTrimPolicyTest {
             resolveBackgroundImageCacheTrimTargetBytes(midCache, backgroundElapsedMs = BACKGROUND_IMAGE_TRIM_DELAY_MS - 1L),
         )
 
-        // 后台持续达到 45s 后：收敛到 32 MiB
+        // 后台持续达到 6s 后（抢在 Cached Apps Freezer 冻结窗口前）：收敛到 16 MiB
         assertEquals(
             BACKGROUND_IMAGE_CACHE_DEEP_MAX_BYTES,
             resolveBackgroundImageCacheTrimTargetBytes(bigCache, backgroundElapsedMs = BACKGROUND_IMAGE_TRIM_DELAY_MS),

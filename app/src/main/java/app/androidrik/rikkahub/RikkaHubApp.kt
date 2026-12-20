@@ -539,7 +539,12 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         BackgroundMemoryTrimController(
             context = this,
             scope = get<AppScope>(),
-            okHttpClientProvider = { runCatching { get<OkHttpClient>() }.getOrNull() },
+            okHttpClientsProvider = {
+                listOfNotNull(
+                    runCatching { get<OkHttpClient>() }.getOrNull(),
+                    runCatching { get<OkHttpClient>(app.androidrik.rikkahub.di.IMAGE_OKHTTP_QUALIFIER) }.getOrNull(),
+                )
+            },
         ).also {
             memoryTrimController = it
             it.register()
