@@ -264,3 +264,40 @@ BiliPai 用 AGP `AsmClassVisitorFactory` 给 Compose 库内 `AndroidClipboardMan
 - **独立 SurfaceView 弹幕宿主 + 自适应帧率 + 特效热控限频**（`217c33726`）：自适应帧率与 NMoi D360「滑动 120 帧」、11-24「帧率投真实输出面」三源互证——帧率偏好挂高刷面、按内容热度限特效，进 §二 帧率判据族。
 - **多节点并行分块下载 + 自适应并发调度**（`a4095e284`）：自适应并发（按节点健康调并发数）与本仓工具车道并行（批内连续并行上限 4）同族——并发上限应随对端/资源状态浮动，记判据。
 - **全端软解过载与弱网一键降级提示**（`d2b19dd2b`）：过载/弱网时给用户显式降级入口——诚实降级族（本仓失败阶梯同域互证：降级是可选项要外显，不是静默兜底）。
+
+## 2026-11-28 → 12-19 性能专项增量评估（2026-12-20，`5e17eea67..e44cced2a`，391 提交，v0.10.7 → v0.14.6）
+
+> 同步方式：本地克隆 `F:\build\projects\BiliPai` 直连 `fetch`（`-c http.proxy= -c https.proxy=`），`main` 从 `f87566b86`（v0.7.9-beta.5）快进 **732 提交**至 `e44cced2a`（v0.14.6，旧分支 `ssh-fresh/main` 停在 `5e17eea67` 原样保留）。本节承接上节 11-28 锚点 `5e17eea67`（+391 提交），补做 12-06 / 12-12 / 12-20 标题级复检未深读的 17+ 条 `perf(...)` 源码级精读，并结合本仓源码与现有 Release DEX（`classes.dex` / `classes2.dex` / `classes3.dex`）实测核验。
+> **总评：吸收 0（已立项排期，未改源码）/ 候选 6（P1×3 + P2×3）/ 观察与按需 4（P3×4）/ 已有等价 3 / 不适用其余。** 分批排期与契约红线见 [design-bilipai-perf-adoption-2026-12-20.md](../../design/drafts/design-bilipai-perf-adoption-2026-12-20.md)。
+
+### 候选（P1×3 + P2×3）
+
+1. **P1 · 重建并净化 Baseline Profile & Startup Profile**（BiliPai `110428904`：`capture_manual_baseline_profile.sh` 严格拆分冷启/全路径，剔除 Firebase/GMS/tracing/`ProfileInstallerInitializer` 等非热路径噪音并带 `check` 覆盖报告）。
+   - 本仓实证：[baseline-prof.txt](../../../app/src/release/generated/baselineProfiles/baseline-prof.txt) 与 [startup-prof.txt](../../../app/src/release/generated/baselineProfiles/startup-prof.txt) 仍停留在 **2026-10-11** 改包名前，两者完全等大（各 57,410 行 / 6.2 MB），含 **10,333 条失效的 `me/rerere/` 规则**，而 **`app/androidrik/` 为 0 条**。
+   - 现有 Release DEX 实扫（`app/build/intermediates/dex/release/minifyReleaseWithR8/` 下三个 `classes*.dex`）：Primary DEX（`classes.dex`，4.2 MB）里 `app/androidrik/` 业务类数为 **0**，全部 1,703 个业务类被挤进 15.7 MB 的 `classes2.dex`（外加 `classes3.dex` 6 个）。[BaselineProfileGenerator.kt](../../../app/baselineprofile/src/main/java/app/androidrik/baselineprofile/BaselineProfileGenerator.kt#L37-L59) 当前单条 `includeInStartupProfile = true` 混采冷启与发消息滚动，需拆分纯冷启与全路径并在重构热路径后重采。
+2. **P1 · Release DEX 超大方法体积门禁 + 拆分 `GenerationHandler` 超大协程状态机**（BiliPai `27b316aa1` / `2009565ab`：`check_dex_method_size.py` 盯 ART `huge-method-max-instructions` 默认 10,000 Dalvik code units 阈值与 16,384 编译器上限，配基线棘轮）。
+   - 本仓实证（实扫现有 Release DEX + `mapping.txt` 反查）：检出 **2 个超过 10,000 阈值的方法**，居首即最热业务循环 `GenerationHandler$generateText$1.invokeSuspend$runLoop`（54 个捕获参数，混淆名 `rx5.w`），高达 **35,800 code units**（3.58× ART 跳过 AOT 阈值、2.18× 编译器上限）；次为三方 `Html5EscapeSymbolsInitializer.initializeHtml5`（`pk0.I`，14,303）。逼近阈值有 `AppDatabase_Impl...onValidateSchema`（8,707）、`LanFamilyStore.apply`（7,408）、`MhchemParser.<clinit>`（5,386）、`SettingSearchIndex.<clinit>`（4,885）。
+   - 拟在 [verify_r8_output.py](../../../scripts/verify_r8_output.py) 体系旁增补 DEX 超大方法扫描棘轮，并将 [GenerationHandler.kt](../../../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationHandler.kt#L529) 的 `runLoop` 拆压回 10,000 以下。
+3. **P1 · WebView 移出玻璃采样源 + 生命周期与定时器租约暂停**（BiliPai `52f0a87ef` + `7ca6b2c2a` `WebViewProcessTimerBudget.kt`）。
+   - 本仓实证：[WebViewPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/webview/WebViewPage.kt#L89-L161) 直接使用 [GlassTopBarScaffold.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/haze/GlassTopBarScaffold.kt#L101-L108)，页面玻璃开启时 `WebView` 被无条件包进 `hazeSourceCompat`；[WebView.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/webview/WebView.kt#L179-L315)（服务全屏页、文件预览与聊天内联图表，上限 2 槽）未接 `onPause`/`onResume` 及租约化 `pauseTimers`/`resumeTimers`。
+   - **关键红线**：[JsPluginRuntime.kt](../../../app/src/main/java/app/androidrik/rikkahub/data/plugin/js/JsPluginRuntime.kt#L179) 与 `WebViewJsSyntaxChecker` 也在同进程创建 `WebView`，`pauseTimers()` 为进程级全局开关，必须一并纳入租约表防止离开 UI 误冻住后台 JS 插件。暂不跟进 BiliPai 的独立 `:web` 进程隔离。
+4. **P2 · 后台内存收敛窗口对齐 Cached Apps Freezer + 非侵入 PSS 采样**（BiliPai `7ca6b2c2a` + `27198dfc0` `background_pss.py`）。
+   - 本仓实证：[BackgroundMemoryTrimPolicy.kt](../../../app/src/main/java/app/androidrik/rikkahub/utils/BackgroundMemoryTrimPolicy.kt#L32-L34) 仍为 `BACKGROUND_IMAGE_TRIM_DELAY_MS = 45_000L`、轻剪 64 MiB / 深剪 32 MiB，晚于 Android 12+ Cached Apps Freezer（5–10s 冻结窗口）。拟收紧至 ~6s + 深剪 12–16 MiB 并连带释放可重建派生缓存（`BubbleShaderTiles` / `GlassStyleCache`），配不触发 GC 的 PSS 采样脚本对照验收。
+5. **P2 · Coil 图片客户端与 LLM 主 `OkHttpClient` 连接池/调度器隔离**（BiliPai `73e70a4ed`）。
+   - 本仓实证：[StartupGate.kt](../../../app/src/main/java/app/androidrik/rikkahub/StartupGate.kt#L55-L74) 将 [DataSourceModule.kt](../../../app/src/main/java/app/androidrik/rikkahub/di/DataSourceModule.kt#L276-L359) 唯一 `OkHttpClient`（10 分钟读超时，挂 `RequestLoggingInterceptor` / `AIRequestInterceptor` / JSON `Content-Type` 改写拦截器）直喂 Coil，与长寿命 LLM SSE/MCP 争用连接池与 `Dispatcher` 并污染请求日志环。拟派生专用图片客户端（保留两层代理与协议设置，独立连接池/调度器/30s 超时，剥离业务与请求日志拦截器）并纳入后台空闲连接回收。
+6. **P2 · Shimmer 零分配 Shader 缓存 + `DotLoading` 消除逐帧重组**（BiliPai `570fe5559` `SkeletonBreathing.kt`）。
+   - 本仓实证：[Shimmer.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/modifier/Shimmer.kt#L46-L126) 虽已接视口门控，但仍使用 `composed {}`、`onGloballyPositioned` 写尺寸状态，且在 `drawWithContent` 中每帧新建 `Brush.linearGradient`；[DotLoading.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/DotLoading.kt#L34-L54) 用 `.alpha(alpha)` 在组合阶段读取动画值引发逐帧重组。拟改 `drawWithCache` 缓存单个 `LinearGradient` + 复用 `Matrix.setTranslate`/`setLocalMatrix`，并将 `DotLoading` 的 `.alpha` 移入 `graphicsLayer { alpha = ... }`。
+
+### 观察与按需（P3×4）
+
+- **#7 液态玻璃滚动期降负 & 运行时掉帧/温控守卫**（BiliPai `b6a320999` / `8e7cbcab6` / `a70dd7271`）：对照 [GlassStyleCache.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/haze/GlassStyleCache.kt) 与 [RecoverableVisualEffects.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/haze/RecoverableVisualEffects.kt)，当前未做滚动期降采样/色散退避与 `State<Boolean>` 零重组降级通道；建议先借 BiliPai `manual_perf_probe.py`（`401df43a4`）真机采四处玻璃同开的 P95/Jank 再定。
+- **#8 设置全局搜索索引预解析缓存**（BiliPai `1e37d37ae`）：[SettingGlobalSearchPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingGlobalSearchPage.kt#L77-L84) 当前每次键入 `query` 都全量调用 `resources.getString()` 与 `lowercase` 规范化，改为按 `(configuration, resources, taskCenterEnabled)` 预解析缓存约 15 行。
+- **#9 冷启动 `postReadyInit` 后台任务错峰**（BiliPai `34c73bfe6` / `35ca60a83`）：[RikkaHubApp.kt](../../../app/src/main/java/app/androidrik/rikkahub/RikkaHubApp.kt#L527-L680) 在 Ready 瞬间并发起十余条磁盘清理/迁移/同步协程（叠加 [DataSourceModule.kt](../../../app/src/main/java/app/androidrik/rikkahub/di/DataSourceModule.kt#L372) 的 `createdAtStart = true`），待冷启基线数据出来后再决定将非首帧维护任务后移 2–3s。
+- **#10 Kotlin Daemon G1GC 与空闲超时**（BiliPai `2009565ab`）：[gradle.properties](../../../gradle.properties) 可按需补充 `kotlin.daemon.jvmargs`（G1GC + 16m Region + `SoftRefLRUPolicyMSPerMB=50`）与 `org.gradle.daemon.idletimeout=1800000`，缓解长会话多轮 Compose 增量编译堆碎片。
+
+### 已有等价与不适用
+
+- **流式 JSON 解码**（`73e70a4ed`）：本仓最大静态 JSON [ModelsDevCatalog.kt](../../../ai/src/main/java/app/androidrik/ai/registry/ModelsDevCatalog.kt#L58) 已用 `decodeFromStream`，聊天流走 SSE 且未用 Retrofit；仅超大模型目录时按需替换。
+- **装饰动效视口门控与根级 `ReduceMotion`**（`05c4e2ac5` / `a7f934d50`）：[DecorativeAnimationGate.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/motion/DecorativeAnimationGate.kt) 与 [ReduceMotion.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/motion/ReduceMotion.kt) 已落地（顺注：11-14 候选的剪贴板 ASM 守卫亦已落地为 `rikkahub.clipboard.guard`）。
+- **设置多流去重**（`a70dd7271`）：本仓为单 `SettingsStore` 架构，不适用。
+- **其余域外**：视频播放器 / 弹幕 / 封面可见键预取 / 共享容器跟手返回 / CDN 测速与 Cronet / BPX v2 插件运行时。
