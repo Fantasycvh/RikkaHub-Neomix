@@ -8,6 +8,7 @@ import app.androidrik.rikkahub.data.ai.MidTurnCompressionOutcome
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionRequest
 import app.androidrik.rikkahub.data.ai.compression.MidTurnCompressionDecision
 import app.androidrik.rikkahub.data.ai.compression.decideMidTurnCompression
+import app.androidrik.rikkahub.data.ai.compression.pendingSignedToolKind
 import app.androidrik.rikkahub.data.ai.contextOverflowProtectedStart
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.findModelById
@@ -69,6 +70,13 @@ internal class TurnCompression(
         if (decision != MidTurnCompressionDecision.Compress) {
             return MidTurnCompressionOutcome.NotNeeded
         }
+        pendingSignedToolKind(request.messages)?.let { kind ->
+            Log.i(
+                TAG,
+                "mid-turn compress skipped: signed tool round pending (${kind.code}, conv=$conversationId)",
+            )
+            return MidTurnCompressionOutcome.NotNeeded
+        }
         // 先记「这条回复已试过」：压缩失败时本轮照常接着原回复写，同一回复不再重试
         // （否则下一批工具执行完又会再发一次压缩请求，每批白烧一次摘要 token）。
         midTurnCompressedReplyId = request.replyMessageId
@@ -114,6 +122,13 @@ internal class TurnCompression(
     // 重新生成不启用（与 midTurnCompress 同款理由）。
     suspend fun recoverContextOverflow(request: ContextOverflowRecoveryRequest): Boolean {
         if (!settings.autoCompressEnabled) return false
+        pendingSignedToolKind(request.messages)?.let { kind ->
+            Log.i(
+                TAG,
+                "context overflow recovery skipped: signed tool round pending (${kind.code}, conv=$conversationId)",
+            )
+            return false
+        }
         // 保护区：最后一个真实 USER 轮起点起的全部消息（当前输入 + 已执行工具结果 +
         // 待审批批）留在原文侧，压的是较早历史。无 USER 轮 ⇒ 无从保护区，放弃恢复。
         val protectedStart = contextOverflowProtectedStart(request.messages) ?: return false

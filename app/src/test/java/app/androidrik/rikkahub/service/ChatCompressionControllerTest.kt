@@ -3,7 +3,16 @@ package app.androidrik.rikkahub.service
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationResult
+import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.ui.ClaudeReasoningMetadata
+import app.androidrik.ai.ui.GoogleInteractionsMetadata
+import app.androidrik.ai.ui.GoogleThoughtMetadata
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.toMetadata
+import app.androidrik.rikkahub.data.ai.compression.SignedToolKind
+import app.androidrik.rikkahub.data.ai.compression.ThinkingContextLockedException
+import app.androidrik.rikkahub.data.ai.compression.pendingSignedToolKind
 import app.androidrik.rikkahub.data.ai.compression.CompressionSavings
 import app.androidrik.rikkahub.data.ai.compression.TRACE_SECTION_HEADER
 import app.androidrik.rikkahub.data.ai.compression.groupSummaryBody
@@ -66,6 +75,8 @@ class ChatCompressionControllerTest {
             override val compressErrorTitle = "compress error"
             override val notEnoughMessages = "not enough messages"
             override val notEnoughMessagesKeepRecent = "not enough messages keep recent"
+            override val thinkingContextLockedAnthropic = "locked-anthropic"
+            override val thinkingContextLockedGemini = "locked-gemini"
         }
 
         private val convAccess: FakeChatSessionStore = FakeChatSessionStore(
@@ -278,6 +289,8 @@ class ChatCompressionControllerTest {
                 override val compressErrorTitle = "err"
                 override val notEnoughMessages = "short"
                 override val notEnoughMessagesKeepRecent = "short-keep"
+                override val thinkingContextLockedAnthropic = "locked-anthropic"
+                override val thinkingContextLockedGemini = "locked-gemini"
             },
             notifyNoticeDelivery = { commitHarness.events += "notified" },
             forkFromCompressionWindow = { null },
@@ -384,6 +397,8 @@ class ChatCompressionControllerTest {
                 override val compressErrorTitle = "err"
                 override val notEnoughMessages = "short"
                 override val notEnoughMessagesKeepRecent = "short-keep"
+                override val thinkingContextLockedAnthropic = "locked-anthropic"
+                override val thinkingContextLockedGemini = "locked-gemini"
             },
             notifyNoticeDelivery = {},
             forkFromCompressionWindow = { null },
@@ -603,5 +618,102 @@ class ChatCompressionControllerTest {
         } finally {
             scope.coroutineContext[Job]?.cancel()
         }
+    }
+
+    private fun signedToolConversation(
+        reasoningMetadata: kotlinx.serialization.json.JsonObject? = null,
+        toolMetadata: kotlinx.serialization.json.JsonObject? = null,
+        textMetadata: kotlinx.serialization.json.JsonObject? = null,
+        executed: Boolean = false,
+    ): Conversation {
+        val base = multiTurnConversation()
+        val parts = buildList {
+            if (textMetadata != null) add(UIMessagePart.Text("signed text", metadata = textMetadata))
+            if (reasoningMetadata != null) add(UIMessagePart.Reasoning("thinking", metadata = reasoningMetadata))
+            add(
+                UIMessagePart.Tool(
+                    toolCallId = "toolu_signed",
+                    toolName = "device_info",
+                    input = "{}",
+                    output = if (executed) listOf(UIMessagePart.Text("done")) else emptyList(),
+                    metadata = toolMetadata,
+                )
+            )
+        }
+        val node = UIMessage(role = MessageRole.ASSISTANT, parts = parts).toMessageNode()
+        return base.copy(messageNodes = base.messageNodes + node, activeLeafNodeId = node.id)
+    }
+
+    @Test
+    fun `compressToCheckpoint and preview reject pending signed tool round with protocol code and message`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val settings = Settings(compressModelId = model.id, providers = listOf(provider))
+
+        val anthropicConv = signedToolConversation(
+            reasoningMetadata = ClaudeReasoningMetadata(signature = "sig").toMetadata(),
+        )
+        val anthropicHarness = Harness(anthropicConv, scope, settings)
+        val anthropicHex = pendingSignedToolKind(anthropicConv.currentMessages)
+        assertEquals(SignedToolKind.ANTHROPIC, anthropicHex)
+        val result = anthropicHarness.controller.compressToCheckpoint(anthropicConv.id, windowTokens = 1_200)
+        val error = result.exceptionOrNull()
+        assertTrue("expected lock failure, got $error", error is ThinkingContextLockedException)
+        assertEquals("ANTHROPIC_THINKING_CONTEXT_LOCKED", (error as ThinkingContextLockedException).code)
+        assertEquals("locked-anthropic", error.message)
+        assertTrue("locked compression must not run summary/persistence", anthropicHarness.events.isEmpty())
+        val previewError = runCatching {
+            anthropicHarness.controller.previewCompressionPlan(anthropicConv.id, windowTokens = 1_200)
+        }.exceptionOrNull()
+        assertTrue(previewError is ThinkingContextLockedException)
+        assertEquals("locked-anthropic", previewError?.message)
+
+        val geminiConv = signedToolConversation(
+            toolMetadata = GoogleThoughtMetadata(thoughtSignature = "gsig").toMetadata(),
+        )
+        val geminiHarness = Harness(geminiConv, scope, settings)
+        val geminiError = geminiHarness.controller.compressToCheckpoint(geminiConv.id, windowTokens = 1_200)
+            .exceptionOrNull()
+        assertTrue(geminiError is ThinkingContextLockedException)
+        assertEquals("GEMINI_THINKING_CONTEXT_LOCKED", (geminiError as ThinkingContextLockedException).code)
+        assertEquals("locked-gemini", geminiError.message)
+
+        val interactionsConv = signedToolConversation(
+            toolMetadata = GoogleInteractionsMetadata(signature = "isig").toMetadata(),
+        )
+        assertEquals(SignedToolKind.GEMINI, pendingSignedToolKind(interactionsConv.currentMessages))
+    }
+
+    @Test
+    fun `maybeAutoCompress and maybePreCompress skip signed tool round quietly`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val smallModel = Model(modelId = "small-signed", displayName = "Small", contextLength = 200)
+        val smallProvider = ProviderSetting.OpenAI(models = listOf(smallModel), apiKey = "k")
+        val settings = Settings(
+            autoCompressEnabled = true,
+            autoCompressThresholdPercent = 10,
+            autoCompressRetainPercent = 20,
+            compressModelId = smallModel.id,
+            chatModelId = smallModel.id,
+            providers = listOf(smallProvider),
+        )
+        val conv = signedToolConversation(
+            reasoningMetadata = ClaudeReasoningMetadata(signature = "sig").toMetadata(),
+        )
+        var compressCalls = 0
+        val harness = Harness(
+            conv, scope, settings,
+            runnerBlock = {
+                compressCalls++
+                "should not summarize"
+            },
+        )
+        harness.sessions.getOrPut(conv.id) { ConversationSession(conv.id, conv, scope, {}) }
+
+        harness.controller.maybeAutoCompress(conv.id, settings, smallModel)
+        harness.controller.maybePreCompress(conv.id)
+
+        assertEquals(0, compressCalls)
+        assertTrue("skipped auto compression must not surface errors", harness.errorReporter.errors.value.isEmpty())
+        assertTrue(harness.events.isEmpty())
     }
 }

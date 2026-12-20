@@ -25,6 +25,10 @@ internal class AndroidChatStrings(
         get() = context.getString(R.string.chat_page_compress_not_enough_messages)
     override val notEnoughMessagesKeepRecent: String
         get() = context.getString(R.string.chat_page_compress_not_enough_messages_keep_recent)
+    override val thinkingContextLockedAnthropic: String
+        get() = context.getString(R.string.chat_page_compress_thinking_locked_anthropic)
+    override val thinkingContextLockedGemini: String
+        get() = context.getString(R.string.chat_page_compress_thinking_locked_gemini)
 
     override val deleteBusyCompressing: String
         get() = context.getString(R.string.group_delete_busy_compressing)

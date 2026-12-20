@@ -5060,4 +5060,6 @@
   <string name="grp_mem_source_action_meta">%1$s · %2$s</string>
   <string name="setting_page_preferences_network_force_http1">強制使用 HTTP/1.1</string>
   <string name="setting_page_preferences_network_force_http1_desc">若在部分代理環境下，長時間對話因 "stream was reset" 而失敗，請嘗試啟用此選項。重新啟動應用程式後生效。</string>
+  <string name="chat_page_compress_thinking_locked_anthropic">目前 Anthropic 工具回合的思考簽章綁定原始上下文，提交工具結果前無法壓縮上下文。</string>
+  <string name="chat_page_compress_thinking_locked_gemini">目前 Gemini 工具鏈尚未完成，提交工具結果前無法壓縮帶簽章的上下文。</string>
 </resources>

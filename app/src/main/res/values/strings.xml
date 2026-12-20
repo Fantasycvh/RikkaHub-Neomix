@@ -5076,4 +5076,6 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="grp_mem_source_action_meta">%1$s · %2$s</string>
   <string name="setting_page_preferences_network_force_http1">Force HTTP/1.1</string>
   <string name="setting_page_preferences_network_force_http1_desc">Try enabling this if long conversations fail with "stream was reset" behind some proxies. Takes effect after restarting the app.</string>
+  <string name="chat_page_compress_thinking_locked_anthropic">This Anthropic tool turn has signed thinking bound to its original context. Send the tool result and let the model finish before compressing.</string>
+  <string name="chat_page_compress_thinking_locked_gemini">This Gemini tool chain is not finished yet. Signed context cannot be compressed until the tool result is submitted.</string>
 </resources>

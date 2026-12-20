@@ -14,9 +14,12 @@ import app.androidrik.rikkahub.data.ai.compression.CompressionPreview
 import app.androidrik.rikkahub.data.ai.compression.CompressionProgress
 import app.androidrik.rikkahub.data.ai.compression.CompressionProgressStage
 import app.androidrik.rikkahub.data.ai.compression.CompressionSavings
+import app.androidrik.rikkahub.data.ai.compression.SignedToolKind
+import app.androidrik.rikkahub.data.ai.compression.ThinkingContextLockedException
 import app.androidrik.rikkahub.data.ai.compression.editGroupSummary
 import app.androidrik.rikkahub.data.ai.compression.groupContextBudget
 import app.androidrik.rikkahub.data.ai.compression.groupSummaryBody
+import app.androidrik.rikkahub.data.ai.compression.pendingSignedToolKind
 import app.androidrik.rikkahub.data.ai.compression.shouldAutoCompress
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.findModelById
@@ -56,6 +59,8 @@ internal interface CompressionStrings {
     val compressErrorTitle: String
     val notEnoughMessages: String
     val notEnoughMessagesKeepRecent: String
+    val thinkingContextLockedAnthropic: String
+    val thinkingContextLockedGemini: String
 }
 
 internal interface CompressionCheckpointPersistence {
@@ -108,6 +113,15 @@ internal class ChatCompressionController(
     fun isManualCompressionActive(conversationId: Uuid): Boolean =
         manualCompressRegistry.isActive(conversationId)
 
+    private fun lockedException(kind: SignedToolKind): ThinkingContextLockedException =
+        ThinkingContextLockedException(
+            code = kind.code,
+            message = when (kind) {
+                SignedToolKind.ANTHROPIC -> strings.thinkingContextLockedAnthropic
+                SignedToolKind.GEMINI -> strings.thinkingContextLockedGemini
+            },
+        )
+
     suspend fun cancelAndJoinPreCompress(conversationId: Uuid) {
         val preCompress = preCompressJobs.remove(conversationId)
         preCompress?.cancel()
@@ -154,12 +168,14 @@ internal class ChatCompressionController(
     ): CompressionPreview? = compressionMutexes
         .getOrPut(conversationId) { Mutex() }
         .withLock {
-            val (_, plan) = planCompressionWindow(
+            val (conversation, plan) = planCompressionWindow(
                 conversationId = conversationId,
                 windowTokens = windowTokens,
                 retainRatio = retainRatio,
                 keepRecentMessages = keepRecentMessages,
             )
+            // 带签名的工具回合未收尾：预览同样禁用并给出锁定原因
+            pendingSignedToolKind(conversation.currentMessages)?.let { throw lockedException(it) }
             plan.toCompressionPreview()
         }
 
@@ -217,6 +233,9 @@ internal class ChatCompressionController(
                     midTurn = midTurn,
                     compressAll = compressAll,
                 )
+                // 带签名的工具回合未收尾：手动/自动路径都在此锁定（自动路径前置跳过，不产生错误卡）
+                val guardMessages = midTurnMessages ?: conversation.currentMessages
+                pendingSignedToolKind(guardMessages)?.let { kind -> throw lockedException(kind) }
                 // 完成报告的「前」值：压缩前的发送窗口占用（与 maybeAutoCompress 触发判断同估算器）
                 windowTokensBefore = withContext(Dispatchers.Default) {
                     if (groupCompression) conversation.groupContextBudget(settings, conversation.resolveGroupMember(settings)).inputTokens
@@ -390,6 +409,10 @@ internal class ChatCompressionController(
         val windowTokens = model.effectiveContextLength(settings)
         val usedTokens = conversation.estimateWindowTokens(model)
         if (!shouldAutoCompress(usedTokens, windowTokens, settings.autoCompressThresholdPercent)) return
+        pendingSignedToolKind(conversation.currentMessages)?.let { kind ->
+            logInfo("auto compress skipped: signed tool round pending (${kind.code}, conv=$conversationId)")
+            return
+        }
 
         logInfo("auto compress triggered: $usedTokens / $windowTokens tokens")
         compressToCheckpoint(
@@ -427,6 +450,10 @@ internal class ChatCompressionController(
         val windowTokens = model.effectiveContextLength(settings)
         val usedTokens = conversation.estimateWindowTokens(model)
         if (!shouldAutoCompress(usedTokens, windowTokens, settings.autoCompressThresholdPercent)) return
+        pendingSignedToolKind(conversation.currentMessages)?.let { kind ->
+            logInfo("auto pre-compress skipped: signed tool round pending (${kind.code}, conv=$conversationId)")
+            return
+        }
 
         logInfo("auto pre-compress triggered: $usedTokens / $windowTokens tokens")
         lateinit var job: Job
