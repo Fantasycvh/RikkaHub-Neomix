@@ -911,9 +911,11 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
         val totalTokens = jsonObject["totalTokenCount"]?.jsonPrimitiveOrNull?.intOrNull ?: 0
         return TokenUsage(
             promptTokens = promptTokens,
+            // Gemini 的 candidatesTokenCount 不含思考 token；这里并入 completionTokens 并单独记 reasoningTokens
             completionTokens = candidatesTokens + thoughtTokens,
             totalTokens = totalTokens,
-            cachedTokens = cachedTokens
+            cachedTokens = cachedTokens,
+            reasoningTokens = thoughtTokens,
         )
     }
 }

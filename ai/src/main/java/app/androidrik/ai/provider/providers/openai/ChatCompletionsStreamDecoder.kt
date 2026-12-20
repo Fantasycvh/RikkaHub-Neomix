@@ -216,6 +216,10 @@ internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
                 ?: usage["cached_tokens"]?.jsonPrimitive?.intOrNull
                 ?: usage["prompt_cache_hit_tokens"]?.jsonPrimitive?.intOrNull
                 ?: 0,
+            reasoningTokens = usage["completion_tokens_details"]?.jsonObjectOrNull
+                ?.get("reasoning_tokens")?.jsonPrimitive?.intOrNull
+                ?: usage["reasoning_tokens"]?.jsonPrimitive?.intOrNull
+                ?: 0,
         )
     }
 

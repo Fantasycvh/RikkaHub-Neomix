@@ -18,6 +18,11 @@ data class TokenUsage(
     val toolSearch: Int = 0,
     val toolFetch: Int = 0,
     val toolImageSearch: Int = 0,
+    // 思考 token 数（NMoi `ba0f922` / D584）：Chat Completions 的
+    // completion_tokens_details.reasoning_tokens、Responses 的 output_tokens_details.reasoning_tokens、
+    // Gemini 的 thoughtsTokenCount / thinkingTokenCount。各家口径里它已计入 completionTokens，
+    // 这里只作拆分记录；旧消息无此字段 ⇒ 默认 0 零迁移（消息 usage 存 JSON blob）。
+    val reasoningTokens: Int = 0,
 )
 
 /**
@@ -71,6 +76,8 @@ fun TokenUsage?.merge(other: TokenUsage): TokenUsage {
         toolSearch = maxOf(other.toolSearch, this?.toolSearch ?: 0),
         toolFetch = maxOf(other.toolFetch, this?.toolFetch ?: 0),
         toolImageSearch = maxOf(other.toolImageSearch, this?.toolImageSearch ?: 0),
+        // 思考 token 同样是流式累计快照，取大值
+        reasoningTokens = maxOf(other.reasoningTokens, this?.reasoningTokens ?: 0),
     )
 }
 
@@ -95,5 +102,7 @@ fun TokenUsage.accumulateRound(other: TokenUsage): TokenUsage {
         toolSearch = toolSearch + other.toolSearch,
         toolFetch = toolFetch + other.toolFetch,
         toolImageSearch = toolImageSearch + other.toolImageSearch,
+        // 每步独立思考、独立计费，与 completionTokens 同口径按步累加
+        reasoningTokens = reasoningTokens + other.reasoningTokens,
     )
 }

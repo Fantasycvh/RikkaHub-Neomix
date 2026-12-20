@@ -1101,7 +1101,12 @@ class ChatCompletionsAPI(
             cachedTokens = jsonObject["prompt_tokens_details"]?.jsonObjectOrNull?.get("cached_tokens")?.jsonPrimitive?.intOrNull
                 ?: jsonObject["cached_tokens"]?.jsonPrimitive?.intOrNull
                 ?: jsonObject["prompt_cache_hit_tokens"]?.jsonPrimitive?.intOrNull
-                ?: 0
+                ?: 0,
+            // 思考 token：OpenAI/DeepSeek 嵌套 completion_tokens_details；部分中转平铺顶层
+            reasoningTokens = jsonObject["completion_tokens_details"]?.jsonObjectOrNull
+                ?.get("reasoning_tokens")?.jsonPrimitive?.intOrNull
+                ?: jsonObject["reasoning_tokens"]?.jsonPrimitive?.intOrNull
+                ?: 0,
         )
     }
 

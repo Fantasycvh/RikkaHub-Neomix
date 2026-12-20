@@ -352,6 +352,10 @@ internal class ResponseApiStreamDecoder : StreamChunkDecoder {
             toolImageSearch = serverToolUse.imageSearch,
             cachedTokens = usage["input_tokens_details"]?.jsonObjectOrNull
                 ?.get("cached_tokens")?.jsonPrimitive?.intOrNull ?: 0,
+            reasoningTokens = usage["output_tokens_details"]?.jsonObjectOrNull
+                ?.get("reasoning_tokens")?.jsonPrimitive?.intOrNull
+                ?: usage["reasoning_tokens"]?.jsonPrimitive?.intOrNull
+                ?: 0,
         )
     }
 

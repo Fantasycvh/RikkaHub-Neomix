@@ -1111,7 +1111,11 @@ class ResponseAPI(
             toolFetch = serverToolUse.fetch,
             toolImageSearch = serverToolUse.imageSearch,
             cachedTokens = jsonObject["input_tokens_details"]?.jsonObjectOrNull?.get("cached_tokens")?.jsonPrimitive?.intOrNull
-                ?: 0
+                ?: 0,
+            reasoningTokens = jsonObject["output_tokens_details"]?.jsonObjectOrNull
+                ?.get("reasoning_tokens")?.jsonPrimitive?.intOrNull
+                ?: jsonObject["reasoning_tokens"]?.jsonPrimitive?.intOrNull
+                ?: 0,
         )
     }
 }
