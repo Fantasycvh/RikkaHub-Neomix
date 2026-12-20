@@ -6,6 +6,7 @@ import app.androidrik.ai.ui.GoogleThoughtMetadata
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.isEmptyInputMessage
 import app.androidrik.ai.ui.metadataAs
 
 /**
@@ -37,21 +38,32 @@ class ThinkingContextLockedException(
  *    - Gemini：`GoogleThoughtMetadata.thoughtSignature`（Text/Reasoning/Tool/Image 分片均可）或
  *      `GoogleInteractionsMetadata.signature`（Interactions 协议，挂在 Tool 分片）。
  *
- * 不要求工具已经执行出结果：结果已回填但下一轮 assistant 回复还没产生的窗口同样锁定——
- * 此时压缩改写的正是下一轮请求前缀。新 assistant 收尾回复（无工具调用）到来后自动解除。
+ * 工具结果刚回填时仍要锁定，避免改写下一轮请求前缀。流式和非流式回复都可能合并到
+ * 同一条 assistant 消息，所有工具执行完且最后一个工具之后有正文或媒体时也视为已收尾。
  */
 fun pendingSignedToolKind(messages: List<UIMessage>): SignedToolKind? {
     val lastAssistant = messages.lastOrNull { it.role == MessageRole.ASSISTANT } ?: return null
-    if (lastAssistant.parts.none { it is UIMessagePart.Tool }) return null
+    val parts = lastAssistant.parts
+    val lastToolIndex = parts.indexOfLast { it is UIMessagePart.Tool }
+    if (lastToolIndex < 0) return null
+
+    // 工具调用本轮附带的说明、空签名占位、思考和本地通知都不能当作后续答复。
+    val toolStop = when (lastAssistant.finishReason?.lowercase()) {
+        "tool_use", "tool_calls" -> true
+        else -> false
+    }
+    if (!toolStop && parts.none { it is UIMessagePart.Tool && !it.isExecuted } &&
+        !parts.subList(lastToolIndex + 1, parts.size).isEmptyInputMessage()
+    ) return null
 
     // Eta 的 compactionFailure 优先报 Gemini；同一消息不会同时来自两家，顺序保持一致
-    val geminiSigned = lastAssistant.parts.any { part ->
+    val geminiSigned = parts.any { part ->
         part.metadataAs<GoogleThoughtMetadata>()?.thoughtSignature != null ||
             part.metadataAs<GoogleInteractionsMetadata>()?.signature != null
     }
     if (geminiSigned) return SignedToolKind.GEMINI
 
-    val anthropicSigned = lastAssistant.parts.any { part ->
+    val anthropicSigned = parts.any { part ->
         part is UIMessagePart.Reasoning &&
             part.metadataAs<ClaudeReasoningMetadata>()?.let { it.signature != null || it.redactedData != null } == true
     }

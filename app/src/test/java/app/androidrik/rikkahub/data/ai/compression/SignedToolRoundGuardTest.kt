@@ -1,11 +1,15 @@
 package app.androidrik.rikkahub.data.ai.compression
 
 import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.provider.TextGenerationResult
 import app.androidrik.ai.ui.ClaudeReasoningMetadata
 import app.androidrik.ai.ui.GoogleInteractionsMetadata
 import app.androidrik.ai.ui.GoogleThoughtMetadata
+import app.androidrik.ai.ui.StreamChunk
+import app.androidrik.ai.ui.StreamChunkHandler
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.ui.handleTextGenerationResult
 import app.androidrik.ai.ui.toMetadata
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -146,6 +150,61 @@ class SignedToolRoundGuardTest {
         )
 
         assertEquals(SignedToolKind.ANTHROPIC, pendingSignedToolKind(messages))
+    }
+
+    @Test
+    fun `streamed answer merged into the signed tool message unlocks compression`() {
+        val prior = assistant(
+            UIMessagePart.Reasoning("think", metadata = ClaudeReasoningMetadata(signature = "SIG").toMetadata()),
+            toolPart(executed = true),
+        )
+        val stream = StreamChunkHandler()
+        val messages = listOf(
+            StreamChunk.TextStart("final"),
+            StreamChunk.TextDelta("final", "Done"),
+            StreamChunk.TextEnd("final"),
+            StreamChunk.Finish("stop"),
+        ).fold(listOf(prior), stream::handle)
+
+        assertEquals(prior.id, messages.single().id)
+        assertNull(pendingSignedToolKind(messages))
+    }
+
+    @Test
+    fun `non-streamed media after the last executed Gemini tool unlocks compression`() {
+        val meta = GoogleThoughtMetadata(thoughtSignature = "GSIG").toMetadata()
+        val prior = assistant(toolPart(metadata = meta, executed = true))
+        val messages = listOf(prior).handleTextGenerationResult(
+            TextGenerationResult(message = assistant(UIMessagePart.Image(url = "https://example.org/image.png"))),
+        )
+
+        assertEquals(prior.id, messages.single().id)
+        assertNull(pendingSignedToolKind(messages))
+    }
+
+    @Test
+    fun `intermediate text and non-answer parts do not unlock a later tool round`() {
+        val meta = GoogleInteractionsMetadata(signature = "ISIG").toMetadata()
+        val first = toolPart(metadata = meta, executed = true)
+        val second = toolPart(executed = true).copy(toolCallId = "toolu_2")
+        val message = assistant(
+            first, UIMessagePart.Text("Checking again"), second,
+            UIMessagePart.Reasoning("thinking"), UIMessagePart.Text("  "), UIMessagePart.Notice("n", "done"),
+        )
+
+        assertEquals(SignedToolKind.GEMINI, pendingSignedToolKind(listOf(message)))
+    }
+
+    @Test
+    fun `trailing text does not unlock pending tools or an explicit tool stop`() {
+        val meta = GoogleThoughtMetadata(thoughtSignature = "GSIG").toMetadata()
+        val pending = toolPart(metadata = meta)
+        val executed = toolPart(executed = true).copy(toolCallId = "toolu_2")
+        val text = UIMessagePart.Text("Checking")
+        val toolStop = assistant(pending.copy(output = executed.output), text).copy(finishReason = "tool_use")
+
+        assertEquals(SignedToolKind.GEMINI, pendingSignedToolKind(listOf(assistant(pending, executed, text))))
+        assertEquals(SignedToolKind.GEMINI, pendingSignedToolKind(listOf(toolStop)))
     }
 
     @Test

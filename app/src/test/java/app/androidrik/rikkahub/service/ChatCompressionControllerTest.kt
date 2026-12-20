@@ -625,6 +625,7 @@ class ChatCompressionControllerTest {
         toolMetadata: kotlinx.serialization.json.JsonObject? = null,
         textMetadata: kotlinx.serialization.json.JsonObject? = null,
         executed: Boolean = false,
+        finalText: String? = null,
     ): Conversation {
         val base = multiTurnConversation()
         val parts = buildList {
@@ -639,6 +640,7 @@ class ChatCompressionControllerTest {
                     metadata = toolMetadata,
                 )
             )
+            finalText?.let { add(UIMessagePart.Text(it)) }
         }
         val node = UIMessage(role = MessageRole.ASSISTANT, parts = parts).toMessageNode()
         return base.copy(messageNodes = base.messageNodes + node, activeLeafNodeId = node.id)
@@ -681,6 +683,27 @@ class ChatCompressionControllerTest {
             toolMetadata = GoogleInteractionsMetadata(signature = "isig").toMetadata(),
         )
         assertEquals(SignedToolKind.GEMINI, pendingSignedToolKind(interactionsConv.currentMessages))
+    }
+
+    @Test
+    fun `preview and compression succeed after a signed tool and answer share a message`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val conv = signedToolConversation(
+                reasoningMetadata = ClaudeReasoningMetadata(signature = "sig").toMetadata(),
+                executed = true,
+                finalText = "Done",
+            )
+            val settings = Settings(compressModelId = model.id, providers = listOf(provider))
+            val harness = Harness(conv, scope, settings)
+
+            harness.controller.previewCompressionPlan(conv.id, windowTokens = 1_200)
+            val result = harness.controller.compressToCheckpoint(conv.id, windowTokens = 1_200, compressAll = true)
+            assertTrue(result.getOrThrow() != null)
+            assertTrue("addCompressionCheckpoint" in harness.events)
+        } finally {
+            scope.coroutineContext[Job]?.cancel()
+        }
     }
 
     @Test
