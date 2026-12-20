@@ -300,7 +300,7 @@ internal class InteractionsAPI(
         val stateless = buildRequestBody(provider, messages, params, stream)
         if (!provider.storeInteractions || params.sessionId.isNullOrBlank() ||
             stateless["tools"] != null || stateless["response_format"] != null ||
-            params.customBody.any { it.key == "input" } ||
+            params.effectiveCustomBody.any { it.key == "input" } ||
             messages.any { message -> message.parts.any { it !is UIMessagePart.Text && it !is UIMessagePart.Reasoning } }
         ) return InteractionRequestPlan(stateless, stateless)
 
@@ -405,7 +405,7 @@ internal class InteractionsAPI(
             }
         }
 
-    }.mergeCustomBody(params.customBody).let { body ->
+    }.mergeCustomBody(params.effectiveCustomBody).let { body ->
         // Custom fields must not change the transport or send conversations into server-side storage.
         JsonObject(body - setOf("background", "previous_interaction_id") + mapOf(
             "stream" to JsonPrimitive(stream),

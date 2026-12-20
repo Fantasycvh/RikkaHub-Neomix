@@ -23,6 +23,31 @@ class ReasoningOverrideKeysTest {
     }
 
     @Test
+    fun `normalizes case hyphen and newly shared keys for detection`() {
+        val keys = listOf(
+            CustomBody("Reasoning-Effort", JsonPrimitive("high")),
+            CustomBody(" thinking-level ", JsonPrimitive("high")),
+            CustomBody("enable-thinking", JsonPrimitive(true)),
+            CustomBody("reasoning_max_tokens", JsonPrimitive(1024)),
+            CustomBody("thinking_summaries", JsonPrimitive("auto")),
+            CustomBody("reasoning-budget", JsonPrimitive(512)),
+            CustomBody("temperature", JsonPrimitive(0.3)),
+        ).reasoningOverrideKeys()
+
+        assertEquals(
+            listOf(
+                "Reasoning-Effort",
+                "thinking-level",
+                "enable-thinking",
+                "reasoning_max_tokens",
+                "thinking_summaries",
+                "reasoning-budget",
+            ),
+            keys.toList(),
+        )
+    }
+
+    @Test
     fun `ignores blank and unrelated keys`() {
         val keys = listOf(
             CustomBody("", JsonPrimitive("x")),

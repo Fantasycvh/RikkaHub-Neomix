@@ -20,9 +20,11 @@ import app.androidrik.ai.util.json
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -82,6 +84,42 @@ class InteractionsApiTest {
         assertNull(body["background"])
         assertNull(body["previous_interaction_id"])
         assertEquals(JsonPrimitive("low"), body["generation_config"]?.jsonObject?.get("thinking_level"))
+    }
+
+    @Test
+    fun `OFF strips thinking override keys from custom body while enabled keeps them`() {
+        val custom = listOf(
+            CustomBody("thinking_level", JsonPrimitive("high")),
+            CustomBody("generation_config", buildJsonObject {
+                put("thinking_level", JsonPrimitive("high"))
+                put("top_p", JsonPrimitive(0.8))
+            }),
+            CustomBody("temperature", JsonPrimitive(0.2)),
+        )
+
+        val offBody = api.buildRequestBody(
+            vertex,
+            listOf(UIMessage.user("Test")),
+            params.copy(reasoningLevel = ReasoningLevel.OFF, customBody = custom),
+            stream = false,
+        )
+        assertNull(offBody["thinking_level"])
+        val offGeneration = offBody["generation_config"]!!.jsonObject
+        assertEquals(JsonPrimitive("low"), offGeneration["thinking_level"])
+        assertEquals(JsonPrimitive(0.8), offGeneration["top_p"])
+        assertEquals(JsonPrimitive(0.2), offBody["temperature"])
+
+        val enabledBody = api.buildRequestBody(
+            vertex,
+            listOf(UIMessage.user("Test")),
+            params.copy(reasoningLevel = ReasoningLevel.HIGH, customBody = custom),
+            stream = false,
+        )
+        assertEquals(JsonPrimitive("high"), enabledBody["thinking_level"])
+        assertEquals(
+            JsonPrimitive("high"),
+            enabledBody["generation_config"]?.jsonObject?.get("thinking_level"),
+        )
     }
 
     @Test

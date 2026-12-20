@@ -173,7 +173,7 @@ class OpenAIProvider(
                     }
                 }
                 params.dimensions?.let { put("dimensions", it) }
-            }.mergeCustomBody(params.customBody)
+            }.mergeCustomBody(params.effectiveCustomBody)
         )
 
         val request = Request.Builder()

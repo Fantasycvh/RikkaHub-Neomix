@@ -9,6 +9,7 @@ import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.ui.StreamChunk
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.util.stripReasoningOverrides
 
 // 提供商实现
 // 采用无状态设计，使用时除了需要传入需要的参数外，还需要传入provider setting作为参数
@@ -82,7 +83,15 @@ data class TextGenerationParams(
      * 兜底，随机默认值会破坏这段既有行为与既有单测；app 层尚未接入会话 ID，等接入后显式传入。
      */
     val sessionId: String? = null,
-)
+) {
+    /**
+     * 实际发给 provider 的自定义请求体：思考档位为 OFF（[ReasoningLevel.isEnabled] == false）时，
+     * 剥离会覆盖思考开关/强度的键（顶层与嵌套值都清）；AUTO/显式开启时原样保留（用户可能正要
+     * 用自定义体调具体参数）。见 `ai/util/Request.kt` 的 [stripReasoningOverrides]。
+     */
+    val effectiveCustomBody: List<CustomBody>
+        get() = if (reasoningLevel.isEnabled) customBody else customBody.stripReasoningOverrides()
+}
 
 @Serializable
 data class EmbeddingGenerationParams(
@@ -91,7 +100,11 @@ data class EmbeddingGenerationParams(
     val dimensions: Int? = null,
     val customHeaders: List<CustomHeader> = emptyList(),
     val customBody: List<CustomBody> = emptyList(),
-)
+) {
+    /** 向量请求没有思考档位：自定义体里的思考覆盖键同样不发送。 */
+    val effectiveCustomBody: List<CustomBody>
+        get() = customBody.stripReasoningOverrides()
+}
 
 @Serializable
 data class EmbeddingGenerationResult(

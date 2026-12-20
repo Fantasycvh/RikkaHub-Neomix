@@ -638,7 +638,7 @@ class ChatCompletionsAPI(
                     }
                 }
             }
-        }.mergeCustomBody(params.customBody)
+        }.mergeCustomBody(params.effectiveCustomBody)
     }
 
     private fun isModelAllowTemperature(model: Model): Boolean {

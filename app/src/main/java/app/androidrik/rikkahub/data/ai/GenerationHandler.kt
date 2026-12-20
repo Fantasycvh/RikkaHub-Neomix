@@ -1720,7 +1720,7 @@ class GenerationHandler(
             sessionId?.let { extractionPrefixes.take(it) }
         } else if (settings.memoryExtraction.enabled && settings.memoryExtraction.reusePromptCache &&
             sessionId != null && provider is ProviderSetting.OpenAI &&
-            params.customBody.all { it.key in setOf("enable_thinking", "thinking_budget", "reasoning_effort") } &&
+            params.effectiveCustomBody.all { it.key in setOf("enable_thinking", "thinking_budget", "reasoning_effort") } &&
             !memoryDisabled && assistant.enableMemory
         ) {
             extractionPrefixes.capture(sessionId, MemoryExtractionPrefixes.Prefix(

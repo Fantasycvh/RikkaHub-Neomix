@@ -570,7 +570,7 @@ class ResponseAPI(
                     }
                 }
             }
-        }.mergeCustomBody(params.customBody)
+        }.mergeCustomBody(params.effectiveCustomBody)
     }
 
     internal fun buildMessages(

@@ -528,7 +528,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
 
         // Safety Settings
         put("safetySettings", safetySettingsOff())
-    }.mergeCustomBody(params.customBody)
+    }.mergeCustomBody(params.effectiveCustomBody)
 
     /** 全类目 OFF（与聊天路径同一口径）：图片输出模型对安全拦截更敏感，保持与聊天可用性一致。 */
     private fun safetySettingsOff(): JsonArray = buildJsonArray {

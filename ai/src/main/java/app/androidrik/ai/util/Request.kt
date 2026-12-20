@@ -113,26 +113,81 @@ fun ResponseBody.stringSafe(): String? {
 }
 
 /**
- * 自定义请求体里会覆盖「思考档位」的顶层键（bigeye 判据：档位被源级参数盖掉必须显式提示）。
+ * 自定义请求体里会覆盖「思考档位」的键（共享集合：UI 告警 [reasoningOverrideKeys] 与
+ * 关闭思考时的剥离 [stripReasoningOverrides] 用同一份，避免两处漂移）。
+ *
+ * 集合收录本仓原有 7 个键 + Eta `AgentRuntimePolicy.THINKING_OVERRIDE_KEYS` 补入的
+ * `thinking_level` / `thinking_summaries` / `reasoning_budget` / `reasoning_max_tokens`；
+ * 键名统一小写并把 `-` 规整为 `_`（各家中转方言的连字符写法同样识别）。
  *
  * `mergeCustomBody` 在 body 组装**之后**执行，同名键直接替换，用户选什么档位都不生效且零提示。
- * 只比对顶层键：本仓 CustomBody 只在同键 JsonObject 之间递归合并，深层冲突留待实际用例再扩。
  */
 val REASONING_OVERRIDE_BODY_KEYS: Set<String> = setOf(
     "reasoning",
     "reasoning_effort",
     "reasoning_details",
+    "reasoning_budget",
+    "reasoning_max_tokens",
     "thinking",
     "thinking_budget",
+    "thinking_level",
+    "thinking_summaries",
     "enable_thinking",
     "include_thoughts",
 )
 
-/** 命中的覆盖键（按自定义请求体顺序去重）。 */
+/** 键名归一化：去首尾空白、转小写、连字符折成下划线（`reasoning-effort` → `reasoning_effort`）。 */
+internal fun normalizeReasoningOverrideKey(key: String): String =
+    key.trim().lowercase().replace('-', '_')
+
+/** 归一化后是否命中 [REASONING_OVERRIDE_BODY_KEYS]。 */
+fun String.isReasoningOverrideBodyKey(): Boolean =
+    normalizeReasoningOverrideKey(this) in REASONING_OVERRIDE_BODY_KEYS
+
+/** 命中的覆盖键（按自定义请求体顺序去重；返回去空白后的原始写法）。 */
 fun List<CustomBody>.reasoningOverrideKeys(): Set<String> =
     mapNotNullTo(LinkedHashSet()) { body ->
-        body.key.trim().takeIf { it in REASONING_OVERRIDE_BODY_KEYS }
+        body.key.trim().takeIf { it.isReasoningOverrideBodyKey() }
     }
+
+/**
+ * 递归剥离自定义请求体里的思考覆盖键（Eta `AgentRuntimePolicy.stripThinkingOverrides` 移植）。
+ *
+ * - 顶层 [CustomBody.key] 命中则整条移除；
+ * - 其它条目的 [CustomBody.value] 递归清理：JsonObject 去掉命中键，JsonArray 逐项递归；
+ * - 深度上限 [MAX_JSON_MERGE_DEPTH]：超深时原样返回该子树，防止恶意/异常深嵌套触发
+ *   StackOverflowError（与 [removeElements] 同一策略）。
+ *
+ * 用途：[app.androidrik.ai.provider.TextGenerationParams.effectiveCustomBody] 在思考档位为
+ * OFF 时剥离——否则 `mergeCustomBody` 会在 provider 写入 `thinking: disabled` /
+ * `enable_thinking: false` 之后把用户自定义请求体里的旧值盖回去，用户明明关了思考却仍在思考。
+ */
+fun List<CustomBody>.stripReasoningOverrides(): List<CustomBody> =
+    mapNotNull { body ->
+        if (body.key.isReasoningOverrideBodyKey()) return@mapNotNull null
+        val stripped = stripReasoningOverridesFromElement(body.value)
+        if (stripped == body.value) body else body.copy(value = stripped)
+    }
+
+private fun stripReasoningOverridesFromElement(
+    element: JsonElement,
+    depth: Int = 0,
+): JsonElement {
+    if (depth >= MAX_JSON_MERGE_DEPTH) return element
+    return when (element) {
+        is JsonObject -> {
+            val result = LinkedHashMap<String, JsonElement>(element.size)
+            for ((key, value) in element) {
+                if (key.isReasoningOverrideBodyKey()) continue
+                result[key] = stripReasoningOverridesFromElement(value, depth + 1)
+            }
+            JsonObject(result)
+        }
+
+        is JsonArray -> JsonArray(element.map { stripReasoningOverridesFromElement(it, depth + 1) })
+        else -> element
+    }
+}
 
 /**
  * 拼接 API endpoint，baseUrl 已含 path 时不重复追加（如 /responses/responses 404）。
