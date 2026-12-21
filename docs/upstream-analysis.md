@@ -2,7 +2,9 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
-> **同步点（2026-12-20 更新）**：已评估到上游 **`5ba2690245`**（2026-12-19 21:28 +0800，版本仍 `3.4.0`），`077924ae2c` 之后共 **10 提交**（逐条见「2026-12-20 同步」）；本轮未扫 issue。**候选 5（均 P3）**：`a257c2561` 强制 HTTP/1.1 开关、`5ba269024` /tmp 粘滞位、`7336c1857` proot 5.1.107.105（三者含 #2468）、`52c54de5d` 导出图片思考链字体缩放（正文已有等价）、`526cc33d9` Codex 0.177.4；**需拍板 1**：`dd4325200`+`f635764d4` 自研悬浮窗替换 FloatingX（新增 `:ui` 模块，本仓 5 处调用面 + Phone Use 虚拟屏）；**不跟 1**：`3e5c0f288` 砂糖酒馆推荐提供商；**已有等价 1**：`52c54de5d` 正文部分。peer 侧 23 克隆 13 源有新增约 1816 条、9 源零新增；判决见 [peer-verdicts §十六](peer-verdicts-2026-11-08.md)。本轮只评不施。
+> **同步点（2026-12-21 更新）**：已评估到上游 **`00154fa00`**（2026-12-21 01:25 +0800，版本仍 `3.4.0`），`7a8a55164` 之后追加 **3 提交**（均文档：`328d9b7fd` README 赞助商文案；`1f8672458`+`00154fa00` 新增 `docs/rust-server-migration/` 四篇设计提案），**#2478 之后无新 issue**。判决：README 不适用；Rust Server 迁移方案列**观察（架构路线，不跟、无代码）**，详见「2026-12-21 早间增量」。候选池不变（P2 `#2464` + P3×5 + 需拍板 `#2469`）。**本地进度**：12-20 落地 11 笔 + 12-20 晚至 12-21 早新增 **18 笔**（IM 模式阶段 1+2、性能批等）均已推送 `origin/master`（HEAD `b39e21b56d`）。本轮只评不施。
+
+> **同步点（2026-12-20 更新）**：已评估到上游 **`7a8a55164`**（2026-12-20 16:41 +0800，版本仍 `3.4.0`）：`077924ae2c` 之后共 **10 提交**（逐条见「2026-12-20 同步」），`5ba2690245` 之后追加 **2 提交**（`12d343db0` safe-mode 提示、`7a8a55164` 工作区文件页新建文件夹+多选导入，Fixes #2471），并补扫 **issue #2451–#2478**（逐条见「2026-12-20 issue 扫描」）。**issue 新增候选 6**（P2×1：`#2464` Gemini 内置搜索+MCP 回传 parts 重排/拆消息；P3×5：`7a8a55164` 工作区新建文件夹+多选导入、`12d343db0` safe-mode 报错提示、`#2460` 百炼 Fun-ASR 经典协议、`#2463` 助手记忆导出/导入、`#2478` S3 前缀/设备标签）+ **需拍板 1**（`#2469` 未知扩展上传白名单）+ **已有等价 7**（`#2452`/`#2456`/`#2468` 已落地、`#2470`/`#2474`/`#2477`/`#1805`）。**提交候选 5（均 P3）**：`a257c2561` 强制 HTTP/1.1 开关、`5ba269024` /tmp 粘滞位、`7336c1857` proot 5.1.107.105（三者含 #2468）、`52c54de5d` 导出图片思考链字体缩放（正文已有等价）、`526cc33d9` Codex 0.177.4；**需拍板 1**：`dd4325200`+`f635764d4` 自研悬浮窗替换 FloatingX（新增 `:ui` 模块，本仓 5 处调用面 + Phone Use 虚拟屏）；**不跟 1**：`3e5c0f288` 砂糖酒馆推荐提供商；**已有等价 1**：`52c54de5d` 正文部分。peer 侧 23 克隆 13 源有新增约 1816 条、9 源零新增；判决见 [peer-verdicts §十六](peer-verdicts-2026-11-08.md)。本轮只评不施。
 
 > **同步点（2026-12-12 更新）**：已评估到上游 **`077924ae2c`**（版本号 `3.4.0`），`619fe7c753` 之后共 **9 提交**（逐条见「2026-12-12 同步」）；issue 扫描到 **#2450**。本轮评估后同日落地 P3×6（上游侧 `localeFilters` 补 `zh-rCN` / 月日日期格式 / 导出多选工具栏无障碍 / 块级公式复制，peer 侧同 id `tool_call_id` 隔离 / `BackupForegroundService` 改 `stopSelf(startId)`；提交 `db397df2e4` / `fbfc325ad0` / `de138305a7` / `8d1ff646a7` / `14ef95ce4b` + `46a4f79ae3` / `72bcc2ee1b`，已推送并随 `1.0.28-beta.29` 发布），任务清单回执瘦身暂缓，需拍板 2（ChatGPT 订阅登录迁移到官方 SIWC、IM 模式首页）搁置；peer 23 个克隆 13 个有新增约 506 条；另核实 6 条旧挂账已落地。
 
@@ -2715,6 +2717,97 @@ purrcat `0f891251ee`（12-09）、MineChat `32d4b05962`（11-22）、RP-Hub `912
 - **SillyTavern 仍没有 `upstream` remote**（默认分支 `release`），照 12-12 的做法直接按 URL 取 `+refs/heads/staging:refs/remotes/upstream/staging`。
 - **Cuplivo 第二轮锚点失效**：12-04 的 `feat!: Cuplivo identity on the Kelivo v1.3.10 baseline`（`bbf714e47`）重写了历史，旧锚点 `54df9e1866` 已不是 `origin/master` 祖先（merge-base 退到 `885be3b2e4`），本轮按新链 `bbf714e47..64eb59606f` 计 23 条、新锚点 `64eb59606f`。跨轮锚点每轮都要 `git merge-base --is-ancestor` 重验。
 - **`-c http.proxy= -c https.proxy=` 直连本轮 24 仓全部一次通过**（含 OpenHands partial clone 仅取 commit/tree 未拉 blob，所以 `git log` 与 stat 可用，没跑 `git show` 全文 diff）。
+
+## 2026-12-20 issue 扫描（#2451–#2478）+ 上游追加 2 提交（`5ba2690245..7a8a55164`）
+
+> 同步点更新为 **`7a8a55164`**（2026-12-20 16:41 +0800，版本仍 `3.4.0`）。`5ba2690245` 之后追加 2 提交：`12d343db0`（safe-mode 崩溃报告复制提示）、`7a8a55164`（工作区文件页新建文件夹 + 多选导入，Fixes #2471）。issue 扫描用 `gh issue list`（`since=2026-12-12`）覆盖 **#2451–#2478**，另复核 #1805、#1899、#2439、#2444–#2446 等旧编号；#2454/#2458/#2473/#2476 在 API 为 404（已删除或转出，不计），#2432 为 PR 且已于 12-12 merged（即 12-12 已评的 IM 模式首页）。**评估阶段只评不施**：未改源码、未提交、未推送。
+>
+> 总评：**新增候选 6（P2×1 + P3×5）/ 需拍板 1 / 已有等价 7 / 其余不适用、不跟或观察**。最值得先看的是 **#2464**：Gemini 同时开内置搜索与 MCP 工具时，本仓回传历史会把同一条 model 响应拆成 `model → user → model`（`groupPartsByToolBoundary` 把 `ServerTool` 归 Content 组）并把后续帧的搜索结果用 `set(position)` 写回首次位置，与 issue 的 A/B 两个场景逐条对上，可触发 400 缺 `thought_signature`。
+
+### 上游追加提交
+
+| 提交 | 实质 | 判定 |
+|---|---|---|
+| `12d343db0` | feat(safe-mode): 崩溃报告标题下方新增「可复制下方报错信息报告给作者」一行（9 语 strings `safe_mode_report_hint`） | **候选 P3**（~10 行）：本仓 [SafeModeActivity.kt:239-255](../app/src/main/java/app/androidrik/rikkahub/ui/activity/SafeModeActivity.kt#L239) 与上游同构（`safe_mode_crash_report` 标题行 + `safe_mode_copy` 按钮），加一行 `Text(stringResource(R.string.safe_mode_report_hint), style = bodySmall, color = onSurfaceVariant)` + values / values-zh / values-zh-rTW（本仓只有三语）三个字符串 |
+| `7a8a55164` | feat(workspace): 文件页支持新建文件夹和多选导入（Closes #2471）：`WorkspaceBackend.createDirectory(area, path)`（`LocalWorkspaceBackend` / `SshWorkspaceBackend` 各自实现）、`WorkspaceFileSystem.createDirectory` + `WorkspacePathExistsException`（重名报错）、`WorkspaceManager.createDirectory(root, path, area)`；UI 路径栏加「新建文件夹」按钮（重名提示）、导入改 `OpenMultipleDocuments`（多选 + 进度条 + 单文件失败不阻断 + 失败清单 + 目标目录固定为选文件时所在目录）、批量导出整体失败改页面顶部错误条不弹窗、17 个字符串键补齐 9 语 | **候选 P3**（~半天）：本仓文件动作在 [WorkspaceFileActions.kt:137](../app/src/main/java/app/androidrik/rikkahub/ui/components/workspace/WorkspaceFileActions.kt#L137)（`importFiles = { picker.launch(arrayOf("*/*")) }`，`OpenDocument` 单选），落盘走 [WorkspaceRepository.importFile:628](../app/src/main/java/app/androidrik/rikkahub/data/repository/WorkspaceRepository.kt#L628)；[WorkspaceBackend.kt:16](../workspace/src/main/java/app/androidrik/workspace/WorkspaceBackend.kt#L16) 无 `createDirectory`（`LocalWorkspaceBackend` / `SshWorkspaceBackend` 也没有暴露建目录，`SshConnection` 只有底层 `mkdirs`），`WorkspaceFileSystem` / `WorkspaceManager` 需补方法与异常；再改 `WorkspaceDetailVM.importFile` 支持多 URI 与进度/失败聚合、`WorkspaceFileActions` 换 `OpenMultipleDocuments` + 新建文件夹对话框 + 三语 strings |
+
+### 上游 issues（#2451–#2478）
+
+| issue | 内容 | 本仓判定 |
+|---|---|---|
+| #2451（closed） | 数据库 v34→v35 迁移结构校验失败（3.3.4 → 3.4.0） | **不适用**：上游回滚迁移不丢数据，排查方向为混合/非官方构建（re-ovo 回复）；本仓 schema 与数据库版本独立（DB 85/86 口径），不走该迁移 |
+| #2452（closed） | Codex 6.3 模型未生效 / 内置版本号旧 | **已有等价（已落地 `c2c3398256`）**：`CodexSupport.kt` `CODEX_CLIENT_VERSION = "0.177.4"` 即上游 `526cc33d9`（Fixes #2452） |
+| #2453（closed） | 网络变化超时重连后思考被丢弃、切后台被冻结 | **不跟**：上游回复没有「继续思考」API；后台冻结属厂商 ROM 行为 |
+| #2455（open） | Vertex AI 开 + Service Account 关（API key）时报 `aiplatform.endpoints.predict` denied，走了 project/location 路由 | **观察 / 不适用**：本仓与上游当前同构，[GoogleProvider.kt:125-133](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt#L125) 的 API-key 分支已是 global `https://aiplatform.googleapis.com/v1/$path`（`:130-131`），project/location 只在 `useServiceAccount` 分支（`:128-129`）；issue 所报路径在本仓不存在，待上游核实（未回应） |
+| #2456（closed） | 建议增强制 HTTP/1.1 选项（对应长上下文 `stream was reset: CANCEL`） | **已落地 `6a4582876c`**（对应上游 `a257c2561` 的开关；issue 已随该提交关闭） |
+| #2457（closed） | 按时间段自动启用/禁用模型 | **不跟**：上游 wontfix（「use case 太窄，反而要改不少代码」） |
+| #2459 / #2466（closed） | 小米 8（Android 10）后台悬浮窗不显示 | **不适用**：上游回复为权限/开关配置问题（closed）；属 ROM 悬浮窗限制，本仓浮窗已换自研 `OverlayWindow`（不使用 FloatingX 的 GONE 定位缺陷） |
+| #2460（open） | 百炼 `fun-asr-realtime` 不可用：DashScope 适配器只实现了 `/api-ws/v1/realtime`（OpenAI Realtime 风格） | **候选 P3**（~0.5–1 天，需真实 key 验证）：本仓 [DashScopeASRController.kt:82-86](../speech/src/main/java/app/androidrik/asr/providers/DashScopeASRController.kt#L82) 只发 OpenAI Realtime 事件（`OpenAI-Beta: realtime=v1` / `session.update` / `input_audio_buffer.append`），[ASRProviderSetting.kt:66](../speech/src/main/java/app/androidrik/asr/ASRProviderSetting.kt#L66) 默认 URL 还是 `/api-ws/v1/inference`（`ASRProviderConfigure.kt:218` placeholder 却是 `/realtime`）；经典协议 `run-task`/`result-generated` 与 `WorkspaceId` 未实现。需按模型名分流两套协议并补配置字段 + 单测；`qwen3-asr-flash-realtime` 官方 2027-03 下线、迁移目标 `fun-asr-realtime` |
+| #2461（closed） | DeepSeek 1214 更新后思考变短/把回复放进思考链 | **不跟**：上游已测无 App 侧复现，定性为模型自身输出行为（手动 body 加 `thinking` 效果有限） |
+| #2462（closed） | DeepSeek 模型名一直是 Flash、内置 Sean AI 名称不一致 | **不适用**：`deepseek-flash` 模型 ID 未变，非 App 问题；Sean AI 为内置第三方渠道（12-12 已判不跟） |
+| #2463（open） | 助手记忆支持导出/导入（同路径覆盖，提示新增/更新/未变化/跳过数量） | **候选 P3**（~半天，先定设计）：本仓 [AssistantMemoryPage.kt](../app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantMemoryPage.kt) 有记忆浏览/管理/回收站，无导出导入；本仓记忆分 `MemoryMode.ENTRIES`（DB 条目）与 `FILES`（文件记忆）双模式，需先定导出格式与合并键（路径/内容哈希），并覆盖两模式 |
+| #2464（open） | Gemini 内置搜索与 MCP 并行调用时，回传历史重排 parts 或拆分 model 消息 → 400 缺 `thought_signature` | **候选 P2（本仓同构，~半天 + trace 用例）**：详见下节「#2464 本仓对应点」 |
+| #2465（open） | 夸克网盘 skill 报「无法识别当前 Agent 环境」 | **不适用**：第三方 skill 的运行环境检测，非 App 代码 |
+| #2467（open） | 3.4.0 内嵌预览改进提案（HTML/SVG/Mermaid，附社区补丁/APK） | **观察 / 需拍板**：大特性。本仓聊天渲染是 BetterText（无内嵌 WebView 预览；`MarkdownWeb.kt` 仅导出预览 HTML），社区补丁基于上游 3.4.0 源码结构不能直接移植 |
+| #2468（closed） | 工作区内置 proot 5.1.107.96 过旧（Claude Code 报 user namespace without a uid mapping） | **已落地 `d8cd94848f`**（proot 5.1.107.105；同轮 `/tmp` 粘滞位 `5ba269024`） |
+| #2469（open） | 安卓端上传 `.dat` 等未知扩展被白名单直接拒绝，Web 端嗅探文本放行 | **需拍板（P3）**：本仓 [ChatUtil.kt:36-65](../app/src/main/java/app/androidrik/rikkahub/ui/navigation/ChatUtil.kt#L36) 的 `isAllowedFileType` 与上游同构（MIME 集合 + 扩展名集合，未知扩展直接拒）；要跟需加「未知类型按文本嗅探 / 按纯文本读取」或放宽白名单，涉及任意文件上传安全面 |
+| #2470（open） | 工作区生成文件以附件/文件卡片回传对话 | **已有等价**：本仓已有 `workspace_present_file` 工具（[WorkspaceTools.kt:707](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/WorkspaceTools.kt#L707)，免审批、属交付类 [ToolEffect.kt:36](../app/src/main/java/app/androidrik/rikkahub/data/ai/ToolEffect.kt#L36)）与可见文件卡片 UI（[WorkspaceToolUIs.kt:719-726](../app/src/main/java/app/androidrik/rikkahub/ui/components/message/tools/WorkspaceToolUIs.kt#L719)），issue 建议的 `workspace_present_file` 名称与本仓已有工具一致 |
+| #2471（closed） | 工作区文件页缺新建文件夹入口、导入只能单选 | **候选 P3**：由 `7a8a55164` 关闭，见上表 |
+| #2472（open） | GitHub alert 语法（NOTE/TIP/IMPORTANT/WARNING/CAUTION）、主题配色生成逻辑、官方配色/圣诞配色 | **观察 / 不跟**：本仓主题/皮肤自研且与上游已分叉（近期 skin/audit 批次改动多）；GitHub alerts 属渲染库能力（[BetterMarkdown.kt](../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/BetterMarkdown.kt) 无相关处理，依赖 BetterText 库）；三条诉求混合，不立项 |
+| #2474（open） | 搜索功能多 API key，额度用完自动沿用其它 key | **已有等价**：本仓 [SearchTools.kt:179-202](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/SearchTools.kt#L179) 的 `withSearchKeyFailover` + `search.effectiveApiKeys` / `splitSearchApiKeys` 已支持多 key 轮换（含 `SearchServicesLoadTest`） |
+| #2475（open） | 对话页面嵌入可操作 HTML | **观察 / 需拍板**：同 #2467，大特性 |
+| #2477（open） | OpenRouter 429（`openrouter_admission_control`）在流开始前返回，整轮失败挂起、不自动重试 | **已有等价**：本仓 [GenerationErrorPolicy.kt:17-38](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt#L17) 将 429 判为可重试，[GenerationRetryPolicy.kt:72](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationRetryPolicy.kt#L72) 按预算重试，[findHttpStatusCode:220-227](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt#L220) 能从 `"code":429` 提取状态码并同时走换 key；零输出才重试，不重复计费 |
+| #2478（open） | S3 备份可配置 folder/prefix 与文件名设备标签 | **候选 P3**（~1–2 小时）：[S3Sync.kt:81-86](../app/src/main/java/app/androidrik/rikkahub/data/sync/S3Sync.kt#L81) 硬编码 `rikkahub_plus_backups/` 与 `backup_` 过滤前缀，[S3Config.kt:6-13](../app/src/main/java/app/androidrik/rikkahub/data/sync/s3/S3Config.kt#L6) 只有 endpoint/accessKeyId/secretAccessKey/bucket/region/pathStyle，无 prefix/deviceTag。加字段（默认空保持旧行为）+ 统一 `backupPrefix(config)` 供上传/列表/恢复/删除 + 设置页输入框 + 三语 strings；issue 主要面向 `rikkahub-server`（本仓无服务端），Android 侧同缺口 |
+
+**旧编号复核**：
+
+- **#1805**（open，12-12 更新：回复末尾显示路由与模型）→ **已有等价**：本仓 [ChatMessageNerdLine.kt:192-207](../app/src/main/java/app/androidrik/rikkahub/ui/components/message/ChatMessageNerdLine.kt#L192) 有 `settings.showGenerationSource` 开关，读取消息落盘的 `providerNameSnapshot` / `modelNameSnapshot` 双快照显示「路由 · 模型」，删除模型/重建不悬空。
+- **#2439 / #2444 / #2445 / #2446 / #1899**：维持 12-09 / 12-12 判决（界面过渡观察、A2UI 观察、Live Updates 观察、ChatGPT SIWC 搁置、远程服务器模式观察），本轮无新信息。
+- **#2442 / #2447 / #2448 / #2449 / #2450**：12-12 已评（`4e57c83034` 观察、`localeFilters` 已落地、导出工具栏无障碍已落地、Gemini 闪退已有等价、`stream reset` 已有等价），本轮不重复。
+- **#1723**（非 GPT 模型消息掺入 Responses 报错，8 月已闭）：旧账无新增提交，本仓 Responses 消息转换不适用。
+
+### #2464 本仓对应点
+
+issue 的两个场景都能在本仓代码里找到对应逻辑：
+
+1. **拆消息**（场景 B）：[GoogleProvider.kt:713-752](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt#L713) 的 `addModelMessage` 用 [groupPartsByToolBoundary:55](../ai/src/main/java/app/androidrik/ai/provider/providers/ProviderMessageUtils.kt#L55) 按「已执行 `UIMessagePart.Tool` / 其它 part」切组。`UIMessagePart.ServerTool` 不是 `Tool`，会落入 `Content` 组并 `flushTools()`；随后 `toGoogleParts`（`:819-834`）为它输出 `toolCall` + `toolResponse` 两个 part。于是 assistant 消息 `[Tool MCP1, Tool MCP2, ServerTool(google:search)]` 输出为 `model(functionCall ×2) → user(functionResponse ×2) → model(search toolCall + toolResponse)`，与 issue 场景 B「拆成多条消息」逐项一致。
+2. **重排 parts**（场景 A）：[parseMessageParts:601-627](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt#L601) 用 `serverTools` map 记首次出现下标、后续帧同 `toolCallId` 用 `set(position, existing.copy(...))` 回写。搜索调用在前而结果在后续帧时，结果被回填到首次位置（搜索调用旁），MCP 调用被留在后面的 `Tools` 组，形成 issue 场景 A「搜索调用 → 搜索结果 → 4 个 MCP 调用」。
+3. **共同根因**：回传 `contents` 时没有保持单条 model 响应的原始 part 顺序与消息边界——`ServerTool`（Google 服务端工具 `toolCall`/`toolResponse`）被当成普通 Content，与客户端 `functionCall`/`functionResponse` 的 model↔user 切分交错。修复方向：把 `ServerTool` 视为 model 侧 part，按原 part 顺序输出，MCP 工具组只在响应末尾（或原位置）成对输出 model/user，不再把同一响应拆多段；并加 Gemini 搜索+MCP 的 trace 重放用例（本仓已有 `GoogleSearchTraceReplayTest` 可扩展）。
+
+### 候选汇总（本轮均未实施）
+
+| 优先级 | 项 | 来源 | 量级 |
+|---|---|---|---|
+| P2 | Gemini 内置搜索+MCP 回传 parts 重排/拆消息 | #2464 | ~半天 + trace 重放测试 |
+| P3 | 工作区文件页新建文件夹 + 多选导入 | `7a8a55164`（#2471） | ~半天（workspace 后端 3 文件 + UI/VM + 三语 strings） |
+| P3 | 百炼 Fun-ASR 经典协议支持 | #2460 | ~0.5–1 天（需真实 key 验证） |
+| P3 | safe-mode 报错可复制提示 | `12d343db0` | ~10 行 + 3 语 strings |
+| P3 | S3 备份前缀/设备标签可配置 | #2478 | ~1–2 小时 |
+| P3 | 助手记忆导出/导入 | #2463 | ~半天（先定导出格式与合并语义） |
+| 需拍板 | `.dat` 等未知扩展上传按文本放行/嗅探 | #2469 | ~半天（安全策略取舍） |
+
+## 2026-12-21 早间增量（上游 `7a8a55164..00154fa00`，3 docs 提交；#2478 后无新 issue）
+
+> 评估时只评不施（未改源码、未提交）；同步点推进到 **`00154fa00`**。上游 3 提交全在文档层：README 赞助商文案 1 条 + 新增 `docs/rust-server-migration/`（`README.md`、`message-design.md`、`provider.md`、`execution.md`，约 360 行，基于 `7a8a55164` 的设计提案）。issue 侧自 #2478（12-20 08:48Z）之后 0 条新增或更新。
+
+| 提交 | 实质 | 判定 |
+|---|---|---|
+| `328d9b7fd` | docs(readme): 更新 MIYU's AI 赞助商描述（三语 README 各 1 行） | 不适用（README 文案） |
+| `1f8672458` + `00154fa00` | docs: 新增 Rust Server 迁移方案四篇：`README.md`（目标架构/存储恢复/迁移/验收/P0–P6 阶段）、`message-design.md`（消息格式 v2、树形会话、指令更新、旧消息迁移）、`provider.md`（Provider/Service/Protocol 分离、providerOptions、独立服务与聊天内置功能、异步任务）、`execution.md`（工作区与设备执行的能力归属、授权、离线恢复） | **观察（架构路线，不跟，无代码）**：设计提案，不是实现。要点与判据见下 |
+
+### Rust Server 迁移方案要点（记账观察）
+
+- **目标架构**：Rust 引擎持有会话、生成任务、工具审批与数据；Android 走 UniFFI（Embedded）或 HTTPS/WSS（Remote）发命令、订阅状态；计划移除 Android 内置 Web 服务、Web 客户端与旧 `/api`。**本仓不跟**：无 Rust 引擎/独立服务，本仓有 `:web` 模块与独立演进分支；若上游执行「W 移除 Web」或 P6 默认切换，未来同步成本会上升，先记账观察（触及本仓架构时再评估）。
+- **消息格式 v2（可借鉴的判据）**：以「一次模型响应」为存储单位、保留每批工具调用边界（旧 AgentLoop 合并响应后分不清 `A→B+C` 与 `A+B→C`）；并行调用按完成顺序推送进度、按声明顺序写入历史；跨协议切换只转换兼容内容、不转发原协议私有推理/签名/句柄，无法表达时返回 `unsupported_history`；压缩/指令基线增量（`InstructionUpdate`）保持请求前缀稳定。本仓不重建存储模型，但方向与本仓判据一致（思考签名原样回放、`tool_call_id` 隔离、压缩前缀稳定），可在 #2464（Gemini 回传保持模型响应边界）与消息模型整理时引用。
+- **Provider / Service / Protocol**：能力按服务（chat/embedding/rerank/search/image/video/TTS/ASR）拆分，协议实现独立于厂商；`providerOptions` 命名空间保存厂商特有参数，切换模型/厂商时保留但不发送不匹配命名空间；自定义字段禁止覆盖认证、模型、消息、工具定义与已生成参数（与本仓 12-20 `c0f720411d` 的 custom body 处置边界同向）。
+- **执行节点与设备能力**：Server 服务、节点能力（工作区/Shell/终端/本地 MCP）、设备能力（Phone Use/剪贴板/日历/录音等）分层；设备保留最终授权权；审批绑定 `invocationId` + 目标 + 资源版本 + 参数摘要；离线恢复遵循「已记录意图 → 结果未知 → 禁止自动重跑」（与本仓 `WorkspaceNoticeInbox` 与工具结果幂等纪律同族）。
+
+### 本地进度快照（12-20 晚 → 12-21 早）
+
+- `origin/master` 已推进到 **`b39e21b56d`**（HEAD == origin/master；`c0f720411d..HEAD` 共 **18 笔**新提交已推送）。工作树仅 `docs/upstream-analysis.md`、`docs/peer-verdicts-2026-11-08.md` 两份评估文档未提交。
+- 主题：**IM 模式阶段 1+2 落地**（`9d9d3f6892` 阶段 1 + `6463d14820` 阶段 2，DB 升至 v91 加 `preview` 列与宽屏双栏；后续 4 笔修复 `ddbd6bed83`/`27bf896fa2`/`e4dc835868`/`b39e21b56d`）、**性能/Batch 5**（`da18689cf1` 启动隔离、`f1dd2a2a5c` WebView 采样与定时器、`a2b9d17cf8` 内存/Coil、`794a2d08f4` Shimmer、`295a8d818c` 设置搜索索引缓存、`33dd4d365f` `GenerationHandler.runLoop` 拆分、`8e1f1ea714` 双 Profile CI、`5063c1ef3b` DEX 棘轮、`fb8a60ce0d` Batch 5 启动错峰/温控守卫）、`f8335b1b3a` BiliPai 性能评估文档。
+- 与 12-20 候选的衔接：`7572e79410` 在「签名工具与最终答复合并在同一条消息」时解除压缩锁（补强 `9db3cceffb` 的 `SignedToolRoundGuard`）；`997066840d` 关闭思考时仅清理请求配置、保留结构化输出与工具参数（修正 `c0f720411d` 的剥离范围）。12-20 的 12 项落地（上游 5 + 悬浮窗 + peer 3 + Eta 3，11 笔代码提交）+ IM 模式 2 阶段均已推送。
+- **仍未动**：本轮 issue 补扫候选（P2 `#2464`、P3×5：`7a8a55164`/`#2460`/`12d343db0`/`#2478`/`#2463`；需拍板 `#2469`，`c0f720411d..HEAD` 17 笔未见触及 `GoogleProvider`/`workspace`/`speech`）；旧挂账（12-09 思考链信息架构与依赖批、Thinking Machines 图标、L3Hub SSH 凭据清理、12-12 候选 7 暂缓、ChatGPT SIWC、出站敏感过滤/凭据脱敏、记账项）。
 
 ## 关联
 
