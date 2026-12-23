@@ -2678,7 +2678,7 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 
 ### 需拍板（本轮不立项）
 
-- **自研悬浮窗替换 FloatingX**（上游 `dd4325200` + `f635764d4`，约 1–2 天）：结构与成本见上表。若立项建议顺带把 `FloatingWindowTest` 与 Phone Use 虚拟屏的保活路径一起验（Android 10 与 Android 14+ 各一台）。
+- **自研悬浮窗替换 FloatingX**（上游 `dd4325200` + `f635764d4`）：结构与成本见上表。**已落地（2026-12-20，`61d87656e3`，销账）**：新增 `:ui` 模块（[OverlayWindow.kt](../ui/src/main/java/app/androidrik/ui/overlay/OverlayWindow.kt)、[DraggableOverlay.kt](../ui/src/main/java/app/androidrik/ui/overlay/DraggableOverlay.kt)），删除 `FloatingWindow.kt` 与 FloatingX 依赖；TTS 改 `DraggableOverlay`，ChatFloatingWindows / PerfFloatingWindows / PhoneUseDisplayOverlay 全部切到自研窗口；新增 `OverlayWindowTest` 4 用例并通过。
 - **出站敏感文本过滤 / 明文凭据原地脱敏**（L3Hub `6fc592b62`、NMoi `64871d9`）：两者分别改「发给 provider 的请求内容」与「落盘工作区文件」，都会改动用户数据。本仓已有 `Redactor`（日志/展示脱敏）、`ComposerCredentialDetector`（L1/L2/L3 检测）与 `CompressionTraces` 脱敏计数，缺的是这两层；需先定策略（默认关/每提供商开关/命中后是拦截还是替换）。
 
 ### 已有等价（勿立项）
@@ -2690,7 +2690,7 @@ gh API 本轮 TLS 超时（3 次），无法全量扫描。从提交引用确认
 - **华灯合入上游 3.3.2~3.4.0 修复**（`4790cf091`）→ 逐项对上本轮与 12-12 的上游条目：Codex 0.177.4（候选 5）、强制 HTTP/1.1（候选 1）、落单代理字符（本仓 `SurrogateUtils.replaceLoneSurrogates` 已有）、大段 Custom JS（已有等价）、原版备份导入闪退（已有等价）、Web LaTeX（12-12 已落地 `ae9cb7ebfc`）。
 - **dsh-Go 已存 SSH 密钥不预填表单**（`196493ec1`）→ 本仓 [WorkspaceSshEditorPage.kt](../app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/workspace/WorkspaceSshEditorPage.kt) 的 `SshJumpDraft` 编辑已有工作区时密码/私钥/口令留空沿用已存密文（[SshWorkspaceSettings.kt](../app/src/main/java/app/androidrik/rikkahub/data/model/SshWorkspaceSettings.kt) 的 `encryptedPassword` / `encryptedPrivateKey` / `encryptedPassphrase` 经 `SecretCipher` 加密），不把已存密钥读进明文草稿。
 - **Eta Chat Completions 同源推理回放 + Mistral 兼容**（`df63c3f5`）→ 本仓 [ChatCompletionsAPI.kt:409/779](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsAPI.kt#L409) Mistral 不接受 `reasoning_content`（思考并入 content 的 thinking 块）、`:786-808` 回填，[ToolReasoningBackfill.kt](../ai/src/main/java/app/androidrik/ai/provider/providers/openai/ToolReasoningBackfill.kt) 记有 DeepSeek/GLM/Qwen/Kimi 实测；本仓按消息原样保留 reasoning 分片，不存在跨模型切换剥离异源块的问题。
-- **Eta MCP 工具超过 64 自动目录检索模式**（`c29df3a4`）→ 本仓 [DeferredToolCatalog.kt:60](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/DeferredToolCatalog.kt#L60) 含 `ask_user`，[ChatToolFactory.kt:498-655](../app/src/main/java/app/androidrik/rikkahub/data/ai/ChatToolFactory.kt#L498) 的 `nativeDeferredToolLoading` / `DeferredToolProtocol` 已是延迟加载目录（机制不同；是否按 64 阈值自动切换未核，但能力已具备）。
+- **Eta MCP 工具超过 64 自动目录检索模式**（`c29df3a4`）→ 本仓 [DeferredToolCatalog.kt:60](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/DeferredToolCatalog.kt#L60) 含 `ask_user`，[ChatToolFactory.kt:498-655](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/ChatToolFactory.kt#L498) 的 `nativeDeferredToolLoading` / `DeferredToolProtocol` 已是延迟加载目录（机制不同；是否按 64 阈值自动切换未核，但能力已具备）。
 - **Eta Gemini functionResponse 与 steering 用户回合隔离**（`6d293584`）→ 本仓 [GoogleProvider.kt](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt) 逐条 `functionCall` / `functionResponse` 成对写 `model` / `user`，没有把用户 steering 与工具结果并成同一 turn 的扁平化路径。
 
 ### 观察（不立项）
