@@ -2,7 +2,7 @@
   <img src="docs/icon.png" alt="App Icon" width="100" />
   <h1>RikkaHub Neomix</h1>
 
-基于 [RikkaHub](https://github.com/rikkahub/rikkahub) 的**非官方**定制版 —— 原生 Android LLM 聊天客户端（多提供商 / Agent 工作区 / TikZ 渲染 / 三类记忆 / 实验性插件）
+基于 [RikkaHub](https://github.com/rikkahub/rikkahub) 的**非官方**定制版 —— 原生 Android LLM 聊天客户端（多提供商 / Agent 工作区 / 群聊与 IM 模式 / UI 设计语言 / TikZ 渲染 / 三类记忆 / 实验性插件）
 
 [English (上游原版 README)](README-en-origin.md)
 </div>
@@ -11,12 +11,15 @@
 > 本项目由个人维护，代理、S3、MLTS等部分功能未经测试，**不承诺及时响应**。AGPL-3.0 许可，保留上游 `LICENSE` 与出处。
 > **本仓有意不接 issue**，反馈请走 [💬 Discussions](https://github.com/Fantasycvh/RikkaHub-Neomix/discussions)（详见下方「与上游的关系 → 反馈渠道」）。
 > 应用显示名 **Neomix**（仓库名 `RikkaHub-Neomix`），包名 `app.androidrik.rikkahub`。
-> **发布**：正式版 **`v1.0.27`**（`1.0.27 (294)`）；预发布 **`1.0.28-beta.27`**（`1.0.28-beta.27 (331)`，2026-12-04，**多助手群聊 G01–G07 + 记忆星图与一次性主动跟进  + 外置社区语言包 + 会话草稿持久化**）。**自 `1.0.28-beta.7` 起随 release 提供预编译 APK**（仅 arm64-v8a，见下方「下载与安装」）；更早的 `1.0.28-beta.1`…`beta.6` 与 `v1.0.27` 仅 tag、无资产。
+> **发布**：正式版 **`v1.0.27`**（`1.0.27 (294)`）；最新预发布 **`1.0.28-beta.29.1`**（`1.0.28-beta.29.1 (334)`，2026-12-13；说明见 [`docs/releases/1.0.28-beta.29.1.md`](docs/releases/1.0.28-beta.29.1.md)）。
+> **beta.29.1 要点**：共享记忆库（按条目授权 / 按助手共享）、SillyTavern 兼容正则、世界书粘滞与冷却按会话保存、媒体生成新增 6 家提供方；并修复多轮工具调用错乱、大段提示词切后台闪退、超长 JS 输入卡死、繁体被译成简体、悬浮窗权限误判崩溃等问题。
+> **Nightly**：滚动预发布 **`Nightly Build`**（`nightly` 标签随构建移动，最近更新 2026-12-21）包含 beta.29.1 之后的未发版提交 —— 自研悬浮窗层、可切换 UI 设计语言、IM 模式阶段 1–2、性能批等（见下方标注「仅 nightly」的功能）。
+> **APK**：**自 `1.0.28-beta.7` 起随 release 提供预编译 APK**（仅 arm64-v8a，见下方「下载与安装」）；更早的 `1.0.28-beta.1`…`beta.6` 与 `v1.0.27` 仅 tag、无资产。
 > **tag 前缀**：`v1.0.0`–`v1.0.27` 带 `v`，**自 `1.0.28-beta.1` 起不再带 `v`**。
 
 ## 📌 与上游的关系
 
-- **基线**：上游 `2c980642`（`2.4.5` 一线）。本仓历史 = **上游真实提交（哈希未变）** + 本项目的定制提交。
+- **基线**：分叉自上游 `2c980642`（`2.4.5`）。本仓历史 = **上游真实提交（哈希未变）** + 本项目定制提交；上游主线已走到 `3.4.0` 一线（本仓同步台账最后评估到 `00154fa00`，2026-12-21），本仓不追上游版本号，只逐条评估吸收。
 - **跟进方式**：不整体合并上游；按需人工评估后**选择性吸收**（关键修复 / 低成本高价值功能），提交信息中标注来源。
   逐条评估记录与「不吸收」的理由见 [`docs/upstream-analysis.md`](docs/upstream-analysis.md)。
 - **发布前重写**：本项目在私有仓迭代，公开前对**包名**与**提交身份**做了重写，因此历史短哈希与私有仓不同——
@@ -37,12 +40,19 @@
 
 > 不在下表的两类：①**吸收自上游**的修复与功能；②**上游同样具备**、只是实现来源不同的能力。两者都归入下面「核心功能（继承上游）」。
 
+> **版本标注**：下表未标注的条目已包含在最新带版本号的预发布 `1.0.28-beta.29.1` 中；标注「仅 nightly」的条目已合入 `master` 并进入滚动预发布 `Nightly Build`，但**未包含**在 `1.0.28-beta.29.1` 中，要尝鲜请下载 Nightly。
+
 **对话与生成**
 
 | 功能 | 说明 |
 |---|---|
 | 🩹 **半截回复保留与重试分流** | 弱网/断流失败时保留已有内容为可编辑草稿（阈值可配）；按失败类型分流（仅零输出失败换 key / 重试），有 fallback 时压缩主模型重试预算以快速切换 |
 | 🧠 **自动上下文压缩** | harness 式检查点压缩：轨迹只追加、可展开回看可编辑、编辑自动失效、参数可配置档 |
+| 👥 **多助手群聊** | 2–8 位助手同群，侧栏「聊天｜群聊」并排页签；成员身份隔离（各自人设 + 群内公开正文），支持点名 / 依次 / 邀请发言 / 多成员点名，群级模型与思考档位可覆盖；群级 × 成员级双层工具授权、主持人模式与发言次数 / 请求数 / 总 Token / 活跃时长四维预算；群公开记忆独立库（64 条上限）；群聊可安全删除并管理群内图片（beta.27–28） |
+| 🎯 **主动执行** | goal 连跑（`goal_set` / `goal_complete` + 轮末自唤醒 + 轮次上限）、定时任务 CRON 触发与任务级模型绑定；跟进议程与跨夜调度、记忆卡片时间线与一次性主动跟进（beta.27–28） |
+| 🎬 **媒体生成扩展** | 新增 Google、OpenRouter、阿里云、火山、MiniMax、APIMart 提供方，支持 MiniMax-H3 视频模型；会话内连续创作与可恢复任务（beta.26 / 29） |
+| ⌨️ **斜杠命令与流式滚动** | 分组补全弹窗与 11 个高频斜杠命令（发送时盲打解析、多 Skill 叠加，定时任务支持 `/skill`）；流式滚动三态：跟随底部 / 锚定回复开头 / 不滚动（beta.26） |
+| 💾 **会话草稿持久化** | 输入草稿按会话持久化，切走再回来不丢；IM 首页显示草稿徽标与预览（beta.27 / 仅 nightly 的 IM 首页） |
 | 📊 **上下文容量面板** | 剩余/占用/上限 + 预计可容纳轮数 + 上下文组成明细 + 一键压缩；标题旁占用读数；输入栏指示器细条/圆环可切换 |
 | 🧮 **真 tokenizer** | cl100k BPE 精确 token 计数（估算、统计、预算判定同源），后台预热 + 启发式兜底 |
 | 🧷 **消息引用** | QQ 式引用（快照 + ID 双存、输入框预览卡、点击跳转、队列携带）——对应上游 issue #1906，**上游 2026-10-01 以「AI 看不到引用、本质都是文本」为由 closed as wontfix，未实现** |
@@ -63,9 +73,11 @@
 | 功能 | 说明 |
 |---|---|
 | 📚 **RAG 知识库** | 跨库向量检索工具 `search_knowledge_base`（per-KB 嵌入模型、导入即解析入库） |
+| 🧾 **正则与世界书增强** | 兼容 SillyTavern 正则，可从角色卡、预设与 JSON 导入；世界书粘滞 / 冷却状态按会话保存，审批续跑时序修正（beta.29 / 29.1） |
 | 🎭 **SillyTavern 深化** | 官方语义的世界书（多源扫描 / token 预算 / 次要关键词）、ST 预设导入、角色卡 V1 兼容、注入位置批量迁移（缓存友好）、世界书种子三重迁移 |
 | 🧬 **三类记忆（画像 / 话题 / 事务）** | **借鉴**业界「按用途给记忆分型」的思路（Claude 式文件记忆的分层做法；本仓不采用其文件形态，只借「按用途分三类」这个维度），把它作为记录上的第二维度加在现有单表与四层注入框架上：`PROFILE` / `TOPIC` / `TASK` 分型，画像与话题按打分注入，事务有 open / done / dropped 生命周期；整理器按类型校准并支持 `complete` / `drop` 提案，记忆页可按类型筛选、查看容量与恢复元数据；助手级「整理时可调整类型」默认关，开启后仅凭新轮次用户证据改类，未完成事务仍不可改 |
 | 🗂️ **文件记忆** | 助手级记忆文件库：空闲整理范围可配、可参考历史聊天记录、时间提醒；可将选定文件固化到当前会话或该助手的全部会话（见「备份与数据」及「借鉴」的思路说明） |
+| 🤝 **共享记忆库与取证** | 记忆库支持按条目授权、按助手共享（现有记忆不会自动共享）；带来源的记忆取证视图；记忆工具审批显示修改前后对比；别名召回、记忆星图与容量 / 恢复元数据（beta.27 / 29.1） |
 
 **扩展（实验性）**
 
@@ -82,6 +94,7 @@
 | 🏷️ **启停与真删除** | 提供商/模型/助手/ASR/TTS 均可停用（不阻断既有使用）与真删除（悬空引用保护 + 迁移兼容） |
 | 🔄 **模型拉取反馈增强** | 自动拉取模型列表、失败显示错误卡 + 重试、候选模型搜索/全选添加 |
 | 🗑️ **提供商模型批量管理** | 模型列表支持多选批量删除与一键清空（含确认弹窗，保护悬空引用同单删） |
+| 🔌 **强制 HTTP/1.1** | 新增开关强制使用 HTTP/1.1，兼容只支持 1.1 的中转 / 代理（**仅 nightly，未随 beta.29.1 发布**） |
 
 **备份与数据**
 
@@ -110,6 +123,10 @@
 | 🧩 **代码块一键设为助手** | 会话内 JSON 助手卡即点即用 |
 | 🔎 **设置全局搜索** | 全量设置项索引 + 独立搜索页、双入口；入口为「设置」大标题下的**正文搜索框**。匹配逻辑（含别名/关键词）抽成纯函数并单测覆盖 |
 | 🧹 **移除上游营销** | 移除应用内更新检查、赞助入口/捐赠页/启动次数赞助弹窗、导出图片中的 `rikka-ai.com` 品牌水印 |
+| 🌐 **外置社区语言包** | ZIP 导入 / 导出、预览、占位符与未知键校验、缺词回退，应用与 Web UI 动态生效，安全模式可重置（beta.27） |
+| 🖥️ **IM 模式（阶段 1–2，仅 nightly）** | 首页改为跨助手时间流（群聊并入统一时间流，可筛选与管理）；草稿徽标与消息预览列（DB v91）、宽屏双栏；IM 聊天页改为返回式顶栏并复用工作区文件面板；同步开关热切换，经典模式保持不变。**未随 beta.29.1 发布** |
+| 🎨 **可切换 UI 设计语言（仅 nightly）** | 统一组件样式层（进度 / 加载 / 悬浮工具栏 / 开关 / 卡片 / 弹层 / 输入栏 / 头像等）：Material You Classic、MD3 Expressive、Minimal、HyperOS、iOS、Engineering 六套风格，聊天、抽屉、设置与预览一致；跨风格个性化覆写按字段继承。**未随 beta.29.1 发布** |
+| 🪟 **自研悬浮窗层（仅 nightly）** | 新增 `:ui` 模块（`OverlayWindow` / `DraggableOverlay`）替换 FloatingX：聊天气泡贴边停靠，面板自由定位并保留几何 / 拉伸 / 最大化 / IME 让位；TTS 朗读改为页内拖拽，性能浮窗改固定定位。**未随 beta.29.1 发布** |
 
 ## 🧪 未在设备上验证（从上方清单移出）
 
@@ -215,7 +232,7 @@
 | `libpdf2svg_bridge.so` | app Gradle CMake 产物，仅 arm64 | 构建生成 | 调 mupdf 的 C API 把 PDF 转 SVG（`FZ_SVG_TEXT_AS_PATH`，文字转轮廓） | `app/src/main/cpp/CMakeLists.txt`（纯 C，16 KB 对齐，自带 mupdf 原型声明） | `libmupdf_java` |
 | `libmupdf_java.so` | `document/src/main/jniLibs/`，arm64 + x86_64 | 9.4 / 9.8 MB | PDF 解析；TikZ 链路里被上一条调用 | Artifex **MuPDF 1.26.8**（上游 RikkaHub 引入的官方 Android SDK 产物） | `libz` / `libstdc++` / `libjnigraphics` |
 | `libsimple.so` | `app/src/main/jniLibs/`，arm64 + x86_64 | 7.6 / 7.3 MB | SQLite **FTS5 `simple` 分词扩展**（消息全文搜索：中文单字 `NEAR`、英文/数字走 `simple_query`），经 Requery `customExtensions` 注册 | 上游按 [wangfenjin/simple](https://github.com/wangfenjin/simple) **v0.6.1** 的 Android 参数加 `-DSIMPLE_WITH_JIEBA=OFF` 重编（NDK 29 / android-21 / 静态 libc++）：不含 jieba 代码，`simple` 分词器与 `simple_query` 不变，**已有索引无需重建**；14MB `simple_dict` 已不再使用 | 仅系统库 |
-| `libproot_exec.so` | `workspace/src/main/jniLibs/`，arm64 + x86_64 | 274 / 290 KB | 工作区沙箱的 proot 可执行体（`--link2symlink` + root-id），静态链接 | 上游静态链接二进制，**proot 5.1.107.96**，含 issue #2158 的 `AT_EXECFN` 修复（Ubuntu 26.04 类 rootfs `apt upgrade` 后 `ls`/`basename` 报 Security violation 的问题已真机对照修好） | 仅 `libc` / `liblog`（无 talloc/shmem 动态依赖） |
+| `libproot_exec.so` | `workspace/src/main/jniLibs/`，arm64 + x86_64 | 323 / 340 KB | 工作区沙箱的 proot 可执行体（root-id），静态链接 | 上游静态链接二进制，**proot 5.1.107.105**（2026-12-20 随上游 #2468 升级，sha256 与上游一致；`/tmp` 粘滞位 1777 由 `RootfsPatcher` 补齐） | 仅 `libc` / `liblog`（无 talloc/shmem 动态依赖） |
 | `libproot_loader.so` | 同上 | 18 KB | proot 的 loader 垫片（与上一条成对使用，`PROOT_LOADER` 指向它） | 同上 | — |
 | `libicuuc78.so` / `libicudata78.so` | `app/src/main/jniLibs/`，仅 arm64 | 2.2 MB / 33 MB | Tectonic 的 ICU 运行时（**ICU 78**） | Termux libicu 交叉版 | 互相依赖 |
 | `libc++_shared.so` | 同上，仅 arm64 | 1.8 MB | NDK C++ 运行时 | NDK 自带 | — |
@@ -229,7 +246,7 @@
 | `libmupdf_java.so` | 9.4 MB | 9.0 MB → 4.4 MB |
 | `libsimple.so` | 7.6 MB | 1.5 MB → 0.5 MB |
 
-arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；beta.7 的 arm64 APK 为 **59.7 MiB**。
+arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；APK 随版本增长：beta.7 为 **59.7 MiB**，最新 beta.29.1 为 **64.8 MiB**（67,979,998 B，见[发布说明](docs/releases/1.0.28-beta.29.1.md)）。
 另：`libquickjs-android-wrapper.so`（1.3 MB）来自 JS 插件沙箱的 Maven 依赖 `wang.harlon.quickjs`，不属签入库。
 
 注意事项：
@@ -246,14 +263,15 @@ arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；beta.7 �
 
 | 项 | 值 |
 |---|---|
-| 文件 | `Neomix-<versionName>-arm64-v8a.apk`（如 `Neomix-1.0.28-beta.7-arm64-v8a.apk`） |
+| 文件 | `Neomix-<versionName>-arm64-v8a.apk`（如 `Neomix-1.0.28-beta.29.1-arm64-v8a.apk`） |
 | 架构 | **仅 arm64-v8a**（真机；x86_64 模拟器请自编） |
 | 签名 | 自签密钥 `CN=neomix`，证书 SHA-256 `D1:5B:69:3A:20:10:B2:EE:5F:78:F3:A6:EE:D0:A1:57:E0:74:B4:B2:0F:47:6E:C3:1F:5C:91:74:D9:4E:EC:78` |
 | 安装 | `adb install -r Neomix-<version>.apk`；或手机端打开安装（需允许「安装未知来源」） |
 | 校验 | `sha256sum <apk>`（Windows：`certutil -hashfile <apk> SHA256`）；每次的 SHA-256 写在对应 release 说明里 |
-| 升级 | 与 `beta.1`…`beta.6` 同一把密钥 ⇒ 可直接覆盖升级、本地数据保留；**换密钥或装其他签名的包必须先卸载（会丢数据）** |
+| 升级 | `beta.1` 起所有版本均为同一把密钥 ⇒ 可直接覆盖升级、本地数据保留；**换密钥或装其他签名的包必须先卸载（会丢数据）** |
 
 > 本仓不提供 Google Play / 上游官方签名，安装前请核对签名与 SHA-256。发布说明原文存档在 [`docs/releases/`](docs/releases/)。
+> 最新带版本号的预发布为 **`1.0.28-beta.29.1`**（2026-12-13，arm64-v8a APK 67,979,998 B ≈ 64.8 MiB，SHA-256 见[发布说明](docs/releases/1.0.28-beta.29.1.md)）；`nightly` 标签随每次构建移动，属于滚动预发布。
 > 只想自己构建：见下方「构建指南」；构建产物包含 `arm64-v8a` / `universal` / `x86_64` 三个 APK。
 
 ## 🛠️ 构建指南
@@ -261,11 +279,11 @@ arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；beta.7 �
 环境要求(见ci)：
 
 - **JDK 21+**
-- **AGP 9.3.1** / **Gradle 9.5**（wrapper 已入库，`gradlew` 自带）
-- **Android SDK Platform 37** + **Build-Tools 37.0.0**（`compileSdk`/`targetSdk` 均为 37；平台 37 需在 `sdkmanager` 里勾选，可能与稳定通道不同步）
+- **AGP 9.4.0** / **Gradle 9.6.0** / **Kotlin 2.4.20**（版本目录见 [`gradle/libs.versions.toml`](gradle/libs.versions.toml)；wrapper 已入库，`gradlew` 自带）
+- **Android SDK Platform 37.2** + **Build-Tools 37.0.0**（`compileSdk` = 37.2、`targetSdk` = 37、`minSdk` = 26；平台 37 需在 `sdkmanager` 里勾选，可能与稳定通道不同步）
 - **Android NDK + CMake 3.22.1**（`workspace` 模块用 CMake 编 `termux_pty` / `workspace` 原生库；NDK 未指定版本，用 AGP 默认版本即可）
 - Android SDK（release 走 R8 混淆，**必须配签名**，见步骤 1）
-- `web` 模块在 `preBuild` 阶段构建 `web-ui/`，需要 **Node 22** + **pnpm**（CI 用 22）
+- `web` 模块在 `preBuild` 阶段构建 `web-ui/`，需要 **Node 22** + **pnpm 11**（CI 用 Node 22 / pnpm 11）
 
 步骤：
 
@@ -294,9 +312,9 @@ arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；beta.7 �
 3. 产物：`app/build/outputs/apk/release/app-{arm64-v8a,universal,x86_64}-release.apk`（本项目只发 arm64-v8a）
 4. 测试：`bash scripts/build.sh :app:testDebugUnitTest`
 
-> CI（`.github/workflows/daily-build.yml`）目前**只能手动触发**：签名的 repo secret 尚未配置。
+> **CI 现状**：`release.yml` 由版本 tag 自动触发发版（构建签名 release APK、创建 GitHub Release 并上传 arm64 资产）；`daily-build.yml` 的定时触发已停用，只能在 Actions 页面手动 `workflow_dispatch`，构建成功会更新滚动预发布 `Nightly Build`（最近更新 2026-12-21）。
 > 只想快速验证编译：`./gradlew :app:compileDebugKotlin -x :web:buildWebUi -q`（跳过 web-ui 构建）。
-> Gradle wrapper 下载可能超时，可用本地缓存 `~/.gradle/wrapper/dists/gradle-9.5.0-all/.../gradle-9.5.0/bin/gradle`。
+> Gradle wrapper 下载可能超时，可改用本地已缓存的 Gradle 9.6.0 发行版（wrapper 配置为 `gradle-9.6.0-bin.zip`）。
 
 ## ⚠️ 已知问题与排查记录
 
@@ -314,7 +332,7 @@ arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；beta.7 �
 
 ## 🧱 技术栈
 
-- [Kotlin](https://kotlinlang.org/)（2.4）/ [Jetpack Compose](https://developer.android.com/jetpack/compose)
+- [Kotlin](https://kotlinlang.org/)（2.4.20）/ [Jetpack Compose](https://developer.android.com/jetpack/compose)
 - [Koin](https://insert-koin.io/) / [Room](https://developer.android.com/training/data-storage/room) / [OkHttp](https://square.github.io/okhttp/)
 - [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) / [Material You](https://m3.material.io/) / [Navigation 3](https://developer.android.com/guide/navigation/navigation-3)
 
