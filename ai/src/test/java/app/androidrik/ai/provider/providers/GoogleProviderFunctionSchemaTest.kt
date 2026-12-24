@@ -6,6 +6,7 @@ import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
+import app.androidrik.ai.util.googleFunctionSchema
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -63,7 +64,7 @@ class GoogleProviderFunctionSchemaTest {
         val tool = Tool(
             name = "demo_tool",
             description = "demo",
-            parameters = { InputSchema.Obj(properties = schema) },
+            parameters = { InputSchema.Obj(properties = schema.getValue("properties").jsonObject) },
             execute = { emptyList() },
         )
         val params = TextGenerationParams(
@@ -85,5 +86,19 @@ class GoogleProviderFunctionSchemaTest {
             "non-schema keys must be kept: $parameters",
             hasKey(parameters, "description"),
         )
+    }
+
+    @Test
+    fun keywordNamedArgumentsSurviveInNestedObjects() {
+        val schema = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"properties":{"deprecated":{"type":"boolean","deprecated":true},
+                "items":{"type":"array","items":{"type":"object","properties":{"format":{"type":"string"}}}}},
+                "required":["deprecated"]}"""
+        )
+        val result = schema.googleFunctionSchema().jsonObject
+        val props = result.getValue("properties").jsonObject
+        assertFalse("deprecated" in props.getValue("deprecated").jsonObject)
+        assertTrue(hasKey(props.getValue("items"), "format"))
+        assertTrue(result.getValue("required").jsonArray.single().toString() == "\"deprecated\"")
     }
 }

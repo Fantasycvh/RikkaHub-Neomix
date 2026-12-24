@@ -104,8 +104,7 @@ object ToolSchemaSize {
                 put("name", tool.name)
                 put("description", tool.description)
                 put("parameters", (schemaElement ?: JsonObject(emptyMap()))
-                    .removeElements(GOOGLE_STRIPPED_SCHEMA_KEYS)
-                    .ensureArrayItems())
+                    .googleFunctionSchema())
             }
             // 未知/自定义类型：按最常见的 OpenAI 形状估（与 provider 默认 OpenAI 兼容一致）
             null -> buildJsonObject {
@@ -140,20 +139,30 @@ object ToolSchemaSize {
         json: Json,
     ): Int = tools.filter { it.deferLoading }.sumOf { estimate(it, providerType, json) }
 
-    /**
-     * Google function schema 会剥掉的字段（`GoogleProvider` 调 `removeElements` 的那批）。
-     * 逐一对应，避免两处漂移。
-     */
-    private val GOOGLE_STRIPPED_SCHEMA_KEYS = listOf(
-        "const",
-        "exclusiveMaximum",
-        "exclusiveMinimum",
-        "format",
-        "additionalProperties",
-        "propertyNames",
-        "enum",
-        "deprecated",
-    )
+}
+
+private val googleUnsupportedKeywords = setOf(
+    "const", "exclusiveMaximum", "exclusiveMinimum", "format",
+    "additionalProperties", "propertyNames", "enum", "deprecated",
+)
+
+/** 请求与估算共用。properties 下是参数名，即使与 schema 关键字同名也必须保留。 */
+internal fun JsonElement.googleFunctionSchema(): JsonElement =
+    stripGoogleKeywords().ensureArrayItems()
+
+private fun JsonElement.stripGoogleKeywords(): JsonElement = when (this) {
+    is JsonObject -> buildJsonObject {
+        this@stripGoogleKeywords.forEach { (key, value) ->
+            if (key in googleUnsupportedKeywords) return@forEach
+            if (key == "properties" && value is JsonObject) {
+                put(key, JsonObject(value.mapValues { it.value.stripGoogleKeywords() }))
+            } else {
+                put(key, value.stripGoogleKeywords())
+            }
+        }
+    }
+    is JsonArray -> JsonArray(map { it.stripGoogleKeywords() })
+    else -> this
 }
 
 /**

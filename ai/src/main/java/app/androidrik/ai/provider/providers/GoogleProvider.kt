@@ -74,10 +74,9 @@ import app.androidrik.common.http.configureClientWithProxy
 import app.androidrik.ai.util.configureReferHeaders
 import app.androidrik.ai.util.configureSessionHeaders
 import app.androidrik.ai.util.encodeBase64
-import app.androidrik.ai.util.ensureArrayItems
 import app.androidrik.ai.util.json
 import app.androidrik.common.http.mergeCustomBody
-import app.androidrik.ai.util.removeElements
+import app.androidrik.ai.util.googleFunctionSchema
 import app.androidrik.ai.util.stringSafe
 import app.androidrik.ai.util.applyCustomHeaders
 import app.androidrik.ai.util.toHeaders
@@ -476,24 +475,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                                     put(
                                         key = "parameters",
                                         element = json.encodeToJsonElement(tool.parameters())
-                                            .removeElements(
-                                                listOf(
-                                                    "const",
-                                                    "exclusiveMaximum",
-                                                    "exclusiveMinimum",
-                                                    "format",
-                                                    "additionalProperties",
-                                                    // propertyNames 是 JSON Schema 2020-12 关键字，
-                                                    // Gemini 的 function declaration 不接受（上游 4391d5a5）。
-                                                    // 注意：ai/util/ToolSchemaSize 有一份同源清单（估算用），改这里要一并改。
-                                                    "propertyNames",
-                                                    "enum",
-                                                    // deprecated 是 JSON Schema 关键字，Gemini 的 function declaration 同样不接受（#2484）。
-                                                    // 同样与 ToolSchemaSize 的同源清单保持一致。
-                                                    "deprecated",
-                                                )
-                                            )
-                                            .ensureArrayItems()
+                                            .googleFunctionSchema()
                                     )
                                 })
                             }

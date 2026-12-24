@@ -36,7 +36,7 @@ class ToolSchemaSizeTest {
     ) = Tool(
         name = name,
         description = description,
-        parameters = { InputSchema.Obj(properties = schema) },
+        parameters = { InputSchema.Obj(properties = schema["properties"] as? JsonObject ?: schema) },
         execute = { emptyList() },
     )
 
