@@ -6,6 +6,7 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.math.roundToInt
 
 /**
  * 按文件名扩展名猜 MIME 类型。
@@ -119,6 +120,14 @@ fun Int.formatNumber(): String {
 
 fun Float.toFixed(digits: Int = 0) = "%.${digits}f".format(this)
 fun Double.toFixed(digits: Int = 0) = "%.${digits}f".format(this)
+
+/**
+ * 四舍五入到两位小数（滑条等 0..1 数值用）。
+ *
+ * 不要用 `toFixed(2).toFloatOrNull()` 来量化：`"%.2f".format` 跟随默认 Locale，在小数逗号
+ * locale（德/法/芬兰/瑞典等）产出 `"0,50"`，`toFloatOrNull()` 返回 null，回退成 1.0（#2486）。
+ */
+fun Float.roundToHundredths(): Float = (this * 100).roundToInt() / 100f
 
 /**
  * 提取字符串中所有引号内的内容

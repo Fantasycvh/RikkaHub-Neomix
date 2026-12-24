@@ -132,4 +132,14 @@ class StringUtilsTest {
         assertEquals("", "aGVsbG8=".dropLast(1).base64Decode())
         assertEquals("", "".base64Decode())
     }
+
+    @Test
+    fun `roundToHundredths quantizes without locale-sensitive formatting`() {
+        // #2486：修复前走 toFixed(2).toFloatOrNull()，小数逗号 locale 下回退为 1.0
+        assertEquals(0.5f, 0.5f.roundToHundredths())
+        assertEquals(0.56f, 0.555f.roundToHundredths())
+        assertEquals(0.25f, 0.2549f.roundToHundredths())
+        assertEquals(0f, 0.004f.roundToHundredths())
+        assertEquals(1f, 1f.roundToHundredths())
+    }
 }
