@@ -8,6 +8,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProactiveFollowUpDisplayTest {
+    @Test fun `readable export skips blank thoughts without changing archived messages`() {
+        val answer = UIMessagePart.Text("answer")
+        val thought = UIMessagePart.Reasoning("a thought")
+        val parts = listOf(UIMessagePart.Reasoning(" \n"), thought, answer)
+        val message = UIMessage(role = MessageRole.ASSISTANT, parts = parts)
+        assertEquals(listOf(thought, answer), message.readableExportParts())
+        assertSame(parts, message.parts)
+    }
+
     @Test fun `readable exports show the origin while archive content stays untouched`() {
         val original = UIMessage(role = MessageRole.SYSTEM, parts = listOf(UIMessagePart.Text("private orchestration instructions")),
             annotations = listOf(UIMessageAnnotation.ScheduledTrigger("run", true, "提交方案")))

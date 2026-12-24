@@ -2,11 +2,28 @@ package app.androidrik.rikkahub.ui.components.message
 
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessagePart
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.uuid.Uuid
 
 class MessageDisplayDocumentTest {
+    @Test fun `blank signed thoughts stay in the source without adding cards or splitting tools`() {
+        val signature = buildJsonObject { put("thoughtSignature", "opaque") }
+        val blank = UIMessagePart.Reasoning(" \n\t", finishedAt = null, metadata = signature)
+        val parts = listOf(blank, UIMessagePart.Tool("a", "search", "{}"), blank.copy(),
+            UIMessagePart.Tool("b", "lookup", "{}"), UIMessagePart.Text("answer"))
+        for (fold in listOf(true, false)) {
+            val doc = messageDisplayDocument(id, parts, MessageRole.ASSISTANT, fold)
+            assertSame(parts, doc.sourceParts)
+            assertSame(signature, doc.sourceParts.first().metadata)
+            assertEquals(listOf(listOf(1, 3), listOf(4)), doc.body.map { it.sourcePartIndices })
+        }
+        assertTrue(listOf(blank).groupMessageParts().isEmpty())
+        assertEquals(1, listOf(blank.copy(reasoning = "thinking")).groupMessageParts().size)
+    }
+
     private val id = Uuid.parse("00000000-0000-4000-8000-000000000001")
 
     @Test fun `projection preserves raw parts grouping order attachments and edit targets`() {

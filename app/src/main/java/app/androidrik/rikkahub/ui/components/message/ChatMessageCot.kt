@@ -144,6 +144,7 @@ fun List<UIMessagePart>.groupMessageParts(
     if (role != MessageRole.ASSISTANT) {
         this.fastForEachIndexed { index, part ->
             if (part is UIMessagePart.Text && part.text.isBlank()) return@fastForEachIndexed
+            if (part is UIMessagePart.Reasoning && part.reasoning.isBlank()) return@fastForEachIndexed
             result.add(MessagePartBlock.ContentBlock(part, index))
         }
         return result
@@ -152,7 +153,9 @@ fun List<UIMessagePart>.groupMessageParts(
     this.fastForEachIndexed { index, part ->
         when (part) {
             is UIMessagePart.Reasoning -> {
-                currentThinkingSteps.add(ThinkingStep.ReasoningStep(part))
+                // Signature-only parts are still required for replay. Skip the card, keep the
+                // original indices and let the activity indicator describe an ongoing think.
+                if (part.reasoning.isNotBlank()) currentThinkingSteps.add(ThinkingStep.ReasoningStep(part))
             }
 
             is UIMessagePart.Tool -> {
