@@ -91,6 +91,11 @@ object PendingRestoreStore {
         check(isCompleteSqliteFile(stagedMain)) { "Staged database is missing or incomplete" }
         val dir = pendingDir(filesDir)
         check(dir.isDirectory || dir.mkdirs()) { "Cannot create pending restore directory" }
+        // 上一次可能在写 marker 前中断。旧 WAL 不能跟随这次的主库进入校验或换库。
+        DatabaseRestoreFiles.sidecarSuffixes().forEach { suffix ->
+            val stale = File(dir, STAGED_DB + suffix)
+            check(!stale.exists() || stale.delete()) { "Cannot remove stale pending database sidecar" }
+        }
         // 先让数据落稳，再原子换名进 pending；marker 最后写，崩溃窗口里不会出现「marker 有、数据未落盘」
         moveDurably(stagedMain, File(dir, STAGED_DB))
         stagedWal?.takeIf(File::isFile)?.let { moveDurably(it, File(dir, "$STAGED_DB-wal")) }
@@ -330,9 +335,8 @@ object PendingRestoreStore {
     }
 
     private fun syncFile(file: File) {
-        runCatching {
-            FileChannel.open(file.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
-        }
+        // 文件同步失败（如磁盘写满）必须中止，不能继续发布 marker。
+        FileChannel.open(file.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
     }
 
     /** 目录项落盘（保证 pending/及侧车文件在 marker 之前可见）；平台不支持时忽略。 */

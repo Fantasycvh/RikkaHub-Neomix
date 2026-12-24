@@ -57,6 +57,20 @@ class PendingRestoreStoreTest {
     // ---- 1. staging 不触碰现库 ----
 
     @Test
+    fun interruptedStageDoesNotAttachOldSidecarsToNextDatabase() {
+        val dir = File(filesDir, "restore_pending").apply { mkdirs() }
+        listOf("-wal", "-shm").forEach { write(File(dir, "staged.db$it"), "stale") }
+        PendingRestoreStore.stage(filesDir, stagedMainFile("fresh"), null, null)
+        assertTrue(PendingRestoreStore.applyIfPending(filesDir, dbFile) { staged ->
+            assertFalse(File(staged.path + "-wal").exists())
+            assertFalse(File(staged.path + "-shm").exists())
+        })
+        assertEquals(stagedContent("fresh"), dbFile.readText())
+        assertFalse(File(dbFile.path + "-wal").exists())
+        assertFalse(File(dbFile.path + "-shm").exists())
+    }
+
+    @Test
     fun `staging keeps live database untouched`() {
         write(dbFile, "LIVE-A")
         val staged = stagedMainFile("STAGED-B")
