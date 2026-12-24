@@ -139,7 +139,7 @@ internal fun collectInjections(
     //    `distinctBy { id }` 必需：同一 id 同时走两条路径（预设内 + 被单独勾选）
     //    否则会注入两次——UI 上就会出现重复段落。
     modeInjections
-        .filter { it.enabled && (effectiveModeInjectionIds.contains(it.id) || presetEntryIds.contains(it.id)) }
+        .filter { !assistant.pureRequest && it.enabled && (effectiveModeInjectionIds.contains(it.id) || presetEntryIds.contains(it.id)) }
         .distinctBy { it.id }
         .forEach { injections.add(it) }
 

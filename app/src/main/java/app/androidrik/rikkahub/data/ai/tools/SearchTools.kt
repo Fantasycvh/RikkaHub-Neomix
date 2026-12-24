@@ -24,7 +24,7 @@ import java.time.LocalDate
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
-fun createSearchTools(settings: Settings): Set<Tool> {
+fun createSearchTools(settings: Settings, concise: Boolean = false): Set<Tool> {
     // 停用降级：当前选中的搜索服务被停用 ⇒ 不注册搜索工具（等价于该会话关闭联网搜索），
     // 而不是让模型调用时才失败。用户重新启用或换选服务后，下一次生成自动恢复。
     if (!settings.searchServices.isServiceUsable(settings.searchServiceSelected)) {
@@ -46,7 +46,7 @@ fun createSearchTools(settings: Settings): Set<Tool> {
         add(
             Tool(
                 name = "search_web",
-                description = searchWebDescription(
+                description = if (concise) "Search the web for information." else searchWebDescription(
                     today = LocalDate.now().toLocalString(true),
                     supportsFilters = supportsFilters,
                     supportsScrape = supportsScrape,
@@ -93,7 +93,7 @@ fun createSearchTools(settings: Settings): Set<Tool> {
             add(
                 Tool(
                     name = "scrape_web",
-                    description = """
+                    description = if (concise) "Read the contents of a web page by URL." else """
                         Scrape a URL for detailed page content.
                         Use this when the user requests content from a specific page or when search snippets are insufficient.
                         Avoid using it for common questions unless the user asks.

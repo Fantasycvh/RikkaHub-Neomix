@@ -14,6 +14,20 @@ import org.junit.Test
 import kotlin.uuid.Uuid
 
 class PromptInjectionTransformerTest {
+    @Test
+    fun pureRequestRetainsLorebooksButOmitsModeAndPresetEntries() {
+        val mode = createModeInjection()
+        val book = createLorebook(entries = listOf(createRegexInjection(content = "lore")))
+        val result = collectInjections(
+            messages = listOf(UIMessage.user("trigger")),
+            assistant = createAssistant(setOf(mode.id), setOf(book.id)).copy(pureRequest = true),
+            modeInjections = listOf(mode),
+            lorebooks = listOf(book),
+            presetEntryIds = setOf(mode.id),
+        )
+        assertEquals(listOf("lore"), result.map { it.content })
+    }
+
 
     // region Helper functions
     private fun createAssistant(

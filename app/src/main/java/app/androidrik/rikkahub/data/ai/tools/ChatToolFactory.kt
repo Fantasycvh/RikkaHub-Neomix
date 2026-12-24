@@ -13,6 +13,7 @@ import app.androidrik.ai.core.Tool
 import app.androidrik.ai.provider.BuiltInTools
 import app.androidrik.ai.provider.DeferredToolProtocol
 import app.androidrik.ai.provider.Model
+import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.deferredToolProtocol
 import app.androidrik.ai.provider.hasBuiltInSearch
@@ -26,6 +27,8 @@ import app.androidrik.rikkahub.data.ai.mcp.McpNameSanitizer
 import app.androidrik.rikkahub.data.ai.mcp.formatMcpServerInstructionsPrompt
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.ai.tools.local.LocalTools
+import app.androidrik.rikkahub.data.ai.tools.local.buildJavascriptTool
+import app.androidrik.rikkahub.data.ai.tools.local.buildTimeInfoTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildGoalCompleteTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildGoalSetTool
 import app.androidrik.rikkahub.data.datastore.Settings
@@ -58,6 +61,24 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 
 private const val TAG = "ChatToolFactory"
+
+/** Build only the requested capabilities. In particular do not query MCP, plugins or workspaces. */
+internal fun pureToolSegments(settings: Settings, assistant: Assistant, model: Model): List<ToolSegment> {
+    if (!settings.pureRequestKeepTools || ModelAbility.TOOL !in model.abilities) return emptyList()
+    return buildList {
+        if (shouldUseExternalWebSearch(assistant, model, model.findProvider(settings.providers))) {
+            val search = createSearchTools(settings, concise = true).toList()
+            if (search.isNotEmpty()) add(ToolSegment(ToolSource.Search, search))
+        }
+        val local = buildList {
+            if (LocalToolOption.JavascriptEngine in assistant.localTools) {
+                add(buildJavascriptTool().copy(description = "Evaluate a JavaScript expression in a sandbox."))
+            }
+            if (LocalToolOption.TimeInfo in assistant.localTools) add(buildTimeInfoTool())
+        }
+        if (local.isNotEmpty()) add(ToolSegment(ToolSource.Local, local))
+    }
+}
 
 /**
  * 是否注册外挂（客户端）搜索工具。
@@ -256,6 +277,7 @@ class ChatToolFactory(
         groupAccess: GroupToolAccess? = null,
         sharedMemory: SharedMemorySession? = null,
     ): List<ToolSegment> {
+        if (assistant.pureRequest) return pureToolSegments(settings, assistant, model)
         assistant.groupChatContext?.let { group ->
             require(group.conversationId?.toString() == conversationId) { "群工具必须绑定当前群聊" }
             if (app.androidrik.ai.provider.ModelAbility.TOOL !in model.abilities) return emptyList()

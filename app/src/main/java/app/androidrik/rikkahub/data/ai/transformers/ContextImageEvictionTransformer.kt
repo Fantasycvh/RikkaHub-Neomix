@@ -26,7 +26,7 @@ object ContextImageEvictionTransformer : InputMessageTransformer {
     override suspend fun transform(
         ctx: TransformerContext,
         messages: List<UIMessage>,
-    ): List<UIMessage> = evictOldImages(messages, ctx.settings.contextImageLimit)
+    ): List<UIMessage> = evictOldImages(messages, ctx.settings.contextImageLimit, !ctx.assistant.pureRequest)
 }
 
 /** 占位文本格式（view_image 的寻址约定靠它：占位里必须带模型可直接透传的路径）。 */
@@ -48,7 +48,7 @@ internal fun evictedImagePlaceholder(imageUrl: String): String {
  *
  * [limit] <= 0 = 功能关闭（不淘汰任何图片）。
  */
-internal fun evictOldImages(messages: List<UIMessage>, limit: Int): List<UIMessage> {
+internal fun evictOldImages(messages: List<UIMessage>, limit: Int, canRetrieve: Boolean = true): List<UIMessage> {
     if (limit <= 0) return messages
     // 先数总量：不足限额直接原样返回（绝大多数请求走这条零成本路径）
     val total = messages.sumOf { message -> message.parts.count { it is UIMessagePart.Image } }
@@ -64,7 +64,7 @@ internal fun evictOldImages(messages: List<UIMessage>, limit: Int): List<UIMessa
         val newParts = message.parts.map { part ->
             if (part is UIMessagePart.Image && remainingToEvict > 0) {
                 remainingToEvict--
-                UIMessagePart.Text(evictedImagePlaceholder(part.url))
+                UIMessagePart.Text(if (canRetrieve) evictedImagePlaceholder(part.url) else "[Image omitted]")
             } else {
                 part
             }
