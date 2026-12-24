@@ -410,6 +410,8 @@
   <string name="startup_restore_running">正在安裝已驗證的備份…</string>
   <string name="startup_restore_failed">復原失敗：%1$s</string>
   <string name="startup_restore_failed_exit">復原失敗：%1$s。請退出並重新啟動應用，將自動恢復到之前的資料庫。</string>
+  <string name="startup_restore_expired_title">匯入已過期</string>
+  <string name="startup_restore_expired_message">合併匯入之後，本機資料庫又發生了變化，這次復原已作廢（未換庫）。請重新匯入。</string>
   <string name="startup_restore_db_open_failed">恢復後的資料庫無法開啟</string>
   <string name="startup_restore_retry">重試</string>
   <string name="backup_page_restore_confirm_title">確認恢復</string>

@@ -40,8 +40,12 @@ class PendingRestoreStoreTest {
         file.writeText(content)
     }
 
+    /** 合法 SQLite 头（100 字节起）+ 标记尾，供 staged 文件通过「完整库」闸门。 */
+    private fun stagedContent(marker: String): String =
+        "SQLite format 3\u0000" + marker.padEnd(84, '0')
+
     private fun stagedMainFile(content: String): File =
-        tmp.newFile("src_staged.db").apply { writeText(content) }
+        tmp.newFile("src_staged.db").apply { writeText(stagedContent(content)) }
 
     private fun stagedSidecarFile(content: String): File =
         tmp.newFile("src_staged.db-wal").apply { writeText(content) }
@@ -105,12 +109,12 @@ class PendingRestoreStoreTest {
         // 手工构造「换入完成、marker 未写」现场：staged.db 已 move 到现库位置，staged-wal 还在 pending
         val pendingDir = PendingRestoreStore.pendingDir(filesDir)
         File(pendingDir, "staged.db").renameTo(dbFile)
-        dbFile.writeText("STAGED-B")
+        dbFile.writeText(stagedContent("STAGED-B"))
         assertTrue(PendingRestoreStore.hasPending(filesDir))
 
         assertTrue(PendingRestoreStore.applyIfPending(filesDir, dbFile, okValidator))
 
-        assertEquals("STAGED-B", dbFile.readText())
+        assertEquals(stagedContent("STAGED-B"), dbFile.readText())
         assertEquals("STAGED-WAL", File(dbDir, "rikka_hub-wal").readText())
         assertFalse(PendingRestoreStore.hasPending(filesDir))
         assertTrue(PendingRestoreStore.hasApplied(filesDir))
@@ -162,7 +166,7 @@ class PendingRestoreStoreTest {
 
         assertTrue(PendingRestoreStore.applyIfPending(filesDir, dbFile, okValidator))
 
-        assertEquals("STAGED-B", dbFile.readText())
+        assertEquals(stagedContent("STAGED-B"), dbFile.readText())
         assertEquals("STAGED-WAL", File(dbDir, "rikka_hub-wal").readText())
         assertEquals("LIVE-A", File(filesDir, "restore_applied/rollback.db").readText())
         assertEquals("LIVE-WAL", File(filesDir, "restore_applied/rollback.db-wal").readText())
@@ -179,7 +183,7 @@ class PendingRestoreStoreTest {
 
         assertTrue(PendingRestoreStore.applyIfPending(filesDir, dbFile, okValidator))
 
-        assertEquals("STAGED-B", dbFile.readText())
+        assertEquals(stagedContent("STAGED-B"), dbFile.readText())
         assertFalse(File(filesDir, "restore_applied/rollback.db").isFile)
         assertTrue(PendingRestoreStore.hasApplied(filesDir))
     }
@@ -196,7 +200,7 @@ class PendingRestoreStoreTest {
 
         assertTrue(PendingRestoreStore.applyIfPending(filesDir, dbFile, okValidator))
 
-        assertEquals("STAGED-B", dbFile.readText())
+        assertEquals(stagedContent("STAGED-B"), dbFile.readText())
         // 重走流程重新让位，rollback 里还是原库
         assertEquals("LIVE-A", File(filesDir, "restore_applied/rollback.db").readText())
         assertTrue(PendingRestoreStore.hasApplied(filesDir))
@@ -211,7 +215,7 @@ class PendingRestoreStoreTest {
         write(File(dbDir, "rikka_hub-shm"), "LIVE-SHM")
         PendingRestoreStore.stage(filesDir, stagedMainFile("STAGED-B"), null, null)
         PendingRestoreStore.applyIfPending(filesDir, dbFile, okValidator)
-        assertEquals("STAGED-B", dbFile.readText())
+        assertEquals(stagedContent("STAGED-B"), dbFile.readText())
 
         PendingRestoreStore.rollbackIfUnconfirmed(filesDir, dbFile)
 
@@ -234,7 +238,7 @@ class PendingRestoreStoreTest {
         assertFalse(File(filesDir, "restore_applied").exists())
         assertFalse(PendingRestoreStore.hasApplied(filesDir))
         PendingRestoreStore.rollbackIfUnconfirmed(filesDir, dbFile)
-        assertEquals("STAGED-B", dbFile.readText())
+        assertEquals(stagedContent("STAGED-B"), dbFile.readText())
     }
 
     // ---- 10. 全新安装的回滚方向 = 删除换入库 ----
@@ -291,14 +295,14 @@ class PendingRestoreStoreTest {
 
     @Test
     fun `partial confirmApplied residue is cleared instead of throwing every startup`() {
-        write(dbFile, "STAGED-B")
+        write(dbFile, stagedContent("STAGED-B"))
         val rollbackDir = File(filesDir, "restore_applied").apply { mkdirs() }
         File(rollbackDir, "applied.marker").writeText("""{"hadDatabase":true}""")
         assertTrue(PendingRestoreStore.hasApplied(filesDir))
 
         PendingRestoreStore.rollbackIfUnconfirmed(filesDir, dbFile)
 
-        assertEquals("STAGED-B", dbFile.readText())
+        assertEquals(stagedContent("STAGED-B"), dbFile.readText())
         assertFalse(PendingRestoreStore.hasApplied(filesDir))
         assertFalse(rollbackDir.exists())
     }
@@ -317,8 +321,72 @@ class PendingRestoreStoreTest {
 
         assertTrue(PendingRestoreStore.applyIfPending(filesDir, dbFile, okValidator))
 
-        assertEquals("STAGED-B", dbFile.readText())
+        assertEquals(stagedContent("STAGED-B"), dbFile.readText())
         assertFalse(PendingRestoreStore.hasPending(filesDir))
         assertTrue(PendingRestoreStore.hasApplied(filesDir))
+    }
+
+    // ---- 15. 拒绝无 SQLite 头的 staged 文件（D596 ②）----
+
+    @Test
+    fun `stage rejects file without SQLite header`() {
+        try {
+            PendingRestoreStore.stage(filesDir, tmp.newFile("bad_staged.db").apply { writeText("not-a-db") }, null, null)
+            throw AssertionError("expected IllegalStateException")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("incomplete"))
+        }
+        assertFalse(PendingRestoreStore.hasPending(filesDir))
+    }
+
+    @Test
+    fun `apply rejects payload whose SQLite header got corrupted after staging`() {
+        write(dbFile, "LIVE-A")
+        PendingRestoreStore.stage(filesDir, stagedMainFile("STAGED-B"), null, null)
+        val staged = File(PendingRestoreStore.pendingDir(filesDir), "staged.db")
+        staged.writeText("XXXXXX format 3\u0000" + "damaged".padEnd(84, '0'))
+
+        try {
+            PendingRestoreStore.applyIfPending(filesDir, dbFile, okValidator)
+            throw AssertionError("expected header check failure")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("SQLite header"))
+        }
+        assertEquals("LIVE-A", dbFile.readText())
+        assertTrue(PendingRestoreStore.hasPending(filesDir))
+    }
+
+    // ---- 16. merge 基准摘要：未变才换库，变了就作废本次恢复（D596 ⑤）----
+
+    @Test
+    fun `matching base digest allows apply`() {
+        write(dbFile, "LIVE-A")
+        PendingRestoreStore.stage(filesDir, stagedMainFile("STAGED-B"), null, null, baseDigest = "digest-1")
+
+        assertTrue(
+            PendingRestoreStore.applyIfPending(filesDir, dbFile, okValidator, fingerprint = { "digest-1" })
+        )
+
+        assertEquals(stagedContent("STAGED-B"), dbFile.readText())
+        assertTrue(PendingRestoreStore.hasApplied(filesDir))
+    }
+
+    @Test
+    fun `changed local database expires merge restore without swapping`() {
+        write(dbFile, "LIVE-A")
+        PendingRestoreStore.stage(filesDir, stagedMainFile("STAGED-B"), null, null, baseDigest = "digest-1")
+
+        var expired = false
+        try {
+            PendingRestoreStore.applyIfPending(filesDir, dbFile, okValidator, fingerprint = { "digest-2" })
+        } catch (expected: PendingRestoreStore.PendingRestoreExpiredException) {
+            expired = true
+        }
+
+        assertTrue(expired)
+        assertEquals("LIVE-A", dbFile.readText())
+        assertFalse(PendingRestoreStore.hasPending(filesDir))
+        assertFalse(PendingRestoreStore.hasApplied(filesDir))
+        assertFalse(File(filesDir, "restore_applied").exists())
     }
 }

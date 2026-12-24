@@ -410,6 +410,8 @@
   <string name="startup_restore_running">正在安装已校验的备份…</string>
   <string name="startup_restore_failed">恢复失败：%1$s</string>
   <string name="startup_restore_failed_exit">恢复失败：%1$s。请退出并重新启动应用，将自动恢复到之前的数据库。</string>
+  <string name="startup_restore_expired_title">导入已过期</string>
+  <string name="startup_restore_expired_message">合并导入之后，本机数据库又发生了变化，这次恢复已作废（未换库）。请重新导入。</string>
   <string name="startup_restore_db_open_failed">恢复后的数据库无法打开</string>
   <string name="startup_restore_retry">重试</string>
   <string name="backup_page_restore_confirm_title">确认恢复</string>

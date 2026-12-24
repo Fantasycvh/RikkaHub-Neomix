@@ -106,7 +106,22 @@ internal fun StartupBlockingScreen() {
 @Composable
 internal fun DowngradeDialogs(startupApp: RikkaHubApp) {
     val state by startupApp.downgradeState.collectAsState()
+    val restoreExpired by startupApp.restoreExpiredNotice.collectAsState()
     val scope = rememberCoroutineScope()
+
+    if (restoreExpired) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.startup_restore_expired_title)) },
+            text = { Text(stringResource(R.string.startup_restore_expired_message)) },
+            confirmButton = {
+                TextButton(onClick = { startupApp.acknowledgeRestoreExpiredNotice() }) {
+                    Text(stringResource(R.string.startup_downgrade_acknowledge))
+                }
+            },
+        )
+        return
+    }
 
     val quarantined = state.quarantined
     if (quarantined != null) {

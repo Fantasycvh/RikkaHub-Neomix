@@ -34,7 +34,10 @@ class DowngradeQuarantineStoreTest {
 
     private fun writeFakeDb(mainBytes: Long = 100L, withWal: Boolean = true, withShm: Boolean = true) {
         dbFile.parentFile!!.mkdirs()
-        dbFile.writeBytes(ByteArray(mainBytes.toInt()))
+        val bytes = ByteArray(mainBytes.toInt())
+        val header = "SQLite format 3\u0000".toByteArray(Charsets.ISO_8859_1)
+        header.copyInto(bytes, 0, 0, minOf(header.size, bytes.size))
+        dbFile.writeBytes(bytes)
         if (withWal) File(dbFile.path + "-wal").writeBytes(ByteArray(10))
         if (withShm) File(dbFile.path + "-shm").writeBytes(ByteArray(10))
     }
@@ -184,7 +187,11 @@ class DowngradeQuarantineStoreTest {
         val m = DowngradeQuarantineStore.quarantineIfDowngraded(filesDir, dbFile, 56, readAs(57))!!
         PendingRestoreStore.stage(
             filesDir,
-            File(tmp.newFolder(), "a.db").apply { writeBytes(ByteArray(1)) },
+            File(tmp.newFolder(), "a.db").apply {
+                val bytes = ByteArray(100)
+                "SQLite format 3\u0000".toByteArray(Charsets.ISO_8859_1).copyInto(bytes)
+                writeBytes(bytes)
+            },
             null,
             null,
         )

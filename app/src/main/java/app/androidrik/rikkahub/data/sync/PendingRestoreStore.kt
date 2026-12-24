@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 /**
  * B 档备份恢复的启动期换库（设计稿 `docs/design/design-backup-staged-restore.md`，参照
@@ -33,13 +35,29 @@ object PendingRestoreStore {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.ISO_8859_1)
+    private const val SQLITE_MIN_BYTES = 100L
+
     /** pending.marker 的内容：换库家族各文件的大小（size 对不上 = payload 残缺，fail-closed）。 */
     @Serializable
     private data class PendingManifest(
         val databaseSize: Long = 0,
         val databaseWalSize: Long? = null,
         val databaseShmSize: Long? = null,
+        /** merge 导入时当前库基准的 SHA-256（覆盖模式为 null）；换库前对现库重新取摘要比对（D596）。 */
+        val baseDigest: String? = null,
     )
+
+    /** 当前库在导入之后发生了变化：本次合并恢复已过期，pending 已丢弃，不换库。 */
+    class PendingRestoreExpiredException(message: String) : IllegalStateException(message)
+
+    /** 只认完整 SQLite 文件（≥100 字节 + 标准文件头），截断/残缺的待换库不进入换库流程。 */
+    fun isCompleteSqliteFile(file: File): Boolean {
+        if (!file.isFile || file.length() < SQLITE_MIN_BYTES) return false
+        val head = ByteArray(SQLITE_HEADER.size)
+        val read = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(-1)
+        return read == SQLITE_HEADER.size && head.contentEquals(SQLITE_HEADER)
+    }
 
     /** applied.marker 的内容：换库前现库是否存在（决定回滚方向是恢复还是删除）。 */
     @Serializable
@@ -62,24 +80,34 @@ object PendingRestoreStore {
      * marker 后写 ⇒ 不存在「marker 有、payload 无」状态；pending 未消费前二次 stage 拒绝。
      */
     @Synchronized
-    fun stage(filesDir: File, stagedMain: File, stagedWal: File?, stagedShm: File?) {
+    fun stage(
+        filesDir: File,
+        stagedMain: File,
+        stagedWal: File?,
+        stagedShm: File?,
+        baseDigest: String? = null,
+    ) {
         check(!hasPending(filesDir)) { "A restore is already pending; restart the app first" }
-        check(stagedMain.isFile && stagedMain.length() > 0) { "Staged database is missing or empty" }
+        check(isCompleteSqliteFile(stagedMain)) { "Staged database is missing or incomplete" }
         val dir = pendingDir(filesDir)
         check(dir.isDirectory || dir.mkdirs()) { "Cannot create pending restore directory" }
-        DatabaseRestoreFiles.moveIntoPlace(stagedMain, File(dir, STAGED_DB))
-        stagedWal?.takeIf(File::isFile)?.let { DatabaseRestoreFiles.moveIntoPlace(it, File(dir, "$STAGED_DB-wal")) }
-        stagedShm?.takeIf(File::isFile)?.let { DatabaseRestoreFiles.moveIntoPlace(it, File(dir, "$STAGED_DB-shm")) }
+        // 先让数据落稳，再原子换名进 pending；marker 最后写，崩溃窗口里不会出现「marker 有、数据未落盘」
+        moveDurably(stagedMain, File(dir, STAGED_DB))
+        stagedWal?.takeIf(File::isFile)?.let { moveDurably(it, File(dir, "$STAGED_DB-wal")) }
+        stagedShm?.takeIf(File::isFile)?.let { moveDurably(it, File(dir, "$STAGED_DB-shm")) }
+        syncDirectory(dir)
         val main = stagedDb(filesDir)
         val manifest = PendingManifest(
             databaseSize = main.length(),
             databaseWalSize = File(dir, "$STAGED_DB-wal").takeIf(File::isFile)?.length(),
             databaseShmSize = File(dir, "$STAGED_DB-shm").takeIf(File::isFile)?.length(),
+            baseDigest = baseDigest,
         )
         val markerTemp = File(dir, "$MARKER.new")
         try {
             writeSynced(markerTemp, json.encodeToString(PendingManifest.serializer(), manifest).toByteArray())
             check(markerTemp.renameTo(markerFile(filesDir))) { "Cannot persist pending-restore marker" }
+            syncDirectory(dir)
         } finally {
             markerTemp.delete()
         }
@@ -102,7 +130,22 @@ object PendingRestoreStore {
      * - validate 失败 / payload 残缺 → 抛错，现库未动、marker 保留（可重试）。
      */
     @Synchronized
-    fun applyIfPending(filesDir: File, databaseFile: File, validate: (File) -> Unit): Boolean {
+    fun applyIfPending(
+        filesDir: File,
+        databaseFile: File,
+        validate: (File) -> Unit,
+    ): Boolean = applyIfPending(filesDir, databaseFile, validate, fingerprint = null)
+
+    /**
+     * 同 [applyIfPending]；[fingerprint] 仅当 pending 带 merge 基准摘要时调用（对当前库取一致性摘要）。
+     */
+    @Synchronized
+    fun applyIfPending(
+        filesDir: File,
+        databaseFile: File,
+        validate: (File) -> Unit,
+        fingerprint: ((File) -> String)?,
+    ): Boolean {
         if (!hasPending(filesDir)) return false
         if (hasApplied(filesDir)) {
             clearPending(filesDir)
@@ -132,6 +175,9 @@ object PendingRestoreStore {
         check(manifest.databaseSize > 0 && staged.length() == manifest.databaseSize) {
             "Pending database is missing or incomplete"
         }
+        check(isCompleteSqliteFile(staged)) {
+            "Pending database is missing a valid SQLite header"
+        }
         listOf("-wal" to manifest.databaseWalSize, "-shm" to manifest.databaseShmSize).forEach { (suffix, size) ->
             if (size != null) {
                 val sidecar = File(dir, "$STAGED_DB$suffix")
@@ -141,6 +187,24 @@ object PendingRestoreStore {
 
         // 上次启动死在「让位后、换入前」：rollback 里是原库，先归位（幂等：缺哪补哪）
         recoverRollback(filesDir, databaseFile)
+
+        // merge 导入的基准摘要：本机库在导入后又被改过就作废本次恢复（不清现库、不换库）
+        manifest.baseDigest?.let { expected ->
+            val actual = try {
+                fingerprint?.invoke(databaseFile)
+                    ?: throw IllegalStateException("Base digest verification is unavailable")
+            } catch (e: IllegalStateException) {
+                throw e
+            } catch (e: Exception) {
+                throw IllegalStateException("Cannot verify current database before restore", e)
+            }
+            if (actual != expected) {
+                clearPending(filesDir)
+                throw PendingRestoreExpiredException(
+                    "The local database changed after import; this restore has expired, please import again"
+                )
+            }
+        }
 
         // 入库校验必须先于任何现库变更（fail-closed）
         validate(staged)
@@ -255,6 +319,26 @@ object PendingRestoreStore {
         FileOutputStream(target).use { output ->
             output.write(bytes)
             output.fd.sync()
+        }
+    }
+
+    /** 原子换名前的数据落盘：先 fsync 源文件，换位后再 fsync 目标（跨文件系统复制回退也覆盖）。 */
+    private fun moveDurably(source: File, target: File) {
+        syncFile(source)
+        DatabaseRestoreFiles.moveIntoPlace(source, target)
+        syncFile(target)
+    }
+
+    private fun syncFile(file: File) {
+        runCatching {
+            FileChannel.open(file.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
+        }
+    }
+
+    /** 目录项落盘（保证 pending/及侧车文件在 marker 之前可见）；平台不支持时忽略。 */
+    private fun syncDirectory(dir: File) {
+        runCatching {
+            FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
         }
     }
 }

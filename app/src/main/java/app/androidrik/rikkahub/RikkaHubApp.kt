@@ -46,6 +46,7 @@ import app.androidrik.rikkahub.data.db.entity.AgentRunEntity
 import app.androidrik.rikkahub.data.task.AgentRunReconciler
 import app.androidrik.rikkahub.data.task.ProcessStartClock
 import app.androidrik.rikkahub.data.sync.DowngradeQuarantineStore
+import app.androidrik.rikkahub.data.sync.DatabaseFingerprint
 import app.androidrik.rikkahub.data.sync.PendingRestoreStore
 import app.androidrik.rikkahub.data.sync.repo.FtsRebuildPending
 import app.androidrik.rikkahub.data.db.fts.SearchIndexRebuildSignal
@@ -153,6 +154,14 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
     )
     private val _startupState = MutableStateFlow<StartupState>(StartupState.Restoring)
     val startupState: StateFlow<StartupState> = _startupState.asStateFlow()
+
+    private val _restoreExpiredNotice = MutableStateFlow(false)
+    /** merge 恢复在导入后本机库又变了：启动时已作废这次换库，Ready 后一次性告知重新导入（D596 ⑤）。 */
+    val restoreExpiredNotice: StateFlow<Boolean> = _restoreExpiredNotice.asStateFlow()
+
+    fun acknowledgeRestoreExpiredNotice() {
+        _restoreExpiredNotice.value = false
+    }
 
     // boot 重入闸：Ready/不可重试时拒绝，防止重试按钮连点造成 startKoin 二次启动
     private val startupRunning = AtomicBoolean(false)
@@ -270,9 +279,19 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
             _startupState.value = StartupState.Failed(e.message ?: "Quarantine failed", canRetry = true)
             return
         }
-        val applied = runCatching {
-            PendingRestoreStore.applyIfPending(filesDir, dbFile, ::validateStagedDatabase)
-        }.getOrElse { e ->
+        val applied = try {
+            PendingRestoreStore.applyIfPending(
+                filesDir,
+                dbFile,
+                ::validateStagedDatabase,
+                ::fingerprintDatabase,
+            )
+        } catch (e: PendingRestoreStore.PendingRestoreExpiredException) {
+            // 合并导入后本机库又变过：pending 已在 applyIfPending 内清掉，不换库，照常启动旧库并告知
+            Log.w(TAG, "PendingRestoreStore.applyIfPending expired: ${e.message}", e)
+            _restoreExpiredNotice.value = true
+            false
+        } catch (e: Exception) {
             Log.e(TAG, "PendingRestoreStore.applyIfPending failed", e)
             _startupState.value = StartupState.Failed(e.message ?: "Restore failed", canRetry = true)
             return
@@ -467,6 +486,9 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
             }
         }
     }
+
+    /** 当前库的一致性快照摘要（换库前核对 merge 基准，D596 ⑤）。 */
+    private fun fingerprintDatabase(dbFile: File): String = DatabaseFingerprint.digest(dbFile, cacheDir)
 
     /** 只读打开现库读 user_version（降级检测用；此刻 Room 尚未打开，只读不写）。 */
     private fun readDbVersionReadonly(file: File): Int =

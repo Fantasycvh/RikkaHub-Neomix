@@ -31,6 +31,8 @@ internal data class MergeDatabaseOutcome(
     val workDir: File,
     val mergedConversations: Int,
     val skippedConversations: Int,
+    /** 合并前现库基准副本（VACUUM INTO 产物）的 SHA-256，下次启动换库前比对（D596 ⑤）。 */
+    val baseDigest: String,
 )
 
 /**
@@ -253,6 +255,7 @@ internal suspend fun restoreBackupArchive(
                         stagedMain = outcome.mergedDb,
                         stagedWal = null,
                         stagedShm = null,
+                        baseDigest = outcome.baseDigest,
                     )
                     mergedConversations = outcome.mergedConversations
                     skippedConversations = outcome.skippedConversations

@@ -214,6 +214,8 @@ class BackupArchiveEngine(
             )
             check(base.exists() && base.length() > 0) { "Cannot snapshot current database for merge restore" }
             restoreEmptyWorldBookTimingState(base)
+            // 合并前先记下基准摘要：之后本机库若继续写入，换库前比对会发现并作废本次合并（D596 ⑤）
+            val baseDigest = sha256Of(base)
 
             val objectsDir = File(workDir, "objects")
             check(objectsDir.isDirectory || objectsDir.mkdirs()) { "Cannot create merge staging directory" }
@@ -221,12 +223,12 @@ class BackupArchiveEngine(
             if (objects.isEmpty()) {
                 // 快照无会话（空库备份 + merge）：无新增内容，stage 现库副本 = 无损空操作
                 Log.i(TAG, "mergeStagedDatabaseIntoCurrent: snapshot has no conversations; staging current copy")
-                return MergeDatabaseOutcome(base, workDir, mergedConversations = 0, skippedConversations = 0)
+                return MergeDatabaseOutcome(base, workDir, mergedConversations = 0, skippedConversations = 0, baseDigest = baseDigest)
             }
             val (merged, skipped) = DatabaseObjectMerge.mergeMissingConversations(base, objects)
             // 会话对象载荷已读入合并结果，暂存目录（objects/）不再需要，只留基底待 stage
             objectsDir.deleteRecursively()
-            return MergeDatabaseOutcome(base, workDir, mergedConversations = merged, skippedConversations = skipped)
+            return MergeDatabaseOutcome(base, workDir, mergedConversations = merged, skippedConversations = skipped, baseDigest = baseDigest)
         } finally {
             // staged 快照的 sidecar（-wal/-shm，若还有）由捕获端删除；这里只兜底清孤儿
             listOf("-wal", "-shm").forEach { suffix -> File(stagedSnapshot.path + suffix).delete() }
