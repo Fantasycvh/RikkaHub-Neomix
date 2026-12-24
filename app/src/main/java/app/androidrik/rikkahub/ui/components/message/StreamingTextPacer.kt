@@ -10,7 +10,12 @@ import kotlin.math.roundToInt
  * restarts an animation nor pushes back the deadline for text we already have.
  */
 internal class StreamingTextPacer(initial: String) {
-    private class Span(val size: Int, val startMs: Long, val durationMs: Long)
+    private class Span(val size: Int, val startMs: Long, val durationMs: Long) {
+        fun revealed(nowMs: Long): Double {
+            val t = ((nowMs - startMs).toDouble() / durationMs).coerceIn(0.0, 1.0)
+            return size * t * t * (3 - 2 * t)
+        }
+    }
 
     private val spans = ArrayDeque<Span>()
     private val boundaries = BreakIterator.getCharacterInstance(Locale.ROOT)
@@ -20,17 +25,20 @@ internal class StreamingTextPacer(initial: String) {
     private var lastArrival: Long? = null
     private var interval = 65.0
     private var lastDraw: Long? = null
+    private var finish: Span? = null
 
     val pending: Boolean get() = visible < target.length
 
     /** Existing content is never replayed. Any replacement invalidates all old queued spans. */
-    fun advance(text: String, nowMs: Long): Int {
+    fun advance(text: String, nowMs: Long, finishing: Boolean = false): Int {
         val minFrameMs = when {
             text.length >= 16_000 -> 96
             text.length >= 4_000 -> 64
             else -> 32
         }
+        if (!finishing) finish = null
         if (text !== target && text != target) {
+            finish = null
             if (!text.startsWith(target)) {
                 spans.clear()
                 lastArrival = null
@@ -53,8 +61,10 @@ internal class StreamingTextPacer(initial: String) {
             if (added > immediate) {
                 // Reserve one display interval for the final sample. Forcing a second draw at
                 // each packet's deadline would defeat the long-document cadence limit.
-                val duration = (110 + interval * 1.25 + minOf(added, 96)).toLong()
-                    .coerceAtMost(MAX_DELAY_MS - minFrameMs)
+                // Sparse one-token packets should not build up half a packet of extra latency.
+                val duration = if (added <= 4 && gap >= 120 && spans.isEmpty()) 96L
+                    else (110 + interval * 1.25 + minOf(added, 96)).toLong()
+                        .coerceAtMost(MAX_DELAY_MS - minFrameMs)
                 spans.addLast(Span(added - immediate, nowMs, duration))
             }
             lastArrival = nowMs
@@ -62,7 +72,15 @@ internal class StreamingTextPacer(initial: String) {
 
         // Preserve the long-document parser's reduced update frequency. On a missed frame
         // jump to elapsed time rather than scheduling catch-up renders.
-        if (lastDraw?.let { nowMs - it < minFrameMs } == true && spans.isNotEmpty()) return visible
+        if (finishing && pending && finish == null) {
+            val remaining = target.length - visible
+            finish = Span(remaining, nowMs, 80L + minOf(remaining, 80))
+        }
+        val closing = finish
+        val cadence = if (closing == null) minFrameMs else minOf(minFrameMs, 48)
+        if (lastDraw?.let { nowMs - it < cadence } == true && spans.isNotEmpty() &&
+            (closing == null || nowMs - closing.startMs < closing.durationMs)
+        ) return visible
 
         var progress = settled.toDouble()
         val iterator = spans.iterator()
@@ -74,9 +92,13 @@ internal class StreamingTextPacer(initial: String) {
                 progress += span.size
                 iterator.remove()
             } else {
-                val t = elapsed.toDouble() / span.durationMs
-                progress += span.size * t * t * (3 - 2 * t)
+                progress += span.revealed(nowMs)
             }
+        }
+        // Preserve the ongoing ramps' velocity. A final packet adds a lower bound on
+        // progress, so it cannot stall the tail or restart animations already in flight.
+        if (closing != null) {
+            progress = maxOf(progress, target.length - closing.size + closing.revealed(nowMs))
         }
         val end = progress.roundToInt().coerceIn(visible, target.length)
         val safeEnd = if (end == target.length || end == visible || boundaries.isBoundary(end)) end
@@ -88,6 +110,7 @@ internal class StreamingTextPacer(initial: String) {
         // Rounding may reach the final character slightly before the last ramp expires.
         if (!pending) {
             spans.clear()
+            finish = null
             settled = visible
         }
         return visible

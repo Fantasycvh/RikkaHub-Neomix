@@ -7,6 +7,42 @@ import org.junit.Test
 import kotlin.math.abs
 
 class StreamingTextPacerTest {
+    @Test fun finalPacketDrainsWithoutAJumpOrAnIdleTail() {
+        for (prefix in listOf("", "x".repeat(4500), "x".repeat(16_000))) {
+            val pacer = StreamingTextPacer(prefix)
+            val start = prefix + "字".repeat(96)
+            pacer.advance(start, 0)
+            val last = pacer.advance(start, 32)
+            val end = start + "末".repeat(180)
+            val samples = (48L..208L step 16L).map { pacer.advance(end, it, finishing = true) }
+            // Finishing shortens long documents' display interval to 48 ms. Pending
+            // letters of the first packet may appear, but the new packet starts at zero.
+            val control = StreamingTextPacer(prefix)
+            control.advance(start, 0)
+            control.advance(start, 32)
+            assertEquals(control.advance(start, 48, finishing = true), samples.first())
+            assertTrue(samples.first() in last..start.length)
+            assertTrue(samples.zipWithNext().all { (a, b) -> b >= a })
+            assertTrue(samples.zipWithNext().all { (a, b) -> b - a < (end.length - last) / 2 })
+            assertTrue(samples.distinct().size >= 4)
+            assertEquals(end.length, samples.last())
+            assertFalse(pacer.pending)
+        }
+    }
+
+    @Test fun sparseSmallPacketsCatchUpQuicklyAndFinishingDoesNotRestartPlayback() {
+        val pacer = StreamingTextPacer("")
+        assertEquals(1, pacer.advance("a", 0))
+        pacer.advance("abc", 208)
+        assertEquals(3, pacer.advance("abc", 304))
+        val burst = "abc" + "b".repeat(200)
+        pacer.advance(burst, 384)
+        val before = pacer.advance(burst, 544)
+        assertTrue(pacer.advance(burst, 560, finishing = true) >= before)
+        assertEquals(burst.length, pacer.advance(burst, 720, finishing = true))
+        assertEquals(1, pacer.advance("x", 736))
+    }
+
     @Test fun slowBurstSlowHasBoundedStepsAndNoBacktracking() {
         val arrivals = mapOf(0 to 1, 192 to 2, 352 to 80, 400 to 80, 448 to 80, 544 to 2, 688 to 1)
         val pacer = StreamingTextPacer("")

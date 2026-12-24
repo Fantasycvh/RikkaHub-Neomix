@@ -87,6 +87,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.ai.regex.computeRegexDepths
@@ -467,16 +468,22 @@ private fun ChatListNormal(
     val truncatedNotice = stringResource(R.string.chat_message_truncated_notice, MAX_RENDER_TEXT_LENGTH)
     val tail = visibleNodes.lastOrNull()?.currentMessage
     val streamingText = key(conversation.id) {
-        val reply = tail?.takeIf { it.role == MessageRole.ASSISTANT && it.finishedAt == null }
+        val reply = tail?.takeIf { it.role == MessageRole.ASSISTANT }
+        // StreamChunk.Finish stamps finishedAt. Manual stops and partial failures flush immediately.
+        val finishing = reply?.finishedAt != null && !reply.finishIncomplete &&
+            UIMessageAnnotation.PartialFailure !in reply.annotations
         val part = reply?.parts?.lastOrNull() as? UIMessagePart.Text
         rememberStreamingText(
             source = part?.text.orEmpty(),
             identity = if (reply != null && part != null) MessageTextDocumentId(reply.id, reply.parts.lastIndex) else null,
-            enabled = loading && settings.displaySetting.enableGenerationSizeAnimation && assistant?.streamOutput != false,
+            enabled = (loading || finishing) && settings.displaySetting.enableGenerationSizeAnimation &&
+                assistant?.streamOutput != false,
+            finishing = finishing,
         )
     }
     val staticDocuments = rememberStaticDocuments(conversation.id, visibleNodes, assistant, appearance,
-        settings.displaySetting.enableLongMessageLazyRendering, loading, settings.displaySetting.wholeTurnFolding, truncatedNotice,
+        settings.displaySetting.enableLongMessageLazyRendering, loading || streamingText != null,
+        settings.displaySetting.wholeTurnFolding, truncatedNotice,
         nodeDepths = nodeDepths, userNickname = settings.displaySetting.userNickname, promptPresets = settings.promptPresets,
         assistants = settings.assistants, streamingText = streamingText)
     val tailKeys = buildList {

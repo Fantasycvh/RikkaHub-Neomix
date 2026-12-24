@@ -852,7 +852,9 @@ private fun MessagePartsBlock(
                                 block.index == parts.lastIndex -> streamingText?.value ?: part.text
                                 else -> part.text
                             },
-                            documentKey = section.textDocumentId, loading = loading, onClickCitation = handleClickCitation,
+                            documentKey = section.textDocumentId,
+                            loading = loading || (block.index == parts.lastIndex && streamingText != null),
+                            onClickCitation = handleClickCitation,
                             onUserMessageClick = onUserMessageClick, prepared = prepared,
                             preprocessKey = preprocessKey,
                             preprocess = { raw ->

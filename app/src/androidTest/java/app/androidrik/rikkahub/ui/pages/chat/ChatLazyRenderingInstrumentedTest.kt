@@ -260,6 +260,36 @@ class ChatLazyRenderingInstrumentedTest {
         checkPacedBurst(firstPacket = true)
     }
 
+    @Test fun naturalFinishShowsAnIntermediateFrameBeforeTheCompleteTail() {
+        val node = UIMessage.assistant("opening").toMessageNode()
+        mountList(listOf(node), initiallyLoading = true, expectSplit = false)
+        fun visible(marker: String) = compose.onAllNodesWithText(marker, substring = true)
+            .fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(10_000) { visible("opening") }
+        val text = "opening middle " + "平滑收尾".repeat(42) + " complete"
+        val message = node.currentMessage.copy(
+            parts = listOf(UIMessagePart.Text(text)),
+            finishedAt = node.currentMessage.createdAt, finishReason = "stop",
+        )
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread {
+                conversation.value = conversation.value.copy(messageNodes = listOf(node.copy(messages = listOf(message))))
+                loading.value = false
+            }
+            compose.mainClock.advanceTimeBy(112)
+            compose.waitUntil(10_000) {
+                compose.mainClock.advanceTimeByFrame()
+                visible("middle")
+            }
+            assertFalse("finish skipped directly to full text", visible("complete"))
+            assertEquals(text, conversation.value.messageNodes.single().currentMessage.toText())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitUntil(10_000) { visible("complete") }
+    }
+
     @Test fun streamingMarkdownKeepsPartialMarkersOutOfTheVisibleReply() {
         val node = UIMessage.assistant("Intro").toMessageNode()
         mountList(listOf(node), initiallyLoading = true, expectSplit = false)
