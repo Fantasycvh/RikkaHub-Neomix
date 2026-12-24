@@ -29,4 +29,15 @@ class FtsRebuildPendingTest {
         marker.writeText("")
         assertTrue(FtsRebuildPending.isPending(filesDir))
     }
+
+    @Test fun interruptedRecoveryIsRetriedWithoutConsumingSnapshotWork() {
+        val filesDir = temp.newFolder()
+        FtsRebuildPending.markRecovery(filesDir)
+        assertTrue(FtsRebuildPending.isPending(filesDir))
+        FtsRebuildPending.mark(filesDir)
+        FtsRebuildPending.clearRecovery(filesDir)
+        assertTrue(FtsRebuildPending.isPending(filesDir))
+        FtsRebuildPending.clear(filesDir)
+        assertFalse(FtsRebuildPending.isPending(filesDir))
+    }
 }

@@ -18,10 +18,20 @@ internal object FtsRebuildPending {
 
     fun markerFile(filesDir: File): File = File(File(filesDir, FileFolders.BACKUP_INDEX), MARKER)
 
-    fun isPending(filesDir: File): Boolean = markerFile(filesDir).isFile
+    // 索引损坏与快照恢复分开标记。旧库重建完成时不能清掉待换入的新库的标记。
+    private fun recoveryMarker(filesDir: File) = File(markerFile(filesDir).parentFile, "fts_recovery_pending")
 
-    fun mark(filesDir: File) {
-        val marker = markerFile(filesDir)
+    fun isPending(filesDir: File): Boolean = markerFile(filesDir).isFile || recoveryMarker(filesDir).isFile
+
+    fun mark(filesDir: File) = writeMarker(markerFile(filesDir))
+
+    fun markRecovery(filesDir: File) = writeMarker(recoveryMarker(filesDir))
+
+    fun clearRecovery(filesDir: File) {
+        recoveryMarker(filesDir).delete()
+    }
+
+    private fun writeMarker(marker: File) {
         val dir = marker.parentFile ?: return
         check(dir.isDirectory || dir.mkdirs()) { "Cannot create backup index directory" }
         FileOutputStream(marker).use { out ->

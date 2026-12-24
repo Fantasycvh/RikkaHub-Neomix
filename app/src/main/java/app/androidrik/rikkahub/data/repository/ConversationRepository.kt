@@ -21,6 +21,7 @@ import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.db.fts.MessageFtsManager
 import app.androidrik.rikkahub.data.db.fts.MessageSearchSort
+import app.androidrik.rikkahub.data.sync.repo.FtsRebuildPending
 import app.androidrik.rikkahub.data.draft.ChatDraft
 import app.androidrik.rikkahub.data.draft.ChatDraftStore
 import app.androidrik.rikkahub.data.draft.localDraftNormalizedPath
@@ -108,6 +109,8 @@ class ConversationRepository(
     private val pendingUndoDrafts = java.util.concurrent.ConcurrentHashMap<Uuid, ChatDraft>()
     /** 串行化全量索引重建，避免损坏恢复调度与手动重建同时跑（上游 a09e4dc54）。 */
     private val rebuildIndexMutex = Mutex()
+    private val recoveryLock = Any()
+    private var recoveryGeneration = 0L
     suspend fun updateConversationWorkspaceCwd(conversationId: Uuid, cwd: String?) {
         conversationDAO.updateWorkspaceCwd(conversationId.toString(), cwd.orEmpty())
     }
@@ -957,12 +960,17 @@ class ConversationRepository(
             conversation
         }
         val conversationId = conversation.id.toString()
-        // 索引是派生数据，先在事务外删除并允许索引损坏恢复，避免把整条会话删除事务一起回滚（上游 a09e4dc54）。
-        withIndexRecovery(Unit) { messageFtsManager.deleteConversation(conversationId) }
-        database.withTransaction {
+        // 索引与会话必须同进同退。索引损坏时先回滚，再恢复索引并重试一次整个删除事务。
+        suspend fun deleteRows() = database.withTransaction {
             val present = conversationDAO.getConversationById(conversationId) ?: return@withTransaction
+            messageFtsManager.deleteConversation(conversationId)
             deleteConversationRows(present, propagatedAt)
         }
+        val deleted = withIndexRecovery(false) {
+            deleteRows()
+            true
+        }
+        if (!deleted) deleteRows()
         val removedDraft = chatDraftStore?.onConversationDeleted(conversation.id)
         // 历史页撤销场景：deleteFiles=false 时保留附件文件，
         // 撤销窗口结束后由调用方清理（否则撤销恢复的对话附件会永久丢失）。
@@ -1050,7 +1058,13 @@ class ConversationRepository(
         // 删表和安排重建要一起做完：调用方（比如被 collectLatest 取消的搜索）若在两者之间被取消，
         // 索引表已经清空又不会再报错，搜索就一直是空的
         val recovered = withContext(NonCancellable) {
-            messageFtsManager.resetIfOnlyIndexCorrupt().also { reset ->
+            messageFtsManager.resetIfOnlyIndexCorrupt {
+                // 在清空索引前落盘，进程中断或后台重建失败时下次启动继续。
+                synchronized(recoveryLock) {
+                    FtsRebuildPending.markRecovery(filesManager.getFilesDir())
+                    recoveryGeneration++
+                }
+            }.also { reset ->
                 if (reset) {
                     val scope = appScope
                     if (scope != null) {
@@ -1074,6 +1088,7 @@ class ConversationRepository(
 
     suspend fun rebuildAllIndexes(onProgress: (current: Int, total: Int) -> Unit = { _, _ -> }) =
         rebuildIndexMutex.withLock {
+            val generation = synchronized(recoveryLock) { recoveryGeneration }
             // 整段包在**一个** Room 事务里：indexConversation/deleteAll 内部再 withTransaction 会加入
             // 外层事务，避免每个会话都提交一次 WAL（真机 269 次提交约 10s 级开销）。
             // 事务第一步 deleteAll 即取得写锁，后续每个会话的「读会话 + 写索引」都在同一写事务内，
@@ -1092,6 +1107,12 @@ class ConversationRepository(
                     )
                     messageFtsManager.indexConversation(conversation, incremental = false)
                     onProgress(index + 1, total)
+                }
+            }
+            withContext(Dispatchers.IO) {
+                // 重建提交后又发生过重置时，不能清除新一轮的重试标记。
+                synchronized(recoveryLock) {
+                    if (recoveryGeneration == generation) FtsRebuildPending.clearRecovery(filesManager.getFilesDir())
                 }
             }
         }

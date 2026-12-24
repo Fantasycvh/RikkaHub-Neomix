@@ -15,6 +15,7 @@ import app.androidrik.rikkahub.data.db.keepFilesOnCorruptionFactory
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.data.sync.repo.FtsRebuildPending
 import io.requery.android.database.sqlite.RequerySQLiteOpenHelperFactory
 import io.requery.android.database.sqlite.SQLiteCustomExtension
 import kotlinx.coroutines.delay
@@ -68,7 +69,9 @@ class MessageIndexCorruptionTest {
             .build()
         val scope = AppScope()
         val files = FilesManager(
-            context,
+            object : android.content.ContextWrapper(context) {
+                override fun getFilesDir(): File = directory
+            },
             FilesRepository(database.managedFileDao()),
             scope,
             SettingsStore(context, scope, File(directory, "test.preferences_pb")),
@@ -90,6 +93,73 @@ class MessageIndexCorruptionTest {
     fun tearDown() {
         database.close()
         directory.deleteRecursively()
+    }
+
+    @Test
+    fun interruptedRebuildIsClearedOnlyAfterSuccessfulRetry() = runBlocking {
+        val files = directory
+        val conversation = Conversation.ofId(
+            Uuid.random(), messages = listOf(MessageNode.of(UIMessage.user("retry"))),
+        )
+        repository.insertConversation(conversation)
+        FtsRebuildPending.markRecovery(files)
+        try {
+            assertTrue(runCatching { repository.rebuildAllIndexes { _, _ -> error("interrupted") } }.isFailure)
+            assertTrue(FtsRebuildPending.isPending(files))
+            repository.rebuildAllIndexes()
+            assertTrue(!FtsRebuildPending.isPending(files))
+        } finally {
+            FtsRebuildPending.clearRecovery(files)
+        }
+    }
+
+    @Test
+    fun healthyIndexIsNeverReset() = runBlocking {
+        val conversation = Conversation.ofId(
+            Uuid.random(), messages = listOf(MessageNode.of(UIMessage.user("healthy"))),
+        )
+        repository.insertConversation(conversation)
+        assertTrue(!MessageFtsManager(database).resetIfOnlyIndexCorrupt())
+        assertEquals(1, repository.searchMessages("healthy").size)
+    }
+
+    @Test
+    fun rejectedConversationDeletionKeepsSearchResults() = runBlocking {
+        val conversation = Conversation.ofId(
+            Uuid.random(), messages = listOf(MessageNode.of(UIMessage.user("rollback"))),
+        )
+        repository.insertConversation(conversation)
+        database.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_delete BEFORE DELETE ON ConversationEntity " +
+                "BEGIN SELECT RAISE(ABORT, 'delete refused'); END"
+        )
+        assertTrue(runCatching { repository.deleteConversation(conversation) }.isFailure)
+        assertNotNull(repository.getConversationById(conversation.id))
+        assertEquals(1, repository.searchMessages("rollback").size)
+    }
+
+    @Test
+    fun deletionAfterIndexCorruptionDoesNotLeaveOrphans() = runBlocking {
+        val doomed = Conversation.ofId(
+            Uuid.random(), messages = listOf(MessageNode.of(UIMessage.user("doomed"))),
+        )
+        val survivor = Conversation.ofId(
+            Uuid.random(), messages = listOf(MessageNode.of(UIMessage.user("survivor"))),
+        )
+        repository.insertConversation(doomed)
+        repository.insertConversation(survivor)
+        val db = database.openHelper.writableDatabase
+        db.execSQL("DELETE FROM message_fts_data WHERE id > 10")
+        repository.deleteConversation(doomed)
+        withTimeout(10_000) {
+            while (repository.searchMessages("survivor").size != 1) delay(50)
+        }
+        assertTrue(repository.getConversationById(doomed.id) == null)
+        db.query("SELECT conversation_id FROM message_fts").use {
+            assertEquals(1, it.count)
+            assertTrue(it.moveToFirst())
+            assertEquals(survivor.id.toString(), it.getString(0))
+        }
     }
 
     @Test

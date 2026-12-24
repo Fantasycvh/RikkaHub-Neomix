@@ -175,7 +175,7 @@ class MessageFtsManager(private val database: AppDatabase) {
      * main.message_fts"）才动手删表，返回 true。报了别的问题或检查本身出错，说明是真正的库文件损坏，
      * 返回 false，不做任何写入，交给调用方抛出。删表后索引是空的，调用方需要重新索引全部会话。
      */
-    suspend fun resetIfOnlyIndexCorrupt(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun resetIfOnlyIndexCorrupt(beforeReset: () -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
         val problems = runCatching {
             db.query("PRAGMA quick_check").use { cursor ->
                 buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
@@ -183,13 +183,24 @@ class MessageFtsManager(private val database: AppDatabase) {
         }.onFailure {
             Log.e(TAG, "resetIfOnlyIndexCorrupt: quick_check failed", it)
         }.getOrNull() ?: return@withContext false
-        val onlyIndexBroken = problems.isNotEmpty() &&
-            problems.all { it == "ok" || it.endsWith("FTS5 table main.message_fts") }
+        val onlyIndexBroken = when {
+            problems == listOf("ok") -> {
+                // 部分 SQLite 版本 quick_check 不校验虚表。健康索引不能因其它表的异常被清空。
+                try {
+                    db.execSQL("INSERT INTO message_fts(message_fts) VALUES('integrity-check')")
+                    false
+                } catch (_: android.database.sqlite.SQLiteDatabaseCorruptException) {
+                    true
+                }
+            }
+            else -> problems.isNotEmpty() && problems.all { it.endsWith("FTS5 table main.message_fts") }
+        }
         if (!onlyIndexBroken) {
-            Log.e(TAG, "resetIfOnlyIndexCorrupt: database itself is corrupt, quick_check = $problems")
+            Log.e(TAG, "resetIfOnlyIndexCorrupt: cannot isolate corruption to message index, quick_check = $problems")
             return@withContext false
         }
         database.withTransaction {
+            beforeReset()
             db.execSQL("DROP TABLE IF EXISTS message_fts")
             db.execSQL("DROP TABLE IF EXISTS message_fts_rowid")
             createMessageFtsTables(db)
