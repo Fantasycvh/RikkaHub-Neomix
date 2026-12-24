@@ -16,28 +16,21 @@ internal fun blockFormulaSource(formula: String): String = "$$" + formula.trim()
  */
 internal fun normalizeDisplayMath(content: String): String {
     if ("$$" !in content && "\\[" !in content) return content
+    return transformOutsideMarkdownCode(content, ::collapseMathBlankLines)
+}
+
+private fun collapseMathBlankLines(content: String): String {
+    if ("$$" !in content && "\\[" !in content) return content
     val lines = content.split('\n')
     val out = ArrayList<String>(lines.size)
-    var fence: String? = null
     // 当前显示公式块需要匹配的结束定界符（null = 不在公式块内）。
     var closeToken: String? = null
     for (line in lines) {
-        val trimmed = line.trimStart()
-        if (fence != null) {
-            out += line
-            if (trimmed.startsWith(fence)) fence = null
-            continue
-        }
         if (closeToken != null) {
             // 公式块内部的空行会提前终止 GFM block math：直接丢弃。
             if (line.isBlank()) continue
             out += line
             if (line.contains(closeToken)) closeToken = null
-            continue
-        }
-        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-            fence = if (trimmed.startsWith("```")) "```" else "~~~"
-            out += line
             continue
         }
         out += line

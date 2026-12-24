@@ -82,9 +82,6 @@ internal object LatexEnvironments {
     private val BEGIN_REGEX = Regex("""\\begin\{([A-Za-z*-]+)\}""")
     private val NAME_REGEX = Regex("""\\(begin|end)\{([A-Za-z*-]+)\}""")
 
-    /** 代码块（围栏 + 行内）：内部一律不动。 */
-    private val CODE_BLOCK_REGEX = Regex("```[\\s\\S]*?```|`[^`\n]*`")
-
     /**
      * 已有的数学定界符区间：`$$...$$`、`\[...\]`、`\(...\)`、行内 `$...$`。
      * 落在这些区间里的裸环境**不补**定界符（否则会套娃成 `$$ $$ ... $$ $$`）。
@@ -96,19 +93,29 @@ internal object LatexEnvironments {
      * 归一化入口：统一重写环境名，并给裸的块级环境补 `$$` 定界符。
      *
      * 幂等：补过 `$$` 的内容再次进入时环境已被 [MATH_SPAN_REGEX] 保护，不会重复包裹；
-     * 重命名是定长替换，`align` 不会二次命中。
+     * `align` 变成 `aligned` 后不会二次命中。
      */
     fun normalize(content: String): String {
         if (!content.contains("\\begin{")) return content
 
-        val codeBlocks = CODE_BLOCK_REGEX.findAll(content).map { it.range }.toList()
-        val mathSpans = MATH_SPAN_REGEX.findAll(content).map { it.range }.toList()
-        val protectedRanges = codeBlocks + mathSpans
+        val codeBlocks = markdownCodeRegions(content)
+        val renamed = renameEnvironments(content) { position -> codeBlocks.any { position in it.range } }
+        // align → aligned 会改变后续偏移。按改名后的坐标重新定位，代码中的美元符号不参与公式配对。
+        val regions = if (renamed === content) codeBlocks else markdownCodeRegions(renamed)
+        val protectedRanges = mutableListOf<IntRange>()
+        fun protectMath(start: Int, end: Int) {
+            MATH_SPAN_REGEX.findAll(renamed.substring(start, end)).forEach {
+                protectedRanges += (start + it.range.first)..(start + it.range.last)
+            }
+        }
+        var from = 0
+        for (region in regions) {
+            protectMath(from, region.range.first)
+            protectedRanges += region.range
+            from = region.range.last + 1
+        }
+        protectMath(from, renamed.length)
         fun isProtected(position: Int) = protectedRanges.any { position in it }
-
-        // 重命名是定长替换，位置在重命名后的文本上依然一一对应，故先做重命名，
-        // 再基于同一坐标系补充定界符。
-        val renamed = renameEnvironments(content) { position -> codeBlocks.any { position in it } }
 
         val edits = mutableListOf<Pair<IntRange, String>>()
         var searchFrom = 0

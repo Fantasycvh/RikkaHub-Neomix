@@ -41,6 +41,12 @@ class DisplayMathNormalizerTest {
     }
 
     @Test
+    fun codeDelimitersDoNotConsumeBlankLinesOrHideLaterFormulas() {
+        val literal = "Use `\$\$`\n\n````markdown\n```tex\n$$\na\n\nb\n$$\n```\n````\n\n"
+        assertEquals(literal + "$$\nx\ny\n$$", normalizeDisplayMath(literal + "$$\nx\n\ny\n$$"))
+    }
+
+    @Test
     fun `collapses blank lines inside bracket display math`() {
         val input = "\\[\n\\begin{aligned}\na &= b\n\nc &= d\n\\end{aligned}\n\\]"
         val expected = "\\[\n\\begin{aligned}\na &= b\nc &= d\n\\end{aligned}\n\\]"

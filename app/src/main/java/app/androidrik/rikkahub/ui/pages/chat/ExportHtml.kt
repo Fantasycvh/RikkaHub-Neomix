@@ -24,27 +24,23 @@ import app.androidrik.rikkahub.utils.toLocalString
  * 将 markdown 中的 TikZ（代码围栏 + $$ 内嵌图表）渲染为内嵌 <svg>（矢量），
  * 其余 markdown 交给 generateMarkdownHtml。用占位符绕过 flexmark 对原始 HTML 的转义。
  *
- * TikZ 走 native 引擎（与聊天渲染同链路：XDV→dvisvgm SVG），须在 IO 线程
+ * TikZ 走 native 引擎（与聊天渲染同链路：PDF→MuPDF SVG），须在 IO 线程
  * 调用（内部阻塞等待隔离进程编译，~3-6s/图）。
  */
-internal suspend fun renderMarkdownWithTikz(context: Context, content: String): String {
-    // 统一走 extractTikzPlaceholders（含裸环境归一化、代码围栏与 $$/\[...\]），与 PNG 导出同口径
-    val (withPlaceholders, pendingRaw) = extractTikzPlaceholders(content)
+internal suspend fun renderMarkdownWithTikz(context: Context, content: String): String =
+    renderTikzHtml(content) { compileTikzToSvg(context, it) }
 
-    // 统一 native 编译（PDF→MuPDF SVG，与聊天渲染同链路；先查内容寻址缓存）
+internal suspend fun renderTikzHtml(content: String, compile: suspend (String) -> String?): String {
+    // 消息正文和代码示例也可能含有旧占位符。只替换本轮生成的标记，避免递归改写源码。
+    val prefix = "%%TIKZ" + java.util.UUID.randomUUID().toString().replace("-", "") + "X"
+    val (withPlaceholders, pendingRaw) = extractTikzPlaceholders(content, prefix)
     val html = generateMarkdownHtml(withPlaceholders)
-    var result = html
-    pendingRaw.forEachIndexed { i, code ->
-        val trimmed = code.trim()
-        val svg = compileTikzToSvg(context, code)
-        if (svg != null) {
-            result = result.replace("%%TIKZ_PH_${i}%%", svg)
-        } else {
-            // native 失败：占位符还原为原始围栏（导出可见源码，不残留占位文本）
-            result = result.replace("%%TIKZ_PH_${i}%%", "```tikz\n$trimmed\n```")
-        }
+    if (pendingRaw.isEmpty()) return html
+    val replacements = pendingRaw.map { code ->
+        // Markdown 已转换完毕，回退内容必须作为纯文本写入 HTML。
+        compile(code) ?: "<pre><code class=\"language-tikz\">${code.escapeHtml()}</code></pre>"
     }
-    return result
+    return Regex("$prefix([0-9]+)%%").replace(html) { replacements[it.groupValues[1].toInt()] }
 }
 
 internal suspend fun exportToHtml(
@@ -127,7 +123,10 @@ internal suspend fun exportToHtml(
         message.readableExportParts().forEach { part ->
             when (part) {
                 is UIMessagePart.Text -> {
-                    sb.append(renderMarkdownWithTikz(context, part.text))
+                    sb.append(
+                        if (settings.displaySetting.enableDiagramRendering) renderMarkdownWithTikz(context, part.text)
+                        else generateMarkdownHtml(part.text)
+                    )
                     sb.append('\n')
                 }
 

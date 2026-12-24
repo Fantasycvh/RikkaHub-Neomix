@@ -159,8 +159,10 @@ internal suspend fun exportToImage(
 
     // PNG 是逐页捕获：TikZ 图表须预编译落入缓存（TikzJax 同步读缓存出图），
     // 否则异步渲染在捕获瞬间未就绪 → 该页缺图（HTML 走同步管线不受影响）
-    collectTikzCodeBlocks(messages).forEach { code ->
-        compileTikzToSvg(context, code)
+    if (settings.displaySetting.enableDiagramRendering) {
+        collectTikzCodeBlocks(messages).distinct().forEach { code ->
+            compileTikzToSvg(context, code)
+        }
     }
 
     // 会话所属助手名（自定义文案的 {assistant} 占位符）：逐页捕获共用同一份

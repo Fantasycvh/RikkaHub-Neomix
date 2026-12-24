@@ -1,12 +1,62 @@
 package app.androidrik.rikkahub.tikz
 
 import app.androidrik.rikkahub.ui.pages.chat.extractTikzPlaceholders
+import app.androidrik.rikkahub.ui.pages.chat.renderTikzHtml
+import app.androidrik.rikkahub.ui.components.richtext.LatexEnvironments
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TikzDiagramDetectorTest {
+
+    @Test
+    fun examplesInCommentsAndStandaloneInProseDoNotTriggerTex() {
+        assertFalse(TikzDiagramDetector.isDiagramCode("""\documentclass{article}\begin{document}standalone\end{document}"""))
+        assertFalse(TikzDiagramDetector.isDiagramCode("""x % \begin{forest}[X]\end{forest}"""))
+        assertTrue(TikzDiagramDetector.isDiagramCode("""50\% \chemfig{H-O-H}"""))
+    }
+
+    @Test
+    fun codeExamplesAndUnclosedFencesAreNeverCompiled() {
+        val diagram = """\begin{forest}[X]\end{forest}"""
+        val example = "$$" + diagram + "$$"
+        for (source in listOf(
+            "`$example`", "``before ` $example``", "~~~python\n$example\n~~~",
+            "````markdown\n```tikz\n$diagram\n```\n````",
+            "```python\n$example", "~~~tikz\n$diagram",
+        )) {
+            assertEquals(source to emptyList<String>(), extractTikzPlaceholders(source))
+        }
+        assertEquals(listOf(diagram), extractTikzPlaceholders("~~~tikz\r\n$diagram\r\n~~~~").second)
+    }
+
+    @Test
+    fun aliasExpansionDoesNotMoveProtectedCodeOrDisplayMath() {
+        val bare = """\begin{align}x&=1\end{align}"""
+        val diagram = """\begin{forest}[X]\end{forest}"""
+        val source = "$bare\n~~~tex\n$diagram\n~~~\n$$\n$diagram\n$$"
+        val normalized = LatexEnvironments.normalize(source)
+        assertTrue(normalized.endsWith("~~~tex\n$diagram\n~~~\n$$\n$diagram\n$$"))
+        assertEquals(normalized, LatexEnvironments.normalize(normalized))
+        assertEquals(listOf(diagram, diagram), extractTikzPlaceholders(source).second)
+    }
+
+    @Test
+    fun displayMathUsesSameBlankLineNormalizationAsChat() {
+        val code = "\\begin{tikzpicture}\n\n\\end{tikzpicture}"
+        assertEquals(listOf(code.replace("\n\n", "\n")), extractTikzPlaceholders("$$\n$code\n$$").second)
+    }
+
+    @Test
+    fun failedCompilationInHtmlShowsEscapedSourceAndLeavesLiteralMarkersAlone() = runBlocking {
+        val source = "%%TIKZ_PH_0%%\n\n```tikz\nA < B & C > D\n```"
+        val html = renderTikzHtml(source) { null }
+        assertTrue(html, html.contains("%%TIKZ_PH_0%%"))
+        assertTrue(html, html.contains("A &lt; B &amp; C &gt; D"))
+        assertFalse(html, html.contains("```tikz"))
+    }
 
     @Test
     fun `fence languages trigger diagram rendering`() {

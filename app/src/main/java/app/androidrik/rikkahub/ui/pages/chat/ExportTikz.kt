@@ -7,12 +7,12 @@ import app.androidrik.rikkahub.tikz.MupdfSvgBridge
 import app.androidrik.rikkahub.tikz.TectonicNative
 import app.androidrik.rikkahub.tikz.TikzDiagramDetector
 import app.androidrik.rikkahub.tikz.TikzSvgCache
+import app.androidrik.rikkahub.tikz.parseValidTikzSvg
 import app.androidrik.rikkahub.ui.components.richtext.LatexEnvironments
+import app.androidrik.rikkahub.ui.components.richtext.markdownCodeRegions
+import app.androidrik.rikkahub.ui.components.richtext.normalizeDisplayMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-/** 匹配任意语言的代码围栏（再按 [TikzDiagramDetector.shouldRenderFence] 判断是否为图表块） */
-internal val EXPORT_FENCE_REGEX = Regex("""```([^\n`]*)\n([\s\S]*?)```""")
 
 /** 匹配 `$$...$$` 与 `\[...\]` 块级数学定界符 */
 internal val EXPORT_DISPLAY_MATH_REGEX = Regex("""\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]""")
@@ -21,7 +21,7 @@ internal val EXPORT_DISPLAY_MATH_REGEX = Regex("""\$\$([\s\S]*?)\$\$|\\\[([\s\S]
  * 扫描并替换 markdown 中的 TikZ 图表（先归一化裸环境，再统一识别代码围栏与 `$$`/`\[...\]`）。
  * 返回：替换占位符后的文本 + 待编译源码列表（按出现顺序，已剥离外层数学定界符）。
  */
-internal fun extractTikzPlaceholders(content: String): Pair<String, List<String>> {
+internal fun extractTikzPlaceholders(content: String, prefix: String = "%%TIKZ_PH_"): Pair<String, List<String>> {
     val normalized = LatexEnvironments.normalize(content)
     val pending = mutableListOf<String>()
     val sb = StringBuilder(normalized.length)
@@ -32,8 +32,9 @@ internal fun extractTikzPlaceholders(content: String): Pair<String, List<String>
         val replaced = EXPORT_DISPLAY_MATH_REGEX.replace(segment) { match ->
             val inner = (match.groupValues[1].ifEmpty { match.groupValues[2] })
             if (TikzDiagramDetector.isDiagramCode(inner)) {
-                val placeholder = "%%TIKZ_PH_${pending.size}%%"
-                pending.add(inner.trim())
+                val placeholder = "$prefix${pending.size}%%"
+                // 与聊天中的空行折叠一致，否则 PNG 预热和首帧使用不同的缓存键。
+                pending.add(normalizeDisplayMath(match.value).drop(2).dropLast(2).trim())
                 placeholder
             } else {
                 match.value
@@ -42,18 +43,17 @@ internal fun extractTikzPlaceholders(content: String): Pair<String, List<String>
         sb.append(replaced)
     }
 
-    for (fenceMatch in EXPORT_FENCE_REGEX.findAll(normalized)) {
-        processOutsideFence(normalized.substring(cursor, fenceMatch.range.first))
-        val lang = fenceMatch.groupValues[1].trim().split(Regex("""\s+""")).firstOrNull().orEmpty()
-        val body = fenceMatch.groupValues[2]
-        if (TikzDiagramDetector.shouldRenderFence(lang, body)) {
-            val placeholder = "%%TIKZ_PH_${pending.size}%%"
+    for (region in markdownCodeRegions(normalized)) {
+        processOutsideFence(normalized.substring(cursor, region.range.first))
+        val body = region.body?.let { normalized.substring(it) }
+        if (body != null && TikzDiagramDetector.shouldRenderFence(region.language, body)) {
+            val placeholder = "$prefix${pending.size}%%"
             pending.add(TikzDiagramDetector.stripMathWrappers(body))
             sb.append(placeholder)
         } else {
-            sb.append(fenceMatch.value)
+            sb.append(normalized, region.range.first, region.range.last + 1)
         }
-        cursor = fenceMatch.range.last + 1
+        cursor = region.range.last + 1
     }
     processOutsideFence(normalized.substring(cursor))
     return sb.toString() to pending
@@ -67,12 +67,13 @@ internal suspend fun compileTikzToSvg(context: Context, code: String): String? =
     withContext(Dispatchers.IO) {
         val trimmed = code.trim()
         val cached = TikzSvgCache.get(context, trimmed)
-        if (cached != null) {
+        if (parseValidTikzSvg(cached) != null) {
             cached
         } else if (TectonicNative.isPackaged && MupdfSvgBridge.available) {
             // mupdf 链优先：tectonic PDF（内嵌字体）→ 轮廓型 SVG（与聊天同链路）
             TectonicNative.compileIsolated(context, trimmed)
                 ?.let { MupdfSvgBridge.pdfToSvg(it) }
+                ?.takeIf { parseValidTikzSvg(it) != null }
                 ?.also { TikzSvgCache.put(context, trimmed, it) }
         } else {
             null
