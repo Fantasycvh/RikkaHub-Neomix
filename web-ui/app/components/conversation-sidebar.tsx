@@ -37,6 +37,7 @@ import {
   type SupportedLanguage,
 } from "~/i18n";
 import { InfiniteScrollArea } from "~/components/extended/infinite-scroll-area";
+import { useHorizontalWheelScroll } from "~/hooks/use-horizontal-wheel-scroll";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -660,6 +661,7 @@ function FolderBar({
   onDelete,
 }: FolderBarProps) {
   const { t } = useTranslation();
+  const scrollRef = useHorizontalWheelScroll<HTMLDivElement>();
 
   const handleCreate = React.useCallback(() => {
     if (!onCreate) return;
@@ -703,7 +705,10 @@ function FolderBar({
   );
 
   return (
-    <div className="flex items-center gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div
+      ref={scrollRef}
+      className="flex items-center gap-1.5 overflow-x-auto px-1 pb-1.5 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]"
+    >
       <button
         type="button"
         onClick={() => onSelect(null)}
