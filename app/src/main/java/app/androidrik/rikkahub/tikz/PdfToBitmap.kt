@@ -26,8 +26,10 @@ object PdfToBitmap {
                     PdfRenderer(pfd).use { renderer ->
                         if (renderer.pageCount == 0) return@use null
                         renderer.openPage(0).use { page ->
-                            val width = targetWidthPx.coerceAtLeast(1)
-                            val height = (page.height.toFloat() / page.width * width).toInt().coerceAtLeast(1)
+                            val (width, height) = tikzBitmapSize(
+                                page.width.toFloat(), page.height.toFloat(),
+                                targetWidthPx.coerceAtLeast(1).toFloat() / page.width,
+                            )
                             // PdfRenderer 输出透明底，衬白底保证暗色主题可见
                             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                             bitmap.eraseColor(Color.WHITE)

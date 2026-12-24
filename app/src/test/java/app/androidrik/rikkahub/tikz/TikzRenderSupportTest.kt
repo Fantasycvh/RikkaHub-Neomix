@@ -9,6 +9,19 @@ import org.junit.Test
 import kotlin.math.abs
 
 class TikzRenderSupportTest {
+
+    @Test
+    fun bitmapExportBoundsMemoryAndKeepsWholeDiagramInFrame() {
+        assertEquals(TikzBitmapSize(360, 240, 3f), tikzBitmapSize(120f, 80f, 3f))
+        for ((w, h) in listOf(20000f to 20000f, 1f to 20000f, 20000f to 1f, 2500f to 8123f)) {
+            val size = tikzBitmapSize(w, h, 3f)
+            assertTrue(size.width in 1..8192 && size.height in 1..8192)
+            assertTrue(size.width * size.height <= 8_000_000)
+            assertTrue(w * size.scale <= size.width + 0.001f)
+            assertTrue(h * size.scale <= size.height + 0.001f)
+        }
+    }
+
     @Test
     fun darkColorMatrixMapsWhiteToDarkPaperAndBlackToSoftWhite() {
         val white = transformRgbForDarkMode(255, 255, 255)

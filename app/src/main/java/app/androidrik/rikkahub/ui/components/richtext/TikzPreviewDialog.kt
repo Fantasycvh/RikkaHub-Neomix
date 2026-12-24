@@ -120,14 +120,24 @@ internal fun TikzFullscreenPreviewDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .onSizeChanged { viewportSize = it }
+                    .onSizeChanged {
+                        if (viewportSize != it) {
+                            viewportSize = it
+                            offsetX = 0f
+                            offsetY = 0f
+                        }
+                    }
                     .pointerInput(svgObj, fallbackBitmap, viewportSize) {
-                        detectTransformGestures { _, pan, gestureZoom, _ ->
+                        detectTransformGestures { centroid, pan, gestureZoom, _ ->
                             val nextZoom = (zoom * gestureZoom).coerceIn(MIN_PREVIEW_ZOOM, MAX_PREVIEW_ZOOM)
+                            // Keep the point under the fingers stationary, even at the zoom limits.
+                            val ratio = nextZoom / zoom
+                            val focalX = centroid.x - viewportSize.width / 2f
+                            val focalY = centroid.y - viewportSize.height / 2f
                             val (_, fittedW, fittedH) = fitMetrics(viewportSize)
                             val (clampedX, clampedY) = clampZoomOffset(
-                                offsetX = offsetX + pan.x,
-                                offsetY = offsetY + pan.y,
+                                offsetX = focalX + (offsetX - focalX) * ratio + pan.x,
+                                offsetY = focalY + (offsetY - focalY) * ratio + pan.y,
                                 viewportWidth = viewportSize.width.toFloat(),
                                 viewportHeight = viewportSize.height.toFloat(),
                                 fittedContentWidth = fittedW,

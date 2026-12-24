@@ -100,7 +100,11 @@ object TectonicNative {
     }
 
     /** 主进程入口：跨隔离进程（tectonic 专属）编译。须在 IO 线程（内部阻塞等待）。 */
-    fun compileIsolated(context: Context, texSource: String, format: String = "pdf"): ByteArray? {
+    fun compileIsolated(context: Context, texSource: String, format: String = "pdf"): ByteArray? =
+        compileIsolatedResult(context, texSource, format).data
+
+    /** 将诊断与本次编译绑定，避免并发的导出或其它图表覆盖全局错误槽。 */
+    internal fun compileIsolatedResult(context: Context, texSource: String, format: String = "pdf"): IsoServiceClient.IsoResult {
         val tex = wrapDocument(texSource, format)
         val result = IsoServiceClient.call(context, TexCompileService::class.java) { replyTo ->
             android.os.Message.obtain(null, IsoProto.MSG_RUN).apply {
@@ -115,7 +119,7 @@ object TectonicNative {
         } else {
             Log.w(TAG, "isolated compile failed ($format): ${result.error}")
         }
-        return result.data
+        return result
     }
 
     /** 包装 TikZ 片段或完整 `\documentclass` 文档为统一模板（委托 [TikzDocumentNormalizer]）。 */

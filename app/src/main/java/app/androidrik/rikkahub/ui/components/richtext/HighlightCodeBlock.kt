@@ -81,6 +81,7 @@ import me.rerere.hugeicons.stroke.View
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.tikz.TikzDiagramDetector
+import app.androidrik.rikkahub.ui.components.ui.LocalExportContext
 import app.androidrik.rikkahub.ui.components.webview.rememberAutoInlineWebViewSlot
 import app.androidrik.rikkahub.ui.components.webview.WebView
 import app.androidrik.rikkahub.ui.components.webview.WebViewContentCache
@@ -152,6 +153,11 @@ fun HighlightCodeBlock(
         enableDiagramRendering && completeCodeBlock && TikzDiagramDetector.shouldRenderFence(normalizedLanguage, code)
     }
     var tikzShowSource by remember(code, normalizedLanguage) { mutableStateOf(false) }
+    if (shouldRenderTikz && LocalExportContext.current) {
+        // PNG captures the first frame. Neither the interactive header nor a loading indicator belongs in it.
+        TikzJax(code = TikzDiagramDetector.stripMathWrappers(code), modifier = modifier)
+        return
+    }
 
     Column(
         modifier = modifier

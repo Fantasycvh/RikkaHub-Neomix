@@ -10,18 +10,22 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -140,7 +144,23 @@ class TikzJaxDeviceUiTest {
         // Tap diagram opens fullscreen vector preview; close dismisses it.
         compose.onNodeWithTag(TikzTestTags.DIAGRAM_CANVAS, useUnmergedTree = true).performClick()
         waitForTag(TikzTestTags.PREVIEW_DIALOG)
-        compose.onNodeWithTag(TikzTestTags.ZOOM_BADGE, useUnmergedTree = true).assertTextEquals("100%")
+        val badge = compose.onNodeWithTag(TikzTestTags.ZOOM_BADGE, useUnmergedTree = true)
+        badge.assertTextEquals("100%")
+        compose.onNodeWithTag(TikzTestTags.PREVIEW_DIALOG, useUnmergedTree = true).performTouchInput {
+            val focus = center + Offset(width * 0.1f, 0f)
+            down(0, focus - Offset(width * 0.08f, 0f))
+            down(1, focus + Offset(width * 0.08f, 0f))
+            for (step in 1..6) {
+                val delta = Offset(width * (0.08f + step * 0.04f), 0f)
+                updatePointerTo(0, focus - delta)
+                updatePointerTo(1, focus + delta)
+                move()
+            }
+            up(1)
+            up(0)
+        }
+        badge.assert(hasText("100%").not()).performClick()
+        badge.assertTextEquals("100%")
         compose.onNodeWithContentDescription(activity.getString(R.string.close), useUnmergedTree = true)
             .performClick()
         compose.waitForIdle()
@@ -203,6 +223,22 @@ class TikzJaxDeviceUiTest {
             useUnmergedTree = true,
         ).performClick()
         waitForTag(TikzTestTags.DIAGRAM_CANVAS)
+    }
+
+    @Test
+    fun exportCacheMissShowsSourceWithoutProgressOrHeader() {
+        mountContent(darkMode = false, exportContext = true) {
+            HighlightCodeBlock(
+                code = """\begin{tikzpicture}\missingExportCommand\end{tikzpicture}""",
+                language = "tikz",
+                completeCodeBlock = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        compose.onNodeWithTag(TikzTestTags.SOURCE_VIEW, useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithTag(TikzTestTags.COMPILING, useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithTag(TikzTestTags.TOOLBAR, useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Code", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test

@@ -10,7 +10,9 @@ import android.util.Log
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
 import com.caverock.androidsvg.SVG
+import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private const val TAG = "TikzRenderSupport"
 
@@ -74,28 +76,46 @@ internal fun parseValidTikzSvg(svgText: String?): SVG? {
     }
 }
 
+// Bound both the longest edge and total allocation. A dark export also allocates a saveLayer.
+private const val MAX_BITMAP_EDGE = 8192
+private const val MAX_BITMAP_PIXELS = 8_000_000
+
+internal data class TikzBitmapSize(val width: Int, val height: Int, val scale: Float)
+
+internal fun tikzBitmapSize(width: Float, height: Float, requestedScale: Float): TikzBitmapSize {
+    require(width.isFinite() && width > 0 && height.isFinite() && height > 0)
+    require(requestedScale.isFinite() && requestedScale > 0)
+    val scale = minOf(
+        requestedScale,
+        MAX_BITMAP_EDGE / maxOf(width, height),
+        sqrt(MAX_BITMAP_PIXELS / (width.toDouble() * height)).toFloat(),
+    )
+    val w = ceil(width * scale).toInt().coerceIn(1, MAX_BITMAP_EDGE)
+    val h = ceil(height * scale).toInt().coerceIn(1, minOf(MAX_BITMAP_EDGE, MAX_BITMAP_PIXELS / w))
+    return TikzBitmapSize(w, h, minOf(scale, w / width, h / height))
+}
+
 /** Renders an SVG into an ARGB_8888 bitmap with optional dark-mode layer adaptation. */
 internal fun renderTikzSvgToBitmap(
     svg: SVG,
     scale: Float,
     darkAdapted: Boolean,
 ): Bitmap {
-    val w = (svg.documentWidth * scale).toInt().coerceAtLeast(1)
-    val h = (svg.documentHeight * scale).toInt().coerceAtLeast(1)
+    val (w, h, renderScale) = tikzBitmapSize(svg.documentWidth, svg.documentHeight, scale)
     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     if (darkAdapted) {
         val layerId = canvas.saveLayer(0f, 0f, w.toFloat(), h.toFloat(), createTikzDarkModePaint())
         canvas.drawColor(Color.WHITE)
         canvas.save()
-        canvas.scale(scale, scale)
+        canvas.scale(renderScale, renderScale)
         svg.renderToCanvas(canvas)
         canvas.restore()
         canvas.restoreToCount(layerId)
     } else {
         canvas.drawColor(Color.WHITE)
         canvas.save()
-        canvas.scale(scale, scale)
+        canvas.scale(renderScale, renderScale)
         svg.renderToCanvas(canvas)
         canvas.restore()
     }

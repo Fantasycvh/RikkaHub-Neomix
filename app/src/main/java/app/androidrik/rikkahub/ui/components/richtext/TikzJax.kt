@@ -70,7 +70,7 @@ import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.JetbrainsMono
 import app.androidrik.rikkahub.ui.theme.LocalDarkMode
-import app.androidrik.rikkahub.utils.exportImage
+import app.androidrik.rikkahub.utils.tryExportImage
 import com.caverock.androidsvg.SVG
 import com.dokar.sonner.ToastType
 import kotlinx.coroutines.Dispatchers
@@ -140,16 +140,13 @@ fun TikzJax(
     val isExport = LocalExportContext.current
 
     // Synchronous cache lookup preserves frame-1 capture for BitmapComposer PNG export.
-    var renderState by remember(code) {
-        val cached = runCatching { TikzSvgCache.get(context, code) }.getOrNull()
-        val parsed = parseValidTikzSvg(cached)
-        mutableStateOf<TikzRenderState>(
-            when {
-                parsed != null -> TikzRenderState.VectorReady(parsed)
-                !TectonicNative.isPackaged -> TikzRenderState.EngineUnavailable
-                else -> TikzRenderState.Compiling
-            },
-        )
+    var renderState by remember(context, code, isExport) {
+        val parsed = if (isExport) parseValidTikzSvg(TikzSvgCache.get(context, code)) else null
+        mutableStateOf<TikzRenderState>(if (parsed != null) TikzRenderState.VectorReady(parsed) else TikzRenderState.Compiling)
+    }
+    if (isExport && renderState !is TikzRenderState.VectorReady) {
+        TikzSourceBlock(code = code, darkMode = darkMode, modifier = modifier)
+        return
     }
 
     var darkPaperOverride by remember(code) { mutableStateOf<Boolean?>(null) }
@@ -165,10 +162,12 @@ fun TikzJax(
         LocalConfiguration.current.screenWidthDp.dp.toPx().toInt().coerceAtLeast(1)
     }
 
-    LaunchedEffect(code, retryToken) {
-        if (renderState is TikzRenderState.VectorReady) return@LaunchedEffect
-        if (!TectonicNative.isPackaged) {
-            renderState = TikzRenderState.EngineUnavailable
+    LaunchedEffect(context, code, isExport, retryToken) {
+        if (isExport) return@LaunchedEffect
+        // A cache hit should not queue behind another diagram's native compile.
+        val ready = withContext(Dispatchers.IO) { parseValidTikzSvg(TikzSvgCache.get(context, code)) }
+        if (ready != null) {
+            renderState = TikzRenderState.VectorReady(ready)
             return@LaunchedEffect
         }
         renderState = TikzRenderState.Compiling
@@ -179,11 +178,11 @@ fun TikzJax(
                 if (cachedSvg != null) {
                     return@withContext TikzRenderState.VectorReady(cachedSvg)
                 }
-                val pdf = TectonicNative.compileIsolated(context, code)
+                if (!TectonicNative.isPackaged) return@withContext TikzRenderState.EngineUnavailable
+                val result = TectonicNative.compileIsolatedResult(context, code)
+                val pdf = result.data
                 if (pdf == null) {
-                    // Capture error text inside the permit before another diagram overwrites it.
-                    val rawError = TectonicNative.lastErrorText()
-                    return@withContext TikzRenderState.Failed(classifyTikzCompileError(rawError))
+                    return@withContext TikzRenderState.Failed(classifyTikzCompileError(result.error))
                 }
                 if (MupdfSvgBridge.available) {
                     val mupdfSvg = MupdfSvgBridge.pdfToSvg(pdf)
@@ -214,20 +213,28 @@ fun TikzJax(
         )
     }
 
+    var exporting by remember { mutableStateOf(false) }
     fun exportSvgPng(svg: SVG, scale: Float) {
-        if (activity == null) return
-        runCatching {
-            val bitmap = renderTikzSvgToBitmap(svg, scale = scale, darkAdapted = darkAdapted)
-            context.exportImage(activity, bitmap, "tikz_${System.currentTimeMillis()}.png")
+        if (activity == null || exporting) return
+        exporting = true
+        scope.launch {
+            val saved = try {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bitmap = renderTikzSvgToBitmap(svg, scale = scale, darkAdapted = darkAdapted)
+                        try {
+                            context.tryExportImage(activity, bitmap, "tikz_${System.currentTimeMillis()}.png")
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }.getOrDefault(false)
+                }
+            } finally {
+                exporting = false
+            }
             toaster.show(
-                resources.getString(R.string.mermaid_export_success),
-                type = ToastType.Success,
-            )
-        }.onFailure {
-            it.printStackTrace()
-            toaster.show(
-                resources.getString(R.string.mermaid_export_failed),
-                type = ToastType.Error,
+                resources.getString(if (saved) R.string.mermaid_export_success else R.string.mermaid_export_failed),
+                type = if (saved) ToastType.Success else ToastType.Error,
             )
         }
     }
@@ -267,7 +274,8 @@ fun TikzJax(
             val aspectRatio = remember(svgObj) {
                 val w = svgObj.documentWidth
                 val h = svgObj.documentHeight
-                if (w > 0f && h > 0f) w / h else 1f
+                // Keep extreme diagrams within Compose's measurable range. Fit the whole drawing below.
+                (w / h).coerceIn(0.5f, 16f)
             }
             Column(modifier = modifier) {
                 Canvas(
@@ -287,30 +295,17 @@ fun TikzJax(
                         )
                         .testTag(TikzTestTags.DIAGRAM_CANVAS),
                 ) {
-                    if (darkAdapted) {
-                        drawIntoCanvas { canvas ->
-                            val c = canvas.nativeCanvas
-                            val w = svgObj.documentWidth
-                            val scale = if (w > 0f) size.width / w else 1f
-                            val layerId = c.saveLayer(0f, 0f, size.width, size.height, darkPaint)
-                            c.drawColor(android.graphics.Color.WHITE)
-                            c.save()
-                            c.scale(scale, scale)
-                            svgObj.renderToCanvas(c)
-                            c.restore()
-                            c.restoreToCount(layerId)
-                        }
-                    } else {
-                        drawRect(color = Color.White)
-                        drawIntoCanvas { canvas ->
-                            val c = canvas.nativeCanvas
-                            val w = svgObj.documentWidth
-                            val scale = if (w > 0f) size.width / w else 1f
-                            c.save()
-                            c.scale(scale, scale)
-                            svgObj.renderToCanvas(c)
-                            c.restore()
-                        }
+                    drawIntoCanvas { canvas ->
+                        val c = canvas.nativeCanvas
+                        val w = svgObj.documentWidth
+                        val h = svgObj.documentHeight
+                        val scale = minOf(size.width / w, size.height / h)
+                        val saved = if (darkAdapted) c.saveLayer(0f, 0f, size.width, size.height, darkPaint) else c.save()
+                        c.drawColor(android.graphics.Color.WHITE)
+                        c.translate((size.width - w * scale) / 2f, (size.height - h * scale) / 2f)
+                        c.scale(scale, scale)
+                        svgObj.renderToCanvas(c)
+                        c.restoreToCount(saved)
                     }
                 }
 
@@ -692,7 +687,7 @@ private fun TikzSourceBlock(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, appSkinRoundedShape(8f))
             .clip(appSkinRoundedShape(8f))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .horizontalScroll(rememberScrollState())
+            .then(if (LocalExportContext.current) Modifier else Modifier.horizontalScroll(rememberScrollState()))
             .padding(10.dp)
             .testTag(TikzTestTags.SOURCE_VIEW),
     ) {
