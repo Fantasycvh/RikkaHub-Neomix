@@ -1,5 +1,13 @@
 # 上游变更分析（综合版，2.4.11 → 2.5.6+，2026-09-12 重写，2026-10-13 复核）
 
+### 2026-12-25 实施复核
+
+以下记录更新 12 月 20 日和 24 日的评估。旧表中的候选排序保留作当时的评估快照。
+
+- **Gemini #2464、#2482**　[GoogleProvider](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt) 按新回复的轮次和原始位置回放搜索调用、搜索结果及客户端函数调用。同一轮的客户端结果集中放进下一条 user 消息。缺少轮次信息的存量历史仍按原分组规则处理，无法可靠还原已经丢失的顺序。
+- **OpenRouter #2477**　原评估高估了字符串匹配的覆盖范围。部分流式失败丢失了 HTTP 状态，通用 429 换密钥也会跳过等待。[错误解析](../ai/src/main/java/app/androidrik/ai/util/ErrorParser.kt) 现在保留非 2xx 的状态、`Retry-After` 和限流来源。[重试策略](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt) 受当前重试开关和预算约束，准入限流不换密钥，缺少等待头时依次至少等 5、15、30 秒，随后维持 30 秒下限。服务器要求超过十分钟且长于当前配置时停止本轮自动重试。
+- **Kelivo #1705**　聊天生成遇到 HTTP 524 时停止自动重发和备用模型切换。媒体创建沿用[提交结果待确认](../app/src/main/java/app/androidrik/rikkahub/service/MediaInterruption.kt)机制，已有任务 ID 时继续通过该 ID 查询。
+
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
 > **同步点（2026-12-24 更新）**：已评估到上游 **`3a6ee1224`**（2026-12-22 12:14 +0800；**tag `3.4.1` = `52656fa1f`**，Release 2026-12-21 23:19 +0800），`00154fa00` 之后新增 **6 提交**（逐条见「2026-12-24 同步」），issue 扫描新增 **#2479–#2486**。**候选 5**：**P1** `a09e4dc54` 数据库报损坏不再删库 + FTS 索引损坏只重建（本仓 requery 工厂仍用默认 `onCorruption`，风险同构）；**P3×4** `8248807a0` S3 自定义存放路径（关闭 #2478）、`#2486` 透明度滑条小数逗号 locale、`#2484` Gemini 工具 schema `deprecated` 字段、`411cda2ca`+`52656fa1f` web 文件夹滚轮与发送后置顶（#2433）；**已有等价 1** `3a6ee1224` OpenRouter admission 429 自动重试（Fixes #2477，本仓 429 通用重试/换 key 已覆盖）；**不适用 2**（版本 bump、README 赞助商）。issue 侧 `#2482`（Vertex Gemini 搜索+记忆/搜索工具丢 `thought_signature`）与 `#2464` 同族、强化既有 P2 候选；`#2479` 老版本丢库 closed 佐证 DB 候选；`#2480`/#2481/#2483 观察，`#2485` Ateve 搜索源不跟/待拍板。peer 23 克隆 15 源有新增约 510 条（−merges 437）、8 源零新增，无新 peer 候选（L3Hub `d2e70bd65` 与 DB 候选同族、作旁证）。本轮只评不施。**2026-12-24 晚吸收实施（工作树未提交）**：候选 1/2/3/4 已落地并验证（真机 `MessageIndexCorruptionTest` OK (1 test)）；候选 5 仅移植文件夹栏滚轮与 `MessageDtoRole` 类型收窄，发送后置顶未移植（本仓无 `chatScrollMode` 设置，且此前已定保留三态、不移植用户消息置顶）。
@@ -2758,7 +2766,7 @@ purrcat `0f891251ee`（12-09）、MineChat `32d4b05962`（11-22）、RP-Hub `912
 | #2472（open） | GitHub alert 语法（NOTE/TIP/IMPORTANT/WARNING/CAUTION）、主题配色生成逻辑、官方配色/圣诞配色 | **观察 / 不跟**：本仓主题/皮肤自研且与上游已分叉（近期 skin/audit 批次改动多）；GitHub alerts 属渲染库能力（[BetterMarkdown.kt](../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/BetterMarkdown.kt) 无相关处理，依赖 BetterText 库）；三条诉求混合，不立项 |
 | #2474（open） | 搜索功能多 API key，额度用完自动沿用其它 key | **已有等价**：本仓 [SearchTools.kt:179-202](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/SearchTools.kt#L179) 的 `withSearchKeyFailover` + `search.effectiveApiKeys` / `splitSearchApiKeys` 已支持多 key 轮换（含 `SearchServicesLoadTest`） |
 | #2475（open） | 对话页面嵌入可操作 HTML | **观察 / 需拍板**：同 #2467，大特性 |
-| #2477（open） | OpenRouter 429（`openrouter_admission_control`）在流开始前返回，整轮失败挂起、不自动重试 | **已有等价**：本仓 [GenerationErrorPolicy.kt:17-38](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt#L17) 将 429 判为可重试，[GenerationRetryPolicy.kt:72](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationRetryPolicy.kt#L72) 按预算重试，[findHttpStatusCode:220-227](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt#L220) 能从 `"code":429` 提取状态码并同时走换 key；零输出才重试，不重复计费 |
+| #2477（open） | OpenRouter 准入限流可能使整轮中断 | **12-25 已修正**。原有通用重试缺失流式 HTTP 状态和服务端等待信息，详见文首实施复核。 |
 | #2478（open） | S3 备份可配置 folder/prefix 与文件名设备标签 | **候选 P3**（~1–2 小时）：[S3Sync.kt:81-86](../app/src/main/java/app/androidrik/rikkahub/data/sync/S3Sync.kt#L81) 硬编码 `rikkahub_plus_backups/` 与 `backup_` 过滤前缀，[S3Config.kt:6-13](../app/src/main/java/app/androidrik/rikkahub/data/sync/s3/S3Config.kt#L6) 只有 endpoint/accessKeyId/secretAccessKey/bucket/region/pathStyle，无 prefix/deviceTag。加字段（默认空保持旧行为）+ 统一 `backupPrefix(config)` 供上传/列表/恢复/删除 + 设置页输入框 + 三语 strings；issue 主要面向 `rikkahub-server`（本仓无服务端），Android 侧同缺口 |
 
 **旧编号复核**：
@@ -2768,7 +2776,7 @@ purrcat `0f891251ee`（12-09）、MineChat `32d4b05962`（11-22）、RP-Hub `912
 - **#2442 / #2447 / #2448 / #2449 / #2450**：12-12 已评（`4e57c83034` 观察、`localeFilters` 已落地、导出工具栏无障碍已落地、Gemini 闪退已有等价、`stream reset` 已有等价），本轮不重复。
 - **#1723**（非 GPT 模型消息掺入 Responses 报错，8 月已闭）：旧账无新增提交，本仓 Responses 消息转换不适用。
 
-### #2464 本仓对应点
+### #2464 本仓对应点（12-20 修复前快照，12-25 处理结果见文首）
 
 issue 的两个场景都能在本仓代码里找到对应逻辑：
 
@@ -2823,7 +2831,7 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
 | `8248807a0` | feat(backup): S3 备份支持自定义存放路径（Closes #2478）：`S3Config` 加 `path: String = "rikkahub_backups"` + `backupPrefix()`（trim 斜杠，空为 bucket 根）；`S3Sync` 上传/列表/过滤改用前缀；`S3Tab` 加 `OutlinedTextField`（复用既有 `backup_page_path` 字符串） | **候选 P3（~1 小时）**：即 12-20 issue 扫描 #2478 候选的上游实现。本仓 [S3Sync.kt:55/81/86](../app/src/main/java/app/androidrik/rikkahub/data/sync/S3Sync.kt#L55) 仍硬编码 `rikkahub_plus_backups/`，[S3Config.kt:6-13](../app/src/main/java/app/androidrik/rikkahub/data/sync/s3/S3Config.kt#L6) 无 `path`；[S3Tab.kt](../app/src/main/java/app/androidrik/rikkahub/ui/pages/backup/tabs/S3Tab.kt) 加输入框。**默认值取本仓既有前缀 `rikkahub_plus_backups`**（保留旧备份可见）；`backupPrefix()` 加入 S3Config |
 | `411cda2ca` + `52656fa1f` | feat(web): 文件夹栏滚轮横向滚动 + 发送后置顶我的消息（Closes #2433）；修复置顶判断用错 role 大小写（Web DTO role 是枚举名 `USER`，配套把 `MessageDto.role` 收窄为 `MessageDtoRole` 类型） | **候选 P3（web-ui，~0.5 天，可选）**：即 12-09 挂账 #2433 的上游实现。本仓 `web-ui` 无 `conversation-pin.tsx` 与 `use-horizontal-wheel-scroll.ts`，[dto.ts:67](../web-ui/app/types/dto.ts#L67) 仍是 `role: string`；若要保持 web 端对齐再移植（含类型收窄；仅 web 端，Android 侧不受影响） |
 | `3e70c0115` | chore: bump version to 3.4.1 | **不适用**（版本号） |
-| `3a6ee1224` | fix(ai): OpenRouter 余额核实超时 429 自动重试（Fixes #2477）：`HttpException` 带状态码/`Retry-After`/`limit_source`；只重试 `limit_source=openrouter_admission_control` 的 429，按 `Retry-After` 或 5s/15s/30s 退避；流式空响应/非 JSON 错误显示状态码 | **已有等价（主体）**：本仓 [GenerationErrorPolicy.kt:17-38](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt#L17) 对 429 通用可重试（含 `isKeySwitchingError` 换 key），[GenerationRetryPolicy.kt:72](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationRetryPolicy.kt#L72) 走重试预算，`findHttpStatusCode`（:220-227）能从 `"code":429` 提取；12-20 轮已判等价。**残余小件（观察，可选）**：本仓未解析/遵守 `Retry-After`，流式空响应体/非 JSON 错误未回显状态码 |
+| `3a6ee1224` | OpenRouter 余额核实超时 429 自动重试（#2477） | **12-25 已吸收**。保留本仓重试预算与其他账户级限流的换密钥路径，详见文首实施复核。 |
 
 ### DB 损坏候选落点（P1 `a09e4dc54`）
 
