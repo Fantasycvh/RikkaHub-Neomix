@@ -306,7 +306,21 @@ private fun FormulaBlock(latex: String, modifier: Modifier = Modifier) {
     val formula = stripFormulaWrappers(latex)
     val copyModifier = Modifier.formulaSourceCopy(source = blockFormulaSource(formula))
     if (displaySetting.enableDiagramRendering && isDiagramFormula(formula)) {
-        TikzJax(code = formula, modifier = modifier.then(copyModifier))
+        val context = LocalContext.current
+        val clipboard = LocalClipboard.current
+        val scope = rememberCoroutineScope()
+        val copiedMessage = androidx.compose.ui.res.stringResource(R.string.markdown_formula_copied)
+        val source = blockFormulaSource(formula)
+        TikzJax(
+            code = formula,
+            modifier = modifier,
+            onLongClick = {
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("latex", source)))
+                }
+                Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
+            },
+        )
         return
     }
     val style = me.rerere.bettertext.markdown.LocalMarkdownTextStyle.current

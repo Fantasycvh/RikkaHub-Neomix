@@ -147,6 +147,12 @@ fun HighlightCodeBlock(
         }
     }
 
+    val enableDiagramRendering = settings.displaySetting.enableDiagramRendering
+    val shouldRenderTikz = remember(completeCodeBlock, enableDiagramRendering, normalizedLanguage, code) {
+        enableDiagramRendering && completeCodeBlock && TikzDiagramDetector.shouldRenderFence(normalizedLanguage, code)
+    }
+    var tikzShowSource by remember(code, normalizedLanguage) { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
@@ -167,10 +173,14 @@ fun HighlightCodeBlock(
                 createDocumentLauncher = createDocumentLauncher,
                 navController = navController,
                 completeCodeBlock = completeCodeBlock,
-                previewMode = previewMode,
-                canInlinePreview = canInlinePreview,
+                previewMode = if (shouldRenderTikz) !tikzShowSource else previewMode,
+                canInlinePreview = canInlinePreview || shouldRenderTikz,
                 onTogglePreviewMode = {
-                                    previewOverride = !previewMode
+                    if (shouldRenderTikz) {
+                        tikzShowSource = !tikzShowSource
+                    } else {
+                        previewOverride = !previewMode
+                    }
                 },
             )
         }
@@ -178,10 +188,6 @@ fun HighlightCodeBlock(
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
         ) {
             // 仅在开启图表渲染且代码块闭合后进入 TikZ 原生编译：流式阶段每帧内容变化都会重触发 3-6s 级编译。
-            val enableDiagramRendering = settings.displaySetting.enableDiagramRendering
-            val shouldRenderTikz = remember(completeCodeBlock, enableDiagramRendering, normalizedLanguage, code) {
-                enableDiagramRendering && completeCodeBlock && TikzDiagramDetector.shouldRenderFence(normalizedLanguage, code)
-            }
             when {
                 canInlinePreview && previewMode -> {
                     CodeBlockPreview(
@@ -198,11 +204,13 @@ fun HighlightCodeBlock(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                shouldRenderTikz -> {
+                shouldRenderTikz && !tikzShowSource -> {
                     TikzJax(
                         // AI 常在 ``` 块内包 $$...$$ / \[...\] 包裹 tikz，剥掉外层定界符再传给引擎
                         code = TikzDiagramDetector.stripMathWrappers(code),
                         modifier = Modifier.fillMaxWidth(),
+                        showSourceToggle = false,
+                        showCopyAction = false,
                     )
                 }
                 else -> {

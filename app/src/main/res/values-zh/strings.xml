@@ -5095,4 +5095,26 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="home_page_delete_confirm_message">确定删除「%1$s」吗？此操作无法撤销。</string>
   <string name="home_page_detail_placeholder">选择一个会话开始聊天</string>
   <string name="profile_page_tools">工具</string>
+  <string name="tikz_compiling">正在编译 TikZ 图表…</string>
+  <string name="tikz_compile_failed">TikZ 编译失败</string>
+  <string name="tikz_engine_unavailable">当前设备未打包 TikZ 编译引擎</string>
+  <string name="tikz_error_undefined_macro">未定义的命令：%1$s</string>
+  <string name="tikz_error_undefined_macro_generic">包含未定义的 TeX/TikZ 命令</string>
+  <string name="tikz_error_missing_file">缺少 TeX 宏包或文件：%1$s</string>
+  <string name="tikz_error_missing_file_generic">缺少 TeX 宏包或文件</string>
+  <string name="tikz_error_syntax">TeX 语法错误：%1$s</string>
+  <string name="tikz_error_syntax_generic">TeX 语法或括号匹配错误</string>
+  <string name="tikz_error_timeout">编译超时，请简化图形或重试</string>
+  <string name="tikz_error_service">编译隔离服务中断，请重试</string>
+  <string name="tikz_retry">重试</string>
+  <string name="tikz_view_source">源码</string>
+  <string name="tikz_view_diagram">图表</string>
+  <string name="tikz_fullscreen_preview">全屏缩放预览</string>
+  <string name="tikz_dark_paper">深色纸张</string>
+  <string name="tikz_light_paper">浅色纸张</string>
+  <string name="tikz_copy_source">复制源码</string>
+  <string name="tikz_source_copied">已复制 TikZ 源码</string>
+  <string name="tikz_error_detail_expand">查看编译详情</string>
+  <string name="tikz_error_detail_collapse">收起编译详情</string>
+  <string name="tikz_reset_zoom">重置缩放</string>
 </resources>

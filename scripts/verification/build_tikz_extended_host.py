@@ -16,6 +16,7 @@ TESTS = (
     "tikz/TikzSvgCacheTest.kt",
     "tikz/NativePackagingSmokeTest.kt",
     "tikz/NativeTestPrerequisites.kt",
+    "ui/components/richtext/TikzJaxDeviceUiTest.kt",
 )
 
 

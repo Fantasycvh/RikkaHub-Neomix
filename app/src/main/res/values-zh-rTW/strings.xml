@@ -5081,4 +5081,26 @@
   <string name="home_page_delete_confirm_message">確定刪除「%1$s」嗎？此操作無法復原。</string>
   <string name="home_page_detail_placeholder">選擇對話以開始</string>
   <string name="profile_page_tools">工具</string>
+  <string name="tikz_compiling">正在編譯 TikZ 圖表…</string>
+  <string name="tikz_compile_failed">TikZ 編譯失敗</string>
+  <string name="tikz_engine_unavailable">目前裝置未打包 TikZ 編譯引擎</string>
+  <string name="tikz_error_undefined_macro">未定義的指令：%1$s</string>
+  <string name="tikz_error_undefined_macro_generic">包含未定義的 TeX/TikZ 指令</string>
+  <string name="tikz_error_missing_file">缺少 TeX 巨集包或檔案：%1$s</string>
+  <string name="tikz_error_missing_file_generic">缺少 TeX 巨集包或檔案</string>
+  <string name="tikz_error_syntax">TeX 語法錯誤：%1$s</string>
+  <string name="tikz_error_syntax_generic">TeX 語法或括號配對錯誤</string>
+  <string name="tikz_error_timeout">編譯逾時，請簡化圖形或重試</string>
+  <string name="tikz_error_service">編譯隔離服務中斷，請重試</string>
+  <string name="tikz_retry">重試</string>
+  <string name="tikz_view_source">原始碼</string>
+  <string name="tikz_view_diagram">圖表</string>
+  <string name="tikz_fullscreen_preview">全螢幕縮放預覽</string>
+  <string name="tikz_dark_paper">深色紙張</string>
+  <string name="tikz_light_paper">淺色紙張</string>
+  <string name="tikz_copy_source">複製原始碼</string>
+  <string name="tikz_source_copied">已複製 TikZ 原始碼</string>
+  <string name="tikz_error_detail_expand">檢視編譯詳情</string>
+  <string name="tikz_error_detail_collapse">收合編譯詳情</string>
+  <string name="tikz_reset_zoom">重設縮放</string>
 </resources>

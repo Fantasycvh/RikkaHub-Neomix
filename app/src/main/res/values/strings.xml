@@ -5097,4 +5097,26 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="home_page_delete_confirm_message">Delete "%1$s"? This cannot be undone.</string>
   <string name="home_page_detail_placeholder">Select a chat to start</string>
   <string name="profile_page_tools">Tools</string>
+  <string name="tikz_compiling">Compiling TikZ diagram…</string>
+  <string name="tikz_compile_failed">TikZ compilation failed</string>
+  <string name="tikz_engine_unavailable">TikZ engine unavailable on this device</string>
+  <string name="tikz_error_undefined_macro">Undefined command: %1$s</string>
+  <string name="tikz_error_undefined_macro_generic">Undefined TeX/TikZ command</string>
+  <string name="tikz_error_missing_file">Missing TeX package or file: %1$s</string>
+  <string name="tikz_error_missing_file_generic">Missing TeX package or file</string>
+  <string name="tikz_error_syntax">TeX syntax error: %1$s</string>
+  <string name="tikz_error_syntax_generic">TeX syntax or brace error</string>
+  <string name="tikz_error_timeout">Compilation timed out</string>
+  <string name="tikz_error_service">Compiler service interrupted</string>
+  <string name="tikz_retry">Retry</string>
+  <string name="tikz_view_source">Source</string>
+  <string name="tikz_view_diagram">Diagram</string>
+  <string name="tikz_fullscreen_preview">Fullscreen preview</string>
+  <string name="tikz_dark_paper">Dark paper</string>
+  <string name="tikz_light_paper">Light paper</string>
+  <string name="tikz_copy_source">Copy TikZ source</string>
+  <string name="tikz_source_copied">TikZ source copied</string>
+  <string name="tikz_error_detail_expand">Show TeX log</string>
+  <string name="tikz_error_detail_collapse">Hide TeX log</string>
+  <string name="tikz_reset_zoom">Reset zoom</string>
 </resources>

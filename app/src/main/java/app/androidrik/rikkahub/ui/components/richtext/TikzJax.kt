@@ -1,247 +1,743 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
-import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
-import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
-import android.graphics.Bitmap
-import android.util.Log
+import android.content.ClipData
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.tikz.MupdfSvgBridge
+import app.androidrik.rikkahub.tikz.PdfToBitmap
+import app.androidrik.rikkahub.tikz.TIKZ_DARK_PAPER_ARGB
+import app.androidrik.rikkahub.tikz.TectonicNative
+import app.androidrik.rikkahub.tikz.TikzCompileErrorInfo
+import app.androidrik.rikkahub.tikz.TikzErrorKind
+import app.androidrik.rikkahub.tikz.TikzSvgCache
+import app.androidrik.rikkahub.tikz.classifyTikzCompileError
+import app.androidrik.rikkahub.tikz.createTikzDarkColorFilter
+import app.androidrik.rikkahub.tikz.createTikzDarkModePaint
+import app.androidrik.rikkahub.tikz.parseValidTikzSvg
+import app.androidrik.rikkahub.tikz.renderTikzSvgToBitmap
+import app.androidrik.rikkahub.ui.components.ui.LocalExportContext
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
+import app.androidrik.rikkahub.ui.context.LocalToaster
+import app.androidrik.rikkahub.ui.theme.JetbrainsMono
+import app.androidrik.rikkahub.ui.theme.LocalDarkMode
+import app.androidrik.rikkahub.utils.exportImage
 import com.caverock.androidsvg.SVG
 import com.dokar.sonner.ToastType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import me.rerere.bettertext.highlight.HighlightTextColorPalette
+import me.rerere.bettertext.text.BetterText
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.AlertCircle
+import me.rerere.hugeicons.stroke.ArrowDown01
+import me.rerere.hugeicons.stroke.ArrowUp01
+import me.rerere.hugeicons.stroke.Code
+import me.rerere.hugeicons.stroke.Copy01
 import me.rerere.hugeicons.stroke.Download01
-import app.androidrik.rikkahub.tikz.MupdfSvgBridge
-import app.androidrik.rikkahub.R
-import app.androidrik.rikkahub.tikz.PdfToBitmap
-import app.androidrik.rikkahub.tikz.TectonicNative
-import app.androidrik.rikkahub.tikz.TikzSvgCache
-import app.androidrik.rikkahub.ui.context.LocalToaster
-import app.androidrik.rikkahub.utils.exportImage
+import me.rerere.hugeicons.stroke.FullScreen
+import me.rerere.hugeicons.stroke.Refresh01
+import me.rerere.hugeicons.stroke.Sun01
+import me.rerere.hugeicons.stroke.View
 
-/**
- * TikZ 渲染三级回退链：
- * 1. TectonicNative（真 TeX 引擎全语法）：XDV→dvisvgm SVG 矢量优先
- * 2. PDF → PdfRenderer 位图降级
- * 3. 原始代码展示
- */
-private const val MAX_SVG_DIMENSION = 20_000f
-// 单并发门控：避免复杂回复包含多个 TikZ 图时同时拉起多个原生 TeX 编译导致内存尖峰
+internal object TikzTestTags {
+    const val DIAGRAM_CANVAS = "tikz_diagram_canvas"
+    const val TOOLBAR = "tikz_toolbar"
+    const val SOURCE_VIEW = "tikz_source_view"
+    const val COMPILING = "tikz_compiling"
+    const val ERROR_BANNER = "tikz_error_banner"
+    const val ERROR_DETAIL = "tikz_error_detail"
+    const val ERROR_TOGGLE = "tikz_error_toggle"
+    const val RETRY_BUTTON = "tikz_retry_button"
+    const val PAPER_TOGGLE = "tikz_paper_toggle"
+    const val PREVIEW_DIALOG = "tikz_preview_dialog"
+    const val ZOOM_BADGE = "tikz_zoom_badge"
+}
+
+private const val INLINE_EXPORT_SCALE = 2f
+// Single-permit gate keeps concurrent diagrams from spawning parallel native TeX processes.
 private val TikzCompileSemaphore = Semaphore(permits = 1)
 
+private sealed interface TikzRenderState {
+    data object Compiling : TikzRenderState
+    data class VectorReady(val svg: SVG) : TikzRenderState
+    data class BitmapReady(val bitmap: ImageBitmap) : TikzRenderState
+    data class Failed(val error: TikzCompileErrorInfo) : TikzRenderState
+    data object EngineUnavailable : TikzRenderState
+}
+
+/**
+ * Renders TikZ/LaTeX via native Tectonic with MuPDF SVG priority, PDF bitmap fallback,
+ * dark-mode adaptation, source toggle, diagnostics, and vector-sharp fullscreen preview.
+ */
 @Composable
 fun TikzJax(
     code: String,
     modifier: Modifier = Modifier,
+    showSourceToggle: Boolean = true,
+    showCopyAction: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val activity = LocalActivity.current
     val toaster = LocalToaster.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val darkMode = LocalDarkMode.current
+    val isExport = LocalExportContext.current
 
-    // 统一走 native 引擎（真 TeX，全语法支持）：XDV→dvisvgm SVG 矢量优先，
-    // 失败降级 PDF→PdfRenderer 位图。原第①级 TikzRenderer 子集渲染已移除
-    //（"部分解析画错图"的静默错误风险 > 毫秒级渲染收益；复杂图仍需 3-6s 编译）
-    // 同步读缓存作初始值：缓存命中首帧即出图 —— PNG 导出（BitmapComposer 一次性捕获，
-    // 不等待 LaunchedEffect 异步协程）依赖此；未命中仍走下方 LaunchedEffect 异步编译
-    var nativeSvg by remember(code) {
-        mutableStateOf(
-            runCatching { TikzSvgCache.get(context, code) }.getOrNull()
+    // Synchronous cache lookup preserves frame-1 capture for BitmapComposer PNG export.
+    var renderState by remember(code) {
+        val cached = runCatching { TikzSvgCache.get(context, code) }.getOrNull()
+        val parsed = parseValidTikzSvg(cached)
+        mutableStateOf<TikzRenderState>(
+            when {
+                parsed != null -> TikzRenderState.VectorReady(parsed)
+                !TectonicNative.isPackaged -> TikzRenderState.EngineUnavailable
+                else -> TikzRenderState.Compiling
+            },
         )
     }
-    var nativeBitmap by remember(code) { mutableStateOf<ImageBitmap?>(null) }
-    var nativeFailed by remember(code) { mutableStateOf(false) }
+
+    var darkPaperOverride by remember(code) { mutableStateOf<Boolean?>(null) }
+    val darkAdapted = darkPaperOverride ?: darkMode
+    var showSource by remember(code) { mutableStateOf(false) }
+    var showFullscreen by remember(code) { mutableStateOf(false) }
+    var errorExpanded by remember(code) { mutableStateOf(false) }
+    var retryToken by remember(code) { mutableIntStateOf(0) }
+
+    val darkPaint = remember { createTikzDarkModePaint() }
+    val darkColorFilter = remember { createTikzDarkColorFilter() }
     val widthPx = with(LocalDensity.current) {
         LocalConfiguration.current.screenWidthDp.dp.toPx().toInt().coerceAtLeast(1)
     }
 
-    // mupdf 不可用 / 失败的降级链：PDF 位图（原主路径原样保留）
-    suspend fun fallbackBitmap(
-        context: android.content.Context,
-        code: String,
-        widthPx: Int,
-    ): Pair<String?, ImageBitmap?> {
-        val pdf = TectonicNative.compileIsolated(context, code)
-        return null to pdf?.let { PdfToBitmap.renderFirstPage(it, widthPx) }
-    }
-
-    LaunchedEffect(code) {
-        if (nativeSvg != null) return@LaunchedEffect
-        if (!nativeFailed && TectonicNative.isPackaged) {
-            // 缓存命中：历史消息秒开（TeX 确定性输出，sha256(code) 内容寻址）
-            val cached: String? = withContext(Dispatchers.IO) { TikzSvgCache.get(context, code) }
-            if (cached != null) {
-                nativeSvg = cached
-                return@LaunchedEffect
-            }
-            // SVG 来源：mupdf（PDF 内嵌字体→<text>，文字保真）优先，失败降级 PDF 位图。
-            // mupdf 链只打包 arm64-v8a，x86_64 模拟器上自动落位图链。
-            val (svgText, bitmap) = TikzCompileSemaphore.withPermit {
-                withContext(Dispatchers.IO) {
-                    if (MupdfSvgBridge.available) {
-                        // mupdf 链：compile pdf（tectonic 必内嵌字体）= 单次编译即得
-                        // <text> 保留型 SVG
-                        val pdf = TectonicNative.compileIsolated(context, code)
-                        val mupdfSvg = pdf?.let { MupdfSvgBridge.pdfToSvg(it) }
-                        if (mupdfSvg != null) {
-                            TikzSvgCache.put(context, code, mupdfSvg)
-                            mupdfSvg to null
-                        } else {
-                            fallbackBitmap(context, code, widthPx)
-                        }
-                    } else {
-                        fallbackBitmap(context, code, widthPx)
+    LaunchedEffect(code, retryToken) {
+        if (renderState is TikzRenderState.VectorReady) return@LaunchedEffect
+        if (!TectonicNative.isPackaged) {
+            renderState = TikzRenderState.EngineUnavailable
+            return@LaunchedEffect
+        }
+        renderState = TikzRenderState.Compiling
+        val nextState = TikzCompileSemaphore.withPermit {
+            withContext(Dispatchers.IO) {
+                val cached = TikzSvgCache.get(context, code)
+                val cachedSvg = parseValidTikzSvg(cached)
+                if (cachedSvg != null) {
+                    return@withContext TikzRenderState.VectorReady(cachedSvg)
+                }
+                val pdf = TectonicNative.compileIsolated(context, code)
+                if (pdf == null) {
+                    // Capture error text inside the permit before another diagram overwrites it.
+                    val rawError = TectonicNative.lastErrorText()
+                    return@withContext TikzRenderState.Failed(classifyTikzCompileError(rawError))
+                }
+                if (MupdfSvgBridge.available) {
+                    val mupdfSvg = MupdfSvgBridge.pdfToSvg(pdf)
+                    val parsedSvg = parseValidTikzSvg(mupdfSvg)
+                    if (mupdfSvg != null && parsedSvg != null) {
+                        TikzSvgCache.put(context, code, mupdfSvg)
+                        return@withContext TikzRenderState.VectorReady(parsedSvg)
                     }
                 }
-            }
-            nativeSvg = svgText
-            nativeBitmap = bitmap
-            if (svgText == null && bitmap == null) nativeFailed = true
-        }
-    }
-
-    // AndroidSVG 对象（渲染用 renderToCanvas 而非 renderToPicture+drawPicture：
-    // 硬件加速 Canvas 不支持 drawPicture，FAQ 明确 —— 直接渲染到 Canvas 才可靠）
-    fun parseSvgText(text: String?): SVG? {
-        if (text == null) return null
-        val parsed = runCatching { SVG.getFromString(text) }
-        parsed.onFailure { Log.w("TikzJax", "getFromString FAIL: ${it.message}", it) }
-        val obj = parsed.getOrNull() ?: return null
-        // 渲染前数值校验（布局层防线，非渲染引擎兼容）：documentWidth/Height 必须
-        // 有限、为正、且不超合理上限——畸形 SVG 的 aspectRatio 趋 0 会使 Compose
-        // 高度 = width/ratio 溢出 Int.MAX 崩溃，超限直接拒收走降级链
-        val w = obj.documentWidth
-        val h = obj.documentHeight
-        return if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f || w > MAX_SVG_DIMENSION || h > MAX_SVG_DIMENSION) {
-            Log.w("TikzJax", "svg dimension abnormal, reject: w=$w h=$h")
-            null
-        } else {
-            Log.i("TikzJax", "getFromString -> OK (w=$w h=$h)")
-            obj
-        }
-    }
-
-    val svgObj = remember(nativeSvg) { parseSvgText(nativeSvg) }
-    val aspectRatio = remember(svgObj) {
-        val w = svgObj?.documentWidth ?: 1f
-        val h = svgObj?.documentHeight ?: 1f
-        if (w > 0f && h > 0f) w / h else 1f
-    }
-
-    if (svgObj != null && nativeSvg != null) {
-        Column(modifier = modifier) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(aspectRatio)
-                    .clip(appSkinRoundedShape(4f))
-            ) {
-                // native SVG 黑色笔画在暗色主题不可见：衬白底
-                drawRect(color = Color.White)
-                drawIntoCanvas { canvas ->
-                    val c = canvas.nativeCanvas
-                    val w = svgObj.documentWidth
-                    val scale = if (w > 0f) size.width / w else 1f
-                    c.save()
-                    c.scale(scale, scale)
-                    svgObj.renderToCanvas(c)
-                    c.restore()
+                val bitmap = PdfToBitmap.renderFirstPage(pdf, widthPx)
+                if (bitmap != null) {
+                    TikzRenderState.BitmapReady(bitmap)
+                } else {
+                    TikzRenderState.Failed(classifyTikzCompileError("Failed to render compiled PDF"))
                 }
             }
+        }
+        renderState = nextState
+    }
 
-            if (activity != null) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    IconButton(
-                        onClick = {
-                            runCatching {
-                                val s = SVG.getFromString(nativeSvg) ?: error("parse failed")
-                                val exportScale = 2f
-                                val w = (s.documentWidth * exportScale).toInt().coerceAtLeast(1)
-                                val h = (s.documentHeight * exportScale).toInt().coerceAtLeast(1)
-                                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                                bitmap.eraseColor(android.graphics.Color.WHITE)
-                                val bitmapCanvas = android.graphics.Canvas(bitmap)
-                                bitmapCanvas.scale(exportScale, exportScale)
-                                s.renderToCanvas(bitmapCanvas)
-                                context.exportImage(
-                                    activity,
-                                    bitmap,
-                                    "tikz_${System.currentTimeMillis()}.png"
-                                )
-                                toaster.show(
-                                    resources.getString(R.string.mermaid_export_success),
-                                    type = ToastType.Success
-                                )
-                            }.onFailure {
-                                it.printStackTrace()
-                                toaster.show(
-                                    resources.getString(R.string.mermaid_export_failed),
-                                    type = ToastType.Error
-                                )
-                            }
-                        },
-                    ) {
+    fun copySource() {
+        scope.launch {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("latex", code)))
+        }
+        toaster.show(
+            resources.getString(R.string.tikz_source_copied),
+            type = ToastType.Success,
+        )
+    }
+
+    fun exportSvgPng(svg: SVG, scale: Float) {
+        if (activity == null) return
+        runCatching {
+            val bitmap = renderTikzSvgToBitmap(svg, scale = scale, darkAdapted = darkAdapted)
+            context.exportImage(activity, bitmap, "tikz_${System.currentTimeMillis()}.png")
+            toaster.show(
+                resources.getString(R.string.mermaid_export_success),
+                type = ToastType.Success,
+            )
+        }.onFailure {
+            it.printStackTrace()
+            toaster.show(
+                resources.getString(R.string.mermaid_export_failed),
+                type = ToastType.Error,
+            )
+        }
+    }
+
+    if (showSource && showSourceToggle && !isExport) {
+        Column(modifier = modifier) {
+            TikzSourceBlock(code = code, darkMode = darkMode)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .padding(top = 2.dp)
+                    .testTag(TikzTestTags.TOOLBAR),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                IconButton(onClick = { showSource = false }) {
+                    Icon(
+                        imageVector = HugeIcons.View,
+                        contentDescription = stringResource(R.string.tikz_view_diagram),
+                    )
+                }
+                if (showCopyAction) {
+                    IconButton(onClick = ::copySource) {
                         Icon(
-                            HugeIcons.Download01,
-                            contentDescription = stringResource(R.string.mermaid_export)
+                            imageVector = HugeIcons.Copy01,
+                            contentDescription = stringResource(R.string.tikz_copy_source),
                         )
                     }
                 }
             }
         }
-    } else if (nativeBitmap != null) {
-        // 回退链第 2 级：Tectonic 编译 PDF → PdfRenderer 位图
-        Image(
-            bitmap = nativeBitmap!!,
-            contentDescription = null,
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-        )
-    } else {
-        // 回退链第 3 级：渲染失败降级显示原始 TikZ 代码
-        Text(
-            text = code,
-            fontSize = appSkinTextSize(12.sp),
-            modifier = modifier.padding(8.dp),
-        )
+        return
     }
+
+    when (val state = renderState) {
+        is TikzRenderState.VectorReady -> {
+            val svgObj = state.svg
+            val aspectRatio = remember(svgObj) {
+                val w = svgObj.documentWidth
+                val h = svgObj.documentHeight
+                if (w > 0f && h > 0f) w / h else 1f
+            }
+            Column(modifier = modifier) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(aspectRatio)
+                        .clip(appSkinRoundedShape(4f))
+                        .then(
+                            if (!isExport) {
+                                Modifier.combinedClickable(
+                                    onClick = { showFullscreen = true },
+                                    onLongClick = onLongClick,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .testTag(TikzTestTags.DIAGRAM_CANVAS),
+                ) {
+                    if (darkAdapted) {
+                        drawIntoCanvas { canvas ->
+                            val c = canvas.nativeCanvas
+                            val w = svgObj.documentWidth
+                            val scale = if (w > 0f) size.width / w else 1f
+                            val layerId = c.saveLayer(0f, 0f, size.width, size.height, darkPaint)
+                            c.drawColor(android.graphics.Color.WHITE)
+                            c.save()
+                            c.scale(scale, scale)
+                            svgObj.renderToCanvas(c)
+                            c.restore()
+                            c.restoreToCount(layerId)
+                        }
+                    } else {
+                        drawRect(color = Color.White)
+                        drawIntoCanvas { canvas ->
+                            val c = canvas.nativeCanvas
+                            val w = svgObj.documentWidth
+                            val scale = if (w > 0f) size.width / w else 1f
+                            c.save()
+                            c.scale(scale, scale)
+                            svgObj.renderToCanvas(c)
+                            c.restore()
+                        }
+                    }
+                }
+
+                if (!isExport) {
+                    TikzDiagramToolbar(
+                        darkMode = darkMode,
+                        darkAdapted = darkAdapted,
+                        showSourceToggle = showSourceToggle,
+                        showCopyAction = showCopyAction,
+                        canExport = activity != null,
+                        onShowSource = { showSource = true },
+                        onToggleDarkAdapted = { darkPaperOverride = !darkAdapted },
+                        onOpenFullscreen = { showFullscreen = true },
+                        onCopySource = ::copySource,
+                        onExport = { exportSvgPng(svgObj, INLINE_EXPORT_SCALE) },
+                        modifier = Modifier.align(Alignment.End),
+                    )
+                }
+            }
+
+            if (showFullscreen && !isExport) {
+                TikzFullscreenPreviewDialog(
+                    svgObj = svgObj,
+                    fallbackBitmap = null,
+                    darkAdapted = darkAdapted,
+                    onToggleDarkAdapted = { darkPaperOverride = !darkAdapted },
+                    onCopySource = ::copySource,
+                    onExportPng = if (activity != null) { scale -> exportSvgPng(svgObj, scale) } else null,
+                    onDismissRequest = { showFullscreen = false },
+                )
+            }
+        }
+
+        is TikzRenderState.BitmapReady -> {
+            val bitmap = state.bitmap
+            Column(modifier = modifier) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(appSkinRoundedShape(4f))
+                        .background(if (darkAdapted) Color(TIKZ_DARK_PAPER_ARGB) else Color.White)
+                        .then(
+                            if (!isExport) {
+                                Modifier.combinedClickable(
+                                    onClick = { showFullscreen = true },
+                                    onLongClick = onLongClick,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(4.dp)
+                        .testTag(TikzTestTags.DIAGRAM_CANVAS),
+                ) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = null,
+                        colorFilter = if (darkAdapted) darkColorFilter else null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (!isExport) {
+                    TikzDiagramToolbar(
+                        darkMode = darkMode,
+                        darkAdapted = darkAdapted,
+                        showSourceToggle = showSourceToggle,
+                        showCopyAction = showCopyAction,
+                        canExport = false,
+                        onShowSource = { showSource = true },
+                        onToggleDarkAdapted = { darkPaperOverride = !darkAdapted },
+                        onOpenFullscreen = { showFullscreen = true },
+                        onCopySource = ::copySource,
+                        onExport = {},
+                        modifier = Modifier.align(Alignment.End),
+                    )
+                }
+            }
+
+            if (showFullscreen && !isExport) {
+                TikzFullscreenPreviewDialog(
+                    svgObj = null,
+                    fallbackBitmap = bitmap,
+                    darkAdapted = darkAdapted,
+                    onToggleDarkAdapted = { darkPaperOverride = !darkAdapted },
+                    onCopySource = ::copySource,
+                    onExportPng = null,
+                    onDismissRequest = { showFullscreen = false },
+                )
+            }
+        }
+
+        TikzRenderState.Compiling -> {
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag(TikzTestTags.COMPILING),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = appSkinRoundedShape(8f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Text(
+                        text = stringResource(R.string.tikz_compiling),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (showSourceToggle && !isExport) {
+                        TextButton(onClick = { showSource = true }) {
+                            Text(text = stringResource(R.string.tikz_view_source))
+                        }
+                    }
+                }
+            }
+        }
+
+        is TikzRenderState.Failed -> {
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!isExport) {
+                    val errorSummary = formatTikzErrorSummary(state.error)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(TikzTestTags.ERROR_BANNER),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = appSkinRoundedShape(8f),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = HugeIcons.AlertCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = errorSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = {
+                                        renderState = TikzRenderState.Compiling
+                                        errorExpanded = false
+                                        retryToken += 1
+                                    },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag(TikzTestTags.RETRY_BUTTON),
+                                ) {
+                                    Icon(
+                                        imageVector = HugeIcons.Refresh01,
+                                        contentDescription = stringResource(R.string.tikz_retry),
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            if (!state.error.rawDetail.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TextButton(
+                                        onClick = { errorExpanded = !errorExpanded },
+                                        modifier = Modifier.testTag(TikzTestTags.ERROR_TOGGLE),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (errorExpanded) {
+                                                HugeIcons.ArrowUp01
+                                            } else {
+                                                HugeIcons.ArrowDown01
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .padding(end = 4.dp)
+                                                .size(14.dp),
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                if (errorExpanded) {
+                                                    R.string.tikz_error_detail_collapse
+                                                } else {
+                                                    R.string.tikz_error_detail_expand
+                                                },
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                    if (showCopyAction) {
+                                        IconButton(
+                                            onClick = ::copySource,
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = HugeIcons.Copy01,
+                                                contentDescription = stringResource(R.string.tikz_copy_source),
+                                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (errorExpanded) {
+                                    SelectableContent {
+                                        Text(
+                                            text = state.error.rawDetail,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = JetbrainsMono,
+                                                fontSize = appSkinTextSize(11.sp),
+                                                lineHeight = appSkinTextSize(15.sp),
+                                            ),
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState())
+                                                .padding(bottom = 4.dp)
+                                                .testTag(TikzTestTags.ERROR_DETAIL),
+                                        )
+                                    }
+                                }
+                            } else if (showCopyAction) {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(Modifier.weight(1f))
+                                    IconButton(
+                                        onClick = ::copySource,
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = HugeIcons.Copy01,
+                                            contentDescription = stringResource(R.string.tikz_copy_source),
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                TikzSourceBlock(code = code, darkMode = darkMode)
+            }
+        }
+
+        TikzRenderState.EngineUnavailable -> {
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!isExport) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = appSkinRoundedShape(8f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.tikz_engine_unavailable),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                TikzSourceBlock(code = code, darkMode = darkMode)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TikzDiagramToolbar(
+    darkMode: Boolean,
+    darkAdapted: Boolean,
+    showSourceToggle: Boolean,
+    showCopyAction: Boolean,
+    canExport: Boolean,
+    onShowSource: () -> Unit,
+    onToggleDarkAdapted: () -> Unit,
+    onOpenFullscreen: () -> Unit,
+    onCopySource: () -> Unit,
+    onExport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isOverridden = darkAdapted != darkMode
+    val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = modifier
+            .padding(top = 2.dp)
+            .testTag(TikzTestTags.TOOLBAR),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showSourceToggle) {
+            IconButton(onClick = onShowSource) {
+                Icon(
+                    imageVector = HugeIcons.Code,
+                    contentDescription = stringResource(R.string.tikz_view_source),
+                    tint = iconTint,
+                )
+            }
+        }
+        IconButton(
+            onClick = onToggleDarkAdapted,
+            modifier = Modifier.testTag(TikzTestTags.PAPER_TOGGLE),
+        ) {
+            Icon(
+                imageVector = HugeIcons.Sun01,
+                contentDescription = stringResource(
+                    if (darkAdapted) R.string.tikz_light_paper else R.string.tikz_dark_paper,
+                ),
+                tint = if (isOverridden) MaterialTheme.colorScheme.primary else iconTint,
+            )
+        }
+        IconButton(onClick = onOpenFullscreen) {
+            Icon(
+                imageVector = HugeIcons.FullScreen,
+                contentDescription = stringResource(R.string.tikz_fullscreen_preview),
+                tint = iconTint,
+            )
+        }
+        if (showCopyAction) {
+            IconButton(onClick = onCopySource) {
+                Icon(
+                    imageVector = HugeIcons.Copy01,
+                    contentDescription = stringResource(R.string.tikz_copy_source),
+                    tint = iconTint,
+                )
+            }
+        }
+        if (canExport) {
+            IconButton(onClick = onExport) {
+                Icon(
+                    imageVector = HugeIcons.Download01,
+                    contentDescription = stringResource(R.string.mermaid_export),
+                    tint = iconTint,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TikzSourceBlock(
+    code: String,
+    darkMode: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colorPalette = if (darkMode) HighlightTextColorPalette.AtomOneDark else HighlightTextColorPalette.AtomOneLight
+    val highlighted = rememberAsyncHighlightedCode(
+        code = code,
+        language = "latex",
+        colors = colorPalette,
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, appSkinRoundedShape(8f))
+            .clip(appSkinRoundedShape(8f))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .horizontalScroll(rememberScrollState())
+            .padding(10.dp)
+            .testTag(TikzTestTags.SOURCE_VIEW),
+    ) {
+        SelectableContent {
+            BetterText(
+                text = highlighted,
+                style = TextStyle(
+                    fontSize = appSkinTextSize(12.sp),
+                    lineHeight = appSkinTextSize(16.sp),
+                    fontFamily = JetbrainsMono,
+                    fontFeatureSettings = CODE_FONT_FEATURES,
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun formatTikzErrorSummary(error: TikzCompileErrorInfo): String = when (error.kind) {
+    TikzErrorKind.UNDEFINED_CONTROL_SEQUENCE ->
+        if (!error.token.isNullOrBlank()) {
+            stringResource(R.string.tikz_error_undefined_macro, error.token)
+        } else {
+            stringResource(R.string.tikz_error_undefined_macro_generic)
+        }
+    TikzErrorKind.MISSING_FILE ->
+        if (!error.token.isNullOrBlank()) {
+            stringResource(R.string.tikz_error_missing_file, error.token)
+        } else {
+            stringResource(R.string.tikz_error_missing_file_generic)
+        }
+    TikzErrorKind.SYNTAX_OR_PARAMETER ->
+        if (!error.token.isNullOrBlank()) {
+            stringResource(R.string.tikz_error_syntax, error.token)
+        } else {
+            stringResource(R.string.tikz_error_syntax_generic)
+        }
+    TikzErrorKind.TIMEOUT -> stringResource(R.string.tikz_error_timeout)
+    TikzErrorKind.SERVICE_IPC -> stringResource(R.string.tikz_error_service)
+    TikzErrorKind.GENERIC ->
+        if (!error.token.isNullOrBlank()) {
+            error.token
+        } else {
+            stringResource(R.string.tikz_compile_failed)
+        }
+    TikzErrorKind.UNKNOWN -> stringResource(R.string.tikz_compile_failed)
 }
