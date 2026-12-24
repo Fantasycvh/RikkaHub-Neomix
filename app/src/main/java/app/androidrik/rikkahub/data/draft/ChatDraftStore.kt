@@ -118,7 +118,8 @@ internal fun ChatDraft.previewLine(maxLength: Int = 100): String? =
     text.trim().replace(Regex("\\s+"), " ").take(maxLength).ifEmpty { null }
 
 /**
- * 本机独立会话草稿仓库：内存缓存 + 防抖 JSON 原子落盘（不进 Room、不进备份/LAN 同步）。
+ * 本机独立会话草稿仓库：内存缓存 + 防抖 JSON 原子落盘（不进 Room、不进 LAN 同步；
+ * 草稿文字随备份 FILES 的 `drafts.json` 出入，见 `data/sync/DraftBackup.kt`）。
  */
 class ChatDraftStore(
     private val storageFile: File,
@@ -250,6 +251,27 @@ class ChatDraftStore(
     internal suspend fun awaitPendingPersist() {
         loaded.await()
         persistJob?.join()
+    }
+
+    /**
+     * 备份恢复改写 `chat_drafts.json` 后刷新内存态（D596 ⑥）。
+     * 先取消待落盘的去抖任务，再在 persist 互斥内按磁盘文件重建，避免旧缓存把恢复内容盖回去。
+     */
+    suspend fun reloadFromDisk() {
+        loaded.await()
+        synchronized(lock) {
+            persistJob?.cancel()
+            persistJob = null
+        }
+        persistMutex.withLock {
+            val disk = readFromDisk()
+            synchronized(lock) {
+                drafts.clear()
+                disk.forEach { (id, draft) -> if (!draft.isEmpty) drafts[id] = draft }
+                trimOldestLocked(pinnedId = null)
+                publishDraftMetaLocked()
+            }
+        }
     }
 
     private fun trimOldestLocked(pinnedId: Uuid?) {

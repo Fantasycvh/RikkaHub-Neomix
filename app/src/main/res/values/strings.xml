@@ -394,6 +394,7 @@
   <string name="backup_page_restore_mode_merge_hint">Merge: adds conversations missing locally, keeps local versions for those with the same id. Other selected data is still replaced.</string>
   <string name="backup_page_restore_scope_not_included">Not in this backup (local values will be kept):</string>
   <string name="backup_page_restore_merge_result">Merge finished: %1$s conversation(s) added, %2$s skipped (already exist locally)</string>
+  <string name="backup_page_restore_drafts_restored">Restored %1$d draft(s)</string>
   <string name="backup_page_scope_advanced">Advanced backup scope (settings)</string>
   <string name="backup_page_scope_full">All settings included</string>
   <string name="backup_page_scope_hint">Unchecked categories are excluded from the backup\'s settings and keep local values on restore.</string>

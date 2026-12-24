@@ -57,6 +57,7 @@ internal suspend fun restoreBackupArchive(
 ): RestoreOutcome = withContext(Dispatchers.IO) {
     Log.i(TAG, "restoreFromBackupFile: Starting from ${backupFile.absolutePath} (mode=$mode)")
     var workspaceFilesRestored = 0
+    var draftsRestored = 0
     var mergedConversations = 0
     var skippedConversations = 0
     val settingsWarnings = mutableListOf<String>()
@@ -109,6 +110,12 @@ internal suspend fun restoreBackupArchive(
     var restoredLanguagePackFiles = false
     fun restoreUserFileEntry(zipIn: ZipInputStream, zipEntry: ZipEntry) {
         val bounded = boundedEntryStream(zipIn)
+        if (BackupItem.FILES in items && zipEntry.name == DraftBackup.ZIP_ENTRY) {
+            if (BackupFileGroup.MISC !in effectiveExcludedFileGroups) {
+                draftsRestored = DraftBackup.importBytes(context.filesDir, bounded.readBytes(), mode)
+            }
+            return
+        }
         val spec = backupFolderSpecFor(zipEntry.name)
         if (spec != null && BackupItem.FILES in items) {
             val group = spec.group
@@ -346,6 +353,7 @@ internal suspend fun restoreBackupArchive(
             settingsWarnings = settingsWarnings.toList(),
             mergedConversations = mergedConversations,
             skippedConversations = skippedConversations,
+            draftsRestored = draftsRestored,
         )
     } finally {
         stagedDatabaseFiles.values.forEach { it.takeIf(File::exists)?.delete() }

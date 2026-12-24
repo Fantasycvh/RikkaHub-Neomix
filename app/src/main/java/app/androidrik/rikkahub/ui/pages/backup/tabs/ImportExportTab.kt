@@ -558,6 +558,15 @@ fun ImportExportTab(
                                 type = ToastType.Info,
                             )
                         }
+                        if (outcome.draftsRestored > 0) {
+                            toaster.show(
+                                resources.getString(
+                                    R.string.backup_page_restore_drafts_restored,
+                                    outcome.draftsRestored,
+                                ),
+                                type = ToastType.Info,
+                            )
+                        }
                     } catch (e: Exception) {
                         e.printStackTrace()
                         toastFailure(e)

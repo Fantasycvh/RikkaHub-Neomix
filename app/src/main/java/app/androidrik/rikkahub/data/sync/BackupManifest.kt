@@ -63,6 +63,7 @@ internal fun classifyBackupEntry(name: String): BackupManifestSection? = when {
     name == BackupManifest.ZIP_ENTRY -> null
     name == "rikka_hub.db" || name.startsWith("rikka_hub-") -> BackupManifestSection.DATABASE
     name.startsWith("workspace_files/") -> BackupManifestSection.WORKSPACE_FILES
+    name == DraftBackup.ZIP_ENTRY -> BackupManifestSection.FILES
     else -> BackupManifestSection.FILES
 }
 

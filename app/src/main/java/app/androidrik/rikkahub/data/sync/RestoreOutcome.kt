@@ -9,10 +9,12 @@ package app.androidrik.rikkahub.data.sync
  *   （见 [app.androidrik.rikkahub.data.datastore.migration.SettingsCompatDecoder]）。
  * @param mergedConversations merge 模式下**新插入**的会话数（overwrite 模式恒 0）
  * @param skippedConversations merge 模式下因同 id **跳过保留本地**的会话数（overwrite 模式恒 0）
+ * @param draftsRestored 从备份 `drafts.json` 应用到本机草稿文件的草稿条数（0 = 未包含/未恢复）
  */
 data class RestoreOutcome(
     val workspaceFilesRestored: Int = 0,
     val settingsWarnings: List<String> = emptyList(),
     val mergedConversations: Int = 0,
     val skippedConversations: Int = 0,
+    val draftsRestored: Int = 0,
 )

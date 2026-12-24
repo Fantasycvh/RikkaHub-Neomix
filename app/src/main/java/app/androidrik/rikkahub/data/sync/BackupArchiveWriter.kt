@@ -98,6 +98,11 @@ internal class BackupArchiveWriter(
                 }
                 if (BackupItem.FILES in items) {
                     addAppFilesToZip(zipOut, scope, ::report)
+                    // 草稿文字随 FILES 的 MISC 分组进备份（D596 ⑥）：只带 text，不带附件
+                    if (scope.includesFileGroup(BackupFileGroup.MISC)) {
+                        val draftPayload = DraftBackup.encode(DraftBackup.exportTexts(context.filesDir))
+                        addVirtualFileToZip(zipOut, DraftBackup.ZIP_ENTRY, draftPayload, ::report)
+                    }
                 }
                 if (BackupItem.WORKSPACE_FILES in items) {
                     val wsDir = WorkspaceBackupHelper.workspacesDir(context)
@@ -163,6 +168,9 @@ internal class BackupArchiveWriter(
             BACKED_UP_FILE_FOLDERS
                 .filter { scope.includesFileFolder(it, ::backupFileGroupFor) }
                 .forEach { inputs += File(context.filesDir, it) }
+            if (scope.includesFileGroup(BackupFileGroup.MISC)) {
+                inputs += File(context.filesDir, app.androidrik.rikkahub.data.draft.CHAT_DRAFTS_FILE_NAME)
+            }
         }
         if (BackupItem.WORKSPACE_FILES in items) {
             val wsDir = WorkspaceBackupHelper.workspacesDir(context)

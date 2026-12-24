@@ -9,6 +9,7 @@ import app.androidrik.rikkahub.data.sync.BackupRunKind
 import app.androidrik.rikkahub.data.sync.BackupRunState
 import app.androidrik.rikkahub.data.sync.BackupScope
 import app.androidrik.rikkahub.data.sync.RestoreMode
+import app.androidrik.rikkahub.data.draft.ChatDraftStore
 import app.androidrik.rikkahub.data.sync.RestoreOutcome
 import android.app.Application
 import android.util.Log
@@ -75,6 +76,7 @@ class BackupVM(
     private val archiveEngine: BackupArchiveEngine,
     private val conversationRepository: ConversationRepository,
     private val filesManager: FilesManager,
+    private val chatDraftStore: ChatDraftStore,
     private val incrementalBackup: IncrementalBackupService,
     private val backupRun: BackupRunCoordinator,
     /**
@@ -227,6 +229,7 @@ class BackupVM(
                 val outcome = backupRun.await(BackupRunKind.SNAPSHOT_RESTORE) { report ->
                     incrementalBackup.restore(snapshotDestination.value, snapshot, report)
                 }
+                reloadDraftsAfterRestore()
                 if (outcome.settingsWarnings.isNotEmpty()) snapshotNotice.value = outcome.settingsWarnings.joinToString("\n")
                 RestoreRestartSignal.requestRestart()
                 refreshSnapshots()
@@ -392,6 +395,11 @@ class BackupVM(
     }
 
     /** WebDAV 全量备份；离开页面/切后台会继续跑，结果由通知栏报告。 */
+    private suspend fun reloadDraftsAfterRestore() {
+        runCatching { chatDraftStore.reloadFromDisk() }
+            .onFailure { Log.w(TAG, "reload drafts after restore failed", it) }
+    }
+
     suspend fun backup() {
         backupRun.await(BackupRunKind.FULL_BACKUP) { report ->
             webDavSync.backup(settings.value.webDavConfig, report)
@@ -412,7 +420,7 @@ class BackupVM(
                 scopeOverride = scopeOverride,
                 onProgress = report,
             )
-        }
+        }.also { reloadDraftsAfterRestore() }
 
     suspend fun deleteWebDavBackupFile(item: WebDavBackupItem) {
         webDavSync.deleteBackupFile(settings.value.webDavConfig, item)
@@ -453,7 +461,7 @@ class BackupVM(
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { file.delete() }
             }
-        }
+        }.also { reloadDraftsAfterRestore() }
     }
 
     /**
@@ -807,7 +815,7 @@ class BackupVM(
     suspend fun restoreFromS3(item: S3BackupItem, mode: RestoreMode = RestoreMode.OVERWRITE): RestoreOutcome =
         backupRun.await(BackupRunKind.FULL_RESTORE) { report ->
             s3Sync.restoreFromS3(config = settings.value.s3Config, item = item, mode = mode, onProgress = report)
-        }
+        }.also { reloadDraftsAfterRestore() }
 
     suspend fun deleteS3BackupFile(item: S3BackupItem) {
         s3Sync.deleteS3BackupFile(settings.value.s3Config, item)

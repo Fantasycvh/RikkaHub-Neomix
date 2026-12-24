@@ -124,6 +124,15 @@ fun S3Tab(
                         type = ToastType.Info,
                     )
                 }
+                if (outcome.draftsRestored > 0) {
+                    toaster.show(
+                        resources.getString(
+                            R.string.backup_page_restore_drafts_restored,
+                            outcome.draftsRestored,
+                        ),
+                        type = ToastType.Info,
+                    )
+                }
                 if (outcome.settingsWarnings.isNotEmpty()) {
                     toaster.show(
                         resources.getString(

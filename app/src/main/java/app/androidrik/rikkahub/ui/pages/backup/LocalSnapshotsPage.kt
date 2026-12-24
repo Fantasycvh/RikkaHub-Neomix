@@ -350,6 +350,9 @@ internal fun LocalSnapshotsPage(vm: BackupVM = koinViewModel(), service: LocalSn
                         toaster.show(resources.getString(R.string.backup_page_restore_merge_result,
                             outcome.mergedConversations.toString(), outcome.skippedConversations.toString()), type = ToastType.Info)
                     }
+                    if (outcome.draftsRestored > 0) {
+                        toaster.show(resources.getString(R.string.backup_page_restore_drafts_restored, outcome.draftsRestored), type = ToastType.Info)
+                    }
                     RestoreRestartSignal.requestRestart()
                 }
             },

@@ -424,6 +424,7 @@
   <string name="backup_page_restore_mode_merge_hint">合併恢復：本地沒有的會話會被補入，同 id 會話保留本地版本；其餘勾選資料仍會被替換。</string>
   <string name="backup_page_restore_scope_not_included">本備份未包含（恢復時保留本機值）：</string>
   <string name="backup_page_restore_merge_result">合併完成：新增 %1$s 個會話，略過 %2$s 個（本地已存在）</string>
+  <string name="backup_page_restore_drafts_restored">已恢復 %1$d 條草稿</string>
   <string name="backup_page_scope_advanced">進階備份範圍（設定項）</string>
   <string name="backup_page_scope_full">全部設定都會備份</string>
   <string name="backup_page_scope_hint">未勾選的類別不會寫入備份的設定資料，恢復時保留本機對應設定。</string>
