@@ -253,21 +253,42 @@ class ChatDraftStore(
         persistJob?.join()
     }
 
-    /**
-     * 备份恢复改写 `chat_drafts.json` 后刷新内存态（D596 ⑥）。
-     * 先取消待落盘的去抖任务，再在 persist 互斥内按磁盘文件重建，避免旧缓存把恢复内容盖回去。
-     */
-    suspend fun reloadFromDisk() {
+    /** 备份必须包含仍在去抖窗口内的输入。 */
+    internal suspend fun backupTexts(): Map<String, String> {
         loaded.await()
-        synchronized(lock) {
-            persistJob?.cancel()
-            persistJob = null
+        return synchronized(lock) {
+            drafts.entries.filter { it.value.text.isNotBlank() }.associate { it.key.toString() to it.value.text }
         }
+    }
+
+    /** 与常规保存共用写锁。旧去抖任务拿到锁后会读取合并后的内存快照。 */
+    internal suspend fun restoreTexts(texts: Map<String, String>, overwrite: Boolean) {
+        loaded.await()
         persistMutex.withLock {
-            val disk = readFromDisk()
+            val before = synchronized(lock) { LinkedHashMap(drafts) }
+            val merged = LinkedHashMap(before)
+            if (overwrite) {
+                before.forEach { (id, draft) ->
+                    if (id.toString() !in texts) {
+                        val cleared = draft.copy(text = "")
+                        if (cleared.isEmpty) merged.remove(id) else merged[id] = cleared
+                    }
+                }
+            }
+            texts.forEach { (key, text) ->
+                val id = Uuid.parse(key)
+                merged[id] = before[id]?.copy(text = text) ?: ChatDraft(text = text, updatedAt = clock())
+            }
+            check(merged.size <= maxEntries) { "Too many drafts to restore without losing local drafts" }
+            writeSnapshot(merged)
             synchronized(lock) {
-                drafts.clear()
-                disk.forEach { (id, draft) -> if (!draft.isEmpty) drafts[id] = draft }
+                // 写文件期间用户新输入或已发送的草稿优先，后续常规保存会负责落盘。
+                (before.keys + merged.keys).forEach { id ->
+                    if (drafts[id] === before[id]) {
+                        val draft = merged[id]
+                        if (draft == null) drafts.remove(id) else drafts[id] = draft
+                    }
+                }
                 trimOldestLocked(pinnedId = null)
                 publishDraftMetaLocked()
             }
@@ -307,34 +328,23 @@ class ChatDraftStore(
 
     private suspend fun persistSnapshotToDisk() {
         persistMutex.withLock {
-            val snapshot = synchronized(lock) {
-                drafts.entries.associate { (id, draft) -> id.toString() to draft }
-            }
-            runCatching {
-                val parent = storageFile.parentFile
-                if (parent != null && !parent.exists()) {
-                    parent.mkdirs()
-                }
-                val encoded = JsonInstant.encodeToString(ChatDraftEnvelope(drafts = snapshot))
-                val tmp = File(parent ?: File("."), "${storageFile.name}.tmp")
-                tmp.writeText(encoded)
-                try {
-                    Files.move(
-                        tmp.toPath(),
-                        storageFile.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.ATOMIC_MOVE,
-                    )
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(
-                        tmp.toPath(),
-                        storageFile.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
-                }
-            }.onFailure { error ->
+            val snapshot = synchronized(lock) { LinkedHashMap(drafts) }
+            runCatching { writeSnapshot(snapshot) }.onFailure { error ->
                 runCatching { Log.e(TAG, "Failed to persist chat drafts", error) }
             }
+        }
+    }
+
+    private fun writeSnapshot(snapshot: Map<Uuid, ChatDraft>) {
+        val parent = storageFile.parentFile ?: File(".")
+        parent.mkdirs()
+        val envelope = ChatDraftEnvelope(drafts = snapshot.mapKeys { it.key.toString() })
+        val tmp = File(parent, "${storageFile.name}.tmp")
+        tmp.writeText(JsonInstant.encodeToString(envelope))
+        try {
+            Files.move(tmp.toPath(), storageFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), storageFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 

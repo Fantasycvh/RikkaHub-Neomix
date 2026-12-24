@@ -11,6 +11,9 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.recoverySettingsFile
 import app.androidrik.rikkahub.data.db.AppDatabase
+import app.androidrik.rikkahub.data.draft.CHAT_DRAFTS_FILE_NAME
+import app.androidrik.rikkahub.data.draft.ChatDraft
+import app.androidrik.rikkahub.data.draft.ChatDraftStore
 import app.androidrik.rikkahub.data.files.FileFolders
 import app.androidrik.rikkahub.utils.JsonInstant
 import kotlinx.coroutines.CoroutineScope
@@ -24,9 +27,38 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipFile
+import kotlin.uuid.Uuid
 
 @RunWith(AndroidJUnit4::class)
 class RecoveryBackupInstrumentedTest {
+    @Test
+    fun archiveRoundTripUsesPendingDraftsAndRespectsExcludedGroup() = withProfile { profile ->
+        val job = Job()
+        try {
+            val file = File(profile.filesDir, CHAT_DRAFTS_FILE_NAME)
+            val store = ChatDraftStore(file, CoroutineScope(Dispatchers.IO + job), debounceMillis = 60_000)
+            val id = Uuid.random()
+            store.save(id, ChatDraft(text = "backup"))
+            val items = listOf(BackupItem.FILES)
+            val archive = BackupArchiveWriter(profile, JsonInstant, store)
+                .prepare(items, BackupScope()) { Settings() }
+            store.save(id, ChatDraft(text = "current", pendingSkills = listOf("local")))
+            suspend fun restore(scope: BackupScope) = restoreBackupArchive(
+                context = profile, json = JsonInstant, backupFile = archive, items = items,
+                mode = RestoreMode.OVERWRITE, scopeOverride = scope, draftStore = store, updateSettings = {},
+            )
+            val excluded = BackupScope(excludedFileGroups = setOf(BackupFileGroup.MISC))
+            assertEquals(0, restore(excluded).draftsRestored)
+            assertEquals("current", store.get(id)?.text)
+            assertEquals(1, restore(BackupScope()).draftsRestored)
+            assertEquals("backup", store.get(id)?.text)
+            assertEquals(listOf("local"), store.get(id)?.pendingSkills)
+            assertEquals("backup", DraftBackup.exportTexts(profile.filesDir)[id.toString()])
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
     @Test
     fun fullArchiveUsesPersistedSettingsAndReplaysCopiedWal() = withProfile { profile ->
         val settingsFile = recoverySettingsFile(profile)

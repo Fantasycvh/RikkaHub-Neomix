@@ -270,22 +270,28 @@ class ChatDraftStoreTest {
     }
 
     @Test
-    fun `reloadFromDisk picks up restored file and cancels stale pending persist`() = runTest {
+    fun `restore merges with pending drafts and survives delayed persist`() = runTest {
         val (_, file) = tempStorageFile()
         val dispatcher = StandardTestDispatcher(testScheduler)
         val store = ChatDraftStore(file, TestScope(dispatcher), ioDispatcher = dispatcher, debounceMillis = 300L)
         advanceUntilIdle()
         val id = Uuid.random()
         store.save(id, ChatDraft(text = "old-local"))
-        // 模拟备份恢复在去抖窗口内改写了草稿文件（D596 ⑥）
-        file.writeText("""{"version":1,"drafts":{"$id":{"text":"restored-from-backup"}}}""")
-
-        store.reloadFromDisk()
+        val other = Uuid.random()
+        store.save(other, ChatDraft(text = "unsaved", pendingSkills = listOf("skill")))
+        assertEquals("unsaved", store.backupTexts()[other.toString()])
+        store.restoreTexts(mapOf(id.toString() to "restored-from-backup"), overwrite = false)
         advanceTimeBy(500)
         advanceUntilIdle()
 
         assertEquals("restored-from-backup", store.get(id)!!.text)
         assertTrue(file.readText().contains("restored-from-backup"))
         assertFalse(file.readText().contains("old-local"))
+        assertEquals("unsaved", store.get(other)!!.text)
+        assertTrue(file.readText().contains("unsaved"))
+        store.restoreTexts(emptyMap(), overwrite = true)
+        assertNull(store.get(id))
+        assertEquals(listOf("skill"), store.get(other)!!.pendingSkills)
+        assertFalse(file.readText().contains("unsaved"))
     }
 }

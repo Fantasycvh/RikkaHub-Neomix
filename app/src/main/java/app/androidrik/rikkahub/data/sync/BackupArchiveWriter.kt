@@ -31,6 +31,7 @@ internal fun encodeBackupSettings(json: Json, settings: Settings, scope: BackupS
 internal class BackupArchiveWriter(
     private val context: Context,
     private val json: Json,
+    private val draftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
     // When absent, the caller has paused startup and can copy the offline database and its journal.
     private val vacuumDatabase: ((File) -> Unit)? = null,
 ) {
@@ -100,7 +101,7 @@ internal class BackupArchiveWriter(
                     addAppFilesToZip(zipOut, scope, ::report)
                     // 草稿文字随 FILES 的 MISC 分组进备份（D596 ⑥）：只带 text，不带附件
                     if (scope.includesFileGroup(BackupFileGroup.MISC)) {
-                        val draftPayload = DraftBackup.encode(DraftBackup.exportTexts(context.filesDir))
+                        val draftPayload = DraftBackup.encode(draftStore?.backupTexts() ?: DraftBackup.exportTexts(context.filesDir))
                         addVirtualFileToZip(zipOut, DraftBackup.ZIP_ENTRY, draftPayload, ::report)
                     }
                 }

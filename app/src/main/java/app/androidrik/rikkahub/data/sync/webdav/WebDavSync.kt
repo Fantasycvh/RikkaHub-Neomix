@@ -13,14 +13,12 @@ import android.util.Log
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import app.androidrik.rikkahub.data.files.FileFolders
 import app.androidrik.rikkahub.data.files.SkillPaths
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.WebDavConfig
 import app.androidrik.rikkahub.data.datastore.migration.SettingsJsonMigrator
-import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.utils.fileSizeToString
 import java.io.File
 import java.io.FileInputStream
@@ -36,13 +34,10 @@ private const val TAG = "WebDavSync"
 
 class WebDavSync(
     private val settingsStore: SettingsStore,
-    private val json: Json,
     private val context: Context,
     private val httpClient: HttpClient,
-    private val appDatabase: AppDatabase,
+    private val archiveEngine: BackupArchiveEngine,
 ) {
-    /** 打包/恢复委托给共享引擎（与 S3Sync 共用同一实现） */
-    private val archiveEngine = BackupArchiveEngine(settingsStore, json, context, appDatabase)
 
     private fun getClient(config: WebDavConfig): WebDavClient {
         return WebDavClient(config, httpClient)

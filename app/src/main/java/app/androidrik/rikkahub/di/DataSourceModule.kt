@@ -457,16 +457,16 @@ val dataSourceModule = module {
             json = get(),
             context = get(),
             appDatabase = get(),
+            draftStore = get(),
         )
     }
 
     single {
         WebDavSync(
             settingsStore = get(),
-            json = get(),
             context = get(),
             httpClient = get(),
-            appDatabase = get(),
+            archiveEngine = get(),
         )
     }
 
@@ -488,10 +488,9 @@ val dataSourceModule = module {
     single {
         S3Sync(
             settingsStore = get(),
-            json = get(),
             context = get(),
             httpClient = get(),
-            appDatabase = get(),
+            archiveEngine = get(),
         )
     }
 

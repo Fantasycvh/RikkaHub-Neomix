@@ -156,6 +156,24 @@ class DraftBackupTest {
     }
 
     @Test
+    fun invalidEntriesNeverBecomeAnEmptyOverwrite() {
+        filesDir = tmp.newFolder("files")
+        val id = "11111111-1111-1111-1111-111111111111"
+        val original = """{"version":1,"drafts":{"$id":{"text":"local"}}}"""
+        draftsFile().writeText(original)
+        for (payload in listOf(
+            """{"format":2,"drafts":{}}""",
+            """{"format":1,"drafts":{"bad":"text"}}""",
+            """{"format":1,"drafts":{"$id":false}}""",
+            """{"format":1,"drafts":{"$id":{}}}""",
+            """{"format":1,"drafts":{"$id":"  "}}""",
+        )) {
+            assertTrue(runCatching { DraftBackup.importBytes(filesDir, payload.toByteArray(), RestoreMode.OVERWRITE) }.isFailure)
+            assertEquals(original, draftsFile().readText())
+        }
+    }
+
+    @Test
     fun `drafts backup entry is counted under FILES manifest section`() {
         assertEquals(BackupManifestSection.FILES, classifyBackupEntry(DraftBackup.ZIP_ENTRY))
     }

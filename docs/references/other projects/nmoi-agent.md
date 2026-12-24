@@ -240,4 +240,4 @@ signing 指纹钉死（D170）、tar.gz 自研解包（D164）、容器覆盖安
 
 > `d190eb8` 修备份恢复六条：①覆盖只清包里真收了的工作区、②pending 库先 `.tmp`+fsync+原子换名并校验 SQLite 头、③换库前 SQLite Backup API 一致快照（含 WAL）+校验+摘要、④换库仅进程级一次、⑤merge 记录基准摘要、换库前变了就中止并提示、⑥草稿仅文字进备份（覆盖清文字留附件）。
 
-本仓吸收（2026-12-24，工作树未提交）：②⑤⑥按本仓架构实施（`PendingRestoreStore` 头校验/持久化、`DatabaseFingerprint` VACUUM INTO 摘要+`baseDigest`+过期弹窗、`DraftBackup` under FILES/MISC + `ChatDraftStore.reloadFromDisk`）；①③④本仓已有等价（恢复不整目录清工作区；safety_backup VACUUM INTO+旧库三件套回滚；`RikkaHubApp.doBoot` 进程级换库）。详见 [backup-restore-six-2026-12-24.md](../../design/verification/backup-restore-six-2026-12-24.md)。
+本仓吸收（2026-12-24）：②⑤⑥按本仓架构实施（`PendingRestoreStore` 头校验/持久化、`DatabaseFingerprint` VACUUM INTO 摘要+`baseDigest`+过期弹窗、`DraftBackup` under FILES/MISC + `ChatDraftStore.restoreTexts`）；①③④本仓已有等价（恢复不整目录清工作区；safety_backup VACUUM INTO+旧库三件套回滚；`RikkaHubApp.doBoot` 进程级换库）。详见 [backup-restore-six-2026-12-24.md](../../design/verification/backup-restore-six-2026-12-24.md)。

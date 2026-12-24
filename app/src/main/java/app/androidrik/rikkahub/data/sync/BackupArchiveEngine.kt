@@ -44,6 +44,7 @@ class BackupArchiveEngine(
     private val json: Json,
     private val context: Context,
     private val appDatabase: AppDatabase,
+    private val draftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
 ) {
     private val TAG = "BackupArchive"
 
@@ -65,7 +66,7 @@ class BackupArchiveEngine(
         prepareBackupFileLocked(items, scope, onProgress)
     }
 
-    private val archiveWriter = BackupArchiveWriter(context, json) { target ->
+    private val archiveWriter = BackupArchiveWriter(context, json, draftStore) { target ->
         appDatabase.openHelper.writableDatabase.execSQL(
             "VACUUM main INTO ?",
             arrayOf(target.absolutePath),
@@ -114,6 +115,7 @@ class BackupArchiveEngine(
         scopeOverride = scopeOverride,
         onProgress = onProgress,
         createSafetyBackup = { createSafetyBackup() },
+        draftStore = draftStore,
         mergeStagedDatabase = if (mode == RestoreMode.MERGE) { stagedMain ->
             mergeStagedDatabaseIntoCurrent(stagedMain)
         } else null,

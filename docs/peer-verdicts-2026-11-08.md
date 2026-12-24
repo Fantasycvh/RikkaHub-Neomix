@@ -961,6 +961,6 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 ### 17.8 2026-12-24 晚 P2 吸收：NMoi D596 备份恢复六条（工作树未提交）
 
 - 来源 NMoi `d190eb8`（`fix(backup): 备份恢复六条（#1）`，D596）；逐条处置与验证见 [backup-restore-six-2026-12-24.md](design/verification/backup-restore-six-2026-12-24.md)。
-- **实施**：② pending 载荷 SQLite 头校验 + fsync/原子换名后才写 marker；⑤ merge `baseDigest`（`VACUUM INTO` 摘要）+ 启动 `DatabaseFingerprint` 比对，变了清 pending 并弹「导入已过期」；⑥ 草稿仅文字 `drafts.json` 随 FILES/MISC 出入备份，覆盖清文字留附件，`RestoreOutcome.draftsRestored` 与 `ChatDraftStore.reloadFromDisk`。
+- **实施**：② pending 载荷 SQLite 头校验 + fsync/原子换名后才写 marker；⑤ merge `baseDigest`（`VACUUM INTO` 摘要）+ 启动 `DatabaseFingerprint` 比对，变了清 pending 并弹「导入已过期」；⑥ 草稿仅文字 `drafts.json` 随 FILES/MISC 出入备份，覆盖清文字留附件，`RestoreOutcome.draftsRestored` 与 `ChatDraftStore.restoreTexts`。
 - **已有等价**：① 本仓覆盖恢复不整目录清工作区；③ 换库前 A 档 `safety_backup`（VACUUM INTO）+ 旧库三件套 `restore_applied/` 回滚；④ `RikkaHubApp.doBoot` 仅在 Application 启动执行一次。
 - 验证：JVM 相关 7 个测试类全绿；真机 `DatabaseFingerprintInstrumentedTest` **OK (1 test)**（摘要稳定/写入变化/与 merge 基准一致），回归 `MessageIndexCorruptionTest` **OK (1 test)**；普通 `:app:assembleDebug` 已重建。

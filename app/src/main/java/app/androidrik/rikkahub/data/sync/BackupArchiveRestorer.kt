@@ -54,6 +54,7 @@ internal suspend fun restoreBackupArchive(
     mergeStagedDatabase: (suspend (File) -> MergeDatabaseOutcome)? = null,
     updateSettings: suspend ((Settings) -> Settings) -> Unit,
     requirePayload: Boolean = false,
+    draftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
 ): RestoreOutcome = withContext(Dispatchers.IO) {
     Log.i(TAG, "restoreFromBackupFile: Starting from ${backupFile.absolutePath} (mode=$mode)")
     var workspaceFilesRestored = 0
@@ -108,11 +109,18 @@ internal suspend fun restoreBackupArchive(
 
     var effectiveExcludedFileGroups: Set<BackupFileGroup> = emptySet()
     var restoredLanguagePackFiles = false
-    fun restoreUserFileEntry(zipIn: ZipInputStream, zipEntry: ZipEntry) {
+    suspend fun restoreUserFileEntry(zipIn: ZipInputStream, zipEntry: ZipEntry) {
         val bounded = boundedEntryStream(zipIn)
         if (BackupItem.FILES in items && zipEntry.name == DraftBackup.ZIP_ENTRY) {
             if (BackupFileGroup.MISC !in effectiveExcludedFileGroups) {
-                draftsRestored = DraftBackup.importBytes(context.filesDir, bounded.readBytes(), mode)
+                val payload = boundedEntryStream(zipIn, DraftBackup.MAX_BYTES).readBytes()
+                draftsRestored = if (draftStore != null) {
+                    val texts = DraftBackup.decode(payload)
+                    draftStore.restoreTexts(texts, overwrite = mode == RestoreMode.OVERWRITE)
+                    texts.size
+                } else {
+                    DraftBackup.importBytes(context.filesDir, payload, mode)
+                }
             }
             return
         }
@@ -360,7 +368,7 @@ internal suspend fun restoreBackupArchive(
     }
 }
 
-internal fun boundedEntryStream(zipIn: ZipInputStream): InputStream =
+internal fun boundedEntryStream(zipIn: ZipInputStream, limit: Long = BackupManifest.MAX_ENTRY_BYTES): InputStream =
     object : java.io.FilterInputStream(zipIn) {
         private var total = 0L
         override fun read(): Int {
@@ -379,8 +387,8 @@ internal fun boundedEntryStream(zipIn: ZipInputStream): InputStream =
 
         private fun count(delta: Long) {
             total += delta
-            if (total > BackupManifest.MAX_ENTRY_BYTES) {
-                throw Exception("Backup entry exceeds the ${BackupManifest.MAX_ENTRY_BYTES.fileSizeToString()} restore limit")
+            if (total > limit) {
+                throw Exception("Backup entry exceeds the ${limit.fileSizeToString()} restore limit")
             }
         }
     }
