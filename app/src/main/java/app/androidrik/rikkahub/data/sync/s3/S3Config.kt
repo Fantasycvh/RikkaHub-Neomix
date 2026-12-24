@@ -35,6 +35,12 @@ data class S3Config(
     /** 备份文件的 key 前缀，path 为空时放在 bucket 根下。 */
     fun backupPrefix(): String = path.trim().trim('/').let { if (it.isEmpty()) "" else "$it/" }
 
+    /** 仅管理当前目录的直属备份，避免根目录误纳入 backup_x/ 下其它设备的文件。 */
+    internal fun containsBackup(key: String): Boolean {
+        val prefix = backupPrefix()
+        return key.startsWith(prefix + "backup_") && key.endsWith(".zip") && '/' !in key.drop(prefix.length)
+    }
+
     fun bucketUrl(): String {
         return if (pathStyle) {
             "${endpoint.trimEnd('/')}/$bucket"

@@ -83,6 +83,13 @@ fun S3Tab(
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val s3Config = settings.s3Config
+    val pathState = rememberPersistedTextFieldState(
+        externalValue = s3Config.path,
+        resetKey = settings.init,
+        onCommit = { text -> vm.updateS3Config { it.copy(path = text.trim()) } },
+    )
+    // 写入有去抖，立即点上传或恢复时不能仍使用上一台设备的目录。
+    val pathReady = !settings.init && pathState.text.toString().trim() == s3Config.path.trim()
     val backupItemsState by vm.s3BackupItems.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     val toaster = LocalToaster.current
@@ -281,17 +288,10 @@ fun S3Tab(
                 item(
                     headlineContent = { Text(stringResource(R.string.backup_page_path)) },
                     supportingContent = {
-                        val pathState = rememberPersistedTextFieldState(
-                            externalValue = s3Config.path,
-                            resetKey = settings.init,
-                            onCommit = { text ->
-                                vm.updateS3Config { it.copy(path = text.trim()) }
-                            },
-                        )
                         OutlinedTextField(
                             state = pathState,
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("rikkahub_plus_backups") },
+                            placeholder = { Text("/") },
                             lineLimits = TextFieldLineLimits.SingleLine,
                         )
                     },
@@ -355,6 +355,7 @@ fun S3Tab(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
         ) {
             OutlinedButton(
+                enabled = pathReady,
                 onClick = {
                     scope.launch {
                         try {
@@ -379,6 +380,7 @@ fun S3Tab(
                 Text(stringResource(R.string.backup_page_test_connection))
             }
             OutlinedButton(
+                enabled = pathReady,
                 onClick = {
                     vm.loadS3BackupFileItems()
                     showBackupFiles = true
@@ -405,7 +407,7 @@ fun S3Tab(
                         }
                     }
                 },
-                enabled = !busy
+                enabled = !busy && pathReady
             ) {
                 if (isBackingUp) {
                     CircularWavyProgressIndicator(

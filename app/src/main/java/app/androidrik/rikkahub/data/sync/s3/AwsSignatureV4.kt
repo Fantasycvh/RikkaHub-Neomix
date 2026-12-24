@@ -72,9 +72,10 @@ internal object AwsSignatureV4 {
             .sortedBy { it.key }
             .joinToString("&") { "${it.key.urlEncode()}=${it.value.urlEncode()}" }
 
+        val encodedPath = canonicalUri.urlEncodePath()
         val canonicalRequest = buildString {
             appendLine(method)
-            appendLine(canonicalUri.urlEncodePath())
+            appendLine(encodedPath)
             appendLine(canonicalQueryString)
             append(canonicalHeaders)
             appendLine()
@@ -117,7 +118,7 @@ internal object AwsSignatureV4 {
                     else -> "${config.bucket}.$host"
                 }
             )
-            append(canonicalUri)
+            append(encodedPath)
             if (canonicalQueryString.isNotEmpty()) {
                 append("?$canonicalQueryString")
             }

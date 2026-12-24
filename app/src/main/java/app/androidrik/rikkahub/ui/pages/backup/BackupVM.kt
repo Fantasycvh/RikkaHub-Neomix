@@ -306,6 +306,7 @@ class BackupVM(
 
     val webDavBackupItems = MutableStateFlow<UiState<List<WebDavBackupItem>>>(UiState.Idle)
     val s3BackupItems = MutableStateFlow<UiState<List<S3BackupItem>>>(UiState.Idle)
+    private var s3ListJob: kotlinx.coroutines.Job? = null
 
     /**
      * 长任务（备份/恢复/导出）状态：由进程级 coordinator 提供。
@@ -777,18 +778,16 @@ class BackupVM(
 
     // S3 Backup methods
     fun loadS3BackupFileItems() {
-        viewModelScope.launch {
-            runCatching {
-                s3BackupItems.emit(UiState.Loading)
-                s3BackupItems.emit(
-                    value = UiState.Success(
-                        data = s3Sync.listBackupFiles(
-                            config = settings.value.s3Config
-                        )
-                    )
-                )
-            }.onFailure {
-                s3BackupItems.emit(UiState.Error(it))
+        s3ListJob?.cancel()
+        s3ListJob = viewModelScope.launch {
+            val config = settings.first { !it.init }.s3Config
+            s3BackupItems.value = UiState.Loading
+            val result = runCatching { s3Sync.listBackupFiles(config) }
+            if (!isActive) return@launch
+            s3BackupItems.value = if (settings.value.s3Config == config) {
+                result.fold({ UiState.Success(it) }, { UiState.Error(it) })
+            } else {
+                UiState.Idle
             }
         }
     }

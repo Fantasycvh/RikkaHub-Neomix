@@ -39,7 +39,7 @@ class S3Sync(
     suspend fun testS3(config: S3Config) = withContext(Dispatchers.IO) {
         val client = getS3Client(config)
         // Test by listing objects with max 1 result
-        client.listObjects(maxKeys = 1).getOrThrow()
+        client.listObjects(prefix = config.backupPrefix(), maxKeys = 1).getOrThrow()
         Log.i(TAG, "testS3: Connection successful")
     }
 
@@ -79,7 +79,7 @@ class S3Sync(
         ).getOrThrow()
 
         objects
-            .filter { it.key.startsWith("${prefix}backup_") && it.key.endsWith(".zip") }
+            .filter { config.containsBackup(it.key) }
             .map { obj ->
                 S3BackupItem(
                     key = obj.key,
@@ -100,6 +100,7 @@ class S3Sync(
     ) =
         withContext(Dispatchers.IO) {
             val client = getS3Client(config)
+            require(config.containsBackup(item.key)) { "Backup location changed. Refresh the backup list." }
             val backupFile = File(context.cacheDir, item.displayName)
 
             try {
@@ -123,6 +124,7 @@ class S3Sync(
         }
 
     suspend fun deleteS3BackupFile(config: S3Config, item: S3BackupItem) = withContext(Dispatchers.IO) {
+        require(config.containsBackup(item.key)) { "Backup location changed. Refresh the backup list." }
         val client = getS3Client(config)
         client.deleteObject(item.key).getOrThrow()
         Log.i(TAG, "deleteS3BackupFile: Deleted ${item.key}")
