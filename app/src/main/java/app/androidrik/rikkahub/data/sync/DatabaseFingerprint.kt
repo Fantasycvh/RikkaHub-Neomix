@@ -18,6 +18,13 @@ import java.io.File
  */
 internal object DatabaseFingerprint {
 
+    /** 启动时比对的是原始 VACUUM 快照。清理世界书运行状态会改写副本，必须在取摘要之后。 */
+    fun prepareMergeBase(snapshot: File): String {
+        val digest = sha256Of(snapshot)
+        restoreEmptyWorldBookTimingState(snapshot)
+        return digest
+    }
+
     /** @return 64 位小写 hex；[databaseFile] 不存在时返回空串。 */
     fun digest(databaseFile: File, workingDir: File): String {
         if (!databaseFile.isFile) return ""
@@ -29,6 +36,8 @@ internal object DatabaseFingerprint {
                 databaseFile.absolutePath,
                 null,
                 SQLiteDatabase.OPEN_READWRITE,
+                // 此时尚未启动 Room，不能让默认损坏处理器删除现库。
+                { throw android.database.sqlite.SQLiteDatabaseCorruptException("Cannot fingerprint corrupt database") },
             ).use { db ->
                 val escaped = snapshot.absolutePath.replace("'", "''")
                 db.execSQL("VACUUM INTO '$escaped'")

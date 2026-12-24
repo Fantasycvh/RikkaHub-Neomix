@@ -213,9 +213,7 @@ class BackupArchiveEngine(
                 arrayOf(base.absolutePath),
             )
             check(base.exists() && base.length() > 0) { "Cannot snapshot current database for merge restore" }
-            restoreEmptyWorldBookTimingState(base)
-            // 合并前先记下基准摘要：之后本机库若继续写入，换库前比对会发现并作废本次合并（D596 ⑤）
-            val baseDigest = sha256Of(base)
+            val baseDigest = DatabaseFingerprint.prepareMergeBase(base)
 
             val objectsDir = File(workDir, "objects")
             check(objectsDir.isDirectory || objectsDir.mkdirs()) { "Cannot create merge staging directory" }

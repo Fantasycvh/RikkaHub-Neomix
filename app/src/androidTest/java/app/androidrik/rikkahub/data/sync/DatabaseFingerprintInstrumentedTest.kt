@@ -35,6 +35,27 @@ class DatabaseFingerprintInstrumentedTest {
     }
 
     @Test
+    fun worldBookCleanupDoesNotExpireUnchangedMerge() {
+        val base = File(directory, "base.db")
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            db.execSQL("CREATE TABLE conversation_world_book_state(state_json TEXT)")
+            db.execSQL("INSERT INTO conversation_world_book_state VALUES('live')")
+            db.execSQL("VACUUM main INTO ?", arrayOf(base.absolutePath))
+        }
+        val digest = DatabaseFingerprint.prepareMergeBase(base)
+        assertEquals(DatabaseFingerprint.digest(dbFile, workDir), digest)
+        assertNotEquals(sha256Of(base), digest)
+    }
+
+    @Test
+    fun fingerprintFailureKeepsCorruptFile() {
+        val original = ByteArray(4096) { 42 }
+        dbFile.writeBytes(original)
+        assertTrue(runCatching { DatabaseFingerprint.digest(dbFile, workDir) }.isFailure)
+        assertTrue(dbFile.readBytes().contentEquals(original))
+    }
+
+    @Test
     fun digestIsStableUntilContentChangesAndMatchesMergeBase() {
         val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
         db.rawQuery("PRAGMA journal_mode=WAL", null).use { it.moveToFirst() }

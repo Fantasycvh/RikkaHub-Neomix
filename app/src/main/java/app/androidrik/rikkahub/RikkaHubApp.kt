@@ -311,7 +311,7 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
                 filesDir, dbFile, AppDatabase.SCHEMA_VERSION, ::readDbVersionReadonly,
             ) { source, target ->
                 val escaped = target.replace("'", "''")
-                SQLiteDatabase.openDatabase(source, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                openStartupDatabase(source).use { db ->
                     db.execSQL("VACUUM INTO '$escaped'")
                 }
             }
@@ -476,7 +476,7 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
 
     /** staged 主库入库校验：版本可迁移 + 完整性（Android SQLiteDatabase，生产专用）。 */
     private fun validateStagedDatabase(dbFile: File) {
-        SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        openStartupDatabase(dbFile.absolutePath).use { db ->
             val version = db.rawQuery("PRAGMA user_version", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
             check(version in 1..AppDatabase.SCHEMA_VERSION) {
                 "Pending database is from an incompatible app version ($version)"
@@ -492,8 +492,14 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
 
     /** 只读打开现库读 user_version（降级检测用；此刻 Room 尚未打开，只读不写）。 */
     private fun readDbVersionReadonly(file: File): Int =
-        SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        openStartupDatabase(file.absolutePath).use { db ->
             db.rawQuery("PRAGMA user_version", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        }
+
+    // 启动检查在 Room 之前执行，系统默认错误处理器即使只读打开也可能删除原库。
+    private fun openStartupDatabase(path: String): SQLiteDatabase =
+        SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY) {
+            throw android.database.sqlite.SQLiteDatabaseCorruptException("Corrupt database during startup check")
         }
 
     // ---------- 降级隔离：告知/恢复（design-db-downgrade-rebuild.md §4.5/§5） ----------
