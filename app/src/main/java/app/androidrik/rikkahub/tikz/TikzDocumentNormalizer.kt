@@ -265,7 +265,8 @@ internal object TikzDocumentNormalizer {
 
     private val PGF_TRIG_FUNCS = setOf("sin", "cos", "tan", "sinh", "cosh", "tanh")
 
-    private val TRIG_HEAD_REGEX = Regex("""(?i)(?<!\\)\b(sin|cos|tan|sinh|cosh|tanh)\s*\(""")
+    // Consume escaped percent/backslash pairs and real comments before scanning trig functions.
+    private val TRIG_HEAD_REGEX = Regex("""(?i)\\[\\%]|%[^\r\n]*|(?<!\\)\b(sin|cos|tan|sinh|cosh|tanh)\s*\(""")
 
     private val HEX_IN_OPT_REGEX = Regex("""#([0-9a-fA-F]{3,8})(?![0-9a-fA-F])""")
 
@@ -290,18 +291,19 @@ internal object TikzDocumentNormalizer {
             split.docOptions,
             stripBeamerFrameIfNeeded(split.docClass, normalizePgfMath(split.body)),
         )
-        val hexNormalizedBody = normalizeHexColors(normalizedBody, sharedHexSeen, hexColorDefs, allowAnywhere = false)
+        val bodyWithColors = normalizeHexColors(normalizedBody, sharedHexSeen, hexColorDefs, allowAnywhere = false)
+        val hexNormalizedBody = bodyWithColors.withoutTexComments()
 
         // 3. 解析并合并用户 preamble（过滤冲突/无用包，合并库与选项）
         val parsed = parseUserPreamble(hexNormalizedPreamble)
 
         // 4. 基于 body + 用户请求计算按需宏包与库
-        val allText = hexNormalizedPreamble + "\n" + hexNormalizedBody
+        val allText = hexNormalizedPreamble.withoutTexComments() + "\n" + hexNormalizedBody
         val tikzLibs = linkedSetOf<String>().apply {
             addAll(CORE_TIKZ_LIBS)
             addAll(parsed.tikzLibs)
             ON_DEMAND_TIKZ_LIBS.forEach { (lib, pattern) ->
-                if (pattern.containsMatchIn(hexNormalizedBody)) add(lib)
+                if (pattern.containsMatchIn(allText)) add(lib)
             }
             // quantikz2 以 TikZ 库形态加载（若用户或正文引用了 quantikz）
             if ("quantikz2" in parsed.optionalPackages) add("quantikz2")
@@ -344,7 +346,7 @@ internal object TikzDocumentNormalizer {
         if (hexNormalizedBody.contains("\\begin{tikzcd}")) {
             requestPackage("tikz-cd")
         }
-        val needsPgfplots = pgfplotsLibs.isNotEmpty() ||
+        val needsPgfplots = pgfplotsLibs.isNotEmpty() || allText.contains("\\pgfplotsset") ||
             Regex("""\\begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis|polaraxis|groupplot|smithchart|ternaryaxis)\}|\\addplot\b""").containsMatchIn(hexNormalizedBody)
         if (needsPgfplots) {
             requestPackage("pgfplots")
@@ -352,7 +354,7 @@ internal object TikzDocumentNormalizer {
         if (hexNormalizedBody.contains("\\pgfplotstable")) {
             requestPackage("pgfplotstable")
         }
-        if (hexNormalizedBody.contains("\\begin{circuitikz}") || hexNormalizedBody.contains("\\ctikzset")) {
+        if (hexNormalizedBody.contains("\\begin{circuitikz}") || allText.contains("\\ctikzset")) {
             requestPackage("circuitikz")
         }
         if (hexNormalizedBody.contains("\\begin{tikztimingtable}") || hexNormalizedBody.contains("\\texttiming")) {
@@ -367,12 +369,12 @@ internal object TikzDocumentNormalizer {
         if (Regex("""\\ce\s*\{|\\pu\s*\{""").containsMatchIn(allText)) {
             requestPackage("mhchem")
         }
-        if (hexNormalizedBody.contains("\\begin{forest}") || hexNormalizedBody.contains("\\forestset")) {
+        if (hexNormalizedBody.contains("\\begin{forest}") || allText.contains("\\forestset")) {
             requestPackage("forest")
         }
         val tcbLibs = linkedSetOf<String>().apply { addAll(parsed.tcbLibs) }
         val needsTcolorbox = hexNormalizedBody.contains("\\begin{tcolorbox}") ||
-            hexNormalizedBody.contains("\\tcbset") ||
+            allText.contains("\\tcbset") ||
             tcbLibs.isNotEmpty()
         if (needsTcolorbox) {
             requestPackage("tcolorbox")
@@ -453,7 +455,7 @@ internal object TikzDocumentNormalizer {
         }
 
         // 5. 若 body 没有已注册的顶层 PreviewEnvironment，外包 \begin{preview}...\end{preview}
-        val finalBody = wrapPreviewAndMathIfNeeded(hexNormalizedBody)
+        val finalBody = wrapPreviewAndMathIfNeeded(bodyWithColors)
 
         return buildString {
             append(WRAPPED_MARKER).append('\n')
@@ -513,6 +515,8 @@ internal object TikzDocumentNormalizer {
             }
 
             hexColorDefs.forEach { append(it).append('\n') }
+            // Set the default before user styles so every node/.style and /.append style survive.
+            append("\\tikzset{every node/.style={font=\\normalfont}}\n")
 
             if (parsed.extraPreamble.isNotBlank()) {
                 append(parsed.extraPreamble.trim()).append('\n')
@@ -521,7 +525,6 @@ internal object TikzDocumentNormalizer {
             append("\\pagestyle{empty}\n")
             // 多字重 + 动态字号中文字体钩子（不压平 \bfdefault/\itdefault/\sldefault）
             append(CJK_FONT_HOOK).append('\n')
-            append("\\tikzset{every node/.style={font=\\normalfont}}\n")
             append("\\begin{document}\n")
             append(finalBody)
             append("\n\\end{document}")
@@ -672,6 +675,11 @@ internal object TikzDocumentNormalizer {
                 val cmdEnd = readCommandNameEnd(raw, i)
                 val cmdName = raw.substring(i + 1, cmdEnd)
                 when (cmdName) {
+                    "%", "\\" -> {
+                        extraSb.append(raw, i, cmdEnd)
+                        i = cmdEnd
+                        continue
+                    }
                     "usepackage", "RequirePackage" -> {
                         val (opts, posAfterOpts) = readOptionalBracket(raw, cmdEnd)
                         val (pkgsRaw, posAfterPkgs) = readRequiredBrace(raw, posAfterOpts)
@@ -758,12 +766,13 @@ internal object TikzDocumentNormalizer {
     }
 
     private fun wrapStandaloneTikzOrBareAxis(docClass: String?, docOptions: String, body: String): String {
-        if (body.contains("\\begin{tikzpicture}")) return body
-        val hasBareAxis = AXIS_LIKE_ENVS.any { body.contains("\\begin{$it}") }
+        val active = body.withoutTexComments()
+        if (active.contains("\\begin{tikzpicture}")) return body
+        val hasBareAxis = AXIS_LIKE_ENVS.any { active.contains("\\begin{$it}") }
         val isStandaloneTikz = docClass.equals("standalone", ignoreCase = true) &&
             docOptions.split(',').any { it.trim().equals("tikz", ignoreCase = true) } &&
-            PREVIEW_ENVIRONMENTS.none { body.contains("\\begin{$it}") } &&
-            MATH_ROOT_ENVS.none { body.contains("\\begin{$it}") }
+            PREVIEW_ENVIRONMENTS.none { active.contains("\\begin{$it}") } &&
+            MATH_ROOT_ENVS.none { active.contains("\\begin{$it}") }
         return if (hasBareAxis || isStandaloneTikz) {
             "\\begin{tikzpicture}\n$body\n\\end{tikzpicture}"
         } else {
@@ -772,15 +781,20 @@ internal object TikzDocumentNormalizer {
     }
 
     private fun wrapPreviewAndMathIfNeeded(body: String): String {
-        if (body.contains("\\begin{preview}")) return body
-        val hasPreviewEnv = PREVIEW_ENVIRONMENTS.any { body.contains("\\begin{$it}") }
+        val active = body.withoutTexComments().trim()
+        if (active.contains("\\begin{preview}")) return body
+        val hasPreviewEnv = PREVIEW_ENVIRONMENTS.any { active.contains("\\begin{$it}") }
         if (hasPreviewEnv) return body
         val trimmed = body.trim()
         if (trimmed.isEmpty()) return body
-        val needsMath = MATH_ROOT_ENVS.any { trimmed.contains("\\begin{$it}") } || trimmed.contains("\\xymatrix")
-        val alreadyMath = (trimmed.startsWith("$") && trimmed.endsWith("$")) ||
-            (trimmed.startsWith("\\[") && trimmed.endsWith("\\]"))
-        val inner = if (needsMath && !alreadyMath) "\$$trimmed\$" else trimmed
+        val needsMath = MATH_ROOT_ENVS.any { active.contains("\\begin{$it}") } || active.contains("\\xymatrix")
+        val alreadyMath = (active.startsWith("$") && active.endsWith("$")) ||
+            (active.startsWith("\\[") && active.endsWith("\\]"))
+        val inner = if (needsMath && !alreadyMath) {
+            val lastLine = trimmed.substringAfterLast('\n')
+            // A trailing TeX comment must not consume the closing dollar.
+            if (lastLine.withoutTexComments() == lastLine) "\$$trimmed\$" else "\$$trimmed\n\$"
+        } else trimmed
         return "\\begin{preview}\n$inner\n\\end{preview}"
     }
 
@@ -796,30 +810,17 @@ internal object TikzDocumentNormalizer {
         val sb = StringBuilder(tex.length + 16)
         var i = 0
         while (i < tex.length) {
-            if (tex[i] == '%') {
-                val nl = tex.indexOf('\n', i)
-                val end = if (nl < 0) tex.length else nl + 1
-                sb.append(tex, i, end)
-                i = end
-                continue
-            }
             val match = TRIG_HEAD_REGEX.find(tex, i)
             if (match == null) {
                 sb.append(tex, i, tex.length)
                 break
             }
-            if (match.range.first > i) {
-                // 检查中间是否存在 % 注释起始，确保注释内的函数不被改写
-                val commentIdx = tex.indexOf('%', i)
-                if (commentIdx in i until match.range.first) {
-                    val nl = tex.indexOf('\n', commentIdx)
-                    val end = if (nl < 0) tex.length else nl + 1
-                    sb.append(tex, i, end)
-                    i = end
-                    continue
-                }
-                sb.append(tex, i, match.range.first)
+            if (match.groups[1] == null) {
+                sb.append(tex, i, match.range.last + 1)
+                i = match.range.last + 1
+                continue
             }
+            sb.append(tex, i, match.range.first)
             val fn = match.groupValues[1].lowercase()
             val openParen = match.range.last
             val closeParen = findMatchingDelimiter(tex, openParen, '(', ')')

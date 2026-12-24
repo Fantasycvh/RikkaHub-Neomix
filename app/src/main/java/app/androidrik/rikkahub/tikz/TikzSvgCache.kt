@@ -32,7 +32,8 @@ object TikzSvgCache {
     // v6 → v7：扩展支持范围（新增 6 组学科宏包、dvips/svg/x11 颜色表、常驻 TikZ 库与 mathtools/
     // bm/cancel、统一完整文档归一化、Noto Sans SC Bold 真粗体与动态字号/斜体 \selectfont 钩子），
     // 输出与字体均发生变化，按「改渲染链路必递增」整体重置缓存。
-    private const val CACHE_VERSION = "v7"
+    // v8 preserves explicit node styles and escaped percent signs in the user preamble.
+    private const val CACHE_VERSION = "v8"
     private const val VERSION_MARKER = "tikz_cache_" + CACHE_VERSION
 
     /**
@@ -42,6 +43,7 @@ object TikzSvgCache {
      * 占位导致直接加载旧结果"（实测：37eac95e 改了渲染输出但漏了递增版本 → 旧 v3
      * 键命中坏 SVG）。已存在的旧目录（无标记或不匹配）也一并清空。
      */
+    @Synchronized
     private fun dir(context: Context): File {
         val d = File(context.filesDir, DIR)
         val marker = File(d, VERSION_MARKER)
@@ -76,11 +78,13 @@ object TikzSvgCache {
     /** 写缓存（native 渲染成功后调用）；失败静默（缓存只影响性能） */
     fun put(context: Context, code: String, svg: String) {
         runCatching {
-            dir(context).mkdirs()
-            val tmp = File(dir(context), "${key(code)}.tmp")
-            tmp.writeText(svg)
-            // 原子替换：避免并发渲染写到一半被读
-            if (!tmp.renameTo(fileFor(context, code))) {
+            val target = fileFor(context, code)
+            // 聊天与导出可能同时写入同一张图，不能共用一个临时文件。
+            val tmp = File.createTempFile("tikz-", ".tmp", target.parentFile)
+            try {
+                tmp.writeText(svg)
+                check(tmp.renameTo(target)) { "Failed to replace cached SVG" }
+            } finally {
                 tmp.delete()
             }
         }.onFailure { Log.w(TAG, "cache put failed: ${it.message}") }

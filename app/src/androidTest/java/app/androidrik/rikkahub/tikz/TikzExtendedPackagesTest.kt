@@ -26,6 +26,19 @@ class TikzExtendedPackagesTest {
     )
 
     private val cases = listOf(
+        DiagramCase(
+            name = "preamble_percent_and_node_style",
+            source = """
+                \documentclass{standalone}
+                \newcommand{\percentlabel}{50\% full}
+                \tikzset{every node/.style={draw,fill=green!20}}
+                \begin{document}
+                \begin{tikzpicture}
+                \node {\percentlabel}; % \begin{forest}
+                \end{tikzpicture}
+                \end{document}
+            """.trimIndent(),
+        ),
         // --- 字体与多字重/多字号中文 + 数学宏包 ---
         DiagramCase(
             name = "01_cjk_weights_and_sizes",

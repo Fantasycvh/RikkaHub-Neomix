@@ -14,6 +14,35 @@ class PgfNormalizeTest {
     private fun norm(s: String) = TectonicNative.normalizePgfMath(s)
 
     @Test
+    fun preambleEscapesStylesAndPackagesSurviveHoisting() {
+        val source = """
+            \newcommand{\percentlabel}{50\% full}
+            \pgfplotsset{compat=1.17}
+            \tikzset{every node/.style={draw,fill=#abc}}
+            \begin{tikzpicture}\node {\percentlabel};\end{tikzpicture}
+        """.trimIndent()
+        val result = TectonicNative.wrapDocument(source)
+        assertTrue(result.contains("""\newcommand{\percentlabel}{50\% full}"""))
+        assertTrue(result.indexOf("\\usepackage{pgfplots}") in 0 until result.indexOf("\\pgfplotsset{compat=1.17}"))
+        assertTrue(result.lastIndexOf("every node/.style") == result.indexOf("every node/.style={draw,fill=neomixhex0}"))
+    }
+
+    @Test
+    fun commentsDoNotDisableAxisWrapperOrLoadUnrelatedPackages() {
+        val source = """
+            \documentclass{article}
+            \begin{document}
+            % \begin{tikzpicture} \begin{forest}
+            \begin{axis}\addplot {x};\end{axis}
+            \end{document}
+        """.trimIndent()
+        val result = TectonicNative.wrapDocument(source)
+        assertTrue(result.contains("\\begin{document}\n\\begin{tikzpicture}"))
+        assertTrue("\\usepackage{forest}" !in result)
+        assertTrue(TectonicNative.wrapDocument("\\xymatrix{A} % comment").contains("% comment\n\$\n\\end{preview}"))
+    }
+
+    @Test
     fun singleVar_withRad_becomes_deg() {
         assertEquals("sin(deg(x))", norm("sin(x rad)"))
         assertEquals("cos(deg(t))", norm("cos(t r)"))
@@ -46,6 +75,7 @@ class PgfNormalizeTest {
     fun commentLine_rad_not_touched() {
         val code = "% sin(x rad)\n\\addplot {sin(2*x rad)};"
         assertEquals("% sin(x rad)\n\\addplot {sin(deg(2*x))};", norm(code))
+        assertEquals("""50\% sin(deg(x)) \\% sin(x rad)""", norm("""50\% sin(x rad) \\% sin(x rad)"""))
     }
 
     @Test

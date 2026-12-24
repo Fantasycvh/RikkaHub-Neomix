@@ -1,5 +1,11 @@
 package app.androidrik.rikkahub.tikz
 
+// Match escaped backslashes and percent signs before treating a percent as a TeX comment.
+private val texCommentOrEscape = Regex("""\\[\\%]|%[^\r\n]*""")
+
+internal fun String.withoutTexComments(): String =
+    if ('%' !in this) this else texCommentOrEscape.replace(this) { if (it.value.startsWith('%')) "" else it.value }
+
 /**
  * TikZ / LaTeX 图表识别单一真相源。
  *
@@ -75,7 +81,7 @@ internal object TikzDiagramDetector {
 
     /** 触发图表识别的完整文档宏包/类关键字（仅在出现 `\documentclass` 时检查）。 */
     private val DOCUMENTCLASS_DIAGRAM_REGEX = Regex(
-        """(?:\b(?:standalone)\b|\\usepackage(?:\[[^\]]*\])?\{[^}]*\b(?:tikz|pgfplots|circuitikz|chemfig|forest|tcolorbox|quantikz2?|blochsphere|tkz-euclide|tikz-3dplot|nicematrix|xy|bchart|smartdiagram|pgf-pie|pgf-umlsd|karnaugh-map|tikz-timing|tikz-feynman|tikz-cd)\b)""",
+        """(?:\\documentclass\s*(?:\[[^\]]*\]\s*)?\{\s*standalone\s*\}|\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{[^}]*\b(?:tikz|pgfplots|circuitikz|chemfig|forest|tcolorbox|quantikz2?|blochsphere|tkz-euclide|tikz-3dplot|nicematrix|xy|bchart|smartdiagram|pgf-pie|pgf-umlsd|karnaugh-map|tikz-timing|tikz-feynman|tikz-cd)\b)""",
     )
 
     private val BEGIN_ENV_REGEX: Regex = Regex(
@@ -94,9 +100,10 @@ internal object TikzDiagramDetector {
     /** 判断一段 LaTeX/TikZ 文本是否应交给 Tectonic 图表引擎渲染。 */
     fun isDiagramCode(code: String): Boolean {
         if (code.isBlank()) return false
-        if (BEGIN_ENV_REGEX.containsMatchIn(code)) return true
-        if (DIAGRAM_COMMAND_PATTERNS.any { it.containsMatchIn(code) }) return true
-        if (DOCUMENTCLASS_REGEX.containsMatchIn(code) && DOCUMENTCLASS_DIAGRAM_REGEX.containsMatchIn(code)) {
+        val active = code.withoutTexComments()
+        if (BEGIN_ENV_REGEX.containsMatchIn(active)) return true
+        if (DIAGRAM_COMMAND_PATTERNS.any { it.containsMatchIn(active) }) return true
+        if (DOCUMENTCLASS_REGEX.containsMatchIn(active) && DOCUMENTCLASS_DIAGRAM_REGEX.containsMatchIn(active)) {
             return true
         }
         return false

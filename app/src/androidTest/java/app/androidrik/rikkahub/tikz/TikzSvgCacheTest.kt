@@ -19,6 +19,28 @@ class TikzSvgCacheTest {
     private val code = "\\begin{tikzpicture}\n\\node (a) {A};\n\\node[right=of a] (b) {B};\n\\draw[->] (a) -- (b);\n\\end{tikzpicture}"
 
     @Test
+    fun concurrentWritersOnlyPublishCompleteDocuments() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val key = "concurrent-svg-${System.nanoTime()}"
+        val documents = listOf("X".repeat(8192), "Y".repeat(65536)).map { "<svg>$it</svg>" }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val writers = documents.map { svg ->
+                pool.submit {
+                    repeat(12) {
+                        TikzSvgCache.put(ctx, key, svg)
+                        assertTrue(TikzSvgCache.get(ctx, key) in documents)
+                    }
+                }
+            }
+            writers.forEach { it.get() }
+        } finally {
+            pool.shutdownNow()
+            TikzSvgCache.file(ctx, key)?.delete()
+        }
+    }
+
+    @Test
     fun missThenHit() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         requirePackagedTectonic()
