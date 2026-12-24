@@ -272,6 +272,8 @@ data class Settings(
     val globalProxy: GlobalProxySetting = GlobalProxySetting(),
     /** 共享网络客户端的默认 User-Agent；空串使用应用默认值，请求自身的头优先。 */
     val globalUserAgent: String = "",
+    val pureRequestEnabled: Boolean = false,
+    val pureRequestKeepTools: Boolean = false,
     val retrySetting: RetrySetting = RetrySetting(),
     val launchCount: Int = 0,
     /**

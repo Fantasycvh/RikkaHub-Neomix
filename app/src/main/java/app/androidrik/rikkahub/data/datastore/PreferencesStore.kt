@@ -459,6 +459,8 @@ class SettingsStore(
         // 全局代理（两层代理设计的全局兜底层）；结构化 JSON 存储
         val GLOBAL_PROXY = stringPreferencesKey("global_proxy")
         val GLOBAL_USER_AGENT = stringPreferencesKey("global_user_agent")
+        val PURE_REQUEST_ENABLED = booleanPreferencesKey("pure_request_enabled")
+        val PURE_REQUEST_KEEP_TOOLS = booleanPreferencesKey("pure_request_keep_tools")
         val ACTIVE_LANGUAGE_PACK_ID = stringPreferencesKey("active_language_pack_id")
         val LANGUAGE_PACK_FALLBACK_BUILTIN = stringPreferencesKey("language_pack_fallback_builtin")
         // 记忆整理触发配置 / 工具 schema 压缩档位 / 备份范围（由 SettingsFieldGuardTest 守卫持久化接线）

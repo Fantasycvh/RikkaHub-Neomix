@@ -502,6 +502,34 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
 
             CardGroup(
                 modifier = Modifier.padding(horizontal = 8.dp),
+                title = { Text(stringResource(R.string.setting_request_compatibility)) },
+            ) {
+                item(
+                    headlineContent = { Text(stringResource(R.string.setting_pure_request)) },
+                    supportingContent = { Text(stringResource(R.string.setting_pure_request_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = settings.pureRequestEnabled,
+                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(pureRequestEnabled = enabled) } },
+                        )
+                    },
+                )
+                if (settings.pureRequestEnabled) {
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_pure_request_keep_tools)) },
+                        supportingContent = { Text(stringResource(R.string.setting_pure_request_keep_tools_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.pureRequestKeepTools,
+                                onCheckedChange = { keep -> vm.updateSettings { it.copy(pureRequestKeepTools = keep) } },
+                            )
+                        },
+                    )
+                }
+            }
+
+            CardGroup(
+                modifier = Modifier.padding(horizontal = 8.dp),
                 title = { Text(stringResource(R.string.setting_generation_behavior_title)) },
             ) {
                 formItem {

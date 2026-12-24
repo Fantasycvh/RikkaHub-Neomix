@@ -72,6 +72,8 @@ data class Assistant(
     val enableMemory: Boolean = false,
     /** Request-local group context, never persisted as part of an assistant. */
     @Transient val groupChatContext: GroupChatContext? = null,
+    /** Resolved for one chat turn or preview. Never inherited by independent agent runs. */
+    @Transient val pureRequest: Boolean = false,
     val memoryMode: MemoryMode = MemoryMode.ENTRIES,
     val useGlobalMemory: Boolean = false, // 使用全局共享记忆而非助手隔离记忆
     /**

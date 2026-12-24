@@ -66,6 +66,12 @@ object SettingSearchIndex {
             pageTitle = R.string.setting_page_kb_title,
             keywords = listOf("分块", "重叠", "索引", "嵌入批次", "chunk", "embedding batch")),
         entry(
+            title = R.string.setting_pure_request,
+            route = Screen.SettingPreferencesGeneral,
+            pageTitle = R.string.setting_page_preferences_general,
+            keywords = listOf("请求兼容性", "保留工具", "酒馆模式", "角色扮演", "clean requests", "keep tools"),
+        ),
+        entry(
             title = R.string.setting_generation_behavior_title,
             route = Screen.SettingPreferencesGeneral,
             pageTitle = R.string.setting_page_preferences_general,

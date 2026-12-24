@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="setting_request_compatibility">请求兼容性</string>
+    <string name="setting_pure_request">纯净请求</string>
+    <string name="setting_pure_request_desc">普通单聊保留系统提示、角色卡、世界书、聊天记录和附件。跳过记忆注入、自动提醒、OCR、自动续写和压缩，默认不带工具。已压缩的对话仅发送分界后的消息。</string>
+    <string name="setting_pure_request_keep_tools">保留工具</string>
+    <string name="setting_pure_request_keep_tools_desc">仅保留已启用的联网搜索、网页读取、时间查询和 JavaScript 计算，不向系统提示中追加工具说明。</string>
     <string name="setting_generation_behavior_title">生成等待与续写</string>
     <string name="setting_phone_use_speed_title">手机操控速度</string>
     <string name="setting_memory_inject_budget_title">记忆注入预算</string>

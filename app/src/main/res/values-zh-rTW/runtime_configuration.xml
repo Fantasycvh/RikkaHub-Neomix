@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="setting_request_compatibility">請求相容性</string>
+    <string name="setting_pure_request">純淨請求</string>
+    <string name="setting_pure_request_desc">一般單人對話保留系統提示、角色卡、世界書、聊天記錄和附件。略過記憶注入、自動提醒、OCR、自動續寫和壓縮，預設不帶工具。已壓縮的對話僅傳送分界後的訊息。</string>
+    <string name="setting_pure_request_keep_tools">保留工具</string>
+    <string name="setting_pure_request_keep_tools_desc">僅保留已啟用的網路搜尋、網頁讀取、時間查詢和 JavaScript 計算，不在系統提示中加入工具說明。</string>
     <string name="setting_generation_behavior_title">生成等待與續寫</string>
     <string name="setting_phone_use_speed_title">手機操控速度</string>
     <string name="setting_memory_inject_budget_title">記憶注入預算</string>

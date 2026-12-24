@@ -190,6 +190,8 @@ internal fun SettingsStore.Companion.encodeSettingsFields(
     preferences[LOG_TO_FILE_ENABLED] = settings.logToFileEnabled
     preferences[GLOBAL_PROXY] = JsonInstant.encodeToString(settings.globalProxy)
     preferences[GLOBAL_USER_AGENT] = settings.globalUserAgent
+    preferences[PURE_REQUEST_ENABLED] = settings.pureRequestEnabled
+    preferences[PURE_REQUEST_KEEP_TOOLS] = settings.pureRequestKeepTools
     settings.activeLanguagePackId?.takeIf { it.isNotBlank() }?.let {
         preferences[ACTIVE_LANGUAGE_PACK_ID] = it
     } ?: preferences.remove(ACTIVE_LANGUAGE_PACK_ID)
@@ -454,6 +456,8 @@ internal fun SettingsStore.Companion.decodePreferenceFields(preferences: Prefere
             JsonInstant.decodeFromString<GlobalProxySetting>(it)
         } ?: GlobalProxySetting(),
         globalUserAgent = preferences[GLOBAL_USER_AGENT] ?: "",
+        pureRequestEnabled = preferences[PURE_REQUEST_ENABLED] ?: false,
+        pureRequestKeepTools = preferences[PURE_REQUEST_KEEP_TOOLS] ?: false,
         activeLanguagePackId = preferences[ACTIVE_LANGUAGE_PACK_ID]?.takeIf { it.isNotBlank() },
         languagePackFallbackBuiltin = preferences[LANGUAGE_PACK_FALLBACK_BUILTIN] ?: "en",
         usageDisplayMode = preferences[USAGE_DISPLAY_MODE]?.let {

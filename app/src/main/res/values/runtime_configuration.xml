@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="setting_request_compatibility">Request compatibility</string>
+    <string name="setting_pure_request">Clean requests</string>
+    <string name="setting_pure_request_desc">Keep the system prompt, character card, lorebooks, chat history and attachments in one-on-one chats. Skip memory, reminders, OCR, auto-continuation and compression. Tools are off by default. Only messages after the last compression checkpoint are sent.</string>
+    <string name="setting_pure_request_keep_tools">Keep basic tools</string>
+    <string name="setting_pure_request_keep_tools_desc">Allow only configured web search, page reading, time and JavaScript tools. No tool instructions are added to the system prompt.</string>
     <string name="setting_generation_behavior_title">Generation timeouts and continuation</string>
     <string name="setting_phone_use_speed_title">Phone control speed</string>
     <string name="setting_memory_inject_budget_title">Memory injection budget</string>
