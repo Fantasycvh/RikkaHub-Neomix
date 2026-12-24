@@ -25,6 +25,77 @@ import org.junit.Test
 
 /** Recorded by upstream d3f128f34. Replay the request/response boundary tested by 14d60e44e. */
 class GoogleSearchTraceReplayTest {
+    private val searchStart = """{"toolCall":{"id":"s","toolType":"GOOGLE_SEARCH","args":{}},"thoughtSignature":"search"}"""
+    private val searchEnd = """{"toolResponse":{"id":"s","toolType":"GOOGLE_SEARCH","response":{}}}"""
+    private val first = """{"functionCall":{"name":"read","id":"a","args":{}},"thoughtSignature":"signed"}"""
+    private val second = """{"functionCall":{"name":"list","id":"b","args":{}}}"""
+
+    private fun mixedReply(
+        wire: List<String>,
+        stream: Boolean,
+        turn: String = "first",
+        initial: List<UIMessage> = listOf(UIMessage.user("question")),
+    ): List<UIMessage> {
+        val parts = if (stream) {
+            val decoder = GoogleStreamDecoder(turn, "gemini")
+            val handler = StreamChunkHandler(Model(modelId = "gemini"))
+            val events = wire.map {
+                SseEvent(data = """{"candidates":[{"content":{"parts":[$it]}}]}""")
+            } + SseEvent(data = "[DONE]")
+            events.flatMap { decoder.accept(it).chunks }.fold(initial, handler::handle).last().parts
+        } else {
+            val parse = GoogleProvider::class.java.getDeclaredMethod("parseMessageParts", JsonArray::class.java)
+            parse.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            (parse.invoke(GoogleProvider(OkHttpClient()), JsonArray(wire.map(json::parseToJsonElement))) as List<UIMessagePart>)
+        }
+        val reply = UIMessage(role = MessageRole.ASSISTANT, parts = parts.map {
+            if (it is UIMessagePart.Tool && !it.isExecuted) it.copy(output = listOf(UIMessagePart.Text("ok"))) else it
+        })
+        // Exercise history persistence, not just the in-memory provider round trip.
+        return listOf(initial.first(), json.decodeFromString(UIMessage.serializer(), json.encodeToString(UIMessage.serializer(), reply)))
+    }
+
+    @Test
+    fun mixedSearchAndParallelCallsKeepModelOrderAndOneResponseBatch() {
+        for (stream in listOf(false, true)) for (wire in listOf(
+            listOf(searchStart, first, second, searchEnd),
+            listOf(first, second, searchStart, searchEnd),
+            listOf(first, searchStart, """{"text":"checking"}""", second, searchEnd),
+        )) {
+            val contents = buildContents(mixedReply(wire, stream)).map { it.jsonObject }
+            assertEquals(listOf("user", "model", "user"), contents.map { it.stringOrNull("role") })
+            assertEquals(wire.map(json::parseToJsonElement), contents[1].getValue("parts").jsonArray.toList())
+            assertEquals(listOf("a", "b"), contents[2].getValue("parts").jsonArray.map {
+                it.jsonObject.getValue("functionResponse").jsonObject.stringOrNull("id")
+            })
+        }
+    }
+
+    @Test
+    fun detachedReasoningSignatureKeepsItsPlaceBetweenClientCalls() {
+        val wire = listOf(first, searchStart, """{"thought":true,"text":"thinking"}""",
+            """{"text":"","thoughtSignature":"sig"}""", second, searchEnd)
+        val signed = """{"thought":true,"text":"thinking","thoughtSignature":"sig"}"""
+        val expected = listOf(first, searchStart, signed, second, searchEnd).map(json::parseToJsonElement)
+        for (stream in listOf(false, true)) {
+            val contents = buildContents(mixedReply(wire, stream)).map { it.jsonObject }
+            assertEquals(listOf("user", "model", "user"), contents.map { it.stringOrNull("role") })
+            assertEquals(expected, contents[1].getValue("parts").jsonArray.toList())
+        }
+    }
+
+    @Test
+    fun reusedSearchIdInNextRoundDoesNotOverwriteOrJoinFirstTurn() {
+        val one = listOf(first, searchStart, searchEnd)
+        val two = listOf(searchStart.replace("search", "another"), second, searchEnd)
+        val messages = mixedReply(two, true, "second", mixedReply(one, true))
+        val contents = buildContents(messages).map { it.jsonObject }
+        assertEquals(listOf("user", "model", "user", "model", "user"), contents.map { it.stringOrNull("role") })
+        assertEquals(one.map(json::parseToJsonElement), contents[1].getValue("parts").jsonArray.toList())
+        assertEquals(two.map(json::parseToJsonElement), contents[3].getValue("parts").jsonArray.toList())
+    }
+
     @Test
     fun `mixed client function and Google Search signatures survive the next request`() {
         val call = Trace("gemini-search-tool")

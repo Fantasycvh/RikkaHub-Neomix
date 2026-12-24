@@ -35,6 +35,7 @@ internal class GoogleStreamDecoder(
     private var finished = false
     private var toolSequence = 0
     private var partSequence = 0
+    private val replyOrder = GoogleReplyOrder(responseId)
 
     override fun accept(event: SseEvent): DecodeResult {
         if (finished) return DecodeResult(completed = true)
@@ -76,7 +77,8 @@ internal class GoogleStreamDecoder(
 
     private fun parseParts(parts: JsonArray?): List<UIMessagePart> = buildList {
         parts.orEmpty().forEach { raw ->
-            val part = parsePart(raw.jsonObject, partSequence++) ?: return@forEach
+            val index = partSequence++
+            val part = replyOrder.record(parsePart(raw.jsonObject, index) ?: return@forEach, index, streaming = true)
             val signature = (part as? UIMessagePart.Text)?.takeIf { it.text.isEmpty() }
                 ?.metadataAs<GoogleThoughtMetadata>()?.thoughtSignature
             val previous = signature?.let { lastOrNull()?.withGoogleSignature(it) }
@@ -177,12 +179,13 @@ internal class GoogleStreamDecoder(
                             addAll(closeReasoning())
                             addAll(closeImage())
                             addAll(closeTools())
-                            if (textHasMetadata && part.metadata != null) addAll(closeText())
+                            val signed = part.metadata?.containsKey("thoughtSignature") == true
+                            if (textHasMetadata && signed) addAll(closeText())
                             val id = textId ?: nextId(responseId, "text").also {
                                 textId = it
                                 add(StreamChunk.TextStart(it, part.metadata))
                             }
-                            if (part.metadata != null) textHasMetadata = true
+                            if (signed) textHasMetadata = true
                             add(StreamChunk.TextDelta(id, part.text, part.metadata))
                         }
 
@@ -192,12 +195,13 @@ internal class GoogleStreamDecoder(
                         addAll(closeText())
                         addAll(closeImage())
                         addAll(closeTools())
-                        if (reasoningHasMetadata && part.metadata != null) addAll(closeReasoning())
+                        val signed = part.metadata?.containsKey("thoughtSignature") == true
+                        if (reasoningHasMetadata && signed) addAll(closeReasoning())
                         val id = reasoningId ?: nextId(responseId, "reasoning").also {
                             reasoningId = it
                             add(StreamChunk.ReasoningStart(it, part.metadata))
                         }
-                        if (part.metadata != null) reasoningHasMetadata = true
+                        if (signed) reasoningHasMetadata = true
                         add(StreamChunk.ReasoningDelta(id, part.reasoning, part.metadata))
                     }
                     is UIMessagePart.Tool -> {

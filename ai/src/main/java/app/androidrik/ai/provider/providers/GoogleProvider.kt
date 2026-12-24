@@ -49,6 +49,9 @@ import app.androidrik.ai.provider.runQuotaQuery
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
 import app.androidrik.ai.provider.providers.google.GoogleStreamDecoder
+import app.androidrik.ai.provider.providers.google.GoogleReplyOrder
+import app.androidrik.ai.ui.GOOGLE_REPLY_ID
+import app.androidrik.ai.ui.GOOGLE_PART_INDEX
 import app.androidrik.ai.provider.providers.google.InteractionsAPI
 import app.androidrik.ai.provider.providers.google.googleServerTool
 import app.androidrik.ai.provider.providers.google.googleThoughtMetadata
@@ -585,8 +588,9 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
 
     private fun parseMessageParts(parts: JsonArray?): List<UIMessagePart> = buildList {
         val serverTools = mutableMapOf<String, Int>()
+        val order = GoogleReplyOrder(Uuid.random().toString())
         parts.orEmpty().forEachIndexed { index, element ->
-            val part = parseMessagePart(element.jsonObject, index) ?: return@forEachIndexed
+            val part = order.record(parseMessagePart(element.jsonObject, index) ?: return@forEachIndexed, index, streaming = false)
             when (part) {
                 is UIMessagePart.Text -> {
                     val signature = part.metadataAs<GoogleThoughtMetadata>()?.thoughtSignature
@@ -696,44 +700,62 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
     }
 
     private fun JsonArrayBuilder.addModelMessage(message: UIMessage) {
-        val groups = groupPartsByToolBoundary(message.parts)
-        val partsBuffer = mutableListOf<JsonObject>()
+        val model = mutableListOf<JsonObject>()
+        val ordered = mutableListOf<Pair<Int, JsonObject>>()
+        val calls = mutableListOf<UIMessagePart.Tool>()
+        var replyId: String? = null
 
-        for (group in groups) {
-            when (group) {
-                is PartGroup.Content -> {
-                    group.parts.flatMap { it.toGoogleParts() }.forEach { partsBuffer.add(it) }
-                }
-
-                is PartGroup.Tools -> {
-                    // 添加 functionCall 到 parts 缓冲
-                    group.tools.forEach { partsBuffer.add(it.toFunctionCallPart()) }
-
-                    // 输出 model 消息
-                    add(buildJsonObject {
-                        put("role", "model")
-                        putJsonArray("parts") { partsBuffer.forEach { add(it) } }
-                    })
-                    partsBuffer.clear()
-
-                    // 紧跟 functionResponse
-                    add(buildJsonObject {
-                        put("role", "user")
-                        putJsonArray("parts") {
-                            group.tools.forEach { add(it.toFunctionResponsePart()) }
-                        }
-                    })
-                }
+        fun flush(final: Boolean = false) {
+            // Expand paired search cards back into their original wire positions before
+            // emitting a single user response for all client calls in this model turn.
+            ordered.sortBy { it.first }
+            ordered.forEach { model.add(it.second) }
+            ordered.clear()
+            if (calls.isEmpty() && !final) return
+            if (model.isNotEmpty()) {
+                add(buildJsonObject {
+                    put("role", "model")
+                    put("parts", JsonArray(model.toList()))
+                })
+                model.clear()
+            }
+            if (calls.isNotEmpty()) {
+                add(buildJsonObject {
+                    put("role", "user")
+                    putJsonArray("parts") { calls.forEach { add(it.toFunctionResponsePart()) } }
+                })
+                calls.clear()
             }
         }
 
-        // 输出剩余内容
-        if (partsBuffer.isNotEmpty()) {
-            add(buildJsonObject {
-                put("role", "model")
-                putJsonArray("parts") { partsBuffer.forEach { add(it) } }
-            })
+        for (part in message.parts) {
+            val id = part.metadata?.stringOrNull(GOOGLE_REPLY_ID)
+            val call = (part as? UIMessagePart.Tool)?.takeIf { it.isExecuted }
+            // Old histories have no turn IDs. Keep their contiguous tool batches and
+            // repeated-ID boundary rather than guessing which turns belonged together.
+            val legacyBoundary = id == null && call == null && calls.isNotEmpty()
+            val repeatedId = call != null && calls.any { it.toolCallId == call.toolCallId }
+            if (id != replyId || legacyBoundary || repeatedId) flush()
+            replyId = id
+            val index = part.metadata?.get(GOOGLE_PART_INDEX)?.jsonPrimitiveOrNull?.intOrNull
+            if (call != null) {
+                calls += call
+                if (index != null) ordered += index to call.toFunctionCallPart()
+                else model += call.toFunctionCallPart()
+            } else if (part is UIMessagePart.ServerTool && id != null) {
+                val meta = part.metadataAs<ServerToolMetadata>() ?: continue
+                if (meta.protocol != ServerToolProtocol.GOOGLE_GENERATE_CONTENT) continue
+                val start = meta.call ?: continue
+                val end = meta.result ?: continue
+                ordered += (meta.callIndex ?: Int.MAX_VALUE) to start
+                ordered += (meta.resultIndex ?: Int.MAX_VALUE) to end
+            } else if (index != null) {
+                part.toGooglePart()?.let { ordered += index to it }
+            } else {
+                model.addAll(part.toGoogleParts())
+            }
         }
+        flush(final = true)
     }
 
     private fun JsonArrayBuilder.addUserMessage(message: UIMessage) {

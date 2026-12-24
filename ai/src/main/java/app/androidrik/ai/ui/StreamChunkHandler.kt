@@ -169,7 +169,7 @@ class StreamChunkHandler(
                     val reasoning = parts[index] as UIMessagePart.Reasoning
                     val builder = reasoningBuilders.getOrPut(index) { StringBuilder(reasoning.reasoning) }
                     builder.append(chunk.text)
-                    val newMetadata = chunk.metadata ?: reasoning.metadata
+                    val newMetadata = updatePartMetadata(reasoning.metadata, chunk.metadata)
                     if (newMetadata !== reasoning.metadata || chunk.reasoningType != reasoning.reasoningType) {
                         parts[index] = reasoning.copy(
                             metadata = newMetadata,
@@ -189,7 +189,7 @@ class StreamChunkHandler(
                     val reasoning = parts[index] as UIMessagePart.Reasoning
                     parts[index] = reasoning.copy(
                         finishedAt = Clock.System.now(),
-                        metadata = chunk.metadata ?: reasoning.metadata,
+                        metadata = updatePartMetadata(reasoning.metadata, chunk.metadata),
                     )
                     hasPendingChanges = true
                 }
@@ -240,7 +240,8 @@ class StreamChunkHandler(
 
             is StreamChunk.ServerToolStart -> {
                 val index = parts.indexOfFirst {
-                    it is UIMessagePart.ServerTool && it.toolCallId == chunk.id
+                    it is UIMessagePart.ServerTool && it.toolCallId == chunk.id &&
+                        it.metadata?.get(GOOGLE_REPLY_ID) == chunk.metadata?.get(GOOGLE_REPLY_ID)
                 }
                 if (index < 0) {
                     parts += UIMessagePart.ServerTool(
@@ -281,7 +282,8 @@ class StreamChunkHandler(
                 val bufferedInput = serverToolInputBuffers.remove(chunk.id)?.toString()?.takeIf { it.isNotBlank() }
                     ?.let(::parseServerToolJson)
                 val index = parts.indexOfFirst {
-                    it is UIMessagePart.ServerTool && it.toolCallId == chunk.id
+                    it is UIMessagePart.ServerTool && it.toolCallId == chunk.id &&
+                        it.metadata?.get(GOOGLE_REPLY_ID) == chunk.metadata?.get(GOOGLE_REPLY_ID)
                 }
                 if (index < 0) {
                     parts += UIMessagePart.ServerTool(
@@ -294,15 +296,15 @@ class StreamChunkHandler(
                     )
                     hasPendingChanges = true
                 } else {
-                    updateWorkingServerTool(chunk.id) { tool ->
-                        tool.copy(
-                            toolName = chunk.toolName.ifBlank { tool.toolName },
-                            input = chunk.input ?: bufferedInput ?: tool.input,
-                            output = chunk.output ?: tool.output,
-                            status = chunk.status,
-                            metadata = mergeMetadata(tool.metadata, chunk.metadata),
-                        )
-                    }
+                    val tool = parts[index] as UIMessagePart.ServerTool
+                    parts[index] = tool.copy(
+                        toolName = chunk.toolName.ifBlank { tool.toolName },
+                        input = chunk.input ?: bufferedInput ?: tool.input,
+                        output = chunk.output ?: tool.output,
+                        status = chunk.status,
+                        metadata = mergeMetadata(tool.metadata, chunk.metadata),
+                    )
+                    hasPendingChanges = true
                 }
             }
 
@@ -331,7 +333,7 @@ class StreamChunkHandler(
                     val builder = imageUrlBuilders.getOrPut(index) { StringBuilder(image.url) }
                     builder.append(chunk.data)
                     if (chunk.metadata != null) {
-                        parts[index] = image.copy(metadata = chunk.metadata)
+                        parts[index] = image.copy(metadata = updatePartMetadata(image.metadata, chunk.metadata))
                     }
                     dirtyImageIndexes += index
                     hasPendingChanges = true
@@ -365,7 +367,7 @@ class StreamChunkHandler(
                         ?: "data:image/png;base64"
                     parts[index] = image.copy(
                         url = "$dataUrlPrefix,${chunk.data}",
-                        metadata = chunk.metadata ?: image.metadata,
+                        metadata = updatePartMetadata(image.metadata, chunk.metadata),
                     )
                     hasPendingChanges = true
                 }
@@ -576,6 +578,13 @@ class StreamChunkHandler(
 private fun parseServerToolJson(value: String) = runCatching {
     json.parseToJsonElement(value)
 }.getOrElse { JsonPrimitive(value) }
+
+// A detached Gemini signature augments the original part without replacing its replay position.
+private fun updatePartMetadata(old: JsonObject?, new: JsonObject?): JsonObject? = when {
+    new == null || new === old -> old
+    old?.containsKey(GOOGLE_REPLY_ID) == true -> mergeMetadata(old, new)
+    else -> new
+}
 
 internal fun mergeMetadata(old: JsonObject?, new: JsonObject?): JsonObject? = when {
     old == null -> new

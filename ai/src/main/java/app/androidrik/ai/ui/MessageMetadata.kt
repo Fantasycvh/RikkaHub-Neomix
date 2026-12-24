@@ -27,6 +27,11 @@ const val DEEPSEEK_RAW_CALL_METADATA_KEY = "deepseek_raw_call"
 
 sealed interface PartMetadata
 
+// A single assistant message can span multiple generateContent responses. Only the
+// suffix starting with the first tool needs wire positions for replay.
+internal const val GOOGLE_REPLY_ID = "google_reply_id"
+internal const val GOOGLE_PART_INDEX = "google_part_index"
+
 /**
  * Claude thinking block 的元数据, 回传时需要携带 signature
  */
