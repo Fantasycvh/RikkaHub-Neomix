@@ -1188,7 +1188,7 @@ class ChatService internal constructor(
             // 再按发送窗口组装上下文。失败静默（不影响本次发送，limitContext 仍作兜底）。
             // 重生成历史消息时跳过（走完整轨迹，压缩不改变重生成语义）。
             val autoCompressAt = SystemClock.elapsedRealtime()
-            if (messageRange == null && groupContext == null) {
+            if (!base.assistant.pureRequest && messageRange == null && groupContext == null) {
                 maybeAutoCompress(conversationId, settings, model)
             }
 

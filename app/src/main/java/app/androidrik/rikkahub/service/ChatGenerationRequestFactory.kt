@@ -14,6 +14,7 @@ import app.androidrik.rikkahub.data.ai.GoalRunController
 import app.androidrik.rikkahub.data.ai.SharedMemorySession
 import app.androidrik.rikkahub.data.ai.compression.groupContextBudget
 import app.androidrik.rikkahub.data.ai.forMemoryResume
+import app.androidrik.rikkahub.data.ai.forChatRequest
 import app.androidrik.rikkahub.data.ai.hasScheduledMemoryTrigger
 import app.androidrik.rikkahub.data.ai.memoryContext
 import app.androidrik.rikkahub.data.ai.memoryId
@@ -235,13 +236,14 @@ internal class ChatGenerationRequestFactory(
             settings.getAssistantById(initialConversation.assistantId) ?: settings.getCurrentAssistant()
         }
         val configuredAssistant = initialConversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant
+        val scheduled = ExecutionScope.parse(activeSession.backgroundTaskOwner).scheduledRunId() != null
         val assistant = resolvedGroup?.assistant ?: if (options.messageRange == null) {
             configuredAssistant.forMemoryResume(
                 initialConversation.currentMessages.lastOrNull(),
                 initialConversation.memoryDisabled,
-            )
+            ).forChatRequest(settings, scheduled)
         } else {
-            configuredAssistant
+            configuredAssistant.forChatRequest(settings, scheduled)
         }
         val baseModel = resolvedGroup?.model ?: settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
         if (baseModel == null) {
@@ -257,11 +259,10 @@ internal class ChatGenerationRequestFactory(
             return null
         }
         val configuredModel = initialConversation.upstreamConfig?.applyToModel(baseModel) ?: baseModel
-        val scheduled = ExecutionScope.parse(activeSession.backgroundTaskOwner).scheduledRunId() != null
         val model = if (scheduled) {
             configuredModel.copy(tools = configuredModel.tools - BuiltInTools.ImageGeneration)
         } else {
-            configuredModel
+            configuredModel.forChatRequest(assistant, settings)
         }
 
         val senderName = if (groupContext != null) {
@@ -292,7 +293,7 @@ internal class ChatGenerationRequestFactory(
 
         // memory tool
         if (base.groupContext == null && !base.model.abilities.contains(ModelAbility.TOOL)) {
-            if (base.useExternalWebSearch || tools.hasAvailableMcpTools()) {
+            if (base.useExternalWebSearch || (!base.assistant.pureRequest && tools.hasAvailableMcpTools())) {
                 errorReporter.addError(
                     IllegalStateException(strings.toolsWarning),
                     conversationId,
@@ -333,7 +334,7 @@ internal class ChatGenerationRequestFactory(
         // start generating
         val memoriesAt = elapsedRealtimeMs()
         // 提到局部变量只为一件事：**分段计时**（AppScope=Main，这一段全在主线程上）
-        val loadedMemories = if (groupContext != null || conversation.memoryDisabled || assistant.memoryMode == MemoryMode.FILES) {
+        val loadedMemories = if (assistant.pureRequest || groupContext != null || conversation.memoryDisabled || assistant.memoryMode == MemoryMode.FILES) {
             // 隐身对话：不加载记忆（注入侧另有 memoryDisabled 门控，这里省掉一次查询）
             emptyList()
         } else {
@@ -347,7 +348,7 @@ internal class ChatGenerationRequestFactory(
         } else {
             conversation.currentMessages.subList(options.messageRange.start, options.messageRange.endInclusive + 1)
         }
-        val sharedMemory = memories.openSharedMemory(
+        val sharedMemory = if (assistant.pureRequest) null else memories.openSharedMemory(
             assistant = assistant,
             disabled = groupContext != null || conversation.memoryDisabled || conversation.assistantId != assistant.id,
             scheduled = base.scheduled || promptMessages.hasScheduledMemoryTrigger(),
@@ -419,7 +420,7 @@ internal class ChatGenerationRequestFactory(
         // 此后本会话内锚点怎么改都不再漂移（手动刷新点 = 记忆页的「固化为锚点」，
         // 见 refreshFrozenAnchorsForAssistant）。为什么值得这么做：L1 在 system（位置 0），
         // 它一变其后整段前缀全部重算——真机实测命中率 98% → 0%（设计稿 §2）。
-        val frozenAnchorIds = if (groupContext == null && assistant.memoryMode == MemoryMode.ENTRIES) {
+        val frozenAnchorIds = if (!assistant.pureRequest && groupContext == null && assistant.memoryMode == MemoryMode.ENTRIES) {
             memories.ensureFrozenAnchors(conversationId, conversation, loadedMemories)
         } else {
             null
@@ -464,7 +465,7 @@ internal class ChatGenerationRequestFactory(
         session.interruptedStreamMessages.value = null
         val generationTurn = session.currentTurn
         val generationOwner = generationTurn.owner
-        val transformerChains = tools.snapshotTransformers()
+        val transformerChains = tools.snapshotTransformers().forChatRequest(assistant)
         val compressionWindow = if (options.messageRange != null) null else conversation.compressionWindow()
         val contextGuard = ContextBudgetGuard(
             windowTokens = model.effectiveContextLength(settings),

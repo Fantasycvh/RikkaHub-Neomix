@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.service
 
 import app.androidrik.rikkahub.data.ai.forMemoryResume
+import app.androidrik.rikkahub.data.ai.forChatRequest
 import app.androidrik.rikkahub.data.ai.hasScheduledMemoryTrigger
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.model.MemoryMode
@@ -269,15 +270,18 @@ internal class PromptInspectionController(
             val baseAssistant = settings.getAssistantById(group?.selectedSpeakerId ?: conversation.assistantId)
                 ?: settings.getCurrentAssistant()
             val configured = conversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant
+            val scheduled = isScheduled(conversation.id)
             val assistant = resolvedGroup?.assistant
                 ?: configured.forMemoryResume(conversation.currentMessages.lastOrNull(), conversation.memoryDisabled)
+                    .forChatRequest(settings, scheduled)
             // `return@withPromptInspectionDispatcher`：helper 的 block 不是 inline lambda，
             // 不能用裸 `return null`。
             val baseModel = resolvedGroup?.model ?: settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
                 ?: return@withPromptInspectionDispatcher null
-            val model = conversation.upstreamConfig?.applyToModel(baseModel) ?: baseModel
+            val model = (conversation.upstreamConfig?.applyToModel(baseModel) ?: baseModel)
+                .forChatRequest(assistant, settings)
 
-            val memories = if (group != null || conversation.memoryDisabled || assistant.memoryMode == MemoryMode.FILES) {
+            val memories = if (assistant.pureRequest || group != null || conversation.memoryDisabled || assistant.memoryMode == MemoryMode.FILES) {
                 // 与实发一致：隐身对话不加载记忆（预览也要显示「没有记忆段」）
                 emptyList()
             } else if (assistant.useGlobalMemory) {
@@ -285,10 +289,10 @@ internal class PromptInspectionController(
             } else {
                 memoryRepository.getMemoriesOfAssistant(assistant.id.toString())
             }
-            val sharedMemory = sharedMemories.openSession(
+            val sharedMemory = if (assistant.pureRequest) null else sharedMemories.openSession(
                 assistant = assistant,
                 disabled = group != null || conversation.memoryDisabled || conversation.assistantId != assistant.id,
-                scheduled = isScheduled(conversation.id) || conversation.currentMessages.hasScheduledMemoryTrigger(),
+                scheduled = scheduled || conversation.currentMessages.hasScheduledMemoryTrigger(),
                 ownPublicIds = memories.mapTo(hashSetOf()) { it.id },
             )
             timing.mark("memories")
@@ -306,7 +310,7 @@ internal class PromptInspectionController(
             val transformerChains = transformerRegistry.snapshot(
                 pluginManager.plugins.value,
                 if (includePluginTransformers) TransformerUse.PREVIEW else TransformerUse.WARMUP,
-            )
+            ).forChatRequest(assistant)
             // Read-only projection: deliberately no persistence callback, including plugin previews.
             val worldBookTimingSession = if (group == null) {
                 val state = try {

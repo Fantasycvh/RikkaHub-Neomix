@@ -71,9 +71,9 @@ class ChatTurnWiringTest {
         )
         runner.ordered(
             "generationHandler.generateText(", "messages = prepared.generationMessages,",
-            "compressionWindow = prepared.compressionWindow,", "refreshCompressionWindow = if (messageRange != null)",
+            "compressionWindow = prepared.compressionWindow,", "refreshCompressionWindow = if (!allowCompression)",
             "frozenFileAnchorIds = generationRequestFactory.freezeFileAnchors(assistant, conversation)",
-            "consumeStepNotices = if (messageRange == null && groupContext == null)",
+            "consumeStepNotices = if (!assistant.pureRequest && messageRange == null && groupContext == null)",
             "consumeMidTurnSteering = if (messageRange == null && groupContext == null)",
             "session.lastCommittedMessages.value = committed", "session.interruptedStreamMessages.value = interrupted",
             "emitIncrementalUpdates = true", "requestObserver = groupRequestObserver",
@@ -106,10 +106,10 @@ class ChatTurnWiringTest {
         )
         turn.ordered("activeSession.replyMessageId.value = null", "val options = ChatGenerationOptions(",
             "generationRequestFactory.prepareBase(", "?: return", "runCatching {", "preparePreCompression(",
-            "if (messageRange == null && groupContext == null)", "maybeAutoCompress(",
+            "if (!base.assistant.pureRequest && messageRange == null && groupContext == null)", "maybeAutoCompress(",
             "val session = getOrCreateSession(", "generationRequestFactory.prepareContext(")
         runner.ordered("generationHandler.generateText(", "phoneUseApprovedForTurn = session.phoneUseApprovedForTurn",
-            "loopGuard = session.toolLoopGuard", "ruleEngine = session.ruleEngine",
+            "loopGuard = session.toolLoopGuard", "ruleEngine = if (assistant.pureRequest) RuleEngine() else session.ruleEngine",
             "workspaceBudget = session.workspaceTurnBudget", "phoneUseBudget = session.phoneUseTurnBudget",
             "goalRun = session.goalRun", "thinkingGuard = session.thinkingGuard",
             "loopGate = session.turnLoopGate", "tools = prepared.assembledTools",
@@ -124,8 +124,9 @@ class ChatTurnWiringTest {
             "generationRunner.run(",
         )
         runner.ordered(
-            "if (messageRange != null || groupContext != null) null else turnCompression::compressMidTurn",
-            "contextOverflowRecover = if (messageRange != null || groupContext != null) null else turnCompression::recoverContextOverflow",
+            "val allowCompression = !assistant.pureRequest && messageRange == null && groupContext == null",
+            "if (allowCompression) turnCompression::compressMidTurn else null",
+            "contextOverflowRecover = if (allowCompression) turnCompression::recoverContextOverflow else null",
         )
         root.resolve("TurnCompression.kt").readText().ordered(
             "decideMidTurnCompression(", "midTurnCompressedReplyId = request.replyMessageId",

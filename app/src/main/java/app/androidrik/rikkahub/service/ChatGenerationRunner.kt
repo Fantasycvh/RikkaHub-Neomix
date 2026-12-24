@@ -10,6 +10,7 @@ import app.androidrik.rikkahub.data.ai.GenerationHandler
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionOutcome
 import app.androidrik.rikkahub.data.ai.MidTurnCompressionRequest
 import app.androidrik.rikkahub.data.ai.ProviderRequestObserver
+import app.androidrik.rikkahub.data.ai.RuleEngine
 import app.androidrik.rikkahub.data.ai.UsageSource
 import app.androidrik.rikkahub.data.ai.UsageTag
 import app.androidrik.rikkahub.data.ai.coalesceMessageUpdates
@@ -118,9 +119,10 @@ internal class ChatGenerationRunner(
         val messageRange = options.messageRange
         val groupContext = base.groupContext
         val assistant = base.assistant
+        val allowCompression = !assistant.pureRequest && messageRange == null && groupContext == null
         // 与门面的轮前压缩保持一致。重做单条消息时范围固定，含后续的分支可能传 null。
         val midTurnCompress: (suspend (MidTurnCompressionRequest) -> MidTurnCompressionOutcome)? =
-            if (messageRange != null || groupContext != null) null else turnCompression::compressMidTurn
+            if (allowCompression) turnCompression::compressMidTurn else null
 
         return generationHandler.generateText(
             settings = base.settings,
@@ -138,13 +140,13 @@ internal class ChatGenerationRunner(
             // 工具审批让循环 break 等用户，批准后是新的调用续跑同一轮。挂在 session 上才能
             // 跨审批累积，并在新一轮用户消息/重新生成时由会话 reset（见 ToolCallLoopGuard）。
             loopGuard = session.toolLoopGuard,
-            ruleEngine = session.ruleEngine,
+            ruleEngine = if (assistant.pureRequest) RuleEngine() else session.ruleEngine,
             workspaceBudget = session.workspaceTurnBudget,
             // Phone Use 单轮步数：与 workspace 同款挂 session，跨审批续跑累积
             phoneUseBudget = session.phoneUseTurnBudget,
             // goal 连跑（批次 1）：与护栏家族同款挂 session，跨审批续跑累积；
             // 轮末自唤醒与上限判定在 GenerationHandler 的唯一自然出口
-            goalRun = session.goalRun,
+            goalRun = session.goalRun.takeUnless { assistant.pureRequest },
             // 思考退化护栏（家族第四员）：同上取 session 上的实例，跨审批续跑累积
             thinkingGuard = session.thinkingGuard,
             // 上下文预算守卫（design-tool-context-gate §6）：无累积状态，调用点直接新建。
@@ -157,10 +159,10 @@ internal class ChatGenerationRunner(
             // 发送窗口按每一步的实时消息重算，保留刚回填的工具结果。指定范围时由请求工厂传 null。
             compressionWindow = prepared.compressionWindow,
             midTurnCompress = midTurnCompress,
-            contextOverflowRecover = if (messageRange != null || groupContext != null) null else turnCompression::recoverContextOverflow,
+            contextOverflowRecover = if (allowCompression) turnCompression::recoverContextOverflow else null,
             // 压缩成功后检查点边界变了：窗口按会话内存态重算（压缩的提交段是同步写：
             // updateConversationState 已生效，故这里一定拿得到新检查点）。null 时框架保留旧窗口。
-            refreshCompressionWindow = if (messageRange != null) {
+            refreshCompressionWindow = if (!allowCompression) {
                 null
             } else {
                 { sessionStore.currentConversation(conversationId).compressionWindow() }
@@ -171,7 +173,7 @@ internal class ChatGenerationRunner(
             conversationLorebookIds = conversation.lorebookIds,
             workspaceCwd = conversation.workspaceCwd,
             // 收尾闸门：随本轮队列项带入（sendQueuedMessage），用户发起的轮次恒为 null
-            loopGate = session.turnLoopGate,
+            loopGate = session.turnLoopGate.takeUnless { assistant.pureRequest },
             memoryDisabled = conversation.memoryDisabled,
             frozenAnchorIds = prepared.frozenAnchorIds,
             frozenFileAnchorIds = generationRequestFactory.freezeFileAnchors(assistant, conversation),
@@ -184,7 +186,7 @@ internal class ChatGenerationRunner(
             tools = prepared.assembledTools,
             maxSteps = prepared.maxSteps,
             initialRecoveryHint = options.initialRecoveryHint,
-            consumeStepNotices = if (messageRange == null && groupContext == null) {
+            consumeStepNotices = if (!assistant.pureRequest && messageRange == null && groupContext == null) {
                 { live -> if (session.backgroundTaskOwner == generationOwner) workspaceNoticeInbox.atStep(session, live) else live }
             } else null,
             consumeMidTurnSteering = if (messageRange == null && groupContext == null) {

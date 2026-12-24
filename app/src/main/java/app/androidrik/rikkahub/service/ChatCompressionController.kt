@@ -439,6 +439,9 @@ internal class ChatCompressionController(
         val settings = latestSettings()
         if (!settings.autoCompressEnabled) return
         val session = conversations.sessionOrNull(conversationId) ?: return
+        if (settings.pureRequestEnabled &&
+            app.androidrik.workspace.ExecutionScope.parse(session.backgroundTaskOwner).scheduledRunId() == null
+        ) return
         if (session.isGenerating) return
         if (preCompressJobs[conversationId]?.isActive == true) return
 

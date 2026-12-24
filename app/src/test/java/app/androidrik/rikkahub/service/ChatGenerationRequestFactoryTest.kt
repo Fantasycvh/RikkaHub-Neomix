@@ -56,6 +56,31 @@ class ChatGenerationRequestFactoryTest {
         tools = setOf(BuiltInTools.ImageGeneration),
     )
 
+    @Test
+    fun pureRequestSkipsMemoryAndKeepsOriginalSettings() = runBlocking {
+        val conv = Conversation(assistantId = assistantId, messageNodes = listOf(UIMessage.user("hello").toMessageNode()))
+        val settings = Settings(
+            pureRequestEnabled = true,
+            chatModelId = baseModel.id,
+            providers = listOf(ProviderSetting.OpenAI(models = listOf(baseModel), apiKey = "k")),
+            assistants = listOf(Assistant(id = assistantId, enableMemory = true, enableWebSearch = true)),
+        )
+        val harness = Harness(conv, settings)
+        val session = newSession(conv)
+        val options = ChatGenerationOptions()
+        val base = harness.factory.prepareBase(conv.id, session, options)!!
+        val prepared = harness.factory.prepareContext(conv.id, session, base, options, 0L, 0L)
+        assertTrue(base.assistant.pureRequest)
+        assertTrue(base.model.tools.isEmpty())
+        assertFalse(base.useExternalWebSearch)
+        assertTrue(settings.assistants.single().enableMemory)
+        assertNull(prepared.compressionWindow)
+        assertNull(prepared.sharedMemory)
+        assertTrue(prepared.loadedMemories.isEmpty())
+        assertTrue(harness.events.none { it in listOf("loadMemories", "openSharedMemory") || it.startsWith("ensureFrozen") })
+        assertTrue("loadWorldBookTimingState" in harness.events)
+    }
+
     private class Harness(
         initialConversation: Conversation,
         var settings: Settings,

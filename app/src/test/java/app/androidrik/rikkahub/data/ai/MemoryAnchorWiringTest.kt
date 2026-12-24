@@ -86,7 +86,9 @@ class MemoryAnchorWiringTest {
         val callIdx = factory.indexOf("memories.ensureFrozenAnchors(conversationId, conversation, loadedMemories)")
         assertTrue("会话开始必须冻结锚点快照（ensureFrozenAnchors）", callIdx >= 0)
         val branch = factory.substringBefore("memories.ensureFrozenAnchors(conversationId, conversation, loadedMemories)")
-        assertTrue("群聊不得冻结私聊记忆锚点", branch.trimEnd().endsWith("if (groupContext == null && assistant.memoryMode == MemoryMode.ENTRIES) {"))
+        assertTrue("群聊和纯净请求不得冻结私聊记忆锚点", branch.trimEnd().endsWith(
+            "if (!assistant.pureRequest && groupContext == null && assistant.memoryMode == MemoryMode.ENTRIES) {",
+        ))
 
         val adapters = source("app/androidrik/rikkahub/service/ChatServiceKoinAdapters.kt")
         val gatewayBlock = adapters.substringAfter("internal class DefaultGenerationMemoryGateway(")

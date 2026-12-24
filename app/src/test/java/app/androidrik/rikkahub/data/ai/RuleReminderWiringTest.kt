@@ -153,7 +153,8 @@ class RuleReminderWiringTest {
         )
         assertTrue(
             "ChatGenerationRunner 没把会话上的引擎传进 generateText",
-            source("app/androidrik/rikkahub/service/ChatGenerationRunner.kt").contains("ruleEngine = session.ruleEngine,"),
+            source("app/androidrik/rikkahub/service/ChatGenerationRunner.kt")
+                .contains("ruleEngine = if (assistant.pureRequest) RuleEngine() else session.ruleEngine,"),
         )
     }
 
