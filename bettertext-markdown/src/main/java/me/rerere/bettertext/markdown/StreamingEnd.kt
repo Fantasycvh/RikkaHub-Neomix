@@ -12,7 +12,7 @@ import org.intellij.markdown.parser.LinkMap
 // `[text](https://exa`. Rendered as it is, that shows as raw text which changes once the syntax closes.
 // These functions hide unfinished syntax at the end of the text, or close it when the content can already
 // be shown styled. They work from the parse tree, so code and text that only looks like syntax stay as
-// they are. Unclosed code fences need nothing: they already render as code.
+// they are. Open code fences render normally except for a possible partial closing marker.
 
 /** Nodes whose last child holds the end of the text. */
 private val CONTAINERS = setOf(
@@ -87,6 +87,16 @@ private fun isOpen(text: String, end: Int): Boolean {
 
 /** Hides a last block that would render differently once complete. */
 private fun hideUnfinishedBlock(text: String, tree: ASTNode): Pair<String, ASTNode>? {
+    // A line such as "+ 2" or "- x" can start a new Markdown block inside an unfinished
+    // display equation. Only accept a standalone opener in a paragraph, never inside code.
+    val dollars = text.lastIndexOf("$$")
+    if (dollars >= 0 && text.startsWith("$$\n", dollars) &&
+        text.indexOf("\n\n", dollars) < 0 &&
+        tree.children.any { it.type == MarkdownElementTypes.PARAGRAPH && it.startOffset == dollars }
+    ) {
+        val prefix = text.substring(0, dollars)
+        return prefix to parseTree(prefix)
+    }
     val block = lastBlock(tree)
     if (!isOpen(text, block.endOffset)) return null
     val cut = when (block.type) {
@@ -95,10 +105,13 @@ private fun hideUnfinishedBlock(text: String, tree: ASTNode): Pair<String, ASTNo
         MarkdownElementTypes.SETEXT_1, MarkdownElementTypes.SETEXT_2 ->
             if ('\n' in text.substring(block.endOffset)) null else text.lastIndexOf('\n', block.endOffset - 1)
 
-        // A table header shows as a paragraph until its delimiter row arrives.
+        MarkdownElementTypes.CODE_FENCE -> partialFenceStart(text, block)
+
+        // Without an outer pipe the header is already visible. Keep it until the parser
+        // recognizes the table, instead of flashing a row of raw separator characters.
         MarkdownElementTypes.PARAGRAPH -> block.startOffset.takeIf {
             text.substring(block.startOffset, block.endOffset).lines().all { it.trimStart(' ', '\t', '>').startsWith('|') }
-        }
+        } ?: partialTableDivider(text, block)
 
         MarkdownElementTypes.HTML_BLOCK -> {
             val start = text.lastIndexOf('<', block.endOffset - 1)
@@ -110,6 +123,32 @@ private fun hideUnfinishedBlock(text: String, tree: ASTNode): Pair<String, ASTNo
     if (cut == null || cut < 0) return null
     val next = text.substring(0, cut)
     return next to parseTree(next)
+}
+
+private fun partialFenceStart(text: String, block: ASTNode): Int? {
+    if (text.lastOrNull() != '`' && text.lastOrNull() != '~') return null
+    if (block.children.any { it.type == MarkdownTokenTypes.CODE_FENCE_END }) return null
+    val lineStart = text.lastIndexOf('\n') + 1
+    if (lineStart <= block.startOffset) return null
+    val marker = text.last()
+    var start = lineStart
+    while (text[start] == ' ') start++
+    if (start - lineStart > 3 || (start until text.length).any { text[it] != marker }) return null
+    var opener = block.startOffset
+    while (opener < lineStart && text[opener] == ' ') opener++
+    val length = text.length - start
+    if (opener + length >= lineStart || (opener..opener + length).any { text[it] != marker }) return null
+    return lineStart
+}
+
+private fun partialTableDivider(text: String, block: ASTNode): Int? {
+    val line = text.lastIndexOf('\n') + 1
+    if (line <= block.startOffset || line == text.length) return null
+    val first = text[line]
+    if (first != '-' && first != ':' && first != '|') return null
+    if ((line until text.length).any { text[it] !in "-:| \t" }) return null
+    val pipe = text.lastIndexOf('|', line - 2)
+    return line.takeIf { pipe >= block.startOffset && text.lastIndexOf('\n', line - 2) < pipe }
 }
 
 /**

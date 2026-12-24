@@ -67,7 +67,30 @@ fun parseMarkdown(content: String, softBreakAsLineBreak: Boolean = true, streami
     )
 }
 
-internal fun parseTree(text: String): ASTNode = markdownParser.buildMarkdownTreeFromString(text)
+internal fun parseTree(text: String): ASTNode {
+    val tree = markdownParser.buildMarkdownTreeFromString(text)
+    if ("$$\n" !in text || tree.children.none { it.type == MarkdownElementTypes.UNORDERED_LIST }) return tree
+
+    // GFM splits a display equation before parsing math when a continuation line looks
+    // like a list item ("+ 2", "- x"). Mask just the operators for block recognition.
+    // Offsets stay identical and MathProvider reads the original, unmodified TeX.
+    var masked: StringBuilder? = null
+    for (node in tree.children) {
+        val start = node.startOffset
+        if (node.type != MarkdownElementTypes.PARAGRAPH || !text.startsWith("$$\n", start)) continue
+        val end = text.indexOf("$$", start + 3)
+        if (end < 0 || text[end - 1] != '\n' || (end + 2 < text.length && text[end + 2] != '\n')) continue
+        val body = text.substring(start + 3, end)
+        if ("\n\n" in body || "```" in body || "~~~" in body) continue
+        for (match in equationOperator.findAll(body)) {
+            val copy = masked ?: StringBuilder(text).also { masked = it }
+            copy[start + 3 + match.range.last] = 'x'
+        }
+    }
+    return masked?.let { markdownParser.buildMarkdownTreeFromString(it.toString()) } ?: tree
+}
+
+private val equationOperator = Regex("""(?m)^ {0,3}[+*-](?=[ \t])""")
 
 /**
  * Adds the link reference definitions in [nodes], parsed from [text], to [into] by normalized label.

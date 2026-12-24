@@ -4,6 +4,53 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class StreamingEndTest {
+    @Test
+    fun `partial closing fences never create a temporary line of code`() {
+        for (marker in listOf("```", "~~~~")) {
+            val code = "Intro\n\n${marker}text\nval answer = 42\n"
+            for (length in 1 until marker.length) {
+                val partial = code + marker.take(length)
+                assertStreamsAs(code, partial)
+                assertUnchanged(partial + "literal")
+                assertUnchanged(partial + "\nnext")
+            }
+            assertUnchanged(code + marker)
+        }
+    }
+
+    @Test
+    fun `multiline formula stays hidden up to the last dollar`() {
+        val formula = "Intro\n\n\$\$\nx = 1\n+ 2\n\$\$"
+        for (end in 9 until formula.length) assertStreamsAs("Intro", formula.take(end))
+        assertUnchanged(formula)
+        val paragraph = parseMarkdown(formula).blocks.last() as MarkdownBlock.Paragraph
+        assertEquals(MarkdownInline.Math("x = 1\n+ 2", display = true), paragraph.content.single())
+        assertUnchanged("```text\n\$\$\nx = 1\n+ 2\n\$\$\n```\n\n- real list")
+        assertUnchanged("Cost \$\$\n\n- not math")
+    }
+
+    @Test
+    fun `incremental mixed Markdown agrees with complete parsing at each boundary`() {
+        val parser = MarkdownStreamParser()
+        val source = "Intro\n\nLeft | Right\n--- | :---:\nA | B\n\n\$\$\nx = 1\n+ 2\n\$\$\n\n```text\nabc\n```\n\nEnd"
+        for (end in 1..source.length) {
+            val chunk = source.take(end)
+            assertEquals(chunk, parseMarkdown(chunk, streaming = true).blocks, parser.parse(chunk, streaming = true).blocks)
+        }
+        assertEquals(parseMarkdown(source), parser.parse(source))
+    }
+
+    @Test
+    fun `table without a leading pipe does not flash its delimiter as a paragraph`() {
+        val header = "Left | Right\n"
+        val divider = "--- | :---:"
+        for (end in 1..7) assertStreamsAs(header, header + divider.take(end))
+        assertUnchanged(header + divider + "\nA | B")
+        assertUnchanged("ordinary text\n---\n")
+        assertUnchanged("Left | Right\n--- | literal")
+        assertUnchanged("Left | Right\n--- |\n\nDone")
+    }
+
     /** Asserts that [streamed], while streaming, renders like [expected] does when complete. */
     private fun assertStreamsAs(expected: String, streamed: String) {
         assertEquals(streamed, parseMarkdown(expected).blocks, parseMarkdown(streamed, streaming = true).blocks)

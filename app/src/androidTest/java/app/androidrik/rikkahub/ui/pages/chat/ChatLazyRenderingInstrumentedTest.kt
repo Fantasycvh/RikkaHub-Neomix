@@ -260,6 +260,35 @@ class ChatLazyRenderingInstrumentedTest {
         checkPacedBurst(firstPacket = true)
     }
 
+    @Test fun streamingMarkdownKeepsPartialMarkersOutOfTheVisibleReply() {
+        val node = UIMessage.assistant("Intro").toMessageNode()
+        mountList(listOf(node), initiallyLoading = true, expectSplit = false)
+        fun visible(marker: String) = compose.onAllNodesWithText(marker, substring = true)
+            .fetchSemanticsNodes().isNotEmpty()
+        fun show(text: String, marker: String) {
+            compose.runOnIdle {
+                val message = node.currentMessage.copy(parts = listOf(UIMessagePart.Text(text)))
+                conversation.value = conversation.value.copy(messageNodes = listOf(node.copy(messages = listOf(message))))
+            }
+            compose.mainClock.advanceTimeBy(480)
+            compose.waitUntil(10_000) { visible(marker) }
+            compose.waitForIdle()
+        }
+        val header = "Intro\n\nLeft | Right\n--- |"
+        show(header, "Right")
+        assertFalse(visible("--- |"))
+        val equation = header + " :---:\nA | B\n\nBeforeEquation\n\n\$\$\nx = 1\n+ 2"
+        show(equation, "BeforeEquation")
+        assertFalse(visible("x = 1"))
+        val code = equation + "\n\$\$\n\n```text\nval answer = 42\n``"
+        show(code, "val answer")
+        assertFalse(visible("``"))
+        show(code + "`\n\nAfterFence", "AfterFence")
+        compose.runOnIdle { loading.value = false }
+        compose.waitForIdle()
+        assertTrue(visible("AfterFence"))
+    }
+
     private fun checkPacedBurst(firstPacket: Boolean) {
         val question = UIMessage.user("question").toMessageNode()
         val node = UIMessage.assistant("start ").toMessageNode().copy(parentId = question.id)
