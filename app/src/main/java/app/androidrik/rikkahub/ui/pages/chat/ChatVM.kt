@@ -250,6 +250,8 @@ class ChatVM(
 
     val replyMessageId: StateFlow<Uuid?> = chatService.getReplyMessageIdFlow(_conversationId)
 
+    val replyContinuation: StateFlow<Boolean> = chatService.getReplyContinuationFlow(_conversationId)
+
     val conversationJobs = chatService
         .getConversationJobs()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())

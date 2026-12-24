@@ -1582,6 +1582,7 @@ private fun ChatPageContent(
             ChatList(
                 replyMessageId = vm.replyMessageId.collectAsStateWithLifecycle().value,
                 generationKey = loadingJob,
+                replyContinuation = vm.replyContinuation.collectAsStateWithLifecycle().value,
                 scrollController = chatListScrollController,
                 innerPadding = innerPadding,
                 conversation = conversation,

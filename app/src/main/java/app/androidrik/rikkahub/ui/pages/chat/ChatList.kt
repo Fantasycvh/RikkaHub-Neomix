@@ -165,6 +165,8 @@ fun ChatList(
     loading: Boolean,
     replyMessageId: Uuid? = null,
     generationKey: Any? = null,
+    /** 本轮续写已有回复（审批续跑/继续生成）：ANCHOR_START 不再把既有回复拉回视口顶。 */
+    replyContinuation: Boolean = false,
     processingStatus: String? = null,
     previewMode: Boolean,
     settings: Settings,
@@ -264,6 +266,7 @@ fun ChatList(
                     loading = loading,
                     replyMessageId = replyMessageId,
                     generationKey = generationKey,
+                    replyContinuation = replyContinuation,
                     processingStatus = processingStatus,
                     settings = settings,
                     hazeState = hazeState,
@@ -318,6 +321,7 @@ private fun ChatListNormal(
     loading: Boolean,
     replyMessageId: Uuid? = null,
     generationKey: Any? = null,
+    replyContinuation: Boolean = false,
     processingStatus: String? = null,
     settings: Settings,
     hazeState: HazeState,
@@ -656,7 +660,7 @@ private fun ChatListNormal(
                 val replyIdLatest by rememberUpdatedState(replyMessageId)
                 AnchorReplyStartEffect(conversation.id, generationKey, loadingState, dragging,
                     targetIndex = { replyIdLatest?.let { renderIndexUpdated.target(it) } ?: -1 },
-                    released = replyStartAnchor.released,
+                    released = replyStartAnchor.released || replyContinuation,
                 ) { index ->
                     scrollController?.cancel()
                     state.requestScrollToItem(index)
@@ -706,6 +710,17 @@ private fun ChatListNormal(
                         }
                     }
                 }
+                // 续写（审批/继续生成）恢复：经 dock 跳到待审批卡时 stickToBottom 已被置 false，
+                // 生成继续后内容只往下长，视口会停在会话中部。若此刻视口就在被续写的回复上
+                // （没有翻到更早历史），恢复贴底并立刻到底；翻走的用户视口保持不动。
+                LaunchedEffect(generationKey, replyContinuation, loadingState, replyMessageId) {
+                    if (!replyContinuation || !loadingState || dragging) return@LaunchedEffect
+                    val replyIndex = replyMessageId?.let { renderIndexUpdated.target(it) } ?: return@LaunchedEffect
+                    if (replyIndex < 0 || state.firstVisibleItemIndex < replyIndex) return@LaunchedEffect
+                    stickToBottom = true
+                    userScrollPending = false
+                    if (!state.isScrollInProgress) state.requestScrollToItem(renderIndexUpdated.lastIndex)
+                }
             }
         }
 
@@ -713,7 +728,7 @@ private fun ChatListNormal(
         // 锚定才能落到真正的视口顶。只在生成窗口生效（enabled 含 loading），结束清零。
         val anchorTailMinHeight = rememberAnchorTailMinHeight(
             listState = state,
-            enabled = settings.displaySetting.chatListScrollMode == ChatListScrollMode.ANCHOR_START && loadingState,
+            enabled = settings.displaySetting.chatListScrollMode == ChatListScrollMode.ANCHOR_START && loadingState && !replyContinuation,
             dragging = dragging,
             anchorState = replyStartAnchor,
             anchorRowIndex = { replyMessageId?.let { renderIndexUpdated.target(it) } ?: -1 },

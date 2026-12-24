@@ -136,6 +136,8 @@ class ConversationSession(
 
     // 按消息 id 定位本轮回复，重生成旧节点/切换分支时也不能误显示末条消息。
     val replyMessageId = MutableStateFlow<Uuid?>(null)
+    // 本轮是在续写已有回复（工具审批续跑 / 继续生成等）：起点在视口上方，UI 不再锚定开头。
+    val replyContinuation = MutableStateFlow(false)
     val generationStartedAt = MutableStateFlow<Long?>(null)
     val turnRevision = MutableStateFlow(0L)
 

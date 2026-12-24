@@ -483,6 +483,9 @@ class ChatService internal constructor(
     fun getReplyMessageIdFlow(conversationId: Uuid): StateFlow<Uuid?> =
         getOrCreateSession(conversationId).replyMessageId
 
+    fun getReplyContinuationFlow(conversationId: Uuid): StateFlow<Boolean> =
+        getOrCreateSession(conversationId).replyContinuation
+
     fun getGenerationStartedAtFlow(conversationId: Uuid): StateFlow<Long?> =
         getOrCreateSession(conversationId).generationStartedAt
 
@@ -1158,6 +1161,11 @@ class ChatService internal constructor(
     ) {
         val activeSession = getOrCreateSession(conversationId)
         activeSession.replyMessageId.value = null
+        // 续写判定必须在任何流式增量之前取：末条已是 assistant 且不是按范围重生成
+        // ⇒ 本轮回复起点已存在，UI 的 ANCHOR_START 若照常锚定会把视口从底部拽回中部。
+        activeSession.replyContinuation.value =
+            messageRange == null &&
+                activeSession.state.value.currentMessages.lastOrNull()?.role == MessageRole.ASSISTANT
         val options = ChatGenerationOptions(
             messageRange = messageRange,
             initialRecoveryHint = initialRecoveryHint,
