@@ -80,7 +80,8 @@ import app.androidrik.ai.util.encodeBase64
 import app.androidrik.ai.util.json
 import app.androidrik.common.http.mergeCustomBody
 import app.androidrik.ai.util.googleFunctionSchema
-import app.androidrik.ai.util.stringSafe
+import app.androidrik.ai.util.generationHttpError
+import app.androidrik.ai.util.sseFailure
 import app.androidrik.ai.util.applyCustomHeaders
 import app.androidrik.ai.util.toHeaders
 import app.androidrik.common.http.await
@@ -213,7 +214,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
 
         val response = client.configureClientWithProxy(providerSetting.proxy).newCall(request).await()
         if (!response.isSuccessful) {
-            throw Exception("Failed to get response: ${response.code} ${response.body?.string()}")
+            throw response.generationHttpError()
         }
 
         val bodyStr = response.body?.string() ?: ""
@@ -322,33 +323,8 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                 t: Throwable?,
                 response: Response?
             ) {
-                var exception = t
                 sseTrace?.finish("failed")
-
-                Log.w(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message ?: ""} httpCode=${response?.code}")
-
-                try {
-                    if (t == null && response != null) {
-                        val bodyStr = response.body.stringSafe()
-                        if (!bodyStr.isNullOrEmpty()) {
-                            val bodyElement = json.parseToJsonElement(bodyStr)
-                            if (bodyElement is JsonObject) {
-                                exception = Exception(
-                                    bodyElement["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content
-                                        ?: "unknown"
-                                )
-                            }
-                        } else {
-                            exception = Exception("Unknown error: ${response.code}")
-                        }
-                    }
-                } catch (e: Throwable) {
-                    e.printStackTrace()
-                    // 错误体不是 JSON（如网关 502 的 HTML 页）时不要拿解析异常掩盖真实 HTTP 状态
-                    exception = Exception("Unknown error: ${response?.code}", e)
-                } finally {
-                    close(exception ?: Exception("Stream failed"))
-                }
+                close(sseFailure(t, response))
             }
 
             override fun onClosed(eventSource: EventSource) {

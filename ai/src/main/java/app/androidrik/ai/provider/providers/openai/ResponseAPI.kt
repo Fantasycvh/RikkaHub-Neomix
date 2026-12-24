@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonElement
@@ -77,8 +76,8 @@ import app.androidrik.ai.util.configureSessionHeaders
 import app.androidrik.ai.util.encodeBase64
 import app.androidrik.ai.util.json
 import app.androidrik.common.http.mergeCustomBody
-import app.androidrik.ai.util.parseErrorDetail
-import app.androidrik.ai.util.stringSafe
+import app.androidrik.ai.util.generationHttpError
+import app.androidrik.ai.util.sseFailure
 import app.androidrik.ai.util.applyCustomHeaders
 import app.androidrik.ai.util.toHeaders
 import app.androidrik.common.http.await
@@ -204,7 +203,7 @@ class ResponseAPI(
         // await() 只等响应头；读 body 仍可能阻塞——use 确保流关闭，整体在 IO 线程执行（对齐 ab8b6cc8）
         client.configureClientWithProxy(endpoint.proxy).newCall(request).await().use { response ->
             if (!response.isSuccessful) {
-                throw Exception("Failed to get response: ${response.code} ${response.body.string()}")
+                throw response.generationHttpError()
             }
 
             val bodyStr = response.body?.string() ?: ""
@@ -299,27 +298,8 @@ class ResponseAPI(
             }
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                var exception = t
                 sseTrace?.finish("failed")
-
-                t?.printStackTrace()
-                Log.w(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message ?: ""} httpCode=${response?.code}")
-
-                val bodyRaw = response?.body?.stringSafe()
-                try {
-                    if (!bodyRaw.isNullOrBlank()) {
-                        val bodyElement = Json.parseToJsonElement(bodyRaw)
-                        exception = bodyElement.parseErrorDetail()
-                        Log.i(TAG, "onFailure: $exception")
-                    }
-                } catch (e: Throwable) {
-                    Log.w(TAG, "onFailure: failed to parse error body (${summarizeErrorBody(bodyRaw)})")
-                    e.printStackTrace()
-                } finally {
-                    // ⚠️ close(null) 等于**正常结束**：HTTP 非 2xx 且错误体为空/解析失败时
-                    // exception 仍是 null，必须给兜底，不能把失败当成功收尾
-                    close(exception ?: java.io.IOException("SSE stream failed without exception (HTTP ${response?.code ?: "?"})"))
-                }
+                close(sseFailure(t, response))
             }
 
             override fun onClosed(eventSource: EventSource) {

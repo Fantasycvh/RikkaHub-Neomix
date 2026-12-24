@@ -1,11 +1,15 @@
 package app.androidrik.rikkahub.data.ai
 
+import android.content.ContextWrapper
 import app.androidrik.ai.provider.ApiKeyEntry
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.RetrySetting
 import app.androidrik.ai.provider.effectiveApiKeys
+import app.androidrik.ai.util.HttpException
+import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.utils.JsonInstant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -17,6 +21,45 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 class GenerationRetryTest {
+    @Test
+    fun admissionRetryHonorsSwitchAndBudgetWithoutRotatingKeys() = runBlocking {
+        val provider = ProviderSetting.OpenAI(apiKeys = listOf(ApiKeyEntry("one"), ApiKeyEntry("two")))
+        val busy = HttpException("busy", 429, retryAfterSeconds = 0, limitSource = "openrouter_admission_control")
+        for (enabled in listOf(true, false)) {
+            val attempts = mutableListOf<ProviderSetting>()
+            val failure = runCatching {
+                withGenerationRetry<Unit>(
+                    context = ContextWrapper(null),
+                    providerSetting = provider,
+                    settings = Settings(retrySetting = RetrySetting(enabled = enabled, delaysSeconds = listOf(0, 0))),
+                    processingStatus = null,
+                ) {
+                    attempts += it
+                    throw busy
+                }
+            }.exceptionOrNull()
+            assertEquals(busy, failure)
+            assertEquals(List(if (enabled) 3 else 1) { provider }, attempts)
+        }
+    }
+
+    @Test
+    fun admissionAndTimedRateLimitsWaitOnTheSameKeyWithinBudget() {
+        val admission = HttpException("busy", 429, limitSource = "openrouter_admission_control")
+        assertFalse(isKeySwitchingError(admission))
+        assertTrue(isRetryableGenerationError(admission))
+        assertEquals(listOf(5, 15, 30, 30), (0..3).map { generationRetryDelaySeconds(admission, it, 2) })
+        val timed = HttpException("too many tokens", 429, retryAfterSeconds = 8)
+        assertFalse(isKeySwitchingError(timed))
+        assertEquals(8, generationRetryDelaySeconds(timed, 0, 1))
+        assertEquals(15, generationRetryDelaySeconds(timed, 0, 15))
+        assertFalse(isInputContextOverflowError(timed))
+        assertNull(generationRetryDelaySeconds(HttpException("busy", 429, Long.MAX_VALUE), 0, 1))
+        val quota = HttpException("billing", 429, 60, errorCode = "insufficient_quota")
+        assertFalse(isRetryableGenerationError(quota))
+        assertTrue(isKeySwitchingError(quota))
+        assertTrue(isKeySwitchingError(HttpException("slow down", 429)))
+    }
 
     // ---------- RetrySetting.parseDelays ----------
 

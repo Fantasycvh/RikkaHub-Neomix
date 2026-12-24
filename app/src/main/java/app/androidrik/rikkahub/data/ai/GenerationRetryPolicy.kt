@@ -71,7 +71,7 @@ internal suspend fun <T> withGenerationRetry(
             }
             if (next >= retryBudget || !isRetryableGenerationError(e)) throw e
             retryIndex = next
-            val waitSec = plan.delaysSeconds[retryIndex].coerceAtLeast(0)
+            val waitSec = generationRetryDelaySeconds(e, retryIndex, plan.delaysSeconds[retryIndex]) ?: throw e
             Log.w(
                 TAG,
                 "generation failed, retry ${retryIndex + 1}/$retryBudget in ${waitSec}s: ${e.message}"

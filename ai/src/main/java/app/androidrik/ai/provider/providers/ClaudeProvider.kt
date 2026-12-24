@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonArrayBuilder
@@ -61,8 +60,8 @@ import app.androidrik.ai.util.configureSessionHeaders
 import app.androidrik.ai.util.encodeBase64
 import app.androidrik.ai.util.json
 import app.androidrik.common.http.mergeCustomBody
-import app.androidrik.ai.util.parseErrorDetail
-import app.androidrik.ai.util.stringSafe
+import app.androidrik.ai.util.generationHttpError
+import app.androidrik.ai.util.sseFailure
 import app.androidrik.ai.util.applyCustomHeaders
 import app.androidrik.ai.util.toHeaders
 import app.androidrik.common.http.await
@@ -79,7 +78,6 @@ import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import kotlin.time.Clock
 import app.androidrik.ai.util.summarizeRequestBody
-import app.androidrik.ai.util.summarizeErrorBody
 import app.androidrik.ai.util.summarizeSseEvent
 
 private const val TAG = "ClaudeProvider"
@@ -125,7 +123,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
 
         val response = client.configureClientWithProxy(providerSetting.proxy).newCall(request).await()
         if (!response.isSuccessful) {
-            throw Exception("Failed to get response: ${response.code} ${response.body?.string()}")
+            throw response.generationHttpError()
         }
 
         val bodyStr = response.body?.string() ?: ""
@@ -208,28 +206,8 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             }
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                var exception = t
                 sseTrace?.finish("failed")
-
-                t?.printStackTrace()
-                Log.e(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message} / $response")
-
-                val bodyRaw = response?.body?.stringSafe()
-                try {
-                    if (!bodyRaw.isNullOrBlank()) {
-                        val bodyElement = Json.parseToJsonElement(bodyRaw)
-                        Log.i(TAG, "Error response (${summarizeErrorBody(bodyElement.toString())})")
-                        exception = bodyElement.parseErrorDetail()
-                    }
-                } catch (e: Throwable) {
-                    Log.w(TAG, "onFailure: failed to parse error body (${summarizeErrorBody(bodyRaw)})")
-                    e.printStackTrace()
-                } finally {
-                    // ⚠️ close(null) 等于**正常结束**：HTTP 非 2xx 且错误体为空/解析失败时
-                    // exception 仍是 null，必须给兜底，不能把失败当成功收尾
-                    // （同 ChatCompletionsAPI.onFailure 的既有处理）
-                    close(exception ?: java.io.IOException("SSE stream failed without exception (HTTP ${response?.code ?: "?"})"))
-                }
+                close(sseFailure(t, response))
             }
 
             override fun onClosed(eventSource: EventSource) {

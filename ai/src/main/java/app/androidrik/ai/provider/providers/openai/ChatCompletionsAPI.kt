@@ -2,7 +2,6 @@ package app.androidrik.ai.provider.providers.openai
 
 import app.androidrik.ai.util.checkAttachmentLimit
 import android.util.Log
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -12,7 +11,6 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonElement
@@ -65,8 +63,9 @@ import app.androidrik.ai.util.configureSessionHeaders
 import app.androidrik.ai.util.encodeBase64
 import app.androidrik.ai.util.json
 import app.androidrik.common.http.mergeCustomBody
-import app.androidrik.ai.util.parseErrorDetail
-import app.androidrik.ai.util.stringSafe
+import app.androidrik.ai.util.HttpException
+import app.androidrik.ai.util.generationHttpError
+import app.androidrik.ai.util.sseFailure
 import app.androidrik.ai.util.applyCustomHeaders
 import app.androidrik.ai.util.toHeaders
 import app.androidrik.common.http.await
@@ -85,7 +84,6 @@ import okhttp3.sse.EventSources
 import kotlin.time.Clock
 import app.androidrik.ai.util.SseTraceRecorder
 import app.androidrik.ai.util.summarizeRequestBody
-import app.androidrik.ai.util.summarizeErrorBody
 import app.androidrik.ai.util.summarizeSseEvent
 
 private const val TAG = "ChatCompletionsAPI"
@@ -128,7 +126,7 @@ class ChatCompletionsAPI(
 
         val response = client.configureClientWithProxy(providerSetting.proxy).newCall(request).await()
         if (!response.isSuccessful) {
-            throw Exception("Failed to get response: ${response.code} ${response.body?.string()}")
+            throw response.generationHttpError()
         }
 
         val bodyStr = response.body?.string() ?: ""
@@ -230,6 +228,7 @@ class ChatCompletionsAPI(
          */
         fun armBackfillRetry(exception: Throwable?): Boolean {
             if (retriedWithBackfill || attemptWillBackfill) return false
+            if (exception is HttpException && exception.statusCode == 429) return false
             if (!isReasoningBackfillError(exception?.message)) return false
             // 先学、后重发：learnReasoningTextValidator 会让重发那次的
             // buildChatCompletionRequest 自动带上 reasoning_content。
@@ -280,42 +279,22 @@ class ChatCompletionsAPI(
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                 // 旧 source 的迟到失败同样不能影响已被替换的新 stream。
                 if (!tracker.isActive(eventSource)) return
-                var exception: Throwable? = t
-
-                Log.w(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message ?: ""} httpCode=${response?.code}")
-
-                val bodyRaw = response?.body?.stringSafe()
-                try {
-                    if (!bodyRaw.isNullOrBlank()) {
-                        val bodyElement = Json.parseToJsonElement(bodyRaw)
-                        exception = bodyElement.parseErrorDetail()
-                        Log.i(TAG, "onFailure: $exception")
-                    }
-                } catch (e: Throwable) {
-                    Log.w(TAG, "onFailure: failed to parse error body (${summarizeErrorBody(bodyRaw)})")
-                    e.printStackTrace()
-                    exception = e
-                } finally {
-                    // ⚠️ `close(exception)` 传 null 等于**正常结束**：onFailure 但既没有 Throwable
-                    // 也没有可解析 body 时，必须给一个 IOException 兜底，不能把失败当成功。
-                    val failure: Throwable =
-                        exception ?: IOException("SSE stream failed without exception (HTTP ${response?.code ?: "?"})")
-                    // 结构校验失败 ⇒ 带着回填重发一次（此时**不**关闭流，调用方看不到这次失败）。
-                    if (armBackfillRetry(failure)) {
-                        try {
-                            openSource(buildRequest())
-                        } catch (e: Throwable) {
-                            // 重发也没建立起事件源：如实上报。这里必须自己吞掉——本函数跑在
-                            // OkHttp 的回调线程上，往外抛既没人接、又会让这次生成悬着不结束
-                            // （调用方等不到 close）。
-                            Log.w(TAG, "streamText: resend with reasoning backfill failed", e)
-                            sseTrace?.finish("failed")
-                            close(failure)
-                        }
-                    } else {
+                val failure = sseFailure(t, response)
+                // 结构校验失败 ⇒ 带着回填重发一次（此时**不**关闭流，调用方看不到这次失败）。
+                if (armBackfillRetry(failure)) {
+                    try {
+                        openSource(buildRequest())
+                    } catch (e: Throwable) {
+                        // 重发也没建立起事件源：如实上报。这里必须自己吞掉——本函数跑在
+                        // OkHttp 的回调线程上，往外抛既没人接、又会让这次生成悬着不结束
+                        // （调用方等不到 close）。
+                        Log.w(TAG, "streamText: resend with reasoning backfill failed", e)
                         sseTrace?.finish("failed")
                         close(failure)
                     }
+                } else {
+                    sseTrace?.finish("failed")
+                    close(failure)
                 }
             }
 

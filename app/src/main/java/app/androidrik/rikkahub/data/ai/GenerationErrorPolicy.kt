@@ -4,14 +4,36 @@ import app.androidrik.ai.provider.ApiKeyEntry
 import app.androidrik.ai.provider.ProviderGuardBlockedException
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.effectiveApiKeys
+import app.androidrik.ai.util.HttpException
+
+private fun Throwable.httpFailure(): HttpException? =
+    generateSequence(this) { it.cause }.take(8).filterIsInstance<HttpException>().firstOrNull { it.statusCode != null }
+
+private fun HttpException.isAdmissionLimit() =
+    statusCode == 429 && limitSource == "openrouter_admission_control"
+
+private val admissionDelays = listOf(5, 15, 30)
+
+/** 服务端下限不可截短。超过十分钟的等待交还用户，除非本来就配置了更长的等待。 */
+internal fun generationRetryDelaySeconds(t: Throwable, retryIndex: Int, configured: Int): Int? {
+    val delay = configured.coerceAtLeast(0)
+    val http = t.httpFailure()?.takeIf { it.statusCode == 429 } ?: return delay
+    val requested = http.retryAfterSeconds
+    if (requested != null) {
+        if (requested > maxOf(600, delay)) return null
+        return maxOf(delay, requested.toInt())
+    }
+    if (!http.isAdmissionLimit()) return delay
+    return maxOf(delay, admissionDelays.getOrElse(retryIndex) { admissionDelays.last() })
+}
 
 /**
  * 判断生成错误是否值得自动重试：
  * - 网络层异常（超时/DNS/连接失败/TLS 等 IOException 家族）→ 重试
  * - 响应解析失败（中转站返回 HTML 错误页等非 JSON 内容）→ 重试
- * - HTTP 408/425/429/5xx → 重试；401/403（鉴权）、400（参数）、404（模型不存在）→ 不重试
+ * - HTTP 408/425/429/5xx→ 重试；401/403（鉴权）、400（参数）、404（模型不存在）→ 不重试
  *
- * provider 层抛的是字符串异常（如 "Failed to get response: 429 ..."），状态码从 message 提取。
+ * 优先采用响应状态码，兼容旧 provider 的字符串异常。
  * **内容风控拦截不重试**：同样内容重发同样被拦（见 [CONTENT_BLOCKED_MARKERS]）。
  */
 internal fun isRetryableGenerationError(t: Throwable): Boolean {
@@ -19,17 +41,23 @@ internal fun isRetryableGenerationError(t: Throwable): Boolean {
     if (t is ProviderGuardBlockedException) return false
     // 内容风控/违禁词：确定性失败，须用户改内容——优先于网络/状态码判定（重发同样被拦）
     if (t.matchesAnyMarker(CONTENT_BLOCKED_MARKERS)) return false
+    val http = t.httpFailure()
+    if (http?.isAdmissionLimit() == true) return true
+    // 额度耗尽是确定性失败：余额不会自恢复，等待无意义——快速失败走换 key / fallback
+    if (http?.errorCode == "insufficient_quota" || t.matchesAnyMarker(QUOTA_EXHAUSTED_MARKERS)) return false
+    if (http != null) return isTransientStatus(http.statusCode)
     if (t is java.io.IOException) return true
     if (t is kotlinx.serialization.SerializationException) return true
-    // 额度耗尽是确定性失败：余额不会自恢复，等待无意义——快速失败走换 key / fallback
-    if (t.matchesAnyMarker(QUOTA_EXHAUSTED_MARKERS)) return false
     // 限流：等窗口重置可解（无状态码的 SSE 流内限流错误在此兜底）
     if (t.matchesAnyMarker(RATE_LIMITED_MARKERS)) return true
     // 过载/服务暂不可用/上游断流：与凭证无关，等一会重试即可（无状态码的 SSE error 在此兜底）
     if (t.matchesAnyMarker(TRANSIENT_SERVICE_ERROR_MARKERS)) return true
     val code = findHttpStatusCode(t.message) ?: return false
-    return code == 408 || code == 425 || code == 429 || code in 500..599
+    return isTransientStatus(code)
 }
+
+private fun isTransientStatus(code: Int?) =
+    code == 408 || code == 425 || code == 429 || (code != null && code in 500..599)
 
 /**
  * 换 key 可解决的错误：401/403（鉴权/凭证失效）+ 429（账户级限流，多账户场景换 key 可避开），
@@ -43,9 +71,13 @@ internal fun isRetryableGenerationError(t: Throwable): Boolean {
 internal fun isKeySwitchingError(t: Throwable): Boolean {
     if (t is ProviderGuardBlockedException) return false
     if (t.matchesAnyMarker(CONTENT_BLOCKED_MARKERS)) return false
-    val code = findHttpStatusCode(t.message)
+    val http = t.httpFailure()
+    if (http?.isAdmissionLimit() == true) return false
+    if (http?.errorCode == "insufficient_quota" || t.matchesAnyMarker(QUOTA_EXHAUSTED_MARKERS)) return true
+    if (http?.statusCode == 429 && http.retryAfterSeconds != null) return false
+    val code = http?.statusCode ?: findHttpStatusCode(t.message)
     if (code == 401 || code == 403 || code == 429) return true
-    return t.matchesAnyMarker(QUOTA_EXHAUSTED_MARKERS) || t.matchesAnyMarker(RATE_LIMITED_MARKERS)
+    return t.matchesAnyMarker(RATE_LIMITED_MARKERS)
 }
 
 /**
@@ -166,6 +198,7 @@ private val POSSIBLE_OVERFLOW_MARKERS = listOf(
 
 /** 将异常归类为「确定超窗 / 也许超窗 / 非超窗」三态（仅确定档触发反应式恢复与工具结果撤回）。 */
 internal fun classifyInputContextOverflow(t: Throwable): OverflowConfidence {
+    if (t.httpFailure()?.statusCode == 429) return OverflowConfidence.NONE
     val message = t.message?.lowercase()
     // 限流/过载文案可能含 "too many tokens" 等重叠词：先排除，避免把 429 限流误判成超窗
     if (message != null && NON_OVERFLOW_MARKERS.none { it in message }) {

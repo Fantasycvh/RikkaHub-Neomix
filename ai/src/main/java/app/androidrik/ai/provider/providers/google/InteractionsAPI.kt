@@ -61,6 +61,7 @@ import app.androidrik.ai.util.ensureArrayItems
 import app.androidrik.ai.util.HttpException
 import app.androidrik.ai.util.json
 import app.androidrik.common.http.mergeCustomBody
+import app.androidrik.ai.util.generationHttpError
 import app.androidrik.ai.util.parseErrorDetail
 import app.androidrik.ai.util.removeElements
 import app.androidrik.common.http.await
@@ -286,8 +287,8 @@ internal class InteractionsAPI(
         authorize(provider, builder.build()).newBuilder().applyCustomHeaders(provider).build()
 
     private fun Response.interactionsError(): InteractionsRequestException {
-        val detail = runCatching { json.parseToJsonElement(body.string()).parseErrorDetail().message }.getOrNull()
-        return InteractionsRequestException(code, detail)
+        val error = generationHttpError()
+        return InteractionsRequestException(code, error.message?.substringAfter(": ", ""), error)
     }
 
     internal fun planRequest(
@@ -699,8 +700,8 @@ internal class InteractionsAPI(
     }
 }
 
-internal class InteractionsRequestException(val code: Int, private val detail: String?) :
-    RuntimeException("Vertex Interactions HTTP $code" + (detail?.let { ": $it" } ?: "")) {
+internal class InteractionsRequestException(val code: Int, private val detail: String?, cause: Throwable? = null) :
+    RuntimeException("Vertex Interactions HTTP $code" + (detail?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""), cause) {
     fun isMissingPreviousInteraction(): Boolean =
         code == 404 || (code == 400 && detail?.contains("previous interaction", ignoreCase = true) == true &&
             detail.contains("not found", ignoreCase = true))
