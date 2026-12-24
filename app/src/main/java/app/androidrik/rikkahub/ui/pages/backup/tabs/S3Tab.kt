@@ -270,6 +270,24 @@ fun S3Tab(
                     },
                 )
                 item(
+                    headlineContent = { Text(stringResource(R.string.backup_page_path)) },
+                    supportingContent = {
+                        val pathState = rememberPersistedTextFieldState(
+                            externalValue = s3Config.path,
+                            resetKey = settings.init,
+                            onCommit = { text ->
+                                vm.updateS3Config { it.copy(path = text.trim()) }
+                            },
+                        )
+                        OutlinedTextField(
+                            state = pathState,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("rikkahub_plus_backups") },
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                        )
+                    },
+                )
+                item(
                     headlineContent = { Text(stringResource(R.string.backup_page_s3_path_style)) },
                     supportingContent = { Text(stringResource(R.string.backup_page_s3_path_style_desc)) },
                     trailingContent = {

@@ -52,7 +52,7 @@ class S3Sync(
         withContext(Dispatchers.IO) {
             val file = prepareBackupFile(config, onProgress)
             val client = getS3Client(config)
-            val key = "rikkahub_plus_backups/${file.name}"
+            val key = "${config.backupPrefix()}${file.name}"
 
             client.uploadObject(
                 key = key,
@@ -76,14 +76,15 @@ class S3Sync(
 
     suspend fun listBackupFiles(config: S3Config): List<S3BackupItem> = withContext(Dispatchers.IO) {
         val client = getS3Client(config)
+        val prefix = config.backupPrefix()
         // 翻页取全量：只取首页 1000 条时，>1000 对象的桶里旧备份会静默不可见。
         val objects = client.listAllObjects(
-            prefix = "rikkahub_plus_backups/",
+            prefix = prefix,
             maxKeys = 1000
         ).getOrThrow()
 
         objects
-            .filter { it.key.startsWith("rikkahub_plus_backups/backup_") && it.key.endsWith(".zip") }
+            .filter { it.key.startsWith("${prefix}backup_") && it.key.endsWith(".zip") }
             .map { obj ->
                 S3BackupItem(
                     key = obj.key,

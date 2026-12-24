@@ -10,6 +10,9 @@ data class S3Config(
     val bucket: String = "",
     val region: String = "auto",
     val pathStyle: Boolean = true,
+    // 备份文件所在的目录（key 前缀），只用于备份；多台设备共用一个 bucket 时各填一个。
+    // 默认保留本仓既有前缀，升级后旧备份仍可见。
+    val path: String = "rikkahub_plus_backups",
 ) {
     val host: String
         get() = endpoint
@@ -28,6 +31,9 @@ data class S3Config(
      */
     fun withHttpsByDefault(): S3Config =
         if (endpoint.isBlank() || "://" in endpoint) this else copy(endpoint = "https://$endpoint")
+
+    /** 备份文件的 key 前缀，path 为空时放在 bucket 根下。 */
+    fun backupPrefix(): String = path.trim().trim('/').let { if (it.isEmpty()) "" else "$it/" }
 
     fun bucketUrl(): String {
         return if (pathStyle) {
