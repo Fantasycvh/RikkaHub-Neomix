@@ -152,6 +152,7 @@ object ToolSchemaSize {
         "additionalProperties",
         "propertyNames",
         "enum",
+        "deprecated",
     )
 }
 

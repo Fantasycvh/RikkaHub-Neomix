@@ -83,6 +83,37 @@ class ToolSchemaSizeTest {
         )
     }
 
+    @Test
+    fun `google shape ignores deprecated field`() {
+        // #2484：Google 会剥掉 deprecated，估算也必须按剥掉后的形状（是否带 deprecated 不影响结果）
+        val withDeprecated = tool(
+            schema = buildJsonObject {
+                put("type", "object")
+                put("properties", buildJsonObject {
+                    put("legacy", buildJsonObject {
+                        put("type", "string")
+                        put("deprecated", true)
+                    })
+                })
+            },
+        )
+        val withoutDeprecated = tool(
+            schema = buildJsonObject {
+                put("type", "object")
+                put("properties", buildJsonObject {
+                    put("legacy", buildJsonObject {
+                        put("type", "string")
+                    })
+                })
+            },
+        )
+        val provider = providerOf(ProviderSetting.Google())
+        assertEquals(
+            ToolSchemaSize.estimate(withoutDeprecated, provider, json),
+            ToolSchemaSize.estimate(withDeprecated, provider, json),
+        )
+    }
+
     // ---- ensureArrayItems：数组缺 items 会被补上 ----
 
     @Test

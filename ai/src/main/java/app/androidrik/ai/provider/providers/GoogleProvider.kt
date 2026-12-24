@@ -488,6 +488,9 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                                                     // 注意：ai/util/ToolSchemaSize 有一份同源清单（估算用），改这里要一并改。
                                                     "propertyNames",
                                                     "enum",
+                                                    // deprecated 是 JSON Schema 关键字，Gemini 的 function declaration 同样不接受（#2484）。
+                                                    // 同样与 ToolSchemaSize 的同源清单保持一致。
+                                                    "deprecated",
                                                 )
                                             )
                                             .ensureArrayItems()
