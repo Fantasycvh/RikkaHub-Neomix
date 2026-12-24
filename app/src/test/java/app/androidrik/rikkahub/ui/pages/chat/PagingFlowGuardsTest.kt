@@ -30,8 +30,8 @@ import java.io.File
  * 约束：**包装 PagingData 的运算符只能出现在创建 Pager 的那个 `flatMapLatest` 内**，
  * 非分页标志要作为 `flatMapLatest` 的 key（变化时新建 Pager ⇒ 新快照）。
  *
- * 扫描是文本级、括号配对的近似实现（不解析字符串/注释里的括号）；这两个文件里没有这类
- * 内容，够用且能真实拦住上面的形状。
+ * map 和 insertSeparators 已抽到与 IM 首页共用的 withConversationHeaders。
+ * 文本扫描只约束抽屉调用它的位置和参数，分组规则由 ConversationHeadersTest 验证。
  */
 class PagingFlowGuardsTest {
 
@@ -42,32 +42,27 @@ class PagingFlowGuardsTest {
         return file.readText()
     }
 
-    private fun vmSource(): String = source("app/androidrik/rikkahub/ui/pages/chat/ChatDrawerVM.kt")
+    private fun vmSource(): String = codeLines(source("app/androidrik/rikkahub/ui/pages/chat/ChatDrawerVM.kt"))
+        .joinToString("\n")
 
-    /** 取 `marker` 之后每个 `{ ... }` 块（含括号）的文本，按出现顺序。 */
-    private fun braceBlocks(src: String, marker: String): List<String> {
-        val blocks = mutableListOf<String>()
-        var index = src.indexOf(marker)
-        while (index >= 0) {
-            val open = src.indexOf('{', index)
-            if (open < 0) break
+    private val headerCall = Regex("""\.\s*withConversationHeaders\s*\(""")
+
+    /** 匹配调用的左括号，避免从 flatMapLatest 的 import 开始误取整个类。 */
+    private fun flatMapLatestBlocks(src: String): List<String> =
+        Regex("""\.flatMapLatest\s*\{""").findAll(src).map { call ->
+            val open = call.range.last
             var depth = 0
-            var cursor = open
-            while (cursor < src.length) {
+            for (cursor in open until src.length) {
                 when (src[cursor]) {
                     '{' -> depth++
                     '}' -> {
                         depth--
-                        if (depth == 0) break
+                        if (depth == 0) return@map src.substring(open, cursor + 1)
                     }
                 }
-                cursor++
             }
-            blocks += src.substring(open, minOf(cursor + 1, src.length))
-            index = src.indexOf(marker, cursor + 1)
-        }
-        return blocks
-    }
+            error("flatMapLatest 块未闭合，位置 $open")
+        }.toList()
 
     /** 只保留真实代码行（丢掉注释行），避免注释里的示例被当成违规。 */
     private fun codeLines(src: String): List<String> = src.lines()
@@ -78,7 +73,7 @@ class PagingFlowGuardsTest {
 
     /** 唯一的「创建会话分页 Pager」的 flatMapLatest 块。 */
     private fun pagerBlock(): String {
-        val blocks = braceBlocks(vmSource(), ".flatMapLatest").filter {
+        val blocks = flatMapLatestBlocks(vmSource()).filter {
             it.contains("ConversationsOfAssistantPaging(") || it.contains("ConversationsOfFolderPaging(")
         }
         assertEquals("ChatDrawerVM 里应当只有一处创建会话分页 Pager 的 flatMapLatest", 1, blocks.size)
@@ -86,28 +81,39 @@ class PagingFlowGuardsTest {
     }
 
     @Test
+    fun `flatMapLatest 的导入不能让块外包装混入分页块`() {
+        val sample = """
+            import kotlinx.coroutines.flow.flatMapLatest
+            class Drawer {
+                val rows = keys.flatMapLatest { key -> pager(key) }
+                    .map { it.withConversationHeaders() }
+            }
+        """.trimIndent()
+        assertEquals(listOf("{ key -> pager(key) }"), flatMapLatestBlocks(sample))
+    }
+
+    @Test
     fun `PagingData 的包装必须发生在创建 Pager 的 flatMapLatest 内`() {
         val block = pagerBlock()
-        assertTrue(
-            "分页项包装必须在 Pager 块内：在流外包装会二次收集 pageEventFlow",
-            block.contains("ConversationListItem.Item(it)"),
-        )
-        assertTrue(
-            "insertSeparators 必须在 Pager 块内（每次都是新快照）",
-            block.contains("insertSeparators"),
-        )
-        // 反向确认：整份文件里的 insertSeparators 调用（带类型参数）只有这一处
-        val calls = codeLines(vmSource()).filter { it.contains(".insertSeparators<") }
         assertEquals(
-            "insertSeparators 只应出现在创建 Pager 的 flatMapLatest 内：$calls",
+            "每个新 Pager 的分页数据都应在 flatMapLatest 内包装一次",
             1,
-            calls.size,
+            headerCall.findAll(block).count(),
+        )
+        assertEquals(
+            "抽屉不得在 Pager 块外再次包装同一份 PagingData",
+            1,
+            headerCall.findAll(vmSource()).count(),
+        )
+        assertFalse(
+            "抽屉应通过共享的 withConversationHeaders 插入分组头",
+            Regex("""\.\s*insertSeparators\b""").containsMatchIn(vmSource()),
         )
     }
 
     @Test
     fun `禁止把 PagingData 交给 combine 换标志`() {
-        val offenders = codeLines(vmSource()).filter { it.contains("combine(") && it.contains("pagingData") }
+        val offenders = vmSource().lines().filter { it.contains("combine(") && it.contains("pagingData") }
         assertTrue("分页流上不得用 combine 换非分页标志：$offenders", offenders.isEmpty())
         assertFalse(
             "旧形状（combine 出 pagingData to customOrder）会二次收集 pageEventFlow",
@@ -125,11 +131,12 @@ class PagingFlowGuardsTest {
         )
         assertTrue(
             "标志必须出现在 flatMapLatest 的入参里（变化 ⇒ 新建 Pager）",
-            Regex("""\.flatMapLatest \{ \(assistantId, folderId, customOrder\) ->""").containsMatchIn(vmSource()),
+            Regex("""^\{\s*\(assistantId, folderId, customOrder\)\s*->""").containsMatchIn(pagerBlock()),
         )
         assertTrue(
             "日期分组头开关必须取自该 key，而不是流外变量",
-            pagerBlock().contains("val wantDateHeader = !customOrder"),
+            Regex("""\.withConversationHeaders\s*\(\s*wantDateHeader\s*=\s*!\s*customOrder\s*,?\s*\)""")
+                .containsMatchIn(pagerBlock()),
         )
     }
 }
