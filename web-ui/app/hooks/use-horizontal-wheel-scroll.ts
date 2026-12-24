@@ -16,8 +16,9 @@ export function useHorizontalWheelScroll<T extends HTMLElement>() {
       if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       if (element.scrollWidth <= element.clientWidth) return;
 
-      const delta =
-        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
+      let delta = event.deltaY;
+      if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) delta *= 16;
+      if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) delta *= element.clientWidth;
       const maxScrollLeft = element.scrollWidth - element.clientWidth;
       const canScroll = delta < 0 ? element.scrollLeft > 0 : element.scrollLeft < maxScrollLeft - 1;
       if (!canScroll) return;
