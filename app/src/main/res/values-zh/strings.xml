@@ -5099,7 +5099,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="tikz_compile_failed">TikZ 编译失败</string>
   <string name="tikz_engine_unavailable">当前设备未打包 TikZ 编译引擎</string>
   <string name="tikz_error_undefined_macro">未定义的命令：%1$s</string>
-  <string name="tikz_error_undefined_macro_generic">包含未定义的 TeX/TikZ 命令</string>
+  <string name="tikz_error_undefined_macro_generic">包含未定义的 TeX/TikZ 命令或非法转义</string>
   <string name="tikz_error_missing_file">缺少 TeX 宏包或文件：%1$s</string>
   <string name="tikz_error_missing_file_generic">缺少 TeX 宏包或文件</string>
   <string name="tikz_error_syntax">TeX 语法错误：%1$s</string>

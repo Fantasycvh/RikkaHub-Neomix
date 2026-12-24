@@ -305,4 +305,48 @@ class PgfNormalizeTest {
         assertTrue("tdplotsetmaincoords 应完整双参数提升至 preamble", tdplotIdx in 0 until docIdx)
         assertTrue("正文开头不应残留 {120}", !wrapped.substring(docIdx).trimStart().contains("{120}"))
     }
+
+    @Test
+    fun normalizeLeakedSpacingEscapesFixesForeachAndCoordinatesWithoutTouchingProseOrMath() {
+        val queueing = """
+            \begin{tikzpicture}[>=stealth, every node/.style={font=\small}]
+            \draw[->,thick] (-0.3,0) -- (9.8,0) node[right,font=\scriptsize]{${'$'}t${'$'}};
+            \foreach \x/\l in {0/0,\ 2/0.6,\ 6/1.4,\ 9/2.0} {\draw (\x,0.02) -- (\x,0.18); \node[above,font=\scriptsize] at (\x,0.18) {${'$'}\l${'$'}};}
+            \draw[fill=blue!35,draw=blue!60] (0,0.45) rectangle (2,0.9);
+            \node[font=\scriptsize] at (1.0,1.25) {排队 ${'$'}W${'$'}};
+            \draw[fill=green!35,draw=green!50!black] (2,0.45) rectangle (6,0.9);
+            \node[font=\scriptsize] at (4.0,1.25) {服务 ${'$'}S${'$'}};
+            \draw[fill=gray!25,draw=gray!60] (6,0.45) rectangle (9,0.9);
+            \node[font=\scriptsize] at (7.5,1.25) {下游调用};
+            \draw[<->] (0,-0.35) -- (2,-0.35) node[midway,below,font=\scriptsize]{${'$'}W${'$'}};
+            \draw[<->] (2,-0.35) -- (6,-0.35) node[midway,below,font=\scriptsize]{${'$'}S${'$'}};
+            \draw[<->] (0,-0.85) -- (6,-0.85) node[midway,below,font=\scriptsize]{${'$'}T=W+S${'$'}};
+            \node[font=\scriptsize,align=center] at (4.5,-1.5) {若下游依赖也排队，则 ${'$'}T${'$'} 是若干指数随机变量之和，尾部被逐级放大};
+            \end{tikzpicture}
+        """.trimIndent()
+        val normalized = TikzDocumentNormalizer.normalizeLeakedSpacingEscapes(queueing)
+        assertTrue("foreach 列表控制空格应被清理", normalized.contains("{0/0, 2/0.6, 6/1.4, 9/2.0}"))
+        assertTrue("正文公式与中文应原样保留", normalized.contains("{排队 ${'$'}W${'$'}}") && normalized.contains("{${'$'}t${'$'}}"))
+
+        val wrapped = TectonicNative.wrapDocument(queueing)
+        assertTrue("wrapDocument 应应用 foreach 控制空格清理", wrapped.contains("{0/0, 2/0.6, 6/1.4, 9/2.0}"))
+
+        val coords = """\draw (\ 2, \ 0.5) -- (\x,\ 0.18) -- (0, \,1.5);"""
+        assertEquals(
+            """\draw (2, 0.5) -- (\x, 0.18) -- (0, 1.5);""",
+            TikzDocumentNormalizer.normalizeLeakedSpacingEscapes(coords),
+        )
+
+        val slashAndBounds = """\foreach \x/\y in {\ 0/\ 0.5, 1\ , 2/{${'$'}x\,y${'$'}}, 3/a\ b} {}"""
+        assertEquals(
+            """\foreach \x/\y in {0/0.5, 1, 2/{${'$'}x\,y${'$'}}, 3/a\ b} {}""",
+            TikzDocumentNormalizer.normalizeLeakedSpacingEscapes(slashAndBounds),
+        )
+
+        val preserved = """
+            % \foreach \x in {0,\ 1}
+            \node {${'$'}a\ b${'$'} \\ 2 (1,\ 见下注)};
+        """.trimIndent()
+        assertEquals(preserved, TikzDocumentNormalizer.normalizeLeakedSpacingEscapes(preserved))
+    }
 }

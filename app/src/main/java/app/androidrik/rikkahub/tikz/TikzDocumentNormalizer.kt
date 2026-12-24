@@ -289,7 +289,10 @@ internal object TikzDocumentNormalizer {
         val normalizedBody = wrapStandaloneTikzOrBareAxis(
             split.docClass,
             split.docOptions,
-            stripBeamerFrameIfNeeded(split.docClass, normalizePgfMath(split.body)),
+            stripBeamerFrameIfNeeded(
+                split.docClass,
+                normalizeLeakedSpacingEscapes(normalizePgfMath(split.body)),
+            ),
         )
         val bodyWithColors = normalizeHexColors(normalizedBody, sharedHexSeen, hexColorDefs, allowAnywhere = false)
         val hexNormalizedBody = bodyWithColors.withoutTexComments()
@@ -796,6 +799,343 @@ internal object TikzDocumentNormalizer {
             if (lastLine.withoutTexComments() == lastLine) "\$$trimmed\$" else "\$$trimmed\n\$"
         } else trimmed
         return "\\begin{preview}\n$inner\n\\end{preview}"
+    }
+
+    /**
+     * 清理 LLM 在 `$$...$$` 外壳影响下泄漏进纯 TikZ 语法位置的数学间距转义
+     *（`\ `、`\<tab>`、`\,`、`\;`、`\:`、`\!`）：
+     * 1. `\foreach ... in { ... }` 顶层列表（跳过嵌套 `{...}`、`$...$`、`%` 注释与 `\\`）；
+     * 2. 不含 `{`/`}`/`$`/`;` 的裸坐标元组 `( ... )` 内数值/表达式前。
+     * 不做全局替换，确保节点正文与公式 `$a\ b$` 保持原样。
+     */
+    internal fun normalizeLeakedSpacingEscapes(tex: String): String {
+        if ('\\' !in tex) return tex
+        return cleanCoordinateSpacingEscapes(cleanForeachSpacingEscapes(tex))
+    }
+
+    private fun isSpacingEscapeChar(ch: Char): Boolean =
+        ch == ' ' || ch == '\t' || ch == ',' || ch == ';' || ch == ':' || ch == '!'
+
+    private fun isNumericOrMacroStart(text: String, index: Int): Boolean {
+        var i = index
+        while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
+        if (i >= text.length) return false
+        val ch = text[i]
+        return ch in '0'..'9' || ch == '-' || ch == '+' || ch == '.' || ch == '(' || ch == '\\'
+    }
+
+    private fun isBeforeListDelimiter(text: String, index: Int): Boolean {
+        var i = index
+        while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
+        if (i >= text.length) return true
+        return text[i] == ',' || text[i] == '/'
+    }
+
+    private fun cleanForeachSpacingEscapes(tex: String): String {
+        if (!tex.contains("\\foreach")) return tex
+        val sb = StringBuilder(tex.length)
+        var i = 0
+        while (i < tex.length) {
+            val ch = tex[i]
+            if (ch == '%') {
+                val nl = tex.indexOf('\n', i)
+                val end = if (nl < 0) tex.length else nl + 1
+                sb.append(tex, i, end)
+                i = end
+                continue
+            }
+            if (ch == '\\' && i + 1 < tex.length) {
+                val cmdEnd = readCommandNameEnd(tex, i)
+                val cmdName = tex.substring(i + 1, cmdEnd)
+                if (cmdName == "foreach") {
+                    val listStart = findForeachListOpenBrace(tex, cmdEnd)
+                    if (listStart >= 0) {
+                        val listEnd = findMatchingDelimiter(tex, listStart, '{', '}')
+                        if (listEnd > listStart) {
+                            sb.append(tex, i, listStart + 1)
+                            sb.append(cleanForeachListBody(tex.substring(listStart + 1, listEnd)))
+                            sb.append('}')
+                            i = listEnd + 1
+                            continue
+                        }
+                    }
+                }
+                if (tex[i + 1] == '\\') {
+                    sb.append(tex, i, i + 2)
+                    i += 2
+                    continue
+                }
+                sb.append(tex, i, cmdEnd)
+                i = cmdEnd
+                continue
+            }
+            sb.append(ch)
+            i++
+        }
+        return sb.toString()
+    }
+
+    private fun findForeachListOpenBrace(text: String, start: Int): Int {
+        var i = start
+        var braceDepth = 0
+        var bracketDepth = 0
+        while (i < text.length) {
+            val ch = text[i]
+            when {
+                ch == '%' -> {
+                    val nl = text.indexOf('\n', i)
+                    i = if (nl < 0) return -1 else nl + 1
+                }
+                ch == '\\' && i + 1 < text.length -> {
+                    i = readCommandNameEnd(text, i)
+                }
+                ch == '{' -> {
+                    braceDepth++
+                    i++
+                }
+                ch == '}' -> {
+                    if (braceDepth == 0) return -1
+                    braceDepth--
+                    i++
+                }
+                ch == '[' -> {
+                    bracketDepth++
+                    i++
+                }
+                ch == ']' -> {
+                    if (bracketDepth > 0) bracketDepth--
+                    i++
+                }
+                ch == ';' -> if (braceDepth == 0 && bracketDepth == 0) return -1 else i++
+                braceDepth == 0 && bracketDepth == 0 && text.startsWith("in", i) -> {
+                    val beforeOk = i == 0 || (!text[i - 1].isLetterOrDigit() && text[i - 1] != '@' && text[i - 1] != '\\')
+                    val afterIdx = i + 2
+                    val afterOk = afterIdx >= text.length || (!text[afterIdx].isLetterOrDigit() && text[afterIdx] != '@')
+                    if (beforeOk && afterOk) {
+                        val next = skipWhitespaceAndComments(text, afterIdx)
+                        return if (next < text.length && text[next] == '{') next else -1
+                    }
+                    i++
+                }
+                else -> i++
+            }
+        }
+        return -1
+    }
+
+    private fun cleanForeachListBody(body: String): String {
+        val sb = StringBuilder(body.length)
+        var i = 0
+        var lastSignificant = '{'
+        while (i < body.length) {
+            val ch = body[i]
+            when {
+                ch == '%' -> {
+                    val nl = body.indexOf('\n', i)
+                    val end = if (nl < 0) body.length else nl + 1
+                    sb.append(body, i, end)
+                    i = end
+                }
+                ch == '{' -> {
+                    val close = findMatchingDelimiter(body, i, '{', '}')
+                    if (close > i) {
+                        sb.append(body, i, close + 1)
+                        i = close + 1
+                    } else {
+                        sb.append(ch)
+                        i++
+                    }
+                    lastSignificant = 'x'
+                }
+                ch == '$' -> {
+                    val isDouble = i + 1 < body.length && body[i + 1] == '$'
+                    val delim = if (isDouble) "$$" else "$"
+                    var j = i + delim.length
+                    var found = -1
+                    while (j < body.length) {
+                        if (body[j] == '\\' && j + 1 < body.length) {
+                            j += 2
+                            continue
+                        }
+                        if (body.startsWith(delim, j)) {
+                            found = j
+                            break
+                        }
+                        j++
+                    }
+                    if (found >= 0) {
+                        sb.append(body, i, found + delim.length)
+                        i = found + delim.length
+                    } else {
+                        sb.append(ch)
+                        i++
+                    }
+                    lastSignificant = 'x'
+                }
+                ch == '\\' && i + 1 < body.length -> {
+                    val next = body[i + 1]
+                    if (next == '\\') {
+                        sb.append("\\\\")
+                        i += 2
+                        lastSignificant = 'x'
+                    } else if (isSpacingEscapeChar(next)) {
+                        val atItemStart = lastSignificant == '{' || lastSignificant == ','
+                        val afterSlashNum = lastSignificant == '/' && isNumericOrMacroStart(body, i + 2)
+                        val beforeDelim = isBeforeListDelimiter(body, i + 2)
+                        if (atItemStart || afterSlashNum || beforeDelim) {
+                            if (lastSignificant == ',' && (sb.isEmpty() || !sb.last().isWhitespace())) {
+                                val nextChar = body.getOrNull(i + 2)
+                                if (nextChar != null && !nextChar.isWhitespace() && nextChar != ',' && nextChar != '/') {
+                                    sb.append(' ')
+                                }
+                            }
+                            i += 2
+                        } else {
+                            sb.append(ch).append(next)
+                            i += 2
+                            lastSignificant = 'x'
+                        }
+                    } else {
+                        sb.append(ch).append(next)
+                        i += 2
+                        lastSignificant = 'x'
+                    }
+                }
+                ch.isWhitespace() -> {
+                    sb.append(ch)
+                    i++
+                }
+                ch == ',' || ch == '/' -> {
+                    sb.append(ch)
+                    lastSignificant = ch
+                    i++
+                }
+                else -> {
+                    sb.append(ch)
+                    lastSignificant = 'x'
+                    i++
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun cleanCoordinateSpacingEscapes(tex: String): String {
+        val sb = StringBuilder(tex.length)
+        var i = 0
+        while (i < tex.length) {
+            val ch = tex[i]
+            when {
+                ch == '%' -> {
+                    val nl = tex.indexOf('\n', i)
+                    val end = if (nl < 0) tex.length else nl + 1
+                    sb.append(tex, i, end)
+                    i = end
+                }
+                ch == '\\' && i + 1 < tex.length -> {
+                    sb.append(tex, i, i + 2)
+                    i += 2
+                }
+                ch == '$' -> {
+                    val isDouble = i + 1 < tex.length && tex[i + 1] == '$'
+                    val delim = if (isDouble) "$$" else "$"
+                    var j = i + delim.length
+                    var found = -1
+                    while (j < tex.length) {
+                        if (tex[j] == '\\' && j + 1 < tex.length) {
+                            j += 2
+                            continue
+                        }
+                        if (tex.startsWith(delim, j)) {
+                            found = j
+                            break
+                        }
+                        j++
+                    }
+                    if (found >= 0) {
+                        sb.append(tex, i, found + delim.length)
+                        i = found + delim.length
+                    } else {
+                        sb.append(ch)
+                        i++
+                    }
+                }
+                ch == '(' -> {
+                    val close = findMatchingDelimiter(tex, i, '(', ')')
+                    if (close > i) {
+                        val inner = tex.substring(i + 1, close)
+                        if (',' in inner && '\\' in inner && '{' !in inner && '}' !in inner && '$' !in inner && ';' !in inner) {
+                            sb.append('(').append(cleanCoordinateInner(inner)).append(')')
+                            i = close + 1
+                            continue
+                        }
+                    }
+                    sb.append(ch)
+                    i++
+                }
+                else -> {
+                    sb.append(ch)
+                    i++
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun cleanCoordinateInner(inner: String): String {
+        val sb = StringBuilder(inner.length)
+        var i = 0
+        var lastSignificant = '('
+        while (i < inner.length) {
+            val ch = inner[i]
+            when {
+                ch == '%' -> {
+                    val nl = inner.indexOf('\n', i)
+                    val end = if (nl < 0) inner.length else nl + 1
+                    sb.append(inner, i, end)
+                    i = end
+                }
+                ch == '\\' && i + 1 < inner.length -> {
+                    val next = inner[i + 1]
+                    if (next == '\\') {
+                        sb.append("\\\\")
+                        i += 2
+                        lastSignificant = 'x'
+                    } else if (
+                        isSpacingEscapeChar(next) &&
+                        (lastSignificant == '(' || lastSignificant == ',') &&
+                        isNumericOrMacroStart(inner, i + 2)
+                    ) {
+                        if (lastSignificant == ',' && (sb.isEmpty() || !sb.last().isWhitespace())) {
+                            val nextChar = inner.getOrNull(i + 2)
+                            if (nextChar != null && !nextChar.isWhitespace()) {
+                                sb.append(' ')
+                            }
+                        }
+                        i += 2
+                    } else {
+                        sb.append(ch).append(next)
+                        i += 2
+                        lastSignificant = 'x'
+                    }
+                }
+                ch.isWhitespace() -> {
+                    sb.append(ch)
+                    i++
+                }
+                ch == ',' -> {
+                    sb.append(ch)
+                    lastSignificant = ','
+                    i++
+                }
+                else -> {
+                    sb.append(ch)
+                    lastSignificant = 'x'
+                    i++
+                }
+            }
+        }
+        return sb.toString()
     }
 
     /**

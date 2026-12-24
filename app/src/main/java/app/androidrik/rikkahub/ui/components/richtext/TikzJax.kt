@@ -182,7 +182,7 @@ fun TikzJax(
                 val result = TectonicNative.compileIsolatedResult(context, code)
                 val pdf = result.data
                 if (pdf == null) {
-                    return@withContext TikzRenderState.Failed(classifyTikzCompileError(result.error))
+                    return@withContext TikzRenderState.Failed(classifyTikzCompileError(result.error, sourceCode = code))
                 }
                 if (MupdfSvgBridge.available) {
                     val mupdfSvg = MupdfSvgBridge.pdfToSvg(pdf)

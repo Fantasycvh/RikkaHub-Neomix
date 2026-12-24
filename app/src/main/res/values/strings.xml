@@ -5101,7 +5101,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="tikz_compile_failed">TikZ compilation failed</string>
   <string name="tikz_engine_unavailable">TikZ engine unavailable on this device</string>
   <string name="tikz_error_undefined_macro">Undefined command: %1$s</string>
-  <string name="tikz_error_undefined_macro_generic">Undefined TeX/TikZ command</string>
+  <string name="tikz_error_undefined_macro_generic">Undefined TeX/TikZ command or invalid escape</string>
   <string name="tikz_error_missing_file">Missing TeX package or file: %1$s</string>
   <string name="tikz_error_missing_file_generic">Missing TeX package or file</string>
   <string name="tikz_error_syntax">TeX syntax error: %1$s</string>

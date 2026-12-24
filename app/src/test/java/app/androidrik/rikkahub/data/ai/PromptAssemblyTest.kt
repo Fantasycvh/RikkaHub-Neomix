@@ -664,6 +664,8 @@ class PromptAssemblyTest {
         assertTrue(systemText.contains("chemfig"))
         assertTrue(systemText.contains("quantikz"))
         assertTrue(systemText.contains("dvipsnames/svgnames/x11names"))
+        assertTrue(systemText.contains("\\foreach"))
+        assertTrue(systemText.contains("math spacing escapes"))
         assertTrue(systemText.contains("For math formulas"))
         // 中文公式必须引导模型用 \text{...} 或放在公式外，禁止 \ 后直接跟中文
         assertTrue(systemText.contains("\\text{"))

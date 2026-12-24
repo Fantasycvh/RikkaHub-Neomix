@@ -86,6 +86,38 @@ class TikzRenderSupportTest {
     }
 
     @Test
+    fun classifyTikzCompileErrorExtractsContextMacroAndLightweightHints() {
+        val multiLine = classifyTikzCompileError(
+            "TeX error: Undefined control sequence.\nl.102 \\begin{tikzpicture}\\badcmd",
+            sourceCode = "\\begin{tikzpicture}\\badcmd\\end{tikzpicture}",
+        )
+        assertEquals(TikzErrorKind.UNDEFINED_CONTROL_SEQUENCE, multiLine.kind)
+        assertEquals("\\badcmd", multiLine.token)
+
+        val singleLineForeach = classifyTikzCompileError(
+            "TeX error: Undefined control sequence.",
+            sourceCode = "\\foreach \\x/\\l in {0/0,\\ 2/0.6} {}",
+        )
+        assertEquals(TikzErrorKind.UNDEFINED_CONTROL_SEQUENCE, singleLineForeach.kind)
+        assertEquals(",\\ ", singleLineForeach.token)
+
+        val singleLineNonAscii = classifyTikzCompileError(
+            "TeX error: Undefined control sequence.",
+            sourceCode = "\\node {a\\，b};",
+        )
+        assertEquals("\\，", singleLineNonAscii.token)
+
+        val internalMacro = classifyTikzCompileError(
+            "TeX error: Undefined control sequence.\n\\pgfmath@dimen@ #1->\\begingroup \\afterassignment \\pgfmath@dimen@@ #1=0.0pt\\relax \\pgfmath@",
+            sourceCode = "\\foreach \\x/\\l in {0/0,\\ 2/0.6} {}",
+        )
+        assertEquals(",\\ ", internalMacro.token)
+
+        val escapedBreakBeforeCjk = findLikelyInvalidTikzToken("\\node {第一行\\\\，第二行};")
+        assertNull(escapedBreakBeforeCjk)
+    }
+
+    @Test
     fun clampZoomOffsetResetsAtUnitScaleAndBoundsPanWhenZoomed() {
         assertEquals(
             0f to 0f,
