@@ -1,26 +1,63 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
 import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.tikz.MupdfSvgBridge
 import app.androidrik.rikkahub.tikz.TectonicNative
+import app.androidrik.rikkahub.tikz.TikzDiagramDetector
 import app.androidrik.rikkahub.tikz.TikzSvgCache
+import app.androidrik.rikkahub.ui.components.richtext.LatexEnvironments
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** 匹配 ```tikz / ```tikzcd 等围栏代码块 */
-internal val TIKZ_FENCE_REGEX = Regex("""```(?:tikz|tikzpicture|tikzcd|tikztiming)[^\n]*\n([\s\S]*?)```""")
+/** 匹配任意语言的代码围栏（再按 [TikzDiagramDetector.shouldRenderFence] 判断是否为图表块） */
+internal val EXPORT_FENCE_REGEX = Regex("""```([^\n`]*)\n([\s\S]*?)```""")
 
-/** $$...$$ 块内嵌的 TikZ 图表特征（与 MathBlock.isDiagramLatex 一致） */
-internal val DIAGRAM_LATEX_PATTERNS = listOf(
-    Regex("""\\begin\{tikz\w*\}"""),
-    Regex("""\\begin\{axis\}"""),
-    Regex("""\\xymatrix\{"""),
-    Regex("""\\begin\{CD\}"""),
-)
+/** 匹配 `$$...$$` 与 `\[...\]` 块级数学定界符 */
+internal val EXPORT_DISPLAY_MATH_REGEX = Regex("""\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]""")
 
-internal val DOLLAR_TIKZ_REGEX = Regex("""\$\$([\s\S]*?)\$\$""")
+/**
+ * 扫描并替换 markdown 中的 TikZ 图表（先归一化裸环境，再统一识别代码围栏与 `$$`/`\[...\]`）。
+ * 返回：替换占位符后的文本 + 待编译源码列表（按出现顺序，已剥离外层数学定界符）。
+ */
+internal fun extractTikzPlaceholders(content: String): Pair<String, List<String>> {
+    val normalized = LatexEnvironments.normalize(content)
+    val pending = mutableListOf<String>()
+    val sb = StringBuilder(normalized.length)
+    var cursor = 0
+
+    // 第一遍：按文本顺序扫描代码围栏；围栏外再替换 $$...$$ / \[...\] 图表块
+    fun processOutsideFence(segment: String) {
+        val replaced = EXPORT_DISPLAY_MATH_REGEX.replace(segment) { match ->
+            val inner = (match.groupValues[1].ifEmpty { match.groupValues[2] })
+            if (TikzDiagramDetector.isDiagramCode(inner)) {
+                val placeholder = "%%TIKZ_PH_${pending.size}%%"
+                pending.add(inner.trim())
+                placeholder
+            } else {
+                match.value
+            }
+        }
+        sb.append(replaced)
+    }
+
+    for (fenceMatch in EXPORT_FENCE_REGEX.findAll(normalized)) {
+        processOutsideFence(normalized.substring(cursor, fenceMatch.range.first))
+        val lang = fenceMatch.groupValues[1].trim().split(Regex("""\s+""")).firstOrNull().orEmpty()
+        val body = fenceMatch.groupValues[2]
+        if (TikzDiagramDetector.shouldRenderFence(lang, body)) {
+            val placeholder = "%%TIKZ_PH_${pending.size}%%"
+            pending.add(TikzDiagramDetector.stripMathWrappers(body))
+            sb.append(placeholder)
+        } else {
+            sb.append(fenceMatch.value)
+        }
+        cursor = fenceMatch.range.last + 1
+    }
+    processOutsideFence(normalized.substring(cursor))
+    return sb.toString() to pending
+}
 
 /**
  * native 编译 TikZ → 内嵌 <svg>（缓存优先；与聊天渲染同链路 mupdf）。
@@ -33,7 +70,7 @@ internal suspend fun compileTikzToSvg(context: Context, code: String): String? =
         if (cached != null) {
             cached
         } else if (TectonicNative.isPackaged && MupdfSvgBridge.available) {
-            // mupdf 链优先：tectonic PDF（内嵌字体）→ <text> 保留型 SVG（与聊天同链路）
+            // mupdf 链优先：tectonic PDF（内嵌字体）→ 轮廓型 SVG（与聊天同链路）
             TectonicNative.compileIsolated(context, trimmed)
                 ?.let { MupdfSvgBridge.pdfToSvg(it) }
                 ?.also { TikzSvgCache.put(context, trimmed, it) }
@@ -42,20 +79,10 @@ internal suspend fun compileTikzToSvg(context: Context, code: String): String? =
         }
     }
 
-/** 收集消息文本中的 TikZ 代码块（$$ 内嵌图表 + ```tikz 围栏，与 renderMarkdownWithTikz 同口径） */
+/** 收集消息文本中的 TikZ 代码块（归一化裸环境 + `$$`/`\[...\]` + 围栏，与 [extractTikzPlaceholders] 同口径） */
 internal fun collectTikzCodeBlocks(messages: List<UIMessage>): List<String> =
     messages.flatMap { message ->
         message.parts.filterIsInstance<UIMessagePart.Text>().flatMap { part ->
-            val result = mutableListOf<String>()
-            DOLLAR_TIKZ_REGEX.findAll(part.text).forEach { m ->
-                val latex = m.groupValues[1]
-                if (DIAGRAM_LATEX_PATTERNS.any { it.containsMatchIn(latex) }) {
-                    result.add(latex.trim())
-                }
-            }
-            TIKZ_FENCE_REGEX.findAll(part.text).forEach { m ->
-                result.add(m.groupValues[1].trim())
-            }
-            result
+            extractTikzPlaceholders(part.text).second
         }
     }

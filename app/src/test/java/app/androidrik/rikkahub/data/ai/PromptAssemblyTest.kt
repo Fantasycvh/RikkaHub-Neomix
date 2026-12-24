@@ -660,6 +660,10 @@ class PromptAssemblyTest {
             .joinToString("") { it.text }
         assertTrue("render hints should be part of the system block", systemText.length > "SYS".length)
         assertTrue(systemText.contains("For TikZ diagrams"))
+        assertTrue(systemText.contains("circuitikz"))
+        assertTrue(systemText.contains("chemfig"))
+        assertTrue(systemText.contains("quantikz"))
+        assertTrue(systemText.contains("dvipsnames/svgnames/x11names"))
         assertTrue(systemText.contains("For math formulas"))
         // 中文公式必须引导模型用 \text{...} 或放在公式外，禁止 \ 后直接跟中文
         assertTrue(systemText.contains("\\text{"))

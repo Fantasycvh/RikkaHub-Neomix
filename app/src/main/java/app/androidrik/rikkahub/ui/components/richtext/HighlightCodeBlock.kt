@@ -80,6 +80,7 @@ import me.rerere.hugeicons.stroke.Eye
 import me.rerere.hugeicons.stroke.View
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.tikz.TikzDiagramDetector
 import app.androidrik.rikkahub.ui.components.webview.rememberAutoInlineWebViewSlot
 import app.androidrik.rikkahub.ui.components.webview.WebView
 import app.androidrik.rikkahub.ui.components.webview.WebViewContentCache
@@ -95,29 +96,6 @@ import kotlin.time.Clock
 
 private const val COLLAPSE_LINES = 10
 private val PREVIEWABLE_LANGUAGES = setOf("html", "svg")
-/** 触发 TikZ 图表渲染的代码围栏语言（normalizedLanguage 已小写化） */
-private val TIKZ_FENCE_LANGS = setOf("tikz", "tikzpicture", "tikzcd", "tikztiming")
-
-/** 内容是否含 TikZ/数学图表（无语言标注的 fenced block 兜底——AI 常生成 ``` 空标注 + $$...tlz...$$） */
-private val TIKZ_CONTENT_PATTERNS = listOf(
-    Regex("""\\begin\{tikz\w*\}"""),  // tikzpicture / tikzcd / tikztiming...
-    Regex("""\\begin\{axis\}"""),     // pgfplots
-    Regex("""\\xymatrix\{"""),
-    Regex("""\\begin\{CD\}"""),
-)
-
-private fun isTikzContent(code: String): Boolean =
-    TIKZ_CONTENT_PATTERNS.any { it.containsMatchIn(code) }
-
-/** 剥掉外层 $$ / \[...\] 定界符（AI 常把 tikz 包在 $$...$$ 里放代码块） */
-private fun stripTikzWrappers(code: String): String {
-    val t = code.trim()
-    return when {
-        t.startsWith("$$") && t.endsWith("$$") && t.length > 4 -> t.substring(2, t.length - 2).trim()
-        t.startsWith("\\[") && t.endsWith("\\]") && t.length > 4 -> t.substring(2, t.length - 2).trim()
-        else -> t
-    }
-}
 
 @Composable
 fun HighlightCodeBlock(
@@ -199,9 +177,10 @@ fun HighlightCodeBlock(
         Column(
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
         ) {
-            // 仅在代码块闭合后进入 TikZ 原生编译：流式阶段每帧内容变化都会重触发 3-6s 级编译。
-            val shouldRenderTikz = remember(completeCodeBlock, normalizedLanguage, code) {
-                completeCodeBlock && (normalizedLanguage in TIKZ_FENCE_LANGS || isTikzContent(code))
+            // 仅在开启图表渲染且代码块闭合后进入 TikZ 原生编译：流式阶段每帧内容变化都会重触发 3-6s 级编译。
+            val enableDiagramRendering = settings.displaySetting.enableDiagramRendering
+            val shouldRenderTikz = remember(completeCodeBlock, enableDiagramRendering, normalizedLanguage, code) {
+                enableDiagramRendering && completeCodeBlock && TikzDiagramDetector.shouldRenderFence(normalizedLanguage, code)
             }
             when {
                 canInlinePreview && previewMode -> {
@@ -221,8 +200,8 @@ fun HighlightCodeBlock(
                 }
                 shouldRenderTikz -> {
                     TikzJax(
-                        // AI 常在 ``` 块内包 $$...$$ 包裹 tikz，剥掉外层定界符再传给引擎
-                        code = stripTikzWrappers(code),
+                        // AI 常在 ``` 块内包 $$...$$ / \[...\] 包裹 tikz，剥掉外层定界符再传给引擎
+                        code = TikzDiagramDetector.stripMathWrappers(code),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

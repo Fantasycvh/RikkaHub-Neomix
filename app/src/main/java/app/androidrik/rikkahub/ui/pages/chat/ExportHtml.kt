@@ -28,31 +28,11 @@ import app.androidrik.rikkahub.utils.toLocalString
  * 调用（内部阻塞等待隔离进程编译，~3-6s/图）。
  */
 internal suspend fun renderMarkdownWithTikz(context: Context, content: String): String {
-    // replace 回调非 suspend：先收集待编译 TikZ 源码，占位标记后统一走 native
-    val pendingRaw = mutableListOf<String>()
+    // 统一走 extractTikzPlaceholders（含裸环境归一化、代码围栏与 $$/\[...\]），与 PNG 导出同口径
+    val (withPlaceholders, pendingRaw) = extractTikzPlaceholders(content)
 
-    // 1. 处理 $$...$$ 块内嵌的 TikZ 图表（\begin{tikzpicture}/\begin{tikzcd} 等）
-    val afterDollar = DOLLAR_TIKZ_REGEX.replace(content) { m ->
-        val latex = m.groupValues[1]
-        if (DIAGRAM_LATEX_PATTERNS.any { it.containsMatchIn(latex) }) {
-            val placeholder = "%%TIKZ_PH_${pendingRaw.size}%%"
-            pendingRaw.add(latex)
-            placeholder
-        } else {
-            m.value // 普通数学公式，保留
-        }
-    }
-
-    // 2. 处理 ```tikz 围栏
-    val afterFence = TIKZ_FENCE_REGEX.replace(afterDollar) { m ->
-        val placeholder = "%%TIKZ_PH_${pendingRaw.size}%%"
-        pendingRaw.add(m.groupValues[1])
-        placeholder
-    }
-
-    // 3. 统一 native 编译（XDV→dvisvgm SVG，与聊天渲染同链路；IO 线程阻塞 ~3-6s/图）
-    //    先查内容寻址缓存（聊天里渲染过的图直接复用，免编译）
-    val html = generateMarkdownHtml(afterFence)
+    // 统一 native 编译（PDF→MuPDF SVG，与聊天渲染同链路；先查内容寻址缓存）
+    val html = generateMarkdownHtml(withPlaceholders)
     var result = html
     pendingRaw.forEachIndexed { i, code ->
         val trimmed = code.trim()

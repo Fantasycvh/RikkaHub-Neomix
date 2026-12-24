@@ -534,3 +534,34 @@ TikZ 输入（任意语法）
 
 **教训沉淀**：⑤「图渲染成源码」先查 preamble 缺宏包；⑥能力边界要写进系统提示词，
 否则模型会用「更保守但更差」的写法自我降级。
+
+#### 8.4.12 TikZ 支持范围全面扩展（2026-12-24）
+
+在免重编 `libtex_poc.so`、保持 `master` 内置 bundle 且总增量 ≤ 15 MiB 约束下，完成六组专业宏包扩充、统一识别与文档归一化管线重构以及真粗体/动态字号中文支持：
+
+**1. 统一识别与触发口径（`TikzDiagramDetector.kt`）**
+- 抽离单一真相源，统一聊天（`BetterMarkdown` / `HighlightCodeBlock` / `LatexEnvironments`）与导出（`ExportTikz` / `ExportHtml` / `ExportImage`）口径。
+- 围栏白名单扩充至 `tikz`/`tikzpicture`/`tikzcd`/`tikztiming`/`pgfplots`/`circuitikz`/`forest`/`chemfig`/`quantikz`；仅对空标注/`plaintext`/`text`/`latex`/`tex` 围栏走内容兜底（普通语言围栏不误触发）。
+- 修复 `HighlightCodeBlock` 漏判 `enableDiagramRendering` 开关、导出链漏处理裸环境及 `\[...\]`、`LatexEnvironments` 正则漏匹配含连字符环境名（如 `karnaugh-map`）等问题；单独 `\ce{H2O}` 与普通数学公式仍走 BetterText/KaTeX。
+
+**2. 统一文档归一化与按需装配（`TikzDocumentNormalizer.kt`）**
+- 双源归一：完整 `\documentclass` 文档（含 `\documentclass[tikz,border=...]{standalone}`、`beamer` frame、含 `ctex`/`xeCJK`/`fontspec` 文档）与裸片段前置指令（`\usepackage`/`\usetikzlibrary`/`\tdplotsetmaincoords` 双参数等）统一提取合并进标准模板，消除跨进程二次包装（`TexCompileService` 改调 `compilePrepared`，首行加 `% NEOMIX_WRAPPED_TEX_V7` 幂等标记）。
+- `xcolor[dvipsnames,svgnames,x11names]` 固定置于 `tikz` 之前防 Option clash；常驻 22 个高频 TikZ 库及 `amsmath`/`amssymb`/`mathtools`/`bm`/`cancel`/`calc`；重型领域包按源码特征与用户显式声明按需加载（`physics` 强制早于 `siunitx`，以便 `siunitx` v3 原生识别并跳过 `\qty` 避免冲突；`ulem` 固定 `[normalem]`；`tikz-feynman` 固定 `[compat=1.1.0]`，XeTeX 下仅支持显式坐标）。
+- 兼容性增强：嵌套 `[...]` 深度计数 + preamble 花括号上下文共用 `#hex` 计数器（生成 `neomixhexN`，跳过 `%` 注释与 `\#`）；平衡括号 PGF Math 弧度归一（支持 `sin(2*x rad)` 等复合表达式）；裸 `axis`/`semilogxaxis`/`semilogyaxis`/`loglogaxis`/`polaraxis`/`groupplot`/`smithchart`/`ternaryaxis`/`feynman` 自动外包 `tikzpicture`；非块级环境根命令（如 `\chemfig`/`\xymatrix`/`\smartdiagram`/`*NiceMatrix`）自动外包 `preview`（必要时补 `$...$`）。
+
+**3. 真粗体 + 斜体 + 动态字号中文（纯 TeX，免改 native）**
+- 实查原 `assets/tex/droidsans.ttf` 为 `Noto Sans SC Regular v2.004`（OTF/CFF，8,331,336 B），从官方 `notofonts/noto-cjk` 仓库引入同源配对 `notosanssc-bold.otf`（`Noto Sans SC Bold v2.004`，8,543,168 B，SHA-256 `c6cb5a93...`）打入 bundle 根路径。
+- `\selectfont` 钩子按 `(\f@series, \f@shape, \f@size)` 缓存 `\global\font`，动态切换 Regular、Bold、`:slant=0.2` 斜体/粗斜体并按 `\f@size pt` 缩放（SVG 实测矩阵：`font_1_` Regular 10pt、`font_2_` Bold 10pt、斜体 `1.9925/9.96264 = 0.2000`、`12pt`/`14.4pt` 均精确生效）。
+
+**4. Bundle 扩充与排雷（`scripts/patch_tikz_bundle.py`）**
+- 六组宏包及传递依赖：基础补全（`standalone`/`dvipsnam.def`/`svgnam.def`/`x11nam.def`/`bm`/`amscd`/`cancel`/`physics`/`braket`/`ulem`/`soul` + `ctex`/`xeCJK`/`fontspec` shim + `scalefnt`/`xkeyval`/`etexcmds`/`inlinedef`/`xpatch`）、电子（`circuitikz`/`tikz-timing`/`karnaugh-map`）、化学（`chemfig`/`mhchem`）、CS/信息图（`forest`/`tcolorbox`/`pgf-pie`/`smartdiagram`/`bchart`/`pgf-umlsd`）、数学几何/3D/矩阵/范畴（`tkz-euclide`/`tikz-3dplot`/`nicematrix`/`xypic` 含字体）、量子物理（`quantikz`/`blochsphere`/`tikz-feynman` 排除 Lua 文件）。
+- 关键排雷：
+  1. bundle 内 `expl3-code.tex` 为 `2026-06-18`，直接引入最新 TeX Live `expl3.sty`（`2026-12-08`）会触发内核版本校验调 `kpsewhich` 管道报错 `Cannot run piped system commands`；改用版本对齐的 `expl3.sty`（`2026-06-18` preloaded shim）根治。
+  2. `\cancel{2}` 调用 `\line`/`\vector` 命中缺失的 `line10.pfb` 触发 `xdvipdfmx` `SIGABRT`（污染 `:texcompile` 并导致后续超时）；补齐 `line10`/`linew10`/`lcircle1`/`lcirclew`/`lasy5..10,b10`/`cmex7,8`/`msam5,7`/`msbm5,7`/`cmmib`/`cmbsy`/`cmbx`/`cmti`/`cmtt`/`lmbsy5,7,10`/`lmmi7`/`lmmib10`/`lmsy10` PFB + `lm-mathex.enc` + `ectt1000.tfm`（供 `soul-ori.sty` 宽度测量）。
+- 最终包体：从原始备份干净重建，`15,159,891 → 26,140,499` B（增量 `+10,980,608` B / `+10.47 MiB`，≤ 15 MiB 预算）；新增 478 文件、保留 32 原有核心条目、总计 2,118 文件；`cm/lm/ms/la/eu/om` 缺失 `.pfb` 为 **0**；`scripts/patch_tikz_bundle.py --check` 输出 `missing: none`。
+- 缓存与提示词：`TikzSvgCache.CACHE_VERSION` 递增 `v6 → v7`；`PromptAssembly` `DIAGRAM_HINT` 同步刷新能力边界。
+
+**5. 验证证据**
+- `scripts/test_patch_tikz_bundle.py`：11/11 通过；`patch_tikz_bundle.py --check`：`missing: none`（exit 0）。
+- JVM 单元测试（`:app:testDebugUnitTest`，覆盖 `tikz.*`、`richtext.*`、`PromptAssemblyTest`）：全部通过（含新增 `TikzDiagramDetectorTest`、`extractTikzPlaceholders`、`physics`/`siunitx` 顺序、`#hex` 共享计数器、`\tdplotsetmaincoords` 双参数提升）。
+- 真机验证（`23076RA4BC` / Android 15 / HyperOS 2.0，`b311c10e1a7d`，使用 `scripts/verification/build_tikz_extended_host.py` 临时隔离宿主 `app.androidrik.rikkahub.nativeverification.debug`）：6 个 JUnit4 测试类（`TikzExtendedPackagesTest` 29 组扩展图例 + `TectonicNativeTest` + `NativeOnlyTikzTest` + `MupdfSvgBridgeTest` + `TikzSvgCacheTest` + `NativePackagingSmokeTest`）**`OK (22 tests)`，120.824s，0 失败**；验后已卸载临时隔离包。

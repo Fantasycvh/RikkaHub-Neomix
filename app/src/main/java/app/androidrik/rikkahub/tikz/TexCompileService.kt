@@ -71,7 +71,7 @@ private class TexIncomingHandler(private val app: Context) : Handler(Looper.getM
             val tex = msg.data.getString(TexProto.KEY_TEX) ?: ""
             val format = if (msg.arg1 == 1) "xdv" else "pdf"
             respond(replyTo) {
-                val data = TectonicNative.compile(app, tex, format)
+                val data = TectonicNative.compilePrepared(app, tex, format)
                     ?: error(TectonicNative.lastErrorText() ?: "compile failed")
                 data
             }

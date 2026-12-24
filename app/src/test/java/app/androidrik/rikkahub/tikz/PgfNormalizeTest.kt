@@ -1,11 +1,12 @@
 package app.androidrik.rikkahub.tikz
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * wrapDocument 的 PGF Math 归一化（sin(x rad)→deg）与 #hex 颜色替换单元验证。
+ * TikZ 文档归一化（弧度转换、嵌套 #hex、完整文档合并、preamble 提升、按需宏包与幂等性）单元验证。
  * 纯字符串变换，无 native 依赖，JVM 可跑。
  */
 class PgfNormalizeTest {
@@ -20,6 +21,13 @@ class PgfNormalizeTest {
     }
 
     @Test
+    fun compoundExpr_withRad_becomes_deg() {
+        assertEquals("sin(deg(2*x))", norm("sin(2*x rad)"))
+        assertEquals("cos(deg((x-1)))", norm("cos((x-1) r)"))
+        assertEquals("sin(deg(x*2 + 1))", norm("sin(x*2 + 1 rad)"))
+    }
+
+    @Test
     fun alreadyCompat_not_touched() {
         assertEquals("sin(deg(x))", norm("sin(deg(x))"))
         assertEquals("sin(x*pi/180)", norm("sin(x*pi/180)"))
@@ -31,6 +39,13 @@ class PgfNormalizeTest {
         assertEquals("sin(x)", norm("sin(x)"))
         assertEquals("sin(30)", norm("sin(30)"))
         assertEquals("x+y", norm("x+y"))
+        assertEquals("\\sin(x rad)", norm("\\sin(x rad)"))
+    }
+
+    @Test
+    fun commentLine_rad_not_touched() {
+        val code = "% sin(x rad)\n\\addplot {sin(2*x rad)};"
+        assertEquals("% sin(x rad)\n\\addplot {sin(deg(2*x))};", norm(code))
     }
 
     @Test
@@ -38,7 +53,7 @@ class PgfNormalizeTest {
         val line = "\\addplot[blue, thick, samples=200] {sin(x rad)*exp(-x^2/8)};"
         assertEquals(
             "\\addplot[blue, thick, samples=200] {sin(deg(x))*exp(-x^2/8)};",
-            norm(line)
+            norm(line),
         )
     }
 
@@ -50,21 +65,38 @@ class PgfNormalizeTest {
 
     @Test
     fun bareFragment_hexReplaced_withDefinecolorDefs() {
-        val code = "\\draw[thick, #4A90D9] (A) -- (B);\\n" +
-            "\\fill[#7ED321!30] (1,1) circle (1);\\n" +
+        val code = "\\draw[thick, #4A90D9] (A) -- (B);\n" +
+            "\\fill[#7ED321!30!white] (1,1) circle (1);\n" +
             "\\node[#E85D75] at (0,0) {x};"
         val (replaced, defs) = TectonicNative.normalizeHexColors(code)
         assertEquals(
-            "\\draw[thick, hex0] (A) -- (B);\\n" +
-                "\\fill[hex1!30] (1,1) circle (1);\\n" +
-                "\\node[hex2] at (0,0) {x};",
-            replaced
+            "\\draw[thick, neomixhex0] (A) -- (B);\n" +
+                "\\fill[neomixhex1!30!white] (1,1) circle (1);\n" +
+                "\\node[neomixhex2] at (0,0) {x};",
+            replaced,
         )
         assertEquals(
             listOf(
-                "\\definecolor{hex0}{HTML}{4a90d9}",
-                "\\definecolor{hex1}{HTML}{7ed321}",
-                "\\definecolor{hex2}{HTML}{e85d75}",
+                "\\definecolor{neomixhex0}{HTML}{4a90d9}",
+                "\\definecolor{neomixhex1}{HTML}{7ed321}",
+                "\\definecolor{neomixhex2}{HTML}{e85d75}",
+            ),
+            defs,
+        )
+    }
+
+    @Test
+    fun nestedBrackets_comments_and_escapedHash_areHandled() {
+        val code = "% [#112233]\n\\draw[postaction={decorate, draw=#4A90D9}, label={[fill=#FF8800]A}] (0,0) -- node {\\#123456} (1,1);"
+        val (replaced, defs) = TectonicNative.normalizeHexColors(code)
+        assertEquals(
+            "% [#112233]\n\\draw[postaction={decorate, draw=neomixhex0}, label={[fill=neomixhex1]A}] (0,0) -- node {\\#123456} (1,1);",
+            replaced,
+        )
+        assertEquals(
+            listOf(
+                "\\definecolor{neomixhex0}{HTML}{4a90d9}",
+                "\\definecolor{neomixhex1}{HTML}{ff8800}",
             ),
             defs,
         )
@@ -80,73 +112,167 @@ class PgfNormalizeTest {
     @Test
     fun shortRgb_threeDigit_expanded() {
         val (replaced, defs) = TectonicNative.normalizeHexColors("\\draw[#f80] (0,0) -- (1,1);")
-        assertEquals("\\draw[hex0] (0,0) -- (1,1);", replaced)
-        assertEquals(listOf("\\definecolor{hex0}{HTML}{ff8800}"), defs)
+        assertEquals("\\draw[neomixhex0] (0,0) -- (1,1);", replaced)
+        assertEquals(listOf("\\definecolor{neomixhex0}{HTML}{ff8800}"), defs)
     }
 
     @Test
     fun eightDigit_rgbIgnoreAlpha() {
         val (replaced, defs) = TectonicNative.normalizeHexColors("\\draw[#4A90D9FF] (0,0) -- (1,1);")
-        assertEquals("\\draw[hex0] (0,0) -- (1,1);", replaced)
-        assertEquals(listOf("\\definecolor{hex0}{HTML}{4a90d9}"), defs)
+        assertEquals("\\draw[neomixhex0] (0,0) -- (1,1);", replaced)
+        assertEquals(listOf("\\definecolor{neomixhex0}{HTML}{4a90d9}"), defs)
     }
 
     @Test
     fun hexInOptionReplaced_hexInNodeTextKept() {
-        // 颜色在 [...] 选项内替换；node 文本里的字面 #hex（如绘制 `#4A90D9` 文字）不替换
         val code = "\\draw[#4A90D9] (0,0) node {#E85D75};"
         val (replaced, defs) = TectonicNative.normalizeHexColors(code)
-        assertEquals("\\draw[hex0] (0,0) node {#E85D75};", replaced)
-        assertEquals(listOf("\\definecolor{hex0}{HTML}{4a90d9}"), defs)
+        assertEquals("\\draw[neomixhex0] (0,0) node {#E85D75};", replaced)
+        assertEquals(listOf("\\definecolor{neomixhex0}{HTML}{4a90d9}"), defs)
     }
 
     @Test
-    fun fullDocument_hexKept_radNormalized() {
-        // 完整 documentclass 文档：用户自管 preamble，#hex 不替换（避免 Undefined color），
-        // 弧度归一化仍生效（原地自洽、无害）—— wrapDocument 修复语义
-        val doc = "\\documentclass{article}\\n\\usepackage{tikz}\\n" +
-            "\\begin{document}\\n\\draw[#4A90D9] (0,0) -- (1,1);\\n\\end{document}"
+    fun fullDocument_isUnifiedIntoStandardTemplateWithCjkAndHexAndBorder() {
+        val doc = """
+            \documentclass[tikz,border=5pt]{standalone}
+            \usepackage{ctex}
+            \usepackage{xeCJK}
+            \setCJKmainfont{Noto Sans CJK SC}
+            \usepackage[american]{circuitikz}
+            \usetikzlibrary{customlib}
+            \begin{document}
+            \begin{tikzpicture}
+            \draw[#4A90D9] (0,0) -- (1,1) node {中文};
+            \end{tikzpicture}
+            \end{document}
+        """.trimIndent()
         val wrapped = TectonicNative.wrapDocument(doc)
-        assertEquals(
-            "\\documentclass{article}\\n\\usepackage{tikz}\\n" +
-                "\\begin{document}\\n\\draw[#4A90D9] (0,0) -- (1,1);\\n\\end{document}",
-            wrapped
-        )
+        assertTrue(wrapped.startsWith(TikzDocumentNormalizer.WRAPPED_MARKER))
+        assertTrue("应转为统一 article + preview 模板", wrapped.contains("\\documentclass{article}"))
+        assertTrue("应保留 standalone border", wrapped.contains("\\setlength\\PreviewBorder{5pt}"))
+        assertTrue("应剥离 ctex/xeCJK/setCJKmainfont", !wrapped.contains("\\usepackage{ctex}") && !wrapped.contains("\\usepackage{xeCJK}") && !wrapped.contains("\\setCJKmainfont"))
+        assertTrue("应保留 circuitikz 选项", wrapped.contains("\\usepackage[american]{circuitikz}"))
+        assertTrue("应合并用户 tikz 库", wrapped.contains("customlib"))
+        assertTrue("完整文档也应统一替换 #hex", wrapped.contains("\\definecolor{neomixhex0}{HTML}{4a90d9}"))
+        assertTrue("应注入多字重中文字体钩子", wrapped.contains("notosanssc-bold.otf") && wrapped.contains("neomix@selectzhfont"))
+        // 严格幂等
+        assertEquals(wrapped, TectonicNative.wrapDocument(wrapped))
     }
 
     @Test
-    fun fullDocument_radStillNormalized() {
-        val doc = "\\documentclass{article}\\n\\begin{document}\\n\\addplot {sin(x rad)};\\n\\end{document}"
-        val wrapped = TectonicNative.wrapDocument(doc)
-        assertTrue("弧度归一化应在完整文档生效，实际: $wrapped", wrapped.contains("sin(deg(x))"))
-    }
-
-    @Test
-    fun bareFragment_wrapInjectsHexDefsAndFonts() {
-        val bare = "\\begin{tikzpicture}\\node[fill=#4A90D9] (a) {x};\\end{tikzpicture}"
+    fun xcolorWithNamedTablesPrecedesTikzAndMathPackagesAreLoaded() {
+        val bare = "\\begin{tikzpicture}\n\\node {\$\\dfrac{a}{b}\$};\n\\end{tikzpicture}"
         val wrapped = TectonicNative.wrapDocument(bare)
-        assertTrue("裸片段应注入 definecolor，实际: ${wrapped.take(200)}", wrapped.contains("definecolor{hex0}"))
-        assertTrue("裸片段应注入中文 selectfont 包装", wrapped.contains("zholdselectfont"))
-        assertTrue("裸片段不应替换 documentclass（非完整文档）", !wrapped.startsWith("\\documentclass{article}", true) || wrapped.contains("documentclass"))
-        assertTrue("替换后代码应含 hex0", wrapped.contains("hex0"))
+        val xcolorIdx = wrapped.indexOf("\\usepackage[dvipsnames,svgnames,x11names]{xcolor}")
+        val tikzIdx = wrapped.indexOf("\\usepackage{tikz}")
+        assertTrue("xcolor 必须带三张命名色表", xcolorIdx >= 0)
+        assertTrue("xcolor 必须位于 tikz 之前防 Option clash", xcolorIdx < tikzIdx)
+        for (pkg in listOf("amsmath", "amssymb", "mathtools", "bm", "cancel", "calc")) {
+            assertTrue("常驻 preamble 必须包含 $pkg", wrapped.contains("\\usepackage{$pkg}"))
+        }
     }
 
     @Test
-    fun `bare fragment preamble loads math packages`() {
-        // 回归锚：TikZ node 文本里的 $...$ 走 LaTeX 数学模式，amsmath 宏（dfrac/tfrac/binom/text/operatorname）与 amssymb 宏（mathbb 等）必须可用——缺则整图编译失败回退纯源码
-        // （实测：节点里一个 dfrac 就让斜抛轨迹图变成源码）。
-        val bare = "\\begin{tikzpicture}\n\\node {$\\dfrac{a}{b}$};\n\\end{tikzpicture}"
+    fun leadingPreambleDirectivesInBareFragmentAreHoisted() {
+        val bare = """
+            \usepackage{chemfig}
+            \usetikzlibrary{decorations.text}
+            \definecolor{myaccent}{RGB}{10,20,30}
+            \chemfig{H-O-H}
+        """.trimIndent()
         val wrapped = TectonicNative.wrapDocument(bare)
-        assertTrue("preamble 必须加载 amsmath（dfrac 等宏来源）", wrapped.contains("\\usepackage{amsmath}"))
-        assertTrue("preamble 必须加载 amssymb（mathbb 等符号宏）", wrapped.contains("\\usepackage{amssymb}"))
-        assertTrue("静态加载须在 tikz 之后、正文档之前", wrapped.indexOf("{amsmath}") > wrapped.indexOf("{tikz}"))
+        val docIdx = wrapped.indexOf("\\begin{document}")
+        assertTrue("chemfig 应提升到 preamble", wrapped.indexOf("\\usepackage{chemfig}") in 0 until docIdx)
+        assertTrue("definecolor 应提升到 preamble", wrapped.indexOf("\\definecolor{myaccent}") in 0 until docIdx)
+        assertTrue("裸 chemfig 应外包 preview 裁剪", wrapped.contains("\\begin{preview}"))
     }
 
     @Test
-    fun `full document preamble is left to the user`() {
-        // 自管 preamble 的完整文档：不注入我们的包（用户负责），只做弧度归一化
-        val doc = "\\documentclass{article}\n\\begin{document}x\\end{document}"
+    fun bareAxisAndFeynmanAreWrappedInTikzpicture() {
+        val axis = "\\begin{semilogxaxis}\n\\addplot coordinates {(1,1) (10,2)};\n\\end{semilogxaxis}"
+        val wrappedAxis = TectonicNative.wrapDocument(axis)
+        assertTrue(wrappedAxis.contains("\\usepackage{pgfplots}"))
+        assertTrue(wrappedAxis.contains("\\begin{tikzpicture}\n\\begin{semilogxaxis}"))
+
+        val feynman = "\\begin{feynman}\n\\vertex (a);\n\\end{feynman}"
+        val wrappedFeyn = TectonicNative.wrapDocument(feynman)
+        assertTrue(wrappedFeyn.contains("\\usepackage[compat=1.1.0]{tikz-feynman}"))
+        assertTrue(wrappedFeyn.contains("\\begin{tikzpicture}\n\\begin{feynman}"))
+    }
+
+    @Test
+    fun ulemUsesNormalemAndMathRootEnvironmentsEnterMathMode() {
+        val sout = "\\begin{tikzpicture}\\node {\\sout{删掉}};\\end{tikzpicture}"
+        assertTrue(TectonicNative.wrapDocument(sout).contains("\\usepackage[normalem]{ulem}"))
+
+        val xy = "\\xymatrix{A \\ar[r] & B}"
+        val wrappedXy = TectonicNative.wrapDocument(xy)
+        assertTrue(wrappedXy.contains("\\usepackage[all]{xy}"))
+        assertTrue(wrappedXy.contains("\\begin{preview}\n\$\\xymatrix{A \\ar[r] & B}\$\n\\end{preview}"))
+    }
+
+    @Test
+    fun fullDocumentTruncatedWithoutEndDocumentStillCompilesBody() {
+        val bad = "\\documentclass{article}\\begin{document}\\undefinedmacro"
+        val wrapped = TectonicNative.wrapDocument(bad)
+        assertTrue(wrapped.contains("\\undefinedmacro"))
+        assertTrue(wrapped.contains("\\end{document}"))
+    }
+
+    @Test
+    fun standaloneTikzWithoutExplicitTikzpictureWrapsBody() {
+        val doc = "\\documentclass[tikz,border=3pt]{standalone}\\begin{document}\\draw (0,0) -- (1,1);\\end{document}"
         val wrapped = TectonicNative.wrapDocument(doc)
-        assertTrue("完整文档不应被注入 amsmath", !wrapped.contains("usepackage{amsmath}"))
+        assertTrue(wrapped.contains("\\setlength\\PreviewBorder{3pt}"))
+        assertTrue(wrapped.contains("\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}"))
+    }
+
+    @Test
+    fun distinctHexColorsInPreambleAndBodyDoNotCollide() {
+        val doc = """
+            \tikzset{mybox/.style={fill=#112233}}
+            \begin{tikzpicture}
+            \node[mybox, draw=#445566] {hi};
+            \draw[#112233] (0,0) -- (1,1);
+            \end{tikzpicture}
+        """.trimIndent()
+        val wrapped = TectonicNative.wrapDocument(doc)
+        assertTrue(wrapped.contains("\\definecolor{neomixhex0}{HTML}{112233}"))
+        assertTrue(wrapped.contains("\\definecolor{neomixhex1}{HTML}{445566}"))
+        assertTrue(wrapped.contains("fill=neomixhex0"))
+        assertTrue(wrapped.contains("draw=neomixhex1"))
+        assertTrue(wrapped.contains("\\draw[neomixhex0]"))
+    }
+
+    @Test
+    fun physicsLoadsBeforeSiunitxEvenWhenUserRequestsSiunitxFirst() {
+        val doc = """
+            \usepackage{siunitx}
+            \usepackage{physics}
+            \begin{tikzpicture}
+            \node {$\pdv{f}{x}$ and $\SI{9.81}{m/s^2}$};
+            \end{tikzpicture}
+        """.trimIndent()
+        val wrapped = TectonicNative.wrapDocument(doc)
+        val physicsIdx = wrapped.indexOf("\\usepackage{physics}")
+        val siunitxIdx = wrapped.indexOf("\\usepackage{siunitx}")
+        assertTrue("physics 应被加载", physicsIdx >= 0)
+        assertTrue("siunitx 应被加载", siunitxIdx >= 0)
+        assertTrue("physics 必须早于 siunitx 加载", physicsIdx < siunitxIdx)
+    }
+
+    @Test
+    fun tdplotsetmaincoordsConsumesBothArgumentsWhenHoisted() {
+        val doc = """
+            \tdplotsetmaincoords{60}{120}
+            \begin{tikzpicture}[tdplot_main_coords]
+            \draw (0,0,0) -- (1,0,0);
+            \end{tikzpicture}
+        """.trimIndent()
+        val wrapped = TectonicNative.wrapDocument(doc)
+        val docIdx = wrapped.indexOf("\\begin{document}")
+        val tdplotIdx = wrapped.indexOf("\\tdplotsetmaincoords{60}{120}")
+        assertTrue("tdplotsetmaincoords 应完整双参数提升至 preamble", tdplotIdx in 0 until docIdx)
+        assertTrue("正文开头不应残留 {120}", !wrapped.substring(docIdx).trimStart().contains("{120}"))
     }
 }

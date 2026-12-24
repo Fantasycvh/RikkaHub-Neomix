@@ -76,6 +76,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import app.androidrik.rikkahub.tikz.TikzDiagramDetector
 import app.androidrik.rikkahub.ui.components.table.DataTable
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalWorkspaceId
@@ -343,28 +344,13 @@ private fun Modifier.formulaSourceCopy(source: String): Modifier {
     )
 }
 
-/** 判定公式是否是需要 TikZ 渲染的图表代码（tikzcd/tikzpicture/pgfplots/xymatrix/CD） */
-private val DIAGRAM_PATTERNS = listOf(
-    Regex("""\\begin\{tikz\w*\}"""),  // tikzpicture / tikzcd / tikztiming...
-    Regex("""\\begin\{axis\}"""),     // pgfplots
-    Regex("""\\xymatrix\{"""),
-    Regex("""\\begin\{CD\}"""),
-)
-
+/** 判定公式是否是需要 TikZ 渲染的图表代码（委托统一检测器 [TikzDiagramDetector]） */
 private fun isDiagramFormula(latex: String): Boolean =
-    DIAGRAM_PATTERNS.any { it.containsMatchIn(latex) }
+    TikzDiagramDetector.isDiagramCode(latex)
 
 /** 去掉 Markdown 块公式的 $$ / \[...\] 外层包裹（TikZ 渲染需要裸环境） */
-private fun stripFormulaWrappers(latex: String): String {
-    val trimmed = latex.trim()
-    return when {
-        trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4 ->
-            trimmed.substring(2, trimmed.length - 2).trim()
-        trimmed.startsWith("\\[") && trimmed.endsWith("\\]") && trimmed.length > 4 ->
-            trimmed.substring(2, trimmed.length - 2).trim()
-        else -> trimmed
-    }
-}
+private fun stripFormulaWrappers(latex: String): String =
+    TikzDiagramDetector.stripMathWrappers(latex)
 
 /**
  * 绑定了工作区时, 把 Rootfs 绝对路径 (如 /workspace/out.png) 解析成宿主机上的文件路径;

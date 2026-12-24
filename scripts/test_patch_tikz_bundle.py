@@ -1,4 +1,4 @@
-"""Regression tests for bundle output safety and offline missing-file checks."""
+"""Regression tests for bundle output safety, collision checks, shims, and offline checks."""
 import contextlib
 import io
 import os
@@ -28,7 +28,7 @@ class PatchTikzBundleTest(unittest.TestCase):
                 tar.addfile(member, io.BytesIO(content))
 
     def required_names(self):
-        return {Path(member).name for members in patcher.ADDED.values() for member in members}
+        return patcher.expected_names()
 
     def test_same_path_is_rejected_without_changing_the_bundle(self):
         self.write_bundle({"original.tfm": os.urandom(2 * 1024 * 1024)})
@@ -78,7 +78,7 @@ class PatchTikzBundleTest(unittest.TestCase):
         cache = self.root / "empty-cache"
         with mock.patch("sys.argv", [
             "patch_tikz_bundle.py", "--bundle", str(self.bundle), "--output", str(self.bundle)
-        ]), mock.patch.object(patcher, "CACHE", cache), mock.patch.object(patcher, "collect") as collect, \
+        ]), mock.patch.object(patcher, "CACHE", cache), mock.patch.object(patcher, "collect_grouped") as collect, \
                 contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as exit_result:
             patcher.main()
         self.assertEqual(2, exit_result.exception.code)
@@ -86,6 +86,27 @@ class PatchTikzBundleTest(unittest.TestCase):
         collect.assert_not_called()
         self.assertFalse(cache.exists())
         self.assertEqual(original, self.bundle.read_bytes())
+
+    def test_merge_entry_detects_content_collision(self):
+        files = {}
+        origins = {}
+        patcher._merge_entry(files, origins, "foo.sty", b"aaa", "a.tar.xz")
+        patcher._merge_entry(files, origins, "foo.sty", b"aaa", "b.tar.xz")
+        with self.assertRaisesRegex(ValueError, "Filename collision"):
+            patcher._merge_entry(files, origins, "foo.sty", b"bbb", "c.tar.xz")
+
+    def test_runtime_member_filter_excludes_docs_and_keeps_xypic_fonts(self):
+        self.assertTrue(patcher._is_runtime_member("circuitikz.tar.xz", "tex/latex/circuitikz/circuitikz.sty"))
+        self.assertFalse(patcher._is_runtime_member("circuitikz.tar.xz", "doc/latex/circuitikz/manual.pdf"))
+        self.assertFalse(patcher._is_runtime_member("tikz-feynman.tar.xz", "tex/latex/tikz-feynman/tikzfeynman.lua"))
+        self.assertTrue(patcher._is_runtime_member("xypic.tar.xz", "fonts/type1/public/xypic/xyatip10.pfb"))
+        self.assertTrue(patcher._is_runtime_member("xypic.tar.xz", "fonts/tfm/public/xypic/xyatip10.tfm"))
+        self.assertFalse(patcher._is_runtime_member("other.tar.xz", "fonts/type1/public/other/foo.pfb"))
+
+    def test_shims_provide_expected_packages(self):
+        for pkg in ("ctex", "xeCJK", "fontspec", "expl3"):
+            text = patcher.SHIMS[f"{pkg}.sty"].decode("utf-8")
+            self.assertIn(f"\\ProvidesPackage{{{pkg}}}", text)
 
     def check_offline(self):
         cache = self.root / "empty-cache"
@@ -104,11 +125,11 @@ class PatchTikzBundleTest(unittest.TestCase):
         self.assertEqual("missing: none\n", output)
 
     def test_missing_names_are_reported_offline_in_sorted_order(self):
-        missing = {"cmr9.tfm", "msbm9.pfb"}
+        missing = {"cmr9.tfm", "msbm9.pfb", "notosanssc-bold.otf"}
         self.write_bundle({name: b"fixture" for name in self.required_names() - missing})
         result, output = self.check_offline()
-        self.assertEqual(2, result)
-        self.assertEqual("missing: cmr9.tfm, msbm9.pfb\n", output)
+        self.assertEqual(3, result)
+        self.assertEqual("missing: cmr9.tfm, msbm9.pfb, notosanssc-bold.otf\n", output)
 
     def test_cli_check_exit_code_matches_missing_files_offline(self):
         for complete in (False, True):

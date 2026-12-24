@@ -180,4 +180,16 @@ class LatexEnvironmentsTest {
 
         assertEquals(content, LatexEnvironments.normalize(content))
     }
+
+    @Test
+    fun `new bare diagram environments including hyphenated names get wrapped`() {
+        val circuit = "\\begin{circuitikz}\n\\draw (0,0) to[R] (2,0);\n\\end{circuitikz}"
+        assertEquals("$$\n$circuit\n$$", LatexEnvironments.normalize(circuit))
+
+        val kmap = "\\begin{karnaugh-map}[2][2][1][\$A\$][\$B\$]\n\\end{karnaugh-map}"
+        assertEquals("$$\n$kmap\n$$", LatexEnvironments.normalize(kmap))
+
+        val groupplot = "\\begin{groupplot}[group style={group size=2 by 1}]\n\\end{groupplot}"
+        assertEquals("$$\n$groupplot\n$$", LatexEnvironments.normalize(groupplot))
+    }
 }

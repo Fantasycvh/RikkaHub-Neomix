@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
+import app.androidrik.rikkahub.tikz.TikzDiagramDetector
+
 /**
  * 裸 LaTeX 环境归一化。
  *
@@ -55,10 +57,7 @@ internal object LatexEnvironments {
         "cases", "dcases", "rcases",
         "array", "darray", "subarray",
         "matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "smallmatrix",
-        // 图表
-        "tikzpicture", "tikzcd",
-        "axis", "semilogyaxis", "loglogaxis", "polaraxis",
-    )
+    ) + TikzDiagramDetector.BARE_ENVIRONMENTS
 
     /**
      * 环境名重写表：只保留 KaTeX（BetterText latex 移植）能处理的等价环境。
@@ -80,8 +79,8 @@ internal object LatexEnvironments {
         "multline*" to "gathered",
     )
 
-    private val BEGIN_REGEX = Regex("""\\begin\{([A-Za-z*]+)\}""")
-    private val NAME_REGEX = Regex("""\\(begin|end)\{([A-Za-z*]+)\}""")
+    private val BEGIN_REGEX = Regex("""\\begin\{([A-Za-z*-]+)\}""")
+    private val NAME_REGEX = Regex("""\\(begin|end)\{([A-Za-z*-]+)\}""")
 
     /** 代码块（围栏 + 行内）：内部一律不动。 */
     private val CODE_BLOCK_REGEX = Regex("```[\\s\\S]*?```|`[^`\n]*`")
