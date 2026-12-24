@@ -163,6 +163,8 @@ internal fun buildSystemBlocks(
         )
     }
 
+    if (assistant.pureRequest) return blocks
+
     // 记忆（会话级「不使用记忆」时整块不发）
     if (assistant.enableMemory && !memoryDisabled) {
         val plan = memoryPlan ?: if (assistant.memoryMode == MemoryMode.FILES) {
@@ -332,11 +334,11 @@ internal fun buildInternalMessagesWithPlan(
     memoryToolBinding: String? = null,
     sharedMemory: SharedMemorySession? = null,
 ): AssembledRequest {
-    val windowRaw = buildSendWindowMessages(
-        messages = messages,
-        compressionWindow = compressionWindow,
-        contextMessageLimit = assistant.contextMessageLimit,
-    )
+    val windowRaw = if (assistant.pureRequest) {
+        messages.pureHistory(model, tools, compressionWindow, assistant.contextMessageLimit)
+    } else {
+        buildSendWindowMessages(messages, compressionWindow, assistant.contextMessageLimit)
+    }
     // §4.5 落点：limitContext 之后、withoutUiNotices 之前；纯函数不抛、不改发送。
     purgeObserver?.let { observer ->
         val report = ContextPurifier.purgeSendWindow(windowRaw)
@@ -347,7 +349,9 @@ internal fun buildInternalMessagesWithPlan(
     val windowMessages = assistant.groupChatContext?.project(cleanWindow) ?: cleanWindow
     timing?.mark("asm_window")
     // Capture query, time, tokenizer strategy, rendered texts and selection once for this request.
-    val memoryPlan = if (assistant.enableMemory && !memoryDisabled && assistant.memoryMode == MemoryMode.FILES) {
+    val memoryPlan = if (assistant.pureRequest) {
+        MemoryInjectionPlan(budgetTokens = settings.memoryInjectBudgetTokens)
+    } else if (assistant.enableMemory && !memoryDisabled && assistant.memoryMode == MemoryMode.FILES) {
         buildFileMemoryPlan(
             memoryFiles,
             settings.memoryInjectBudgetTokens,
@@ -405,7 +409,7 @@ internal fun buildInternalMessagesWithPlan(
         }
         // 规则提醒（探索/落地守卫）：与记忆块同一个尾部位置、同一种"每轮算、不落库、不再命中即消失"
         // 的合成消息。**必须判空白**——空块会让每轮白付一段 token。
-        ruleReminder?.takeIf { it.isNotBlank() }?.let {
+        ruleReminder?.takeIf { !assistant.pureRequest && it.isNotBlank() }?.let {
             add(UIMessage.user(prompt = it).copy(isSynthetic = true))
         }
     }

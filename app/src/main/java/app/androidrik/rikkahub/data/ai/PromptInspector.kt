@@ -300,10 +300,13 @@ suspend fun inspectPrompt(
     sharedMemory: SharedMemorySession? = null,
 ): PromptInspection {
     val windowMessages = conversation.currentMessages
+    val compressionWindow = conversation.compressionWindow()
 
     // Tier 4：一次收集（与真实链同参），既用于 system 区插段，也用于把合并注入拆回逐条。
     val injections = collectInjections(
-        messages = windowMessages,
+        messages = if (assistant.pureRequest) {
+            windowMessages.pureHistory(model, tools, compressionWindow, assistant.contextMessageLimit)
+        } else windowMessages,
         assistant = assistant,
         modeInjections = settings.modeInjections,
         lorebooks = settings.lorebooks,
@@ -341,7 +344,7 @@ suspend fun inspectPrompt(
         memories = memories,
         tools = tools,
         conversationSystemPrompt = conversation.customSystemPrompt,
-        compressionWindow = conversation.compressionWindow(),
+        compressionWindow = compressionWindow,
         // 会话级「不使用记忆」：实发路径传了它（尾部记忆块整段跳过），预览必须同参 ——
         // 漏传会让隐身对话的预览凭空多出一段尾部记忆块（下方 system 块那份一直是对的，
         // 只有这一处漏了；回归守卫见 MemoryAnchorWiringTest「preview passes the same

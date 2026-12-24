@@ -74,6 +74,7 @@ internal class GenerationToolExecutor(
     private val json: Json,
     private val settings: Settings,
     private val targetModel: Model,
+    private val pureHistoryLimit: Int?,
     private val memoryBinding: String,
     private val sharedMemory: SharedMemorySession?,
     private val phoneUseDisplay: PhoneUseDisplayTarget?,
@@ -149,8 +150,13 @@ internal class GenerationToolExecutor(
                 it.approvalState !is ToolApprovalState.Answered &&
                 it.approvalState !is ToolApprovalState.Pending
         }
-        private fun toolBudgetUsedTokens(): Int =
-            estimateTokenCount(toolBudgetMessages(messages, window, overflowEvictions)) + overheadTokens
+        private fun budgetMessages(): List<UIMessage> = if (pureHistoryLimit != null) {
+            applyOverflowEvictions(messages.pureHistory(targetModel, toolsInternal, window, pureHistoryLimit), overflowEvictions)
+        } else {
+            toolBudgetMessages(messages, window, overflowEvictions)
+        }
+
+        private fun toolBudgetUsedTokens(): Int = estimateTokenCount(budgetMessages()) + overheadTokens
         private val batchBudget = ToolOutputBatchBudget(
             windowTokens = targetModel.effectiveContextLength(settings),
             initialUsedTokens = toolBudgetUsedTokens(),
@@ -343,7 +349,7 @@ internal class GenerationToolExecutor(
             // 上下文预算：**执行前**判定（与另外两个护栏不同）——撞满窗口是硬墙，
             // provider 会直接报错，先停能保住已经攒到的结果
             if (contextGuard != null && stopNotice == null) {
-                val budget = contextGuard.evaluate(toolBudgetMessages(messages, window, overflowEvictions), overheadTokens)
+                val budget = contextGuard.evaluate(budgetMessages(), overheadTokens)
                 Log.i(TAG, "generateText: context budget ${budget.describe()}")
                 if (budget.verdict is ContextBudget.Verdict.Exhausted) {
                     Log.w(

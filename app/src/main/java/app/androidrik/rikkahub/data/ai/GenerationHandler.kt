@@ -59,6 +59,7 @@ import app.androidrik.rikkahub.data.ai.tools.local.PHONE_USE_TOOL_NAME
 import app.androidrik.rikkahub.data.ai.tools.local.TODO_TOOL_NAME
 import app.androidrik.rikkahub.data.ai.tools.local.hasUnfinishedItems
 import app.androidrik.rikkahub.data.ai.tools.local.latestTodoPlan
+import app.androidrik.rikkahub.data.ai.tools.pureToolSegments
 import app.androidrik.ai.ui.isOutputLimitTruncation
 import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.ai.ui.isEmptyUIMessage
@@ -515,7 +516,7 @@ class GenerationHandler(
         }
         val fallbackModel = (if (groupTurnParameters != null) assistantFallbackModel else (assistantFallbackModel
             ?: settings.fallbackChatModelId?.let { settings.findModelById(it) }))
-            ?.let { if (assistant.groupChatContext != null) it.copy(tools = emptySet()) else it }
+            ?.let { if (assistant.groupChatContext != null) it.copy(tools = emptySet()) else it.forChatRequest(assistant, settings) }
         if (fallbackModel == null &&
             (assistant.fallbackChatModelId != null || settings.fallbackChatModelId != null)
         ) {
@@ -601,6 +602,10 @@ class GenerationHandler(
                 GenerationLoopRunner(
                     config = loopConfig,
                     targetModel = fallbackModel,
+                    // Native search and function support can differ between the two models.
+                    tools = if (assistant.pureRequest) {
+                        pureToolSegments(settings, assistant, fallbackModel).flatMap { it.tools }
+                    } else tools,
                     targetProvider = fallbackProvider,
                     targetProviderImpl = fallbackProviderImpl,
                     collector = this,
@@ -672,6 +677,7 @@ class GenerationHandler(
         private val collector: FlowCollector<GenerationChunk>,
         initialMessages: List<UIMessage>,
         private val onCommittedNoticeMessages: (List<UIMessage>) -> Unit,
+        private val tools: List<Tool> = config.tools,
     ) {
         private var messages: List<UIMessage> = initialMessages
         private val memoryBinding = config.memoryToolBinding ?: config.assistant.memoryContext(config.memoryDisabled)
@@ -702,7 +708,7 @@ class GenerationHandler(
             runCatching {
                 val providerType = targetModel.findProvider(config.settings.providers, checkOverwrite = false)
                 estimateTokens(config.assistant.systemPrompt) +
-                    ToolSchemaSize.estimate(config.tools, providerType, json)
+                    ToolSchemaSize.estimate(tools, providerType, json)
             }.getOrDefault(0)
         }
 
@@ -731,7 +737,6 @@ class GenerationHandler(
         // 只查 ① 会在"模型不支持工具"时叫模型去调一个它根本看不到的工具：
         // 真机假上游复现时踩到的就是这个 —— 临时 mock 模型没有 TOOL 能力、请求里一个 tools 都没有，
         // 提醒却照样发了（**这道闸门要防的正是这件事**，只是我原先只看了助手那一侧）。
-        private val tools = config.tools
         private val planToolAvailable = tools.any { it.name == TODO_TOOL_NAME } &&
             targetModel.abilities.contains(ModelAbility.TOOL)
         private var planWrittenThisTurn = false
@@ -741,6 +746,7 @@ class GenerationHandler(
             json = json,
             settings = config.settings,
             targetModel = targetModel,
+            pureHistoryLimit = config.assistant.contextMessageLimit.takeIf { config.assistant.pureRequest },
             memoryBinding = memoryBinding,
             sharedMemory = config.sharedMemory,
             phoneUseDisplay = config.phoneUseDisplay,
@@ -780,7 +786,7 @@ class GenerationHandler(
                     Log.i(TAG, "generateInternal: build tools(${config.assistant})")
                     // 工具集（含记忆工具）已由 ChatToolFactory 装配后经 tools 传入。
                     // 早前记忆工具在此处内层叠加，是第二个装配点；集中到 factory 后此处只透传。
-                    addAll(config.tools)
+                    addAll(tools)
                 }
 
                 // Check if we have tool calls ready to continue after user interaction.
@@ -1168,7 +1174,9 @@ class GenerationHandler(
             // 第二道（互补）：确定超窗且压缩未启用/无收益/压完仍超窗时，摘掉当前发送窗口里
             // 体积最大的未撤回工具结果（请求面投影为句柄桩，全文保底落盘），同轮重发。
             if (overflowEvictionCount < MAX_OVERFLOW_TOOL_EVICTIONS) {
-                val activeWindowMessages = window?.applyTo(messages) ?: messages
+                val activeWindowMessages = if (config.assistant.pureRequest) {
+                    messages.pureHistory(targetModel, toolsInternal, window, config.assistant.contextMessageLimit)
+                } else window?.applyTo(messages) ?: messages
                 val candidate = findLargestEvictableToolResult(
                     messages = activeWindowMessages,
                     alreadyEvicted = overflowEvictions.keys,
@@ -1336,7 +1344,7 @@ class GenerationHandler(
             if (tryRecoverLengthTruncation(last, hasVisibleOutput, usedServerTool)) {
                 return NoToolOutcome.CONTINUE
             }
-            if (!hasVisibleOutput && !visibleAnswerRecovered) {
+            if (!config.assistant.pureRequest && !hasVisibleOutput && !visibleAnswerRecovered) {
                 visibleAnswerRecovered = true
                 pendingRecoveryHint = VISIBLE_ANSWER_RECOVERY_HINT
                 Log.i(TAG, "streamText: empty visible reply, requesting visible answer once")
@@ -1353,7 +1361,7 @@ class GenerationHandler(
             //   用户想要的长文；但连烧 3 轮的成本由用户承担 ⇒ **默认只提示、由用户手动继续**
             //   （设置里可开自动，见 RetrySetting.autoContinueOnLengthTruncation）。
             val continuationSettings = config.primaryProvider.retryOption ?: config.settings.retrySetting
-            val continueHint = if (usedServerTool) {
+            val continueHint = if (config.assistant.pureRequest || usedServerTool) {
                 null
             } else {
                 autoContinueHintFor(

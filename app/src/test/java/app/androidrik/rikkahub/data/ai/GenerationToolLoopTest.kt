@@ -5,6 +5,7 @@ import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.core.ToolResourceAccess
+import app.androidrik.ai.provider.BuiltInTools
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.provider.Provider
@@ -18,6 +19,7 @@ import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.ToolApprovalState
 import app.androidrik.rikkahub.utils.JsonInstant
+import app.androidrik.rikkahub.data.ai.tools.pureToolSegments
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
@@ -64,6 +66,42 @@ import kotlin.uuid.Uuid
  * 用例互相独立：三处修复各自回滚一次都能让对应用例变红（见类尾注释里的实测记录）。
  */
 class GenerationToolLoopTest {
+    @Test
+    fun cleanRequestRebuildsToolsOnFallbackAndReplaysOnlyTheAllowedResult() = runBlocking {
+        val fallback = model.copy(id = Uuid.random(), tools = setOf(BuiltInTools.ImageGeneration, BuiltInTools.Search))
+        val settings = Settings(
+            pureRequestEnabled = true, pureRequestKeepTools = true,
+            providers = listOf(providerSetting.copy(models = listOf(model, fallback))),
+            chatModelId = model.id, fallbackChatModelId = fallback.id,
+        )
+        val assistant = Assistant(systemPrompt = "persona", enableWebSearch = true).forChatRequest(settings, false)
+        val provider = ScriptedProvider { step, messages ->
+            assertEquals(listOf(UIMessagePart.Text("persona")), messages.first().parts)
+            when (step) {
+                0 -> error("primary unavailable")
+                1 -> toolCallStep(toolCall("time", "get_time_info"))
+                2 -> {
+                    val result = messages.last().getTools().single()
+                    assertEquals("time", result.toolCallId)
+                    assertTrue(result.isExecuted)
+                    textStep("done")
+                }
+                else -> error("unexpected extra request")
+            }
+        }
+        handler(provider).generateText(
+            settings = settings, model = model.forChatRequest(assistant, settings), assistant = assistant,
+            messages = listOf(UIMessage.user("time?")),
+            tools = pureToolSegments(settings, assistant, model).flatMap { it.tools },
+        ).collect {}
+        assertEquals(3, provider.requests.size)
+        assertTrue(provider.requests.first().tools.any { it.name == "search_web" })
+        for (request in provider.requests.drop(1)) {
+            assertEquals(setOf(BuiltInTools.Search), request.model.tools)
+            assertEquals(listOf("get_time_info"), request.tools.map { it.name })
+        }
+    }
+
     @Test
     fun `group unavailable batch is denied and committed without invoking any tool`() {
         val a = app.androidrik.rikkahub.data.model.GroupChatMember(Uuid.random(), "A")
@@ -469,6 +507,7 @@ class GenerationToolLoopTest {
         private val script: (callIndex: Int, messages: List<UIMessage>) -> List<StreamChunk>,
     ) : Provider<ProviderSetting.OpenAI> {
         val calls = AtomicInteger(0)
+        val requests = mutableListOf<TextGenerationParams>()
 
         override suspend fun listModels(providerSetting: ProviderSetting.OpenAI): List<Model> = emptyList()
 
@@ -483,6 +522,7 @@ class GenerationToolLoopTest {
             messages: List<UIMessage>,
             params: TextGenerationParams,
         ): Flow<StreamChunk> = flow {
+            requests += params
             script(calls.getAndIncrement(), messages).forEach { emit(it) }
         }
     }
