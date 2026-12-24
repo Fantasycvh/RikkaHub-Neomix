@@ -235,3 +235,9 @@ signing 指纹钉死（D170）、tar.gz 自研解包（D164）、容器覆盖安
 **已有等价**：D439–D441 自写 HF tokenizer（本仓真 BPE 估算不需要）；D442 usage 落库+消息尾行 tokens（本仓 UsageSource 流水线）；D426 删图片/文件连 attachments 行（本仓附件删除链真机验证过）；D423–D425 备份提速 6.4 倍/分项账本/7z 导出（判据级，本仓 BackupArchiveEngine 另有节奏）。
 
 **域外**：D340 内置组跟目录走、D344 工具块归属、D428–D432 模型侧消息编辑工具（模型用工具改消息——与消息树分支模型冲突，观察不跟）、D436–D438 lorebook 内置册/词表条目页、D443 上下文管理面板。
+
+## 13.9、2026-12-23 备份恢复六条（NMoi `d190eb8` / D596）——P2 吸收
+
+> `d190eb8` 修备份恢复六条：①覆盖只清包里真收了的工作区、②pending 库先 `.tmp`+fsync+原子换名并校验 SQLite 头、③换库前 SQLite Backup API 一致快照（含 WAL）+校验+摘要、④换库仅进程级一次、⑤merge 记录基准摘要、换库前变了就中止并提示、⑥草稿仅文字进备份（覆盖清文字留附件）。
+
+本仓吸收（2026-12-24，工作树未提交）：②⑤⑥按本仓架构实施（`PendingRestoreStore` 头校验/持久化、`DatabaseFingerprint` VACUUM INTO 摘要+`baseDigest`+过期弹窗、`DraftBackup` under FILES/MISC + `ChatDraftStore.reloadFromDisk`）；①③④本仓已有等价（恢复不整目录清工作区；safety_backup VACUUM INTO+旧库三件套回滚；`RikkaHubApp.doBoot` 进程级换库）。详见 [backup-restore-six-2026-12-24.md](../../design/verification/backup-restore-six-2026-12-24.md)。
