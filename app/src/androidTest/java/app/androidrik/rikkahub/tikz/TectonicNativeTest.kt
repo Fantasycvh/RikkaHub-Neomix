@@ -81,6 +81,9 @@ class TectonicNativeTest {
         org.junit.Assert.assertNull(result)
         val error = TectonicNative.lastErrorText().orEmpty()
         assertTrue("Expected a TeX diagnostic, got: $error", error.contains("TeX error:"))
+        assertTrue("Expected Undefined control sequence, got: $error", error.contains("Undefined control sequence"))
+        assertTrue("Expected offending macro in diagnostic, got: $error", error.contains("\\undefinedmacro"))
+        assertTrue("Expected line number marker in diagnostic, got: $error", error.contains("l."))
     }
 
     @Test

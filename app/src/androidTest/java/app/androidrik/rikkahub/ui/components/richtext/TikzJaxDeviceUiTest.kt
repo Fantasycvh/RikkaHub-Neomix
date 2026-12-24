@@ -186,9 +186,16 @@ class TikzJaxDeviceUiTest {
 
         waitForTag(TikzTestTags.ERROR_BANNER)
         compose.onNodeWithTag(TikzTestTags.SOURCE_VIEW, useUnmergedTree = true).assertIsDisplayed()
+        val expectedMacroSummary = activity.getString(R.string.tikz_error_undefined_macro, "\\undefinedtikzmacrotest")
+        compose.onNode(
+            hasText(expectedMacroSummary) and hasAnyAncestor(hasTestTag(TikzTestTags.ERROR_BANNER)),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
 
         compose.onNodeWithTag(TikzTestTags.ERROR_TOGGLE, useUnmergedTree = true).performClick()
         waitForTag(TikzTestTags.ERROR_DETAIL)
+        compose.onNodeWithTag(TikzTestTags.ERROR_DETAIL, useUnmergedTree = true)
+            .assert(hasText("l.", substring = true))
 
         compose.onNodeWithTag(TikzTestTags.RETRY_BUTTON, useUnmergedTree = true).performClick()
         compose.waitForIdle()

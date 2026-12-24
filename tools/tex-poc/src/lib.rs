@@ -64,6 +64,79 @@ impl Bundle for MemBundle {
     }
 }
 
+const MAX_TEX_ERROR_CONTEXT_LINES: usize = 6;
+const MAX_TEX_ERROR_CHARS: usize = 600;
+
+fn is_tex_line_marker(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed
+        .strip_prefix("l.")
+        .and_then(|rest| rest.bytes().next())
+        .map(|b| b.is_ascii_digit())
+        .unwrap_or(false)
+}
+
+fn is_tex_error_boilerplate(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with("See the LaTeX manual")
+        || trimmed.starts_with("Type  H <return>")
+        || trimmed.starts_with("Type X to quit")
+        || trimmed.starts_with("Enter file name:")
+        || trimmed.starts_with("Here is how much of TeX's memory")
+        || trimmed.starts_with("==> Fatal error occurred")
+}
+
+fn truncate_utf8(s: &str, max_chars: usize) -> String {
+    match s.char_indices().nth(max_chars) {
+        Some((idx, _)) => format!("{}…", &s[..idx]),
+        None => s.to_string(),
+    }
+}
+
+/// 提取 `main.log` 首条 `! ` 错误行及紧随上下文（如 `l.<行号>`、宏展开轨迹），
+/// 在帮助模板文字前停止，并按 UTF-8 字符边界限长。
+fn extract_tex_error(log_text: &str) -> Option<String> {
+    let lines: Vec<&str> = log_text.lines().collect();
+    let idx = lines.iter().position(|l| l.starts_with("! "))?;
+    let headline = lines[idx].trim_start_matches("! ").trim();
+
+    let mut context: Vec<&str> = Vec::new();
+    let mut saw_line_marker = false;
+    let mut i = idx + 1;
+    while i < lines.len() && context.len() < MAX_TEX_ERROR_CONTEXT_LINES {
+        let line = lines[i].trim_end();
+        if line.starts_with("! ") || is_tex_error_boilerplate(line) {
+            break;
+        }
+        if line.trim().is_empty() {
+            if !saw_line_marker && i + 1 < lines.len() && is_tex_line_marker(lines[i + 1]) {
+                i += 1;
+                continue;
+            }
+            break;
+        }
+        if saw_line_marker {
+            // Allow at most one immediately following continuation line after `l.<n>`.
+            if line.starts_with(' ') || line.starts_with('\t') {
+                context.push(line);
+            }
+            break;
+        }
+        if is_tex_line_marker(line) {
+            saw_line_marker = true;
+        }
+        context.push(line);
+        i += 1;
+    }
+
+    let formatted = if context.is_empty() {
+        format!("TeX error: {headline}")
+    } else {
+        format!("TeX error: {headline}\n{}", context.join("\n"))
+    };
+    Some(truncate_utf8(&formatted, MAX_TEX_ERROR_CHARS))
+}
+
 /// 完整编译：bundle 文件 + 字体字节 + tex 源码 → PDF 字节。
 /// 不信任历史 bundle 里的 latex.fmt（旧引擎生成，过不了版本校验）：
 /// 移除后由本版本 tectonic 从 latex.ltx 重建。
@@ -114,10 +187,8 @@ pub fn tex_compile(
     // 就返回 "unrecoverable error"——main.log 里往往仍有带 "! " 的详细行，优先取它。
     if let Some(log) = outputs.get("main.log") {
         let text = String::from_utf8_lossy(&log.data);
-        let first_err = text.lines().find(|l| l.starts_with("! "));
-        if let Some(err_line) = first_err {
-            let detail = err_line.trim_start_matches("! ").trim().to_string();
-            return Err(format!("TeX error: {detail}").into());
+        if let Some(err) = extract_tex_error(&text) {
+            return Err(err.into());
         }
     }
     if let Err(e) = run_result {
@@ -277,5 +348,63 @@ pub unsafe extern "system" fn Java_app_androidrik_rikkahub_tikz_TectonicNative_l
     match env.new_string(msg) {
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_direct_undefined_control_sequence_with_line_and_suffix() {
+        let log = "\
+This is XeTeX
+! Undefined control sequence.
+l.102 \\begin{tikzpicture}\\foo
+                              \\end{tikzpicture}
+The control sequence at the end of the top line
+";
+        let err = extract_tex_error(log).unwrap();
+        assert!(err.starts_with("TeX error: Undefined control sequence.\n"));
+        assert!(err.contains("l.102 \\begin{tikzpicture}\\foo"));
+        assert!(err.contains("\\end{tikzpicture}"));
+        assert!(!err.contains("The control sequence at the end"));
+    }
+
+    #[test]
+    fn extract_macro_expanded_error_keeps_trace_and_line() {
+        let log = "\
+! Undefined control sequence.
+\\pgfmath@dimen@ #1->\\begingroup \\afterassignment \\pgfmath@dimen@@ #1=0.0pt\\relax \\pgfmath@
+l.108 \\draw (\\x,0.02) -- (\\x,0.18);
+                                     
+! Another error later
+";
+        let err = extract_tex_error(log).unwrap();
+        assert!(err.contains("TeX error: Undefined control sequence."));
+        assert!(err.contains("\\pgfmath@dimen@"));
+        assert!(err.contains("l.108 \\draw"));
+        assert!(!err.contains("Another error later"));
+    }
+
+    #[test]
+    fn extract_stops_before_latex_boilerplate_and_handles_missing_file() {
+        let log = "\
+! LaTeX Error: File `missing.sty' not found.
+
+Type X to quit or <RETURN> to proceed,
+or enter new name. (Default extension: sty)
+";
+        let err = extract_tex_error(log).unwrap();
+        assert_eq!(err, "TeX error: LaTeX Error: File `missing.sty' not found.");
+    }
+
+    #[test]
+    fn extract_returns_none_without_error_line_and_truncates_utf8_safely() {
+        assert!(extract_tex_error("Output written on main.pdf (1 page).").is_none());
+        let long_line = format!("! {}\nl.5 {}", "错".repeat(400), "字".repeat(400));
+        let err = extract_tex_error(&long_line).unwrap();
+        assert!(err.chars().count() <= MAX_TEX_ERROR_CHARS + 1);
+        assert!(err.ends_with('…'));
     }
 }

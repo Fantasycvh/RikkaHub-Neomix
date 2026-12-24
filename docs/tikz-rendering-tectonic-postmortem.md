@@ -565,3 +565,14 @@ TikZ 输入（任意语法）
 - `scripts/test_patch_tikz_bundle.py`：11/11 通过；`patch_tikz_bundle.py --check`：`missing: none`（exit 0）。
 - JVM 单元测试（`:app:testDebugUnitTest`，覆盖 `tikz.*`、`richtext.*`、`PromptAssemblyTest`）：全部通过（含新增 `TikzDiagramDetectorTest`、`extractTikzPlaceholders`、`physics`/`siunitx` 顺序、`#hex` 共享计数器、`\tdplotsetmaincoords` 双参数提升）。
 - 真机验证（`23076RA4BC` / Android 15 / HyperOS 2.0，`b311c10e1a7d`，使用 `scripts/verification/build_tikz_extended_host.py` 临时隔离宿主 `app.androidrik.rikkahub.nativeverification.debug`）：6 个 JUnit4 测试类（`TikzExtendedPackagesTest` 29 组扩展图例 + `TectonicNativeTest` + `NativeOnlyTikzTest` + `MupdfSvgBridgeTest` + `TikzSvgCacheTest` + `NativePackagingSmokeTest`）**`OK (22 tests)`，120.824s，0 失败**；验后已卸载临时隔离包。
+
+#### 8.4.13 `\foreach` / 坐标控制空格泄漏修复与 `libtex_poc.so` 多行错误上下文（2026-12-24）
+
+- **根因**：外层 `$$...$$` 诱导大模型把数学间距转义（`,\ `、`\,`）写进 `\foreach \x/\l in {0/0,\ 2/0.6,...}` 与坐标 `(x,y)`；`\ ` 作为不可展开控制序列传入 PGF 数学解析器时触发 `\pgfmath@dimen@` 内未定义定界符 `\pgfmath@`，而旧版 `libtex_poc.so` 仅回传 `main.log` 首条 `! ` 行（丢失 `l.<行号>` 与宏名）。
+- **前端与归一化（阶段 A，已暂存）**：
+  - `TikzDocumentNormalizer.normalizeLeakedSpacingEscapes`：仅在 `\foreach ... in {...}` 顶层列表及不含 `{}`/`$`/`;` 的裸坐标 `(...)` 内清理泄漏间距转义，跳过 `%` 注释、嵌套 `{...}`、`$...$` 与 `\\` 换行；
+  - `PromptAssembly` `DIAGRAM_HINT` 明确禁止在 `\foreach` / 坐标 / `[...]` 内写数学间距转义；
+  - `TikzRenderSupport.classifyTikzCompileError` 接入 `sourceCode` 静态启发式提示（`findLikelyInvalidTikzToken`），并在三语 `tikz_error_undefined_macro_generic` 补充“或非法转义”。
+- **Native 引擎重编（阶段 B）**：
+  - `tools/tex-poc/src/lib.rs` 新增 `extract_tex_error`（附 4 项宿主单测），保留 `! ` 标题行及后续最多 6 行上下文（含宏展开轨迹、`l.<行号>` 与续行，模板帮助语前截断，UTF-8 字符边界限长 600）；
+  - 在 WSL Ubuntu 下按静态 Graphite2 + 16 KB 对齐 + `patchelf --page-size 16384` 重编 `app/src/main/jniLibs/arm64-v8a/libtex_poc.so`。
