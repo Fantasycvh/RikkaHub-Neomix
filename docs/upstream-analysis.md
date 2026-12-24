@@ -2,7 +2,7 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
-> **上游发布动态（2026-12-24 记录，尚未评估）**：上游已发布 **`3.4.1`**（GitHub Release 2026-12-21 23:19 +0800；tag 指向 `52656fa1ff`），远端 `master` 已到 **`3a6ee12246`**（2026-12-22 12:14 +0800）。相对最后评估点 `00154fa00` 新增 **6 提交**（到 tag 5 条：DB 损坏保护、S3 备份自定义路径、Web 文件夹栏横向滚动/发送后置顶、版本号、置顶修复；tag 之后 1 条：OpenRouter 余额 429 自动重试），**尚未逐条评估，不进候选池**；下方 12-21 早间同步点的结论仍只代表 `00154fa00`。
+> **同步点（2026-12-24 更新）**：已评估到上游 **`3a6ee1224`**（2026-12-22 12:14 +0800；**tag `3.4.1` = `52656fa1f`**，Release 2026-12-21 23:19 +0800），`00154fa00` 之后新增 **6 提交**（逐条见「2026-12-24 同步」），issue 扫描新增 **#2479–#2486**。**候选 5**：**P1** `a09e4dc54` 数据库报损坏不再删库 + FTS 索引损坏只重建（本仓 requery 工厂仍用默认 `onCorruption`，风险同构）；**P3×4** `8248807a0` S3 自定义存放路径（关闭 #2478）、`#2486` 透明度滑条小数逗号 locale、`#2484` Gemini 工具 schema `deprecated` 字段、`411cda2ca`+`52656fa1f` web 文件夹滚轮与发送后置顶（#2433）；**已有等价 1** `3a6ee1224` OpenRouter admission 429 自动重试（Fixes #2477，本仓 429 通用重试/换 key 已覆盖）；**不适用 2**（版本 bump、README 赞助商）。issue 侧 `#2482`（Vertex Gemini 搜索+记忆/搜索工具丢 `thought_signature`）与 `#2464` 同族、强化既有 P2 候选；`#2479` 老版本丢库 closed 佐证 DB 候选；`#2480`/#2481/#2483 观察，`#2485` Ateve 搜索源不跟/待拍板。peer 23 克隆 15 源有新增约 510 条（−merges 437）、8 源零新增，无新 peer 候选（L3Hub `d2e70bd65` 与 DB 候选同族、作旁证）。本轮只评不施。**2026-12-24 晚吸收实施（工作树未提交）**：候选 1/2/3/4 已落地并验证（真机 `MessageIndexCorruptionTest` OK (1 test)）；候选 5 仅移植文件夹栏滚轮与 `MessageDtoRole` 类型收窄，发送后置顶未移植（本仓无 `chatScrollMode` 设置，且此前已定保留三态、不移植用户消息置顶）。
 
 > **同步点（2026-12-21 更新）**：已评估到上游 **`00154fa00`**（2026-12-21 01:25 +0800，版本仍 `3.4.0`），`7a8a55164` 之后追加 **3 提交**（均文档：`328d9b7fd` README 赞助商文案；`1f8672458`+`00154fa00` 新增 `docs/rust-server-migration/` 四篇设计提案），**#2478 之后无新 issue**。判决：README 不适用；Rust Server 迁移方案列**观察（架构路线，不跟、无代码）**，详见「2026-12-21 早间增量」。候选池不变（P2 `#2464` + P3×5 + 需拍板 `#2469`）。**本地进度**：12-20 落地 11 笔 + 12-20 晚至 12-21 早新增 **18 笔**（IM 模式阶段 1+2、性能批等）均已推送 `origin/master`（HEAD `b39e21b56d`）。本轮只评不施。
 
@@ -2809,7 +2809,85 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
 - `origin/master` 已推进到 **`b39e21b56d`**（HEAD == origin/master；`c0f720411d..HEAD` 共 **18 笔**新提交已推送）。工作树仅 `docs/upstream-analysis.md`、`docs/peer-verdicts-2026-11-08.md` 两份评估文档未提交。
 - 主题：**IM 模式阶段 1+2 落地**（`9d9d3f6892` 阶段 1 + `6463d14820` 阶段 2，DB 升至 v91 加 `preview` 列与宽屏双栏；后续 4 笔修复 `ddbd6bed83`/`27bf896fa2`/`e4dc835868`/`b39e21b56d`）、**性能/Batch 5**（`da18689cf1` 启动隔离、`f1dd2a2a5c` WebView 采样与定时器、`a2b9d17cf8` 内存/Coil、`794a2d08f4` Shimmer、`295a8d818c` 设置搜索索引缓存、`33dd4d365f` `GenerationHandler.runLoop` 拆分、`8e1f1ea714` 双 Profile CI、`5063c1ef3b` DEX 棘轮、`fb8a60ce0d` Batch 5 启动错峰/温控守卫）、`f8335b1b3a` BiliPai 性能评估文档。
 - 与 12-20 候选的衔接：`7572e79410` 在「签名工具与最终答复合并在同一条消息」时解除压缩锁（补强 `9db3cceffb` 的 `SignedToolRoundGuard`）；`997066840d` 关闭思考时仅清理请求配置、保留结构化输出与工具参数（修正 `c0f720411d` 的剥离范围）。12-20 的 12 项落地（上游 5 + 悬浮窗 + peer 3 + Eta 3，11 笔代码提交）+ IM 模式 2 阶段均已推送。
-- **仍未动**：本轮 issue 补扫候选（P2 `#2464`、P3×5：`7a8a55164`/`#2460`/`12d343db0`/`#2478`/`#2463`；需拍板 `#2469`，`c0f720411d..HEAD` 17 笔未见触及 `GoogleProvider`/`workspace`/`speech`）；旧挂账（12-09 思考链信息架构与依赖批、Thinking Machines 图标、L3Hub SSH 凭据清理、12-12 候选 7 暂缓、ChatGPT SIWC、出站敏感过滤/凭据脱敏、记账项）。
+- **仍未动**：本轮 issue 补扫候选（P2 `#2464`、P3×5：`7a8a55164`/`#2460`/`12d343db0`/`#2478`/`#2463`；需拍板 `#2469`，`c0f720411d..HEAD` 18 笔未见触及 `GoogleProvider`/`workspace`/`speech`）；旧挂账（12-09 思考链信息架构与依赖批、Thinking Machines 图标、L3Hub SSH 凭据清理、12-12 候选 7 暂缓、ChatGPT SIWC、出站敏感过滤/凭据脱敏、记账项）。
+
+## 2026-12-24 同步（`00154fa00..3a6ee1224`，6 提交，版本 3.4.1）+ issue 扫描（#2479–#2486）+ peer 全量复检
+
+> 同步点更新为 **`3a6ee1224`**（2026-12-22 12:14 +0800；**tag `3.4.1` = `52656fa1f`**，Release 2026-12-21 23:19 +0800）。`upstream` 直连 HTTPS 一次通过；本仓 HEAD `f4679a0c83`（12-24 早间文档基线提交）。**评估阶段只评不施**（未改源码、未提交）。另 23 个 peer 克隆逐个就地 fetch：15 源有新增合计约 **510 条**（−merges 437），8 源零新增。issue 扫描 **#2479–#2486**（8 条；#2454/#2458/#2473/#2476 之前已判 404 不计）。
+>
+> 总评：**候选 5（P1×1 + P3×4）/ 已有等价 1 / 观察或需拍板 4 / 不适用 2**。最优先是 **P1 `a09e4dc54` 数据库损坏保护**：本仓 [DataSourceModule.kt:202-220](../app/src/main/java/app/androidrik/rikkahub/di/DataSourceModule.kt#L202) 的 `RequerySQLiteOpenHelperFactory` 仍沿用默认 `onCorruption`，遇到任何 `SQLITE_CORRUPT`（含仅 FTS 索引不一致的 `SQLITE_CORRUPT_VTAB`）会删除库文件重建；[MessageFtsManager.kt:75](../app/src/main/java/app/androidrik/rikkahub/data/db/fts/MessageFtsManager.kt#L75) 无「仅索引损坏则重建」入口，[ConversationRepository.kt:1016](../app/src/main/java/app/androidrik/rikkahub/data/repository/ConversationRepository.kt#L1016) 的 `rebuildAllIndexes` 无损坏恢复接线。上游 #2479 即用户全部会话消失的实报（老版本，机制相同）。
+
+| 提交 | 实质 | 判定 |
+|---|---|---|
+| `a09e4dc54` | fix(db): 数据库报损坏不再删除库文件，FTS 索引损坏只重建索引（Fixes #2479 类问题）：新增 `SQLiteConfiguration.kt` 包装 `KeepFilesOnCorruptionFactory`/`Callback`，`onCorruption` 只记日志保留文件（打不开则崩溃进安全模式可导出）；`MessageFtsManager.resetIfOnlyIndexCorrupt()` 先 `PRAGMA quick_check`，仅 `message_fts` 报问题时删表重建；`ConversationRepository` 加 `withIndexRecovery`（索引操作捕获 `SQLiteDatabaseCorruptException`，`NonCancellable` 删表+后台重建，主库损坏原样抛）、`rebuildIndexMutex`、重建每会话读写同事务；新增 `MessageIndexCorruptionTest` | **候选 P1（数据丢失防护，~0.5 天）**：本仓同构风险已确认（见下「DB 损坏候选落点」）。迁移：给 [DataSourceModule.kt:202-220](../app/src/main/java/app/androidrik/rikkahub/di/DataSourceModule.kt#L202) 的 `openHelperFactory` 套同款包装（本仓 `MessageFtsManager`/`ConversationRepository` 接口签名不同需对照适配）；补齐 3 组单测 |
+| `8248807a0` | feat(backup): S3 备份支持自定义存放路径（Closes #2478）：`S3Config` 加 `path: String = "rikkahub_backups"` + `backupPrefix()`（trim 斜杠，空为 bucket 根）；`S3Sync` 上传/列表/过滤改用前缀；`S3Tab` 加 `OutlinedTextField`（复用既有 `backup_page_path` 字符串） | **候选 P3（~1 小时）**：即 12-20 issue 扫描 #2478 候选的上游实现。本仓 [S3Sync.kt:55/81/86](../app/src/main/java/app/androidrik/rikkahub/data/sync/S3Sync.kt#L55) 仍硬编码 `rikkahub_plus_backups/`，[S3Config.kt:6-13](../app/src/main/java/app/androidrik/rikkahub/data/sync/s3/S3Config.kt#L6) 无 `path`；[S3Tab.kt](../app/src/main/java/app/androidrik/rikkahub/ui/pages/backup/tabs/S3Tab.kt) 加输入框。**默认值取本仓既有前缀 `rikkahub_plus_backups`**（保留旧备份可见）；`backupPrefix()` 加入 S3Config |
+| `411cda2ca` + `52656fa1f` | feat(web): 文件夹栏滚轮横向滚动 + 发送后置顶我的消息（Closes #2433）；修复置顶判断用错 role 大小写（Web DTO role 是枚举名 `USER`，配套把 `MessageDto.role` 收窄为 `MessageDtoRole` 类型） | **候选 P3（web-ui，~0.5 天，可选）**：即 12-09 挂账 #2433 的上游实现。本仓 `web-ui` 无 `conversation-pin.tsx` 与 `use-horizontal-wheel-scroll.ts`，[dto.ts:67](../web-ui/app/types/dto.ts#L67) 仍是 `role: string`；若要保持 web 端对齐再移植（含类型收窄；仅 web 端，Android 侧不受影响） |
+| `3e70c0115` | chore: bump version to 3.4.1 | **不适用**（版本号） |
+| `3a6ee1224` | fix(ai): OpenRouter 余额核实超时 429 自动重试（Fixes #2477）：`HttpException` 带状态码/`Retry-After`/`limit_source`；只重试 `limit_source=openrouter_admission_control` 的 429，按 `Retry-After` 或 5s/15s/30s 退避；流式空响应/非 JSON 错误显示状态码 | **已有等价（主体）**：本仓 [GenerationErrorPolicy.kt:17-38](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationErrorPolicy.kt#L17) 对 429 通用可重试（含 `isKeySwitchingError` 换 key），[GenerationRetryPolicy.kt:72](../app/src/main/java/app/androidrik/rikkahub/data/ai/GenerationRetryPolicy.kt#L72) 走重试预算，`findHttpStatusCode`（:220-227）能从 `"code":429` 提取；12-20 轮已判等价。**残余小件（观察，可选）**：本仓未解析/遵守 `Retry-After`，流式空响应体/非 JSON 错误未回显状态码 |
+
+### DB 损坏候选落点（P1 `a09e4dc54`）
+
+- **风险链**：本仓 Room `openHelperFactory(RequerySQLiteOpenHelperFactory(...))`（[DataSourceModule.kt:202-220](../app/src/main/java/app/androidrik/rikkahub/di/DataSourceModule.kt#L202)）没有自定义 `onCorruption` ⇒ 沿用 androidx 默认：删掉 `.db` + `-wal` + `-shm` 后重建空库。FTS5 倒排索引与内容不一致会报 `SQLITE_CORRUPT_VTAB`，只坏搜索索引也能触发整库删除（上游 commit message 明确点出）。本仓现有 `MessageFtsManager`（:75）只有 `indexConversation`/`deleteAll`/`search` 等，无损坏检测/重置；`rebuildAllIndexes`（[ConversationRepository.kt:1016](../app/src/main/java/app/androidrik/rikkahub/data/repository/ConversationRepository.kt#L1016)）逐会话索引但未包事务/互斥、无 `withIndexRecovery`。
+- **迁移要点**：① 工厂包装：`KeepFilesOnCorruptionFactory(delegate)` + `KeepFilesOnCorruptionCallback(delegate)`（覆写 `onConfigure/onCreate/onUpgrade/onDowngrade/onOpen` 转发，`onCorruption` 只 `Log.e`）；② `MessageFtsManager.resetIfOnlyIndexCorrupt(): Boolean`（`PRAGMA quick_check` 只接受 `ok` 与 `... FTS5 table main.message_fts`，否则 false；`database.withTransaction` 内 drop+重建 `message_fts`/`message_fts_rowid`）；③ `ConversationRepository` 注入 `AppScope`（本仓已有全局 scope 可对照）、`withIndexRecovery` 包住 `indexConversation`/`deleteConversation`/`search` 等索引调用点，`NonCancellable` 删除+后台 rebuild，`rebuildIndexMutex` + 每会话读/写同事务；④ 回归：`MessageIndexCorruptionTest`（索引损坏删表重建、主库损坏原样抛）+ FTS 搜索/保存/删除正常路径。
+- **旁证**：L3Hub `d2e70bd65`（fix(db): 保留报损数据库并自动恢复消息索引）同轮独立实现同族修复，并兼容 LWA 工具归档；Peers 侧无额外候选，方向一致。
+
+### 上游 issues（#2479–#2486）
+
+| issue | 内容 | 本仓判定 |
+|---|---|---|
+| #2479（closed） | 2.2.6 老版本 AI 卡死后切助手，全部历史消失；用户导出检查主库空、附件时间戳集中在故障时 | **观察（不进候选）**：上游回复不支持长期未更新的老版本、建议备份；与 `a09e4dc54` 同一数据丢失机制，是本轮 P1 候选的直接佐证（本仓现行默认删库行为同样危险） |
+| #2480（open） | 使用 SSH 工作区时无法调用/创建 skill | **观察（样本不足）**：描述仅一句。本仓本地 proot 终端通过 `-b skillsDir:/skills`、`builtinSkillsDir:/builtin_skills`（[WorkspaceTerminalSession.kt:72](../app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/workspace/WorkspaceTerminalSession.kt#L72)），SSH 远端宿主机没有这层挂载；需复现/明确「调用/创建」指哪侧再评估 |
+| #2481（open） | 新版 Codex 额度合并/3 倍额度，是否需要更新内置版本 | **观察**：上游 3.4.1 未动客户端版本号（issue 未回应）；本仓已对齐 `0.177.4`（`c2c3398256`），等上游发版本号再跟 |
+| #2482（open） | Vertex 渠道 Gemini 开内置谷歌搜索后，调用记忆/搜索工具报 `thought_signature` 缺失（`default_api:memory_read`，position 3；并行调用只有第一个 functionCall 带签名） | **强化既有 P2 `#2464`**：同一根因族（历史回传时 model 响应 parts 重排/拆消息/丢签名）。本仓 `GoogleProvider.addModelMessage`/`parseMessageParts` 结构同构（见 12-20 issue 扫描节），上游 3.4.1 未修 |
+| #2483（open） | markdown 单个 `~` 被渲染成删除线（模型输出范围/大约用 `~` 时成片删除线） | **观察（待复现）**：渲染引擎本仓为本地 `bettertext-markdown` 模块；[MarkdownParser.kt:260/512-513](../bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownParser.kt#L260) 只见 `~~strikethrough~~`/`del` 类的 LineThrough，未见到单波浪号规则；先拿 issue 样本复现再决定是否候选 |
+| #2484（open） | Vertex AI Gemini 启用 Keenable MCP 后 `Invalid JSON payload: Unknown name "deprecated" at tools[0].function_declarations[175].parameters.properties[5]` | **候选 P3（~10 分钟 + 单测）**：本仓 [GoogleProvider.kt:477-491](../ai/src/main/java/app/androidrik/ai/provider/providers/GoogleProvider.kt#L477) 的 `removeElements` 清单与上游 3.4.1 完全一致（`const/exclusiveMaximum/exclusiveMinimum/format/additionalProperties/propertyNames/enum`），缺 `deprecated`；补 `deprecated` 并同步 [ToolSchemaSize.kt:153](../ai/src/main/java/app/androidrik/ai/util/ToolSchemaSize.kt#L153) 的估算清单（注释已要求同源）；顺带核 [InteractionsAPI.kt:395](../ai/src/main/java/app/androidrik/ai/provider/providers/google/InteractionsAPI.kt#L395) 只剔 `propertyNames` 的路径 |
+| #2485（open） | 提议新增 Ateve 搜索源（Ateve 团队自荐，附 API 文档/免费额度） | **不跟 / 待拍板**：第三方搜索源商业提案，上游未响应；本仓 `search` 模块已有自身 provider 列表，是否接入属产品决定，本轮不列候选 |
+| #2486（open） | 小数逗号 locale（芬兰/瑞典/德/法…）下助手背景透明度滑条失效（`AssistantBasicPage.kt:501` 浮点解析只认小数点，回退 `?: 1.0f` 永远是 100%） | **候选 P3（真实 bug，~15 分钟 + 单测）**：本仓同构——[AssistantBasicPage.kt:602](../app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantBasicPage.kt#L602) 同样 `backgroundOpacity = it.toFixed(2).toFloatOrNull()?.coerceIn(0f, 1f) ?: 1.0f`，[StringUtils.kt:56/120-121](../app/src/main/java/app/androidrik/rikkahub/utils/StringUtils.kt#L56) 的 `toFixed` 用 `"%.2f".format(this)` 默认 Locale；逗号 locale 产出 `0,50` → `toFloatOrNull()` 为 null → 回退 1.0f。改 `Locale.US` 格式化或 `(it * 100).roundToInt() / 100f`；注意 `toFixed` 他处调用面不要误伤 |
+
+### peer 复检（23 个克隆）
+
+| 来源 | 旧锚点 → 新 tip | 新增 | 判读（明细见 peer-verdicts §十七） |
+|---|---|---|---|
+| L3Hub | `040208e1ae` → `007cd3e4e`（12-23） | 46（45） | 含上游 6 提交（哈希一致）；自家：Telegram 式助手会话栏/双翼 FAB/输入栏菜单裁剪/上下文看板 Input 口径；`d2e70bd65` DB 保留与索引自愈（与 P1 同族旁证）；观察 |
+| 华灯 | `0833c31821` → `257df9a35`（12-23） | 8 | 全部 README/Release 赞助商文案 → 不适用 |
+| Eta | `87a9f5c12b` → `043e9e95`（12-23） | 11（10） | AppFunctions 工具（Android 16）、Gemini Helium 适配、豆包 TTS 3.0 独立协议、Nano Banana 3/8K 预设、纯空白思考块过滤 → 观察（自家模型/语音线） |
+| Cuplivo | `64eb59606f` → `de1499c21`（12-23） | 9 | 插件系统（每页 WebView、回收站草稿、仅调用中显示卡片）+ 设备名同步 → 不适用/观察 |
+| Kelivo | `f4d25d0593` → `561fcd0f1`（12-23） | 13 | 全屏代码/表格阅读器（#1724）、独立终端字体、分数缩放+代码字号（#1727）、524 不重复提交（#1705）、用量总 token → 观察（自家产品线；524 判据记账） |
+| NMoi | `abecca71e2` → `264d2e1`（12-23） | 10 | 压缩摘要改合成历史（D594/595）、备份恢复六条（D596）、加密思维链回传+发送历史思考开关（D592/593）→ 观察（压缩/备份线对照） |
+| SillyTavern | `8a0aec666a` → `b48ed9ad1`（12-23） | 13（12） | 服务端加固、TTS 段落过滤、元数据保存等 → 不适用 |
+| SDK | `e677905b39` → `e463c498d`（12-24） | 27 | agent-server `message_id` 去重、补齐漏发审批通知、插队用户消息时保持 tool batch 结果成组（`f766ac46a`）→ 判据记账 |
+| OpenHands | `5bb24e7224` → `c7815b7b0e`（12-24） | 38 | Web 部署/卡片/队列功能 → 不适用 |
+| billion-context | `ccbe45e445` → `2c66a1811`（12-24） | 257（189） | egress 内核/记录重构 → 不适用 |
+| BiliPai | `e44cced2a4` → `2f6f85de9`（12-23） | 44（42） | B 站客户端 0.15.x → 不适用 |
+| archify | `7b8bf79125` → `bca5338f3`（12-24） | 4 | 官网 SEO/mermaid → 不适用 |
+| dsh-Go | `64a9e4fd2b` → `da15c4d81`（12-24） | 24 | 2.2.1–2.3.3 多端/蜂巢/Skydive → 不适用 |
+| RP-Hub | `9124647ff4` → `639b130`（12-24） | 5 | 2.0.7 启动恢复生图密钥覆盖修复 + 公告 → 观察/不适用 |
+| bigeye | `4f4c0cf71e` → `18382b0`（12-24） | 1 | 记忆召回/反思链路与知识模板重构 → 观察 |
+| 其余 8 源 | Miffan `702c19a8`、purrcat `0f891251`、MineChat `32d4b05`、agentd `eb554bf`、senera `614b1117`、Yuihub `08825f5a`、rikkahub-agent `a88f5854`、solab `72d28b1` | 0 | 零新增（锚点沿用，下轮核对用） |
+
+### 本轮候选汇总（评估快照；2026-12-24 晚吸收状态见下）
+
+| 优先级 | 项 | 来源 | 量级 |
+|---|---|---|---|
+| **P1** | 数据库损坏不再删库 + FTS 仅损坏重建 | `a09e4dc54`（#2479 佐证） | ~0.5 天（工厂包装 + FTS reset + repo 恢复/互斥/事务 + 测试） |
+| P2（既有，被 #2482 强化） | Gemini 搜索 + 客户端工具混用时回传 parts 重排/拆消息 | 12-20 `#2464` + 12-23 `#2482` | ~半天 + trace 重放 |
+| P3 | S3 备份自定义 `path`（默认保留 `rikkahub_plus_backups`） | `8248807a0`（#2478） | ~1 小时 |
+| P3 | 透明度滑条小数逗号 locale | `#2486` | ~15 分钟 + 单测 |
+| P3 | Gemini function declarations 剥离 `deprecated` | `#2484` | ~10 分钟 + 单测（同步 `ToolSchemaSize`） |
+| P3（web-ui 可选） | web 文件夹栏滚轮横向滚动 + 发送后置顶 | `411cda2ca`+`52656fa1f`（#2433） | ~0.5 天 |
+
+### 2026-12-24 晚吸收实施（工作树未提交）
+
+- **P1 `a09e4dc54` 已落地**：新增 `KeepFilesOnCorruption.kt`（`SupportSQLiteOpenHelper.Factory/Callback` 包装，`onCorruption` 只记日志保留 `.db/-wal/-shm`）并套在 `DataSourceModule` 主库的 requery 工厂外；`MessageFtsManager.resetIfOnlyIndexCorrupt()` 先 `PRAGMA quick_check`，仅 `message_fts` 报问题时删表重建；`ConversationRepository` 增加 `appScope`（Koin 注入，测试默认 null 同步重建）、`rebuildIndexMutex` 与 `withIndexRecovery`，包住插入/更新/删除/搜索/压缩前缀清理的索引调用；`rebuildAllIndexes` 保留本仓单事务设计（`deleteAll` 起即持写锁）并加互斥；删除会话的索引清理移到事务外先做，避免索引损坏把会话删除事务回滚。测试：`KeepFilesOnCorruptionTest`（2 条 JVM）通过；真机 `MessageIndexCorruptionTest` **OK (1 test)**（删 `message_fts_data` 后库文件保留、会话仍可读、后台重建后索引恢复且再保存正常）——证据 `build/verify-host/instrumentation-result.txt`。
+- **P3 `8248807a0` 已落地**：`S3Config` 加 `path: String = "rikkahub_plus_backups"`（保留本仓既有前缀）与 `backupPrefix()`；`S3Sync` 上传 key、列举 prefix 与 `backup_` 过滤改用 `backupPrefix()`；`S3Tab` 在 Bucket 后加 Path 输入框（`rememberPersistedTextFieldState` + `backup_page_path`）；新增 `S3ConfigTest`（4 条：默认值/裁剪斜杠/空值根目录/旧 JSON 兼容）。
+- **P3 `#2486` 已落地**：`StringUtils.roundToHundredths()` 直接 `(value * 100).roundToInt() / 100f`，`AssistantBasicPage` 透明度滑条改用它，不再经 `"%.2f".format` + `toFloatOrNull()`（小数逗号 locale 不再回退 1.0）；`StringUtilsTest` 加量化用例。
+- **P3 `#2484` 已落地**：`GoogleProvider` 的 `removeElements` 清单与 `ToolSchemaSize.GOOGLE_STRIPPED_SCHEMA_KEYS` 同源补 `deprecated`；新增 `GoogleProviderFunctionSchemaTest`（反射实际请求体，验证嵌套 `deprecated` 被剥离且其它字段保留），`ToolSchemaSizeTest` 补「带/不带 deprecated 估算一致」。`InteractionsAPI` 仅剔 `propertyNames` 的路径未改（上游同）。
+- **P3 web `411cda2ca`+`52656fa1f` 部分落地**：移植 `web-ui/app/hooks/use-horizontal-wheel-scroll.ts` 并接入 `conversation-sidebar.tsx` 的 FolderBar（悬停滚轮横向滚动 + 细滚动条）；`web-ui/app/types/dto.ts` 增加 `MessageDtoRole` 并把 `MessageDto.role` 收窄（本仓 API 已按 `role.name` 大写序列化）。**未移植** `conversation-pin.tsx` 与发送后置顶：上游按 `displaySetting.chatScrollMode === "pin_message"` 开关，而本仓 DisplaySetting 只有三态 `chatListScrollMode`，且历史评估（本文件 `27f123dafd` 条）已明确保留三态并「不移植用户消息置顶 / 120dp 露出语义」；若以后要上 web 置顶需先定产品开关（不能复用 `anchor_start` 冒充）。web-ui `pnpm run typecheck` 通过（先 `pnpm install --offline` 补齐本地 node_modules，此前缺失导致 `:web:buildWebUi` 失败）。
+- **验证**：`:ai:testDebugUnitTest`（全量，含新增 `GoogleProviderFunctionSchemaTest` 与 `ToolSchemaSizeTest` 新用例）、`:app:testDebugUnitTest` 定向（`StringUtilsTest`/`S3ConfigTest`/`KeepFilesOnCorruptionTest` 与仓库回归 `ConversationInjectionPrimitiveTest`/`IncrementalNodeSaveTest`/`StreamCheckpointIndexTest`）、`:app:compileDebugKotlin`、`:app:compileDebugAndroidTestKotlin` 全绿；真机测试宿主按同包方案临时生成（`build/verify-host/`，gitignored），测试后已按普通 `:app:assembleDebug` 重建产物。
+
+**未动旧挂账（含 12-20 issue 扫描候选）**：12-20 候选 `7a8a55164`（工作区新建文件夹+多选导入）、`12d343db0`（safe-mode 提示）、`#2460`（百炼经典 ASR 协议）、`#2463`（记忆导出导入）；需拍板 `#2469`（未知扩展上传白名单）；12-09 思考链信息架构与依赖批、Thinking Machines 图标、L3Hub SSH 凭据清理、12-12 候选 7 暂缓、ChatGPT SIWC、出站敏感过滤/凭据脱敏、记账项。
+
+**判据记账（不立项）**：SDK `f766ac46a`（用户消息插进 tool batch 时结果仍成组，同 12-12 同 id `tool_call_id` 纪律族）；Kelivo `4b639b718`（HTTP 524 不重复提交生成请求）；Eta `538d076c`（全链路过滤纯空白思考块）；NMoi `2786414`（加密思维链回传 + 发送历史思考开关，等产品决定）。
 
 ## 关联
 
