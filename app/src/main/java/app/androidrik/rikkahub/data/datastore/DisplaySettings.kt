@@ -319,7 +319,7 @@ data class DisplaySetting(
      * 迁移为 [ChatListScrollMode.NONE]，此后旧字段冻结不再写回用户改动。
      */
     val chatListScrollMode: ChatListScrollMode = ChatListScrollMode.BOTTOM,
-    /** Animate content height while generating; old settings retain the existing behavior. */
+    /** Pace streamed text, fade in new blocks and animate content height while generating. */
     val enableGenerationSizeAnimation: Boolean = true,
     /** Standard-layout long messages can put parser-safe units in the chat list, including streaming. */
     val enableLongMessageLazyRendering: Boolean = true,

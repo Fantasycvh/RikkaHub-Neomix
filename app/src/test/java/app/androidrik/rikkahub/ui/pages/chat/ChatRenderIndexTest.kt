@@ -16,6 +16,23 @@ import org.junit.Test
 import kotlin.uuid.Uuid
 
 class ChatRenderIndexTest {
+    @Test fun `pacing changes only the active parser prefix and finalizes the entire source`() = runBlocking {
+        val prefix = "early paragraph\n\n".repeat(600)
+        val text = prefix + "end of reply"
+        val input = StaticMessageInput(Uuid.random(), UIMessage.assistant(text), null, false, "", streaming = true)
+        val inputs = listOf(input)
+        val shown = inputs.withStreamingPrefix(prefix).single()
+        assertEquals(text, input.message.toText())
+        assertTrue(input.canRetain(shown))
+        val session = MessageDocumentSession(42)
+        assertEquals(prefix, session.prepare(shown).markdown.getValue(0).document.source)
+        assertEquals(text, session.prepare(input.copy(streaming = false)).markdown.getValue(0).document.source)
+        assertSame(inputs, inputs.withStreamingPrefix(null))
+        assertSame(inputs, inputs.withStreamingPrefix("stale branch"))
+        val finished = listOf(input.copy(streaming = false))
+        assertSame(finished, finished.withStreamingPrefix(prefix))
+    }
+
     @Test fun `stream session retains prefix identity and finalizes syntax without changing epoch`() = runBlocking {
         val message = UIMessage.assistant(("early paragraph\n\n".repeat(600)))
         val input = StaticMessageInput(Uuid.random(), message, null, false, "truncated", streaming = true)

@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -150,6 +151,7 @@ fun ChatMessage(
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
     slice: ChatMessageSlice? = null,
+    streamingText: State<String>? = null,
     onTranslate: ((UIMessage, Locale) -> Unit)? = null,
     onClearTranslation: (UIMessage) -> Unit = {},
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
@@ -400,6 +402,7 @@ fun ChatMessage(
                         assistant = messageAssistant,
                         role = message.role,
                         parts = message.parts,
+                        streamingText = streamingText,
                         annotations = message.annotations,
                         loading = loading,
                         model = model,
@@ -657,6 +660,7 @@ private fun MessagePartsBlock(
     role: MessageRole,
     model: Model?,
     parts: List<UIMessagePart>,
+    streamingText: State<String>?,
     annotations: List<UIMessageAnnotation>,
     loading: Boolean,
     depth: Int? = null,
@@ -843,7 +847,11 @@ private fun MessagePartsBlock(
                             listOf(effectiveRegexes, role, truncatedNotice, depth, userNickname)
                         }
                         MessageTextContent(role = role,
-                            content = if (prepared != null) "" else part.text,
+                            content = when {
+                                prepared != null -> ""
+                                block.index == parts.lastIndex -> streamingText?.value ?: part.text
+                                else -> part.text
+                            },
                             documentKey = section.textDocumentId, loading = loading, onClickCitation = handleClickCitation,
                             onUserMessageClick = onUserMessageClick, prepared = prepared,
                             preprocessKey = preprocessKey,

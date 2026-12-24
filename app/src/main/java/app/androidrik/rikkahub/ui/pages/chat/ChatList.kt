@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,7 @@ import app.androidrik.rikkahub.ui.components.haze.liquidGlassChromeEffect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
@@ -97,6 +99,8 @@ import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.service.ChatError
 import app.androidrik.rikkahub.ui.components.message.ChatMessage
+import app.androidrik.rikkahub.ui.components.message.MessageTextDocumentId
+import app.androidrik.rikkahub.ui.components.message.rememberStreamingText
 import app.androidrik.rikkahub.ui.components.message.ChatBranchController
 import app.androidrik.rikkahub.ui.components.message.LocalChatBranchController
 import app.androidrik.rikkahub.ui.components.message.MAX_RENDER_TEXT_LENGTH
@@ -132,6 +136,7 @@ private data class BottomFollowSnapshot(
     val imeScrolling: Boolean,
     val pending: Boolean,
     val position: Pair<Int, Int>,
+    val canScrollForward: Boolean,
 )
 
 /**
@@ -460,10 +465,20 @@ private fun ChatListNormal(
     val activityStage = rememberChatActivityStage(visibleNodes.lastOrNull(), processingStatus)
     val appearance = rememberChatAppearance(settings.displaySetting)
     val truncatedNotice = stringResource(R.string.chat_message_truncated_notice, MAX_RENDER_TEXT_LENGTH)
+    val tail = visibleNodes.lastOrNull()?.currentMessage
+    val streamingText = key(conversation.id) {
+        val reply = tail?.takeIf { it.role == MessageRole.ASSISTANT && it.finishedAt == null }
+        val part = reply?.parts?.lastOrNull() as? UIMessagePart.Text
+        rememberStreamingText(
+            source = part?.text.orEmpty(),
+            identity = if (reply != null && part != null) MessageTextDocumentId(reply.id, reply.parts.lastIndex) else null,
+            enabled = loading && settings.displaySetting.enableGenerationSizeAnimation && assistant?.streamOutput != false,
+        )
+    }
     val staticDocuments = rememberStaticDocuments(conversation.id, visibleNodes, assistant, appearance,
         settings.displaySetting.enableLongMessageLazyRendering, loading, settings.displaySetting.wholeTurnFolding, truncatedNotice,
         nodeDepths = nodeDepths, userNickname = settings.displaySetting.userNickname, promptPresets = settings.promptPresets,
-        assistants = settings.assistants)
+        assistants = settings.assistants, streamingText = streamingText)
     val tailKeys = buildList {
         if (loading) add(LoadingIndicatorKey)
         add(ScrollBottomKey)
@@ -655,8 +670,8 @@ private fun ChatListNormal(
                     snapshotFlow {
                         BottomFollowSnapshot(state.layoutInfo.visibleItemsInfo, state.isScrollInProgress,
                             dragging, imeScrollInProgress, userScrollPending,
-                            state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset)
-                    }.collect { (visibleItemsInfo, scrolling, dragged, imeScrolling, pending, position) ->
+                            state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset, state.canScrollForward)
+                    }.collect { (visibleItemsInfo, scrolling, dragged, imeScrolling, pending, position, canScrollForward) ->
                         if (!imeScrolling) {
                             if (scrolling || dragged) {
                                 val atBottom = visibleItemsInfo.isAtBottom()
@@ -677,7 +692,9 @@ private fun ChatListNormal(
                                 lastUserWasAtBottom = false
                             }
                         }
-                        if (!scrolling && !dragged && !imeScrolling && (loadingState || hasGenerated) && stickToBottom && !visibleItemsInfo.isAtBottom()) {
+                        // The near-bottom tolerance is for deciding user intent. Once following,
+                        // even a single new line or a small final layout shift should be tracked.
+                        if (!scrolling && !dragged && !imeScrolling && (loadingState || hasGenerated) && stickToBottom && canScrollForward) {
                             state.requestScrollToItem(renderIndexUpdated.lastIndex)
                         }
                     }
@@ -842,6 +859,7 @@ private fun ChatListNormal(
                             }
                         } else ChatMessage(
                             slice = row.slice,
+                            streamingText = streamingText.takeIf { index == lastMessageIndex },
                             node = node,
                             model = node.currentMessage.modelId?.let(modelById::get),
                             assistant = assistant,

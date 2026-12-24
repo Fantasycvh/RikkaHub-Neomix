@@ -3757,7 +3757,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_preferences_chip_configured">Configured</string>
   <string name="setting_preferences_chip_direct">Direct</string>
   <string name="setting_general_generation_animation_title">Generation animations</string>
-  <string name="setting_general_generation_animation_desc">Fade in new content blocks and smoothly animate body and reasoning height. Disable to reduce overhead during long replies.</string>
+  <string name="setting_general_generation_animation_desc">Smooth out bursts of text in replies and reasoning, fade in new blocks, and animate height changes. Turn off to show updates as they arrive and reduce overhead.</string>
   <string name="setting_general_lazy_long_message_title">On-demand rendering for long messages</string>
   <string name="setting_general_lazy_long_message_desc">In standard layout, only lay out blocks near the viewport, including during streaming. Turn off to always render the full message.</string>
   <string name="setting_general_input_glass_advanced_title">Input bar &amp; glass effects</string>

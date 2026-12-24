@@ -252,6 +252,48 @@ class ChatLazyRenderingInstrumentedTest {
         assertEquals(offset, state.firstVisibleItemScrollOffset)
     }
 
+    @Test fun unevenStreamDisplaysIntermediateTextAndFlushesOnStop() {
+        checkPacedBurst(firstPacket = false)
+    }
+
+    @Test fun firstAssistantPacketIsPacedAfterWaitingForReply() {
+        checkPacedBurst(firstPacket = true)
+    }
+
+    private fun checkPacedBurst(firstPacket: Boolean) {
+        val question = UIMessage.user("question").toMessageNode()
+        val node = UIMessage.assistant("start ").toMessageNode().copy(parentId = question.id)
+        val initial = if (firstPacket) listOf(question) else listOf(question, node)
+        mountList(initial, initiallyLoading = true, expectSplit = false)
+        fun append(text: String) = compose.runOnUiThread {
+            val message = node.currentMessage.copy(parts = listOf(UIMessagePart.Text(text)))
+            conversation.value = conversation.value.copy(messageNodes = listOf(question, node.copy(messages = listOf(message))))
+        }
+        fun visible(marker: String) = compose.onAllNodesWithText(marker, substring = true)
+            .fetchSemanticsNodes().isNotEmpty()
+
+        compose.waitUntil(10_000) { visible(if (firstPacket) "question" else "start") }
+        val burst = "start middle " + "一段文字".repeat(36) + " tail"
+        compose.mainClock.autoAdvance = false
+        try {
+            append(burst)
+            // Drive Compose time, not wall time. The background Markdown parser may finish between frames.
+            compose.mainClock.advanceTimeBy(144)
+            compose.waitUntil(10_000) {
+                compose.mainClock.advanceTimeByFrame()
+                visible("middle")
+            }
+            assertFalse("the burst was shown in one step", visible("tail"))
+            assertEquals(burst, conversation.value.messageNodes.last().currentMessage.toText())
+            append(burst + " stopped")
+            compose.runOnUiThread { loading.value = false }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitUntil(10_000) { visible("stopped") }
+        assertTrue(visible("tail"))
+    }
+
     @Test fun streamingReplyKeepsItsPrefixAndReadingAnchorThroughCompletion() {
         val node = UIMessage.assistant(text).toMessageNode()
         mountList(listOf(node), initiallyLoading = true)

@@ -3755,7 +3755,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_preferences_chip_configured">已配置</string>
   <string name="setting_preferences_chip_direct">直连</string>
   <string name="setting_general_generation_animation_title">生成时动效</string>
-  <string name="setting_general_generation_animation_desc">新内容块淡入 + 正文和思维链高度平滑过渡。关闭可减少长回复生成时的开销。</string>
+  <string name="setting_general_generation_animation_desc">平滑正文和思考内容的输出节奏，新内容块淡入，高度自然过渡。关闭后直接显示收到的内容，减少长回复生成时的开销。</string>
   <string name="setting_general_lazy_long_message_title">长消息按需显示</string>
   <string name="setting_general_lazy_long_message_desc">标准布局的长文只排版屏幕附近的区块，生成时也生效。关闭后使用完整正文显示。</string>
   <string name="setting_general_input_glass_advanced_title">输入栏与玻璃效果</string>

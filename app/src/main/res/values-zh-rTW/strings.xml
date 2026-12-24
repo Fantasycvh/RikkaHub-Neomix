@@ -3741,7 +3741,7 @@
   <string name="setting_preferences_chip_configured">已設定</string>
   <string name="setting_preferences_chip_direct">直連</string>
   <string name="setting_general_generation_animation_title">生成時動效</string>
-  <string name="setting_general_generation_animation_desc">新內容區塊淡入 + 正文與思維鏈高度平滑過渡。關閉可減少長回覆生成時的開銷。</string>
+  <string name="setting_general_generation_animation_desc">平滑回覆和思考內容的輸出節奏，新內容區塊淡入，高度自然過渡。關閉後直接顯示收到的內容，減少長回覆生成時的負擔。</string>
   <string name="setting_general_lazy_long_message_title">長訊息按需顯示</string>
   <string name="setting_general_lazy_long_message_desc">標準版面的長文只排版螢幕附近的區塊，生成時也生效。關閉後使用完整正文顯示。</string>
   <string name="setting_general_input_glass_advanced_title">輸入列與玻璃效果</string>

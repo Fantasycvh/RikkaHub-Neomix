@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -196,6 +197,17 @@ internal data class StaticDocuments(val inputs: List<StaticMessageInput>, val re
     val pending get() = inputs.map { it.nodeId }.toSet() - ready.keys - failed
 }
 
+/** Only the parser sees a paced prefix. Actions, selection and indexing keep the source snapshot. */
+internal fun List<StaticMessageInput>.withStreamingPrefix(prefix: String?): List<StaticMessageInput> {
+    if (prefix == null) return this
+    val tail = lastOrNull()?.takeIf { it.streaming } ?: return this
+    val parts = tail.message.parts
+    val text = parts.lastOrNull() as? UIMessagePart.Text ?: return this
+    if (text.text.length < LONG_MESSAGE_MIN_CHARS || prefix == text.text || !text.text.startsWith(prefix)) return this
+    val shown = parts.dropLast(1) + text.copy(text = prefix)
+    return dropLast(1) + tail.copy(message = tail.message.copy(parts = shown))
+}
+
 @Composable
 internal fun rememberStaticDocuments(
     conversationId: Uuid,
@@ -210,6 +222,7 @@ internal fun rememberStaticDocuments(
     userNickname: String = "",
     promptPresets: List<PromptPreset> = emptyList(),
     assistants: List<Assistant> = emptyList(),
+    streamingText: State<String>? = null,
 ): StaticDocuments {
     val streamed = remember(conversationId) { mutableSetOf<Uuid>() }
     if (loading) nodes.lastOrNull()?.currentMessage?.takeIf { it.role == MessageRole.ASSISTANT }?.let { streamed += it.id }
@@ -244,10 +257,18 @@ internal fun rememberStaticDocuments(
     }
     val sequence = remember(conversationId) { AtomicLong() }
     val latestInputs by rememberUpdatedState(inputs)
+    val latestStreamingText by rememberUpdatedState(streamingText)
     var result by remember(conversationId) { mutableStateOf(emptyMap<Uuid, StaticMessageDocument>() to emptySet<Uuid>()) }
     LaunchedEffect(conversationId) {
         val sessions = mutableMapOf<Uuid, Pair<StaticMessageInput, MessageDocumentSession>>()
-        snapshotFlow { latestInputs }.conflate().collect { snapshot ->
+        snapshotFlow {
+            val inputsNow = latestInputs
+            val last = inputsNow.lastOrNull()?.takeIf { it.streaming }
+            val part = last?.message?.parts?.lastOrNull() as? UIMessagePart.Text
+            if (part != null && part.text.length >= LONG_MESSAGE_MIN_CHARS) {
+                inputsNow.withStreamingPrefix(latestStreamingText?.value)
+            } else inputsNow
+        }.conflate().collect { snapshot ->
         result = withContext(Dispatchers.Default) {
             sessions.keys.retainAll(snapshot.map { it.nodeId }.toSet())
             val prepared = linkedMapOf<Uuid, StaticMessageDocument>()

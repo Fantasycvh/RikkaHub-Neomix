@@ -213,10 +213,16 @@ private fun ReasoningContent(
                 }
             }
     ) {
+        val visible = rememberStreamingText(
+            source = reasoning.reasoning,
+            identity = reasoning.createdAt,
+            enabled = loading && assistant?.streamOutput != false &&
+                LocalSettings.current.displaySetting.enableGenerationSizeAnimation,
+        )?.value ?: reasoning.reasoning
         val rawSource = if (isPreview && loading) {
-            reasoningPreviewTail(reasoning.reasoning)
+            reasoningPreviewTail(visible)
         } else {
-            reasoning.reasoning
+            visible
         }
         val displayContent = remember(rawSource, assistant, depth, macroResolver, promptPresets) {
             rawSource.runAssistantRegexes(
