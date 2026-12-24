@@ -804,8 +804,8 @@ internal object TikzDocumentNormalizer {
     /**
      * 清理 LLM 在 `$$...$$` 外壳影响下泄漏进纯 TikZ 语法位置的数学间距转义
      *（`\ `、`\<tab>`、`\,`、`\;`、`\:`、`\!`）：
-     * 1. `\foreach ... in { ... }` 顶层列表（跳过嵌套 `{...}`、`$...$`、`%` 注释与 `\\`）；
-     * 2. 不含 `{`/`}`/`$`/`;` 的裸坐标元组 `( ... )` 内数值/表达式前。
+     * 1. foreach 顶层的数值项，保留标签、公式、嵌套分组和注释；
+     * 2. 路径中的裸坐标元组，仅清理数值或坐标宏两端。
      * 不做全局替换，确保节点正文与公式 `$a\ b$` 保持原样。
      */
     internal fun normalizeLeakedSpacingEscapes(tex: String): String {
@@ -813,23 +813,7 @@ internal object TikzDocumentNormalizer {
         return cleanCoordinateSpacingEscapes(cleanForeachSpacingEscapes(tex))
     }
 
-    private fun isSpacingEscapeChar(ch: Char): Boolean =
-        ch == ' ' || ch == '\t' || ch == ',' || ch == ';' || ch == ':' || ch == '!'
-
-    private fun isNumericOrMacroStart(text: String, index: Int): Boolean {
-        var i = index
-        while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
-        if (i >= text.length) return false
-        val ch = text[i]
-        return ch in '0'..'9' || ch == '-' || ch == '+' || ch == '.' || ch == '(' || ch == '\\'
-    }
-
-    private fun isBeforeListDelimiter(text: String, index: Int): Boolean {
-        var i = index
-        while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
-        if (i >= text.length) return true
-        return text[i] == ',' || text[i] == '/'
-    }
+    private val spacingEscape = Regex("""\\[ \t,;:!]""")
 
     private fun cleanForeachSpacingEscapes(tex: String): String {
         if (!tex.contains("\\foreach")) return tex
@@ -837,6 +821,12 @@ internal object TikzDocumentNormalizer {
         var i = 0
         while (i < tex.length) {
             val ch = tex[i]
+            if (ch == '$' || tex.startsWith("\\(", i) || tex.startsWith("\\[", i)) {
+                val end = mathEnd(tex, i)
+                sb.append(tex, i, end)
+                i = end
+                continue
+            }
             if (ch == '%') {
                 val nl = tex.indexOf('\n', i)
                 val end = if (nl < 0) tex.length else nl + 1
@@ -853,7 +843,7 @@ internal object TikzDocumentNormalizer {
                         val listEnd = findMatchingDelimiter(tex, listStart, '{', '}')
                         if (listEnd > listStart) {
                             sb.append(tex, i, listStart + 1)
-                            sb.append(cleanForeachListBody(tex.substring(listStart + 1, listEnd)))
+                            sb.append(cleanFields(tex.substring(listStart + 1, listEnd), coordinate = false))
                             sb.append('}')
                             i = listEnd + 1
                             continue
@@ -923,219 +913,141 @@ internal object TikzDocumentNormalizer {
         return -1
     }
 
-    private fun cleanForeachListBody(body: String): String {
-        val sb = StringBuilder(body.length)
+    private val numericField = Regex("""[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:pt|cm|mm|in|ex|em|bp)?""")
+    private val coordinateMacro = Regex("""[+-]?\\[a-zA-Z@]+""")
+    private val pathCommands = setOf(
+        "draw", "path", "fill", "filldraw", "shade", "shadedraw", "clip", "pattern",
+        "node", "coordinate", "graph", "matrix", "addplot", "addplotthree",
+    )
+
+    // 跳过数学正文。未闭合时保留剩余输入，不能把后面的公式当作路径。
+    private fun mathEnd(text: String, start: Int): Int {
+        val close = when {
+            text.startsWith("$$", start) -> "$$"
+            text[start] == '$' -> "$"
+            text.startsWith("\\(", start) -> "\\)"
+            else -> "\\]"
+        }
+        var i = start + close.length
+        while (i < text.length) {
+            if (text.startsWith(close, i)) return i + close.length
+            i = when (text[i]) {
+                '\\' -> i + 2
+                '%' -> skipWhitespaceAndComments(text, i)
+                else -> i + 1
+            }
+        }
+        return text.length
+    }
+
+    // 仅清理完整数值字段的两端。列表项也可作为文字标签使用，不能按逗号位置直接删除间距。
+    private fun cleanFields(text: String, coordinate: Boolean): String {
+        if ('\\' !in text) return text
+        val out = StringBuilder(text.length)
+        var start = 0
         var i = 0
-        var lastSignificant = '{'
-        while (i < body.length) {
-            val ch = body[i]
+        var first = -1
+        var last = -1
+        fun finish(end: Int) {
+            val field = if (first >= 0) text.substring(first, last) else ""
+            if (field.matches(numericField) || (coordinate && field.matches(coordinateMacro))) {
+                val leading = text.substring(start, first)
+                val trailing = text.substring(last, end)
+                val prefix = spacingEscape.replace(leading, "")
+                if (prefix.isEmpty() && leading.isNotEmpty() && out.lastOrNull() == ',') out.append(' ')
+                out.append(prefix).append(field).append(spacingEscape.replace(trailing, ""))
+            } else {
+                out.append(text, start, end)
+            }
+            first = -1
+            last = -1
+        }
+        while (i < text.length) {
+            val ch = text[i]
             when {
+                ch == ',' || (!coordinate && ch == '/') -> {
+                    finish(i)
+                    out.append(ch)
+                    i++
+                    start = i
+                }
                 ch == '%' -> {
-                    val nl = body.indexOf('\n', i)
-                    val end = if (nl < 0) body.length else nl + 1
-                    sb.append(body, i, end)
+                    // 注释原样保留，下一行可能延续同一项。
+                    val end = text.indexOf('\n', i).let { if (it < 0) text.length else it + 1 }
+                    finish(i)
+                    out.append(text, i, end)
+                    start = end
                     i = end
                 }
-                ch == '{' -> {
-                    val close = findMatchingDelimiter(body, i, '{', '}')
-                    if (close > i) {
-                        sb.append(body, i, close + 1)
-                        i = close + 1
-                    } else {
-                        sb.append(ch)
-                        i++
-                    }
-                    lastSignificant = 'x'
-                }
-                ch == '$' -> {
-                    val isDouble = i + 1 < body.length && body[i + 1] == '$'
-                    val delim = if (isDouble) "$$" else "$"
-                    var j = i + delim.length
-                    var found = -1
-                    while (j < body.length) {
-                        if (body[j] == '\\' && j + 1 < body.length) {
-                            j += 2
-                            continue
-                        }
-                        if (body.startsWith(delim, j)) {
-                            found = j
-                            break
-                        }
-                        j++
-                    }
-                    if (found >= 0) {
-                        sb.append(body, i, found + delim.length)
-                        i = found + delim.length
-                    } else {
-                        sb.append(ch)
-                        i++
-                    }
-                    lastSignificant = 'x'
-                }
-                ch == '\\' && i + 1 < body.length -> {
-                    val next = body[i + 1]
-                    if (next == '\\') {
-                        sb.append("\\\\")
-                        i += 2
-                        lastSignificant = 'x'
-                    } else if (isSpacingEscapeChar(next)) {
-                        val atItemStart = lastSignificant == '{' || lastSignificant == ','
-                        val afterSlashNum = lastSignificant == '/' && isNumericOrMacroStart(body, i + 2)
-                        val beforeDelim = isBeforeListDelimiter(body, i + 2)
-                        if (atItemStart || afterSlashNum || beforeDelim) {
-                            if (lastSignificant == ',' && (sb.isEmpty() || !sb.last().isWhitespace())) {
-                                val nextChar = body.getOrNull(i + 2)
-                                if (nextChar != null && !nextChar.isWhitespace() && nextChar != ',' && nextChar != '/') {
-                                    sb.append(' ')
-                                }
-                            }
-                            i += 2
-                        } else {
-                            sb.append(ch).append(next)
-                            i += 2
-                            lastSignificant = 'x'
-                        }
-                    } else {
-                        sb.append(ch).append(next)
-                        i += 2
-                        lastSignificant = 'x'
-                    }
-                }
-                ch.isWhitespace() -> {
-                    sb.append(ch)
-                    i++
-                }
-                ch == ',' || ch == '/' -> {
-                    sb.append(ch)
-                    lastSignificant = ch
-                    i++
-                }
+                ch.isWhitespace() -> i++
+                ch == '\\' && spacingEscape.matchesAt(text, i) -> i += 2
                 else -> {
-                    sb.append(ch)
-                    lastSignificant = 'x'
-                    i++
+                    if (first < 0) first = i
+                    i = when {
+                        ch == '$' || text.startsWith("\\(", i) || text.startsWith("\\[", i) -> mathEnd(text, i)
+                        ch == '{' -> findMatchingDelimiter(text, i, '{', '}').let { if (it < 0) text.length else it + 1 }
+                        ch == '\\' -> readCommandNameEnd(text, i)
+                        else -> i + 1
+                    }
+                    last = i
                 }
             }
         }
-        return sb.toString()
+        finish(text.length)
+        return out.toString()
     }
 
     private fun cleanCoordinateSpacingEscapes(tex: String): String {
-        val sb = StringBuilder(tex.length)
+        val out = StringBuilder(tex.length)
+        val paths = mutableSetOf<Int>()
+        var depth = 0
+        var options = 0
         var i = 0
+        var cursor = 0
         while (i < tex.length) {
             val ch = tex[i]
             when {
-                ch == '%' -> {
-                    val nl = tex.indexOf('\n', i)
-                    val end = if (nl < 0) tex.length else nl + 1
-                    sb.append(tex, i, end)
+                ch == '%' -> i = skipWhitespaceAndComments(tex, i)
+                ch == '$' || tex.startsWith("\\(", i) || tex.startsWith("\\[", i) -> i = mathEnd(tex, i)
+                ch == '\\' -> {
+                    val end = readCommandNameEnd(tex, i)
+                    if (options == 0 && tex.substring(i + 1, end) in pathCommands) paths.add(depth)
                     i = end
                 }
-                ch == '\\' && i + 1 < tex.length -> {
-                    sb.append(tex, i, i + 2)
-                    i += 2
-                }
-                ch == '$' -> {
-                    val isDouble = i + 1 < tex.length && tex[i + 1] == '$'
-                    val delim = if (isDouble) "$$" else "$"
-                    var j = i + delim.length
-                    var found = -1
-                    while (j < tex.length) {
-                        if (tex[j] == '\\' && j + 1 < tex.length) {
-                            j += 2
-                            continue
-                        }
-                        if (tex.startsWith(delim, j)) {
-                            found = j
-                            break
-                        }
-                        j++
+                ch == '{' -> {
+                    // 节点正文与 foreach 标签不继承外层路径。pgfplots coordinates {...} 是坐标列表。
+                    var j = i
+                    while (j > 0 && tex[j - 1].isWhitespace()) j--
+                    if (depth in paths && tex.startsWith("coordinates", j - "coordinates".length)) {
+                        paths.add(depth + 1)
                     }
-                    if (found >= 0) {
-                        sb.append(tex, i, found + delim.length)
-                        i = found + delim.length
-                    } else {
-                        sb.append(ch)
-                        i++
-                    }
-                }
-                ch == '(' -> {
-                    val close = findMatchingDelimiter(tex, i, '(', ')')
-                    if (close > i) {
-                        val inner = tex.substring(i + 1, close)
-                        if (',' in inner && '\\' in inner && '{' !in inner && '}' !in inner && '$' !in inner && ';' !in inner) {
-                            sb.append('(').append(cleanCoordinateInner(inner)).append(')')
-                            i = close + 1
-                            continue
-                        }
-                    }
-                    sb.append(ch)
+                    depth++
                     i++
                 }
-                else -> {
-                    sb.append(ch)
+                ch == '}' -> {
+                    paths.remove(depth)
+                    depth = (depth - 1).coerceAtLeast(0)
                     i++
                 }
-            }
-        }
-        return sb.toString()
-    }
-
-    private fun cleanCoordinateInner(inner: String): String {
-        val sb = StringBuilder(inner.length)
-        var i = 0
-        var lastSignificant = '('
-        while (i < inner.length) {
-            val ch = inner[i]
-            when {
-                ch == '%' -> {
-                    val nl = inner.indexOf('\n', i)
-                    val end = if (nl < 0) inner.length else nl + 1
-                    sb.append(inner, i, end)
-                    i = end
-                }
-                ch == '\\' && i + 1 < inner.length -> {
-                    val next = inner[i + 1]
-                    if (next == '\\') {
-                        sb.append("\\\\")
-                        i += 2
-                        lastSignificant = 'x'
-                    } else if (
-                        isSpacingEscapeChar(next) &&
-                        (lastSignificant == '(' || lastSignificant == ',') &&
-                        isNumericOrMacroStart(inner, i + 2)
+                ch == '[' && depth in paths -> { options++; i++ }
+                ch == ']' && depth in paths -> { options = (options - 1).coerceAtLeast(0); i++ }
+                ch == ';' && options == 0 -> { paths.remove(depth); i++ }
+                ch == '(' && depth in paths && options == 0 -> {
+                    val end = findMatchingDelimiter(tex, i, '(', ')')
+                    if (end < 0) break
+                    val inner = tex.substring(i + 1, end)
+                    if (',' in inner && '\\' in inner && inner.none { it in "{}$" } &&
+                        ';' !in spacingEscape.replace(inner, "")
                     ) {
-                        if (lastSignificant == ',' && (sb.isEmpty() || !sb.last().isWhitespace())) {
-                            val nextChar = inner.getOrNull(i + 2)
-                            if (nextChar != null && !nextChar.isWhitespace()) {
-                                sb.append(' ')
-                            }
-                        }
-                        i += 2
-                    } else {
-                        sb.append(ch).append(next)
-                        i += 2
-                        lastSignificant = 'x'
+                        out.append(tex, cursor, i + 1).append(cleanFields(inner, coordinate = true))
+                        cursor = end
                     }
+                    i = end + 1
                 }
-                ch.isWhitespace() -> {
-                    sb.append(ch)
-                    i++
-                }
-                ch == ',' -> {
-                    sb.append(ch)
-                    lastSignificant = ','
-                    i++
-                }
-                else -> {
-                    sb.append(ch)
-                    lastSignificant = 'x'
-                    i++
-                }
+                else -> i++
             }
         }
-        return sb.toString()
+        return out.append(tex, cursor, tex.length).toString()
     }
 
     /**

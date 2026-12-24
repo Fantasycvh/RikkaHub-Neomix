@@ -307,6 +307,40 @@ class PgfNormalizeTest {
     }
 
     @Test
+    fun spacingRepairProtectsLabelsMathAndOptionsInsidePaths() {
+        val source = """
+            \begin{tikzpicture}
+            \node {Interval (1,\,2) and \(f(1,\,2)\)};
+            \draw [label={(0,\ 1)}] (1,2) node {$(0,\ 1)$};
+            \foreach \label in {\,A,\,B,A\ ,\,2 kg,{(1,\,2)}} {\node {\label};}
+            \foreach \x/\t in {0/{(1,\,2)},1/\,B} {\node {\t};}
+            \end{tikzpicture}
+        """.trimIndent()
+        assertEquals(source, TikzDocumentNormalizer.normalizeLeakedSpacingEscapes(source))
+        assertTrue(TectonicNative.wrapDocument(source).contains(source))
+    }
+
+    @Test
+    fun spacingRepairCoversEscapedSemicolonsAndNumericSuffixes() {
+        val input = """
+            \foreach \x/\l in {0/0,\;2/\,3,4\ /5} {
+                \draw (0,\;2) -- (2,\:3) -- (0\ ,1) -- (2,3\ ) -- (\x,\ \l);
+                \node at (\ 2,\;0.5) {Interval (1,\,2)};
+            }
+            \addplot coordinates {(0,\ 1) (2,\;3)};
+        """.trimIndent()
+        val expected = """
+            \foreach \x/\l in {0/0, 2/3,4/5} {
+                \draw (0, 2) -- (2, 3) -- (0,1) -- (2,3) -- (\x, \l);
+                \node at (2, 0.5) {Interval (1,\,2)};
+            }
+            \addplot coordinates {(0, 1) (2, 3)};
+        """.trimIndent()
+        assertEquals(expected, TikzDocumentNormalizer.normalizeLeakedSpacingEscapes(input))
+        assertEquals(expected, TikzDocumentNormalizer.normalizeLeakedSpacingEscapes(expected))
+    }
+
+    @Test
     fun normalizeLeakedSpacingEscapesFixesForeachAndCoordinatesWithoutTouchingProseOrMath() {
         val queueing = """
             \begin{tikzpicture}[>=stealth, every node/.style={font=\small}]

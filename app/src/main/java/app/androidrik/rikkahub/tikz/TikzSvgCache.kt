@@ -33,7 +33,8 @@ object TikzSvgCache {
     // bm/cancel、统一完整文档归一化、Noto Sans SC Bold 真粗体与动态字号/斜体 \selectfont 钩子），
     // 输出与字体均发生变化，按「改渲染链路必递增」整体重置缓存。
     // v8 preserves explicit node styles and escaped percent signs in the user preamble.
-    private const val CACHE_VERSION = "v8"
+    // v9 keeps label spacing intact and repairs escaped separators in numeric coordinates.
+    private const val CACHE_VERSION = "v9"
     private const val VERSION_MARKER = "tikz_cache_" + CACHE_VERSION
 
     /**
