@@ -57,7 +57,7 @@ class MediaInterruptionTest {
 
     @Test
     fun `gateway errors and lost responses remain unknown but explicit rejection is safe`() {
-        listOf(IOException("connection lost"), apiError(504), apiError(408)).forEach {
+        listOf(IOException("connection lost"), apiError(504), apiError(524), apiError(408)).forEach {
             assertEquals(MediaCreationStatus.SUBMIT_UNKNOWN, mediaFailureStatus(MediaCreationStatus.RUNNING, null, it))
         }
         assertEquals(MediaCreationStatus.FAILED, mediaFailureStatus(MediaCreationStatus.RUNNING, null, apiError(400)))

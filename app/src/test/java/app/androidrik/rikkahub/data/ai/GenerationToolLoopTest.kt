@@ -6,12 +6,14 @@ import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.core.ToolResourceAccess
 import app.androidrik.ai.provider.BuiltInTools
+import app.androidrik.ai.provider.ApiKeyEntry
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.provider.Provider
 import app.androidrik.ai.provider.ProviderManager
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.RetrySetting
+import app.androidrik.ai.util.HttpException
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
 import app.androidrik.ai.ui.StreamChunk
@@ -66,6 +68,28 @@ import kotlin.uuid.Uuid
  * 用例互相独立：三处修复各自回滚一次都能让对应用例变红（见类尾注释里的实测记录）。
  */
 class GenerationToolLoopTest {
+    @Test
+    fun gatewayTimeoutDoesNotResubmitToAnotherKeyOrFallback() = runBlocking {
+        val fallback = model.copy(id = Uuid.random(), modelId = "fallback")
+        val settings = Settings(
+            providers = listOf(providerSetting.copy(
+                models = listOf(model, fallback),
+                apiKeys = listOf(ApiKeyEntry("a"), ApiKeyEntry("b")),
+            )),
+            chatModelId = model.id, fallbackChatModelId = fallback.id,
+            retrySetting = RetrySetting(enabled = true, delaysSeconds = listOf(0, 0)),
+        )
+        val provider = ScriptedProvider { _, _ -> throw HttpException("HTTP 524: rate limit", 524) }
+        val failure = runCatching {
+            handler(provider).generateText(
+                settings = settings, model = model, assistant = Assistant(chatModelId = model.id),
+                messages = listOf(UIMessage.user("hi")), tools = emptyList(),
+            ).collect {}
+        }.exceptionOrNull()
+        assertTrue(failure?.isAmbiguousGenerationTimeout() == true)
+        assertEquals(listOf(model.id), provider.requests.map { it.model.id })
+    }
+
     @Test
     fun cleanRequestRebuildsToolsOnFallbackAndReplaysOnlyTheAllowedResult() = runBlocking {
         val fallback = model.copy(id = Uuid.random(), tools = setOf(BuiltInTools.ImageGeneration, BuiltInTools.Search))

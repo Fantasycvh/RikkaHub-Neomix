@@ -61,6 +61,23 @@ class GenerationRetryTest {
         assertTrue(isKeySwitchingError(HttpException("slow down", 429)))
     }
 
+    @Test
+    fun timeoutWithUnknownOutcomeCannotTriggerAnyRecoveryPath() {
+        for (error in listOf(
+            IOException("rate limit", HttpException("too many tokens", 524)),
+            Exception("Failed to get response: 524 service unavailable"),
+            HttpException("HTTP 524: rate limit, too many tokens", 524),
+        )) {
+            assertTrue(error.isAmbiguousGenerationTimeout())
+            assertFalse(isRetryableGenerationError(error))
+            assertFalse(isKeySwitchingError(error))
+            assertFalse(isInputContextOverflowError(error))
+        }
+        assertFalse(Exception("input contains 524 tokens").isAmbiguousGenerationTimeout())
+        assertTrue(isRetryableGenerationError(HttpException("HTTP 524 in body", 502)))
+    }
+
+
     // ---------- RetrySetting.parseDelays ----------
 
     @Test

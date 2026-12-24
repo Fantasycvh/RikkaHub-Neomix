@@ -593,6 +593,7 @@ class GenerationHandler(
             if (e is CancellationException) throw e
             if (e is GenerationPartialFailureException) throw e
             if (e is SharedMemoryChanged) throw e
+            if (e.isAmbiguousGenerationTimeout()) throw e
             if (fallbackModel != null && fallbackProviderImpl != null) {
                 val lockedProvider = assistant.groupChatContext?.providerLockId
                 require(lockedProvider == null || settings.providers.any { it.id == lockedProvider && it.models.any { candidate -> candidate.id == fallbackModel.id } }) {
@@ -2207,7 +2208,8 @@ class GenerationHandler(
                     val plan = provider.retryOption ?: settings.retrySetting
                     // #1812 分流：已流式输出可见内容后断开 → 保留为草稿（不再回滚清空）；
                     // 阈值可配（partialOutputMinChars），防呆下限 1（避免误配 0/负数把零输出也当半截）
-                    if (e !is EmptyGenerationResponseException && plan.keepPartialOnFailure && !plan.retryAfterPartial &&
+                    if (e !is EmptyGenerationResponseException && plan.keepPartialOnFailure &&
+                        (!plan.retryAfterPartial || e.isAmbiguousGenerationTimeout()) &&
                         isPartialOutput(messages, plan.partialOutputMinChars.coerceAtLeast(1))
                     ) {
                         throw GenerationPartialFailureException(e, messages)

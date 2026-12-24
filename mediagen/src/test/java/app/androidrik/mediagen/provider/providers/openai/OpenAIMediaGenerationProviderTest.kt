@@ -286,6 +286,17 @@ class OpenAIMediaGenerationProviderTest {
     }
 
     @Test
+    fun gatewayTimeoutDoesNotResubmitImageCreation() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val manager = MediaGenerationManager(fakeClient(requests) {
+            jsonResponse(it, "<html>Timeout</html>", code = 524)
+        })
+        val error = manager.create(setting, model, MediaGenerationRequest(prompt = "cat")).exceptionOrNull()
+        assertEquals(524, (error as MediaGenerationApiException).statusCode)
+        assertEquals(listOf("POST"), requests.map { it.method })
+    }
+
+    @Test
     fun apiErrorIsSurfacedWithStatusAndCode() = runBlocking {
         val manager = MediaGenerationManager(fakeClient {
             jsonResponse(

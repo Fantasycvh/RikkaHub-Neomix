@@ -228,7 +228,7 @@ class ChatCompletionsAPI(
          */
         fun armBackfillRetry(exception: Throwable?): Boolean {
             if (retriedWithBackfill || attemptWillBackfill) return false
-            if (exception is HttpException && exception.statusCode == 429) return false
+            if (exception is HttpException && (exception.statusCode == 429 || exception.statusCode == 524)) return false
             if (!isReasoningBackfillError(exception?.message)) return false
             // 先学、后重发：learnReasoningTextValidator 会让重发那次的
             // buildChatCompletionRequest 自动带上 reasoning_content。

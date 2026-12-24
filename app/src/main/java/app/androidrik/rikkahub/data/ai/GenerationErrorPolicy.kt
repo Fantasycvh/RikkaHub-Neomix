@@ -9,6 +9,17 @@ import app.androidrik.ai.util.HttpException
 private fun Throwable.httpFailure(): HttpException? =
     generateSequence(this) { it.cause }.take(8).filterIsInstance<HttpException>().firstOrNull { it.statusCode != null }
 
+private val legacyTimeout = Regex(
+    """(?:\bHTTP(?:/\d(?:\.\d)?)?|\bstatus|\bcode|Failed to get response|Unknown error)\s*[:=]?\s*524\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** 网关已经连接上游，提交结果未知。重发或换模型都有重复计费风险。 */
+internal fun Throwable.isAmbiguousGenerationTimeout(): Boolean {
+    httpFailure()?.let { return it.statusCode == 524 }
+    return generateSequence(this) { it.cause }.take(8).any { it.message?.contains(legacyTimeout) == true }
+}
+
 private fun HttpException.isAdmissionLimit() =
     statusCode == 429 && limitSource == "openrouter_admission_control"
 
@@ -31,12 +42,13 @@ internal fun generationRetryDelaySeconds(t: Throwable, retryIndex: Int, configur
  * 判断生成错误是否值得自动重试：
  * - 网络层异常（超时/DNS/连接失败/TLS 等 IOException 家族）→ 重试
  * - 响应解析失败（中转站返回 HTML 错误页等非 JSON 内容）→ 重试
- * - HTTP 408/425/429/5xx→ 重试；401/403（鉴权）、400（参数）、404（模型不存在）→ 不重试
+ * - HTTP 408/425/429/5xx（524 除外）→ 重试；401/403（鉴权）、400（参数）、404（模型不存在）→ 不重试
  *
  * 优先采用响应状态码，兼容旧 provider 的字符串异常。
  * **内容风控拦截不重试**：同样内容重发同样被拦（见 [CONTENT_BLOCKED_MARKERS]）。
  */
 internal fun isRetryableGenerationError(t: Throwable): Boolean {
+    if (t.isAmbiguousGenerationTimeout()) return false
     // ProviderGuard 主动策略拦截（定时锁定/时间窗外/不等待限流）：不重试，交由用户或备用提供商处理
     if (t is ProviderGuardBlockedException) return false
     // 内容风控/违禁词：确定性失败，须用户改内容——优先于网络/状态码判定（重发同样被拦）
@@ -57,7 +69,7 @@ internal fun isRetryableGenerationError(t: Throwable): Boolean {
 }
 
 private fun isTransientStatus(code: Int?) =
-    code == 408 || code == 425 || code == 429 || (code != null && code in 500..599)
+    code == 408 || code == 425 || code == 429 || (code != null && code in 500..599 && code != 524)
 
 /**
  * 换 key 可解决的错误：401/403（鉴权/凭证失效）+ 429（账户级限流，多账户场景换 key 可避开），
@@ -69,6 +81,7 @@ private fun isTransientStatus(code: Int?) =
  * [CONTENT_BLOCKED_MARKERS]）。这类错误也不重试（同样内容同样被拦）。
  */
 internal fun isKeySwitchingError(t: Throwable): Boolean {
+    if (t.isAmbiguousGenerationTimeout()) return false
     if (t is ProviderGuardBlockedException) return false
     if (t.matchesAnyMarker(CONTENT_BLOCKED_MARKERS)) return false
     val http = t.httpFailure()
@@ -198,7 +211,7 @@ private val POSSIBLE_OVERFLOW_MARKERS = listOf(
 
 /** 将异常归类为「确定超窗 / 也许超窗 / 非超窗」三态（仅确定档触发反应式恢复与工具结果撤回）。 */
 internal fun classifyInputContextOverflow(t: Throwable): OverflowConfidence {
-    if (t.httpFailure()?.statusCode == 429) return OverflowConfidence.NONE
+    if (t.isAmbiguousGenerationTimeout() || t.httpFailure()?.statusCode == 429) return OverflowConfidence.NONE
     val message = t.message?.lowercase()
     // 限流/过载文案可能含 "too many tokens" 等重叠词：先排除，避免把 429 限流误判成超窗
     if (message != null && NON_OVERFLOW_MARKERS.none { it in message }) {
