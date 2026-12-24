@@ -6,12 +6,19 @@ import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.map
 import androidx.room.withTransaction
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import app.androidrik.rikkahub.data.db.AppDatabase
+import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.db.fts.MessageFtsManager
 import app.androidrik.rikkahub.data.db.fts.MessageSearchSort
 import app.androidrik.rikkahub.data.draft.ChatDraft
@@ -85,6 +92,8 @@ class ConversationRepository(
     private val messageFileRefDAO: MessageFileRefDAO,
     private val mediaCreationRepository: MediaCreationRepository? = null,
     private val chatDraftStore: ChatDraftStore? = null,
+    /** 索引损坏后在后台重建全部索引用；测试不传时退化为同步重建。 */
+    private val appScope: AppScope? = null,
 ) {
     /** filesDir 是启动后不变的应用目录；同步核心无状态，lazy 单份即可 */
     private val fileRefSync by lazy {
@@ -97,6 +106,8 @@ class ConversationRepository(
     private val nodeStore = ConversationNodeStore(messageNodeDAO, favoriteDAO, database)
     /** 历史页可撤销删除暂存的草稿：撤销恢复时还原草稿，到期清理时一并回收其独占临时附件。 */
     private val pendingUndoDrafts = java.util.concurrent.ConcurrentHashMap<Uuid, ChatDraft>()
+    /** 串行化全量索引重建，避免损坏恢复调度与手动重建同时跑（上游 a09e4dc54）。 */
+    private val rebuildIndexMutex = Mutex()
     suspend fun updateConversationWorkspaceCwd(conversationId: Uuid, cwd: String?) {
         conversationDAO.updateWorkspaceCwd(conversationId.toString(), cwd.orEmpty())
     }
@@ -543,6 +554,15 @@ class ConversationRepository(
         boundaryNodeId: Uuid,
         activeLeafNodeId: Uuid?,
         nodeBodies: List<MessageNode>,
+    ): PrefixPruneResult? = withIndexRecovery(null) {
+        pruneCompressedPrefixInner(conversationId, boundaryNodeId, activeLeafNodeId, nodeBodies)
+    }
+
+    private suspend fun pruneCompressedPrefixInner(
+        conversationId: Uuid,
+        boundaryNodeId: Uuid,
+        activeLeafNodeId: Uuid?,
+        nodeBodies: List<MessageNode>,
     ): PrefixPruneResult? {
         val summaries = nodeStore.loadNodeSummaries(conversationId.toString())
         if (summaries.isEmpty()) return null
@@ -670,7 +690,7 @@ class ConversationRepository(
             syncFileRefsOnSave(conversation, emptyList())
             if (deletedAt != null) tombstones.clear(id)
         }
-        messageFtsManager.indexConversation(conversation)
+        withIndexRecovery(Unit) { messageFtsManager.indexConversation(conversation) }
         pendingUndoDrafts.remove(conversation.id)?.let { draft ->
             chatDraftStore?.restore(conversation.id, draft)
         }
@@ -868,7 +888,9 @@ class ConversationRepository(
             }
         }
         // 稀疏窗口只含尾部：FTS 不能把未加载前缀当成「已删除」。
-        messageFtsManager.indexConversation(conversation, removeMissing = !conversation.isSparse)
+        withIndexRecovery(Unit) {
+            messageFtsManager.indexConversation(conversation, removeMissing = !conversation.isSparse)
+        }
     }
 
     /**
@@ -935,6 +957,8 @@ class ConversationRepository(
             conversation
         }
         val conversationId = conversation.id.toString()
+        // 索引是派生数据，先在事务外删除并允许索引损坏恢复，避免把整条会话删除事务一起回滚（上游 a09e4dc54）。
+        withIndexRecovery(Unit) { messageFtsManager.deleteConversation(conversationId) }
         database.withTransaction {
             val present = conversationDAO.getConversationById(conversationId) ?: return@withTransaction
             deleteConversationRows(present, propagatedAt)
@@ -954,7 +978,6 @@ class ConversationRepository(
 
     /** 必须在校验会话的同一事务内调用。收藏和文件引用无外键，message_node 由 CASCADE 删除。 */
     private suspend fun deleteConversationRows(present: ConversationEntity, propagatedAt: Long?) {
-        messageFtsManager.deleteConversation(present.id)
         favoriteDAO.deleteNodeFavoritesOfConversation(present.id)
         messageFileRefDAO.deleteByConversation(present.id)
         conversationDAO.delete(present)
@@ -1008,31 +1031,70 @@ class ConversationRepository(
     suspend fun searchMessages(
         keyword: String,
         sort: MessageSearchSort = MessageSearchSort.RELEVANCE,
-    ) = messageFtsManager.search(keyword, sort)
+    ) = withIndexRecovery(emptyList()) { messageFtsManager.search(keyword, sort) }
 
     suspend fun searchMessagesForAssistant(assistantId: Uuid, keyword: String) =
-        messageFtsManager.search(keyword, MessageSearchSort.RELEVANCE, assistantIds = listOf(assistantId.toString()))
+        withIndexRecovery(emptyList()) {
+            messageFtsManager.search(keyword, MessageSearchSort.RELEVANCE, assistantIds = listOf(assistantId.toString()))
+        }
 
-    suspend fun rebuildAllIndexes(onProgress: (current: Int, total: Int) -> Unit = { _, _ -> }) {
-        // 整段包在**一个** Room 事务里：indexConversation/deleteAll 内部再 withTransaction 会加入
-        // 外层事务，避免每个会话都提交一次 WAL（真机 269 次提交约 10s 级开销）。
-        database.withTransaction {
-            messageFtsManager.deleteAll()
-            val allIds = conversationDAO.getAllIds()
-            val total = allIds.size
-            allIds.forEachIndexed { index, id ->
-                val entity = conversationDAO.getConversationById(id) ?: return@forEachIndexed
-                val loaded = loadMessageNodesWithTopology(entity.id)
-                val conversation = conversationEntityToConversation(
-                    entity,
-                    loaded.nodes,
-                    missingNodeParents = loaded.missingNodeParents,
-                )
-                messageFtsManager.indexConversation(conversation, incremental = false)
-                onProgress(index + 1, total)
+    /**
+     * 消息索引只是搜索用的派生数据，出错不能连累会话的保存和删除。
+     * 索引报 SQLITE_CORRUPT 且主库完好时，重置索引表、在后台重建全部索引，本次操作返回 [fallback]；
+     * 主库本身损坏则原样抛出。
+     */
+    private suspend fun <T> withIndexRecovery(fallback: T, block: suspend () -> T): T = try {
+        block()
+    } catch (e: SQLiteDatabaseCorruptException) {
+        Log.e(TAG, "withIndexRecovery: message index operation hit corruption", e)
+        // 删表和安排重建要一起做完：调用方（比如被 collectLatest 取消的搜索）若在两者之间被取消，
+        // 索引表已经清空又不会再报错，搜索就一直是空的
+        val recovered = withContext(NonCancellable) {
+            messageFtsManager.resetIfOnlyIndexCorrupt().also { reset ->
+                if (reset) {
+                    val scope = appScope
+                    if (scope != null) {
+                        scope.launch {
+                            runCatching { rebuildAllIndexes() }.onFailure {
+                                if (it is CancellationException) throw it
+                                Log.e(TAG, "withIndexRecovery: rebuilding message index failed", it)
+                            }
+                        }
+                    } else {
+                        runCatching { rebuildAllIndexes() }.onFailure {
+                            Log.e(TAG, "withIndexRecovery: rebuilding message index failed", it)
+                        }
+                    }
+                }
             }
         }
+        if (!recovered) throw e
+        fallback
     }
+
+    suspend fun rebuildAllIndexes(onProgress: (current: Int, total: Int) -> Unit = { _, _ -> }) =
+        rebuildIndexMutex.withLock {
+            // 整段包在**一个** Room 事务里：indexConversation/deleteAll 内部再 withTransaction 会加入
+            // 外层事务，避免每个会话都提交一次 WAL（真机 269 次提交约 10s 级开销）。
+            // 事务第一步 deleteAll 即取得写锁，后续每个会话的「读会话 + 写索引」都在同一写事务内，
+            // 并发的保存只能排在整个重建之前或之后，不会用旧内容覆盖新索引（上游 a09e4dc54 的语义）。
+            database.withTransaction {
+                messageFtsManager.deleteAll()
+                val allIds = conversationDAO.getAllIds()
+                val total = allIds.size
+                allIds.forEachIndexed { index, id ->
+                    val entity = conversationDAO.getConversationById(id) ?: return@forEachIndexed
+                    val loaded = loadMessageNodesWithTopology(entity.id)
+                    val conversation = conversationEntityToConversation(
+                        entity,
+                        loaded.nodes,
+                        missingNodeParents = loaded.missingNodeParents,
+                    )
+                    messageFtsManager.indexConversation(conversation, incremental = false)
+                    onProgress(index + 1, total)
+                }
+            }
+        }
 
     suspend fun deleteConversationOfAssistant(assistantId: Uuid) {
         getConversationsOfAssistant(assistantId).first().forEach { conversation ->

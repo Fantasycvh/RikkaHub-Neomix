@@ -48,6 +48,7 @@ import app.androidrik.rikkahub.data.files.RemoteFileStore
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.ai.VertexResearchRepository
 import app.androidrik.rikkahub.data.db.AppDatabase
+import app.androidrik.rikkahub.data.db.keepFilesOnCorruptionFactory
 import app.androidrik.rikkahub.data.db.fts.createMessageFtsTables
 import app.androidrik.rikkahub.data.db.fts.MessageFtsManager
 import app.androidrik.rikkahub.data.db.migrations.Migration_6_7
@@ -200,18 +201,21 @@ val dataSourceModule = module {
                 }
             })
             .openHelperFactory(
-                RequerySQLiteOpenHelperFactory(
-                    listOf(
-                RequerySQLiteOpenHelperFactory.ConfigurationOptions { options ->
-                    options.customExtensions.add(
-                        SQLiteCustomExtension(
-                            context.applicationInfo.nativeLibraryDir + "/libsimple",
-                            null
+                // 保留报损库文件（不删库）：默认 onCorruption 会删掉 .db/-wal/-shm 重建空库（上游 a09e4dc54）
+                keepFilesOnCorruptionFactory(
+                    RequerySQLiteOpenHelperFactory(
+                        listOf(
+                    RequerySQLiteOpenHelperFactory.ConfigurationOptions { options ->
+                        options.customExtensions.add(
+                            SQLiteCustomExtension(
+                                context.applicationInfo.nativeLibraryDir + "/libsimple",
+                                null
+                            )
                         )
-                    )
-                    options
-                }
-            )))
+                        options
+                    }
+                )))
+            )
             .build()
     }
 
