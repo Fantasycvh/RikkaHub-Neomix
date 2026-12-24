@@ -99,7 +99,7 @@ class TikzRenderSupportTest {
             sourceCode = "\\foreach \\x/\\l in {0/0,\\ 2/0.6} {}",
         )
         assertEquals(TikzErrorKind.UNDEFINED_CONTROL_SEQUENCE, singleLineForeach.kind)
-        assertEquals(",\\ ", singleLineForeach.token)
+        assertNull(singleLineForeach.token)
 
         val singleLineNonAscii = classifyTikzCompileError(
             "TeX error: Undefined control sequence.",
@@ -111,10 +111,27 @@ class TikzRenderSupportTest {
             "TeX error: Undefined control sequence.\n\\pgfmath@dimen@ #1->\\begingroup \\afterassignment \\pgfmath@dimen@@ #1=0.0pt\\relax \\pgfmath@",
             sourceCode = "\\foreach \\x/\\l in {0/0,\\ 2/0.6} {}",
         )
-        assertEquals(",\\ ", internalMacro.token)
+        assertNull(internalMacro.token)
 
         val escapedBreakBeforeCjk = findLikelyInvalidTikzToken("\\node {第一行\\\\，第二行};")
         assertNull(escapedBreakBeforeCjk)
+    }
+
+    @Test
+    fun undefinedMacroPrefersPreparedSourceLineOverTraceOrRepairedSpacing() {
+        val code = """\begin{tikzpicture}\foreach \x in {1,\ 2} {\draw (\x,0) -- (1,\missing);}\end{tikzpicture}"""
+        val prepared = TectonicNative.wrapDocument(code).substringAfter("\\begin{document}")
+        assertFalse(prepared.contains(",\\ "))
+        val diagnostic = """
+            TeX error: Undefined control sequence.
+            \pgfmath@dimen@ #1->\begingroup \pgfmath@
+            l.108 \draw (\x,0) -- (1,\missing);
+                               \end{tikzpicture}
+        """.trimIndent()
+        val error = classifyTikzCompileError(diagnostic, prepared)
+        assertEquals("\\missing", error.token)
+        assertEquals(diagnostic, error.rawDetail)
+        assertNull(classifyTikzCompileError("Undefined control sequence.", """\node {Interval (1,\,2)};""").token)
     }
 
     @Test

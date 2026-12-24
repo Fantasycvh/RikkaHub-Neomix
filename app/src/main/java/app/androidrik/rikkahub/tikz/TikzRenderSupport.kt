@@ -146,51 +146,19 @@ private val SYNTAX_ERROR_REGEX = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-private val FOREACH_HEADER_REGEX = Regex("""\\foreach\b[^{};]*?\bin\s*\{""")
-private val LEAKED_ESCAPE_REGEX = Regex("""(?:^|[,/(\s])(\\[ \t,;:!])""")
+private val TEX_LINE_MARKER = Regex("""^l\.\d+\s*""")
+private val END_OF_TEX_CONTEXT = Regex("""[)}\];,. \t]*""")
 
-/** Lightweight static scan for common illegal TikZ escapes when TeX omits or obscures the offending token. */
+// The first source line ends at the failing token. Continuation lines contain unrelated commands.
+private fun contextMacro(line: String): String? {
+    val match = UNDEFINED_MACRO_REGEX.findAll(line).lastOrNull() ?: return null
+    if ('@' in match.value || match.value == "\\\\" || match.value.last().isWhitespace()) return null
+    return match.value.takeIf { END_OF_TEX_CONTEXT.matches(line.substring(match.range.last + 1)) }
+}
+
+/** Spacing commands can be valid labels. Never infer an undefined macro just from their presence. */
 internal fun findLikelyInvalidTikzToken(sourceCode: String?): String? {
-    val source = sourceCode?.takeIf { it.isNotBlank() } ?: return null
-    val active = source.withoutTexComments()
-
-    for (match in FOREACH_HEADER_REGEX.findAll(active)) {
-        val openBrace = match.range.last
-        var depth = 1
-        var i = openBrace + 1
-        while (i < active.length && depth > 0) {
-            val ch = active[i]
-            if (ch == '\\' && i + 1 < active.length) {
-                if (depth == 1 && (active[i + 1] == ' ' || active[i + 1] == '\t' || active[i + 1] in charArrayOf(',', ';', ':', '!'))) {
-                    val prev = if (i > openBrace + 1) active[i - 1] else '{'
-                    if (prev == ',' || prev == '/' || prev == '{' || prev.isWhitespace()) {
-                        return if (prev == ',' || prev == '/') "$prev${active.substring(i, i + 2)}" else active.substring(i, i + 2)
-                    }
-                }
-                i += 2
-                continue
-            }
-            when (ch) {
-                '{' -> depth++
-                '}' -> depth--
-            }
-            i++
-        }
-    }
-
-    val coordEscape = LEAKED_ESCAPE_REGEX.findAll(active).firstOrNull { m ->
-        val start = m.groups[1]?.range?.first ?: return@firstOrNull false
-        val before = active.substring(0, start)
-        val openParen = before.lastIndexOf('(')
-        val closeParen = before.lastIndexOf(')')
-        if (openParen <= closeParen) return@firstOrNull false
-        val openBrace = before.lastIndexOf('{')
-        val closeBrace = before.lastIndexOf('}')
-        openBrace <= closeBrace && active.substring(openParen, start).none { it == ';' || it == '$' }
-    }
-    if (coordEscape != null) {
-        return coordEscape.groups[1]?.value?.take(MAX_ERROR_TOKEN_CHARS)
-    }
+    val active = sourceCode?.withoutTexComments() ?: return null
 
     var idx = 0
     while (idx < active.length - 1) {
@@ -224,19 +192,15 @@ internal fun classifyTikzCompileError(rawError: String?, sourceCode: String? = n
     val undefIdx = lines.indexOfFirst { it.contains("Undefined control sequence", ignoreCase = true) }
     if (undefIdx >= 0) {
         val after = lines[undefIdx].substringAfter("Undefined control sequence", "")
-        val parsedMacro = UNDEFINED_MACRO_REGEX.find(after)?.value
-            ?: lines.getOrNull(undefIdx + 1)?.let { line ->
-                // TeX puts the offending macro at the end of the `l.12 ...\foo` context line.
-                UNDEFINED_MACRO_REGEX.findAll(line).lastOrNull()?.value
-            }
-        val suspectToken = if (parsedMacro == null || '@' in parsedMacro) {
-            findLikelyInvalidTikzToken(sourceCode)
-        } else {
-            null
-        }
+        val context = lines.drop(undefIdx + 1)
+        val sourceLine = context.firstOrNull { TEX_LINE_MARKER.containsMatchIn(it) }
+        val macro = contextMacro(after)
+            ?: sourceLine?.let(::contextMacro)
+            ?: context.firstOrNull()?.takeUnless { it == sourceLine }?.let(::contextMacro)
+            ?: findLikelyInvalidTikzToken(sourceCode)
         return TikzCompileErrorInfo(
             kind = TikzErrorKind.UNDEFINED_CONTROL_SEQUENCE,
-            token = (suspectToken ?: parsedMacro)?.take(MAX_ERROR_TOKEN_CHARS),
+            token = macro?.take(MAX_ERROR_TOKEN_CHARS),
             rawDetail = detail,
         )
     }

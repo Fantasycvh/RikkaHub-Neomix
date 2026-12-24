@@ -377,7 +377,7 @@ The control sequence at the end of the top line
 ! Undefined control sequence.
 \\pgfmath@dimen@ #1->\\begingroup \\afterassignment \\pgfmath@dimen@@ #1=0.0pt\\relax \\pgfmath@
 l.108 \\draw (\\x,0.02) -- (\\x,0.18);
-                                     
+\x20\x20
 ! Another error later
 ";
         let err = extract_tex_error(log).unwrap();

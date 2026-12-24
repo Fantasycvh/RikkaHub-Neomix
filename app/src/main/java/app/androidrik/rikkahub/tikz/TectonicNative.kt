@@ -90,22 +90,23 @@ object TectonicNative {
             load()
             val cacheDir = File(context.cacheDir, "texfmt").apply { mkdirs() }.absolutePath
             val data = compile(bundle(context), font(context), preparedTex.toByteArray(Charsets.UTF_8), cacheDir, format)
-            if (data != null) Log.i(TAG, "native compile ok ($format): ${data.size} bytes") else Log.w(TAG, "native compile failed ($format): ${lastErrorText()}")
+            // Native diagnostics include lines from the conversation. Keep them in the IPC response only.
+            if (data != null) Log.i(TAG, "native compile ok ($format): ${data.size} bytes")
+            else Log.w(TAG, "native compile failed ($format)")
             data
         } catch (t: Throwable) {
             lastLocalError = "${t.javaClass.simpleName}: ${t.message}"
-            Log.w(TAG, "native compile error", t)
+            Log.w(TAG, "native compile error ($format): ${t.javaClass.simpleName}")
             null
         }
     }
 
     /** 主进程入口：跨隔离进程（tectonic 专属）编译。须在 IO 线程（内部阻塞等待）。 */
     fun compileIsolated(context: Context, texSource: String, format: String = "pdf"): ByteArray? =
-        compileIsolatedResult(context, texSource, format).data
+        compilePreparedIsolatedResult(context, wrapDocument(texSource, format), format).data
 
     /** 将诊断与本次编译绑定，避免并发的导出或其它图表覆盖全局错误槽。 */
-    internal fun compileIsolatedResult(context: Context, texSource: String, format: String = "pdf"): IsoServiceClient.IsoResult {
-        val tex = wrapDocument(texSource, format)
+    internal fun compilePreparedIsolatedResult(context: Context, tex: String, format: String = "pdf"): IsoServiceClient.IsoResult {
         val result = IsoServiceClient.call(context, TexCompileService::class.java) { replyTo ->
             android.os.Message.obtain(null, IsoProto.MSG_RUN).apply {
                 arg1 = if (format == "xdv") 1 else 0
@@ -117,7 +118,7 @@ object TectonicNative {
         if (result.data != null) {
             Log.i(TAG, "isolated compile ok ($format): ${result.data.size} bytes")
         } else {
-            Log.w(TAG, "isolated compile failed ($format): ${result.error}")
+            Log.w(TAG, "isolated compile failed ($format)")
         }
         return result
     }

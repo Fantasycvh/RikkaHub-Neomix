@@ -179,10 +179,12 @@ fun TikzJax(
                     return@withContext TikzRenderState.VectorReady(cachedSvg)
                 }
                 if (!TectonicNative.isPackaged) return@withContext TikzRenderState.EngineUnavailable
-                val result = TectonicNative.compileIsolatedResult(context, code)
+                val prepared = TectonicNative.wrapDocument(code)
+                val result = TectonicNative.compilePreparedIsolatedResult(context, prepared)
                 val pdf = result.data
                 if (pdf == null) {
-                    return@withContext TikzRenderState.Failed(classifyTikzCompileError(result.error, sourceCode = code))
+                    val body = prepared.substringAfter("\\begin{document}").substringBeforeLast("\\end{document}")
+                    return@withContext TikzRenderState.Failed(classifyTikzCompileError(result.error, sourceCode = body))
                 }
                 if (MupdfSvgBridge.available) {
                     val mupdfSvg = MupdfSvgBridge.pdfToSvg(pdf)
