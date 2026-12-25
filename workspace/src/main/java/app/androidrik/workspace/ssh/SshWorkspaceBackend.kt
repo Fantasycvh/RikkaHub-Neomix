@@ -10,6 +10,7 @@ import app.androidrik.workspace.WorkspaceCommandResult
 import app.androidrik.workspace.WorkspaceConfig
 import app.androidrik.workspace.WorkspaceFileEntry
 import app.androidrik.workspace.WorkspaceLayout
+import app.androidrik.workspace.WorkspacePathExistsException
 import app.androidrik.workspace.WorkspaceShellContext
 import app.androidrik.workspace.WorkspaceStorageArea
 import app.androidrik.workspace.WorkspaceTaskLauncher
@@ -81,6 +82,44 @@ class SshWorkspaceBackend(
         return withSftp(WorkspaceStorageArea.FILES, retry = false) { sftp ->
             sftp.writeBytes(file, bytes, overwrite, path)
                 .toEntry(relativePath(WorkspaceStorageArea.FILES, file), file.fileName())
+        }
+    }
+
+    override fun createDirectory(area: WorkspaceStorageArea, path: String): WorkspaceFileEntry {
+        validateRelativeDirectoryPath(path)
+        val target = resolve(area, path)
+        require(target != areaRoot(area)) { "Refusing to create workspace root" }
+        return withSftp(area, retry = false) { sftp ->
+            val existing = try {
+                sftp.lstat(target.sftpQuote())
+            } catch (e: SftpException) {
+                if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) null else throw e.wrap(path)
+            }
+            if (existing != null) throw WorkspacePathExistsException(path)
+            try {
+                sftp.mkdir(target.sftpQuote())
+            } catch (e: SftpException) {
+                val nowExists = runCatching { sftp.lstat(target.sftpQuote()) }.getOrNull() != null
+                if (nowExists) throw WorkspacePathExistsException(path)
+                throw e.wrap(path)
+            }
+            sftp.requireStat(target, path).toEntry(relativePath(area, target), target.fileName(), isDirectory = true)
+        }
+    }
+
+    private fun validateRelativeDirectoryPath(path: String) {
+        require(path.isNotBlank() && !path.startsWith('/') && !path.contains('\\') && !path.contains('\u0000')) {
+            "A relative directory path is required"
+        }
+        path.split('/').forEach { segment ->
+            require(
+                segment.isNotBlank() &&
+                    segment != "." &&
+                    segment != ".." &&
+                    segment.length <= 255 &&
+                    segment.none { it.code < 32 } &&
+                    !segment.startsWith(".l2s."),
+            ) { "Invalid directory name: $segment" }
         }
     }
 

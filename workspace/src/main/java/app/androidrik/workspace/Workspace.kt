@@ -103,3 +103,9 @@ data class WorkspaceCommandResult(
     val timedOut: Boolean = false,
     val truncated: Boolean = false,
 )
+
+/** Thrown when creating a file or directory whose target path already exists. */
+class WorkspacePathExistsException(
+    val path: String,
+    message: String = "Path already exists: $path",
+) : java.io.IOException(message)

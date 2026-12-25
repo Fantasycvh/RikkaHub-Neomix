@@ -75,7 +75,12 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import com.composables.icons.lucide.FileDown
+import com.composables.icons.lucide.FileUp
+import me.rerere.hugeicons.stroke.MoreVertical
 import app.androidrik.rikkahub.utils.toLocalDateTime
 import app.androidrik.rikkahub.data.ai.MEMORY_CONSOLIDATION_ALL_HISTORY
 import app.androidrik.rikkahub.data.ai.MemoryConsolidationProposal
@@ -130,6 +135,8 @@ fun AssistantMemoryPage(id: String, initialMemoryId: String? = null, expectedSto
     val storeId = assistant.memoryId()
     val nav = LocalNavController.current
     var showRecovery by remember(storeId, assistant.memoryMode) { mutableStateOf(false) }
+    var showTransferMenu by remember { mutableStateOf(false) }
+    val transfer = rememberMemoryTransferController(assistant.name, storeId, vm)
     var browseMemory by rememberSaveable(storeId) { mutableStateOf(true) }
     fun launchMemoryAction(action: suspend () -> Unit) {
         scope.launch {
@@ -163,6 +170,35 @@ fun AssistantMemoryPage(id: String, initialMemoryId: String? = null, expectedSto
                     }
                     TextButton(onClick = { showRecovery = true }) {
                         Text(stringResource(R.string.backup_page_restore))
+                    }
+                    Box {
+                        IconButton(onClick = { showTransferMenu = true }, enabled = !transfer.busy) {
+                            Icon(
+                                HugeIcons.MoreVertical,
+                                contentDescription = stringResource(R.string.memory_transfer_more_actions),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showTransferMenu,
+                            onDismissRequest = { showTransferMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.memory_transfer_export)) },
+                                leadingIcon = { Icon(Lucide.FileUp, contentDescription = null) },
+                                onClick = {
+                                    showTransferMenu = false
+                                    transfer.exportMemory()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.memory_transfer_import)) },
+                                leadingIcon = { Icon(Lucide.FileDown, contentDescription = null) },
+                                onClick = {
+                                    showTransferMenu = false
+                                    transfer.importMemory()
+                                },
+                            )
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior,

@@ -27,6 +27,8 @@ import app.androidrik.rikkahub.data.export.exportPlanToTree
 import app.androidrik.rikkahub.data.export.writeWorkspaceZip
 import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
+import app.androidrik.rikkahub.data.sync.SshCredentialSanitizeResult
+import app.androidrik.rikkahub.data.sync.SshCredentialSanitizer
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.rikkahub.utils.SecretCipher
 import app.androidrik.workspace.PackageMirrorConfigurator
@@ -622,6 +624,20 @@ class WorkspaceRepository(
                     out.toString(Charsets.UTF_8.name())
                 }
             }
+        }
+    }
+
+    suspend fun createDirectory(
+        id: String,
+        area: WorkspaceStorageArea,
+        parentPath: String,
+        name: String,
+    ): WorkspaceFileEntry {
+        val folderName = normalizeNewFolderName(name)
+        val base = parentPath.trim('/')
+        val relativePath = if (base.isEmpty()) folderName else "$base/$folderName"
+        return withAreaMutation(id, area, listOf(relativePath)) {
+            it.createDirectory(area, relativePath)
         }
     }
 
@@ -1278,6 +1294,22 @@ class WorkspaceRepository(
         )
     }
 
+    suspend fun sanitizeSshCredentials(id: String): SshCredentialSanitizeResult? = withContext(Dispatchers.IO) {
+        val workspace = dao.getById(id) ?: return@withContext null
+        val settings = workspace.sshSettings() ?: return@withContext null
+        val result = SshCredentialSanitizer.dropUnreadable(settings)
+        if (result.changed) {
+            dao.upsert(
+                workspace.copy(
+                    sshConfig = JsonInstant.encodeToString(result.settings),
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+            sshPool.close(id)
+        }
+        result
+    }
+
     private fun decryptSecret(value: String): String = try {
         SecretCipher.decrypt(value)
     } catch (e: Exception) {
@@ -1417,6 +1449,18 @@ data class PackageMirrorApplyResult(
  * **文件级而不是类成员**：[WorkspaceRepository.DocumentFileTreeWriter] 是嵌套类，
  * 拿不到外部类实例的成员（Kotlin 的嵌套类非 inner）——而这个函数本来也不需要实例状态。
  */
+internal fun normalizeNewFolderName(raw: String): String {
+    val name = raw.trim()
+    require(name.isNotEmpty() && name != "." && name != ".." && name.length <= 255) {
+        "Invalid folder name: $raw"
+    }
+    require(name.none { it == '/' || it == '\\' || it == '\u0000' || it.code < 32 }) {
+        "Invalid folder name: $raw"
+    }
+    require(!name.startsWith(".l2s.")) { "Invalid folder name: $raw" }
+    return name
+}
+
 private fun mimeTypeOf(fileName: String): String {
     val ext = fileName.substringAfterLast('.', "").lowercase()
     if (ext.isEmpty()) return "application/octet-stream"

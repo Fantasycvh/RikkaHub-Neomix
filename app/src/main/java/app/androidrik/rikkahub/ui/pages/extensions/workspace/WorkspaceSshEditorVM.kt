@@ -31,7 +31,8 @@ class WorkspaceSshEditorVM(
         if (id != null) {
             viewModelScope.launch {
                 val workspace = repository.getById(id)
-                val settings = workspace?.sshSettings()
+                val sanitized = if (workspace != null) repository.sanitizeSshCredentials(id) else null
+                val settings = sanitized?.settings ?: workspace?.sshSettings()
                 _state.update { state ->
                     if (workspace == null || settings == null) {
                         state.copy(
@@ -58,6 +59,7 @@ class WorkspaceSshEditorVM(
                             jumpHostKey = settings.jump?.hostKey,
                             hasSavedJumpPassword = settings.jump?.encryptedPassword != null,
                             hasSavedJumpPrivateKey = settings.jump?.encryptedPrivateKey != null,
+                            clearedCredentialsNotice = sanitized?.changed == true,
                         )
                     }
                 }
@@ -292,6 +294,7 @@ data class WorkspaceSshEditorState(
     val jumpHostKey: SshHostKey? = null,
     val hasSavedJumpPassword: Boolean = false,
     val hasSavedJumpPrivateKey: Boolean = false,
+    val clearedCredentialsNotice: Boolean = false,
     val testing: Boolean = false,
     val saving: Boolean = false,
     val probeResult: SshProbeResult? = null,
@@ -310,6 +313,7 @@ data class WorkspaceSshEditorState(
             "jumpEnabled=$jumpEnabled, jumpHost=$jumpHost, jumpPort=$jumpPort, jumpUsername=$jumpUsername, " +
             "jumpAuthType=$jumpAuthType, jumpHostKey=${jumpHostKey?.fingerprint}, " +
             "hasSavedJumpPassword=$hasSavedJumpPassword, hasSavedJumpPrivateKey=$hasSavedJumpPrivateKey, " +
+            "clearedCredentialsNotice=$clearedCredentialsNotice, " +
             "testing=$testing, saving=$saving, saved=$saved)"
 
     val busy: Boolean

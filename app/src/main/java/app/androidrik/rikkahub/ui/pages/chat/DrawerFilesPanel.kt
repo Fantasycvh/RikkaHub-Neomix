@@ -164,6 +164,7 @@ internal fun WorkspaceFilesPanel(
             onRename = if (localFiles) {
                 { actions.rename(listOf(it)) }
             } else null,
+            onCreateFolder = if (!selecting && searchQuery.isBlank()) actions.createFolder else null,
         )
         app.androidrik.rikkahub.ui.components.workspace.WorkspaceSelectionToolbar(
             selectedCount = chosen.size, visible = selecting,

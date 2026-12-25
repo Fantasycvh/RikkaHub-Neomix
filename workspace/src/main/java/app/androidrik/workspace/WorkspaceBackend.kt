@@ -27,6 +27,9 @@ interface WorkspaceBackend {
     /** 写入文件区内的文本 */
     fun writeText(path: String, text: String, overwrite: Boolean): WorkspaceFileEntry
 
+    /** 在指定存储区创建新目录；目标已存在时抛出 [WorkspacePathExistsException] */
+    fun createDirectory(area: WorkspaceStorageArea, path: String): WorkspaceFileEntry
+
     /** 导入文件，目标已存在时自动改名 */
     fun importFile(
         area: WorkspaceStorageArea,

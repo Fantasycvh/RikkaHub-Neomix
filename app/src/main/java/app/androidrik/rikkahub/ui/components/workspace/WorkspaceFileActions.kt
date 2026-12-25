@@ -3,9 +3,16 @@ package app.androidrik.rikkahub.ui.components.workspace
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,8 +25,11 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.ui.components.files.BatchRenameDialog
 import app.androidrik.rikkahub.ui.components.files.RenameItem
+import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.workspace.WorkspaceFileEntry
+import app.androidrik.workspace.WorkspacePathExistsException
 import app.androidrik.workspace.WorkspaceStorageArea
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +51,7 @@ private val WorkspaceFileLocationSaver = Saver<WorkspaceFileLocation?, List<Stri
 class WorkspaceFileActions(
     val importFiles: () -> Unit,
     val rename: (List<WorkspaceFileEntry>) -> Unit,
+    val createFolder: () -> Unit,
     val busy: Boolean,
 )
 
@@ -60,6 +71,10 @@ fun rememberWorkspaceFileActions(
     var importLocation by rememberSaveable(stateSaver = WorkspaceFileLocationSaver) { mutableStateOf(null) }
     var renameLocation by rememberSaveable(stateSaver = WorkspaceFileLocationSaver) { mutableStateOf(null) }
     var renameEntries by remember { mutableStateOf<List<WorkspaceFileEntry>>(emptyList()) }
+    var createFolderLocation by rememberSaveable(stateSaver = WorkspaceFileLocationSaver) { mutableStateOf(null) }
+    val folderNameState = rememberTextFieldState()
+    var folderError by remember { mutableStateOf<String?>(null) }
+    var creatingFolder by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val target = importLocation.also { importLocation = null } ?: return@rememberLauncherForActivityResult
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -133,6 +148,73 @@ fun rememberWorkspaceFileActions(
             },
         )
     }
+    createFolderLocation?.let { target ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!creatingFolder) {
+                    createFolderLocation = null
+                    folderError = null
+                }
+            },
+            title = { Text(stringResource(R.string.workspace_create_folder)) },
+            text = {
+                Column {
+                    AppOutlinedTextField(
+                        state = folderNameState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        enabled = !creatingFolder,
+                        isError = folderError != null,
+                        label = { Text(stringResource(R.string.workspace_create_folder_hint)) },
+                        supportingText = folderError?.let { msg -> { Text(msg, color = MaterialTheme.colorScheme.error) } },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            dismissButton = {
+                AppTextButton(
+                    enabled = !creatingFolder,
+                    onClick = {
+                        createFolderLocation = null
+                        folderError = null
+                    },
+                ) { Text(stringResource(R.string.common_cancel)) }
+            },
+            confirmButton = {
+                AppTextButton(
+                    enabled = !creatingFolder && folderNameState.text.toString().isNotBlank(),
+                    onClick = {
+                        val name = folderNameState.text.toString().trim()
+                        creatingFolder = true
+                        busy = true
+                        folderError = null
+                        scope.launch {
+                            try {
+                                val created = repository.createDirectory(target.id, target.area, target.path, name)
+                                createFolderLocation = null
+                                folderError = null
+                                changed()
+                                toaster.show(context.getString(R.string.workspace_create_folder_created, created.name))
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: WorkspacePathExistsException) {
+                                folderError = context.getString(R.string.workspace_create_folder_exists)
+                            } catch (invalid: IllegalArgumentException) {
+                                folderError = invalid.message ?: context.getString(R.string.workspace_create_folder_invalid_name)
+                            } catch (error: Exception) {
+                                folderError = context.getString(
+                                    R.string.workspace_create_folder_failed,
+                                    error.message ?: error.javaClass.simpleName,
+                                )
+                            } finally {
+                                creatingFolder = false
+                                busy = false
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.workspace_create_folder)) }
+            },
+        )
+    }
     return WorkspaceFileActions(
         importFiles = { if (!busy) { importLocation = location; picker.launch(arrayOf("*/*")) } },
         rename = { entries ->
@@ -141,6 +223,13 @@ fun rememberWorkspaceFileActions(
                 location.area == WorkspaceStorageArea.LINUX ->
                     toaster.show(context.getString(R.string.workspace_file_actions_rename_linux_unavailable))
                 else -> { renameLocation = location; renameEntries = entries.toList() }
+            }
+        },
+        createFolder = {
+            if (!busy) {
+                folderNameState.setTextAndPlaceCursorAtEnd("")
+                folderError = null
+                createFolderLocation = location
             }
         },
         busy = busy,

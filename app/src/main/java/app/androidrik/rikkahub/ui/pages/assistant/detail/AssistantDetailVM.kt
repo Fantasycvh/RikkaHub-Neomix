@@ -18,9 +18,18 @@ import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.regex.splitSlashPattern
+import app.androidrik.rikkahub.data.export.AssistantMemoryBundle
+import app.androidrik.rikkahub.data.export.EntryImportAction
+import app.androidrik.rikkahub.data.export.FileImportAction
+import app.androidrik.rikkahub.data.export.MemoryImportConflictPolicy
+import app.androidrik.rikkahub.data.export.MemoryImportCounts
+import app.androidrik.rikkahub.data.export.MemoryImportPlan
 import app.androidrik.rikkahub.data.export.RegexScriptFile
 import app.androidrik.rikkahub.data.export.RegexScriptImport
 import app.androidrik.rikkahub.data.export.RegexScriptMergeResult
+import app.androidrik.rikkahub.data.export.decodeAssistantMemoryBundle
+import app.androidrik.rikkahub.data.export.encodeAssistantMemoryBundle
+import app.androidrik.rikkahub.data.export.planAssistantMemoryImport
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
@@ -611,6 +620,147 @@ class AssistantDetailVM(
         memoryRepository.restoreTrash(
             storeId, memoryId, expectedRevision = revision, reason = "User restored from recycle bin",
         )
+
+    suspend fun exportMemoryBundle(storeId: String): Pair<String, Pair<Int, Int>> = appScope.async {
+        settingsStore.awaitLoaded()
+        val current = settingsStore.settingsFlow.value.getAssistantById(assistantId) ?: assistant.value
+        val entries = memoryRepository.getMemoriesOfAssistant(storeId)
+        val files = memoryFiles.list(storeId)
+        val encoded = encodeAssistantMemoryBundle(
+            assistantName = current.name,
+            sourceMode = current.memoryMode,
+            entries = entries,
+            files = files,
+        )
+        encoded to (entries.size to files.size)
+    }.await()
+
+    suspend fun previewMemoryImport(
+        storeId: String,
+        rawJson: String,
+        policy: MemoryImportConflictPolicy = MemoryImportConflictPolicy.OVERWRITE,
+    ): MemoryImportPlan = replanMemoryImport(storeId, decodeAssistantMemoryBundle(rawJson), policy)
+
+    suspend fun replanMemoryImport(
+        storeId: String,
+        bundle: AssistantMemoryBundle,
+        policy: MemoryImportConflictPolicy,
+    ): MemoryImportPlan {
+        val entries = memoryRepository.getMemoriesOfAssistant(storeId)
+        val files = memoryFiles.list(storeId)
+        return planAssistantMemoryImport(
+            bundle = bundle,
+            existingEntries = entries,
+            existingFiles = files,
+            policy = policy,
+        )
+    }
+
+    suspend fun applyMemoryImport(storeId: String, plan: MemoryImportPlan): MemoryImportCounts = appScope.async {
+        var added = 0
+        var updated = 0
+        var skipped = plan.totalCounts.skipped
+        val unchanged = plan.totalCounts.unchanged
+
+        for (action in plan.entryActions) {
+            try {
+                when (action) {
+                    is EntryImportAction.Add -> {
+                        val e = action.entry
+                        val created = memoryRepository.createMemoryInStore(
+                            storeId = storeId,
+                            content = e.content,
+                            importance = e.importance,
+                            description = e.description,
+                            isAnchor = e.isAnchor,
+                            reason = "User imported memory bundle",
+                            kind = e.kind,
+                            dueAt = e.dueAt,
+                            aliases = e.aliases,
+                        )
+                        if (e.kind == MemoryKind.TASK && e.taskStatus != created.taskStatus) {
+                            memoryRepository.setTaskStatusInStore(
+                                storeId = storeId,
+                                id = created.id,
+                                status = e.taskStatus,
+                                expectedRevision = created.revision,
+                                actor = "USER",
+                                reason = "User imported memory bundle",
+                            )
+                        }
+                        added++
+                    }
+
+                    is EntryImportAction.Update -> {
+                        val e = action.entry
+                        val modified = memoryRepository.updateMemoryInStore(
+                            storeId = storeId,
+                            id = action.existing.id,
+                            content = e.content,
+                            importance = e.importance,
+                            description = e.description,
+                            isAnchor = e.isAnchor,
+                            expectedRevision = action.existing.revision,
+                            actor = "USER",
+                            reason = "User imported memory bundle",
+                            kind = e.kind,
+                            dueAt = e.dueAt,
+                            aliases = e.aliases,
+                        )
+                        if (e.kind == MemoryKind.TASK && e.taskStatus != modified.taskStatus) {
+                            memoryRepository.setTaskStatusInStore(
+                                storeId = storeId,
+                                id = modified.id,
+                                status = e.taskStatus,
+                                expectedRevision = modified.revision,
+                                actor = "USER",
+                                reason = "User imported memory bundle",
+                            )
+                        }
+                        updated++
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "applyMemoryImport: skipped entry due to error", failure)
+                skipped++
+            }
+        }
+
+        for (action in plan.fileActions) {
+            try {
+                when (action) {
+                    is FileImportAction.Add -> {
+                        memoryFiles.upsertImportedFile(
+                            storeId = storeId,
+                            path = action.file.path,
+                            content = action.file.content,
+                            pinned = action.file.pinned,
+                        )
+                        added++
+                    }
+
+                    is FileImportAction.Update -> {
+                        memoryFiles.upsertImportedFile(
+                            storeId = storeId,
+                            path = action.file.path,
+                            content = action.file.content,
+                            pinned = action.file.pinned,
+                        )
+                        updated++
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "applyMemoryImport: skipped file due to error", failure)
+                skipped++
+            }
+        }
+
+        MemoryImportCounts(added = added, updated = updated, unchanged = unchanged, skipped = skipped)
+    }.await()
 
     fun checkAvatarDelete(old: Assistant, new: Assistant) {
         if (old.avatar is Avatar.Image && old.avatar != new.avatar) {

@@ -67,6 +67,21 @@ class WorkspaceFileSystem(
         return file.toEntry(root)
     }
 
+    fun createDirectory(root: File, path: String): WorkspaceFileEntry {
+        val dir = importPath(root, path)
+        require(!Files.isSymbolicLink(dir.toPath())) { "Symlinks are not allowed in file operations: $path" }
+        require(dir.parentFile?.isDirectory == true) { "Destination directory does not exist" }
+        if (Files.exists(dir.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw WorkspacePathExistsException(path)
+        }
+        try {
+            Files.createDirectory(dir.toPath())
+        } catch (_: java.nio.file.FileAlreadyExistsException) {
+            throw WorkspacePathExistsException(path)
+        }
+        return dir.toEntry(root)
+    }
+
     /** Reserve the output with CREATE_NEW: concurrent imports never truncate an existing file. */
     fun importBytes(root: File, path: String, inputStream: InputStream): WorkspaceFileEntry = inputStream.use { input ->
         // 导入是「落进这个目录」的操作：父目录允许 root 内的目录别名（如 Linux 区 bin→usr/bin，

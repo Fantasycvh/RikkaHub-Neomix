@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.components.workspace
 
+import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import androidx.compose.animation.AnimatedVisibility
@@ -115,6 +116,7 @@ fun WorkspaceFileBrowser(
     onSelectToggle: (WorkspaceFileEntry) -> Unit = {},
     onLongPress: ((WorkspaceFileEntry) -> Unit)? = null,
     onRename: ((WorkspaceFileEntry) -> Unit)? = null,
+    onCreateFolder: (() -> Unit)? = null,
 ) {
     val itemSpacing = if (compact) 8.dp else 12.dp
     LazyColumn(
@@ -133,6 +135,7 @@ fun WorkspaceFileBrowser(
                 path = path,
                 canGoUp = path.isNotBlank(),
                 onGoUp = onGoUp,
+                onCreateFolder = onCreateFolder,
             )
         }
 
@@ -267,6 +270,7 @@ fun WorkspacePathBar(
     path: String,
     canGoUp: Boolean,
     onGoUp: () -> Unit,
+    onCreateFolder: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -287,6 +291,14 @@ fun WorkspacePathBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (onCreateFolder != null) {
+            IconButton(onClick = onCreateFolder) {
+                Icon(
+                    Lucide.FolderPlus,
+                    contentDescription = stringResource(R.string.workspace_create_folder),
+                )
+            }
+        }
     }
 }
 

@@ -265,6 +265,8 @@ internal suspend fun restoreBackupArchive(
                     stagedDatabaseFiles.keys.filter { it != "rikka_hub.db" }.forEach { name ->
                         stagedDatabaseFiles.remove(name)?.delete()
                     }
+                    runCatching { SshCredentialSanitizer.sanitizeDatabaseFile(outcome.mergedDb) }
+                        .onFailure { Log.w(TAG, "restoreFromBackupFile: failed to sanitize SSH credentials (merge)", it) }
                     PendingRestoreStore.stage(
                         filesDir = context.filesDir,
                         stagedMain = outcome.mergedDb,
@@ -283,6 +285,14 @@ internal suspend fun restoreBackupArchive(
                     )
                 } else {
                     restoreEmptyWorldBookTimingState(stagedMain)
+                    val sanitizedCount = runCatching { SshCredentialSanitizer.sanitizeDatabaseFile(stagedMain) }
+                        .onFailure { Log.w(TAG, "restoreFromBackupFile: failed to sanitize SSH credentials (overwrite)", it) }
+                        .getOrDefault(0)
+                    if (sanitizedCount > 0) {
+                        stagedDatabaseFiles.keys.filter { it != "rikka_hub.db" }.toList().forEach { name ->
+                            stagedDatabaseFiles.remove(name)?.delete()
+                        }
+                    }
                     PendingRestoreStore.stage(
                         filesDir = context.filesDir,
                         stagedMain = stagedMain,

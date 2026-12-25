@@ -444,6 +444,7 @@ fun WorkspaceDetailPage(id: String) {
                     onRename = if (state.area == WorkspaceStorageArea.FILES && state.workspace?.capabilities()?.localFiles != false) {
                         { entry -> fileActions.rename(listOf(entry)) }
                     } else null,
+                    onCreateFolder = if (!selecting) fileActions.createFolder else null,
                     onGoUp = {
                         finishSelection()
                         vm.goUp()
