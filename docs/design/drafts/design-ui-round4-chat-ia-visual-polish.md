@@ -89,7 +89,7 @@
   6. `app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantDetailPage.kt:90-91`
   7. `app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/ExtensionsPage.kt:62-63`
   8. `app/src/main/java/app/androidrik/rikkahub/ui/pages/mediacreation/MediaCreationSessionsPage.kt:111`（用 `appSkinPagePadding(extraHorizontal = 8.dp, extraBottom = 88.dp)` 保留原 `16/8/16/96dp` 与 FAB 让位）
-  9. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt:248-249` 与 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingThemePage.kt:196-197` 统一改调新 helper 去重。
+  9. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt`（第五轮 Phase 4 已拆分为 `SettingAppearance*Page.kt` 薄委托）与 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingThemePage.kt`（原行号 248-249 / 196-197）统一改调新 helper 去重。
 - **约束**：`app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingProviderPage.kt:287` 的拖拽列表继续保持 `cardGroupItemShape()` 与 `ListItemDefaults.SegmentedGap` 契约不动。
 
 #### 3. `SmoothCornerShape` 贯通替换清单与 Lerp 红线

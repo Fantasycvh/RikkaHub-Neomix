@@ -125,6 +125,18 @@ sealed interface Screen : NavKey {
     data object SettingTheme : Screen
 
     @Serializable
+    data object SettingAppearance : Screen
+
+    @Serializable
+    data object SettingAppearanceMessage : Screen
+
+    @Serializable
+    data object SettingAppearanceTypography : Screen
+
+    @Serializable
+    data object SettingAppearanceInteraction : Screen
+
+    @Serializable
     data object SettingPreferences : Screen
 
     @Serializable

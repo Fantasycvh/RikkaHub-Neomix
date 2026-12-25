@@ -46,8 +46,8 @@ object SettingSearchIndex {
         ),
         entry(
             title = R.string.setting_ui_scale_title,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
             keywords = listOf("界面缩放", "缩放", "密度", "字号比例", "ui scale", "density"),
         ),
         entry(
@@ -261,9 +261,8 @@ object SettingSearchIndex {
         ),
         entry(
             title = R.string.setting_page_color_mode,
-            route = Screen.Setting,
-            pageTitle = R.string.settings,
-            section = R.string.setting_page_general_settings,
+            route = Screen.SettingAppearance,
+            pageTitle = R.string.setting_appearance_title,
             keywords = listOf("深色", "浅色", "dark mode", "light mode", "夜间模式", "yese")
         ),
         entry(
@@ -448,62 +447,76 @@ object SettingSearchIndex {
             pageTitle = R.string.setting_page_preferences_general
         ),
         entry(
+            title = R.string.permission_mode_title,
+            description = R.string.permission_mode_guarded_desc,
+            route = Screen.SettingPreferencesGeneral,
+            pageTitle = R.string.setting_page_preferences_general,
+            keywords = listOf("权限档位", "会话权限", "plan", "guarded", "full", "规划模式", "护栏模式", "完全放行", "permission mode", "session permission"),
+        ),
+        entry(
             title = R.string.setting_display_page_enable_blur_effect_title,
             description = R.string.setting_display_page_enable_blur_effect_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_interaction_title
         ),
         entry(
             title = R.string.setting_display_page_chat_input_interaction_mode_title,
             description = R.string.setting_display_page_chat_input_interaction_mode_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_interaction_title,
             keywords = listOf("中心圆环", "圆环输入", "hub ring", "输入交互", "标准模式", "工具环"),
         ),
         entry(
             title = R.string.setting_display_page_hub_ring_double_tap_title,
             description = R.string.setting_display_page_hub_ring_double_tap_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_interaction_title,
             keywords = listOf("圆环双击", "双击回主页", "double tap", "hub ring"),
         ),
         entry(
             title = R.string.setting_display_page_chat_input_pill_title,
             description = R.string.setting_display_page_chat_input_pill_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_interaction_title,
             keywords = listOf("浮动输入栏", "胶囊输入栏", "pill", "floating input"),
             advancedSection = SettingAdvancedSection.UI_GLASS,
         ),
         entry(
             title = R.string.setting_display_page_chat_input_icon_fade_title,
             description = R.string.setting_display_page_chat_input_icon_fade_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_interaction_title,
             keywords = listOf("输入栏图标", "淡入淡出", "icon fade"),
             advancedSection = SettingAdvancedSection.UI_GLASS,
         ),
         entry(
             title = R.string.setting_display_page_enable_glass_theme_title,
             description = R.string.setting_display_page_enable_glass_theme_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_interaction_title,
             advancedSection = SettingAdvancedSection.UI_GLASS,
         ),
         entry(
             title = R.string.setting_display_page_enable_top_bar_blur_title,
             description = R.string.setting_display_page_enable_top_bar_blur_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_interaction_title,
             advancedSection = SettingAdvancedSection.UI_GLASS,
         ),
         entry(
             title = R.string.setting_display_page_enable_page_glass_theme_title,
             description = R.string.setting_display_page_enable_page_glass_theme_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_interaction_title,
             keywords = listOf("页面玻璃", "顶栏玻璃", "page glass"),
             advancedSection = SettingAdvancedSection.UI_GLASS,
+        ),
+        entry(
+            title = R.string.setting_appearance_shell_mode_title,
+            description = R.string.setting_page_im_mode_desc,
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_interaction_title,
+            keywords = listOf("主壳模式", "IM 模式", "经典抽屉", "shell mode", "drawer", "hub"),
         ),
         entry(
             title = R.string.setting_display_page_enable_message_generation_haptic_effect_title,
@@ -730,15 +743,37 @@ object SettingSearchIndex {
             keywords = listOf("暗色", "dark", "省电", "amoled")
         ),
         entry(
-            title = R.string.setting_page_preferences_ui,
-            route = Screen.SettingPreferencesUI,
-            keywords = listOf("界面", "ui", "外观", "字体")
+            title = R.string.setting_appearance_title,
+            description = R.string.setting_appearance_entry_desc,
+            route = Screen.SettingAppearance,
+            keywords = listOf("界面", "ui", "外观", "字体", "皮肤", "主题", "appearance")
+        ),
+        entry(
+            title = R.string.setting_appearance_message_title,
+            description = R.string.setting_appearance_message_desc,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_title,
+            keywords = listOf("消息外观", "气泡", "头像框", "思维链", "skin", "bubble", "avatar frame")
+        ),
+        entry(
+            title = R.string.setting_appearance_typography_title,
+            description = R.string.setting_appearance_typography_desc,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_title,
+            keywords = listOf("字体", "排版", "字号", "缩放", "代码块", "typography", "font", "code block")
+        ),
+        entry(
+            title = R.string.setting_appearance_interaction_title,
+            description = R.string.setting_appearance_interaction_desc,
+            route = Screen.SettingAppearanceInteraction,
+            pageTitle = R.string.setting_appearance_title,
+            keywords = listOf("交互", "玻璃", "圆环", "主壳", "interaction", "glass", "hub ring", "shell")
         ),
         entry(
             title = R.string.setting_skin_section_title,
             description = R.string.setting_skin_global_desc_1,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             keywords = listOf(
                 "皮肤", "全局皮肤", "风格", "设计语言", "Material You", "Expressive",
                 "极简", "Minimal", "布局密度", "动效偏好", "skin", "pifu",
@@ -747,131 +782,147 @@ object SettingSearchIndex {
         ),
         entry(
             title = R.string.setting_chat_appearance_title,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             keywords = listOf("聊天外观", "气泡", "布局", "chat appearance", "bubble", "layout"),
         ),
         entry(
             title = R.string.setting_display_page_show_user_avatar_title,
             description = R.string.setting_display_page_show_user_avatar_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_show_assistant_bubble_title,
             description = R.string.setting_display_page_show_assistant_bubble_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_bubble_opacity_title,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_chat_list_model_icon_title,
             description = R.string.setting_display_page_chat_list_model_icon_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_show_model_name_title,
             description = R.string.setting_display_page_show_model_name_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_show_generation_source_title,
             description = R.string.setting_display_page_show_generation_source_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_export_model_title,
             description = R.string.setting_display_page_export_model_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
             keywords = listOf("导出", "export", "模型名", "提供商", "隐私", "privacy", "markdown", "html", "png")
         ),
         entry(
             title = R.string.setting_display_page_show_datetime_in_message_title,
             description = R.string.setting_display_page_show_datetime_in_message_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_show_token_usage_title,
             description = R.string.setting_display_page_show_token_usage_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_show_thinking_content_title,
             description = R.string.setting_display_page_show_thinking_content_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_whole_turn_folding_title,
             description = R.string.setting_display_page_whole_turn_folding_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_auto_collapse_thinking_title,
             description = R.string.setting_display_page_auto_collapse_thinking_taken_over,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_enable_latex_rendering_title,
             description = R.string.setting_display_page_enable_latex_rendering_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_enable_diagram_rendering_title,
             description = R.string.setting_display_page_enable_diagram_rendering_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceMessage,
+            pageTitle = R.string.setting_appearance_message_title,
             section = R.string.setting_page_message_display_settings
         ),
         entry(
             title = R.string.setting_display_page_chat_font_family_title,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
-            section = R.string.setting_page_message_display_settings
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
+            section = R.string.setting_appearance_typography_section
         ),
         entry(
             title = R.string.setting_display_page_custom_font_title,
             description = R.string.setting_display_page_custom_font_not_imported,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
-            section = R.string.setting_page_message_display_settings
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
+            section = R.string.setting_appearance_typography_section
+        ),
+        entry(
+            title = R.string.setting_font_split_cjk_title,
+            description = R.string.setting_font_split_slot_desc,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
+            section = R.string.setting_appearance_typography_section,
+            keywords = listOf("中文字体", "CJK", "汉字字体", "分语种字体", "chinese font"),
+        ),
+        entry(
+            title = R.string.setting_font_split_latin_title,
+            description = R.string.setting_font_split_slot_desc,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
+            section = R.string.setting_appearance_typography_section,
+            keywords = listOf("英文字体", "西文字体", "Latin", "分语种字体", "english font"),
         ),
         entry(
             title = R.string.setting_display_page_font_size_title,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
-            section = R.string.setting_page_message_display_settings
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
+            section = R.string.setting_appearance_typography_section
         ),
         entry(
             title = R.string.setting_display_page_code_block_auto_preview_title,
             description = R.string.setting_display_page_code_block_auto_preview_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
             section = R.string.setting_page_code_display_settings,
             advancedSection = SettingAdvancedSection.UI_CODE_DISPLAY,
             keywords = listOf("HTML", "SVG", "自动预览", "源码", "auto preview", "source code"),
@@ -879,24 +930,24 @@ object SettingSearchIndex {
         entry(
             title = R.string.setting_display_page_code_block_auto_wrap_title,
             description = R.string.setting_display_page_code_block_auto_wrap_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
             section = R.string.setting_page_code_display_settings,
             advancedSection = SettingAdvancedSection.UI_CODE_DISPLAY,
         ),
         entry(
             title = R.string.setting_display_page_code_block_auto_collapse_title,
             description = R.string.setting_display_page_code_block_auto_collapse_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
             section = R.string.setting_page_code_display_settings,
             advancedSection = SettingAdvancedSection.UI_CODE_DISPLAY,
         ),
         entry(
             title = R.string.setting_display_page_show_line_numbers_title,
             description = R.string.setting_display_page_show_line_numbers_desc,
-            route = Screen.SettingPreferencesUI,
-            pageTitle = R.string.setting_page_preferences_ui,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
             section = R.string.setting_page_code_display_settings,
             advancedSection = SettingAdvancedSection.UI_CODE_DISPLAY,
         ),

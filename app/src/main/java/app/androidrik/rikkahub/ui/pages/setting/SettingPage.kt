@@ -1,28 +1,45 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextFieldDefaults
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import androidx.compose.material3.Text
 import app.androidrik.rikkahub.ui.components.ui.AppSkinHeroCard
 import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
+import app.androidrik.rikkahub.ui.components.ui.AppTextField
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Share2
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
@@ -39,9 +56,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,10 +73,12 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Book02
 import me.rerere.hugeicons.stroke.AiMagic
 import me.rerere.hugeicons.stroke.Alert01
+import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Book01
 import me.rerere.hugeicons.stroke.Book03
 import me.rerere.hugeicons.stroke.Bookshelf01
 import me.rerere.hugeicons.stroke.Brain02
+import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Clapping01
 import me.rerere.hugeicons.stroke.Database02
 import me.rerere.hugeicons.stroke.GlobalSearch
@@ -63,10 +88,11 @@ import me.rerere.hugeicons.stroke.LookTop
 import me.rerere.hugeicons.stroke.McpServer
 import me.rerere.hugeicons.stroke.Megaphone01
 import me.rerere.hugeicons.stroke.Package
+import me.rerere.hugeicons.stroke.PaintBoard
 import me.rerere.hugeicons.stroke.Rocket01
+import me.rerere.hugeicons.stroke.Search01
 import me.rerere.hugeicons.stroke.ServerStack01
 import me.rerere.hugeicons.stroke.Settings03
-import me.rerere.hugeicons.stroke.Sun01
 import me.rerere.hugeicons.stroke.Time02
 import app.androidrik.rikkahub.BuildConfig
 import app.androidrik.rikkahub.R
@@ -81,19 +107,21 @@ import app.androidrik.rikkahub.ui.components.ui.permission.NotificationPermissio
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
 import app.androidrik.rikkahub.ui.components.ui.permission.rememberLocalNetworkPermissionState
 import app.androidrik.rikkahub.ui.components.ui.permission.rememberNotificationPermissionState
+import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
-import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
-import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchBar
+import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchIndex
+import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchMatcher
+import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
 import app.androidrik.rikkahub.ui.components.ui.Select
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.Navigator
-import app.androidrik.rikkahub.ui.hooks.rememberColorMode
 import app.androidrik.rikkahub.ui.theme.AppSkinRegistry
-import app.androidrik.rikkahub.ui.theme.ColorMode
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
+import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
 import app.androidrik.rikkahub.ui.theme.LocalDarkMode
+import app.androidrik.rikkahub.ui.theme.SmoothCornerShape
 import app.androidrik.rikkahub.utils.openUrl
 import app.androidrik.rikkahub.utils.plus
 import app.androidrik.rikkahub.web.WebServerManager
@@ -123,6 +151,23 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
     localNetworkPermission?.let { PermissionManager(it) }
     val notificationPermission = rememberNotificationPermissionState()
     notificationPermission?.let { PermissionManager(it) }
+    val layoutDirection = LocalLayoutDirection.current
+    val resources = LocalResources.current
+    val configuration = LocalConfiguration.current
+    val searchState = rememberTextFieldState()
+    val query = searchState.text.toString()
+    val preparedEntries = remember(configuration, resources, settings.taskCenterEnabled) {
+        SettingSearchMatcher.prepare(
+            entries = SettingSearchIndex.entries.filter { settings.taskCenterEnabled || it.route != Screen.TaskCenter },
+            titleOf = { resources.getString(it) },
+            descriptionOf = { resources.getString(it) },
+        )
+    }
+    val searchHits = remember(query, preparedEntries) {
+        if (query.isBlank()) emptyList()
+        else SettingSearchMatcher.searchPrepared(query = query, prepared = preparedEntries)
+    }
+    BackHandler(enabled = query.isNotBlank()) { searchState.clearText() }
 
     GlassTopBarScaffold(
         displaySetting = settings.displaySetting,
@@ -141,19 +186,126 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = CustomColors.topBarColors.containerColor
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = innerPadding + appSkinPagePadding(),
-            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = innerPadding.calculateStartPadding(layoutDirection),
+                    end = innerPadding.calculateEndPadding(layoutDirection),
+                    top = innerPadding.calculateTopPadding(),
+                ),
         ) {
-            item("searchEntry") {
-                SettingSearchBar(
-                    onClick = { navController.navigate(Screen.SettingGlobalSearch) },
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-            }
-
-            if (showFeatureShortcut) {
+            InlineSettingSearchField(
+                state = searchState,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            if (query.isNotBlank()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .imePadding(),
+                    contentPadding = PaddingValues(
+                        start = 8.dp,
+                        end = 8.dp,
+                        top = 4.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 16.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (searchHits.isEmpty()) {
+                        item("noResult") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.setting_global_search_no_result, query),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(R.string.setting_global_search_no_result_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        item("resultCount") {
+                            Text(
+                                text = stringResource(R.string.setting_global_search_result_count, searchHits.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
+                        items(searchHits, key = { it.entry.id }) { hit ->
+                            CardGroup(modifier = Modifier.fillMaxWidth()) {
+                                item(
+                                    onClick = {
+                                        SettingSearchReveal.request(hit.entry.route, hit.entry.advancedSection)
+                                        navController.navigate(hit.entry.route)
+                                    },
+                                    headlineContent = { Text(stringResource(hit.entry.title)) },
+                                    supportingContent = {
+                                        val titleText = stringResource(hit.entry.title)
+                                        val pageText = stringResource(hit.entry.pageTitle)
+                                        val sectionText = hit.entry.section?.let { stringResource(it) }
+                                        val breadcrumb = buildString {
+                                            if (pageText != titleText) append(pageText)
+                                            if (sectionText != null) {
+                                                if (isNotEmpty()) append(" › ")
+                                                append(sectionText)
+                                            }
+                                        }
+                                        if (breadcrumb.isNotEmpty() || hit.matchedInDescription) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                if (breadcrumb.isNotEmpty()) {
+                                                    Text(
+                                                        breadcrumb,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                if (hit.matchedInDescription) {
+                                                    hit.entry.description?.let { desc ->
+                                                        Text(
+                                                            stringResource(desc),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            HugeIcons.ArrowRight01,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding()) + appSkinPagePadding(),
+                    verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
+                ) {
+                    if (showFeatureShortcut) {
                 item("featureShortcut") {
                     SettingFeatureShortcut(
                         taskCenterEnabled = settings.taskCenterEnabled,
@@ -188,45 +340,26 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
             }
 
             item("generalSettings") {
-                var colorMode by rememberColorMode()
-                val selectedColorModeText = when (colorMode) {
-                    ColorMode.SYSTEM -> stringResource(R.string.setting_page_color_mode_system)
-                    ColorMode.LIGHT -> stringResource(R.string.setting_page_color_mode_light)
-                    ColorMode.DARK -> stringResource(R.string.setting_page_color_mode_dark)
-                }
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.setting_page_general_settings)) },
                 ) {
-                    formItem(
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Sun01, null) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_color_mode)) },
-                        trailingContent = { Text(selectedColorModeText, style = MaterialTheme.typography.labelMedium) },
-                    ) {
-                        SegmentedPill(
-                            options = ColorMode.entries,
-                            selectedOption = colorMode,
-                            onOptionSelected = { colorMode = it },
-                            optionToString = {
-                                when (it) {
-                                    ColorMode.SYSTEM -> stringResource(R.string.setting_page_color_mode_system)
-                                    ColorMode.LIGHT -> stringResource(R.string.setting_page_color_mode_light)
-                                    ColorMode.DARK -> stringResource(R.string.setting_page_color_mode_dark)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                     item(
-                        onClick = { navController.navigate(Screen.SettingPreferences) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_preferences)) },
+                        onClick = { navController.navigate(Screen.SettingAppearance) },
+                        leadingContent = { AppSkinListItemIcon(HugeIcons.PaintBoard, null) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_entry_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_title)) },
                         trailingValue = {
                             CardGroupValueChip(
                                 summaries.skinName ?: stringResource(R.string.setting_page_summary_default_skin),
                             )
                         },
+                    )
+                    item(
+                        onClick = { navController.navigate(Screen.SettingPreferences) },
+                        leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },
+                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_page_preferences)) },
                     )
                     item(
                         onClick = { navController.navigate(Screen.Assistant) },
@@ -457,6 +590,86 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                 }
             }
         }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineSettingSearchField(
+    state: androidx.compose.foundation.text.input.TextFieldState,
+    modifier: Modifier = Modifier,
+) {
+    val chrome = LocalComponentStyle.current.chrome
+    val shape: Shape = when (chrome) {
+        ChromeStyle.EXPRESSIVE, ChromeStyle.CLASSIC -> CircleShape
+        ChromeStyle.HYPER_OS -> SmoothCornerShape(16.dp)
+        ChromeStyle.IOS -> SmoothCornerShape(12.dp)
+        ChromeStyle.MINIMAL -> appSkinRoundedShape(10f)
+        ChromeStyle.ENGINEERING -> appSkinRoundedShape(4f)
+    }
+    val containerColor = when (chrome) {
+        ChromeStyle.MINIMAL, ChromeStyle.ENGINEERING -> MaterialTheme.colorScheme.surface
+        ChromeStyle.EXPRESSIVE, ChromeStyle.CLASSIC, ChromeStyle.HYPER_OS, ChromeStyle.IOS ->
+            MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val border = when (chrome) {
+        ChromeStyle.MINIMAL -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ChromeStyle.ENGINEERING -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        else -> null
+    }
+    val minHeight = when (chrome) {
+        ChromeStyle.EXPRESSIVE -> 52.dp
+        ChromeStyle.CLASSIC -> 48.dp
+        ChromeStyle.HYPER_OS -> 46.dp
+        ChromeStyle.MINIMAL -> 44.dp
+        ChromeStyle.ENGINEERING -> 42.dp
+        ChromeStyle.IOS -> 40.dp
+    }
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight),
+        shape = shape,
+        color = containerColor,
+        border = border,
+    ) {
+        AppTextField(
+            state = state,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.setting_global_search_hint),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = HugeIcons.Search01,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            trailingIcon = {
+                if (state.text.isNotEmpty()) {
+                    IconButton(onClick = { state.clearText() }) {
+                        Icon(
+                            imageVector = HugeIcons.Cancel01,
+                            contentDescription = stringResource(R.string.setting_global_search_clear),
+                        )
+                    }
+                }
+            },
+            lineLimits = TextFieldLineLimits.SingleLine,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+        )
     }
 }
 

@@ -18,10 +18,8 @@ import androidx.compose.ui.unit.dp
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.GlobalSearch
 import me.rerere.hugeicons.stroke.Notification01
-import me.rerere.hugeicons.stroke.PaintBoard
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.SmartPhone01
-import me.rerere.hugeicons.stroke.Sun01
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.components.nav.BackButton
@@ -30,7 +28,6 @@ import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
 import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
-import app.androidrik.rikkahub.ui.theme.AppSkinRegistry
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchBar
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.theme.CustomColors
@@ -47,10 +44,7 @@ fun SettingPreferencesPage() {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navController = LocalNavController.current
     val settings = LocalSettings.current
-    val skins by AppSkinRegistry.shared.skins.collectAsState()
     val langSnapshot by LanguagePackRuntime.activeSnapshot.collectAsState()
-    val skinName = skins.firstOrNull { it.id == settings.displaySetting.appSkinId }?.localizedName()
-        ?: stringResource(R.string.app_skin_builtin_default)
     val languageChipLabel = langSnapshot.pack?.nativeName
         ?: stringResource(R.string.language_pack_builtin_label)
 
@@ -87,20 +81,6 @@ fun SettingPreferencesPage() {
                     modifier = Modifier.padding(horizontal = 8.dp),
                 ) {
                     item(
-                        onClick = { navController.navigate(Screen.SettingTheme) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Sun01, null) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_preferences_theme)) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_theme_desc)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                stringResource(
-                                    if (settings.dynamicColor) R.string.setting_preferences_chip_dynamic_color
-                                    else R.string.setting_preferences_chip_fixed_theme
-                                )
-                            )
-                        },
-                    )
-                    item(
                         onClick = { navController.navigate(Screen.SettingPreferencesNotification) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Notification01, null) },
                         headlineContent = { Text(stringResource(R.string.setting_page_preferences_notification)) },
@@ -134,13 +114,6 @@ fun SettingPreferencesPage() {
                                 )
                             )
                         },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingPreferencesUI) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.PaintBoard, null) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_preferences_ui)) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_ui_desc)) },
-                        trailingValue = { CardGroupValueChip(skinName) },
                     )
                     item(
                         onClick = { navController.navigate(Screen.SettingPreferencesAppIdentity) },

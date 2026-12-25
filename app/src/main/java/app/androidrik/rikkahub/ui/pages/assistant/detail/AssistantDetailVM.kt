@@ -361,6 +361,30 @@ class AssistantDetailVM(
      */
     fun updateName(name: String) = updateAssistantField { it.copy(name = name) }
 
+    fun updateAvatar(avatar: Avatar) {
+        appScope.launch {
+            var replacedOld: Assistant? = null
+            var updatedNew: Assistant? = null
+            settingsStore.update { current ->
+                current.copy(
+                    assistants = current.assistants.map {
+                        if (it.id == assistantId) {
+                            replacedOld = it
+                            it.copy(avatar = avatar).also { next -> updatedNew = next }
+                        } else {
+                            it
+                        }
+                    }
+                )
+            }
+            val old = replacedOld
+            val next = updatedNew
+            if (old != null && next != null) {
+                checkAvatarDelete(old = old, new = next)
+            }
+        }
+    }
+
     fun updateImageToolSettings(transform: (app.androidrik.rikkahub.data.model.ImageToolSettings) -> app.androidrik.rikkahub.data.model.ImageToolSettings) =
         updateAssistantField { it.copy(imageToolSettings = transform(it.imageToolSettings)) }
 

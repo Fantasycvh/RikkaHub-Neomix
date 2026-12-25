@@ -66,6 +66,10 @@ import app.androidrik.rikkahub.ui.pages.plugins.PluginsPage
 import app.androidrik.rikkahub.ui.pages.promptinspect.PromptInspectPage
 import app.androidrik.rikkahub.ui.pages.search.SearchPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingAboutPage
+import app.androidrik.rikkahub.ui.pages.setting.SettingAppearanceInteractionPage
+import app.androidrik.rikkahub.ui.pages.setting.SettingAppearanceMessagePage
+import app.androidrik.rikkahub.ui.pages.setting.SettingAppearancePage
+import app.androidrik.rikkahub.ui.pages.setting.SettingAppearanceTypographyPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingStorageHubPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingKnowledgeBaseDetailPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingKnowledgeBasePage
@@ -294,6 +298,22 @@ internal fun appEntryProvider(
 
                     entry<Screen.SettingTheme> {
     SettingThemePage()
+                    }
+
+                    entry<Screen.SettingAppearance> {
+    SettingAppearancePage()
+                    }
+
+                    entry<Screen.SettingAppearanceMessage> {
+    SettingAppearanceMessagePage()
+                    }
+
+                    entry<Screen.SettingAppearanceTypography> {
+    SettingAppearanceTypographyPage()
+                    }
+
+                    entry<Screen.SettingAppearanceInteraction> {
+    SettingAppearanceInteractionPage()
                     }
 
                     entry<Screen.SettingPreferences> {

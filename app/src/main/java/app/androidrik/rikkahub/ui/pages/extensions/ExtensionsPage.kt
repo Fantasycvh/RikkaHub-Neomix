@@ -93,15 +93,8 @@ fun ExtensionsPage() {
                         headlineContent = { Text(stringResource(R.string.extensions_page_workspace)) },
                         supportingContent = { Text(stringResource(R.string.extensions_page_workspace_desc)) },
                     )
-                    if (settings.taskCenterEnabled) {
-                        item(
-                            onClick = { navController.navigate(Screen.TaskCenter) },
-                            leadingContent = { AppSkinListItemIcon(HugeIcons.Rocket01, null) },
-                            headlineContent = { Text(stringResource(R.string.task_center_title)) },
-                            supportingContent = { Text(stringResource(R.string.task_center_desc)) },
-                        )
-                    } else {
-                        // 任务中心开启后子代理运行/后台命令/定时任务统一进任务中心；旧列表仅回滚态可见
+                    if (!settings.taskCenterEnabled) {
+                        // 任务中心开启后由首页单一入口承载；旧列表仅回滚态在扩展页可见
                         item(
                             onClick = { navController.navigate(Screen.AgentRuns) },
                             leadingContent = { AppSkinListItemIcon(HugeIcons.Rocket01, null) },
