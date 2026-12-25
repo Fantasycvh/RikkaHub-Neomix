@@ -19,11 +19,23 @@ class ChatListScrollController {
     /** Small logical anchor only; never save parsed documents or message text in an Android Bundle. */
     internal var readAnchor: ChatReadAnchor? = null
     internal var readAtBottom: Boolean = true
-    fun scrollToBottom() { request = Request.Bottom(++sequence, false, null) }
-    fun scrollToBottomAfter(messageId: Uuid?) { request = Request.Bottom(++sequence, true, messageId) }
-    fun scrollToMessage(id: Uuid) { request = Request.Message(++sequence, id) }
+    // Only a dock jump may restore a suspended follow. Never persist this across a saved reading position.
+    internal var approvalNode by mutableStateOf<Uuid?>(null)
+        private set
+    private fun navigate(next: Request, resumeAt: Uuid? = null) {
+        approvalNode = resumeAt
+        request = next
+    }
+    fun scrollToBottom() = navigate(Request.Bottom(++sequence, false, null))
+    fun scrollToBottomAfter(messageId: Uuid?) = navigate(Request.Bottom(++sequence, true, messageId))
+    fun scrollToMessage(id: Uuid) = navigate(Request.Message(++sequence, id))
+    internal fun scrollToApproval(nodeId: Uuid) = navigate(Request.Message(++sequence, nodeId), nodeId)
+    internal fun abandonApprovalFollow() { approvalNode = null }
     internal fun consume(serial: Long) { if (request?.serial == serial) request = null }
-    internal fun cancel() { request = null }
+    internal fun cancel() {
+        request = null
+        abandonApprovalFollow()
+    }
     companion object {
         val Saver = listSaver<ChatListScrollController, String>(
             save = { controller -> controller.readAnchor?.let {

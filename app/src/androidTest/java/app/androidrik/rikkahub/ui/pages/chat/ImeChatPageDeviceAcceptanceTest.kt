@@ -20,6 +20,7 @@ import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.ToolApprovalState
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.RikkaHubApp
@@ -195,7 +196,12 @@ class ImeChatPageDeviceAcceptanceTest {
 
     private fun imeHeight(decor: View) = ViewCompat.getRootWindowInsets(decor)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
 
-    private suspend fun withChat(mode: ChatListScrollMode, volumePaging: Boolean = false, block: suspend (Uuid, View, StreamFixture) -> Unit) {
+    private suspend fun withChat(
+        mode: ChatListScrollMode,
+        volumePaging: Boolean = false,
+        lastReply: UIMessage? = null,
+        block: suspend (Uuid, View, StreamFixture) -> Unit,
+    ) {
         ready()
         val store = koin.get<SettingsStore>()
         val repo = koin.get<ConversationRepository>()
@@ -207,7 +213,9 @@ class ImeChatPageDeviceAcceptanceTest {
         val conversation = Conversation.ofId(Uuid.random(), assistant.id).mergeGenerationMessages(
             (0 until 18).flatMap { n -> listOf(
                 UIMessage.user("History question $n"),
-                UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text("History answer $n.\n\nA stable paragraph to scroll through during IME acceptance."))),
+                if (n == 17 && lastReply != null) lastReply else UIMessage.assistant(
+                    "History answer $n.\n\nA stable paragraph to scroll through during IME acceptance."
+                ),
             ) },
         )
         var activity: ActivityScenario<RouteActivity>? = null
@@ -310,6 +318,83 @@ class ImeChatPageDeviceAcceptanceTest {
         }
     }
 
+    private fun existingReply(pending: Boolean): UIMessage = UIMessage(
+        role = MessageRole.ASSISTANT,
+        parts = buildList {
+            add(UIMessagePart.Text((1..52).joinToString("\n\n") { "Existing paragraph $it for reading above the tail." }))
+            if (pending) add(UIMessagePart.Tool("pending", "get_time_info", "{}", approvalState = ToolApprovalState.Pending))
+        },
+    )
+
+    @Test fun continuingLongReplyNeverShowsItsStartEvenForOneFrame() = runBlocking {
+        val reply = existingReply(pending = false)
+        withChat(ChatListScrollMode.ANCHOR_START, lastReply = reply) { id, decor, server ->
+            pumpUi(800)
+            val before = requireNotNull(readingPosition().second)
+            assertTrue("Fixture must start well inside the reply", before < -300f)
+            val plan = Plan(delayMs = 250)
+            server.plans.add(plan)
+            val frames = Frames(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode(), decor, id)
+            frames.start()
+            try {
+                withContext(Dispatchers.Main) { chat.continueMessage(id) }
+                awaitCondition("continuation missing") { hasAppendedText(id, reply.id) }
+                plan.append.countDown()
+                pumpUi(800)
+                val tops = frames.samples.mapNotNull { it.replyTop }
+                assertTrue("No visible continuation frames", tops.size > 3)
+                assertTrue("Reply jumped toward its start: $before -> ${tops.max()}", tops.max() <= before + 3f)
+            } finally {
+                frames.stop("continue-long-reply")
+                plan.finish.countDown()
+            }
+        }
+    }
+
+    private fun hasAppendedText(id: Uuid, replyId: Uuid): Boolean =
+        chat.getConversationFlow(id).value.currentMessages.lastOrNull()?.let { reply ->
+            reply.id == replyId && reply.parts.any { it is UIMessagePart.Text && "IME_ACCEPTANCE_REPLY" in it.text }
+        } == true
+
+    private suspend fun verifyApprovalResume(moveAway: Boolean) {
+        val reply = existingReply(pending = true)
+        withChat(ChatListScrollMode.BOTTOM, lastReply = reply) { id, _, server ->
+            pumpUi(800)
+            compose.onNodeWithText(context.getString(R.string.chat_status_dock_pending_view)).performClick()
+            pumpUi(900)
+            if (moveAway) {
+                compose.onNodeWithTag("chat_list").performTouchInput {
+                    swipe(center, center.copy(y = center.y * 0.5f), durationMillis = 450)
+                }
+                pumpUi(700)
+            }
+            val before = readingPosition()
+            val top = requireNotNull(before.second)
+            if (moveAway) assertTrue("Read inside the same reply", top < -100f)
+            val plan = Plan(delayMs = 250)
+            server.plans.add(plan)
+            try {
+                withContext(Dispatchers.Main) { chat.handleToolApproval(id, "pending", approved = false, skip = true) }
+                awaitCondition("approval did not resume") { hasAppendedText(id, reply.id) }
+                plan.append.countDown()
+                pumpUi(1000)
+                val after = readingPosition()
+                if (moveAway) {
+                    assertEquals(before.first, after.first)
+                    assertTrue("Approval stole the reading position", abs(requireNotNull(after.second) - top) <= 3)
+                } else {
+                    assertTrue("Dock did not restore following", requireNotNull(after.second) < top - 300f)
+                    assertTrue("New tail is not visible", tailVisible("Appended paragraph 35"))
+                }
+            } finally {
+                plan.finish.countDown()
+            }
+        }
+    }
+
+    @Test fun dockRestoresFollowWhenApprovalResumes() = runBlocking { verifyApprovalResume(false) }
+    @Test fun readingInsideSameReplyCancelsDockFollow() = runBlocking { verifyApprovalResume(true) }
+
     @Test fun fastAndDelayedRepliesKeepAnchorAcrossRealKeyboardCloseAndNextRound() = runBlocking {
         withChat(ChatListScrollMode.ANCHOR_START) { id, decor, server ->
             for ((name, delay) in listOf("anchor-fast" to 0L, "anchor-delayed" to 1_200L)) {
@@ -400,7 +485,16 @@ class ImeChatPageDeviceAcceptanceTest {
     }.getOrDefault(false)
 
     private suspend fun tapPager(resource: Int) {
-        compose.onNodeWithContentDescription(context.getString(resource)).performClick()
+        val button = compose.onNodeWithContentDescription(context.getString(resource))
+        // The toolbar hides 1.5 s after scrolling. Screenshot capture and a slow device can
+        // consume that window. Reveal it by moving slightly toward history, never toward the target.
+        if (!button.isDisplayed()) {
+            compose.onNodeWithTag("chat_list").performTouchInput {
+                swipeDown(startY = height * .4f, endY = height * .48f, durationMillis = 250)
+            }
+            pumpUi(300)
+        }
+        button.assertIsDisplayed().performClick()
         pumpUi(500)
     }
 
@@ -441,7 +535,12 @@ class ImeChatPageDeviceAcceptanceTest {
 
                 when (path) {
                     ReturnPath.FINGER -> fingerToBottom()
-                    ReturnPath.NEXT_ITEM -> repeat(5) { tapPager(app.androidrik.rikkahub.R.string.scroll_down_one) }
+                    ReturnPath.NEXT_ITEM -> {
+                        for (step in 1..5) {
+                            tapPager(R.string.scroll_down_one)
+                            if (tailVisible("Appended paragraph 35")) break
+                        }
+                    }
                     ReturnPath.VOLUME -> repeat(24) { shell("input keyevent 25"); pumpUi(80) }
                     ReturnPath.BOTTOM_BUTTON -> tapPager(app.androidrik.rikkahub.R.string.chat_page_scroll_to_bottom)
                 }

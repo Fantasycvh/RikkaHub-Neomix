@@ -1392,7 +1392,7 @@ private fun ChatPageContent(
                 ChatStatusDock(
                     model = statusDockModel,
                     onJumpToPending = { targetNodeId ->
-                        chatListScrollController.scrollToMessage(targetNodeId)
+                        chatListScrollController.scrollToApproval(targetNodeId)
                     },
                     onCancelCompression = { vm.cancelManualCompression() },
                     renderCompressionBar = { progress, onCancel ->

@@ -119,6 +119,34 @@ class ChatRenderIndexTest {
         assertEquals(result.target(last.id), result.previousMessage(result.lastIndex))
     }
 
+    @Test fun `reply anchoring ignores hidden candidates and locates the first visible slice`() {
+        val shown = UIMessage.assistant(longText)
+        val hidden = UIMessage.assistant("other")
+        val tail = MessageNode(messages = listOf(shown, hidden), selectIndex = 0)
+        val result = index(listOf(UIMessage.user("question").toMessageNode(), tail), prepared(tail), checkpoint = true)
+        assertTrue(result.nodeRanges.getValue(tail.id).count() > 1)
+        assertEquals(2, result.replyStart(shown.id))
+        assertEquals(-1, result.replyStart(hidden.id))
+        assertEquals(2, result.target(hidden.id))
+    }
+
+    @Test fun `approval follow survives consuming the dock request but yields to new navigation`() {
+        val controller = ChatListScrollController()
+        val node = Uuid.random()
+        controller.scrollToApproval(node)
+        controller.consume(requireNotNull(controller.request).serial)
+        assertNull(controller.request)
+        assertEquals(node, controller.approvalNode)
+        controller.scrollToMessage(node)
+        assertNull(controller.approvalNode)
+        controller.scrollToApproval(node)
+        controller.cancel()
+        assertNull(controller.approvalNode)
+        controller.scrollToApproval(node)
+        controller.scrollToBottomAfter(Uuid.random())
+        assertNull(controller.approvalNode)
+    }
+
     @Test fun `surviving unit keys and offsets remain anchored when earlier messages are inserted`() {
         val long = UIMessage.assistant(longText).toMessageNode()
         val document = prepared(long)

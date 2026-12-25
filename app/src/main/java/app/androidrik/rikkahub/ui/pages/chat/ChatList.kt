@@ -375,7 +375,7 @@ private fun ChatListNormal(
     val currentDisplaySetting by rememberUpdatedState(settings.displaySetting)
     val currentInnerPadding by rememberUpdatedState(innerPadding)
 
-    DisposableEffect(activity, conversation.id, state) {
+    DisposableEffect(activity, conversation.id, state, scrollController, density) {
         val listener: (Boolean) -> Boolean = { isVolumeUp ->
             val displaySetting = currentDisplaySetting
             if (displaySetting.enableVolumeKeyScroll) {
@@ -386,6 +386,7 @@ private fun ChatListNormal(
                     displaySetting.volumeKeyScrollRatio
                 scope.launch {
                     // A single scrollBy may start and finish between snapshot emissions.
+                    scrollController?.abandonApprovalFollow()
                     userScrollPending = true
                     state.scrollBy(if (isVolumeUp) -scrollAmount else scrollAmount)
                 }
@@ -401,7 +402,7 @@ private fun ChatListNormal(
     fun List<LazyListItemInfo>.isAtBottom(): Boolean {
         val lastItem = lastOrNull() ?: return false
         if (lastItem.index != state.layoutInfo.totalItemsCount - 1) return false
-        val inputBarHeight = with(density) { innerPadding.calculateBottomPadding().toPx() }
+        val inputBarHeight = with(density) { currentInnerPadding.calculateBottomPadding().toPx() }
         val lastPos = lastItem.offset + lastItem.size
         val inputPos = (state.layoutInfo.viewportEndOffset - inputBarHeight.roundToInt())
         // println("lastPos = $lastPos, inputPos = $inputPos  | ${lastPos <= inputPos - 8}")
@@ -552,10 +553,9 @@ private fun ChatListNormal(
     val replyStartAnchor = remember(conversation.id, generationKey, settings.displaySetting.chatListScrollMode) {
         ReplyStartAnchorState()
     }
-    val replyAnchorEnabled = settings.displaySetting.chatListScrollMode == ChatListScrollMode.ANCHOR_START && loading
+    val replyAnchorEnabled = settings.displaySetting.chatListScrollMode == ChatListScrollMode.ANCHOR_START &&
+        loading && !replyContinuation
     var imeScrollInProgress by remember(state) { mutableStateOf(false) }
-    LaunchedEffect(dragging, replyStartAnchor) { if (dragging) replyStartAnchor.release() }
-    LaunchedEffect(dragging) { if (dragging) { stickToBottom = false; scrollController?.cancel(); initialAnchorConsumed = true } }
 
     // #1906-B：引用块点击 → 跳到被引用的原消息。
     //
@@ -567,6 +567,15 @@ private fun ChatListNormal(
     //  2. 目标在**off-path 分支**里 ⇒ 先切到目标所在子树（跨分支定位，P2 §7.2），再滚动；
     //  3. 完全找不到（消息已被删除）或生成中（切分支被守卫拒绝）时放弃，不报错。
     var pendingQuoteJump by remember(conversation.id) { mutableStateOf<Uuid?>(null) }
+    if (dragging) {
+        SideEffect {
+            replyStartAnchor.release()
+            stickToBottom = false
+            scrollController?.cancel()
+            pendingQuoteJump = null
+            initialAnchorConsumed = true
+        }
+    }
 
     ImeLazyListAutoScroller(lazyListState = state, onScrollStateChange = { imeScrollInProgress = it }) { delta ->
         // Logical navigation owns the viewport until its target is ready. During reply
@@ -580,6 +589,7 @@ private fun ChatListNormal(
     // 仍走旧路径，quoteJump 跨分支逻辑会保留待办并随 renderIndex 重算重试。
     val outerBranchController = LocalChatBranchController.current
     fun requestBranchSwitch(nodeId: Uuid) {
+        scrollController?.abandonApprovalFollow()
         if (!loadingState) pendingQuoteJump = nodeId
         outerBranchController?.onSwitchBranch(nodeId)
     }
@@ -596,6 +606,7 @@ private fun ChatListNormal(
     // 预览搜索跳转并入同一条 quoteJump 管线（含检查点行偏移与「折叠历史先展开」）
     LaunchedEffect(pendingPreviewJump) {
         val target = pendingPreviewJump ?: return@LaunchedEffect
+        scrollController?.abandonApprovalFollow()
         onPreviewJumpConsumed()
         pendingQuoteJump = target
     }
@@ -658,9 +669,9 @@ private fun ChatListNormal(
             // 手动拖动视为用户已自选视口，放弃锚定；锚定覆盖发送触发的贴底请求。
             if (settings.displaySetting.chatListScrollMode == ChatListScrollMode.ANCHOR_START) {
                 val replyIdLatest by rememberUpdatedState(replyMessageId)
-                AnchorReplyStartEffect(conversation.id, generationKey, loadingState, dragging,
-                    targetIndex = { replyIdLatest?.let { renderIndexUpdated.target(it) } ?: -1 },
-                    released = replyStartAnchor.released || replyContinuation,
+                AnchorReplyStartEffect(conversation.id, generationKey, replyAnchorEnabled, dragging,
+                    targetIndex = { replyIdLatest?.let { renderIndexUpdated.replyStart(it) } ?: -1 },
+                    released = replyStartAnchor.released,
                 ) { index ->
                     scrollController?.cancel()
                     state.requestScrollToItem(index)
@@ -710,16 +721,12 @@ private fun ChatListNormal(
                         }
                     }
                 }
-                // 续写（审批/继续生成）恢复：经 dock 跳到待审批卡时 stickToBottom 已被置 false，
-                // 生成继续后内容只往下长，视口会停在会话中部。若此刻视口就在被续写的回复上
-                // （没有翻到更早历史），恢复贴底并立刻到底；翻走的用户视口保持不动。
-                LaunchedEffect(generationKey, replyContinuation, loadingState, replyMessageId) {
-                    if (!replyContinuation || !loadingState || dragging) return@LaunchedEffect
-                    val replyIndex = replyMessageId?.let { renderIndexUpdated.target(it) } ?: return@LaunchedEffect
-                    if (replyIndex < 0 || state.firstVisibleItemIndex < replyIndex) return@LaunchedEffect
-                    stickToBottom = true
-                    userScrollPending = false
-                    if (!state.isScrollInProgress) state.requestScrollToItem(renderIndexUpdated.lastIndex)
+                if (scrollController?.approvalNode != null && loading && replyMessageId != null) {
+                    ResumeApprovalFollowEffect(
+                        state, scrollController, generationKey, replyMessageId, replyContinuation,
+                        renderIndex = { renderIndexUpdated },
+                        blocked = { pendingQuoteJump != null || imeScrollInProgress || userScrollPending || dragging },
+                    ) { stickToBottom = true }
                 }
             }
         }
@@ -728,10 +735,10 @@ private fun ChatListNormal(
         // 锚定才能落到真正的视口顶。只在生成窗口生效（enabled 含 loading），结束清零。
         val anchorTailMinHeight = rememberAnchorTailMinHeight(
             listState = state,
-            enabled = settings.displaySetting.chatListScrollMode == ChatListScrollMode.ANCHOR_START && loadingState && !replyContinuation,
+            enabled = replyAnchorEnabled && replyMessageId != null,
             dragging = dragging,
             anchorState = replyStartAnchor,
-            anchorRowIndex = { replyMessageId?.let { renderIndexUpdated.target(it) } ?: -1 },
+            anchorRowIndex = { replyMessageId?.let { renderIndexUpdated.replyStart(it) } ?: -1 },
             lastRowKey = renderIndexUpdated.rows.lastOrNull()?.key.orEmpty(),
             bottomKey = ScrollBottomKey,
         )
@@ -901,6 +908,7 @@ private fun ChatListNormal(
                                 onQuoteMessage(node.currentMessage)
                             },
                             onQuoteClick = { quotedMessageId ->
+                                scrollController?.abandonApprovalFollow()
                                 pendingQuoteJump = quotedMessageId
                             },
                             onFork = {
@@ -1134,13 +1142,15 @@ private fun ChatListNormal(
                 onLeft = settings.displaySetting.messageJumperOnLeft,
                 scope = scope,
                 state = state,
-                onTop = { stickToBottom = false; state.requestScrollToItem(0) },
-                onBottom = { stickToBottom = true; state.requestScrollToItem(renderIndex.lastIndex) },
+                onTop = { scrollController?.abandonApprovalFollow(); stickToBottom = false; state.requestScrollToItem(0) },
+                onBottom = { scrollController?.abandonApprovalFollow(); stickToBottom = true; state.requestScrollToItem(renderIndex.lastIndex) },
                 onPrevious = { scope.launch {
+                    scrollController?.abandonApprovalFollow()
                     userScrollPending = true
                     state.animateScrollToItem(renderIndex.previousMessage(state.firstVisibleItemIndex))
                 } },
                 onNext = { scope.launch {
+                    scrollController?.abandonApprovalFollow()
                     userScrollPending = true
                     state.animateScrollToItem(renderIndex.nextMessage(state.firstVisibleItemIndex))
                 } },

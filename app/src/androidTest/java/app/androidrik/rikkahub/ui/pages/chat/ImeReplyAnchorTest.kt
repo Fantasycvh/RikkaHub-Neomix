@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -33,6 +34,7 @@ class ImeReplyAnchorTest {
     private val anchoredMode = mutableStateOf(true)
     private val list = LazyListState(firstVisibleItemIndex = 20)
     private lateinit var anchor: ReplyStartAnchorState
+    private val disabledTailHeights = mutableListOf<Int>()
 
     private fun mount() {
         compose.setContent {
@@ -42,6 +44,7 @@ class ImeReplyAnchorTest {
                 listState = list, enabled = enabled, dragging = false, anchorState = anchor,
                 anchorRowIndex = { replyIndex.intValue }, lastRowKey = "reply", bottomKey = "bottom",
             )
+            if (!enabled) SideEffect { disabledTailHeights += tail.intValue }
             ImeLazyListAutoScroller(list, ime) { delta ->
                 !blocked.value && (!enabled || anchor.allowsImeScroll(delta))
             }
@@ -98,6 +101,24 @@ class ImeReplyAnchorTest {
         compose.runOnIdle {
             assertEquals(20, list.firstVisibleItemIndex)
             assertEquals(0, list.firstVisibleItemScrollOffset)
+        }
+    }
+
+    @Test fun replacingAnchorWithContinuationDropsPaddingBeforeTheFirstMeasure() {
+        mount()
+        compose.runOnIdle { loading.value = true; replyIndex.intValue = 60 }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(60, list.firstVisibleItemIndex)
+            disabledTailHeights.clear()
+            generation.intValue++
+            anchoredMode.value = false
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(disabledTailHeights.isNotEmpty())
+            assertTrue("Old reply padding reached a continuation frame", disabledTailHeights.all { it == 0 })
+            assertTrue(list.firstVisibleItemIndex < 60)
         }
     }
 

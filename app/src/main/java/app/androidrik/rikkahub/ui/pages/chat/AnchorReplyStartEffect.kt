@@ -15,6 +15,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import kotlinx.coroutines.flow.first
+import kotlin.uuid.Uuid
 
 /** Shared by IME compensation, the initial anchor and later layout correction. */
 internal class ReplyStartAnchorState {
@@ -82,29 +83,26 @@ internal fun rememberAnchorTailMinHeight(
     lastRowKey: Any,
     bottomKey: Any,
 ): IntState {
-    val minHeight = remember { mutableIntStateOf(0) }
-    val enabledState by rememberUpdatedState(enabled)
+    // The next job may start without a non-loading frame. Never measure it with the old reply's padding.
+    if (!enabled) return remember { mutableIntStateOf(0) }
+    val minHeight = remember(anchorState) { mutableIntStateOf(0) }
     val draggingState by rememberUpdatedState(dragging)
     val anchorRow by rememberUpdatedState(anchorRowIndex)
     val lastRow by rememberUpdatedState(lastRowKey)
     LaunchedEffect(listState, anchorState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (enabledState && scrolling) anchorState.release()
+            if (scrolling) anchorState.release()
         }
     }
-    LaunchedEffect(listState, anchorState) {
+    LaunchedEffect(listState, anchorState, bottomKey) {
         // 显式载体类型：Triple 在 collect 解构里 K2 推不出参数类型，级联到 offset/size 全红
         snapshotFlow {
-            AnchorTailSnapshot(listState.layoutInfo, anchorRow(), lastRow, enabledState, draggingState, anchorState.released)
+            AnchorTailSnapshot(listState.layoutInfo, anchorRow(), lastRow, draggingState, anchorState.released)
         }
             .collect { snapshot ->
                 val info = snapshot.info
                 val anchorIndex = snapshot.anchorIndex
                 val lastKey = snapshot.lastKey
-                if (!snapshot.enabled) {
-                    minHeight.intValue = 0
-                    return@collect
-                }
                 // 拖动中冻结补白：不追着用户改布局，放手后按当前锚点重算
                 if (snapshot.dragging) return@collect
                 val items = info.visibleItemsInfo
@@ -139,7 +137,6 @@ private data class AnchorTailSnapshot(
     val info: LazyListLayoutInfo,
     val anchorIndex: Int,
     val lastKey: Any,
-    val enabled: Boolean,
     val dragging: Boolean,
     val released: Boolean,
 )
@@ -149,4 +146,49 @@ internal fun Modifier.anchorTailMinHeight(minHeight: IntState): Modifier = layou
     val placeable = measurable.measure(constraints)
     val height = maxOf(placeable.height, minHeight.intValue).coerceIn(constraints.minHeight, constraints.maxHeight)
     layout(placeable.width, height) { placeable.place(0, 0) }
+}
+
+/** A dock jump suspends following until the same reply resumes. Reading another part of a long
+ * reply is also user navigation, so a visible reply alone never grants permission to scroll. */
+@Composable
+internal fun ResumeApprovalFollowEffect(
+    state: LazyListState,
+    controller: ChatListScrollController,
+    generationKey: Any?,
+    replyId: Uuid,
+    continuing: Boolean,
+    renderIndex: () -> ChatRenderIndex,
+    blocked: () -> Boolean,
+    onFollow: () -> Unit,
+) {
+    val node = controller.approvalNode ?: return
+    val latestIndex by rememberUpdatedState(renderIndex)
+    val busy by rememberUpdatedState(blocked)
+    val follow by rememberUpdatedState(onFollow)
+    LaunchedEffect(state, controller, node, generationKey, replyId, continuing) {
+        val resume = snapshotFlow {
+            when {
+                controller.approvalNode != node || !continuing -> false
+                controller.request != null || busy() || state.isScrollInProgress -> null
+                else -> {
+                    val index = latestIndex()
+                    val info = state.layoutInfo
+                    val tail = index.rows.lastOrNull()
+                    when {
+                        tail == null || info.totalItemsCount != index.totalCount || info.visibleItemsInfo.isEmpty() -> null
+                        tail.nodeId != node || tail.messageId != replyId -> false
+                        else -> info.visibleItemsInfo.any { item ->
+                            item.index in index.nodeRanges.getValue(node) && index.keyToIndex[item.key] == item.index
+                        }
+                    }
+                }
+            }
+        }.first { it != null }
+        if (controller.approvalNode != node) return@LaunchedEffect
+        controller.abandonApprovalFollow()
+        if (resume == true) {
+            follow()
+            state.requestScrollToItem(latestIndex().lastIndex)
+        }
+    }
 }

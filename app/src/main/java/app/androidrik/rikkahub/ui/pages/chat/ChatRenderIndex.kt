@@ -328,6 +328,13 @@ internal class ChatRenderIndex(
     }
     fun target(id: Uuid): Int = nodes.firstOrNull { it.id == id || it.messages.any { message -> message.id == id } }
         ?.let { nodeRanges[it.id]?.first } ?: -1
+    // Navigation accepts inactive candidate IDs. Automatic scrolling must only target the displayed candidate.
+    fun replyStart(id: Uuid): Int {
+        val tail = rows.lastOrNull() ?: return -1
+        if (tail.messageId == id) return nodeRanges.getValue(tail.nodeId).first
+        val row = rows.indexOfFirst { it.messageId == id }
+        return if (row < 0) -1 else leadingCount + row
+    }
     fun previousMessage(index: Int): Int {
         val current = nodes.indexOfLast { (nodeRanges[it.id]?.first ?: Int.MAX_VALUE) <= index }
         if (index >= leadingCount + rows.size) return nodes.lastOrNull()?.let { nodeRanges[it.id]?.first } ?: 0
