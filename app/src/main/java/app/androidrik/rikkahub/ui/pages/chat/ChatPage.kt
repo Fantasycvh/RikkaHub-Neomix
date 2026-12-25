@@ -1579,10 +1579,11 @@ private fun ChatPageContent(
                     }
                 },
             ) {
+            val viewport = vm.replyViewport.collectAsStateWithLifecycle().value?.takeIf { it.job === loadingJob }
             ChatList(
-                replyMessageId = vm.replyMessageId.collectAsStateWithLifecycle().value,
+                replyMessageId = viewport?.messageId,
                 generationKey = loadingJob,
-                replyContinuation = vm.replyContinuation.collectAsStateWithLifecycle().value,
+                replyContinuation = viewport?.continuing == true,
                 scrollController = chatListScrollController,
                 innerPadding = innerPadding,
                 conversation = conversation,

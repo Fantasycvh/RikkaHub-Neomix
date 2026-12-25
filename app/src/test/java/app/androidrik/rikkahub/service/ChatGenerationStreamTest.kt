@@ -78,6 +78,32 @@ class ChatGenerationStreamTest {
     }
 
     @Test
+    fun approvalWaitingForItsPredecessorCannotInheritOrRepublishItsAnchor() = runTest {
+        val first = kotlinx.coroutines.Job()
+        val approval = kotlinx.coroutines.Job()
+        session.setJob(first)
+        session.publishReplyViewport(ReplyViewport(first, null, null))
+        val originalStream = stream()
+        originalStream.onChunk(GenerationChunk.Messages(listOf(user, reply)))
+        assertEquals(ReplyViewport(first, reply.id, null), session.replyViewport.value)
+        session.setJob(approval, cancelPrevious = false)
+        assertNull(session.replyViewport.value)
+        originalStream.onChunk(GenerationChunk.Messages(listOf(user, reply)))
+        assertNull(session.replyViewport.value)
+        first.complete()
+        session.publishReplyViewport(ReplyViewport(approval, reply.id, reply.id))
+        val resumed = stream()
+        resumed.onChunk(GenerationChunk.Messages(listOf(user, reply)))
+        assertTrue(requireNotNull(session.replyViewport.value).continuing)
+        val next = UIMessage.assistant("after steering")
+        resumed.onChunk(GenerationChunk.Messages(listOf(user, reply, UIMessage.user("more"), next)))
+        assertEquals(ReplyViewport(approval, next.id, reply.id), session.replyViewport.value)
+        assertFalse(requireNotNull(session.replyViewport.value).continuing)
+        approval.complete()
+        assertNull(session.replyViewport.value)
+    }
+
+    @Test
     fun fullSnapshotSyncUsesOriginalListAndUserTailClearsReplyId() = runTest {
         val original = listOf(user, reply)
         val handler = stream { assertSame(original, it) }

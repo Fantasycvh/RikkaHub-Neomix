@@ -290,6 +290,7 @@ internal class ChatMessageDispatcher(
         val merged = session.state.value.mergeGenerationMessages(updated)
         sessions.putStreamingConversation(session.id, merged)
         session.replyMessageId.value = null
+        session.replyViewport.value = null
         withContext(NonCancellable) {
             runCatching { sessions.saveConversation(session.id, merged) }
                 .onFailure { logWarn("Failed to persist mid-turn steering message", it) }

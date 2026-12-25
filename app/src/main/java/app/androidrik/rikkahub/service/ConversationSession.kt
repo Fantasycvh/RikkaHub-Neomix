@@ -36,6 +36,15 @@ import kotlin.uuid.Uuid
 private const val TAG = "ConversationSession"
 private const val IDLE_TIMEOUT_MS = 5_000L
 
+/** 用于列表定位的原子快照。审批可以先注册 Job 再等待上一份决策落盘，不能借用旧 Job 的回复。 */
+internal data class ReplyViewport(
+    val job: Job,
+    val messageId: Uuid?,
+    val existingReplyId: Uuid?,
+) {
+    val continuing: Boolean get() = messageId != null && messageId == existingReplyId
+}
+
 /** Per-turn immutable evidence deduplication key: `(runId, state, receipts)`. */
 internal data class ScheduledMemoryEvidenceSnapshot(
     val runId: String,
@@ -136,8 +145,13 @@ class ConversationSession(
 
     // 按消息 id 定位本轮回复，重生成旧节点/切换分支时也不能误显示末条消息。
     val replyMessageId = MutableStateFlow<Uuid?>(null)
-    // 本轮是在续写已有回复（工具审批续跑 / 继续生成等）：起点在视口上方，UI 不再锚定开头。
-    val replyContinuation = MutableStateFlow(false)
+    internal val replyViewport = MutableStateFlow<ReplyViewport?>(null)
+
+    /** 保留停止生成和悬浮窗使用的 replyMessageId，列表独立校验任务归属。 */
+    @Synchronized
+    internal fun publishReplyViewport(viewport: ReplyViewport) {
+        if (viewport.job === getJob()) replyViewport.value = viewport
+    }
     val generationStartedAt = MutableStateFlow<Long?>(null)
     val turnRevision = MutableStateFlow(0L)
 
@@ -290,6 +304,7 @@ class ConversationSession(
         phoneUseApprovedForTurn = false
         phoneUseDeniedForTurn = false
         replyMessageId.value = null
+        replyViewport.value = null
         toolLoopGuard.reset()
         workspaceTurnBudget.reset()
         phoneUseTurnBudget.reset()
@@ -377,6 +392,7 @@ class ConversationSession(
         val previous = _generationJob.value
         if (job != null) generationStartedAt.value = System.currentTimeMillis()
         if (cancelPrevious) previous?.cancel()
+        replyViewport.value = null
         _generationJob.value = job
         if (job != null) activeJobs.add(job)
         // 归属**在注册这一刻**捕获：取消回调可能晚于下一轮换新令牌才执行
@@ -394,6 +410,7 @@ class ConversationSession(
                 // job、空闲检查提前清理会话。按 identity 判断只清自己。
                 // （移植自 rikkahub-turbo c897647）
                 if (_generationJob.value === job) {
+                    replyViewport.value = null
                     _generationJob.value = null
                     // 队列派发钩子：失败暂停队列，结束后取下一个
                     onGenerationFinished(id, cause)
@@ -471,6 +488,7 @@ class ConversationSession(
         idleCheckJob = null
         processingStatus.value = null
         replyMessageId.value = null
+        replyViewport.value = null
         generationStartedAt.value = null
     }
 }

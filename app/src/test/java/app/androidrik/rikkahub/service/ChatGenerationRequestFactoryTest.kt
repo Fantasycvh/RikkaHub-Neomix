@@ -480,6 +480,41 @@ class ChatGenerationRequestFactoryTest {
     }
 
     @Test
+    fun replyViewportFollowsTheActualAssistantIncludingGroupPlaceholders() = runBlocking {
+        val assistant = Assistant(id = assistantId, chatModelId = baseModel.id, enableMemory = false)
+        val settings = Settings(
+            chatModelId = baseModel.id,
+            providers = listOf(ProviderSetting.OpenAI(models = listOf(baseModel), apiKey = "k")),
+            assistants = listOf(assistant),
+        )
+        val reply = UIMessage.assistant("existing")
+        val conv = Conversation(id = Uuid.random(), assistantId = assistantId,
+            messageNodes = listOf(UIMessage.user("hi").toMessageNode(), reply.toMessageNode()))
+        val harness = Harness(conv, settings)
+        val session = newSession(conv)
+        val job = SupervisorJob()
+        session.setJob(job)
+        try {
+            val base = harness.factory.prepareBase(conv.id, session, ChatGenerationOptions())!!
+            suspend fun prepare(options: ChatGenerationOptions, group: Boolean = false): ReplyViewport {
+                val member = GroupChatMember(assistantId, "Alice")
+                val context = if (group) app.androidrik.rikkahub.data.model.GroupChatContext(member, listOf(member)) else null
+                harness.factory.prepareContext(conv.id, session, base.copy(groupContext = context), options, 0L, 10L)
+                return requireNotNull(session.replyViewport.value).also { assertSame(job, it.job) }
+            }
+            assertTrue(prepare(ChatGenerationOptions(initialRecoveryHint = "continue")).continuing)
+            assertTrue(prepare(ChatGenerationOptions(resumeToolApproval = true)).continuing)
+            assertFalse(prepare(ChatGenerationOptions(messageRange = 0..1)).continuing)
+            val speaker = prepare(ChatGenerationOptions(), group = true)
+            assertFalse(speaker.continuing)
+            assertTrue(speaker.messageId != null && speaker.messageId != reply.id)
+            assertTrue(prepare(ChatGenerationOptions(resumeGroupTools = true), group = true).continuing)
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
     fun `prepareContext captures per-turn identity across approval resume, group speaker switch, and same-owner new turn`() = runBlocking {
         val convId = Uuid.random()
         val assistant = Assistant(id = assistantId, name = "Alpha", chatModelId = baseModel.id, enableMemory = false)

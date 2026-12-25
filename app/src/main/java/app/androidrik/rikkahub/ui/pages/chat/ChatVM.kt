@@ -248,9 +248,7 @@ class ChatVM(
         chatService
             .getProcessingStatusFlow(_conversationId)
 
-    val replyMessageId: StateFlow<Uuid?> = chatService.getReplyMessageIdFlow(_conversationId)
-
-    val replyContinuation: StateFlow<Boolean> = chatService.getReplyContinuationFlow(_conversationId)
+    internal val replyViewport = chatService.getReplyViewportFlow(_conversationId)
 
     val conversationJobs = chatService
         .getConversationJobs()

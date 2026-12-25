@@ -50,6 +50,7 @@ import app.androidrik.workspace.WorkspaceTaskNoticeTarget
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 internal data class ChatGenerationOptions(
@@ -313,6 +314,7 @@ internal class ChatGenerationRequestFactory(
         options: ChatGenerationOptions,
         prepStartedAt: Long,
         autoCompressAt: Long,
+        viewportJob: Job? = session.getJob(),
     ): PreparedChatGeneration {
         val settings = base.settings
         val groupContext = base.groupContext
@@ -459,6 +461,12 @@ internal class ChatGenerationRequestFactory(
         // before its first token, so stopping the next member cannot interrupt the previous one.
         session.replyMessageId.value = generationMessages.lastOrNull()
             ?.takeIf { it.role == MessageRole.ASSISTANT }?.id
+        // 群聊新发言会追加独立占位消息。只有沿用原回复 ID 才是续写，按范围重生成始终是新候选。
+        if (viewportJob != null) {
+            val existing = promptMessages.lastOrNull()
+                ?.takeIf { options.messageRange == null && it.role == MessageRole.ASSISTANT }?.id
+            session.publishReplyViewport(ReplyViewport(viewportJob, session.replyMessageId.value, existing))
+        }
         // 新一轮生成：清掉上一轮遗留的「未确认回填」快照（见 ConversationSession.lastCommittedMessages）。
         // 不清的话，本轮若在**任何工具回填之前**被取消，停止路径会把上一轮的旧快照并进内存态。
         session.lastCommittedMessages.value = null

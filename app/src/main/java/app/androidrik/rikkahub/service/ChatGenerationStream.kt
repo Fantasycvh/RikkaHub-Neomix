@@ -11,7 +11,7 @@ import app.androidrik.rikkahub.data.model.applyGenerationChunk
 import app.androidrik.rikkahub.data.model.withoutEmptyGenerationCandidate
 
 /**
- * 一次生成流的消息更新与通知。由收集协程串行调用，不持有 Job，也不等待或取消检查点。
+ * 一次生成流的消息更新与通知。由收集协程串行调用，任务仅用于校验视口归属，不等待或取消检查点。
  * 每次合并都通过会话表取最新正文。回复 ID 和通知归属仍使用发起本次生成的 session。
  */
 internal class ChatGenerationStream(
@@ -25,6 +25,7 @@ internal class ChatGenerationStream(
     private val reportNotice: (GenerationNotice) -> Unit,
 ) {
     private val conversationId = session.id
+    private val viewport = session.replyViewport.value
 
     private fun merge(chunk: GenerationChunk.Messages): Conversation {
         val updated = sessions.currentConversation(conversationId).applyGenerationChunk(chunk)
@@ -43,7 +44,11 @@ internal class ChatGenerationStream(
                 val updated = merge(chunk)
                 syncScheduledMemory?.invoke(if (chunk.isDelta) updated.currentMessages else chunk.messages)
                 val latest = chunk.messages.lastOrNull()
-                session.replyMessageId.value = latest?.takeIf { it.role == MessageRole.ASSISTANT }?.id
+                val replyId = latest?.takeIf { it.role == MessageRole.ASSISTANT }?.id
+                session.replyMessageId.value = replyId
+                if (viewport != null && session.replyViewport.value?.messageId != replyId) {
+                    session.publishReplyViewport(viewport.copy(messageId = replyId))
+                }
                 scheduleCheckpoint(updated, latest)
                 latest?.let { emitUpdate(AppEvent.ChatGenerationUpdate(conversationId, it, senderName)) }
             }
