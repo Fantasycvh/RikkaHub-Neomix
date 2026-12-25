@@ -20,9 +20,10 @@ import "katex/dist/contrib/mhchem.mjs";
 import "./markdown.css";
 import "streamdown/styles.css";
 
+type RemarkPlugins = React.ComponentProps<typeof Streamdown>["remarkPlugins"];
 type RehypePlugins = React.ComponentProps<typeof Streamdown>["rehypePlugins"];
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath];
+const REMARK_PLUGINS: RemarkPlugins = [[remarkGfm, { singleTilde: false }], remarkMath];
 
 // Regex patterns for preprocessing
 const INLINE_LATEX_REGEX = /\\\((.+?)\\\)/g;

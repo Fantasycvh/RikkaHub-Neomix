@@ -47,12 +47,67 @@ class MarkdownParserTest {
     }
 
     @Test
-    fun `single tildes strike through even as the first delimiter`() {
-        for (source in listOf("~abc~", "abc~abc~", "~abc~**", "*abc~abc~")) {
-            val strike = single<Paragraph>(source).content.filterIsInstance<Styled>().single()
-            assertEquals(source, TextDecoration.LineThrough, strike.style.textDecoration)
-            assertEquals(source, listOf(Text("abc")), strike.children)
+    fun `single tildes stay plain text across ranges, approximations, paths, and prose`() {
+        val cases = listOf(
+            "~abc~",
+            "abc~abc~",
+            "~abc~**",
+            "*abc~abc~",
+            "大约 10~20 分钟，温度 25~30 度",
+            "耗时 ~10ms，内存 ~20MB",
+            "复制 ~/.bashrc 到 ~/.zshrc",
+            "你好~再见~",
+            "前文 ~~~foo~~~ 后文",
+            "前文 ~~~foo~~ 后文",
+            "~~foo~~~",
+            "~~abc~",
+            "~abc~~",
+        )
+        for (source in cases) {
+            val content = single<Paragraph>(source).content
+            assertTrue(
+                "unexpected strikethrough in $source -> $content",
+                content.filterIsInstance<Styled>().none { it.style.textDecoration == TextDecoration.LineThrough },
+            )
+            assertEquals(source, source, content.plainText())
         }
+    }
+
+    @Test
+    fun `double tildes still strike through including inner single tildes and nested styles`() {
+        val simple = single<Paragraph>("~~gone~~").content.filterIsInstance<Styled>().single()
+        assertEquals(TextDecoration.LineThrough, simple.style.textDecoration)
+        assertEquals(listOf(Text("gone")), simple.children)
+
+        val cjk = single<Paragraph>("中文~~删除~~中文").content.filterIsInstance<Styled>().single()
+        assertEquals(TextDecoration.LineThrough, cjk.style.textDecoration)
+        assertEquals("删除", cjk.children.plainText())
+
+        val innerSingle = single<Paragraph>("~~a~b~~").content.filterIsInstance<Styled>().single()
+        assertEquals(TextDecoration.LineThrough, innerSingle.style.textDecoration)
+        assertEquals("a~b", innerSingle.children.plainText())
+
+        val innerRange = single<Paragraph>("~~10~20~~").content.filterIsInstance<Styled>().single()
+        assertEquals(TextDecoration.LineThrough, innerRange.style.textDecoration)
+        assertEquals("10~20", innerRange.children.plainText())
+
+        val nested = single<Paragraph>("~~a **bold** b~~").content.filterIsInstance<Styled>().single()
+        assertEquals(TextDecoration.LineThrough, nested.style.textDecoration)
+        assertEquals(FontWeight.Bold, nested.children.filterIsInstance<Styled>().single().style.fontWeight)
+        assertEquals("a bold b", nested.children.plainText())
+
+        val multiple = single<Paragraph>("~~a~~ and ~~b~~").content.filterIsInstance<Styled>()
+        assertEquals(listOf("a", "b"), multiple.map { it.children.plainText() })
+        assertTrue(multiple.all { it.style.textDecoration == TextDecoration.LineThrough })
+
+        val fence = single<CodeBlock>(
+            """
+            ~~~text
+            ~keep~
+            ~~~
+            """
+        )
+        assertEquals(CodeBlock(code = "~keep~", language = "text", closed = true), fence)
     }
 
     @Test

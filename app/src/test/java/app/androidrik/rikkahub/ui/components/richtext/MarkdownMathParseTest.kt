@@ -165,4 +165,21 @@ class MarkdownMathParseTest {
         assert(formula!!.contains("a &= b")) { "对齐符 & 不应丢失或被转义：$formula" }
         assert(formula.contains("c &< d")) { "公式里的 & 与 < 都应保留：$formula" }
     }
+
+    @Test
+    fun singleTildeDoesNotStrikeThroughInGeneratedHtml_whileDoubleTildeDoes() {
+        val proseHtml = generateMarkdownHtml("大约 10~20 分钟，温度 25~30 度")
+        assert(!proseHtml.contains("user-del") && !proseHtml.contains("<del") && !proseHtml.contains("<s")) {
+            "单波浪号不应生成删除线：$proseHtml"
+        }
+        assert(proseHtml.contains("10~20") && proseHtml.contains("25~30")) {
+            "单波浪号原文应保留：$proseHtml"
+        }
+
+        val doubleHtml = generateMarkdownHtml("~~已删除~~ 与 ~~a~b~~")
+        val dels = Jsoup.parse(doubleHtml).select("span.user-del").map { it.text() }
+        assert(dels == listOf("已删除", "a~b")) {
+            "双波浪号应生成删除线并保留内部单波浪号：actual=$dels html=$doubleHtml"
+        }
+    }
 }

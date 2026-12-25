@@ -1,6 +1,6 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
-import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import me.rerere.bettertext.markdown.DoubleTildeGfmFlavourDescriptor
 import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.parser.MarkdownParser
 
@@ -24,7 +24,7 @@ private fun preProcess(content: String): String {
 // ---- HTML generation (导出 / 预览用；聊天内渲染已迁移到 BetterText) ----
 
 private val flavour by lazy {
-    GFMFlavourDescriptor(makeHttpsAutoLinks = true, useSafeLinks = true)
+    DoubleTildeGfmFlavourDescriptor(useSafeLinks = true, makeHttpsAutoLinks = true)
 }
 
 private val parser by lazy { MarkdownParser(flavour) }

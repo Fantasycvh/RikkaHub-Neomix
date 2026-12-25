@@ -15,7 +15,6 @@ import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.CompositeASTNode
 import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
-import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.html.GeneratingProvider
 import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.parser.LinkMap
@@ -33,7 +32,7 @@ import org.jsoup.parser.Tag
 // we always generate HTML first and hand it to Jsoup, which merges the tags generated from Markdown and the
 // tags written by hand in the source into one DOM tree. That leaves a single DOM -> node conversion to maintain.
 
-private val flavour = GFMFlavourDescriptor(useSafeLinks = true, makeHttpsAutoLinks = true)
+private val flavour = DoubleTildeGfmFlavourDescriptor(useSafeLinks = true, makeHttpsAutoLinks = true)
 private val markdownParser = MarkdownParser(flavour)
 
 /**

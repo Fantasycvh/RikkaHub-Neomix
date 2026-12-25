@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Streamdown } from "streamdown";
+import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
@@ -15,7 +16,7 @@ function render(content: string, enableLatex = false): string {
   return renderToStaticMarkup(
     createElement(Streamdown, {
       mode: "static",
-      remarkPlugins: [remarkMath],
+      remarkPlugins: [[remarkGfm, { singleTilde: false }], remarkMath],
       rehypePlugins: enableLatex
         ? [
             [rehypeKatex, { trust: false, strict: false }],
@@ -63,4 +64,15 @@ test("enabled math still renders through KaTeX", () => {
   assert.match(html, /class="katex"/);
   assert.match(html, /class="katex-display"/);
   assert.doesNotMatch(html, /<code/);
+});
+
+test("single tildes stay plain text while double tildes render del", () => {
+  const prose = render("大约 10~20 分钟，温度 25~30 度");
+  assert.doesNotMatch(prose, /<del>/);
+  assert.match(prose, /10~20/);
+  assert.match(prose, /25~30/);
+
+  const struck = render("~~已删除~~ 与 ~~a~b~~");
+  assert.match(struck, /<del>已删除<\/del>/);
+  assert.match(struck, /<del>a~b<\/del>/);
 });

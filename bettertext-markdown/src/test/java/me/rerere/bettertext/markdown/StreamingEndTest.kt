@@ -129,6 +129,25 @@ class StreamingEndTest {
     }
 
     @Test
+    fun `single tildes never flash strikethrough while streaming`() {
+        val source = "大约 10~20 分钟，温度 25~30 度"
+        for (end in 1..source.length) {
+            val prefix = source.take(end)
+            val blocks = parseMarkdown(prefix, streaming = true).blocks
+            val hasStrike = blocks.filterIsInstance<MarkdownBlock.Paragraph>()
+                .flatMap { it.content }
+                .filterIsInstance<MarkdownInline.Styled>()
+                .any { it.style.textDecoration == androidx.compose.ui.text.style.TextDecoration.LineThrough }
+            org.junit.Assert.assertFalse("unexpected strikethrough at prefix=$prefix -> $blocks", hasStrike)
+            // StreamingEnd hides a trailing '~' while waiting to see if another '~' completes '~~'.
+            if (!prefix.endsWith("~")) {
+                assertUnchanged(prefix)
+            }
+        }
+        assertStreamsAs("a ~~gone~~", "a ~~gone")
+    }
+
+    @Test
     fun `nothing changes when not streaming`() {
         assertEquals(
             listOf(MarkdownBlock.Paragraph(listOf(MarkdownInline.Text("a **bold")))),
