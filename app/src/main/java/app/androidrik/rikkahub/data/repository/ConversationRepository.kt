@@ -1370,6 +1370,28 @@ class ConversationRepository(
         )
     }
 
+    /** 单聊会话级配置覆写的单列写入点（`null` = 全部恢复继承助手默认）。 */
+    suspend fun updateConversationSessionOverrides(
+        conversationId: Uuid,
+        overrides: app.androidrik.rikkahub.data.model.SessionOverrides?,
+    ) {
+        conversationDAO.updateSessionOverrides(
+            id = conversationId.toString(),
+            overrides = overrides?.normalized()?.let { encodeSqliteJson(it) },
+        )
+    }
+
+    /** 会话级权限三档的单列写入点。 */
+    suspend fun updateConversationPermissionMode(
+        conversationId: Uuid,
+        mode: app.androidrik.rikkahub.data.model.SessionPermissionMode,
+    ) {
+        conversationDAO.updatePermissionMode(
+            id = conversationId.toString(),
+            mode = mode.storageValue,
+        )
+    }
+
     /** 加载会话的压缩检查点（末行 = active）；失败静默返回空（不阻塞会话打开） */
     private suspend fun loadCompressionSummaries(conversationId: String): List<CompressionSummary> =
         checkpointStore.loadCompressionSummaries(conversationId)

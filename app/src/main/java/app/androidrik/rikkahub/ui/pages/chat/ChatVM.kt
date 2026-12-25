@@ -1016,6 +1016,69 @@ class ChatVM(
         }
     }
 
+    /** 单聊会话级配置覆写：提交走 appScope，避免离页取消丢写入。 */
+    fun updateSessionOverrides(
+        conversation: Conversation,
+        transform: (app.androidrik.rikkahub.data.model.SessionOverrides) -> app.androidrik.rikkahub.data.model.SessionOverrides,
+    ) {
+        if (conversation.groupChat != null) return
+        val next = transform(conversation.sessionOverrides ?: app.androidrik.rikkahub.data.model.SessionOverrides()).normalized()
+        appScope.launch {
+            chatService.setConversationSessionOverrides(conversation.id, next)
+        }
+    }
+
+    /** 一键清空当前会话全部覆写，恢复继承助手默认。 */
+    fun clearSessionOverrides(conversation: Conversation) {
+        if (conversation.groupChat != null) return
+        appScope.launch {
+            chatService.setConversationSessionOverrides(conversation.id, null)
+        }
+    }
+
+    /** 将当前会话覆写同步写回助手默认，并清空本会话覆写（单列原子事务语义）。 */
+    fun syncSessionOverridesToAssistant(
+        assistant: Assistant,
+        conversation: Conversation,
+        validMcpServerIds: Set<Uuid>,
+        validSkillNames: Set<String>? = null,
+        validReasoningPresetIds: Set<String>? = null,
+    ) {
+        if (conversation.groupChat != null) return
+        val targetId = assistant.id
+        appScope.launch {
+            settingsStore.update { settings ->
+                settings.copy(
+                    assistants = settings.assistants.map { current ->
+                        if (current.id == targetId) {
+                            app.androidrik.rikkahub.data.model.applySessionOverridesToAssistant(
+                                assistant = current,
+                                conversation = conversation,
+                                validMcpServerIds = validMcpServerIds,
+                                validSkillNames = validSkillNames,
+                                validReasoningPresetIds = validReasoningPresetIds,
+                            )
+                        } else {
+                            current
+                        }
+                    },
+                )
+            }
+            chatService.setConversationSessionOverrides(conversation.id, null)
+        }
+    }
+
+    /** 设置会话级权限三档（空会话与群聊在 ChatService 层强制锁档，降档立即终止在跑生成）。 */
+    fun setPermissionMode(
+        conversation: Conversation,
+        mode: app.androidrik.rikkahub.data.model.SessionPermissionMode,
+    ) {
+        if (conversation.groupChat != null || conversation.messageNodes.isEmpty()) return
+        appScope.launch {
+            chatService.setConversationPermissionMode(conversation.id, mode)
+        }
+    }
+
     /**
      * 会话级「固化记忆」：让**这一条**会话立刻采纳当前的锚点集合（设计稿 §5）。
      *

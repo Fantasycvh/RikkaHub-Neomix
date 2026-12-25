@@ -696,6 +696,20 @@ private fun ChatPageContent(
     val hazeState = rememberRecoverableHazeState()
     val glassHazeState = rememberRecoverableHazeState()
     val assistant = conversation.effectiveAssistant(setting)
+    val validMcpIds = remember(setting.mcpServers) { setting.mcpServers.mapTo(linkedSetOf()) { it.id } }
+    val effectiveSessionConfig = remember(assistant, conversation, validMcpIds) {
+        app.androidrik.rikkahub.data.model.resolveEffectiveSessionConfig(
+            assistant = assistant,
+            conversation = conversation,
+            validMcpServerIds = validMcpIds,
+        )
+    }
+    val effectiveAssistant = effectiveSessionConfig.effectiveAssistant
+    val effectiveEnableWebSearch = if (conversation.groupChat == null) {
+        effectiveAssistant.enableWebSearch
+    } else {
+        enableWebSearch
+    }
     /**
      * 订阅对话的提供商锁定：Codex 后端只认它自家生成的加密推理，换到其它 provider 后
      * 这些块既解不开也回传不了，所以这类对话里不允许切换提供商（同提供商换模型照旧）。
@@ -710,15 +724,16 @@ private fun ChatPageContent(
         )
     }
     // UI-only projection: never persist this whole settings object back to the global store.
-    val effectiveSettings = remember(setting, assistant, currentChatModel) {
+    val effectiveSettings = remember(setting, effectiveAssistant, currentChatModel) {
         setting.copy(
-            assistantId = assistant.id,
-            assistants = setting.assistants.map { if (it.id == assistant.id) assistant else it },
+            assistantId = effectiveAssistant.id,
+            assistants = setting.assistants.map { if (it.id == effectiveAssistant.id) effectiveAssistant else it },
             providers = setting.providers.map { provider ->
                 currentChatModel?.let { provider.editModel(it) } ?: provider
             },
         )
     }
+    var showRuntimeConsole by remember { mutableStateOf(false) }
     var showFilesSheet by remember { mutableStateOf(false) }
     var showIdentitySwitcher by remember { mutableStateOf(false) }
     var showSystemPromptSheet by remember { mutableStateOf(false) }
@@ -1361,7 +1376,8 @@ private fun ChatPageContent(
                     },
                     onOpenIdentitySwitcher = { showIdentitySwitcher = true },
                     onCreateGroup = { editingGroup = false; showGroupSheet = true },
-                    onGroupDetails = { editingGroup = true; showGroupSheet = true }
+                    onGroupDetails = { editingGroup = true; showGroupSheet = true },
+                    onOpenRuntimeConsole = { showRuntimeConsole = true },
                 )
             },
             bottomBar = {
@@ -1433,10 +1449,17 @@ private fun ChatPageContent(
                     onCancelClick = {
                         vm.stopGeneration()
                     },
-                    enableSearch = enableWebSearch,
+                    enableSearch = effectiveEnableWebSearch,
                     onToggleSearch = { enabled ->
-                        vm.updateAssistantControls(assistant, assistant.copy(enableWebSearch = enabled))
+                        if (conversation.groupChat == null) {
+                            vm.updateSessionOverrides(conversation) { it.copy(enableWebSearch = enabled) }
+                        } else {
+                            vm.updateAssistantControls(assistant, assistant.copy(enableWebSearch = enabled))
+                        }
                     },
+                    hasSessionOverrides = effectiveSessionConfig.hasAnyOverride,
+                    permissionModeDeviated = conversation.groupChat == null &&
+                        conversation.permissionMode != app.androidrik.rikkahub.data.model.SessionPermissionMode.GUARDED,
                     onUpdateBuiltInSearch = if (conversation.upstreamConfig != null && conversation.groupChat == null) {
                         { enabled -> vm.setBuiltInSearch(enabled); Unit }
                     } else null,
@@ -1817,9 +1840,9 @@ private fun ChatPageContent(
                 vm = vm,
                 reasoningSupported = currentChatModel?.abilities?.contains(ModelAbility.REASONING) == true,
                 // 联网搜索：开盒后输入栏的搜索图标收起，这里是唯一入口（与输入栏同一套回调）
-                enableSearch = enableWebSearch,
+                enableSearch = effectiveEnableWebSearch,
                 onToggleSearch = { enabled ->
-                    vm.updateAssistantControls(assistant, assistant.copy(enableWebSearch = enabled))
+                    vm.updateSessionOverrides(conversation) { it.copy(enableWebSearch = enabled) }
                 },
                 onUpdateSearchService = { vm.selectSearchService(it) },
                 onUpdateBuiltInSearch = if (conversation.upstreamConfig != null && conversation.groupChat == null) {
@@ -1839,6 +1862,16 @@ private fun ChatPageContent(
                 onDismiss = { showConfigSheet = false },
                 onEditSystemPrompt = { showSystemPromptSheet = true },
                 onEditGoal = { showGoalSheet = true },
+            )
+        }
+
+        if (showRuntimeConsole) {
+            ChatRuntimeConsoleSheet(
+                conversation = conversation,
+                contextUsage = contextUsage,
+                onSelectPermissionMode = { mode -> vm.setPermissionMode(conversation, mode) },
+                onInspectPrompt = rememberRuntimeConsoleInspectCallback(vm),
+                onDismiss = { showRuntimeConsole = false },
             )
         }
 

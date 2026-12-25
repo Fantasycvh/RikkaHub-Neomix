@@ -39,6 +39,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import app.androidrik.ai.core.MessageRole
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.ai.core.resolveReasoningPreset
 import app.androidrik.ai.core.withReasoningPreset
 import app.androidrik.ai.core.ReasoningLevel
@@ -442,6 +443,7 @@ class GenerationHandler(
         contextGuard: ContextBudgetGuard? = null,
         processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
         conversationSystemPrompt: String? = null,
+        permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
         conversationModeInjectionIds: Set<Uuid> = emptySet(),
         conversationLorebookIds: Set<Uuid> = emptySet(),
         workspaceCwd: String? = null,
@@ -560,6 +562,7 @@ class GenerationHandler(
             contextGuard = contextGuard,
             processingStatus = processingStatus,
             conversationSystemPrompt = conversationSystemPrompt,
+            permissionMode = permissionMode,
             conversationModeInjectionIds = conversationModeInjectionIds,
             conversationLorebookIds = conversationLorebookIds,
             workspaceCwd = workspaceCwd,
@@ -650,6 +653,7 @@ class GenerationHandler(
         val contextGuard: ContextBudgetGuard?,
         val processingStatus: MutableStateFlow<String?>,
         val conversationSystemPrompt: String?,
+        val permissionMode: SessionPermissionMode,
         val conversationModeInjectionIds: Set<Uuid>,
         val conversationLorebookIds: Set<Uuid>,
         val workspaceCwd: String?,
@@ -959,6 +963,7 @@ class GenerationHandler(
                     processingStatus = config.processingStatus,
                     degenerationGuard = thinkingGuard,
                     conversationSystemPrompt = config.conversationSystemPrompt,
+                    permissionMode = config.permissionMode,
                     conversationModeInjectionIds = config.conversationModeInjectionIds,
                     conversationLorebookIds = config.conversationLorebookIds,
                     workspaceCwd = config.workspaceCwd,
@@ -1760,6 +1765,7 @@ class GenerationHandler(
         stream: Boolean,
         processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
         conversationSystemPrompt: String? = null,
+        permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
         conversationModeInjectionIds: Set<Uuid> = emptySet(),
         conversationLorebookIds: Set<Uuid> = emptySet(),
         workspaceCwd: String? = null,
@@ -1808,6 +1814,7 @@ class GenerationHandler(
             memories = memories,
             tools = requestTools,
             conversationSystemPrompt = conversationSystemPrompt,
+            permissionMode = permissionMode,
             compressionWindow = sendWindow,
             recoveryHint = recoveryHint,
             ruleReminder = ruleReminder,

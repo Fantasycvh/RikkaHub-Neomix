@@ -70,8 +70,11 @@ internal fun hasConfigOverrides(
     reasoningLevel: ReasoningLevel,
     reasoningPresetId: String?,
     memoryDisabled: Boolean,
+    hasSessionOverrides: Boolean = false,
+    permissionModeDeviated: Boolean = false,
 ): Boolean = enableWebSearch || reasoningPresetId != null ||
-    reasoningLevel != ReasoningLevel.AUTO || memoryDisabled
+    reasoningLevel != ReasoningLevel.AUTO || memoryDisabled ||
+    hasSessionOverrides || permissionModeDeviated
 
 internal data class ChatConfigSummary(
     val visibleTokens: List<String>,

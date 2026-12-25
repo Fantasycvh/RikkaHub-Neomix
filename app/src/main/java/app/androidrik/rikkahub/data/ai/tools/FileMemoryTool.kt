@@ -28,6 +28,7 @@ internal fun buildFileMemoryTool(
     repository: MemoryFileRepository,
     storeId: String,
     assistant: Assistant,
+    planMode: Boolean = false,
     propose: ((MemoryConsolidationProposal) -> Unit)? = null,
 ): Tool {
     data class ReadProgress(val revision: String, val end: Int, val complete: Boolean)
@@ -70,7 +71,9 @@ internal fun buildFileMemoryTool(
             )
         },
         needsApproval = { input ->
-            if (propose != null) false else when ((input as? JsonObject)?.string("action")) {
+            val action = (input as? JsonObject)?.string("action").orEmpty()
+            if (planMode && isMemoryWriteAction(action)) false
+            else if (propose != null) false else when (action) {
                 "list", "read", "no_candidate" -> false
                 "create" -> assistant.memoryCreateApproval
                 else -> assistant.memoryModifyApproval
@@ -80,6 +83,9 @@ internal fun buildFileMemoryTool(
             val args = input.jsonObject
             val action = args.required("action")
             require(action in actions) { "Unknown memory file action." }
+            if (planMode && isMemoryWriteAction(action)) {
+                return@Tool listOf(UIMessagePart.Text(planModeMemoryRefusalJson(action)))
+            }
             if (propose != null && action in setOf("create", "edit", "move")) {
                 val path = normalizeMemoryFilePath(args.required("path"))
                 val revision = if (action == "create") null else args.required("revision")

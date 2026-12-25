@@ -40,8 +40,10 @@ import app.androidrik.rikkahub.data.model.GroupMemoryEntry
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.mergeGenerationMessages
+import app.androidrik.rikkahub.data.model.resolveEffectiveSessionConfig
 import app.androidrik.rikkahub.data.model.resolveGroupMember
 import app.androidrik.rikkahub.data.model.withGroupReplyPlaceholder
 import app.androidrik.rikkahub.utils.effectiveContextLength
@@ -74,6 +76,7 @@ internal data class PreparedGenerationBase(
     val scheduled: Boolean,
     val senderName: String,
     val useExternalWebSearch: Boolean,
+    val permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
 )
 
 internal data class ToolAssemblyRequest(
@@ -93,6 +96,7 @@ internal data class ToolAssemblyRequest(
     val onGoalPersist: suspend (String?) -> Unit,
     val onPluginToolsRejected: PluginToolsRejectedListener,
     val groupAccess: GroupToolAccess?,
+    val permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
 )
 
 internal class PreparedChatGeneration(
@@ -111,6 +115,7 @@ internal class PreparedChatGeneration(
     val maxSteps: Int,
     val mayNeedScheduledMemorySync: Boolean,
     val scheduledMemorySyncAvailable: Boolean,
+    val permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
 ) {
     val generationOwner: String
         get() = generationTurn.owner
@@ -138,7 +143,7 @@ internal interface GenerationMemoryGateway {
 }
 
 internal interface GenerationToolGateway {
-    fun hasAvailableMcpTools(): Boolean
+    fun hasAvailableMcpTools(enabledServerIds: Set<Uuid>? = null): Boolean
     fun snapshotTransformers(): TransformerChains
     suspend fun assembleTools(request: ToolAssemblyRequest): List<Tool>
     suspend fun collectAwaitableBackgroundTasks(conversationId: Uuid, session: ConversationSession): List<String>
@@ -237,14 +242,25 @@ internal class ChatGenerationRequestFactory(
             settings.getAssistantById(initialConversation.assistantId) ?: settings.getCurrentAssistant()
         }
         val configuredAssistant = initialConversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant
+        val effectiveSessionConfig = if (groupContext == null) {
+            resolveEffectiveSessionConfig(
+                assistant = configuredAssistant,
+                conversation = initialConversation,
+                validMcpServerIds = settings.mcpServers.mapTo(hashSetOf()) { it.id },
+            )
+        } else {
+            null
+        }
+        val effectiveAssistant = effectiveSessionConfig?.effectiveAssistant ?: configuredAssistant
+        val permissionMode = effectiveSessionConfig?.permissionMode ?: SessionPermissionMode.GUARDED
         val scheduled = ExecutionScope.parse(activeSession.backgroundTaskOwner).scheduledRunId() != null
         val assistant = resolvedGroup?.assistant ?: if (options.messageRange == null) {
-            configuredAssistant.forMemoryResume(
+            effectiveAssistant.forMemoryResume(
                 initialConversation.currentMessages.lastOrNull(),
                 initialConversation.memoryDisabled,
             ).forChatRequest(settings, scheduled)
         } else {
-            configuredAssistant.forChatRequest(settings, scheduled)
+            effectiveAssistant.forChatRequest(settings, scheduled)
         }
         val baseModel = resolvedGroup?.model ?: settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
         if (baseModel == null) {
@@ -285,6 +301,7 @@ internal class ChatGenerationRequestFactory(
             scheduled = scheduled,
             senderName = senderName,
             useExternalWebSearch = useExternalWebSearch,
+            permissionMode = permissionMode,
         )
     }
 
@@ -294,7 +311,7 @@ internal class ChatGenerationRequestFactory(
 
         // memory tool
         if (base.groupContext == null && !base.model.abilities.contains(ModelAbility.TOOL)) {
-            if (base.useExternalWebSearch || (!base.assistant.pureRequest && tools.hasAvailableMcpTools())) {
+            if (base.useExternalWebSearch || (!base.assistant.pureRequest && tools.hasAvailableMcpTools(base.assistant.mcpServers))) {
                 errorReporter.addError(
                     IllegalStateException(strings.toolsWarning),
                     conversationId,
@@ -409,6 +426,7 @@ internal class ChatGenerationRequestFactory(
                         settings = { currentSettings() },
                     )
                 },
+                permissionMode = base.permissionMode,
             )
         )
         logInfo(
@@ -511,6 +529,7 @@ internal class ChatGenerationRequestFactory(
             maxSteps = maxSteps,
             mayNeedScheduledMemorySync = mayNeedScheduledMemorySync,
             scheduledMemorySyncAvailable = scheduledMemorySyncAvailable,
+            permissionMode = base.permissionMode,
         )
     }
 

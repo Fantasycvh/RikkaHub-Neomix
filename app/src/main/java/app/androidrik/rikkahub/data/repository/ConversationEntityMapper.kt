@@ -8,6 +8,8 @@ import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.conversationKind
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.SessionOverrides
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.rikkahub.data.model.computePreview
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.utils.JsonInstant
@@ -79,6 +81,8 @@ internal fun conversationToConversationEntity(conversation: Conversation): Conve
         } else {
             null
         },
+        sessionOverrides = conversation.sessionOverrides?.normalized()?.let { encodeSqliteJson(it) },
+        permissionMode = conversation.permissionMode.storageValue,
     )
 }
 
@@ -129,6 +133,12 @@ internal fun conversationEntityToConversation(
             ?.let { runCatching { Uuid.parse(it) }.getOrNull() },
         missingNodeParents = effectiveMissingParents,
         preview = conversationEntity.preview?.ifEmpty { null },
+        sessionOverrides = conversationEntity.sessionOverrides?.let { raw ->
+            runCatching {
+                raw.decodeSqliteJson { JsonInstant.decodeFromString<SessionOverrides>(it) }.normalized()
+            }.getOrNull()
+        },
+        permissionMode = SessionPermissionMode.fromStorage(conversationEntity.permissionMode),
     )
 }
 

@@ -44,6 +44,7 @@ import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
 import app.androidrik.rikkahub.data.model.MemoryReadSource
 import app.androidrik.rikkahub.data.model.MemoryTaskStatus
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
@@ -207,6 +208,7 @@ class ChatToolFactory(
         onGoalPersist: (suspend (String?) -> Unit)? = null,
         groupAccess: GroupToolAccess? = null,
         sharedMemory: SharedMemorySession? = null,
+        permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
     ): List<Tool> = createToolSegments(
         sharedMemory = sharedMemory,
         settings = settings,
@@ -224,6 +226,7 @@ class ChatToolFactory(
         goalRun = goalRun,
         onGoalPersist = onGoalPersist,
         groupAccess = groupAccess,
+        permissionMode = permissionMode,
     )
         .flatMap { it.tools }
 
@@ -276,8 +279,11 @@ class ChatToolFactory(
         workspaceOverrideId: String? = null,
         groupAccess: GroupToolAccess? = null,
         sharedMemory: SharedMemorySession? = null,
+        permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
     ): List<ToolSegment> {
-        if (assistant.pureRequest) return pureToolSegments(settings, assistant, model)
+        if (assistant.pureRequest) {
+            return applyPermissionModeToSegments(pureToolSegments(settings, assistant, model), permissionMode)
+        }
         assistant.groupChatContext?.let { group ->
             require(group.conversationId?.toString() == conversationId) { "群工具必须绑定当前群聊" }
             if (app.androidrik.ai.provider.ModelAbility.TOOL !in model.abilities) return emptyList()
@@ -298,7 +304,17 @@ class ChatToolFactory(
         // 开关要能拦住「这次对话碰我的记忆库」，否则模型仍可 memory_read 逐条读回来、开关等于装饰。
         if (assistant.enableMemory && !memoryDisabled && assistant.memoryMode == MemoryMode.FILES) {
             memoryFiles?.let {
-                segments += ToolSegment(ToolSource.Memory, listOf(buildFileMemoryTool(it, assistant.memoryId(), assistant)))
+                segments += ToolSegment(
+                    ToolSource.Memory,
+                    listOf(
+                        buildFileMemoryTool(
+                            it,
+                            assistant.memoryId(),
+                            assistant,
+                            planMode = permissionMode == SessionPermissionMode.PLAN,
+                        )
+                    ),
+                )
             }
         }
         if (assistant.enableMemory && !memoryDisabled && assistant.memoryMode == MemoryMode.ENTRIES) {
@@ -354,6 +370,7 @@ class ChatToolFactory(
                     },
                     // The generation loop also enforces approval for writes after shared reads, including resumes.
                     needsApproval = { action -> memoryToolNeedsApproval(assistant, action) },
+                    planMode = permissionMode == SessionPermissionMode.PLAN,
                 ),
             )
         }
@@ -525,7 +542,7 @@ class ChatToolFactory(
             (DeferredToolScope.MCP_ALL in settings.deferredToolScopes ||
                 DeferredToolScope.MCP_HEAVY in settings.deferredToolScopes)
 
-        val mcpEntries = mcpManager.getAllAvailableTools().map { (serverId, serverName, tool) ->
+        val mcpEntries = mcpManager.getAllAvailableTools(assistant.mcpServers).map { (serverId, serverName, tool) ->
             val functionName = McpNameSanitizer.buildUniqueFunctionName(
                 serverName = serverName,
                 toolName = tool.name,
@@ -670,7 +687,7 @@ class ChatToolFactory(
             onPluginToolsRejected = onPluginToolsRejected,
         )
 
-        val finalSegments = applyNativeDeferredToolPolicy(
+        val deferredSegments = applyNativeDeferredToolPolicy(
             segments = segments,
             enabled = settings.nativeDeferredToolLoading,
             protocol = deferredProtocol,
@@ -679,6 +696,7 @@ class ChatToolFactory(
             providerType = effectiveProvider,
             json = json,
         )
+        val finalSegments = applyPermissionModeToSegments(deferredSegments, permissionMode)
 
         logSchemaBreakdown(finalSegments, settings, model, deferredProtocol)
         return finalSegments

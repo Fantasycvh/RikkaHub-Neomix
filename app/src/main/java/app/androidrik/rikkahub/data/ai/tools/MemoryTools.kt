@@ -84,6 +84,8 @@ fun buildMemoryTools(
     typedVersionedOnUpdate: (suspend (String, String, Float?, String?, Long, MemoryKind?, Long?, List<String>?) -> AssistantMemory)? = null,
     versionedOnComplete: (suspend (String, Long) -> AssistantMemory)? = null,
     versionedOnDrop: (suspend (String, Long) -> AssistantMemory)? = null,
+    /** PLAN 档只读模式：写 action 闭包级返回 PLAN_MODE_READ_ONLY，读/检索/no_candidate 照常放行。 */
+    planMode: Boolean = false,
 ): List<Tool> {
     val observed = initialRevisions.map { it.key to it.value }.toMutableSet()
     val registeredOperations = mutableSetOf<String>()
@@ -299,7 +301,7 @@ fun buildMemoryTools(
         // 返回 true 时该工具调用被标记 Pending、break 等用户确认（create 不拦）。
         needsApproval = { input ->
             val action = input.jsonObject["action"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            needsApproval(action)
+            if (planMode && isMemoryWriteAction(action)) false else needsApproval(action)
         },
         execute = {
             val params = it.jsonObject
@@ -311,6 +313,9 @@ fun buildMemoryTools(
                 }
             }
             val action = params["action"]?.jsonPrimitive?.contentOrNull ?: error("action is required")
+            if (planMode && isMemoryWriteAction(action)) {
+                return@Tool listOf(UIMessagePart.Text(planModeMemoryRefusalJson(action)))
+            }
             val content = params["content"]?.jsonPrimitive?.contentOrNull
             // 写入前的代码级兜底（提示词是第一道约束，见 MemoryContentGuard）：
             // 只拦 create/edit 的 content；delete 无内容可泄漏、未知 action 交给下面的报错分支。

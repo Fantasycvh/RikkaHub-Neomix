@@ -298,6 +298,7 @@ suspend fun inspectPrompt(
     memoryFiles: List<MemoryFileEntity> = emptyList(),
     worldBookTimingSession: WorldBookTimingSession? = null,
     sharedMemory: SharedMemorySession? = null,
+    permissionMode: app.androidrik.rikkahub.data.model.SessionPermissionMode = app.androidrik.rikkahub.data.model.SessionPermissionMode.GUARDED,
 ): PromptInspection {
     val windowMessages = conversation.currentMessages
     val compressionWindow = conversation.compressionWindow()
@@ -357,6 +358,7 @@ suspend fun inspectPrompt(
         sharedMemory = sharedMemory,
         memoryFiles = memoryFiles,
         frozenFileAnchorIds = conversation.frozenFileAnchorIds(assistant.memoryId()),
+        permissionMode = permissionMode,
     )
 
     timing?.mark("assembly")

@@ -105,11 +105,11 @@ class McpManager(
 
     fun getStatus(config: McpServerConfig): Flow<McpStatus> = sessionRegistry.getStatus(config.id)
 
-    fun getAllAvailableTools(): List<Triple<Uuid, String, McpTool>> {
+    fun getAllAvailableTools(enabledServerIds: Set<Uuid>? = null): List<Triple<Uuid, String, McpTool>> {
         val settings = settingsStore.settingsFlow.value
-        val assistant = settings.getCurrentAssistant()
+        val allowed = enabledServerIds ?: settings.getCurrentAssistant().mcpServers
         return settings.mcpServers
-            .filter { it.commonOptions.enable && it.id in assistant.mcpServers }
+            .filter { it.commonOptions.enable && it.id in allowed }
             .flatMap { server ->
                 server.commonOptions.tools
                     .filter { tool -> tool.enable }

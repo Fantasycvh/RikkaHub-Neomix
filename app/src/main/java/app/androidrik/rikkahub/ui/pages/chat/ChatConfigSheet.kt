@@ -46,8 +46,10 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.ConfigValueSource
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.resolveEffectiveSessionConfig
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.ui.components.ai.ConfigTile
 import app.androidrik.rikkahub.ui.components.ai.ConfigTileGrid
@@ -157,15 +159,33 @@ fun ChatConfigSheet(
     val reasoningPresetsList = searchModel?.let {
         reasoningPresets(it, it.findProvider(settings.providers))
     }.orEmpty()
-    val reasoningOverrideKeys = (assistant.customBodies + searchModel?.customBodies.orEmpty())
+    val validMcpIds = remember(settings.mcpServers) { settings.mcpServers.mapTo(linkedSetOf()) { it.id } }
+    val validPresetIds = remember(reasoningPresetsList) {
+        reasoningPresetsList.takeIf { it.isNotEmpty() }?.mapTo(linkedSetOf()) { it.id }
+    }
+    val effectiveConfig = remember(assistant, conversation, validMcpIds, validPresetIds) {
+        resolveEffectiveSessionConfig(
+            assistant = assistant,
+            conversation = conversation,
+            validMcpServerIds = validMcpIds,
+            validReasoningPresetIds = validPresetIds,
+        )
+    }
+    val effectiveAssistant = effectiveConfig.effectiveAssistant
+    val overrideResetToast = stringResource(R.string.session_control_reset_done)
+    val overrideSyncToast = stringResource(R.string.session_control_sync_done)
+    val sourceOverrideLabel = stringResource(R.string.session_control_source_override)
+    val sourceInheritedLabel = stringResource(R.string.session_control_source_inherited)
+    val reasoningOverrideKeys = (effectiveAssistant.customBodies + searchModel?.customBodies.orEmpty())
         .reasoningOverrideKeys()
     val builtInSearchOn = searchModel?.hasBuiltInSearch(searchModel.findProvider(settings.providers)) == true
     val searchServiceName = settings.searchServices.getOrNull(settings.searchServiceSelected)?.displayName
+    val effectiveSearchOn = effectiveAssistant.enableWebSearch
     val searchSubtitle = when {
         builtInSearchOn -> stringResource(R.string.chat_config_sheet_search_builtin_on)
-        enableSearch && searchServiceName != null ->
+        effectiveSearchOn && searchServiceName != null ->
             stringResource(R.string.chat_config_sheet_search_on_service, searchServiceName)
-        enableSearch -> searchEnabledLabel
+        effectiveSearchOn -> searchEnabledLabel
         searchServiceName != null -> stringResource(R.string.chat_config_sheet_search_off_service, searchServiceName)
         else -> searchDisabledLabel
     }
@@ -188,15 +208,32 @@ fun ChatConfigSheet(
             ChatConfigSubPageBody(
                 subPage = subPage,
                 model = searchModel,
-                assistant = assistant,
+                assistant = effectiveAssistant,
                 conversation = conversation,
                 settings = settings,
                 workspaces = workspaces,
                 vm = vm,
-                enableSearch = enableSearch,
+                enableSearch = effectiveSearchOn,
                 extNavigation = extNavigation,
-                onUpdateAssistant = onUpdateAssistant,
-                onToggleSearch = onToggleSearch,
+                onUpdateAssistant = { updated ->
+                    vm.updateAssistantControls(assistant, updated.copy(
+                        enableWebSearch = assistant.enableWebSearch,
+                        reasoningLevel = assistant.reasoningLevel,
+                        reasoningPresetId = assistant.reasoningPresetId,
+                        localTools = assistant.localTools,
+                        mcpServers = assistant.mcpServers,
+                        enabledSkills = assistant.enabledSkills,
+                    ))
+                },
+                onUpdateMcpServers = { servers ->
+                    vm.updateSessionOverrides(conversation) { it.copy(mcpServers = servers) }
+                },
+                onUpdateEnabledSkills = { skills ->
+                    vm.updateSessionOverrides(conversation) { it.copy(enabledSkills = skills) }
+                },
+                onToggleSearch = { enabled ->
+                    vm.updateSessionOverrides(conversation) { it.copy(enableWebSearch = enabled) }
+                },
                 onUpdateSearchService = onUpdateSearchService,
                 onUpdateBuiltInSearch = onUpdateBuiltInSearch,
                 onBack = handleBack,
@@ -220,6 +257,26 @@ fun ChatConfigSheet(
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
 
+            if (effectiveConfig.hasAnyOverride) {
+                SessionOverrideActionBanner(
+                    overrideCount = effectiveConfig.overrideCount,
+                    assistantName = assistant.name,
+                    onResetToAssistant = {
+                        vm.clearSessionOverrides(conversation)
+                        toaster.show(overrideResetToast, duration = 1.seconds)
+                    },
+                    onSyncToAssistant = {
+                        vm.syncSessionOverridesToAssistant(
+                            assistant = assistant,
+                            conversation = conversation,
+                            validMcpServerIds = validMcpIds,
+                            validReasoningPresetIds = validPresetIds,
+                        )
+                        toaster.show(overrideSyncToast, duration = 1.seconds)
+                    },
+                )
+            }
+
             // ── 生成 ────────────────────────────────────────────────────────────
             SectionHeader(stringResource(R.string.chat_config_sheet_group_generation))
             CardGroup {
@@ -236,7 +293,7 @@ fun ChatConfigSheet(
                                     imageVector = HugeIcons.AiSearch02,
                                     contentDescription = null,
                                 )
-                                searchServiceName != null && enableSearch -> AutoAIIcon(
+                                searchServiceName != null && effectiveSearchOn -> AutoAIIcon(
                                     name = searchServiceName,
                                     color = Color.Transparent,
                                 )
@@ -257,11 +314,14 @@ fun ChatConfigSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            ScopeLabel(stringResource(when {
-                                conversation.upstreamConfig != null -> R.string.chat_config_sheet_scope_conversation
-                                builtInSearchOn -> R.string.setting_model_page_chat_model
-                                else -> R.string.chat_config_sheet_scope_assistant
-                            }))
+                            ScopeLabel(
+                                when {
+                                    conversation.upstreamConfig != null -> stringResource(R.string.chat_config_sheet_scope_conversation)
+                                    builtInSearchOn -> stringResource(R.string.setting_model_page_chat_model)
+                                    effectiveConfig.webSearchSource == ConfigValueSource.OVERRIDE -> sourceOverrideLabel
+                                    else -> sourceInheritedLabel
+                                }
+                            )
                         }
                     },
                     trailingContent = {
@@ -269,32 +329,46 @@ fun ChatConfigSheet(
                             val tool = if (BuiltInTools.Search in searchModel.tools) BuiltInTools.Search else BuiltInTools.DeepSeekWebSearch
                             BuiltInSearchSwitch(searchModel, tool, onUpdateBuiltInSearch)
                         } else {
-                            Switch(checked = enableSearch, onCheckedChange = onToggleSearch)
+                            Switch(
+                                checked = effectiveSearchOn,
+                                onCheckedChange = { enabled ->
+                                    vm.updateSessionOverrides(conversation) { it.copy(enableWebSearch = enabled) }
+                                },
+                            )
                         }
                     },
                 )
-                // 思考档位：与完整思考面板同一套「变形形状 + 滑块」（ReasoningInlinePicker）；选档位即解除预设绑定
+                // 思考档位：默认仅覆写当前会话，不污染全局助手
                 item(
                     headlineContent = { Text(stringResource(R.string.setting_provider_page_reasoning)) },
                     supportingContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (reasoningSupported) {
                                 ReasoningInlinePicker(
-                                    selectedLevel = assistant.reasoningLevel,
+                                    selectedLevel = effectiveAssistant.reasoningLevel,
                                     onSelect = { level ->
-                                        onUpdateAssistant(
-                                            assistant.copy(reasoningLevel = level, reasoningPresetId = null)
-                                        )
+                                        vm.updateSessionOverrides(conversation) {
+                                            it.copy(
+                                                reasoningLevel = level,
+                                                reasoningPresetId = null,
+                                                reasoningPresetCleared = true,
+                                            )
+                                        }
                                     },
                                     presets = reasoningPresetsList,
-                                    selectedPresetId = assistant.reasoningPresetId,
+                                    selectedPresetId = effectiveAssistant.reasoningPresetId,
                                     onSelectPreset = { preset ->
-                                        onUpdateAssistant(
-                                            assistant.copy(
-                                                reasoningLevel = preset?.level ?: assistant.reasoningLevel,
-                                                reasoningPresetId = preset?.id,
-                                            )
-                                        )
+                                        vm.updateSessionOverrides(conversation) {
+                                            if (preset == null) {
+                                                it.copy(reasoningPresetId = null, reasoningPresetCleared = true)
+                                            } else {
+                                                it.copy(
+                                                    reasoningLevel = preset.level,
+                                                    reasoningPresetId = preset.id,
+                                                    reasoningPresetCleared = false,
+                                                )
+                                            }
+                                        }
                                     },
                                     overrideKeys = reasoningOverrideKeys,
                                 )
@@ -305,7 +379,13 @@ fun ChatConfigSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            ScopeLabel(stringResource(R.string.chat_config_sheet_scope_assistant))
+                            ScopeLabel(
+                                if (effectiveConfig.reasoningSource == ConfigValueSource.OVERRIDE) {
+                                    sourceOverrideLabel
+                                } else {
+                                    sourceInheritedLabel
+                                }
+                            )
                         }
                     },
                 )
@@ -313,6 +393,11 @@ fun ChatConfigSheet(
 
             // ── 会话 ────────────────────────────────────────────────────────────
             SectionHeader(stringResource(R.string.chat_config_sheet_group_conversation))
+            SessionPermissionModeCard(
+                mode = conversation.permissionMode,
+                isEmptySession = conversation.messageNodes.isEmpty(),
+                onSelectMode = { mode -> vm.setPermissionMode(conversation, mode) },
+            )
             if (assistant.enableMemory) {
                 CardGroup {
                     item(
@@ -441,19 +526,27 @@ fun ChatConfigSheet(
                     if (settings.mcpServers.isNotEmpty()) {
                         Box(Modifier.weight(1f)) {
                             McpTile(
-                                assistant = assistant,
+                                assistant = effectiveAssistant,
                                 servers = settings.mcpServers,
                                 mcpManager = vm.mcpManager,
-                                onUpdateAssistant = onUpdateAssistant,
+                                onUpdateAssistant = { updated ->
+                                    vm.updateSessionOverrides(conversation) { it.copy(mcpServers = updated.mcpServers) }
+                                },
                                 onClick = { subPage = ChatConfigSubPage.Mcp },
                             )
                         }
                         Box(Modifier.weight(1f)) {
                             ChatExtensionsTile(
-                                assistant = assistant,
+                                assistant = effectiveAssistant,
                                 conversation = conversation,
                                 settings = settings,
-                                onUpdateAssistant = onUpdateAssistant,
+                                onUpdateAssistant = { updated ->
+                                    if (updated.enabledSkills != effectiveAssistant.enabledSkills) {
+                                        vm.updateSessionOverrides(conversation) { it.copy(enabledSkills = updated.enabledSkills) }
+                                    } else {
+                                        onUpdateAssistant(updated)
+                                    }
+                                },
                                 onUpdateConversationInjections = { modeIds, loreIds ->
                                     vm.setConversationInjections(modeIds, loreIds)
                                 },
@@ -468,10 +561,16 @@ fun ChatConfigSheet(
                         // 没配 MCP 时扩展左对齐占半屏，尾部留空保持两列等宽节奏
                         Box(Modifier.weight(1f)) {
                             ChatExtensionsTile(
-                                assistant = assistant,
+                                assistant = effectiveAssistant,
                                 conversation = conversation,
                                 settings = settings,
-                                onUpdateAssistant = onUpdateAssistant,
+                                onUpdateAssistant = { updated ->
+                                    if (updated.enabledSkills != effectiveAssistant.enabledSkills) {
+                                        vm.updateSessionOverrides(conversation) { it.copy(enabledSkills = updated.enabledSkills) }
+                                    } else {
+                                        onUpdateAssistant(updated)
+                                    }
+                                },
                                 onUpdateConversationInjections = { modeIds, loreIds ->
                                     vm.setConversationInjections(modeIds, loreIds)
                                 },
@@ -494,9 +593,13 @@ fun ChatConfigSheet(
                 expanded = toolsExpanded,
                 hint = stringResource(
                     R.string.chat_config_sheet_tools_count,
-                    assistant.localTools.count { it in thinConfigurableTools },
+                    effectiveAssistant.localTools.count { it in thinConfigurableTools },
                     thinConfigurableTools.size,
-                ),
+                ) + " · " + if (effectiveConfig.localToolsSource == ConfigValueSource.OVERRIDE) {
+                    sourceOverrideLabel
+                } else {
+                    sourceInheritedLabel
+                },
                 onToggle = { toolsExpanded = !toolsExpanded },
             )
             AnimatedVisibility(
@@ -510,14 +613,15 @@ fun ChatConfigSheet(
                             headlineContent = { Text(localToolLabel(option)) },
                             trailingContent = {
                                 Switch(
-                                    checked = assistant.localTools.contains(option),
+                                    checked = effectiveAssistant.localTools.contains(option),
                                     onCheckedChange = { enabled ->
+                                        val current = effectiveAssistant.localTools
                                         val newTools = if (enabled) {
-                                            assistant.localTools + option
+                                            if (option in current) current else current + option
                                         } else {
-                                            assistant.localTools - option
+                                            current - option
                                         }
-                                        onUpdateAssistant(assistant.copy(localTools = newTools))
+                                        vm.updateSessionOverrides(conversation) { it.copy(localTools = newTools) }
                                     },
                                 )
                             },
@@ -527,7 +631,7 @@ fun ChatConfigSheet(
             }
 
             Text(
-                text = stringResource(R.string.chat_config_sheet_scope_note_v2),
+                text = stringResource(R.string.session_control_scope_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),

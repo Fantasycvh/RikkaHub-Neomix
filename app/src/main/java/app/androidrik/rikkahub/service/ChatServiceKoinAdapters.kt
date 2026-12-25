@@ -396,7 +396,8 @@ internal class DefaultGenerationToolGateway(
     private val collectAwaitableTasks: suspend (Uuid, ConversationSession) -> List<String>,
     private val onChangeGroupMemory: suspend (Uuid, GroupMemoryChange, GroupChatContext) -> GroupMemoryEntry?,
 ) : GenerationToolGateway {
-    override fun hasAvailableMcpTools(): Boolean = mcpManager.getAllAvailableTools().isNotEmpty()
+    override fun hasAvailableMcpTools(enabledServerIds: Set<Uuid>?): Boolean =
+        mcpManager.getAllAvailableTools(enabledServerIds).isNotEmpty()
 
     override fun snapshotTransformers() =
         transformerRegistry.snapshot(pluginManager.plugins.value)
@@ -419,6 +420,7 @@ internal class DefaultGenerationToolGateway(
             onGoalPersist = request.onGoalPersist,
             onPluginToolsRejected = request.onPluginToolsRejected,
             groupAccess = request.groupAccess,
+            permissionMode = request.permissionMode,
         )
 
     override suspend fun collectAwaitableBackgroundTasks(

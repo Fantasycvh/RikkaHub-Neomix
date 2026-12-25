@@ -176,8 +176,7 @@ data class Conversation(
      */
     val frozenAnchors: String? = null,
     val frozenFileAnchors: String? = null,
-    @Transient
-    val newConversation: Boolean = false,
+    @Transient val newConversation: Boolean = false,
     /**
      * **稀疏加载的节点摘要**（阶段 4，设计稿 `design-conversation-lazy-load.md` §三）。
      *
@@ -187,8 +186,7 @@ data class Conversation(
      * @Transient：不参与序列化与 `equals`；`copy` 原样保留（hydrate 只换 messageNodes）。
      * 全量补齐（[ChatService.hydrateAll]）会换回不带摘要的对象，模式自动退出。
      */
-    @Transient
-    val nodeSummaries: List<NodeSummary> = emptyList(),
+    @Transient val nodeSummaries: List<NodeSummary> = emptyList(),
     /**
      * 加载期因损坏/超限而被跳过的节点拓扑（nodeId → parentId，null 表示该坏节点本身是根）。
      *
@@ -199,8 +197,9 @@ data class Conversation(
      */
     val missingNodeParents: Map<Uuid, Uuid?> = emptyMap(),
     /** 列表查询带出的最后一条消息纯文本摘要，只读；保存时由映射层按激活分支重算。 */
-    @Transient
-    val preview: String? = null,
+    @Transient val preview: String? = null,
+    val sessionOverrides: SessionOverrides? = null, // 单聊会话级配置覆写（DB v91→92，专用单列写）
+    val permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED, // 会话级权限三档（DB v91→92，专用单列写）
 ) {
     /**
      * 激活路径索引（阶段 1 性能优化）：每个 [Conversation] 实例只构建一次父索引与路径。

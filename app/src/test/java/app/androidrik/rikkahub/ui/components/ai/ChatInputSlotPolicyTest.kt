@@ -143,6 +143,8 @@ class ChatInputSlotPolicyTest {
         )
         assertTrue("绑了预设（档位可能仍是 AUTO）必画", hasConfigOverrides(false, ReasoningLevel.AUTO, "p1", false))
         assertTrue("本会话隐身", hasConfigOverrides(false, ReasoningLevel.AUTO, null, true))
+        assertTrue("有会话级覆写", hasConfigOverrides(false, ReasoningLevel.AUTO, null, false, hasSessionOverrides = true))
+        assertTrue("权限档偏离默认", hasConfigOverrides(false, ReasoningLevel.AUTO, null, false, permissionModeDeviated = true))
     }
 
     @Test

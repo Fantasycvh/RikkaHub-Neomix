@@ -163,6 +163,7 @@ internal fun TopBar(
     onBack: (() -> Unit)? = null,
     showDrawerButton: Boolean = !bigScreen,
     onOpenWorkspaceFiles: (() -> Unit)? = null,
+    onOpenRuntimeConsole: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -193,8 +194,8 @@ internal fun TopBar(
         IconButton(onClick = onNewChat) {
             Icon(HugeIcons.MessageAdd01, stringResource(R.string.chat_page_new_chat))
         }
-        IconButton(onClick = { showTasks = true }) {
-            Icon(HugeIcons.CheckList, stringResource(R.string.conversation_tasks_title))
+        IconButton(onClick = { onOpenRuntimeConsole?.invoke() ?: run { showTasks = true } }) {
+            Icon(HugeIcons.CheckList, stringResource(R.string.chat_runtime_console_title))
         }
         Box {
             IconButton(onClick = { showMoreMenu = !showMoreMenu }) {
@@ -383,6 +384,25 @@ internal fun TopBar(
                             usedTokens = contextUsage.usedTokens,
                             windowTokens = contextUsage.windowTokens,
                         )
+                        if (conversation.groupChat == null &&
+                            conversation.permissionMode != app.androidrik.rikkahub.data.model.SessionPermissionMode.GUARDED
+                        ) {
+                            val mode = conversation.permissionMode
+                            val badgeText = if (mode == app.androidrik.rikkahub.data.model.SessionPermissionMode.PLAN) {
+                                stringResource(R.string.permission_mode_badge_plan)
+                            } else {
+                                stringResource(R.string.permission_mode_badge_full)
+                            }
+                            Text(
+                                text = " · $badgeText",
+                                maxLines = 1,
+                                color = sessionPermissionModeAccentColor(mode),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = appSkinTextSize(11.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
+                        }
                     }
                 }
             }

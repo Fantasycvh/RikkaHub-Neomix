@@ -256,6 +256,7 @@ class SubagentRunner(
         timeoutMillis: Long,
         parentConversationId: String?,
         scopeToken: String,
+        permissionMode: app.androidrik.rikkahub.data.model.SessionPermissionMode = app.androidrik.rikkahub.data.model.SessionPermissionMode.GUARDED,
         onStarted: (Uuid, Job) -> Unit = { _, _ -> },
     ): SubagentRunResult? = dispatchAwaitInternal(
         preset = preset,
@@ -266,6 +267,7 @@ class SubagentRunner(
         entryPoint = AgentRunEntity.ENTRY_POINT_SCHEDULED,
         deliveryMode = AgentRunEntity.DELIVERY_MODE_NOTICE,
         scopeToken = scopeToken,
+        permissionMode = permissionMode,
         onStarted = onStarted,
     )
 
@@ -290,6 +292,7 @@ class SubagentRunner(
         deliveryMode: String,
         /** null = 沿用 `run:<runId>`；定时入口传 `sched:<scheduledRunId>`。 */
         scopeToken: String?,
+        permissionMode: app.androidrik.rikkahub.data.model.SessionPermissionMode = app.androidrik.rikkahub.data.model.SessionPermissionMode.GUARDED,
         onStarted: (Uuid, Job) -> Unit,
     ): SubagentRunResult? {
         if (goal.isBlank()) return null
@@ -345,6 +348,7 @@ class SubagentRunner(
                         parentToolEnvelope = context.parentToolEnvelope,
                         parentWorkspaceId = context.parentWorkspaceId,
                         workspaceTaskId = context.workspaceTaskId,
+                        permissionMode = permissionMode,
                     )
                     val stored = agentRunDAO.getRun(run.id)
                     SubagentRunResult(
@@ -535,6 +539,7 @@ class SubagentRunner(
         parentToolEnvelope: Set<String>? = null,
         parentWorkspaceId: Uuid? = null,
         workspaceTaskId: String? = null,
+        permissionMode: app.androidrik.rikkahub.data.model.SessionPermissionMode = app.androidrik.rikkahub.data.model.SessionPermissionMode.GUARDED,
     ): RunOutcome? {
         val runId = Uuid.parse(initial.id)
 
@@ -609,6 +614,7 @@ class SubagentRunner(
                 // 子代理无头执行：不装配 Phone Use（design-phone-use.md §2.3）
                 allowPhoneUse = false,
                 workspaceOverrideId = workspaceOverride,
+                permissionMode = permissionMode,
             )
             val envelope = resolveSubagentEnvelope(
                 segments, allowedTools, parentToolEnvelope, profile.workspaceId, parentWorkspaceId,

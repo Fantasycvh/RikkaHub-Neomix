@@ -359,6 +359,20 @@ interface ConversationDAO {
     suspend fun updateExportDisplayOverrides(id: String, overrides: String?)
 
     /**
+     * 单聊会话级配置覆写的**唯一**写入点（`null` = 全部恢复继承助手默认）。
+     * 列表轻投影不带本列，禁止放入 [updateMetadata]，避免置顶/改标题把覆写抹回 null。
+     */
+    @Query("UPDATE conversationentity SET session_overrides = :overrides WHERE id = :id")
+    suspend fun updateSessionOverrides(id: String, overrides: String?)
+
+    /**
+     * 会话级权限三档的**唯一**写入点（`plan` / `guarded` / `full`）。
+     * 列表轻投影不带本列，禁止放入 [updateMetadata]，避免置顶/改标题把档位抹回 `guarded`。
+     */
+    @Query("UPDATE conversationentity SET permission_mode = :mode WHERE id = :id")
+    suspend fun updatePermissionMode(id: String, mode: String)
+
+    /**
      * 一次性重写**某助手全部会话**的锚点集合 —— 记忆页「固化记忆」的手动刷新点。
      *
      * 为什么会是「全部会话」：锚点挂在助手的记忆库上，而记忆页没有「当前会话」这个上下文；

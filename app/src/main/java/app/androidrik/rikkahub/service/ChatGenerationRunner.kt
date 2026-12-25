@@ -169,6 +169,7 @@ internal class ChatGenerationRunner(
             },
             assistant = assistant,
             conversationSystemPrompt = conversation.customSystemPrompt,
+            permissionMode = prepared.permissionMode,
             conversationModeInjectionIds = conversation.modeInjectionIds,
             conversationLorebookIds = conversation.lorebookIds,
             workspaceCwd = conversation.workspaceCwd,

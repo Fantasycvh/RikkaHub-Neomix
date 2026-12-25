@@ -36,6 +36,7 @@ import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.model.resolveEffectiveSessionConfig
 import app.androidrik.rikkahub.data.model.contextFor
 import app.androidrik.rikkahub.data.model.forGroupChat
 import app.androidrik.rikkahub.data.model.resolveMember
@@ -270,9 +271,21 @@ internal class PromptInspectionController(
             val baseAssistant = settings.getAssistantById(group?.selectedSpeakerId ?: conversation.assistantId)
                 ?: settings.getCurrentAssistant()
             val configured = conversation.upstreamConfig?.applyTo(baseAssistant) ?: baseAssistant
+            val effectiveSessionConfig = if (group == null) {
+                resolveEffectiveSessionConfig(
+                    assistant = configured,
+                    conversation = conversation,
+                    validMcpServerIds = settings.mcpServers.mapTo(hashSetOf()) { it.id },
+                )
+            } else {
+                null
+            }
+            val effectiveAssistant = effectiveSessionConfig?.effectiveAssistant ?: configured
+            val permissionMode = effectiveSessionConfig?.permissionMode
+                ?: app.androidrik.rikkahub.data.model.SessionPermissionMode.GUARDED
             val scheduled = isScheduled(conversation.id)
             val assistant = resolvedGroup?.assistant
-                ?: configured.forMemoryResume(conversation.currentMessages.lastOrNull(), conversation.memoryDisabled)
+                ?: effectiveAssistant.forMemoryResume(conversation.currentMessages.lastOrNull(), conversation.memoryDisabled)
                     .forChatRequest(settings, scheduled)
             // `return@withPromptInspectionDispatcher`：helper 的 block 不是 inline lambda，
             // 不能用裸 `return null`。
@@ -304,6 +317,7 @@ internal class PromptInspectionController(
                 workspaceCwd = conversation.workspaceCwd,
                 conversationId = conversation.id.toString(),
                 memoryDisabled = conversation.memoryDisabled,
+                permissionMode = permissionMode,
             )
 
             timing.mark("tools")
@@ -343,6 +357,7 @@ internal class PromptInspectionController(
                 timing = timing,
                 approximateTokens = approximateTokens,
                 worldBookTimingSession = worldBookTimingSession,
+                permissionMode = permissionMode,
             ).also { sharedMemory?.verify() }
         } finally {
             val after = app.androidrik.common.tokenizer.TokenizerRegistry.cacheStats()

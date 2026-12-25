@@ -1,0 +1,152 @@
+package app.androidrik.rikkahub.data.ai.tools
+
+import app.androidrik.ai.core.InputSchema
+import app.androidrik.ai.core.TOOL_NO_APPROVAL
+import app.androidrik.ai.core.Tool
+import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.AssistantMemory
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
+import app.androidrik.rikkahub.data.repository.MemoryFileRepository
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PermissionModeGuardTest {
+
+    private fun dummyTool(
+        name: String,
+        needsApproval: (kotlinx.serialization.json.JsonElement) -> Boolean = { true },
+    ) = Tool(
+        name = name,
+        description = name,
+        parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
+        needsApproval = needsApproval,
+        execute = { emptyList() },
+    )
+
+    @Test
+    fun `every default-approved workspace mutation tool is excluded in plan mode`() {
+        val defaultApproved = WorkspaceToolDefaultApprovals
+            .filterValues { it }
+            .keys
+        val missing = defaultApproved - planModeExcludedWorkspaceTools
+        assertTrue(
+            "WorkspaceToolDefaultApprovals 中默认需审批的工具必须列入 planModeExcludedWorkspaceTools：$missing",
+            missing.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `applyPermissionModeToSegments keeps guarded intact, short-circuits full, and strips writes in plan`() {
+        val writeApproval: (kotlinx.serialization.json.JsonElement) -> Boolean = { true }
+        val segments = listOf(
+            ToolSegment(
+                ToolSource.Workspace,
+                listOf(
+                    dummyTool("workspace_read_file", TOOL_NO_APPROVAL),
+                    dummyTool("workspace_write_file", writeApproval),
+                    dummyTool("workspace_shell", writeApproval),
+                    dummyTool("workspace_run_background", writeApproval),
+                ),
+            ),
+            ToolSegment(
+                ToolSource.SkillInstall,
+                listOf(
+                    dummyTool("install_skill", writeApproval),
+                    dummyTool("save_skill", writeApproval),
+                ),
+            ),
+        )
+
+        val guarded = applyPermissionModeToSegments(segments, SessionPermissionMode.GUARDED)
+        assertSame(segments, guarded)
+
+        val full = applyPermissionModeToSegments(segments, SessionPermissionMode.FULL)
+        assertEquals(2, full.size)
+        assertTrue(full.flatMap { it.tools }.all { it.needsApproval === TOOL_NO_APPROVAL })
+
+        val plan = applyPermissionModeToSegments(segments, SessionPermissionMode.PLAN)
+        assertEquals(1, plan.size)
+        assertEquals(listOf("workspace_read_file"), plan.single().tools.map { it.name })
+    }
+
+    @Test
+    fun `memory_tool in plan mode allows read and search but refuses mutations without approval prompt`() = runBlocking {
+        var writes = 0
+        val tool = buildMemoryTools(
+            json = Json { ignoreUnknownKeys = true },
+            onCreation = { _, _, _ -> writes++; error("should not run") },
+            onUpdate = { _, _, _, _ -> writes++; error("should not run") },
+            onDelete = { writes++; error("should not run") },
+            onRead = { id -> AssistantMemory(id = id, content = "hello", description = "desc") },
+            onSearch = { _, _ -> listOf(AssistantMemory(id = "m1", content = "found", description = "desc")) },
+            needsApproval = { true },
+            planMode = true,
+        ).single()
+
+        for (action in listOf("create", "edit", "delete", "complete", "drop")) {
+            val input = buildJsonObject { put("action", action) }
+            assertFalse("PLAN 档写 action=$action 不应弹审批", tool.needsApproval(input))
+            val result = (tool.execute(input).single() as UIMessagePart.Text).text
+            val obj = Json.parseToJsonElement(result).jsonObject
+            assertEquals("false", obj["ok"]?.jsonPrimitive?.content)
+            assertEquals(PLAN_MODE_READ_ONLY_ERROR_CODE, obj["code"]?.jsonPrimitive?.content)
+        }
+        assertEquals(0, writes)
+
+        val readResult = (tool.execute(buildJsonObject {
+            put("action", "read")
+            put("id", "m1")
+        }).single() as UIMessagePart.Text).text
+        assertTrue(readResult.contains("hello"))
+
+        val searchResult = (tool.execute(buildJsonObject {
+            put("action", "search")
+            put("query", "found")
+        }).single() as UIMessagePart.Text).text
+        assertTrue(searchResult.contains("found"))
+    }
+
+    @Test
+    fun `file memory tool in plan mode refuses writes without prompting`() = runBlocking {
+        val tool = buildFileMemoryTool(
+            repository = allocateUninitializedRepository(),
+            storeId = "s1",
+            assistant = Assistant(memoryCreateApproval = true, memoryModifyApproval = true),
+            planMode = true,
+        )
+
+        for (action in listOf("create", "edit", "append", "replace", "delete")) {
+            val input = buildJsonObject {
+                put("action", action)
+                put("path", "notes.md")
+                put("content", "x")
+                put("revision", "r1")
+            }
+            assertFalse("PLAN 档文件记忆写 action=$action 不应弹审批", tool.needsApproval(input))
+            val result = (tool.execute(input).single() as UIMessagePart.Text).text
+            val obj = Json.parseToJsonElement(result).jsonObject
+            assertEquals(PLAN_MODE_READ_ONLY_ERROR_CODE, obj["code"]?.jsonPrimitive?.content)
+        }
+    }
+
+    /**
+     * Pure JVM tests cannot instantiate RoomDatabase; PLAN-mode writes return before touching repository.
+     */
+    private fun allocateUninitializedRepository(): MemoryFileRepository {
+        val unsafeClass = Class.forName("sun.misc.Unsafe")
+        val field = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
+        val unsafe = field.get(null)
+        val allocateInstance = unsafeClass.getMethod("allocateInstance", Class::class.java)
+        return allocateInstance.invoke(unsafe, MemoryFileRepository::class.java) as MemoryFileRepository
+    }
+}

@@ -37,6 +37,7 @@ import app.androidrik.rikkahub.ui.components.ai.SearchPickerContent
 import app.androidrik.rikkahub.ui.components.ai.WorkspaceCwdPickerContent
 import app.androidrik.rikkahub.ui.components.ai.WorkspaceSelectContent
 import app.androidrik.rikkahub.ui.context.LocalNavController
+import kotlin.uuid.Uuid
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
 
@@ -105,6 +106,8 @@ internal fun ChatConfigSubPageBody(
     enableSearch: Boolean,
     extNavigation: ExtensionPickerNavigation,
     onUpdateAssistant: (Assistant) -> Unit,
+    onUpdateMcpServers: ((Set<Uuid>) -> Unit)? = null,
+    onUpdateEnabledSkills: ((Set<String>) -> Unit)? = null,
     onToggleSearch: (Boolean) -> Unit,
     onUpdateSearchService: (Int) -> Unit,
     onUpdateBuiltInSearch: ((Boolean) -> Unit)?,
@@ -162,7 +165,13 @@ internal fun ChatConfigSubPageBody(
                     assistant = assistant,
                     servers = settings.mcpServers,
                     loading = loading,
-                    onUpdateAssistant = onUpdateAssistant,
+                    onUpdateAssistant = { updated ->
+                        if (onUpdateMcpServers != null && updated.mcpServers != assistant.mcpServers) {
+                            onUpdateMcpServers(updated.mcpServers)
+                        } else {
+                            onUpdateAssistant(updated)
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -188,7 +197,13 @@ internal fun ChatConfigSubPageBody(
                     assistant = assistant,
                     settings = settings,
                     navigation = extNavigation,
-                    onUpdateAssistant = onUpdateAssistant,
+                    onUpdateAssistant = { updated ->
+                        if (onUpdateEnabledSkills != null && updated.enabledSkills != assistant.enabledSkills) {
+                            onUpdateEnabledSkills(updated.enabledSkills)
+                        } else {
+                            onUpdateAssistant(updated)
+                        }
+                    },
                     onUpdateConversationInjections = { modeIds, loreIds ->
                         vm.setConversationInjections(modeIds, loreIds)
                     },

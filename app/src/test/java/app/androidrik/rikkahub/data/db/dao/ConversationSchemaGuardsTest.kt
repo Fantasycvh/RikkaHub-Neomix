@@ -75,6 +75,14 @@ class ConversationSchemaGuardsTest {
             "会话表缺少 export_display_overrides（按消息覆盖导出显示，DB v59→60）",
             "export_display_overrides" in columns,
         )
+        assertTrue(
+            "会话表缺少 session_overrides（单聊会话级配置覆写，DB v91→92）",
+            "session_overrides" in columns,
+        )
+        assertTrue(
+            "会话表缺少 permission_mode（会话级权限三档，DB v91→92）",
+            "permission_mode" in columns,
+        )
     }
 
     @Test
@@ -99,6 +107,10 @@ class ConversationSchemaGuardsTest {
             "frozen_file_anchors",
             "export_display_config",
             "export_display_overrides",
+            // Session overrides and permission mode are omitted from LightConversationEntity;
+            // only dedicated single-column updates may write them.
+            "session_overrides",
+            "permission_mode",
         )
 
         val sql = daoSource()
@@ -229,6 +241,23 @@ class ConversationSchemaGuardsTest {
         for (column in listOf("export_display_config", "export_display_overrides")) {
             assertFalse(
                 "updateMetadata 不得写 $column：列表轻投影不带该列，元信息保存会把覆盖写回 null",
+                metadataSql.contains(column),
+            )
+            val writers = codeLines(source).filter { it.contains("SET $column") }
+            assertEquals("$column 的写入点必须唯一，实际发现：$writers", 1, writers.size)
+        }
+    }
+
+    @Test
+    fun `session overrides and permission mode are written only by their dedicated statements`() {
+        val source = daoSource()
+        val metadataSql = source
+            .substringAfter("UPDATE conversationentity SET", "")
+            .substringBefore("WHERE id = :id")
+        assertTrue("没能定位 updateMetadata 的 SQL（护栏失效，需修测试）", metadataSql.isNotBlank())
+        for (column in listOf("session_overrides", "permission_mode")) {
+            assertFalse(
+                "updateMetadata 不得写 $column：列表轻投影不带该列，元信息保存会把会话控制状态抹回默认值",
                 metadataSql.contains(column),
             )
             val writers = codeLines(source).filter { it.contains("SET $column") }

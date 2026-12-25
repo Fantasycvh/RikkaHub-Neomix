@@ -113,4 +113,27 @@ internal class ConversationMetadataEditor(
             persist = { conversationRepo.updateConversationExportDisplayOverrides(conversationId, overrides) },
         )
     }
+
+    suspend fun setConversationSessionOverrides(
+        conversationId: Uuid,
+        overrides: app.androidrik.rikkahub.data.model.SessionOverrides?,
+    ) {
+        val normalized = overrides?.normalized()
+        sessions.updateMetadata(
+            conversationId = conversationId,
+            update = { it.copy(sessionOverrides = normalized) },
+            persist = { conversationRepo.updateConversationSessionOverrides(conversationId, normalized) },
+        )
+    }
+
+    suspend fun setConversationPermissionMode(
+        conversationId: Uuid,
+        mode: app.androidrik.rikkahub.data.model.SessionPermissionMode,
+    ) {
+        sessions.updateMetadata(
+            conversationId = conversationId,
+            update = { it.copy(permissionMode = mode) },
+            persist = { conversationRepo.updateConversationPermissionMode(conversationId, mode) },
+        )
+    }
 }

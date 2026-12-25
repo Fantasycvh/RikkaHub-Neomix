@@ -128,4 +128,10 @@ data class ConversationEntity(
     /** 最后一条有效用户/助手消息的纯文本摘要（DB v90→91，可空，updateMetadata 用 COALESCE 保原值）。 */
     @ColumnInfo("preview")
     val preview: String? = null,
+    /** 单聊会话级配置覆写 JSON（DB v91→92，可空纯列；专用单列写，不进 updateMetadata 防轻投影抹零）。 */
+    @ColumnInfo("session_overrides")
+    val sessionOverrides: String? = null,
+    /** 会话级权限三档（DB v91→92，默认 'guarded'；专用单列写，不进 updateMetadata 防轻投影抹零）。 */
+    @ColumnInfo("permission_mode", defaultValue = "'guarded'")
+    val permissionMode: String = app.androidrik.rikkahub.data.model.SessionPermissionMode.GUARDED.storageValue,
 )

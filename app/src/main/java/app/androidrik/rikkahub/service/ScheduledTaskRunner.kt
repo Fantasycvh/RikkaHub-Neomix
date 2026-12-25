@@ -267,6 +267,7 @@ class ScheduledTaskRunner(
                 timeoutMillis = GENERATION_TIMEOUT.inWholeMilliseconds,
                 parentConversationId = conversationId.toString(),
                 scopeToken = scheduledRunTurnOwner(runId),
+                permissionMode = conversation.permissionMode,
                 onStarted = { id, job ->
                     agentRunId = id.toString()
                     runRegistry.attachJob(runId, job)

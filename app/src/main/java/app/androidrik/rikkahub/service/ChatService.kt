@@ -1526,6 +1526,30 @@ class ChatService internal constructor(
     ) =
         metadataEditor.setConversationExportDisplayOverrides(conversationId, overrides)
 
+    /** 单聊会话级配置覆写（`null` = 恢复继承助手默认）。 */
+    suspend fun setConversationSessionOverrides(
+        conversationId: Uuid,
+        overrides: app.androidrik.rikkahub.data.model.SessionOverrides?,
+    ) =
+        metadataEditor.setConversationSessionOverrides(conversationId, overrides)
+
+    /**
+     * 设置会话级权限三档（空会话与群聊在服务层强制锁档）。
+     * 降档立即终止在跑生成轮次（保留已提交输出，不强杀已起后台进程，但后续禁新起）。
+     */
+    suspend fun setConversationPermissionMode(
+        conversationId: Uuid,
+        mode: app.androidrik.rikkahub.data.model.SessionPermissionMode,
+    ) {
+        val current = sessionStore.currentConversation(conversationId)
+        if (current.messageNodes.isEmpty() || current.groupChat != null) return
+        val previous = current.permissionMode
+        metadataEditor.setConversationPermissionMode(conversationId, mode)
+        if (previous.isDowngradeTo(mode)) {
+            stopGeneration(conversationId)
+        }
+    }
+
     /** 刷新该助手全部会话的记忆锚点，返回更新的会话数。传递实时视图，读取记忆后再遍历。 */
     suspend fun refreshFrozenAnchorsForAssistant(assistantId: Uuid): Int =
         anchorManager.refreshFrozenAnchorsForAssistant(assistantId, sessions)

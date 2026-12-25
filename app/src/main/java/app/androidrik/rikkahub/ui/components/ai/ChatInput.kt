@@ -170,6 +170,8 @@ fun ChatInput(
     onMoreClick: () -> Unit,
     /** 打开会话配置盒（sheet 由 ChatPage 渲染：盒要一堆页面级依赖，放这里会把参数表撑爆） */
     onOpenConfigSheet: () -> Unit = {},
+    hasSessionOverrides: Boolean = false,
+    permissionModeDeviated: Boolean = false,
     groupChat: Boolean = false,
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
@@ -358,6 +360,8 @@ fun ChatInput(
         reasoningLevel = assistant.reasoningLevel,
         reasoningPresetId = assistant.reasoningPresetId,
         memoryDisabled = memoryDisabled,
+        hasSessionOverrides = hasSessionOverrides,
+        permissionModeDeviated = permissionModeDeviated,
     )
     val context = LocalContext.current
     val searchPillLabel = stringResource(R.string.chat_config_pill_search)

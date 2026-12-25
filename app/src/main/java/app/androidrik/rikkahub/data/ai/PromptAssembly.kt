@@ -1,7 +1,9 @@
 package app.androidrik.rikkahub.data.ai
 
 import app.androidrik.rikkahub.data.db.entity.MemoryFileEntity
+import app.androidrik.rikkahub.data.ai.tools.PLAN_MODE_SYSTEM_NOTE
 import app.androidrik.rikkahub.data.model.MemoryMode
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.ai.provider.ModelAbility
 
 import app.androidrik.ai.core.Tool
@@ -333,6 +335,7 @@ internal fun buildInternalMessagesWithPlan(
     frozenFileAnchorIds: Set<String>? = null,
     memoryToolBinding: String? = null,
     sharedMemory: SharedMemorySession? = null,
+    permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
 ): AssembledRequest {
     val windowRaw = if (assistant.pureRequest) {
         messages.pureHistory(model, tools, compressionWindow, assistant.contextMessageLimit)
@@ -385,12 +388,19 @@ internal fun buildInternalMessagesWithPlan(
         memoryPlan = memoryPlan,
     )
     timing?.mark("asm_systemBlocks")
+    // PLAN 档只读引导追加在系统提示末尾（仅当 PLAN 档生效，GUARDED/FULL 逐字节不变）
+    val systemWithPlan = if (permissionMode == SessionPermissionMode.PLAN) {
+        val separator = if (baseSystem.isBlank()) "" else "\n\n"
+        baseSystem + separator + PLAN_MODE_SYSTEM_NOTE
+    } else {
+        baseSystem
+    }
     // 恢复提示追加在系统提示末尾：不写入对话历史（仅本次请求存在，随后消失）
     val system = if (recoveryHint.isNullOrBlank()) {
-        baseSystem
+        systemWithPlan
     } else {
-        val separator = if (baseSystem.isBlank()) "" else "\n\n"
-        baseSystem + separator + "<recovery_note>\n" + recoveryHint + "\n</recovery_note>"
+        val separator = if (systemWithPlan.isBlank()) "" else "\n\n"
+        systemWithPlan + separator + "<recovery_note>\n" + recoveryHint + "\n</recovery_note>"
     }
     val assembledMessages = buildList {
         if (system.isNotBlank()) {

@@ -168,7 +168,7 @@ class ChatGenerationRequestFactoryTest {
                 }
             },
             tools = object : GenerationToolGateway {
-                override fun hasAvailableMcpTools(): Boolean = hasMcpTools
+                override fun hasAvailableMcpTools(enabledServerIds: Set<Uuid>?): Boolean = hasMcpTools
 
                 override fun snapshotTransformers(): TransformerChains {
                     events += "snapshotTransformers"
