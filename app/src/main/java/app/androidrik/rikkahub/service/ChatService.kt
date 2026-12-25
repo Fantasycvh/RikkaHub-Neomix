@@ -475,6 +475,13 @@ class ChatService internal constructor(
     fun getTurnOwner(conversationId: Uuid): String? =
         sessions[conversationId]?.backgroundTaskOwner
 
+    fun getActiveTurnOwners(): Map<String, Uuid> = buildMap {
+        sessions.forEach { (id, session) ->
+            put(session.backgroundTaskOwner, id)
+            session.externalNoticeRootScope?.takeIf { it.isNotBlank() }?.let { put(it, id) }
+        }
+    }
+
     fun getProcessingStatusFlow(conversationId: Uuid): StateFlow<String?> {
         val session = sessions[conversationId] ?: return MutableStateFlow(null)
         return session.processingStatus

@@ -447,13 +447,6 @@ object SettingSearchIndex {
             pageTitle = R.string.setting_page_preferences_general
         ),
         entry(
-            title = R.string.permission_mode_title,
-            description = R.string.permission_mode_guarded_desc,
-            route = Screen.SettingPreferencesGeneral,
-            pageTitle = R.string.setting_page_preferences_general,
-            keywords = listOf("权限档位", "会话权限", "plan", "guarded", "full", "规划模式", "护栏模式", "完全放行", "permission mode", "session permission"),
-        ),
-        entry(
             title = R.string.setting_display_page_enable_blur_effect_title,
             description = R.string.setting_display_page_enable_blur_effect_desc,
             route = Screen.SettingAppearanceInteraction,

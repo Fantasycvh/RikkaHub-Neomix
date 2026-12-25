@@ -37,16 +37,19 @@ import app.androidrik.workspace.WorkspaceStorageArea
 import app.androidrik.workspace.WorkspaceTaskSnapshot
 import kotlin.uuid.Uuid
 
-/** Pure aggregation: maps non-terminal agent runs and run-owned shell tasks back to parent conversations. */
+/** Pure aggregation: maps non-terminal agent runs and run/turn-owned shell tasks back to parent conversations. */
 internal fun resolveActiveTaskConversationIds(
     runs: List<AgentRunEntity>,
     shells: List<WorkspaceTaskSnapshot>,
+    turnOwners: Map<String, Uuid> = emptyMap(),
 ): Set<Uuid> {
-    val parentByRunOwner = mutableMapOf<String, Uuid>()
+    val parentByOwner = mutableMapOf<String, Uuid>()
+    parentByOwner.putAll(turnOwners)
     val activeIds = mutableSetOf<Uuid>()
     runs.forEach { run ->
         val parentId = run.parentConversationId?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return@forEach
-        parentByRunOwner["run:${run.id}"] = parentId
+        parentByOwner["run:${run.id}"] = parentId
+        run.scopeToken?.takeIf { it.isNotBlank() }?.let { parentByOwner.putIfAbsent(it, parentId) }
         if (!TaskStateMappings.fromAgentRun(run.status, run.error).isTerminal) {
             activeIds += parentId
         }
@@ -54,7 +57,7 @@ internal fun resolveActiveTaskConversationIds(
     shells.forEach { shell ->
         if (!TaskStateMappings.fromWorkspace(shell.status, shell.exitCode).isTerminal) {
             val owner = shell.owner ?: return@forEach
-            parentByRunOwner[owner]?.let { activeIds += it }
+            parentByOwner[owner]?.let { activeIds += it }
         }
     }
     return activeIds
@@ -74,8 +77,9 @@ class ChatDrawerVM(
     val activeTaskConversationIds: StateFlow<Set<Uuid>> = combine(
         agentRunDAO.observeRuns(),
         workspaceRepo.observeBackgroundTasks(),
-    ) { runs, shells ->
-        resolveActiveTaskConversationIds(runs, shells)
+        chatService.getConversationJobs(),
+    ) { runs, shells, _ ->
+        resolveActiveTaskConversationIds(runs, shells, chatService.getActiveTurnOwners())
     }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())

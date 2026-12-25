@@ -86,4 +86,12 @@ class SettingSearchIndexIntegrityTest {
         }
         assertTrue("Unknown advancedSection values: $invalid", invalid.isEmpty())
     }
+
+    @Test
+    fun `session-only permission mode is not indexed as a global settings page item`() {
+        assertTrue(
+            "Session-scoped permission_mode_title must not point to global settings search",
+            SettingSearchIndex.entries.none { it.title == R.string.permission_mode_title },
+        )
+    }
 }

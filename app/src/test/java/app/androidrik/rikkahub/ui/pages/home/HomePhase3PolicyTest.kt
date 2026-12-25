@@ -108,4 +108,75 @@ class HomePhase3PolicyTest {
         val activeIds = resolveActiveTaskConversationIds(runs, shells)
         assertEquals(setOf(activeConv, shellConv), activeIds)
     }
+
+    @Test
+    fun `resolveActiveTaskConversationIds maps direct-chat turn owners and completed run scopeTokens`() {
+        val liveTurnConv = Uuid.random()
+        val doneTurnConv = Uuid.random()
+        val completedRunScopeConv = Uuid.random()
+
+        fun shell(id: String, status: WorkspaceTaskStatus, owner: String?) = WorkspaceTaskSnapshot(
+            id = id,
+            root = "ws",
+            command = "sleep 5",
+            cwd = "/",
+            status = status,
+            exitCode = if (status == WorkspaceTaskStatus.EXITED) 0 else null,
+            stdout = "",
+            stderr = "",
+            stdoutTotalChars = 0L,
+            stderrTotalChars = 0L,
+            outputTruncated = false,
+            startedAtMillis = 1L,
+            finishedAtMillis = null,
+            owner = owner,
+        )
+
+        val completedRunWithScope = AgentRunEntity(
+            id = "r-scoped",
+            entryPoint = AgentRunEntity.ENTRY_POINT_CHAT,
+            status = AgentRunEntity.STATUS_COMPLETED,
+            profileAssistantId = Uuid.random().toString(),
+            profileName = "Worker",
+            modelId = null,
+            modelName = null,
+            goal = "test",
+            toolEnvelope = "[]",
+            transcript = "[]",
+            resultSummary = "ok",
+            error = null,
+            parentConversationId = completedRunScopeConv.toString(),
+            createdAt = 1L,
+            startedAt = 1L,
+            finishedAt = 2L,
+            scopeToken = "turn:old-run-scope",
+        )
+
+        val directOnlyIds = resolveActiveTaskConversationIds(
+            runs = emptyList(),
+            shells = listOf(
+                shell("s-direct-live", WorkspaceTaskStatus.RUNNING, "turn:live"),
+                shell("s-direct-done", WorkspaceTaskStatus.EXITED, "turn:done"),
+            ),
+            turnOwners = mapOf(
+                "turn:live" to liveTurnConv,
+                "turn:done" to doneTurnConv,
+            ),
+        )
+        assertEquals(setOf(liveTurnConv), directOnlyIds)
+
+        val activeIds = resolveActiveTaskConversationIds(
+            runs = listOf(completedRunWithScope),
+            shells = listOf(
+                shell("s-direct-live", WorkspaceTaskStatus.RUNNING, "turn:live"),
+                shell("s-direct-done", WorkspaceTaskStatus.EXITED, "turn:done"),
+                shell("s-scoped-live", WorkspaceTaskStatus.RUNNING, "turn:old-run-scope"),
+            ),
+            turnOwners = mapOf(
+                "turn:live" to liveTurnConv,
+                "turn:done" to doneTurnConv,
+            ),
+        )
+        assertEquals(setOf(liveTurnConv, completedRunScopeConv), activeIds)
+    }
 }
