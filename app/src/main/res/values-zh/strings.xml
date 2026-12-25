@@ -5224,4 +5224,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_detail_summary_memory_global">全局共享</string>
   <string name="assistant_detail_summary_memory_isolated">助手隔离</string>
   <string name="assistant_detail_scope_note">这里的设置作用于该助手的默认模板；单个会话仍可独立覆盖模型、推理强度或权限档位。</string>
+  <string name="phone_use_accessibility_label">Neomix 手机操控</string>
+  <string name="process_text_translate_label">用 RikkaHub 翻译</string>
+  <string name="setting_network_user_agent_desc">留空以使用应用默认值。作用于共享网络请求（聊天、搜索、语音识别和媒体生成），单请求自定义 User-Agent 请求头优先。</string>
+  <string name="setting_network_user_agent_invalid">仅允许 ASCII 字符，不能包含换行或控制字符。此值未保存。</string>
 </resources>

@@ -1,29 +1,33 @@
 package app.androidrik.rikkahub.ui.components.ai
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextField
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.longClick
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import app.androidrik.asr.ASRState
+import app.androidrik.rikkahub.SketchTestHostActivity
 import app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode
 import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import app.androidrik.rikkahub.ui.theme.expressiveMotionTokens
 import app.androidrik.rikkahub.ui.theme.zeroed
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -37,8 +41,17 @@ import kotlin.uuid.Uuid
 @RunWith(AndroidJUnit4::class)
 class HubRingImePreservationTest {
 
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    // Explicit target-package Intent keeps SketchTestHostActivity in-process under isolated test IDs.
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = AndroidComposeTestRule(
+        ActivityScenarioRule<SketchTestHostActivity>(Intent(context, SketchTestHostActivity::class.java)),
+    ) { activityRule ->
+        var activity: SketchTestHostActivity? = null
+        activityRule.scenario.onActivity { activity = it }
+        requireNotNull(activity)
+    }
 
     @Test
     fun switchingModeAndPinningRadialMenuPreserveDraftAndFocus() {
@@ -119,6 +132,14 @@ class HubRingImePreservationTest {
         composeRule.runOnIdle { mode = ChatInputInteractionMode.STANDARD }
         composeRule.waitForIdle()
         assertEquals("draft-keep", capturedText())
+        input.assertIsFocused()
+
+        input.performTextInput("中文草稿-keep")
+        composeRule.waitForIdle()
+        assertEquals("draft-keep中文草稿-keep", capturedText())
+        composeRule.runOnIdle { mode = ChatInputInteractionMode.HUB_RING }
+        composeRule.waitForIdle()
+        assertEquals("draft-keep中文草稿-keep", capturedText())
         input.assertIsFocused()
     }
 }

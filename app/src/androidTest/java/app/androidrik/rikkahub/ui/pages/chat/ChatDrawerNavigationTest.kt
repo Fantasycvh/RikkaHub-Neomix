@@ -20,7 +20,9 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.SketchTestHostActivity
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.context.Navigator
+import com.dokar.sonner.rememberToasterState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -49,13 +51,16 @@ class ChatDrawerNavigationTest {
         var detailClicks = 0
         var switchClicks = 0
         rule.setContent {
-            MaterialTheme {
-                DrawerAssistantCard(
-                    assistant = assistant,
-                    modelSubtitle = "Demo Model",
-                    onOpenDetail = { detailClicks++ },
-                    onOpenSwitcher = { switchClicks++ },
-                )
+            val toaster = rememberToasterState()
+            CompositionLocalProvider(LocalToaster provides toaster) {
+                MaterialTheme {
+                    DrawerAssistantCard(
+                        assistant = assistant,
+                        modelSubtitle = "Demo Model",
+                        onOpenDetail = { detailClicks++ },
+                        onOpenSwitcher = { switchClicks++ },
+                    )
+                }
             }
         }
         rule.onNodeWithTag("drawer_assistant_switch").performClick()
@@ -125,7 +130,11 @@ class ChatDrawerNavigationTest {
         val assistant = Assistant(name = "Long Assistant Name Example")
         rule.setContent {
             val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.6f)) {
+            val toaster = rememberToasterState()
+            CompositionLocalProvider(
+                LocalDensity provides Density(base.density, fontScale = 1.6f),
+                LocalToaster provides toaster,
+            ) {
                 MaterialTheme {
                     Column {
                         DrawerAssistantCard(

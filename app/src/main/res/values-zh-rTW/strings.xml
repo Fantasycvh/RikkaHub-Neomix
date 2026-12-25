@@ -5210,4 +5210,20 @@
   <string name="assistant_detail_summary_memory_global">全域共享</string>
   <string name="assistant_detail_summary_memory_isolated">助手隔離</string>
   <string name="assistant_detail_scope_note">這裡的設定作用於該助手的預設範本；單一對話仍可獨立覆寫模型、推理強度或權限檔位。</string>
+  <string name="chat_message_reasoning_edit_disabled_signed">該思考區塊由供應商簽章（Claude thinking / Gemini thoughtSignature），必須原樣回傳，已停用編輯。</string>
+  <string name="phone_use_accessibility_label">Neomix 手機操控</string>
+  <string name="process_text_translate_label">使用 RikkaHub 翻譯</string>
+  <string name="setting_mcp_page_client_cert">用戶端憑證 (mTLS)</string>
+  <string name="setting_mcp_page_client_cert_choose">選擇憑證檔案</string>
+  <string name="setting_mcp_page_client_cert_desc">上傳用戶端憑證以進行雙向 TLS 驗證（自架 mTLS 服務）</string>
+  <string name="setting_mcp_page_client_cert_enable">啟用用戶端憑證</string>
+  <string name="setting_mcp_page_client_cert_password">憑證密碼</string>
+  <string name="setting_mcp_page_client_cert_selected">已選擇憑證（點擊更換）</string>
+  <string name="setting_mcp_page_client_key_choose">選擇私鑰檔案</string>
+  <string name="setting_mcp_page_client_key_selected">已選擇私鑰（點擊更換）</string>
+  <string name="setting_network_user_agent_desc">留空以使用應用程式預設值。套用於共享網路請求（聊天、搜尋、語音辨識與媒體生成），單一請求自訂 User-Agent 標頭優先。</string>
+  <string name="setting_network_user_agent_invalid">僅允許 ASCII 字元，不可包含換行或控制字元。此值未儲存。</string>
+  <string name="setting_tts_page_fish_audio_speed_description">語音速度（0.5 - 2.0，1.0 為正常語速）</string>
+  <string name="setting_tts_page_temperature">溫度</string>
+  <string name="setting_tts_page_temperature_description">控制語音的隨機性（0.0 - 1.0，越高越具表現力）</string>
 </resources>

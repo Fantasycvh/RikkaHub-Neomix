@@ -1,7 +1,7 @@
 # UI 第五轮交互体验与界面复杂度设计稿：Yuihub × MineChat 形态融合方案
 
 > **日期**：2026-12-25
-> **状态**：**草稿定稿（待按分期立项实施）**
+> **状态**：**Phase 1–5 已实施并完成收口校验（2026-12-25）**（详见 [验收报告](../verification/ui-round5-yuihub-minechat-synthesis-2026-12-25.md)）
 > **代码基线**：DB `v91`（`SCHEMA_VERSION = 91`）· 路由 88 条 · `AppSkin` 6 套设计语言 + 第四轮 UI 改造 + IM 模式双阶段已落地
 > **上游参考**：[UI 精简核查快照](../../ui-simplification-proposal.md) · [Yuihub 启发抽屉与入口改造](../completed/design-ui-yuihub-inspired.md) · [MineChat 二轮吸收方案](design-minechat-round2-adoption.md) · [会话级权限三档设计稿](design-session-permission-modes.md) · [会话配置盒方案](design-chat-config-consolidation.md) · [第四轮 UI 改造设计稿](design-ui-round4-chat-ia-visual-polish.md) · [IM 模式共存设计方案](design-im-mode-coexistence.md) · [AGENTS.md](../../../AGENTS.md)
 > **外部参照**：`<work>\projects\Yuihub`（`3.0.1`，AGPL-3.0）· `<work>\projects\minechat-release-analysis`（MineChat `2026-11-22` 样本）
@@ -285,3 +285,14 @@
 | **D6** | **经典抽屉换 `DrawerAssistantCard` + 4 格 `DrawerActionBar`** | 保留用户头卡 + 无字底栏 | 高频信息（「跟谁聊」）前置，自解释底栏无须长按猜图标，且释放约 100dp 会话列表高度 |
 | **D7** | **IM 主页扩为 4 Tab 轻工作台（对话 / 助手 / 工作台 / 我的）** | 维持 2 Tab / 照搬 MineChat 桌宠 | 解放被藏在头像二级页的创作与任务中心，同时恪守 YAGNI 不引入桌宠与流程画布 |
 | **D8** | **新建统一 `SettingAppearancePage` + 首页内联搜索 + 助手头直改** | 保留分散 3 页 / 独立搜索页 | 一次根治外观撕裂与设置跳页开销，顺带把 1263 / 1338 行巨石拆回 800 行红线以内 |
+
+### 5.5 实施提交与验收回填
+
+| 阶段 | 提交号 | 关键验收结论 |
+|---|---|---|
+| **设计稿** | `e291bad1e3` | 第五轮融合方案落盘 |
+| **Phase 1：统一控制内核** | `2e70d947fc` | DB `91 → 92`、`EffectiveSessionConfig`、权限三档与 `ChatRuntimeConsoleSheet` 落地（641 suites / 5008 tests） |
+| **Phase 2：中心圆环 `HUB_RING`** | `c9453f4ea0` | `ChatInputInteractionMode`、`ChatHubRingBar`、`HubRingGestureReducer` 与斜杠命令落地（642 suites / 5017 tests） |
+| **Phase 3：双主壳与空间转场** | `11339f7cb0` | 经典抽屉顶卡/底栏、IM 4 Tab 轻工作台与 `SpaceReturnTransition` 落地（643 suites / 5020 tests） |
+| **Phase 4：设置与助手 IA 减负** | `92a29c7cb7` | `SettingAppearancePage` 四子页、内联搜索、助手详情直改与两巨石拆解（644 suites / 5025 tests，长文件 `59 → 57`） |
+| **Phase 5：收口验收与归档** | 工作区待提交 | 三语 100% 齐平（`5326 / 5326 / 5326`）、静态审计全过、真机同包隔离宿主 **`16/16` 全通过**（`Time: 31.783s`，详见[验收报告](../verification/ui-round5-yuihub-minechat-synthesis-2026-12-25.md)） |
