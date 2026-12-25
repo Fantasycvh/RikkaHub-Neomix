@@ -338,12 +338,10 @@ open class RouteActivity : ComponentActivity() {
                 ?: intent.getStringExtra(EXTRA_CONVERSATION_ID)?.let { conversationId ->
                     val chat = Screen.Chat(conversationId)
                     val navigator = Navigator(backStack)
-                    if (navigator.isImMode) {
-                        if (navigator.currentChat?.id != conversationId) navigator.navigateToChat(chat)
-                        null
-                    } else {
-                        chat
+                    if (navigator.currentChat?.id != conversationId || (!navigator.isImMode && backStack.size > 1)) {
+                        navigator.navigateToChat(chat)
                     }
+                    null
                 }
         }
         if (destination != null && backStack.lastOrNull() != destination) {

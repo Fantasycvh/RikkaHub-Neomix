@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -83,6 +84,15 @@ sealed class ConversationListItem {
     data class Item(
         val conversation: Conversation
     ) : ConversationListItem()
+}
+
+internal fun List<ConversationListItem>.matchesDrawerScope(
+    assistantId: Uuid,
+    folderId: Uuid?,
+): Boolean {
+    val firstItem = firstNotNullOfOrNull { it as? ConversationListItem.Item } ?: return true
+    return firstItem.conversation.assistantId == assistantId &&
+        firstItem.conversation.folderId == folderId
 }
 
 @Composable
@@ -130,15 +140,20 @@ internal fun ColumnScope.ConversationList(
     viewportRestore: ConversationViewportRestore? = null,
     retainedItems: List<ConversationListItem> = emptyList(),
     onViewportRestored: () -> Unit = {},
+    expectedAssistantId: Uuid? = null,
+    expectedFolderId: Uuid? = null,
 ) {
     // 列表顶部若放了 header，会话项在 LazyColumn 中的位置要往后挪一位。
     // 旋转使 header 插入/移出时也重新校验当前位置，避免沿用旧布局的索引。
     val headerCount = if (header != null) 1 else 0
-    val snapshot = conversations.itemSnapshotList.items
+    val rawSnapshot = conversations.itemSnapshotList.items
+    val isStaleScope = expectedAssistantId != null &&
+        !rawSnapshot.matchesDrawerScope(expectedAssistantId, expectedFolderId)
+    val snapshot = if (isStaleScope) emptyList() else rawSnapshot
     val restoreIndex = viewportRestore?.anchor?.let { anchor ->
         snapshot.indexOfFirst { (it as? ConversationListItem.Item)?.conversation?.id == anchor.conversation.id }
     } ?: 0
-    val restoreReady = viewportRestore != null && restoreIndex >= 0 &&
+    val restoreReady = !isStaleScope && viewportRestore != null && restoreIndex >= 0 &&
         conversations.loadState.refresh is LoadState.NotLoading && snapshot.none {
             it is ConversationListItem.Item && it.conversation.id in viewportRestore.removedIds
         }
@@ -165,9 +180,12 @@ internal fun ColumnScope.ConversationList(
     }
     var hasScrolledToCurrent by remember(current.id, headerCount) { mutableStateOf(false) }
 
-    LaunchedEffect(current.id, conversations.itemCount, headerCount, hasScrolledToCurrent, autoScrollToCurrent) {
-        if (hasScrolledToCurrent || !autoScrollToCurrent) return@LaunchedEffect
-        val itemIndex = conversations.itemSnapshotList.items.indexOfFirst {
+    LaunchedEffect(
+        current.id, conversations.itemCount, headerCount,
+        hasScrolledToCurrent, autoScrollToCurrent, isStaleScope,
+    ) {
+        if (hasScrolledToCurrent || !autoScrollToCurrent || isStaleScope) return@LaunchedEffect
+        val itemIndex = snapshot.indexOfFirst {
             (it as? ConversationListItem.Item)?.conversation?.id == current.id
         }
         if (itemIndex >= 0) {
@@ -182,7 +200,7 @@ internal fun ColumnScope.ConversationList(
 
     LazyColumn(
         state = listState,
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (header != null) {
@@ -191,7 +209,7 @@ internal fun ColumnScope.ConversationList(
             }
         }
 
-        if (displayedItems.isEmpty()) {
+        if (displayedItems.isEmpty() && !isStaleScope && conversations.loadState.refresh !is LoadState.Loading) {
             item {
                 Surface(
                     modifier = Modifier
@@ -237,13 +255,13 @@ internal fun ColumnScope.ConversationList(
                 is ConversationListItem.DateHeader -> {
                     DateHeaderItem(
                         label = item.label,
-                        modifier = if (animateChanges) Modifier.animateItem() else Modifier
+                        modifier = if (animateChanges) Modifier.animateItem(fadeOutSpec = null) else Modifier
                     )
                 }
 
                 is ConversationListItem.PinnedHeader -> {
                     PinnedHeader(
-                        modifier = if (animateChanges) Modifier.animateItem() else Modifier
+                        modifier = if (animateChanges) Modifier.animateItem(fadeOutSpec = null) else Modifier
                     )
                 }
 
@@ -269,7 +287,7 @@ internal fun ColumnScope.ConversationList(
                         onMoveToFolder = onMoveToFolder,
                         onShare = onShare,
                         onToggleMemory = onToggleMemory,
-                        modifier = if (animateChanges) Modifier.animateItem() else Modifier
+                        modifier = if (animateChanges) Modifier.animateItem(fadeOutSpec = null) else Modifier
                     )
                 }
 

@@ -31,7 +31,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
-import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.ui.context.Navigator
+import app.androidrik.rikkahub.ui.navigation.navigateToChatPage
+import kotlin.uuid.Uuid
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.db.entity.ManagedFileEntity
 import app.androidrik.rikkahub.data.files.*
@@ -63,6 +65,12 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import java.io.File as JavaFile
 import java.time.Instant
+
+internal fun openConversationFromFiles(navigator: Navigator, conversationId: String): Boolean {
+    val parsed = runCatching { Uuid.parse(conversationId) }.getOrNull() ?: return false
+    navigateToChatPage(navigator, parsed)
+    return true
+}
 
 @Composable
 fun SettingFilesPage(
@@ -190,7 +198,7 @@ fun SettingFilesPage(
                         supportingContent = { Text(remember(row.updateAt) { Instant.ofEpochMilli(row.updateAt).toLocalDateTime() }) },
                         modifier = Modifier.clickable(enabled = enabled) {
                             pendingConversationFile = null
-                            navController.navigate(Screen.Chat(row.id))
+                            openConversationFromFiles(navController, row.id)
                         },
                     )
                 }
@@ -246,7 +254,7 @@ fun SettingFilesPage(
                         val onOpenConversation: (() -> Unit)? = when {
                             conversationLabel == null || firstConversationId == null -> null
                             conversationIds.size == 1 -> {
-                                { navController.navigate(Screen.Chat(firstConversationId)) }
+                                { openConversationFromFiles(navController, firstConversationId) }
                             }
                             else -> {
                                 { pendingConversationFile = file }

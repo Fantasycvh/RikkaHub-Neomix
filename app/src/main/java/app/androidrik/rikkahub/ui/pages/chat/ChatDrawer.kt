@@ -52,6 +52,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -168,7 +169,9 @@ fun ChatDrawerContent(
     }
 
     val editableConversations by drawerVm.editableConversations.collectAsStateWithLifecycle(initialValue = emptyList())
-    val conversationListState = rememberLazyListState()
+    val conversationListState = key(settings.assistantId, selectedFolderId) {
+        rememberLazyListState()
+    }
     var locateRequested by remember(current.id) { mutableStateOf(false) }
     val savedAnchor = remember(settings.assistantId, selectedFolderId) {
         drawerVm.savedScrollAnchor(settings.assistantId, selectedFolderId)
@@ -278,6 +281,7 @@ fun ChatDrawerContent(
     LaunchedEffect(
         locateRequested, current.id, currentSummary, selectedFolderId,
         settings.assistantId, headerInList, selectionMode, editOrderMode, conversationPanelVisible,
+        conversationListState,
     ) {
         if (!locateRequested) return@LaunchedEffect
         val target = currentSummary
@@ -584,6 +588,7 @@ fun ChatDrawerContent(
                             }
                         }
                     }
+                    key(settings.assistantId, selectedFolderId) {
                     ConversationList(
                     current = current,
                     autoScrollToCurrent = !suppressAutoPosition,
@@ -600,6 +605,8 @@ fun ChatDrawerContent(
                     activeTaskConversationIds = activeTaskConversationIds,
                     draftConversationIds = draftConversationIds,
                     listState = conversationListState,
+                    expectedAssistantId = settings.assistantId,
+                    expectedFolderId = selectedFolderId,
                     header = if (headerInList) drawerHeader else null,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -693,6 +700,7 @@ fun ChatDrawerContent(
                     }
                 }
                     )
+                    }
                 } // else：ConversationList（含多选操作条）
             } // else：会话面板（FolderBar + ConversationList）
 

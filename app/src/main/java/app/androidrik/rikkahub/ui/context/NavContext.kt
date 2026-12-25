@@ -19,8 +19,16 @@ class Navigator(private val backStack: MutableList<NavKey>) {
             }
         }
 
-        if (options.launchSingleTop && backStack.lastOrNull() == screen) {
+        val existingIndex = backStack.indexOfLast { it == screen }
+        if (backStack.lastOrNull() == screen) {
             return
+        }
+        if (existingIndex == 0) {
+            while (backStack.size > 1) backStack.removeLastOrNull()
+            return
+        }
+        if (existingIndex > 0) {
+            backStack.removeAt(existingIndex)
         }
 
         backStack.add(screen)

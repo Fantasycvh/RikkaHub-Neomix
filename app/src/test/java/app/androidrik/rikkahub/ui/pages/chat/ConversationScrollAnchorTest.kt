@@ -3,7 +3,9 @@ package app.androidrik.rikkahub.ui.pages.chat
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import app.androidrik.rikkahub.data.model.Conversation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import kotlin.uuid.Uuid
@@ -62,5 +64,39 @@ class ConversationScrollAnchorTest {
     fun emptyRefreshLayoutDoesNotReplaceSavedAnchorWithAnIndex() {
         assertNull(captureConversationScrollAnchor(emptyList(), listOf(visible(0))))
         assertNull(captureConversationScrollAnchor(rows, emptyList()))
+    }
+
+    @Test
+    fun matchesDrawerScopeAcceptsEmptyAndHeaderOnlyLists() {
+        assertTrue(emptyList<ConversationListItem>().matchesDrawerScope(assistantId, null))
+        val headersOnly = listOf(
+            ConversationListItem.PinnedHeader,
+            ConversationListItem.DateHeader(LocalDate.of(2026, 12, 11), "12月11日"),
+        )
+        assertTrue(headersOnly.matchesDrawerScope(assistantId, Uuid.random()))
+    }
+
+    @Test
+    fun matchesDrawerScopeChecksFirstConversationAssistantAndFolder() {
+        val folderA = Uuid.random()
+        val folderB = Uuid.random()
+        val otherAssistant = Uuid.random()
+        val unfiled = listOf(
+            ConversationListItem.DateHeader(LocalDate.of(2026, 12, 11), "12月11日"),
+            ConversationListItem.Item(Conversation(assistantId = assistantId, folderId = null, messageNodes = emptyList())),
+        )
+        val inFolderA = listOf(
+            ConversationListItem.PinnedHeader,
+            ConversationListItem.Item(Conversation(assistantId = assistantId, folderId = folderA, messageNodes = emptyList())),
+        )
+
+        assertTrue(unfiled.matchesDrawerScope(assistantId, null))
+        assertFalse(unfiled.matchesDrawerScope(otherAssistant, null))
+        assertFalse(unfiled.matchesDrawerScope(assistantId, folderA))
+
+        assertTrue(inFolderA.matchesDrawerScope(assistantId, folderA))
+        assertFalse(inFolderA.matchesDrawerScope(assistantId, null))
+        assertFalse(inFolderA.matchesDrawerScope(assistantId, folderB))
+        assertFalse(inFolderA.matchesDrawerScope(otherAssistant, folderA))
     }
 }

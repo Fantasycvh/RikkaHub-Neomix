@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -155,7 +156,7 @@ internal fun HomeConversationsTab(
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().clipToBounds(),
             contentPadding = contentPadding,
         ) {
             items(
@@ -174,13 +175,13 @@ internal fun HomeConversationsTab(
                         label = stringResource(R.string.pinned_chats),
                         icon = HugeIcons.Pin,
                         first = index == 0,
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier.animateItem(fadeOutSpec = null),
                     )
 
                     is ConversationListItem.DateHeader -> GroupHeader(
                         label = item.label,
                         first = index == 0,
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier.animateItem(fadeOutSpec = null),
                     )
 
                     is ConversationListItem.Item -> {
@@ -197,7 +198,7 @@ internal fun HomeConversationsTab(
                             onRegenerateTitle = { onRegenerateTitle(conv) },
                             onOpenGroupDetails = { onOpenGroupDetails(conv) },
                             onDelete = { onRequestDelete(conv) },
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem(fadeOutSpec = null),
                         )
                     }
 
