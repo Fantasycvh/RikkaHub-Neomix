@@ -38,6 +38,21 @@ class EffectiveSessionConfigTest {
     )
 
     @Test
+    fun `reasoning controls change only this session and clearing a preset preserves inheritance`() {
+        val assistant = sampleAssistant()
+        val original = SessionOverrides(enableWebSearch = true, mcpServers = setOf(mcpB), localTools = emptyList())
+        val selected = original.withReasoning(ReasoningLevel.HIGH, "high")
+        val cleared = selected.withReasoning(null, null)
+        assertEquals(original.copy(reasoningLevel = ReasoningLevel.HIGH, reasoningPresetCleared = true), cleared)
+        assertEquals(null, original.withReasoning(null, null).reasoningLevel)
+        assertEquals(selected, cleared.withReasoning(ReasoningLevel.HIGH, "high"))
+        val direct = resolveEffectiveSessionConfig(assistant, directConversation(assistant, cleared)).effectiveAssistant
+        assertEquals(null, direct.reasoningPresetId)
+        assertEquals(ReasoningLevel.HIGH, direct.reasoningLevel)
+        assertEquals(assistant, resolveEffectiveSessionConfig(assistant, directConversation(assistant)).effectiveAssistant)
+    }
+
+    @Test
     fun `inherits assistant defaults when session overrides are null or empty`() {
         val assistant = sampleAssistant()
         val convNull = directConversation(assistant, overrides = null)

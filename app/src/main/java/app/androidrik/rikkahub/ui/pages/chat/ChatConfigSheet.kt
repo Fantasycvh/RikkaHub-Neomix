@@ -347,27 +347,13 @@ fun ChatConfigSheet(
                                 ReasoningInlinePicker(
                                     selectedLevel = effectiveAssistant.reasoningLevel,
                                     onSelect = { level ->
-                                        vm.updateSessionOverrides(conversation) {
-                                            it.copy(
-                                                reasoningLevel = level,
-                                                reasoningPresetId = null,
-                                                reasoningPresetCleared = true,
-                                            )
-                                        }
+                                        vm.updateSessionOverrides(conversation) { it.withReasoning(level, null) }
                                     },
                                     presets = reasoningPresetsList,
                                     selectedPresetId = effectiveAssistant.reasoningPresetId,
                                     onSelectPreset = { preset ->
                                         vm.updateSessionOverrides(conversation) {
-                                            if (preset == null) {
-                                                it.copy(reasoningPresetId = null, reasoningPresetCleared = true)
-                                            } else {
-                                                it.copy(
-                                                    reasoningLevel = preset.level,
-                                                    reasoningPresetId = preset.id,
-                                                    reasoningPresetCleared = false,
-                                                )
-                                            }
+                                            it.withReasoning(preset?.level, preset?.id)
                                         }
                                     },
                                     overrideKeys = reasoningOverrideKeys,
@@ -615,13 +601,15 @@ fun ChatConfigSheet(
                                 Switch(
                                     checked = effectiveAssistant.localTools.contains(option),
                                     onCheckedChange = { enabled ->
-                                        val current = effectiveAssistant.localTools
-                                        val newTools = if (enabled) {
-                                            if (option in current) current else current + option
-                                        } else {
-                                            current - option
+                                        vm.updateSessionOverrides(conversation) {
+                                            val current = it.localTools ?: assistant.localTools
+                                            val tools = when {
+                                                !enabled -> current - option
+                                                option !in current -> current + option
+                                                else -> current
+                                            }
+                                            it.copy(localTools = tools)
                                         }
-                                        vm.updateSessionOverrides(conversation) { it.copy(localTools = newTools) }
                                     },
                                 )
                             },

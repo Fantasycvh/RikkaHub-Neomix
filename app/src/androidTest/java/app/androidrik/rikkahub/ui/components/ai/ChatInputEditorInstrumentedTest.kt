@@ -103,7 +103,7 @@ class ChatInputEditorInstrumentedTest {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                         ChatInput(state = state, loading = false, settings = Settings(), hazeState = HazeState(),
                             enableSearch = false, onToggleSearch = {}, completionProviders = providers,
-                            onUpdateChatModel = {}, onUpdateAssistant = {}, onUpdateSearchService = {},
+                            onUpdateChatModel = {}, onUpdateReasoning = { _, _ -> }, onUpdateSearchService = {},
                             onMoreClick = {}, onCancelClick = {}, onSendClick = {}, onLongSendClick = {})
                     }
                 }

@@ -62,6 +62,13 @@ data class SessionOverrides(
             enabledSkills == null
 
     fun normalized(): SessionOverrides? = takeUnless { it.isEmpty }
+
+    /** 清除预设时保留当前档位或继承关系，避免把助手的当前档位固化进会话。 */
+    fun withReasoning(level: ReasoningLevel?, presetId: String?): SessionOverrides = copy(
+        reasoningLevel = level ?: reasoningLevel,
+        reasoningPresetId = presetId,
+        reasoningPresetCleared = presetId == null,
+    )
 }
 
 enum class ConfigValueSource {

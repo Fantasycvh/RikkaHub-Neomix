@@ -120,7 +120,7 @@ import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.datastore.getQuickMessagesOfAssistant
 import app.androidrik.rikkahub.data.files.FilesManager
-import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.rikkahub.data.model.QuickMessage
 import app.androidrik.rikkahub.ui.components.ai.completion.ChatCompletionProvider
 import app.androidrik.rikkahub.ui.components.ai.completion.SlashCommandCall
@@ -165,7 +165,7 @@ fun ChatInput(
     completionProviders: List<ChatCompletionProvider> = emptyList(),
     onExecuteSlashCommand: (SlashCommandCall) -> Unit = {},
     onUpdateChatModel: (Model) -> Unit,
-    onUpdateAssistant: (Assistant) -> Unit,
+    onUpdateReasoning: (ReasoningLevel?, String?) -> Unit,
     onUpdateSearchService: (Int) -> Unit,
     onMoreClick: () -> Unit,
     /** 打开会话配置盒（sheet 由 ChatPage 渲染：盒要一堆页面级依赖，放这里会把参数表撑爆） */
@@ -425,13 +425,8 @@ fun ChatInput(
                 reasoningLevel = assistant.reasoningLevel,
                 presets = reasoningPresets(menuChatModel, menuChatModel.findProvider(settings.providers)),
                 selectedPresetId = assistant.reasoningPresetId,
-                onSelectPreset = { preset ->
-                    onUpdateAssistant(assistant.copy(
-                        reasoningLevel = preset?.level ?: assistant.reasoningLevel,
-                        reasoningPresetId = preset?.id,
-                    ))
-                },
-                onUpdateReasoningLevel = { onUpdateAssistant(assistant.copy(reasoningLevel = it, reasoningPresetId = null)) },
+                onSelectPreset = { preset -> onUpdateReasoning(preset?.level, preset?.id) },
+                onUpdateReasoningLevel = { onUpdateReasoning(it, null) },
                 onlyIcon = true,
                 overrideKeys = (assistant.customBodies + menuChatModel.customBodies).reasoningOverrideKeys(),
             ) }

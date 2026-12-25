@@ -340,7 +340,7 @@ class LongTextBaselineTest {
                     "edit_inline", "edit_handoff_full" -> ChatInput(
                         state = current.input, loading = false, settings = current.settings,
                         hazeState = current.haze, enableSearch = false, onToggleSearch = {},
-                        onUpdateChatModel = {}, onUpdateAssistant = {}, onUpdateSearchService = {},
+                        onUpdateChatModel = {}, onUpdateReasoning = { _, _ -> }, onUpdateSearchService = {},
                         onMoreClick = {}, onCancelClick = {}, onSendClick = {}, onLongSendClick = {},
                     )
                     else -> ChatList(

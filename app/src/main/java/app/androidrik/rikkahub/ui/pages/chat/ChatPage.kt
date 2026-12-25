@@ -1658,8 +1658,15 @@ private fun ChatPageContent(
                     onUpdateChatModel = {
                         vm.setChatModel(assistant = assistant, model = it)
                     },
-                    onUpdateAssistant = {
-                        vm.updateAssistantControls(assistant, it)
+                    onUpdateReasoning = { level, presetId ->
+                        if (conversation.groupChat == null) {
+                            vm.updateSessionOverrides(conversation) { it.withReasoning(level, presetId) }
+                        } else {
+                            vm.updateAssistantControls(assistant, assistant.copy(
+                                reasoningLevel = level ?: assistant.reasoningLevel,
+                                reasoningPresetId = presetId,
+                            ))
+                        }
                     },
                     onUpdateSearchService = { vm.selectSearchService(it) },
                     onMoreClick = {
