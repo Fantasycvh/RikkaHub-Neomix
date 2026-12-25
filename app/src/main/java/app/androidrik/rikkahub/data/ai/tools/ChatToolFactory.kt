@@ -492,6 +492,7 @@ class ChatToolFactory(
         // 三重门槛：全局开关开 / 至少一个可用预设 / 派发器就绪（延迟解析，见构造参数）。
         // 预设的 `modelId` 留空语义是「跟随当前对话」，而"当前"只有装配点知道 ⇒ 在这里解析。
         val subagentPresets = settings.subagentPresets.filter { it.enabled && it.name.isNotBlank() }
+        var effectiveParentToolEnvelope: Set<String>? = null
         if (settings.enableSubagentDispatch && subagentPresets.isNotEmpty()) {
             subagentDispatcher()?.let { dispatcher ->
                 segments += ToolSegment(
@@ -504,14 +505,19 @@ class ChatToolFactory(
                         parentConversationId = conversationId,
                         dispatchContext = {
                             SubagentDispatchContext(
-                                parentToolEnvelope = segments.filter { it.source != ToolSource.Subagent }
-                                    .flatMap { it.tools }.map { it.name }.toSet(),
+                                parentToolEnvelope = effectiveParentToolEnvelope
+                                    ?: applyPermissionModeToSegments(segments, permissionMode)
+                                        .filter { it.source != ToolSource.Subagent }
+                                        .flatMap { it.tools }
+                                        .map { it.name }
+                                        .toSet(),
                                 scopeToken = scheduledRunId?.let(::scheduledRunTurnOwner) ?: turnOwner?.wire,
                                 parentWorkspaceId = assistant.workspaceId,
                                 noticeTarget = workspaceNoticeTarget?.let {
                                     app.androidrik.rikkahub.data.task.AgentNoticeTarget(it.conversationId, it.assistantId,
                                         it.workspaceId, it.anchorMessageId, it.rootScope, it.allowWake)
                                 },
+                                permissionMode = effectiveSubagentPermissionMode(permissionMode),
                             )
                         },
                     ),
@@ -697,6 +703,11 @@ class ChatToolFactory(
             json = json,
         )
         val finalSegments = applyPermissionModeToSegments(deferredSegments, permissionMode)
+        effectiveParentToolEnvelope = finalSegments
+            .filter { it.source != ToolSource.Subagent }
+            .flatMap { it.tools }
+            .map { it.name }
+            .toSet()
 
         logSchemaBreakdown(finalSegments, settings, model, deferredProtocol)
         return finalSegments

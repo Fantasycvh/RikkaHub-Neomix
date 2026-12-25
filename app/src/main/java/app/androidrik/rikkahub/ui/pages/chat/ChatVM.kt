@@ -1026,15 +1026,14 @@ class ChatVM(
         }
     }
 
-    /** 单聊会话级配置覆写：提交走 appScope，避免离页取消丢写入。 */
+    /** 单聊会话级配置覆写：提交走 appScope 并在会话锁内读最新状态变换，避免连点丢写入。 */
     fun updateSessionOverrides(
         conversation: Conversation,
         transform: (app.androidrik.rikkahub.data.model.SessionOverrides) -> app.androidrik.rikkahub.data.model.SessionOverrides,
     ) {
         if (conversation.groupChat != null) return
-        val next = transform(conversation.sessionOverrides ?: app.androidrik.rikkahub.data.model.SessionOverrides()).normalized()
         appScope.launch {
-            chatService.setConversationSessionOverrides(conversation.id, next)
+            chatService.updateConversationSessionOverrides(conversation.id, transform)
         }
     }
 

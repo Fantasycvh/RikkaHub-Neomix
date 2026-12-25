@@ -2006,9 +2006,10 @@ private fun ChatPageContent(
         if (showFilesSheet) {
             ChatFilesPickerSheet(
                 inputState = inputState,
-                setting = setting,
+                setting = effectiveSettings,
                 conversation = conversation,
                 assistant = assistant,
+                effectiveAssistant = effectiveAssistant,
                 vm = vm,
                 onRequestCompress = { showCompressDialog = true },
                 onDismiss = { showFilesSheet = false },

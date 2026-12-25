@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.data.ai.tools
 
 import app.androidrik.ai.core.TOOL_NO_APPROVAL
+import app.androidrik.rikkahub.data.ai.tools.local.GOAL_COMPLETE_TOOL_NAME
+import app.androidrik.rikkahub.data.ai.tools.local.GOAL_SET_TOOL_NAME
 import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -26,6 +28,9 @@ internal val planModeExcludedOtherTools: Set<String> = setOf(
     "install_skill",
     "save_skill",
     "task_manage",
+    GOAL_SET_TOOL_NAME,
+    GOAL_COMPLETE_TOOL_NAME,
+    IMAGE_TOOL_NAME,
 )
 
 /** PLAN 档不注册的工具全集（模型看不见，而非调用后再拒绝）。 */
@@ -69,4 +74,13 @@ internal fun applyPermissionModeToSegments(
         val filtered = segment.tools.filterNot { it.name in planModeExcludedTools }
         if (filtered.isEmpty()) null else segment.copy(tools = filtered)
     }
+}
+
+/** 子代理继承规则：PLAN 只读边界严格下传；FULL 不跨层覆盖子代理预设审批策略。 */
+internal fun effectiveSubagentPermissionMode(
+    parentMode: SessionPermissionMode,
+): SessionPermissionMode = if (parentMode == SessionPermissionMode.PLAN) {
+    SessionPermissionMode.PLAN
+} else {
+    SessionPermissionMode.GUARDED
 }

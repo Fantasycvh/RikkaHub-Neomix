@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.data.model
 
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
+import app.androidrik.rikkahub.service.createForkConversation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -182,5 +183,30 @@ class EffectiveSessionConfigTest {
         assertFalse(SessionPermissionMode.PLAN.isDowngradeTo(SessionPermissionMode.FULL))
         assertTrue(SessionPermissionMode.PLAN.isUpgradeTo(SessionPermissionMode.GUARDED))
         assertTrue(SessionPermissionMode.GUARDED.isUpgradeTo(SessionPermissionMode.FULL))
+    }
+
+    @Test
+    fun `createForkConversation preserves sessionOverrides and resets permissionMode to guarded`() {
+        val overrides = SessionOverrides(
+            enableWebSearch = true,
+            reasoningLevel = ReasoningLevel.HIGH,
+            mcpServers = setOf(mcpB),
+        )
+        val source = directConversation(
+            sampleAssistant(),
+            overrides = overrides,
+            permissionMode = SessionPermissionMode.FULL,
+        )
+
+        val forked = createForkConversation(source, emptyList())
+        assertEquals(overrides, forked.sessionOverrides)
+        assertEquals(SessionPermissionMode.GUARDED, forked.permissionMode)
+
+        val planSource = directConversation(
+            sampleAssistant(),
+            overrides = overrides,
+            permissionMode = SessionPermissionMode.PLAN,
+        )
+        assertEquals(SessionPermissionMode.GUARDED, createForkConversation(planSource, emptyList()).permissionMode)
     }
 }

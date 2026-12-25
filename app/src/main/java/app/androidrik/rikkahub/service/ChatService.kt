@@ -1533,6 +1533,13 @@ class ChatService internal constructor(
     ) =
         metadataEditor.setConversationSessionOverrides(conversationId, overrides)
 
+    /** 会话锁内读取最新覆写后原子变换写回，避免连续点击覆盖前一次修改。 */
+    suspend fun updateConversationSessionOverrides(
+        conversationId: Uuid,
+        transform: (app.androidrik.rikkahub.data.model.SessionOverrides) -> app.androidrik.rikkahub.data.model.SessionOverrides,
+    ) =
+        metadataEditor.updateConversationSessionOverrides(conversationId, transform)
+
     /**
      * 设置会话级权限三档（空会话与群聊在服务层强制锁档）。
      * 降档立即终止在跑生成轮次（保留已提交输出，不强杀已起后台进程，但后续禁新起）。

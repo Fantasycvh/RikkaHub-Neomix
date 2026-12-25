@@ -4,6 +4,10 @@ import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.TOOL_NO_APPROVAL
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.ai.ENTRY_MEMORY_TOOL
+import app.androidrik.rikkahub.data.ai.requiresSharedMemoryWriteApproval
+import app.androidrik.rikkahub.data.ai.tools.local.GOAL_COMPLETE_TOOL_NAME
+import app.androidrik.rikkahub.data.ai.tools.local.GOAL_SET_TOOL_NAME
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.model.SessionPermissionMode
@@ -77,6 +81,102 @@ class PermissionModeGuardTest {
         val plan = applyPermissionModeToSegments(segments, SessionPermissionMode.PLAN)
         assertEquals(1, plan.size)
         assertEquals(listOf("workspace_read_file"), plan.single().tools.map { it.name })
+    }
+
+    @Test
+    fun `plan mode excludes goal and image mutations and narrows subagent envelope`() {
+        val segments = listOf(
+            ToolSegment(
+                ToolSource.Local,
+                listOf(
+                    dummyTool("time_info", TOOL_NO_APPROVAL),
+                    dummyTool(GOAL_SET_TOOL_NAME, TOOL_NO_APPROVAL),
+                    dummyTool(GOAL_COMPLETE_TOOL_NAME, TOOL_NO_APPROVAL),
+                ),
+            ),
+            ToolSegment(
+                ToolSource.Image,
+                listOf(dummyTool(IMAGE_TOOL_NAME, TOOL_NO_APPROVAL)),
+            ),
+            ToolSegment(
+                ToolSource.Workspace,
+                listOf(
+                    dummyTool("workspace_read_file", TOOL_NO_APPROVAL),
+                    dummyTool("workspace_write_file"),
+                    dummyTool("workspace_shell"),
+                ),
+            ),
+            ToolSegment(
+                ToolSource.SkillInstall,
+                listOf(dummyTool("install_skill")),
+            ),
+        )
+
+        val planSegments = applyPermissionModeToSegments(segments, SessionPermissionMode.PLAN)
+        val parentPlanEnvelope = planSegments.flatMap { it.tools }.map { it.name }.toSet()
+        assertEquals(setOf("time_info", "workspace_read_file"), parentPlanEnvelope)
+
+        assertEquals(SessionPermissionMode.PLAN, effectiveSubagentPermissionMode(SessionPermissionMode.PLAN))
+        assertEquals(SessionPermissionMode.GUARDED, effectiveSubagentPermissionMode(SessionPermissionMode.GUARDED))
+        assertEquals(SessionPermissionMode.GUARDED, effectiveSubagentPermissionMode(SessionPermissionMode.FULL))
+
+        // Subagent preset with allowedTools = null or explicit write tools cannot escape parent PLAN envelope
+        assertEquals(
+            setOf("workspace_read_file"),
+            resolveSubagentEnvelope(planSegments, allowedTools = null, parentToolEnvelope = parentPlanEnvelope),
+        )
+        assertEquals(
+            setOf("workspace_read_file"),
+            resolveSubagentEnvelope(
+                planSegments,
+                allowedTools = setOf("workspace_read_file", "workspace_write_file", "workspace_shell", "install_skill"),
+                parentToolEnvelope = parentPlanEnvelope,
+            ),
+        )
+    }
+
+    @Test
+    fun `requiresSharedMemoryWriteApproval is skipped in plan mode and enforced otherwise`() {
+        assertFalse(
+            requiresSharedMemoryWriteApproval(
+                permissionMode = SessionPermissionMode.PLAN,
+                sawSharedMemory = true,
+                toolName = ENTRY_MEMORY_TOOL,
+                action = "create",
+            ),
+        )
+        assertFalse(
+            requiresSharedMemoryWriteApproval(
+                permissionMode = SessionPermissionMode.PLAN,
+                sawSharedMemory = true,
+                toolName = ENTRY_MEMORY_TOOL,
+                action = "edit",
+            ),
+        )
+        assertTrue(
+            requiresSharedMemoryWriteApproval(
+                permissionMode = SessionPermissionMode.GUARDED,
+                sawSharedMemory = true,
+                toolName = ENTRY_MEMORY_TOOL,
+                action = "create",
+            ),
+        )
+        assertTrue(
+            requiresSharedMemoryWriteApproval(
+                permissionMode = SessionPermissionMode.FULL,
+                sawSharedMemory = true,
+                toolName = ENTRY_MEMORY_TOOL,
+                action = "edit",
+            ),
+        )
+        assertFalse(
+            requiresSharedMemoryWriteApproval(
+                permissionMode = SessionPermissionMode.GUARDED,
+                sawSharedMemory = true,
+                toolName = ENTRY_MEMORY_TOOL,
+                action = "read",
+            ),
+        )
     }
 
     @Test

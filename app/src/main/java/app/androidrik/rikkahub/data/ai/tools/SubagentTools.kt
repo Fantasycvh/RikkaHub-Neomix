@@ -10,6 +10,7 @@ import kotlinx.serialization.json.put
 import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.rikkahub.data.model.SubagentPreset
 import app.androidrik.rikkahub.data.model.capabilityLabels
 
@@ -71,6 +72,7 @@ data class SubagentDispatchContext(
     val parentWorkspaceId: kotlin.uuid.Uuid? = null,
     val noticeTarget: app.androidrik.rikkahub.data.task.AgentNoticeTarget? = null,
     val workspaceTaskId: String? = null,
+    val permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
 )
 
 interface SubagentDispatcher {

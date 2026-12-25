@@ -15,6 +15,7 @@ import app.androidrik.rikkahub.data.ai.compression.COMPRESS_TARGET_TOKENS
 import app.androidrik.rikkahub.data.ai.compression.CompressionSavings
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import kotlin.uuid.Uuid
 
 /**
@@ -182,6 +183,9 @@ internal fun createForkConversation(
     lorebookIds = source.lorebookIds,
     workspaceCwd = source.workspaceCwd,
     folderId = source.folderId,
+    sessionOverrides = source.sessionOverrides,
+    // 分叉出的新会话重置权限档位为 GUARDED，避免把来源会话的 PLAN / FULL 静默继承下去
+    permissionMode = SessionPermissionMode.GUARDED,
 )
 
 data class ChatError(

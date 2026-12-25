@@ -126,6 +126,28 @@ internal class ConversationMetadataEditor(
         )
     }
 
+    suspend fun updateConversationSessionOverrides(
+        conversationId: Uuid,
+        transform: (app.androidrik.rikkahub.data.model.SessionOverrides) -> app.androidrik.rikkahub.data.model.SessionOverrides,
+    ) {
+        sessions.updateMetadata(
+            conversationId = conversationId,
+            update = { current ->
+                if (current.groupChat != null) current
+                else current.copy(
+                    sessionOverrides = transform(
+                        current.sessionOverrides ?: app.androidrik.rikkahub.data.model.SessionOverrides(),
+                    ).normalized(),
+                )
+            },
+            persist = { updated ->
+                if (updated.groupChat == null) {
+                    conversationRepo.updateConversationSessionOverrides(conversationId, updated.sessionOverrides)
+                }
+            },
+        )
+    }
+
     suspend fun setConversationPermissionMode(
         conversationId: Uuid,
         mode: app.androidrik.rikkahub.data.model.SessionPermissionMode,

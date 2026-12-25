@@ -10,6 +10,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,7 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.ui.components.ai.FilesPicker
 import app.androidrik.rikkahub.ui.components.ai.createChatFileBySketch
 import app.androidrik.rikkahub.ui.components.ai.useCropLauncher
@@ -33,6 +35,7 @@ import app.androidrik.rikkahub.ui.components.sketch.SketchDialog
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionCamera
 import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
 import app.androidrik.rikkahub.ui.components.ui.permission.rememberPermissionState
+import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.hooks.ChatInputState
 import app.androidrik.rikkahub.ui.navigation.isAllowedFileType
@@ -62,6 +65,7 @@ internal fun ChatFilesPickerSheet(
     vm: ChatVM,
     onRequestCompress: () -> Unit,
     onDismiss: () -> Unit,
+    effectiveAssistant: Assistant = assistant,
     /** 「为此会话创建定时任务」（+ 面板入口）：跳转前先同步落库（新聊天目标预选依赖 DB 行） */
     onCreateScheduledTask: () -> Unit = {},
     onEditSystemPrompt: (() -> Unit)? = null,
@@ -269,35 +273,63 @@ internal fun ChatFilesPickerSheet(
         sheetState = filesSheetState,
         onDismissRequest = { dismissAll() },
     ) {
-        FilesPicker(
-            conversation = conversation,
-            state = inputState,
-            assistant = assistant,
-            mcpManager = vm.mcpManager,
-            onRequestCompress = {
-                // 压缩参数对话框由页面级渲染（容量面板的「压缩上下文」也要用它）
-                onRequestCompress()
-            },
-            onUpdateAssistant = {
-                vm.updateAssistantControls(assistant, it)
-            },
-            onUpdateConversation = {
-                // FilesPicker workspace rows edit only workspaceCwd; never replace streamed
-                // messages with the older conversation snapshot captured by the sheet.
-                vm.setWorkspaceCwd(it.workspaceCwd)
-            },
-            onUpdateConversationInjections = { modeIds, loreIds ->
-                vm.setConversationInjections(modeIds, loreIds)
-            },
-            onDismiss = { dismissAll() },
-            onTakePic = onLaunchCamera,
-            onPickImage = { imagePickerLauncher.launch("image/*") },
-            onPickVideo = { videoPickerLauncher.launch("video/*") },
-            onPickAudio = { audioPickerLauncher.launch("audio/*") },
-            onPickFile = { filePickerLauncher.launch(arrayOf("*/*")) },
-            onCreateScheduledTask = onCreateScheduledTask,
-            onEditSystemPrompt = onEditSystemPrompt,
-            onEditGoal = onEditGoal,
-        )
+        val isDirectChat = conversation.groupChat == null
+        val resolvedAssistant = if (isDirectChat) effectiveAssistant else assistant
+        CompositionLocalProvider(LocalSettings provides setting) {
+            FilesPicker(
+                conversation = conversation,
+                state = inputState,
+                assistant = resolvedAssistant,
+                mcpManager = vm.mcpManager,
+                onRequestCompress = {
+                    // 压缩参数对话框由页面级渲染（容量面板的「压缩上下文」也要用它）
+                    onRequestCompress()
+                },
+                onUpdateAssistant = { updated ->
+                    if (isDirectChat) {
+                        when {
+                            updated.mcpServers != resolvedAssistant.mcpServers -> {
+                                vm.updateSessionOverrides(conversation) { it.copy(mcpServers = updated.mcpServers) }
+                            }
+                            updated.enabledSkills != resolvedAssistant.enabledSkills -> {
+                                vm.updateSessionOverrides(conversation) { it.copy(enabledSkills = updated.enabledSkills) }
+                            }
+                            else -> {
+                                vm.updateAssistantControls(
+                                    assistant,
+                                    updated.copy(
+                                        enableWebSearch = assistant.enableWebSearch,
+                                        reasoningLevel = assistant.reasoningLevel,
+                                        reasoningPresetId = assistant.reasoningPresetId,
+                                        localTools = assistant.localTools,
+                                        mcpServers = assistant.mcpServers,
+                                        enabledSkills = assistant.enabledSkills,
+                                    ),
+                                )
+                            }
+                        }
+                    } else {
+                        vm.updateAssistantControls(assistant, updated)
+                    }
+                },
+                onUpdateConversation = {
+                    // FilesPicker workspace rows edit only workspaceCwd; never replace streamed
+                    // messages with the older conversation snapshot captured by the sheet.
+                    vm.setWorkspaceCwd(it.workspaceCwd)
+                },
+                onUpdateConversationInjections = { modeIds, loreIds ->
+                    vm.setConversationInjections(modeIds, loreIds)
+                },
+                onDismiss = { dismissAll() },
+                onTakePic = onLaunchCamera,
+                onPickImage = { imagePickerLauncher.launch("image/*") },
+                onPickVideo = { videoPickerLauncher.launch("video/*") },
+                onPickAudio = { audioPickerLauncher.launch("audio/*") },
+                onPickFile = { filePickerLauncher.launch(arrayOf("*/*")) },
+                onCreateScheduledTask = onCreateScheduledTask,
+                onEditSystemPrompt = onEditSystemPrompt,
+                onEditGoal = onEditGoal,
+            )
+        }
     }
 }

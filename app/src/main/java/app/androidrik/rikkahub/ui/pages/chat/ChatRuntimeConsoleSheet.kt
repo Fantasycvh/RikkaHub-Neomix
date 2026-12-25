@@ -22,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -35,6 +34,7 @@ import app.androidrik.rikkahub.data.ai.PromptInspection
 import app.androidrik.rikkahub.data.ai.SubagentApprovalQueue
 import app.androidrik.rikkahub.data.db.dao.AgentRunDAO
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.SessionOverrides
 import app.androidrik.rikkahub.data.model.SessionPermissionMode
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
@@ -60,15 +60,24 @@ import app.androidrik.rikkahub.ui.pages.promptinspect.buildPromptInspectionLabel
 import app.androidrik.rikkahub.ui.pages.taskcenter.taskStateLabel
 import app.androidrik.rikkahub.utils.CONTEXT_USAGE_WARNING_RATIO
 import app.androidrik.rikkahub.utils.formatContextLength
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 
 private enum class RuntimeConsoleTab {
     SHELL,
     AGENTS,
     PROMPT,
 }
+
+private data class PromptRefreshKey(
+    val conversationId: Uuid,
+    val messageCount: Int,
+    val permissionMode: SessionPermissionMode,
+    val sessionOverrides: SessionOverrides?,
+)
 
 /**
  * 对话内嵌运行态控制台（Round 5 §1.3）：
@@ -106,14 +115,28 @@ internal fun ChatRuntimeConsoleSheet(
     var tab by rememberSaveable(conversation.id) { mutableStateOf(RuntimeConsoleTab.SHELL) }
     var promptInspection by remember(conversation.id) { mutableStateOf<PromptInspection?>(null) }
     var promptLoading by remember(conversation.id) { mutableStateOf(false) }
-    var promptLoaded by remember(conversation.id) { mutableStateOf(false) }
+    var loadedKey by remember(conversation.id) { mutableStateOf<PromptRefreshKey?>(null) }
+    val promptKey = PromptRefreshKey(
+        conversationId = conversation.id,
+        messageCount = conversation.messageNodes.size,
+        permissionMode = conversation.permissionMode,
+        sessionOverrides = conversation.sessionOverrides,
+    )
 
-    LaunchedEffect(tab, conversation.id, conversation.messageNodes.size) {
-        if (tab == RuntimeConsoleTab.PROMPT && !promptLoading && !promptLoaded) {
+    LaunchedEffect(tab, promptKey) {
+        if (tab == RuntimeConsoleTab.PROMPT && loadedKey != promptKey) {
             promptLoading = true
-            promptInspection = runCatching { onInspectPrompt() }.getOrNull()
-            promptLoading = false
-            promptLoaded = true
+            try {
+                promptInspection = onInspectPrompt()
+                loadedKey = promptKey
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                promptInspection = null
+                loadedKey = promptKey
+            } finally {
+                promptLoading = false
+            }
         }
     }
 
@@ -446,8 +469,7 @@ private fun ConsoleEmptyHint(text: String) {
 
 @Composable
 internal fun rememberRuntimeConsoleInspectCallback(vm: ChatVM): suspend () -> PromptInspection? {
-    val context = LocalContext.current
-    return remember(vm, context) {
+    return remember(vm) {
         { vm.inspectPromptAssembly(caller = "runtime_console") }
     }
 }

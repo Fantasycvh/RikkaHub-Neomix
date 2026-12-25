@@ -1569,8 +1569,12 @@ class GenerationHandler(
                 requiresApproval = { tool ->
                     val toolDef = toolsInternal.find { it.name == tool.toolName }
                     val args = tool.inputAsJson()
-                    val sharedWrite = sawSharedMemory() && tool.toolName == ENTRY_MEMORY_TOOL &&
-                        ((args as? JsonObject)?.get("action") as? JsonPrimitive)?.content in setOf("create", "edit")
+                    val sharedWrite = requiresSharedMemoryWriteApproval(
+                        permissionMode = config.permissionMode,
+                        sawSharedMemory = sawSharedMemory(),
+                        toolName = tool.toolName,
+                        action = ((args as? JsonObject)?.get("action") as? JsonPrimitive)?.content,
+                    )
                     val requiresApproval = toolDef != null && (sharedWrite || toolDef.needsApproval(args)) &&
                         !(config.phoneUseApprovedForTurn && tool.toolName == PHONE_USE_TOOL_NAME)
                     if (requiresApproval) {
@@ -2463,6 +2467,16 @@ class StreamIdleTimeoutException(
  * 用户停止：既没有可见的错误输出给模型，也不会被 LoopGuard 记成失败。故这里主动换成
  * `IllegalStateException`，走「工具执行失败」的既有通路（错误文本回填上下文 + 记失败）。
  */
+internal fun requiresSharedMemoryWriteApproval(
+    permissionMode: SessionPermissionMode,
+    sawSharedMemory: Boolean,
+    toolName: String,
+    action: String?,
+): Boolean = permissionMode != SessionPermissionMode.PLAN &&
+    sawSharedMemory &&
+    toolName == ENTRY_MEMORY_TOOL &&
+    action in setOf("create", "edit")
+
 internal suspend fun executeToolWithTimeout(
     tool: Tool,
     args: JsonElement,

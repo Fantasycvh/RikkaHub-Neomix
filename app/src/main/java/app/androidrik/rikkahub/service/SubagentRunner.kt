@@ -234,6 +234,7 @@ class SubagentRunner(
         entryPoint = AgentRunEntity.ENTRY_POINT_CHAT,
         deliveryMode = AgentRunEntity.DELIVERY_MODE_AWAIT,
         scopeToken = context.scopeToken,
+        permissionMode = context.permissionMode,
         onStarted = { _, _ -> },
     )
 
@@ -419,8 +420,18 @@ class SubagentRunner(
             withContext(NonCancellable) {
                 agentRunDAO.insertRun(run)
                 val job = appScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                    executeRun(run, profile, preset.allowedTools, timeoutMillis, approval.policy,
-                        preset.deliverables, context.parentToolEnvelope, context.parentWorkspaceId, context.workspaceTaskId)
+                    executeRun(
+                        run,
+                        profile,
+                        preset.allowedTools,
+                        timeoutMillis,
+                        approval.policy,
+                        preset.deliverables,
+                        context.parentToolEnvelope,
+                        context.parentWorkspaceId,
+                        context.workspaceTaskId,
+                        context.permissionMode,
+                    )
                 }
                 progressTracker.register(runId, job)
                 job.invokeOnCompletion { cause ->
@@ -693,6 +704,7 @@ class SubagentRunner(
                             denialGuard = denialGuard,
                             contextGuard = contextGuard,
                             conversationSystemPrompt = null,
+                            permissionMode = permissionMode,
                             conversationModeInjectionIds = emptySet(),
                             conversationLorebookIds = emptySet(),
                             workspaceCwd = null,
