@@ -232,6 +232,12 @@ internal class WorkspaceNoticeInbox(
                     chatSuggestions = emptyList(),
                 )
             }
+            // 检查抑制状态、计算剩余预算都可能挂起，不能用交接前的快照覆盖已更新的会话。
+            if (session.taskHandoffInProgress) return@withContext
+            if (session.state.value !== original) {
+                request()
+                return@withContext
+            }
             session.state.value = updated
             try {
                 withContext(NonCancellable) {

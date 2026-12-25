@@ -222,6 +222,21 @@ class WorkspaceNoticeInboxTest {
         assertEquals("delivered", f.dao.get(f.row.id)!!.deliveryState)
     }
 
+    @Test fun `permission change during budget calculation retries delivery on the new snapshot`() = runTest {
+        val f = Fixture(this)
+        val mode = app.androidrik.rikkahub.data.model.SessionPermissionMode.PLAN
+        f.onBudget = {
+            f.onBudget = {}
+            f.session.state.value = f.session.state.value.copy(permissionMode = mode)
+        }
+        f.dao.insert(f.row)
+        f.inbox.start(backgroundScope)
+        runCurrent()
+        assertEquals(mode, f.persisted.permissionMode)
+        assertEquals(mode, f.session.state.value.permissionMode)
+        assertEquals(1, f.session.state.value.currentMessages.count { it.isExternalNotice })
+    }
+
     @Test fun `a newer intent defers old results until idle even when automatic wake is enabled`() = runTest {
         val f = Fixture(this)
         f.session.beginNewTurn()
@@ -275,6 +290,7 @@ class WorkspaceNoticeInboxTest {
         var persisted = initial
         var failCommit = false
         var budget = 100_000
+        var onBudget: () -> Unit = {}
         var wakes = 0
         val wakeSnapshots = mutableListOf<List<UIMessage>>()
         val inbox = WorkspaceNoticeInbox(dao, { block ->
@@ -283,7 +299,7 @@ class WorkspaceNoticeInboxTest {
             try { block(); check(!failCommit) }
             catch (e: Throwable) { dao.rows.value = saved; persisted = conversation; throw e }
         }, { true }, { persisted = it }, flowOf(emptyList()), {}, settings,
-            { if (it == session.id) session else null }, { budget }, { _, _, _ -> wakes++; wakeSnapshots += session.state.value.currentMessages; true })
+            { if (it == session.id) session else null }, { onBudget(); budget }, { _, _, _ -> wakes++; wakeSnapshots += session.state.value.currentMessages; true })
     }
 
     private class FakeDAO : ExternalNoticeDAO {

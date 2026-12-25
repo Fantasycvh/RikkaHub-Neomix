@@ -1562,10 +1562,18 @@ class ChatService internal constructor(
                 val current = session.state.value
                 if (current.messageNodes.isEmpty() || current.groupChat != null || current.permissionMode == mode) return
                 // 与发消息共用锁，避免等待落库期间换轮后误停新任务。
-                if (current.permissionMode.isDowngradeTo(mode)) {
-                    stopCoordinator.stopForPermissionDowngradeLocked(session)
+                val downgrade = current.permissionMode.isDowngradeTo(mode)
+                if (downgrade) session.taskHandoffInProgress = true
+                try {
+                    if (downgrade) stopCoordinator.stopForPermissionDowngradeLocked(session)
+                    metadataEditor.setConversationPermissionMode(conversationId, mode)
+                } finally {
+                    // 停止流程会触发后台结果投递。等工具回执和新权限都落地后再处理它们。
+                    if (downgrade) {
+                        session.taskHandoffInProgress = false
+                        workspaceNoticeInbox.request()
+                    }
                 }
-                metadataEditor.setConversationPermissionMode(conversationId, mode)
             }
         }
     }
