@@ -5178,4 +5178,20 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="slash_cmd_tasks_desc">打开对话内嵌运行态控制台</string>
   <string name="slash_cmd_permission_group_unsupported">群聊暂不支持通过斜杠命令切换权限档位。</string>
   <string name="slash_cmd_permission_switched">已切换权限档位为 %1$s</string>
+  <string name="chat_drawer_switch_assistant">切换助手</string>
+  <string name="chat_drawer_manage_assistants">管理</string>
+  <string name="chat_drawer_translator_short">翻译</string>
+  <string name="chat_drawer_action_media">创作</string>
+  <string name="chat_drawer_action_stats">统计</string>
+  <string name="chat_drawer_active_task_dot">有运行中的后台任务</string>
+  <string name="chat_drawer_model_unset">默认模型</string>
+  <string name="home_page_tab_hub">工作台</string>
+  <string name="home_page_tab_me">我的</string>
+  <string name="home_runtime_capsule_active">%1$d 个任务运行中</string>
+  <string name="home_hub_today_title">今日用量</string>
+  <string name="home_hub_today_requests">请求次数</string>
+  <string name="home_hub_today_tokens">总 Token</string>
+  <string name="home_hub_active_badge">%1$d 运行</string>
+  <string name="home_hub_shortcuts_title">快捷入口</string>
+  <string name="profile_quick_modes_title">常用模式</string>
 </resources>

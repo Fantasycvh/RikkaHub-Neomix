@@ -14,6 +14,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -87,6 +89,8 @@ import app.androidrik.rikkahub.ui.components.motion.resolveActiveNavEntries
 import app.androidrik.rikkahub.ui.pages.home.homePaneDirective
 import app.androidrik.rikkahub.ui.components.motion.LocalSystemReduceMotion
 import app.androidrik.rikkahub.ui.components.motion.rememberSystemReduceMotionObserver
+import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.theme.isReduced
 import app.androidrik.rikkahub.ui.components.ui.TTSController
 import app.androidrik.rikkahub.ui.context.LocalASRState
 import app.androidrik.rikkahub.ui.context.LocalNavController
@@ -545,7 +549,9 @@ open class RouteActivity : ComponentActivity() {
                         .semantics { testTagsAsResourceId = true }
                         .background(MaterialTheme.colorScheme.background)
                 ) {
-                    NavDisplay(
+                        val reduceMotion = LocalMotionTokens.current.isReduced ||
+                            systemReduceMotion
+                        NavDisplay(
                         backStack = backStack,
                         entryDecorators = listOf(
                             rememberSaveableStateHolderNavEntryDecorator(),
@@ -564,21 +570,24 @@ open class RouteActivity : ComponentActivity() {
                             else finish()
                         },
                         transitionSpec = {
-                            if (backStack.size == 1) fadeIn() togetherWith fadeOut()
+                            if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+                            else if (backStack.size == 1) fadeIn() togetherWith fadeOut()
                             else {
                                 slideInHorizontally { it } togetherWith
                                     slideOutHorizontally { -it / 2 } + scaleOut(targetScale = 0.7f) + fadeOut()
                             }
                         },
                         popTransitionSpec = {
-                            slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn() togetherWith
+                            if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+                            else slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn() togetherWith
                                 slideOutHorizontally { it }
                         },
                         predictivePopTransitionSpec = {
-                            slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn() togetherWith
+                            if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+                            else slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn() togetherWith
                                 slideOutHorizontally { it }
                         },
-                        entryProvider = appEntryProvider(imMode = imMode),
+                        entryProvider = appEntryProvider(imMode = imMode, reduceMotion = reduceMotion),
                     )
                     // 性能采样浮层：覆盖所有 App 页面（Debug 页自身除外，避免与 Perf 页重复），
                     // 采样进行中才显示，点 × 原地停止。

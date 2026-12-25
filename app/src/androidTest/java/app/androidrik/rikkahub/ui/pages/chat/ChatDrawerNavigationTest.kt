@@ -1,12 +1,17 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.navigation3.runtime.NavKey
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -14,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.SketchTestHostActivity
+import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.ui.context.Navigator
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -38,6 +44,33 @@ class ChatDrawerNavigationTest {
     }
 
     @Test
+    fun assistantCardOpensDetailAndSwitchButtonDoesNotBubble() {
+        val assistant = Assistant(name = "Planner")
+        var detailClicks = 0
+        var switchClicks = 0
+        rule.setContent {
+            MaterialTheme {
+                DrawerAssistantCard(
+                    assistant = assistant,
+                    modelSubtitle = "Demo Model",
+                    onOpenDetail = { detailClicks++ },
+                    onOpenSwitcher = { switchClicks++ },
+                )
+            }
+        }
+        rule.onNodeWithTag("drawer_assistant_switch").performClick()
+        rule.runOnIdle {
+            assertEquals(1, switchClicks)
+            assertEquals(0, detailClicks)
+        }
+        rule.onNodeWithTag("drawer_assistant_card").performClick()
+        rule.runOnIdle {
+            assertEquals(1, detailClicks)
+            assertEquals(1, switchClicks)
+        }
+    }
+
+    @Test
     fun historyEntryNavigatesToHistory() {
         showTopActions()
         rule.onNodeWithText(rule.activity.getString(R.string.chat_page_history))
@@ -53,24 +86,17 @@ class ChatDrawerNavigationTest {
     }
 
     @Test
-    fun mediaEntryNavigatesToMediaCreationSessions() {
-        showTopActions()
-        rule.onNodeWithText(rule.activity.getString(R.string.media_creation_title))
-            .clickAndAssertDestination(Screen.MediaCreationSessions)
-    }
-
-    @Test
     fun translatorEntryNavigatesToTranslator() {
         showTopActions()
-        rule.onNodeWithText(rule.activity.getString(R.string.chat_page_menu_ai_translator))
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.chat_page_menu_ai_translator))
             .clickAndAssertDestination(Screen.Translator)
     }
 
     @Test
-    fun assistantActionNavigatesToAssistant() {
+    fun mediaActionNavigatesToMediaCreationSessions() {
         showBottomActions()
-        rule.onNodeWithContentDescription(rule.activity.getString(R.string.assistant_page_title))
-            .clickAndAssertDestination(Screen.Assistant)
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.media_creation_title))
+            .clickAndAssertDestination(Screen.MediaCreationSessions)
     }
 
     @Test
@@ -83,7 +109,7 @@ class ChatDrawerNavigationTest {
     @Test
     fun statsActionNavigatesToStats() {
         showBottomActions()
-        rule.onNodeWithContentDescription("统计数据")
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.chat_drawer_statistics))
             .clickAndAssertDestination(Screen.Stats)
     }
 
@@ -92,6 +118,31 @@ class ChatDrawerNavigationTest {
         showBottomActions()
         rule.onNodeWithContentDescription(rule.activity.getString(R.string.settings))
             .clickAndAssertDestination(Screen.Setting)
+    }
+
+    @Test
+    fun drawerChromeRendersCleanlyAtLargeFontScale() {
+        val assistant = Assistant(name = "Long Assistant Name Example")
+        rule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.6f)) {
+                MaterialTheme {
+                    Column {
+                        DrawerAssistantCard(
+                            assistant = assistant,
+                            modelSubtitle = "Long Model Subtitle",
+                            onOpenDetail = {},
+                            onOpenSwitcher = {},
+                        )
+                        DrawerActions(navController = navigator)
+                        DrawerBottomActions(navController = navigator)
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("drawer_assistant_card").assertExists()
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.chat_page_menu_ai_translator)).assertExists()
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.settings)).assertExists()
     }
 
     private fun showTopActions() {

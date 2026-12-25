@@ -5164,4 +5164,20 @@
   <string name="slash_cmd_tasks_desc">開啟對話內嵌執行態主控台</string>
   <string name="slash_cmd_permission_group_unsupported">群組聊天暫不支援透過斜線指令切換權限檔位。</string>
   <string name="slash_cmd_permission_switched">已切換權限檔位為 %1$s</string>
+  <string name="chat_drawer_switch_assistant">切換助手</string>
+  <string name="chat_drawer_manage_assistants">管理</string>
+  <string name="chat_drawer_translator_short">翻譯</string>
+  <string name="chat_drawer_action_media">創作</string>
+  <string name="chat_drawer_action_stats">統計</string>
+  <string name="chat_drawer_active_task_dot">有執行中的背景任務</string>
+  <string name="chat_drawer_model_unset">預設模型</string>
+  <string name="home_page_tab_hub">工作台</string>
+  <string name="home_page_tab_me">我的</string>
+  <string name="home_runtime_capsule_active">%1$d 個任務執行中</string>
+  <string name="home_hub_today_title">今日用量</string>
+  <string name="home_hub_today_requests">請求次數</string>
+  <string name="home_hub_today_tokens">總 Token</string>
+  <string name="home_hub_active_badge">%1$d 執行</string>
+  <string name="home_hub_shortcuts_title">捷徑入口</string>
+  <string name="profile_quick_modes_title">常用模式</string>
 </resources>

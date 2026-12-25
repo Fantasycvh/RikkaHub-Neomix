@@ -7,19 +7,26 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import app.androidrik.rikkahub.AppScope
+import app.androidrik.rikkahub.data.ai.UsageSource
+import app.androidrik.rikkahub.data.db.dao.UsageRecordDAO
 import app.androidrik.rikkahub.data.draft.ChatDraftStore
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.repository.ConversationRepository
+import app.androidrik.rikkahub.data.task.TaskCenter
 import app.androidrik.rikkahub.service.ChatService
 import app.androidrik.rikkahub.ui.pages.chat.ConversationListItem
 import app.androidrik.rikkahub.ui.pages.chat.conversationDateLabel
 import app.androidrik.rikkahub.ui.pages.chat.withConversationHeaders
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -34,14 +41,50 @@ enum class HomeConversationFilter(val kind: String?) {
     GROUP("group"),
 }
 
+data class HomeTodayUsage(
+    val requests: Int = 0,
+    val totalTokens: Long = 0L,
+    val loaded: Boolean = false,
+)
+
 class HomeVM(
     private val context: Application,
     private val conversationRepo: ConversationRepository,
     private val chatService: ChatService,
+    private val taskCenter: TaskCenter,
+    private val usageRecordDAO: UsageRecordDAO,
     chatDraftStore: ChatDraftStore,
     private val appScope: AppScope,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
+    val activeTaskCount: StateFlow<Int> = taskCenter.observeTasks()
+        .map { cards -> cards.count { !it.state.isTerminal } }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    private val _todayUsage = MutableStateFlow(HomeTodayUsage())
+    val todayUsage: StateFlow<HomeTodayUsage> = _todayUsage.asStateFlow()
+
+    init {
+        refreshTodayUsage()
+    }
+
+    fun refreshTodayUsage() {
+        viewModelScope.launch {
+            val today = LocalDate.now(ZoneId.systemDefault())
+            val since = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val totals = runCatching { usageRecordDAO.getTotals(since = since) }.getOrNull()
+            val requests = runCatching {
+                usageRecordDAO.getRequestCountPerDay(UsageSource.CHAT.name, since)
+                    .sumOf { it.count }
+            }.getOrDefault(0)
+            _todayUsage.value = HomeTodayUsage(
+                requests = requests,
+                totalTokens = (totals?.promptTokens ?: 0L) + (totals?.completionTokens ?: 0L),
+                loaded = true,
+            )
+        }
+    }
     val hasGroupChats: StateFlow<Boolean> = conversationRepo.observeHasGroupConversations()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 

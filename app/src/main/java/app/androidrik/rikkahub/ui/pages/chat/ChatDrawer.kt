@@ -97,13 +97,14 @@ import me.rerere.hugeicons.stroke.TransactionHistory
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
+import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.Folder
 import app.androidrik.rikkahub.data.repository.ConversationRepository
-import app.androidrik.rikkahub.ui.components.ai.AssistantPicker
+import app.androidrik.rikkahub.ui.components.ai.AssistantPickerSheet
 import app.androidrik.rikkahub.ui.components.ui.BackupReminderCard
-import app.androidrik.rikkahub.ui.components.ui.Greeting
 import app.androidrik.rikkahub.ui.components.ui.Tooltip
 import app.androidrik.rikkahub.ui.components.ui.UIAvatar
 import androidx.compose.ui.draw.clip
@@ -113,9 +114,7 @@ import app.androidrik.rikkahub.ui.hooks.rememberAmoledDarkMode
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.context.Navigator
 import com.dokar.sonner.ToastType
-import app.androidrik.rikkahub.ui.hooks.EditStateContent
 import app.androidrik.rikkahub.ui.hooks.readBooleanPreference
-import app.androidrik.rikkahub.ui.hooks.useEditState
 import app.androidrik.rikkahub.ui.modifier.onClick
 import app.androidrik.rikkahub.ui.navigation.navigateToChatPage
 import app.androidrik.rikkahub.utils.toDp
@@ -201,6 +200,7 @@ fun ChatDrawerContent(
     val conversationJobs by vm.conversationJobs.collectAsStateWithLifecycle(
         initialValue = emptyMap(),
     )
+    val activeTaskConversationIds by drawerVm.activeTaskConversationIds.collectAsStateWithLifecycle()
     val draftConversationIds by vm.draftConversationIds.collectAsStateWithLifecycle(
         initialValue = emptySet(),
     )
@@ -209,16 +209,7 @@ fun ChatDrawerContent(
         repo.observeConversationSummary(current.id)
     }.collectAsStateWithLifecycle(initialValue = null)
 
-    // 昵称编辑状态
-    val nicknameEditState = useEditState<String> { newNickname ->
-        vm.updateSettings(
-            settings.copy(
-                displaySetting = settings.displaySetting.copy(
-                    userNickname = newNickname
-                )
-            )
-        )
-    }
+    var showAssistantSwitcherSheet by remember { mutableStateOf(false) }
 
     // 移动对话状态
     var showMoveToAssistantSheet by remember { mutableStateOf(false) }
@@ -383,62 +374,18 @@ fun ChatDrawerContent(
                 onClick = { navController.navigate(Screen.Backup) },
             )
 
-            // 用户头像和昵称自定义区域
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                UIAvatar(
-                    name = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
-                    value = settings.displaySetting.userAvatar,
-                    onUpdate = { newAvatar ->
-                        vm.updateSettings(
-                            settings.copy(
-                                displaySetting = settings.displaySetting.copy(
-                                    userAvatar = newAvatar
-                                )
-                            )
-                        )
-                    },
-                    modifier = Modifier.size(50.dp),
-                )
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable {
-                                nicknameEditState.open(settings.displaySetting.userNickname)
-                            }
-                        )
-
-                        Icon(
-                            imageVector = HugeIcons.PencilEdit01,
-                            contentDescription = "Edit",
-                            modifier = Modifier
-                                .onClick {
-                                    nicknameEditState.open(settings.displaySetting.userNickname)
-                                }
-                                .size(LocalTextStyle.current.fontSize.toDp())
-                        )
-                    }
-                    Greeting(
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
+            val currentAssistant = settings.getCurrentAssistant()
+            val currentModelLabel = settings.getCurrentChatModel()?.let {
+                it.displayName.ifBlank { it.modelId }
+            }.orEmpty()
+            DrawerAssistantCard(
+                assistant = currentAssistant,
+                modelSubtitle = currentModelLabel,
+                onOpenDetail = {
+                    navController.navigate(Screen.AssistantDetail(id = currentAssistant.id.toString()))
+                },
+                onOpenSwitcher = { showAssistantSwitcherSheet = true },
+            )
 
             DrawerActions(navController = navController)
             DrawerPanelSwitcher(
@@ -650,6 +597,7 @@ fun ChatDrawerContent(
                     showLastActive = customOrderActive,
                     conversations = conversations,
                     conversationJobs = conversationJobs.keys,
+                    activeTaskConversationIds = activeTaskConversationIds,
                     draftConversationIds = draftConversationIds,
                     listState = conversationListState,
                     header = if (headerInList) drawerHeader else null,
@@ -748,35 +696,32 @@ fun ChatDrawerContent(
                 } // else：ConversationList（含多选操作条）
             } // else：会话面板（FolderBar + ConversationList）
 
-            // 私聊助手选择器不参与群列表筛选。
-            if (!showGroupsPanel) {
-                AssistantPicker(
-                    settings = settings,
-                    onUpdateSettings = {
-                        val updateJob = vm.updateSettings(it)
-                        scope.launch {
-                            updateJob.join()
-                            val id = if (context.readBooleanPreference("create_new_conversation_on_start", true)) {
-                                Uuid.random()
-                            } else {
-                                repo.getConversationsOfAssistant(it.assistantId)
-                                    .first()
-                                    .firstOrNull()
-                                    ?.id ?: Uuid.random()
-                            }
-                            navigateToChatPage(navigator = navController, chatId = id)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    onClickSetting = {
-                        val currentAssistantId = settings.assistantId
-                        navController.navigate(Screen.AssistantDetail(id = currentAssistantId.toString()))
-                    }
-                )
-
-            }
             DrawerBottomActions(navController = navController)
         }
+    }
+
+    if (showAssistantSwitcherSheet) {
+        AssistantPickerSheet(
+            settings = settings,
+            currentAssistant = settings.getCurrentAssistant(),
+            onAssistantSelected = { selectedAssistant ->
+                showAssistantSwitcherSheet = false
+                val updateJob = vm.updateSettings(settings.copy(assistantId = selectedAssistant.id))
+                scope.launch {
+                    updateJob.join()
+                    val id = if (context.readBooleanPreference("create_new_conversation_on_start", true)) {
+                        Uuid.random()
+                    } else {
+                        repo.getConversationsOfAssistant(selectedAssistant.id)
+                            .first()
+                            .firstOrNull()
+                            ?.id ?: Uuid.random()
+                    }
+                    navigateToChatPage(navigator = navController, chatId = id)
+                }
+            },
+            onDismiss = { showAssistantSwitcherSheet = false },
+        )
     }
 
     // 「恢复默认顺序」确认（破坏性且不可撤销：清空该档手工顺序 ⇒ 回到按更新时间）
@@ -839,45 +784,6 @@ fun ChatDrawerContent(
                     Text(stringResource(R.string.chat_page_cancel))
                 }
             },
-        )
-    }
-
-    // 昵称编辑对话框
-    nicknameEditState.EditStateContent { nickname, onUpdate ->
-        AlertDialog(
-            onDismissRequest = {
-                nicknameEditState.dismiss()
-            },
-            title = {
-                Text(stringResource(R.string.chat_page_edit_nickname))
-            },
-            text = {
-                OutlinedTextField(
-                    value = nickname,
-                    onValueChange = onUpdate,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.chat_page_nickname_placeholder)) }
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        nicknameEditState.confirm()
-                    }
-                ) {
-                    Text(stringResource(R.string.chat_page_save))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        nicknameEditState.dismiss()
-                    }
-                ) {
-                    Text(stringResource(R.string.chat_page_cancel))
-                }
-            }
         )
     }
 

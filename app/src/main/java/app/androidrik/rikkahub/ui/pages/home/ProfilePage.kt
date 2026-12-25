@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -29,6 +32,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,8 +42,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
+import app.androidrik.rikkahub.IM_MODE_PREFERENCE
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.ChromeStyle
@@ -47,12 +53,14 @@ import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.ui.components.ui.BackupReminderCard
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupIcon
 import app.androidrik.rikkahub.ui.components.ui.CardGroupScope
 import app.androidrik.rikkahub.ui.components.ui.Greeting
+import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
 import app.androidrik.rikkahub.ui.components.ui.UIAvatar
 import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
@@ -60,6 +68,7 @@ import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.hooks.EditStateContent
+import app.androidrik.rikkahub.ui.hooks.rememberSharedPreferenceBoolean
 import app.androidrik.rikkahub.ui.hooks.useEditState
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
@@ -78,30 +87,27 @@ import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.TransactionHistory
 import org.koin.androidx.compose.koinViewModel
 
-/** IM 模式个人页：头像与昵称、备份提醒、快捷磁贴、工具和设置入口。 */
+/** IM 模式个人页：头像与昵称、备份提醒、常用模式快切和设置入口（支持 `embedded` 嵌入 IM 第 4 Tab）。 */
 @Composable
-fun ProfilePage(vm: ProfileVM = koinViewModel()) {
+fun ProfilePage(
+    vm: ProfileVM = koinViewModel(),
+    embedded: Boolean = false,
+    listState: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+) {
     val settings = LocalSettings.current
     val navController = LocalNavController.current
     val onUpdateDisplaySetting = vm::updateDisplaySetting
     val nicknameEditState = useEditState<String> { nickname ->
         onUpdateDisplaySetting { it.copy(userNickname = nickname) }
     }
+    var imMode by rememberSharedPreferenceBoolean(IM_MODE_PREFERENCE, false)
 
-    GlassTopBarScaffold(
-        displaySetting = settings.displaySetting,
-        topBar = {
-            TopAppBar(
-                title = {},
-                navigationIcon = { BackButton() },
-                colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
-        },
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { contentPadding ->
+    val listContent: @Composable (PaddingValues) -> Unit = { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding + appSkinPagePadding(extraBottom = 16.dp),
+            contentPadding = innerPadding + appSkinPagePadding(extraBottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
         ) {
             item(key = "hero") {
@@ -112,57 +118,106 @@ fun ProfilePage(vm: ProfileVM = koinViewModel()) {
                 )
             }
 
-            item(key = "tiles") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (embedded) {
+                item(key = "backup_reminder") {
                     BackupReminderCard(
                         settings = settings,
                         onClick = { navController.navigate(Screen.Backup) },
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QuickTile(
-                            icon = HugeIcons.TransactionHistory,
-                            label = stringResource(R.string.chat_page_history),
-                            polygon = MaterialShapes.Cookie4Sided,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            onClick = { navController.navigate(Screen.History) },
-                            modifier = Modifier.weight(1f),
+                }
+            } else {
+                item(key = "tiles") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BackupReminderCard(
+                            settings = settings,
+                            onClick = { navController.navigate(Screen.Backup) },
                         )
-                        QuickTile(
-                            icon = HugeIcons.InLove,
-                            label = stringResource(R.string.favorite_page_title),
-                            polygon = MaterialShapes.Clover4Leaf,
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            onClick = { navController.navigate(Screen.Favorite) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        QuickTile(
-                            icon = HugeIcons.ChartColumn,
-                            label = stringResource(R.string.chat_drawer_statistics),
-                            polygon = MaterialShapes.Sunny,
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            onClick = { navController.navigate(Screen.Stats) },
-                            modifier = Modifier.weight(1f),
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QuickTile(
+                                icon = HugeIcons.TransactionHistory,
+                                label = stringResource(R.string.chat_page_history),
+                                polygon = MaterialShapes.Cookie4Sided,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                onClick = { navController.navigate(Screen.History) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            QuickTile(
+                                icon = HugeIcons.InLove,
+                                label = stringResource(R.string.favorite_page_title),
+                                polygon = MaterialShapes.Clover4Leaf,
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                onClick = { navController.navigate(Screen.Favorite) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            QuickTile(
+                                icon = HugeIcons.ChartColumn,
+                                label = stringResource(R.string.chat_drawer_statistics),
+                                polygon = MaterialShapes.Sunny,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                onClick = { navController.navigate(Screen.Stats) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                item(key = "tools") {
+                    CardGroup(title = { Text(stringResource(R.string.profile_page_tools)) }) {
+                        entry(HugeIcons.Image02, labelRes = R.string.media_creation_title) {
+                            navController.navigate(Screen.MediaCreationSessions)
+                        }
+                        entry(HugeIcons.LanguageCircle, labelRes = R.string.chat_page_menu_ai_translator) {
+                            navController.navigate(Screen.Translator)
+                        }
+                        if (settings.taskCenterEnabled) {
+                            entry(HugeIcons.CheckList, labelRes = R.string.task_center_title) {
+                                navController.navigate(Screen.TaskCenter)
+                            }
+                        }
                     }
                 }
             }
 
-            item(key = "tools") {
-                CardGroup(title = { Text(stringResource(R.string.profile_page_tools)) }) {
-                    entry(HugeIcons.Image02, labelRes = R.string.media_creation_title) {
-                        navController.navigate(Screen.MediaCreationSessions)
-                    }
-                    entry(HugeIcons.LanguageCircle, labelRes = R.string.chat_page_menu_ai_translator) {
-                        navController.navigate(Screen.Translator)
-                    }
-                    if (settings.taskCenterEnabled) {
-                        entry(HugeIcons.CheckList, labelRes = R.string.task_center_title) {
-                            navController.navigate(Screen.TaskCenter)
-                        }
-                    }
+            item(key = "quick_modes") {
+                CardGroup(title = { Text(stringResource(R.string.profile_quick_modes_title)) }) {
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_page_im_mode)) },
+                        supportingContent = { Text(stringResource(R.string.setting_page_im_mode_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = imMode,
+                                onCheckedChange = { enabled ->
+                                    imMode = enabled
+                                    navController.applyImMode(enabled)
+                                },
+                            )
+                        },
+                    )
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_chat_input_interaction_mode_title)) },
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(stringResource(R.string.setting_display_page_chat_input_interaction_mode_desc))
+                                SegmentedPill(
+                                    options = ChatInputInteractionMode.entries,
+                                    selectedOption = settings.displaySetting.chatInputInteractionMode,
+                                    onOptionSelected = { mode ->
+                                        onUpdateDisplaySetting { it.copy(chatInputInteractionMode = mode) }
+                                    },
+                                    optionToString = { mode ->
+                                        when (mode) {
+                                            ChatInputInteractionMode.STANDARD -> stringResource(R.string.setting_display_page_chat_input_mode_standard)
+                                            ChatInputInteractionMode.HUB_RING -> stringResource(R.string.setting_display_page_chat_input_mode_hub_ring)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        },
+                    )
                 }
             }
 
@@ -173,6 +228,24 @@ fun ProfilePage(vm: ProfileVM = koinViewModel()) {
                     }
                 }
             }
+        }
+    }
+
+    if (embedded) {
+        listContent(contentPadding)
+    } else {
+        GlassTopBarScaffold(
+            displaySetting = settings.displaySetting,
+            topBar = {
+                TopAppBar(
+                    title = {},
+                    navigationIcon = { BackButton() },
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors),
+                )
+            },
+            containerColor = CustomColors.topBarColors.containerColor,
+        ) { innerPadding ->
+            listContent(innerPadding)
         }
     }
 

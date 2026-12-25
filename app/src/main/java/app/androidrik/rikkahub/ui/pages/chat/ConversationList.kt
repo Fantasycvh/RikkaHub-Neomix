@@ -90,6 +90,7 @@ internal fun ColumnScope.ConversationList(
     current: Conversation,
     conversations: LazyPagingItems<ConversationListItem>,
     conversationJobs: Collection<Uuid>,
+    activeTaskConversationIds: Set<Uuid> = emptySet(),
     draftConversationIds: Set<Uuid> = emptySet(),
     listState: LazyListState,
     /**
@@ -256,6 +257,7 @@ internal fun ColumnScope.ConversationList(
                         hasDraft = item.conversation.id in draftConversationIds,
                         enabled = !holdingSnapshot,
                         loading = item.conversation.id in conversationJobs,
+                        hasActiveTask = item.conversation.id in activeTaskConversationIds,
                         selectionMode = selectionMode,
                         isSelected = item.conversation.id.toString() in selectedIds,
                         onClick = if (selectionMode) onToggleSelect else onClick,
@@ -349,6 +351,7 @@ private fun ConversationItem(
     lastActiveAt: Instant?,
     selected: Boolean,
     loading: Boolean,
+    hasActiveTask: Boolean = false,
     hasDraft: Boolean = false,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
@@ -470,6 +473,19 @@ private fun ConversationItem(
                         .size(4.dp)
                         .semantics {
                             contentDescription = "Loading"
+                        }
+                )
+            }
+            AnimatedVisibility(hasActiveTask && !loading) {
+                val activeTaskDesc = stringResource(R.string.chat_drawer_active_task_dot)
+                Box(
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.tertiary)
+                        .size(6.dp)
+                        .semantics {
+                            contentDescription = activeTaskDesc
                         }
                 )
             }

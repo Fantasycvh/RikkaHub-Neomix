@@ -5180,4 +5180,20 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="slash_cmd_tasks_desc">Open the inline runtime console</string>
   <string name="slash_cmd_permission_group_unsupported">Permission mode commands are only available in direct chats.</string>
   <string name="slash_cmd_permission_switched">Permission mode switched to %1$s</string>
+  <string name="chat_drawer_switch_assistant">Switch assistant</string>
+  <string name="chat_drawer_manage_assistants">Manage</string>
+  <string name="chat_drawer_translator_short">Translate</string>
+  <string name="chat_drawer_action_media">Studio</string>
+  <string name="chat_drawer_action_stats">Stats</string>
+  <string name="chat_drawer_active_task_dot">Background task running</string>
+  <string name="chat_drawer_model_unset">Default model</string>
+  <string name="home_page_tab_hub">Hub</string>
+  <string name="home_page_tab_me">Me</string>
+  <string name="home_runtime_capsule_active">%1$d active task(s)</string>
+  <string name="home_hub_today_title">Today</string>
+  <string name="home_hub_today_requests">Requests</string>
+  <string name="home_hub_today_tokens">Tokens</string>
+  <string name="home_hub_active_badge">%1$d live</string>
+  <string name="home_hub_shortcuts_title">Shortcuts</string>
+  <string name="profile_quick_modes_title">Modes</string>
 </resources>

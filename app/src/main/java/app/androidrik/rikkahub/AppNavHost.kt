@@ -4,8 +4,13 @@ package app.androidrik.rikkahub
 // 与 Activity 字段零耦合。调用点：RouteActivity.AppRoutes 的 NavDisplay 参数。
 
 import android.util.Log
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.core.net.toUri
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
@@ -100,8 +105,34 @@ import kotlin.uuid.Uuid
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.NavEntry
 
+/**
+ * IM 模式 `Screen.Chat` 统一空间转场契约（第五轮 §3.3）：
+ * 保留 `ListDetailSceneStrategy.detailPane()` 支持宽屏双栏，单栏下用纯 `graphicsLayer`
+ * scale/alpha 合成进退场与预测性返回；`reduceMotion == true` 时退化为无动画瞬切。
+ */
+internal fun spaceReturnChatMetadata(reduceMotion: Boolean): Map<String, Any> =
+    ListDetailSceneStrategy.detailPane() + if (reduceMotion) {
+        NavDisplay.transitionSpec { EnterTransition.None togetherWith ExitTransition.None } +
+            NavDisplay.popTransitionSpec { EnterTransition.None togetherWith ExitTransition.None } +
+            NavDisplay.predictivePopTransitionSpec { EnterTransition.None togetherWith ExitTransition.None }
+    } else {
+        NavDisplay.transitionSpec {
+            (scaleIn(initialScale = 0.94f, animationSpec = tween(220)) + fadeIn(tween(180))) togetherWith
+                (scaleOut(targetScale = 0.96f, animationSpec = tween(220)) + fadeOut(tween(160)))
+        } + NavDisplay.popTransitionSpec {
+            (scaleIn(initialScale = 0.96f, animationSpec = tween(220)) + fadeIn(tween(180))) togetherWith
+                (scaleOut(targetScale = 0.92f, animationSpec = tween(200)) + fadeOut(tween(160)))
+        } + NavDisplay.predictivePopTransitionSpec {
+            (scaleIn(initialScale = 0.96f, animationSpec = tween(220)) + fadeIn(tween(180))) togetherWith
+                (scaleOut(targetScale = 0.92f, animationSpec = tween(200)) + fadeOut(tween(160)))
+        }
+    }
+
 /** 全部导航 entry（NavDisplay 的 entryProvider 参数）。 */
-internal fun appEntryProvider(imMode: Boolean = false): (NavKey) -> NavEntry<NavKey> = entryProvider {
+internal fun appEntryProvider(
+    imMode: Boolean = false,
+    reduceMotion: Boolean = false,
+): (NavKey) -> NavEntry<NavKey> = entryProvider {
                     entry<Screen.Home>(
                         metadata = ListDetailSceneStrategy.listPane(
                             detailPlaceholder = { HomeDetailPlaceholder() },
@@ -116,7 +147,10 @@ internal fun appEntryProvider(imMode: Boolean = false): (NavKey) -> NavEntry<Nav
 
                     entry<Screen.Chat>(
                         metadata = if (imMode) {
-                            ListDetailSceneStrategy.detailPane()
+                            spaceReturnChatMetadata(reduceMotion = reduceMotion)
+                        } else if (reduceMotion) {
+                            NavDisplay.transitionSpec { EnterTransition.None togetherWith ExitTransition.None } +
+                                NavDisplay.popTransitionSpec { EnterTransition.None togetherWith ExitTransition.None }
                         } else {
                             NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() } +
                                 NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
