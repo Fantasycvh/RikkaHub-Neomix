@@ -78,7 +78,10 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.tikz.TikzDiagramDetector
 import app.androidrik.rikkahub.ui.components.table.DataTable
+import app.androidrik.rikkahub.ui.components.ui.LocalExportContext
 import app.androidrik.rikkahub.ui.context.LocalSettings
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Maximize2
 import app.androidrik.rikkahub.ui.context.LocalWorkspaceId
 import app.androidrik.rikkahub.ui.modifier.onClick
 import app.androidrik.rikkahub.ui.theme.JetbrainsMono
@@ -536,6 +539,8 @@ private fun TableCard(table: MarkdownBlock.Table) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val latestTable by rememberUpdatedState(table)
+    val isExportContext = LocalExportContext.current
+    var showFullscreenReader by remember { mutableStateOf(false) }
 
     // 浮窗/悬浮面板等无 Activity 宿主的组合环境没有 ActivityResultRegistryOwner，
     // rememberLauncherForActivityResult 会直接抛异常——此时隐藏「导出 CSV」入口（复制走 Clipboard 不受影响）
@@ -629,6 +634,19 @@ private fun TableCard(table: MarkdownBlock.Table) {
                             .size(iconSize)
                     )
                 }
+
+                if (!isExportContext) {
+                    Icon(
+                        imageVector = Lucide.Maximize2,
+                        contentDescription = androidx.compose.ui.res.stringResource(R.string.markdown_table_fullscreen),
+                        tint = iconTint,
+                        modifier = Modifier
+                            .clip(appSkinRoundedShape(4f))
+                            .onClick { showFullscreenReader = true }
+                            .padding(4.dp)
+                            .size(iconSize)
+                    )
+                }
             }
         }
         DataTable(
@@ -641,15 +659,29 @@ private fun TableCard(table: MarkdownBlock.Table) {
             shape = RectangleShape,
         )
     }
+
+    if (showFullscreenReader) {
+        TableFullscreenReaderDialog(
+            table = latestTable,
+            onExportCsv = createDocumentLauncher?.let { launcher ->
+                {
+                    launcher.launch(
+                        "table_${Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())}.csv"
+                    )
+                }
+            },
+            onDismiss = { showFullscreenReader = false },
+        )
+    }
 }
 
-private fun buildMarkdownTableCsv(table: MarkdownBlock.Table): String = buildTableCsv(
+internal fun buildMarkdownTableCsv(table: MarkdownBlock.Table): String = buildTableCsv(
     headerCells = table.header.map { it.content.plainText() },
     rows = table.rows.map { row -> row.map { it.content.plainText() } },
 )
 
 @Composable
-private fun TableCellContent(
+internal fun TableCellContent(
     cell: TableCell,
     columnAlign: TextAlign?,
     fontWeight: FontWeight?,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,10 +85,23 @@ internal fun distributeColumnWidths(
 }
 
 /**
- * DataTable（单次测量布局 + 横向滚动 + 行内等高）
+ * Computes the vertical offset that keeps the table header pinned to the top edge of the viewport
+ * while scrolling vertically through a tall table.
+ */
+internal fun computeStickyHeaderOffset(
+    scrollOffsetPx: Int,
+    tableHeightPx: Int,
+    headerHeightPx: Int,
+): Int {
+    if (headerHeightPx <= 0 || tableHeightPx <= headerHeightPx) return 0
+    return scrollOffsetPx.coerceIn(0, tableHeightPx - headerHeightPx)
+}
+
+/**
+ * DataTable（单次测量布局 + 横向滚动 + 行内等高，可选纵向滚动与表头吸顶）
  * - 单阶段 SubcomposeLayout 测量，网格背景与边框在 drawBehind 一次绘制，避免双倍组合节点与重复测量
- * - 高度自适应内容（不提供纵向滚动）
- * - 宽度可超出视口，外层内置 horizontalScroll
+ * - 默认高度自适应内容（不提供纵向滚动）；开启 [enableVerticalScroll] 后支持纵横双向独立滚动
+ * - 开启 [stickyHeader] 且启用纵向滚动时，在 placement 阶段将表头背景与表头单元格钉在视口顶部
  */
 @Composable
 fun DataTable(
@@ -105,8 +119,12 @@ fun DataTable(
     outerBorder: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     shape: Shape = MaterialTheme.shapes.small,
     stretchToFillWidth: Boolean = true,
+    enableVerticalScroll: Boolean = false,
+    stickyHeader: Boolean = false,
 ) {
     val hScroll = rememberScrollState()
+    val vScroll = if (enableVerticalScroll) rememberScrollState() else null
+    val pinHeader = stickyHeader && vScroll != null
     val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
     val gridMetrics = remember { TableGridMetrics() }
 
@@ -119,8 +137,13 @@ fun DataTable(
     ) {
         // 捕获滚动视口的可用宽度，用于在内容较窄时把列宽拉伸铺满
         val viewportMaxWidth = constraints.maxWidth
+        val scrollModifier = if (vScroll != null) {
+            Modifier.horizontalScroll(hScroll).verticalScroll(vScroll)
+        } else {
+            Modifier.horizontalScroll(hScroll)
+        }
 
-        Box(modifier = Modifier.horizontalScroll(hScroll)) {
+        Box(modifier = scrollModifier) {
             SubcomposeLayout(
                 modifier = Modifier.drawBehind {
                     val colWidths = gridMetrics.colWidths
@@ -280,23 +303,64 @@ fun DataTable(
 
                 val finalWidth = tableWidth.coerceIn(layoutConstraints.minWidth, layoutConstraints.maxWidth)
                 val finalHeight = tableHeight.coerceIn(layoutConstraints.minHeight, layoutConstraints.maxHeight)
+                val stickyHeaderBgPlaceable = if (pinHeader && headerHeight > 0) {
+                    subcompose("sticky_header_bg") {
+                        Box(
+                            modifier = Modifier.drawBehind {
+                                if (headerBackground != Color.Transparent) {
+                                    drawRect(
+                                        color = headerBackground,
+                                        topLeft = Offset.Zero,
+                                        size = Size(size.width, size.height),
+                                    )
+                                }
+                                if (cellBorder != null) {
+                                    val stroke = cellBorder.width.toPx().coerceAtLeast(1f)
+                                    val half = stroke / 2f
+                                    var lineX = 0f
+                                    for (c in 0..colWidths.size) {
+                                        val clampedX = when (c) {
+                                            0 -> half
+                                            colWidths.size -> (size.width - half).coerceAtLeast(half)
+                                            else -> lineX
+                                        }
+                                        drawLine(
+                                            brush = cellBorder.brush,
+                                            start = Offset(clampedX, 0f),
+                                            end = Offset(clampedX, size.height),
+                                            strokeWidth = stroke,
+                                        )
+                                        if (c < colWidths.size) lineX += colWidths[c]
+                                    }
+                                    drawLine(
+                                        brush = cellBorder.brush,
+                                        start = Offset(0f, half),
+                                        end = Offset(size.width, half),
+                                        strokeWidth = stroke,
+                                    )
+                                    drawLine(
+                                        brush = cellBorder.brush,
+                                        start = Offset(0f, (size.height - half).coerceAtLeast(half)),
+                                        end = Offset(size.width, (size.height - half).coerceAtLeast(half)),
+                                        strokeWidth = stroke,
+                                    )
+                                }
+                            }
+                        )
+                    }.first().measure(Constraints.fixed(tableWidth, headerHeight))
+                } else {
+                    null
+                }
 
                 layout(finalWidth, finalHeight) {
-                    var x = 0
-                    for (c in 0 until columnCount) {
-                        val p = headerPlaceables[c]
-                        val align = columnAlignments.getOrNull(c) ?: cellAlignment
-                        val offset = align.align(
-                            size = IntSize(p.width, p.height),
-                            space = IntSize(colWidths[c], headerHeight),
-                            layoutDirection = layoutDirection,
-                        )
-                        p.placeRelative(x + offset.x, offset.y)
-                        x += colWidths[c]
+                    val stickyY = if (pinHeader && vScroll != null) {
+                        computeStickyHeaderOffset(vScroll.value, tableHeight, headerHeight)
+                    } else {
+                        0
                     }
                     var y = headerHeight
                     for (r in 0 until rowCount) {
-                        x = 0
+                        var x = 0
                         val rowH = rowHeights[r]
                         for (c in 0 until columnCount) {
                             val p = bodyPlaceables[r * columnCount + c]
@@ -310,6 +374,19 @@ fun DataTable(
                             x += colWidths[c]
                         }
                         y += rowH
+                    }
+                    stickyHeaderBgPlaceable?.placeRelative(0, stickyY, zIndex = 1f)
+                    var x = 0
+                    for (c in 0 until columnCount) {
+                        val p = headerPlaceables[c]
+                        val align = columnAlignments.getOrNull(c) ?: cellAlignment
+                        val offset = align.align(
+                            size = IntSize(p.width, p.height),
+                            space = IntSize(colWidths[c], headerHeight),
+                            layoutDirection = layoutDirection,
+                        )
+                        p.placeRelative(x + offset.x, stickyY + offset.y, zIndex = if (pinHeader) 2f else 0f)
+                        x += colWidths[c]
                     }
                 }
             }

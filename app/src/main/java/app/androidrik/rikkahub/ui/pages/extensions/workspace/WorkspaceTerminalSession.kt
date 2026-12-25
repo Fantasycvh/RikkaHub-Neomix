@@ -244,14 +244,34 @@ internal class WorkspaceTerminalSessionClient(
     }
 }
 
+internal data class TerminalPinchScaleResult(
+    val deltaSp: Int,
+    val nextScaleFactor: Float,
+)
+
+internal fun evaluateTerminalPinchScale(accumulatedScale: Float): TerminalPinchScaleResult = when {
+    !accumulatedScale.isFinite() || accumulatedScale <= 0f -> TerminalPinchScaleResult(0, 1f)
+    accumulatedScale >= 1.12f -> TerminalPinchScaleResult(1, 1f)
+    accumulatedScale <= 0.88f -> TerminalPinchScaleResult(-1, 1f)
+    else -> TerminalPinchScaleResult(0, accumulatedScale)
+}
+
 internal class WorkspaceTerminalViewClient(
     private val context: Context,
 ) : TerminalViewClient {
     var terminalView: TerminalView? = null
     var controlDown: Boolean = false
     var altDown: Boolean = false
+    var onStepFontSize: ((Int) -> Unit)? = null
+    var appliedTextSizePx: Int = -1
 
-    override fun onScale(scale: Float): Float = scale.coerceIn(0.8f, 1.25f)
+    override fun onScale(scale: Float): Float {
+        val result = evaluateTerminalPinchScale(scale)
+        if (result.deltaSp != 0) {
+            onStepFontSize?.invoke(result.deltaSp)
+        }
+        return result.nextScaleFactor
+    }
 
     override fun onSingleTapUp(e: MotionEvent) {
         if (openUrlAtTap(e)) return

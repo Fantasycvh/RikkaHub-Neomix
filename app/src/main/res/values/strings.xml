@@ -5226,4 +5226,23 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="assistant_detail_summary_memory_global">Global</string>
   <string name="assistant_detail_summary_memory_isolated">Isolated</string>
   <string name="assistant_detail_scope_note">Changes apply to this assistant\'s default template; individual chats can override model, reasoning, or permission mode.</string>
+  <string name="setting_display_page_code_font_size_title">Code Font Size</string>
+  <string name="setting_display_page_code_font_size_desc">Independent size for code blocks and source views</string>
+  <string name="setting_display_page_terminal_font_size_title">Terminal Font Size</string>
+  <string name="setting_display_page_terminal_font_size_desc">Overrides skin default; syncs with terminal zoom</string>
+  <string name="setting_display_page_terminal_font_size_follow_skin">%1$d sp · Skin</string>
+  <string name="workspace_terminal_font_size_decrease">Decrease terminal font size</string>
+  <string name="workspace_terminal_font_size_increase">Increase terminal font size</string>
+  <string name="code_block_fullscreen">Fullscreen reader</string>
+  <string name="code_block_copied">Code copied</string>
+  <string name="code_block_line_count">%1$d lines</string>
+  <string name="markdown_table_fullscreen">Fullscreen table</string>
+  <string name="markdown_table_copied">Table copied</string>
+  <string name="markdown_table_dimensions">%1$d × %2$d</string>
+  <string name="reader_zoom_in">Zoom in</string>
+  <string name="reader_zoom_out">Zoom out</string>
+  <string name="reader_reset_zoom">Reset zoom</string>
+  <string name="reader_toggle_orientation">Rotate screen</string>
+  <string name="reader_toggle_wrap">Toggle word wrap</string>
+  <string name="reader_toggle_line_numbers">Toggle line numbers</string>
 </resources>

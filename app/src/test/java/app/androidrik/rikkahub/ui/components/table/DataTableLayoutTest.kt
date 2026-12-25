@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.components.table
 
 import androidx.compose.ui.unit.Constraints
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DataTableLayoutTest {
@@ -72,5 +73,14 @@ class DataTableLayoutTest {
                 stretchToFillWidth = true,
             ),
         )
+    }
+
+    @Test
+    fun `computeStickyHeaderOffset handles short tables, scrolling, and overscroll`() {
+        assertEquals(0, computeStickyHeaderOffset(scrollOffsetPx = 50, tableHeightPx = 100, headerHeightPx = 0))
+        assertEquals(0, computeStickyHeaderOffset(scrollOffsetPx = 50, tableHeightPx = 100, headerHeightPx = 100))
+        assertEquals(0, computeStickyHeaderOffset(scrollOffsetPx = -20, tableHeightPx = 500, headerHeightPx = 80))
+        assertEquals(180, computeStickyHeaderOffset(scrollOffsetPx = 180, tableHeightPx = 500, headerHeightPx = 80))
+        assertEquals(420, computeStickyHeaderOffset(scrollOffsetPx = 600, tableHeightPx = 500, headerHeightPx = 80))
     }
 }

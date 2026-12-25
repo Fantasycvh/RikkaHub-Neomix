@@ -919,6 +919,22 @@ object SettingSearchIndex {
             section = R.string.setting_appearance_typography_section
         ),
         entry(
+            title = R.string.setting_display_page_code_font_size_title,
+            description = R.string.setting_display_page_code_font_size_desc,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
+            section = R.string.setting_appearance_typography_section,
+            keywords = listOf("代码字号", "代码块字号", "code font", "monospace", "sp"),
+        ),
+        entry(
+            title = R.string.setting_display_page_terminal_font_size_title,
+            description = R.string.setting_display_page_terminal_font_size_desc,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
+            section = R.string.setting_appearance_typography_section,
+            keywords = listOf("终端字号", "终端字体", "terminal font", "pty", "sp"),
+        ),
+        entry(
             title = R.string.setting_display_page_code_block_auto_preview_title,
             description = R.string.setting_display_page_code_block_auto_preview_desc,
             route = Screen.SettingAppearanceTypography,

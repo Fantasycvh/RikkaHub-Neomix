@@ -5228,4 +5228,23 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="process_text_translate_label">用 RikkaHub 翻译</string>
   <string name="setting_network_user_agent_desc">留空以使用应用默认值。作用于共享网络请求（聊天、搜索、语音识别和媒体生成），单请求自定义 User-Agent 请求头优先。</string>
   <string name="setting_network_user_agent_invalid">仅允许 ASCII 字符，不能包含换行或控制字符。此值未保存。</string>
+  <string name="setting_display_page_code_font_size_title">代码字号</string>
+  <string name="setting_display_page_code_font_size_desc">代码块与源码编辑器的独立字号</string>
+  <string name="setting_display_page_terminal_font_size_title">终端字号</string>
+  <string name="setting_display_page_terminal_font_size_desc">覆盖皮肤默认值，并与终端内缩放同步</string>
+  <string name="setting_display_page_terminal_font_size_follow_skin">%1$d sp · 跟随皮肤</string>
+  <string name="workspace_terminal_font_size_decrease">减小终端字号</string>
+  <string name="workspace_terminal_font_size_increase">增大终端字号</string>
+  <string name="code_block_fullscreen">全屏阅读</string>
+  <string name="code_block_copied">已复制代码</string>
+  <string name="code_block_line_count">%1$d 行</string>
+  <string name="markdown_table_fullscreen">全屏查看表格</string>
+  <string name="markdown_table_copied">已复制表格</string>
+  <string name="markdown_table_dimensions">%1$d 列 × %2$d 行</string>
+  <string name="reader_zoom_in">放大</string>
+  <string name="reader_zoom_out">缩小</string>
+  <string name="reader_reset_zoom">重置缩放</string>
+  <string name="reader_toggle_orientation">切换横竖屏</string>
+  <string name="reader_toggle_wrap">切换自动换行</string>
+  <string name="reader_toggle_line_numbers">切换行号</string>
 </resources>

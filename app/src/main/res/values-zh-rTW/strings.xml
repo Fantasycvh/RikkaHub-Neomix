@@ -5226,4 +5226,23 @@
   <string name="setting_tts_page_fish_audio_speed_description">語音速度（0.5 - 2.0，1.0 為正常語速）</string>
   <string name="setting_tts_page_temperature">溫度</string>
   <string name="setting_tts_page_temperature_description">控制語音的隨機性（0.0 - 1.0，越高越具表現力）</string>
+  <string name="setting_display_page_code_font_size_title">程式碼字型大小</string>
+  <string name="setting_display_page_code_font_size_desc">程式碼區塊與原始碼編輯器的獨立字型大小</string>
+  <string name="setting_display_page_terminal_font_size_title">終端機字型大小</string>
+  <string name="setting_display_page_terminal_font_size_desc">覆寫外觀預設值，並與終端機內縮放同步</string>
+  <string name="setting_display_page_terminal_font_size_follow_skin">%1$d sp · 跟隨外觀</string>
+  <string name="workspace_terminal_font_size_decrease">縮小終端機字型大小</string>
+  <string name="workspace_terminal_font_size_increase">放大終端機字型大小</string>
+  <string name="code_block_fullscreen">全螢幕閱讀</string>
+  <string name="code_block_copied">已複製程式碼</string>
+  <string name="code_block_line_count">%1$d 行</string>
+  <string name="markdown_table_fullscreen">全螢幕檢視表格</string>
+  <string name="markdown_table_copied">已複製表格</string>
+  <string name="markdown_table_dimensions">%1$d 欄 × %2$d 列</string>
+  <string name="reader_zoom_in">放大</string>
+  <string name="reader_zoom_out">縮小</string>
+  <string name="reader_reset_zoom">重設縮放</string>
+  <string name="reader_toggle_orientation">切換橫直螢幕</string>
+  <string name="reader_toggle_wrap">切換自動換行</string>
+  <string name="reader_toggle_line_numbers">切換行號</string>
 </resources>

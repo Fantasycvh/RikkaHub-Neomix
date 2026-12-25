@@ -1,7 +1,9 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
-import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
+import app.androidrik.rikkahub.data.datastore.MIN_CODE_FONT_SIZE_SP
+import app.androidrik.rikkahub.data.datastore.coerceCodeFontSizeSp
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import app.androidrik.rikkahub.ui.context.LocalSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
@@ -66,6 +68,9 @@ fun DiffView(
     }
     val lines = remember(allLines, maxLines) { allLines.take(maxLines) }
     val truncated = allLines.size - lines.size
+    val diffFontSp = (coerceCodeFontSizeSp(LocalSettings.current.displaySetting.codeFontSizeSp) - 1f)
+        .coerceAtLeast(MIN_CODE_FONT_SIZE_SP)
+    val diffLineHeightSp = diffFontSp * 1.45f
 
     Column(
         modifier = modifier
@@ -76,15 +81,15 @@ fun DiffView(
             .padding(vertical = 4.dp),
     ) {
         lines.fastForEach { line ->
-            DiffLine(line)
+            DiffLine(line, diffFontSp = diffFontSp, diffLineHeightSp = diffLineHeightSp)
         }
         if (truncated > 0) {
             Text(
                 text = "… +$truncated lines",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 fontFamily = FontFamily.Monospace,
-                fontSize = appSkinTextSize(11.sp),
-                lineHeight = appSkinTextSize(16.sp),
+                fontSize = diffFontSp.sp,
+                lineHeight = diffLineHeightSp.sp,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
@@ -92,7 +97,7 @@ fun DiffView(
 }
 
 @Composable
-private fun DiffLine(line: String) {
+private fun DiffLine(line: String, diffFontSp: Float, diffLineHeightSp: Float) {
     val (textColor, background) = when {
         line.startsWith("+++") || line.startsWith("---") ->
             MaterialTheme.colorScheme.onSurfaceVariant to Color.Transparent
@@ -113,8 +118,8 @@ private fun DiffLine(line: String) {
         text = line.ifEmpty { " " },
         color = textColor,
         fontFamily = FontFamily.Monospace,
-        fontSize = appSkinTextSize(11.sp),
-        lineHeight = appSkinTextSize(16.sp),
+        fontSize = diffFontSp.sp,
+        lineHeight = diffLineHeightSp.sp,
         softWrap = false,
         modifier = Modifier
             .fillMaxWidth()

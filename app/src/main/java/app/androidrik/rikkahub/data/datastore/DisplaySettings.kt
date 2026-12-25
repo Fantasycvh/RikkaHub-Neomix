@@ -242,6 +242,37 @@ const val MAX_UI_SCALE = 1.25f
 fun coerceUiScale(scale: Float): Float =
     if (scale.isFinite()) scale.coerceIn(MIN_UI_SCALE, MAX_UI_SCALE) else 1.0f
 
+const val DEFAULT_CODE_FONT_SIZE_SP = 12f
+const val MIN_CODE_FONT_SIZE_SP = 9f
+const val MAX_CODE_FONT_SIZE_SP = 24f
+
+const val DEFAULT_TERMINAL_FONT_SIZE_SP = 12f
+const val MIN_TERMINAL_FONT_SIZE_SP = 8f
+const val MAX_TERMINAL_FONT_SIZE_SP = 24f
+
+fun coerceCodeFontSizeSp(sizeSp: Float): Float =
+    if (sizeSp.isFinite()) sizeSp.coerceIn(MIN_CODE_FONT_SIZE_SP, MAX_CODE_FONT_SIZE_SP) else DEFAULT_CODE_FONT_SIZE_SP
+
+fun coerceTerminalFontSizeSp(sizeSp: Float): Float =
+    if (sizeSp.isFinite()) sizeSp.coerceIn(MIN_TERMINAL_FONT_SIZE_SP, MAX_TERMINAL_FONT_SIZE_SP) else DEFAULT_TERMINAL_FONT_SIZE_SP
+
+fun codeLineHeightSp(fontSizeSp: Float): Float =
+    coerceCodeFontSizeSp(fontSizeSp) * 4f / 3f
+
+fun resolveTerminalFontSizeSp(overrideSp: Float?, skinFontSizeSp: Float): Float =
+    overrideSp?.let(::coerceTerminalFontSizeSp) ?: coerceTerminalFontSizeSp(skinFontSizeSp)
+
+fun resolveTerminalEffectiveFontSizeSp(
+    overrideSp: Float?,
+    skinFontSizeSp: Float,
+    skinTypographyRatio: Float,
+): Float = if (overrideSp != null) {
+    coerceTerminalFontSizeSp(overrideSp)
+} else {
+    val ratio = if (skinTypographyRatio.isFinite() && skinTypographyRatio > 0f) skinTypographyRatio else 1f
+    coerceTerminalFontSizeSp(skinFontSizeSp) * ratio
+}
+
 @Serializable
 data class DisplaySetting(
     val chatAppearanceDetails: ChatAppearanceDetails = ChatAppearanceDetails(),
@@ -295,6 +326,10 @@ data class DisplaySetting(
     /** 全局界面缩放（0.85–1.25），在根部覆写 LocalDensity 实现整应用 dp 密度等比缩放。 */
     val uiScale: Float = 1.0f,
     val fontSizeRatio: Float = 1.0f,
+    /** Independent code block / source editor font size in sp (defaults to 12 sp). */
+    val codeFontSizeSp: Float = DEFAULT_CODE_FONT_SIZE_SP,
+    /** Independent terminal font size override in sp; null follows the active skin's default. */
+    val terminalFontSizeSp: Float? = null,
     val enableMessageGenerationHapticEffect: Boolean = false,
     /**
      * 相册选图跳过裁剪。**局限**：只对「多张选图」和「拍照」生效——聊天输入的单张选图

@@ -1,6 +1,11 @@
 package app.androidrik.rikkahub.ui.pages.extensions.workspace
 
-import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
+import app.androidrik.rikkahub.data.datastore.MAX_TERMINAL_FONT_SIZE_SP
+import app.androidrik.rikkahub.data.datastore.MIN_TERMINAL_FONT_SIZE_SP
+import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.datastore.coerceTerminalFontSizeSp
+import app.androidrik.rikkahub.data.datastore.resolveTerminalEffectiveFontSizeSp
+import app.androidrik.rikkahub.data.datastore.resolveTerminalFontSizeSp
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
@@ -31,6 +36,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
+import com.composables.icons.lucide.AArrowDown
+import com.composables.icons.lucide.AArrowUp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.X
@@ -46,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,6 +73,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.theme.ColorMode
@@ -81,6 +91,34 @@ fun WorkspaceTerminalPage(id: String) {
     val vm: WorkspaceDetailVM = koinViewModel(parameters = { parametersOf(id) })
     val state by vm.state.collectAsStateWithLifecycle()
     val sessionManager: WorkspaceTerminalSessionManager = koinInject()
+    val settingsStore: SettingsStore = koinInject()
+    val scope = rememberCoroutineScope()
+    val displaySetting = LocalSettings.current.displaySetting
+    val terminalSkin = LocalAppSkin.current.skin.embedded.terminal
+    val skinTypographyRatio = LocalAppSkin.current.skin.typography.sizeRatio
+    val persistedOverride = displaySetting.terminalFontSizeSp
+    val persistedEffectiveSp = resolveTerminalFontSizeSp(persistedOverride, terminalSkin.fontSizeSp)
+    var localTerminalFontSp by remember(persistedOverride, terminalSkin.fontSizeSp) {
+        mutableStateOf(persistedEffectiveSp)
+    }
+    var hasLocalStep by remember(persistedOverride, terminalSkin.fontSizeSp) {
+        mutableStateOf(false)
+    }
+    fun stepTerminalFontSize(deltaSp: Int) {
+        val next = coerceTerminalFontSizeSp((localTerminalFontSp.roundToInt() + deltaSp).toFloat())
+        localTerminalFontSp = next
+        hasLocalStep = true
+        scope.launch {
+            settingsStore.update { current ->
+                current.copy(displaySetting = current.displaySetting.copy(terminalFontSizeSp = next))
+            }
+        }
+    }
+    val effectiveTerminalFontSp = if (persistedOverride != null || hasLocalStep) {
+        coerceTerminalFontSizeSp(localTerminalFontSp)
+    } else {
+        resolveTerminalEffectiveFontSizeSp(null, terminalSkin.fontSizeSp, skinTypographyRatio)
+    }
     val workspace = state.workspace
     val root = workspace?.root
     val terminalStateFlow = remember(root, sessionManager) {
@@ -96,7 +134,7 @@ fun WorkspaceTerminalPage(id: String) {
 
     RikkahubTheme(colorMode = if (LocalAppSkin.current.skin.embedded.terminal.followAppColors)
         rememberCurrentColorMode() else ColorMode.DARK) {
-        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+        GlassTopBarScaffold(displaySetting = displaySetting,
             topBar = {
                 TopAppBar(
                     colors = pageGlassTopBarColors(CustomColors.topBarColors),
@@ -109,7 +147,27 @@ fun WorkspaceTerminalPage(id: String) {
                     },
                     navigationIcon = { BackButton() },
                     actions = {
+                        val decreaseDescription = stringResource(R.string.workspace_terminal_font_size_decrease)
+                        val increaseDescription = stringResource(R.string.workspace_terminal_font_size_increase)
                         val newTabDescription = stringResource(R.string.workspace_terminal_new_tab)
+                        IconButton(
+                            onClick = { stepTerminalFontSize(-1) },
+                            enabled = localTerminalFontSp > MIN_TERMINAL_FONT_SIZE_SP,
+                            modifier = Modifier.semantics {
+                                contentDescription = decreaseDescription
+                            },
+                        ) {
+                            Icon(Lucide.AArrowDown, contentDescription = null)
+                        }
+                        IconButton(
+                            onClick = { stepTerminalFontSize(1) },
+                            enabled = localTerminalFontSp < MAX_TERMINAL_FONT_SIZE_SP,
+                            modifier = Modifier.semantics {
+                                contentDescription = increaseDescription
+                            },
+                        ) {
+                            Icon(Lucide.AArrowUp, contentDescription = null)
+                        }
                         IconButton(
                             onClick = { workspace?.let(sessionManager::createTab) },
                             enabled = root != null && !terminalState.isCreating,
@@ -127,6 +185,8 @@ fun WorkspaceTerminalPage(id: String) {
                 root = root,
                 state = terminalState,
                 contentPadding = innerPadding,
+                terminalFontSizeSp = effectiveTerminalFontSp,
+                onStepFontSize = ::stepTerminalFontSize,
                 onSelectTab = { tabId ->
                     root?.let { sessionManager.selectTab(it, tabId) }
                 },
@@ -143,6 +203,8 @@ private fun WorkspaceTerminalContent(
     root: String?,
     state: WorkspaceTerminalTabsState,
     contentPadding: PaddingValues,
+    terminalFontSizeSp: Float,
+    onStepFontSize: (Int) -> Unit,
     onSelectTab: (Long) -> Unit,
     onCloseTab: (Long) -> Unit,
 ) {
@@ -254,6 +316,8 @@ private fun WorkspaceTerminalContent(
             }
             WorkspaceTerminalTabContent(
                 tab = selectedTab,
+                terminalFontSizeSp = terminalFontSizeSp,
+                onStepFontSize = onStepFontSize,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -266,14 +330,23 @@ private fun WorkspaceTerminalContent(
 internal fun WorkspaceTerminalTabContent(
     tab: WorkspaceTerminalTab,
     modifier: Modifier = Modifier,
+    terminalFontSizeSp: Float? = null,
+    onStepFontSize: ((Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val terminalSkin = LocalAppSkin.current.skin.embedded.terminal
-    val textSize = appSkinTextSize(terminalSkin.fontSizeSp.sp)
-    val terminalTextSizePx = with(LocalDensity.current) { textSize.roundToPx() }
+    val skinTypographyRatio = LocalAppSkin.current.skin.typography.sizeRatio
+    val displaySetting = LocalSettings.current.displaySetting
+    val resolvedSp = terminalFontSizeSp ?: resolveTerminalEffectiveFontSizeSp(
+        overrideSp = displaySetting.terminalFontSizeSp,
+        skinFontSizeSp = terminalSkin.fontSizeSp,
+        skinTypographyRatio = skinTypographyRatio,
+    )
+    val terminalTextSizePx = with(LocalDensity.current) { resolvedSp.sp.roundToPx() }
     val terminalColors = terminalSkin.resolveColors(MaterialTheme.colorScheme)
     val latestColors by rememberUpdatedState(terminalColors)
     val latestTab by rememberUpdatedState(tab)
+    val latestOnStepFontSize by rememberUpdatedState(onStepFontSize)
     val terminalTypeface = remember(context) {
         ResourcesCompat.getFont(context, R.font.jetbrains_mono) ?: Typeface.MONOSPACE
     }
@@ -284,6 +357,7 @@ internal fun WorkspaceTerminalTabContent(
     }
     viewClient.controlDown = controlDown
     viewClient.altDown = altDown
+    viewClient.onStepFontSize = { delta -> latestOnStepFontSize?.invoke(delta) }
 
     DisposableEffect(tab.id, viewClient) {
         onDispose {
@@ -307,6 +381,7 @@ internal fun WorkspaceTerminalTabContent(
                         isFocusable = true
                         isFocusableInTouchMode = true
                         setTextSize(terminalTextSizePx)
+                        viewClient.appliedTextSizePx = terminalTextSizePx
                         setTypeface(terminalTypeface)
                         setTerminalViewClient(viewClient)
                         attachSession(tab.session)
@@ -332,7 +407,10 @@ internal fun WorkspaceTerminalTabContent(
                 update = { terminalView ->
                     terminalView.isFocusable = true
                     terminalView.isFocusableInTouchMode = true
-                    terminalView.setTextSize(terminalTextSizePx)
+                    if (viewClient.appliedTextSizePx != terminalTextSizePx) {
+                        terminalView.setTextSize(terminalTextSizePx)
+                        viewClient.appliedTextSizePx = terminalTextSizePx
+                    }
                     terminalView.setTypeface(terminalTypeface)
                     terminalView.setTerminalViewClient(viewClient)
                     tab.client.terminalView = terminalView

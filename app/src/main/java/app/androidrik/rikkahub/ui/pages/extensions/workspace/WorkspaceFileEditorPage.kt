@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.extensions.workspace
 
-import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
+import app.androidrik.rikkahub.data.datastore.codeLineHeightSp
+import app.androidrik.rikkahub.data.datastore.coerceCodeFontSizeSp
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 import app.androidrik.rikkahub.ui.context.LocalSettings
@@ -181,20 +182,23 @@ fun WorkspaceFileEditorPage(
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
             )
 
-            else -> TextField(
-                state = textState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .imePadding(),
-                readOnly = !editable,
-                lineLimits = TextFieldLineLimits.MultiLine(),
-                textStyle = LocalTextStyle.current.copy(
-                    fontFamily = JetbrainsMono,
-                    fontSize = appSkinTextSize(13.sp),
-                    lineHeight = appSkinTextSize(18.sp),
-                ),
-            )
+            else -> {
+                val editorFontSp = coerceCodeFontSizeSp(LocalSettings.current.displaySetting.codeFontSizeSp)
+                TextField(
+                    state = textState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .imePadding(),
+                    readOnly = !editable,
+                    lineLimits = TextFieldLineLimits.MultiLine(),
+                    textStyle = LocalTextStyle.current.copy(
+                        fontFamily = JetbrainsMono,
+                        fontSize = editorFontSp.sp,
+                        lineHeight = codeLineHeightSp(editorFontSp).sp,
+                    ),
+                )
+            }
         }
     }
 }

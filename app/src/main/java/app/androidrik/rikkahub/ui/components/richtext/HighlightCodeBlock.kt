@@ -1,8 +1,13 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
+import app.androidrik.rikkahub.data.datastore.codeLineHeightSp
+import app.androidrik.rikkahub.data.datastore.coerceCodeFontSizeSp
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.components.webview.APP_SKIN_HTML_META
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Maximize2
 import org.koin.compose.koinInject
 import app.androidrik.rikkahub.ui.pages.assistant.detail.CardDuplicateConfirmDialog
 import app.androidrik.rikkahub.ui.pages.assistant.detail.TavernCardImport
@@ -104,10 +109,7 @@ fun HighlightCodeBlock(
     language: String,
     modifier: Modifier = Modifier,
     completeCodeBlock: Boolean = true,
-    style: TextStyle? = TextStyle(
-        fontSize = appSkinTextSize(12.sp),
-        lineHeight = appSkinTextSize(16.sp),
-    ),
+    style: TextStyle? = null,
 ) {
     val darkMode = LocalDarkMode.current
     val colorPalette = if (darkMode) HighlightTextColorPalette.AtomOneDark else HighlightTextColorPalette.AtomOneLight
@@ -117,6 +119,13 @@ fun HighlightCodeBlock(
     val navController = LocalNavController.current
     val context = LocalContext.current
     val settings = LocalSettings.current
+    val codeFontSp = coerceCodeFontSizeSp(settings.displaySetting.codeFontSizeSp)
+    val resolvedStyle = style ?: TextStyle(
+        fontSize = codeFontSp.sp,
+        lineHeight = codeLineHeightSp(codeFontSp).sp,
+    )
+    val isExportContext = LocalExportContext.current
+    var showFullscreenReader by remember { mutableStateOf(false) }
     val normalizedLanguage = remember(language) { language.lowercase() }
     val canInlinePreview = completeCodeBlock && normalizedLanguage in PREVIEWABLE_LANGUAGES
     var previewOverride by remember(canInlinePreview, code, normalizedLanguage) { mutableStateOf<Boolean?>(null) }
@@ -131,21 +140,26 @@ fun HighlightCodeBlock(
     val autoWrap = settings.displaySetting.codeBlockAutoWrap
     val showLineNumbers = settings.displaySetting.showLineNumbers
 
-    val createDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("*/*")
-    ) { uri: Uri? ->
-        uri?.let {
-            // 截断模式("wt")覆盖已有文件：重复导出到同一 URI 时残留旧内容 → 清空重写（上游 #1841）
-            scope.launch(Dispatchers.IO) {
-                try {
-                    context.contentResolver.openOutputStream(it, "wt")?.use { outputStream ->
-                        outputStream.write(code.toByteArray(Charsets.UTF_8))
+    val hasResultRegistryOwner = LocalActivityResultRegistryOwner.current != null
+    val createDocumentLauncher = if (hasResultRegistryOwner) {
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("*/*")
+        ) { uri: Uri? ->
+            uri?.let {
+                // 截断模式("wt")覆盖已有文件：重复导出到同一 URI 时残留旧内容 → 清空重写（上游 #1841）
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        context.contentResolver.openOutputStream(it, "wt")?.use { outputStream ->
+                            outputStream.write(code.toByteArray(Charsets.UTF_8))
+                        }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
                     }
-                } catch (e: Exception) {
-                    e.printStackTrace()
                 }
             }
         }
+    } else {
+        null
     }
 
     val enableDiagramRendering = settings.displaySetting.enableDiagramRendering
@@ -188,6 +202,8 @@ fun HighlightCodeBlock(
                         previewOverride = !previewMode
                     }
                 },
+                canOpenFullscreen = !isExportContext && code.isNotEmpty(),
+                onOpenFullscreen = { showFullscreenReader = true },
             )
         }
         Column(
@@ -220,7 +236,7 @@ fun HighlightCodeBlock(
                     )
                 }
                 else -> {
-                    val textStyle = LocalTextStyle.current.merge(style)
+                    val textStyle = LocalTextStyle.current.merge(resolvedStyle)
                     val codeLines = remember(code) { code.lines() }
                     val collapsedCode = remember(codeLines) { codeLines.take(COLLAPSE_LINES).joinToString("\n") }
                     val displayCode = if (isExpanded) code else collapsedCode
@@ -291,6 +307,21 @@ fun HighlightCodeBlock(
                 }
             }
         }
+    }
+
+    if (showFullscreenReader) {
+        CodeFullscreenReaderDialog(
+            code = code,
+            language = language,
+            initialFontSizeSp = if (resolvedStyle.fontSize.isSp) resolvedStyle.fontSize.value else codeFontSp,
+            initialAutoWrap = autoWrap,
+            initialShowLineNumbers = showLineNumbers,
+            completeCodeBlock = completeCodeBlock,
+            onSave = createDocumentLauncher?.let { launcher ->
+                { launcher.launch(codeBlockExportFileName(language)) }
+            },
+            onDismiss = { showFullscreenReader = false },
+        )
     }
 }
 
@@ -423,12 +454,14 @@ private fun HighlightCodeActions(
     scope: CoroutineScope,
     clipboardManager: Clipboard,
     code: String,
-    createDocumentLauncher: ManagedActivityResultLauncher<String, Uri?>,
+    createDocumentLauncher: ManagedActivityResultLauncher<String, Uri?>?,
     navController: Navigator,
     completeCodeBlock: Boolean = true,
     previewMode: Boolean = false,
     canInlinePreview: Boolean = false,
     onTogglePreviewMode: () -> Unit = {},
+    canOpenFullscreen: Boolean = false,
+    onOpenFullscreen: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -545,41 +578,20 @@ private fun HighlightCodeActions(
                 }
             }
 
-            Icon(
-                imageVector = HugeIcons.Download04,
-                contentDescription = stringResource(id = R.string.chat_page_save),
-                tint = iconTint,
-                modifier = Modifier
-                    .clip(appSkinRoundedShape(4f))
-                    .onClick {
-                        val extension = when (language.lowercase()) {
-                            "kotlin" -> "kt"
-                            "java" -> "java"
-                            "python" -> "py"
-                            "javascript" -> "js"
-                            "typescript" -> "ts"
-                            "cpp", "c++" -> "cpp"
-                            "c" -> "c"
-                            "html" -> "html"
-                            "css" -> "css"
-                            "xml" -> "xml"
-                            "json" -> "json"
-                            "yaml", "yml" -> "yml"
-                            "markdown", "md" -> "md"
-                            "sql" -> "sql"
-                            "sh", "bash" -> "sh"
-                            "svg" -> "svg"
-                            else -> "txt"
+            if (createDocumentLauncher != null) {
+                Icon(
+                    imageVector = HugeIcons.Download04,
+                    contentDescription = stringResource(id = R.string.chat_page_save),
+                    tint = iconTint,
+                    modifier = Modifier
+                        .clip(appSkinRoundedShape(4f))
+                        .onClick {
+                            createDocumentLauncher.launch(codeBlockExportFileName(language))
                         }
-                        createDocumentLauncher.launch(
-                            "code_${
-                                Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-                            }.$extension"
-                        )
-                    }
-                    .padding(4.dp)
-                    .size(iconSize)
-            )
+                        .padding(4.dp)
+                        .size(iconSize)
+                )
+            }
 
             Icon(
                 imageVector = HugeIcons.Copy01,
@@ -595,6 +607,19 @@ private fun HighlightCodeActions(
                     .padding(4.dp)
                     .size(iconSize)
             )
+
+            if (canOpenFullscreen) {
+                Icon(
+                    imageVector = Lucide.Maximize2,
+                    contentDescription = stringResource(id = R.string.code_block_fullscreen),
+                    tint = iconTint,
+                    modifier = Modifier
+                        .clip(appSkinRoundedShape(4f))
+                        .onClick { onOpenFullscreen() }
+                        .padding(4.dp)
+                        .size(iconSize)
+                )
+            }
 
             val normalizedLanguage = language.lowercase()
             if (canInlinePreview) {
@@ -654,6 +679,29 @@ private fun CodeBlockPreview(
         state = state,
         modifier = modifier.clip(appSkinRoundedShape(4f)),
     )
+}
+
+private fun codeBlockExportFileName(language: String): String {
+    val extension = when (language.lowercase()) {
+        "kotlin" -> "kt"
+        "java" -> "java"
+        "python" -> "py"
+        "javascript" -> "js"
+        "typescript" -> "ts"
+        "cpp", "c++" -> "cpp"
+        "c" -> "c"
+        "html" -> "html"
+        "css" -> "css"
+        "xml" -> "xml"
+        "json" -> "json"
+        "yaml", "yml" -> "yml"
+        "markdown", "md" -> "md"
+        "sql" -> "sql"
+        "sh", "bash" -> "sh"
+        "svg" -> "svg"
+        else -> "txt"
+    }
+    return "code_${Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())}.$extension"
 }
 
 private fun buildCodePreviewHtml(code: String, language: String): String {
