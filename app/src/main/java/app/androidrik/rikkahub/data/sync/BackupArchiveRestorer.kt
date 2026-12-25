@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.sync
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import app.androidrik.rikkahub.data.ai.account.renewCatalogSessions
 import app.androidrik.rikkahub.data.datastore.Settings
@@ -254,6 +255,7 @@ internal suspend fun restoreBackupArchive(
 
         if (BackupItem.DATABASE in items) {
             FileRefBackfillPending.clear(context.filesDir)
+            consolidateStagedWalIntoMain(stagedDatabaseFiles)
             prepareStagedDatabase(context, stagedDatabaseFiles)
             val stagedMain = stagedDatabaseFiles["rikka_hub.db"]
             if (stagedMain != null) {
@@ -413,6 +415,63 @@ internal inline fun boundedEntryCopy(
     }
     boundedEntryStream(zipIn).use { bounded ->
         openOutput().use { output -> bounded.copyTo(output) }
+    }
+}
+
+internal fun consolidateStagedWalIntoMain(
+    stagedDatabaseFiles: MutableMap<String, File>,
+    checkpoint: (File) -> Unit = ::checkpointSqliteWalInPlace,
+): Boolean {
+    val stagedMain = stagedDatabaseFiles["rikka_hub.db"] ?: return false
+    val stagedWal = stagedDatabaseFiles["rikka_hub-wal"] ?: return false
+    if (!stagedWal.exists()) {
+        stagedDatabaseFiles.remove("rikka_hub-wal")
+        return false
+    }
+    val parentDir = stagedMain.parentFile ?: return false
+    val pairedWal = File(parentDir, "${stagedMain.name}-wal")
+    val pairedShm = File(parentDir, "${stagedMain.name}-shm")
+    val stagedShm = stagedDatabaseFiles["rikka_hub-shm"]?.takeIf { it.exists() }
+
+    moveOrCopySidecar(stagedWal, pairedWal)
+    if (stagedShm != null) {
+        moveOrCopySidecar(stagedShm, pairedShm)
+    }
+    try {
+        checkpoint(stagedMain)
+    } catch (error: Throwable) {
+        runCatching {
+            if (pairedWal.exists() && !stagedWal.exists()) moveOrCopySidecar(pairedWal, stagedWal)
+            if (stagedShm != null && pairedShm.exists() && !stagedShm.exists()) moveOrCopySidecar(pairedShm, stagedShm)
+        }
+        throw error
+    }
+    pairedWal.delete()
+    pairedShm.delete()
+    if (stagedWal.exists()) stagedWal.delete()
+    if (stagedShm != null && stagedShm.exists()) stagedShm.delete()
+    stagedDatabaseFiles.remove("rikka_hub-wal")
+    stagedDatabaseFiles.remove("rikka_hub-shm")
+    return true
+}
+
+private fun checkpointSqliteWalInPlace(stagedMain: File) {
+    SQLiteDatabase.openDatabase(stagedMain.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+        db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+            check(!cursor.moveToFirst() || cursor.getInt(0) == 0) {
+                "Staged WAL checkpoint busy"
+            }
+        }
+        db.rawQuery("PRAGMA journal_mode=DELETE", null).use { it.moveToFirst() }
+    }
+}
+
+private fun moveOrCopySidecar(source: File, destination: File) {
+    if (source.canonicalFile == destination.canonicalFile) return
+    destination.delete()
+    if (!source.renameTo(destination)) {
+        source.copyTo(destination, overwrite = true)
+        source.delete()
     }
 }
 

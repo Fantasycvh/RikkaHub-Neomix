@@ -5,13 +5,20 @@ import app.androidrik.rikkahub.data.model.SshWorkspaceSettings
 import app.androidrik.rikkahub.data.repository.normalizeNewFolderName
 import app.androidrik.workspace.ssh.SshAuthType
 import app.androidrik.workspace.ssh.SshHostKey
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class SshCredentialSanitizerTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun `dropUnreadable clears only broken target and jump secrets and preserves endpoints`() {
@@ -105,5 +112,69 @@ class SshCredentialSanitizerTest {
         bad.forEach { name ->
             assertTrue("Expected failure for '$name'", runCatching { normalizeNewFolderName(name) }.isFailure)
         }
+    }
+
+    @Test
+    fun `consolidateStagedWalIntoMain pairs sidecars before checkpoint and cleans up map`() {
+        val dir = tempFolder.newFolder("wal-merge")
+        val main = File(dir, "restore_rikka_hub.db").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val wal = File(dir, "restore_rikka_hub-wal").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+        val shm = File(dir, "restore_rikka_hub-shm").apply { writeBytes(byteArrayOf(7, 8)) }
+        val staged = linkedMapOf(
+            "rikka_hub.db" to main,
+            "rikka_hub-wal" to wal,
+            "rikka_hub-shm" to shm,
+        )
+
+        var observedWalBytes: ByteArray? = null
+        var observedShmBytes: ByteArray? = null
+        val consolidated = consolidateStagedWalIntoMain(staged) { dbFile ->
+            observedWalBytes = File(dbFile.parentFile, "${dbFile.name}-wal").readBytes()
+            observedShmBytes = File(dbFile.parentFile, "${dbFile.name}-shm").readBytes()
+        }
+
+        assertTrue(consolidated)
+        assertArrayEquals(byteArrayOf(4, 5, 6), observedWalBytes)
+        assertArrayEquals(byteArrayOf(7, 8), observedShmBytes)
+        assertFalse(File(dir, "restore_rikka_hub.db-wal").exists())
+        assertFalse(File(dir, "restore_rikka_hub.db-shm").exists())
+        assertFalse(wal.exists())
+        assertFalse(shm.exists())
+        assertEquals(setOf("rikka_hub.db"), staged.keys)
+    }
+
+    @Test
+    fun `consolidateStagedWalIntoMain restores original sidecar paths if checkpoint fails`() {
+        val dir = tempFolder.newFolder("wal-fail")
+        val main = File(dir, "restore_rikka_hub.db").apply { writeBytes(byteArrayOf(1)) }
+        val wal = File(dir, "restore_rikka_hub-wal").apply { writeBytes(byteArrayOf(2, 3)) }
+        val shm = File(dir, "restore_rikka_hub-shm").apply { writeBytes(byteArrayOf(4)) }
+        val staged = linkedMapOf(
+            "rikka_hub.db" to main,
+            "rikka_hub-wal" to wal,
+            "rikka_hub-shm" to shm,
+        )
+
+        val failure = runCatching {
+            consolidateStagedWalIntoMain(staged) {
+                error("checkpoint failure")
+            }
+        }
+        assertTrue(failure.isFailure)
+        assertTrue(wal.exists())
+        assertTrue(shm.exists())
+        assertEquals(setOf("rikka_hub.db", "rikka_hub-wal", "rikka_hub-shm"), staged.keys)
+    }
+
+    @Test
+    fun `consolidateStagedWalIntoMain returns false when no wal exists`() {
+        val dir = tempFolder.newFolder("no-wal")
+        val main = File(dir, "restore_rikka_hub.db").apply { writeBytes(byteArrayOf(1)) }
+        val staged = linkedMapOf("rikka_hub.db" to main)
+
+        var checkpointCalled = false
+        assertFalse(consolidateStagedWalIntoMain(staged) { checkpointCalled = true })
+        assertFalse(checkpointCalled)
+        assertEquals(setOf("rikka_hub.db"), staged.keys)
     }
 }
