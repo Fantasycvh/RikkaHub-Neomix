@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -88,7 +88,9 @@ internal fun CodeFullscreenReaderDialog(
         colors = colorPalette,
         streaming = !completeCodeBlock,
     )
-    val highlightedLines = remember(highlighted) { splitAnnotatedStringByLines(highlighted) }
+    val highlightedLines = remember(highlighted, autoWrap) {
+        if (autoWrap) splitAnnotatedStringByLines(highlighted) else emptyList()
+    }
     val codeStyle = TextStyle(
         color = MaterialTheme.colorScheme.onSurface.takeOrElse { LocalContentColor.current },
         fontSize = fontSizeSp.sp,
@@ -169,6 +171,10 @@ internal fun CodeFullscreenReaderDialog(
                     !autoWrap -> {
                         val vScroll = rememberScrollState()
                         val hScroll = rememberScrollState()
+                        val lineNumbersText = remember(lines.size, lineNumberWidth) {
+                            buildLineNumbersText(lines.size, lineNumberWidth)
+                        }
+                        val dividerColor = MaterialTheme.colorScheme.outlineVariant
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -176,28 +182,31 @@ internal fun CodeFullscreenReaderDialog(
                                 .padding(vertical = 12.dp),
                         ) {
                             if (showLineNumbers) {
-                                Column(
-                                    modifier = Modifier
-                                        .padding(start = 12.dp, end = 8.dp),
-                                ) {
-                                    lines.forEachIndexed { index, _ ->
-                                        Text(
-                                            text = (index + 1).toString().padStart(lineNumberWidth, ' '),
-                                            style = codeStyle.copy(color = lineNumberColor),
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .fillMaxHeight()
-                                        .background(MaterialTheme.colorScheme.outlineVariant),
+                                Text(
+                                    text = lineNumbersText,
+                                    style = codeStyle.copy(color = lineNumberColor),
+                                    softWrap = false,
+                                    modifier = Modifier.padding(start = 12.dp, end = 8.dp),
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .then(
+                                        if (showLineNumbers) {
+                                            Modifier.drawBehind {
+                                                val strokePx = 1.dp.toPx()
+                                                drawLine(
+                                                    color = dividerColor,
+                                                    start = Offset(strokePx / 2f, 0f),
+                                                    end = Offset(strokePx / 2f, size.height),
+                                                    strokeWidth = strokePx,
+                                                )
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                                     .horizontalScroll(hScroll)
                                     .padding(horizontal = 12.dp),
                             ) {
@@ -285,6 +294,16 @@ private fun WrappedCodeReaderRow(
             style = codeStyle,
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+internal fun buildLineNumbersText(lineCount: Int, width: Int): String {
+    if (lineCount <= 0) return ""
+    return buildString(lineCount * (width + 1)) {
+        for (index in 1..lineCount) {
+            if (index > 1) append('\n')
+            append(index.toString().padStart(width, ' '))
+        }
     }
 }
 

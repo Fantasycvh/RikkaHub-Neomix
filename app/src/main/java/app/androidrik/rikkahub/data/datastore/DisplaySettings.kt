@@ -4,6 +4,7 @@ import app.androidrik.rikkahub.data.model.AppSkinComponentOverrides
 import app.androidrik.rikkahub.data.model.ChatAppearanceDetails
 import app.androidrik.rikkahub.data.model.Avatar
 import app.androidrik.rikkahub.data.model.ThemeRoleOverrides
+import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -271,6 +272,15 @@ fun resolveTerminalEffectiveFontSizeSp(
 } else {
     val ratio = if (skinTypographyRatio.isFinite() && skinTypographyRatio > 0f) skinTypographyRatio else 1f
     coerceTerminalFontSizeSp(skinFontSizeSp) * ratio
+}
+
+fun stepTerminalFontSizeSp(currentEffectiveSp: Float, deltaSp: Int): Float {
+    val base = if (currentEffectiveSp.isFinite()) {
+        currentEffectiveSp.coerceIn(MIN_TERMINAL_FONT_SIZE_SP, MAX_TERMINAL_FONT_SIZE_SP).roundToInt()
+    } else {
+        DEFAULT_TERMINAL_FONT_SIZE_SP.roundToInt()
+    }
+    return coerceTerminalFontSizeSp((base + deltaSp).toFloat())
 }
 
 @Serializable

@@ -85,5 +85,15 @@ class IndependentFontSizeSettingsTest {
             resolveTerminalEffectiveFontSizeSp(overrideSp = 16f, skinFontSizeSp = 12f, skinTypographyRatio = 1.25f),
             0.0001f,
         )
+
+        // Stepping from skin-ratio-scaled effective base advances upward instead of jumping back down
+        val scaledBase = resolveTerminalEffectiveFontSizeSp(overrideSp = null, skinFontSizeSp = 12f, skinTypographyRatio = 1.25f)
+        assertEquals(15f, scaledBase, 0.0001f)
+        assertEquals(16f, stepTerminalFontSizeSp(scaledBase, +1), 0.0001f)
+        assertEquals(14f, stepTerminalFontSizeSp(scaledBase, -1), 0.0001f)
+        assertEquals(MAX_TERMINAL_FONT_SIZE_SP, stepTerminalFontSizeSp(28.8f, +1), 0.0001f)
+        assertEquals(23f, stepTerminalFontSizeSp(28.8f, -1), 0.0001f)
+        assertEquals(MIN_TERMINAL_FONT_SIZE_SP, stepTerminalFontSizeSp(MIN_TERMINAL_FONT_SIZE_SP, -1), 0.0001f)
+        assertEquals(13f, stepTerminalFontSizeSp(Float.NaN, +1), 0.0001f)
     }
 }

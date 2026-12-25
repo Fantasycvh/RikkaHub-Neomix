@@ -133,8 +133,10 @@ internal fun rememberIsLandscape(): Boolean =
  * Multi-touch pinch zoom that leaves single-finger drags untouched so inner scroll containers
  * and text selection continue working normally.
  */
-internal fun Modifier.pinchToZoom(onZoomFactor: (Float) -> Unit): Modifier =
-    this.pointerInput(Unit) {
+@Composable
+internal fun Modifier.pinchToZoom(onZoomFactor: (Float) -> Unit): Modifier {
+    val currentOnZoomFactor by rememberUpdatedState(onZoomFactor)
+    return this.pointerInput(Unit) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
             do {
@@ -143,13 +145,14 @@ internal fun Modifier.pinchToZoom(onZoomFactor: (Float) -> Unit): Modifier =
                 if (pressedCount >= 2) {
                     val zoom = event.calculateZoom()
                     if (zoom.isFinite() && zoom > 0f && abs(zoom - 1f) > 0.001f) {
-                        onZoomFactor(zoom)
+                        currentOnZoomFactor(zoom)
                         event.changes.forEach { it.consume() }
                     }
                 }
             } while (event.changes.any { it.pressed })
         }
     }
+}
 
 @Composable
 internal fun FullscreenReaderTopBar(

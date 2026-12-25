@@ -53,7 +53,7 @@ import app.androidrik.rikkahub.data.datastore.codeLineHeightSp
 import app.androidrik.rikkahub.data.datastore.coerceCodeFontSizeSp
 import app.androidrik.rikkahub.data.datastore.coerceTerminalFontSizeSp
 import app.androidrik.rikkahub.data.datastore.coerceUiScale
-import app.androidrik.rikkahub.data.datastore.resolveTerminalFontSizeSp
+import app.androidrik.rikkahub.data.datastore.resolveTerminalEffectiveFontSizeSp
 import app.androidrik.rikkahub.data.export.EXPORT_LABEL_SAMPLE_DATETIME
 import app.androidrik.rikkahub.data.export.ExportDisplayScheme
 import app.androidrik.rikkahub.data.export.ExportTimestampMode
@@ -199,8 +199,13 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                 val persistedCodeSp = coerceCodeFontSizeSp(displaySetting.codeFontSizeSp)
                 var draftCodeSp by remember(persistedCodeSp) { mutableStateOf(persistedCodeSp) }
                 val terminalSkin = LocalAppSkin.current.skin.embedded.terminal
+                val skinTypographyRatio = LocalAppSkin.current.skin.typography.sizeRatio
                 val persistedTermOverride = displaySetting.terminalFontSizeSp
-                val effectiveTermSp = resolveTerminalFontSizeSp(persistedTermOverride, terminalSkin.fontSizeSp)
+                val effectiveTermSp = resolveTerminalEffectiveFontSizeSp(
+                    overrideSp = persistedTermOverride,
+                    skinFontSizeSp = terminalSkin.fontSizeSp,
+                    skinTypographyRatio = skinTypographyRatio,
+                ).coerceIn(MIN_TERMINAL_FONT_SIZE_SP, MAX_TERMINAL_FONT_SIZE_SP)
                 var draftTermSp by remember(effectiveTermSp) { mutableStateOf(effectiveTermSp) }
                 val terminalPreviewColors = terminalSkin.resolveColors(MaterialTheme.colorScheme)
                 CardGroup(
@@ -407,7 +412,11 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                                     if (persistedTermOverride != null) {
                                         TextButton(
                                             onClick = {
-                                                draftTermSp = coerceTerminalFontSizeSp(terminalSkin.fontSizeSp)
+                                                draftTermSp = resolveTerminalEffectiveFontSizeSp(
+                                                    overrideSp = null,
+                                                    skinFontSizeSp = terminalSkin.fontSizeSp,
+                                                    skinTypographyRatio = skinTypographyRatio,
+                                                ).coerceIn(MIN_TERMINAL_FONT_SIZE_SP, MAX_TERMINAL_FONT_SIZE_SP)
                                                 updateDisplaySetting { current -> current.copy(terminalFontSizeSp = null) }
                                             },
                                         ) {
