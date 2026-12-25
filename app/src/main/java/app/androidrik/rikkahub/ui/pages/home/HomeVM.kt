@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import app.androidrik.rikkahub.AppScope
-import app.androidrik.rikkahub.data.ai.UsageSource
 import app.androidrik.rikkahub.data.db.dao.UsageRecordDAO
 import app.androidrik.rikkahub.data.draft.ChatDraftStore
 import app.androidrik.rikkahub.data.model.Conversation
@@ -71,16 +70,15 @@ class HomeVM(
 
     fun refreshTodayUsage() {
         viewModelScope.launch {
-            val today = LocalDate.now(ZoneId.systemDefault())
-            val since = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            val totals = runCatching { usageRecordDAO.getTotals(since = since) }.getOrNull()
-            val requests = runCatching {
-                usageRecordDAO.getRequestCountPerDay(UsageSource.CHAT.name, since)
-                    .sumOf { it.count }
-            }.getOrDefault(0)
+            val zone = ZoneId.systemDefault()
+            val today = LocalDate.now(zone)
+            val since = today.atStartOfDay(zone).toInstant().toEpochMilli()
+            val until = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            // 与用量页采用同一组全来源流水，次数和 Token 在同一条查询内聚合。
+            val totals = runCatching { usageRecordDAO.getTotals(since, until) }.getOrNull() ?: return@launch
             _todayUsage.value = HomeTodayUsage(
-                requests = requests,
-                totalTokens = (totals?.promptTokens ?: 0L) + (totals?.completionTokens ?: 0L),
+                requests = totals.requestCount,
+                totalTokens = totals.totalTokens,
                 loaded = true,
             )
         }

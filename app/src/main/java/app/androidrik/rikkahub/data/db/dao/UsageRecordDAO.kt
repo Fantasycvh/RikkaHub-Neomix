@@ -22,7 +22,7 @@ interface UsageRecordDAO {
 
     /** 区间内（`since <= created_at < until`，until 为 NULL 不设上界）的输入/输出/缓存合计 */
     @Query(
-        "SELECT COALESCE(SUM(prompt_tokens), 0) AS promptTokens, " +
+        "SELECT COUNT(*) AS requestCount, COALESCE(SUM(prompt_tokens), 0) AS promptTokens, " +
             "COALESCE(SUM(completion_tokens), 0) AS completionTokens, " +
             "COALESCE(SUM(cached_tokens), 0) AS cachedTokens, " +
             "COALESCE(SUM(page_count), 0) AS pageCount, " +
@@ -155,6 +155,7 @@ data class UsageTotals(
     val imageCount: Long = 0,
     /** 媒体生成视频秒数合计（video_seconds 列合计；usage 缺省的供应商不记秒） */
     val videoSeconds: Double = 0.0,
+    val requestCount: Int = 0,
 ) {
     val totalTokens: Long get() = promptTokens + completionTokens
 }

@@ -338,7 +338,6 @@ internal fun ChatHubRing(
 
     var phase by remember(bindings.conversationId) { mutableStateOf<HubRingPhase>(HubRingPhase.Idle) }
 
-    val latestPhase = rememberUpdatedState(phase)
     val latestBindings = rememberUpdatedState(bindings)
     val latestAsrRecording = rememberUpdatedState(asrState.isRecording)
     val latestOnOpenAttachments = rememberUpdatedState(onOpenAttachments)
@@ -348,7 +347,8 @@ internal fun ChatHubRing(
     val latestOnStopRecording = rememberUpdatedState(onStopRecordingTap)
 
     val dispatch: (HubRingEvent) -> Unit = { event ->
-        val transition = reduceHubRingGesture(latestPhase.value, event)
+        // 松手会同步派发 DragUpdate 和 PointerUp。直接读取同一份状态，不等下一帧重组。
+        val transition = reduceHubRingGesture(phase, event)
         phase = transition.phase
         transition.effects.forEach { effect ->
             when (effect) {
@@ -464,7 +464,7 @@ internal fun ChatHubRing(
                         if (released) latestOnStopRecording.value()
                         return@awaitEachGesture
                     }
-                    if (latestPhase.value is HubRingPhase.RadialPinned) {
+                    if (phase is HubRingPhase.RadialPinned) {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -515,7 +515,7 @@ internal fun ChatHubRing(
                                 change.consume()
                                 val dx = change.position.x - origin.x
                                 val dy = change.position.y - origin.y
-                                val currentSector = (latestPhase.value as? HubRingPhase.RadialDragging)?.activeSector
+                                val currentSector = (phase as? HubRingPhase.RadialDragging)?.activeSector
                                 val sector = resolveHubRingSector(dx, dy, activatePx, cancelPx, maxPx, currentSector)
                                 val outsideCenter = hypot(dx.toDouble(), dy.toDouble()).toFloat() >= activatePx
                                 if (!change.pressed) {

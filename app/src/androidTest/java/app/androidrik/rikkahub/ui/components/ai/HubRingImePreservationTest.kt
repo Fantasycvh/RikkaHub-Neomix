@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -51,6 +52,54 @@ class HubRingImePreservationTest {
         var activity: SketchTestHostActivity? = null
         activityRule.scenario.onActivity { activity = it }
         requireNotNull(activity)
+    }
+
+    @Test
+    fun releaseUsesTheLastPositionWithoutAnInterveningFrame() {
+        val events = mutableListOf<String>()
+        val id = Uuid.random()
+        composeRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalMotionTokens provides expressiveMotionTokens().zeroed()) {
+                    ChatHubRing(
+                        bindings = ChatHubRingBindings(
+                            conversationId = id, modelLabel = "Demo", permissionMode = SessionPermissionMode.GUARDED,
+                            hasSessionOverrides = false, hasActiveRuntimeTasks = false, groupChat = false,
+                            isReturnToHome = false, doubleTapEnabled = false, showFirstRunHint = false,
+                            onDismissFirstRunHint = {}, onOpenIdentitySwitcher = {},
+                            onOpenConfig = { events += "config" }, onOpenRuntimeConsole = { events += "runtime" },
+                            onSpaceReturn = {}, onOpenSpeechSettings = {},
+                        ),
+                        contextUsage = null, asrState = ASRState(),
+                        onOpenAttachments = { events += "tap" }, onStartVoiceSlide = { events += "start" },
+                        onFinishVoiceSlide = { events += "finish" }, onCancelVoiceSlide = { events += "cancel" },
+                        onStopRecordingTap = {},
+                    )
+                }
+            }
+        }
+        val ring = composeRule.onNodeWithTag("chat_hub_ring")
+        composeRule.mainClock.autoAdvance = false
+        try {
+            ring.performTouchInput { down(center); up() }
+            ring.performTouchInput { down(center) }
+            composeRule.mainClock.advanceTimeBy(HUB_RING_LONG_PRESS_MS + 100)
+            ring.performTouchInput {
+                moveTo(center + Offset(0f, -height * 1.5f))
+                moveTo(center)
+                up()
+            }
+            ring.performTouchInput { down(center) }
+            composeRule.mainClock.advanceTimeBy(HUB_RING_LONG_PRESS_MS + 100)
+            ring.performTouchInput {
+                moveTo(center + Offset(-width * 1.5f, -height.toFloat()))
+                moveTo(center + Offset(width * 1.5f, -height.toFloat()))
+                up()
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.runOnIdle { assertEquals(listOf("tap", "start", "cancel", "runtime"), events) }
     }
 
     @Test

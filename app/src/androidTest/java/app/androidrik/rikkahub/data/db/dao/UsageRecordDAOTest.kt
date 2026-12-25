@@ -44,6 +44,21 @@ class UsageRecordDAOTest {
     }
 
     @Test
+    fun requestsAndTokensUseTheSameLocalDayAndSources() = runBlocking {
+        val start = epochMillis("2026-08-12T00:00:00")
+        val end = epochMillis("2026-08-13T00:00:00")
+        assertEquals(0, dao.getTotals(start, end).requestCount)
+        insert("2026-08-11T23:59:59")
+        insert("2026-08-12T00:00:00", source = "TITLE", prompt = 20, completion = 3)
+        assertEquals(1, dao.getTotals(start, end).requestCount)
+        insert("2026-08-12T12:00:00", source = "CHAT", prompt = 10, completion = 2)
+        insert("2026-08-13T00:00:00")
+        val totals = dao.getTotals(start, end)
+        assertEquals(2, totals.requestCount)
+        assertEquals(35L, totals.totalTokens)
+    }
+
+    @Test
     fun getTotalsSumsEverythingAndRespectsSince() = runBlocking {
         // 空表也必须返回一行 0（COALESCE），不能让统计页拿到 null。
         val empty = dao.getTotals(0)
