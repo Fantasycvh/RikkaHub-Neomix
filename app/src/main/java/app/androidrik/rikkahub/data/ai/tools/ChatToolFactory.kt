@@ -693,8 +693,10 @@ class ChatToolFactory(
             onPluginToolsRejected = onPluginToolsRejected,
         )
 
+        // search_tools 在构建时捕获目录，必须先裁剪 PLAN 的不可用工具。
+        val plan = permissionMode == SessionPermissionMode.PLAN
         val deferredSegments = applyNativeDeferredToolPolicy(
-            segments = segments,
+            segments = if (plan) applyPermissionModeToSegments(segments, permissionMode) else segments,
             enabled = settings.nativeDeferredToolLoading,
             protocol = deferredProtocol,
             scopes = settings.deferredToolScopes,
@@ -702,7 +704,7 @@ class ChatToolFactory(
             providerType = effectiveProvider,
             json = json,
         )
-        val finalSegments = applyPermissionModeToSegments(deferredSegments, permissionMode)
+        val finalSegments = if (plan) deferredSegments else applyPermissionModeToSegments(deferredSegments, permissionMode)
         effectiveParentToolEnvelope = finalSegments
             .filter { it.source != ToolSource.Subagent }
             .flatMap { it.tools }

@@ -1,9 +1,16 @@
 package app.androidrik.rikkahub.data.ai.tools
 
+import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.TOOL_NO_APPROVAL
+import app.androidrik.ai.core.Tool
+import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.ai.tools.local.GOAL_COMPLETE_TOOL_NAME
 import app.androidrik.rikkahub.data.ai.tools.local.GOAL_SET_TOOL_NAME
+import app.androidrik.rikkahub.data.ai.tools.local.TODO_TOOL_NAME
 import app.androidrik.rikkahub.data.model.SessionPermissionMode
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -28,6 +35,8 @@ internal val planModeExcludedOtherTools: Set<String> = setOf(
     "install_skill",
     "save_skill",
     "task_manage",
+    TODO_TOOL_NAME,
+    "text_to_speech",
     GOAL_SET_TOOL_NAME,
     GOAL_COMPLETE_TOOL_NAME,
     IMAGE_TOOL_NAME,
@@ -71,10 +80,43 @@ internal fun applyPermissionModeToSegments(
         segment.copy(tools = segment.tools.map { it.copy(needsApproval = TOOL_NO_APPROVAL) })
     }
     SessionPermissionMode.PLAN -> segments.mapNotNull { segment ->
-        val filtered = segment.tools.filterNot { it.name in planModeExcludedTools }
+        // MCP（含折叠桥）与插件没有可验证的只读契约，不能以「无需审批」代替只读。
+        when (segment.source) {
+            is ToolSource.McpServer, ToolSource.McpDynamic, is ToolSource.Plugin -> return@mapNotNull null
+            else -> Unit
+        }
+        val filtered = segment.tools.mapNotNull { tool ->
+            when (tool.name) {
+                in planModeExcludedTools -> null
+                "clipboard_tool" -> tool.readOnlyActions("Read plain text from the clipboard.", "read")
+                "workspace_isolation" -> tool.readOnlyActions(
+                    "List isolated tasks or inspect changes with diff(task_id).", "list", "diff",
+                )
+                else -> tool
+            }
+        }
         if (filtered.isEmpty()) null else segment.copy(tools = filtered)
     }
 }
+
+// 同时约束下发的 schema 和实际执行，旧消息恢复、模型传错参数都不能进入写分支。
+private fun Tool.readOnlyActions(summary: String, vararg allowed: String): Tool = copy(
+    description = summary,
+    parameters = {
+        val schema = parameters() as InputSchema.Obj
+        val action = buildJsonObject {
+            put("type", "string")
+            put("enum", JsonArray(allowed.map { JsonPrimitive(it) }))
+        }
+        schema.copy(properties = JsonObject((schema.properties - "text" - "name") + ("action" to action)))
+    },
+    needsApproval = TOOL_NO_APPROVAL,
+    execute = { args ->
+        val action = ((args as? JsonObject)?.get("action") as? JsonPrimitive)?.content
+        if (action != null && action in allowed) execute(args)
+        else listOf(UIMessagePart.Text(PLAN_MODE_READ_ONLY_ERROR_CODE))
+    },
+)
 
 /** 子代理继承规则：PLAN 只读边界严格下传；FULL 不跨层覆盖子代理预设审批策略。 */
 internal fun effectiveSubagentPermissionMode(

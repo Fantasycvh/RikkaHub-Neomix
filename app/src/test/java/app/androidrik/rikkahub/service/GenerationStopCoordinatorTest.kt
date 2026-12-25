@@ -110,6 +110,14 @@ class GenerationStopCoordinatorTest {
     }
 
     @Test
+    fun idleDowngradeLeavesQueueAndHistoryAlone() = runTest {
+        session.state.value = Conversation.ofId(id, messages = listOf(MessageNode.of(UIMessage.assistant("done"))))
+        session.immediateSendMutex.withLock { coordinator.stopForPermissionDowngradeLocked(session) }
+        assertTrue(trace.isEmpty())
+        assertFalse(session.messageQueue.state.value.paused)
+    }
+
+    @Test
     fun noJobClosesPendingApprovalBeforeCancellationAndFinalSave() = runTest {
         stop()
         assertEquals(listOf("suppress:root", "persist:root", "save", "kill:$owner", "convert", "save"), trace)
@@ -204,7 +212,11 @@ class GenerationStopCoordinatorTest {
             }
         }
         session.setJob(job)
-        val stopping = async { stop(persist = false, preserve = true) }
+        val stopping = async {
+            session.immediateSendMutex.withLock {
+                session.withRefSuspend { coordinator.stopForPermissionDowngradeLocked(session) }
+            }
+        }
         try {
             runCurrent()
             assertTrue(job.isCancelled)
@@ -214,10 +226,12 @@ class GenerationStopCoordinatorTest {
             release.complete(Unit)
         }
         stopping.await()
-        assertEquals(listOf("completed", "retain:$owner", "notify", "merge", "merge", "runs:$owner", "save"), trace.drop(3))
+        assertEquals(listOf("completed", "retain:$owner", "notify", "merge", "merge", "runs:$owner", "save"), trace.drop(3).take(7))
+        assertFalse("kill:$owner" in trace)
+        assertEquals(2, saves.size)
         assertNull(session.lastCommittedMessages.value)
         assertNull(session.interruptedStreamMessages.value)
-        val last = saves.single().currentMessages.last().getTools()
+        val last = saves.first().currentMessages.last().getTools()
         assertSame(completed, last.first())
         assertTrue(last.last().approvalState is ToolApprovalState.Denied)
     }

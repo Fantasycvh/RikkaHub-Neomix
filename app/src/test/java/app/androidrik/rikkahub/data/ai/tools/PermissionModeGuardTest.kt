@@ -38,6 +38,36 @@ class PermissionModeGuardTest {
     )
 
     @Test
+    fun `plan omits external tools and rejects mutations even on replay`() = runBlocking {
+        val calls = mutableListOf<String>()
+        fun tracked(name: String) = dummyTool(name).copy(execute = {
+            calls += it.jsonObject.getValue("action").jsonPrimitive.content
+            emptyList()
+        })
+        val segments = listOf(
+            ToolSegment(ToolSource.McpDynamic, listOf(dummyTool("mcp_tool_call"))),
+            ToolSegment(ToolSource.McpServer("srv"), listOf(dummyTool("custom"))),
+            ToolSegment(ToolSource.Plugin("plugin"), listOf(dummyTool("external"))),
+            ToolSegment(ToolSource.Local, listOf(tracked("clipboard_tool"), dummyTool("todo_write"), dummyTool("text_to_speech"))),
+            ToolSegment(ToolSource.Workspace, listOf(tracked("workspace_isolation"))),
+        )
+        val tools = applyPermissionModeToSegments(segments, SessionPermissionMode.PLAN).flatMap { it.tools }
+        assertEquals(listOf("clipboard_tool", "workspace_isolation"), tools.map { it.name })
+        for ((tool, actions) in tools.zip(listOf(listOf("read"), listOf("list", "diff")))) {
+            val schema = tool.parameters() as InputSchema.Obj
+            assertEquals(actions, schema.properties.getValue("action").jsonObject.getValue("enum")
+                .let { it as kotlinx.serialization.json.JsonArray }.map { it.jsonPrimitive.content })
+            for (action in actions + listOf("write", "create", "merge", "recover", "discard", "unknown")) {
+                val args = buildJsonObject { put("action", action) }
+                assertFalse(tool.needsApproval(args))
+                val result = tool.execute(args)
+                if (action !in actions) assertEquals(PLAN_MODE_READ_ONLY_ERROR_CODE, (result.single() as UIMessagePart.Text).text)
+            }
+        }
+        assertEquals(listOf("read", "list", "diff"), calls)
+    }
+
+    @Test
     fun `every default-approved workspace mutation tool is excluded in plan mode`() {
         val defaultApproved = WorkspaceToolDefaultApprovals
             .filterValues { it }

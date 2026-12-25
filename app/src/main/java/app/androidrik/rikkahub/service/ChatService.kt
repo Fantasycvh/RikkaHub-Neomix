@@ -1555,12 +1555,18 @@ class ChatService internal constructor(
         conversationId: Uuid,
         mode: app.androidrik.rikkahub.data.model.SessionPermissionMode,
     ) {
-        val current = sessionStore.currentConversation(conversationId)
-        if (current.messageNodes.isEmpty() || current.groupChat != null) return
-        val previous = current.permissionMode
-        metadataEditor.setConversationPermissionMode(conversationId, mode)
-        if (previous.isDowngradeTo(mode)) {
-            stopGeneration(conversationId)
+        val session = sessions[conversationId] ?: return
+        session.immediateSendMutex.withLock {
+            if (session.deleting || sessions[conversationId] !== session) return
+            session.withRefSuspend {
+                val current = session.state.value
+                if (current.messageNodes.isEmpty() || current.groupChat != null || current.permissionMode == mode) return
+                // 与发消息共用锁，避免等待落库期间换轮后误停新任务。
+                if (current.permissionMode.isDowngradeTo(mode)) {
+                    stopCoordinator.stopForPermissionDowngradeLocked(session)
+                }
+                metadataEditor.setConversationPermissionMode(conversationId, mode)
+            }
         }
     }
 

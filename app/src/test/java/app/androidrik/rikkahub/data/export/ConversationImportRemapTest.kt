@@ -7,6 +7,10 @@ import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.ImportSourceRecord
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
+import app.androidrik.rikkahub.data.model.SessionOverrides
+import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
+import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.utils.JsonInstant
 import org.junit.Assert.assertEquals
@@ -60,6 +64,27 @@ class ConversationImportRemapTest {
     )
 
     // ---- id 换新 ----
+
+    @Test
+    fun `import resets grants from both current and legacy configuration`() {
+        val source = conversation().copy(
+            permissionMode = SessionPermissionMode.FULL,
+            sessionOverrides = SessionOverrides(
+                enableWebSearch = true, localTools = listOf(LocalToolOption.Clipboard),
+                mcpServers = setOf(Uuid.random()), enabledSkills = setOf("skill"),
+            ),
+            upstreamConfig = UpstreamConversationConfig(
+                workspaceId = Uuid.random(), mcpServers = setOf(Uuid.random()),
+                enabledSkills = setOf("skill"), builtInSearch = true, enableWebSearch = true,
+            ),
+        )
+        val parsed = ConversationSerializer.parse(ConversationSerializer.toJson(source))
+        assertEquals(SessionPermissionMode.FULL, parsed.permissionMode)
+        val imported = parsed.remapForImport(targetAssistant)
+        assertEquals(SessionPermissionMode.GUARDED, imported.permissionMode)
+        assertNull(imported.sessionOverrides)
+        assertEquals(UpstreamConversationConfig(), imported.upstreamConfig)
+    }
 
     @Test
     fun `conversation node and message ids are all regenerated`() {

@@ -61,6 +61,13 @@ internal class GenerationStopCoordinator(
         sessions.currentConversation(conversationId).messageNodes.lastOrNull()
             ?.currentMessage?.parts?.any { it is UIMessagePart.Tool && it.isPending } == true
 
+    suspend fun stopForPermissionDowngradeLocked(session: ConversationSession) {
+        if (session.getJob() == null && !hasPendingToolApproval(session.id)) return
+        stopGenerationLocked(
+            session, persistStoppedContent = true, reason = InterruptReason.UserCancelled, preserveTasks = true,
+        )
+    }
+
     // 插队、删除及手动停止共用同一把非重入锁，保护整个停止流程（含待审批工具落库）。
     suspend fun stopGenerationLocked(
         session: ConversationSession,
