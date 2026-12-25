@@ -10,6 +10,7 @@ import app.androidrik.ai.ui.semanticRole
 import app.androidrik.ai.util.encodeBase64
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.export.buildConversationExportFileName
 import app.androidrik.rikkahub.data.export.effectiveExportDisplayConfig
 import app.androidrik.rikkahub.data.export.messageExportDisplayConfig
 import app.androidrik.rikkahub.data.export.resolveExportMessageTimestamp
@@ -49,7 +50,7 @@ internal suspend fun exportToHtml(
     messages: List<UIMessage>,
     settings: Settings,
 ): ExportedFile {
-    val filename = "chat-export-${LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))}.html"
+    val filename = buildConversationExportFileName(conversation.title, "html")
 
     val sb = StringBuilder()
     sb.append("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"UTF-8\">\n")

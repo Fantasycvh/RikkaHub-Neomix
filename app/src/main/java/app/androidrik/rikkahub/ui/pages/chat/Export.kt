@@ -2,7 +2,6 @@ package app.androidrik.rikkahub.ui.pages.chat
 
 import android.content.Context
 import android.net.Uri
-import java.io.File
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Earth
 import me.rerere.hugeicons.stroke.File02
@@ -58,7 +57,8 @@ import app.androidrik.rikkahub.data.model.messagesOfAllVersionsInTreeOrder
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.pages.setting.components.ExportDisplaySchemeSheet
-import app.androidrik.rikkahub.utils.fileProviderUri
+import app.androidrik.rikkahub.utils.prepareShareUri
+import app.androidrik.rikkahub.utils.prepareShareUris
 import app.androidrik.rikkahub.utils.shareFile
 import app.androidrik.rikkahub.utils.shareFiles
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -178,37 +178,40 @@ fun ChatExportSheet(
      * 导出达成后的统一分流：写留存区 → 分享面板 / 另存对话框。
      *
      * **分享面板弹不算"成功"**（无结果回调）；「另存」才有可验证的结果。
+     * 分享暂存必须在 `onDismissRequest()` 之前完成，避免退出组合后取消协程。
      */
-    fun deliver(exported: ExportedFile) {
+    suspend fun deliver(exported: ExportedFile) {
         if (saveToDocument) {
             pendingSave = exported
             saveLauncher.launch(exported.displayName)
         } else {
+            val shareUri = context.prepareShareUri(exported.file, exported.displayName)
             toaster.show(
                 message = resources.getString(R.string.chat_page_export_saved_to_retention),
                 type = ToastType.Success,
             )
-            context.shareFile(context.fileProviderUri(exported.file), exported.mimeType)
+            context.shareFile(shareUri, exported.mimeType, title = exported.displayName)
             onExported?.invoke()
             onDismissRequest()
         }
     }
 
     /** 多文件（PNG 分页）分流：分享整批；另存只存第一页（PNG 已进相册，见设计稿 §六.5）。 */
-    fun deliverAll(files: List<File>, mimeType: String) {
+    suspend fun deliverAll(files: List<ExportedFile>, mimeType: String) {
         if (saveToDocument) {
-            files.firstOrNull()?.let {
-                pendingSave = ExportedFile(it, it.name, mimeType)
-                saveLauncher.launch(it.name)
+            files.firstOrNull()?.let { first ->
+                pendingSave = first
+                saveLauncher.launch(first.displayName)
             }
         } else {
+            val uris = context.prepareShareUris(files.map { it.file to it.displayName })
             toaster.show(
                 message = resources.getString(R.string.chat_page_export_saved_to_retention),
                 type = ToastType.Success,
             )
-            val uris = files.map { context.fileProviderUri(it) }
-            if (uris.size == 1) context.shareFile(uris[0], mimeType)
-            else context.shareFiles(uris, mimeType)
+            val title = files.firstOrNull()?.displayName
+            if (uris.size == 1) context.shareFile(uris[0], mimeType, title = title)
+            else context.shareFiles(uris, mimeType, title = title)
             onExported?.invoke()
             onDismissRequest()
         }

@@ -26,7 +26,7 @@ import { useCurrentAssistant } from "~/hooks/use-current-assistant";
 import { useFolders } from "~/hooks/use-folders";
 import { useCurrentModel } from "~/hooks/use-current-model";
 import { getAssistantDisplayName, getModelDisplayName } from "~/lib/display";
-import { convertConversationToMarkdown, downloadMarkdown } from "~/lib/export-markdown";
+import { buildConversationExportFileName, convertConversationToMarkdown, downloadMarkdown } from "~/lib/export-markdown";
 import { cn } from "~/lib/utils";
 import api, { sse } from "~/services/api";
 import { useChatInputStore, useAppStore } from "~/stores";
@@ -1115,7 +1115,7 @@ function ConversationsPageInner() {
             detail && detail.messages.length > 0
               ? (includeReasoning: boolean) => {
                   const content = convertConversationToMarkdown(detail, includeReasoning);
-                  const filename = `${detail.title || "conversation"}.md`;
+                  const filename = buildConversationExportFileName(detail.title, "md");
                   downloadMarkdown(content, filename);
                 }
               : undefined

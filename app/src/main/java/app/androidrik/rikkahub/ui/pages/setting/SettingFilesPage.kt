@@ -42,8 +42,8 @@ import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.CustomColors
-import app.androidrik.rikkahub.utils.fileProviderUri
 import app.androidrik.rikkahub.utils.fileSizeToString
+import app.androidrik.rikkahub.utils.prepareShareUri
 import app.androidrik.rikkahub.utils.shareFile
 import app.androidrik.rikkahub.utils.toLocalDateTime
 import coil3.compose.AsyncImage
@@ -57,6 +57,7 @@ import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Timer
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -255,8 +256,16 @@ fun SettingFilesPage(
                             conversationLabel = conversationLabel, onOpenConversation = onOpenConversation,
                             onToggle = { toggle(file) }, onRename = { pendingRename = listOf(file) },
                             onDelete = { pendingDelete = listOf(file) }, onShare = {
-                                try { context.shareFile(context.fileProviderUri(filesManager.getFile(file)), file.mimeType) }
-                                catch (failure: Exception) { toaster.show(context.getString(R.string.setting_files_page_share_failed_toast, failure.message)) }
+                                scope.launch {
+                                    try {
+                                        val uri = context.prepareShareUri(filesManager.getFile(file), file.displayName)
+                                        context.shareFile(uri, file.mimeType, title = file.displayName)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        toaster.show(context.getString(R.string.setting_files_page_share_failed_toast, failure.message))
+                                    }
+                                }
                             })
                     }
                 }

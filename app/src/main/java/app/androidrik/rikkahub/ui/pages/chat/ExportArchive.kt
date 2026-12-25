@@ -6,6 +6,7 @@ import java.io.File
 import org.koin.java.KoinJavaComponent.getKoin
 import app.androidrik.rikkahub.data.export.AttachmentPlan
 import app.androidrik.rikkahub.data.export.ConversationSerializer
+import app.androidrik.rikkahub.data.export.buildConversationExportFileName
 import app.androidrik.rikkahub.data.export.packConversationArchive
 import app.androidrik.rikkahub.data.export.planAttachments
 import app.androidrik.rikkahub.data.files.FilesManager
@@ -37,7 +38,7 @@ internal suspend fun exportToConversationArchive(
         )
     }
     return writeExportBytes(
-        displayName = "${sanitizeExportFileName(conversation.title)}.zip",
+        displayName = buildConversationExportFileName(conversation.title, "zip"),
         bytes = packed.bytes,
         mimeType = "application/zip",
     )
@@ -48,18 +49,6 @@ internal suspend fun conversationAttachmentPlan(
     context: Context,
     conversation: Conversation,
 ): AttachmentPlan = planAttachments(context, conversation)
-
-/** 文件系统非法字符（导出文件名清洗用）。 */
-private val ILLEGAL_FILENAME_CHARS = charArrayOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')
-
-/** 清洗导出文件名（去非法字符、限长；空标题回退 `conversation`）。 */
-internal fun sanitizeExportFileName(title: String): String = title
-    .ifBlank { "conversation" }
-    .map { ch -> if (ch in ILLEGAL_FILENAME_CHARS || ch.code < 0x20) '_' else ch }
-    .joinToString("")
-    .trim()
-    .take(60)
-    .ifBlank { "conversation" }
 
 /** 一次导出在留存区的落点。 */
 internal data class ExportedFile(

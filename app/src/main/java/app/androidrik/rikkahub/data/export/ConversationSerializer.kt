@@ -21,6 +21,9 @@ import app.androidrik.rikkahub.utils.JsonInstantPretty
 object ConversationSerializer : ExportSerializer<Conversation> {
     override val type: String = "conversation"
 
+    override fun getExportFileName(data: Conversation): String =
+        buildConversationExportFileName(data.title, "zip")
+
     override fun export(data: Conversation): ExportData = ExportData(
         version = 2,  // 阶段 2：容器为 zip 且携带附件清单（见 docs/design/design-conversation-import-export.md §六）
         type = type,

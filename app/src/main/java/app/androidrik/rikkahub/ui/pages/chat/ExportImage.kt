@@ -8,7 +8,6 @@ import kotlinx.coroutines.withContext
 import android.graphics.Bitmap
 import android.util.Log
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
@@ -70,6 +69,8 @@ import coil3.request.crossfade
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.export.ExportDisplayConfig
+import app.androidrik.rikkahub.data.export.buildConversationExportBaseName
+import app.androidrik.rikkahub.data.export.buildConversationImagePageFileName
 import app.androidrik.rikkahub.data.export.effectiveExportDisplayConfig
 import app.androidrik.rikkahub.data.export.messageExportDisplayConfig
 import app.androidrik.rikkahub.data.export.resolveExportMessageTimestamp
@@ -149,8 +150,8 @@ internal suspend fun exportToImage(
     messages: List<UIMessage>,
     settings: Settings,
     options: ImageExportOptions = ImageExportOptions()
-): List<File> {
-    val timestamp = LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))
+): List<ExportedFile> {
+    val baseName = buildConversationExportBaseName(conversation.title)
     val composer = BitmapComposer(scope)
     val activity = context.getActivity()
         // 原先此处只弹 Toast 后 **静默 return** —— 调用方随即报「已导出」并触发续作，
@@ -213,7 +214,7 @@ internal suspend fun exportToImage(
         1
     }
 
-    val files = mutableListOf<File>()
+    val files = mutableListOf<ExportedFile>()
     try {
         for (pageIndex in 0 until pageCount) {
             val offsetPx = pageIndex * PAGE_CAPTURE_HEIGHT_PX
@@ -226,8 +227,8 @@ internal suspend fun exportToImage(
                 screenDensity = density,
                 content = exportContent,
             )
-            val name = "$timestamp-p${pageIndex + 1}.png"
-            files += writeBitmapToRetention(context, pageBitmap, name)
+            val name = buildConversationImagePageFileName(baseName, pageIndex + 1, pageCount)
+            files += writeBitmapToRetention(pageBitmap, name)
             // 每页分别存入相册（独立文件名）——相册是 PNG 的主留存路径（见设计稿 §六.5）
             context.exportImage(activity, pageBitmap, name)
             pageBitmap.recycle()
@@ -249,8 +250,9 @@ internal suspend fun exportToImage(
                 overflow.recycle()
                 break
             }
-            val name = "$timestamp-p${files.size + 1}.png"
-            files += writeBitmapToRetention(context, overflow, name)
+            val nextPageNumber = files.size + 1
+            val name = buildConversationImagePageFileName(baseName, nextPageNumber, nextPageNumber)
+            files += writeBitmapToRetention(overflow, name)
             context.exportImage(activity, overflow, name)
             overflow.recycle()
             overflowOffsetPx += PAGE_CAPTURE_HEIGHT_PX
@@ -269,12 +271,11 @@ internal suspend fun exportToImage(
     }
 }
 
-/** 把一页 PNG 原子写入留存区（返回落点文件），供后续分享。 */
+/** 把一页 PNG 原子写入留存区（保留展示名），供后续分享或另存。 */
 private suspend fun writeBitmapToRetention(
-    context: Context,
     bitmap: Bitmap,
     displayName: String,
-): File {
+): ExportedFile {
     val bytes = ByteArrayOutputStream().use { out ->
         bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
         out.toByteArray()
@@ -283,7 +284,7 @@ private suspend fun writeBitmapToRetention(
         displayName = displayName,
         bytes = bytes,
         mimeType = "image/png",
-    ).file
+    )
 }
 
 data class ImageExportOptions(val expandReasoning: Boolean = false)

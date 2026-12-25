@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.androidrik.rikkahub.data.export.buildGroupWorkspaceExportFileName
 import app.androidrik.rikkahub.data.model.*
 import kotlinx.coroutines.*
 import java.io.OutputStream
@@ -101,7 +102,7 @@ internal fun GroupWorkspaceSheet(conversation: Conversation, assistants: List<As
                 FlowRow {
                     TextButton(enabled = !busy, modifier = Modifier.testTag("group_workspace_new"), onClick = { creating = true; notice = null }) { Text(stringResource(R.string.grp_ws_new_file)) }
                     TextButton(enabled = !busy, onClick = { run { files = onList() } }) { Text(stringResource(R.string.grp_ws_refresh)) }
-                    TextButton(enabled = !busy, modifier = Modifier.testTag("group_workspace_export"), onClick = { export.launch("group-files-${conversation.id}.zip") }) { Text(stringResource(R.string.grp_ws_export_zip)) }
+                    TextButton(enabled = !busy, modifier = Modifier.testTag("group_workspace_export"), onClick = { export.launch(buildGroupWorkspaceExportFileName(conversation.title)) }) { Text(stringResource(R.string.grp_ws_export_zip)) }
                 }
                 if (files.isEmpty()) Text(stringResource(R.string.grp_ws_empty))
                 files.forEach { file -> key(file.path) {

@@ -277,7 +277,9 @@ class CompanionNextStepsVerificationTest {
                 )
             }
             assertTrue("PNG export must produce at least one file", pngFiles.isNotEmpty())
-            val firstPng = pngFiles.first()
+            val firstExported = pngFiles.first()
+            assertTrue("Exported PNG displayName must end with .png (${firstExported.displayName})", firstExported.displayName.endsWith(".png"))
+            val firstPng = firstExported.file
             assertTrue("PNG file must exist and be non-empty", firstPng.isFile && firstPng.length() > 1024)
             val bmp = requireNotNull(BitmapFactory.decodeFile(firstPng.absolutePath)) { "Failed to decode exported PNG" }
             assertTrue("PNG dimensions must be positive (${bmp.width}x${bmp.height})", bmp.width >= 500 && bmp.height >= 400)

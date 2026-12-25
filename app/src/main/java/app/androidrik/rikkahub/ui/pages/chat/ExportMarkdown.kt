@@ -10,6 +10,7 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.semanticRole
 import app.androidrik.ai.util.encodeBase64
 import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.export.buildConversationExportFileName
 import app.androidrik.rikkahub.data.export.effectiveExportDisplayConfig
 import app.androidrik.rikkahub.data.export.messageExportDisplayConfig
 import app.androidrik.rikkahub.data.export.resolveExportMessageTimestamp
@@ -24,7 +25,7 @@ internal suspend fun exportToMarkdown(
     messages: List<UIMessage>,
     settings: Settings,
 ): ExportedFile {
-    val filename = "chat-export-${LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))}.md"
+    val filename = buildConversationExportFileName(conversation.title, "md")
     // 会话级覆盖优先，否则跟随全局（三个导出器共用同一决策点）；
     // 每个消息再叠一层「消息级覆盖」（三级：消息 > 会话 > 全局）
     val baseDisplayConfig = effectiveExportDisplayConfig(
