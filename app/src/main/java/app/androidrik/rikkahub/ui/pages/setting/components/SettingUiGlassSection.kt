@@ -12,6 +12,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.BackgroundEffectType
+import app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.LiquidGlassReadabilityMode
 import app.androidrik.rikkahub.data.datastore.TopBarChromeStyle
@@ -65,6 +66,44 @@ internal fun SettingUiGlassSection(
                     },
                 )
             }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.setting_display_page_chat_input_interaction_mode_title))
+                Text(
+                    text = stringResource(R.string.setting_display_page_chat_input_interaction_mode_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SegmentedPill(
+                    options = ChatInputInteractionMode.entries,
+                    selectedOption = displaySetting.chatInputInteractionMode,
+                    onOptionSelected = { mode ->
+                        onUpdateDisplaySetting { it.copy(chatInputInteractionMode = mode) }
+                    },
+                    optionToString = { mode ->
+                        when (mode) {
+                            ChatInputInteractionMode.STANDARD -> stringResource(R.string.setting_display_page_chat_input_mode_standard)
+                            ChatInputInteractionMode.HUB_RING -> stringResource(R.string.setting_display_page_chat_input_mode_hub_ring)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        if (displaySetting.chatInputInteractionMode == ChatInputInteractionMode.HUB_RING) {
+            item(
+                headlineContent = { Text(stringResource(R.string.setting_display_page_hub_ring_double_tap_title)) },
+                supportingContent = { Text(stringResource(R.string.setting_display_page_hub_ring_double_tap_desc)) },
+                trailingContent = {
+                    Switch(
+                        checked = displaySetting.hubRingDoubleTapEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateDisplaySetting { it.copy(hubRingDoubleTapEnabled = enabled) }
+                        },
+                    )
+                },
+            )
         }
         advancedGroup(
             title = glassAdvancedTitle,

@@ -173,6 +173,7 @@ fun ChatInput(
     hasSessionOverrides: Boolean = false,
     permissionModeDeviated: Boolean = false,
     groupChat: Boolean = false,
+    hubRingBindings: ChatHubRingBindings? = null,
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
     onLongSendClick: () -> Unit,
@@ -306,12 +307,12 @@ fun ChatInput(
     val asrState by asr.state.collectAsState()
     val hapticFeedback = LocalHapticFeedback.current
     val soundEffectPlayer: SoundEffectPlayer = koinInject()
-    LaunchedEffect(Unit) {
-        soundEffectPlayer.preload(R.raw.asr_start, R.raw.asr_stop)
-    }
+    LaunchedEffect(Unit) { soundEffectPlayer.preload(R.raw.asr_start, R.raw.asr_stop) }
     val asrPermission = rememberPermissionState(PermissionRecordAudio)
     PermissionManager(permissionState = asrPermission)
     var asrBaseText by remember { mutableStateOf("") }
+    var asrSlideCancelled by remember { mutableStateOf(false) }
+    val asrNotConfiguredMsg = stringResource(R.string.hub_ring_asr_not_configured)
     LaunchedEffect(asrState.status) {
         when (asrState.status) {
             ASRStatus.Listening -> {
@@ -637,40 +638,32 @@ fun ChatInput(
                         }
                     }
 
-                    ChatInputActionRow(
+                    ChatComposerActionBar(
+                        interactionMode = settings.displaySetting.chatInputInteractionMode,
+                        hubRingBindings = hubRingBindings,
                         inputFadeItems = inputFadeItems,
                         inputAlwaysItems = inputAlwaysItems,
                         iconFadeAlpha = iconFadeAlpha,
                         iconFadeHidden = iconFadeHidden,
+                        contextUsage = contextUsage,
                         asrState = asrState,
                         loading = loading,
                         hasPendingInteraction = hasPendingInteraction,
                         canSend = state.canSend(),
                         onMoreClick = onMoreClick,
-                        onAsrClick = {
-                            when (asrState.status) {
-                                ASRStatus.Listening -> asr.stop()
-                                ASRStatus.Idle, ASRStatus.Error -> {
-                                    if (!asrPermission.allRequiredPermissionsGranted) {
-                                        asrPermission.requestPermissions()
-                                    } else {
-                                        asrBaseText = state.textContent.text.toString()
-                                        asr.start { transcript ->
-                                            val spacer =
-                                                if (asrBaseText.isBlank() || transcript.isBlank()) "" else " "
-                                            state.setMessageText(asrBaseText + spacer + transcript)
-                                        }
-                                    }
+                        onStartAsr = {
+                            asrSlideCancelled = false
+                            if (!asrPermission.allRequiredPermissionsGranted) asrPermission.requestPermissions() else {
+                                asrBaseText = state.textContent.text.toString()
+                                asr.start { transcript ->
+                                    if (!asrSlideCancelled) state.setMessageText(asrBaseText + (if (asrBaseText.isBlank() || transcript.isBlank()) "" else " ") + transcript)
                                 }
-
-                                ASRStatus.Connecting, ASRStatus.Stopping -> {}
                             }
                         },
-                        onInterruptSendClick = {
-                            focusManager.clearFocus(force = true)
-                            keyboardController?.hide()
-                            onInterruptSendClick()
-                        },
+                        onStopAsr = { asrSlideCancelled = false; asr.stop() },
+                        onCancelAsrSlide = { asrSlideCancelled = true; asr.stop(); state.setMessageText(asrBaseText) },
+                        onAsrNotConfigured = { toaster.show(message = asrNotConfiguredMsg, type = ToastType.Warning) },
+                        onInterruptSendClick = { focusManager.clearFocus(force = true); keyboardController?.hide(); onInterruptSendClick() },
                         onSendClick = { sendMessage() },
                         onLongSendClick = { sendMessageWithoutAnswer() },
                     )

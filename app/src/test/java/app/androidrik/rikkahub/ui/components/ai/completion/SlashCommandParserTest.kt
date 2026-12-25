@@ -182,4 +182,33 @@ class SlashCommandParserTest {
         assertTrue(merged.items.take(6).all { it.group == ChatCompletionGroup.COMMAND })
         assertTrue(merged.items.drop(6).all { it.group == ChatCompletionGroup.SKILL })
     }
+
+    @Test
+    fun `permission and tasks slash commands parse and respect group chat visibility`() = runBlocking {
+        for ((token, expected) in listOf(
+            "/plan" to BuiltinSlashCommand.PLAN,
+            "/guarded" to BuiltinSlashCommand.GUARDED,
+            "/full" to BuiltinSlashCommand.FULL,
+            "/tasks" to BuiltinSlashCommand.TASKS,
+        )) {
+            assertEquals(
+                SendSlashParseResult.ClientCommand(SlashCommandCall(expected, "")),
+                parseSendTimeSlashInput(token, allowBuiltinCommands = true, skillExists = { false }),
+            )
+        }
+
+        val directProvider = SlashCommandCompletionProvider(SlashCommandAvailability(isGroupChat = false))
+        val directLabels = directProvider.complete(ChatCompletionContext("/", TextRange(1)))!!.items.map { it.label }
+        assertTrue("/plan" in directLabels)
+        assertTrue("/guarded" in directLabels)
+        assertTrue("/full" in directLabels)
+        assertTrue("/tasks" in directLabels)
+
+        val groupProvider = SlashCommandCompletionProvider(SlashCommandAvailability(isGroupChat = true))
+        val groupLabels = groupProvider.complete(ChatCompletionContext("/", TextRange(1)))!!.items.map { it.label }
+        assertTrue("/plan" !in groupLabels)
+        assertTrue("/guarded" !in groupLabels)
+        assertTrue("/full" !in groupLabels)
+        assertTrue("/tasks" in groupLabels)
+    }
 }

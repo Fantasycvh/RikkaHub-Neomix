@@ -458,6 +458,16 @@ class ChatVM(
         return claimed
     }
 
+    fun dismissHubRingFirstRunHint() {
+        appScope.launch {
+            settingsStore.update { current ->
+                val latest = current.displaySetting
+                if (latest.hubRingFirstRunHintShown) current
+                else current.copy(displaySetting = latest.copy(hubRingFirstRunHintShown = true))
+            }
+        }
+    }
+
     fun selectSearchService(index: Int) = viewModelScope.launch {
         settingsStore.update { it.copy(searchServiceSelected = index) }
     }

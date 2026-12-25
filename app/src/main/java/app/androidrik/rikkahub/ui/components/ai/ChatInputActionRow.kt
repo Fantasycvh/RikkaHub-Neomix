@@ -195,8 +195,39 @@ internal fun ChatInputActionRow(
             )
         }
 
+        ChatSendActionControls(
+            asrRecording = asrState.isRecording,
+            loading = loading,
+            hasPendingInteraction = hasPendingInteraction,
+            canSend = canSend,
+            onInterruptSendClick = onInterruptSendClick,
+            onSendClick = onSendClick,
+            onLongSendClick = onLongSendClick,
+        )
+    }
+}
+
+/**
+ * 输入栏右侧「插队/跳过提问 + 发送/入队/停止变形主钮」（标准模式与 `HUB_RING` 共用）。
+ */
+@Composable
+internal fun ChatSendActionControls(
+    asrRecording: Boolean,
+    loading: Boolean,
+    hasPendingInteraction: Boolean,
+    canSend: Boolean,
+    onInterruptSendClick: () -> Unit,
+    onSendClick: () -> Unit,
+    onLongSendClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         AnimatedVisibility(
-            visible = (loading || hasPendingInteraction) && canSend && !asrState.isRecording,
+            visible = (loading || hasPendingInteraction) && canSend && !asrRecording,
             enter = fadeIn() + scaleIn(),
             exit = fadeOut() + scaleOut(),
         ) {
@@ -214,7 +245,7 @@ internal fun ChatInputActionRow(
         }
 
         AnimatedVisibility(
-            visible = !asrState.isRecording,
+            visible = !asrRecording,
             enter = fadeIn() + scaleIn(),
             exit = fadeOut() + scaleOut(),
         ) {
@@ -255,7 +286,7 @@ internal fun ChatInputActionRow(
                     content = {},
                 )
                 // 录音中/生成中复用同一 KeepScreenOn，避免切换分支时清掉亮屏标记
-                if (showStop || asrState.isRecording) {
+                if (showStop || asrRecording) {
                     KeepScreenOn()
                 }
                 if (showStop) {

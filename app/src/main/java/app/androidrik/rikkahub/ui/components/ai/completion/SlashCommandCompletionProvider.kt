@@ -12,8 +12,12 @@ import com.composables.icons.lucide.Network
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.RotateCw
+import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Share2
+import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.Shrink
+import com.composables.icons.lucide.Timer
+import com.composables.icons.lucide.TriangleAlert
 import com.composables.icons.lucide.X
 
 internal data class SlashCommandAvailability(
@@ -22,6 +26,7 @@ internal data class SlashCommandAvailability(
     val isGenerating: Boolean = false,
     val isCompressing: Boolean = false,
     val hasGoal: Boolean = false,
+    val isGroupChat: Boolean = false,
 )
 
 internal class SlashCommandCompletionProvider(
@@ -173,6 +178,10 @@ private fun BuiltinSlashCommand.isVisibleFor(availability: SlashCommandAvailabil
     BuiltinSlashCommand.FORK -> availability.hasMessages
     BuiltinSlashCommand.CONTINUE -> availability.canContinue
     BuiltinSlashCommand.STOP -> availability.isGenerating || availability.isCompressing
+    BuiltinSlashCommand.PLAN,
+    BuiltinSlashCommand.GUARDED,
+    BuiltinSlashCommand.FULL -> !availability.isGroupChat
+    BuiltinSlashCommand.TASKS -> true
     else -> true
 }
 
@@ -201,4 +210,8 @@ private fun BuiltinSlashCommand.icon(): ImageVector = when (this) {
     BuiltinSlashCommand.EXPORT -> Lucide.Share2
     BuiltinSlashCommand.INSPECT -> Lucide.Eye
     BuiltinSlashCommand.GOAL -> Lucide.ListChecks
+    BuiltinSlashCommand.PLAN -> Lucide.Search
+    BuiltinSlashCommand.GUARDED -> Lucide.ShieldCheck
+    BuiltinSlashCommand.FULL -> Lucide.TriangleAlert
+    BuiltinSlashCommand.TASKS -> Lucide.Timer
 }

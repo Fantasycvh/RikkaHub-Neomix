@@ -74,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,7 +117,13 @@ import me.rerere.hugeicons.stroke.Menu03
 import me.rerere.hugeicons.stroke.MessageAdd01
 import me.rerere.hugeicons.stroke.Share01
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode
 import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.db.dao.AgentRunDAO
+import app.androidrik.rikkahub.data.model.SessionPermissionMode
+import app.androidrik.rikkahub.data.task.ConversationTaskSnapshot
+import app.androidrik.rikkahub.data.task.ConversationTaskTree
+import app.androidrik.rikkahub.ui.components.ai.ChatHubRingBindings
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
@@ -667,7 +674,11 @@ private fun ChatPageContent(
     val toaster = LocalToaster.current
     val context = LocalContext.current
     val resources = LocalResources.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val workspaceRepository: WorkspaceRepository = koinInject()
+    val agentRunDao: AgentRunDAO = koinInject()
+    val chatService: ChatService = koinInject()
     val conversationRepo: ConversationRepository = koinInject()
     val skillManager: SkillManager = koinInject()
     val mediaFilesManager: FilesManager = koinInject()
@@ -734,6 +745,7 @@ private fun ChatPageContent(
         )
     }
     var showRuntimeConsole by remember { mutableStateOf(false) }
+    var pendingSlashPermissionUpgrade by remember(conversation.id) { mutableStateOf<SessionPermissionMode?>(null) }
     var showFilesSheet by remember { mutableStateOf(false) }
     var showIdentitySwitcher by remember { mutableStateOf(false) }
     var showSystemPromptSheet by remember { mutableStateOf(false) }
@@ -823,6 +835,7 @@ private fun ChatPageContent(
             isGenerating = loadingJob != null,
             isCompressing = compressionStates.containsKey(conversation.id),
             hasGoal = !conversation.goal.isNullOrBlank(),
+            isGroupChat = conversation.groupChat != null,
         )
     }
     val completionProviders = remember(
@@ -1078,6 +1091,45 @@ private fun ChatPageContent(
                     inputState.clearInput()
                     vm.updateConversationGoal(arg)
                     toaster.show(resources.getString(R.string.chat_toast_goal_updated), type = ToastType.Success)
+                }
+            }
+
+            BuiltinSlashCommand.TASKS -> {
+                inputState.clearInput()
+                showRuntimeConsole = true
+            }
+
+            BuiltinSlashCommand.PLAN,
+            BuiltinSlashCommand.GUARDED,
+            BuiltinSlashCommand.FULL -> {
+                inputState.clearInput()
+                val target = when (call.command) {
+                    BuiltinSlashCommand.PLAN -> SessionPermissionMode.PLAN
+                    BuiltinSlashCommand.GUARDED -> SessionPermissionMode.GUARDED
+                    else -> SessionPermissionMode.FULL
+                }
+                when {
+                    conversation.groupChat != null -> toaster.show(
+                        resources.getString(R.string.slash_cmd_permission_group_unsupported),
+                        type = ToastType.Info,
+                    )
+                    conversation.messageNodes.isEmpty() -> toaster.show(
+                        resources.getString(R.string.permission_mode_empty_locked),
+                        type = ToastType.Warning,
+                    )
+                    conversation.permissionMode.isUpgradeTo(target) -> pendingSlashPermissionUpgrade = target
+                    else -> {
+                        vm.setPermissionMode(conversation, target)
+                        val labelRes = when (target) {
+                            SessionPermissionMode.PLAN -> R.string.permission_mode_plan
+                            SessionPermissionMode.GUARDED -> R.string.permission_mode_guarded
+                            SessionPermissionMode.FULL -> R.string.permission_mode_full
+                        }
+                        toaster.show(
+                            resources.getString(R.string.slash_cmd_permission_switched, resources.getString(labelRes)),
+                            type = ToastType.Success,
+                        )
+                    }
                 }
             }
         }
@@ -1433,8 +1485,60 @@ private fun ChatPageContent(
                         planLocked = compressionStates.containsKey(conversation.id),
                         onMemory = { showGroupMemory = true }, onCapabilities = { showGroupCapabilities = true }, onWorkspace = { showGroupWorkspace = true })
                 }
+                val isHubRingMode = setting.displaySetting.chatInputInteractionMode == ChatInputInteractionMode.HUB_RING
+                val hubRuntimeSnapshot by produceState(ConversationTaskSnapshot(), isHubRingMode, conversation.id) {
+                    if (!isHubRingMode) {
+                        value = ConversationTaskSnapshot()
+                    } else {
+                        ConversationTaskTree(agentRunDao, workspaceRepository)
+                            .observe(conversation.id.toString()) { chatService.getTurnOwner(conversation.id) }
+                            .collect { value = it }
+                    }
+                }
+                val hasActiveRuntimeTasks = remember(hubRuntimeSnapshot) {
+                    hubRuntimeSnapshot.runs.any {
+                        !it.task.state.isTerminal || it.approvals.isNotEmpty() || it.commands.any { cmd -> !cmd.state.isTerminal }
+                    } || hubRuntimeSnapshot.commands.any { !it.state.isTerminal }
+                }
+                val hubRingBindings = if (isHubRingMode) {
+                    ChatHubRingBindings(
+                        conversationId = conversation.id,
+                        modelLabel = currentChatModel?.displayName?.ifBlank { currentChatModel.modelId }.orEmpty(),
+                        permissionMode = conversation.permissionMode,
+                        hasSessionOverrides = effectiveSessionConfig.hasAnyOverride,
+                        hasActiveRuntimeTasks = hasActiveRuntimeTasks,
+                        groupChat = conversation.groupChat != null,
+                        isReturnToHome = imMode,
+                        doubleTapEnabled = setting.displaySetting.hubRingDoubleTapEnabled,
+                        showFirstRunHint = !setting.displaySetting.hubRingFirstRunHintShown,
+                        onDismissFirstRunHint = { vm.dismissHubRingFirstRunHint() },
+                        onOpenIdentitySwitcher = {
+                            if (conversation.groupChat != null) {
+                                editingGroup = true
+                                showGroupSheet = true
+                            } else {
+                                showIdentitySwitcher = true
+                            }
+                        },
+                        onOpenConfig = {
+                            if (conversation.groupChat != null) showGroupCapabilities = true else showConfigSheet = true
+                        },
+                        onOpenRuntimeConsole = { showRuntimeConsole = true },
+                        onSpaceReturn = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            when {
+                                imMode && !isTwoPaneChat -> navController.popBackStack()
+                                !imMode && !bigScreen -> onOpenDrawer()
+                                else -> Unit
+                            }
+                        },
+                        onOpenSpeechSettings = { navController.navigate(Screen.SettingSpeech) },
+                    )
+                } else null
                 ChatInput(
                     groupChat = conversation.groupChat != null,
+                    hubRingBindings = hubRingBindings,
                     state = inputState,
                     loading = loadingJob != null,
                     hasPendingInteraction = hasPendingInteraction,
@@ -1830,7 +1934,11 @@ private fun ChatPageContent(
             )
         }
 
-        if (showConfigSheet && setting.displaySetting.chatInputConfigBox && conversation.groupChat == null) {
+        if (showConfigSheet &&
+            (setting.displaySetting.chatInputConfigBox ||
+                setting.displaySetting.chatInputInteractionMode == ChatInputInteractionMode.HUB_RING) &&
+            conversation.groupChat == null
+        ) {
             ChatConfigSheet(
                 settings = effectiveSettings,
                 searchModel = currentChatModel,
@@ -1872,6 +1980,26 @@ private fun ChatPageContent(
                 onSelectPermissionMode = { mode -> vm.setPermissionMode(conversation, mode) },
                 onInspectPrompt = rememberRuntimeConsoleInspectCallback(vm),
                 onDismiss = { showRuntimeConsole = false },
+            )
+        }
+
+        pendingSlashPermissionUpgrade?.let { target ->
+            SessionPermissionUpgradeDialog(
+                targetMode = target,
+                onConfirm = {
+                    pendingSlashPermissionUpgrade = null
+                    vm.setPermissionMode(conversation, target)
+                    val labelRes = when (target) {
+                        SessionPermissionMode.PLAN -> R.string.permission_mode_plan
+                        SessionPermissionMode.GUARDED -> R.string.permission_mode_guarded
+                        SessionPermissionMode.FULL -> R.string.permission_mode_full
+                    }
+                    toaster.show(
+                        resources.getString(R.string.slash_cmd_permission_switched, resources.getString(labelRes)),
+                        type = ToastType.Success,
+                    )
+                },
+                onDismiss = { pendingSlashPermissionUpgrade = null },
             )
         }
 

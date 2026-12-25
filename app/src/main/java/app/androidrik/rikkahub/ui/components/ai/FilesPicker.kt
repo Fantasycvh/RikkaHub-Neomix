@@ -70,6 +70,7 @@ import me.rerere.hugeicons.stroke.Video01
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
+import app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.getCurrentChatModel
 import app.androidrik.rikkahub.data.datastore.findProvider
@@ -122,7 +123,8 @@ internal fun FilesPicker(
     val workspaces by workspaceRepository.listFlow().collectAsState(initial = emptyList())
     // 会话配置盒模式：开 = 面板只留「产生附件」的按钮；群聊没有盒，故群聊下保持原样
     // （否则配置入口会一个不剩）。design-chat-config-consolidation.md §四 / D7。
-    val configBox = settings.displaySetting.chatInputConfigBox && assistant.groupChatContext == null
+    val pureAttachmentsOnly = settings.displaySetting.chatInputInteractionMode == ChatInputInteractionMode.HUB_RING ||
+        (settings.displaySetting.chatInputConfigBox && assistant.groupChatContext == null)
 
     // 新草图：画板确认后落成聊天附件，走和相册导入相同的 upload/managed_files 持久化路径
     val sketchSaveFailed = stringResource(R.string.sketch_save_failed)
@@ -182,7 +184,7 @@ internal fun FilesPicker(
 
         // 会话配置盒模式开时，配置类入口已全部迁入盒（§四 行 2-8），面板只留上面 6 个按钮。
         // 关盒 / 群聊时保持原有 7 行，形状与薄盒上线前一致。
-        if (!configBox) {
+        if (!pureAttachmentsOnly) {
             HorizontalDivider(
                 modifier = Modifier.fillMaxWidth()
             )

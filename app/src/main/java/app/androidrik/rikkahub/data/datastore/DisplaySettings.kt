@@ -68,6 +68,19 @@ enum class TopBarChromeStyle {
 }
 
 /**
+ * 聊天输入栏交互模式（第五轮 §2）：
+ * - [STANDARD]（默认）：现行标准底部动作行，老用户零改动；
+ * - [HUB_RING]：三段式中心圆环（左模型 Chip / 中上下文+工具环 / 右发送停止）。
+ */
+@Serializable
+enum class ChatInputInteractionMode {
+    @SerialName("standard")
+    STANDARD,
+    @SerialName("hub_ring")
+    HUB_RING,
+}
+
+/**
  * 聊天页头像装饰框预设（轻量个性化，橘瓣灵感；见 design-light-personalization.md）。
  * 纯 Canvas 绘制、随主题取色，作用于聊天页用户/助手双侧头像。
  */
@@ -403,6 +416,9 @@ data class DisplaySetting(
     val chainOfThoughtCustomStyle: ChainOfThoughtCustomStyle? = null,
     val appSkinId: String? = null,
     val appSkinOverrides: app.androidrik.rikkahub.data.model.AppSkinOverrides = app.androidrik.rikkahub.data.model.AppSkinOverrides(),
+    val chatInputInteractionMode: ChatInputInteractionMode = ChatInputInteractionMode.STANDARD,
+    val hubRingDoubleTapEnabled: Boolean = true,
+    val hubRingFirstRunHintShown: Boolean = false,
 )
 
 @Serializable

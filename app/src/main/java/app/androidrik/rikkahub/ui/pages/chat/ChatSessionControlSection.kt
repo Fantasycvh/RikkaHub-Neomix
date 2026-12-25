@@ -185,26 +185,38 @@ internal fun SessionPermissionModeCard(
     }
 
     pendingUpgrade?.let { target ->
-        val targetLabel = sessionPermissionModeLabel(target)
-        AlertDialog(
-            onDismissRequest = { pendingUpgrade = null },
-            title = { Text(stringResource(R.string.permission_mode_upgrade_title, targetLabel)) },
-            text = { Text(stringResource(R.string.permission_mode_upgrade_desc)) },
-            confirmButton = {
-                AppTextButton(
-                    onClick = {
-                        pendingUpgrade = null
-                        onSelectMode(target)
-                    },
-                ) {
-                    Text(stringResource(R.string.permission_mode_upgrade_confirm))
-                }
+        SessionPermissionUpgradeDialog(
+            targetMode = target,
+            onConfirm = {
+                pendingUpgrade = null
+                onSelectMode(target)
             },
-            dismissButton = {
-                AppTextButton(onClick = { pendingUpgrade = null }) {
-                    Text(stringResource(R.string.chat_page_cancel))
-                }
-            },
+            onDismiss = { pendingUpgrade = null },
         )
     }
+}
+
+/** 升档风险确认弹窗（权限卡片与 `/guarded` `/full` 斜杠命令共用）。 */
+@Composable
+internal fun SessionPermissionUpgradeDialog(
+    targetMode: SessionPermissionMode,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val targetLabel = sessionPermissionModeLabel(targetMode)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.permission_mode_upgrade_title, targetLabel)) },
+        text = { Text(stringResource(R.string.permission_mode_upgrade_desc)) },
+        confirmButton = {
+            AppTextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.permission_mode_upgrade_confirm))
+            }
+        },
+        dismissButton = {
+            AppTextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.chat_page_cancel))
+            }
+        },
+    )
 }

@@ -454,6 +454,20 @@ object SettingSearchIndex {
             pageTitle = R.string.setting_page_preferences_ui
         ),
         entry(
+            title = R.string.setting_display_page_chat_input_interaction_mode_title,
+            description = R.string.setting_display_page_chat_input_interaction_mode_desc,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
+            keywords = listOf("中心圆环", "圆环输入", "hub ring", "输入交互", "标准模式", "工具环"),
+        ),
+        entry(
+            title = R.string.setting_display_page_hub_ring_double_tap_title,
+            description = R.string.setting_display_page_hub_ring_double_tap_desc,
+            route = Screen.SettingPreferencesUI,
+            pageTitle = R.string.setting_page_preferences_ui,
+            keywords = listOf("圆环双击", "双击回主页", "double tap", "hub ring"),
+        ),
+        entry(
             title = R.string.setting_display_page_chat_input_pill_title,
             description = R.string.setting_display_page_chat_input_pill_desc,
             route = Screen.SettingPreferencesUI,

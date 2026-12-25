@@ -73,6 +73,26 @@ enum class BuiltinSlashCommand(
         requiresArgument = true,
         acceptsArgument = true,
         keywords = listOf("target", "目标", "长期目标"),
+    ),
+    PLAN(
+        commandName = "plan",
+        descriptionRes = R.string.slash_cmd_plan_desc,
+        keywords = listOf("readonly", "只读", "规划", "权限"),
+    ),
+    GUARDED(
+        commandName = "guarded",
+        descriptionRes = R.string.slash_cmd_guarded_desc,
+        keywords = listOf("safe", "approval", "审批", "护栏", "权限"),
+    ),
+    FULL(
+        commandName = "full",
+        descriptionRes = R.string.slash_cmd_full_desc,
+        keywords = listOf("auto", "yolo", "全放行", "自动执行", "权限"),
+    ),
+    TASKS(
+        commandName = "tasks",
+        descriptionRes = R.string.slash_cmd_tasks_desc,
+        keywords = listOf("console", "runtime", "jobs", "subagent", "任务", "运行态", "后台"),
     );
 
     companion object {
