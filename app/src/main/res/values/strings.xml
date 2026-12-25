@@ -1108,6 +1108,7 @@
   <string name="safe_mode_assistants">Assistants</string>
   <string name="safe_mode_copy">Copy</string>
   <string name="safe_mode_crash_report">Crash Report</string>
+  <string name="safe_mode_report_hint">You can copy the error details below and report them to the developer.</string>
   <string name="safe_mode_current_assistant">Current assistant: %s</string>
   <string name="safe_mode_default_assistant">Default Assistant</string>
   <string name="safe_mode_description">The app crashed on the last launch.</string>

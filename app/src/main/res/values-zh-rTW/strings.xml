@@ -1140,6 +1140,7 @@
   <string name="safe_mode_assistants">助理</string>
   <string name="safe_mode_copy">複製</string>
   <string name="safe_mode_crash_report">當機報告</string>
+  <string name="safe_mode_report_hint">您可以複製下方的錯誤詳細資訊，並回報給開發人員。</string>
   <string name="safe_mode_current_assistant">目前助理：%s</string>
   <string name="safe_mode_default_assistant">預設助理</string>
   <string name="safe_mode_description">應用程式在上次啟動時崩潰。</string>
