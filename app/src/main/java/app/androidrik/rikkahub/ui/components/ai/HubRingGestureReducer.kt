@@ -198,3 +198,42 @@ internal fun reduceHubRingGesture(
         else -> HubRingTransition(phase)
     }
 }
+
+/**
+ * Tracks a single active voice-slide recording session so slide cancellation only restores
+ * the draft when `asr.start` actually began, while keeping `baseText` across `finish()` so
+ * final transcripts delivered during `ASRStatus.Stopping` still merge cleanly.
+ */
+internal class AsrDraftSession {
+    private var baseText: String? = null
+    private var active: Boolean = false
+    private var cancelled: Boolean = false
+
+    val isActive: Boolean get() = active
+
+    fun begin(currentDraft: String) {
+        baseText = currentDraft
+        active = true
+        cancelled = false
+    }
+
+    fun applyTranscript(transcript: String): String? {
+        val base = baseText ?: return null
+        if (cancelled) return null
+        val spacer = if (base.isBlank() || transcript.isBlank()) "" else " "
+        return base + spacer + transcript
+    }
+
+    fun finish() {
+        active = false
+        cancelled = false
+    }
+
+    fun cancel(): String? {
+        cancelled = true
+        val restore = if (active) baseText else null
+        active = false
+        baseText = null
+        return restore
+    }
+}

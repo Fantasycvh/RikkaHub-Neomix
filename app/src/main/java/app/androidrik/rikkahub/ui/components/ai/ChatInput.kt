@@ -310,8 +310,7 @@ fun ChatInput(
     LaunchedEffect(Unit) { soundEffectPlayer.preload(R.raw.asr_start, R.raw.asr_stop) }
     val asrPermission = rememberPermissionState(PermissionRecordAudio)
     PermissionManager(permissionState = asrPermission)
-    var asrBaseText by remember { mutableStateOf("") }
-    var asrSlideCancelled by remember { mutableStateOf(false) }
+    val asrDraftSession = remember { AsrDraftSession() }
     val asrNotConfiguredMsg = stringResource(R.string.hub_ring_asr_not_configured)
     LaunchedEffect(asrState.status) {
         when (asrState.status) {
@@ -652,16 +651,26 @@ fun ChatInput(
                         canSend = state.canSend(),
                         onMoreClick = onMoreClick,
                         onStartAsr = {
-                            asrSlideCancelled = false
-                            if (!asrPermission.allRequiredPermissionsGranted) asrPermission.requestPermissions() else {
-                                asrBaseText = state.textContent.text.toString()
+                            if (!asrPermission.allRequiredPermissionsGranted) {
+                                asrPermission.requestPermissions()
+                            } else {
+                                asrDraftSession.begin(state.textContent.text.toString())
                                 asr.start { transcript ->
-                                    if (!asrSlideCancelled) state.setMessageText(asrBaseText + (if (asrBaseText.isBlank() || transcript.isBlank()) "" else " ") + transcript)
+                                    asrDraftSession.applyTranscript(transcript)?.let(state::setMessageText)
                                 }
                             }
                         },
-                        onStopAsr = { asrSlideCancelled = false; asr.stop() },
-                        onCancelAsrSlide = { asrSlideCancelled = true; asr.stop(); state.setMessageText(asrBaseText) },
+                        onStopAsr = {
+                            asrDraftSession.finish()
+                            asr.stop()
+                        },
+                        onCancelAsrSlide = {
+                            val restore = asrDraftSession.cancel()
+                            if (restore != null) {
+                                asr.stop()
+                                state.setMessageText(restore)
+                            }
+                        },
                         onAsrNotConfigured = { toaster.show(message = asrNotConfiguredMsg, type = ToastType.Warning) },
                         onInterruptSendClick = { focusManager.clearFocus(force = true); keyboardController?.hide(); onInterruptSendClick() },
                         onSendClick = { sendMessage() },

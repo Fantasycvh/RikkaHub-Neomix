@@ -4,6 +4,7 @@ import app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.utils.JsonInstant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -153,5 +154,29 @@ class HubRingGestureReducerTest {
         assertEquals(ChatInputInteractionMode.HUB_RING, decoded.chatInputInteractionMode)
         assertEquals(false, decoded.hubRingDoubleTapEnabled)
         assertEquals(true, decoded.hubRingFirstRunHintShown)
+    }
+
+    @Test
+    fun `asr draft session preserves user draft when cancel occurs without starting recording`() {
+        val session = AsrDraftSession()
+        assertFalse(session.isActive)
+        // Unconfigured ASR or missing permission -> cancel must not clear or overwrite existing draft
+        assertNull(session.cancel())
+
+        // Previous completed recording keeps trailing Stopping transcript delivery, then clears active flag
+        session.begin("draft 1")
+        assertTrue(session.isActive)
+        session.finish()
+        assertFalse(session.isActive)
+        assertEquals("draft 1 final", session.applyTranscript("final"))
+        // Later cancel without a new begin() must not roll back newer edits to "draft 1"
+        assertNull(session.cancel())
+
+        // Active recording cancel restores original draft and ignores late callbacks
+        session.begin("draft 2")
+        assertEquals("draft 2 voice", session.applyTranscript("voice"))
+        assertEquals("draft 2", session.cancel())
+        assertFalse(session.isActive)
+        assertNull(session.applyTranscript("late"))
     }
 }
