@@ -139,7 +139,10 @@ fun WorkspaceSshEditorPage(id: String?) {
                 ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (state.clearedCredentialsNotice) {
+            if (state.verificationPending) {
+                Text(stringResource(R.string.workspace_ssh_editor_verification_pending))
+            }
+            if (state.credentialsInvalid) {
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,

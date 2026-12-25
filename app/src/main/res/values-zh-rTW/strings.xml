@@ -5253,7 +5253,8 @@
   <string name="workspace_create_folder_created">已建立資料夾：%1$s</string>
   <string name="workspace_create_folder_failed">建立資料夾失敗：%1$s</string>
   <string name="workspace_ssh_editor_credentials_cleared_title">需要重新填寫憑證</string>
-  <string name="workspace_ssh_editor_credentials_cleared_notice">部分已儲存的 SSH 憑證無法在本機解密（例如從其他裝置還原備份後），已自動清除。請重新輸入。</string>
+  <string name="workspace_ssh_editor_credentials_cleared_notice">部分 SSH 憑證無法在本機解密，請重新輸入後再儲存。</string>
+  <string name="workspace_ssh_editor_verification_pending">部分憑證暫時無法驗證，已保留原有內容。請稍後重新開啟此頁重試。</string>
   <string name="memory_transfer_more_actions">更多記憶操作</string>
   <string name="memory_transfer_export">匯出記憶</string>
   <string name="memory_transfer_import">匯入記憶</string>

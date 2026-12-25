@@ -55,35 +55,6 @@ class MemoryFileRepository(private val database: AppDatabase) {
         saved
     }
 
-    suspend fun upsertImportedFile(
-        storeId: String,
-        path: String,
-        content: String,
-        pinned: Boolean,
-    ): MemoryFileEntity = database.withTransaction {
-        val key = normalizeMemoryFilePath(path)
-        if (content.toByteArray(Charsets.UTF_8).size > MAX_MEMORY_FILE_BYTES) {
-            throw MemoryFileException(MemoryFileError.TOO_LARGE)
-        }
-        val current = dao.get(storeId, key)
-        val saved = MemoryFileEntity(
-            storeId = storeId,
-            path = key,
-            content = content,
-            revision = newId(),
-            updatedAt = System.currentTimeMillis(),
-            anchorId = anchorId(pinned, current),
-            fileId = current?.identity ?: newId(),
-        )
-        if (current == null) {
-            if (!canCreate(storeId)) throw MemoryFileException(MemoryFileError.LIBRARY_FULL)
-            dao.insert(saved)
-        } else {
-            update(current, saved)
-        }
-        saved
-    }
-
     suspend fun delete(storeId: String, path: String, revision: String) = database.withTransaction {
         val key = normalizeMemoryFilePath(path)
         val current = dao.get(storeId, key)

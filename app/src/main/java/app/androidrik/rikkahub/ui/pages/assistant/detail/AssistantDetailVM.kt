@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ import app.androidrik.rikkahub.data.ai.memoryId
 import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
 import app.androidrik.rikkahub.data.ai.regex.splitSlashPattern
 import app.androidrik.rikkahub.data.export.AssistantMemoryBundle
+import app.androidrik.rikkahub.data.export.applyImportAction
 import app.androidrik.rikkahub.data.export.EntryImportAction
 import app.androidrik.rikkahub.data.export.FileImportAction
 import app.androidrik.rikkahub.data.export.MemoryImportConflictPolicy
@@ -621,7 +623,7 @@ class AssistantDetailVM(
             storeId, memoryId, expectedRevision = revision, reason = "User restored from recycle bin",
         )
 
-    suspend fun exportMemoryBundle(storeId: String): Pair<String, Pair<Int, Int>> = appScope.async {
+    suspend fun exportMemoryBundle(storeId: String): Pair<String, Pair<Int, Int>> = withContext(Dispatchers.Default) {
         settingsStore.awaitLoaded()
         val current = settingsStore.settingsFlow.value.getAssistantById(assistantId) ?: assistant.value
         val entries = memoryRepository.getMemoriesOfAssistant(storeId)
@@ -633,22 +635,24 @@ class AssistantDetailVM(
             files = files,
         )
         encoded to (entries.size to files.size)
-    }.await()
+    }
 
     suspend fun previewMemoryImport(
         storeId: String,
         rawJson: String,
         policy: MemoryImportConflictPolicy = MemoryImportConflictPolicy.OVERWRITE,
-    ): MemoryImportPlan = replanMemoryImport(storeId, decodeAssistantMemoryBundle(rawJson), policy)
+    ): MemoryImportPlan = withContext(Dispatchers.Default) {
+        replanMemoryImport(storeId, decodeAssistantMemoryBundle(rawJson), policy)
+    }
 
     suspend fun replanMemoryImport(
         storeId: String,
         bundle: AssistantMemoryBundle,
         policy: MemoryImportConflictPolicy,
-    ): MemoryImportPlan {
+    ): MemoryImportPlan = withContext(Dispatchers.Default) {
         val entries = memoryRepository.getMemoriesOfAssistant(storeId)
         val files = memoryFiles.list(storeId)
-        return planAssistantMemoryImport(
+        planAssistantMemoryImport(
             bundle = bundle,
             existingEntries = entries,
             existingFiles = files,
@@ -656,7 +660,7 @@ class AssistantDetailVM(
         )
     }
 
-    suspend fun applyMemoryImport(storeId: String, plan: MemoryImportPlan): MemoryImportCounts = appScope.async {
+    suspend fun applyMemoryImport(storeId: String, plan: MemoryImportPlan): MemoryImportCounts = appScope.async(Dispatchers.Default) {
         var added = 0
         var updated = 0
         var skipped = plan.totalCounts.skipped
@@ -730,27 +734,9 @@ class AssistantDetailVM(
 
         for (action in plan.fileActions) {
             try {
-                when (action) {
-                    is FileImportAction.Add -> {
-                        memoryFiles.upsertImportedFile(
-                            storeId = storeId,
-                            path = action.file.path,
-                            content = action.file.content,
-                            pinned = action.file.pinned,
-                        )
-                        added++
-                    }
-
-                    is FileImportAction.Update -> {
-                        memoryFiles.upsertImportedFile(
-                            storeId = storeId,
-                            path = action.file.path,
-                            content = action.file.content,
-                            pinned = action.file.pinned,
-                        )
-                        updated++
-                    }
-                }
+                // 与普通编辑共用事务内版本校验。预览后新建、修改、删除的文件均计入跳过。
+                memoryFiles.applyImportAction(storeId, action)
+                if (action is FileImportAction.Add) added++ else updated++
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

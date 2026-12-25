@@ -27,8 +27,6 @@ import app.androidrik.rikkahub.data.export.exportPlanToTree
 import app.androidrik.rikkahub.data.export.writeWorkspaceZip
 import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
-import app.androidrik.rikkahub.data.sync.SshCredentialSanitizeResult
-import app.androidrik.rikkahub.data.sync.SshCredentialSanitizer
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.rikkahub.utils.SecretCipher
 import app.androidrik.workspace.PackageMirrorConfigurator
@@ -1292,22 +1290,6 @@ class WorkspaceRepository(
                 )
             },
         )
-    }
-
-    suspend fun sanitizeSshCredentials(id: String): SshCredentialSanitizeResult? = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: return@withContext null
-        val settings = workspace.sshSettings() ?: return@withContext null
-        val result = SshCredentialSanitizer.dropUnreadable(settings)
-        if (result.changed) {
-            dao.upsert(
-                workspace.copy(
-                    sshConfig = JsonInstant.encodeToString(result.settings),
-                    updatedAt = System.currentTimeMillis(),
-                )
-            )
-            sshPool.close(id)
-        }
-        result
     }
 
     private fun decryptSecret(value: String): String = try {

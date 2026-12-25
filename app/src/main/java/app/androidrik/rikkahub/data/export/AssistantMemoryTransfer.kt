@@ -8,11 +8,13 @@ import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.model.MemoryTaskStatus
 import app.androidrik.rikkahub.data.repository.MAX_MEMORY_FILE_BYTES
 import app.androidrik.rikkahub.data.repository.MemoryFileException
+import app.androidrik.rikkahub.data.repository.MemoryFileRepository
 import app.androidrik.rikkahub.data.repository.MemoryRepository
 import app.androidrik.rikkahub.data.repository.normalizeMemoryFilePath
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.abs
@@ -106,9 +108,19 @@ sealed interface EntryImportAction {
 }
 
 sealed interface FileImportAction {
-    data class Add(val file: NormalizedImportFile) : FileImportAction
-    data class Update(val existing: MemoryFileEntity, val file: NormalizedImportFile) : FileImportAction
+    val file: NormalizedImportFile
+    val expectedRevision: String?
+    data class Add(override val file: NormalizedImportFile) : FileImportAction {
+        override val expectedRevision: String? get() = null
+    }
+    data class Update(val existing: MemoryFileEntity, override val file: NormalizedImportFile) : FileImportAction {
+        override val expectedRevision: String get() = existing.revision
+    }
 }
+
+/** 用预览时的版本进行事务内校验，null 只允许创建，不允许覆盖。 */
+internal suspend fun MemoryFileRepository.applyImportAction(storeId: String, action: FileImportAction) =
+    writeFile(storeId, action.file.path, action.expectedRevision, action.file.pinned) { action.file.content }
 
 data class MemoryImportPlan(
     val bundle: AssistantMemoryBundle,
@@ -174,7 +186,7 @@ fun decodeAssistantMemoryBundle(rawJson: String): AssistantMemoryBundle {
     require(version in 1..ASSISTANT_MEMORY_BUNDLE_VERSION) {
         "Unsupported memory bundle version: $version"
     }
-    return memoryTransferJson.decodeFromString(AssistantMemoryBundle.serializer(), rawJson)
+    return memoryTransferJson.decodeFromJsonElement(AssistantMemoryBundle.serializer(), element)
         .copy(formatVersion = version)
 }
 

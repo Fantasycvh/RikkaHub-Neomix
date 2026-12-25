@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -12,6 +14,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.SshJumpDraft
 import app.androidrik.rikkahub.data.model.SshWorkspaceDraft
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import app.androidrik.rikkahub.data.sync.SshCredentialSanitizer
 import app.androidrik.workspace.ssh.SshAuthType
 import app.androidrik.workspace.ssh.SshHostKey
 import app.androidrik.workspace.ssh.SshHostKeyChangedException
@@ -31,8 +34,11 @@ class WorkspaceSshEditorVM(
         if (id != null) {
             viewModelScope.launch {
                 val workspace = repository.getById(id)
-                val sanitized = if (workspace != null) repository.sanitizeSshCredentials(id) else null
-                val settings = sanitized?.settings ?: workspace?.sshSettings()
+                // 仅投影到编辑状态。打开、取消编辑均不覆写工作区，也不关闭在用连接。
+                val sanitized = workspace?.sshSettings()?.let {
+                    withContext(Dispatchers.IO) { SshCredentialSanitizer.dropUnreadable(it) }
+                }
+                val settings = sanitized?.settings
                 _state.update { state ->
                     if (workspace == null || settings == null) {
                         state.copy(
@@ -59,7 +65,8 @@ class WorkspaceSshEditorVM(
                             jumpHostKey = settings.jump?.hostKey,
                             hasSavedJumpPassword = settings.jump?.encryptedPassword != null,
                             hasSavedJumpPrivateKey = settings.jump?.encryptedPrivateKey != null,
-                            clearedCredentialsNotice = sanitized?.changed == true,
+                            credentialsInvalid = sanitized.changed,
+                            verificationPending = sanitized.verificationPending,
                         )
                     }
                 }
@@ -294,7 +301,8 @@ data class WorkspaceSshEditorState(
     val jumpHostKey: SshHostKey? = null,
     val hasSavedJumpPassword: Boolean = false,
     val hasSavedJumpPrivateKey: Boolean = false,
-    val clearedCredentialsNotice: Boolean = false,
+    val credentialsInvalid: Boolean = false,
+    val verificationPending: Boolean = false,
     val testing: Boolean = false,
     val saving: Boolean = false,
     val probeResult: SshProbeResult? = null,
@@ -313,7 +321,7 @@ data class WorkspaceSshEditorState(
             "jumpEnabled=$jumpEnabled, jumpHost=$jumpHost, jumpPort=$jumpPort, jumpUsername=$jumpUsername, " +
             "jumpAuthType=$jumpAuthType, jumpHostKey=${jumpHostKey?.fingerprint}, " +
             "hasSavedJumpPassword=$hasSavedJumpPassword, hasSavedJumpPrivateKey=$hasSavedJumpPrivateKey, " +
-            "clearedCredentialsNotice=$clearedCredentialsNotice, " +
+            "credentialsInvalid=$credentialsInvalid, verificationPending=$verificationPending, " +
             "testing=$testing, saving=$saving, saved=$saved)"
 
     val busy: Boolean

@@ -5253,7 +5253,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="workspace_create_folder_created">Folder created: %1$s</string>
   <string name="workspace_create_folder_failed">Failed to create folder: %1$s</string>
   <string name="workspace_ssh_editor_credentials_cleared_title">Credentials need to be re-entered</string>
-  <string name="workspace_ssh_editor_credentials_cleared_notice">Some saved SSH credentials could not be decrypted on this device (for example after restoring a backup) and were cleared. Please enter them again.</string>
+  <string name="workspace_ssh_editor_credentials_cleared_notice">Some SSH credentials cannot be decrypted on this device. Enter them again before saving.</string>
+  <string name="workspace_ssh_editor_verification_pending">Some credentials could not be verified. They are still saved. Reopen this page later to retry.</string>
   <string name="memory_transfer_more_actions">More memory actions</string>
   <string name="memory_transfer_export">Export memory</string>
   <string name="memory_transfer_import">Import memory</string>

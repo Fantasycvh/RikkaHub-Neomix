@@ -2,12 +2,15 @@ package app.androidrik.rikkahub.data.sync
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.util.Log
 import app.androidrik.rikkahub.data.model.SshJumpSettings
 import app.androidrik.rikkahub.data.model.SshWorkspaceSettings
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.rikkahub.utils.SecretCipher
 import java.io.File
+import javax.crypto.AEADBadTagException
+import kotlinx.coroutines.CancellationException
 
 private const val TAG = "SshCredentialSanitizer"
 
@@ -15,6 +18,7 @@ data class SshCredentialSanitizeResult(
     val settings: SshWorkspaceSettings,
     val droppedTargetCredentials: Boolean,
     val droppedJumpCredentials: Boolean,
+    val verificationPending: Boolean = false,
 ) {
     val changed: Boolean get() = droppedTargetCredentials || droppedJumpCredentials
 }
@@ -29,10 +33,24 @@ object SshCredentialSanitizer {
         settings: SshWorkspaceSettings,
         canDecrypt: (String) -> Boolean = ::canDecryptWithSecretCipher,
     ): SshCredentialSanitizeResult {
-        val (targetSettings, droppedTarget) = sanitizeTarget(settings, canDecrypt)
+        // 只有明确的密钥失效或认证失败才允许移除密文。服务忙、设备锁定及未知格式均留待重试。
+        var pending = false
+        fun keep(ciphertext: String): Boolean = try {
+            canDecrypt(ciphertext)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: AEADBadTagException) {
+            false
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            false
+        } catch (_: Exception) {
+            pending = true
+            true
+        }
+        val (targetSettings, droppedTarget) = sanitizeTarget(settings, ::keep)
         val originalJump = settings.jump
         val (jumpSettings, droppedJump) = if (originalJump != null) {
-            sanitizeJump(originalJump, canDecrypt)
+            sanitizeJump(originalJump, ::keep)
         } else {
             null to false
         }
@@ -40,6 +58,7 @@ object SshCredentialSanitizer {
             settings = targetSettings.copy(jump = jumpSettings),
             droppedTargetCredentials = droppedTarget,
             droppedJumpCredentials = droppedJump,
+            verificationPending = pending,
         )
     }
 
@@ -140,8 +159,10 @@ object SshCredentialSanitizer {
         ) to dropped
     }
 
-    private fun canDecryptWithSecretCipher(ciphertext: String): Boolean =
-        runCatching { SecretCipher.decrypt(ciphertext) }.isSuccess
+    private fun canDecryptWithSecretCipher(ciphertext: String): Boolean {
+        SecretCipher.decrypt(ciphertext)
+        return true
+    }
 
     private fun SQLiteDatabase.hasTable(tableName: String): Boolean =
         rawQuery(

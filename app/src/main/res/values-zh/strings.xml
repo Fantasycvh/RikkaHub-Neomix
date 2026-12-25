@@ -5255,7 +5255,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="workspace_create_folder_created">已创建文件夹：%1$s</string>
   <string name="workspace_create_folder_failed">创建文件夹失败：%1$s</string>
   <string name="workspace_ssh_editor_credentials_cleared_title">需要重新填写凭据</string>
-  <string name="workspace_ssh_editor_credentials_cleared_notice">部分已保存的 SSH 凭据无法在本机解密（例如从其他设备恢复备份后），已自动清除。请重新输入。</string>
+  <string name="workspace_ssh_editor_credentials_cleared_notice">部分 SSH 凭据无法在本机解密，请重新输入后再保存。</string>
+  <string name="workspace_ssh_editor_verification_pending">部分凭据暂时无法验证，已保留原有内容。请稍后重新打开此页重试。</string>
   <string name="memory_transfer_more_actions">更多记忆操作</string>
   <string name="memory_transfer_export">导出记忆</string>
   <string name="memory_transfer_import">导入记忆</string>

@@ -21,6 +21,30 @@ class SshCredentialSanitizerTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun `temporary failure preserves ciphertext independently of a confirmed invalid jump secret`() {
+        val settings = SshWorkspaceSettings(
+            host = "server", username = "user", remoteDir = "/srv", encryptedPassword = "temporarily locked",
+            jump = SshJumpSettings(host = "jump", username = "user", encryptedPassword = "invalid"),
+        )
+        val result = SshCredentialSanitizer.dropUnreadable(settings) {
+            if (it == "invalid") throw javax.crypto.AEADBadTagException()
+            throw java.security.KeyStoreException("try again")
+        }
+        assertTrue(result.verificationPending)
+        assertFalse(result.droppedTargetCredentials)
+        assertEquals(settings.encryptedPassword, result.settings.encryptedPassword)
+        assertTrue(result.droppedJumpCredentials)
+        assertNull(result.settings.jump?.encryptedPassword)
+        assertEquals("invalid", settings.jump?.encryptedPassword)
+    }
+
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun `cancelled verification never clears secrets`() {
+        val settings = SshWorkspaceSettings(host = "server", username = "user", remoteDir = "/srv", encryptedPassword = "cipher")
+        SshCredentialSanitizer.dropUnreadable(settings) { throw kotlinx.coroutines.CancellationException() }
+    }
+
+    @Test
     fun `dropUnreadable clears only broken target and jump secrets and preserves endpoints`() {
         val hostKey = SshHostKey(type = "ssh-ed25519", key = "AAAA")
         val jumpHostKey = SshHostKey(type = "ssh-ed25519", key = "BBBB")

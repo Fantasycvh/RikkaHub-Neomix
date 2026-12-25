@@ -7,6 +7,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.androidrik.rikkahub.data.ai.tools.buildFileMemoryTool
 import app.androidrik.rikkahub.data.ai.MemoryConsolidationProposal
 import app.androidrik.rikkahub.data.db.AppDatabase
+import app.androidrik.rikkahub.data.export.AssistantMemoryBundle
+import app.androidrik.rikkahub.data.export.ExportedMemoryFile
+import app.androidrik.rikkahub.data.export.applyImportAction
+import app.androidrik.rikkahub.data.export.planAssistantMemoryImport
 import app.androidrik.rikkahub.data.db.migrations.Migration_68_69
 import app.androidrik.rikkahub.data.db.migrations.Migration_69_70
 import app.androidrik.rikkahub.data.db.migrations.Migration_70_71
@@ -33,6 +37,31 @@ class MemoryFileInstrumentedTest {
     val migrations = MigrationTestHelper(
         instrumentation, AppDatabase::class.java, emptyList(), FrameworkSQLiteOpenHelperFactory(),
     )
+
+    @Test
+    fun staleImportPreviewCannotReplaceNewEditedOrDeletedFiles() = runBlocking {
+        Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build().withClose { db ->
+            val files = MemoryFileRepository(db)
+            val old = files.write("s", "/edit.md", null) { "old" }
+            val removed = files.write("s", "/delete.md", null) { "remove" }
+            val bundle = AssistantMemoryBundle(files = listOf("/new.md", "/edit.md", "/delete.md", "/ok.md")
+                .map { ExportedMemoryFile(it, "imported", pinned = true) })
+            val plan = planAssistantMemoryImport(bundle, emptyList(), files.list("s"))
+            files.write("s", "/new.md", null) { "created after preview" }
+            files.write("s", old.path, old.revision) { "edited after preview" }
+            files.delete("s", removed.path, removed.revision)
+            val conflicts = plan.fileActions.mapNotNull {
+                runCatching { files.applyImportAction("s", it) }.exceptionOrNull()
+            }
+            assertEquals(3, conflicts.size)
+            assertTrue(conflicts.all { (it as? MemoryFileException)?.reason == MemoryFileError.CHANGED })
+            assertEquals("created after preview", files.read("s", "/new.md")?.content)
+            assertEquals("edited after preview", files.read("s", old.path)?.content)
+            assertNull(files.read("s", removed.path))
+            assertEquals("imported", files.read("s", "/ok.md")?.content)
+            assertTrue(files.read("s", "/ok.md")?.anchorId != null)
+        }
+    }
 
     @Test
     fun upgradeKeepsEntriesAndBothLibrariesSurviveReopen() = runBlocking {

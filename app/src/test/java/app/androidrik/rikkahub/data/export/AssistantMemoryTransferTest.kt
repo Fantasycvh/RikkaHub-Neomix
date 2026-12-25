@@ -16,6 +16,23 @@ import org.junit.Test
 class AssistantMemoryTransferTest {
 
     @Test
+    fun `preview pins file revisions including absence for both conflict policies`() {
+        val bundle = AssistantMemoryBundle(files = listOf(
+            ExportedMemoryFile("/changed.md", "replacement"),
+            ExportedMemoryFile("/new.md", "new"),
+        ))
+        val existing = listOf(MemoryFileEntity("s", "/changed.md", "old", "r1", 1L))
+        for (policy in MemoryImportConflictPolicy.entries) {
+            val plan = planAssistantMemoryImport(bundle, emptyList(), existing, policy)
+            val expected = plan.fileActions.associate { it.file.path to it.expectedRevision }
+            assertTrue("/new.md" in expected)
+            assertEquals(null, expected["/new.md"])
+            if (policy == MemoryImportConflictPolicy.OVERWRITE) assertEquals("r1", expected["/changed.md"])
+            else assertFalse("/changed.md" in expected)
+        }
+    }
+
+    @Test
     fun `bundle round trip encodes both entries and files`() {
         val entries = listOf(
             AssistantMemory(
