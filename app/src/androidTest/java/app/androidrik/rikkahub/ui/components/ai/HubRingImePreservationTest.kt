@@ -123,7 +123,7 @@ class HubRingImePreservationTest {
         assertEquals("draft-keep", capturedText())
         input.assertIsFocused()
 
-        composeRule.onNodeWithTag("chat_hub_ring").performTouchInput { longClick(durationMillis = 400L) }
+        composeRule.onNodeWithTag("chat_hub_ring").performTouchInput { longClick(durationMillis = 600L) }
         composeRule.waitForIdle()
         assertEquals("draft-keep", capturedText())
         input.assertIsFocused()

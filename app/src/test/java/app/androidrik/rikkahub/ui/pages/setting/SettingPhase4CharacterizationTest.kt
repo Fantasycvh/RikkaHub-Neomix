@@ -15,6 +15,8 @@ import app.androidrik.rikkahub.data.model.AssistantRegex
 import app.androidrik.rikkahub.data.model.ImageToolSettings
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.ui.pages.assistant.detail.resolveAssistantDetailSummaries
+import app.androidrik.rikkahub.ui.components.ui.compactModelChipLabel
+import app.androidrik.rikkahub.ui.components.ui.resolveTrailingValueMaxWidthPx
 import app.androidrik.rikkahub.web.WebServerState
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -161,5 +163,31 @@ class SettingPhase4CharacterizationTest {
         assertEquals(1, emptySummary.localToolCount) // TimeInfo default
         assertEquals(0, emptySummary.knowledgeBaseCount)
         assertEquals(0, emptySummary.extensionBindingCount)
+    }
+
+    @Test
+    fun `resolveTrailingValueMaxWidthPx keeps headline budget on narrow phones and clamps tablets`() {
+        // 360dp phone with 1dp=3px => 1080px available; without action <= 124dp (372px), with action <= 108dp (324px)
+        val phoneNoAction = resolveTrailingValueMaxWidthPx(1080, hasAction = false, minPx = 192, maxPx = 372)
+        val phoneWithAction = resolveTrailingValueMaxWidthPx(1080, hasAction = true, minPx = 168, maxPx = 324)
+        assertEquals(372, phoneNoAction)
+        assertEquals(324, phoneWithAction)
+
+        // Tighter container (~600px) scales proportionally while staying inside [minPx, maxPx]
+        assertEquals(228, resolveTrailingValueMaxWidthPx(600, hasAction = false, minPx = 192, maxPx = 372))
+        assertEquals(192, resolveTrailingValueMaxWidthPx(600, hasAction = true, minPx = 168, maxPx = 324))
+
+        // Tiny container respects availableWidthPx upper bound; non-positive falls back to maxPx
+        assertEquals(120, resolveTrailingValueMaxWidthPx(120, hasAction = false, minPx = 192, maxPx = 372))
+        assertEquals(372, resolveTrailingValueMaxWidthPx(0, hasAction = false, minPx = 192, maxPx = 372))
+    }
+
+    @Test
+    fun `compactModelChipLabel strips namespace prefix safely`() {
+        assertEquals("GPT-5", compactModelChipLabel("GPT-5"))
+        assertEquals("DeepSeek-V3.2", compactModelChipLabel("deepseek-ai/DeepSeek-V3.2"))
+        assertEquals("qwen3", compactModelChipLabel("accounts/fireworks/models/qwen3"))
+        assertEquals("org/", compactModelChipLabel("org/"))
+        assertEquals("", compactModelChipLabel("   "))
     }
 }

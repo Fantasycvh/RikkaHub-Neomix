@@ -110,6 +110,7 @@ import app.androidrik.rikkahub.ui.components.ui.permission.rememberNotificationP
 import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
+import app.androidrik.rikkahub.ui.components.ui.compactModelChipLabel
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchIndex
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchMatcher
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
@@ -393,7 +394,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         headlineContent = { Text(stringResource(R.string.setting_page_default_model)) },
                         trailingValue = {
                             CardGroupValueChip(
-                                text = summaries.defaultModelName
+                                text = summaries.defaultModelName?.let(::compactModelChipLabel)
                                     ?: stringResource(R.string.setting_page_summary_unset),
                                 emphasized = summaries.defaultModelName != null,
                             )

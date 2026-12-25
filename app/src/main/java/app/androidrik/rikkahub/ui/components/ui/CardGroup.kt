@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +81,7 @@ import app.androidrik.rikkahub.ui.theme.SmoothCornerShape
 import app.androidrik.rikkahub.ui.theme.isReduced
 import app.androidrik.rikkahub.ui.theme.shapeForRadius
 import app.androidrik.rikkahub.ui.theme.toComposeColorOrNull
+import kotlin.math.roundToInt
 
 private val CardGroupCorner @Composable get() = LocalAppSkin.current.skin.shapes.cardGroupOuterDp.dp
 private val CardGroupItemSpacing @Composable get() = LocalAppSkin.current.skin.spacing.groupItemDp.dp
@@ -391,8 +393,8 @@ private fun CardGroupListItem(
     val trailing: (@Composable () -> Unit)? = when {
         head != null -> AdvancedChevron(head.expanded)
         item.trailingValue == null -> item.trailingContent ?: iosDisclosure
-        item.trailingContent == null && iosDisclosure == null -> item.trailingValue
-        // 值 chip 与操作/箭头并排：值在前、操作靠右
+        item.trailingContent == null && iosDisclosure == null -> CappedTrailingValue(requireNotNull(item.trailingValue))
+        // 值 chip 与操作/箭头并排：值在前（受响应式宽度预算约束）、操作靠右
         else -> MergedTrailing(requireNotNull(item.trailingValue), item.trailingContent ?: requireNotNull(iosDisclosure))
     }
     val baseColors = item.colors ?: ListItemDefaults.colors(
@@ -484,6 +486,52 @@ private fun AdvancedChevron(expanded: Boolean): @Composable () -> Unit {
     return { Icon(imageVector = Lucide.ChevronDown, contentDescription = null, modifier = Modifier.rotate(rotation)) }
 }
 
+/** 响应式计算行尾值 chip 可占用的最大宽度，避免窄屏把标题/副标题挤成单字竖排。 */
+internal fun resolveTrailingValueMaxWidthPx(
+    availableWidthPx: Int,
+    hasAction: Boolean,
+    minPx: Int,
+    maxPx: Int,
+): Int {
+    if (availableWidthPx <= 0) return maxPx
+    val fraction = if (hasAction) 0.32f else 0.38f
+    val target = (availableWidthPx * fraction).roundToInt()
+    return target.coerceIn(minPx, maxPx).coerceAtMost(availableWidthPx)
+}
+
+/** 紧凑芯片显示模型名时去掉命名空间前缀（如 `deepseek-ai/DeepSeek-R1` → `DeepSeek-R1`）。 */
+internal fun compactModelChipLabel(rawName: String): String {
+    val trimmed = rawName.trim()
+    val afterSlash = trimmed.substringAfterLast('/')
+    return afterSlash.ifBlank { trimmed }
+}
+
+private fun Modifier.capTrailingValueWidth(hasAction: Boolean): Modifier = layout { measurable, constraints ->
+    val maxAllowed = if (constraints.hasBoundedWidth) {
+        resolveTrailingValueMaxWidthPx(
+            availableWidthPx = constraints.maxWidth,
+            hasAction = hasAction,
+            minPx = (if (hasAction) 56.dp else 64.dp).roundToPx(),
+            maxPx = (if (hasAction) 108.dp else 124.dp).roundToPx(),
+        )
+    } else {
+        (if (hasAction) 108.dp else 124.dp).roundToPx()
+    }
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = maxAllowed))
+    layout(placeable.width, placeable.height) {
+        placeable.placeRelative(0, 0)
+    }
+}
+
+@Composable
+private fun CappedTrailingValue(
+    value: @Composable () -> Unit,
+): @Composable () -> Unit = {
+    Box(modifier = Modifier.capTrailingValueWidth(hasAction = false)) {
+        value()
+    }
+}
+
 /** 值 chip + 操作并排的 trailing。 */
 @Composable
 private fun MergedTrailing(
@@ -492,7 +540,9 @@ private fun MergedTrailing(
 ): @Composable () -> Unit {
     return {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            value()
+            Box(modifier = Modifier.capTrailingValueWidth(hasAction = true)) {
+                value()
+            }
             action()
         }
     }
@@ -509,7 +559,7 @@ fun CardGroupValueChip(text: String, modifier: Modifier = Modifier, emphasized: 
             color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = modifier.widthIn(max = 160.dp),
+            modifier = modifier.widthIn(max = 124.dp),
         )
         return
     }
@@ -549,7 +599,7 @@ fun CardGroupValueChip(text: String, modifier: Modifier = Modifier, emphasized: 
     }
     Box(
         modifier = modifier
-            .widthIn(max = 160.dp)
+            .widthIn(max = 124.dp)
             .background(container, shape)
             .then(borderModifier)
             .padding(horizontal = 10.dp, vertical = 3.dp),
