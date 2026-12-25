@@ -62,6 +62,7 @@ import app.androidrik.rikkahub.ui.components.ui.CardGroupScope
 import app.androidrik.rikkahub.ui.components.ui.Greeting
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
 import app.androidrik.rikkahub.ui.components.ui.UIAvatar
+import app.androidrik.rikkahub.ui.components.ui.normalizeUserNicknameInput
 import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
@@ -99,7 +100,7 @@ fun ProfilePage(
     val navController = LocalNavController.current
     val onUpdateDisplaySetting = vm::updateDisplaySetting
     val nicknameEditState = useEditState<String> { nickname ->
-        onUpdateDisplaySetting { it.copy(userNickname = nickname) }
+        onUpdateDisplaySetting { it.copy(userNickname = normalizeUserNicknameInput(nickname)) }
     }
     var imMode by rememberSharedPreferenceBoolean(IM_MODE_PREFERENCE, false)
 

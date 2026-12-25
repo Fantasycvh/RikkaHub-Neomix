@@ -98,7 +98,6 @@ import app.androidrik.rikkahub.BuildConfig
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.datastore.Settings
-import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.isNotConfigured
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.ui.components.nav.BackButton
@@ -110,7 +109,10 @@ import app.androidrik.rikkahub.ui.components.ui.permission.rememberNotificationP
 import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
+import app.androidrik.rikkahub.ui.components.ui.UserProfileEditSheet
+import app.androidrik.rikkahub.ui.components.ui.UserProfileLeadingAvatar
 import app.androidrik.rikkahub.ui.components.ui.compactModelChipLabel
+import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchIndex
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchMatcher
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
@@ -126,7 +128,6 @@ import app.androidrik.rikkahub.ui.theme.SmoothCornerShape
 import app.androidrik.rikkahub.utils.openUrl
 import app.androidrik.rikkahub.utils.plus
 import app.androidrik.rikkahub.web.WebServerManager
-import app.androidrik.rikkahub.web.WebServerState
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
@@ -169,6 +170,13 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
         else SettingSearchMatcher.searchPrepared(query = query, prepared = preparedEntries)
     }
     BackHandler(enabled = query.isNotBlank()) { searchState.clearText() }
+    var showUserProfileSheet by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        if (SettingSearchReveal.consumeRoute(Screen.Setting) == SettingAdvancedSection.USER_PROFILE) {
+            showUserProfileSheet = true
+        }
+        onPauseOrDispose {}
+    }
 
     GlassTopBarScaffold(
         displaySetting = settings.displaySetting,
@@ -248,8 +256,15 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             CardGroup(modifier = Modifier.fillMaxWidth()) {
                                 item(
                                     onClick = {
-                                        SettingSearchReveal.request(hit.entry.route, hit.entry.advancedSection)
-                                        navController.navigate(hit.entry.route)
+                                        if (hit.entry.route == Screen.Setting &&
+                                            hit.entry.advancedSection == SettingAdvancedSection.USER_PROFILE
+                                        ) {
+                                            searchState.clearText()
+                                            showUserProfileSheet = true
+                                        } else {
+                                            SettingSearchReveal.request(hit.entry.route, hit.entry.advancedSection)
+                                            navController.navigate(hit.entry.route)
+                                        }
                                     },
                                     headlineContent = { Text(stringResource(hit.entry.title)) },
                                     supportingContent = {
@@ -341,6 +356,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
             }
 
             item("generalSettings") {
+                val displayUserNickname = summaries.userNickname ?: stringResource(R.string.user_default_name)
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.setting_page_general_settings)) },
@@ -361,6 +377,24 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },
                         supportingContent = { Text(stringResource(R.string.setting_page_preferences_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_page_preferences)) },
+                    )
+                    item(
+                        onClick = { showUserProfileSheet = true },
+                        leadingContent = {
+                            UserProfileLeadingAvatar(
+                                name = displayUserNickname,
+                                avatar = settings.displaySetting.userAvatar,
+                                onClick = { showUserProfileSheet = true },
+                            )
+                        },
+                        supportingContent = { Text(stringResource(R.string.setting_page_user_profile_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_page_user_profile)) },
+                        trailingValue = {
+                            CardGroupValueChip(
+                                text = displayUserNickname,
+                                emphasized = summaries.userNickname != null,
+                            )
+                        },
                     )
                     item(
                         onClick = { navController.navigate(Screen.Assistant) },
@@ -594,6 +628,15 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
             }
         }
     }
+
+    UserProfileEditSheet(
+        visible = showUserProfileSheet,
+        currentNickname = settings.displaySetting.userNickname,
+        currentAvatar = settings.displaySetting.userAvatar,
+        onDismiss = { showUserProfileSheet = false },
+        onSaveNickname = { vm.updateUserProfile(nickname = it) },
+        onUpdateAvatar = { vm.updateUserProfile(avatar = it) },
+    )
 }
 
 @Composable
@@ -672,55 +715,6 @@ private fun InlineSettingSearchField(
             ),
         )
     }
-}
-
-internal enum class SettingBackupSummaryMode {
-    AUTO_SNAPSHOT,
-    REMINDER,
-    MANUAL,
-}
-
-internal data class SettingHomeSummaries(
-    val skinName: String?,
-    val assistantCount: Int,
-    val defaultModelName: String?,
-    val enabledProviderCount: Int,
-    val mediaSpeechProviderCount: Int,
-    val selectedSearchServiceName: String?,
-    val enabledMcpCount: Int,
-    val webServerRunning: Boolean,
-    val webServerPort: Int,
-    val backupMode: SettingBackupSummaryMode,
-)
-
-internal fun resolveSettingHomeSummaries(
-    settings: Settings,
-    webServerState: WebServerState,
-    skinName: String?,
-): SettingHomeSummaries {
-    val defaultModel = settings.findModelById(settings.chatModelId)
-    val selectedSearch = settings.searchServices.getOrNull(settings.searchServiceSelected)
-        ?: settings.searchServices.firstOrNull { it.enabled }
-    val backupMode = when {
-        settings.localSnapshotConfig.enabled -> SettingBackupSummaryMode.AUTO_SNAPSHOT
-        settings.backupReminderConfig.enabled -> SettingBackupSummaryMode.REMINDER
-        else -> SettingBackupSummaryMode.MANUAL
-    }
-    return SettingHomeSummaries(
-        skinName = skinName?.takeIf { it.isNotBlank() },
-        assistantCount = settings.assistants.size,
-        defaultModelName = defaultModel?.displayName?.takeIf { it.isNotBlank() }
-            ?: defaultModel?.modelId?.takeIf { it.isNotBlank() },
-        enabledProviderCount = settings.providers.count { it.enabled },
-        mediaSpeechProviderCount = settings.mediaGenerationProviders.size +
-            settings.ttsProviders.size +
-            settings.asrProviders.size,
-        selectedSearchServiceName = selectedSearch?.displayName?.takeIf { it.isNotBlank() },
-        enabledMcpCount = settings.mcpServers.count { it.commonOptions.enable },
-        webServerRunning = webServerState.isRunning,
-        webServerPort = webServerState.port,
-        backupMode = backupMode,
-    )
 }
 
 @Composable

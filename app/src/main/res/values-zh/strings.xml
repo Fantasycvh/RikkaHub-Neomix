@@ -5278,4 +5278,11 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="memory_transfer_conflict_file">文件</string>
   <string name="memory_transfer_conflict_entry">条目</string>
   <string name="memory_transfer_entry_and_file_summary">条目：%1$d · 文件：%2$d</string>
+  <string name="setting_page_user_profile">用户资料</string>
+  <string name="setting_page_user_profile_desc">设置聊天中显示的用户名、头像与 {{user}} 占位符</string>
+  <string name="user_profile_edit_title">编辑用户资料</string>
+  <string name="user_profile_avatar_hint">点击头像更换</string>
+  <string name="user_profile_nickname_label">用户名</string>
+  <string name="user_profile_nickname_hint">用于聊天消息显示与 {{user}} 提示词模板，留空则显示默认名称</string>
+  <string name="user_profile_clear_nickname">清除用户名</string>
 </resources>

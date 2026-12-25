@@ -75,6 +75,7 @@ import app.androidrik.rikkahub.data.ai.PromptInspection
 import app.androidrik.rikkahub.data.ai.compression.CompressionProgress
 import app.androidrik.rikkahub.data.ai.compression.CompressionPreview
 import app.androidrik.rikkahub.service.ManualCompressionParams
+import app.androidrik.rikkahub.ui.components.ui.normalizeUserNicknameInput
 import app.androidrik.rikkahub.ui.pages.promptinspect.buildPromptInspectionLabels
 import app.androidrik.rikkahub.service.MessageQueueState
 import app.androidrik.rikkahub.service.QueuedMessage
@@ -493,6 +494,33 @@ class ChatVM(
                 }
             }
             settingsStore.update(newSettings)
+        }
+    }
+
+    fun updateUserProfile(
+        nickname: String? = null,
+        avatar: Avatar? = null,
+    ) {
+        appScope.launch {
+            var staleAvatarUrl: String? = null
+            settingsStore.update { current ->
+                val display = current.displaySetting
+                val nextNickname = nickname?.let(::normalizeUserNicknameInput) ?: display.userNickname
+                val nextAvatar = avatar ?: display.userAvatar
+                val oldAvatar = display.userAvatar
+                staleAvatarUrl = if (avatar != null && oldAvatar is Avatar.Image && oldAvatar != avatar) {
+                    oldAvatar.url
+                } else {
+                    null
+                }
+                current.copy(
+                    displaySetting = display.copy(
+                        userNickname = nextNickname,
+                        userAvatar = nextAvatar,
+                    ),
+                )
+            }
+            staleAvatarUrl?.let { filesManager.deleteChatFiles(listOf(it.toUri())) }
         }
     }
 

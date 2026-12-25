@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -10,10 +11,14 @@ import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
+import app.androidrik.rikkahub.data.files.FilesManager
+import app.androidrik.rikkahub.data.model.Avatar
+import app.androidrik.rikkahub.ui.components.ui.normalizeUserNicknameInput
 
 class SettingVM(
     private val settingsStore: SettingsStore,
     private val mcpManager: McpManager,
+    private val filesManager: FilesManager,
     /**
      * 设置写入的**取消安全** scope（与进程同寿命）。
      *
@@ -39,6 +44,33 @@ class SettingVM(
     fun updateSettings(transform: (Settings) -> Settings) {
         appScope.launch {
             settingsStore.update(transform)
+        }
+    }
+
+    fun updateUserProfile(
+        nickname: String? = null,
+        avatar: Avatar? = null,
+    ) {
+        appScope.launch {
+            var staleAvatarUrl: String? = null
+            settingsStore.update { current ->
+                val display = current.displaySetting
+                val nextNickname = nickname?.let(::normalizeUserNicknameInput) ?: display.userNickname
+                val nextAvatar = avatar ?: display.userAvatar
+                val oldAvatar = display.userAvatar
+                staleAvatarUrl = if (avatar != null && oldAvatar is Avatar.Image && oldAvatar != avatar) {
+                    oldAvatar.url
+                } else {
+                    null
+                }
+                current.copy(
+                    displaySetting = display.copy(
+                        userNickname = nextNickname,
+                        userAvatar = nextAvatar,
+                    ),
+                )
+            }
+            staleAvatarUrl?.let { filesManager.deleteChatFiles(listOf(it.toUri())) }
         }
     }
 }

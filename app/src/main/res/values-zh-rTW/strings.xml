@@ -5276,4 +5276,11 @@
   <string name="memory_transfer_conflict_file">檔案</string>
   <string name="memory_transfer_conflict_entry">條目</string>
   <string name="memory_transfer_entry_and_file_summary">條目：%1$d · 檔案：%2$d</string>
+  <string name="setting_page_user_profile">用戶資料</string>
+  <string name="setting_page_user_profile_desc">設定聊天中顯示的用戶名、頭像與 {{user}} 佔位符</string>
+  <string name="user_profile_edit_title">編輯用戶資料</string>
+  <string name="user_profile_avatar_hint">點擊頭像更換</string>
+  <string name="user_profile_nickname_label">用戶名</string>
+  <string name="user_profile_nickname_hint">用於聊天訊息顯示與 {{user}} 提示詞範本，留空則顯示預設名稱</string>
+  <string name="user_profile_clear_nickname">清除用戶名</string>
 </resources>

@@ -3,11 +3,14 @@ package app.androidrik.rikkahub.ui.pages.setting
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.rikkahub.data.datastore.BackupReminderConfig
+import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.LocalSnapshotConfig
 import app.androidrik.rikkahub.data.ai.mcp.McpCommonOptions
 import app.androidrik.rikkahub.data.ai.mcp.McpServerConfig
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.ui.components.ui.normalizeUserNicknameInput
+import app.androidrik.rikkahub.ui.components.ui.resolveDisplayUserNickname
 import app.androidrik.rikkahub.web.WebServerState
 import app.androidrik.search.SearchServiceOptions
 import org.junit.Assert.assertEquals
@@ -32,6 +35,7 @@ class SettingHomeSummariesTest {
             chatModelId = modelId,
             providers = listOf(providerEnabled, providerDisabled),
             assistants = listOf(Assistant(name = "A"), Assistant(name = "B")),
+            displaySetting = DisplaySetting(userNickname = "  Alice  "),
             searchServices = listOf(SearchServiceOptions.BingLocalOptions(enabled = true)),
             searchServiceSelected = 0,
             mcpServers = listOf(
@@ -58,6 +62,7 @@ class SettingHomeSummariesTest {
         )
 
         assertEquals("浅蓝", summary.skinName)
+        assertEquals("Alice", summary.userNickname)
         assertEquals(2, summary.assistantCount)
         assertEquals("GPT-5", summary.defaultModelName)
         assertEquals(1, summary.enabledProviderCount)
@@ -85,16 +90,30 @@ class SettingHomeSummariesTest {
             skinName = "  ",
         )
         assertNull(reminderSummary.skinName)
+        assertNull(reminderSummary.userNickname)
         assertNull(reminderSummary.defaultModelName)
         assertEquals("Bing", reminderSummary.selectedSearchServiceName)
         assertFalse(reminderSummary.webServerRunning)
         assertEquals(SettingBackupSummaryMode.REMINDER, reminderSummary.backupMode)
 
         val manualSummary = resolveSettingHomeSummaries(
-            settings = reminderSettings.copy(backupReminderConfig = BackupReminderConfig(enabled = false)),
+            settings = reminderSettings.copy(
+                displaySetting = DisplaySetting(userNickname = "   \t  "),
+                backupReminderConfig = BackupReminderConfig(enabled = false),
+            ),
             webServerState = WebServerState(),
             skinName = null,
         )
+        assertNull(manualSummary.userNickname)
         assertEquals(SettingBackupSummaryMode.MANUAL, manualSummary.backupMode)
+    }
+
+    @Test
+    fun `user nickname helpers trim input and fall back when blank`() {
+        assertEquals("", normalizeUserNicknameInput("   \t "))
+        assertEquals("Bob", normalizeUserNicknameInput("  Bob "))
+        assertEquals("用户", resolveDisplayUserNickname("", "用户"))
+        assertEquals("用户", resolveDisplayUserNickname("   ", "用户"))
+        assertEquals("Bob", resolveDisplayUserNickname("  Bob ", "用户"))
     }
 }

@@ -76,6 +76,7 @@ class SettingSearchIndexIntegrityTest {
     @Test
     fun `all advanced sections match SettingAdvancedSection constants`() {
         val validSections = setOf(
+            SettingAdvancedSection.USER_PROFILE,
             SettingAdvancedSection.UI_GLASS,
             SettingAdvancedSection.UI_CODE_DISPLAY,
             SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE,
@@ -93,5 +94,12 @@ class SettingSearchIndexIntegrityTest {
             "Session-scoped permission_mode_title must not point to global settings search",
             SettingSearchIndex.entries.none { it.title == R.string.permission_mode_title },
         )
+    }
+
+    @Test
+    fun `user profile entry targets setting root with user profile reveal`() {
+        val entry = SettingSearchIndex.entries.single { it.title == R.string.setting_page_user_profile }
+        assertEquals(Screen.Setting, entry.route)
+        assertEquals(SettingAdvancedSection.USER_PROFILE, entry.advancedSection)
     }
 }

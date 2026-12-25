@@ -108,6 +108,7 @@ import app.androidrik.rikkahub.ui.components.ai.AssistantPickerSheet
 import app.androidrik.rikkahub.ui.components.ui.BackupReminderCard
 import app.androidrik.rikkahub.ui.components.ui.Tooltip
 import app.androidrik.rikkahub.ui.components.ui.UIAvatar
+import app.androidrik.rikkahub.ui.components.ui.UserProfileEditSheet
 import androidx.compose.ui.draw.clip
 import dev.chrisbanes.haze.HazeState
 import app.androidrik.rikkahub.ui.components.haze.liquidGlassChromeEffect
@@ -212,6 +213,7 @@ fun ChatDrawerContent(
         repo.observeConversationSummary(current.id)
     }.collectAsStateWithLifecycle(initialValue = null)
 
+    var showUserProfileSheet by remember { mutableStateOf(false) }
     var showAssistantSwitcherSheet by remember { mutableStateOf(false) }
 
     // 移动对话状态
@@ -376,6 +378,12 @@ fun ChatDrawerContent(
             BackupReminderCard(
                 settings = settings,
                 onClick = { navController.navigate(Screen.Backup) },
+            )
+
+            DrawerUserProfileBar(
+                nickname = settings.displaySetting.userNickname,
+                avatar = settings.displaySetting.userAvatar,
+                onClick = { showUserProfileSheet = true },
             )
 
             val currentAssistant = settings.getCurrentAssistant()
@@ -707,6 +715,15 @@ fun ChatDrawerContent(
             DrawerBottomActions(navController = navController)
         }
     }
+
+    UserProfileEditSheet(
+        visible = showUserProfileSheet,
+        currentNickname = settings.displaySetting.userNickname,
+        currentAvatar = settings.displaySetting.userAvatar,
+        onDismiss = { showUserProfileSheet = false },
+        onSaveNickname = { vm.updateUserProfile(nickname = it) },
+        onUpdateAvatar = { vm.updateUserProfile(avatar = it) },
+    )
 
     if (showAssistantSwitcherSheet) {
         AssistantPickerSheet(

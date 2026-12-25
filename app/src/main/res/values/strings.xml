@@ -5276,4 +5276,11 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="memory_transfer_conflict_file">File</string>
   <string name="memory_transfer_conflict_entry">Entry</string>
   <string name="memory_transfer_entry_and_file_summary">Entries: %1$d · Files: %2$d</string>
+  <string name="setting_page_user_profile">User Profile</string>
+  <string name="setting_page_user_profile_desc">Set your display name, avatar, and {{user}} placeholder</string>
+  <string name="user_profile_edit_title">Edit User Profile</string>
+  <string name="user_profile_avatar_hint">Tap avatar to change</string>
+  <string name="user_profile_nickname_label">User Name</string>
+  <string name="user_profile_nickname_hint">Shown on your messages and used for {{user}} prompt templates. Leave blank to use the default name.</string>
+  <string name="user_profile_clear_nickname">Clear user name</string>
 </resources>

@@ -32,10 +32,12 @@ import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.Avatar
 import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
 import app.androidrik.rikkahub.ui.components.ui.UIAvatar
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import app.androidrik.rikkahub.ui.components.ui.resolveDisplayUserNickname
 import app.androidrik.rikkahub.ui.context.Navigator
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.ui.theme.LocalComponentStyle
@@ -49,9 +51,60 @@ import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.InLove
 import me.rerere.hugeicons.stroke.LanguageCircle
+import me.rerere.hugeicons.stroke.PencilEdit01
 import me.rerere.hugeicons.stroke.Search01
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.TransactionHistory
+
+@Composable
+internal fun DrawerUserProfileBar(
+    nickname: String,
+    avatar: Avatar,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val displayName = resolveDisplayUserNickname(nickname, stringResource(R.string.user_default_name))
+    val chrome = LocalComponentStyle.current.chrome
+    val rowShape: Shape = when (chrome) {
+        ChromeStyle.HYPER_OS, ChromeStyle.IOS -> SmoothCornerShape(12.dp)
+        ChromeStyle.ENGINEERING -> appSkinRoundedShape(4f)
+        ChromeStyle.MINIMAL -> appSkinRoundedShape(8f)
+        ChromeStyle.CLASSIC, ChromeStyle.EXPRESSIVE -> MaterialTheme.shapes.medium
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .clip(rowShape)
+            .clickable(onClick = onClick)
+            .testTag("drawer_user_profile_bar")
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        UIAvatar(
+            name = displayName,
+            value = avatar,
+            onClick = onClick,
+            modifier = Modifier.size(30.dp),
+        )
+        Text(
+            text = displayName,
+            style = MaterialTheme.typography.titleSmall,
+            color = LocalContentColor.current,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = HugeIcons.PencilEdit01,
+            contentDescription = stringResource(R.string.user_profile_edit_title),
+            modifier = Modifier.size(16.dp),
+            tint = LocalContentColor.current.copy(alpha = 0.65f),
+        )
+    }
+}
 
 @Composable
 internal fun DrawerAssistantCard(

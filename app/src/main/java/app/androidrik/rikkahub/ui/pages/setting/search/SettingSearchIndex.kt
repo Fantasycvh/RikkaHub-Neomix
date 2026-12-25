@@ -273,6 +273,18 @@ object SettingSearchIndex {
             section = R.string.setting_page_general_settings
         ),
         entry(
+            title = R.string.setting_page_user_profile,
+            description = R.string.setting_page_user_profile_desc,
+            route = Screen.Setting,
+            pageTitle = R.string.settings,
+            section = R.string.setting_page_general_settings,
+            keywords = listOf(
+                "用户名", "用户名称", "昵称", "个人资料", "用户资料", "用户头像", "我的",
+                "user", "username", "nickname", "profile", "avatar", "{{user}}",
+            ),
+            advancedSection = SettingAdvancedSection.USER_PROFILE,
+        ),
+        entry(
             title = R.string.setting_page_assistant,
             description = R.string.setting_page_assistant_desc,
             route = Screen.Setting,

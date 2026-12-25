@@ -59,6 +59,7 @@ class SettingSearchRevealTest {
         )
 
         val expectedRouteBySection = mapOf(
+            SettingAdvancedSection.USER_PROFILE to Screen.Setting,
             SettingAdvancedSection.UI_GLASS to Screen.SettingAppearanceInteraction,
             SettingAdvancedSection.UI_CODE_DISPLAY to Screen.SettingAppearanceTypography,
             SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE to Screen.SettingModels,
