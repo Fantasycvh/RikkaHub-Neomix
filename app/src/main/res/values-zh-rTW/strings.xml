@@ -1405,7 +1405,8 @@
   <string name="setting_storage_page_category_thumbs">縮圖</string>
   <string name="setting_storage_page_category_thumbs_desc">工作區檔案的預覽縮圖</string>
   <string name="setting_storage_page_category_tikz_cache">TikZ 圖表快取</string>
-  <string name="setting_storage_page_category_tikz_cache_desc">歷史 TikZ 圖表的唯讀 SVG 快取；清理只會刪除已快取的預覽</string>
+  <string name="setting_storage_page_category_tikz_cache_desc">歷史 TikZ 圖表預覽，刪除後無法在應用程式內重新產生</string>
+  <string name="setting_storage_page_clear_tikz_message">將永久刪除歷史 TikZ 圖表預覽。清理後，聊天和匯出只能顯示對應的原始碼，應用程式無法重新產生這些圖表。</string>
   <string name="setting_storage_page_category_logs">日誌</string>
   <string name="setting_storage_page_category_logs_desc">裝置上的日誌檔案，超過 4 MB 輪轉</string>
   <string name="setting_storage_page_category_backup_temp">備份暫存檔案</string>

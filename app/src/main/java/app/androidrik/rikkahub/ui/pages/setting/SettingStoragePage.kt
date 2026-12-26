@@ -122,7 +122,12 @@ fun SettingStoragePage(
             },
             onDismiss = { pendingClear = null },
         ) {
-            Text(stringResource(R.string.setting_storage_page_clear_message))
+            val message = if (id == StorageCategoryId.TIKZ_CACHE) {
+                R.string.setting_storage_page_clear_tikz_message
+            } else {
+                R.string.setting_storage_page_clear_message
+            }
+            Text(stringResource(message))
         }
     }
 

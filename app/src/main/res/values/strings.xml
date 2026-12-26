@@ -1396,7 +1396,8 @@
   <string name="setting_storage_page_category_thumbs">Thumbnails</string>
   <string name="setting_storage_page_category_thumbs_desc">Preview thumbnails for workspace files</string>
   <string name="setting_storage_page_category_tikz_cache">TikZ diagram cache</string>
-  <string name="setting_storage_page_category_tikz_cache_desc">Read-only SVG cache for historical TikZ diagrams; clearing only removes the cached previews</string>
+  <string name="setting_storage_page_category_tikz_cache_desc">Saved previews of historical TikZ diagrams. They cannot be regenerated on this device.</string>
+  <string name="setting_storage_page_clear_tikz_message">Permanently delete saved TikZ previews? Chats and exports will show the source code instead. The app can no longer render these diagrams again.</string>
   <string name="setting_storage_page_category_logs">Logs</string>
   <string name="setting_storage_page_category_logs_desc">On-device log files, rotated at 4 MB</string>
   <string name="setting_storage_page_category_backup_temp">Backup temp files</string>
