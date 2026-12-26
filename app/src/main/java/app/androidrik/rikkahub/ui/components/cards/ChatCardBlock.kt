@@ -364,6 +364,8 @@ internal fun ChatCardBlock(
     sourceLanguage: String = "html",
     collapsedByDefault: Boolean = false,
     allowExternalResources: Boolean = false,
+    enableInteraction: Boolean = false,
+    enableCommunityCompat: Boolean = false,
     messageDepth: Int = 0,
     modifier: Modifier = Modifier,
 ) {
@@ -424,6 +426,46 @@ internal fun ChatCardBlock(
     val resources = LocalResources.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
+
+    // 包 4：双向交互桥。host 由聊天页注入；缺省（预览/导出等场景）时静默关闭，
+    // 卡片退回纯展示，绝不出现「按钮点了没反应」的半死状态。
+    val displaySetting = LocalSettings.current.displaySetting
+    val chatHost = LocalCardChatHost.current
+    val interactionEnabled = enableInteraction && displaySetting.enableHtmlCards && chatHost != null
+    var pendingSendText by remember(slotKey) { mutableStateOf<String?>(null) }
+    val bridgeUi = remember(chatHost, scope) {
+        object : CardBridgeUi {
+            override fun expandCard() {
+                fullscreen = true
+            }
+
+            override fun requestSend(text: String) {
+                pendingSendText = text
+            }
+        }
+    }
+    val interactionSpec = remember(
+        chatHost,
+        interactionEnabled,
+        enableCommunityCompat,
+        slotKey.messagePart,
+        slotKey.pieceIndex,
+        allowExternalResources,
+        bridgeUi,
+    ) {
+        val host = chatHost
+        if (!interactionEnabled || host == null) {
+            null
+        } else {
+            CardInteractionSpec(
+                host = host,
+                cardStateId = "${slotKey.messagePart}:${slotKey.pieceIndex}",
+                allowExternalResources = allowExternalResources,
+                enableCommunityCompat = enableCommunityCompat,
+                ui = bridgeUi,
+            )
+        }
+    }
 
     LaunchedEffect(runtime, slotKey, expanded, fullscreen) {
         if (!expanded || fullscreen) {
@@ -690,6 +732,7 @@ internal fun ChatCardBlock(
                         onReloadHandled = { reloadRequested = false },
                         messageDepth = messageDepth,
                         onWebViewChanged = { liveWebView = it },
+                        interaction = interactionSpec,
                     )
                 }
             }
@@ -705,6 +748,26 @@ internal fun ChatCardBlock(
             allowExternalResources = allowExternalResources,
             maxActiveCards = maxActiveCards,
             onDismiss = { fullscreen = false },
+        )
+    }
+
+    pendingSendText?.let { text ->
+        CardSendConfirmDialog(
+            cardTitle = resolvedTitle,
+            text = text,
+            onDismiss = { pendingSendText = null },
+            onFillInput = {
+                pendingSendText = null
+                chatHost?.fillInput(text, replace = true)
+            },
+            onConfirmSend = {
+                pendingSendText = null
+                if (chatHost?.isGenerating() == true) {
+                    toaster.show(resources.getString(R.string.card_send_rejected_generating), type = ToastType.Error)
+                } else {
+                    chatHost?.sendText(text)
+                }
+            },
         )
     }
 }
@@ -739,6 +802,7 @@ internal fun CardPreview(
     messageDepth: Int = 0,
     onWebViewChanged: ((WebView?) -> Unit)? = null,
     sourceLanguage: String = "html",
+    interaction: CardInteractionSpec? = null,
 ) {
     val runtime = LocalCardRuntime.current ?: remember(allowExternalResources, maxActiveCards) {
         CardRuntime(hasListHost = false, maxActiveCards = maxActiveCards)
@@ -749,6 +813,7 @@ internal fun CardPreview(
     val webKey = CardWebViewKey(
         card = slotKey,
         allowExternalResources = allowExternalResources,
+        interactionToken = interaction?.let { if (it.enableCommunityCompat) "on+compat" else "on" }.orEmpty(),
     )
     var crashed by remember(webKey, reloadEpoch) { mutableStateOf(false) }
     var attempt by remember(webKey) { mutableIntStateOf(0) }
@@ -1026,6 +1091,7 @@ internal fun CardPreview(
                                             initialTheme = theme,
                                             allowExternalResources = allowExternalResources,
                                             sourceLanguage = sourceLanguage,
+                                            interaction = interaction,
                                         )
                                         val created = RetainedCard(
                                             webKey = webKey,

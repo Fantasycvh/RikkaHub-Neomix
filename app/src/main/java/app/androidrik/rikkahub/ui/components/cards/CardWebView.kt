@@ -18,14 +18,22 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.androidrik.rikkahub.ui.components.webview.WebViewProcessTimerBudget
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 internal data class CardWebViewKey(
     val card: CardKey,
     val allowExternalResources: Boolean,
     val conversationId: String? = null,
+    /** Distinguishes bridge-enabled documents from plain previews so they are never reused. */
+    val interactionToken: String = "",
 )
 
 internal data class CardScrollZone(
@@ -139,6 +147,7 @@ internal fun attachCardTouchArbiter(
     isHeightCapped: () -> Boolean,
     currentZones: () -> CardScrollZones,
     onTouchDown: () -> Unit = {},
+    onTouchEvent: (MotionEvent) -> Unit = {},
 ) {
     val touchDecider = CardTouchGestureDecider(
         touchSlopPx = ViewConfiguration.get(webView.context).scaledTouchSlop.toFloat(),
@@ -147,6 +156,7 @@ internal fun attachCardTouchArbiter(
     webView.setOnTouchListener { _, event ->
         val parent = webView.parent
         val density = webView.resources.displayMetrics.density.coerceAtLeast(1f)
+        onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 onTouchDown()
@@ -198,6 +208,7 @@ internal class CardWebView(
     initialTheme: CardThemeColors,
     private val allowExternalResources: Boolean,
     private val sourceLanguage: String = "html",
+    private val interaction: CardInteractionSpec? = null,
 ) {
     val view: WebView = WebView(context)
     var onResize: ((Int) -> Unit)? = null
@@ -212,6 +223,9 @@ internal class CardWebView(
     private var destroyed = false
 
     @Volatile
+    private var attached = true
+
+    @Volatile
     private var paused = false
 
     @Volatile
@@ -223,6 +237,35 @@ internal class CardWebView(
     private var currentHtml = rawHtml
     private var loadedExternalFlag = allowExternalResources
     private var ready = false
+
+    private val clickAuthorization = CardClickAuthorization(
+        touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+    )
+    private val actionCooldown = CardActionCooldown()
+
+    /**
+     * Bridge coroutines live with the WebView, not with the composable: pooled cards are
+     * retained while scrolled off-screen, and tying the scope to `rememberCoroutineScope()`
+     * would permanently kill their bridge the first time the row leaves composition.
+     */
+    private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val bridgeDispatcher: CardBridgeDispatcher? = interaction?.let { spec ->
+        CardBridgeDispatcher(
+            conversationId = spec.host.conversationId,
+            cardStateId = spec.cardStateId,
+            allowExternalResources = spec.allowExternalResources,
+            stateStore = spec.host.stateStore,
+            host = spec.host,
+            ui = spec.ui,
+            authorization = clickAuthorization,
+            cooldown = actionCooldown,
+            isGenerating = { spec.host.isGenerating() },
+            isAttached = { !destroyed && attached },
+            documentGeneration = { documentGeneration },
+            scope = bridgeScope,
+            responder = { id, ok, payload -> respondToCard(id, ok, payload) },
+        )
+    }
 
     val isDestroyed: Boolean get() = destroyed
     val isReady: Boolean get() = ready
@@ -270,6 +313,7 @@ internal class CardWebView(
                         onResize?.invoke(reportedHeight)
                     }
                 },
+                onRpc = { id, method, payload -> bridgeDispatcher?.handle(id, method, payload) },
             ),
             "RikkaCardInternal",
         )
@@ -321,7 +365,39 @@ internal class CardWebView(
             isHeightCapped = { heightCapped },
             currentZones = { zones },
             onTouchDown = { onTouch?.invoke() },
+            onTouchEvent = { event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> clickAuthorization.onDown(
+                        rawX = event.rawX,
+                        rawY = event.rawY,
+                        pointerCount = event.pointerCount,
+                    )
+
+                    MotionEvent.ACTION_MOVE -> clickAuthorization.onMove(
+                        rawX = event.rawX,
+                        rawY = event.rawY,
+                        pointerCount = event.pointerCount,
+                    )
+
+                    MotionEvent.ACTION_UP -> clickAuthorization.onUp(
+                        rawX = event.rawX,
+                        rawY = event.rawY,
+                        pointerCount = event.pointerCount,
+                    )
+
+                    MotionEvent.ACTION_CANCEL -> clickAuthorization.onCancel()
+                }
+            },
         )
+    }
+
+    private fun respondToCard(id: String, ok: Boolean, payloadJson: String?) {
+        if (destroyed) return
+        val idJson = Json.encodeToString(id)
+        val script = "window.__rikkaCardResolve?.($idJson, $ok, ${payloadJson ?: "null"});"
+        view.post {
+            if (!destroyed) view.evaluateJavascript(script, null)
+        }
     }
 
     fun loadCard(
@@ -339,6 +415,7 @@ internal class CardWebView(
         documentGeneration++
         zones = CardScrollZones()
         ready = false
+        clickAuthorization.onDetached()
         currentHtml = rawHtml
         loadedExternalFlag = allowExternalResources
         this.theme = theme
@@ -347,6 +424,8 @@ internal class CardWebView(
             theme = theme,
             allowExternalResources = allowExternalResources,
             sourceLanguage = sourceLanguage,
+            enableInteraction = interaction != null,
+            enableCommunityCompat = interaction?.enableCommunityCompat == true,
         )
         view.loadDataWithBaseURL(CardDocumentBuilder.ORIGIN, built, "text/html", "UTF-8", null)
         resume()
@@ -379,12 +458,17 @@ internal class CardWebView(
 
     fun pauseForDetach() {
         if (destroyed) return
+        attached = false
+        bridgeDispatcher?.detach()
+        clickAuthorization.onDetached()
         pause()
         (view.parent as? ViewGroup)?.removeView(view)
     }
 
     fun resumeForAttach() {
         if (destroyed) return
+        attached = true
+        bridgeDispatcher?.attach()
         resume()
         view.requestLayout()
         view.invalidate()
@@ -393,6 +477,9 @@ internal class CardWebView(
     fun dispose() {
         if (destroyed) return
         destroyed = true
+        attached = false
+        bridgeDispatcher?.detach()
+        bridgeScope.cancel()
         WebViewProcessTimerBudget.deactivate(timerOwner)
         runCatching {
             view.clearFocus()
@@ -416,8 +503,16 @@ internal class CardWebView(
 private class RikkaCardInternalBridge(
     private val currentGeneration: () -> Long,
     private val onLayout: (Long, Int, CardScrollZones) -> Unit,
+    private val onRpc: (String, String, String?) -> Unit = { _, _, _ -> },
 ) {
     private val main = Handler(Looper.getMainLooper())
+
+    @JavascriptInterface
+    fun rpc(id: String, method: String, payload: String?) {
+        val safeId = id.take(64)
+        val safeMethod = method.take(64)
+        main.post { onRpc(safeId, safeMethod, payload) }
+    }
 
     @JavascriptInterface
     fun reportLayout(heightCssPx: Float, zonesJson: String?) {

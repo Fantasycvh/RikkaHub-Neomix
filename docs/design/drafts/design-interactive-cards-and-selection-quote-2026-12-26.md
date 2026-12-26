@@ -1,6 +1,6 @@
 # 划选引用（#2255）、统一交互式卡片（#2467/#2475）与模型可视化引导详细设计
 
-2026-12-26 · v2 方案已确认（方案 C + 以 HTML/SVG 替换 TikZ 及 T0→T1 衔接），包 1（划选引用 #2255）、包 2（统一卡片引擎）、包 3（可视化引导）已落地，待按包 4→5 继续实施 · 基线 `c7bbbd7661`
+2026-12-26 · v2 方案已确认（方案 C + 以 HTML/SVG 替换 TikZ 及 T0→T1 衔接），包 1（划选引用 #2255）、包 2（统一卡片引擎）、包 3（可视化引导）、包 4（卡片交互桥/状态持久化/可选社区兼容）已落地，待按包 5 继续实施 · 基线 `c7bbbd7661`
 
 > 参考来源：上游 `#2255`、`#2402`、`#2416`、`#2467`、`#2475`，以及 `Yueby/rikkahub`（RikkaHub Ex）PR #1/#2/#10/#13/#22/#24–#27/#30 的卡片引擎与划选引用架构。
 
@@ -104,8 +104,8 @@ flowchart LR
 
 - **`bettertext-text`**：扩展 `BetterSelectionContainer` 原生支持 `onQuoteSelection: ((group: Any?, text: String) -> Unit)?`，暴露跨组件选区文本及所属 `group`（不引入 `:app` 模型与业务逻辑）。
 - **`app/ui/components/richtext/`**：维护 `QuoteTextToolbar`、`SelectableContent` 与 `SharedSelectableContent`；[HighlightCodeBlock.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/HighlightCodeBlock.kt#L129-L227) 与 [Mermaid.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/Mermaid.kt#L107-L152) 保持角色卡一键导入、TikZ、全屏代码阅读器与 Mermaid PNG 导出，渲染容器复用统一自适应卡片能力。
-- **`app/ui/components/cards/`（包 2 & 包 4 新建子包）**：承载 `HtmlCardSplitter`、`CardRenderPolicy`、`CardDocumentBuilder`、`CardWebView`、`CardPoolManager`、`SafeCardSlotLayout`、`ChatCardBlock`、`CardFullscreenDialog`、`CardImageExporter`、`CardBridge`、`CardClickAuthorization`、`CardStateStore`、`CardSendConfirmDialog`。
-- **`app/data/`**：扩展 `DisplaySetting`、`Assistant`、`PromptAssembly`、`PromptInspector`、`FileFolders`、`BackupFolderRegistry` 与 `ConversationRepository`。
+- **`app/ui/components/cards/`（包 2 & 包 4 新建子包）**：承载 `HtmlCardSplitter`、`CardRenderPolicy`、`CardDocumentBuilder`、`CardWebView`、`CardPoolManager`、`SafeCardSlotLayout`、`ChatCardBlock`、`CardFullscreenDialog`、`CardImageExporter`、`CardBridge`、`CardClickAuthorization`、`CardSendConfirmDialog`。
+- **`app/data/`**：扩展 `DisplaySetting`、`Assistant`、`PromptAssembly`、`PromptInspector`、`FileFolders`、`BackupFolderRegistry` 与 `ConversationRepository`；`data/cards/CardStateStore.kt` 承载卡片状态落盘（**放在 data 层**：`ConversationRepository` 删除会话时需联动清理，而 data→ui 反向依赖被本仓架构禁止，故实现位置从原计划的 ui 子包调整到 data 子包）。
 
 ### 3.3 配置模型与向后兼容真值表
 

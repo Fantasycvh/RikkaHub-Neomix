@@ -1697,6 +1697,70 @@ private fun ChatPageContent(
             },
             containerColor = Color.Transparent,
         ) { innerPadding ->
+            // 包 4：卡片交互桥的宿主服务。卡片永远不直接触碰 VM/输入框/仓库，
+            // 一律经这份受控接口；发送动作仍走输入框同一条 guardCredentials 通道。
+            val cardStateStore: app.androidrik.rikkahub.data.cards.CardStateStore = koinInject()
+            val cardChatHost = remember(vm, inputState, conversation.id, cardStateStore) {
+                object : app.androidrik.rikkahub.ui.components.cards.CardChatHost {
+                    override val conversationId: String = conversation.id.toString()
+                    override val stateStore = cardStateStore
+                    override val enableCommunityCompat: Boolean
+                        get() = vm.settings.value.displaySetting.let {
+                            it.enableHtmlCardInteraction && it.enableHtmlCardCommunityCompat
+                        }
+
+                    override fun isGenerating(): Boolean = vm.conversationJob.value != null
+
+                    override fun toast(message: String) {
+                        toaster.show(message)
+                    }
+
+                    override fun fillInput(text: String, replace: Boolean) {
+                        if (vm.conversation.value.id != conversation.id) return
+                        // 卡片填入永远作用于「下一条新消息」：正在编辑历史消息时先退出编辑态，
+                        // 否则卡片内容会静默覆盖被编辑的那条旧消息正文。
+                        if (inputState.isEditing()) inputState.exitEditingMode()
+                        if (replace) inputState.setMessageText(text) else inputState.appendText(text)
+                    }
+
+                    override fun sendText(text: String) {
+                        val trimmed = text.trim()
+                        if (trimmed.isEmpty()) return
+                        if (vm.conversationJob.value != null) {
+                            toaster.show(
+                                resources.getString(R.string.card_send_rejected_generating),
+                                type = ToastType.Error,
+                            )
+                            return
+                        }
+                        if (inputState.isEditing()) inputState.exitEditingMode()
+                        val parts = listOf(UIMessagePart.Text(trimmed))
+                        guardCredentials(parts) {
+                            vm.handleMessageSend(parts, annotations = listOfNotNull(inputState.pendingQuote))
+                            inputState.pendingQuote = null
+                            chatListScrollController.scrollToBottomAfter(conversation.currentMessages.lastOrNull()?.id)
+                        }
+                    }
+
+                    override fun recentChatMessages(limit: Int) =
+                        vm.conversation.value.currentMessages
+                            .takeLast(limit.coerceIn(1, app.androidrik.rikkahub.ui.components.cards.CARD_CHAT_MESSAGE_LIMIT))
+                            .mapNotNull { message ->
+                                val text = message.parts
+                                    .filterIsInstance<UIMessagePart.Text>()
+                                    .joinToString("\n") { it.text }
+                                    .trim()
+                                if (text.isEmpty()) {
+                                    null
+                                } else {
+                                    app.androidrik.rikkahub.ui.components.cards.CardChatEntry(
+                                        role = message.role.name.lowercase(),
+                                        text = text.take(app.androidrik.rikkahub.ui.components.cards.CARD_CHAT_MESSAGE_MAX_CHARS),
+                                    )
+                                }
+                            }
+                }
+            }
             Box {
             androidx.compose.runtime.CompositionLocalProvider(
                 app.androidrik.rikkahub.ui.components.message.tools.LocalChatMediaReference provides { path, sourceRecordId ->
@@ -1723,6 +1787,7 @@ private fun ChatPageContent(
                         }
                     }
                 },
+                app.androidrik.rikkahub.ui.components.cards.LocalCardChatHost provides cardChatHost,
             ) {
             val viewport = vm.replyViewport.collectAsStateWithLifecycle().value?.takeIf { it.job === loadingJob }
             ChatList(

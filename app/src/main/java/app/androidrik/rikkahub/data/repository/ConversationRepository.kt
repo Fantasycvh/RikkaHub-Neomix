@@ -93,6 +93,8 @@ class ConversationRepository(
     private val messageFileRefDAO: MessageFileRefDAO,
     private val mediaCreationRepository: MediaCreationRepository? = null,
     private val chatDraftStore: ChatDraftStore? = null,
+    /** 交互式卡片的会话级状态（包 4）；删除会话时随之清理，避免孤儿文件。 */
+    private val cardStateStore: app.androidrik.rikkahub.data.cards.CardStateStore? = null,
     /** 索引损坏后在后台重建全部索引用；测试不传时退化为同步重建。 */
     private val appScope: AppScope? = null,
 ) {
@@ -979,6 +981,9 @@ class ConversationRepository(
             val draftUris = removedDraft?.referencedLocalFileUrls().orEmpty().map { Uri.parse(it) }
             deleteFilesWithReferenceCheck(fullConversation.files + draftUris)
             groupWorkspaceFiles.delete(conversation.id) { !conversationDAO.existsById(conversation.id.toString()) }
+            // 卡片交互状态（包 4）与会话同生命周期：撤销删除时 deleteFiles=false 会保留，
+            // 撤销窗口结束后由调用方真正删除，与本处语义一致。
+            cardStateStore?.deleteConversation(conversationId)
         } else if (propagatedAt == null && removedDraft != null) {
             pendingUndoDrafts[conversation.id] = removedDraft
         }

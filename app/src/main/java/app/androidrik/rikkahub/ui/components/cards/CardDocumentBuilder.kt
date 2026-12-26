@@ -69,6 +69,8 @@ object CardDocumentBuilder {
         theme: CardThemeColors,
         allowExternalResources: Boolean,
         sourceLanguage: String = "html",
+        enableInteraction: Boolean = false,
+        enableCommunityCompat: Boolean = false,
     ): String {
         val csp = buildCspHeader(allowExternalResources)
         val cleaned = rawHtml
@@ -113,6 +115,10 @@ object CardDocumentBuilder {
                     "</style>",
             )
             append("<script>$RUNTIME_SCRIPT</script>")
+            if (enableInteraction) {
+                append("<script>$INTERACTION_SCRIPT</script>")
+                if (enableCommunityCompat) append("<script>$COMMUNITY_COMPAT_SCRIPT</script>")
+            }
             if (headOpen == null) {
                 append("</head>")
                 append(bodyOrHead)
@@ -327,6 +333,120 @@ object CardDocumentBuilder {
             addEventListener('load', schedule, true);
             schedule();
           }, { once: true });
+        })();
+    """.trimIndent()
+
+    /**
+     * Async `window.RikkaCard` shim over the `RikkaCardInternal.rpc` interface (package 4).
+     *
+     * Every call becomes a Promise resolved by `__rikkaCardResolve`, which Kotlin triggers
+     * after the dispatcher validated rate limits, payload size, click authorization and the
+     * privacy lock. No `$` is used so this stays a plain Kotlin raw string.
+     */
+    private val INTERACTION_SCRIPT = """
+        (() => {
+          'use strict';
+          const host = window.RikkaCardInternal;
+          if (!host || typeof host.rpc !== 'function') return;
+          const pending = new Map();
+          let seq = 0;
+          const TIMEOUT_MS = 10000;
+          window.__rikkaCardResolve = (id, ok, payloadJson) => {
+            const key = String(id);
+            const entry = pending.get(key);
+            if (!entry) return;
+            pending.delete(key);
+            clearTimeout(entry.timer);
+            if (!ok) {
+              entry.reject(new Error(String(payloadJson === null || payloadJson === undefined ? 'card bridge error' : payloadJson)));
+              return;
+            }
+            if (payloadJson === null || payloadJson === undefined) {
+              entry.resolve(null);
+              return;
+            }
+            try { entry.resolve(JSON.parse(payloadJson)); }
+            catch (_) { entry.reject(new Error('invalid card bridge payload')); }
+          };
+          function call(method, params) {
+            return new Promise((resolve, reject) => {
+              const id = String(++seq);
+              const timer = setTimeout(() => { pending.delete(id); reject(new Error('card bridge timeout')); }, TIMEOUT_MS);
+              pending.set(id, { resolve: resolve, reject: reject, timer: timer });
+              try {
+                host.rpc(id, String(method), params === undefined ? null : JSON.stringify(params));
+              } catch (err) {
+                pending.delete(id);
+                clearTimeout(timer);
+                reject(err);
+              }
+            });
+          }
+          const card = {
+            getState: () => call('getState'),
+            setState: state => call('setState', state),
+            toast: message => call('toast', { text: String(message === null || message === undefined ? '' : message) }),
+            expand: () => call('expand'),
+            compose: (text, replace) => call('compose', {
+              text: String(text === null || text === undefined ? '' : text),
+              replace: replace !== false
+            }),
+            requestSend: text => call('requestSend', { text: String(text === null || text === undefined ? '' : text) }),
+            getVars: () => call('getVars'),
+            setVars: (vars, replace) => call('setVars', { vars: vars || {}, replace: replace === true }),
+            getChatMessages: limit => call('getChatMessages', { limit: Number(limit) || 20 }),
+            triggerSlash: command => call('triggerSlash', { command: String(command === null || command === undefined ? '' : command) })
+          };
+          Object.freeze(card);
+          try {
+            Object.defineProperty(window, 'RikkaCard', { value: card, configurable: false, writable: false });
+          } catch (_) {
+            window.RikkaCard = card;
+          }
+        })();
+    """.trimIndent()
+
+    /**
+     * Controlled `window.TavernHelper` subset (package 4 §7.3).
+     *
+     * Deliberately absent: `generate`, `setChatMessages`, jQuery and any extension calling —
+     * cards stay unable to rewrite history or spend balance on their own.
+     */
+    private val COMMUNITY_COMPAT_SCRIPT = """
+        (() => {
+          'use strict';
+          const card = window.RikkaCard;
+          if (!card) return;
+          const listeners = new Map();
+          const helper = {
+            getVariables: () => card.getVars(),
+            insertOrAssignVariables: vars => card.setVars(vars || {}, false),
+            replaceVariables: vars => card.setVars(vars || {}, true),
+            getChatMessages: () => card.getChatMessages(20),
+            triggerSlash: command => card.triggerSlash(String(command === null || command === undefined ? '' : command)),
+            eventOn: (name, fn) => {
+              if (typeof fn !== 'function') return;
+              const list = listeners.get(String(name)) || [];
+              list.push(fn);
+              listeners.set(String(name), list);
+            },
+            eventEmit: (name, payload) => {
+              const list = (listeners.get(String(name)) || []).slice();
+              for (const fn of list) {
+                try { fn(payload); } catch (_) {}
+              }
+            },
+            eventRemoveListener: (name, fn) => {
+              const list = listeners.get(String(name));
+              if (!list) return;
+              listeners.set(String(name), list.filter(item => item !== fn));
+            }
+          };
+          try {
+            Object.defineProperty(window, 'TavernHelper', { value: helper, configurable: false, writable: false });
+          } catch (_) {
+            window.TavernHelper = helper;
+          }
         })();
     """.trimIndent()
 }

@@ -58,8 +58,12 @@ val repositoryModule = module {
         )
     }
     single {
+        app.androidrik.rikkahub.data.cards.CardStateStore(get<FilesManager>().getFilesDir())
+    }
+    single {
         ConversationRepository(
             get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
+            cardStateStore = get(),
             appScope = get(),
         )
     }

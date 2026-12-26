@@ -381,6 +381,18 @@ data class DisplaySetting(
      * `PromptAssemblyTest` 的既有断言零改动。
      */
     val enableVisualCardGuidance: Boolean = false,
+    /**
+     * 卡片双向交互桥（包 4 §7.2）：向卡片注入 `window.RikkaCard`，允许读取/写入卡片状态、
+     * 弹 toast、展开、填入输入框与「请求发送」。副作用方法强制要求真实点击授权 + 发送确认框。
+     *
+     * **默认关闭**：交互桥会扩大沙箱暴露面，只应由明确需要交互卡片的用户开启。
+     */
+    val enableHtmlCardInteraction: Boolean = false,
+    /**
+     * 酒馆（Tavern）社区兼容子集（包 4 §7.3）：额外注入受控 `window.TavernHelper`。
+     * 依赖 [enableHtmlCardInteraction]；**不提供** `generate` / `setChatMessages` / jQuery。
+     */
+    val enableHtmlCardCommunityCompat: Boolean = false,
     val showLineNumbers: Boolean = false,
     val ttsOnlyReadQuoted: Boolean = false,
     val ttsOnlyReadOutsideBrackets: Boolean = false,

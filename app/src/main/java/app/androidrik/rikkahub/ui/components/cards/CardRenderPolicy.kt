@@ -13,6 +13,10 @@ data class CardRenderConfig(
     val autoRenderRawHtml: Boolean,
     val allowExternalResources: Boolean,
     val maxActiveCards: Int,
+    /** Package 4: expose `window.RikkaCard` (guarded, tap-authorized) to cards. */
+    val enableInteraction: Boolean = false,
+    /** Package 4: also expose the controlled `window.TavernHelper` subset. */
+    val enableCommunityCompat: Boolean = false,
 )
 
 /**
@@ -40,5 +44,9 @@ fun resolveCardRenderConfig(
             MIN_ACTIVE_HTML_CARDS,
             MAX_ACTIVE_HTML_CARDS,
         ),
+        enableInteraction = enabled && displaySetting.enableHtmlCardInteraction,
+        enableCommunityCompat = enabled &&
+            displaySetting.enableHtmlCardInteraction &&
+            displaySetting.enableHtmlCardCommunityCompat,
     )
 }

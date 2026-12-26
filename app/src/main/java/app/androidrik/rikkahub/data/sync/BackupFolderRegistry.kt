@@ -72,6 +72,8 @@ internal val BACKUP_FOLDER_SPECS: List<BackupFolderSpec> = listOf(
     BackupFolderSpec(FileFolders.FONTS, recursive = false, restoreKind = BackupRestoreKind.FONTS, group = BackupFileGroup.SKILLS_FONTS),
     BackupFolderSpec(FileFolders.SKILLS, recursive = true, restoreKind = BackupRestoreKind.SKILLS, group = BackupFileGroup.SKILLS_FONTS),
     BackupFolderSpec(FileFolders.MEDIA_CREATION, recursive = true, restoreKind = BackupRestoreKind.FLAT, group = BackupFileGroup.MEDIA),
+    // 卡片交互状态（包 4）：会话级不可再生数据，平铺进备份；旧备份没有该目录时恢复自然跳过。
+    BackupFolderSpec(FileFolders.CARD_STATES, recursive = false, restoreKind = BackupRestoreKind.FLAT, group = BackupFileGroup.MISC),
 
     // ---- 豁免（理由必填）----
     BackupFolderSpec(

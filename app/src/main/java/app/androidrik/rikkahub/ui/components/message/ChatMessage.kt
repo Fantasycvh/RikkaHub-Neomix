@@ -641,6 +641,8 @@ private fun MessageTextContent(
                                         sourceLanguage = piece.sourceLanguage,
                                         collapsedByDefault = piece.collapsedByDefault,
                                         allowExternalResources = cardConfig.allowExternalResources,
+                                        enableInteraction = cardConfig.enableInteraction,
+                                        enableCommunityCompat = cardConfig.enableCommunityCompat,
                                         messageDepth = messageDepth,
                                         modifier = Modifier.fillMaxWidth(),
                                     )

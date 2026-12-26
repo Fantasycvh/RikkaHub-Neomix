@@ -598,6 +598,37 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             },
                         )
                         item(
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_enable_card_interaction_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_display_page_enable_card_interaction_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = displaySetting.enableHtmlCardInteraction,
+                                    enabled = displaySetting.enableHtmlCards,
+                                    onCheckedChange = {
+                                        updateDisplaySetting { current ->
+                                            current.copy(enableHtmlCardInteraction = it)
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                        item(
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_enable_card_community_compat_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_display_page_enable_card_community_compat_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = displaySetting.enableHtmlCardCommunityCompat,
+                                    enabled = displaySetting.enableHtmlCards &&
+                                        displaySetting.enableHtmlCardInteraction,
+                                    onCheckedChange = {
+                                        updateDisplaySetting { current ->
+                                            current.copy(enableHtmlCardCommunityCompat = it)
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                        item(
                             headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_title)) },
                             supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_desc)) },
                             trailingContent = {

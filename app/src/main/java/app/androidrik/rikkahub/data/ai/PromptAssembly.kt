@@ -115,6 +115,22 @@ internal fun resolveVisualCardGuidance(
 }
 
 /**
+ * 交互桥是否对本次请求可见（包 4 §6.3 第 2 条）。
+ *
+ * 与 [resolveVisualCardGuidance] 同源：纯净请求、卡片渲染关闭时一律 false；此外还要求
+ * 用户显式开启 [DisplaySetting.enableHtmlCardInteraction]，否则模型会尝试调用
+ * `window.RikkaCard`——而卡片页根本没有注入该对象。
+ */
+internal fun resolveCardInteractionGuidance(
+    displaySetting: DisplaySetting,
+    assistant: Assistant,
+): Boolean {
+    if (assistant.pureRequest) return false
+    if (!isHtmlCardRenderingEnabled(displaySetting, assistant)) return false
+    return displaySetting.enableHtmlCardInteraction
+}
+
+/**
  * 交互式可视化卡片引导正文（#2475，包 3）。
  *
  * **必须与客户端真实渲染能力严格同步**（`CardDocumentBuilder` 的沙箱 CSP、
@@ -126,6 +142,14 @@ internal const val VISUAL_CARD_HINT = """When a figure explains better than pros
 Fence selection: prefer ```html-card (always rendered, independent of the plain HTML preview setting) or ```html; you may start the block with <!-- title: short title --> for a heading. Use ```svg with an explicit viewBox for static vector geometry, and ```mermaid for flowcharts/sequence/state diagrams. While this guidance is active, do NOT emit tikzpicture, circuitikz, pgfplots or other TikZ sources — reproduce that content with HTML5 SVG/Canvas and the bundled libraries below.
 Sandbox rules: each card must be one self-contained document (inline style and script only). NEVER reference external CDN scripts or remote stylesheets; connect-src is disabled. For charts, math or function plots load only these bundled files: https://cards.rikkahub.invalid/assets/chart.umd.min.js (global Chart), https://cards.rikkahub.invalid/assets/katex.min.js plus katex.min.css and katex-auto-render.min.js (globals katex / renderMathInElement; add mhchem.min.js to typeset \ce chemistry), and https://cards.rikkahub.invalid/assets/rikka-plot.min.js (global RikkaPlot.plot(el, {xDomain, yDomain, series:[{type:'fn'|'parametric'|'polar'|'points', fn | xFn+yFn | rFn | data, label}]})).
 Layout: never lock the height with height:100vh or min-height:100vh; use width:100%; max-width:100% and let the card grow with its content. Colors must follow light/dark automatically via the CSS variables --md-on-surface, --md-surface-container, --md-primary and --md-outline-variant."""
+
+/**
+ * 交互桥附加段（包 4，约 60 tokens）：仅当卡片交互桥开启时拼接在 [VISUAL_CARD_HINT] 之后。
+ *
+ * 必须与 `CardBridge` 的白名单严格一致——`compose` / `requestSend` / `expand` 只有
+ * 真实点击才生效，`requestSend` 还会弹出用户确认框；写错方法名只会让模型反复撞错。
+ */
+internal const val VISUAL_CARD_INTERACTION_HINT = """Interactive bridge: the card page exposes window.RikkaCard with getState(), setState(obj), toast(msg), expand(), compose(text, replace) and requestSend(text). State changes must be driven by real user input events (a tap on the card is required for expand/compose/requestSend, and requestSend always asks the user to confirm before anything is sent). Never try to send messages or rewrite the conversation on your own, and never poll in a loop."""
 
 /**
  * 组装 system 消息的**块列表**（[buildSystemPromptText] 的真相源，拼装预览的归因来源）。
@@ -264,7 +288,13 @@ internal fun buildSystemBlocks(
     }
     // 交互式可视化卡片引导（#2475，包 3）：位置固定在 MATH_HINT 之后（顺序即前缀缓存的稳定性来源）。
     if (visualCardGuidance) {
-        blocks += SystemBlock(SystemBlockSource.VISUAL_CARD_HINT, content = VISUAL_CARD_HINT)
+        val interactionGuidance = resolveCardInteractionGuidance(settings.displaySetting, assistant)
+        val content = if (interactionGuidance) {
+            "$VISUAL_CARD_HINT\n$VISUAL_CARD_INTERACTION_HINT"
+        } else {
+            VISUAL_CARD_HINT
+        }
+        blocks += SystemBlock(SystemBlockSource.VISUAL_CARD_HINT, content = content)
     }
     return blocks
 }

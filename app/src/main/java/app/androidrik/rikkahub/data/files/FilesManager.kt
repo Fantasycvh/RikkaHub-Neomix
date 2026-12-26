@@ -952,6 +952,14 @@ object FileFolders {
     const val MEDIA_CREATION = "media_creation"
 
     /**
+     * 交互式 HTML/SVG 卡片状态（包 4）：`card_states/<conversationId>.json`。
+     *
+     * 与聊天数据同生命周期（删除会话时同步清理，见 `ConversationRepository`），
+     * 是用户与卡片交互产生的不可再生数据，故进备份（`BackupFolderRegistry`）。
+     */
+    const val CARD_STATES = "card_states"
+
+    /**
      * 导出留存区（AI/用户导出的对话文件副本；经「设置 → 文件管理」可见、可再分享）。
      *
      * 与 `tool_outputs`（会话级临时产物、启动即清）不同：本目录是**用户想留的产物**，
