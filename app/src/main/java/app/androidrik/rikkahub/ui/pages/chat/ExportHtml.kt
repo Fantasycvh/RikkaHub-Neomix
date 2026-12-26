@@ -16,6 +16,10 @@ import app.androidrik.rikkahub.data.export.messageExportDisplayConfig
 import app.androidrik.rikkahub.data.export.resolveExportMessageTimestamp
 import app.androidrik.rikkahub.data.export.resolveExportModelLabel
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.ui.components.cards.CardRenderConfig
+import app.androidrik.rikkahub.ui.components.cards.HtmlCardSplitter
+import app.androidrik.rikkahub.ui.components.cards.MessagePiece
+import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
 import app.androidrik.rikkahub.ui.components.richtext.generateMarkdownHtml
 import app.androidrik.rikkahub.utils.JsonInstantPretty
 import app.androidrik.rikkahub.utils.escapeHtml
@@ -28,8 +32,35 @@ import app.androidrik.rikkahub.utils.toLocalString
  * TikZ 走 native 引擎（与聊天渲染同链路：PDF→MuPDF SVG），须在 IO 线程
  * 调用（内部阻塞等待隔离进程编译，~3-6s/图）。
  */
-internal suspend fun renderMarkdownWithTikz(context: Context, content: String): String =
-    renderTikzHtml(content) { compileTikzToSvg(context, it) }
+/**
+ * T1（包 5）：导出不再编译 TikZ——命中 [TikzSvgCache] 的历史图内联为矢量 `<svg>`，
+ * 未命中回退 `<pre><code class="language-tikz">`（design §8.5）。
+ * html/svg 卡片按 [HtmlCardSplitter] 与聊天同一口径拆分后单独导出。
+ */
+internal suspend fun renderExportMarkdown(
+    context: Context,
+    content: String,
+    cardConfig: CardRenderConfig,
+): String {
+    suspend fun renderText(text: String): String = renderTikzHtml(text) { cachedTikzSvg(context, it) }
+    if (!cardConfig.enabled) return renderText(content)
+    val pieces = HtmlCardSplitter.split(
+        text = content,
+        autoRenderFencedHtml = cardConfig.autoRenderFencedHtml,
+        autoRenderRawHtml = cardConfig.autoRenderRawHtml,
+    )
+    val sb = StringBuilder(content.length + 256)
+    pieces.forEach { piece ->
+        when (piece) {
+            is MessagePiece.Markdown -> sb.append(renderText(piece.content))
+            is MessagePiece.HtmlCard -> {
+                sb.append(renderCardPieceHtml(context, piece, cardConfig.allowExternalResources))
+                sb.append('\n')
+            }
+        }
+    }
+    return sb.toString()
+}
 
 internal suspend fun renderTikzHtml(content: String, compile: suspend (String) -> String?): String {
     // 消息正文和代码示例也可能含有旧占位符。只替换本轮生成的标记，避免递归改写源码。
@@ -95,6 +126,10 @@ internal suspend fun exportToHtml(
         conversationOverride = conversation.exportDisplayConfig,
         global = settings.exportDisplayConfig,
     )
+    val cardConfig = resolveCardRenderConfig(
+        displaySetting = settings.displaySetting,
+        assistant = settings.assistants.find { it.id == conversation.assistantId },
+    )
     messages.forEach { message ->
         val isUser = message.semanticRole == MessageRole.USER
         val roleClass = if (message.semanticRole == MessageRole.SYSTEM) "system" else if (isUser) "user" else "assistant"
@@ -124,10 +159,7 @@ internal suspend fun exportToHtml(
         message.readableExportParts().forEach { part ->
             when (part) {
                 is UIMessagePart.Text -> {
-                    sb.append(
-                        if (settings.displaySetting.enableDiagramRendering) renderMarkdownWithTikz(context, part.text)
-                        else generateMarkdownHtml(part.text)
-                    )
+                    sb.append(renderExportMarkdown(context, part.text, cardConfig))
                     sb.append('\n')
                 }
 

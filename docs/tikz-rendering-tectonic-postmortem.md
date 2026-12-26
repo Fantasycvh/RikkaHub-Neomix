@@ -5,6 +5,7 @@
 > 日期：2026-08-13 ~ 2026-08-14（初稿）
 > 状态：**WebView 路线放弃；已重启并完成落地（2026-08-28 起，最终链「native Tectonic + mupdf SVG 桥」）**——`dvisvgm` 矢量链已废弃，SVG 由自写 JNI 桥调 mupdf `fz_new_svg_device`（`TEXT_AS_PATH`）生成；含 preview 裁剪（`CACHE_VERSION v5`）+ `#hex` 运行时归一化 + 字体 bundle 补全。落地清单见「八」8.4.9/8.4.10；**改渲染输出必递增 CACHE_VERSION**。
 > 目的：沉淀"为什么走不通"的技术事实 + 重启后的完整落地记录。
+> **2026-12-26 存档说明（包 5 / T1，#2475）**：原生 TikZ 编译链已随交互式 HTML/SVG 卡片全面接管而**物理移除**，本文自此为纯历史复盘，不再代表当前实现。已删除内容：原生库 `libtex_poc.so`、`libicuuc78.so`、`libicudata78.so`、`libc++_shared.so`、`pdf2svg_bridge` C/CMake（`app/src/main/cpp/`）、资产 `app/src/main/assets/tex/`、`:texcompile` 服务（`TexCompileService`/`TectonicNative`/`MupdfSvgBridge`/`PdfToBitmap`）、宏包文档归一化（`TikzDocumentNormalizer`）、`tools/tex-poc/`、`scripts/patch_tikz_bundle.py` 与 `scripts/verification/build_tikz_extended_host.py`。最后完整存在提交为 `eaa06c4ec1`（恢复示例：`git checkout eaa06c4ec1 -- tools/tex-poc scripts/patch_tikz_bundle.py app/src/main/cpp`）。当前保留 `TikzSvgCache`（只读回放历史 SVG）与 `TikzDiagramDetector`（未命中降级为源码卡片，可一键转交互式卡片）。
 
 ---
 

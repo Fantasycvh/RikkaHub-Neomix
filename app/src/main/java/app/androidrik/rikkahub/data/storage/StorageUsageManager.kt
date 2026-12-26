@@ -21,7 +21,7 @@ enum class StorageCategoryId {
     TEMP,
     WEBVIEW,
     THUMBS,
-    TEX,
+    TIKZ_CACHE,
     LOGS,
     BACKUP_TEMP;
 
@@ -171,7 +171,7 @@ class StorageUsageManager internal constructor(
         StorageCategoryId.TEMP -> listOf(File(cacheDir, StoragePaths.TEMP))
         StorageCategoryId.WEBVIEW -> listOf(File(cacheDir, StoragePaths.WEBVIEW))
         StorageCategoryId.THUMBS -> listOf(File(cacheDir, StoragePaths.THUMBS))
-        StorageCategoryId.TEX -> listOf(File(cacheDir, StoragePaths.TEX))
+        StorageCategoryId.TIKZ_CACHE -> listOf(File(filesDir, StoragePaths.TIKZ_CACHE))
         StorageCategoryId.LOGS, StorageCategoryId.BACKUP_TEMP -> emptyList()
     }
 

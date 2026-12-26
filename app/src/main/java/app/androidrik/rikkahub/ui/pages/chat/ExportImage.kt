@@ -76,6 +76,9 @@ import app.androidrik.rikkahub.data.export.messageExportDisplayConfig
 import app.androidrik.rikkahub.data.export.resolveExportMessageTimestamp
 import app.androidrik.rikkahub.data.export.resolveExportModelLabel
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.ui.components.cards.CardExportSnapshots
+import app.androidrik.rikkahub.ui.components.cards.preheatCardSnapshots
+import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
 import app.androidrik.rikkahub.ui.components.message.ChatMessageNarrationStep
 import app.androidrik.rikkahub.ui.components.message.ChatMessageServerToolStep
 import app.androidrik.rikkahub.ui.components.message.tools.ToolDisplayNameSpec
@@ -158,12 +161,22 @@ internal suspend fun exportToImage(
         // 又一处假成功。改为抛错，由调用方统一走失败分支。
         ?: error("Failed to get activity for image export")
 
-    // PNG 是逐页捕获：TikZ 图表须预编译落入缓存（TikzJax 同步读缓存出图），
-    // 否则异步渲染在捕获瞬间未就绪 → 该页缺图（HTML 走同步管线不受影响）
-    if (settings.displaySetting.enableDiagramRendering) {
-        collectTikzCodeBlocks(messages).distinct().forEach { code ->
-            compileTikzToSvg(context, code)
-        }
+    // PNG 是逐页捕获：动态 html-card 必须在捕获前离屏预渲染为位图快照
+    // （单卡 3s 超时，超时/失败回退摘要占位，design §8.5）；历史 TikZ 命中缓存时由
+    // TikzJax 同步矢量直出，未命中显示源码卡片，不再依赖任何编译管线。
+    val cardConfig = resolveCardRenderConfig(
+        displaySetting = settings.displaySetting,
+        assistant = settings.assistants.find { it.id == conversation.assistantId },
+    )
+    val snapshotRequests = collectCardSnapshotRequests(messages, cardConfig)
+    if (snapshotRequests.isNotEmpty()) {
+        CardExportSnapshots.clear()
+        preheatCardSnapshots(
+            context = context,
+            activity = activity,
+            requests = snapshotRequests,
+            widthPx = context.resources.displayMetrics.widthPixels,
+        )
     }
 
     // 会话所属助手名（自定义文案的 {assistant} 占位符）：逐页捕获共用同一份
@@ -268,6 +281,9 @@ internal suspend fun exportToImage(
         // **不再吞异常**：写盘/渲染失败必须冒泡，否则卡片会误报「已导出」（设计稿 §1.2 ①）
         Log.e(TAG, "exportToImage failed", e)
         throw e
+    } finally {
+        // 快照只在本次捕获期间有效；及时释放位图，避免多轮导出累积内存。
+        CardExportSnapshots.clear()
     }
 }
 

@@ -61,11 +61,11 @@
 | `cacheDir/temp` | `Context.appTempFolder`（`common/.../ContextUtil.kt:6`）：裁剪、图片生成、系统 TTS、导出中间件 | 每次冷启动整目录删除（`RikkaHubApp.kt:153,236`） | 页面内清理等价于启动清理 |
 | `cacheDir/webview_content` | `WebViewContentCache`（`WebViewContentCache.kt:8-15`） | 7 天 TTL | 与消息渲染相关，删后重建 |
 | `cacheDir/workspace_svg_thumb` | `WorkspaceFileBrowser.kt:311` | 无 | 缩略图 |
-| `cacheDir/texfmt` | `TectonicNative.kt:82` | 无 | TeX 渲染格式文件，删后首次渲染变慢 |
+| ~~`cacheDir/texfmt`~~（已退役） | ~~`TectonicNative.kt:82`~~（2026-12-26 包 5 / T1 已删） | 无 | 原生 TeX 引擎已移除，新版不再生成；用户升级前残留目录不再统计，可随系统/卸载清理 |
 | `cacheDir/backup_*.zip`、`restore_*`、`backup_db_snapshot.db` | `BackupArchiveEngine.kt:57,232,440` | 备份/恢复结束不保证删除 | 清理需与备份/恢复互斥 |
 | `cacheDir` 下 WebDAV/S3 下载临时件 | `WebDavSync` / `S3Sync` | 无 | 同上 |
 | `filesDir/logs` | `common/.../Logging.kt:93-105` | 4 MB 轮转 | 直接调 `Logging.clearLogFile()` |
-| `filesDir/tikz_cache` | `TikzSvgCache.kt:23` | 有版本标记，版本变更时整体清空 | 可清 |
+| `filesDir/tikz_cache` | `TikzSvgCache.kt:23` | `CACHE_VERSION`（`v9`）标记，版本变更时整体清空；T1 起冻结版本号，只读回放历史 SVG，不再新增写入 | 可清（存储管理页 `TIKZ_CACHE` 分类保留清理入口） |
 | `filesDir/token_counts.v1.bin` | `TokenCountDiskCache`（`RikkaHubApp.kt:112` 挂载） | 无 | 小文件，建议**不展示**，避免噪音 |
 | Android `app_webview` | 系统 WebView | 系统管理 | 不处理（无稳定 API） |
 
@@ -115,7 +115,7 @@
 | `TEMP` | 临时文件 | `cacheDir/temp` | 是 | 删除目录内容 |
 | `WEBVIEW` | 网页内容缓存 | `cacheDir/webview_content` | 是 | 删除目录内容 |
 | `THUMBS` | 缩略图 | `cacheDir/workspace_svg_thumb` | 是 | 删除目录内容 |
-| `TEX` | 公式渲染缓存 | `cacheDir/texfmt` | 是 | 删除目录内容 |
+| `TIKZ_CACHE`（原 `TEX`，2026-12-26 包 5 / T1 起调整） | 历史 TikZ 矢量缓存 | `filesDir/tikz_cache`（原 `cacheDir/texfmt`） | 是 | 删除目录内容（只读缓存清理，不影响源码兜底） |
 | `LOGS` | 日志 | `filesDir/logs` | 是 | `Logging.clearLogFile()` |
 | `BACKUP_TEMP` | 备份临时文件 | `cacheDir` 白名单：`backup_*.zip`、`restore_*`、`backup_db_snapshot.db` | 是 | 按白名单删除；备份/恢复进行中禁用 |
 | `USER_FILES` | 聊天文件 | `filesDir/upload`、`filesDir/exports` | 否（只读） | 跳转 `Screen.SettingFiles` |
@@ -142,7 +142,7 @@
 ### 6.1 数据模型
 
 ```kotlin
-enum class StorageCategoryId { IMAGE_CACHE, TEMP, WEBVIEW, THUMBS, TEX, LOGS, BACKUP_TEMP, USER_FILES, DB, WORKSPACES }
+enum class StorageCategoryId { IMAGE_CACHE, TEMP, WEBVIEW, THUMBS, TIKZ_CACHE, LOGS, BACKUP_TEMP, USER_FILES, DB, WORKSPACES }
 
 data class StorageCategory(
     val id: StorageCategoryId,
@@ -280,8 +280,11 @@ class StorageVM(private val manager: StorageUsageManager) : ViewModel() {
 
 ## 十、分期
 
-- **Phase 1（已实现，2026-10-25）**：只读聚合 + 安全清理（图片缓存 / temp / webview / 缩略图 / texfmt /
-  日志 / 备份临时文件）。不做明细展开、不做 DB、不遍历工作区。
+- **Phase 1（已实现，2026-10-25）**：只读聚合 + 安全清理（图片缓存 / temp / webview / 缩略图 / 原 `texfmt`
+  / 日志 / 备份临时文件）。不做明细展开、不做 DB、不遍历工作区。
+  **2026-12-26 包 5（T1）调整**：原 `TEX`（`cacheDir/texfmt`）随原生 TeX 引擎退场替换为
+  `TIKZ_CACHE`（`filesDir/tikz_cache`，名称 `setting_storage_page_category_tikz_cache`），
+  作为历史 SVG 只读缓存保留用户主动清理入口；下文 2026-10-25 真机验证记录中的 `texfmt` 为当时历史快照。
 - **Phase 2（已实现，2026-10-25）**：分类可展开（备份临时文件列表、日志文件列表）、结果报告、
   与备份/恢复的互斥、设置页计数刷新。
 - **Phase 3（部分，2026-10-25）**：启动清理最小收敛（共享常量 + `temp` 委托）已落地；

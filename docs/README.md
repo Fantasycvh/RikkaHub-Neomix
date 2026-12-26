@@ -97,7 +97,7 @@
 | [`peer-apps-benchmark.md`](peer-apps-benchmark.md) | 同类客户端 / 竞品调研：**索引 + 跨应用汇总**（落地状态表、五条通用判据、不做清单、章节号对照）；**每个应用的评估原文在 [`references/other projects/`](references/other%20projects/)**（18 个文件 / 20 个应用，2026-10-30 拆分；后续增量：11-03 全量、11-06 #15 dsh-Go、11-18 #16 OpenHands、11-25 #17/#18 Cuplivo+Kelivo、12-05 #19 L3Hub、12-06 #20 Eta） |
 | [`peer-verdicts-2026-11-08.md`](peer-verdicts-2026-11-08.md) | peer 增量轮判决与判据总集（§一/§二 常设判据与教训；§六 起为 11-10 / 11-14 / 11-14 晚 / 11-17 / 11-18 / 11-28 / 12-05 / 12-06 各轮判决；§四 为挂账快照） |
 | [`purrcat-analysis.md`](purrcat-analysis.md) | PurrCat（桌面 Python Agent 宿主）借鉴评估：**A1 收尾闸门 / A3 交付物契约 / A4.1 idle 门控 / A4.2 会话级目标已落地，A2 能力生产线未动工**（2026-11-03 回写）；含三项建议与去重清单 |
-| [`tikz-rendering-tectonic-postmortem.md`](tikz-rendering-tectonic-postmortem.md) | TikZ 渲染链复盘（native Tectonic + mupdf SVG 桥、字体 bundle）；配套 [`../tools/tex-poc/`](../tools/tex-poc/) |
+| [`tikz-rendering-tectonic-postmortem.md`](tikz-rendering-tectonic-postmortem.md) | TikZ 原生渲染链复盘（native Tectonic + mupdf SVG 桥、字体 bundle，**历史存档**）。原生链与配套 `tools/tex-poc/` 已在包 5（T1，#2475）移除；最后存在版本为 `eaa06c4ec1`，内容在 git 历史（恢复：`git checkout eaa06c4ec1 -- tools/tex-poc`） |
 | [`PLUGIN_SYSTEM_DESIGN_DRAFT.md`](PLUGIN_SYSTEM_DESIGN_DRAFT.md) | 插件系统最初调研底稿（借鉴 BiliPai；**已落地，现行稿见 design/completed/design-plugin-composable-runtime.md**，本文不再维护） |
 | [`bug-audit-2026-10-27.md`](bug-audit-2026-10-27.md) | bug 审计快照（已分 6 批落地修复，存档） |
 | [`deepseek-endpoint-notes-2026-10-28.md`](deepseek-endpoint-notes-2026-10-28.md) | DeepSeek 端点行为实测记录（证据时效留档） |

@@ -1,6 +1,6 @@
 # 划选引用（#2255）、统一交互式卡片（#2467/#2475）与模型可视化引导详细设计
 
-2026-12-26 · v2 方案已确认（方案 C + 以 HTML/SVG 替换 TikZ 及 T0→T1 衔接），包 1（划选引用 #2255）、包 2（统一卡片引擎）、包 3（可视化引导）、包 4（卡片交互桥/状态持久化/可选社区兼容）已落地，待按包 5 继续实施 · 基线 `c7bbbd7661`
+2026-12-26 · v2 方案已确认（方案 C + 以 HTML/SVG 替换 TikZ 及 T0→T1 衔接），**包 1–5 全部已实施完成**（包 1 划选引用 #2255、包 2 统一卡片引擎、包 3 可视化引导、包 4 卡片交互桥/状态持久化/可选社区兼容、包 5 / T1 原生 TikZ 退场与导出/历史兼容收口）· 起始基线 `c7bbbd7661`，包 5 实施前最后提交 `eaa06c4ec1`
 
 > 参考来源：上游 `#2255`、`#2402`、`#2416`、`#2467`、`#2475`，以及 `Yueby/rikkahub`（RikkaHub Ex）PR #1/#2/#10/#13/#22/#24–#27/#30 的卡片引擎与划选引用架构。
 
@@ -446,3 +446,25 @@ python scripts/audit_docs_status.py
 | **方案 C 首批内置库清单（§2.3）** | **已拍板：`Chart.js` + `KaTeX/mhchem` + 轻量函数绘图库（共 ~0.8–1.2 MB）** | 仅 `Chart.js`（~200 KB） | 完整覆盖 TikZ 数学标注与函数曲线场景，`assets/html/mark.html` 后续亦可复用本地 KaTeX |
 | **TikZ 退场节奏（§8.3）** | **已拍板：T0 先并行验证，包 5/T1 再正式移除 ~80 MB 资产与编译链** | 在包 2 直接一次性删除 TikZ | 两阶段切换可在并行期随时回退且不破坏在用对话 |
 | **PNG 导出动态卡片策略（§8.5）** | **已拍板：SVG 矢量直出 + 动态 HTML/Mermaid 离屏快照预热（单卡 3s 超时回退）** | 仅 SVG 矢量直出，动态 HTML 导出为摘要占位 | 保障用 HTML 替换 TikZ 后长图导出的视觉完整度 |
+
+### 10.1 包 5（T1）实施与验收记录（2026-12-26，实施前 HEAD `eaa06c4ec1`）
+
+1. **物理移除清单（恢复基准 `eaa06c4ec1`）**
+   - 原生库（`app/src/main/jniLibs/arm64-v8a/`）：`libtex_poc.so`、`libicudata78.so`、`libicuuc78.so`、`libc++_shared.so`（源码树内扫描仅 `libtex_poc.so` 引用 `libc++_shared.so`，删除后同 ABI `DT_NEEDED` 闭包校验 0 缺失）。保留 `libsimple.so` 与 `:document` 的 `libmupdf_java.so`。
+   - 资产与构建：`app/src/main/assets/tex/`（`tectonic-bundle-v3.tikzbundle`、`droidsans.ttf`）、`app/src/main/cpp/`（`pdf2svg_bridge.c` 与 `CMakeLists.txt`）、`app/build.gradle.kts` 的 `externalNativeBuild` 块。
+   - 服务与代码：`AndroidManifest.xml` 的 `.tikz.TexCompileService`（`:texcompile` 进程）与 `RikkaHubApp` 的 `isIsolatedProcess()` 守卫；`TectonicNative`、`TexCompileService`、`MupdfSvgBridge`、`PdfToBitmap`、`TikzDocumentNormalizer` 及相关编译错误分类代码、`TikzJaxDeviceUiTest` 等 10 个原生链测试类。
+   - 工具脚本：`tools/tex-poc/`、`scripts/patch_tikz_bundle.py`（及 `test_patch_tikz_bundle.py`）、`scripts/verification/build_tikz_extended_host.py`（恢复命令：`git checkout eaa06c4ec1 -- tools/tex-poc scripts/patch_tikz_bundle.py scripts/test_patch_tikz_bundle.py scripts/verification/build_tikz_extended_host.py app/src/main/cpp app/src/main/assets/tex`）。
+   - 移除二进制与资产未压缩合计 **81.25 MB（85,196,541 B）**。
+2. **产物体积与 `.so` 清单（`:app:assembleDebug`）**
+   - `app-arm64-v8a-debug.apk`：**78.26 MB**（82,059,341 B）；`app-x86_64-debug.apk`：**78.62 MB**（82,439,449 B）；`app-universal-debug.apk`：**86.23 MB**（90,422,579 B）。
+   - 每个 ABI 恰好 **12 个 `.so`**（arm64 与 x86_64 集合一致），`assets/tex` 等条目为 0；3 份 APK 跑 `scripts/verify_native_16kb.py --apk` 全部 0 错误。
+3. **CI 门禁同步（关键隐患修复）**：`.github/workflows/release.yml` 与 `daily-build.yml` 调用的 `scripts/verify_native_16kb.py` 原先强制要求 `libtex_poc.so`/`libpdf2svg_bridge.so` 及 TeX JNI 导出，不改会导致发版 CI 必败。现改为 `JNI = {}`、新增 `RETIRED_NATIVE_LIBS` 黑名单（出现即报错），保留 ELF 16 KB 对齐与同 ABI `DT_NEEDED` 闭包校验（单测 `test_verify_native_16kb.py` 17 项通过）。
+4. **历史兼容四不变量（§8.4）落地**
+   - `TikzSvgCache` 保留只读回放，`CACHE_VERSION = "v9"` 冻结不再递增（绝不清空用户历史 SVG）；存储管理页原 `TEX`（`cacheDir/texfmt`）替换为 `TIKZ_CACHE`（`filesDir/tikz_cache`），保留用户主动清理入口，三语字符串同步更新。
+   - `TikzDiagramDetector` 纯 Kotlin 分流不再受 `enableDiagramRendering` 门控（`HighlightCodeBlock` 与 `BetterMarkdown` `FormulaBlock` 同步去门控），未命中或 SVG 无效时走 `TikzSourceCard`（`rememberAsyncHighlightedCode` LaTeX 高亮 + 复制 + `CodeFullscreenReaderDialog` 全屏阅读），绝不落入 KaTeX 报红字。
+   - 「一键转为交互式卡片」按钮通过 `LocalCardChatHost.fillInput(text, replace = false)`（内部走 `inputState.appendText`）把 `tikz_convert_prompt`（含原 TikZ 源码与本地库约束提示词）追加进输入框，不自动发送，由用户确认后发送。
+   - `DisplaySetting.enableDiagramRendering` 标 `@Deprecated` 并保留默认值与序列化兼容（旧备份往返测试 `SettingLegacyCompatTest` 覆盖）；设置页与 `SettingSearchIndex` 移除原生 TeX 编译开关；`PromptAssembly` 彻底移除 `DIAGRAM_HINT` 注入（枚举 `SystemBlockSource.DIAGRAM_HINT` 保留用于归因兼容），`PromptAssemblyTest` 与 `ToolOutputContextGateTest`（固定 system 开销减少约 930 token 后调整预算窗口基准至 `38_000`）同步更新。
+5. **导出衔接（§8.5）落地**
+   - HTML 导出（`ExportTikz.kt` / `ExportHtml.kt`）：`svg`/`html` 卡片经 `HtmlCardSplitter` 识别；`svg` 与命中 `tikz_cache` 的 TikZ 内联矢量 `<svg>`（未命中回退 `<pre><code class="language-tikz">` 并做 HTML 转义）；`html-card` 经 `CardDocumentBuilder.buildDocument` 构建沙箱文档，白名单本地 JS/CSS 与 CSS 字体 base64 内联（防 `../` 路径穿越）后包进 `<iframe sandbox="allow-scripts" srcdoc="...">`，保证单文件离线可开。
+   - PNG 长图导出（`ExportImage.kt` / `CardExportSnapshots.kt` / `CardSnapshotRenderer.kt` / `Mermaid.kt` / `ChatCardBlock.kt`）：`svg`（含历史 TikZ SVG）用 AndroidSVG 同步白底矢量光栅化（`renderSvgVectorBitmap`）；动态 `html-card` 用离屏 `CardWebView` + `CardImageExporter` 预热；`mermaid` 用普通 `WebView` + `WebViewLocalAssets.intercept` + `buildMermaidHtml` 离屏预热（避开导出上下文嵌套/无尺寸 WebView 截图）。所有离屏 WebView attach 到 `window.decorView` 并以负 `translationX` 移出可视区，统一 `withTimeoutOrNull(3_000)` 单卡超时，失败/超时/缺快照回退源码摘要占位卡，`try/finally` 清理 `CardExportSnapshots` 与离屏视图。
+6. **测试与门禁**：新增 `TikzFallbackCardTest`、`ExportHtmlTest`、`ExportImageSnapshotTest`、`SettingLegacyCompatTest`；`audit_ime_trap.py`（A/A'=0）、`test_audit_ime_trap.py`、`audit_docs_status.py`（L/N=0）与全量单测通过。

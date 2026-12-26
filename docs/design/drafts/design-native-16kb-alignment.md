@@ -1,6 +1,6 @@
 # 原生库 16 KB 内存页对齐与 TikZ 加载收口设计稿
 
-日期：2026-11-27。状态：P1/P2/P3 已实施，静态门禁及 4 KB 真机回归通过，arm64 16 KB 终验待完成。验收：[实施记录](../verification/native-16kb-alignment.md)。关联：[dsh-Go §7.1 16 KB 实证候选](../../references/other%20projects/dsh-go.md)、[TikZ Tectonic 复盘 §8.4](../../tikz-rendering-tectonic-postmortem.md)、[peer-verdicts §六](../../peer-verdicts-2026-11-08.md)。
+日期：2026-11-27。状态：P1/P2/P3 曾实施；**2026-12-26 包 5（T1，#2475）已物理移除原生 TikZ 编译链**（`libtex_poc.so`、ICU78、`libc++_shared.so`、CMake 桥、TeX bundle/字体、`:texcompile` 服务与 `tools/tex-poc/` 全部删除，被移除目录最后完整存在于 `eaa06c4ec1`）。当前有效的原生门禁仅为 ELF 16 KB 对齐、同 ABI `DT_NEEDED` 闭包，以及拒绝已退役 TeX 库（见下文 P3 第 4 项修订）。验收：[实施记录](../verification/native-16kb-alignment.md)。关联：[dsh-Go §7.1 16 KB 实证候选](../../references/other%20projects/dsh-go.md)、[TikZ Tectonic 复盘 §8.4](../../tikz-rendering-tectonic-postmortem.md)、[peer-verdicts §六](../../peer-verdicts-2026-11-08.md)。
 
 ## 一、实施前问题与全仓实测快照
 
@@ -133,11 +133,10 @@ P1 保留 `libgraphite2.so`，先用同一份 Graphite2 1.3.15 源码、原 Rele
 1. **输入模式**：默认源码扫描用于预编译库快速预检；`--apk <apk>` 覆盖最终包内所有目标 ABI 原生库，包含 AAR 和 CMake 产物。源码树不包含完整包，不能套用最终 APK 的完整性契约，也不能用其通过代替 APK 通过。
 2. **ELF 结构与对齐**：对 arm64/x86_64 目录里的文件校验 ELF64 类型、机器架构、头表边界和至少一个有效 `PT_LOAD`；损坏、截断、错误架构或无法解析必须失败。每个 `PT_LOAD` 要满足 `p_align >= 0x4000`、合法的幂次对齐与 `(p_offset % 0x4000) == (p_vaddr % 0x4000)`。
 3. **依赖名称与闭包**：`DT_NEEDED` 不得含 `/`；非系统依赖必须在同一 APK、同一 ABI 内存在匹配文件。系统库只允许明确的公开 NDK 库白名单。版本化依赖若没有对应打包文件必须失败；不要把仅名称合法当作依赖完整。系统白名单和依赖闭包也不能证明所有符号/API 在最低系统版本可用，仍需运行验证。
-4. **TikZ 契约**：
-   - 只在 APK 包含 arm64 ABI 时要求其完整 TikZ 库集合；x86_64 独立包不要求 arm64 库。
-   - P1 要求 arm64 的 `libtex_poc.so`、`libpdf2svg_bridge.so`、已对齐的 `libgraphite2.so`；P2 更新为禁止独立 `libgraphite2.so` 且 TeX 不再动态依赖它。无需为已经完成的过渡阶段永久维护运行时模式开关。
-   - 检查实际导出的动态 JNI 符号：`Java_app_androidrik_rikkahub_tikz_TectonicNative_compile`、`Java_app_androidrik_rikkahub_tikz_TectonicNative_lastError` 与 `Java_app_androidrik_rikkahub_tikz_MupdfSvgBridge_nativePdfToSvg`。不能只在原始字节中搜索名字，也不能把未定义引用当作导出。
-   - x86_64 不出现 TeX/桥接库；未来若扩展该 ABI，需单独修改完整支持契约，不以“两个文件同时出现”代替可运行性验证。
+4. **TikZ 契约（2026-12-26 T1 修订，原 P1/P2 的 TeX 在场契约作废）**：
+   - arm64-v8a 与 x86_64 均**不得**打包 `RETIRED_NATIVE_LIBS`（`libtex_poc.so`、`libpdf2svg_bridge.so`、`libicuuc78.so`、`libicudata78.so`、`libgraphite2.so`），任意 ABI 命中即失败。
+   - 不再要求任何 TikZ/桥接 JNI 导出符号（`JNI` 契约表为空）；`libmupdf_java.so` 仅由 `:document` 提供，按普通 ELF 与同 ABI 依赖闭包检查。
+   - 保留通用 ELF 对齐、依赖名称合法性、公开系统库白名单与同 ABI 闭包校验，防止移除 `libc++_shared.so` 后残留依赖断裂。
 5. **脚本测试**：合成可解析 ELF/APK 正负样本，覆盖合法段、低对齐、不同余、非法依赖名、缺失同 ABI 依赖、系统白名单、JNI 导出缺失/仅有未定义符号、缺库、ABI 错配、阶段契约与损坏/截断输入。
 6. **CI 接入**：构建前执行脚本单测，构建后在 `.github/workflows/release.yml` 与 `.github/workflows/daily-build.yml` 的发布前检查阶段，紧跟 R8 校验检查**每一份待发布 APK**（arm64、x86_64、universal）。任一失败阻止上传。
 

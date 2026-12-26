@@ -103,10 +103,6 @@ import org.koin.core.context.startKoin
 
 private const val TAG = "RikkaHubApp"
 
-/** isolatedProcess 里的 Service（uid 99000+ 段，无大多系统服务）识别 */
-private fun isIsolatedProcess(): Boolean =
-    android.os.Process.myUid() % 100000 in 99000..99999
-
 const val CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID = "chat_completed"
 const val CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID = "chat_live_update"
 const val WEB_SERVER_NOTIFICATION_CHANNEL_ID = "web_server"
@@ -173,19 +169,17 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
         // ActivityThread's receiver dispatch casts Application.baseContext to ContextImpl.
         // Preserve that framework-owned base and wrap only the contexts derived from it.
         super.attachBaseContext(base)
-        if (!isIsolatedProcess()) {
-            runCatching { LanguagePackRuntime.init(base) }
-                .onFailure { Log.w(TAG, "LanguagePackRuntime init failed", it) }
-        }
+        runCatching { LanguagePackRuntime.init(base) }
+            .onFailure { Log.w(TAG, "LanguagePackRuntime init failed", it) }
     }
 
     override fun getResources(): Resources {
         val base = super.getResources()
-        return if (isIsolatedProcess()) base else LanguagePackRuntime.wrapResources(base)
+        return LanguagePackRuntime.wrapResources(base)
     }
 
     override fun localizeResources(base: Resources): Resources =
-        if (isIsolatedProcess()) base else LanguagePackRuntime.wrapResources(base)
+        LanguagePackRuntime.wrapResources(base)
 
     override fun createConfigurationContext(overrideConfiguration: Configuration): Context =
         super.createConfigurationContext(overrideConfiguration).withLocalizedResources(this)
@@ -207,10 +201,6 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
 
     override fun onCreate() {
         super.onCreate()
-        // 隔离进程（TexCompileService，TikZ native 编译）跳过
-        // 全部应用初始化：isolatedProcess 无大部分系统服务（WorkManager 依赖的
-        // JobScheduler 为 null 直接崩溃），Koin/DB/WorkManager 与编译无关
-        if (isIsolatedProcess()) return
 
         ProcessStartClock.markStarted()
         CrashHandler.install(this)
@@ -1108,13 +1098,11 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (isIsolatedProcess()) return
         memoryTrimController?.onTrimMemory(level)
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        if (isIsolatedProcess()) return
         memoryTrimController?.onLowMemory()
     }
 

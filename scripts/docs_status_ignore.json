@@ -6,9 +6,12 @@
     "原型/",
     "changelog/",
     "docs/changelog/",
-    "docs/references/turbo-"
+    "docs/references/turbo-",
+    "scripts/patch_tikz_bundle.py",
+    "scripts/test_patch_tikz_bundle.py",
+    "scripts/verification/build_tikz_extended_host.py"
   ],
-  "prefixes_note": "非当前工作树的路径：逐日日志 changelog/ 于 2026-12-05 随 c588a888d5 整目录移除、turbo-* 于 2026-10-11 随 cbc6ef75a2 移除（内容都在 git 历史里）；原型/ 与 .tmp/ 属未入库的私有产物。见 docs/README.md「阅读约定」。",
+  "prefixes_note": "非当前工作树的路径：逐日日志 changelog/ 于 2026-12-05 随 c588a888d5 整目录移除、turbo-* 于 2026-10-11 随 cbc6ef75a2 移除（内容都在 git 历史里）；原型/ 与 .tmp/ 属未入库的私有产物；scripts/ 下 3 个 TikZ bundle 补丁/扩展包构建脚本于 2026-12-26 随包 5（T1）原生 TeX 链移除（最后存在提交 eaa06c4ec1，恢复命令见 docs/tikz-rendering-tectonic-postmortem.md 与 docs/design/drafts/design-interactive-cards-and-selection-quote-2026-12-26.md §10.1）。见 docs/README.md「阅读约定」。",
   "patterns": [
     "...*",
     "*<*",

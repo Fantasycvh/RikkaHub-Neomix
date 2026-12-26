@@ -1191,7 +1191,7 @@ git checkout master
 
 **不跟 / 不适用（本批提交）**
 
-- `815e9c20b` PDF 替换 mupdf：**硬冲突**（mupdf SO 同时被 TikZ 依赖）。
+- `815e9c20b` PDF 替换 mupdf：**硬冲突**（mupdf SO 同时被 TikZ 依赖）。*（2026-12-26 包 5 / T1 后续注记：TikZ 原生编译链与 SVG 桥已移除，`libmupdf_java.so` 现仅服务 `:document` 的 PDF 解析，但本批仍维持既有「不跟」结论，不重新打开该评估。）*
 - `2b633370f` 远程 SSH 工作区：新功能，单独立项。
 - `481833116` 渠道 flavor、`26ca06cb5` 赞助商、`db93fa11a` / `0ff609f93` / `298bd65e4` / `17f10ca1f` 工具链：与 fork 发布 / 工具链 / 运营面不同。
 - `5203601f7`、`fe55bff7f`：已等价 / 不适用（见上表）。
@@ -1370,8 +1370,8 @@ git checkout master
 
 | 分支提交 | 内容 | 不带原因 |
 |---|---|---|
-| `5ff862a91` | 移除 TikZ 渲染 | **用户要求 master 保留 TikZ** |
-| `21e98e2ee` / `8242de7bc` | 纯 Kotlin PDF 提取（上游 `815e9c20b`） | 上游用它替换 mupdf 是为了整体删掉 libmupdf；master 的 TikZ SVG 桥需要 mupdf 存活，二者绑定，**维持 10-21 评估「不跟」** |
+| `5ff862a91` | 移除 TikZ 渲染 | **用户要求 master 保留 TikZ**（*2026-12-26 包 5 / T1 起改由交互式 HTML/SVG 卡片承接 TikZ 场景，仅保留历史缓存 SVG 与源码卡只读兜底，见 #2475*） |
+| `21e98e2ee` / `8242de7bc` | 纯 Kotlin PDF 提取（上游 `815e9c20b`） | 上游用它替换 mupdf 是为了整体删掉 libmupdf；master 的 TikZ SVG 桥需要 mupdf 存活，二者绑定，**维持 10-21 评估「不跟」**（*2026-12-26 T1 后 TikZ 桥已删，`libmupdf_java.so` 仍供 `:document` PDF 解析使用，本项判决不因此重开*） |
 | `72cd7d210` | applicationId 改 `app.androidrik.neomix` | 仅为分支构建与 master **共存**（避免覆盖安装），master 本身就是目标包名 |
 | `7fb7f52a1` | 临时诊断代码 | 前一提交（runJob 修复）的过程性文件存档，非发布内容 |
 
@@ -2758,14 +2758,14 @@ purrcat `0f891251ee`（12-09）、MineChat `32d4b05962`（11-22）、RP-Hub `912
 | #2463（open） | 助手记忆支持导出/导入（同路径覆盖，提示新增/更新/未变化/跳过数量） | **候选 P3**（~半天，先定设计）：本仓 [AssistantMemoryPage.kt](../app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantMemoryPage.kt) 有记忆浏览/管理/回收站，无导出导入；本仓记忆分 `MemoryMode.ENTRIES`（DB 条目）与 `FILES`（文件记忆）双模式，需先定导出格式与合并键（路径/内容哈希），并覆盖两模式 |
 | #2464（open） | Gemini 内置搜索与 MCP 并行调用时，回传历史重排 parts 或拆分 model 消息 → 400 缺 `thought_signature` | **候选 P2（本仓同构，~半天 + trace 用例）**：详见下节「#2464 本仓对应点」 |
 | #2465（open） | 夸克网盘 skill 报「无法识别当前 Agent 环境」 | **不适用**：第三方 skill 的运行环境检测，非 App 代码 |
-| #2467（open） | 3.4.0 内嵌预览改进提案（HTML/SVG/Mermaid，附社区补丁/APK） | **分批落地中（包 2/4）**：详细设计见 [design-interactive-cards-and-selection-quote-2026-12-26.md](design/drafts/design-interactive-cards-and-selection-quote-2026-12-26.md)。本仓已有 `DisplaySetting.codeBlockAutoPreview` 与 `HighlightCodeBlock`/`Mermaid` 基础；包 1（划选引用 `#2255`）、包 2（统一自适应卡片引擎 + 方案 C 本地预置可视化库）、包 3（可视化引导）与包 4（卡片交互桥/状态持久化/可选社区兼容）均已落地 |
+| #2467（open） | 3.4.0 内嵌预览改进提案（HTML/SVG/Mermaid，附社区补丁/APK） | **包 1–5 已全部落地**：详细设计与实施记录见 [design-interactive-cards-and-selection-quote-2026-12-26.md](design/drafts/design-interactive-cards-and-selection-quote-2026-12-26.md)。包 1（划选引用 `#2255`）、包 2（统一自适应卡片引擎 + 方案 C 本地预置可视化库）、包 3（可视化引导）、包 4（卡片交互桥/状态持久化/可选社区兼容）与包 5（T1：物理移除 TikZ 原生编译链约 81.25 MB 未压缩资产/库，保留历史 SVG 只读缓存与源码兜底卡）均已落地 |
 | #2468（closed） | 工作区内置 proot 5.1.107.96 过旧（Claude Code 报 user namespace without a uid mapping） | **已落地 `d8cd94848f`**（proot 5.1.107.105；同轮 `/tmp` 粘滞位 `5ba269024`） |
 | #2469（open） | 安卓端上传 `.dat` 等未知扩展被白名单直接拒绝，Web 端嗅探文本放行 | **需拍板（P3）**：本仓 [ChatUtil.kt:36-65](../app/src/main/java/app/androidrik/rikkahub/ui/navigation/ChatUtil.kt#L36) 的 `isAllowedFileType` 与上游同构（MIME 集合 + 扩展名集合，未知扩展直接拒）；要跟需加「未知类型按文本嗅探 / 按纯文本读取」或放宽白名单，涉及任意文件上传安全面 |
 | #2470（open） | 工作区生成文件以附件/文件卡片回传对话 | **已有等价**：本仓已有 `workspace_present_file` 工具（[WorkspaceTools.kt:707](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/WorkspaceTools.kt#L707)，免审批、属交付类 [ToolEffect.kt:36](../app/src/main/java/app/androidrik/rikkahub/data/ai/ToolEffect.kt#L36)）与可见文件卡片 UI（[WorkspaceToolUIs.kt:719-726](../app/src/main/java/app/androidrik/rikkahub/ui/components/message/tools/WorkspaceToolUIs.kt#L719)），issue 建议的 `workspace_present_file` 名称与本仓已有工具一致 |
 | #2471（closed） | 工作区文件页缺新建文件夹入口、导入只能单选 | **候选 P3**：由 `7a8a55164` 关闭，见上表 |
 | #2472（open） | GitHub alert 语法（NOTE/TIP/IMPORTANT/WARNING/CAUTION）、主题配色生成逻辑、官方配色/圣诞配色 | **观察 / 不跟**：本仓主题/皮肤自研且与上游已分叉（近期 skin/audit 批次改动多）；GitHub alerts 属渲染库能力（[BetterMarkdown.kt](../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/BetterMarkdown.kt) 无相关处理，依赖 BetterText 库）；三条诉求混合，不立项 |
 | #2474（open） | 搜索功能多 API key，额度用完自动沿用其它 key | **已有等价**：本仓 [SearchTools.kt:179-202](../app/src/main/java/app/androidrik/rikkahub/data/ai/tools/SearchTools.kt#L179) 的 `withSearchKeyFailover` + `search.effectiveApiKeys` / `splitSearchApiKeys` 已支持多 key 轮换（含 `SearchServicesLoadTest`） |
-| #2475（open） | 对话页面嵌入可操作 HTML | **分批落地中（包 1/2/3/4 已落地，包 5 待实施）**：`DisplaySetting.enableVisualCardGuidance` 引导开关已接入 `PromptAssembly.VISUAL_CARD_HINT`（开启时抑制 `DIAGRAM_HINT`，助手级三档覆写），渲染层为包 2 卡片引擎；包 4 已落地受控交互桥（`window.RikkaCard` + 点击授权 + 发送确认框 + `card_states` 持久化 + 可选 `TavernHelper` 子集）。设计见 [design-interactive-cards-and-selection-quote-2026-12-26.md](design/drafts/design-interactive-cards-and-selection-quote-2026-12-26.md) |
+| #2475（open） | 对话页面嵌入可操作 HTML | **包 1–5 已全部落地**：`DisplaySetting.enableVisualCardGuidance` 引导开关接入 `PromptAssembly.VISUAL_CARD_HINT`（助手级三档覆写），渲染层为包 2 卡片引擎；包 4 落地受控交互桥（`window.RikkaCard` + 点击授权 + 发送确认框 + `card_states` 持久化 + 可选 `TavernHelper` 子集）；包 5（T1）正式移除 TikZ 原生编译链（`libtex_poc.so`/ICU78/`libc++_shared.so`/CMake 桥/bundle/字体/`:texcompile`/`tools/tex-poc/`，恢复基准 `eaa06c4ec1`），`DIAGRAM_HINT` 彻底移除，`enableDiagramRendering` 仅作 `@Deprecated` 序列化兼容字段保留；历史 TikZ 命中 `tikz_cache` 矢量回放，未命中走语法高亮源码卡并支持一键填入输入框转 HTML/SVG 卡片；HTML 导出内联 SVG 与 `html-card` iframe（本地资产内联），PNG 长图对 SVG 矢量直出、对动态 HTML/Mermaid 离屏预热快照（单卡 3s 超时回退）。设计见 [design-interactive-cards-and-selection-quote-2026-12-26.md](design/drafts/design-interactive-cards-and-selection-quote-2026-12-26.md) |
 | #2477（open） | OpenRouter 准入限流可能使整轮中断 | **12-25 已修正**。原有通用重试缺失流式 HTTP 状态和服务端等待信息，详见文首实施复核。 |
 | #2478（open） | S3 备份可配置 folder/prefix 与文件名设备标签 | **候选 P3**（~1–2 小时）：[S3Sync.kt:81-86](../app/src/main/java/app/androidrik/rikkahub/data/sync/S3Sync.kt#L81) 硬编码 `rikkahub_plus_backups/` 与 `backup_` 过滤前缀，[S3Config.kt:6-13](../app/src/main/java/app/androidrik/rikkahub/data/sync/s3/S3Config.kt#L6) 只有 endpoint/accessKeyId/secretAccessKey/bucket/region/pathStyle，无 prefix/deviceTag。加字段（默认空保持旧行为）+ 统一 `backupPrefix(config)` 供上传/列表/恢复/删除 + 设置页输入框 + 三语 strings；issue 主要面向 `rikkahub-server`（本仓无服务端），Android 侧同缺口 |
 

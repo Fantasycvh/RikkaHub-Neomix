@@ -21,6 +21,6 @@ object StoragePaths {
     /** `WorkspaceFileBrowser` 的 SVG 缩略图。 */
     const val THUMBS = "workspace_svg_thumb"
 
-    /** `TectonicNative` 的 TeX 格式缓存。 */
-    const val TEX = "texfmt"
+    /** `TikzSvgCache`：历史 TikZ 图表的只读 SVG 缓存（filesDir）。 */
+    const val TIKZ_CACHE = "tikz_cache"
 }

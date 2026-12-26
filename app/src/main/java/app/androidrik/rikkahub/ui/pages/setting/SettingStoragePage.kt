@@ -473,7 +473,7 @@ private fun StorageCategoryId.titleRes(): Int = when (this) {
     StorageCategoryId.TEMP -> R.string.setting_storage_page_category_temp
     StorageCategoryId.WEBVIEW -> R.string.setting_storage_page_category_webview
     StorageCategoryId.THUMBS -> R.string.setting_storage_page_category_thumbs
-    StorageCategoryId.TEX -> R.string.setting_storage_page_category_tex
+    StorageCategoryId.TIKZ_CACHE -> R.string.setting_storage_page_category_tikz_cache
     StorageCategoryId.LOGS -> R.string.setting_storage_page_category_logs
     StorageCategoryId.BACKUP_TEMP -> R.string.setting_storage_page_category_backup_temp
 }
@@ -483,7 +483,7 @@ private fun StorageCategoryId.descriptionRes(): Int = when (this) {
     StorageCategoryId.TEMP -> R.string.setting_storage_page_category_temp_desc
     StorageCategoryId.WEBVIEW -> R.string.setting_storage_page_category_webview_desc
     StorageCategoryId.THUMBS -> R.string.setting_storage_page_category_thumbs_desc
-    StorageCategoryId.TEX -> R.string.setting_storage_page_category_tex_desc
+    StorageCategoryId.TIKZ_CACHE -> R.string.setting_storage_page_category_tikz_cache_desc
     StorageCategoryId.LOGS -> R.string.setting_storage_page_category_logs_desc
     StorageCategoryId.BACKUP_TEMP -> R.string.setting_storage_page_category_backup_temp_desc
 }
@@ -493,7 +493,7 @@ private fun StorageCategoryId.icon(): ImageVector = when (this) {
     StorageCategoryId.TEMP -> HugeIcons.Folder01
     StorageCategoryId.WEBVIEW -> HugeIcons.Earth
     StorageCategoryId.THUMBS -> HugeIcons.GridTable
-    StorageCategoryId.TEX -> HugeIcons.Icon1stBracket
+    StorageCategoryId.TIKZ_CACHE -> HugeIcons.Icon1stBracket
     StorageCategoryId.LOGS -> HugeIcons.File02
     StorageCategoryId.BACKUP_TEMP -> HugeIcons.Archive02
 }

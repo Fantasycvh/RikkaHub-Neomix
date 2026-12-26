@@ -8,24 +8,21 @@ import java.security.MessageDigest
 /**
  * TikZ 渲染结果缓存（SVG 内容寻址）。
  *
- * native 编译 ~3-6s/图；同一段 TikZ 源码的产物确定（TeX 确定性输出，
- * 真机验证 SHA-256 与宿主逐字节一致），以 sha256(code) 为键落盘 SVG：
- * - 聊天历史回滚重渲染：秒开（读文件 vs 重编译）
- * - darkMode 切换：同一 SVG（native 产物为黑笔画矢量，暗色由渲染层衬白底
- *   处理，无需双版本）
+ * **T1（包 5）起为只读历史缓存**：原生 TeX 引擎已物理移除，本对象只负责读取用户设备上
+ * 既有的 SVG 产物，让历史会话中的 TikZ 图仍能秒开：
+ * - 聊天历史回滚重渲染：命中即出图，未命中降级为源码卡片
+ * - darkMode 切换：同一 SVG（黑笔画矢量，暗色由渲染层衬白底处理，无需双版本）
  * - 导出（HTML/图片）直接复用缓存文件
  *
  * 缓存目录 tikz_cache 无上限增长防护：单图 SVG 通常 1-10KB，
- * 千图级 ~10MB，POC 阶段不做 LRU；后续可挂到设置的存储清理。
+ * 千图级 ~10MB；清理入口挂在设置 → 存储管理（分类 `StorageCategoryId.TIKZ_CACHE`）。
  */
 object TikzSvgCache {
     private const val TAG = "TikzSvgCache"
     private const val DIR = "tikz_cache"
 
-    // 渲染链路版本号：引擎（dvisvgm→mupdf）、字体资产（DroidSansFallback→Noto Sans SC）、
-    // wrapDocument（pgfplots 按需加载/every node font/selectfont 包装 zhfont、
-    // 数学宏包 amsmath/amssymb）演进后，旧键必须失效。递增此常量即整体重置缓存。
-    //
+    // 渲染链路版本号：T1 之前由 native 引擎输出决定。引擎移除后不再有新的写入方，
+    // 因此 CACHE_VERSION **冻结**在 v9——递增会清空用户仅存的历史 SVG，反而破坏兼容性。
     // v5 → v6：preamble 加 amsmath/amssymb——此前用 amsmath 宏（\dfrac 等）的图编译失败
     // 回退源码故无缓存产物；加载 amsmath 会微调数学排版间距，按铁律整体重置。
     //

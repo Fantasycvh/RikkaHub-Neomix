@@ -305,10 +305,10 @@ internal fun normalizeMarkdownForDisplay(content: String) = normalizeDisplayMath
  */
 @Composable
 private fun FormulaBlock(latex: String, modifier: Modifier = Modifier) {
-    val displaySetting = LocalSettings.current.displaySetting
     val formula = stripFormulaWrappers(latex)
     val copyModifier = Modifier.formulaSourceCopy(source = blockFormulaSource(formula))
-    if (displaySetting.enableDiagramRendering && isDiagramFormula(formula)) {
+    // T1：图表公式必须在此分流，绝不能落到 KaTeX（未渲染的 TikZ 环境会显示成红字错误）。
+    if (isDiagramFormula(formula)) {
         val context = LocalContext.current
         val clipboard = LocalClipboard.current
         val scope = rememberCoroutineScope()

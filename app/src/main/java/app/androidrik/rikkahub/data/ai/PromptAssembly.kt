@@ -263,19 +263,11 @@ internal fun buildSystemBlocks(
             blocks += SystemBlock(SystemBlockSource.TOOL, content = prompt)
         }
     }
-    // TikZ 渲染提示（启用时引导模型以闭合 $$...$$ 块输出图表，触发 MathBlock 渲染）。
-    // 注意：必须是原始字符串——普通字符串里 $$ 会被 Kotlin 转义成单个 $，模型将收到错误指令。
-    // 强调「闭合」：只写开头 $$ 漏掉结尾 $$ 的块，客户端不会识别为图表（显示为源码）。
-    //
-    // 与 VISUAL_CARD_HINT 互斥（#2475 包 3，T0 过渡期规则）：可视化引导开启时不再发 TikZ 规范——
-    // 两套绘图规范同时在场会让模型混用格式，且那 450 tokens 的前缀纯属白付。
+    // 传统 TikZ 引导（DIAGRAM_HINT）在 T1（包 5）随原生 TeX 引擎一并退场：引擎已物理移除，
+    // 继续要求模型输出 $$...\begin{tikzpicture}...$$ 只会得到源码卡片。绘图职责由
+    // VISUAL_CARD_HINT（包 3）+ 方案 C 本地可视化库承担；`enableDiagramRendering` 仅作为
+    // 旧备份/旧 JSON 的兼容字段保留（见 DisplaySetting）。
     val visualCardGuidance = resolveVisualCardGuidance(settings.displaySetting, assistant)
-    if (!visualCardGuidance && settings.displaySetting.enableDiagramRendering) {
-        blocks += SystemBlock(
-            SystemBlockSource.DIAGRAM_HINT,
-            content = """For TikZ diagrams, wrap the ENTIRE environment in a CLOSED $$...$$ block: open with $$ immediately before \begin{tikzpicture} (or \begin{tikzcd}, \begin{axis}, \begin{circuitikz}, \begin{forest}, \begin{quantikz}, \begin{tcolorbox}, etc.), and close with $$ immediately after the matching \end{...}. Never omit the closing $$, and never put anything between the closing \end{...} and the closing $$. Full \documentclass[tikz]{standalone} snippets are also accepted and normalized. Full TikZ/pgf/pgfplots (including groupplots, fillbetween, polar, statistics) is supported with CJK text in regular, bold (\textbf), italic (\textit), and scaled font sizes (\small, \large, etc.). Domain packages loaded on demand: circuitikz, tikz-timing, karnaugh-map, chemfig, mhchem (\ce inside diagrams; standalone \ce works in math), forest, tcolorbox, pgf-pie, smartdiagram, bchart, pgf-umlsd, tkz-euclide, tikz-3dplot, nicematrix, xy (\xymatrix), amscd, quantikz, blochsphere, and tikz-feynman (use explicit coordinates — XeTeX has no Lua auto-layout). Math macros inside node text are supported: amsmath, amssymb, mathtools, bm, cancel, siunitx, physics, and braket (\dfrac, \tfrac, \binom, \text, \operatorname, \mathbb, \mathfrak, \bm, \cancel, \SI). Colors: xcolor dvipsnames/svgnames/x11names named colors (with !opacity mixes) and #RGB/#RRGGBB hex colors inside [...] options are both supported. PGF Math trigonometry: prefer sin(deg(x)) or sin(x*pi/180) over sin(x rad). Even though wrapped in $$...$$, the diagram body is plain TikZ—never write math spacing escapes (such as ,\ or \,) inside \foreach lists, coordinates (x,y), or [...] options.""",
-        )
-    }
     // 数学公式提示（启用 LaTeX 渲染时）：引导模型用 \(...\) / $...$ 输出公式并触发 BetterText/KaTeX 公式渲染。
     // 注意：定界符内不能有空格（$ x^2 $ 不会被识别为公式）；括号形式 \(x^2\) 更稳妥。
     // 中文必须用 \text{...} 包住或放在公式外：\ 后直接跟中文会被当成 control symbol

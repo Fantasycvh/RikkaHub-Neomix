@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Check ELF64 alignment, same-ABI dependencies and the APK's TikZ contract.
+"""Check ELF64 alignment, same-ABI dependencies and the post-T1 APK native contract.
 
 Source-tree mode checks prebuilts only; --apk additionally checks package closure.
 Uses program headers for DT_NEEDED and defined dynamic symbols for JNI exports.
+
+T1（#2475 包 5）起原生 TeX 编译链已物理退场：APK 不再要求（且禁止携带）
+libtex_poc / pdf2svg_bridge / ICU78 / Graphite2 动态库，arm64 与 x86_64 原生库集合一致。
 """
 from __future__ import annotations
 
@@ -23,14 +26,16 @@ SYSTEM_LIBS = frozenset({
     "libOpenSLES.so", "libmediandk.so", "libvulkan.so", "libaaudio.so",
     "libnativewindow.so", "libstdc++.so",
 })
-TEX = "libtex_poc.so"
-BRIDGE = "libpdf2svg_bridge.so"
-GRAPHITE = "libgraphite2.so"
-JNI = {
-    TEX: {"Java_app_androidrik_rikkahub_tikz_TectonicNative_compile",
-          "Java_app_androidrik_rikkahub_tikz_TectonicNative_lastError"},
-    BRIDGE: {"Java_app_androidrik_rikkahub_tikz_MupdfSvgBridge_nativePdfToSvg"},
-}
+# T1 retired native TikZ libraries — must never ship in an APK on any ABI.
+RETIRED_NATIVE_LIBS = frozenset({
+    "libtex_poc.so",
+    "libpdf2svg_bridge.so",
+    "libicuuc78.so",
+    "libicudata78.so",
+    "libgraphite2.so",
+})
+# No mandatory per-library JNI export contract remains after the TeX chain was removed.
+JNI = {}
 
 
 class InvalidElf(ValueError):
@@ -159,18 +164,8 @@ def check_package(libraries: dict[tuple[str, str], ElfInfo]) -> list[str]:
         for needed in sorted(info.needed):
             if needed not in SYSTEM_LIBS and (abi, needed) not in libraries:
                 errors.append(f"{abi}/{name}: missing same-ABI dependency {needed}")
-    if any(abi == "arm64-v8a" for abi, _ in libraries):
-        for name in (TEX, BRIDGE):
-            if ("arm64-v8a", name) not in libraries:
-                errors.append(f"arm64-v8a: missing required {name}")
-        if ("arm64-v8a", GRAPHITE) in libraries:
-            errors.append("arm64-v8a: Graphite2 must be statically linked, not packaged separately")
-        tex = libraries.get(("arm64-v8a", TEX))
-        if tex and any(n.startswith('libgraphite2.so') for n in tex.needed):
-            errors.append("arm64-v8a: TeX still dynamically depends on Graphite2")
-    for name in (TEX, BRIDGE):
-        if ("x86_64", name) in libraries:
-            errors.append(f"x86_64: unsupported TikZ library {name}")
+        if name in RETIRED_NATIVE_LIBS:
+            errors.append(f"{abi}/{name}: retired native TikZ library must not be packaged")
     return errors
 
 

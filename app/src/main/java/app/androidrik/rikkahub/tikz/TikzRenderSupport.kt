@@ -19,8 +19,6 @@ private const val TAG = "TikzRenderSupport"
 internal const val MAX_SVG_DIMENSION = 20_000f
 internal const val TIKZ_DARK_PAPER_ARGB = 0xFF1C1C1C.toInt()
 private const val DARK_SCALE = 208f / 255f
-private const val MAX_ERROR_DETAIL_CHARS = 2000
-private const val MAX_ERROR_TOKEN_CHARS = 140
 
 /**
  * BT.709 hue-preserving dark-mode matrix: CSS `invert(1) hue-rotate(180deg)` mapped onto
@@ -32,15 +30,6 @@ internal val TIKZ_DARK_COLOR_MATRIX_VALUES: FloatArray = floatArrayOf(
     -0.4252f * DARK_SCALE, -1.4304f * DARK_SCALE, 0.8556f * DARK_SCALE, 0f, 236f,
     0f, 0f, 0f, 1f, 0f,
 )
-
-/** Pure JVM helper applying [TIKZ_DARK_COLOR_MATRIX_VALUES] to an RGB triple. */
-internal fun transformRgbForDarkMode(r: Int, g: Int, b: Int): Triple<Int, Int, Int> {
-    val m = TIKZ_DARK_COLOR_MATRIX_VALUES
-    val outR = (m[0] * r + m[1] * g + m[2] * b + m[4]).roundToInt().coerceIn(0, 255)
-    val outG = (m[5] * r + m[6] * g + m[7] * b + m[9]).roundToInt().coerceIn(0, 255)
-    val outB = (m[10] * r + m[11] * g + m[12] * b + m[14]).roundToInt().coerceIn(0, 255)
-    return Triple(outR, outG, outB)
-}
 
 internal fun createTikzDarkModePaint(): Paint = Paint().apply {
     colorFilter = ColorMatrixColorFilter(ColorMatrix(TIKZ_DARK_COLOR_MATRIX_VALUES))
@@ -122,130 +111,6 @@ internal fun renderTikzSvgToBitmap(
     return bitmap
 }
 
-enum class TikzErrorKind {
-    UNDEFINED_CONTROL_SEQUENCE,
-    MISSING_FILE,
-    SYNTAX_OR_PARAMETER,
-    TIMEOUT,
-    SERVICE_IPC,
-    GENERIC,
-    UNKNOWN,
-}
-
-data class TikzCompileErrorInfo(
-    val kind: TikzErrorKind,
-    val token: String? = null,
-    val rawDetail: String? = null,
-)
-
-private val UNDEFINED_MACRO_REGEX = Regex("""\\([A-Za-z@]+|.)""")
-private val MISSING_FILE_REGEX = Regex("""File [`']([^'`]+)' not found""", RegexOption.IGNORE_CASE)
-private val CANNOT_FIND_FILE_REGEX = Regex("""cannot find file\s+[`']?([^'`\s]+)[`']?""", RegexOption.IGNORE_CASE)
-private val SYNTAX_ERROR_REGEX = Regex(
-    """Illegal parameter number|Missing \} inserted|Missing \$ inserted|Runaway argument|Extra \}|Package .+ Error""",
-    RegexOption.IGNORE_CASE,
-)
-
-private val TEX_LINE_MARKER = Regex("""^l\.\d+\s*""")
-private val END_OF_TEX_CONTEXT = Regex("""[)}\];,. \t]*""")
-
-// The first source line ends at the failing token. Continuation lines contain unrelated commands.
-private fun contextMacro(line: String): String? {
-    val match = UNDEFINED_MACRO_REGEX.findAll(line).lastOrNull() ?: return null
-    if ('@' in match.value || match.value == "\\\\" || match.value.last().isWhitespace()) return null
-    return match.value.takeIf { END_OF_TEX_CONTEXT.matches(line.substring(match.range.last + 1)) }
-}
-
-/** Spacing commands can be valid labels. Never infer an undefined macro just from their presence. */
-internal fun findLikelyInvalidTikzToken(sourceCode: String?): String? {
-    val active = sourceCode?.withoutTexComments() ?: return null
-
-    var idx = 0
-    while (idx < active.length - 1) {
-        if (active[idx] == '\\') {
-            val next = active[idx + 1]
-            if (next == '\\') {
-                idx += 2
-                continue
-            }
-            if (next.code > 0x7F) {
-                return active.substring(idx, idx + 2)
-            }
-        }
-        idx++
-    }
-    return null
-}
-
-internal fun classifyTikzCompileError(rawError: String?, sourceCode: String? = null): TikzCompileErrorInfo {
-    val trimmed = rawError?.trim().orEmpty()
-    if (trimmed.isEmpty()) {
-        return TikzCompileErrorInfo(kind = TikzErrorKind.UNKNOWN)
-    }
-    val detail = if (trimmed.length > MAX_ERROR_DETAIL_CHARS) {
-        trimmed.take(MAX_ERROR_DETAIL_CHARS) + "…"
-    } else {
-        trimmed
-    }
-    val lines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
-
-    val undefIdx = lines.indexOfFirst { it.contains("Undefined control sequence", ignoreCase = true) }
-    if (undefIdx >= 0) {
-        val after = lines[undefIdx].substringAfter("Undefined control sequence", "")
-        val context = lines.drop(undefIdx + 1)
-        val sourceLine = context.firstOrNull { TEX_LINE_MARKER.containsMatchIn(it) }
-        val macro = contextMacro(after)
-            ?: sourceLine?.let(::contextMacro)
-            ?: context.firstOrNull()?.takeUnless { it == sourceLine }?.let(::contextMacro)
-            ?: findLikelyInvalidTikzToken(sourceCode)
-        return TikzCompileErrorInfo(
-            kind = TikzErrorKind.UNDEFINED_CONTROL_SEQUENCE,
-            token = macro?.take(MAX_ERROR_TOKEN_CHARS),
-            rawDetail = detail,
-        )
-    }
-
-    val missingFile = MISSING_FILE_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
-        ?: CANNOT_FIND_FILE_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
-    if (missingFile != null) {
-        return TikzCompileErrorInfo(
-            kind = TikzErrorKind.MISSING_FILE,
-            token = missingFile.take(MAX_ERROR_TOKEN_CHARS),
-            rawDetail = detail,
-        )
-    }
-
-    if (trimmed.contains("timed out", ignoreCase = true) || trimmed.contains("timeout", ignoreCase = true)) {
-        return TikzCompileErrorInfo(kind = TikzErrorKind.TIMEOUT, rawDetail = detail)
-    }
-
-    if (
-        trimmed.contains("bindService", ignoreCase = true) ||
-        trimmed.contains("service disconnected", ignoreCase = true) ||
-        trimmed.contains("RemoteException", ignoreCase = true) ||
-        Regex("""\bIPC\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)
-    ) {
-        return TikzCompileErrorInfo(kind = TikzErrorKind.SERVICE_IPC, rawDetail = detail)
-    }
-
-    val syntaxLine = lines.firstOrNull { SYNTAX_ERROR_REGEX.containsMatchIn(it) }
-    if (syntaxLine != null) {
-        return TikzCompileErrorInfo(
-            kind = TikzErrorKind.SYNTAX_OR_PARAMETER,
-            token = syntaxLine.removePrefix("!").trim().take(MAX_ERROR_TOKEN_CHARS),
-            rawDetail = detail,
-        )
-    }
-
-    val firstErrorLine = lines.firstOrNull { it.startsWith("!") || it.contains("error:", ignoreCase = true) }
-        ?: lines.firstOrNull()
-    return TikzCompileErrorInfo(
-        kind = TikzErrorKind.GENERIC,
-        token = firstErrorLine?.removePrefix("!")?.trim()?.take(MAX_ERROR_TOKEN_CHARS),
-        rawDetail = detail,
-    )
-}
-
 /** Bounds pan offset inside the scaled content extents; resets to origin at or below 1x zoom. */
 internal fun clampZoomOffset(
     offsetX: Float,
@@ -271,3 +136,25 @@ internal fun clampZoomOffset(
     val clampedY = if (maxY == 0f) 0f else offsetY.coerceIn(-maxY, maxY)
     return clampedX to clampedY
 }
+
+/** Resolved presentation for one historical TikZ block after the native engine was retired. */
+internal enum class TikzLegacyMode {
+    /** Cache hit: render the stored SVG vector. */
+    CACHED_SVG,
+
+    /** No cached SVG: show the highlighted source card with a convert action. */
+    SOURCE_CARD,
+}
+
+/**
+ * Single decision point for historical TikZ blocks (T1, design §8.4).
+ *
+ * Never returns a KaTeX/`LatexBlock` path: an uncached TikZ environment would render as
+ * red error text there, so it always degrades to the source card instead.
+ *
+ * [isUsableSvg] is injectable because AndroidSVG cannot parse XML in plain JVM unit tests.
+ */
+internal fun resolveTikzLegacyMode(
+    cachedSvg: String?,
+    isUsableSvg: (String?) -> Boolean = { parseValidTikzSvg(it) != null },
+): TikzLegacyMode = if (isUsableSvg(cachedSvg)) TikzLegacyMode.CACHED_SVG else TikzLegacyMode.SOURCE_CARD

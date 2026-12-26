@@ -8,6 +8,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -378,8 +379,33 @@ internal fun ChatCardBlock(
     )
 
     if (LocalExportContext.current) {
-        // Offscreen BitmapComposer export does not provide interactive window/toaster hosts;
-        // render a clean static placeholder block until Package 5 snapshot bridging.
+        // SVG cards render synchronously as vector on white paper (design §8.5).
+        if (sourceLanguage.equals("svg", ignoreCase = true)) {
+            val vector = remember(html) { renderSvgVectorBitmap(html) }
+            if (vector != null) {
+                Image(
+                    bitmap = vector,
+                    contentDescription = null,
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .clip(appSkinRoundedShape(12f)),
+                )
+                return
+            }
+        }
+        // Dynamic cards are pre-rendered offscreen (CardSnapshotRenderer); use the snapshot when
+        // the 3s budget was met, otherwise fall back to the readable summary placeholder.
+        val snapshot = CardExportSnapshots.get(CardExportSnapshots.key(html, sourceLanguage))
+        if (snapshot != null) {
+            Image(
+                bitmap = snapshot,
+                contentDescription = null,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(appSkinRoundedShape(12f)),
+            )
+            return
+        }
         Surface(
             modifier = modifier.fillMaxWidth(),
             shape = appSkinRoundedShape(16f),

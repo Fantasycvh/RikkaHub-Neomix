@@ -2,11 +2,22 @@
 
 关联：[修订设计稿](../drafts/design-native-16kb-alignment.md)。实施涵盖对齐、主进程加载收口、Graphite2 静态化和 APK/CI 门禁。静态门禁与 4 KB 真机回归不等于 arm64 16 KB 终验通过。
 
-## 构建来源
+## T1 退场更新（2026-12-26，#2475 包 5 —— 当前结论以此节为准）
+
+- **原生 TeX 编译链已物理移除**：`libtex_poc.so`、`libicuuc78.so`、`libicudata78.so`、`pdf2svg_bridge` CMake/C 源码（`app/src/main/cpp/` 与 `externalNativeBuild`）、`assets/tex/`（bundle + `droidsans.ttf`）、`:texcompile` 隔离服务及相关 Java/Kotlin 桥（`TectonicNative`/`TexCompileService`/`MupdfSvgBridge`/`PdfToBitmap`/`TikzDocumentNormalizer`）全部删除，`RikkaHubApp.kt` 的隔离进程守卫同步移除。
+- **`libc++_shared.so` 一并移除**：`findstr` 全量扫描源码树 `.so` 确认仅 `libtex_poc.so` 引用它（`libsimple.so`、`libmupdf_java.so` 均不引用），删除后 16 KB 依赖闭包门禁验证通过。
+- **保留 `libmupdf_java.so`**：它仍由 `:document` 用于 PDF 解析（不再服务 TikZ），现在 arm64-v8a 与 x86_64 包内各含 **12 个 `.so`**，ABI 集合完全一致（`libandroidx.graphics.path.so`、`libdatastore_shared_counter.so`、`libgraphics-core.so`、`libink.so`、`libmupdf_java.so`、`libproot_exec.so`、`libproot_loader.so`、`libquickjs-android-wrapper.so`、`libsimple.so`、`libsqlite3x.so`、`libtermux.so`、`libworkspace.so`）。
+- **门禁脚本契约已同步**：`scripts/verify_native_16kb.py` 不再要求 `libtex_poc.so`/`libpdf2svg_bridge.so` 或 TeX JNI 导出，改为**拒绝** `RETIRED_NATIVE_LIBS`（上述 TeX/桥接/ICU78/Graphite2 库）出现在任意 ABI，同时保留 16 KB `PT_LOAD` 对齐与同 ABI `DT_NEEDED` 闭包校验（未打包 `libc++_shared.so` 时若有库依赖它会直接失败）。自测 17 项全部通过；`:app:assembleDebug` 产出的 arm64/x86_64/universal 三个 debug APK 实测 `--apk` 均为 0 错误。
+- **体积收益**：删除的 6 个二进制/资产文件未压缩合计 **81.25 MB（85,196,541 B）**（TeX 12.97 + ICUdata 31.58 + ICUuc 2.12 + libc++ 1.71 + bundle 24.93 + 字体 7.95 MB）。实测 debug APK（含各 ABI 分包）：`app-arm64-v8a-debug.apk` 78.26 MB（82,059,341 B），`app-x86_64-debug.apk` 78.62 MB，`app-universal-debug.apk` 86.23 MB。
+- **被移除构建/验收脚本**：`tools/tex-poc/`、`scripts/patch_tikz_bundle.py`（含 `test_patch_tikz_bundle.py`）与 `scripts/verification/build_tikz_extended_host.py` 同步删除；最后完整存在提交为 `eaa06c4ec1`（恢复命令：`git checkout eaa06c4ec1 -- tools/tex-poc scripts/patch_tikz_bundle.py`）。
+
+> 下文为 T0 阶段（原生 TeX 仍在包内时）的历史验收快照，其中 TeX 编译、`:texcompile` 隔离进程、`TectonicNativeTest`/`MupdfSvgBridgeTest` 等条目仅作历史证据保留。
+
+## 构建来源（历史快照）
 
 - 使用恢复的 Ubuntu WSL，原 `/root/android-libs`、`/root/tex-poc`、Graphite2 源码和旧构建目录保留。
 - 新构建根为 `/root/neomix-native-16kb`：`deps-shared` / `target-shared` 保存对齐后的动态阶段，`deps-static` / `target-static` 保存静态阶段；动态验收 APK 另存为 `shared-reference.apk`。
-- NDK r27c `27.2.12479018`、Rust `1.98.0`、patchelf `0.18.0`；Tectonic 使用当前仓库源码与 Cargo.lock，Graphite2 1.3.15 使用恢复的源码和原功能配置。外部依赖哈希、原始 `.pc` 和源码指纹见 [native-build-inputs.json](../../../tools/tex-poc/native-build-inputs.json)。源码树指纹算法为：排除任一路径分量以 `build` 开头或为 `.git` 的文件，按相对 POSIX 路径排序，将路径到文件 SHA-256 的映射以 `json.dumps(sort_keys=True, separators=(',', ':'))` 序列化后再取 SHA-256。
+- NDK r27c `27.2.12479018`、Rust `1.98.0`、patchelf `0.18.0`；Tectonic 使用当时仓库源码与 Cargo.lock，Graphite2 1.3.15 使用恢复的源码和原功能配置。外部依赖哈希、原始 `.pc` 和源码指纹原记录于 `tools/tex-poc/native-build-inputs.json`（该文件已随 `tools/tex-poc/` 在包 5 移除，最后存在版本 `eaa06c4ec1`，可用 `git show eaa06c4ec1:tools/tex-poc/native-build-inputs.json` 查看）。源码树指纹算法为：排除任一路径分量以 `build` 开头或为 `.git` 的文件，按相对 POSIX 路径排序，将路径到文件 SHA-256 的映射以 `json.dumps(sort_keys=True, separators=(',', ':'))` 序列化后再取 SHA-256。
 - 最终 `build-graphite2.sh`、`build-android.sh` 默认配置复建产物，与已上机验收的静态库 SHA-256 一致：`7018bd201a030fd1fc3cfd1dd3457b542d6395e5038631468795327fc3b7565e`。
 - Cargo 输出明确包含 `cargo:rustc-link-lib=static=graphite2`；最终 TeX 的 `DT_NEEDED` 不含 Graphite2。ICU、NDK C++ 运行时、MuPDF 等已有合格预编译件未改写。
 - 桥接层由 app 的纯 C CMake target 构建，仅 arm64；通过 `-L/-l` 链接 MuPDF，MuPDF 仍由 `:document` 唯一打包；桥接库的 `DT_NEEDED` 保留裸名 `libmupdf_java.so`。
@@ -50,7 +61,7 @@ PRoot 测试实际检查安装提取后的 executable/loader，并通过 PRoot �
 
 ## 后续验收
 
-在 arm64 16 KB 真机/AVD 上确认 `PAGE_SIZE=16384` 且关闭页大小兼容模式，再运行真实编译/转换与 PRoot/搜索回归；记录实际系统版本、兼容模式开关和测试结果。完整 Linux 工作区启动、终端 UI、主线程耗时及 RSS 收益仍需单独验收；本次不作未测量的性能承诺。
+在 arm64 16 KB 真机/AVD 上确认 `PAGE_SIZE=16384` 且关闭页大小兼容模式，再运行 PRoot/搜索/PDF 解析回归；记录实际系统版本、兼容模式开关和测试结果。完整 Linux 工作区启动、终端 UI、主线程耗时及 RSS 收益仍需单独验收；本次不作未测量的性能承诺（T1 起已不存在 TeX 编译/转换原生路径，原「真实编译/转换」验收项随之作废）。
 
 ## Release 产物
 

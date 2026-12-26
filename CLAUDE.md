@@ -25,7 +25,11 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 
 ### Module Structure
 
-- **app**: Main application module with UI, ViewModels, and core logic
+- **app**: Main application module with UI, ViewModels, and core logic. Since T1 (2026-12-26, #2475 包 5), app
+  contains **no native TeX/TikZ compile chain** (no CMake/`externalNativeBuild`, `:texcompile` service, or
+  `libtex_poc`/`libicu*`/`pdf2svg_bridge`); `tikz/` only keeps `TikzSvgCache` (read-only historical SVG replay)
+  and `TikzDiagramDetector` with source-card fallback, while new diagrams/cards are rendered by the HTML/SVG
+  card engine in `ui/components/cards/`
 - **ai**: AI SDK abstraction layer for different providers (OpenAI, Google, Anthropic)
 - **common**: Common utilities and extensions
 - **document**: Document parsing module for handling PDF, DOCX, PPTX, and EPUB files

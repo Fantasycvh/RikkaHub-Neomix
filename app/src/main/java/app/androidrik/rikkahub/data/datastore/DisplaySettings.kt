@@ -412,6 +412,14 @@ data class DisplaySetting(
     /** Standard-layout long messages can put parser-safe units in the chat list, including streaming. */
     val enableLongMessageLazyRendering: Boolean = true,
     val enableLatexRendering: Boolean = true,
+    /**
+     * 传统 TikZ 离线渲染开关（T0 遗留）。
+     *
+     * **T1（包 5）起弃用**：原生 TeX 引擎与相关资产已物理移除，历史 TikZ 只保留
+     * `TikzSvgCache` 只读回放与源码卡片兜底。此字段只为旧 JSON / 旧备份的反序列化兼容
+     * 而保留，不再影响渲染或提示词装配，也不在设置页暴露。
+     */
+    @Deprecated("Native TikZ engine removed in T1; kept only for legacy settings/backup compatibility")
     val enableDiagramRendering: Boolean = true,
     val enableBlurEffect: Boolean = false,
     val inputEffectType: BackgroundEffectType = BackgroundEffectType.BLUR,

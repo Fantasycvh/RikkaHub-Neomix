@@ -179,9 +179,9 @@ fun HighlightCodeBlock(
         null
     }
 
-    val enableDiagramRendering = settings.displaySetting.enableDiagramRendering
-    val shouldRenderTikz = remember(completeCodeBlock, enableDiagramRendering, normalizedLanguage, code) {
-        enableDiagramRendering && completeCodeBlock && TikzDiagramDetector.shouldRenderFence(normalizedLanguage, code)
+    // T1：原生 TikZ 引擎已退场，命中缓存的历史图秒开，未命中降级为源码卡片（不再走编译开关）。
+    val shouldRenderTikz = remember(completeCodeBlock, normalizedLanguage, code) {
+        completeCodeBlock && TikzDiagramDetector.shouldRenderFence(normalizedLanguage, code)
     }
     var tikzShowSource by remember(code, normalizedLanguage) { mutableStateOf(false) }
     if (shouldRenderTikz && LocalExportContext.current) {

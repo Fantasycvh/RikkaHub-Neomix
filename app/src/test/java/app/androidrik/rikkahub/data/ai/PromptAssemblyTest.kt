@@ -614,11 +614,10 @@ class PromptAssemblyTest {
 
     @Test
     fun `blank system prompt yields no system message when the render hints are off`() {
-        // 渲染提示（TikZ / LaTeX）在默认设置里是**开**的，且它们被追加到 system 里 →
+        // 渲染提示（LaTeX）在默认设置里是**开**的，且被追加到 system 里 →
         // 空 systemPrompt 也会产出 system 消息。这里显式关掉，才测得到「真空 system」。
         val quiet = settings.copy(
             displaySetting = settings.displaySetting.copy(
-                enableDiagramRendering = false,
                 enableLatexRendering = false,
             )
         )
@@ -642,7 +641,6 @@ class PromptAssemblyTest {
         // （类级 settings 关掉了渲染开关，这里局部开启）
         val renderOn = settings.copy(
             displaySetting = settings.displaySetting.copy(
-                enableDiagramRendering = true,
                 enableLatexRendering = true,
             ),
         )
@@ -660,13 +658,7 @@ class PromptAssemblyTest {
             .filterIsInstance<UIMessagePart.Text>()
             .joinToString("") { it.text }
         assertTrue("render hints should be part of the system block", systemText.length > "SYS".length)
-        assertTrue(systemText.contains("For TikZ diagrams"))
-        assertTrue(systemText.contains("circuitikz"))
-        assertTrue(systemText.contains("chemfig"))
-        assertTrue(systemText.contains("quantikz"))
-        assertTrue(systemText.contains("dvipsnames/svgnames/x11names"))
-        assertTrue(systemText.contains("\\foreach"))
-        assertTrue(systemText.contains("math spacing escapes"))
+        assertFalse("T1：原生 TikZ 引擎退场后不再注入 TikZ 规范", systemText.contains("For TikZ diagrams"))
         assertTrue(systemText.contains("For math formulas"))
         // 中文公式必须引导模型用 \text{...} 或放在公式外，禁止 \ 后直接跟中文
         assertTrue(systemText.contains("\\text{"))
@@ -818,13 +810,11 @@ class PromptAssemblyTest {
 
     private fun hintSettings(
         guidance: Boolean = false,
-        diagram: Boolean = true,
         latex: Boolean = true,
         cards: Boolean = true,
     ) = settings.copy(
         displaySetting = settings.displaySetting.copy(
             enableVisualCardGuidance = guidance,
-            enableDiagramRendering = diagram,
             enableLatexRendering = latex,
             enableHtmlCards = cards,
         ),
@@ -844,13 +834,16 @@ class PromptAssemblyTest {
     )
 
     @Test
-    fun `visual card guidance is off by default and keeps the legacy tikz hint`() {
+    fun `visual card guidance is off by default and no tikz hint is emitted`() {
         val blocks = blocksOf()
         assertTrue(
             "默认关闭时不得注入可视化引导（老用户前缀逐字节不变）",
             blocks.none { it.source == SystemBlockSource.VISUAL_CARD_HINT },
         )
-        assertTrue("T0 过渡期默认仍发 TikZ 引导", blocks.any { it.source == SystemBlockSource.DIAGRAM_HINT })
+        assertTrue(
+            "T1：TikZ 原生引擎已移除，默认也不再注入 TikZ 规范",
+            blocks.none { it.source == SystemBlockSource.DIAGRAM_HINT },
+        )
     }
 
     @Test
@@ -888,8 +881,8 @@ class PromptAssemblyTest {
         )
         assertTrue(forcedOff.none { it.source == SystemBlockSource.VISUAL_CARD_HINT })
         assertTrue(
-            "引导落到助手级关闭时应回落到旧 TikZ 提示，而不是两边都不发",
-            forcedOff.any { it.source == SystemBlockSource.DIAGRAM_HINT },
+            "T1 起 TikZ 原生引擎退场，关闭引导后不再回落到 TikZ 提示",
+            forcedOff.none { it.source == SystemBlockSource.DIAGRAM_HINT },
         )
     }
 

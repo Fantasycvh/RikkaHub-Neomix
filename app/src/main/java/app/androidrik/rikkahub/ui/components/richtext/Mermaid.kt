@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +39,7 @@ import me.rerere.hugeicons.stroke.View
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
+import app.androidrik.rikkahub.ui.components.ui.LocalExportContext
 import app.androidrik.rikkahub.ui.components.webview.rememberAutoInlineWebViewSlot
 import app.androidrik.rikkahub.ui.components.webview.WEB_VIEW_ASSET_URL
 import app.androidrik.rikkahub.ui.components.webview.WEB_VIEW_BASE_URL
@@ -48,6 +50,7 @@ import app.androidrik.rikkahub.ui.components.webview.rememberWebSkinStyle
 import app.androidrik.rikkahub.ui.components.webview.APP_SKIN_HTML_META
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalConfiguration
+import app.androidrik.rikkahub.ui.components.cards.CardExportSnapshots
 import app.androidrik.rikkahub.ui.components.cards.CardScrollZones
 import app.androidrik.rikkahub.ui.components.cards.attachCardTouchArbiter
 import app.androidrik.rikkahub.ui.context.LocalSettings
@@ -76,6 +79,32 @@ fun Mermaid(
     val activity = LocalActivity.current
     val toaster = LocalToaster.current
     val navController = LocalNavController.current
+
+    if (LocalExportContext.current) {
+        // PNG 导出是首帧截图：优先展示预热阶段产出的离屏快照，未命中时展示可读源码摘要。
+        val snapshot = CardExportSnapshots.get(CardExportSnapshots.key(code.trim(), CardExportSnapshots.MERMAID_LANGUAGE))
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            if (snapshot != null) {
+                Image(
+                    bitmap = snapshot,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(
+                    text = code.take(600),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
+        return
+    }
 
     var heightDp by remember(code) { mutableIntStateOf(200) }
     val capDp = (LocalConfiguration.current.screenHeightDp * 0.65f).toInt().coerceIn(80, 800)

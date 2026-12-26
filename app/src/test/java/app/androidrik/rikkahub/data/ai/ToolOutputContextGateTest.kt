@@ -1,4 +1,4 @@
-package app.androidrik.rikkahub.data.ai
+﻿package app.androidrik.rikkahub.data.ai
 
 import android.content.Context
 import android.content.ContextWrapper
@@ -465,9 +465,11 @@ class ToolOutputContextGateTest {
                 settings = Settings(providers = listOf(providerSetting), chatModelId = shrinkModel.id),
                 model = shrinkModel,
                 messages = longTextMessages(),
+                // T1 起不再注入 TikZ 引导，固定开销（system）随之减少约 900 token；
+                // 窗口同步下调，保持「第四个工具前剩余 <4K」的原判定点。
                 assistant = Assistant(chatModelId = shrinkModel.id),
                 tools = tools,
-                contextGuard = ContextBudgetGuard(windowTokens = 40_000),
+                contextGuard = ContextBudgetGuard(windowTokens = 38_000),
             ).collect { chunks += it }
         }
         val notice = chunks.filterIsInstance<GenerationChunk.Notice>().singleOrNull()
