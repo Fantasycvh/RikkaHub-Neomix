@@ -2,7 +2,11 @@ package app.androidrik.rikkahub.data.search
 
 import app.androidrik.search.SearchResult
 import app.androidrik.search.SearchResultImage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -18,6 +22,9 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class SearchImageCacheTest {
 
@@ -35,6 +42,64 @@ class SearchImageCacheTest {
     @After
     fun tearDown() {
         tempRoot.deleteRecursively()
+    }
+
+    @Test
+    fun `concurrent cache and region requests share completed files only`() = runBlocking {
+        val hits = AtomicInteger()
+        val url = "https://cdn.deepseek.test/img/one"
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            hits.incrementAndGet()
+            val html = chain.request().url.encodedPath == "/login"
+            val type = if (html) "text/html" else "image/png"
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .header("Content-Type", type)
+                .body((if (html) "<html>login</html>" else "complete").toResponseBody(type.toMediaType()))
+                .build()
+        }.build()
+        val cache = SearchImageCache(filesDir, cacheDir, client)
+        val image = SearchResultImage(url = url, thumbnailUrl = "$url/thumb")
+        val item = SearchResult.SearchResultItem("test", url, "", image = image)
+        val result = SearchResult(items = List(4) { item })
+        List(4) { async { cache.cacheResultImages(result) } }.awaitAll()
+        assertEquals(1, hits.get())
+        assertEquals(1, cache.stats().fileCount)
+
+        val regionUrl = "$url/region"
+        val dir = File(cacheDir, "search_region_tmp").apply { mkdirs() }
+        File(dir, "${SearchImageCache.sha256Hex(regionUrl)}.tmp").writeText("partial")
+        val regions = List(4) { async { cache.getOrDownloadTempFile(regionUrl).getOrThrow() } }.awaitAll()
+        assertEquals("complete", regions.distinct().single().readText())
+        assertEquals(2, hits.get())
+
+        val login = "https://cdn.deepseek.test/login"
+        cache.cacheResultImages(SearchResult(items = listOf(item.copy(image = image.copy(url = login)))))
+        assertNull(cache.resolveLocalFile(login))
+        assertNotNull(cache.resolveLocalFile("$url/thumb"))
+    }
+
+    @Test
+    fun `clear invalidates downloads still waiting for their response`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            started.complete(Unit)
+            check(release.await(10, TimeUnit.SECONDS))
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .header("Content-Type", "image/png").body("complete".toResponseBody()).build()
+        }.build()
+        val cache = SearchImageCache(filesDir, cacheDir, client)
+        val url = "https://cdn.deepseek.test/img/in-flight"
+        val job = async { cache.cacheResultImages(SearchResult(items = emptyList(), images = listOf(url))) }
+        try {
+            withTimeout(5_000) { started.await() }
+            cache.clear()
+        } finally {
+            release.countDown()
+        }
+        job.await()
+        assertNull(cache.resolveLocalFile(url))
+        assertEquals(0, cache.stats().fileCount)
     }
 
     @Test

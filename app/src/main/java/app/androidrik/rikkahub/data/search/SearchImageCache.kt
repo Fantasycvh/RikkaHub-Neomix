@@ -18,6 +18,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -47,6 +50,11 @@ class SearchImageCache(
     private val storageDir = File(filesDir, CACHE_DIR_NAME)
     private val tempRegionDir = File(cacheDir, TEMP_REGION_DIR_NAME)
     private val writeMutex = Mutex()
+    private val downloadSlots = Semaphore(DOWNLOAD_CONCURRENCY)
+    private val urlLocks = Array(32) { Mutex() }
+    @Volatile private var generation = 0L
+
+    private fun lockFor(url: String) = urlLocks[url.hashCode() and (urlLocks.size - 1)]
     private val downloadClient: OkHttpClient = okHttpClient.newBuilder()
         .callTimeout(15, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
@@ -61,14 +69,10 @@ class SearchImageCache(
             }
         if (candidates.isEmpty()) return@withContext
 
-        val semaphore = Semaphore(DOWNLOAD_CONCURRENCY)
+        val batch = generation
         coroutineScope {
             candidates.map { image ->
-                async {
-                    semaphore.withPermit {
-                        cacheOneCandidate(image)
-                    }
-                }
+                async { cacheOneCandidate(image, batch) }
             }.awaitAll()
         }
         writeMutex.withLock {
@@ -80,16 +84,18 @@ class SearchImageCache(
      * 获取远端图片对应的可读本地文件（先查持久化缓存，未命中则下载到临时目录供区域框选使用）。
      */
     suspend fun getOrDownloadTempFile(url: String): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            resolveLocalFile(url)?.let { return@runCatching it }
-            if (!tempRegionDir.exists()) tempRegionDir.mkdirs()
-            val key = sha256Hex(url)
-            tempRegionDir.listFiles()?.firstOrNull { it.nameWithoutExtension == key && it.isFile }?.let {
-                return@runCatching it
-            }
-            val downloaded = downloadToDir(url, tempRegionDir, key)
-            pruneTempRegionDir()
-            downloaded
+        try {
+            Result.success(lockFor(url).withLock {
+                resolveLocalFile(url)?.let { return@withLock it }
+                val key = sha256Hex(url)
+                tempRegionDir.listFiles()?.firstOrNull {
+                    it.nameWithoutExtension == key && it.extension != "tmp" && it.isFile
+                } ?: downloadSlots.withPermit { downloadToDir(url, tempRegionDir, key, null) }
+            })
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -104,6 +110,7 @@ class SearchImageCache(
 
     suspend fun clear() = withContext(Dispatchers.IO) {
         writeMutex.withLock {
+            generation++
             if (storageDir.exists()) {
                 storageDir.listFiles()?.forEach { it.delete() }
             }
@@ -111,37 +118,31 @@ class SearchImageCache(
         }
     }
 
-    private suspend fun cacheOneCandidate(image: SearchResultImage) {
+    private suspend fun cacheOneCandidate(image: SearchResultImage, batch: Long) {
         val targets = listOfNotNull(
             image.url?.takeIf(::isHttpUrl),
             image.thumbnailUrl?.takeIf(::isHttpUrl),
         ).distinct()
-        if (targets.isEmpty()) return
-
-        var cachedPrimaryFile: File? = null
         for (url in targets) {
-            val existing = resolveLocalFile(url)
-            if (existing != null) {
-                if (cachedPrimaryFile == null) cachedPrimaryFile = existing
-                continue
-            }
             try {
-                if (!storageDir.exists()) storageDir.mkdirs()
-                val key = sha256Hex(url)
-                val file = downloadToDir(url, storageDir, key)
-                indexForRoot(filesDir)[key] = file
-                if (cachedPrimaryFile == null) cachedPrimaryFile = file
-                // 主图（url）与缩略图（thumbnailUrl）共享一份即可：若主图成功，不再重复下缩略图
-                if (url == image.url) break
+                lockFor(url).withLock {
+                    if (generation != batch || resolveLocalFile(url) != null) return
+                    downloadSlots.withPermit {
+                        if (generation != batch) return
+                        downloadToDir(url, storageDir, sha256Hex(url), batch)
+                    }
+                }
+                return
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                Log.w(TAG, "cache image skipped ($url): ${e.message}")
+                if (generation != batch) return
+                Log.w(TAG, "cache image skipped: ${e.javaClass.simpleName}")
             }
         }
     }
 
-    private fun downloadToDir(url: String, targetDir: File, key: String): File {
+    private suspend fun downloadToDir(url: String, targetDir: File, key: String, batch: Long?): File {
         if (!targetDir.exists()) targetDir.mkdirs()
         val request = Request.Builder().url(url).get().build()
         downloadClient.newCall(request).execute().use { response ->
@@ -154,8 +155,7 @@ class SearchImageCache(
             }
             val contentType = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
             val ext = extensionForContentType(contentType)
-            val target = File(targetDir, "$key.$ext")
-            val temp = File(targetDir, "$key.tmp")
+            val temp = File.createTempFile("$key-", ".tmp", targetDir)
             var written = 0L
             try {
                 response.body.byteStream().use { input ->
@@ -173,18 +173,19 @@ class SearchImageCache(
                     }
                 }
                 if (written <= 0L) throw IOException("Empty image body")
-                val finalTarget = if (ext == "bin") {
-                    val detected = detectExtensionFromMagic(temp)
-                    if (detected != null) File(targetDir, "$key.$detected") else target
-                } else {
-                    target
+                val detected = detectExtensionFromMagic(temp)
+                if (detected == null && contentType?.startsWith("image/") != true) {
+                    throw IOException("Expected an image response")
                 }
-                if (finalTarget.exists()) finalTarget.delete()
-                if (!temp.renameTo(finalTarget)) {
-                    throw IOException("Failed to rename temp image to ${finalTarget.name}")
+                val finalTarget = File(targetDir, "$key.${detected ?: ext}")
+                return writeMutex.withLock {
+                    // 清空缓存后，旧批次即使刚收到响应也不能重新写入。
+                    if (batch != null && batch != generation) throw IOException("Cache cleared")
+                    Files.move(temp.toPath(), finalTarget.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                    if (batch != null) indexForRoot(filesDir)[key] = finalTarget
+                    else pruneTempRegionDir()
+                    finalTarget
                 }
-                finalTarget.setLastModified(System.currentTimeMillis())
-                return finalTarget
             } finally {
                 if (temp.exists()) temp.delete()
             }
