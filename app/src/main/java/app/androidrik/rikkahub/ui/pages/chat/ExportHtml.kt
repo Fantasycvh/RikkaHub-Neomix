@@ -20,18 +20,16 @@ import app.androidrik.rikkahub.ui.components.cards.CardRenderConfig
 import app.androidrik.rikkahub.ui.components.cards.HtmlCardSplitter
 import app.androidrik.rikkahub.ui.components.cards.MessagePiece
 import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
+import app.androidrik.rikkahub.ui.components.charts.CHART_LIBRARY
+import app.androidrik.rikkahub.ui.components.charts.ChartWebLabels
+import app.androidrik.rikkahub.ui.components.message.isSuccessfulChartDisplay
 import app.androidrik.rikkahub.ui.components.richtext.generateMarkdownHtml
 import app.androidrik.rikkahub.utils.JsonInstantPretty
 import app.androidrik.rikkahub.utils.escapeHtml
 import app.androidrik.rikkahub.utils.toLocalString
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/**
- * 将 markdown 中的 TikZ（代码围栏 + $$ 内嵌图表）渲染为内嵌 <svg>（矢量），
- * 其余 markdown 交给 generateMarkdownHtml。用占位符绕过 flexmark 对原始 HTML 的转义。
- *
- * TikZ 走 native 引擎（与聊天渲染同链路：PDF→MuPDF SVG），须在 IO 线程
- * 调用（内部阻塞等待隔离进程编译，~3-6s/图）。
- */
 /**
  * T1（包 5）：导出不再编译 TikZ——命中 [TikzSvgCache] 的历史图内联为矢量 `<svg>`，
  * 未命中回退 `<pre><code class="language-tikz">`（design §8.5）。
@@ -80,7 +78,7 @@ internal suspend fun exportToHtml(
     conversation: Conversation,
     messages: List<UIMessage>,
     settings: Settings,
-): ExportedFile {
+): ExportedFile = withContext(Dispatchers.IO) {
     val filename = buildConversationExportFileName(conversation.title, "html")
 
     val sb = StringBuilder()
@@ -130,6 +128,10 @@ internal suspend fun exportToHtml(
         displaySetting = settings.displaySetting,
         assistant = settings.assistants.find { it.id == conversation.assistantId },
     )
+    val chartLabels by lazy { ChartWebLabels.from(context) }
+    val chartLibrary by lazy {
+        runCatching { context.assets.open("cards/$CHART_LIBRARY").use { it.readBytes() } }.getOrNull()
+    }
     messages.forEach { message ->
         val isUser = message.semanticRole == MessageRole.USER
         val roleClass = if (message.semanticRole == MessageRole.SYSTEM) "system" else if (isUser) "user" else "assistant"
@@ -156,7 +158,7 @@ internal suspend fun exportToHtml(
             sb.append("<span class=\"message-time\">").append(timestamp.escapeHtml()).append("</span>")
         }
         sb.append("</div>\n")
-        message.readableExportParts().forEach { part ->
+        message.readableExportParts().forEach partLoop@{ part ->
             when (part) {
                 is UIMessagePart.Text -> {
                     sb.append(renderExportMarkdown(context, part.text, cardConfig))
@@ -176,6 +178,10 @@ internal suspend fun exportToHtml(
                 }
 
                 is UIMessagePart.Tool -> {
+                    if (part.isSuccessfulChartDisplay()) {
+                        sb.append(renderChartExport(part.input, chartLabels, cardConfig.enabled) { chartLibrary })
+                        return@partLoop
+                    }
                     sb.append("<div class=\"tool\">\n")
                     sb.append("<div class=\"tool-name\">").append(part.toolName.escapeHtml()).append("</div>\n")
                     if (part.toolCallId.isNotBlank()) {
@@ -228,7 +234,7 @@ internal suspend fun exportToHtml(
     sb.append("</body>\n</html>")
 
     // 同 Markdown：不吞异常、不自行分享
-    return writeExportBytes(
+    writeExportBytes(
         displayName = filename,
         bytes = sb.toString().toByteArray(Charsets.UTF_8),
         mimeType = "text/html",

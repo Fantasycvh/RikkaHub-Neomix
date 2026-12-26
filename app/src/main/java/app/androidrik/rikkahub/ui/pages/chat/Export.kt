@@ -474,7 +474,7 @@ fun ChatExportSheet(
 
                 OutlinedCard(
                     onClick = {
-                        // TikZ 导出走 native 编译（阻塞数秒/图），协程化避免卡 UI
+                        // HTML 导出在后台读取本地资源并生成离线图表。
                         scope.launch {
                             runCatching {
                                 exportToHtml(context, conversation, exportMessagesForFiles, settings)

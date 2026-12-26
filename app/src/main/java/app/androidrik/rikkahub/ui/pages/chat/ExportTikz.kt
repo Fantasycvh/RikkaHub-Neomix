@@ -142,8 +142,9 @@ internal fun escapeHtmlAttribute(value: String): String = value
  * Wraps a fully self-contained card document in a sandboxed iframe so the exported `.html`
  * keeps scripts enabled without granting access to the surrounding document.
  */
-internal fun buildCardExportIframe(document: String, title: String?): String = buildString {
-    append("<iframe sandbox=\"allow-scripts\" style=\"width:100%;min-height:320px;border:0;\"")
+internal fun buildCardExportIframe(document: String, title: String?, chart: Boolean = false): String = buildString {
+    val height = if (chart) "clamp(340px, calc(170px + 48vw), 460px)" else "320px"
+    append("<iframe sandbox=\"allow-scripts\" style=\"width:100%;min-height:$height;border:0;\"")
     if (!title.isNullOrBlank()) {
         append(" title=\"").append(escapeHtmlAttribute(title)).append("\"")
     }

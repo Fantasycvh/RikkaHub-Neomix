@@ -252,7 +252,7 @@ private fun UIMessagePart.Tool.outputJsonObject(): JsonObject? {
     return runCatching { JsonInstant.parseToJsonElement(outputText) }.getOrNull() as? JsonObject
 }
 
-private fun UIMessagePart.Tool.isSuccessfulChartDisplay(): Boolean {
+internal fun UIMessagePart.Tool.isSuccessfulChartDisplay(): Boolean {
     if (toolName != CHART_DISPLAY_TOOL_NAME || !isExecuted) return false
     val result = outputJsonObject() ?: return false
     return (result["success"] as? JsonPrimitive)?.booleanOrNull == true

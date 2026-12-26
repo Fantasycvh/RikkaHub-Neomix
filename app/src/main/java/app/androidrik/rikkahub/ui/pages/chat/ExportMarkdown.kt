@@ -7,6 +7,7 @@ import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.data.export.readableExportParts
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.ui.components.message.isSuccessfulChartDisplay
 import app.androidrik.ai.ui.semanticRole
 import app.androidrik.ai.util.encodeBase64
 import app.androidrik.rikkahub.data.datastore.Settings
@@ -100,11 +101,8 @@ internal suspend fun exportToMarkdown(
 
                         append("Input:")
                         appendLine()
-                        append("```json")
-                        appendLine()
-                        append(JsonInstantPretty.encodeToString(part.inputAsJson()))
-                        appendLine()
-                        append("```")
+                        // Preserve even malformed historical chart data. inputAsJson() substitutes {} on failure.
+                        append(markdownToolInput(part))
                         appendLine()
 
                         if (part.output.isNotEmpty()) {
@@ -173,4 +171,16 @@ internal suspend fun exportToMarkdown(
         bytes = sb.toString().toByteArray(Charsets.UTF_8),
         mimeType = "text/markdown",
     )
+}
+
+internal fun markdownToolInput(tool: UIMessagePart.Tool): String {
+    val input = if (tool.isSuccessfulChartDisplay()) {
+        runCatching { JsonInstantPretty.encodeToString(JsonInstantPretty.parseToJsonElement(tool.input)) }
+            .getOrDefault(tool.input)
+    } else {
+        JsonInstantPretty.encodeToString(tool.inputAsJson())
+    }
+    val longest = Regex("`{3,}").findAll(input).maxOfOrNull { it.value.length } ?: 2
+    val fence = "`".repeat(longest + 1)
+    return "${fence}json\n$input\n$fence"
 }
