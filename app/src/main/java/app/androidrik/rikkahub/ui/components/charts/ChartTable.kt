@@ -29,18 +29,18 @@ import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.table.DataTable
 
-private class ChartTableColumn(
+internal class ChartTableColumn(
     val title: String,
     val numeric: Boolean,
     val color: Color? = null,
 )
 
-private class ChartTableData(
+internal class ChartTableData(
     val columns: List<ChartTableColumn>,
     val rows: List<List<String>>,
 )
 
-private fun ChartModel.buildTableData(
+internal fun ChartModel.buildTableData(
     colors: List<Color>,
     seriesNames: List<String>,
     seriesHeader: String,

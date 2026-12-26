@@ -32,13 +32,13 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
-private class ChartGeometry(
+internal class ChartGeometry(
     val yScale: ChartAxisScale,
     val xScale: ChartAxisScale?, // 仅散点图
     val categoryCount: Int,
 )
 
-private fun ChartModel.buildGeometry(): ChartGeometry = when (style) {
+internal fun ChartModel.buildGeometry(): ChartGeometry = when (style) {
     ChartStyle.Scatter -> {
         val points = series.flatMap { it.points }
         ChartGeometry(

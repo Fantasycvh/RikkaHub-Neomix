@@ -110,7 +110,8 @@ private fun buildLogScale(values: List<Double>, userMin: Double?, userMax: Doubl
 private fun niceStep(raw: Double): Double {
     if (raw <= 0 || !raw.isFinite()) return 1.0
     val exponent = floor(log10(raw))
-    val base = 10.0.pow(exponent)
+    // Subnormal values can round 10^exponent to zero, making the tick loop advance by zero.
+    val base = 10.0.pow(exponent).coerceAtLeast(Double.MIN_VALUE)
     val fraction = raw / base
     val nice = when {
         fraction <= 1.0 -> 1.0
