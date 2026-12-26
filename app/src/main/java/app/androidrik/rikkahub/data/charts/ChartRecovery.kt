@@ -77,6 +77,7 @@ fun resolveChartContent(rawArguments: String): ResolvedChartContent {
 object ChartRecoveryReader {
     /** 单表最多展示的行数；完整原文仍由调用方从 rawArguments 提供。 */
     const val MAX_DISPLAYED_ROWS: Int = 200
+    private const val MAX_PREVIEW_CELLS = 800
     private const val MAX_CELL_CHARS: Int = 160
 
     fun fromArguments(rawArguments: String): ChartRecovery? = try {
@@ -89,8 +90,10 @@ object ChartRecoveryReader {
         val root = element as? JsonObject ?: return null
         val title = root.stringValue("title")
         val rawSeries = root["series"] as? JsonArray ?: return null
-        val valuesSeries = mutableListOf<RecoveredValueSeries>()
-        val pointsSeries = mutableListOf<RecoveredPointSeries>()
+        // Never silently select a subset of columns: show the complete raw arguments instead.
+        if (rawSeries.size > ChartModel.MAX_SERIES) return null
+        val valuesSeries = mutableListOf<Pair<String?, JsonArray>>()
+        val pointsSeries = mutableListOf<Pair<String?, JsonArray>>()
         for (raw in rawSeries) {
             val item = raw as? JsonObject ?: continue
             val name = item.stringValue("name")
@@ -101,20 +104,8 @@ object ChartRecoveryReader {
             // 同时出现两种数据形状时无法判断哪一份才是模型本意，只用原始 JSON 兜底，不擅自二选一。
             if (valueArray != null && pointArray != null) return null
             when {
-                valueArray != null -> valuesSeries += RecoveredValueSeries(name, valueArray.map(::rawCell))
-                pointArray != null -> pointsSeries += RecoveredPointSeries(
-                    name = name,
-                    points = pointArray.map { point ->
-                        if (point is JsonObject) {
-                            RecoveredPoint(
-                                x = point["x"]?.let(::rawCell),
-                                y = point["y"]?.let(::rawCell),
-                            )
-                        } else {
-                            RecoveredPoint(x = rawCell(point), y = null)
-                        }
-                    },
-                )
+                valueArray != null -> valuesSeries += name to valueArray
+                pointArray != null -> pointsSeries += name to pointArray
             }
         }
         if (valuesSeries.isNotEmpty() && pointsSeries.isNotEmpty()) return null
@@ -126,21 +117,21 @@ object ChartRecoveryReader {
     private fun recoverValues(
         root: JsonObject,
         title: String?,
-        allSeries: List<RecoveredValueSeries>,
+        allSeries: List<Pair<String?, JsonArray>>,
     ): ChartRecovery.Values? {
         val rawLabels = (root["x_axis"] as? JsonObject)?.get("data") as? JsonArray
-        val labels = rawLabels?.map(::rawCell)
-        val totalRows = maxOf(labels?.size ?: 0, allSeries.maxOfOrNull { it.values.size } ?: 0)
+        val labels = rawLabels?.take(MAX_DISPLAYED_ROWS)?.map(::rawCell)
+        val totalRows = maxOf(rawLabels?.size ?: 0, allSeries.maxOfOrNull { it.second.size } ?: 0)
         if (totalRows == 0) return null
-        val displayed = minOf(totalRows, MAX_DISPLAYED_ROWS)
+        val displayed = minOf(totalRows, MAX_DISPLAYED_ROWS, MAX_PREVIEW_CELLS / (1 + allSeries.size))
         return ChartRecovery.Values(
             title = title,
             xAxisTitle = (root["x_axis"] as? JsonObject)?.stringValue("title"),
             xLabels = labels?.take(displayed),
-            series = allSeries.map { series ->
+            series = allSeries.map { (name, values) ->
                 RecoveredValueSeries(
-                    name = series.name,
-                    values = List(displayed) { index -> series.values.getOrNull(index) },
+                    name = name,
+                    values = List(displayed) { index -> values.getOrNull(index)?.let(::rawCell) },
                 )
             },
             displayedRowCount = displayed,
@@ -151,19 +142,25 @@ object ChartRecoveryReader {
     private fun recoverPoints(
         root: JsonObject,
         title: String?,
-        allSeries: List<RecoveredPointSeries>,
+        allSeries: List<Pair<String?, JsonArray>>,
     ): ChartRecovery.Points? {
-        val totalRows = allSeries.sumOf { it.points.size }
+        val totalRows = allSeries.sumOf { it.second.size }
         if (totalRows == 0) return null
         var remaining = MAX_DISPLAYED_ROWS
         var displayed = 0
         val displayedSeries = buildList {
-            for (series in allSeries) {
+            for ((name, points) in allSeries) {
                 if (remaining <= 0) break
-                val shown = series.points.take(remaining)
+                val shown = points.take(remaining).map { point ->
+                    if (point is JsonObject) {
+                        RecoveredPoint(point["x"]?.let(::rawCell), point["y"]?.let(::rawCell))
+                    } else {
+                        RecoveredPoint(x = rawCell(point), y = null)
+                    }
+                }
                 remaining -= shown.size
                 displayed += shown.size
-                add(series.copy(points = shown))
+                add(RecoveredPointSeries(name, shown))
             }
         }
         return ChartRecovery.Points(
@@ -179,7 +176,7 @@ object ChartRecoveryReader {
     private fun JsonObject.stringValue(key: String): String? {
         val raw = get(key)
         if (raw !is JsonPrimitive || raw is JsonNull || !raw.isString) return null
-        return raw.content.ifBlank { null }
+        return raw.content.take(MAX_CELL_CHARS).ifBlank { null }
     }
 
     /** 保留原始 token 的可读形式；字符串不额外包引号，null/布尔/数字按原样显示。 */

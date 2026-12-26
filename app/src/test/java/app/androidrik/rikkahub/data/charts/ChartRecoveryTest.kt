@@ -9,6 +9,20 @@ import org.junit.Test
 
 /** C0：历史坏数据只进入可见的 Unavailable / 只读恢复表，不能静默消失或被当成可绘制图。 */
 class ChartRecoveryTest {
+    @Test
+    fun recoveryBoundsColumnsAndAllocatesOnlyDisplayedCells() {
+        val series = """{"values":[1]}"""
+        val raw = """{"style":"line","series":[${List(1365) { series }.joinToString()}]}"""
+        val invalid = unavailable(raw)
+        assertNull(invalid.recovery)
+        assertEquals(raw, invalid.rawArguments)
+        val large = """{"values":[${(1..1000).joinToString()}]}"""
+        val table = valuesOf(unavailable("""{"style":"bad","series":[${List(12) { large }.joinToString()}]}""").recovery)
+        assertEquals(1000, table.totalRowCount)
+        assertEquals(61, table.displayedRowCount)
+        assertEquals(61, table.series.last().values.size)
+    }
+
     private fun unavailable(raw: String): ResolvedChartContent.Unavailable {
         val resolved = resolveChartContent(raw)
         assertTrue("expected Unavailable, got $resolved", resolved is ResolvedChartContent.Unavailable)

@@ -6,6 +6,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DataTableLayoutTest {
+    @Test
+    fun stickyBackgroundUsesOnlyViewportForWideTables() {
+        for (width in listOf(262031, 262612, 262248, 1000000)) {
+            assertEquals(Constraints.fixed(1080, 84), stickyBackgroundConstraints(width, 1080, 84))
+        }
+        assertEquals(Constraints.fixed(500, 84), stickyBackgroundConstraints(500, 1080, 84))
+        assertEquals(84, stickyBackgroundConstraints(262612, Constraints.Infinity, 84).maxHeight)
+    }
+
 
     @Test
     fun `distributeColumnWidths clamps min and max widths`() {

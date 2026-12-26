@@ -32,11 +32,19 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import kotlin.math.max
+
+// Only the visible strip needs an opaque backing. The whole scroll extent may not
+// fit the packed Compose Constraints representation, even for a one-row table.
+internal fun stickyBackgroundConstraints(width: Int, viewport: Int, height: Int): Constraints {
+    val visible = minOf(width, viewport)
+    return Constraints.fitPrioritizingHeight(visible, visible, height, height)
+}
 
 private class TableGridMetrics {
     var colWidths: IntArray = IntArray(0)
@@ -304,6 +312,7 @@ fun DataTable(
                 val finalWidth = tableWidth.coerceIn(layoutConstraints.minWidth, layoutConstraints.maxWidth)
                 val finalHeight = tableHeight.coerceIn(layoutConstraints.minHeight, layoutConstraints.maxHeight)
                 val stickyHeaderBgPlaceable = if (pinHeader && headerHeight > 0) {
+                    val strip = stickyBackgroundConstraints(tableWidth, viewportMaxWidth, headerHeight)
                     subcompose("sticky_header_bg") {
                         Box(
                             modifier = Modifier.drawBehind {
@@ -317,19 +326,24 @@ fun DataTable(
                                 if (cellBorder != null) {
                                     val stroke = cellBorder.width.toPx().coerceAtLeast(1f)
                                     val half = stroke / 2f
-                                    var lineX = 0f
+                                    // Column positions are measured from the logical start of the table.
+                                    var lineX = -hScroll.value.toFloat()
                                     for (c in 0..colWidths.size) {
                                         val clampedX = when (c) {
-                                            0 -> half
-                                            colWidths.size -> (size.width - half).coerceAtLeast(half)
+                                            0 -> lineX + half
+                                            colWidths.size -> lineX - half
                                             else -> lineX
                                         }
-                                        drawLine(
-                                            brush = cellBorder.brush,
-                                            start = Offset(clampedX, 0f),
-                                            end = Offset(clampedX, size.height),
-                                            strokeWidth = stroke,
-                                        )
+                                        if (clampedX > size.width) break
+                                        if (clampedX >= 0f) {
+                                            val x = if (layoutDirection == LayoutDirection.Rtl) size.width - clampedX else clampedX
+                                            drawLine(
+                                                brush = cellBorder.brush,
+                                                start = Offset(x, 0f),
+                                                end = Offset(x, size.height),
+                                                strokeWidth = stroke,
+                                            )
+                                        }
                                         if (c < colWidths.size) lineX += colWidths[c]
                                     }
                                     drawLine(
@@ -347,13 +361,13 @@ fun DataTable(
                                 }
                             }
                         )
-                    }.first().measure(Constraints.fixed(tableWidth, headerHeight))
+                    }.first().measure(strip)
                 } else {
                     null
                 }
 
                 layout(finalWidth, finalHeight) {
-                    val stickyY = if (pinHeader && vScroll != null) {
+                    val stickyY = if (pinHeader) {
                         computeStickyHeaderOffset(vScroll.value, tableHeight, headerHeight)
                     } else {
                         0
@@ -375,7 +389,7 @@ fun DataTable(
                         }
                         y += rowH
                     }
-                    stickyHeaderBgPlaceable?.placeRelative(0, stickyY, zIndex = 1f)
+                    stickyHeaderBgPlaceable?.placeRelative(hScroll.value, stickyY, zIndex = 1f)
                     var x = 0
                     for (c in 0 until columnCount) {
                         val p = headerPlaceables[c]
