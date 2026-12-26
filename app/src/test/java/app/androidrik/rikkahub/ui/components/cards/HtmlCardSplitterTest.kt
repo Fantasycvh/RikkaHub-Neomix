@@ -42,7 +42,7 @@ class HtmlCardSplitterTest {
             <title>Wave Sim</title>
             <canvas id="c"></canvas>
             ```
-            
+
             <!DOCTYPE html>
             <html><body><h1>Standalone Title</h1><div style="color:red">Box</div></body></html>
         """.trimIndent()
@@ -60,9 +60,9 @@ class HtmlCardSplitterTest {
     fun `code examples and inline backticks protect svg and div tags from splitting`() {
         val text = """
             Inline example `<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>` in text.
-            
+
                 <div style="padding:8px">Indented code block example</div>
-            
+
             ```xml
             <svg viewBox="0 0 10 10"><path d="M0 0 L10 10"/></svg>
             ```
