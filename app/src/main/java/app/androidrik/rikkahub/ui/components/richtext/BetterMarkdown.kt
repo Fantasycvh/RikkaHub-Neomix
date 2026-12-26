@@ -145,7 +145,6 @@ fun MarkdownBlock(
 ) {
     val displaySetting = LocalSettings.current.displaySetting
     val enableLatexRendering = displaySetting.enableLatexRendering
-    val enableDiagramRendering = displaySetting.enableDiagramRendering
     val fontSize = LocalTextStyle.current.merge(style).fontSize
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -228,7 +227,7 @@ fun MarkdownBlock(
         )
     }
 
-    val components = remember(enableLatexRendering, enableDiagramRendering) {
+    val components = remember(enableLatexRendering) {
         MarkdownComponents(
             codeBlock = { block ->
                 HighlightCodeBlock(

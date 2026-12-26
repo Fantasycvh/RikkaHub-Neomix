@@ -10,7 +10,7 @@
 | 单一共享模型 | 新增 `data/charts/ChartModel.kt`：`ChartModel`、`ChartSeries`、`ChartAxis`、`ChartPoint`、`ChartStyle`、`ChartScaleType`、`ChartParseResult`（`Success` / `Failure`）。只依赖 Kotlin 与 kotlinx.serialization，不含 Compose / Android / WebView，由工具执行与原生渲染共同消费。 |
 | 严格规范化校验 | `ChartModel.parse(JsonElement)` 为唯一校验入口。v1 仅 `line` / `bar` / `scatter`；标题、系列名、轴标题空白归一为 `null`；颜色归一为不透明 ARGB；缺省线性轴/空轴对象归一为默认值。拒绝未知字段、类型错误/混用、空数据、长度不齐、不可绘制的轴范围、非有限数。 |
 | 工具诚实失败 | `ChartDisplayTool.execute` 只以 `ChartModel.parse(args)` 判定：成功才返回 `success=true`；失败返回 `{"error":"INVALID_CHART","message":…}`，无 `success`。旧工具侧重复校验已删除，schema 枚举/上限引用共享常量。 |
-| 原生仍是唯一后端 | `ChartCard` / `ChartPlot` / `ChartScale` / `ChartTable` 改用共享模型与 ARGB 颜色；绘制几何、刻度计算、表格、默认主题未改。`ui/components/charts/ChartSpec.kt` 只保留已弃用的兼容 typealias，不再拥有解析器或第二套数据结构。 |
+| 原生仍是唯一后端 | `ChartCard` / `ChartPlot` / `ChartScale` / `ChartTable` 改用共享模型与 ARGB 颜色；绘制几何、刻度计算、表格、默认主题未改。`ui/components/charts/ChartSpec.kt` 在 C0 仅保留兼容别名。2026-12-27 最后一批测试迁至 ChartModel 后已删除该文件。 |
 | 坏历史不静默消失 | 新增 `data/charts/ChartRecovery.kt` 与 `ui/components/charts/ChartUnavailableCard.kt`。聊天消息与 PNG 长图的 `ChartBlock` 共用 `ChartBlockContent`：合法规格进入原生图；不合法规格始终进入可见错误卡（具体原因、恢复参考表、完整原文）。恢复表只读原始 token、缺失单元格显示 `—`，不绘制部分图。 |
 | 原文与多语言 | 坏数据原文可折叠/展开、可选中滚动；有恢复表时默认折叠原文，无表时直接展开。8 个新增文案已写入英语、简体中文、繁体中文。 |
 

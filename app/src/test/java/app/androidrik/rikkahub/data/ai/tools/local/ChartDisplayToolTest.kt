@@ -15,7 +15,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import app.androidrik.rikkahub.ui.components.charts.ChartSpec
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartParseResult
 
@@ -105,7 +104,7 @@ class ChartDisplayToolTest {
 
     @Test
     fun `spec parses valid chart json`() {
-        val spec = ChartSpec.fromJson(json.parseToJsonElement(
+        val spec = ChartModel.fromJson(json.parseToJsonElement(
             """{"style":"bar","title":"T","x_axis":{"data":["Go","Rust"]},"y_axis":{"title":"s"},"series":[{"name":"a","values":[1,2]},{"values":[3,4]}]}"""
         ))
         assertNull(spec!!.series[1].colorArgb)
@@ -118,7 +117,7 @@ class ChartDisplayToolTest {
 
     @Test
     fun `spec parses scatter points and hex color`() {
-        val spec = ChartSpec.fromJson(json.parseToJsonElement(
+        val spec = ChartModel.fromJson(json.parseToJsonElement(
             """{"style":"scatter","series":[{"color":"#F80","points":[{"x":1,"y":2},{"x":3,"y":4}]}]}"""
         ))
         assertEquals(2, spec!!.series[0].points.size)
@@ -127,9 +126,9 @@ class ChartDisplayToolTest {
 
     @Test
     fun `spec returns null for invalid input`() {
-        assertNull(ChartSpec.fromJson(json.parseToJsonElement("""{"style":"pie"}""")))
-        assertNull(ChartSpec.fromJson(json.parseToJsonElement("""{"style":"line","series":[]}""")))
-        assertNull(ChartSpec.fromJson(json.parseToJsonElement("[]")))
+        assertNull(ChartModel.fromJson(json.parseToJsonElement("""{"style":"pie"}""")))
+        assertNull(ChartModel.fromJson(json.parseToJsonElement("""{"style":"line","series":[]}""")))
+        assertNull(ChartModel.fromJson(json.parseToJsonElement("[]")))
     }
 
     @Test
