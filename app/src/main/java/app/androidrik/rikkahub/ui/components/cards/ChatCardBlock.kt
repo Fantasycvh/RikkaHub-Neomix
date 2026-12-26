@@ -75,6 +75,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import app.androidrik.rikkahub.ui.components.charts.ChartEvent
+import app.androidrik.rikkahub.ui.components.charts.chartEngine
 import app.androidrik.rikkahub.ui.components.charts.awaitChartPaint
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.androidrik.rikkahub.R
@@ -99,6 +100,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
 import com.dokar.sonner.ToastType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -129,6 +131,7 @@ private class CardRuntime(
     val pool = CardPoolManager()
     val scheduler = CardLoadScheduler()
     var initialChartSlot: CardKey? = null
+    var initialChartActivation: Any? = null
     var settledVisibleRowKeys: Set<String> = emptySet()
     var settledKeyToMessageId: Map<String, String> = emptyMap()
     var settledOrderedMessageIds: List<String> = emptyList()
@@ -326,6 +329,10 @@ internal fun HtmlCardHost(
                         keepAliveMarginPx = keepAliveMarginPx,
                         preserveActiveDuringIme = imeVisible,
                     )
+                    if (firstChart) {
+                        // A single measured candidate won the empty pool. No other mount to stagger.
+                        runtime.initialChartActivation = runtime.initialChartSlot?.let(runtime.pool::activationOf)
+                    }
                 }
             }
         }
@@ -1083,16 +1090,41 @@ internal fun CardPreview(
                 val reusable = remember(runtime, slotKey, activation, webKey, reloadEpoch, context) {
                     runtime.peekRetained(slotKey, webKey, activation, reloadEpoch, context)
                 }
+                val initialChart = chart && runtime.initialChartActivation === activation
+                val owner = LocalLifecycleOwner.current
+                fun isCurrent() = !lifecycle.disposed && pool.activationOf(slotKey) === activation
+                fun failChart(reason: ChartEvent, elapsed: Long) {
+                    if (!isCurrent()) return
+                    reportChart?.invoke(reason, elapsed)
+                    pool.unregisterCandidate(slotKey)
+                }
                 var permitted by remember(activation, webKey, reloadEpoch, attempt) {
-                    mutableStateOf(reusable != null)
+                    mutableStateOf(reusable != null || (initialChart && chartEngine.ready))
                 }
                 var contentReady by remember(activation, webKey, reloadEpoch, attempt) {
                     mutableStateOf(!chart && reusable?.card?.isReady == true)
                 }
-                LaunchedEffect(activation, webKey, reloadEpoch, attempt) {
-                    if (!permitted) {
-                        runtime.scheduler.awaitMount()
-                        permitted = true
+                if (!permitted) {
+                    LaunchedEffect(owner, activation, webKey, reloadEpoch, attempt) {
+                        if (!initialChart) runtime.scheduler.awaitMount()
+                        val startup = if (chart) chartEngine.result else null
+                        if (startup == null) {
+                            permitted = true
+                        } else {
+                            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                                val started = android.os.SystemClock.elapsedRealtime()
+                                val success = withTimeoutOrNull(3000L) { startup.await() }
+                                if (success == true) {
+                                    permitted = true
+                                } else {
+                                    if (success == null) chartEngine.expire(startup)
+                                    failChart(
+                                        if (success == null) ChartEvent.TIMEOUT else ChartEvent.HOST,
+                                        android.os.SystemClock.elapsedRealtime() - started,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 LaunchedEffect(permitted, activation, webKey, reloadEpoch, attempt) {
@@ -1111,14 +1143,7 @@ internal fun CardPreview(
                 val theme = currentCardTheme()
                 val webSlotToken = remember(permitted, activation, webKey, reloadEpoch, attempt) { Any() }
                 var chartView by remember(webSlotToken) { mutableStateOf<WebView?>(null) }
-                fun isCurrent() = !lifecycle.disposed && pool.activationOf(slotKey) === activation
-                fun failChart(reason: ChartEvent, elapsed: Long) {
-                    if (!isCurrent()) return
-                    reportChart?.invoke(reason, elapsed)
-                    pool.unregisterCandidate(slotKey)
-                }
                 if (chart) {
-                    val owner = LocalLifecycleOwner.current
                     LaunchedEffect(owner, webSlotToken, chartView) {
                         val view = chartView ?: return@LaunchedEffect
                         reportChart?.invoke(ChartEvent.MOUNT, 0)

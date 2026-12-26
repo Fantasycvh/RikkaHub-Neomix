@@ -40,9 +40,15 @@ internal data class PreparedChart(
     val key: CardKey?,
 )
 
-internal fun prepareChart(raw: String, labels: ChartWebLabels, slot: String? = null): PreparedChart {
+internal fun prepareChart(
+    raw: String,
+    labels: ChartWebLabels,
+    slot: String? = null,
+    onValidated: (() -> Unit)? = null,
+): PreparedChart {
     val digest = CardExportSnapshots.key(raw, CHART_RENDERER)
     val model = (ChartModel.parse(raw) as? ChartParseResult.Success)?.model
+    if (model != null) onValidated?.invoke()
     val body = try {
         model?.let { ChartWebDocument(it, labels).body() }
     } catch (_: RuntimeException) {
@@ -70,11 +76,17 @@ internal fun HostedChartBlock(
     key(messageId, partIndex, rawArguments, labels) {
         var retry by remember { mutableStateOf(false) }
         val slot = "$messageId:$partIndex:chart"
-        val prepared by produceState<PreparedChart?>(null, retry) {
-            val result = withContext(Dispatchers.Default) { prepareChart(rawArguments, labels, slot) }
-            if (result.model == null) ChartDiagnostics.record(ChartEvent.INVALID, result.digest, null)
-            else if (result.body == null) ChartDiagnostics.record(ChartEvent.HOST, result.digest, result.model)
-            value = result
+        // A retry must wait for its own startup request before a card can enter the pool.
+        val prepared by key(retry) {
+            produceState<PreparedChart?>(null) {
+                val application = context.applicationContext
+                val result = withContext(Dispatchers.Default) {
+                    prepareChart(rawArguments, labels, slot) { startChartEngine(application) }
+                }
+                if (result.model == null) ChartDiagnostics.record(ChartEvent.INVALID, result.digest, null)
+                else if (result.body == null) ChartDiagnostics.record(ChartEvent.HOST, result.digest, result.model)
+                value = result
+            }
         }
         val doc = prepared
         when {
@@ -90,6 +102,7 @@ internal fun HostedChartBlock(
                         Text(stringResource(R.string.chart_web_fallback), style = MaterialTheme.typography.bodySmall)
                         TextButton(onClick = {
                             ChartDiagnostics.record(ChartEvent.RETRY, doc.digest, doc.model)
+                            chartEngine.retryFailed()
                             retry = !retry
                         }) { Text(stringResource(R.string.chart_web_retry)) }
                     }
