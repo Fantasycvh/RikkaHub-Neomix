@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""docs/ 与仓库现状的一致性核查（AGENTS.md「重构与架构维护」周度体检的机器检查，只读）。
+"""AGENTS.md、docs/ 与仓库现状的一致性核查（AGENTS.md「重构与架构维护」周度体检的机器检查，只读）。
 
 三类可机械判定的失真，其余（结论是否被代码推翻）留给人工：
 
@@ -162,6 +162,9 @@ def scan(root, rules=None):
     root = os.path.abspath(root)
     rules = rules or load_ignore(root)
     findings = []
+    guide = os.path.join(root, "AGENTS.md")
+    if os.path.isfile(guide):
+        check_doc(root, guide, rules, findings)
     docs_root = os.path.join(root, DOCS_DIR)
     for dirpath, _dirnames, filenames in os.walk(docs_root):
         for name in filenames:

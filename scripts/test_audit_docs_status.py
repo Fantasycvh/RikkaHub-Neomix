@@ -66,6 +66,14 @@ class DocsStatusAuditTest(unittest.TestCase):
         self.assertEqual(self.kinds(), [])
 
     # ---- P：路径引用 ----
+    def test_root_guide_tracks_module_moves(self):
+        guide = self.root / "AGENTS.md"
+        guide.write_text("See \x60app/src/main/java/Gone.kt\x60", encoding="utf-8")
+        self.assertEqual(self.kinds(), [("P", "app/src/main/java/Gone.kt")])
+        self.code(5)
+        guide.write_text("See \x60app/src/main/java/Fixture.kt\x60", encoding="utf-8")
+        self.assertEqual(self.kinds(), [])
+
     def test_dead_full_repo_path_reported(self):
         self.doc("见 `app/src/main/java/Gone.kt`。")
         self.assertEqual(self.kinds(), [("P", "app/src/main/java/Gone.kt")])
