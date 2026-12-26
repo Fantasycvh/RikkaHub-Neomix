@@ -1,6 +1,6 @@
 # 划选引用（#2255）、统一交互式卡片（#2467/#2475）与模型可视化引导详细设计
 
-2026-12-26 · 方案 C 已确认，待按包 1→2→3→4 分批实施 · 基线 `c7bbbd7661`
+2026-12-26 · v2 方案已确认（方案 C + 以 HTML/SVG 替换 TikZ 及 T0→T1 衔接），待按包 1→2→3→4→5 分批实施 · 基线 `c7bbbd7661`
 
 > 参考来源：上游 `#2255`、`#2402`、`#2416`、`#2467`、`#2475`，以及 `Yueby/rikkahub`（RikkaHub Ex）PR #1/#2/#10/#13/#22/#24–#27/#30 的卡片引擎与划选引用架构。
 
@@ -29,13 +29,14 @@
 
 ### 1.3 目标与非目标（Non-goals）
 
-**目标**：按「**产出（包 3）→ 呈现/交互（包 2 + 包 4）→ 追问（包 1）**」建立完整闭环，分 **包 1 → 包 2 → 包 3 → 包 4** 四个独立可验收的增量逐步落地。
+**目标**：按「**产出（包 3）→ 呈现/交互（包 2 + 包 4）→ 追问（包 1）→ 历史衔接与 TikZ 退场（包 5）**」建立完整可视化闭环，分 **包 1 → 包 2 → 包 3 → 包 4 → 包 5** 五个独立可验收的增量逐步落地；在满足学术/教学绘图与公式混排的前提下，用轻量方案 C HTML/SVG 卡片平稳替代重型原生 TikZ 离线编译链。
 
 **非目标（Non-goals）**：
 
 - 不引入 `Yueby` 的 QuickJS `enhancement/extensions/` 体系（本仓已有 `plugin-api` / `plugin-manager`）。
 - 不重复造 `QuoteContextTransformer`（本仓已有更完整的 `UIMessageAnnotation.QuotedMessage` + `QuoteTransformer` + 点击跳回原消息）。
 - 一期不做未闭合围栏的流式 DOM 增量生长（避免流式逐帧高度抖动冲击本仓已压到 `0px` 漂移的 `ANCHOR_START`/`BOTTOM` 锚定；留作远期可选演进）。
+- 在 **T0 并行验证期（包 2/包 3 阶段）暂不删除 TikZ 原生编译链**，待验证覆盖度充足后再在包 5（T1）执行物理移除，避免切换期断档。
 - 不变更 Room 数据库版本号；不暴露 `window.generate`、`setChatMessages` 等可静默篡改会话历史或直接消耗余额的酒馆宿主 API。
 
 ---
@@ -71,7 +72,11 @@
 1. **CSP 与虚拟资产域契约**：`CardDocumentBuilder` 将 `script-src` 锁定为 `'unsafe-inline' https://cards.rikkahub.invalid/assets/`（依然彻底屏蔽任何远程外链脚本与 `connect-src`）；
 2. **只读本地资产拦截**：`CardWebView.shouldInterceptRequest` 对 `https://cards.rikkahub.invalid/assets/<path>` 做严格白名单与路径穿越拦截（拒绝 `..`、仅开放已登记文件，复用 [WebViewLocalAssets.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/webview/WebViewLocalAssets.kt) 同源设计）；
 3. **可选外部资源仍保持纵深防御**：用户显式开启「允许卡片外部资源」开关后，仍仅代理公网 `https://` 图片/字体/样式表，同时自动触发包 4 的隐私锁；
-4. **首批随包库范围与提示词同步**：首批在 `assets/cards/` 引入 UMD 版 Chart.js（约 200 KB）等高复用轻量库，并在包 3 `VISUAL_CARD_HINT` 中精确声明其确定本地 URL 与版本全局变量，避免模型幻觉无效链接。
+4. **面向替换 TikZ 的首批随包库选型与提示词同步**：TikZ 相比普通 SVG 的核心优势在于**将出版级数学/化学公式（`amsmath`/`mhchem`）与科学坐标曲线混排**。因此确定在 `assets/cards/` 首批预置总计约 `0.8–1.2 MB`（相对 TikZ 的 `~79.55 MB` 缩小约两个数量级）的三件套：
+   - **`chart.umd.min.js`**（约 `200 KB`）：统计图、双轴图、雷达图、散点图与悬停/点击交互提示；
+   - **`katex.min.js` + `katex.min.css` + 精简 `woff2` 字体 + `mhchem.min.js`**（约 `450–600 KB`）：让 HTML/SVG 卡片内直接渲染清晰的数学与化学反应式（`assets/html/mark.html` 后续也可复用同一套本地 KaTeX 实现离线化）；
+   - **轻量函数/坐标绘图助手**（约 `50–150 KB`，如 `function-plot` 或自研极简 SVG/Canvas 坐标系助手）：直接承接 `pgfplots` 的函数曲线、阴影积分区、极坐标与交互参数滑块。
+   所有文件仅通过固定路径（如 `https://cards.rikkahub.invalid/assets/...`）供给，并在包 3 `VISUAL_CARD_HINT` 中精确声明 URL 与版本全局变量，避免模型幻觉无效链接。
 5. **暂不引入方案 D**，防止外部 CDN 供应链风险、弱网白屏与交互桥互斥导致的体验割裂。
 
 ---
@@ -82,7 +87,7 @@
 
 ```mermaid
 flowchart LR
-    P3["包 3：模型可视化引导<br/>(PromptAssembly: VISUAL_CARD_HINT)"] -->|"引导输出 html-card / svg / mermaid"| MSG["助手消息正文"]
+    P3["包 3：模型可视化引导 (PromptAssembly: VISUAL_CARD_HINT，抑制 DIAGRAM_HINT)"] -->|"引导输出 html-card / svg / mermaid"| MSG["助手消息正文"]
     MSG -->|"包 2：HtmlCardSplitter"| SPLIT["Markdown 文本段 + HtmlCard 卡片段"]
     SPLIT -->|"BetterMarkdown + SelectableContent"| TEXT["正文 / 代码块 / 思考链"]
     SPLIT -->|"SafeCardSlotLayout + CardPoolManager"| CARD["ChatCardBlock (CardWebView)"]
@@ -90,6 +95,9 @@ flowchart LR
     TEXT -->|"包 1：BetterSelectionContainer + QuoteTextToolbar"| QUOTE["UIMessageAnnotation.QuotedMessage"]
     STORE -->|"确认发送 / 填入输入框"| INPUT["ChatInput (pendingQuote / 待发文本)"]
     QUOTE -->|"点击跳回原消息 / 随下轮发送"| INPUT
+    MSG -->|"包 5 (T1)：TikzDiagramDetector + TikzSvgCache 只读衔接"| TIKZ_FB["命中缓存 SVG 卡片 / TikZ 源码卡片 (一键转 HTML/SVG)"]
+    TIKZ_FB -->|"填入转换提示词"| INPUT
+    SPLIT -->|"导出衔接：矢量 SVG / 离屏快照"| EXPORT["ExportHtml & ExportImage"]
 ```
 
 ### 3.2 模块边界划分
@@ -271,9 +279,10 @@ flowchart LR
   ```
 - 若卡片渲染本身被禁用（`!cardConfig.enabled`），即使打开引导开关也**强制不注入**提示词，避免模型输出了前端无法渲染的卡片源码。
 
-### 6.2 `PromptAssembly` 与 `PromptInspector` 接线
+### 6.2 `PromptAssembly` 与 `PromptInspector` 接线（含 `DIAGRAM_HINT` 互斥规则）
 
 - **[PromptAssembly.kt](../../../app/src/main/java/app/androidrik/rikkahub/data/ai/PromptAssembly.kt#L63-L84)**：在 `SystemBlockSource` 末尾（`MATH_HINT` 之后）新增 `VISUAL_CARD_HINT`；仅当 `resolveVisualCardGuidance(...) == true` 时在 `buildSystemBlocks` 追加该块。
+- **`DIAGRAM_HINT` 优先级与互斥规则（T0 过渡期关键）**：当 `resolveVisualCardGuidance(...) == true` 时，**自动抑制** [PromptAssembly.kt](../../../app/src/main/java/app/androidrik/rikkahub/data/ai/PromptAssembly.kt#L197-L205) 中约 450 tokens 的 `DIAGRAM_HINT`（TikZ 引导），避免向模型同时发送两套相互竞争的绘图规范导致格式混杂或白白消耗前缀 token；仅当 `VISUAL_CARD_HINT` 关闭且旧开关 `enableDiagramRendering == true` 时才回落注入 `DIAGRAM_HINT`。
 - **[PromptInspector.kt](../../../app/src/main/java/app/androidrik/rikkahub/data/ai/PromptInspector.kt#L866)**：将 `SystemBlockSource.VISUAL_CARD_HINT` 与 `DIAGRAM_HINT`/`MATH_HINT` 共同归因到 `PromptSegmentKind.RENDER_HINT to labels.renderHint`（无需新增字符串语种字段）。
 
 ### 6.3 提示词内容与能力严格同步（约 180–250 tokens）
@@ -281,15 +290,15 @@ flowchart LR
 提示词正文必须严格匹配当前客户端实际支持的渲染能力与安全约束，杜绝「教出跑不起来的代码」：
 
 1. **基础段（必选）**：
-   - **何时使用**：当概念演示、函数图像、电路/几何示意图、流程图或交互测验比纯文字更直观时，主动在正文内嵌自包含可视化卡片。
+   - **何时使用**：当函数图像、几何/电路图解、数据统计图表、流程图或交互式教学控件比纯文字更直观时，主动在正文内嵌自包含可视化卡片。
    - **围栏选型分工**：
-     - 交互式演示/仪表盘/动态图表/教学控件：` ```html-card `（推荐，不受普通 `html` 折叠设置影响）或 ` ```html `；可首行写 `<!-- title: 简短标题 -->`；
-     - 静态矢量几何/结构图：带显式 `viewBox` 属性的 ` ```svg `；
+     - 交互式演示/数学函数图像/物理电路仿真/统计图表/教学测验：` ```html-card `（推荐，不受普通 `html` 折叠设置影响）或 ` ```html `；可首行写 `<!-- title: 简短标题 -->`；
+     - 静态矢量几何/结构示意：带显式 `viewBox` 属性的 ` ```svg `；
      - 流程图/时序图/状态机：` ```mermaid `；
-     - （仅当 `settings.enableDiagramRendering == true` 时补充一句话）：专业科学绘图/TikZ/circuitikz 仍用闭合 `$$ \begin{tikzpicture} ... $$`。
+     - **显式替代 TikZ**：当本引导激活时，不再要求模型输出 `tikzpicture`/`circuitikz`/`pgfplots` 等 LaTeX TikZ 源码，而是用 HTML5 SVG/Canvas 结合本地内置库替代实现。
    - **沙箱与布局约束**：
      - 单文件自包含（内联 `<style>` 与 `<script>`），使用原生 HTML/CSS/SVG/Canvas；
-     - 严格遵循方案 C 资源约束：明确禁止引用任何外部 `<script src="https://...">` CDN 链接；如需数据统计图等已预置库能力，精确声明本地白名单路径（例如 `https://cards.rikkahub.invalid/assets/chart.umd.min.js`）及其全局变量名；
+     - 严格遵循方案 C 资源约束：明确禁止引用任何外部 `<script src="https://...">` CDN 链接；需要使用数据图表、公式标注或函数绘图能力时，精准引用本地内置库路径（`chart.umd.min.js`、`katex.min.js`、`mhchem.min.js` 及轻量函数绘图库在 `https://cards.rikkahub.invalid/assets/` 下的固定文件名）及对应全局变量；
      - 禁止用 `height: 100vh` / `min-height: 100vh` 锁死容器高度，采用响应式宽度 `width: 100%; max-width: 100%`；
      - 适配深浅主题：优先使用 `--md-on-surface`、`--md-surface-container`、`--md-primary`、`--md-outline-variant`（或 `--rikka-foreground` / `--rikka-background` / `--rikka-accent`）。
 2. **交互桥附加段（仅当包 4 `cardConfig.enableInteraction == true` 时拼接，约 60 tokens）**：
@@ -333,16 +342,82 @@ flowchart LR
 
 ---
 
-## 8. 分包实施顺序、验证矩阵与门禁清单
+## 8. 以 HTML/SVG 卡片替换 TikZ 及衔接处理
 
-严格遵循 **包 1 → 包 2 → 包 3 → 包 4** 分批实施，每批独立验收、独立提交：
+### 8.1 替换动机与量化收益（基于本仓实测）
+
+当前仓内基于 Tectonic + ICU + MuPDF 桥接的离线 TikZ 编译链是应用内体积最大、维护链路最重的单一渲染子系统：
+
+| 仓库内实测独占文件 / 组件 | 位置与 ABI | 实测未压缩体积 | 备注 |
+|---|---|---|---|
+| `libicudata78.so` | `jniLibs/arm64-v8a` | `31.58 MB` | 仅 Tectonic 依赖 |
+| `tectonic-bundle-v3.tikzbundle` | `assets/tex/` | `24.93 MB` | 1598 份宏包与度量包 |
+| `libtex_poc.so` | `jniLibs/arm64-v8a` | `12.97 MB` | Rust + Tectonic 0.17 JNI 库 |
+| `droidsans.ttf` | `assets/tex/` | `7.95 MB` | 中日韩回退字体 |
+| `libicuuc78.so` | `jniLibs/arm64-v8a` | `2.12 MB` | 仅 Tectonic 依赖 |
+| **纯 TikZ 资产与原生库小计** | — | **`79.55 MB`** | 不含方案 C 约 `1 MB` 前端库 |
+| `libc++_shared.so`（待核） | `jniLibs/arm64-v8a` | `1.71 MB` | 移除前须对全仓 arm64 `.so` 做 `DT_NEEDED` 核验确认无他用 |
+| `libpdf2svg_bridge.so` | `:app` CMake 现编 | ~13 KB（源码编译） | 移除后可省去 `:app` 对 NDK / CMake 的编译依赖 |
+
+除约 **80 MB 体积减负**外，替换还可带来四项工程收益：
+
+1. **移除隔离进程与编译管线**：去掉 [AndroidManifest.xml](../../../app/src/main/AndroidManifest.xml#L455-L457) 的 `:texcompile`（`TexCompileService`）及 [RikkaHubApp.kt](../../../app/src/main/java/app/androidrik/rikkahub/RikkaHubApp.kt#L210-L213) 的跨进程初始化绕过守卫，同步去掉 [app/build.gradle.kts](../../../app/build.gradle.kts#L71-L76) 的 `externalNativeBuild` CMake 目标。
+2. **解除 `x86_64` ABI 缺口**：现有 `libtex_poc.so` / `libpdf2svg_bridge.so` 仅提供 `arm64-v8a`，`x86_64` 模拟器与设备只能降级或无法运行 SVG 转换；HTML/SVG 卡片全架构天然一致。
+3. **响应延迟与交互性跃迁**：从 `3–6s` 阻塞编译缩短至数十毫秒就地渲染，且支持参数滑块、悬停数值、折叠解析与缩放。
+4. **明确保留不动的基础组件**：`document` 模块的 `libmupdf_java.so`（`arm64-v8a` 9.01 MB / `x86_64` 9.36 MB，用于 PDF 文档解析）、`libsimple.so`（FTS5 中文分词）与 `workspace` 模块的 `libproot_*.so` 保持原样，不受影响。
+
+### 8.2 能力对标矩阵
+
+| 原 TikZ 能力域 | HTML/SVG + 方案 C + Mermaid 替代实现 | 能力差距与应对边界 |
+|---|---|---|
+| `pgfplots`（函数曲线、极坐标、分组图、统计图） | `chart.umd.min.js` + 函数绘图库 + KaTeX 坐标标注 | **交互性反超**（支持缩放/滑块调参/悬停读数）；纯学术论文印刷排版微调略逊 |
+| `bchart` / `pgf-pie`（柱状图/饼图） | `chart.umd.min.js` 或原生 SVG | 全面替代且交互体验更佳 |
+| `circuitikz`（电路拓扑图） | 模型输出标准 `<svg>`（或复用封装标准元件 SVG `<defs>`）+ KaTeX 标定参数 | 复杂大型原理图对模型坐标能力要求略高，在包 3 提示词给出元件复用范式 |
+| `tkz-euclide` / `tikz-3dplot`（几何/立体投影） | 原生 `<svg>` / `<canvas>`（支持拖拽旋转 3D 线框与辅助线开关） | 2D 几何完全覆盖，3D 可直接升级为交互拖拽视角 |
+| `forest` / `smartdiagram` / `pgf-umlsd` | `Mermaid`（流程图/时序图/思维导图）或 HTML Flexbox/SVG 树 | 覆盖率 > 95%，且无需等待 TeX 编译 |
+| `chemfig` / `mhchem`（化学式与反应方程） | 卡片内集成 `mhchem.min.js` + `katex.min.js`，复杂结构式用 `<svg>` | 反应方程全面覆盖；复杂有机大环骨架依赖模型 SVG 绘制 |
+| `quantikz` / `tikz-feynman` / `karnaugh-map` | SVG 网格/量子门/费曼图 + HTML 卡诺图交互化简器 | 费曼图其实比受限于 XeTeX 无 Lua 自动布局的 TikZ 更自由；卡诺图可做成可点击分组 |
+| `tcolorbox` / `nicematrix` | 原生 HTML/CSS 卡片 + KaTeX | 原生 HTML CSS 卡片天然全面超越 |
+
+### 8.3 两阶段平滑退场路线（T0 并行验证期 → T1 退场清理期 / 包 5）
+
+| 阶段 | 时机 | 对 TikZ 引擎的处置 | 对话 / 提示词行为 |
+|---|---|---|---|
+| **T0：并行验证期** | 随 **包 2 + 包 3** 上线 | **保留完整 TikZ 编译链不删除** | 当包 3 `VISUAL_CARD_HINT` 开启时抑制 `DIAGRAM_HINT`，由模型全面产出 HTML/SVG 卡片；[SettingAppearanceMessagePage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceMessagePage.kt#L373) 中的 `enableDiagramRendering` 定位调整为「传统 TikZ 离线渲染（历史兼容）」 |
+| **T1：退场清理期（包 5）** | 包 2/3 在真实教学与科研对话中充分验证稳定后 | 物理移除 `libtex_poc.so`、`libicu*78.so`、`tectonic-bundle-v3.tikzbundle`、`droidsans.ttf`、`pdf2svg_bridge` C/CMake、`:texcompile` 服务、`TectonicNative`、`TexCompileService`、`MupdfSvgBridge`、`PdfToBitmap`、`tools/tex-poc/`（以及确认 `DT_NEEDED` 无其他调用方后的 `libc++_shared.so`），同步更新 [design-native-16kb-alignment.md](design-native-16kb-alignment.md) 与 `RikkaHubApp.kt` 进程守卫 | 启用下文 §8.4 四条历史兼容不变量 + §8.5 导出衔接；模型端全面由包 3 + 方案 C 承担绘图职责 |
+
+### 8.4 历史消息与缓存无缝衔接（四条不变量）
+
+即使在 T1（包 5）完全移除原生 TeX 引擎后，用户既往所有历史会话中的 TikZ 内容也绝不能崩溃或显示满屏报错红字：
+
+1. **保留 [TikzSvgCache.kt](../../../app/src/main/java/app/androidrik/rikkahub/tikz/TikzSvgCache.kt) 只读能力**：不删除用户设备 `filesDir/tikz_cache/` 下已生成的缓存 SVG 文件；聊天渲染与导出时只要命中缓存，直接以只读静态 SVG 卡片秒开渲染，并继续在存储管理页保留缓存清理入口。
+2. **保留轻量纯 Kotlin [TikzDiagramDetector.kt](../../../app/src/main/java/app/androidrik/rikkahub/tikz/TikzDiagramDetector.kt#L21-L88) 分流**：对未命中 SVG 缓存的历史 TikZ 块（包含 ` ```tikz ` 围栏、`$$ \begin{tikzpicture} ... $$` 以及经 [LatexEnvironments.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/LatexEnvironments.kt#L46) 归一出的裸环境），渲染前先由纯 Kotlin `TikzDiagramDetector` 拦截，**严禁把未渲染的 TikZ 环境交给 KaTeX（`LatexBlock`）报红字错误**，而是降级为带有语法高亮、复制与全屏阅读能力的「TikZ 源码卡片」。
+3. **提供「一键转为交互式 HTML/SVG 卡片」衔接动作**：在未命中缓存的历史 TikZ 源码卡片顶栏提供一个非侵入式动作按钮；点击后把原 TikZ 源码与简明转换提示词填入聊天输入框（由用户确认发送），让 AI 就地将历史静态 TeX 图重绘为方案 C 可交互 HTML/SVG 卡片。
+4. **设置与旧备份平滑迁移**：T1 阶段将 `DisplaySetting.enableDiagramRendering` 标记为 `@Deprecated` 但保留序列化与旧备份兼容（防止旧版备份恢复报错）；设置页 UI 统一收敛到「可视化卡片与图表」分组，不再把原生 TeX 编译作为主功能入口暴露。
+
+### 8.5 导出链路衔接（[ExportHtml.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ExportHtml.kt#L31-L42) & [ExportImage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ExportImage.kt#L161-L166)）
+
+- **HTML 导出（`ExportHtml.kt`）**：
+  - `svg` / 裸 `<svg>` 卡片及命中 `tikz_cache` 的历史 TikZ 图直接内联为矢量 `<svg>`；
+  - `html-card` 导出为自包含 `<iframe sandbox="allow-scripts" srcdoc="...">`（若卡片引用了 `https://cards.rikkahub.invalid/assets/` 下的方案 C 本地库，导出器按引用清单自动将对应本地库内联进导出块，保证导出后的 `.html` 单文件在电脑浏览器离线可打开）；
+  - 未命中缓存的历史 TikZ 回退 `<pre><code class="language-tikz">...</code></pre>`。
+- **PNG 长图导出（`ExportImage.kt`）**：
+  - `svg` / 裸 `<svg>` 卡片与命中 `tikz_cache` 的历史 TikZ 图在 `BitmapComposer` 中同步矢量渲染；
+  - 动态 `html-card` 与 `mermaid` 在 `exportToImage` 预热阶段（接替原先 [ExportImage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ExportImage.kt#L164-L165) `collectTikzCodeBlocks` 的位置）经离屏 `CardWebView` + `CardImageExporter` 异步预渲染为静态位图快照（单卡超时上限 `3s`，超时或失败平滑回退源码/卡片摘要占位卡），确保长图导出体验不低于原 TikZ 时代。
+
+---
+
+## 9. 分包实施顺序、验证矩阵与门禁清单
+
+严格遵循 **包 1 → 包 2 → 包 3 → 包 4 → 包 5（T1）** 分批实施，每批独立验收、独立提交：
 
 | 批次 | 实施内容与核心文件（规划待建/改造） | 自动化单测与门禁 | 真机验收要点 |
 |---|---|---|---|
 | **包 1** | `bettertext-text`：`SelectionContainer` 支持 `onQuoteSelection(group, text)`；`:app`：新建 `QuoteTextToolbar`、改造 `SelectableContent` / `ChatList` / `ChatMessage` / `ChatMessageReasoning` / `ChatMessageCopySheet`、三语 `strings.xml` | `:bettertext-text:testDebugUnitTest`（新增选区组回调单测）、`:app:testDebugUnitTest`（`QuoteTextToolbarTest`、`MessageQuoteTest`）、`audit_ime_trap.py` | 划选助手正文/拆段气泡/代码块/思考链触发「引用并提问」；系统剪贴板不被改动；发送后点击引用卡正常跳回原消息；多选模式与生成中态不误触 |
-| **包 2** | `:app`：`DisplaySettings` / `Assistant` 扩展、新建 `ui/components/cards/`（Splitter/DocumentBuilder/WebView+TouchDecider/PoolManager/SafeSlotLayout/ChatCardBlock/FullscreenDialog/ImageExporter）、`ChatList` 接入 `HtmlCardHost`、`ChatRenderIndex` 豁免 24KB 截断、`Mermaid` 统一高度与手势、`WebViewProcessTimerBudget` 接线、设置页与助手页 UI、三语 strings | `:app:testDebugUnitTest`（`HtmlCardSplitterTest`、`CardDocumentBuilderTest`、`CardPoolAndScrollZonesTest`、`SafeCardSlotGuardTest`、`CardTouchGestureDeciderTest`、`CodeBlockPreviewSettingsTest`）、`audit_ime_trap.py` | 闭合后动态高度生长且封顶可滚不死锁；`input[type=range]` 与内滚区手势顺滑；快速滑动无 `LayoutNode` 崩溃；弹 IME 不重载；超额卡片休眠/唤醒；Haze 液态玻璃主题不掉帧；`ANCHOR_START`/`BOTTOM` 回归通过 |
-| **包 3** | `:app`：`PromptAssembly` 新增 `VISUAL_CARD_HINT` 与解析函数、`PromptInspector` 归因映射、设置页与助手页开关、三语 strings | `:app:testDebugUnitTest`（`PromptAssemblyTest` 锁死默认关逐字节一致、开启后顺序/归因、`pureRequest` 与关闭卡片渲染时不注入） | 打开开关后用真实模型验证产出交互教学 HTML/SVG 卡片并顺利在包 2 容器内渲染交互 |
+| **包 2** | `:app`：`DisplaySettings` / `Assistant` 扩展、新建 `ui/components/cards/`（Splitter/DocumentBuilder/WebView+TouchDecider/PoolManager/SafeSlotLayout/ChatCardBlock/FullscreenDialog/ImageExporter）、`assets/cards/` 本地白名单资产拦截、`ChatList` 接入 `HtmlCardHost`、`ChatRenderIndex` 豁免 24KB 截断、`Mermaid` 统一高度与手势、`WebViewProcessTimerBudget` 接线、设置页与助手页 UI、三语 strings（T0 保留 TikZ） | `:app:testDebugUnitTest`（`HtmlCardSplitterTest`、`CardDocumentBuilderTest`、`CardPoolAndScrollZonesTest`、`SafeCardSlotGuardTest`、`CardTouchGestureDeciderTest`、`CodeBlockPreviewSettingsTest`）、`audit_ime_trap.py` | 闭合后动态高度生长且封顶可滚不死锁；`input[type=range]` 与内滚区手势顺滑；快速滑动无 `LayoutNode` 崩溃；弹 IME 不重载；超额卡片休眠/唤醒；方案 C 本地 Chart/KaTeX 离线秒开；Haze 液态玻璃主题不掉帧；`ANCHOR_START`/`BOTTOM` 回归通过 |
+| **包 3** | `:app`：`PromptAssembly` 新增 `VISUAL_CARD_HINT` 与解析函数、`DIAGRAM_HINT` 互斥抑制、`PromptInspector` 归因映射、设置页与助手页开关、三语 strings | `:app:testDebugUnitTest`（`PromptAssemblyTest` 锁死默认关逐字节一致、开启后顺序/归因、`VISUAL_CARD_HINT` 抑制 `DIAGRAM_HINT`、`pureRequest` 与关闭卡片渲染时不注入） | 打开开关后用真实模型验证产出函数图/电路图/统计图表/教学测验卡片并在包 2 容器内顺利渲染交互 |
 | **包 4** | `:app`：新建 `CardBridge` / `CardClickAuthorization` / `CardStateStore` / `CardSendConfirmDialog`、`FileFolders.CARD_STATES` + `BackupFolderRegistry` + `ConversationRepository` 删除联动、设置页互动与社区兼容开关、三语 strings | `:app:testDebugUnitTest`（`CardBridgeDispatcherTest`、`CardClickAuthorizationTest`、`CardStateStoreTest`、`CardSlashParserTest`、`BackupCoverageTest`） | 点击按钮改状态跨重进持久化；`/send` 或 `requestSend` 必须经确认弹窗；开启外部资源后交互桥隐私 API 硬拦截；删除会话后 `card_states` 文件同步清除 |
+| **包 5（T1）** | `:app`：移除 TikZ 原生编译链与 ~80 MB 原生资产/字体/CMake/`:texcompile`；保留 `TikzSvgCache` 只读 + `TikzDiagramDetector` 分流降级源码卡 +「一键转 HTML/SVG」动作；`ExportHtml`/`ExportImage` 接入 SVG 与离屏卡片快照预热；`DisplaySetting.enableDiagramRendering` 兼容标记；更新 `design-native-16kb-alignment.md` | `:app:testDebugUnitTest`（`TikzFallbackCardTest`、`ExportHtmlTest`、`ExportImageSnapshotTest`、`SettingLegacyCompatTest`）、`:app:assembleDebug` 检查 APK 体积与 `.so` 依赖清单 | APK 体积缩减 ~80 MB；`x86_64` 与 `arm64-v8a` 均能编译运行；命中 `tikz_cache` 历史消息秒开 SVG；未命中缓存历史 TikZ 不报 KaTeX 红字且可一键转绘；HTML/PNG 长图导出卡片正常落盘 |
 
 **每批通用门禁命令**：
 
@@ -353,17 +428,20 @@ python -B scripts/test_audit_ime_trap.py
 python scripts/audit_docs_status.py
 ```
 
-**文档同步义务**：包 1 落地后登记 `#2255`；包 2–4 落地时同步更新 [upstream-analysis.md](../../upstream-analysis.md#L2761-L2768) 对 `#2467`/`#2475` 的状态记录并清理过时备注。
+**文档同步义务**：包 1 落地后登记 `#2255`；包 2–5 落地时同步更新 [upstream-analysis.md](../../upstream-analysis.md#L2761-L2768) 对 `#2467`/`#2475` 的状态记录，并在包 5（T1）更新 [design-native-16kb-alignment.md](design-native-16kb-alignment.md) 与存储管理文档。
 
 ---
 
-## 9. 决策日志（Decision Log）与待确认项
+## 10. 决策日志（Decision Log）
 
 | 决策项 | 当前结论 | 备选 | 说明 |
 |---|---|---|---|
 | **包 4 纳入范围** | **已拍板：纳入** | 暂不纳入 | 默认关闭交互桥；开启时受点击授权 + 确认弹窗 + 外链隐私锁保护 |
 | **助手四档与旧设置兼容** | **已拍板：四档 + 保留 `codeBlockAutoPreview`** | 推翻旧字段重做 | 保障现有用户配置与 `CodeBlockPreviewSettingsTest` 零回退 |
-| **分批落地顺序** | **已拍板：包 1 → 包 2 → 包 3 → 包 4** | 一次性大合并 | 先低风险闭环划选追问，再稳步建设卡片底座与引导层 |
+| **分批落地顺序** | **已拍板：包 1 → 包 2 → 包 3 → 包 4 → 包 5（T1）** | 一次性大合并 | 先低风险闭环划选追问，再稳步建设卡片底座与引导层，最后安全退场 TikZ |
 | **流式渲染粒度** | **一期闭合后渲染，未闭合保持源码** | 一期即做 DOM 增量生长 | 优先保护 `ANCHOR_START`/`BOTTOM` 锚定与稳定性 |
 | **#2255 实现路径** | **原生扩展 `BetterSelectionContainer` 传递 `(group, text)`** | 剪贴板拦截方案 | 零剪贴板竞态，且可按 `group` 反查 `messageId` 保留跳转原消息 |
-| **外链资源与前端库方案（§2）** | **已拍板：方案 C（方案 B 静态代理 + `assets/cards/` 本地预置轻量可视化库）** | 方案 A / B / D | 兼顾离线可靠性、统计图表表现力与沙箱隔离；具体首批内置库清单随包 2/包 3 确定并在提示词精确声明 |
+| **外链资源与前端库方案（§2）** | **已拍板：方案 C（方案 B 静态代理 + `assets/cards/` 本地预置轻量可视化库）** | 方案 A / B / D | 兼顾离线可靠性、统计图表表现力与沙箱隔离 |
+| **方案 C 首批内置库清单（§2.3）** | **已拍板：`Chart.js` + `KaTeX/mhchem` + 轻量函数绘图库（共 ~0.8–1.2 MB）** | 仅 `Chart.js`（~200 KB） | 完整覆盖 TikZ 数学标注与函数曲线场景，`assets/html/mark.html` 后续亦可复用本地 KaTeX |
+| **TikZ 退场节奏（§8.3）** | **已拍板：T0 先并行验证，包 5/T1 再正式移除 ~80 MB 资产与编译链** | 在包 2 直接一次性删除 TikZ | 两阶段切换可在并行期随时回退且不破坏在用对话 |
+| **PNG 导出动态卡片策略（§8.5）** | **已拍板：SVG 矢量直出 + 动态 HTML/Mermaid 离屏快照预热（单卡 3s 超时回退）** | 仅 SVG 矢量直出，动态 HTML 导出为摘要占位 | 保障用 HTML 替换 TikZ 后长图导出的视觉完整度 |
