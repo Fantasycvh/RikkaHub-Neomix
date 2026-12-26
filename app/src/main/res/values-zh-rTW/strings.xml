@@ -2151,6 +2151,9 @@
   <string name="tool_ui_present_file_size">%1$s</string>
   <string name="tool_ui_present_file_export">匯出</string>
   <string name="tool_ui_present_file_share">分享</string>
+  <string name="tool_ui_ssh_file_failed">下載失敗，請檢查 SSH 連線和遠端檔案是否已變更。</string>
+  <string name="tool_ui_ssh_file_open_failed">無法開啟此檔案，請嘗試匯出或使用其他應用程式。</string>
+  <string name="tool_ui_ssh_file_retry">重試</string>
   <string name="tool_ui_edit_file_default">編輯檔案</string>
   <string name="tool_ui_read_file">讀取: %s</string>
   <string name="tool_ui_read_file_default">讀取檔案</string>

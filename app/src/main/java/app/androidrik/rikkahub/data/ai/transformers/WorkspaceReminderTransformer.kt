@@ -281,6 +281,7 @@ internal fun buildSshWorkspacePrompt(
     appendLine("- Available tools:")
     appendLine("  - `workspace_read_file`: read file contents.")
     appendLine("  - `workspace_write_file` / `workspace_edit_file`: create files or make targeted edits directly over SFTP.")
+    appendLine("  - When available, call `workspace_present_file` for each finished file the user should receive. Keep regular files under `$displayWorkspaceDir` without symlinks. The card downloads on demand, so leave the file in place.")
     appendLine("  - `workspace_shell`: run shell commands on the remote machine (defaults to the workspace directory).")
     appendLine("  - `workspace_run_background` / `workspace_task_status` / `workspace_kill_task`: run long-running commands in the background on the remote machine, inspect their stdout/stderr tail, or stop them.")
     appendLine("- Prefer `workspace_edit_file` for targeted edits over rewriting whole files, and use `workspace_run_background` for long builds, downloads, or scripts that should not block this turn.")

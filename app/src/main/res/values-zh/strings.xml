@@ -2190,6 +2190,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="tool_ui_present_file_size">%1$s</string>
   <string name="tool_ui_present_file_export">导出</string>
   <string name="tool_ui_present_file_share">分享</string>
+  <string name="tool_ui_ssh_file_failed">下载失败，请检查 SSH 连接和远端文件是否已变更。</string>
+  <string name="tool_ui_ssh_file_open_failed">无法打开此文件，请尝试导出或使用其他应用。</string>
+  <string name="tool_ui_ssh_file_retry">重试</string>
   <string name="tool_ui_edit_file_default">编辑文件</string>
   <string name="tool_ui_read_file">读取: %s</string>
   <string name="tool_ui_read_file_default">读取文件</string>

@@ -60,6 +60,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.tools.replaceText
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import app.androidrik.rikkahub.data.repository.SshFileDelivery
 import app.androidrik.rikkahub.ui.components.richtext.DiffAddedColor
 import app.androidrik.rikkahub.ui.components.richtext.DiffRemovedColor
 import app.androidrik.rikkahub.ui.components.richtext.DiffView
@@ -720,7 +721,7 @@ private fun languageOf(path: String?): String = when (
  *
  * 折叠行标题 = 「发送文件 <name>」；展开摘要 = 文件卡片（名称/大小/note）+
  * 打开（跳工作区文件详情页）/ 导出（系统保存对话框）/ 分享（cache + FileProvider）。
- * 入参为 Rootfs 绝对路径；/workspace 前缀 → FILES 区，其余（/root 等）→ LINUX 区。
+ * 本地沿用 Rootfs 路径。SSH 卡片用生成时的工作区和文件元数据按需下载。
  */
 object PresentFileToolUI : ToolUIRenderer {
     override val toolName: String = "workspace_present_file"
@@ -763,6 +764,15 @@ object PresentFileToolUI : ToolUIRenderer {
             return
         }
 
+        val source = content.getStringContent("sshSource")
+        if (source != null) {
+            val id = content.getStringContent("workspaceId") ?: return
+            val file = SshFileDelivery(id, path, source, sizeBytes ?: return, content.long("updatedAt") ?: return)
+            androidx.compose.runtime.key(file, context.tool.toolCallId) {
+                SshPresentedFileCard(file, note)
+            }
+            return
+        }
         PresentFileCard(
             workspaceId = workspaceId,
             path = path,
@@ -804,8 +814,51 @@ private fun PresentFileCard(
         }
     }
 
+    PresentedFileSurface(
+        name, sizeBytes, note,
+        onOpen = { navController.navigate(Screen.WorkspaceFileEditor(workspaceId, presentArea(path).name, presentRelativePath(path))) },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
+            TextButton(onClick = { exportLauncher.launch(name) }) {
+                Text(stringResource(R.string.tool_ui_present_file_export))
+            }
+            TextButton(onClick = {
+                scope.launch {
+                    runCatching {
+                        val (area, relativePath) = resolvePresentPath(path)
+                        val dir = File(context.cacheDir, "workspace_share").apply { mkdirs() }
+                        val cacheFile = File(dir, name)
+                        cacheFile.outputStream().use { output ->
+                            workspaceRepository.exportFile(workspaceId, area, relativePath, output)
+                        }
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", cacheFile)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/octet-stream"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(intent, null))
+                    }
+                }
+            }) {
+                Text(stringResource(R.string.tool_ui_present_file_share))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PresentedFileSurface(
+    name: String,
+    sizeBytes: Long?,
+    note: String?,
+    enabled: Boolean = true,
+    onOpen: () -> Unit,
+    actions: @Composable () -> Unit,
+) {
     Surface(
-        onClick = { navController.navigate(Screen.WorkspaceFileEditor(workspaceId, presentArea(path).name, presentRelativePath(path))) },
+        enabled = enabled,
+        onClick = onOpen,
         shape = appSkinRoundedShape(12f),
         color = MaterialTheme.colorScheme.surfaceBright,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
@@ -830,7 +883,7 @@ private fun PresentFileCard(
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
-            if (sizeBytes != null && sizeBytes > 0) {
+            if (sizeBytes != null && sizeBytes >= 0) {
                 Text(
                     text = stringResource(R.string.tool_ui_present_file_size, formatBytes(sizeBytes)),
                     style = MaterialTheme.typography.labelSmall,
@@ -846,51 +899,17 @@ private fun PresentFileCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 2.dp),
-            ) {
-                TextButton(onClick = { exportLauncher.launch(name) }) {
-                    Text(stringResource(R.string.tool_ui_present_file_export))
-                }
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            runCatching {
-                                val (area, relativePath) = resolvePresentPath(path)
-                                val dir = File(context.cacheDir, "workspace_share").apply { mkdirs() }
-                                val cacheFile = File(dir, name)
-                                cacheFile.outputStream().use { output ->
-                                    workspaceRepository.exportFile(workspaceId, area, relativePath, output)
-                                }
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    cacheFile,
-                                )
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/octet-stream"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, null))
-                            }
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.tool_ui_present_file_share))
-                }
-            }
+            actions()
         }
     }
 }
 
 /** present 文件 Rootfs 绝对路径 → (存储区, 相对路径)：/workspace 前缀 → FILES 区，其余 → LINUX 区。 */
 private fun presentArea(path: String): WorkspaceStorageArea =
-    if (path.startsWith("/workspace")) WorkspaceStorageArea.FILES else WorkspaceStorageArea.LINUX
+    if (path.startsWith("/workspace/")) WorkspaceStorageArea.FILES else WorkspaceStorageArea.LINUX
 
 private fun presentRelativePath(path: String): String =
-    if (path.startsWith("/workspace")) path.removePrefix("/workspace").trimStart('/') else path.trimStart('/')
+    if (path.startsWith("/workspace/")) path.removePrefix("/workspace/") else path.trimStart('/')
 
 private fun resolvePresentPath(path: String): Pair<WorkspaceStorageArea, String> =
     presentArea(path) to presentRelativePath(path)

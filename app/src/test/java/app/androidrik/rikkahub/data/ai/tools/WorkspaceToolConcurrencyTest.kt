@@ -10,6 +10,8 @@ import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.files.SkillMetadata
 import app.androidrik.rikkahub.data.model.SshWorkspaceSettings
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import app.androidrik.rikkahub.data.repository.SshFileDelivery
+import app.androidrik.rikkahub.data.repository.sshDeliverySource
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.workspace.RootfsInstaller
 import app.androidrik.workspace.WorkspaceCommandResult
@@ -166,6 +168,36 @@ class WorkspaceToolConcurrencyTest {
         assertEquals("SSH workspace changed or unavailable", failure?.message)
     }
 
+    @Test fun `file cards stay bound to their SSH endpoint and directory across credential changes`() = runBlocking {
+        val settings = SshWorkspaceSettings(host = "server.invalid", username = "owner", remoteDir = "/home/owner/work")
+        fun ssh(config: SshWorkspaceSettings) = entity.copy(
+            type = WorkspaceType.SSH.name, sshConfig = JsonInstant.encodeToString(config),
+        )
+        entity = ssh(settings)
+        val card = SshFileDelivery(entity.id, "~/work/result.csv", entity.sshDeliverySource(), 4, 0)
+        assertEquals(card.source, ssh(settings.copy(encryptedPassword = "rotated")).sshDeliverySource())
+        val present = tools().getValue("workspace_present_file")
+        for (changed in listOf(settings.copy(host = "other.invalid"), settings.copy(remoteDir = "/different"),
+            settings.copy(port = 2222), settings.copy(username = "other"))) {
+            entity = ssh(changed)
+            val stream = java.io.ByteArrayOutputStream()
+            val error = runCatching { repository.downloadSshFile(card, stream) {} }.exceptionOrNull()
+            assertEquals("SSH workspace changed", error?.message)
+            assertEquals(0, stream.size())
+            val publish = runCatching { present.call(buildJsonObject { put("path", card.path) }) }
+            assertEquals("SSH workspace changed", publish.exceptionOrNull()?.message)
+        }
+    }
+
+    @Test fun `local file cards keep the original Rootfs path and workspace id`() = runBlocking {
+        file("result.csv").writeText("1,2")
+        val card = tools().getValue("workspace_present_file").call(buildJsonObject { put("path", "/workspace/result.csv") })
+        assertEquals("/workspace/result.csv", card.getValue("path").jsonPrimitive.content)
+        assertEquals(entity.id, card.getValue("workspaceId").jsonPrimitive.content)
+        assertEquals("3", card.getValue("sizeBytes").jsonPrimitive.content)
+        assertFalse("sshSource" in card)
+    }
+
     @Test fun `local search finds files but SSH tools never search the local mirror`() = runBlocking {
         file("a.txt").writeText("local-only content")
         val localTools = tools()
@@ -187,7 +219,8 @@ class WorkspaceToolConcurrencyTest {
         assertTrue("workspace_kill_task" in sshTools)
         assertFalse("workspace_glob" in sshTools)
         assertFalse("workspace_grep" in sshTools)
-        assertFalse("workspace_present_file" in sshTools)
+        assertTrue("workspace_present_file" in sshTools)
+        assertTrue(sshTools.getValue("workspace_present_file").description.contains("/remote"))
         // SSH 写工具保留可写根审批守卫：/remote 内默认免批，/etc 等根外路径强制审批
         val sshWrite = sshTools.getValue("workspace_write_file")
         assertFalse(sshWrite.needsApproval(buildJsonObject { put("path", "/remote/app.kt"); put("text", "ok") }))

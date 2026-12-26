@@ -22,6 +22,7 @@ import app.androidrik.document.DocumentFormat
 import app.androidrik.document.DocumentReader
 import app.androidrik.document.DocumentSlice
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import app.androidrik.rikkahub.data.repository.sshDeliverySource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.androidrik.rikkahub.utils.generateUnifiedDiff
@@ -156,9 +157,11 @@ suspend fun createWorkspaceTools(
             add(createWriteFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker))
             add(createEditFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker))
         }
-        if (capabilities.localFiles) {
-            add(createPresentFileTool(workspaceId, ::needsApproval, workspaceRepository, pathMasker))
-        }
+        add(createPresentFileTool(
+            workspaceId, ::needsApproval, workspaceRepository, pathMasker,
+            sshSource = if (workspace.isSsh()) workspace.sshDeliverySource() else null,
+            directory = pathMasker.maskPath(layout.workspaceDir),
+        ))
         add(createShellTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, blockRules, pathMasker))
         if (capabilities.backgroundTasks) {
             add(createRunBackgroundTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, turnOwner, noticeTarget, blockRules, pathMasker))
@@ -200,8 +203,8 @@ suspend fun createWorkspaceTools(
             },
         )
     }.map { tool ->
-        // workspace_present_file 的 path 会被 UI 文件卡直接读取，只掩盖宿主机私有前缀、不动 homeDir
-        val outputMasker = if (tool.name == "workspace_present_file") {
+        // 本地卡片沿用 Rootfs 绝对路径。SSH 卡片点击下载时再展开 ~/。
+        val outputMasker = if (tool.name == "workspace_present_file" && !workspace.isSsh()) {
             pathMasker.copy(homeDir = null)
         } else {
             pathMasker
@@ -707,20 +710,27 @@ private fun createPresentFileTool(
     workspaceId: String,
     needsApproval: (String) -> Boolean,
     workspaceRepository: WorkspaceRepository,
-    pathMasker: WorkspacePathMasker = WorkspacePathMasker(),
+    pathMasker: WorkspacePathMasker,
+    sshSource: String?,
+    directory: String,
 ) = Tool(
     name = "workspace_present_file",
     description = """
         Send a file to the user as a visible file card in the chat, so they can open, export or share it.
         Use this whenever you produce a file the user should receive (APK, HTML, images, documents, archives...).
-        Paths must be absolute inside Rootfs; use /workspace for the workspace files area.
+        ${if (sshSource == null) "Paths must be absolute inside Rootfs; use /workspace for the workspace files area."
+        else "Use a regular file under $directory on the SSH host. No symlinks. The user downloads it on demand."}
         Call it after the file is fully written; include a short note describing the file.
         Note: the file card is rendered by the app automatically; do not paste the file content in your reply.
     """.trimIndent().replace("\n", " "),
     parameters = {
         InputSchema.Obj(
             properties = buildJsonObject {
-                putPathProperty(required = true)
+                if (sshSource == null) putPathProperty(required = true)
+                else put("path", buildJsonObject {
+                    put("type", "string")
+                    put("description", "Absolute or ~/ path under $directory in the SSH workspace")
+                })
                 put("note", buildJsonObject {
                     put("type", "string")
                     put("description", "Optional short note shown with the file, e.g. what it is or how to use it")
@@ -734,14 +744,18 @@ private fun createPresentFileTool(
         val params = it.jsonObject
         val path = params.absolutePath("path", pathMasker)
         val note = params.string("note").orEmpty()
-        // 校验文件存在并取大小；不存在时 rootfsFileSize 抛错，工具结果按失败处理
-        val size = workspaceRepository.rootfsFileSize(workspaceId, path)
+        val remote = sshSource?.let { workspaceRepository.presentSshFile(workspaceId, it, path) }
+        val size = remote?.sizeBytes ?: workspaceRepository.rootfsFileSize(workspaceId, path)
         listOf(
             UIMessagePart.Text(
                 buildJsonObject {
                     put("path", path)
                     put("name", path.substringAfterLast('/').ifBlank { path })
                     put("sizeBytes", size)
+                    if (remote != null) {
+                        put("sshSource", sshSource)
+                        put("updatedAt", remote.updatedAt)
+                    }
                     if (note.isNotBlank()) put("note", note)
                 }.toString()
             )

@@ -48,6 +48,7 @@ class SshSkillToolsTest {
         assertTrue(prompt.contains("use_skill"))
         assertTrue(prompt.contains("save_skill"))
         assertTrue(prompt.contains("install_skill"))
+        assertTrue(prompt.contains("workspace_present_file"))
         assertFalse(prompt.contains("/skills"))
         assertFalse(prompt.contains("/builtin_skills"))
         assertFalse(prompt.contains(STAGE_SKILL_TOOL))

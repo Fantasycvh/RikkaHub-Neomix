@@ -2143,6 +2143,9 @@
   <string name="tool_ui_present_file_size">%1$s</string>
   <string name="tool_ui_present_file_export">Export</string>
   <string name="tool_ui_present_file_share">Share</string>
+  <string name="tool_ui_ssh_file_failed">Download failed. Check the SSH connection and whether the file has changed.</string>
+  <string name="tool_ui_ssh_file_open_failed">Unable to open this file. Try exporting it or choosing another app.</string>
+  <string name="tool_ui_ssh_file_retry">Retry</string>
   <string name="tool_ui_edit_file_default">Edit file</string>
   <string name="tool_ui_read_file">Read: %s</string>
   <string name="tool_ui_read_file_default">Read file</string>
