@@ -1,5 +1,8 @@
 package app.androidrik.rikkahub.ui.components.charts
 
+import app.androidrik.rikkahub.data.charts.ChartModel
+import app.androidrik.rikkahub.data.charts.ChartStyle
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +40,7 @@ private class ChartTableData(
     val rows: List<List<String>>,
 )
 
-private fun ChartSpec.buildTableData(
+private fun ChartModel.buildTableData(
     colors: List<Color>,
     seriesNames: List<String>,
     seriesHeader: String,
@@ -79,7 +82,7 @@ private fun ChartSpec.buildTableData(
  */
 @Composable
 internal fun ChartTable(
-    spec: ChartSpec,
+    spec: ChartModel,
     colors: List<Color>,
     seriesNames: List<String>,
     modifier: Modifier = Modifier,

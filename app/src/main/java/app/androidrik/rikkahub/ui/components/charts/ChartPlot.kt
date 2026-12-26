@@ -1,5 +1,9 @@
 package app.androidrik.rikkahub.ui.components.charts
 
+import app.androidrik.rikkahub.data.charts.ChartModel
+import app.androidrik.rikkahub.data.charts.ChartScaleType
+import app.androidrik.rikkahub.data.charts.ChartStyle
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -34,7 +38,7 @@ private class ChartGeometry(
     val categoryCount: Int,
 )
 
-private fun ChartSpec.buildGeometry(): ChartGeometry = when (style) {
+private fun ChartModel.buildGeometry(): ChartGeometry = when (style) {
     ChartStyle.Scatter -> {
         val points = series.flatMap { it.points }
         ChartGeometry(
@@ -75,7 +79,7 @@ private fun ChartSpec.buildGeometry(): ChartGeometry = when (style) {
  */
 @Composable
 internal fun ChartPlot(
-    spec: ChartSpec,
+    spec: ChartModel,
     colors: List<Color>,
     modifier: Modifier = Modifier,
 ) {
@@ -189,7 +193,7 @@ private fun DrawScope.clampLabelX(left: Float, labelWidth: Int): Float =
     left.coerceIn(0f, max(0f, size.width - labelWidth))
 
 private fun DrawScope.drawCategoryLabels(
-    spec: ChartSpec,
+    spec: ChartModel,
     textMeasurer: TextMeasurer,
     style: TextStyle,
     plot: Rect,
@@ -224,7 +228,7 @@ private fun DrawScope.drawCategoryLabels(
 }
 
 private fun DrawScope.drawBars(
-    spec: ChartSpec,
+    spec: ChartModel,
     colors: List<Color>,
     plot: Rect,
     slot: Float,
@@ -268,7 +272,7 @@ private fun DrawScope.drawBars(
 }
 
 private fun DrawScope.drawLines(
-    spec: ChartSpec,
+    spec: ChartModel,
     colors: List<Color>,
     plot: Rect,
     slot: Float,

@@ -91,8 +91,7 @@ import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.ui.AutoAIIcon
 import app.androidrik.rikkahub.ui.components.ui.BitmapComposer
 import app.androidrik.rikkahub.ui.components.ui.ChainOfThought
-import app.androidrik.rikkahub.ui.components.charts.ChartCard
-import app.androidrik.rikkahub.ui.components.charts.ChartSpec
+import app.androidrik.rikkahub.ui.components.charts.ChartBlockContent
 import app.androidrik.rikkahub.ui.components.ui.ChainOfThoughtScope
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
@@ -476,8 +475,8 @@ private fun ExportedChatMessage(
                     }
 
                     is MessagePartBlock.ChartBlock -> {
-                        val spec = remember(block.tool.input) { ChartSpec.fromJson(block.tool.inputAsJson()) }
-                        spec?.let { ChartCard(spec = it) }
+                        // PNG 导出与聊天共用展示分支：坏历史记录导出错误卡/表格，不产生空白。
+                        ChartBlockContent(rawArguments = block.tool.input)
                     }
 
                     is MessagePartBlock.ContentBlock -> {

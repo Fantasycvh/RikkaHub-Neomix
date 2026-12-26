@@ -2429,6 +2429,14 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chart_mode_table">表格</string>
   <string name="chart_series">系列</string>
   <string name="chart_series_name">系列 %1$d</string>
+  <string name="chart_unavailable_title">无法绘制此图表</string>
+  <string name="chart_unavailable_description">已保存的参数无效或不完整，因此没有绘制可能不准确的部分图表。</string>
+  <string name="chart_unavailable_reason">原因：%1$s</string>
+  <string name="chart_saved_arguments_show">显示已保存的数据</string>
+  <string name="chart_saved_arguments_hide">收起已保存的数据</string>
+  <string name="chart_saved_arguments_empty">没有已保存的参数。</string>
+  <string name="chart_recovery_notice">以下仅为已保存的原始数值，可能不完整，仅供参考，不会用于绘图。</string>
+  <string name="chart_recovery_truncated">仅显示前 %1$d 行，共 %2$d 行。展开“显示已保存的数据”查看其余内容。</string>
   <string name="setting_page_kb">知识库</string>
   <string name="setting_page_kb_desc">管理用于 RAG 检索的知识库</string>
   <string name="setting_page_kb_title">知识库</string>

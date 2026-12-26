@@ -2378,6 +2378,14 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chart_mode_table">Table</string>
   <string name="chart_series">Series</string>
   <string name="chart_series_name">Series %1$d</string>
+  <string name="chart_unavailable_title">Chart could not be drawn</string>
+  <string name="chart_unavailable_description">The saved arguments are invalid or incomplete, so no partial chart was drawn.</string>
+  <string name="chart_unavailable_reason">Reason: %1$s</string>
+  <string name="chart_saved_arguments_show">Show saved data</string>
+  <string name="chart_saved_arguments_hide">Hide saved data</string>
+  <string name="chart_saved_arguments_empty">No saved arguments.</string>
+  <string name="chart_recovery_notice">Saved values for reference only — they may be incomplete and are not plotted.</string>
+  <string name="chart_recovery_truncated">Showing the first %1$d of %2$d rows. Show saved data for the rest.</string>
   <string name="setting_page_kb">Knowledge Bases</string>
   <string name="setting_page_kb_desc">Manage knowledge bases for RAG retrieval</string>
   <string name="setting_page_kb_title">Knowledge Bases</string>

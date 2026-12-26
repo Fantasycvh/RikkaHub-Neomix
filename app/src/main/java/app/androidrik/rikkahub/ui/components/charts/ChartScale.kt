@@ -1,5 +1,8 @@
 package app.androidrik.rikkahub.ui.components.charts
 
+import app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB
+import app.androidrik.rikkahub.data.charts.ChartModel
+
 import androidx.compose.ui.graphics.Color
 import java.text.NumberFormat
 import java.util.Locale
@@ -11,23 +14,10 @@ import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
-internal val ChartPalette = listOf(
-    Color(0xFF4A7FD6),
-    Color(0xFFE2774A),
-    Color(0xFF4FAE7B),
-    Color(0xFF9B6FD1),
-    Color(0xFFD9A93A),
-    Color(0xFFD65C8A),
-    Color(0xFF3FA7B5),
-    Color(0xFFB0694E),
-    Color(0xFF7D9A3E),
-    Color(0xFF5F7896),
-    Color(0xFFE0605F),
-    Color(0xFF8C8C8C),
-)
+internal val ChartPalette = CHART_DEFAULT_PALETTE_ARGB.map { Color(it) }
 
-internal fun ChartSpec.seriesColors(): List<Color> =
-    series.mapIndexed { index, s -> s.color ?: ChartPalette[index % ChartPalette.size] }
+internal fun ChartModel.seriesColors(): List<Color> =
+    series.mapIndexed { index, s -> s.colorArgb?.let { Color(it) } ?: ChartPalette[index % ChartPalette.size] }
 
 /**
  * 坐标轴刻度: 负责值到 [0, 1] 比例的映射以及刻度位置

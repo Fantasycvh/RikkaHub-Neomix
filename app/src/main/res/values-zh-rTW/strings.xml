@@ -2415,6 +2415,14 @@
   <string name="chart_mode_table">表格</string>
   <string name="chart_series">數列</string>
   <string name="chart_series_name">數列 %1$d</string>
+  <string name="chart_unavailable_title">無法繪製此圖表</string>
+  <string name="chart_unavailable_description">已儲存的參數無效或不完整，因此沒有繪製可能不準確的部分圖表。</string>
+  <string name="chart_unavailable_reason">原因：%1$s</string>
+  <string name="chart_saved_arguments_show">顯示已儲存的資料</string>
+  <string name="chart_saved_arguments_hide">收起已儲存的資料</string>
+  <string name="chart_saved_arguments_empty">沒有已儲存的參數。</string>
+  <string name="chart_recovery_notice">以下僅為已儲存的原始數值，可能不完整，僅供參考，不會用於繪圖。</string>
+  <string name="chart_recovery_truncated">僅顯示前 %1$d 列，共 %2$d 列。展開「顯示已儲存的資料」查看其餘內容。</string>
   <string name="setting_page_kb">知識庫</string>
   <string name="setting_page_kb_desc">管理用於 RAG 檢索的知識庫</string>
   <string name="setting_page_kb_title">知識庫</string>

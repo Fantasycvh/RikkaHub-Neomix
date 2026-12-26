@@ -1,0 +1,297 @@
+package app.androidrik.rikkahub.data.charts
+
+import kotlin.math.abs
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+
+/**
+ * v1 结构化图表契约的唯一模型。
+ *
+ * 本文件只依赖 Kotlin 与 kotlinx.serialization：工具执行、原生渲染、导出与后续 Web 派生视图
+ * 都必须消费 [ChartModel.parse] 的同一个结果，不得各自再扫描原始 JSON 或静默丢弃字段。
+ */
+enum class ChartStyle(val wireName: String) {
+    Line("line"),
+    Bar("bar"),
+    Scatter("scatter"),
+}
+
+enum class ChartScaleType { Linear, Log }
+
+data class ChartAxis(
+    val title: String? = null,
+    val data: List<String> = emptyList(),
+    val min: Double? = null,
+    val max: Double? = null,
+    val scale: ChartScaleType = ChartScaleType.Linear,
+    /** 展示建议：原生实现不认识时回退默认数字格式，不参与任何数据/值域判断。 */
+    val format: String? = null,
+)
+
+data class ChartPoint(val x: Double, val y: Double)
+
+data class ChartSeries(
+    val name: String? = null,
+    /** 已规范化的不透明 ARGB 颜色（例如 #F80 -> 0xFFFF8800L）；null 表示使用客户端调色板。 */
+    val colorArgb: Long? = null,
+    val values: List<Double> = emptyList(),
+    val points: List<ChartPoint> = emptyList(),
+)
+
+data class ChartModel(
+    val style: ChartStyle,
+    val title: String? = null,
+    val xAxis: ChartAxis = ChartAxis(),
+    val yAxis: ChartAxis = ChartAxis(),
+    val series: List<ChartSeries>,
+) {
+    /** 类目数量（折线图/柱状图），取 x_axis.data 与最长系列的较大值。 */
+    val categoryCount: Int
+        get() = maxOf(xAxis.data.size, series.maxOfOrNull { it.values.size } ?: 0)
+
+    fun categoryLabel(index: Int): String = xAxis.data.getOrNull(index) ?: (index + 1).toString()
+
+    fun seriesColorArgb(index: Int): Long =
+        series[index].colorArgb ?: CHART_DEFAULT_PALETTE_ARGB[index % CHART_DEFAULT_PALETTE_ARGB.size]
+
+    companion object {
+        const val CONTRACT_VERSION: Int = 1
+        const val MAX_SERIES: Int = 12
+        const val MAX_SERIES_POINTS: Int = 2000
+
+        /**
+         * 允许的有限数值幅值。Math 上所有 Double 都有限，但接近 Double.MAX_VALUE 时
+         * 原生线性刻度的 high-low、padding 与 tick*k 会溢出甚至失控；±1e300 留足余量且远超实际统计用途。
+         */
+        const val MAX_ABS_VALUE: Double = 1e300
+
+        val supportedStyles: List<String> = ChartStyle.entries.map { it.wireName }
+        val supportedAxisScales: List<String> = listOf("linear", "log")
+
+        /** 解析已解码的 JSON 参数；这是工具执行与所有视图的共同入口。 */
+        fun parse(element: JsonElement): ChartParseResult = try {
+            ChartParseResult.Success(parseChartModel(element))
+        } catch (invalid: InvalidChart) {
+            ChartParseResult.Failure(invalid.message.orEmpty())
+        }
+
+        /** 解析持久化的原始参数文本；语法损坏同样产生明确的 Failure，而不是吞成空对象。 */
+        fun parse(rawArguments: String): ChartParseResult = try {
+            parse(Json.parseToJsonElement(rawArguments))
+        } catch (_: Exception) {
+            ChartParseResult.Failure("chart arguments must be valid JSON")
+        }
+
+        /** 兼容旧调用点的只读便捷方法；新代码应使用 [parse] 并区分成功/失败。 */
+        fun fromJson(element: JsonElement): ChartModel? = (parse(element) as? ChartParseResult.Success)?.model
+    }
+}
+
+sealed interface ChartParseResult {
+    data class Success(val model: ChartModel) : ChartParseResult
+    data class Failure(val message: String) : ChartParseResult
+}
+
+/** 与原生 ChartScale 的调色板保持同一组 ARGB 值；纯逻辑层是唯一来源。 */
+val CHART_DEFAULT_PALETTE_ARGB: List<Long> = listOf(
+    0xFF4A7FD6L,
+    0xFFE2774AL,
+    0xFF4FAE7BL,
+    0xFF9B6FD1L,
+    0xFFD9A93AL,
+    0xFFD65C8AL,
+    0xFF3FA7B5L,
+    0xFFB0694EL,
+    0xFF7D9A3EL,
+    0xFF5F7896L,
+    0xFFE0605FL,
+    0xFF8C8C8CL,
+)
+
+private class InvalidChart(message: String) : RuntimeException(message)
+
+private fun invalid(message: String): Nothing = throw InvalidChart(message)
+
+private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "series")
+private val AXIS_FIELDS = setOf("title", "data", "min", "max", "scale", "format")
+private val SERIES_FIELDS = setOf("name", "color", "values", "points")
+private val POINT_FIELDS = setOf("x", "y")
+private val HEX_COLOR_REGEX = Regex("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+private fun rejectUnknownFields(obj: JsonObject, allowed: Set<String>, path: String) {
+    val unknown = obj.keys.filter { it !in allowed }.sorted()
+    if (unknown.isNotEmpty()) {
+        val prefix = if (path.isEmpty()) "" else "$path."
+        invalid("unsupported field(s) in chart_display v1: " + unknown.joinToString { "$prefix$it" })
+    }
+}
+
+private fun JsonObject.optionalString(key: String, path: String): String? {
+    if (key !in this) return null
+    val raw = getValue(key)
+    if (raw is JsonNull || raw !is JsonPrimitive || !raw.isString) invalid("$path must be a string")
+    return raw.content.ifBlank { null }
+}
+
+/** 数字必须是 JSON number（不是字符串/布尔/null），且有限并处于可渲染范围。 */
+private fun finiteNumber(raw: JsonElement?, path: String, missingMessage: String = "$path must be a number"): Double {
+    if (raw == null || raw is JsonNull || raw !is JsonPrimitive || raw.isString) invalid(missingMessage)
+    val value = raw.doubleOrNull ?: invalid(missingMessage)
+    if (!value.isFinite() || abs(value) > ChartModel.MAX_ABS_VALUE) {
+        invalid("$path must be a finite number within ±${ChartModel.MAX_ABS_VALUE}")
+    }
+    return value
+}
+
+private fun parseStyle(raw: JsonElement?): ChartStyle {
+    val name = (raw as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.contentOrNull
+    return when (name) {
+        "line" -> ChartStyle.Line
+        "bar" -> ChartStyle.Bar
+        "scatter" -> ChartStyle.Scatter
+        else -> invalid("style must be one of ${ChartModel.supportedStyles.joinToString()}")
+    }
+}
+
+private fun parseColor(raw: JsonElement?, path: String): Long? {
+    if (raw == null) return null
+    val text = (raw as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.contentOrNull
+    if (text == null || !HEX_COLOR_REGEX.matches(text)) {
+        invalid("$path must be a hex color like '#F80' or '#FF8800'")
+    }
+    val hex = text.drop(1).let { rawHex ->
+        if (rawHex.length == 3) rawHex.map { "$it$it" }.joinToString("") else rawHex
+    }
+    return 0xFF000000L or hex.toLong(16)
+}
+
+private fun parseChartModel(element: JsonElement): ChartModel {
+    val obj = element as? JsonObject ?: invalid("chart arguments must be a JSON object")
+    rejectUnknownFields(obj, TOP_LEVEL_FIELDS, "")
+    val style = parseStyle(obj["style"])
+    val title = obj.optionalString("title", "title")
+    val xAxis = obj["x_axis"]?.let { parseAxis("x_axis", it, style) } ?: ChartAxis()
+    val yAxis = obj["y_axis"]?.let { parseAxis("y_axis", it, style) } ?: ChartAxis()
+    val series = parseSeries(obj["series"], style, xAxis, yAxis)
+    return ChartModel(style = style, title = title, xAxis = xAxis, yAxis = yAxis, series = series)
+}
+
+private fun parseAxis(axisName: String, element: JsonElement, style: ChartStyle): ChartAxis {
+    val axis = element as? JsonObject ?: invalid("$axisName must be an object")
+    rejectUnknownFields(axis, AXIS_FIELDS, axisName)
+    val categorical = axisName == "x_axis" && style != ChartStyle.Scatter
+    val hasMin = "min" in axis
+    val hasMax = "max" in axis
+
+    // data 是已知字段，但只在折线/柱状图的 X 轴有意义；其余位置显式拒绝，不能静默忽略。
+    val labels: List<String> = when {
+        axisName == "y_axis" && "data" in axis ->
+            invalid("y_axis.data is not supported; category labels belong to x_axis.data")
+        axisName == "x_axis" && style == ChartStyle.Scatter && "data" in axis ->
+            invalid("x_axis.data is not supported for scatter charts (the X axis is numeric); use points[].x")
+        "data" in axis -> {
+            val raw = axis.getValue("data")
+            val array = raw as? JsonArray ?: invalid("$axisName.data must be an array of strings")
+            if (array.isEmpty()) invalid("$axisName.data must contain at least one label")
+            array.map { label ->
+                val text = (label as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.contentOrNull
+                text ?: invalid("$axisName.data must be an array of strings")
+            }
+        }
+        else -> emptyList()
+    }
+
+    val title = axis.optionalString("title", "$axisName.title")
+    val format = axis.optionalString("format", "$axisName.format")
+    val scale: ChartScaleType = if ("scale" in axis) {
+        val rawScale = axis.getValue("scale")
+        val name = (rawScale as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.contentOrNull
+        when (name) {
+            "linear" -> ChartScaleType.Linear
+            "log" -> ChartScaleType.Log
+            else -> invalid("$axisName.scale must be one of ${ChartModel.supportedAxisScales.joinToString()}")
+        }
+    } else {
+        ChartScaleType.Linear
+    }
+
+    if (categorical && (hasMin || hasMax || scale == ChartScaleType.Log)) {
+        invalid("x_axis.min/max and log scale are not supported for ${style.wireName} charts (the X axis is categorical); use y_axis for range and log scale")
+    }
+    if (style == ChartStyle.Bar && (hasMin || hasMax)) {
+        invalid("$axisName.min/max are not supported for bar charts (bars always start from 0)")
+    }
+
+    val min = if (hasMin) finiteNumber(axis.getValue("min"), "$axisName.min") else null
+    val max = if (hasMax) finiteNumber(axis.getValue("max"), "$axisName.max") else null
+    if (min != null && max != null && min >= max) invalid("$axisName.min must be less than $axisName.max")
+    if (scale == ChartScaleType.Log) {
+        if (min != null && min <= 0) invalid("$axisName.min must be > 0 on a log scale")
+        if (max != null && max <= 0) invalid("$axisName.max must be > 0 on a log scale")
+    }
+    return ChartAxis(title = title, data = labels, min = min, max = max, scale = scale, format = format)
+}
+
+private fun parseSeries(
+    element: JsonElement?,
+    style: ChartStyle,
+    xAxis: ChartAxis,
+    yAxis: ChartAxis,
+): List<ChartSeries> {
+    val array = element as? JsonArray ?: invalid("series must be a non-empty array")
+    if (array.isEmpty()) invalid("series must be a non-empty array")
+    if (array.size > ChartModel.MAX_SERIES) invalid("series can contain at most ${ChartModel.MAX_SERIES} items")
+    val yLog = yAxis.scale == ChartScaleType.Log
+    val xLog = xAxis.scale == ChartScaleType.Log
+    val labels = xAxis.data.takeIf { style != ChartStyle.Scatter && it.isNotEmpty() }
+    return array.mapIndexed { index, rawSeries ->
+        val path = "series[$index]"
+        val item = rawSeries as? JsonObject ?: invalid("$path must be an object")
+        rejectUnknownFields(item, SERIES_FIELDS, path)
+        val name = item.optionalString("name", "$path.name")
+        val colorArgb = parseColor(item["color"], "$path.color")
+        if (style == ChartStyle.Scatter) {
+            if ("values" in item) invalid("$path must not use 'values' for scatter charts; use 'points'")
+            val rawPoints = item["points"] ?: invalid("$path.points is required for scatter charts")
+            val points = rawPoints as? JsonArray ?: invalid("$path.points is required for scatter charts")
+            if (points.isEmpty()) invalid("$path.points must contain at least one point")
+            if (points.size > ChartModel.MAX_SERIES_POINTS) {
+                invalid("$path.points can contain at most ${ChartModel.MAX_SERIES_POINTS} items")
+            }
+            val parsedPoints = points.mapIndexed { pointIndex, rawPoint ->
+                val pointPath = "$path.points[$pointIndex]"
+                val point = rawPoint as? JsonObject ?: invalid("$pointPath must be an object with numeric x and y")
+                rejectUnknownFields(point, POINT_FIELDS, pointPath)
+                val x = finiteNumber(point["x"], "$pointPath.x", "$pointPath must have numeric x and y")
+                val y = finiteNumber(point["y"], "$pointPath.y", "$pointPath must have numeric x and y")
+                if (xLog && x <= 0) invalid("$path.points[$pointIndex].x must be > 0 on a log x_axis")
+                if (yLog && y <= 0) invalid("$path.points[$pointIndex].y must be > 0 on a log y_axis")
+                ChartPoint(x, y)
+            }
+            ChartSeries(name = name, colorArgb = colorArgb, points = parsedPoints)
+        } else {
+            if ("points" in item) invalid("$path must not use 'points' for ${style.wireName} charts; use 'values'")
+            val rawValues = item["values"] ?: invalid("$path.values is required for ${style.wireName} charts")
+            val values = rawValues as? JsonArray ?: invalid("$path.values is required for ${style.wireName} charts")
+            if (values.isEmpty()) invalid("$path.values must contain at least one value")
+            if (values.size > ChartModel.MAX_SERIES_POINTS) {
+                invalid("$path.values can contain at most ${ChartModel.MAX_SERIES_POINTS} items")
+            }
+            val parsedValues = values.mapIndexed { valueIndex, rawValue ->
+                val value = finiteNumber(rawValue, "$path.values[$valueIndex]")
+                if (yLog && value <= 0) invalid("$path.values[$valueIndex] must be > 0 on a log y_axis")
+                value
+            }
+            if (labels != null && labels.size != parsedValues.size) {
+                invalid("$path.values has ${parsedValues.size} items but x_axis.data has ${labels.size}")
+            }
+            ChartSeries(name = name, colorArgb = colorArgb, values = parsedValues)
+        }
+    }
+}

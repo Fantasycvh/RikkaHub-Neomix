@@ -16,6 +16,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.androidrik.rikkahub.ui.components.charts.ChartSpec
+import app.androidrik.rikkahub.data.charts.ChartModel
+import app.androidrik.rikkahub.data.charts.ChartParseResult
 
 class ChartDisplayToolTest {
     private val tool = buildChartDisplayTool()
@@ -106,7 +108,7 @@ class ChartDisplayToolTest {
         val spec = ChartSpec.fromJson(json.parseToJsonElement(
             """{"style":"bar","title":"T","x_axis":{"data":["Go","Rust"]},"y_axis":{"title":"s"},"series":[{"name":"a","values":[1,2]},{"values":[3,4]}]}"""
         ))
-        assertNull(spec!!.series[1].color)
+        assertNull(spec!!.series[1].colorArgb)
         assertEquals("T", spec.title)
         assertEquals(listOf("Go", "Rust"), spec.xAxis.data)
         assertEquals(2, spec.series.size)
@@ -128,5 +130,90 @@ class ChartDisplayToolTest {
         assertNull(ChartSpec.fromJson(json.parseToJsonElement("""{"style":"pie"}""")))
         assertNull(ChartSpec.fromJson(json.parseToJsonElement("""{"style":"line","series":[]}""")))
         assertNull(ChartSpec.fromJson(json.parseToJsonElement("[]")))
+    }
+
+    @Test
+    fun `every accepted fixture succeeds in both the tool and the shared model`() = runBlocking {
+        val valid = listOf(
+            """{"style":"line","series":[{"values":[1,2,3]}]}""",
+            """{"style":"line","title":"T","x_axis":{"title":"X","data":["a","b"],"format":".1f"},"y_axis":{"min":0,"max":10,"scale":"linear"},"series":[{"name":"A","color":"#F80","values":[1,2]},{"name":"B","values":[3,4]}]}""",
+            """{"style":"bar","y_axis":{"scale":"log"},"series":[{"values":[1,10]}]}"""
+            ,"""{"style":"line","y_axis":{"scale":"log","min":0.1,"max":100},"series":[{"values":[1,10]}]}""",
+            """{"style":"bar","x_axis":{"title":"月","data":["1月","2月"]},"series":[{"color":"#00ff00","values":[3,4]}]}""",
+            """{"style":"scatter","x_axis":{"title":"X","min":0.1,"max":10,"scale":"log","format":".2f"},"y_axis":{"title":"Y","min":0.1,"max":100,"scale":"log"},"series":[{"name":"P","color":"#abc","points":[{"x":1,"y":2},{"x":3.5,"y":4.25}]}]}""",
+            """{"style":"line","series":[{"values":[1e300,-1e300]}]}""",
+        )
+        for (args in valid) {
+            val output = executeOutput(args)
+            assertEquals("tool success payload for $args", true, (output["success"] as? JsonPrimitive)?.booleanOrNull)
+            assertFalse("valid input must not report error: $args", output.containsKey("error"))
+            assertEquals("Chart displayed to the user.", (output["message"] as? JsonPrimitive)?.contentOrNull)
+            assertTrue("shared model must accept $args", ChartModel.parse(args) is ChartParseResult.Success)
+        }
+    }
+
+    @Test
+    fun `invalid fixtures fail the tool without success and report the shared model reason`() = runBlocking {
+        val invalid = listOf(
+            """{"style":"pie","series":[{"values":[1]}]}""",
+            """{"style":"line","series":[]}""",
+            """{"style":"line"}""",
+            """{"style":"line","series":[{"values":[]}]}""",
+            """{"style":"line","series":[{"values":["1"]}]}""",
+            """{"style":"line","series":[{"values":[true]}]}""",
+            """{"style":"line","series":[{"values":[null]}]}""",
+            """{"style":"line","series":[{"values":[1e301]}]}""",
+            """{"style":"line","series":[{"values":[-1e301]}]}""",
+            """{"style":"line","series":[{"values":[1e309]}]}""",
+            """{"style":"scatter","series":[{"values":[1,2]}]}""",
+            """{"style":"scatter","series":[{"points":[]}]}""",
+            """{"style":"scatter","series":[{"points":[{"x":"1","y":2}]}]}""",
+            """{"style":"scatter","series":[{"points":[{"x":1,"y":2,"z":3}]}]}""",
+            """{"style":"line","series":[{"points":[{"x":1,"y":2}]}]}""",
+            """{"style":"line","x_axis":{"data":["a","b"]},"series":[{"values":[1]}]}""",
+            """{"style":"line","x_axis":{"data":[]},"series":[{"values":[1]}]}""",
+            """{"style":"line","x_axis":{"scale":"log"},"series":[{"values":[1]}]}""",
+            """{"style":"line","y_axis":{"data":["a"]},"series":[{"values":[1]}]}""",
+            """{"style":"bar","y_axis":{"min":1},"series":[{"values":[1]}]}""",
+            """{"style":"line","y_axis":{"min":5,"max":5},"series":[{"values":[1]}]}""",
+            """{"style":"line","y_axis":{"scale":"log","max":0},"series":[{"values":[1]}]}""",
+            """{"style":"line","y_axis":{"scale":"log"},"series":[{"values":[1,0]}]}""",
+            """{"style":"line","series":[{"values":[1],"color":"red"}]}""",
+            """{"style":"line","series":[{"values":[1],"color":null}]}""",
+            """{"style":"line","title":1,"series":[{"values":[1]}]}""",
+            """{"style":"line","series":[{"values":[1]}],"stacked":true}""",
+            """{"style":"line","x_axis":{"unknown":true},"series":[{"values":[1]}]}""",
+            """{"style":"line","series":[{"values":[1],"unknown":true}]}""",
+            """{"style":1,"series":[{"values":[1]}]}""",
+            """[]""",
+        )
+        for (args in invalid) {
+            val failure = ChartModel.parse(args)
+            assertTrue("fixture must be rejected by shared model: $args", failure is ChartParseResult.Failure)
+            val output = executeOutput(args)
+            assertEquals("INVALID_CHART", (output["error"] as? JsonPrimitive)?.contentOrNull)
+            assertFalse("failure must not include success: $args", output.containsKey("success"))
+            assertEquals("tool and model reasons must be identical", (failure as ChartParseResult.Failure).message, (output["message"] as? JsonPrimitive)?.contentOrNull)
+        }
+    }
+
+    @Test
+    fun `programmatic non-finite or oversized numbers are rejected by tool execution`() = runBlocking {
+        fun argsWith(value: JsonPrimitive) = buildJsonObject {
+            put("style", "line")
+            put("series", buildJsonArray {
+                add(buildJsonObject { put("values", buildJsonArray { add(value) }) })
+            })
+        }
+        for (bad in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 1e301, -1e301)) {
+            val jsonArgs = argsWith(JsonPrimitive(bad))
+            assertTrue("model must reject $bad", ChartModel.parse(jsonArgs) is ChartParseResult.Failure)
+            val parts = tool.execute(jsonArgs)
+            val text = parts.filterIsInstance<app.androidrik.ai.ui.UIMessagePart.Text>().joinToString("\n") { it.text }
+            val output = json.parseToJsonElement(text).jsonObject
+            assertEquals("INVALID_CHART", (output["error"] as? JsonPrimitive)?.contentOrNull)
+            assertFalse(output.containsKey("success"))
+            assertTrue((output["message"] as? JsonPrimitive)?.contentOrNull!!.contains("finite number"))
+        }
     }
 }

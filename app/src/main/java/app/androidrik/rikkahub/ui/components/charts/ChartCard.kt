@@ -1,5 +1,11 @@
 package app.androidrik.rikkahub.ui.components.charts
 
+import app.androidrik.rikkahub.data.charts.ChartAxis
+import app.androidrik.rikkahub.data.charts.ChartModel
+import app.androidrik.rikkahub.data.charts.ChartPoint
+import app.androidrik.rikkahub.data.charts.ChartSeries
+import app.androidrik.rikkahub.data.charts.ChartStyle
+
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -52,7 +58,7 @@ enum class ChartDisplayMode { Chart, Table }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChartCard(
-    spec: ChartSpec,
+    spec: ChartModel,
     modifier: Modifier = Modifier,
     initialMode: ChartDisplayMode = ChartDisplayMode.Chart,
 ) {
@@ -227,7 +233,7 @@ private fun ChartModeButton(
 private fun ChartCardBarPreview() {
     MaterialTheme {
         ChartCard(
-            spec = ChartSpec(
+            spec = ChartModel(
                 style = ChartStyle.Bar,
                 title = "示例：各语言项目的平均构建时间（虚构数据）",
                 xAxis = ChartAxis(data = listOf("Go", "Rust", "TypeScript", "Kotlin", "C++")),
@@ -247,7 +253,7 @@ private fun ChartCardBarPreview() {
 private fun ChartCardLinePreview() {
     MaterialTheme {
         ChartCard(
-            spec = ChartSpec(
+            spec = ChartModel(
                 style = ChartStyle.Line,
                 title = "月活跃用户",
                 xAxis = ChartAxis(data = listOf("1月", "2月", "3月", "4月", "5月", "6月")),
@@ -267,7 +273,7 @@ private fun ChartCardLinePreview() {
 private fun ChartCardScatterPreview() {
     MaterialTheme {
         ChartCard(
-            spec = ChartSpec(
+            spec = ChartModel(
                 style = ChartStyle.Scatter,
                 title = "身高与体重",
                 xAxis = ChartAxis(title = "身高 (cm)"),

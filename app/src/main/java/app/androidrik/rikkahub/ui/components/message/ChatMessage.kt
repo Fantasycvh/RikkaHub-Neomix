@@ -107,8 +107,7 @@ import app.androidrik.rikkahub.ui.components.richtext.buildMarkdownPreviewHtml
 import app.androidrik.rikkahub.ui.components.webview.WebViewContentCache
 import app.androidrik.rikkahub.ui.components.ui.ChainOfThought
 import app.androidrik.rikkahub.ui.components.ui.ChainOfThoughtScope
-import app.androidrik.rikkahub.ui.components.charts.ChartCard
-import app.androidrik.rikkahub.ui.components.charts.ChartSpec
+import app.androidrik.rikkahub.ui.components.charts.ChartBlockContent
 import app.androidrik.rikkahub.ui.components.ui.Favicon
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalWorkspaceId
@@ -910,8 +909,8 @@ private fun MessagePartsBlock(
             }
 
             is MessagePartBlock.ChartBlock -> key(block.index) {
-                val spec = remember(block.tool.input) { ChartSpec.fromJson(block.tool.inputAsJson()) }
-                spec?.let { ChartCard(spec = it) }
+                // 历史坏数据也必须可见；解析失败显示错误与原始数据，绝不静默跳过。
+                ChartBlockContent(rawArguments = block.tool.input)
             }
 
             is MessagePartBlock.ContentBlock -> key(block.index) {

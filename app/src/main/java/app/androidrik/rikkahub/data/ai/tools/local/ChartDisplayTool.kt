@@ -1,24 +1,16 @@
 package app.androidrik.rikkahub.data.ai.tools.local
 
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import app.androidrik.ai.core.InputSchema
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.ui.UIMessagePart
-
-private val CHART_STYLES = listOf("line", "bar", "scatter")
-private val AXIS_SCALES = listOf("linear", "log")
-private const val MAX_SERIES = 12
-private const val MAX_SERIES_POINTS = 2000
-private val HEX_COLOR_REGEX = Regex("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+import app.androidrik.rikkahub.data.charts.ChartModel
+import app.androidrik.rikkahub.data.charts.ChartParseResult
 
 internal fun buildChartDisplayTool(): Tool = Tool(
     name = "chart_display",
@@ -31,7 +23,8 @@ internal fun buildChartDisplayTool(): Tool = Tool(
         For line and bar charts the X axis is categorical: x_axis only supports 'title' and 'data',
         so x_axis 'min'/'max' and log scale are not allowed; use y_axis for range and log scale.
         Axis 'data' labels are only allowed on x_axis for line and bar charts.
-        At most $MAX_SERIES series, and at most $MAX_SERIES_POINTS values/points per series.
+        At most ${ChartModel.MAX_SERIES} series, and at most ${ChartModel.MAX_SERIES_POINTS} values/points per series.
+        Numeric fields must be finite JSON numbers within ±${ChartModel.MAX_ABS_VALUE}; unknown fields are rejected.
         The chart is rendered for the user directly; you don't need to repeat the raw data in your reply.
     """.trimIndent().replace("\n", " "),
     parameters = {
@@ -39,7 +32,7 @@ internal fun buildChartDisplayTool(): Tool = Tool(
             properties = buildJsonObject {
                 put("style", buildJsonObject {
                     put("type", "string")
-                    put("enum", buildJsonArray { CHART_STYLES.forEach { add(it) } })
+                    put("enum", buildJsonArray { ChartModel.supportedStyles.forEach { add(it) } })
                     put("description", "Chart type.")
                 })
                 put("title", buildJsonObject {
@@ -50,7 +43,7 @@ internal fun buildChartDisplayTool(): Tool = Tool(
                 put("y_axis", buildAxisSchema())
                 put("series", buildJsonObject {
                     put("type", "array")
-                    put("description", "One or more data series (1-$MAX_SERIES).")
+                    put("description", "One or more data series (1-${ChartModel.MAX_SERIES}).")
                     put("items", buildJsonObject {
                         put("type", "object")
                         put("properties", buildJsonObject {
@@ -93,16 +86,15 @@ internal fun buildChartDisplayTool(): Tool = Tool(
         )
     },
     execute = { args ->
-        val error = validateChartArgs(args.jsonObject)
-        val payload = if (error != null) {
-            buildJsonObject {
-                put("error", "INVALID_CHART")
-                put("message", error)
-            }
-        } else {
-            buildJsonObject {
+        // 只以共享契约的规范化结果为准：不可绘制的参数绝不向模型宣称已显示。
+        val payload = when (val parsed = ChartModel.parse(args)) {
+            is ChartParseResult.Success -> buildJsonObject {
                 put("success", true)
                 put("message", "Chart displayed to the user.")
+            }
+            is ChartParseResult.Failure -> buildJsonObject {
+                put("error", "INVALID_CHART")
+                put("message", parsed.message)
             }
         }
         listOf(UIMessagePart.Text(payload.toString()))
@@ -132,7 +124,7 @@ private fun buildAxisSchema(): JsonObject = buildJsonObject {
         })
         put("scale", buildJsonObject {
             put("type", "string")
-            put("enum", buildJsonArray { AXIS_SCALES.forEach { add(it) } })
+            put("enum", buildJsonArray { ChartModel.supportedAxisScales.forEach { add(it) } })
             put("description", "Scale type, default linear. Log is allowed on y_axis for all charts and on x_axis for scatter charts only.")
         })
         put("format", buildJsonObject {
@@ -144,109 +136,4 @@ private fun buildAxisSchema(): JsonObject = buildJsonObject {
             )
         })
     })
-}
-
-private fun JsonObject.number(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull
-
-private fun JsonObject.string(key: String): String? =
-    (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-
-private fun validateChartArgs(params: JsonObject): String? {
-    val style = params.string("style")
-    if (style !in CHART_STYLES) return "style must be one of ${CHART_STYLES.joinToString()}"
-
-    val axes = mutableMapOf<String, JsonObject>()
-    for (axisName in listOf("x_axis", "y_axis")) {
-        val element = params[axisName] ?: continue
-        val axis = element as? JsonObject ?: return "$axisName must be an object"
-        validateAxis(axisName, axis, style!!)?.let { return it }
-        axes[axisName] = axis
-    }
-
-    val series = params["series"] as? JsonArray
-    if (series.isNullOrEmpty()) return "series must be a non-empty array"
-    if (series.size > MAX_SERIES) return "series can contain at most $MAX_SERIES items"
-
-    val xLabels = axes["x_axis"]?.get("data") as? JsonArray
-    val xLog = axes["x_axis"]?.string("scale") == "log"
-    val yLog = axes["y_axis"]?.string("scale") == "log"
-
-    series.forEachIndexed { index, element ->
-        val item = element as? JsonObject ?: return "series[$index] must be an object"
-        val color = item["color"]
-        if (color != null) {
-            val colorText = (color as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-            if (colorText == null || !HEX_COLOR_REGEX.matches(colorText)) {
-                return "series[$index].color must be a hex color like '#F80' or '#FF8800'"
-            }
-        }
-
-        if (style == "scatter") {
-            if ("values" in item) return "series[$index] must not use 'values' for scatter charts; use 'points'"
-            val points = item["points"] as? JsonArray ?: return "series[$index].points is required for scatter charts"
-            if (points.size > MAX_SERIES_POINTS) return "series[$index].points can contain at most $MAX_SERIES_POINTS items"
-            points.forEachIndexed { pointIndex, point ->
-                val obj = point as? JsonObject
-                val x = obj?.number("x")
-                val y = obj?.number("y")
-                if (x == null || y == null) return "series[$index].points[$pointIndex] must have numeric x and y"
-                if (xLog && x <= 0) return "series[$index].points[$pointIndex].x must be > 0 on a log x_axis"
-                if (yLog && y <= 0) return "series[$index].points[$pointIndex].y must be > 0 on a log y_axis"
-            }
-        } else {
-            if ("points" in item) return "series[$index] must not use 'points' for $style charts; use 'values'"
-            val values = item["values"] as? JsonArray ?: return "series[$index].values is required for $style charts"
-            if (values.size > MAX_SERIES_POINTS) return "series[$index].values can contain at most $MAX_SERIES_POINTS items"
-            values.forEachIndexed { valueIndex, value ->
-                val number = (value as? JsonPrimitive)?.doubleOrNull
-                    ?: return "series[$index].values[$valueIndex] must be a number"
-                if (yLog && number <= 0) return "series[$index].values[$valueIndex] must be > 0 on a log y_axis"
-            }
-            if (xLabels != null && xLabels.size != values.size) {
-                return "series[$index].values has ${values.size} items but x_axis.data has ${xLabels.size}"
-            }
-        }
-    }
-    return null
-}
-
-private fun validateAxis(axisName: String, axis: JsonObject, style: String): String? {
-    val hasMin = "min" in axis
-    val hasMax = "max" in axis
-    // 折线图/柱状图的 X 轴是类目轴, 没有可映射的数值范围或对数刻度
-    if (axisName == "x_axis" && style != "scatter" && (hasMin || hasMax || axis.string("scale") == "log")) {
-        return "x_axis.min/max and log scale are not supported for $style charts (the X axis is categorical); " +
-            "use y_axis for range and log scale"
-    }
-    if (style == "bar" && (hasMin || hasMax)) {
-        return "$axisName.min/max are not supported for bar charts (bars always start from 0)"
-    }
-    val min = axis.number("min")
-    val max = axis.number("max")
-    if (hasMin && min == null) return "$axisName.min must be a number"
-    if (hasMax && max == null) return "$axisName.max must be a number"
-    if (min != null && max != null && min >= max) return "$axisName.min must be less than $axisName.max"
-
-    val scale = axis["scale"]
-    if (scale != null && axis.string("scale") !in AXIS_SCALES) {
-        return "$axisName.scale must be one of ${AXIS_SCALES.joinToString()}"
-    }
-    if (axis.string("scale") == "log" && min != null && min <= 0) {
-        return "$axisName.min must be > 0 on a log scale"
-    }
-
-    val data = axis["data"]
-    // 标签只用于折线图/柱状图的类目 X 轴, 其余情况渲染时会被忽略
-    if (data != null && (axisName == "y_axis" || style == "scatter")) {
-        return if (axisName == "y_axis") {
-            "y_axis.data is not supported; category labels belong to x_axis.data"
-        } else {
-            "x_axis.data is not supported for scatter charts (the X axis is numeric); use points[].x"
-        }
-    }
-    if (data != null) {
-        val labels = data as? JsonArray ?: return "$axisName.data must be an array of strings"
-        if (labels.any { (it as? JsonPrimitive)?.isString != true }) return "$axisName.data must be an array of strings"
-    }
-    return null
 }
