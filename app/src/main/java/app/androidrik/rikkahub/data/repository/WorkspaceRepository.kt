@@ -625,6 +625,18 @@ class WorkspaceRepository(
         }
     }
 
+    /** Keep this transfer on the selected SSH backend even if the workspace is edited during the turn. */
+    internal suspend fun stageSkillFiles(workspace: WorkspaceEntity, files: Map<String, ByteArray>): String =
+        withFileAccess(workspaceAccess(workspace.id)) {
+            withContext(Dispatchers.IO) {
+                val current = getById(workspace.id)
+                require(current != null && current.isSsh() && current.sshConfig == workspace.sshConfig &&
+                    current.shellStatus == WorkspaceShellStatus.READY.name) { "SSH workspace changed or unavailable" }
+                val backend = backendOf(current) as SshWorkspaceBackend
+                backend.stageSkillFiles(files)
+            }
+        }
+
     suspend fun createDirectory(
         id: String,
         area: WorkspaceStorageArea,

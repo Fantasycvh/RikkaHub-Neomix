@@ -44,6 +44,43 @@ class SshWorkspaceBackend(
 
     override fun shell(): String = pool.use(id, config, retry = true) { it.shell }
 
+    /** One SFTP session, one fresh workspace directory. Never merge with or overwrite a previous upload. */
+    fun stageSkillFiles(files: Map<String, ByteArray>): String {
+        require(files.isNotEmpty()) { "No skill files selected" }
+        files.keys.forEach { path ->
+            validateRelativeDirectoryPath(path)
+            require(path.split('/').none { it.startsWith('.') || it != it.trim() }) { "Invalid skill path" }
+        }
+        val root = workspaceDir.child("rikka-skill-${java.util.UUID.randomUUID()}")
+        return withSftp(WorkspaceStorageArea.FILES, retry = false) { sftp ->
+            sftp.mkdir(root.sftpQuote())
+            val directories = linkedSetOf(root)
+            val uploaded = mutableListOf<String>()
+            try {
+                sftp.chmod(448, root.sftpQuote()) // 0700: only the SSH account can traverse this copy
+                for ((path, bytes) in files) {
+                    var parent = root
+                    for (part in path.split('/').dropLast(1)) {
+                        parent = parent.child(part)
+                        if (parent !in directories) {
+                            sftp.mkdir(parent.sftpQuote())
+                            directories += parent
+                        }
+                    }
+                    val target = root.child(path)
+                    uploaded += target
+                    sftp.put(bytes.inputStream(), target.sftpQuote(), ChannelSftp.OVERWRITE)
+                }
+                root
+            } catch (error: Exception) {
+                // Only clean up the paths in this upload, never recursively remove unrelated files.
+                uploaded.asReversed().forEach { runCatching { sftp.rm(it.sftpQuote()) } }
+                directories.toList().asReversed().forEach { runCatching { sftp.rmdir(it.sftpQuote()) } }
+                throw error
+            }
+        }
+    }
+
     override fun listFiles(area: WorkspaceStorageArea, path: String): List<WorkspaceFileEntry> {
         val dir = resolve(area, path)
         return withSftp(area, retry = true) { sftp ->

@@ -239,6 +239,25 @@ class SshWorkspaceBackendTest {
     }
 
     @Test
+    fun stageSkillFilesKeepsRelativePathsBytesAndPreviousCopies() {
+        val backend = backend()
+        val bytes = byteArrayOf(0, 1, 10, -1)
+        val files = mapOf("scripts/demo.py" to "print(1)".toByteArray(), "assets/a b.bin" to bytes)
+        val first = backend.stageSkillFiles(files)
+        val second = backend.stageSkillFiles(mapOf("scripts/demo.py" to "print(2)".toByteArray()))
+        assertTrue(first.startsWith("$remoteDirPath/rikka-skill-"))
+        assertTrue(first != second)
+        val dir = File(remoteDir, first.substringAfterLast('/'))
+        assertEquals("print(1)", dir.resolve("scripts/demo.py").readText())
+        assertTrue(bytes.contentEquals(dir.resolve("assets/a b.bin").readBytes()))
+        for (bad in listOf("../bad", "/absolute", "a/../b", "a/.hidden", "a\\b")) {
+            assertThrows(IllegalArgumentException::class.java) { backend.stageSkillFiles(mapOf(bad to bytes)) }
+        }
+        assertThrows(Exception::class.java) { backend.stageSkillFiles(linkedMapOf("file" to bytes, "file/b" to bytes)) }
+        assertEquals(2, remoteDir.listFiles()!!.size)
+    }
+
+    @Test
     fun fileOperationsInWorkspaceArea() {
         val backend = backend()
 
