@@ -1,12 +1,16 @@
 package app.androidrik.rikkahub.data.cards
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.buildJsonObject
 
 /** Per-card state ceiling (Yueby 实测限额). */
@@ -91,18 +95,44 @@ class CardStateStore(private val rootDir: File) {
         patch: Map<String, JsonElement>,
         replace: Boolean = false,
     ): CardStateWrite = synchronized(lock) {
+        writeVars(conversationId, load(conversationId), patch, replace)
+    }
+
+    private fun writeVars(
+        conversationId: String,
+        document: StoredConversation,
+        patch: Map<String, JsonElement>,
+        replace: Boolean,
+    ): CardStateWrite {
         val invalid = patch.keys.firstOrNull { !CardStateJson.isValidVariableName(it) }
         if (invalid != null) return CardStateWrite.Rejected("invalid variable name: $invalid")
         val merged = runCatching {
             val sanitized = patch.mapValues { (_, value) -> CardStateJson.sanitize(value) }
-            if (replace) sanitized else load(conversationId).vars + sanitized
+            if (replace) sanitized else document.vars + sanitized
         }.getOrElse { return CardStateWrite.Rejected(it.message ?: "invalid variables") }
         val text = CardStateJson.toJsonObject(merged).toString()
         if (CardStateJson.byteSize(text) > MAX_CARD_SESSION_VARS_BYTES) {
             return CardStateWrite.Rejected("session vars exceed $MAX_CARD_SESSION_VARS_BYTES bytes")
         }
-        save(conversationId, load(conversationId).copy(vars = merged))
+        return save(conversationId, document.copy(vars = merged))
     }
+
+    /** A slash increment is a single transaction, even across different cards in the conversation. */
+    internal fun incrementVariable(conversationId: String, name: String, delta: Double): JsonPrimitive =
+        synchronized(lock) {
+            val document = load(conversationId)
+            val existing = document.vars[name]
+            val current = if (existing == null) 0.0 else
+                (existing as? JsonPrimitive)?.doubleOrNull ?: error("variable is not numeric")
+            val result = current + delta
+            require(result.isFinite()) { "variable must be finite" }
+            val value = if (result % 1.0 == 0.0 && kotlin.math.abs(result) < 9e15) {
+                JsonPrimitive(result.toLong())
+            } else JsonPrimitive(result)
+            val write = writeVars(conversationId, document, mapOf(name to value), replace = false)
+            if (write is CardStateWrite.Rejected) error(write.reason)
+            value
+        }
 
     fun deleteConversation(conversationId: String) {
         synchronized(lock) {
@@ -154,8 +184,7 @@ class CardStateStore(private val rootDir: File) {
         val temp = File(target.parentFile, target.name + ".tmp")
         return runCatching {
             temp.writeText(text, Charsets.UTF_8)
-            if (target.exists()) target.delete()
-            if (!temp.renameTo(target)) throw IllegalStateException("failed to persist card state")
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             CardStateWrite.Success
         }.getOrElse {
             temp.delete()
@@ -189,7 +218,7 @@ class CardStateStore(private val rootDir: File) {
 object CardStateJson {
     private val variableName = Regex("[A-Za-z0-9_.-]{1,128}")
 
-    fun isValidVariableName(name: String): Boolean = variableName.matches(name)
+    fun isValidVariableName(name: String): Boolean = name !in CARD_STATE_FORBIDDEN_KEYS && variableName.matches(name)
 
     fun byteSize(text: String): Int = text.toByteArray(Charsets.UTF_8).size
 

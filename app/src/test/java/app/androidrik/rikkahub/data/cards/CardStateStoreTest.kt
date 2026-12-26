@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.cards
 
 import java.io.File
+import java.util.concurrent.Executors
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -21,6 +22,20 @@ class CardStateStoreTest {
     val temp = TemporaryFolder()
 
     private fun store(root: File = temp.newFolder()): CardStateStore = CardStateStore(root)
+
+    @Test
+    fun `independent cards cannot lose concurrent increments`() {
+        val store = store()
+        val threads = Executors.newFixedThreadPool(4)
+        try {
+            List(4) {
+                threads.submit { repeat(10) { store.incrementVariable("conv", "score", 1.0) } }
+            }.forEach { it.get() }
+            assertEquals(40.0, store.vars("conv").getValue("score").jsonPrimitive.content.toDouble(), 0.0)
+        } finally {
+            threads.shutdownNow()
+        }
+    }
 
     @Test
     fun `state and vars round trip across instances`() {
