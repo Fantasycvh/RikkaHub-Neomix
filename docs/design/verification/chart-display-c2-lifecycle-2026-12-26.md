@@ -55,6 +55,6 @@ python -B scripts/verification/chart_c1/cold_host.py --serial <serial> --default
 
 ## 仍未覆盖与放行边界
 
-1. 五个新场景在隔离宿主的合成 `LazyColumn` / `ChatMessage` 组合中执行，**不等于完整 `ChatPage`**：未接 Room 会话仓库、真实聊天输入栏 ViewModel、长消息切片 `ChatRenderIndex` 与多助手群聊发言权限组合。C2「放行限制」中关于完整聊天页的缺口只被部分覆盖。
+1. 五个新场景在隔离宿主的合成 `LazyColumn` / `ChatMessage` 组合中执行。其后 [完整 ChatPage 隔离验收](chart-display-chatpage-e2e-2026-12-27.md) 已在真实 `RouteActivity`/`ChatPage`/Room/`ChatService`/`ChatInput` 下补齐长历史池争用与切片、软键盘 IME、横竖屏旋转、端到端工具调用和真实 15,000px 分页 PNG 验证。**仍剩群聊多发言助手（`groupSpeakerId`）在完整 `ChatPage` 下的组合场景**未在真机覆盖。
 2. 仍未满足 C1 冻结的**至少一个受控发布周期、至少 2,000 次真实有效 Web 图表挂载及原生兜底率 ≤0.5% / 终端不可读率 ≤0.1% 统计**，也未覆盖其他系统 WebView 版本。没有遥测时不据小样本合成夹具推断线上失败率。
 3. 因此普通版本默认值不变（原生），C3 普通构建默认切换、C4 发布观察与 C5 原生绘制退场继续受设计 §11.5 门禁约束。
