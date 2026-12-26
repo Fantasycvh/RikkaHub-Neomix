@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="Chart C1">
         <activity android:name="app.androidrik.rikkahub.ChartComparisonActivity" android:exported="true" />
+        <activity android:name="app.androidrik.rikkahub.ChartHostActivity" android:exported="true" />
+        <activity android:name="app.androidrik.rikkahub.ChartPauseActivity" android:exported="false" />
         <service android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync" tools:node="merge" />
     </application>
