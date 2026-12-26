@@ -31,6 +31,8 @@ import app.androidrik.rikkahub.data.ai.tools.local.buildJavascriptTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildTimeInfoTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildGoalCompleteTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildGoalSetTool
+import app.androidrik.rikkahub.data.ai.transformers.invokedSkillsForTurn
+import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.image.ImageGenerationRunner
@@ -58,6 +60,8 @@ import app.androidrik.rikkahub.service.ScheduledMediaRunner
 import app.androidrik.rikkahub.service.scheduledRunId
 import app.androidrik.rikkahub.service.scheduledRunTurnOwner
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 
@@ -209,6 +213,7 @@ class ChatToolFactory(
         groupAccess: GroupToolAccess? = null,
         sharedMemory: SharedMemorySession? = null,
         permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
+        skillMessages: List<app.androidrik.ai.ui.UIMessage> = imageMessages,
     ): List<Tool> = createToolSegments(
         sharedMemory = sharedMemory,
         settings = settings,
@@ -223,6 +228,7 @@ class ChatToolFactory(
         awaitBackgroundTasks = awaitBackgroundTasks,
         allowPhoneUse = allowPhoneUse,
         imageMessages = imageMessages,
+        skillMessages = skillMessages,
         goalRun = goalRun,
         onGoalPersist = onGoalPersist,
         groupAccess = groupAccess,
@@ -280,6 +286,7 @@ class ChatToolFactory(
         groupAccess: GroupToolAccess? = null,
         sharedMemory: SharedMemorySession? = null,
         permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
+        skillMessages: List<app.androidrik.ai.ui.UIMessage> = imageMessages,
     ): List<ToolSegment> {
         if (assistant.pureRequest) {
             return applyPermissionModeToSegments(pureToolSegments(settings, assistant, model), permissionMode)
@@ -459,22 +466,25 @@ class ChatToolFactory(
             segments += ToolSegment(ToolSource.Conversation, createConversationTools(conversationRepository, assistant.id))
         }
 
-        segments += ToolSegment(
-            ToolSource.Workspace,
-            createWorkspaceToolsIfReady(workspaceOverrideId ?: assistant.workspaceId?.toString(), workspaceCwd, turnOwner, workspaceNoticeTarget),
+        val workspace = readyWorkspace(workspaceOverrideId ?: assistant.workspaceId?.toString())
+        val ssh = workspace?.isSsh() == true
+        val invoked = if (ssh) skillMessages.invokedSkillsForTurn() else emptyList()
+        val skills = if (assistant.enabledSkills.isEmpty() && invoked.isEmpty()) emptyList() else withContext(Dispatchers.IO) {
+            val installed = skillManager.listSkills()
+            if (ssh) availableSshSkills(installed, assistant.enabledSkills, invoked)
+            else installed.filter { it.name in assistant.enabledSkills }
+        }
+        val workspaceTools = createWorkspaceTools(
+            workspace?.id, workspaceRepository, workspaceCwd, turnOwner, workspaceNoticeTarget,
+            sshSkills = if (ssh && permissionMode != SessionPermissionMode.PLAN) skills else emptyList(),
         )
+        segments += ToolSegment(ToolSource.Workspace, workspaceTools)
 
         // 动态添加 Skill（上游 #1031）：AI 可从 GitHub 安装 / 把对话经验保存为技能。始终注册（不依赖已启用技能）。
         segments += ToolSegment(ToolSource.SkillInstall, createSkillInstallTools(SkillInstaller(skillManager)))
 
-        if (assistant.enabledSkills.isNotEmpty()) {
-            segments += ToolSegment(
-                ToolSource.Skills,
-                createSkillTools(
-                    enabledSkills = assistant.enabledSkills,
-                    allSkills = skillManager.listSkills(),
-                ),
-            )
+        if (skills.isNotEmpty()) {
+            segments += ToolSegment(ToolSource.Skills, createSkillTools(skills))
         }
 
         // 知识库检索（RAG-as-tool）：助手绑定了至少一个知识库才装配；单工具跨库检索。
@@ -802,22 +812,17 @@ class ChatToolFactory(
     }
 
 
-    private suspend fun createWorkspaceToolsIfReady(
-        workspaceId: String?,
-        cwd: String? = null,
-        turnOwner: ExecutionScope? = null,
-        workspaceNoticeTarget: app.androidrik.workspace.WorkspaceTaskNoticeTarget? = null,
-    ): List<Tool> {
-        if (workspaceId.isNullOrBlank()) return emptyList()
-        val workspace = workspaceRepository.getById(workspaceId) ?: return emptyList()
+    private suspend fun readyWorkspace(workspaceId: String?): WorkspaceEntity? {
+        if (workspaceId.isNullOrBlank()) return null
+        val workspace = workspaceRepository.getById(workspaceId) ?: return null
         if (workspace.shellStatus != WorkspaceShellStatus.READY.name) {
             Log.d(
                 TAG,
-                "createWorkspaceToolsIfReady: skip workspace tools, workspace=$workspaceId, status=${workspace.shellStatus}"
+                "readyWorkspace: skip workspace tools, workspace=$workspaceId, status=${workspace.shellStatus}"
             )
-            return emptyList()
+            return null
         }
-        return createWorkspaceTools(workspaceId, workspaceRepository, cwd, turnOwner, workspaceNoticeTarget)
+        return workspace
     }
 }
 

@@ -4771,6 +4771,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
     <string name="tool_display_name_workspace_glob">查找文件</string>
     <string name="tool_display_name_workspace_grep">检索文件内容</string>
     <string name="tool_display_name_workspace_present_file">展示文件</string>
+    <string name="tool_display_name_workspace_stage_skill">复制技能文件到 SSH 工作区</string>
     <string name="tool_display_name_workspace_shell">执行命令</string>
     <string name="tool_display_name_workspace_run_background">后台运行命令</string>
     <string name="tool_display_name_workspace_task_status">查看后台任务</string>

@@ -17,8 +17,9 @@ private const val MAX_SKILL_DESCRIPTION_LENGTH = 1024
 fun createSkillTools(
     enabledSkills: Set<String>,
     allSkills: List<SkillMetadata>,
-): List<Tool> {
-    val available = allSkills.filter { it.name in enabledSkills }
+): List<Tool> = createSkillTools(allSkills.filter { it.name in enabledSkills })
+
+internal fun createSkillTools(available: List<SkillMetadata>): List<Tool> {
     if (available.isEmpty()) return emptyList()
 
     return listOf(
@@ -66,7 +67,7 @@ fun createSkillTools(
                 val name = it.jsonObject["name"]?.jsonPrimitive?.content
                     ?: error("name is required")
                 // 模型可能照抄系统提示中转义后的名称，两种形式都接受
-                val skill = available.firstOrNull { skill -> skill.name == name || skill.name.escapeXml() == name }
+                val skill = available.findSkillByName(name)
                     ?: error("Skill '$name' is not available. Available skills: ${available.joinToString { it.name }}")
                 val path = it.jsonObject["path"]?.jsonPrimitive?.content
                 val content = if (path.isNullOrBlank()) {
@@ -83,6 +84,9 @@ fun createSkillTools(
         )
     )
 }
+
+internal fun List<SkillMetadata>.findSkillByName(name: String): SkillMetadata? =
+    firstOrNull { it.name == name } ?: firstOrNull { it.name.escapeXml() == name }
 
 private fun String.escapeXml(): String = buildString(length) {
     for (c in this@escapeXml) {

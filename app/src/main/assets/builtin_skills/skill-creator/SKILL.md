@@ -2,7 +2,7 @@
 name: skill-creator
 description: >-
   Create new Agent Skills or update existing ones. Use when the user wants to make a skill,
-  turn a workflow, prompt, or set of instructions into a reusable skill, or improve a skill in /skills.
+  turn a workflow, prompt, or set of instructions into a reusable skill, or improve an existing skill.
 ---
 
 # Skill Creator
@@ -11,15 +11,15 @@ A skill is a directory with a `SKILL.md` file (YAML frontmatter + Markdown instr
 
 ## Where skills live
 
-- User skills: `/skills/<name>/` in the workspace. This directory is writable; create and edit files there directly with `workspace_write_file` / `workspace_edit_file`.
-- Built-in skills: `/builtin_skills/<name>/`, read-only. To customize one, copy it to `/skills/<same-name>/` and edit the copy; a user skill overrides a built-in skill with the same name.
+- **SSH workspace** — Skills live in the app. Never look for or create app skill mounts on the remote host. Use `use_skill` for instructions and linked text files. When available, call `save_skill` with the name, description and Markdown body without frontmatter. It preserves existing user skill attachments. To add a multi-file package, use `install_skill` for a GitHub source or provide a ZIP for the user to import. Remote edits to staged copies do not update the app.
+- **Local PRoot workspace only** — Create and edit user skills under `/skills/<name>/` with `workspace_write_file` and `workspace_edit_file`. Built-in skills at `/builtin_skills/<name>/` are read-only. To customize one, copy it to `/skills/<same-name>/` and edit the copy. A user skill overrides a built-in skill with the same name.
 - A new skill shows up in the app's skill list automatically, but is disabled by default. Always tell the user to enable it for their assistant (Skills tab of the extensions panel in the chat input, or the assistant's extension settings).
 
 ## Workflow
 
 1. **Understand the use cases.** Figure out what the skill should do, when it should trigger, and what good output looks like. If the conversation already shows the workflow (e.g. "turn what we just did into a skill"), extract it instead of asking. Ask only about what you cannot infer, and keep questions few.
 2. **Plan the contents.** Decide what goes in `SKILL.md`, what belongs in reference files, and what repetitive or fragile work should be a script.
-3. **Check for conflicts.** Run `ls /skills`. If `/skills/<name>/` already exists, read it first and confirm with the user before overwriting.
+3. **Check for conflicts.** On local PRoot only, run `ls /skills`. Over SSH, only available skills are visible. If unsure whether the name is taken, check with the user. Read an existing skill and confirm before overwriting.
 4. **Write the files.**
 5. **Validate** with the checklist below. Run every script at least once.
 6. **Report** the files created, remind the user to enable the skill, and suggest a prompt to try it.
@@ -52,7 +52,7 @@ The body contains instructions for the model that will use the skill. Write in t
 Use this layout:
 
 ```
-/skills/my-skill/
+my-skill/
 ├── SKILL.md
 ├── references/   # detailed docs, loaded on demand
 ├── scripts/      # executable helpers
@@ -62,7 +62,7 @@ Use this layout:
 - **References**: link each one from `SKILL.md` with a relative Markdown link, e.g. `[API reference](references/api.md)`. The `use_skill` tool only loads files whose paths appear in such links. Say when each file should be read. Keep references one level deep, and do not chain references to other references.
 - **Scripts**: use them for deterministic or repetitive work where writing code each time would be wasteful or error-prone.
   - Scripts only run when the assistant has a workspace.
-  - In `SKILL.md`, refer to scripts by absolute path (e.g. `/skills/my-skill/scripts/convert.py`) so they work from any working directory, and document their arguments and output.
+  - Link scripts using skill-relative paths such as `scripts/convert.py` and document their arguments and output. Resolve them under the local skill mount on PRoot. On SSH, use `workspace_stage_skill` when available to copy the necessary files and run the script with its interpreter from the returned directory.
   - Start each script with a shebang and run `chmod +x` on it.
   - The workspace rootfs is chosen by the user, so do not assume any interpreter or package is installed. Check with `command -v python3` (or similar), and declare requirements in `compatibility`.
 - **Assets**: `use_skill` can only read text files. Binary files can only be used from the workspace.
@@ -88,4 +88,4 @@ If workspace tools are unavailable, you cannot write files. Instead, output the 
 - [ ] `description` says what the skill does and when to use it, in at most 1024 characters.
 - [ ] Every file linked from `SKILL.md` exists at that relative path.
 - [ ] Every script is executable, has been run successfully, and its requirements are listed in `compatibility`.
-- [ ] Nothing in the skill conflicts with or duplicates an existing skill in `/skills` or `/builtin_skills`.
+- [ ] Check for conflicts with existing user and built-in skills.

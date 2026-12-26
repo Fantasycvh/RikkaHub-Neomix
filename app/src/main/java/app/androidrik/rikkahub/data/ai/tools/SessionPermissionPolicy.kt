@@ -26,6 +26,7 @@ internal val planModeExcludedWorkspaceTools: Set<String> = setOf(
     "workspace_run_background",
     "workspace_kill_task",
     "workspace_present_file",
+    STAGE_SKILL_TOOL,
 )
 
 /** PLAN 档排除的其他写/设备控制/任务变更类工具。 */

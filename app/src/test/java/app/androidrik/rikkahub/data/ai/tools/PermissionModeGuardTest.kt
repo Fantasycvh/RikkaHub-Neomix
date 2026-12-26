@@ -90,6 +90,7 @@ class PermissionModeGuardTest {
                     dummyTool("workspace_write_file", writeApproval),
                     dummyTool("workspace_shell", writeApproval),
                     dummyTool("workspace_run_background", writeApproval),
+                    dummyTool(STAGE_SKILL_TOOL, writeApproval),
                 ),
             ),
             ToolSegment(

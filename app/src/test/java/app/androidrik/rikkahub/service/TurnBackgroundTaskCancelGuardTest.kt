@@ -43,7 +43,9 @@ class TurnBackgroundTaskCancelGuardTest {
         val factory = source("src/main/java/app/androidrik/rikkahub/data/ai/tools/ChatToolFactory.kt")
         assertTrue(
             "装配点必须把 turnOwner 透传到工作区段",
-            "createWorkspaceToolsIfReady(workspaceOverrideId ?: assistant.workspaceId?.toString(), workspaceCwd, turnOwner, workspaceNoticeTarget)" in factory,
+            "readyWorkspace(workspaceOverrideId ?: assistant.workspaceId?.toString())" in factory &&
+                "workspace?.id, workspaceRepository, workspaceCwd, turnOwner, workspaceNoticeTarget," in
+                factory.substringAfter("val workspaceTools = createWorkspaceTools(").substringBefore(")"),
         )
 
         val service = source("src/main/java/app/androidrik/rikkahub/service/ChatService.kt")

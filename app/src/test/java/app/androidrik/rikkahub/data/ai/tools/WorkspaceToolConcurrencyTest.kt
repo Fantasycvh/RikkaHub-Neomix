@@ -7,6 +7,7 @@ import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
+import app.androidrik.rikkahub.data.files.SkillMetadata
 import app.androidrik.rikkahub.data.model.SshWorkspaceSettings
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.utils.JsonInstant
@@ -15,6 +16,7 @@ import app.androidrik.workspace.WorkspaceCommandResult
 import app.androidrik.workspace.WorkspaceManager
 import app.androidrik.workspace.WorkspaceShellContext
 import app.androidrik.workspace.WorkspaceShellRunner
+import app.androidrik.workspace.WorkspaceShellStatus
 import app.androidrik.workspace.WorkspaceType
 import app.androidrik.workspace.ssh.SshConnectionPool
 import java.io.File
@@ -31,6 +33,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -139,6 +143,27 @@ class WorkspaceToolConcurrencyTest {
         writer.call(buildJsonObject { put("path", "/workspace/config.json"); put("text", "updated") })
         assertEquals("updated", repository.readTextInRootfs(entity.id, "/workspace/config.json"))
         assertEquals("wrong original", file("workspace/config.json").readText())
+    }
+
+    @Test fun `only SSH with available skills can stage and changing hosts invalidates an assembled tool`() = runBlocking {
+        val skill = SkillMetadata("test", "demo", skillDir = temporaryFolder.newFolder("skill"))
+        skill.skillFile.writeText("demo")
+        suspend fun stageTool() = createWorkspaceTools(entity.id, repository, sshSkills = listOf(skill))
+            .singleOrNull { it.name == STAGE_SKILL_TOOL }
+        assertTrue(stageTool() == null)
+        val config = SshWorkspaceSettings(host = "example.invalid", username = "test", remoteDir = "/remote")
+        entity = entity.copy(type = WorkspaceType.SSH.name, sshConfig = JsonInstant.encodeToString(config),
+            shellStatus = WorkspaceShellStatus.READY.name)
+        assertFalse(STAGE_SKILL_TOOL in tools())
+        val stage = requireNotNull(stageTool())
+        entity = entity.copy(sshConfig = JsonInstant.encodeToString(config.copy(host = "changed.invalid")))
+        val failure = runCatching {
+            stage.execute(buildJsonObject {
+                put("name", "test")
+                putJsonArray("paths") { add("SKILL.md") }
+            })
+        }.exceptionOrNull()
+        assertEquals("SSH workspace changed or unavailable", failure?.message)
     }
 
     @Test fun `local search finds files but SSH tools never search the local mirror`() = runBlocking {

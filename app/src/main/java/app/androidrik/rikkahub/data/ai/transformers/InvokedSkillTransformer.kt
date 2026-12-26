@@ -13,16 +13,22 @@ internal object InvokedSkillTransformer : InputMessageTransformer {
     ): List<UIMessage> = expandInvokedSkill(messages)
 }
 
+// Skill instructions and temporary access to their dependencies must come from the same turn.
+private fun List<UIMessage>.skillSourceIndex() = indexOfLast { message ->
+    message.semanticRole == MessageRole.USER &&
+        (!message.isSynthetic || message.annotations.any { it is UIMessageAnnotation.ScheduledTrigger })
+}
+
+internal fun List<UIMessage>.invokedSkillsForTurn(): List<UIMessageAnnotation.InvokedSkill> =
+    getOrNull(skillSourceIndex())?.invokedSkills().orEmpty()
+
+private fun UIMessage.invokedSkills() =
+    annotations.filterIsInstance<UIMessageAnnotation.InvokedSkill>().distinctBy { it.name }
+
 internal fun expandInvokedSkill(messages: List<UIMessage>): List<UIMessage> {
-    // Choose the latest real user message, including scheduled triggers.
-    val index = messages.indexOfLast { message ->
-        message.semanticRole == MessageRole.USER &&
-            (!message.isSynthetic || message.annotations.any { it is UIMessageAnnotation.ScheduledTrigger })
-    }
+    val index = messages.skillSourceIndex()
     val message = messages.getOrNull(index) ?: return messages
-    val skills = message.annotations
-        .filterIsInstance<UIMessageAnnotation.InvokedSkill>()
-        .distinctBy { it.name }
+    val skills = message.invokedSkills()
     if (skills.isEmpty()) return messages
     val instructions = UIMessagePart.Text(formatInvokedSkillsPrompt(skills))
     return messages.toMutableList().apply {

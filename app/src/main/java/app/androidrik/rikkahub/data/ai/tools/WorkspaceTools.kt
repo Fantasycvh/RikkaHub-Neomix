@@ -17,6 +17,7 @@ import app.androidrik.ai.ui.DiffMetadata
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.toMetadata
 import app.androidrik.rikkahub.data.files.FilesManager
+import app.androidrik.rikkahub.data.files.SkillMetadata
 import app.androidrik.document.DocumentFormat
 import app.androidrik.document.DocumentReader
 import app.androidrik.document.DocumentSlice
@@ -120,6 +121,7 @@ suspend fun createWorkspaceTools(
      */
     turnOwner: ExecutionScope? = null,
     noticeTarget: app.androidrik.workspace.WorkspaceTaskNoticeTarget? = null,
+    sshSkills: List<SkillMetadata> = emptyList(),
 ): List<Tool> {
     if (workspaceId.isNullOrBlank()) return emptyList()
     val layout = workspaceRepository.layout(workspaceId) ?: return emptyList()
@@ -148,6 +150,9 @@ suspend fun createWorkspaceTools(
             add(createGrepTool(workspaceId, layout, ::needsApproval, workspaceRepository, pathMasker))
         }
         if (capabilities.fileWriteTools) {
+            if (workspace.isSsh() && sshSkills.isNotEmpty()) {
+                add(createStageSkillTool(sshSkills) { files -> workspaceRepository.stageSkillFiles(workspace, files) })
+            }
             add(createWriteFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker))
             add(createEditFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker))
         }

@@ -95,6 +95,7 @@ private val TOOL_DISPLAY_NAME_RES: Map<String, Int> = mapOf(
     "workspace_glob" to R.string.tool_display_name_workspace_glob,
     "workspace_grep" to R.string.tool_display_name_workspace_grep,
     "workspace_present_file" to R.string.tool_display_name_workspace_present_file,
+    "workspace_stage_skill" to R.string.tool_display_name_workspace_stage_skill,
     "workspace_shell" to R.string.tool_display_name_workspace_shell,
     "bash" to R.string.tool_display_name_workspace_shell,
     "workspace_run_background" to R.string.tool_display_name_workspace_run_background,

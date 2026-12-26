@@ -36,7 +36,7 @@ class WorkspaceReminderTransformer(
     ): List<UIMessage> {
         val workspaceId = ctx.assistant.workspaceId?.toString() ?: return messages
         val workspace = workspaceRepository.getById(workspaceId) ?: return messages
-        // 与 ChatToolFactory.createWorkspaceToolsIfReady 保持一致: 仅在 shell 就绪时注入
+        // 与 ChatToolFactory.readyWorkspace 保持一致: 仅在 shell 就绪时注入
         if (workspace.shellStatus != WorkspaceShellStatus.READY.name) return messages
         val layout = workspaceRepository.layout(workspaceId) ?: return messages
 
@@ -257,7 +257,7 @@ private fun buildWorkspacePrompt(
     append("</workspace>")
 }
 
-private fun buildSshWorkspacePrompt(
+internal fun buildSshWorkspacePrompt(
     workspace: WorkspaceEntity,
     layout: WorkspaceLayout,
     masker: app.androidrik.rikkahub.data.ai.tools.WorkspacePathMasker,
@@ -277,6 +277,7 @@ private fun buildSshWorkspacePrompt(
         appendLine("- The remote operating system is $distro.")
     }
     appendShellLine(shell)
+    appendSshSkillGuidance()
     appendLine("- Available tools:")
     appendLine("  - `workspace_read_file`: read file contents.")
     appendLine("  - `workspace_write_file` / `workspace_edit_file`: create files or make targeted edits directly over SFTP.")
@@ -306,8 +307,15 @@ private fun buildUnreachablePrompt(
                 " with directory `$displayWorkspaceDir`, but it is currently unreachable: $maskedError"
         )
         appendLine("- Workspace tools will fail until the connection is restored. If the user asks you to work in the workspace, tell them it is unreachable.")
+        appendSshSkillGuidance()
         append("</workspace>")
     }
+
+private fun StringBuilder.appendSshSkillGuidance() {
+    appendLine("- User and built-in skills live in the app. Their directories are not mounted on the SSH host. Ignore local mount paths in skill instructions.")
+    appendLine("- Use only available tools. Read enabled or user-selected skills with `use_skill` by name, adding a skill-relative `path` for linked text files. Reading requires no remote copy.")
+    appendLine("- To create a reusable app skill use `save_skill`, or import one from GitHub with `install_skill`. Ask the user to enable it afterwards. Creating a remote folder will not register a skill.")
+}
 
 private fun StringBuilder.appendShellLine(shell: String) {
     if (shell.substringAfterLast('/') == "bash") {

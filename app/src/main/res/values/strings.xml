@@ -4773,6 +4773,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
     <string name="tool_display_name_workspace_glob">Find files</string>
     <string name="tool_display_name_workspace_grep">Search file contents</string>
     <string name="tool_display_name_workspace_present_file">Present file</string>
+    <string name="tool_display_name_workspace_stage_skill">Copy skill files to SSH workspace</string>
     <string name="tool_display_name_workspace_shell">Run shell command</string>
     <string name="tool_display_name_workspace_run_background">Run background command</string>
     <string name="tool_display_name_workspace_task_status">Check background task</string>

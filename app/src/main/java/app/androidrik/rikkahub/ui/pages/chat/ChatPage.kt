@@ -840,7 +840,7 @@ private fun ChatPageContent(
     }
     val completionProviders = remember(
         assistant.workspaceId, conversation.workspaceCwd, workspaceRepository,
-        assistant.enabledSkills, skillManager, isEditing,
+        effectiveAssistant.enabledSkills, skillManager, isEditing,
         slashAvailability, inputState.pendingSkills,
     ) {
         buildList<ChatCompletionProvider> {
@@ -858,7 +858,7 @@ private fun ChatPageContent(
                 add(
                     SkillCompletionProvider(
                         skillManager = skillManager,
-                        enabledSkills = assistant.enabledSkills,
+                        enabledSkills = effectiveAssistant.enabledSkills,
                         excludedSkills = inputState.pendingSkills.toSet(),
                     )
                 )

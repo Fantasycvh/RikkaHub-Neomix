@@ -4757,6 +4757,7 @@
     <string name="tool_display_name_workspace_glob">尋找檔案</string>
     <string name="tool_display_name_workspace_grep">搜尋檔案內容</string>
     <string name="tool_display_name_workspace_present_file">展示檔案</string>
+    <string name="tool_display_name_workspace_stage_skill">複製技能檔案到 SSH 工作區</string>
     <string name="tool_display_name_workspace_shell">執行命令</string>
     <string name="tool_display_name_workspace_run_background">背景執行命令</string>
     <string name="tool_display_name_workspace_task_status">檢視背景任務</string>
