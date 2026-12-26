@@ -18,6 +18,7 @@ import coil3.request.crossfade
 import coil3.request.error
 import coil3.request.placeholder
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.search.resolveCachedSearchImage
 import app.androidrik.rikkahub.ui.components.ui.ImagePreviewDialog
 import app.androidrik.rikkahub.ui.components.ui.LocalConversationImageUrls
 import app.androidrik.rikkahub.ui.components.ui.LocalExportContext
@@ -39,8 +40,11 @@ fun ZoomableAsyncImage(
     val context = LocalContext.current
     val placeholder = if(LocalDarkMode.current) R.drawable.placeholder_dark else R.drawable.placeholder
     val export = LocalExportContext.current
+    val resolvedModel = remember(context, model) {
+        resolveCachedSearchImage(context, model)
+    }
     val coilModel = ImageRequest.Builder(context)
-        .data(model)
+        .data(resolvedModel)
         .placeholder(placeholder)
         // 加载失败（文件被删 / content 授权失效）时也显示占位图，别留一块空白
         .error(placeholder)

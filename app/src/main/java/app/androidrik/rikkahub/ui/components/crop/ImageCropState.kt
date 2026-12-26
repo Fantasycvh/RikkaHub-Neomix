@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.util.lerp
+import app.androidrik.search.ImageSearchRegion
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -329,6 +330,65 @@ internal class ImageCropState(
         }
         return Bitmap.createBitmap(source, x, y, width, height, matrix, true)
     }
+
+    /** 返回当前裁剪框在原图坐标系下的归一化矩形 `[0, 1]`。 */
+    fun normalizedRegion(): ImageSearchRegion {
+        val image = imageSize
+        val cropped = Rect(
+            left = (frame.left - offset.x) / scale,
+            top = (frame.top - offset.y) / scale,
+            right = (frame.right - offset.x) / scale,
+            bottom = (frame.bottom - offset.y) / scale,
+        ).intersect(Rect(Offset.Zero, image))
+        val sourceRect = rotatedRectToSource(
+            cropped,
+            quarterTurns,
+            source.width.toFloat(),
+            source.height.toFloat(),
+        )
+        return computeNormalizedRegionFromImageRect(
+            imageRect = sourceRect,
+            imageWidth = source.width.toFloat(),
+            imageHeight = source.height.toFloat(),
+        )
+    }
+}
+
+internal fun computeNormalizedRegion(
+    frame: Rect,
+    offset: Offset,
+    scale: Float,
+    imageWidth: Float,
+    imageHeight: Float,
+): ImageSearchRegion {
+    if (scale <= 0f || imageWidth <= 0f || imageHeight <= 0f || frame.isEmpty) {
+        return ImageSearchRegion()
+    }
+    val cropped = Rect(
+        left = (frame.left - offset.x) / scale,
+        top = (frame.top - offset.y) / scale,
+        right = (frame.right - offset.x) / scale,
+        bottom = (frame.bottom - offset.y) / scale,
+    ).intersect(Rect(0f, 0f, imageWidth, imageHeight))
+    return computeNormalizedRegionFromImageRect(cropped, imageWidth, imageHeight)
+}
+
+internal fun computeNormalizedRegionFromImageRect(
+    imageRect: Rect,
+    imageWidth: Float,
+    imageHeight: Float,
+): ImageSearchRegion {
+    if (imageWidth <= 0f || imageHeight <= 0f || imageRect.isEmpty) {
+        return ImageSearchRegion()
+    }
+    val xMin = (imageRect.left / imageWidth).toDouble().coerceIn(0.0, 1.0)
+    val yMin = (imageRect.top / imageHeight).toDouble().coerceIn(0.0, 1.0)
+    val xMax = (imageRect.right / imageWidth).toDouble().coerceIn(0.0, 1.0)
+    val yMax = (imageRect.bottom / imageHeight).toDouble().coerceIn(0.0, 1.0)
+    if (xMax <= xMin || yMax <= yMin) {
+        return ImageSearchRegion()
+    }
+    return ImageSearchRegion(xMin = xMin, yMin = yMin, xMax = xMax, yMax = yMax)
 }
 
 /**

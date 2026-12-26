@@ -30,7 +30,7 @@ internal object ToolOutputCompressor {
     private const val MAX_PROTECTED_ATOMS_CHARS = 360
 
     /** 基础档豁免工具（仅在基础档生效；收缩档/零额度下窗口优先级高于豁免） */
-    private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf("search_web")
+    private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf("search_web", "search_image")
 
     // B6 保护原子提取正则：退出码 / 路径 / URI / git hash / 错误码 / 版本号 / ISO 日期
     private val EXIT_CODE_ATOM = Regex("""\b(?:exit(?:ed)?(?:\s+with)?\s+code|exit_code|status)\s*[:=]?\s*-?\d+\b""", RegexOption.IGNORE_CASE)

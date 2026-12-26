@@ -80,6 +80,7 @@ import me.rerere.hugeicons.stroke.Time02
 import me.rerere.hugeicons.stroke.VolumeHigh
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.event.AppEvent
+import app.androidrik.rikkahub.data.search.resolveCachedSearchImage
 import app.androidrik.rikkahub.data.event.AppEventBus
 import app.androidrik.rikkahub.data.model.AssistantMemory
 import app.androidrik.rikkahub.data.repository.MemoryRepository
@@ -985,7 +986,7 @@ private fun SearchWebPreview(
                 ) {
                     items(images) { imageUrl ->
                         AsyncImage(
-                            model = imageUrl,
+                            model = resolveCachedSearchImage(context, imageUrl),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

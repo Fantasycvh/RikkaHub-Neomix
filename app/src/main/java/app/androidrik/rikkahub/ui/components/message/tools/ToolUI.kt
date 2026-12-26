@@ -137,6 +137,7 @@ object ToolUIRegistry {
         MemoryToolUI,
         SearchToolsToolUI,
         SearchWebToolUI,
+        SearchImageToolUI,
         ScrapeWebToolUI,
         GetTimeInfoToolUI,
         ClipboardToolUI,

@@ -90,6 +90,9 @@ import app.androidrik.rikkahub.data.model.followingMessages
 import app.androidrik.rikkahub.service.ChatService
 import dev.chrisbanes.haze.HazeState
 import app.androidrik.rikkahub.ui.components.haze.LocalGlassScrollActive
+import app.androidrik.rikkahub.ui.components.search.ImageSearchSheet
+import app.androidrik.rikkahub.ui.components.ui.LocalChatImageSearch
+import app.androidrik.search.findUsableDeepSeekImageSearch
 import app.androidrik.rikkahub.ui.components.haze.hazeSourceCompat
 import app.androidrik.rikkahub.ui.components.haze.liquidGlassChromeEffect
 import app.androidrik.rikkahub.ui.components.haze.rememberRecoverableHazeState
@@ -1383,8 +1386,15 @@ private fun ChatPageContent(
     val chatScrollActiveState = remember(chatListState) {
         derivedStateOf { chatListState.isScrollInProgress }
     }
+    val deepSeekImageSearch = remember(setting.searchServices) {
+        setting.searchServices.findUsableDeepSeekImageSearch()
+    }
+    var imageSearchTargetUrl by remember { mutableStateOf<String?>(null) }
 
-    CompositionLocalProvider(LocalGlassScrollActive provides chatScrollActiveState) {
+    CompositionLocalProvider(
+        LocalGlassScrollActive provides chatScrollActiveState,
+        LocalChatImageSearch provides deepSeekImageSearch?.let { { url -> imageSearchTargetUrl = url } },
+    ) {
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize()
@@ -2171,6 +2181,24 @@ private fun ChatPageContent(
                     proceed()
                 },
             )
+        }
+
+        imageSearchTargetUrl?.let { targetUrl ->
+            val deepSeek = deepSeekImageSearch
+            if (deepSeek != null) {
+                androidx.compose.runtime.key(targetUrl) {
+                    ImageSearchSheet(
+                        initialImageUrl = targetUrl,
+                        deepSeekOptions = deepSeek,
+                        commonOptions = setting.searchCommonOptions,
+                        onInsertIntoChat = { formatted ->
+                            inputState.appendText(formatted)
+                            toaster.show(resources.getString(R.string.image_search_inserted_toast))
+                        },
+                        onDismiss = { imageSearchTargetUrl = null },
+                    )
+                }
+            }
         }
     }
     }

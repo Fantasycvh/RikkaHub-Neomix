@@ -69,4 +69,21 @@ class SearchOptionsEqualityTest {
             default,
         )
     }
+
+    @Test
+    fun `deepseek options cacheResultImages defaults to false and preserves equality`() {
+        val id = Uuid.random()
+        val legacyJson = """{"type":"deepseek","id":"$id","enabled":true,"apiKey":"sk-1"}"""
+        val decoded = SearchService.json.decodeFromString(
+            SearchServiceOptions.serializer(),
+            legacyJson,
+        ) as SearchServiceOptions.DeepSeekOptions
+
+        assertEquals(false, decoded.cacheResultImages)
+        assertEquals(
+            SearchServiceOptions.DeepSeekOptions(id = id, enabled = true, apiKey = "sk-1", cacheResultImages = false),
+            decoded,
+        )
+        assertNotEquals(decoded, decoded.copy(cacheResultImages = true))
+    }
 }

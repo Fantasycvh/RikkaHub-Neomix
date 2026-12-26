@@ -318,6 +318,239 @@ class DeepSeekSearchServiceTest {
         assertEquals("非法 URL 不应发请求", 0, server.requestCount)
     }
 
+    // ---------------- 图片搜索：以文搜图与以图搜图 ----------------
+
+    @Test
+    fun `text_to_image sends expected body and maps image object and array content`() {
+        val server = FakeServer(
+            200 to """{
+              "type": "text_to_image",
+              "results": [
+                {
+                  "image": {
+                    "originurl": "https://img.example.com/poster.png",
+                    "image_alt": "DeepSeek V4 poster",
+                    "url": "https://cdn.deepseek.test/image/token-1",
+                    "thumbnail_url": "https://cdn.deepseek.test/image/thumb-1"
+                  },
+                  "rerank_score": 2.1,
+                  "title": "DeepSeek V4 发布海报",
+                  "url": "https://example.com/posters/deepseek-v4",
+                  "snippet": "短摘要",
+                  "summary": "长摘要供模型阅读",
+                  "content": [],
+                  "site_name": "Example",
+                  "site_icon": null,
+                  "date": "2026-06-01T08:00:00+08:00",
+                  "authority": 2
+                },
+                {
+                  "image": {
+                    "originurl": "https://img.example.com/fallback.png",
+                    "image_alt": "",
+                    "url": null,
+                    "thumbnail_url": "https://cdn.deepseek.test/image/thumb-2"
+                  },
+                  "title": "仅缩略图结果",
+                  "url": "https://example.com/posters/2",
+                  "snippet": "第二条",
+                  "summary": "第二条长摘要",
+                  "content": [{"type": "text", "text": "段落"}]
+                }
+              ]
+            }"""
+        )
+
+        val result = searchImages(
+            server = server,
+            resultSize = 80,
+            request = ImageSearchRequest(
+                type = ImageSearchType.TEXT_TO_IMAGE,
+                query = "DeepSeek V4 发布海报",
+                originalQuestion = "找一张 DeepSeek V4 发布海报",
+            ),
+        ).getOrThrow()
+
+        val reqBody = server.requestBodies.single()
+        assertTrue(reqBody.contains("\"type\":\"text_to_image\""))
+        assertTrue(reqBody.contains("\"query\":\"DeepSeek V4 发布海报\""))
+        assertTrue(reqBody.contains("\"ori_question\":\"找一张 DeepSeek V4 发布海报\""))
+        assertTrue(reqBody.contains("\"count\":50"))
+        assertTrue(reqBody.contains("\"need_content\":false"))
+        assertFalse(reqBody.contains("\"image\""))
+
+        assertEquals(2, result.items.size)
+        val first = result.items[0]
+        assertEquals("长摘要供模型阅读", first.text)
+        assertEquals("2026-06-01T08:00:00+08:00", first.publishedDate)
+        assertEquals("https://cdn.deepseek.test/image/token-1", first.image?.url)
+        assertEquals("https://cdn.deepseek.test/image/thumb-1", first.image?.thumbnailUrl)
+        assertEquals("https://img.example.com/poster.png", first.image?.originUrl)
+        assertEquals("DeepSeek V4 poster", first.image?.alt)
+        assertEquals(
+            listOf(
+                "https://cdn.deepseek.test/image/token-1",
+                "https://cdn.deepseek.test/image/thumb-2",
+            ),
+            result.images,
+        )
+    }
+
+    @Test
+    fun `image_to_image supports url with region and auxiliary query`() {
+        val server = FakeServer(200 to """{"type":"image_to_image","results":[]}""")
+
+        val result = searchImages(
+            server = server,
+            request = ImageSearchRequest(
+                type = ImageSearchType.IMAGE_TO_IMAGE,
+                query = "同风格海报",
+                image = ImageSearchInput.Url("https://example.com/a.webp"),
+                region = ImageSearchRegion(xMin = 0.15, yMin = 0.10, xMax = 0.85, yMax = 0.90),
+            ),
+        )
+
+        assertTrue(result.isSuccess)
+        val reqBody = server.requestBodies.single()
+        assertTrue(reqBody.contains("\"type\":\"image_to_image\""))
+        assertTrue(reqBody.contains("\"url\":\"https://example.com/a.webp\""))
+        assertTrue(reqBody.contains("\"x_min\":0.15"))
+        assertTrue(reqBody.contains("\"y_max\":0.9"))
+        assertTrue(reqBody.contains("\"query\":\"同风格海报\""))
+    }
+
+    @Test
+    fun `image_to_image supports base64 without auxiliary query`() {
+        val server = FakeServer(200 to """{"type":"image_to_image","results":[]}""")
+
+        val result = searchImages(
+            server = server,
+            request = ImageSearchRequest(
+                type = ImageSearchType.IMAGE_TO_IMAGE,
+                query = null,
+                image = ImageSearchInput.Base64("AQIDBA=="),
+            ),
+        )
+
+        assertTrue(result.isSuccess)
+        val reqBody = server.requestBodies.single()
+        assertTrue(reqBody.contains("\"base64\":\"AQIDBA==\""))
+        assertFalse(reqBody.contains("\"query\""))
+    }
+
+    @Test
+    fun `image search validates inputs locally before sending any request`() {
+        val server = FakeServer(200 to """{"results":[]}""")
+
+        // text_to_image 不允许带 image
+        assertTrue(
+            searchImages(
+                server,
+                ImageSearchRequest(
+                    type = ImageSearchType.TEXT_TO_IMAGE,
+                    query = "cat",
+                    image = ImageSearchInput.Url("https://example.com/cat.png"),
+                ),
+            ).isFailure
+        )
+        // text_to_image 空白 query
+        assertTrue(
+            searchImages(
+                server,
+                ImageSearchRequest(type = ImageSearchType.TEXT_TO_IMAGE, query = "   "),
+            ).isFailure
+        )
+        // image_to_image 缺 image
+        assertTrue(
+            searchImages(
+                server,
+                ImageSearchRequest(type = ImageSearchType.IMAGE_TO_IMAGE, query = "cat"),
+            ).isFailure
+        )
+        // image.url 含凭据 / 非 http
+        assertTrue(
+            searchImages(
+                server,
+                ImageSearchRequest(
+                    type = ImageSearchType.IMAGE_TO_IMAGE,
+                    image = ImageSearchInput.Url("https://u:p@example.com/a.png"),
+                ),
+            ).isFailure
+        )
+        assertTrue(
+            searchImages(
+                server,
+                ImageSearchRequest(
+                    type = ImageSearchType.IMAGE_TO_IMAGE,
+                    image = ImageSearchInput.Url("file:///sdcard/a.png"),
+                ),
+            ).isFailure
+        )
+        // image.base64 禁止 data: 前缀
+        assertTrue(
+            searchImages(
+                server,
+                ImageSearchRequest(
+                    type = ImageSearchType.IMAGE_TO_IMAGE,
+                    image = ImageSearchInput.Base64("data:image/png;base64,AQIDBA=="),
+                ),
+            ).isFailure
+        )
+        // region 越界或 xMax <= xMin
+        assertTrue(
+            searchImages(
+                server,
+                ImageSearchRequest(
+                    type = ImageSearchType.IMAGE_TO_IMAGE,
+                    image = ImageSearchInput.Base64("AQIDBA=="),
+                    region = ImageSearchRegion(0.8, 0.1, 0.5, 0.9),
+                ),
+            ).isFailure
+        )
+        assertTrue(
+            searchImages(
+                server,
+                ImageSearchRequest(
+                    type = ImageSearchType.IMAGE_TO_IMAGE,
+                    image = ImageSearchInput.Base64("AQIDBA=="),
+                    region = ImageSearchRegion(-0.1, 0.1, 0.5, 0.9),
+                ),
+            ).isFailure
+        )
+
+        assertEquals("全部非法请求应在本地拦截，不能白占 QPS", 0, server.requestCount)
+    }
+
+    @Test
+    fun `image search surfaces Content Exists Risk on 400 and retries 503`() {
+        val blocked = FakeServer(
+            400 to """{"error":{"message":"Content Exists Risk","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}"""
+        )
+        val blockedResult = searchImages(
+            blocked,
+            ImageSearchRequest(type = ImageSearchType.TEXT_TO_IMAGE, query = "test"),
+        )
+        assertTrue(blockedResult.isFailure)
+        val blockedMsg = blockedResult.exceptionOrNull()?.message.orEmpty()
+        assertTrue(blockedMsg.contains("审核"))
+        assertTrue(blockedMsg.contains("Content Exists Risk"))
+        assertEquals(1, blocked.requestCount)
+
+        val busyThenOk = FakeServer(
+            503 to """{"error":{"message":"The image preprocessing service is busy. Retry later.","type":"server_error"}}""",
+            200 to """{"type":"image_to_image","results":[]}""",
+        )
+        val retryResult = searchImages(
+            busyThenOk,
+            ImageSearchRequest(
+                type = ImageSearchType.IMAGE_TO_IMAGE,
+                image = ImageSearchInput.Base64("AQIDBA=="),
+            ),
+        )
+        assertTrue(retryResult.isSuccess)
+        assertEquals(2, busyThenOk.requestCount)
+    }
+
     // ---------------- 注册与命名 ----------------
 
     @Test
@@ -327,8 +560,25 @@ class DeepSeekSearchServiceTest {
         assertSame(DeepSeekSearchService, SearchService.getService(options))
         assertEquals("DeepSeek", DeepSeekSearchService.name)
         assertEquals("DeepSeek", options.displayName)
+        assertTrue("DeepSeek 必须声明支持图片搜索", DeepSeekSearchService.supportsImageSearch(options))
+        assertFalse("其它未适配服务默认不支持图片搜索", TavilySearchService.supportsImageSearch(SearchServiceOptions.TavilyOptions()))
         assertNotNull("DeepSeek 支持抓取，必须提供 scrapingParameters", DeepSeekSearchService.scrapingParameters(options))
         assertNotNull("搜索至少要有 query 参数", DeepSeekSearchService.parameters(options))
+    }
+
+    @Test
+    fun `findUsableDeepSeekImageSearch selects first enabled DeepSeek with non-blank key`() {
+        val disabled = SearchServiceOptions.DeepSeekOptions(enabled = false, apiKey = "sk-disabled")
+        val noKey = SearchServiceOptions.DeepSeekOptions(enabled = true, apiKey = "   ")
+        val usable = SearchServiceOptions.DeepSeekOptions(enabled = true, apiKey = "sk-ok")
+        val list = listOf(
+            SearchServiceOptions.BingLocalOptions(),
+            disabled,
+            noKey,
+            usable,
+        )
+        assertEquals(usable, list.findUsableDeepSeekImageSearch())
+        assertNull(listOf(SearchServiceOptions.BingLocalOptions(), disabled, noKey).findUsableDeepSeekImageSearch())
     }
 
     // ---------------- helpers ----------------
@@ -344,6 +594,21 @@ class DeepSeekSearchServiceTest {
         return runBlocking {
             DeepSeekSearchService.search(
                 params = JsonObject(mapOf("query" to JsonPrimitive(query))),
+                commonOptions = SearchCommonOptions(resultSize = resultSize),
+                serviceOptions = options(),
+            )
+        }
+    }
+
+    private fun searchImages(
+        server: FakeServer,
+        request: ImageSearchRequest,
+        resultSize: Int = 10,
+    ): Result<SearchResult> {
+        install(server)
+        return runBlocking {
+            DeepSeekSearchService.searchImages(
+                request = request,
                 commonOptions = SearchCommonOptions(resultSize = resultSize),
                 serviceOptions = options(),
             )

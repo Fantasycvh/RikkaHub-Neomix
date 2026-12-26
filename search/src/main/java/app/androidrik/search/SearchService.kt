@@ -36,6 +36,8 @@ interface SearchService<T : SearchServiceOptions> {
 
     fun scrapingParameters(options: T): InputSchema?
 
+    fun supportsImageSearch(options: T): Boolean = false
+
     @Composable
     fun Description()
 
@@ -44,6 +46,13 @@ interface SearchService<T : SearchServiceOptions> {
         commonOptions: SearchCommonOptions,
         serviceOptions: T
     ): Result<SearchResult>
+
+    suspend fun searchImages(
+        request: ImageSearchRequest,
+        commonOptions: SearchCommonOptions,
+        serviceOptions: T
+    ): Result<SearchResult> =
+        Result.failure(UnsupportedOperationException("Image search is not supported by $name"))
 
     suspend fun scrape(
         params: JsonObject,
@@ -109,6 +118,44 @@ data class SearchCommonOptions(
 )
 
 @Serializable
+enum class ImageSearchType {
+    @SerialName("text_to_image")
+    TEXT_TO_IMAGE,
+
+    @SerialName("image_to_image")
+    IMAGE_TO_IMAGE,
+}
+
+@Serializable
+data class ImageSearchRegion(
+    @SerialName("x_min") val xMin: Double = 0.0,
+    @SerialName("y_min") val yMin: Double = 0.0,
+    @SerialName("x_max") val xMax: Double = 1.0,
+    @SerialName("y_max") val yMax: Double = 1.0,
+)
+
+sealed interface ImageSearchInput {
+    data class Url(val url: String) : ImageSearchInput
+    data class Base64(val data: String) : ImageSearchInput
+}
+
+data class ImageSearchRequest(
+    val type: ImageSearchType,
+    val query: String? = null,
+    val image: ImageSearchInput? = null,
+    val region: ImageSearchRegion? = null,
+    val originalQuestion: String? = null,
+)
+
+@Serializable
+data class SearchResultImage(
+    val url: String? = null,
+    val thumbnailUrl: String? = null,
+    val originUrl: String? = null,
+    val alt: String = "",
+)
+
+@Serializable
 data class SearchResult(
     val answer: String? = null,
     val items: List<SearchResultItem>,
@@ -124,6 +171,7 @@ data class SearchResult(
         /** 服务商提供的发布日期；null = 未提供 */
         val publishedDate: String? = null,
         val highlights: List<String> = emptyList(),
+        val image: SearchResultImage? = null,
     )
 }
 
@@ -353,6 +401,7 @@ sealed class SearchServiceOptions : Enableable {
         override val enabled: Boolean = true,
         override val apiKey: String = "",
         override val apiKeys: List<ApiKeyEntry> = emptyList(),
+        val cacheResultImages: Boolean = false,
     ) : SearchServiceOptions()
 
     @Serializable
@@ -490,6 +539,14 @@ fun List<SearchServiceOptions>.enabledServicesWithIndex(): List<Pair<Int, Search
 /** 当前选中项是否可用（存在且未停用）；停用 ⇒ 使用点不注册搜索工具。 */
 fun List<SearchServiceOptions>.isServiceUsable(selectedIndex: Int): Boolean =
     getOrNull(selectedIndex)?.enabled == true
+
+/** 列表中首个已启用且配置了有效 Key 的 DeepSeek 搜索服务（供聊天区手动以图搜图入口判断）。 */
+fun List<SearchServiceOptions>.findUsableDeepSeekImageSearch(): SearchServiceOptions.DeepSeekOptions? =
+    firstOrNull { options ->
+        options is SearchServiceOptions.DeepSeekOptions &&
+            options.enabled &&
+            splitSearchApiKeys(options.effectiveApiKeys).isNotEmpty()
+    } as? SearchServiceOptions.DeepSeekOptions
 
 /**
  * 返回改了 [enabled] 的副本。

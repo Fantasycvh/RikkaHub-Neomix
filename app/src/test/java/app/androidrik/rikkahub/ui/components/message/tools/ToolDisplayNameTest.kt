@@ -9,6 +9,7 @@ class ToolDisplayNameTest {
 
     @Test
     fun `resolves built-in tools without dedicated ToolUIRenderer to localized resources`() {
+        assertEquals(ToolDisplayNameSpec.Resource(R.string.tool_display_name_image_search), resolveToolDisplayName("search_image"))
         assertEquals(ToolDisplayNameSpec.Resource(R.string.tool_display_name_eval_javascript), resolveToolDisplayName("eval_javascript"))
         assertEquals(ToolDisplayNameSpec.Resource(R.string.tool_display_name_search_knowledge_base), resolveToolDisplayName("search_knowledge_base"))
         assertEquals(ToolDisplayNameSpec.Resource(R.string.tool_display_name_read_conversation), resolveToolDisplayName("read_conversation"))

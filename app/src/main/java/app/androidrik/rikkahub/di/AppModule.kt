@@ -254,6 +254,22 @@ val appModule = module {
     }
 
     single {
+        app.androidrik.rikkahub.data.search.SearchImageCache(
+            filesDir = get<Context>().filesDir,
+            cacheDir = get<Context>().cacheDir,
+            okHttpClient = get(app.androidrik.rikkahub.di.IMAGE_OKHTTP_QUALIFIER),
+        )
+    }
+
+    single {
+        app.androidrik.rikkahub.data.search.SearchImageExecutor(
+            context = get(),
+            cache = get(),
+            appScope = get<AppScope>(),
+        )
+    }
+
+    single {
         ChatToolFactory(
             json = get(),
             filesDirPath = get<android.content.Context>().filesDir.absolutePath,
@@ -276,6 +292,7 @@ val appModule = module {
             groupShellExecutor = app.androidrik.rikkahub.service.GroupShellClient(get()).let { client -> { request -> client.execute(request) } },
             groupWorkspaceManager = get(),
             groupLinuxExecutor = get<app.androidrik.rikkahub.service.GroupLinuxRuntime>().let { runtime -> { request -> runtime.execute(request) } },
+            searchImageExecutor = get(),
         )
     }
 

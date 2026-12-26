@@ -427,7 +427,15 @@ fun SearchAbilityTagLine(
         ) {
             Text(stringResource(R.string.search_ability_search))
         }
-        if (SearchService.getService(options).scrapingParameters(options) != null) {
+        val service = SearchService.getService(options)
+        if (service.supportsImageSearch(options)) {
+            Tag(
+                type = TagType.DEFAULT,
+            ) {
+                Text(stringResource(R.string.search_ability_image_search))
+            }
+        }
+        if (service.scrapingParameters(options) != null) {
             Tag(
                 type = TagType.DEFAULT,
             ) {

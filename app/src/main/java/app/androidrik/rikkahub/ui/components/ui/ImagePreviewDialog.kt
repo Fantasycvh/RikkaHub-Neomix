@@ -48,20 +48,27 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Download01
 import me.rerere.hugeicons.stroke.ImageNotFound01
+import me.rerere.hugeicons.stroke.Search01
 import me.rerere.hugeicons.stroke.Share08
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.files.FilesManager
+import app.androidrik.rikkahub.data.search.resolveCachedSearchImage
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import org.koin.compose.koinInject
 
 internal fun boundedImagePreviewRequest(context: android.content.Context, image: String): ImageRequest =
     ImageRequest.Builder(context)
-        .data(image)
+        .data(resolveCachedSearchImage(context, image) ?: image)
         .size(2048, 2048)
         .scale(Scale.FIT)
         .precision(Precision.EXACT)
         .memoryCachePolicy(CachePolicy.DISABLED)
         .build()
+
+/**
+ * 聊天区「以图搜图」入口回调（仅当已配置可用的 DeepSeek 搜索服务时在聊天页提供）。
+ */
+val LocalChatImageSearch = compositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * 当前会话内全部消息图片的 URL（已按渲染口径归一化，见 `normalizeLocalFileUrl`）。
@@ -190,7 +197,8 @@ fun ImagePreviewDialog(
                     onClick = {
                         lifecycleOwner.lifecycleScope.launch {
                             runCatching {
-                                val shareUri = filesManager.createImageShareUri(images[currentPage])
+                                val resolved = resolveCachedSearchImage(context, images[currentPage]) ?: images[currentPage]
+                                val shareUri = filesManager.createImageShareUri(resolved)
                                 if (shareUri == null) {
                                     toaster.show(message = context.getString(R.string.image_preview_share_failed), type = ToastType.Error)
                                     return@launch
@@ -215,7 +223,7 @@ fun ImagePreviewDialog(
                         lifecycleOwner.lifecycleScope.launch {
                             runCatching {
                                 toaster.show(context.getString(R.string.image_preview_saving))
-                                val imgUrl = images[currentPage]
+                                val imgUrl = resolveCachedSearchImage(context, images[currentPage]) ?: images[currentPage]
                                 filesManager.saveMessageImage(context, imgUrl)
                                 toaster.show(message = context.getString(R.string.image_preview_saved), type = ToastType.Success)
                             }.onFailure {
@@ -229,6 +237,22 @@ fun ImagePreviewDialog(
                     }
                 ) {
                     Icon(HugeIcons.Download01, contentDescription = stringResource(R.string.media_creation_page_save_to_gallery), tint = Color.White)
+                }
+                val onImageSearch = LocalChatImageSearch.current
+                if (onImageSearch != null) {
+                    IconButton(
+                        onClick = {
+                            val target = images[currentPage]
+                            onDismissRequest()
+                            onImageSearch(target)
+                        }
+                    ) {
+                        Icon(
+                            imageVector = HugeIcons.Search01,
+                            contentDescription = stringResource(R.string.image_search_sheet_title),
+                            tint = Color.White,
+                        )
+                    }
                 }
                 actions(currentPage)
             }

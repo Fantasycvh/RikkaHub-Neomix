@@ -165,6 +165,7 @@ class ChatToolFactory(
     internal val groupShellExecutor: GroupShellExecutor? = null,
     private val groupWorkspaceManager: GroupWorkspaceManager,
     internal val groupLinuxExecutor: app.androidrik.rikkahub.service.GroupLinuxExecutor? = null,
+    private val searchImageExecutor: app.androidrik.rikkahub.data.search.SearchImageExecutor? = null,
 ) {
 
     /**
@@ -389,7 +390,26 @@ class ChatToolFactory(
         }
 
         if (shouldUseExternalWebSearch(assistant, model, model.findProvider(settings.providers))) {
-            segments += ToolSegment(ToolSource.Search, createSearchTools(settings).toList())
+            val selectedSearchOptions = settings.searchServices.getOrElse(
+                index = settings.searchServiceSelected,
+                defaultValue = { app.androidrik.search.SearchServiceOptions.DEFAULT },
+            )
+            val selectedSearchService = app.androidrik.search.SearchService.getService(selectedSearchOptions)
+            val searchImageRefs = if (selectedSearchService.supportsImageSearch(selectedSearchOptions)) {
+                chatMediaGeneration.references(imageMessages).mapValues { (_, ref) ->
+                    java.io.File(filesDirPath, ref.path).absolutePath
+                }
+            } else {
+                emptyMap()
+            }
+            segments += ToolSegment(
+                ToolSource.Search,
+                createSearchTools(
+                    settings = settings,
+                    imageReferences = searchImageRefs,
+                    searchImageExecutor = searchImageExecutor,
+                ).toList(),
+            )
         }
 
         segments += ToolSegment(

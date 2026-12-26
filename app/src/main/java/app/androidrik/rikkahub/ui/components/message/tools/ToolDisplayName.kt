@@ -35,6 +35,7 @@ private val GROUP_MCP_SUFFIX_RE = Regex("_[0-9a-f]{6,}$")
 private val TOOL_DISPLAY_NAME_RES: Map<String, Int> = mapOf(
     // 联网与抓取（含各供应商 ServerTool 名）
     "search_web" to R.string.tool_display_name_web_search,
+    "search_image" to R.string.tool_display_name_image_search,
     "web_search" to R.string.tool_display_name_web_search,
     "deepseek_web_search" to R.string.tool_display_name_web_search,
     "google_search" to R.string.tool_display_name_web_search,
