@@ -107,6 +107,12 @@ internal data class WorkspacePathMasker(
     fun maskToolResult(toolName: String, result: JsonObject): JsonObject {
         val masked = maskJsonElement(result) as JsonObject
         return when (toolName) {
+            "workspace_present_file" -> {
+                // The card expands this path for a later download. Only its leading home may fold.
+                val path = result["path"] as? JsonPrimitive ?: return masked
+                if (!path.isString) return masked
+                JsonObject(masked + ("path" to JsonPrimitive(maskPath(path.content))))
+            }
             "workspace_read_file" -> JsonObject(masked + result.filterKeys { it == "text" })
             "workspace_grep" -> {
                 val matches = result["matches"] as? JsonArray ?: return masked

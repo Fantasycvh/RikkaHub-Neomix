@@ -18,6 +18,20 @@ import java.io.File
 class WorkspacePathMaskerTest {
 
     @Test
+    fun `presented paths round trip even when a directory name ends in a text delimiter`() {
+        val masker = WorkspacePathMasker(homeDir = "/home/alice")
+        val path = "/home/alice/backup=/home/alice/report.txt"
+        val result = masker.maskToolResult("workspace_present_file", buildJsonObject {
+            put("path", path)
+            put("note", "saved in /home/alice/backup")
+        })
+        val masked = result.getValue("path").jsonPrimitive.content
+        assertEquals("~/backup=/home/alice/report.txt", masked)
+        assertEquals(path, masker.expandPath(masked))
+        assertEquals("saved in ~/backup", result.getValue("note").jsonPrimitive.content)
+    }
+
+    @Test
     fun `ssh masker expands tilde bidirectionally and respects path boundaries`() {
         val entity = WorkspaceEntity(
             id = "ssh-1",
