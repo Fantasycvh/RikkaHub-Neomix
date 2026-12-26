@@ -9,6 +9,27 @@ import kotlin.uuid.Uuid
 
 class CardPoolAndScrollZonesTest {
     @Test
+    fun onlyAnIdleMeasuredVisibleSingleChartCanSkipInitialSettle() {
+        val pool = CardPoolManager()
+        val slot = CardKey.of("${Uuid.random()}:0:chart", 0, "chart").slotKey()
+        val other = CardKey.of("${Uuid.random()}:1:html", 0, "html").slotKey()
+        val viewport = VerticalBounds(20f, 460f)
+        pool.registerCandidate(slot, 0)
+        assertFalse(pool.canStartInitialChart(slot, viewport))
+        pool.updateBounds(slot, 470f, 700f)
+        assertFalse(pool.canStartInitialChart(slot, viewport))
+        pool.updateBounds(slot, 120f, 400f)
+        assertTrue(pool.canStartInitialChart(slot, viewport))
+        assertFalse(pool.canStartInitialChart(null, viewport))
+        assertFalse(pool.canStartInitialChart(slot, null))
+        pool.registerCandidate(other, 0)
+        assertFalse(pool.canStartInitialChart(slot, viewport))
+        pool.unregisterCandidate(other)
+        pool.pinCard(slot, 1)
+        assertFalse(pool.canStartInitialChart(slot, viewport))
+    }
+
+    @Test
     fun chartEditsKeepThePoolSlotButInvalidateTheRetainedDocument() {
         val pool = CardPoolManager()
         val id = "${Uuid.random()}:0:chart"

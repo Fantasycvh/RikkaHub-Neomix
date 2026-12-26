@@ -117,6 +117,11 @@ internal class CardPoolManager {
 
     fun isActive(key: CardKey): Boolean = activationOf(key) != null
 
+    /** Only the first, measured chart on an idle list may skip the scroll-settle debounce. */
+    fun canStartInitialChart(key: CardKey?, viewport: VerticalBounds?): Boolean =
+        key != null && viewport != null && active.isEmpty() && candidates.size == 1 &&
+            key in candidates && (bounds[key]?.overlapWith(viewport) ?: 0f) > 0f
+
     fun isDetached(key: CardKey): Boolean = key in detached
 
     fun activationOf(key: CardKey): Any? = active[key]

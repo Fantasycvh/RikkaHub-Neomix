@@ -128,6 +128,7 @@ private class CardRuntime(
 ) {
     val pool = CardPoolManager()
     val scheduler = CardLoadScheduler()
+    var initialChartSlot: CardKey? = null
     var settledVisibleRowKeys: Set<String> = emptySet()
     var settledKeyToMessageId: Map<String, String> = emptyMap()
     var settledOrderedMessageIds: List<String> = emptyList()
@@ -265,6 +266,7 @@ internal fun HtmlCardHost(
             }
         }
         LaunchedEffect(runtime, listState, clampedMax) {
+            var initial = true
             val scrollFlow = snapshotFlow {
                 val edge = when {
                     !listState.canScrollForward -> ScrollEdge.BOTTOM
@@ -294,8 +296,11 @@ internal fun HtmlCardHost(
                     reconcileVersion = reconcileVersion,
                 )
             }.collectLatest { state ->
+                if (state.scrolling || state.imeBottomPx > 0) initial = false
                 if (!state.scrolling) {
-                    delay(180L)
+                    val firstChart = initial && runtime.pool.canStartInitialChart(runtime.initialChartSlot, state.viewport)
+                    if (!firstChart) delay(180L)
+                    initial = false
                     val imeVisible = state.imeBottomPx > 0
                     val viewport = state.viewport
                     if (!imeVisible && viewport != null && viewport.height > 0f) {
@@ -875,6 +880,7 @@ internal fun CardPreview(
             pool.activateManual(slotKey, maxActiveCards, messageDepth)
         } else {
             pool.registerCandidate(slotKey, messageDepth)
+            if (chart) runtime.initialChartSlot = slotKey
             if (runtime.hasListHost) {
                 pool.scheduleReconcile()
             } else {
@@ -890,6 +896,7 @@ internal fun CardPreview(
         }
         onDispose {
             lifecycle.disposed = true
+            if (runtime.initialChartSlot == slotKey) runtime.initialChartSlot = null
             if (fullscreen || !runtime.hasListHost) {
                 pool.unregisterCandidate(slotKey)
             } else {
@@ -1259,7 +1266,9 @@ internal fun CardPreview(
                         visible = !permitted || !contentReady,
                         modifier = Modifier.matchParentSize(),
                         enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                        // The chart already waited for the compositor. Reveal that frame immediately.
+                        exit = if (chart) androidx.compose.animation.ExitTransition.None
+                            else fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                     ) {
                         Box(
                             modifier = Modifier
