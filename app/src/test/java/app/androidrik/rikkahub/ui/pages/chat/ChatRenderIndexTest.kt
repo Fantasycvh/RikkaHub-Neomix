@@ -8,6 +8,7 @@ import app.androidrik.rikkahub.data.model.ChatLayout
 import app.androidrik.rikkahub.data.model.BubbleMaterial
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.toMessageNode
+import app.androidrik.rikkahub.ui.components.cards.CardRenderConfig
 import app.androidrik.rikkahub.ui.components.message.ChatMessageSlice
 import app.androidrik.rikkahub.ui.components.message.plainTextChunks
 import kotlinx.coroutines.runBlocking
@@ -282,5 +283,27 @@ class ChatRenderIndexTest {
         assertNull(controller.request)
         controller.scrollToBottom()
         assertFalse((controller.request as ChatListScrollController.Request.Bottom).waitForChange)
+    }
+
+    @Test fun `large html and svg card blocks bypass static slicing and literal preview truncation`() = runBlocking {
+        val hugeHtmlCard = "Intro paragraph\n\n```html-card\n<!-- title: Big Plot -->\n<div>" +
+            "<p>row</p>".repeat(3_500) +
+            "</div>\n```"
+        val msg = UIMessage.assistant(hugeHtmlCard)
+        val cfg = CardRenderConfig(
+            enabled = true,
+            autoRenderFencedHtml = true,
+            autoRenderRawHtml = true,
+            allowExternalResources = false,
+            maxActiveCards = 2,
+        )
+        assertFalse(canPrepareStaticMessage(msg, appearance, true, loading = false, cardConfig = cfg))
+        assertTrue(canPrepareStaticMessage(msg, appearance, true, loading = false, cardConfig = null))
+
+        val hugeHtmlFence = "```html-card\n<div>" + "x".repeat(26_000) + "</div>\n```"
+        val node = UIMessage.assistant(hugeHtmlFence).toMessageNode()
+        val doc = prepareStaticMessage(StaticMessageInput(node.id, node.currentMessage, null, false, "TRUNCATED"), 1)
+        val slices = index(listOf(node), doc).rows.mapNotNull { it.slice as? ChatMessageSlice.Markdown }
+        assertTrue(slices.all { it.preview == null })
     }
 }

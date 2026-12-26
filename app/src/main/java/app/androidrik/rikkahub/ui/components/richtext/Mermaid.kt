@@ -46,6 +46,12 @@ import app.androidrik.rikkahub.ui.components.webview.WebViewContentCache
 import app.androidrik.rikkahub.ui.components.webview.rememberWebViewState
 import app.androidrik.rikkahub.ui.components.webview.rememberWebSkinStyle
 import app.androidrik.rikkahub.ui.components.webview.APP_SKIN_HTML_META
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalConfiguration
+import app.androidrik.rikkahub.ui.components.cards.CardScrollZones
+import app.androidrik.rikkahub.ui.components.cards.attachCardTouchArbiter
+import app.androidrik.rikkahub.ui.context.LocalSettings
+import kotlin.math.ceil
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.LocalDarkMode
@@ -71,7 +77,11 @@ fun Mermaid(
     val toaster = LocalToaster.current
     val navController = LocalNavController.current
 
-    val jsInterface = remember {
+    var heightDp by remember(code) { mutableIntStateOf(200) }
+    val capDp = (LocalConfiguration.current.screenHeightDp * 0.65f).toInt().coerceIn(80, 800)
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    val jsInterface = remember(mainHandler) {
         MermaidInterface(
             onExportImage = { base64Image ->
                 runCatching {
@@ -100,12 +110,19 @@ fun Mermaid(
                         type = ToastType.Error
                     )
                 }
-            }
+            },
+            onReportHeight = { reportedPx ->
+                if (reportedPx.isFinite() && reportedPx > 0f) {
+                    val next = ceil(reportedPx.toDouble()).toInt().coerceIn(80, 800)
+                    mainHandler.post { heightDp = next }
+                }
+            },
         )
     }
 
+    val maxActiveCards = LocalSettings.current.displaySetting.maxActiveHtmlCards
     var manualRender by remember(code) { mutableStateOf(false) }
-    val autoRender = rememberAutoInlineWebViewSlot()
+    val autoRender = rememberAutoInlineWebViewSlot(maxSlots = maxActiveCards)
     val renderInline = manualRender || autoRender
 
     val html = remember(code, colorScheme, darkMode, webSkin, accent) {
@@ -147,7 +164,18 @@ fun Mermaid(
                 state = webViewState,
                 modifier = Modifier
                     .clip(appSkinRoundedShape(4f))
-                    .height(200.dp),
+                    .height(heightDp.coerceIn(80, capDp).dp),
+                onCreated = { view ->
+                    attachCardTouchArbiter(
+                        webView = view,
+                        isHeightCapped = {
+                            heightDp >= capDp ||
+                                view.canScrollHorizontally(-1) ||
+                                view.canScrollHorizontally(1)
+                        },
+                        currentZones = { CardScrollZones() },
+                    )
+                },
             )
         } else {
             Surface(
@@ -212,11 +240,17 @@ fun Mermaid(
 }
 
 private class MermaidInterface(
-    private val onExportImage: (String) -> Unit
+    private val onExportImage: (String) -> Unit,
+    private val onReportHeight: (Float) -> Unit = {},
 ) {
     @JavascriptInterface
     fun exportImage(base64Image: String) {
         onExportImage(base64Image)
+    }
+
+    @JavascriptInterface
+    fun reportHeight(heightCssPx: Float) {
+        onReportHeight(heightCssPx)
     }
 }
 
@@ -315,6 +349,29 @@ internal fun buildMermaidHtml(
                         errorTextColor: '${onErrorColor}'
                     }
               });
+
+              (function() {
+                let lastH = 0;
+                function report() {
+                  try {
+                    const container = document.querySelector('.mermaid');
+                    const h = container ? Math.ceil(container.getBoundingClientRect().height + 16) : document.body.scrollHeight;
+                    if (h > 0 && h !== lastH && window.AndroidInterface && window.AndroidInterface.reportHeight) {
+                      lastH = h;
+                      window.AndroidInterface.reportHeight(h);
+                    }
+                  } catch (_) {}
+                }
+                window.addEventListener('load', () => setTimeout(report, 60));
+                if (typeof ResizeObserver !== 'undefined') {
+                  new ResizeObserver(() => requestAnimationFrame(report)).observe(document.body);
+                }
+                if (typeof MutationObserver !== 'undefined') {
+                  new MutationObserver(() => requestAnimationFrame(report)).observe(document.body, {
+                    subtree: true, childList: true
+                  });
+                }
+              })();
 
               window.exportSvgToPng = function() {
                 try {

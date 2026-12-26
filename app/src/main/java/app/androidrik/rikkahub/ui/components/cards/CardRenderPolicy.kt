@@ -1,0 +1,43 @@
+package app.androidrik.rikkahub.ui.components.cards
+
+import app.androidrik.rikkahub.data.datastore.DisplaySetting
+import app.androidrik.rikkahub.data.datastore.MAX_ACTIVE_HTML_CARDS
+import app.androidrik.rikkahub.data.datastore.MIN_ACTIVE_HTML_CARDS
+import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.AssistantHtmlCardMode
+
+data class CardRenderConfig(
+    val enabled: Boolean,
+    val autoRenderFencedHtml: Boolean,
+    val autoRenderRawHtml: Boolean,
+    val allowExternalResources: Boolean,
+    val maxActiveCards: Int,
+)
+
+/**
+ * Resolves effective HTML/SVG card rendering policy from global [DisplaySetting]
+ * and optional per-[Assistant] override while preserving [DisplaySetting.codeBlockAutoPreview].
+ */
+fun resolveCardRenderConfig(
+    displaySetting: DisplaySetting,
+    assistant: Assistant? = null,
+): CardRenderConfig {
+    val mode = assistant?.htmlCardMode ?: AssistantHtmlCardMode.FOLLOW_GLOBAL
+    val enabled = displaySetting.enableHtmlCards && mode != AssistantHtmlCardMode.DISABLED
+    val autoRenderFencedHtml = enabled && when (mode) {
+        AssistantHtmlCardMode.FOLLOW_GLOBAL -> displaySetting.codeBlockAutoPreview
+        AssistantHtmlCardMode.RENDER_ALL -> true
+        AssistantHtmlCardMode.EXPLICIT_OR_RAW_ONLY,
+        AssistantHtmlCardMode.DISABLED -> false
+    }
+    return CardRenderConfig(
+        enabled = enabled,
+        autoRenderFencedHtml = autoRenderFencedHtml,
+        autoRenderRawHtml = autoRenderFencedHtml,
+        allowExternalResources = enabled && displaySetting.allowHtmlCardExternalResources,
+        maxActiveCards = displaySetting.maxActiveHtmlCards.coerceIn(
+            MIN_ACTIVE_HTML_CARDS,
+            MAX_ACTIVE_HTML_CARDS,
+        ),
+    )
+}

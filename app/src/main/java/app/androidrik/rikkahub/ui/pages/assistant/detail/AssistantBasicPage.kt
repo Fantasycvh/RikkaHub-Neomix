@@ -45,6 +45,7 @@ import app.androidrik.ai.provider.ModelType
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.AssistantHtmlCardMode
 import app.androidrik.rikkahub.ui.components.ai.ModelSelector
 import app.androidrik.rikkahub.ui.components.ai.ReasoningButton
 import app.androidrik.rikkahub.ui.components.nav.BackButton
@@ -245,6 +246,37 @@ internal fun AssistantBasicContent(
                     )
                 }
             )
+            HorizontalDivider()
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = {
+                    Text(stringResource(R.string.assistant_page_html_card_mode))
+                },
+                description = {
+                    Text(stringResource(R.string.assistant_page_html_card_mode_desc))
+                },
+            ) {
+                Select(
+                    options = AssistantHtmlCardMode.entries,
+                    selectedOption = assistant.htmlCardMode,
+                    onOptionSelected = { mode ->
+                        onUpdate(assistant.copy(htmlCardMode = mode))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    optionToString = { mode ->
+                        when (mode) {
+                            AssistantHtmlCardMode.FOLLOW_GLOBAL ->
+                                stringResource(R.string.assistant_html_card_mode_follow_global)
+                            AssistantHtmlCardMode.RENDER_ALL ->
+                                stringResource(R.string.assistant_html_card_mode_render_all)
+                            AssistantHtmlCardMode.EXPLICIT_OR_RAW_ONLY ->
+                                stringResource(R.string.assistant_html_card_mode_explicit_or_svg)
+                            AssistantHtmlCardMode.DISABLED ->
+                                stringResource(R.string.assistant_html_card_mode_disabled)
+                        }
+                    },
+                )
+            }
         }
 
         Card(

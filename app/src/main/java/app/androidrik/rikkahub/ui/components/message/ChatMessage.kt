@@ -95,6 +95,10 @@ import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.effectiveRegexes
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
+import app.androidrik.rikkahub.ui.components.cards.ChatCardBlock
+import app.androidrik.rikkahub.ui.components.cards.HtmlCardSplitter
+import app.androidrik.rikkahub.ui.components.cards.MessagePiece
+import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.richtext.MessageSelectionGroup
 import app.androidrik.rikkahub.ui.components.richtext.SelectableContent
@@ -556,6 +560,10 @@ private fun MessageTextContent(
     onReadFullText: (() -> Unit)? = null,
     preprocessKey: Any? = null,
     preprocess: ((String) -> String)? = null,
+    messageId: Uuid? = null,
+    partIndex: Int = 0,
+    assistant: Assistant? = null,
+    messageDepth: Int = 0,
 ) {
     val settings = LocalSettings.current.displaySetting
     val appearance = rememberChatAppearance(settings)
@@ -565,9 +573,30 @@ private fun MessageTextContent(
         if (fontSize.isSp) with(density) { fontSize.toDp() } else 12.dp, it.group, it.unit.id) }
     val user = role == MessageRole.USER
     val baseColor = chatBubbleBaseColor(user)
-    // 助手气泡按空行拆多气泡（#2330）：只在气泡模式、纯文本路径（非切片/非预渲染文档）下生效，
-    // 切片路径的 segment（首尾圆角/共享选择组）语义已被占用，不参与拆分
-    val splitByParagraph = !user && markdownSlice == null && prepared == null &&
+    val cardConfig = remember(settings, assistant) { resolveCardRenderConfig(settings, assistant) }
+    val cardEligible = cardConfig.enabled && !loading && markdownSlice == null && prepared == null && content.isNotBlank()
+    val preprocessedCardText = remember(content, cardEligible, preprocessKey) {
+        if (cardEligible) preprocess?.invoke(content) ?: content else ""
+    }
+    val cardPieces = remember(
+        preprocessedCardText,
+        cardEligible,
+        cardConfig.autoRenderFencedHtml,
+        cardConfig.autoRenderRawHtml,
+    ) {
+        if (!cardEligible) {
+            emptyList()
+        } else {
+            HtmlCardSplitter.split(
+                text = preprocessedCardText,
+                autoRenderFencedHtml = cardConfig.autoRenderFencedHtml,
+                autoRenderRawHtml = cardConfig.autoRenderRawHtml,
+            )
+        }
+    }
+    val hasHtmlCards = remember(cardPieces) { cardPieces.any { it is MessagePiece.HtmlCard } }
+    // 助手气泡按空行拆多气泡（#2330）：只在气泡模式、纯文本路径（非切片/非预渲染文档/不含卡片）下生效
+    val splitByParagraph = !user && !hasHtmlCards && markdownSlice == null && prepared == null &&
         appearance.assistantBubble.visible && settings.splitAssistantBubbleByParagraph &&
         content.isNotBlank()
     val paragraphs = remember(content, splitByParagraph, preprocessKey) {
@@ -577,7 +606,51 @@ private fun MessageTextContent(
         } else listOf(content)
     }
     SelectableContent(group = markdownSlice?.group ?: selectionGroup) {
-        if (paragraphs.size > 1) {
+        if (hasHtmlCards) {
+            val cardMessageId = messageId ?: remember(content) { Uuid.random() }
+            ChatBubbleSurface(
+                style = if (user) appearance.userBubble else appearance.assistantBubble,
+                defaultColor = baseColor,
+                defaultContentColor = if (user) adaptiveContentColor(baseColor) else MaterialTheme.colorScheme.onSurface,
+                padWhenHidden = user,
+                onClick = if (user) ({ onUserMessageClick?.invoke() }) else null,
+                tailAtEnd = user == appearance.layout.userAlignEnd,
+                modifier = Modifier.animateContentSize(
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()
+                ),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    cardPieces.fastForEachIndexed { pieceIndex, piece ->
+                        key("$cardMessageId:$partIndex:piece:$pieceIndex") {
+                            when (piece) {
+                                is MessagePiece.Markdown -> {
+                                    if (piece.content.isNotBlank()) {
+                                        MarkdownBlock(
+                                            content = piece.content,
+                                            onClickCitation = onClickCitation,
+                                            streaming = false,
+                                        )
+                                    }
+                                }
+                                is MessagePiece.HtmlCard -> {
+                                    ChatCardBlock(
+                                        cardKey = "$cardMessageId:$partIndex:card:$pieceIndex",
+                                        messageId = cardMessageId,
+                                        html = piece.html,
+                                        title = piece.title,
+                                        sourceLanguage = piece.sourceLanguage,
+                                        collapsedByDefault = piece.collapsedByDefault,
+                                        allowExternalResources = cardConfig.allowExternalResources,
+                                        messageDepth = messageDepth,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (paragraphs.size > 1) {
             // 拆段只影响显示，消息本身仍是一条：每段独立气泡（完整圆角+尾角），段间 4.dp
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 paragraphs.fastForEachIndexed { index, paragraph ->
@@ -884,7 +957,12 @@ private fun MessagePartsBlock(
                                     macroResolver = displayMacroResolver,
                                     promptPresets = promptPresets,
                                 )
-                            })
+                            },
+                            messageId = messageId,
+                            partIndex = block.index,
+                            assistant = assistant,
+                            messageDepth = depth ?: 0,
+                        )
                     }
 
                     is UIMessagePart.Video -> {

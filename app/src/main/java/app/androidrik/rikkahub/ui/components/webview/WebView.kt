@@ -71,11 +71,15 @@ internal object InlineWebViewSlotRegistry {
 
 /** 每个组件实例独立占槽；只在组合提交后申请，且只释放自己成功申请的槽位。 */
 @Composable
-internal fun rememberAutoInlineWebViewSlot(enabled: Boolean = true): Boolean {
+internal fun rememberAutoInlineWebViewSlot(
+    enabled: Boolean = true,
+    maxSlots: Int = MAX_AUTO_INLINE_WEBVIEWS,
+): Boolean {
     val slotId = remember { Any() }
-    var acquired by remember(enabled) { mutableStateOf(false) }
-    DisposableEffect(slotId, enabled) {
-        val owned = enabled && InlineWebViewSlotRegistry.tryAcquireAutoSlot(slotId)
+    val clampedMax = maxSlots.coerceIn(1, 4)
+    var acquired by remember(enabled, clampedMax) { mutableStateOf(false) }
+    DisposableEffect(slotId, enabled, clampedMax) {
+        val owned = enabled && InlineWebViewSlotRegistry.tryAcquireAutoSlot(slotId, clampedMax)
         acquired = owned
         onDispose {
             if (owned) InlineWebViewSlotRegistry.releaseAutoSlot(slotId)

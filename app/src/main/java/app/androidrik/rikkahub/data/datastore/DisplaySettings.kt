@@ -10,6 +10,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.koin.core.component.get
 
+const val MIN_ACTIVE_HTML_CARDS = 1
+const val MAX_ACTIVE_HTML_CARDS = 4
+const val DEFAULT_MAX_ACTIVE_HTML_CARDS = 2
+
 // —— UI/外观与配置类型群（批次 4 拆出）：@Serializable 形状逐字保留 ——
 
 @Serializable
@@ -363,6 +367,12 @@ data class DisplaySetting(
     val codeBlockAutoCollapse: Boolean = false,
     /** Default for closed HTML/SVG blocks; per-block choices and the automatic WebView cap still apply. */
     val codeBlockAutoPreview: Boolean = true,
+    /** Master switch for chat HTML/SVG card rendering and interactive card sandboxes. */
+    val enableHtmlCards: Boolean = true,
+    /** Allow cards to fetch public-DNS HTTPS static resources (image/font/css only, never scripts). */
+    val allowHtmlCardExternalResources: Boolean = false,
+    /** Maximum concurrently active card WebViews in the chat list pool (clamped 1..4). */
+    val maxActiveHtmlCards: Int = DEFAULT_MAX_ACTIVE_HTML_CARDS,
     val showLineNumbers: Boolean = false,
     val ttsOnlyReadQuoted: Boolean = false,
     val ttsOnlyReadOutsideBrackets: Boolean = false,

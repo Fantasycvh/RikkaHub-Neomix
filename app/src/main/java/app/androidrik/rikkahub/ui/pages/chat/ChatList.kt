@@ -99,6 +99,8 @@ import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.service.ChatError
+import app.androidrik.rikkahub.ui.components.cards.HtmlCardHost
+import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
 import app.androidrik.rikkahub.ui.components.message.ChatMessage
 import app.androidrik.rikkahub.ui.components.message.MessageTextDocumentId
 import app.androidrik.rikkahub.ui.components.message.rememberStreamingText
@@ -517,7 +519,9 @@ private fun ChatListNormal(
         settings.displaySetting.enableLongMessageLazyRendering, loading || streamingText != null,
         settings.displaySetting.wholeTurnFolding, truncatedNotice,
         nodeDepths = nodeDepths, userNickname = settings.displaySetting.userNickname, promptPresets = settings.promptPresets,
-        assistants = settings.assistants, streamingText = streamingText)
+        assistants = settings.assistants, streamingText = streamingText,
+        displaySetting = settings.displaySetting,
+        cardConfig = resolveCardRenderConfig(settings.displaySetting, assistant))
     val tailKeys = buildList {
         if (loading) add(LoadingIndicatorKey)
         add(ScrollBottomKey)
@@ -823,13 +827,29 @@ private fun ChatListNormal(
                     )
                 },
             ) {
+            val listContentPadding = PaddingValues(appearance.layout.listPaddingDp.dp) +
+                PaddingValues(top = innerPadding.calculateTopPadding()) +
+                PaddingValues(bottom = 32.dp + innerPadding.calculateBottomPadding())
+            val cardKeyToMessageId = remember(renderIndex) {
+                renderIndex.rows.associate { it.key to it.messageId }
+            }
+            val cardOrderedMessageIds = remember(visibleNodes) {
+                visibleNodes.map { it.currentMessage.id }
+            }
+            HtmlCardHost(
+                conversationId = conversation.id.toString(),
+                allowExternalResources = settings.displaySetting.allowHtmlCardExternalResources,
+                maxActiveCards = settings.displaySetting.maxActiveHtmlCards,
+                listState = state,
+                contentPadding = listContentPadding,
+                keyToMessageId = cardKeyToMessageId,
+                orderedMessageIds = cardOrderedMessageIds,
+            ) {
             LazyColumn(
                 state = state,
                 // top 进 contentPadding 而非容器 padding：静止时首条消息仍从顶栏下缘起排，
                 // 滚动时消息可穿过顶栏被 blur（与 bottom 穿过输入栏同款）
-                contentPadding = PaddingValues(appearance.layout.listPaddingDp.dp) +
-                    PaddingValues(top = innerPadding.calculateTopPadding()) +
-                    PaddingValues(bottom = 32.dp + innerPadding.calculateBottomPadding()),
+                contentPadding = listContentPadding,
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Top,
                 modifier = Modifier
@@ -1028,6 +1048,7 @@ private fun ChatListNormal(
                         .padding(top = if (renderIndex.keyToIndex.getValue(ScrollBottomKey) > 0) appearance.layout.listSpacingDp.dp else 0.dp)
                         .height(5.dp)
                 )
+            }
             }
             }
             }

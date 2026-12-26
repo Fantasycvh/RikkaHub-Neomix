@@ -1,0 +1,332 @@
+package app.androidrik.rikkahub.ui.components.cards
+
+import kotlinx.serialization.json.Json
+
+data class CardThemeColors(
+    val dark: Boolean,
+    val colors: Map<String, String>,
+    val rikkaBackground: String = colors["--md-surface-container-low"] ?: "#FFFFFF",
+    val rikkaForeground: String = colors["--md-on-surface"] ?: "#1F2328",
+    val rikkaAccent: String = colors["--md-primary"] ?: "#1976D2",
+    val fontFamily: String = "system-ui,-apple-system,Roboto,sans-serif",
+    val fontSizePx: Float = 15f,
+) {
+    val schemeName: String get() = if (dark) "dark" else "light"
+
+    fun allCssVariables(): Map<String, String> = buildMap {
+        putAll(colors)
+        put("--rikka-background", rikkaBackground)
+        put("--rikka-foreground", rikkaForeground)
+        put("--rikka-accent", rikkaAccent)
+        put("--rikka-font-family", fontFamily)
+        put("--rikka-font-size", "${fontSizePx}px")
+    }
+}
+
+/**
+ * Builds isolated HTML documents for interactive chat cards under `https://cards.rikkahub.invalid/`.
+ */
+object CardDocumentBuilder {
+    const val ORIGIN = CARD_ORIGIN
+    private val xmlDeclaration = Regex("""^[\s\uFEFF]*<\?xml(?=\s)[\s\S]*?\?>""", RegexOption.IGNORE_CASE)
+    private val doctype = Regex("""^\s*<!doctype\s+html[^>]*>""", RegexOption.IGNORE_CASE)
+    private val authorCspMeta = Regex(
+        """<meta\b[^>]*http-equiv\s*=\s*(?:"content-security-policy"|'content-security-policy'|content-security-policy)[^>]*>""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val baseTag = Regex("""<base\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val rootTag = Regex("""^\s*<html(?=\s|>)(?:[^>"']|"[^"]*"|'[^']*')*>""", RegexOption.IGNORE_CASE)
+    private val headTag = Regex("""^\s*<head(?=\s|>)(?:[^>"']|"[^"]*"|'[^']*')*>""", RegexOption.IGNORE_CASE)
+    private val documentEnd = Regex("""</html\s*>\s*$""", RegexOption.IGNORE_CASE)
+
+    fun buildCspHeader(allowExternalResources: Boolean): String {
+        val https = if (allowExternalResources) " https:" else ""
+        val assetOrigin = CARD_ASSET_BASE_URL
+        return "default-src 'none'; " +
+            "script-src 'unsafe-inline' $assetOrigin; " +
+            "style-src 'unsafe-inline' $assetOrigin$https; " +
+            "img-src data: blob:$https; " +
+            "font-src data: $assetOrigin$https; " +
+            "media-src data: blob:; " +
+            "connect-src 'none'; " +
+            "frame-src 'none'; " +
+            "object-src 'none'; " +
+            "worker-src 'none'; " +
+            "base-uri 'none'; " +
+            "form-action 'none'"
+    }
+
+    fun buildThemeUpdateScript(theme: CardThemeColors): String {
+        val payload = Json.encodeToString(theme.allCssVariables())
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
+        val scheme = Json.encodeToString(theme.schemeName)
+        return "window.__rikkaApplyTheme?.($scheme,$payload);"
+    }
+
+    fun buildDocument(
+        rawHtml: String,
+        theme: CardThemeColors,
+        allowExternalResources: Boolean,
+        sourceLanguage: String = "html",
+    ): String {
+        val csp = buildCspHeader(allowExternalResources)
+        val cleaned = rawHtml
+            .trimStart('\uFEFF')
+            .let { xmlDeclaration.replaceFirst(it, "") }
+            .let { doctype.replaceFirst(it, "") }
+            .let { authorCspMeta.replace(it, "") }
+            .let { baseTag.replace(it, "") }
+
+        val htmlOpen = rootTag.find(cleaned)
+        val bodyOrHead = if (htmlOpen == null) {
+            cleaned
+        } else {
+            documentEnd.replace(cleaned.drop(htmlOpen.range.last + 1), "")
+        }
+        val headOpen = headTag.find(bodyOrHead)
+        val variables = theme.allCssVariables().entries.joinToString("") { (k, v) -> "$k:$v;" }
+        val scheme = theme.schemeName
+        val isDarkFlag = if (theme.dark) "1" else "0"
+        val isSvgOnly = sourceLanguage.equals("svg", ignoreCase = true)
+
+        return buildString {
+            append("<!DOCTYPE html><html data-theme=\"$scheme\" class=\"$scheme\"><head>")
+            append("<meta charset=\"UTF-8\">")
+            append("<meta http-equiv=\"Content-Security-Policy\" content=\"$csp\">")
+            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\">")
+            append("<meta name=\"referrer\" content=\"no-referrer\">")
+            append("<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\">")
+            append(
+                "<style>" +
+                    ":root{color-scheme:$scheme;--md-is-dark:$isDarkFlag;$variables}" +
+                    ":where(html){background:transparent;color:var(--md-on-surface)}" +
+                    ":where(body){margin:0;padding:${if (isSvgOnly) "8px" else "12px"};max-width:100%;overflow-x:auto;box-sizing:border-box;display:flow-root;" +
+                    "background:transparent;color:var(--md-on-surface);" +
+                    "font-family:var(--rikka-font-family);font-size:var(--rikka-font-size)}" +
+                    ":where(body > svg[viewBox]){display:block;max-width:100%;height:auto;margin:0 auto}" +
+                    ":where(body > svg:not([viewBox])){display:block;margin:0 auto}" +
+                    ":where(a){color:var(--md-primary)}" +
+                    ":where(hr){border:none;border-top:1px solid var(--md-outline-variant)}" +
+                    ":where(code,pre){background:var(--md-surface-container-high);color:var(--md-on-surface);border-radius:6px}" +
+                    ":where(table){border-color:var(--md-outline-variant)}" +
+                    "</style>",
+            )
+            append("<script>$RUNTIME_SCRIPT</script>")
+            if (headOpen == null) {
+                append("</head>")
+                append(bodyOrHead)
+            } else {
+                append(bodyOrHead.drop(headOpen.range.last + 1))
+            }
+            append("</html>")
+        }
+    }
+
+    private val RUNTIME_SCRIPT = """
+        (() => {
+          'use strict';
+          for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection']) {
+            try {
+              Object.defineProperty(window, name, { value: undefined, configurable: false, writable: false });
+            } catch (_) {}
+          }
+          const host = window.RikkaCardInternal;
+          const root = document.documentElement;
+          let currentTheme = root.dataset.theme === 'dark' ? 'dark' : 'light';
+          let currentColors = {};
+          const originalMediaTexts = new WeakMap();
+          const schemeQueryRe = /\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi;
+          const matchMediaRecords = new Set();
+          const nativeMatchMedia = typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null;
+
+          function rewriteSchemeQuery(query, theme) {
+            return String(query).replace(schemeQueryRe, (_, target) =>
+              target.toLowerCase() === theme ? '(min-width: 0px)' : 'not all'
+            );
+          }
+
+          function syncCssMediaRules(theme) {
+            for (const sheet of Array.from(document.styleSheets || [])) {
+              let rules;
+              try {
+                rules = sheet.cssRules;
+              } catch (_) {
+                continue;
+              }
+              if (!rules) continue;
+              const visit = list => {
+                for (const rule of Array.from(list)) {
+                  if (rule.type === 4 && rule.media) {
+                    const base = originalMediaTexts.get(rule) ?? rule.media.mediaText;
+                    if (schemeQueryRe.test(base)) {
+                      schemeQueryRe.lastIndex = 0;
+                      originalMediaTexts.set(rule, base);
+                      rule.media.mediaText = rewriteSchemeQuery(base, theme);
+                    }
+                    schemeQueryRe.lastIndex = 0;
+                  }
+                  if (rule.cssRules && rule.cssRules.length) visit(rule.cssRules);
+                }
+              };
+              visit(rules);
+            }
+          }
+
+          function notifyMatchMedia(theme) {
+            for (const rec of Array.from(matchMediaRecords)) {
+              const next = rec.evaluate(theme);
+              if (next !== rec.matches) {
+                rec.matches = next;
+                const event = { matches: next, media: rec.media, type: 'change' };
+                if (typeof rec.mql.onchange === 'function') {
+                  try { rec.mql.onchange(event); } catch (_) {}
+                }
+                for (const fn of Array.from(rec.listeners)) {
+                  try { fn(event); } catch (_) {}
+                }
+              }
+            }
+          }
+
+          if (nativeMatchMedia) {
+            window.matchMedia = query => {
+              const text = String(query);
+              if (!schemeQueryRe.test(text)) {
+                schemeQueryRe.lastIndex = 0;
+                return nativeMatchMedia(text);
+              }
+              schemeQueryRe.lastIndex = 0;
+              const listeners = new Set();
+              const evaluate = theme => nativeMatchMedia(rewriteSchemeQuery(text, theme)).matches;
+              const rec = { media: text, matches: false, evaluate, listeners, mql: null };
+              let onchange = null;
+              const updateSubscription = () => {
+                if (listeners.size || onchange !== null) {
+                  if (!matchMediaRecords.has(rec)) {
+                    rec.matches = evaluate(currentTheme);
+                    matchMediaRecords.add(rec);
+                  }
+                } else {
+                  matchMediaRecords.delete(rec);
+                }
+              };
+              const mql = {
+                get media() { return text; },
+                get matches() { return evaluate(currentTheme); },
+                get onchange() { return onchange; },
+                set onchange(fn) {
+                  onchange = typeof fn === 'function' ? fn : null;
+                  updateSubscription();
+                },
+                addEventListener(type, fn) { if (type === 'change') mql.addListener(fn); },
+                removeEventListener(type, fn) { if (type === 'change') mql.removeListener(fn); },
+                addListener(fn) {
+                  if (typeof fn !== 'function') return;
+                  listeners.add(fn);
+                  updateSubscription();
+                },
+                removeListener(fn) {
+                  listeners.delete(fn);
+                  updateSubscription();
+                },
+                dispatchEvent() { return true; },
+              };
+              rec.mql = mql;
+              return mql;
+            };
+          }
+
+          window.RikkaCardTheme = Object.freeze({
+            get theme() { return currentTheme; },
+            get dark() { return currentTheme === 'dark'; },
+            get colors() { return Object.assign({}, currentColors); },
+          });
+
+          window.__rikkaApplyTheme = (theme, colors) => {
+            const nextTheme = theme === 'dark' ? 'dark' : 'light';
+            const changed = nextTheme !== currentTheme;
+            currentTheme = nextTheme;
+            currentColors = colors || {};
+            root.dataset.theme = nextTheme;
+            root.classList.toggle('dark', nextTheme === 'dark');
+            root.classList.toggle('light', nextTheme === 'light');
+            root.style.colorScheme = nextTheme;
+            root.style.setProperty('--md-is-dark', nextTheme === 'dark' ? '1' : '0');
+            for (const [name, color] of Object.entries(currentColors)) root.style.setProperty(name, color);
+            syncCssMediaRules(nextTheme);
+            if (changed) notifyMatchMedia(nextTheme);
+            try {
+              window.dispatchEvent(new CustomEvent('rikka-theme-change', {
+                detail: { theme: nextTheme, dark: nextTheme === 'dark', colors: Object.assign({}, currentColors) }
+              }));
+            } catch (_) {}
+          };
+
+          let scheduled = false, lastHeight = 0, lastZones = '';
+          function schedule() {
+            if (scheduled) return;
+            scheduled = true;
+            requestAnimationFrame(() => {
+              scheduled = false;
+              const body = document.body;
+              if (!body || !host) return;
+              const rect = body.getBoundingClientRect();
+              const height = Math.ceil(Math.max(body.scrollHeight, rect.height));
+              const zones = [];
+              if (body.scrollWidth > body.clientWidth + 1) {
+                zones.push([0, 0, innerWidth, innerHeight, false, false,
+                  body.scrollLeft > 1, body.scrollLeft + body.clientWidth < body.scrollWidth - 1, false]);
+              }
+              for (const element of body.querySelectorAll('*')) {
+                if (zones.length >= 64) break;
+                if (element.tagName === 'INPUT' && element.type === 'range') {
+                  const r = element.getBoundingClientRect();
+                  if (r.bottom <= 0 || r.top >= innerHeight || r.width <= 0 || r.height <= 0 || r.height > 96) continue;
+                  zones.push([r.left - 8, r.top - 8, r.right + 8, r.bottom + 8,
+                    false, false, false, false, true]);
+                  continue;
+                }
+                const canV = element.scrollHeight > element.clientHeight + 1;
+                const canH = element.scrollWidth > element.clientWidth + 1;
+                if (!canV && !canH) continue;
+                const cs = getComputedStyle(element);
+                const ovY = canV && /^(auto|scroll|overlay)$/.test(cs.overflowY);
+                const ovX = canH && /^(auto|scroll|overlay)$/.test(cs.overflowX);
+                if (!ovY && !ovX) continue;
+                const r = element.getBoundingClientRect();
+                if (r.bottom <= 0 || r.top >= innerHeight || r.width <= 0) continue;
+                zones.push([r.left, r.top, r.right, r.bottom,
+                  ovY && element.scrollTop > 1,
+                  ovY && element.scrollTop + element.clientHeight < element.scrollHeight - 1,
+                  ovX && element.scrollLeft > 1,
+                  ovX && element.scrollLeft + element.clientWidth < element.scrollWidth - 1,
+                  false]);
+              }
+              const zonesJson = JSON.stringify(zones);
+              if (height !== lastHeight || zonesJson !== lastZones) {
+                lastHeight = height;
+                lastZones = zonesJson;
+                try {
+                  host.reportLayout(height, zonesJson);
+                } catch (_) {}
+              }
+            });
+          }
+
+          addEventListener('DOMContentLoaded', () => {
+            syncCssMediaRules(currentTheme);
+            if (document.body) {
+              new ResizeObserver(schedule).observe(document.body);
+              new MutationObserver(schedule).observe(document.body, {
+                subtree: true, childList: true, attributes: true, characterData: true
+              });
+            }
+            addEventListener('scroll', schedule, true);
+            addEventListener('resize', schedule);
+            addEventListener('load', schedule, true);
+            schedule();
+          }, { once: true });
+        })();
+    """.trimIndent()
+}

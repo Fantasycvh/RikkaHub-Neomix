@@ -43,9 +43,11 @@ import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.datastore.ChatFontFamily
 import app.androidrik.rikkahub.data.datastore.DEFAULT_CODE_FONT_SIZE_SP
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
+import app.androidrik.rikkahub.data.datastore.MAX_ACTIVE_HTML_CARDS
 import app.androidrik.rikkahub.data.datastore.MAX_CODE_FONT_SIZE_SP
 import app.androidrik.rikkahub.data.datastore.MAX_TERMINAL_FONT_SIZE_SP
 import app.androidrik.rikkahub.data.datastore.MAX_UI_SCALE
+import app.androidrik.rikkahub.data.datastore.MIN_ACTIVE_HTML_CARDS
 import app.androidrik.rikkahub.data.datastore.MIN_CODE_FONT_SIZE_SP
 import app.androidrik.rikkahub.data.datastore.MIN_TERMINAL_FONT_SIZE_SP
 import app.androidrik.rikkahub.data.datastore.MIN_UI_SCALE
@@ -521,12 +523,62 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                         highlighted = codeAdvancedHighlighted,
                     ) {
                         item(
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_enable_html_cards_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_display_page_enable_html_cards_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = displaySetting.enableHtmlCards,
+                                    onCheckedChange = { updateDisplaySetting { current -> current.copy(enableHtmlCards = it) } },
+                                )
+                            },
+                        )
+                        item(
                             headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_preview_title)) },
                             supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_preview_desc)) },
                             trailingContent = {
                                 Switch(
                                     checked = displaySetting.codeBlockAutoPreview,
+                                    enabled = displaySetting.enableHtmlCards,
                                     onCheckedChange = { updateDisplaySetting { current -> current.copy(codeBlockAutoPreview = it) } },
+                                )
+                            },
+                        )
+                        item(
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_max_active_html_cards_title)) },
+                            supportingContent = {
+                                val currentLimit = displaySetting.maxActiveHtmlCards
+                                    .coerceIn(MIN_ACTIVE_HTML_CARDS, MAX_ACTIVE_HTML_CARDS)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(stringResource(R.string.setting_display_page_max_active_html_cards_desc))
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        (MIN_ACTIVE_HTML_CARDS..MAX_ACTIVE_HTML_CARDS).forEach { count ->
+                                            FilterChip(
+                                                selected = currentLimit == count,
+                                                enabled = displaySetting.enableHtmlCards,
+                                                onClick = {
+                                                    updateDisplaySetting { current ->
+                                                        current.copy(maxActiveHtmlCards = count)
+                                                    }
+                                                },
+                                                label = { Text(count.toString()) },
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                        item(
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_allow_card_external_resources_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_display_page_allow_card_external_resources_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = displaySetting.allowHtmlCardExternalResources,
+                                    enabled = displaySetting.enableHtmlCards,
+                                    onCheckedChange = {
+                                        updateDisplaySetting { current ->
+                                            current.copy(allowHtmlCardExternalResources = it)
+                                        }
+                                    },
                                 )
                             },
                         )

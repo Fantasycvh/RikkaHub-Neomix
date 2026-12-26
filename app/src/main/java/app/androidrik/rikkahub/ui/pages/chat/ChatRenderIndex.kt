@@ -16,11 +16,15 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.ai.ui.isOutputLimitTruncation
 import app.androidrik.rikkahub.data.ai.transformers.buildDisplayRegexMacroResolver
+import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.BubbleMaterial
 import app.androidrik.rikkahub.data.model.ChatAppearance
 import app.androidrik.rikkahub.data.model.MessageNode
+import app.androidrik.rikkahub.ui.components.cards.CardRenderConfig
+import app.androidrik.rikkahub.ui.components.cards.HtmlCardSplitter
+import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
 import app.androidrik.rikkahub.ui.components.message.ChatMessageSlice
 import app.androidrik.rikkahub.ui.components.message.MessageDisplayDocument
 import app.androidrik.rikkahub.ui.components.message.MessagePartBlock
@@ -43,6 +47,9 @@ import kotlin.uuid.Uuid
 internal const val LONG_MESSAGE_MIN_CHARS = 8_000
 private const val MIN_LAZY_UNITS = 4
 internal const val LARGE_ATOMIC_BLOCK_CHARS = 24_000
+private val LARGE_ATOMIC_CARD_EXEMPT_LANGUAGES = setOf(
+    "html", "htm", "html-card", "rikka-card", "rikka-status", "svg", "svg-card", "mermaid",
+)
 
 /** Literal display preview only; never parse a truncated Markdown fragment or edit these offsets. */
 internal fun atomicBlockPreview(document: MarkdownRenderDocument, unit: MarkdownRenderUnit): String? {
@@ -50,6 +57,8 @@ internal fun atomicBlockPreview(document: MarkdownRenderDocument, unit: Markdown
     // complete reading flow; the costly code/list/table (and rich inline) atoms use the fallback.
     val paragraph = unit.blocks.singleOrNull() as? me.rerere.bettertext.markdown.MarkdownBlock.Paragraph
     if (paragraph != null && paragraph.content.all { it is me.rerere.bettertext.markdown.MarkdownInline.Text }) return null
+    val codeBlock = unit.blocks.singleOrNull() as? me.rerere.bettertext.markdown.MarkdownBlock.CodeBlock
+    if (codeBlock != null && codeBlock.language?.lowercase() in LARGE_ATOMIC_CARD_EXEMPT_LANGUAGES) return null
     if (unit.sourceRange.end - unit.sourceRange.start <= LARGE_ATOMIC_BLOCK_CHARS) return null
     var end = (unit.sourceRange.start + 3000).coerceAtMost(unit.sourceRange.end)
     if (end < document.renderSource.length && document.renderSource[end].isLowSurrogate() && document.renderSource[end - 1].isHighSurrogate()) end--
@@ -57,10 +66,26 @@ internal fun atomicBlockPreview(document: MarkdownRenderDocument, unit: Markdown
 }
 
 @Suppress("UNUSED_PARAMETER") // Layout/loading constrain slicing, not background preparation.
-internal fun canPrepareStaticMessage(message: UIMessage, appearance: ChatAppearance, enabled: Boolean, loading: Boolean): Boolean {
+internal fun canPrepareStaticMessage(
+    message: UIMessage,
+    appearance: ChatAppearance,
+    enabled: Boolean,
+    loading: Boolean,
+    cardConfig: CardRenderConfig? = null,
+): Boolean {
     if (!enabled || message.isContextCheckpoint) return false
     if (message.role !in setOf(MessageRole.USER, MessageRole.ASSISTANT)) return false
     if (message.annotations.any { it is UIMessageAnnotation.SubagentNotice || it is UIMessageAnnotation.ExternalNotice }) return false
+    if (!loading && cardConfig?.enabled == true && message.parts.any {
+            it is UIMessagePart.Text && HtmlCardSplitter.hasHtmlCard(
+                text = it.text,
+                autoRenderFencedHtml = cardConfig.autoRenderFencedHtml,
+                autoRenderRawHtml = cardConfig.autoRenderRawHtml,
+            )
+        }
+    ) {
+        return false
+    }
     return message.parts.any { it is UIMessagePart.Text && it.text.length >= LONG_MESSAGE_MIN_CHARS }
 }
 
@@ -72,7 +97,8 @@ internal fun canSliceMessage(message: UIMessage, appearance: ChatAppearance): Bo
 
 internal data class StaticMessageInput(val nodeId: Uuid, val message: UIMessage, val assistant: Assistant?, val folding: Boolean, val notice: String,
     val streaming: Boolean = false, val retainHostWhilePreparing: Boolean = streaming,
-    val depth: Int? = null, val userNickname: String = "", val promptPresets: List<PromptPreset> = emptyList())
+    val depth: Int? = null, val userNickname: String = "", val promptPresets: List<PromptPreset> = emptyList(),
+    val cardConfig: CardRenderConfig? = null)
 internal data class StaticTextGroup(val messageId: Uuid, val partIndex: Int, val epoch: Long)
 internal data class StaticMessageDocument(
     val input: StaticMessageInput,
@@ -123,7 +149,8 @@ internal suspend fun prepareStaticMessage(
         input.notice == reusable.input.notice &&
         input.depth == reusable.input.depth &&
         input.userNickname == reusable.input.userNickname &&
-        input.promptPresets == reusable.input.promptPresets
+        input.promptPresets == reusable.input.promptPresets &&
+        input.cardConfig == reusable.input.cardConfig
     val displayMacroResolver by lazy(LazyThreadSafetyMode.NONE) {
         buildDisplayRegexMacroResolver(input.assistant, input.userNickname)
     }
@@ -152,6 +179,12 @@ internal suspend fun prepareStaticMessage(
                     macroResolver = displayMacroResolver,
                     promptPresets = input.promptPresets,
                 )
+                val cfg = input.cardConfig
+                if (!input.streaming && cfg?.enabled == true &&
+                    HtmlCardSplitter.hasHtmlCard(source, cfg.autoRenderFencedHtml, cfg.autoRenderRawHtml)
+                ) {
+                    return@forEachIndexed
+                }
                 markdown[index] = parsers.getOrPut(index) { MarkdownStreamParser() }
                     .parseRenderDocument(normalizeMarkdownForDisplay(source), streaming = input.streaming)
             }
@@ -169,7 +202,7 @@ internal fun StaticMessageInput.canRetain(previous: StaticMessageInput): Boolean
     nodeId == previous.nodeId && message.id == previous.message.id && message.role == previous.message.role &&
         assistant == previous.assistant && folding == previous.folding && notice == previous.notice &&
         depth == previous.depth && userNickname == previous.userNickname &&
-        promptPresets == previous.promptPresets &&
+        promptPresets == previous.promptPresets && cardConfig == previous.cardConfig &&
         message.parts.size >= previous.message.parts.size &&
         previous.message.parts.indices.all { index ->
             val next = message.parts[index]
@@ -223,36 +256,48 @@ internal fun rememberStaticDocuments(
     promptPresets: List<PromptPreset> = emptyList(),
     assistants: List<Assistant> = emptyList(),
     streamingText: State<String>? = null,
+    displaySetting: DisplaySetting? = null,
+    cardConfig: CardRenderConfig? = null,
 ): StaticDocuments {
     val streamed = remember(conversationId) { mutableSetOf<Uuid>() }
     if (loading) nodes.lastOrNull()?.currentMessage?.takeIf { it.role == MessageRole.ASSISTANT }?.let { streamed += it.id }
-    val inputs = remember(nodes, assistant, assistants, appearance, enabled, loading, folding, notice, nodeDepths, userNickname, promptPresets) {
+    val inputs = remember(nodes, assistant, assistants, appearance, enabled, loading, folding, notice, nodeDepths, userNickname, promptPresets, displaySetting, cardConfig) {
         nodes.mapIndexedNotNull { index, node ->
-            node.currentMessage.takeIf { canPrepareStaticMessage(it, appearance, enabled, loading && index == nodes.lastIndex) }
-                ?.let {
-                    val effectiveAssistant = if (it.groupSpeakerId != null) {
-                        val actual = assistants.find { candidate -> candidate.id == it.groupSpeakerId }
-                        (actual ?: Assistant(id = requireNotNull(it.groupSpeakerId))).copy(
-                            name = it.groupSpeakerName ?: actual?.name.orEmpty(),
-                            useAssistantAvatar = true,
-                            workspaceId = null,
-                        )
-                    } else {
-                        assistant
-                    }
-                    StaticMessageInput(
-                        nodeId = node.id,
-                        message = it,
-                        assistant = effectiveAssistant,
-                        folding = folding,
-                        notice = notice,
-                        streaming = loading && index == nodes.lastIndex && it.role == MessageRole.ASSISTANT,
-                        retainHostWhilePreparing = it.id in streamed,
-                        depth = nodeDepths.getOrNull(index),
-                        userNickname = userNickname,
-                        promptPresets = promptPresets,
-                    )
-                }
+            val current = node.currentMessage
+            val effectiveAssistant = if (current.groupSpeakerId != null) {
+                val actual = assistants.find { candidate -> candidate.id == current.groupSpeakerId }
+                (actual ?: Assistant(id = requireNotNull(current.groupSpeakerId))).copy(
+                    name = current.groupSpeakerName ?: actual?.name.orEmpty(),
+                    useAssistantAvatar = true,
+                    workspaceId = null,
+                )
+            } else {
+                assistant
+            }
+            val effectiveCardConfig = displaySetting?.let { resolveCardRenderConfig(it, effectiveAssistant) } ?: cardConfig
+            current.takeIf {
+                canPrepareStaticMessage(
+                    message = it,
+                    appearance = appearance,
+                    enabled = enabled,
+                    loading = loading && index == nodes.lastIndex,
+                    cardConfig = effectiveCardConfig,
+                )
+            }?.let {
+                StaticMessageInput(
+                    nodeId = node.id,
+                    message = it,
+                    assistant = effectiveAssistant,
+                    folding = folding,
+                    notice = notice,
+                    streaming = loading && index == nodes.lastIndex && it.role == MessageRole.ASSISTANT,
+                    retainHostWhilePreparing = it.id in streamed,
+                    depth = nodeDepths.getOrNull(index),
+                    userNickname = userNickname,
+                    promptPresets = promptPresets,
+                    cardConfig = effectiveCardConfig,
+                )
+            }
         }
     }
     val sequence = remember(conversationId) { AtomicLong() }

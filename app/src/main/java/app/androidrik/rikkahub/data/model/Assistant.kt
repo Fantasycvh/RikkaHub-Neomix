@@ -210,6 +210,8 @@ data class Assistant(
     val timeReminderIntervalMinutes: Int = 60,          // 时间提醒间隔（分钟，至少 1 分钟）
     val allowConversationSystemPrompt: Boolean = false, // 允许对话单独重写 system prompt
     val allowConversationPromptInjection: Boolean = false, // 允许对话单独绑定提示词注入
+    /** HTML/SVG 卡片渲染策略（默认跟随全局设定，支持按助手强开/仅显式卡片/关闭）。 */
+    val htmlCardMode: AssistantHtmlCardMode = AssistantHtmlCardMode.FOLLOW_GLOBAL,
     /**
      * 助手**归档**开关（false = 已停用）。
      *
@@ -267,6 +269,14 @@ data class QuickMessage(
  * 导入时各段被保留为独立字段，因此可以逐段开关、重排——而不再是压平后不可分的一条字符串。
  * 见 `docs/peer-apps-benchmark.md` §6.2 ④ / §6.7 ⑤。
  */
+@Serializable
+enum class AssistantHtmlCardMode {
+    FOLLOW_GLOBAL,
+    RENDER_ALL,
+    EXPLICIT_OR_RAW_ONLY,
+    DISABLED,
+}
+
 @Serializable
 enum class CardSlot {
     /** 开场白 `You are roleplaying as {name}.`（内容由姓名插值，不可编辑） */

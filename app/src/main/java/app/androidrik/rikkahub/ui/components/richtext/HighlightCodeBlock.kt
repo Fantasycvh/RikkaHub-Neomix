@@ -4,6 +4,18 @@ import app.androidrik.rikkahub.data.datastore.codeLineHeightSp
 import app.androidrik.rikkahub.data.datastore.coerceCodeFontSizeSp
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.androidrik.rikkahub.ui.components.cards.CardWebView
+import app.androidrik.rikkahub.ui.components.cards.rememberCurrentCardTheme
 import app.androidrik.rikkahub.ui.components.webview.APP_SKIN_HTML_META
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import com.composables.icons.lucide.Lucide
@@ -110,6 +122,7 @@ fun HighlightCodeBlock(
     modifier: Modifier = Modifier,
     completeCodeBlock: Boolean = true,
     style: TextStyle? = null,
+    allowInlinePreview: Boolean = true,
 ) {
     val darkMode = LocalDarkMode.current
     val colorPalette = if (darkMode) HighlightTextColorPalette.AtomOneDark else HighlightTextColorPalette.AtomOneLight
@@ -127,10 +140,14 @@ fun HighlightCodeBlock(
     val isExportContext = LocalExportContext.current
     var showFullscreenReader by remember { mutableStateOf(false) }
     val normalizedLanguage = remember(language) { language.lowercase() }
-    val canInlinePreview = completeCodeBlock && normalizedLanguage in PREVIEWABLE_LANGUAGES
+    val canInlinePreview = allowInlinePreview && completeCodeBlock && normalizedLanguage in PREVIEWABLE_LANGUAGES
     var previewOverride by remember(canInlinePreview, code, normalizedLanguage) { mutableStateOf<Boolean?>(null) }
     val autoPreview = rememberAutoInlineWebViewSlot(
-        canInlinePreview && settings.displaySetting.codeBlockAutoPreview && previewOverride != false
+        enabled = canInlinePreview &&
+            settings.displaySetting.enableHtmlCards &&
+            settings.displaySetting.codeBlockAutoPreview &&
+            previewOverride != false,
+        maxSlots = settings.displaySetting.maxActiveHtmlCards,
     )
     val previewMode = previewOverride ?: autoPreview
 
@@ -215,9 +232,8 @@ fun HighlightCodeBlock(
                     CodeBlockPreview(
                         code = code,
                         language = normalizedLanguage,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(200.dp),
+                        allowExternalResources = settings.displaySetting.allowHtmlCardExternalResources,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 completeCodeBlock && normalizedLanguage == "mermaid" -> {
@@ -661,23 +677,70 @@ private fun HighlightCodeActions(
 private fun CodeBlockPreview(
     code: String,
     language: String,
+    allowExternalResources: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val state = rememberWebViewState(
-        data = buildCodePreviewHtml(code = code, language = language),
-        baseUrl = "https://rikkahub.local/",
-        mimeType = "text/html",
-        settings = {
-            builtInZoomControls = true
-            displayZoomControls = false
-            useWideViewPort = true
-            loadWithOverviewMode = true
-        }
-    )
+    val theme = rememberCurrentCardTheme()
+    val capDp = (LocalConfiguration.current.screenHeightDp * 0.65f).toInt().coerceIn(48, 800)
+    var heightDp by remember(code, language) { mutableIntStateOf(200) }
+    var cardRef by remember(code, language, allowExternalResources) { mutableStateOf<CardWebView?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    WebView(
-        state = state,
-        modifier = modifier.clip(appSkinRoundedShape(4f)),
+    DisposableEffect(lifecycleOwner, cardRef) {
+        val card = cardRef
+        if (card == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_PAUSE -> card.pause()
+                    Lifecycle.Event.ON_RESUME -> card.resume()
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
+
+    AndroidView(
+        modifier = modifier
+            .height(heightDp.coerceIn(48, capDp).dp)
+            .clip(appSkinRoundedShape(4f)),
+        factory = { viewContext ->
+            FrameLayout(viewContext).apply {
+                val card = CardWebView(
+                    context = viewContext,
+                    rawHtml = code,
+                    initialTheme = theme,
+                    allowExternalResources = allowExternalResources,
+                    sourceLanguage = language,
+                )
+                card.onResize = { reported ->
+                    heightDp = reported
+                }
+                cardRef = card
+                addView(card.view, FrameLayout.LayoutParams(-1, -1))
+            }
+        },
+        update = {
+            cardRef?.let { card ->
+                card.heightCapped = heightDp >= capDp
+                card.loadCard(
+                    rawHtml = code,
+                    theme = theme,
+                    allowExternalResources = allowExternalResources,
+                    sourceLanguage = language,
+                )
+            }
+        },
+        onRelease = { view ->
+            (view as? ViewGroup)?.removeAllViews()
+            cardRef?.dispose()
+            cardRef = null
+        },
     )
 }
 
