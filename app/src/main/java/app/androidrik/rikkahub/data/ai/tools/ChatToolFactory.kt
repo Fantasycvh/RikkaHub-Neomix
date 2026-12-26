@@ -28,7 +28,6 @@ import app.androidrik.rikkahub.data.ai.mcp.formatMcpServerInstructionsPrompt
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.ai.tools.local.LocalTools
 import app.androidrik.rikkahub.data.ai.resolveVisualCardGuidance
-import app.androidrik.rikkahub.data.datastore.ChartBackendPreference
 import app.androidrik.rikkahub.data.ai.tools.local.buildJavascriptTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildTimeInfoTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildGoalCompleteTool
@@ -426,7 +425,7 @@ class ChatToolFactory(
                         options = assistant.localTools,
                         phoneUseApproval = assistant.phoneUseApproval,
                         allowPhoneUse = allowPhoneUse,
-                        preferStandardCharts = settings.displaySetting.chartBackend == ChartBackendPreference.WEB &&
+                        preferStandardCharts = settings.displaySetting.chartBackend.prefersWeb() &&
                             resolveVisualCardGuidance(settings.displaySetting, assistant),
                     ),
                 )

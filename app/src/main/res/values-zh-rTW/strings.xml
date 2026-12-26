@@ -2415,6 +2415,7 @@
   <string name="setting_chart_backend">圖表繪製方式</string>
   <string name="setting_chart_backend_desc">Web 圖表使用本機資源，與 HTML 卡片共用啟用名額。關閉卡片或繪製失敗時使用原生圖表。</string>
   <string name="setting_chart_default">跟隨版本（原生）</string>
+  <string name="setting_chart_default_web">跟隨版本（Web）</string>
   <string name="setting_chart_native">固定原生</string>
   <string name="setting_chart_web">Web（實驗）</string>
   <string name="setting_chart_stats">本次執行 · Web 繪製成功 %1$d 次 · 改用原生 %2$d 次</string>

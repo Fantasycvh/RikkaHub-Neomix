@@ -2378,6 +2378,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_chart_backend">Chart rendering</string>
   <string name="setting_chart_backend_desc">Web charts share active HTML card slots and use local assets. When cards are disabled or drawing fails, charts use the native renderer.</string>
   <string name="setting_chart_default">Version default (native)</string>
+  <string name="setting_chart_default_web">Version default (Web)</string>
   <string name="setting_chart_native">Native</string>
   <string name="setting_chart_web">Web (experimental)</string>
   <string name="setting_chart_stats">This session · %1$d Web charts drawn · %2$d native fallbacks</string>

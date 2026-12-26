@@ -560,7 +560,9 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                                                 },
                                                 label = {
                                                     Text(stringResource(when (option) {
-                                                        ChartBackendPreference.FOLLOW_DEFAULT -> R.string.setting_chart_default
+                                                        ChartBackendPreference.FOLLOW_DEFAULT -> if (option.prefersWeb()) {
+                                                            R.string.setting_chart_default_web
+                                                        } else R.string.setting_chart_default
                                                         ChartBackendPreference.NATIVE -> R.string.setting_chart_native
                                                         ChartBackendPreference.WEB -> R.string.setting_chart_web
                                                     }))

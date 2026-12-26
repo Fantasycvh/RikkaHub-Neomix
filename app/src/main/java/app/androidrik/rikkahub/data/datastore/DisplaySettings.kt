@@ -7,6 +7,7 @@ import app.androidrik.rikkahub.data.model.ThemeRoleOverrides
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import kotlinx.serialization.SerialName
+import app.androidrik.rikkahub.BuildConfig
 import kotlinx.serialization.Serializable
 import org.koin.core.component.get
 
@@ -291,7 +292,14 @@ fun stepTerminalFontSizeSp(currentEffectiveSp: Float, deltaSp: Int): Float {
 enum class ChartBackendPreference {
     @SerialName("default") FOLLOW_DEFAULT,
     @SerialName("native") NATIVE,
-    @SerialName("web") WEB,
+    @SerialName("web") WEB;
+
+    /** The build owns the default. A restored explicit choice survives upgrades and rollbacks. */
+    fun prefersWeb(webByDefault: Boolean = BuildConfig.WEB_CHARTS_BY_DEFAULT): Boolean = when (this) {
+        FOLLOW_DEFAULT -> webByDefault
+        NATIVE -> false
+        WEB -> true
+    }
 }
 
 @Serializable

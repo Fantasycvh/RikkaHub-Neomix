@@ -13,7 +13,6 @@ import app.androidrik.ai.ui.expandNotices
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.data.ai.prompts.partitionCheckpointMessages
 import app.androidrik.ai.ui.limitContext
-import app.androidrik.rikkahub.data.datastore.ChartBackendPreference
 import app.androidrik.rikkahub.data.ai.tools.local.CHART_ROUTING_HINT
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.Settings
@@ -288,7 +287,7 @@ internal fun buildSystemBlocks(
         } else {
             VISUAL_CARD_HINT
         }
-        val routeCharts = settings.displaySetting.chartBackend == ChartBackendPreference.WEB &&
+        val routeCharts = settings.displaySetting.chartBackend.prefersWeb() &&
             ModelAbility.TOOL in model.abilities && tools.any { it.name == "chart_display" }
         blocks += SystemBlock(
             SystemBlockSource.VISUAL_CARD_HINT,

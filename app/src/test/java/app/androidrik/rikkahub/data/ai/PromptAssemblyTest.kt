@@ -858,7 +858,10 @@ class PromptAssemblyTest {
         assertTrue(hint()!!.startsWith("$VISUAL_CARD_HINT\nPrefer chart_display"))
         assertFalse(buildChartDisplayTool().description.contains("html-card"))
         assertTrue(buildChartDisplayTool(preferStandardCharts = true).description.endsWith(hint()!!.substringAfterLast('\n')))
-        assertEquals(VISUAL_CARD_HINT, hint(ChartBackendPreference.FOLLOW_DEFAULT))
+        assertEquals(
+            if (app.androidrik.rikkahub.BuildConfig.WEB_CHARTS_BY_DEFAULT) hint() else VISUAL_CARD_HINT,
+            hint(ChartBackendPreference.FOLLOW_DEFAULT),
+        )
         assertEquals(VISUAL_CARD_HINT, hint(ChartBackendPreference.NATIVE))
         assertEquals(VISUAL_CARD_HINT, hint(available = false))
         assertEquals(VISUAL_CARD_HINT, hint(capable = false))

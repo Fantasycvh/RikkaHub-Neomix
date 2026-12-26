@@ -1,6 +1,5 @@
 package app.androidrik.rikkahub.ui.components.cards
 
-import app.androidrik.rikkahub.data.datastore.ChartBackendPreference
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.MAX_ACTIVE_HTML_CARDS
 import app.androidrik.rikkahub.data.datastore.MIN_ACTIVE_HTML_CARDS
@@ -39,7 +38,7 @@ fun resolveCardRenderConfig(
     }
     return CardRenderConfig(
         enabled = enabled,
-        useWebCharts = enabled && displaySetting.chartBackend == ChartBackendPreference.WEB,
+        useWebCharts = enabled && displaySetting.chartBackend.prefersWeb(),
         autoRenderFencedHtml = autoRenderFencedHtml,
         autoRenderRawHtml = autoRenderFencedHtml,
         allowExternalResources = enabled && displaySetting.allowHtmlCardExternalResources,

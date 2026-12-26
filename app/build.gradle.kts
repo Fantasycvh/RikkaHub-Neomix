@@ -53,6 +53,15 @@ android {
         versionCode = 335
         versionName = "1.0.28-beta.30"
 
+        // C3 is rehearsed with an isolated application ID until the controlled release gate passes.
+        // A rollback changes only the build default. Never migrate users' saved preferences.
+        val chartRollout = providers.gradleProperty("chartRollout").orElse("native").get()
+        require(chartRollout == "native" || chartRollout == "web") { "Expected -PchartRollout=native or web" }
+        require(chartRollout != "web" || nativeIsolatedTests) {
+            "Web chart rollout is limited to isolated builds pending C2 acceptance"
+        }
+        buildConfigField("boolean", "WEB_CHARTS_BY_DEFAULT", (chartRollout == "web").toString())
+
         // Database/storage tests can opt out of production Application/DI/background initialization.
         // The regular UI test runner remains the default.
         testInstrumentationRunner = if (longTextBaseline in listOf("true", "shared")) {

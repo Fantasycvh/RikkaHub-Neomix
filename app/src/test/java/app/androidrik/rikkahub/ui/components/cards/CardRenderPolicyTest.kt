@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.components.cards
 
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
+import app.androidrik.rikkahub.BuildConfig
 import app.androidrik.rikkahub.data.datastore.ChartBackendPreference
 import kotlinx.serialization.json.Json
 import app.androidrik.rikkahub.data.model.Assistant
@@ -12,15 +13,24 @@ import org.junit.Test
 
 class CardRenderPolicyTest {
     @Test
-    fun oldSettingsFollowTheVersionDefaultAndOnlyExplicitWebOptsIn() {
+    fun oldSettingsFollowTheBuildAndExplicitChoicesSurviveRollback() {
         val old = Json.decodeFromString<DisplaySetting>("{}")
         assertEquals(ChartBackendPreference.FOLLOW_DEFAULT, old.chartBackend)
-        assertFalse(resolveCardRenderConfig(old).useWebCharts)
+        assertEquals(BuildConfig.WEB_CHARTS_BY_DEFAULT, resolveCardRenderConfig(old).useWebCharts)
         for (choice in ChartBackendPreference.entries) {
             val saved = Json.encodeToString(DisplaySetting.serializer(), old.copy(chartBackend = choice))
             val restored = Json.decodeFromString<DisplaySetting>(saved)
             assertEquals(choice, restored.chartBackend)
-            assertEquals(choice == ChartBackendPreference.WEB, resolveCardRenderConfig(restored).useWebCharts)
+            val expected = when (choice) {
+                ChartBackendPreference.FOLLOW_DEFAULT -> BuildConfig.WEB_CHARTS_BY_DEFAULT
+                ChartBackendPreference.NATIVE -> false
+                ChartBackendPreference.WEB -> true
+            }
+            assertEquals(expected, resolveCardRenderConfig(restored).useWebCharts)
+            assertEquals(choice != ChartBackendPreference.NATIVE, restored.chartBackend.prefersWeb(webByDefault = true))
+            assertEquals(choice == ChartBackendPreference.WEB, restored.chartBackend.prefersWeb(webByDefault = false))
+            assertFalse(resolveCardRenderConfig(restored.copy(enableHtmlCards = false)).useWebCharts)
+            assertFalse(resolveCardRenderConfig(restored, Assistant(htmlCardMode = AssistantHtmlCardMode.DISABLED)).useWebCharts)
         }
     }
 
