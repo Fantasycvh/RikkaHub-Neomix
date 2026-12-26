@@ -217,6 +217,58 @@ class SshWorkspaceBackend(
         }
     }
 
+    /** A chat card is a reference. Only read attributes until the user chooses a file action. */
+    fun presentedFile(path: String): WorkspaceFileEntry = pool.use(id, config, retry = true) { connection ->
+        connection.sftp { it.inspectDelivery(path) }
+    }
+
+    private fun ChannelSftp.inspectDelivery(path: String): WorkspaceFileEntry {
+        val prefix = workspaceDir.trimEnd('/') + "/"
+        require(path.startsWith(prefix) && normalizeAbsolute(path) == path && path.none { it.isISOControl() }) {
+            "Use a regular file inside the SSH workspace directory"
+        }
+        // SFTP stat follows links. Check every component below the configured root with lstat.
+        var current = workspaceDir
+        for (part in path.removePrefix(prefix).split('/')) {
+            require(part.isNotBlank())
+            current = current.child(part)
+            val attrs = lstat(current.sftpQuote())
+            if (current == path) {
+                require(attrs.isReg) { "Only regular files can be presented" }
+                return attrs.toEntry(path, part)
+            }
+            require(attrs.isDir) { "Only directories are allowed in the file path. Symlinks are unsupported." }
+        }
+        error("Missing file name")
+    }
+
+    /** Never retry into a partially written stream. The caller owns the stream and publishes it on success. */
+    fun downloadPresentedFile(
+        path: String,
+        sizeBytes: Long,
+        updatedAt: Long,
+        output: OutputStream,
+        progress: (Long) -> Unit,
+    ) = pool.use(id, config, retry = false) { connection ->
+        connection.sftp { sftp ->
+            val entry = sftp.inspectDelivery(path)
+            check(entry.sizeBytes == sizeBytes && entry.updatedAt == updatedAt) { "Remote file changed" }
+            var total = 0L
+            sftp.get(path.sftpQuote()).use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    check(total <= sizeBytes) { "Remote file grew during download" }
+                    output.write(buffer, 0, count)
+                    progress(total)
+                }
+            }
+            check(total == sizeBytes && sftp.inspectDelivery(path) == entry) { "Remote file changed during download" }
+        }
+    }
+
     override fun absoluteFileMtime(path: String): Long? {
         val file = normalizeAbsolute(path)
         return pool.use(id, config, retry = true) { connection ->

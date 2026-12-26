@@ -258,6 +258,48 @@ class SshWorkspaceBackendTest {
     }
 
     @Test
+    fun presentedFilesRequireAnUnchangedRegularFileInsideWorkspace() {
+        val backend = backend()
+        val bytes = ByteArray(230_000) { it.toByte() }
+        val path = "$remoteDirPath/report data/产物.dat"
+        val file = File(remoteDir, "report data/产物.dat")
+        file.parentFile!!.mkdirs()
+        file.writeBytes(bytes)
+        val entry = backend.presentedFile(path)
+        assertEquals("产物.dat", entry.name)
+        assertEquals(bytes.size.toLong(), entry.sizeBytes)
+        val out = ByteArrayOutputStream()
+        val progress = mutableListOf<Long>()
+        fun download() = backend.downloadPresentedFile(path, entry.sizeBytes, entry.updatedAt, out) { progress += it }
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            backend.downloadPresentedFile(path, entry.sizeBytes, entry.updatedAt, out) {
+                throw java.util.concurrent.CancellationException()
+            }
+        }
+        assertTrue(out.size() in 1 until bytes.size)
+        out.reset()
+        assertThrows(IllegalStateException::class.java) {
+            backend.downloadPresentedFile(path, entry.sizeBytes, entry.updatedAt - 1000, out) {}
+        }
+        assertEquals(0, out.size())
+        download()
+        assertTrue(out.toByteArray().contentEquals(bytes))
+        assertEquals(bytes.size.toLong(), progress.last())
+        assertTrue(progress.zipWithNext().all { (a, b) -> b > a })
+        for (bad in listOf("$remoteDirPath-other/report", "$remoteDirPath/../bad", "$remoteDirPath/report data", remoteDirPath)) {
+            assertThrows(IllegalArgumentException::class.java) { backend.presentedFile(bad) }
+        }
+        out.reset()
+        file.writeText("changed")
+        assertThrows(IllegalStateException::class.java) { download() }
+        assertEquals(0, out.size())
+        val empty = File(remoteDir, "empty").apply { createNewFile() }
+        val zero = backend.presentedFile("$remoteDirPath/${empty.name}")
+        backend.downloadPresentedFile(zero.path, 0, zero.updatedAt, out) {}
+        assertEquals(0, out.size())
+    }
+
+    @Test
     fun fileOperationsInWorkspaceArea() {
         val backend = backend()
 

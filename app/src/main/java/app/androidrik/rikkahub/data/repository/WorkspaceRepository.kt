@@ -625,6 +625,36 @@ class WorkspaceRepository(
         }
     }
 
+    internal suspend fun presentSshFile(id: String, source: String, path: String): WorkspaceFileEntry {
+        val workspace = requireNotNull(getById(id))
+        require(workspace.sshDeliverySource() == source) { "SSH workspace changed" }
+        return runInterruptible(Dispatchers.IO) { (backendOf(workspace) as SshWorkspaceBackend).presentedFile(path) }
+    }
+
+    internal suspend fun downloadSshFile(
+        file: SshFileDelivery,
+        output: OutputStream,
+        onProgress: (Long) -> Unit,
+    ) {
+        val workspace = requireNotNull(getById(file.workspaceId))
+        require(workspace.sshDeliverySource() == file.source) { "SSH workspace changed" }
+        val layout = SshWorkspaceBackend.layoutOf(requireNotNull(workspace.sshSettings()).remoteDir)
+        val path = pathMasker(workspace, layout).expandPath(file.path)
+        val access = ToolResourceAccess(reads = setOf(fileResourceKey(workspace.id, path)))
+        withFileAccess(access) {
+            val current = requireNotNull(getById(file.workspaceId))
+            require(current.sshDeliverySource() == file.source) { "SSH workspace changed" }
+            val coroutine = currentCoroutineContext()
+            runInterruptible(Dispatchers.IO) {
+                val backend = backendOf(current) as SshWorkspaceBackend
+                backend.downloadPresentedFile(path, file.sizeBytes, file.updatedAt, output) {
+                    coroutine.ensureActive()
+                    onProgress(it)
+                }
+            }
+        }
+    }
+
     /** Keep this transfer on the selected SSH backend even if the workspace is edited during the turn. */
     internal suspend fun stageSkillFiles(workspace: WorkspaceEntity, files: Map<String, ByteArray>): String =
         withFileAccess(workspaceAccess(workspace.id)) {
