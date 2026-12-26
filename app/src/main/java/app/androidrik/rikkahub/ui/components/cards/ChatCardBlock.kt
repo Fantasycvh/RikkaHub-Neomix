@@ -458,8 +458,10 @@ internal fun ChatCardBlock(
     val displaySetting = LocalSettings.current.displaySetting
     val chatHost = LocalCardChatHost.current
     val interactionEnabled = enableInteraction && displaySetting.enableHtmlCards && chatHost != null
-    var pendingSendText by remember(slotKey) { mutableStateOf<String?>(null) }
-    val bridgeUi = remember(chatHost, scope) {
+    var pendingSendText by remember(slotKey, chatHost, interactionEnabled, allowExternalResources) {
+        mutableStateOf<String?>(null)
+    }
+    val bridgeUi = remember(chatHost, slotKey, interactionEnabled, allowExternalResources) {
         object : CardBridgeUi {
             override fun expandCard() {
                 fullscreen = true
@@ -771,6 +773,7 @@ internal fun ChatCardBlock(
             title = resolvedTitle,
             sourceLanguage = sourceLanguage,
             cardKey = fullCardKey.copy(messagePart = fullCardKey.messagePart + ":fullscreen"),
+            interaction = interactionSpec,
             allowExternalResources = allowExternalResources,
             maxActiveCards = maxActiveCards,
             onDismiss = { fullscreen = false },
@@ -1108,7 +1111,7 @@ internal fun CardPreview(
                                         viewContext,
                                     )
                                     val entry = if (retained != null) {
-                                        retained.card.resumeForAttach()
+                                        retained.card.resumeForAttach(interaction)
                                         retained
                                     } else {
                                         val card = CardWebView(

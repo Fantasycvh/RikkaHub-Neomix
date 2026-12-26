@@ -1,7 +1,11 @@
 package app.androidrik.rikkahub.ui.components.cards
 
+import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.cards.CardStateStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -71,7 +75,11 @@ class CardBridgeDispatcherTest {
         var now = 1_000L
     }
 
-    private fun TestScope.harness(allowExternal: Boolean = false): Harness {
+    private fun TestScope.harness(
+        allowExternal: Boolean = false,
+        deferIo: Boolean = false,
+        generation: () -> Long = { 1L },
+    ): Harness {
         val io = UnconfinedTestDispatcher(testScheduler)
         val store = CardStateStore(temp.newFolder())
         val host = FakeHost(store)
@@ -92,10 +100,10 @@ class CardBridgeDispatcherTest {
             cooldown = cooldown,
             isGenerating = { host.isGenerating() },
             isAttached = { true },
-            documentGeneration = { 1L },
+            documentGeneration = generation,
             scope = CoroutineScope(io),
             responder = { id, ok, payload -> responses[id] = ok to payload },
-            ioDispatcher = io,
+            ioDispatcher = if (deferIo) StandardTestDispatcher(testScheduler) else io,
             mainDispatcher = io,
             clock = clock,
         )
@@ -107,6 +115,52 @@ class CardBridgeDispatcherTest {
     private fun Harness.tap() {
         authorization.onDown(1f, 1f)
         authorization.onUp(1f, 1f)
+    }
+
+    @Test
+    fun `recent chat only includes user and assistant text and preserves surrogate pairs`() {
+        fun message(role: MessageRole, text: String) =
+            UIMessage(role = role, parts = listOf(UIMessagePart.Text(text)))
+        val long = "a".repeat(CARD_CHAT_MESSAGE_MAX_CHARS - 1)
+        val messages = listOf(
+            message(MessageRole.USER, "hi"),
+            message(MessageRole.ASSISTANT, long + "🙂"),
+            message(MessageRole.TOOL, "result"),
+            message(MessageRole.USER, "synthetic").copy(isSynthetic = true),
+            message(MessageRole.SYSTEM, "system"),
+        )
+        assertEquals(listOf(CardChatEntry("user", "hi"), CardChatEntry("assistant", long)), recentCardMessages(messages, 2))
+    }
+
+    @Test
+    fun `queued requests cannot mutate state or dispatch actions after replacement or detach`() = runTest {
+        var generation = 1L
+        val h = harness(deferIo = true, generation = { generation })
+        h.dispatcher.handle("1", "setState", """{"old":1}""")
+        h.tap()
+        h.dispatcher.handle("2", "compose", """{"text":"old"}""")
+        generation++
+        h.dispatcher.handle("3", "getState", null)
+        testScheduler.advanceUntilIdle()
+        assertEquals(mapOf("3" to (true to "{}")), h.responses)
+        assertTrue(h.host.filled.isEmpty())
+        h.dispatcher.handle("4", "setState", """{"old":2}""")
+        h.dispatcher.detach()
+        testScheduler.advanceUntilIdle()
+        assertEquals(null, h.store.cardState("conv", "card"))
+        assertFalse(h.responses.containsKey("4"))
+    }
+
+    @Test
+    fun `slash writes propagate rejection without overwriting text or poisoning keys`() = runTest {
+        val h = harness()
+        h.dispatcher.handle("1", "triggerSlash", """{"command":"/setvar constructor 1"}""")
+        h.dispatcher.handle("2", "triggerSlash", """{"command":"/setvar score abc"}""")
+        h.dispatcher.handle("3", "triggerSlash", """{"command":"/addvar score 1"}""")
+        assertFalse(h.responses.getValue("1").first)
+        assertTrue(h.responses.getValue("2").first)
+        assertFalse(h.responses.getValue("3").first)
+        assertEquals("""{"score":"abc"}""", h.store.vars("conv").toString())
     }
 
     @Test

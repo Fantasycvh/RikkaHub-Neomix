@@ -208,7 +208,7 @@ internal class CardWebView(
     initialTheme: CardThemeColors,
     private val allowExternalResources: Boolean,
     private val sourceLanguage: String = "html",
-    private val interaction: CardInteractionSpec? = null,
+    private var interaction: CardInteractionSpec? = null,
 ) {
     val view: WebView = WebView(context)
     var onResize: ((Int) -> Unit)? = null
@@ -249,7 +249,9 @@ internal class CardWebView(
      * would permanently kill their bridge the first time the row leaves composition.
      */
     private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val bridgeDispatcher: CardBridgeDispatcher? = interaction?.let { spec ->
+    private var bridgeDispatcher = interaction?.let(::newDispatcher)
+
+    private fun newDispatcher(spec: CardInteractionSpec): CardBridgeDispatcher =
         CardBridgeDispatcher(
             conversationId = spec.host.conversationId,
             cardStateId = spec.cardStateId,
@@ -265,7 +267,6 @@ internal class CardWebView(
             scope = bridgeScope,
             responder = { id, ok, payload -> respondToCard(id, ok, payload) },
         )
-    }
 
     val isDestroyed: Boolean get() = destroyed
     val isReady: Boolean get() = ready
@@ -346,6 +347,8 @@ internal class CardWebView(
                 val callback = onCrash
                 WebViewProcessTimerBudget.discard(timerOwner)
                 destroyed = true
+                bridgeDispatcher?.detach()
+                bridgeScope.cancel()
                 onResize = null
                 onTouch = null
                 onPageLoaded = null
@@ -395,9 +398,8 @@ internal class CardWebView(
         if (destroyed) return
         val idJson = Json.encodeToString(id)
         val script = "window.__rikkaCardResolve?.($idJson, $ok, ${payloadJson ?: "null"});"
-        view.post {
-            if (!destroyed) view.evaluateJavascript(script, null)
-        }
+        // The dispatcher validates the document generation on Main immediately before delivery.
+        if (attached) view.evaluateJavascript(script, null)
     }
 
     fun loadCard(
@@ -459,16 +461,23 @@ internal class CardWebView(
     fun pauseForDetach() {
         if (destroyed) return
         attached = false
+        documentGeneration++
         bridgeDispatcher?.detach()
+        bridgeDispatcher = null
+        interaction = null
         clickAuthorization.onDetached()
         pause()
         (view.parent as? ViewGroup)?.removeView(view)
     }
 
-    fun resumeForAttach() {
+    fun resumeForAttach(spec: CardInteractionSpec?) {
         if (destroyed) return
+        // The retained DOM outlives the Compose row. Bind dialogs and chat actions to its new owner.
+        documentGeneration++
+        bridgeDispatcher?.detach()
+        interaction = spec
+        bridgeDispatcher = spec?.let(::newDispatcher)
         attached = true
-        bridgeDispatcher?.attach()
         resume()
         view.requestLayout()
         view.invalidate()
@@ -509,9 +518,10 @@ private class RikkaCardInternalBridge(
 
     @JavascriptInterface
     fun rpc(id: String, method: String, payload: String?) {
+        val generation = currentGeneration()
         val safeId = id.take(64)
         val safeMethod = method.take(64)
-        main.post { onRpc(safeId, safeMethod, payload) }
+        main.post { if (generation == currentGeneration()) onRpc(safeId, safeMethod, payload) }
     }
 
     @JavascriptInterface

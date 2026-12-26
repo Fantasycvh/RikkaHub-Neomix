@@ -1,12 +1,18 @@
 package app.androidrik.rikkahub.ui.components.cards
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.common.text.truncateSafely
 import app.androidrik.rikkahub.data.cards.CardStateStore
 import app.androidrik.rikkahub.data.cards.CardStateWrite
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -17,7 +23,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -59,6 +64,19 @@ internal interface CardChatHost {
 }
 
 internal val LocalCardChatHost = staticCompositionLocalOf<CardChatHost?> { null }
+
+/** Expose only the visible conversation roles, never system instructions, tool output or synthetic turns. */
+internal fun recentCardMessages(messages: List<UIMessage>, limit: Int): List<CardChatEntry> =
+    messages.asReversed().asSequence()
+        .filter { !it.isSynthetic && (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) }
+        .take(limit.coerceIn(1, CARD_CHAT_MESSAGE_LIMIT))
+        .mapNotNull { message ->
+            val text = message.parts.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }.trim()
+            if (text.isBlank()) null else CardChatEntry(
+                role = message.role.name.lowercase(),
+                text = text.truncateSafely(CARD_CHAT_MESSAGE_MAX_CHARS),
+            )
+        }.toList().asReversed()
 
 /** UI-only actions owned by the card host composable. */
 internal interface CardBridgeUi {
@@ -132,6 +150,7 @@ internal class CardBridgeDispatcher(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val requestTimes = ArrayDeque<Long>()
+    private val serial = Mutex()
     private var inFlight = 0
 
     @Volatile
@@ -142,11 +161,6 @@ internal class CardBridgeDispatcher(
         detached = true
         authorization.onDetached()
         cooldown.reset()
-    }
-
-    /** Card is on screen again (pool wake / re-attach). */
-    fun attach() {
-        detached = false
     }
 
     fun handle(requestId: String, method: String, payload: String?) {
@@ -171,22 +185,26 @@ internal class CardBridgeDispatcher(
             }
         }
         inFlight++
-        scope.launch(ioDispatcher) {
-            val result = runCatching {
-                withTimeout(CARD_BRIDGE_TIMEOUT_MILLIS) { execute(method, payload, alive) }
-            }
-            inFlight--
-            val response = if (!alive()) {
-                BridgeResponse(ok = false, payload = JsonPrimitive("card is not active").toString())
-            } else {
-                result.getOrElse { failure ->
-                    BridgeResponse(
-                        ok = false,
-                        payload = JsonPrimitive(failure.message ?: "card bridge error").toString(),
-                    )
+        // handle() runs on Main. Admit in call order, including setState followed by getState.
+        // Keep accounting and delivery on the same thread as detach and document replacement.
+        scope.launch(mainDispatcher) {
+            try {
+                val response = runCatching {
+                    withTimeout(CARD_BRIDGE_TIMEOUT_MILLIS) {
+                        serial.withLock {
+                            withContext(ioDispatcher) {
+                                check(alive()) { "card is not active" }
+                                execute(method, payload, alive)
+                            }
+                        }
+                    }
+                }.getOrElse { failure ->
+                    reject(failure.message ?: "card bridge error")
                 }
+                if (alive()) responder(requestId, response.ok, response.payload)
+            } finally {
+                inFlight--
             }
-            responder(requestId, response.ok, response.payload)
         }
     }
 
@@ -201,13 +219,13 @@ internal class CardBridgeDispatcher(
         val response = when (method) {
             "getState" -> getState()
             "setState" -> setState(payload)
-            "toast" -> toast(payload)
-            "expand" -> requireUserAction(alive) { withContext(mainDispatcher) { ui.expandCard() } }
+            "toast" -> toast(payload, alive)
+            "expand" -> requireUserAction(alive) { ui.expandCard() }
             "compose" -> compose(payload, alive)
             "requestSend" -> requestSend(payload, alive)
             "getVars" -> getVars()
             "setVars" -> setVars(payload)
-            "getChatMessages" -> getChatMessages(payload)
+            "getChatMessages" -> getChatMessages(payload, alive)
             "triggerSlash" -> triggerSlash(payload, alive)
             else -> reject("unsupported card method: $method")
         }
@@ -227,10 +245,10 @@ internal class CardBridgeDispatcher(
         }
     }
 
-    private suspend fun toast(payload: JsonElement?): BridgeResponse {
+    private suspend fun toast(payload: JsonElement?, alive: () -> Boolean): BridgeResponse {
         val message = payload.stringField("text").take(CARD_TOAST_MAX_CHARS)
         if (message.isBlank()) return reject("toast requires a message")
-        withContext(mainDispatcher) { host.toast(message) }
+        withContext(mainDispatcher) { if (alive()) host.toast(message) }
         return BridgeResponse(ok = true, payload = "true")
     }
 
@@ -238,14 +256,14 @@ internal class CardBridgeDispatcher(
         val text = payload.stringField("text")
         if (text.isBlank()) return reject("compose requires text")
         val replace = payload.boolField("replace", default = true)
-        return requireUserAction(alive) { withContext(mainDispatcher) { host.fillInput(text, replace) } }
+        return requireUserAction(alive) { host.fillInput(text, replace) }
     }
 
     private suspend fun requestSend(payload: JsonElement?, alive: () -> Boolean): BridgeResponse {
         val text = payload.stringField("text")
         if (text.isBlank()) return reject("requestSend requires text")
         if (isGenerating()) return reject("cannot send while the assistant is responding")
-        return requireUserAction(alive) { withContext(mainDispatcher) { ui.requestSend(text) } }
+        return requireUserAction(alive) { ui.requestSend(text) }
     }
 
     private fun getVars(): BridgeResponse {
@@ -264,17 +282,17 @@ internal class CardBridgeDispatcher(
         }
     }
 
-    private suspend fun getChatMessages(payload: JsonElement?): BridgeResponse {
+    private suspend fun getChatMessages(payload: JsonElement?, alive: () -> Boolean): BridgeResponse {
         privacyLock()?.let { return it }
         val requested = payload.intField("limit", default = CARD_CHAT_MESSAGE_LIMIT)
             .coerceIn(1, CARD_CHAT_MESSAGE_LIMIT)
-        val entries = withContext(mainDispatcher) { host.recentChatMessages(requested) }
+        val entries = withContext(mainDispatcher) { if (alive()) host.recentChatMessages(requested) else emptyList() }
         val array = buildJsonArray {
             entries.take(requested).forEach { entry ->
                 add(
                     buildJsonObject {
                         put("role", JsonPrimitive(entry.role))
-                        put("text", JsonPrimitive(entry.text.take(CARD_CHAT_MESSAGE_MAX_CHARS)))
+                        put("text", JsonPrimitive(entry.text.truncateSafely(CARD_CHAT_MESSAGE_MAX_CHARS)))
                     },
                 )
             }
@@ -295,17 +313,18 @@ internal class CardBridgeDispatcher(
         }
         val output = mutableListOf<String>()
         for (command in commands) {
+            if (!alive()) return reject("card is not active")
             when (command.name) {
                 "echo" -> {
                     val text = command.argument.take(CARD_TOAST_MAX_CHARS)
-                    withContext(mainDispatcher) { host.toast(text) }
+                    withContext(mainDispatcher) { if (alive()) host.toast(text) }
                     output += text
                 }
 
                 "send" -> {
                     if (isGenerating()) return reject("cannot send while the assistant is responding")
                     val restricted = requireUserAction(alive) {
-                        withContext(mainDispatcher) { ui.requestSend(command.argument) }
+                        ui.requestSend(command.argument)
                     }
                     if (!restricted.ok) return restricted
                     output += "send requested"
@@ -313,7 +332,7 @@ internal class CardBridgeDispatcher(
 
                 "setinput" -> {
                     val restricted = requireUserAction(alive) {
-                        withContext(mainDispatcher) { host.fillInput(command.argument, true) }
+                        host.fillInput(command.argument, true)
                     }
                     if (!restricted.ok) return restricted
                     output += "input filled"
@@ -325,25 +344,15 @@ internal class CardBridgeDispatcher(
                 }
 
                 "setvar" -> {
-                    stateStore.updateVars(conversationId, mapOf(command.variableName to parseValue(command.valueExpression)))
+                    val write = stateStore.updateVars(conversationId, mapOf(command.variableName to parseValue(command.valueExpression)))
+                    if (write is CardStateWrite.Rejected) return reject(write.reason)
                     output += command.valueExpression
                 }
 
                 "addvar" -> {
-                    val current = stateStore.vars(conversationId)[command.variableName]
-                        ?.jsonPrimitive?.doubleOrNull ?: 0.0
                     val delta = command.valueExpression.toDoubleOrNull()
                         ?: return reject("/addvar requires a numeric delta")
-                    val result = current + delta
-                    val stored: JsonElement = if (result % 1.0 == 0.0 && kotlin.math.abs(result) < 9e15) {
-                        JsonPrimitive(result.toLong())
-                    } else {
-                        JsonPrimitive(result)
-                    }
-                    stateStore.updateVars(
-                        conversationId,
-                        mapOf(command.variableName to stored),
-                    )
+                    val stored = stateStore.incrementVariable(conversationId, command.variableName, delta)
                     output += stringify(stored)
                 }
             }
@@ -351,13 +360,14 @@ internal class CardBridgeDispatcher(
         return BridgeResponse(ok = true, payload = JsonPrimitive(output.joinToString("\n")).toString())
     }
 
-    private suspend fun requireUserAction(alive: () -> Boolean, action: suspend () -> Unit): BridgeResponse {
-        if (!alive()) return reject("card is not active")
-        if (!authorization.consume()) return reject("action requires a tap on the card")
-        if (!cooldown.tryAcquire()) return reject("action is cooling down")
-        action()
-        return BridgeResponse(ok = true, payload = "true")
-    }
+    private suspend fun requireUserAction(alive: () -> Boolean, action: () -> Unit): BridgeResponse =
+        withContext(mainDispatcher) {
+            if (!alive()) return@withContext reject("card is not active")
+            if (!authorization.consume()) return@withContext reject("action requires a tap on the card")
+            if (!cooldown.tryAcquire()) return@withContext reject("action is cooling down")
+            action()
+            BridgeResponse(ok = true, payload = "true")
+        }
 
     private fun privacyLock(): BridgeResponse? {
         if (!allowExternalResources) return null
@@ -369,11 +379,12 @@ internal class CardBridgeDispatcher(
         if (allowExternalResources) "ext:$cardStateId" else cardStateId
 
     private fun allowRequest(now: Long): Boolean {
-        requestTimes.addLast(now)
         while (requestTimes.isNotEmpty() && now - requestTimes.first() > 1_000L) {
             requestTimes.removeFirst()
         }
-        return requestTimes.size <= CARD_BRIDGE_MAX_REQUESTS_PER_SECOND && inFlight < CARD_BRIDGE_MAX_IN_FLIGHT
+        if (requestTimes.size >= CARD_BRIDGE_MAX_REQUESTS_PER_SECOND || inFlight >= CARD_BRIDGE_MAX_IN_FLIGHT) return false
+        requestTimes.addLast(now)
+        return true
     }
 
     private fun respond(requestId: String, ok: Boolean, message: String) {
