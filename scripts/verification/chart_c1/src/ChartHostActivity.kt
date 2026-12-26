@@ -1,9 +1,16 @@
 package app.androidrik.rikkahub
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
+import android.view.PixelCopy
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.core.view.allViews
@@ -50,7 +57,7 @@ class ChartPauseActivity : ComponentActivity() {
     }
 }
 
-/** Dedicated offline C2 fixture. Only compiled by host.init.gradle. */
+/** Dedicated offline C2/C3 fixture. Only compiled by host.init.gradle. */
 class ChartHostActivity : ComponentActivity() {
     private val raw = """{"title":"C2","style":"bar","series":[{"name":"A","values":[-2,4,3]}]}"""
     private val message = UIMessage(
@@ -67,11 +74,16 @@ class ChartHostActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val mode = intent.getStringExtra("mode") ?: "chat"
         val display = DisplaySetting(
-            chartBackend = if (mode == "native" || mode == "scroll-native") ChartBackendPreference.NATIVE else ChartBackendPreference.WEB,
+            chartBackend = when (mode) {
+                "native", "scroll-native", "cold-native" -> ChartBackendPreference.NATIVE
+                "cold-default", "default" -> ChartBackendPreference.FOLLOW_DEFAULT
+                else -> ChartBackendPreference.WEB
+            },
             maxActiveHtmlCards = 1, enableHtmlCards = mode != "disabled", codeBlockAutoPreview = false,
             enableHtmlCardInteraction = false, allowHtmlCardExternalResources = true,
         )
         val config = resolveCardRenderConfig(display)
+        if (mode.startsWith("cold-")) measureFirstChart(mode, config.useWebCharts)
         val settings = Settings(displaySetting = display)
         val ids = listOf(message.id, other)
         val node = MessageNode(messages = listOf(message))
@@ -155,7 +167,8 @@ class ChartHostActivity : ComponentActivity() {
                                             if (event.failed) inject = false
                                         },
                                     )
-                                } else if (mode in listOf("chat", "native", "disabled", "crash") || mode.startsWith("scroll-")) {
+                                } else if (mode in listOf("chat", "native", "disabled", "crash", "default") ||
+                                    mode.startsWith("scroll-") || mode.startsWith("cold-")) {
                                     ChatMessage(
                                         node, loading = true, lastMessage = true, onFork = {}, onRegenerate = {},
                                         onEdit = {}, onDelete = {}, onShare = {}, onUpdate = {},
@@ -178,6 +191,39 @@ class ChartHostActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    // Measure the displayed bars on both paths, including loading masks, not just page load.
+    private fun measureFirstChart(mode: String, web: Boolean) {
+        val start = Process.getStartUptimeMillis()
+        val sample = Bitmap.createBitmap(80, 160, Bitmap.Config.ARGB_8888)
+        val main = Handler(Looper.getMainLooper())
+        val pixels = IntArray(sample.width * sample.height)
+        fun probe() {
+            if (isFinishing || isDestroyed) return
+            if (SystemClock.uptimeMillis() - start > 8000) {
+                Log.e("ChartCold", "no chart")
+                return
+            }
+            PixelCopy.request(window, sample, { result ->
+                val ms = SystemClock.uptimeMillis() - start
+                if (result == PixelCopy.SUCCESS) {
+                    sample.getPixels(pixels, 0, sample.width, 0, 0, sample.width, sample.height)
+                    // The fixture has three large blue bars. Icons or the legend alone cannot pass.
+                    val blue = pixels.count { Color.blue(it) - Color.red(it) > 90 && Color.blue(it) > 150 }
+                    val counts = ChartDiagnostics.counts
+                    if (blue > pixels.size / 40 && (!web || counts.ready > 0)) {
+                        Log.i("ChartCold", "mode=$mode web=$web ms=$ms fallback=${counts.fallback} ready=${counts.ready}")
+                        return@request
+                    }
+                }
+                main.postDelayed({ probe() }, 16)
+            }, main)
+        }
+        window.decorView.post {
+            window.decorView.viewTreeObserver.registerFrameCommitCallback { main.post { probe() } }
+            window.decorView.invalidate()
         }
     }
 }
