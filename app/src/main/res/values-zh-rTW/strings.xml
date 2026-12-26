@@ -5348,7 +5348,7 @@
   <string name="assistant_visual_card_guidance_enabled">強制開啟</string>
   <string name="assistant_visual_card_guidance_disabled">強制關閉</string>
   <string name="setting_display_page_enable_card_interaction_title">卡片互動橋</string>
-  <string name="setting_display_page_enable_card_interaction_desc">允許卡片保存自身狀態、顯示提示、展開、填入輸入框或請求傳送；這些操作需要真實點擊，傳送前仍會彈出確認框</string>
+  <string name="setting_display_page_enable_card_interaction_desc">卡片可儲存狀態、顯示提示。關閉外部資源時，還可讀取最近最多 20 則訊息的正文並共用對話變數。展開、填入輸入框或請求傳送需要點擊，傳送前還需確認。</string>
   <string name="setting_display_page_enable_card_community_compat_title">酒館社群相容</string>
   <string name="setting_display_page_enable_card_community_compat_desc">注入受控的 window.TavernHelper 子集（變數、最近訊息、斜線指令）；不提供遠端生成與改寫對話歷史</string>
   <string name="card_send_confirm_title">傳送卡片準備的訊息？</string>

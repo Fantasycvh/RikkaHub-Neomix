@@ -5350,7 +5350,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_visual_card_guidance_enabled">强制开启</string>
   <string name="assistant_visual_card_guidance_disabled">强制关闭</string>
   <string name="setting_display_page_enable_card_interaction_title">卡片交互桥</string>
-  <string name="setting_display_page_enable_card_interaction_desc">允许卡片保存自身状态、弹提示、展开、填入输入框或请求发送；这些操作需要真实点击，发送前仍会弹出确认框</string>
+  <string name="setting_display_page_enable_card_interaction_desc">卡片可保存状态、显示提示。关闭外部资源时，还可读取最近最多 20 条消息的正文并共享会话变量。展开、填入输入框或请求发送需要点击，发送前还需确认。</string>
   <string name="setting_display_page_enable_card_community_compat_title">酒馆社区兼容</string>
   <string name="setting_display_page_enable_card_community_compat_desc">注入受控的 window.TavernHelper 子集（变量、最近消息、斜杠命令）；不提供远程生成与改写会话历史</string>
   <string name="card_send_confirm_title">发送卡片准备的消息？</string>

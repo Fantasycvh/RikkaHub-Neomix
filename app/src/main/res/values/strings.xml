@@ -5348,7 +5348,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="assistant_visual_card_guidance_enabled">Always enabled</string>
   <string name="assistant_visual_card_guidance_disabled">Always disabled</string>
   <string name="setting_display_page_enable_card_interaction_title">Card interaction bridge</string>
-  <string name="setting_display_page_enable_card_interaction_desc">Let cards persist their own state, show toasts, expand, fill the input or request a send; those actions require a real tap and sending always asks for confirmation</string>
+  <string name="setting_display_page_enable_card_interaction_desc">Cards can save state and show notices. When external resources are off, they can also read up to 20 recent messages and share conversation variables. Expanding, filling the input or requesting a send requires a tap. Sending also requires confirmation.</string>
   <string name="setting_display_page_enable_card_community_compat_title">Tavern community compatibility</string>
   <string name="setting_display_page_enable_card_community_compat_desc">Expose a controlled window.TavernHelper subset (variables, recent messages, slash commands); remote generation and history rewriting remain unavailable</string>
   <string name="card_send_confirm_title">Send message prepared by card?</string>

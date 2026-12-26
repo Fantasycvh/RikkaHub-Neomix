@@ -1700,6 +1700,7 @@ private fun ChatPageContent(
             // 包 4：卡片交互桥的宿主服务。卡片永远不直接触碰 VM/输入框/仓库，
             // 一律经这份受控接口；发送动作仍走输入框同一条 guardCredentials 通道。
             val cardStateStore: app.androidrik.rikkahub.data.cards.CardStateStore = koinInject()
+            val currentCardGuard by androidx.compose.runtime.rememberUpdatedState(::guardCredentials)
             val cardChatHost = remember(vm, inputState, conversation.id, cardStateStore) {
                 object : app.androidrik.rikkahub.ui.components.cards.CardChatHost {
                     override val conversationId: String = conversation.id.toString()
@@ -1716,7 +1717,7 @@ private fun ChatPageContent(
                     }
 
                     override fun fillInput(text: String, replace: Boolean) {
-                        if (vm.conversation.value.id != conversation.id) return
+                        if (vm.conversation.value.id.toString() != conversationId) return
                         // 卡片填入永远作用于「下一条新消息」：正在编辑历史消息时先退出编辑态，
                         // 否则卡片内容会静默覆盖被编辑的那条旧消息正文。
                         if (inputState.isEditing()) inputState.exitEditingMode()
@@ -1724,6 +1725,7 @@ private fun ChatPageContent(
                     }
 
                     override fun sendText(text: String) {
+                        if (vm.conversation.value.id.toString() != conversationId) return
                         val trimmed = text.trim()
                         if (trimmed.isEmpty()) return
                         if (vm.conversationJob.value != null) {
@@ -1733,32 +1735,20 @@ private fun ChatPageContent(
                             )
                             return
                         }
-                        if (inputState.isEditing()) inputState.exitEditingMode()
                         val parts = listOf(UIMessagePart.Text(trimmed))
-                        guardCredentials(parts) {
-                            vm.handleMessageSend(parts, annotations = listOfNotNull(inputState.pendingQuote))
-                            inputState.pendingQuote = null
+                        currentCardGuard(parts) {
+                            if (vm.conversation.value.id.toString() != conversationId || isGenerating()) return@currentCardGuard
+                            // 确认框只展示了卡片正文，输入框的待发引用与编辑草稿仍归用户所有。
+                            vm.handleMessageSend(parts)
                             chatListScrollController.scrollToBottomAfter(conversation.currentMessages.lastOrNull()?.id)
                         }
                     }
 
                     override fun recentChatMessages(limit: Int) =
-                        vm.conversation.value.currentMessages
-                            .takeLast(limit.coerceIn(1, app.androidrik.rikkahub.ui.components.cards.CARD_CHAT_MESSAGE_LIMIT))
-                            .mapNotNull { message ->
-                                val text = message.parts
-                                    .filterIsInstance<UIMessagePart.Text>()
-                                    .joinToString("\n") { it.text }
-                                    .trim()
-                                if (text.isEmpty()) {
-                                    null
-                                } else {
-                                    app.androidrik.rikkahub.ui.components.cards.CardChatEntry(
-                                        role = message.role.name.lowercase(),
-                                        text = text.take(app.androidrik.rikkahub.ui.components.cards.CARD_CHAT_MESSAGE_MAX_CHARS),
-                                    )
-                                }
-                            }
+                        app.androidrik.rikkahub.ui.components.cards.recentCardMessages(
+                            vm.conversation.value.takeIf { it.id.toString() == conversationId }?.currentMessages.orEmpty(),
+                            limit,
+                        )
                 }
             }
             Box {
