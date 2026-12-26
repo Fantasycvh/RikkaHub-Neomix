@@ -107,7 +107,8 @@ import app.androidrik.rikkahub.ui.components.richtext.buildMarkdownPreviewHtml
 import app.androidrik.rikkahub.ui.components.webview.WebViewContentCache
 import app.androidrik.rikkahub.ui.components.ui.ChainOfThought
 import app.androidrik.rikkahub.ui.components.ui.ChainOfThoughtScope
-import app.androidrik.rikkahub.ui.components.charts.ChartBlockContent
+import app.androidrik.rikkahub.ui.components.charts.HostedChartBlock
+import app.androidrik.rikkahub.data.model.isHtmlCardRenderingEnabled
 import app.androidrik.rikkahub.ui.components.ui.Favicon
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalWorkspaceId
@@ -405,6 +406,7 @@ fun ChatMessage(
                     } else MessagePartsBlock(
                         messageId = message.id,
                         assistant = messageAssistant,
+                        conversationAllowsCards = isHtmlCardRenderingEnabled(settings, assistant),
                         role = message.role,
                         parts = message.parts,
                         streamingText = streamingText,
@@ -739,6 +741,7 @@ private fun rememberMessageCitationClick(parts: List<UIMessagePart>): (String) -
 private fun MessagePartsBlock(
     messageId: Uuid,
     assistant: Assistant?,
+    conversationAllowsCards: Boolean,
     role: MessageRole,
     model: Model?,
     parts: List<UIMessagePart>,
@@ -910,7 +913,14 @@ private fun MessagePartsBlock(
 
             is MessagePartBlock.ChartBlock -> key(block.index) {
                 // 历史坏数据也必须可见；解析失败显示错误与原始数据，绝不静默跳过。
-                ChartBlockContent(rawArguments = block.tool.input)
+                HostedChartBlock(
+                    rawArguments = block.tool.input,
+                    messageId = messageId,
+                    partIndex = block.index,
+                    messageDepth = depth ?: 0,
+                    useWebCharts = conversationAllowsCards &&
+                        resolveCardRenderConfig(settings.displaySetting, assistant).useWebCharts,
+                )
             }
 
             is MessagePartBlock.ContentBlock -> key(block.index) {

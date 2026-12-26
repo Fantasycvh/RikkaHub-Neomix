@@ -2375,6 +2375,14 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chat_message_tool_chart_display">Display chart</string>
   <string name="chat_message_tool_chart_display_with_title">Display chart: %1$s</string>
   <string name="chart_mode_chart">Chart</string>
+  <string name="setting_chart_backend">Chart rendering</string>
+  <string name="setting_chart_backend_desc">Web charts share active HTML card slots and use local assets. When cards are disabled or drawing fails, charts use the native renderer.</string>
+  <string name="setting_chart_default">Version default (native)</string>
+  <string name="setting_chart_native">Native</string>
+  <string name="setting_chart_web">Web (experimental)</string>
+  <string name="setting_chart_stats">This session · %1$d Web charts drawn · %2$d native fallbacks</string>
+  <string name="chart_web_fallback">Showing the native chart because the Web chart failed.</string>
+  <string name="chart_web_retry">Retry Web chart</string>
   <string name="chart_mode_table">Table</string>
   <string name="chart_series">Series</string>
   <string name="chart_series_name">Series %1$d</string>

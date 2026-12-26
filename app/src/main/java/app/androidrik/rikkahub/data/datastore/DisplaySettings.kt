@@ -288,6 +288,13 @@ fun stepTerminalFontSizeSp(currentEffectiveSp: Float, deltaSp: Int): Float {
 }
 
 @Serializable
+enum class ChartBackendPreference {
+    @SerialName("default") FOLLOW_DEFAULT,
+    @SerialName("native") NATIVE,
+    @SerialName("web") WEB,
+}
+
+@Serializable
 data class DisplaySetting(
     val chatAppearanceDetails: ChatAppearanceDetails = ChatAppearanceDetails(),
     /** 解绑后的独立聊天方案槽；绑定态下被 [builtinSkinChatLink] 的皮肤推荐遮蔽。 */
@@ -369,6 +376,7 @@ data class DisplaySetting(
     val codeBlockAutoPreview: Boolean = true,
     /** Master switch for chat HTML/SVG card rendering and interactive card sandboxes. */
     val enableHtmlCards: Boolean = true,
+    val chartBackend: ChartBackendPreference = ChartBackendPreference.FOLLOW_DEFAULT,
     /** Allow cards to fetch public-DNS HTTPS static resources (image/font/css only, never scripts). */
     val allowHtmlCardExternalResources: Boolean = false,
     /** Maximum concurrently active card WebViews in the chat list pool (clamped 1..4). */

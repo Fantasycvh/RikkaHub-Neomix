@@ -2426,6 +2426,14 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chat_message_tool_chart_display">显示图表</string>
   <string name="chat_message_tool_chart_display_with_title">显示图表：%1$s</string>
   <string name="chart_mode_chart">图表</string>
+  <string name="setting_chart_backend">图表渲染方式</string>
+  <string name="setting_chart_backend_desc">Web 图表使用本地资源，与 HTML 卡片共享活跃名额。关闭卡片或绘制失败时使用原生图表。</string>
+  <string name="setting_chart_default">跟随版本（原生）</string>
+  <string name="setting_chart_native">固定原生</string>
+  <string name="setting_chart_web">Web（实验）</string>
+  <string name="setting_chart_stats">本次运行 · Web 绘制成功 %1$d 次 · 原生兜底 %2$d 次</string>
+  <string name="chart_web_fallback">Web 绘制失败，已显示原生图表。</string>
+  <string name="chart_web_retry">用卡片重试</string>
   <string name="chart_mode_table">表格</string>
   <string name="chart_series">系列</string>
   <string name="chart_series_name">系列 %1$d</string>

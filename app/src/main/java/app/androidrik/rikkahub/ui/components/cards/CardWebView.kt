@@ -34,6 +34,8 @@ internal data class CardWebViewKey(
     val conversationId: String? = null,
     /** Distinguishes bridge-enabled documents from plain previews so they are never reused. */
     val interactionToken: String = "",
+    /** Invalidate retained chart DOM on edits without changing the pool's stable card slot. */
+    val chartDocumentHash: String? = null,
 )
 
 internal data class CardScrollZone(

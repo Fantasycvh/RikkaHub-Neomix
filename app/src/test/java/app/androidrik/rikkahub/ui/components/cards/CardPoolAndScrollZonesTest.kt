@@ -9,6 +9,32 @@ import kotlin.uuid.Uuid
 
 class CardPoolAndScrollZonesTest {
     @Test
+    fun chartEditsKeepThePoolSlotButInvalidateTheRetainedDocument() {
+        val pool = CardPoolManager()
+        val id = "${Uuid.random()}:0:chart"
+        fun key(body: String): CardWebViewKey {
+            val document = CardKey.of(id, 0, body)
+            return CardWebViewKey(document.slotKey(), false, chartDocumentHash = document.contentHash)
+        }
+        val original = key("first")
+        val edited = key("second")
+        pool.pinCard(original.card, 1)
+        val activation = requireNotNull(pool.activationOf(original.card))
+        fun reusable(candidate: CardWebViewKey) = isRetainedCardReusable(
+            original, activation, 0, candidate, pool.activationOf(candidate.card), 0, false,
+        )
+        assertTrue(reusable(key("first")))
+        assertTrue(pool.activationOf(edited.card) === activation)
+        assertFalse(reusable(edited))
+        pool.detachCandidate(original.card)
+        assertTrue(pool.isDetached(edited.card))
+        pool.registerCandidate(edited.card, 0)
+        assertFalse(pool.isDetached(original.card))
+        pool.unregisterCandidate(edited.card)
+        assertFalse(reusable(original))
+    }
+
+    @Test
     fun `pool respects maxActiveCards prioritizes center and pins and maps string row keys`() {
         val pool = CardPoolManager()
         val m1 = Uuid.random()

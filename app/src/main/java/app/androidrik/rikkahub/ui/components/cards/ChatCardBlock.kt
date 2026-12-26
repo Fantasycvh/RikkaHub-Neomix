@@ -73,6 +73,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
+import app.androidrik.rikkahub.ui.components.charts.ChartEvent
+import app.androidrik.rikkahub.ui.components.charts.awaitChartPaint
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.datastore.DEFAULT_MAX_ACTIVE_HTML_CARDS
@@ -173,8 +176,8 @@ private class CardRuntime(
     }
 
     fun resumeAllLive() {
-        retainedCards.values.forEach { entry ->
-            if (!pool.isDetached(entry.webKey.card) && pool.isActive(entry.webKey.card)) {
+        retainedCards.forEach { (slotKey, entry) ->
+            if (!pool.isDetached(slotKey) && pool.activationOf(slotKey) === entry.activation) {
                 entry.card.resume()
             }
         }
@@ -219,10 +222,11 @@ internal fun HtmlCardHost(
     contentPadding: PaddingValues = PaddingValues(),
     keyToMessageId: Map<String, Uuid> = emptyMap(),
     orderedMessageIds: List<Uuid> = emptyList(),
+    useWebCharts: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val clampedMax = maxActiveCards.coerceIn(MIN_ACTIVE_HTML_CARDS, MAX_ACTIVE_HTML_CARDS)
-    val runtime = remember(conversationId, allowExternalResources, clampedMax, listState != null) {
+    val runtime = remember(conversationId, allowExternalResources, clampedMax, listState != null, useWebCharts) {
         CardRuntime(hasListHost = listState != null, maxActiveCards = clampedMax)
     }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -369,6 +373,8 @@ internal fun ChatCardBlock(
     enableCommunityCompat: Boolean = false,
     messageDepth: Int = 0,
     modifier: Modifier = Modifier,
+    onChartEvent: ((ChartEvent, Long) -> Unit)? = null,
+    preparedKey: CardKey? = null,
 ) {
     val resolvedTitle = title?.takeIf { it.isNotBlank() } ?: stringResource(
         if (sourceLanguage.equals("svg", ignoreCase = true)) {
@@ -433,7 +439,7 @@ internal fun ChatCardBlock(
         .coerceIn(MIN_ACTIVE_HTML_CARDS, MAX_ACTIVE_HTML_CARDS)
     val maxActiveCards = runtime?.maxActiveCards ?: settingsMaxActive
 
-    val fullCardKey = remember(cardKey, messageId, html) {
+    val fullCardKey = preparedKey ?: remember(cardKey, messageId, html) {
         val normalizedPart = if (cardKey.startsWith("$messageId:")) cardKey else "$messageId:$cardKey"
         CardKey.of(normalizedPart, pieceIndex = 0, html = html)
     }
@@ -761,6 +767,7 @@ internal fun ChatCardBlock(
                         messageDepth = messageDepth,
                         onWebViewChanged = { liveWebView = it },
                         interaction = interactionSpec,
+                        onChartEvent = onChartEvent,
                     )
                 }
             }
@@ -777,6 +784,7 @@ internal fun ChatCardBlock(
             allowExternalResources = allowExternalResources,
             maxActiveCards = maxActiveCards,
             onDismiss = { fullscreen = false },
+            onChartEvent = onChartEvent,
         )
     }
 
@@ -832,7 +840,10 @@ internal fun CardPreview(
     onWebViewChanged: ((WebView?) -> Unit)? = null,
     sourceLanguage: String = "html",
     interaction: CardInteractionSpec? = null,
+    onChartEvent: ((ChartEvent, Long) -> Unit)? = null,
 ) {
+    val chart = onChartEvent != null
+    val reportChart by rememberUpdatedState(onChartEvent)
     val runtime = LocalCardRuntime.current ?: remember(allowExternalResources, maxActiveCards) {
         CardRuntime(hasListHost = false, maxActiveCards = maxActiveCards)
     }
@@ -841,13 +852,14 @@ internal fun CardPreview(
     val lifecycle = remember(runtime, slotKey) { CardPreviewLifecycle() }
     val webKey = CardWebViewKey(
         card = slotKey,
+        chartDocumentHash = if (chart) cardKey.contentHash else null,
         allowExternalResources = allowExternalResources,
         interactionToken = interaction?.let { if (it.enableCommunityCompat) "on+compat" else "on" }.orEmpty(),
     )
     var crashed by remember(webKey, reloadEpoch) { mutableStateOf(false) }
     var attempt by remember(webKey) { mutableIntStateOf(0) }
     var height by remember(webKey, pool) {
-        mutableIntStateOf(pool.height(slotKey) ?: pool.height(cardKey) ?: 132)
+        mutableIntStateOf(pool.height(slotKey) ?: pool.height(cardKey) ?: if (chart) 320 else 132)
     }
     val activation = pool.activationOf(slotKey)
     val reportBounds = if (fullscreen) Modifier else Modifier.onGloballyPositioned { coords ->
@@ -914,6 +926,8 @@ internal fun CardPreview(
     }
 
     val previewSlotToken = remember(crashed, activation) { Any() }
+    val cap = (LocalConfiguration.current.screenHeightDp * if (fullscreen) 0.86f else 0.65f)
+        .toInt().coerceIn(48, 800)
     val previewHostModifier = if (fullscreen && modifier != Modifier) {
         Modifier.fillMaxSize()
     } else {
@@ -998,6 +1012,7 @@ internal fun CardPreview(
                     modifier = modifier
                         .then(reportBounds)
                         .fillMaxWidth()
+                        .then(if (chart) Modifier.height(height.coerceIn(48, cap).dp) else Modifier)
                         .padding(10.dp),
                     shape = appSkinRoundedShape(16f),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1065,7 +1080,7 @@ internal fun CardPreview(
                     mutableStateOf(reusable != null)
                 }
                 var contentReady by remember(activation, webKey, reloadEpoch, attempt) {
-                    mutableStateOf(reusable?.card?.isReady == true)
+                    mutableStateOf(!chart && reusable?.card?.isReady == true)
                 }
                 LaunchedEffect(activation, webKey, reloadEpoch, attempt) {
                     if (!permitted) {
@@ -1074,14 +1089,12 @@ internal fun CardPreview(
                     }
                 }
                 LaunchedEffect(permitted, activation, webKey, reloadEpoch, attempt) {
-                    if (permitted && !contentReady) {
+                    if (!chart && permitted && !contentReady) {
                         delay(1500)
                         contentReady = true
                     }
                 }
 
-                val cap = (LocalConfiguration.current.screenHeightDp * if (fullscreen) 0.86f else 0.65f)
-                    .toInt().coerceIn(48, 800)
                 val previewModifier = when {
                     fullscreen && modifier != Modifier -> modifier.fillMaxWidth()
                     fullscreen -> Modifier.fillMaxWidth().height(cap.dp)
@@ -1090,6 +1103,38 @@ internal fun CardPreview(
 
                 val theme = currentCardTheme()
                 val webSlotToken = remember(permitted, activation, webKey, reloadEpoch, attempt) { Any() }
+                var chartView by remember(webSlotToken) { mutableStateOf<WebView?>(null) }
+                fun isCurrent() = !lifecycle.disposed && pool.activationOf(slotKey) === activation
+                fun failChart(reason: ChartEvent, elapsed: Long) {
+                    if (!isCurrent()) return
+                    reportChart?.invoke(reason, elapsed)
+                    pool.unregisterCandidate(slotKey)
+                }
+                if (chart) {
+                    val owner = LocalLifecycleOwner.current
+                    LaunchedEffect(owner, webSlotToken, chartView) {
+                        val view = chartView ?: return@LaunchedEffect
+                        reportChart?.invoke(ChartEvent.MOUNT, 0)
+                        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                            if (contentReady || !isCurrent()) return@repeatOnLifecycle
+                            val started = android.os.SystemClock.elapsedRealtime()
+                            val result = view.awaitChartPaint()
+                            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                            if (!isCurrent() || chartView !== view) return@repeatOnLifecycle
+                            if (result.event == ChartEvent.READY) {
+                                if (!fullscreen) {
+                                    height = result.heightCss
+                                    pool.saveHeight(slotKey, height)
+                                }
+                                contentReady = true
+                                onWebViewChanged?.invoke(view)
+                                reportChart?.invoke(result.event, elapsed)
+                            } else {
+                                failChart(result.event, elapsed)
+                            }
+                        }
+                    }
+                }
 
                 Box(modifier = previewModifier.then(reportBounds)) {
                     SafeCardSlotLayout(
@@ -1114,14 +1159,20 @@ internal fun CardPreview(
                                         retained.card.resumeForAttach(interaction)
                                         retained
                                     } else {
-                                        val card = CardWebView(
-                                            context = viewContext,
-                                            rawHtml = html,
-                                            initialTheme = theme,
-                                            allowExternalResources = allowExternalResources,
-                                            sourceLanguage = sourceLanguage,
-                                            interaction = interaction,
-                                        )
+                                        val card = try {
+                                            CardWebView(
+                                                context = viewContext,
+                                                rawHtml = html,
+                                                initialTheme = theme,
+                                                allowExternalResources = allowExternalResources,
+                                                sourceLanguage = sourceLanguage,
+                                                interaction = interaction,
+                                            )
+                                        } catch (error: RuntimeException) {
+                                            if (!chart) throw error
+                                            post { failChart(ChartEvent.HOST, 0) }
+                                            return@apply
+                                        }
                                         val created = RetainedCard(
                                             webKey = webKey,
                                             activation = activation,
@@ -1140,32 +1191,36 @@ internal fun CardPreview(
                                     val card = entry.card
                                     (card.view.parent as? ViewGroup)?.removeView(card.view)
                                     addView(card.view, FrameLayout.LayoutParams(-1, -1))
-                                    onWebViewChanged?.invoke(card.view)
+                                    if (!chart) onWebViewChanged?.invoke(card.view)
                                     if (card.height > 0 && card.height != height) {
                                         height = card.height
                                         pool.saveHeight(slotKey, card.height)
                                     }
-                                    if (card.isReady) {
+                                    if (chart) {
+                                        chartView = card.view
+                                    } else if (card.isReady) {
                                         contentReady = true
                                     }
                                     card.onPageLoaded = {
-                                        if (!lifecycle.disposed) contentReady = true
+                                        if (!chart && !lifecycle.disposed) contentReady = true
                                     }
                                     card.onResize = { reported ->
-                                        if (!lifecycle.disposed) {
+                                        if (!lifecycle.disposed && (!chart || contentReady)) {
                                             height = reported
                                             pool.saveHeight(slotKey, reported)
-                                            contentReady = true
+                                            if (!chart) contentReady = true
                                         }
                                     }
                                     card.onTouch = {
                                         if (!lifecycle.disposed) pool.touch(slotKey)
                                     }
                                     card.onCrash = {
-                                        if (!lifecycle.disposed) {
-                                            crashed = true
+                                        if (chart && isCurrent()) {
+                                            failChart(ChartEvent.HOST, 0)
+                                        } else if (pool.activationOf(slotKey) === activation) {
+                                            if (!lifecycle.disposed) crashed = true
+                                            pool.unregisterCandidate(slotKey)
                                         }
-                                        pool.unregisterCandidate(slotKey)
                                     }
                                 }
                             },
@@ -1182,6 +1237,7 @@ internal fun CardPreview(
                             },
                             onRelease = {
                                 onWebViewChanged?.invoke(null)
+                                if (chart) chartView = null
                                 val entry = slot.retained
                                 slot.retained = null
                                 if (entry != null) {

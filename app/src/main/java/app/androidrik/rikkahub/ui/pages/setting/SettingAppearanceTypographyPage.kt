@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.FilterChip
+import app.androidrik.rikkahub.data.datastore.ChartBackendPreference
+import app.androidrik.rikkahub.ui.components.charts.ChartDiagnostics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -541,6 +543,36 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                                     enabled = displaySetting.enableHtmlCards,
                                     onCheckedChange = { updateDisplaySetting { current -> current.copy(codeBlockAutoPreview = it) } },
                                 )
+                            },
+                        )
+                        item(
+                            headlineContent = { Text(stringResource(R.string.setting_chart_backend)) },
+                            supportingContent = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(stringResource(R.string.setting_chart_backend_desc))
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ChartBackendPreference.entries.forEach { option ->
+                                            FilterChip(
+                                                selected = displaySetting.chartBackend == option,
+                                                enabled = displaySetting.enableHtmlCards || option != ChartBackendPreference.WEB,
+                                                onClick = {
+                                                    updateDisplaySetting { current -> current.copy(chartBackend = option) }
+                                                },
+                                                label = {
+                                                    Text(stringResource(when (option) {
+                                                        ChartBackendPreference.FOLLOW_DEFAULT -> R.string.setting_chart_default
+                                                        ChartBackendPreference.NATIVE -> R.string.setting_chart_native
+                                                        ChartBackendPreference.WEB -> R.string.setting_chart_web
+                                                    }))
+                                                },
+                                            )
+                                        }
+                                    }
+                                    val counts = ChartDiagnostics.counts
+                                    if (counts.ready + counts.fallback > 0) {
+                                        Text(stringResource(R.string.setting_chart_stats, counts.ready, counts.fallback))
+                                    }
+                                }
                             },
                         )
                         item(

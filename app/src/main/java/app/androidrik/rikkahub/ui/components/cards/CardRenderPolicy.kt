@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.components.cards
 
+import app.androidrik.rikkahub.data.datastore.ChartBackendPreference
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.MAX_ACTIVE_HTML_CARDS
 import app.androidrik.rikkahub.data.datastore.MIN_ACTIVE_HTML_CARDS
@@ -17,6 +18,7 @@ data class CardRenderConfig(
     val enableInteraction: Boolean = false,
     /** Package 4: also expose the controlled `window.TavernHelper` subset. */
     val enableCommunityCompat: Boolean = false,
+    val useWebCharts: Boolean = false,
 )
 
 /**
@@ -37,6 +39,7 @@ fun resolveCardRenderConfig(
     }
     return CardRenderConfig(
         enabled = enabled,
+        useWebCharts = enabled && displaySetting.chartBackend == ChartBackendPreference.WEB,
         autoRenderFencedHtml = autoRenderFencedHtml,
         autoRenderRawHtml = autoRenderFencedHtml,
         allowExternalResources = enabled && displaySetting.allowHtmlCardExternalResources,

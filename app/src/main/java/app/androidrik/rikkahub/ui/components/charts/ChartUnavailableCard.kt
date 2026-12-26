@@ -48,7 +48,7 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Alert02
 
 /**
- * 工具调用 `chart_display` 的唯一展示入口（聊天消息与 PNG 长图共用）。
+ * 工具调用 `chart_display` 的原生展示与失败兜底（聊天消息与 PNG 长图共用）。
  *
  * 合法参数由共享 [app.androidrik.rikkahub.data.charts.ChartModel] 驱动原生图表；
  * 历史坏数据进入可见的错误卡与原始数据核对区，绝不走 `spec?.let` 后静默消失。

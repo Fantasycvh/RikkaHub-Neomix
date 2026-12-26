@@ -844,6 +844,7 @@ private fun ChatListNormal(
                 contentPadding = listContentPadding,
                 keyToMessageId = cardKeyToMessageId,
                 orderedMessageIds = cardOrderedMessageIds,
+                useWebCharts = resolveCardRenderConfig(settings.displaySetting, assistant).useWebCharts,
             ) {
             LazyColumn(
                 state = state,

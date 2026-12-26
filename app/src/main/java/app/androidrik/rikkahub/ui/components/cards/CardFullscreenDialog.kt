@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import app.androidrik.rikkahub.ui.components.charts.ChartEvent
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +79,7 @@ internal fun CardFullscreenDialog(
     allowExternalResources: Boolean,
     maxActiveCards: Int,
     onDismiss: () -> Unit,
+    onChartEvent: ((ChartEvent, Long) -> Unit)? = null,
 ) {
     var source by rememberSaveable(cardKey.contentHash) { mutableStateOf(false) }
     var reloadEpoch by rememberSaveable(cardKey.contentHash) { mutableIntStateOf(0) }
@@ -329,6 +331,7 @@ internal fun CardFullscreenDialog(
                             maxActiveCards = maxActiveCards,
                             fullscreen = true,
                             interaction = interaction,
+                            onChartEvent = onChartEvent,
                             modifier = Modifier.fillMaxSize(),
                             reloadEpoch = reloadEpoch,
                             onWebViewChanged = { webView = it },

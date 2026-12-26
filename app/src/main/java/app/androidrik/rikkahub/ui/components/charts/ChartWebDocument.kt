@@ -111,7 +111,7 @@ internal class ChartWebDocument(private val model: ChartModel, private val label
             .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     }
 
-    /** Pass this body to CardWebView in the verification host. Never enable external assets or RPC. */
+    /** Pass this body to CardWebView. Never enable external assets or RPC. */
     fun body(): String = buildString {
         append("<body lang=\"").append(labels.language.escapeHtml()).append("\"><style>")
         append(CHART_STYLE).append("</style><main>")

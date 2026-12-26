@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.components.cards
 
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
+import app.androidrik.rikkahub.data.datastore.ChartBackendPreference
+import kotlinx.serialization.json.Json
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.AssistantHtmlCardMode
 import org.junit.Assert.assertEquals
@@ -9,6 +11,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CardRenderPolicyTest {
+    @Test
+    fun oldSettingsFollowTheVersionDefaultAndOnlyExplicitWebOptsIn() {
+        val old = Json.decodeFromString<DisplaySetting>("{}")
+        assertEquals(ChartBackendPreference.FOLLOW_DEFAULT, old.chartBackend)
+        assertFalse(resolveCardRenderConfig(old).useWebCharts)
+        for (choice in ChartBackendPreference.entries) {
+            val saved = Json.encodeToString(DisplaySetting.serializer(), old.copy(chartBackend = choice))
+            val restored = Json.decodeFromString<DisplaySetting>(saved)
+            assertEquals(choice, restored.chartBackend)
+            assertEquals(choice == ChartBackendPreference.WEB, resolveCardRenderConfig(restored).useWebCharts)
+        }
+    }
+
+    @Test
+    fun typedChartsRespectBothVetoesIndependentlyOfAutoPreviewOrBridge() {
+        val optIn = DisplaySetting(
+            chartBackend = ChartBackendPreference.WEB, codeBlockAutoPreview = false,
+            enableHtmlCardInteraction = false, allowHtmlCardExternalResources = true,
+        )
+        for (mode in AssistantHtmlCardMode.entries) {
+            val assistant = Assistant(htmlCardMode = mode)
+            assertEquals(mode != AssistantHtmlCardMode.DISABLED, resolveCardRenderConfig(optIn, assistant).useWebCharts)
+            assertFalse(resolveCardRenderConfig(optIn.copy(enableHtmlCards = false), assistant).useWebCharts)
+        }
+    }
+
     @Test
     fun `follow global tracks display setting and clamps max active cards`() {
         val base = DisplaySetting(

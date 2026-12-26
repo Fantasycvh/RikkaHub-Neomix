@@ -951,6 +951,15 @@ object SettingSearchIndex {
             keywords = listOf("HTML", "SVG", "自动预览", "源码", "auto preview", "source code"),
         ),
         entry(
+            title = R.string.setting_chart_backend,
+            description = R.string.setting_chart_backend_desc,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
+            section = R.string.setting_page_code_display_settings,
+            advancedSection = SettingAdvancedSection.UI_CODE_DISPLAY,
+            keywords = listOf("图表", "圖表", "chart_display", "Chart.js", "WebView"),
+        ),
+        entry(
             title = R.string.setting_display_page_max_active_html_cards_title,
             description = R.string.setting_display_page_max_active_html_cards_desc,
             route = Screen.SettingAppearanceTypography,
