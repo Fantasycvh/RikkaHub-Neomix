@@ -113,6 +113,7 @@ import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.isEmptyInputMessage
 import app.androidrik.ai.ui.toQuotedMessage
+import app.androidrik.ai.ui.toQuotedSelection
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
@@ -1772,6 +1773,12 @@ private fun ChatPageContent(
                     // 否则发送会走编辑分支、引用被丢掉。
                     inputState.exitEditingMode()
                     inputState.pendingQuote = message.toQuotedMessage()
+                },
+                onQuoteSelection = { message, selectedText ->
+                    message.toQuotedSelection(selectedText)?.let { quote ->
+                        inputState.exitEditingMode()
+                        inputState.pendingQuote = quote
+                    }
                 },
                 onForkMessage = {
                     scope.launch {

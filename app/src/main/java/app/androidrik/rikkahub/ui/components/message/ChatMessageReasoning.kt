@@ -170,6 +170,7 @@ private fun ReasoningContent(
     scrollState: ScrollState,
     fadeHeight: Float,
     loading: Boolean,
+    selectionGroup: Any? = null,
 ) {
     val isPreview = expandState == ReasoningCardState.Preview
     val fontSizeRatio = app.androidrik.rikkahub.ui.theme.rememberChatAppearance(LocalSettings.current.displaySetting).typography.sizeRatio
@@ -246,7 +247,7 @@ private fun ReasoningContent(
             )
         }
         // BetterText 自带选择容器：流式生成期间也可以选择。
-        SelectableContent {
+        SelectableContent(group = selectionGroup) {
             reasoningContent()
         }
     }
@@ -290,6 +291,7 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
      * Gemini `thoughtSignature` 必须**原样回传**，改过会被上游拒绝（判据 = `isProviderSigned()`）。
      */
     editDisabled: Boolean = false,
+    selectionGroup: Any? = null,
 ) {
     val (state, loading) = rememberReasoningState(reasoning)
     val thinkingTitle = remember(reasoning.reasoning, loading) {
@@ -343,6 +345,7 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
                 scrollState = state.scrollState,
                 fadeHeight = fadeHeight,
                 loading = loading,
+                selectionGroup = selectionGroup,
             )
         },
     )

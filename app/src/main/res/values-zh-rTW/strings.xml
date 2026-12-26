@@ -486,6 +486,7 @@
   <string name="chat_message_add_favorite">加入最愛</string>
   <string name="chat_message_remove_favorite">移除最愛</string>
   <string name="chat_message_quote">引用</string>
+  <string name="chat_message_quote_and_ask">引用並提問</string>
   <string name="chat_message_quote_cancel">取消引用</string>
   <string name="chat_message_quote_user">使用者</string>
   <string name="chat_message_quote_assistant">助理</string>

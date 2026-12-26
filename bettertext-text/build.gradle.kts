@@ -7,4 +7,5 @@ dependencies {
     api(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
     implementation("androidx.compose.foundation:foundation")
+    testImplementation(libs.junit)
 }

@@ -457,6 +457,7 @@
   <string name="chat_message_add_favorite">Add Favorite</string>
   <string name="chat_message_remove_favorite">Remove Favorite</string>
   <string name="chat_message_quote">Quote</string>
+  <string name="chat_message_quote_and_ask">Quote &amp; ask</string>
   <string name="chat_message_quote_cancel">Cancel quote</string>
   <string name="chat_message_quote_user">User</string>
   <string name="chat_message_quote_assistant">Assistant</string>

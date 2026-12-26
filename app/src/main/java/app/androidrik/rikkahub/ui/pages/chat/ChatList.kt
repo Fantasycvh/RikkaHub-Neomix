@@ -105,6 +105,7 @@ import app.androidrik.rikkahub.ui.components.message.rememberStreamingText
 import app.androidrik.rikkahub.ui.components.message.ChatBranchController
 import app.androidrik.rikkahub.ui.components.message.LocalChatBranchController
 import app.androidrik.rikkahub.ui.components.message.MAX_RENDER_TEXT_LENGTH
+import app.androidrik.rikkahub.ui.components.richtext.MessageSelectionGroup
 import app.androidrik.rikkahub.ui.components.richtext.SharedSelectableContent
 import app.androidrik.rikkahub.ui.components.message.CompactionCheckpointRow
 import app.androidrik.rikkahub.ui.components.message.CompactionUndoConfirmDialog
@@ -157,6 +158,25 @@ internal fun List<MessageNode>.quoteJumpTargetIndex(messageId: Uuid, hasCheckpoi
     return index + if (hasCheckpointRow) 1 else 0
 }
 
+internal fun selectionGroupMessageId(group: Any?): Uuid? = when (group) {
+    is StaticTextGroup -> group.messageId
+    is MessageSelectionGroup -> group.messageId
+    else -> null
+}
+
+internal fun canQuoteSelectionGroup(
+    group: Any?,
+    selecting: Boolean,
+    loading: Boolean,
+    streamingMessageId: Uuid?,
+    messageById: Map<Uuid, UIMessage>,
+): Boolean {
+    if (selecting) return false
+    val messageId = selectionGroupMessageId(group) ?: return false
+    if (loading && messageId == streamingMessageId) return false
+    return messageId in messageById
+}
+
 @Composable
 fun ChatList(
     innerPadding: PaddingValues,
@@ -182,6 +202,7 @@ fun ChatList(
     /** 多文本段消息按段编辑；null = 动作面板只给整体编辑入口 */
     onEditSegment: ((UIMessage, Int) -> Unit)? = null,
     onQuoteMessage: (UIMessage) -> Unit = {},
+    onQuoteSelection: ((UIMessage, String) -> Unit)? = null,
     onForkMessage: (UIMessage) -> Unit = {},
     /** 树内分叉（§7.3）：在该消息处开新时间线（本会话内兄弟节点） */
     onForkBranch: (UIMessage) -> Unit = {},
@@ -279,6 +300,7 @@ fun ChatList(
                     onEdit = onEdit,
                     onEditSegment = onEditSegment,
                     onQuoteMessage = onQuoteMessage,
+                    onQuoteSelection = onQuoteSelection,
                     onForkMessage = onForkMessage,
                     onForkBranch = onForkBranch,
                     onDelete = onDelete,
@@ -334,6 +356,7 @@ private fun ChatListNormal(
     onEdit: (UIMessage) -> Unit,
     onEditSegment: ((UIMessage, Int) -> Unit)? = null,
     onQuoteMessage: (UIMessage) -> Unit,
+    onQuoteSelection: ((UIMessage, String) -> Unit)? = null,
     onForkMessage: (UIMessage) -> Unit,
     onForkBranch: (UIMessage) -> Unit = {},
     onDelete: (UIMessage) -> Unit,
@@ -472,6 +495,10 @@ private fun ChatListNormal(
     val appearance = rememberChatAppearance(settings.displaySetting)
     val truncatedNotice = stringResource(R.string.chat_message_truncated_notice, MAX_RENDER_TEXT_LENGTH)
     val tail = visibleNodes.lastOrNull()?.currentMessage
+    val messageById = remember(visibleNodes) {
+        visibleNodes.associate { it.currentMessage.id to it.currentMessage }
+    }
+    val streamingMessageId = tail?.id?.takeIf { loading }
     val streamingText = key(conversation.id) {
         val reply = tail?.takeIf { it.role == MessageRole.ASSISTANT }
         // StreamChunk.Finish stamps finishedAt. Manual stops and partial failures flush immediately.
@@ -775,7 +802,27 @@ private fun ChatListNormal(
                         ) else Modifier
                     ),
             ) {
-            SharedSelectableContent(documentText = { copyDocuments[it] }, modifier = Modifier.fillMaxSize(), obscuredPadding = innerPadding) {
+            SharedSelectableContent(
+                documentText = { copyDocuments[it] },
+                modifier = Modifier.fillMaxSize(),
+                obscuredPadding = innerPadding,
+                onQuoteSelection = onQuoteSelection?.let { callback ->
+                    { group, text ->
+                        selectionGroupMessageId(group)?.let(messageById::get)?.let { message ->
+                            callback(message, text)
+                        }
+                    }
+                },
+                canQuoteGroup = { group ->
+                    canQuoteSelectionGroup(
+                        group = group,
+                        selecting = selecting,
+                        loading = loading,
+                        streamingMessageId = streamingMessageId,
+                        messageById = messageById,
+                    )
+                },
+            ) {
             LazyColumn(
                 state = state,
                 // top 进 contentPadding 而非容器 padding：静止时首条消息仍从顶栏下缘起排，
@@ -907,6 +954,7 @@ private fun ChatListNormal(
                             onQuote = {
                                 onQuoteMessage(node.currentMessage)
                             },
+                            onQuoteSelection = onQuoteSelection,
                             onQuoteClick = { quotedMessageId ->
                                 scrollController?.abandonApprovalFollow()
                                 pendingQuoteJump = quotedMessageId

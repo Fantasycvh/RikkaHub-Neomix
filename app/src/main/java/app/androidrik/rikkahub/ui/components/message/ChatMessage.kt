@@ -96,6 +96,7 @@ import app.androidrik.rikkahub.data.model.PromptPreset
 import app.androidrik.rikkahub.data.model.effectiveRegexes
 import app.androidrik.rikkahub.data.model.runAssistantRegexes
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
+import app.androidrik.rikkahub.ui.components.richtext.MessageSelectionGroup
 import app.androidrik.rikkahub.ui.components.richtext.SelectableContent
 import app.androidrik.rikkahub.ui.components.richtext.ZoomableAsyncImage
 import app.androidrik.rikkahub.ui.components.richtext.buildMarkdownPreviewHtml
@@ -146,6 +147,7 @@ fun ChatMessage(
     onDelete: () -> Unit,
     onForkBranch: () -> Unit = {},
     onQuote: () -> Unit = {},
+    onQuoteSelection: ((UIMessage, String) -> Unit)? = null,
     onQuoteClick: ((Uuid) -> Unit)? = null,
     onUpdate: (MessageNode) -> Unit,
     isFavorite: Boolean = false,
@@ -513,6 +515,11 @@ fun ChatMessage(
     if (showSelectCopySheet) {
         ChatMessageCopySheet(
             message = message,
+            onQuoteText = if (!loading && onQuoteSelection != null) {
+                { selected -> onQuoteSelection(message, selected) }
+            } else {
+                null
+            },
             onDismissRequest = {
                 showSelectCopySheet = false
             }
@@ -544,6 +551,7 @@ private fun MessageTextContent(
     onClickCitation: (String) -> Unit,
     onUserMessageClick: (() -> Unit)?,
     markdownSlice: ChatMessageSlice.Markdown? = null,
+    selectionGroup: Any? = null,
     prepared: MarkdownRenderDocument? = null,
     onReadFullText: (() -> Unit)? = null,
     preprocessKey: Any? = null,
@@ -568,7 +576,7 @@ private fun MessageTextContent(
             splitMarkdownParagraphs(preparedText).ifEmpty { listOf(preparedText) }
         } else listOf(content)
     }
-    SelectableContent(group = markdownSlice?.group) {
+    SelectableContent(group = markdownSlice?.group ?: selectionGroup) {
         if (paragraphs.size > 1) {
             // 拆段只影响显示，消息本身仍是一条：每段独立气泡（完整圆角+尾角），段间 4.dp
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -759,6 +767,10 @@ private fun MessagePartsBlock(
                                         },
                                         // 签名块（Claude thinking / Gemini thoughtSignature）禁用编辑
                                         editDisabled = step.reasoning.isProviderSigned(),
+                                        selectionGroup = MessageSelectionGroup(
+                                            messageId = messageId,
+                                            slot = "reasoning:${step.reasoning.createdAt}",
+                                        ),
                                     )
                                 }
                             }
@@ -855,7 +867,12 @@ private fun MessagePartsBlock(
                             documentKey = section.textDocumentId,
                             loading = loading || (block.index == parts.lastIndex && streamingText != null),
                             onClickCitation = handleClickCitation,
-                            onUserMessageClick = onUserMessageClick, prepared = prepared,
+                            onUserMessageClick = onUserMessageClick,
+                            selectionGroup = MessageSelectionGroup(
+                                messageId = messageId,
+                                slot = "text:${block.index}",
+                            ),
+                            prepared = prepared,
                             preprocessKey = preprocessKey,
                             preprocess = { raw ->
                                 messageMarkdownText(

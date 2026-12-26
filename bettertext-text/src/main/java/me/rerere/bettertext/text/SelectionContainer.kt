@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -84,13 +86,46 @@ private val AutoScrollSpeed = 1200.dp
  *   usually the `Scaffold`'s content padding. Handles under it are hidden,
  *   and dragging to its edge scrolls.
  */
+/**
+ * Optional extension of Compose's [TextToolbar] allowing [BetterSelectionContainer] to expose
+ * a direct "Quote & ask" action alongside Copy/Select All without touching the clipboard.
+ */
+interface BetterSelectionTextToolbar : TextToolbar {
+    fun showMenu(
+        rect: Rect,
+        onCopyRequested: (() -> Unit)?,
+        onQuoteRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)? = null,
+        onCutRequested: (() -> Unit)? = null,
+        onSelectAllRequested: (() -> Unit)? = null,
+        onAutofillRequested: (() -> Unit)? = null,
+    )
+}
+
+internal fun isSelectionQuoteAllowed(
+    hasSelection: Boolean,
+    hasQuoteHandler: Boolean,
+    selectedGroup: Any?,
+    canQuoteGroup: ((Any?) -> Boolean)?,
+): Boolean = hasSelection && hasQuoteHandler && (canQuoteGroup?.invoke(selectedGroup) != false)
+
 @Composable
 fun BetterSelectionContainer(
     modifier: Modifier = Modifier,
     obscuredPadding: PaddingValues = PaddingValues(),
+    onQuoteSelection: ((group: Any?, text: String) -> Unit)? = null,
+    canQuoteGroup: ((group: Any?) -> Boolean)? = null,
     content: @Composable () -> Unit,
 ) {
-    SelectionContainerImpl(modifier, obscuredPadding, scoped = false, documentText = null, content)
+    SelectionContainerImpl(
+        modifier = modifier,
+        obscuredPadding = obscuredPadding,
+        scoped = false,
+        documentText = null,
+        onQuoteSelection = onQuoteSelection,
+        canQuoteGroup = canQuoteGroup,
+        content = content,
+    )
 }
 
 /** A single gesture host for a lazy list. Only explicit [BetterSelectionGroup] descendants join it.
@@ -101,9 +136,19 @@ fun BetterSelectionContainer(
     documentText: (group: Any?) -> String?,
     modifier: Modifier = Modifier,
     obscuredPadding: PaddingValues = PaddingValues(),
+    onQuoteSelection: ((group: Any?, text: String) -> Unit)? = null,
+    canQuoteGroup: ((group: Any?) -> Boolean)? = null,
     content: @Composable () -> Unit,
 ) {
-    SelectionContainerImpl(modifier, obscuredPadding, scoped = true, documentText, content)
+    SelectionContainerImpl(
+        modifier = modifier,
+        obscuredPadding = obscuredPadding,
+        scoped = true,
+        documentText = documentText,
+        onQuoteSelection = onQuoteSelection,
+        canQuoteGroup = canQuoteGroup,
+        content = content,
+    )
 }
 
 /** Groups can span lazy items; normal drags stay within one group. Plain source chunks may override
@@ -125,10 +170,13 @@ private fun SelectionContainerImpl(
     obscuredPadding: PaddingValues,
     scoped: Boolean,
     documentText: ((Any?) -> String?)?,
+    onQuoteSelection: ((group: Any?, text: String) -> Unit)?,
+    canQuoteGroup: ((group: Any?) -> Boolean)?,
     content: @Composable () -> Unit,
 ) {
     val registry = remember { SelectionRegistry() }
     val currentDocumentText by rememberUpdatedState(documentText)
+    val currentOnQuoteSelection by rememberUpdatedState(onQuoteSelection)
     registry.documentText = { currentDocumentText?.invoke(it) }
     registry.obscuredPadding = obscuredPadding
     registry.density = LocalDensity.current
@@ -151,6 +199,13 @@ private fun SelectionContainerImpl(
         val text = registry.selectedText()
         scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("text", text))) }
         registry.selection = null
+    }
+
+    fun quoteSelection() {
+        val group = registry.selection?.start?.text?.group
+        val text = registry.selectedText()
+        registry.selection = null
+        currentOnQuoteSelection?.invoke(group, text)
     }
 
     CompositionLocalProvider(LocalSelectionHost provides registry,
@@ -244,7 +299,13 @@ private fun SelectionContainerImpl(
     val selection = registry.selection
     val version = registry.layoutVersion
     val handleHeight = with(density) { HandleSize.toPx() }
-    LaunchedEffect(selection, dragging, version) {
+    val quoteAllowed = isSelectionQuoteAllowed(
+        hasSelection = selection != null,
+        hasQuoteHandler = onQuoteSelection != null,
+        selectedGroup = selection?.start?.text?.group,
+        canQuoteGroup = canQuoteGroup,
+    )
+    LaunchedEffect(selection, dragging, version, toolbar, quoteAllowed) {
         val container = registry.containerCoordinates
         val bounds = registry.selectionBounds()
         if (selection == null || dragging || container == null || !container.isAttached || bounds == null) {
@@ -257,11 +318,22 @@ private fun SelectionContainerImpl(
             return@LaunchedEffect
         }
         val rect = visible.translate(container.positionInRoot())
-        toolbar.showMenu(
-            rect = rect.copy(bottom = rect.bottom + handleHeight),
-            onCopyRequested = ::copy,
-            onSelectAllRequested = if (registry.isAllSelected()) null else registry::selectAll,
-        )
+        val menuRect = rect.copy(bottom = rect.bottom + handleHeight)
+        val selectAllCallback = if (registry.isAllSelected()) null else registry::selectAll
+        if (toolbar is BetterSelectionTextToolbar) {
+            toolbar.showMenu(
+                rect = menuRect,
+                onCopyRequested = ::copy,
+                onQuoteRequested = if (quoteAllowed) ::quoteSelection else null,
+                onSelectAllRequested = selectAllCallback,
+            )
+        } else {
+            toolbar.showMenu(
+                rect = menuRect,
+                onCopyRequested = ::copy,
+                onSelectAllRequested = selectAllCallback,
+            )
+        }
     }
     DisposableEffect(toolbar) {
         onDispose { if (registry.selection != null && toolbar.status == TextToolbarStatus.Shown) toolbar.hide() }

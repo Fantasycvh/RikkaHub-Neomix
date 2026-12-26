@@ -33,6 +33,37 @@ fun UIMessage.toQuotedMessage(maxChars: Int = DEFAULT_QUOTE_MAX_CHARS): UIMessag
 const val DEFAULT_QUOTE_MAX_CHARS = 8_000
 
 /**
+ * 归一化划选文本：裁剪首尾空白、过滤纯空白，并在 [maxChars] 处安全截断（不切坏代理对）。
+ */
+fun normalizeQuotedSelection(
+    selectedText: String,
+    maxChars: Int = DEFAULT_QUOTE_MAX_CHARS,
+): String? {
+    val trimmed = selectedText.trim()
+    if (trimmed.isEmpty()) return null
+    return trimmed
+        .truncateSafely(maxChars)
+        .trimEnd()
+        .takeIf { it.isNotEmpty() }
+}
+
+/**
+ * #2255：把同一条历史消息中划选出的文本片段采集为可引用快照（保留源消息 ID 与时间戳以支持跳转）。
+ */
+fun UIMessage.toQuotedSelection(
+    selectedText: String,
+    maxChars: Int = DEFAULT_QUOTE_MAX_CHARS,
+): UIMessageAnnotation.QuotedMessage? {
+    val content = normalizeQuotedSelection(selectedText, maxChars) ?: return null
+    return UIMessageAnnotation.QuotedMessage(
+        messageId = id,
+        role = role,
+        content = content,
+        createdAt = createdAt,
+    )
+}
+
+/**
  * 引用块的发送侧展开：把引用快照转成模型可读的文本前缀。
  *
  * 刻意**不用** `trimIndent()` 包装：它的缩进基准会把插值进来的 [content] 一起算进去，

@@ -18,12 +18,15 @@ import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.platform.testTag
 import app.androidrik.rikkahub.ui.components.richtext.SelectableContent
 import app.androidrik.rikkahub.ui.components.richtext.SharedSelectableContent
+import app.androidrik.rikkahub.ui.components.richtext.extractQuoteAndClearSelection
 import me.rerere.bettertext.text.BetterText
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +43,7 @@ import app.androidrik.rikkahub.R
 @Composable
 fun ChatMessageCopySheet(
     message: UIMessage,
+    onQuoteText: ((String) -> Unit)? = null,
     onDismissRequest: () -> Unit
 ) {
     val copyMessage = rememberMessageCopy(message)
@@ -114,8 +118,23 @@ fun ChatMessageCopySheet(
                 val source = remember(message) { message.toText() }
                 val chunks = remember(source) { plainTextChunks(source) }
                 val group = remember(message.id) { Any() }
-                SharedSelectableContent(documentText = { if (it == group) source else null },
-                    modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val currentOnQuoteText by rememberUpdatedState(onQuoteText)
+                SharedSelectableContent(
+                    documentText = { if (it == group) source else null },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    onQuoteSelection = onQuoteText?.let {
+                        { _, selected ->
+                            extractQuoteAndClearSelection(
+                                selectedText = selected,
+                                clearSelection = {},
+                                onQuote = { normalized ->
+                                    currentOnQuoteText?.invoke(normalized)
+                                    onDismissRequest()
+                                },
+                            )
+                        }
+                    },
+                ) {
                     LazyColumn(Modifier.fillMaxSize().testTag("message_copy_list")) {
                         items(chunks, key = { "${message.id}:${it.start}" }) { chunk ->
                             SelectableContent(group = group, separatorBefore = "") {

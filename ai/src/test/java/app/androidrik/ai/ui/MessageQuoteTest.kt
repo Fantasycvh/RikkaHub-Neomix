@@ -148,4 +148,34 @@ class MessageQuoteTest {
             quote.toPromptBlock(),
         )
     }
+
+    @Test
+    fun `selection normalization trims blank edges and guards surrogate pairs`() {
+        assertNull(normalizeQuotedSelection("   \n\t  "))
+        assertEquals("selected text", normalizeQuotedSelection("  selected text\n "))
+
+        val text = "a".repeat(7) + "\uD83D\uDE00" + "b".repeat(50)
+        val truncated = normalizeQuotedSelection(text, maxChars = 8)
+        assertEquals("a".repeat(7), truncated)
+        assertTrue(!truncated!!.last().isHighSurrogate())
+
+        val withTrailingSpace = normalizeQuotedSelection("hello   world", maxChars = 6)
+        assertEquals("hello", withTrailingSpace)
+    }
+
+    @Test
+    fun `toQuotedSelection preserves source message id and works for reasoning-only messages`() {
+        val createdAt = LocalDateTime(2026, 12, 26, 12, 30)
+        val source = UIMessage(
+            role = MessageRole.ASSISTANT,
+            parts = listOf(UIMessagePart.Reasoning("step one reasoning")),
+            createdAt = createdAt,
+        )
+        val quote = source.toQuotedSelection("  step one  ")!!
+        assertEquals(source.id, quote.messageId)
+        assertEquals(MessageRole.ASSISTANT, quote.role)
+        assertEquals("step one", quote.content)
+        assertEquals(createdAt, quote.createdAt)
+        assertNull(source.toQuotedSelection("   "))
+    }
 }
