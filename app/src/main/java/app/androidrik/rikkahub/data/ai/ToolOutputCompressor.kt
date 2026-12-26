@@ -35,7 +35,6 @@ internal object ToolOutputCompressor {
     // B6 保护原子提取正则：退出码 / 路径 / URI / git hash / 错误码 / 版本号 / ISO 日期
     private val EXIT_CODE_ATOM = Regex("""\b(?:exit(?:ed)?(?:\s+with)?\s+code|exit_code|status)\s*[:=]?\s*-?\d+\b""", RegexOption.IGNORE_CASE)
     private val URI_ATOM = Regex("""https?://[^\s"'<>]+""")
-    private val PATH_ATOM = Regex("""(?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+(?::\d+)?""")
     private val ERROR_CODE_ATOM = Regex("""\b(?:ERR_[A-Z0-9_]+|E[A-Z]{2,}[0-9]*|HTTP\s+[45]\d{2}|[A-Z][A-Za-z]+Exception)\b""")
     private val HASH_ATOM = Regex("""\b[0-9a-f]{7,40}\b""")
     private val VERSION_ATOM = Regex("""\bv?\d+\.\d+(?:\.\d+)+(?:-[A-Za-z0-9.]+)?\b""")
@@ -289,6 +288,34 @@ internal object ToolOutputCompressor {
         return if (deduped == 0) DedupResult(text, 0) else DedupResult(out.joinToString("\n"), deduped)
     }
 
+    // Consume each component once. Retrying a path match at every character of a long
+    // unbroken log line used to dominate the entire tool turn even when no path existed.
+    private fun pathAtoms(text: String): Sequence<String> = sequence {
+        fun Char.isPart() = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' ||
+            this == '_' || this == '.' || this == '-'
+        var i = 0
+        while (i < text.length) {
+            if (!text[i].isPart()) {
+                i++
+                continue
+            }
+            val start = i
+            while (i < text.length && text[i].isPart()) i++
+            var path = false
+            while (i + 1 < text.length && text[i] == '/' && text[i + 1].isPart()) {
+                path = true
+                i++
+                while (i < text.length && text[i].isPart()) i++
+            }
+            if (!path) continue
+            if (i + 1 < text.length && text[i] == ':' && text[i + 1] in '0'..'9') {
+                i++
+                while (i < text.length && text[i] in '0'..'9') i++
+            }
+            yield(text.substring(start, i))
+        }
+    }
+
     /** B6：从被裁掉的中段文本中提取不可合并的关键原子（退出码/错误码/路径/URI/版本号/hash/日期）。 */
     internal fun extractProtectedAtoms(text: String, limit: Int = MAX_PROTECTED_ATOMS): List<String> {
         val found = LinkedHashSet<String>()
@@ -302,7 +329,10 @@ internal object ToolOutputCompressor {
         // 优先级：退出码与错误码最先保护（防止把 exit 1 与 exit 0 混成一样），其次路径/URI/版本/日期/hash
         collect(EXIT_CODE_ATOM)
         collect(ERROR_CODE_ATOM)
-        collect(PATH_ATOM)
+        for (path in pathAtoms(text)) {
+            if (found.size >= limit * 2) break
+            found += path
+        }
         collect(URI_ATOM)
         collect(VERSION_ATOM)
         collect(ISO_DATE_ATOM)

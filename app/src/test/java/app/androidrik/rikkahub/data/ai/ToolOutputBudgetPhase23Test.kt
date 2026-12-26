@@ -23,6 +23,16 @@ import java.nio.file.Files
  */
 class ToolOutputBudgetPhase23Test {
 
+    @Test(timeout = 5000)
+    fun longSingleLineScanIsBoundedAndKeepsPathOrder() {
+        val tail = " exit code 1 src/path-name.kt:42 and /lib/v1/main.c:9 src/path-name.kt:42"
+        for (size in listOf(4096, 16384, 40960)) {
+            val atoms = ToolOutputCompressor.extractProtectedAtoms("x".repeat(size) + tail)
+            assertEquals(listOf("exit code 1", "src/path-name.kt:42", "lib/v1/main.c:9"), atoms)
+        }
+        assertEquals(listOf("a/b", "foo/bar:7"), ToolOutputCompressor.extractProtectedAtoms("a/b/ foo/bar:7"))
+    }
+
     private val tempDir: File = Files.createTempDirectory("tool-budget-p23-test").toFile()
     private val context: Context = object : ContextWrapper(null) {
         override fun getFilesDir(): File = tempDir
