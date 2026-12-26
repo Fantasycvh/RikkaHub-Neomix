@@ -310,7 +310,7 @@ internal class PromptInspectionController(
             )
             timing.mark("memories")
             val tools = chatToolFactory.createTools(
-                skillMessages = conversation.requestWindowMessages(),
+                imageMessages = conversation.requestWindowMessages(),
                 sharedMemory = sharedMemory,
                 settings = settings,
                 assistant = assistant,

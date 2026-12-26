@@ -389,6 +389,10 @@ class ChatToolFactory(
             segments += ToolSegment(ToolSource.Local, listOf(createViewImageTool(filesDirPath)))
         }
 
+        var imageRefs: MutableMap<String, app.androidrik.rikkahub.data.media.ChatMediaReference>? = null
+        suspend fun referenceImages() = imageRefs
+            ?: chatMediaGeneration.references(imageMessages).also { imageRefs = it }
+
         if (shouldUseExternalWebSearch(assistant, model, model.findProvider(settings.providers))) {
             val selectedSearchOptions = settings.searchServices.getOrElse(
                 index = settings.searchServiceSelected,
@@ -396,7 +400,7 @@ class ChatToolFactory(
             )
             val selectedSearchService = app.androidrik.search.SearchService.getService(selectedSearchOptions)
             val searchImageRefs = if (selectedSearchService.supportsImageSearch(selectedSearchOptions)) {
-                chatMediaGeneration.references(imageMessages).mapValues { (_, ref) ->
+                referenceImages().mapValues { (_, ref) ->
                     java.io.File(filesDirPath, ref.path).absolutePath
                 }
             } else {
@@ -443,7 +447,7 @@ class ChatToolFactory(
         if (imageModel != null) {
             val mediaTurnId = turnOwner?.wire ?: Uuid.random().toString()
             val references = if (scheduledRunId == null && conversationId != null) {
-                chatMediaGeneration.references(imageMessages)
+                referenceImages()
             } else linkedMapOf()
             segments += ToolSegment(
                 ToolSource.Image,
