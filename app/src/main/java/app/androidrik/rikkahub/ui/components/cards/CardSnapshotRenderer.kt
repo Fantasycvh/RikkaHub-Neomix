@@ -16,6 +16,10 @@ import android.widget.FrameLayout
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import app.androidrik.rikkahub.ui.components.charts.CHART_LANGUAGE
+import app.androidrik.rikkahub.ui.components.charts.ChartEvent
+import app.androidrik.rikkahub.ui.components.charts.awaitChartPaint
+import kotlinx.coroutines.CancellationException
 import app.androidrik.rikkahub.ui.components.richtext.buildMermaidHtml
 import app.androidrik.rikkahub.ui.components.webview.WEB_VIEW_BASE_URL
 import app.androidrik.rikkahub.ui.components.webview.WebViewLocalAssets
@@ -63,7 +67,7 @@ internal suspend fun preheatCardSnapshots(
     }
 }
 
-private suspend fun renderCardSnapshot(
+internal suspend fun renderCardSnapshot(
     activity: Activity,
     request: CardSnapshotRequest,
     widthPx: Int,
@@ -71,13 +75,19 @@ private suspend fun renderCardSnapshot(
 ): Bitmap? = withContext(Dispatchers.Main.immediate) {
     val loaded = CompletableDeferred<Unit>()
     val sized = CompletableDeferred<Int>()
-    val card = CardWebView(
-        context = activity,
-        rawHtml = request.html,
-        initialTheme = theme,
-        allowExternalResources = request.allowExternalResources,
-        sourceLanguage = request.sourceLanguage,
-    )
+    val chart = request.sourceLanguage == CHART_LANGUAGE
+    val card = try {
+        CardWebView(
+            context = activity,
+            rawHtml = request.html,
+            initialTheme = theme,
+            allowExternalResources = !chart && request.allowExternalResources,
+            sourceLanguage = request.sourceLanguage,
+        )
+    } catch (_: RuntimeException) {
+        return@withContext null
+    }
+    card.onCrash = { loaded.completeExceptionally(IllegalStateException("Renderer unavailable")) }
     card.onPageLoaded = { if (!loaded.isCompleted) loaded.complete(Unit) }
     card.onResize = { height -> if (height > 0 && !sized.isCompleted) sized.complete(height) }
     runOffscreenCapture(
@@ -86,6 +96,7 @@ private suspend fun renderCardSnapshot(
         widthPx = widthPx,
         loaded = loaded,
         sized = sized,
+        chart = chart,
         dispose = { card.dispose() },
     )
 }
@@ -161,22 +172,30 @@ private suspend fun runOffscreenCapture(
     widthPx: Int,
     loaded: CompletableDeferred<Unit>,
     sized: CompletableDeferred<Int>,
+    chart: Boolean = false,
     onLoad: () -> Unit = {},
     dispose: () -> Unit,
 ): Bitmap? {
-    val decor = activity.window?.decorView as? ViewGroup ?: return null
+    val decor = activity.window?.decorView as? ViewGroup ?: run {
+        dispose()
+        return null
+    }
     val host = FrameLayout(activity)
-    host.addView(webView, FrameLayout.LayoutParams(widthPx, SNAPSHOT_MIN_HEIGHT_PX))
-    // Offscreen but still attached: WebView needs a window to render, yet must never flash on screen.
-    host.translationX = -(widthPx + 400).toFloat()
-    decor.addView(host, FrameLayout.LayoutParams(widthPx, SNAPSHOT_MIN_HEIGHT_PX))
-
     return try {
+        host.addView(webView, FrameLayout.LayoutParams(widthPx, SNAPSHOT_MIN_HEIGHT_PX))
+        // Offscreen but still attached so WebView can render without flashing on screen.
+        host.translationX = -(widthPx + 400).toFloat()
+        decor.addView(host, FrameLayout.LayoutParams(widthPx, SNAPSHOT_MIN_HEIGHT_PX))
         onLoad()
         withTimeoutOrNull(CARD_SNAPSHOT_TIMEOUT_MS) {
             loaded.await()
-            val cssHeight = sized.await()
+            val cssHeight = if (chart) {
+                val paint = webView.awaitChartPaint()
+                if (paint.event != ChartEvent.READY) return@withTimeoutOrNull null
+                paint.heightCss
+            } else sized.await()
             val scale = if (webView.scale > 0f) webView.scale else activity.resources.displayMetrics.density
+            if (chart && cssHeight * scale > SNAPSHOT_MAX_HEIGHT_PX) return@withTimeoutOrNull null
             val heightPx = (cssHeight * scale).roundToInt()
                 .coerceIn(SNAPSHOT_MIN_HEIGHT_PX, SNAPSHOT_MAX_HEIGHT_PX)
             host.layoutParams = (host.layoutParams as FrameLayout.LayoutParams).apply { height = heightPx }
@@ -185,8 +204,20 @@ private suspend fun runOffscreenCapture(
             host.requestLayout()
             // Give the runtime one layout + paint pass (fonts/Canvas draws happen after load).
             delay(SNAPSHOT_SETTLE_DELAY_MS)
-            CardImageExporter.captureBitmap(webView)
+            if (chart) {
+                val final = webView.awaitChartPaint(snapshot = true)
+                if (final.event != ChartEvent.READY || webView.height < (final.heightCss * scale).roundToInt()) {
+                    return@withTimeoutOrNull null
+                }
+            }
+            val bitmap = CardImageExporter.captureBitmap(webView)
+            if (chart && !bitmap.hasChartInk()) {
+                bitmap.recycle()
+                null
+            } else bitmap
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (t: Throwable) {
         Log.w(TAG, "snapshot failed: ${t.javaClass.simpleName}")
         null
@@ -194,4 +225,14 @@ private suspend fun runOffscreenCapture(
         runCatching { decor.removeView(host) }
         runCatching { dispose() }
     }
+}
+
+private fun Bitmap.hasChartInk(): Boolean {
+    val background = getPixel(0, 0)
+    for (y in 0 until height step (height / 96).coerceAtLeast(1)) {
+        for (x in 0 until width step (width / 96).coerceAtLeast(1)) {
+            if (getPixel(x, y) != background) return true
+        }
+    }
+    return false
 }

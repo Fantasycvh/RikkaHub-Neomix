@@ -179,7 +179,8 @@ internal suspend fun exportToHtml(
 
                 is UIMessagePart.Tool -> {
                     if (part.isSuccessfulChartDisplay()) {
-                        sb.append(renderChartExport(part.input, chartLabels, cardConfig.enabled) { chartLibrary })
+                        val allowed = cardConfig.enabled && message.allowsSpeakerCharts(settings.assistants)
+                        sb.append(renderChartExport(part.input, chartLabels, allowed) { chartLibrary })
                         return@partLoop
                     }
                     sb.append("<div class=\"tool\">\n")

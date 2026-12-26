@@ -167,6 +167,7 @@ internal suspend fun exportToImage(
         displaySetting = settings.displaySetting,
         assistant = settings.assistants.find { it.id == conversation.assistantId },
     )
+    val charts = chartSnapshots(activity, messages, cardConfig, settings.assistants)
     val snapshotRequests = collectCardSnapshotRequests(messages, cardConfig)
     if (snapshotRequests.isNotEmpty()) {
         CardExportSnapshots.clear()
@@ -197,7 +198,11 @@ internal suspend fun exportToImage(
         textureIds.mapNotNull { id -> store.load(id)?.let { id to it } }.toMap()
     }
     val exportContent: @Composable () -> Unit = {
-        CompositionLocalProvider(LocalSettings provides settings, LocalBubbleTextureBitmaps provides textureBitmaps) {
+        CompositionLocalProvider(
+            LocalSettings provides settings,
+            LocalBubbleTextureBitmaps provides textureBitmaps,
+            LocalChartSnapshots provides charts,
+        ) {
             ExportedChatImage(
                 conversation = conversation,
                 messages = messages,
@@ -475,8 +480,17 @@ private fun ExportedChatMessage(
                     }
 
                     is MessagePartBlock.ChartBlock -> {
-                        // PNG 导出与聊天共用展示分支：坏历史记录导出错误卡/表格，不产生空白。
-                        ChartBlockContent(rawArguments = block.tool.input)
+                        val chart = LocalChartSnapshots.current[block.tool.input]
+                            ?.takeIf { message.allowsSpeakerCharts(settings.assistants) }
+                        if (chart != null) {
+                            Image(
+                                bitmap = chart,
+                                contentDescription = stringResource(R.string.chart_mode_chart),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            ChartBlockContent(rawArguments = block.tool.input)
+                        }
                     }
 
                     is MessagePartBlock.ContentBlock -> {
