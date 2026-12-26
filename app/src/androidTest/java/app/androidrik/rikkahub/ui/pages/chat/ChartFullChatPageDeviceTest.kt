@@ -579,7 +579,8 @@ class ChartFullChatPageDeviceTest {
 
     private fun repoNeverWroteCardStates(): Boolean {
         val dir = java.io.File(context.filesDir, "card_states")
-        return !dir.exists() || dir.listFiles().isNullOrEmpty()
+        return (!dir.exists() || dir.listFiles().isNullOrEmpty()) &&
+            app.androidrik.rikkahub.data.cards.CardStateStore(context.filesDir).legacyDocuments().isEmpty()
     }
 
     // ---------- 3. Real system IME + landscape/portrait rotation on full ChatPage ----------

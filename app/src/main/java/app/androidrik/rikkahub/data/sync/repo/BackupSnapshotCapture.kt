@@ -32,10 +32,10 @@ internal fun collectSnapshotFiles(filesDir: File, workspaceDir: File, items: Lis
         }
     }
     if (BackupItem.FILES in items) appFilesPackingPlan().forEach { packing ->
-        val root = File(filesDir, packing.folder)
+        val root = packing.sourceDirectory(filesDir)
         if (root.exists()) {
             require(root.isDirectory && !Files.isSymbolicLink(root.toPath())) { "Invalid source folder" }
-            requireNotNull(root.listFiles()) { "Cannot list backup folder" }.sortedBy { it.name }.forEach {
+            requireNotNull(root.listFiles()) { "Cannot list backup folder" }.filter(packing::includes).sortedBy { it.name }.forEach {
                 visit(root, it, packing.entryPrefix, packing.recursive, true)
             }
         }

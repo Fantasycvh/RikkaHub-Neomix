@@ -33,7 +33,7 @@ internal fun packAppFiles(
     plan: List<AppFolderPacking> = appFilesPackingPlan(),
 ) {
     plan.forEach { packing ->
-        val dir = File(filesDir, packing.folder)
+        val dir = packing.sourceDirectory(filesDir)
         if (!dir.isDirectory) {
             onLog("prepareBackupFile: ${packing.folder} does not exist")
             return@forEach
@@ -51,7 +51,7 @@ internal fun packAppFiles(
             )
         } else {
             // 平铺文件（非递归）
-            dir.listFiles()?.forEach { file ->
+            dir.listFiles()?.filter(packing::includes)?.forEach { file ->
                 if (file.isFile) {
                     addFileToZip(zipOut, file, "${packing.entryPrefix}${file.name}", onBytes, onLog)
                 }

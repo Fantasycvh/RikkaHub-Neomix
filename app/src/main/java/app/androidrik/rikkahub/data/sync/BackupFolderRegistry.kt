@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.sync
 
+import app.androidrik.rikkahub.data.cards.CardStateStore
 import app.androidrik.rikkahub.data.files.FileFolders
 
 /**
@@ -163,7 +164,14 @@ internal data class AppFolderPacking(
     val folder: String,
     val recursive: Boolean,
     val entryPrefix: String,
-)
+) {
+    fun sourceDirectory(filesDir: java.io.File): java.io.File {
+        if (folder == FileFolders.CARD_STATES) CardStateStore(filesDir).migrateBeforeBackup()
+        return java.io.File(filesDir, folder)
+    }
+
+    fun includes(file: java.io.File): Boolean = folder != FileFolders.CARD_STATES || !file.name.endsWith(".tmp")
+}
 
 /**
  * `FILES` 备份的**打包计划**：把「哪些目录、是否递归、前缀是什么」变成一份可测数据。

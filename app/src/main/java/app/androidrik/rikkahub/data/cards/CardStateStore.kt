@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.cards
 
+import app.androidrik.rikkahub.data.files.FileFolders
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -51,8 +52,8 @@ sealed interface CardStateWrite {
  * an atomic temp-file rename; a corrupt or oversized document is quarantined as `.corrupt`
  * instead of being silently overwritten.
  */
-class CardStateStore(private val rootDir: File) {
-    private val lock = Any()
+class CardStateStore(private val filesDir: File) {
+    private val rootDir = File(filesDir, FileFolders.CARD_STATES)
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -137,6 +138,8 @@ class CardStateStore(private val rootDir: File) {
     fun deleteConversation(conversationId: String) {
         synchronized(lock) {
             val file = fileFor(conversationId)
+            legacyDocument(file.name)?.delete()
+            File(rootDir, file.name + ".legacy").delete()
             if (file.exists()) file.delete()
             File(file.parentFile, file.name + ".tmp").delete()
             File(file.parentFile, file.name + ".corrupt").delete()
@@ -151,19 +154,57 @@ class CardStateStore(private val rootDir: File) {
         return File(rootDir, "$safe.json")
     }
 
+    // Only the original writer's UUID and complete v1 envelope can identify root JSON as ours.
+    private fun legacyDocument(name: String): File? {
+        if (!LEGACY_NAME.matches(name)) return null
+        val file = File(filesDir, name)
+        if (!file.isFile || Files.isSymbolicLink(file.toPath()) || file.length() > MAX_CARD_STATE_FILE_BYTES) return null
+        return runCatching {
+            val raw = file.readText()
+            val obj = Json.parseToJsonElement(raw) as? JsonObject ?: return null
+            if (obj.keys != setOf("version", "cards", "vars")) return null
+            file.takeIf { Json.decodeFromString<StoredConversation>(raw).version == FILE_VERSION }
+        }.getOrNull()
+    }
+
+    internal fun legacyDocuments(): List<File> = synchronized(lock) {
+        filesDir.list().orEmpty().mapNotNull(::legacyDocument)
+    }
+
+    private fun migrate(legacy: File) {
+        check(!Files.isSymbolicLink(rootDir.toPath()))
+        rootDir.mkdirs()
+        val target = File(rootDir, legacy.name)
+        // Restored state wins. Retain the previous copy without replaying it over a restore.
+        val destination = if (target.exists()) File(rootDir, legacy.name + ".legacy") else target
+        Files.move(legacy.toPath(), destination.toPath())
+    }
+
+    internal fun migrateBeforeBackup() = synchronized(lock) {
+        legacyDocuments().forEach(::migrate)
+    }
+
     private fun load(conversationId: String): StoredConversation {
         val file = fileFor(conversationId)
-        if (!file.isFile) return StoredConversation()
-        if (file.length() > MAX_CARD_STATE_FILE_BYTES) {
+        if (file.isFile) {
+            val current = if (file.length() <= MAX_CARD_STATE_FILE_BYTES) runCatching {
+                json.decodeFromString<StoredConversation>(file.readText(Charsets.UTF_8))
+            }.getOrNull() else null
+            if (current != null) return current
             quarantine(file)
-            return StoredConversation()
         }
-        return runCatching {
-            json.decodeFromString<StoredConversation>(file.readText(Charsets.UTF_8))
-        }.getOrElse {
-            quarantine(file)
-            StoredConversation()
+        val legacy = legacyDocument(file.name)
+            ?: File(rootDir, file.name + ".legacy").takeIf { it.isFile && it.length() <= MAX_CARD_STATE_FILE_BYTES }
+            ?: return StoredConversation()
+        val recovered = runCatching {
+            json.decodeFromString<StoredConversation>(legacy.readText())
+        }.getOrNull() ?: return StoredConversation()
+        // Reads still work on a full disk. Keep the source if a move fails.
+        runCatching {
+            rootDir.mkdirs()
+            Files.move(legacy.toPath(), file.toPath())
         }
+        return recovered
     }
 
     private fun save(conversationId: String, document: StoredConversation): CardStateWrite {
@@ -205,11 +246,13 @@ class CardStateStore(private val rootDir: File) {
             val corrupt = File(file.parentFile, file.name + ".corrupt")
             if (corrupt.exists()) corrupt.delete()
             file.renameTo(corrupt)
-            if (file.exists()) file.delete()
         }
     }
 
     private companion object {
+        // Serialize backup migration with the DI singleton.
+        val lock = Any()
+        val LEGACY_NAME = Regex("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}[.]json")
         val CONVERSATION_ID_PATTERN = Regex("[A-Za-z0-9_-]{1,64}")
     }
 }

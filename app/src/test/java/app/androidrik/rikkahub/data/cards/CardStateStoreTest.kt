@@ -1,6 +1,9 @@
 package app.androidrik.rikkahub.data.cards
 
+import app.androidrik.rikkahub.data.sync.packAppFiles
 import java.io.File
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import java.util.concurrent.Executors
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,6 +25,60 @@ class CardStateStoreTest {
     val temp = TemporaryFolder()
 
     private fun store(root: File = temp.newFolder()): CardStateStore = CardStateStore(root)
+
+    @Test
+    fun backupMigratesUnopenedLegacyStateAndRestoresVars() {
+        val id = "23400000-a123-4267-8910-0123456789ab"
+        val files = temp.newFolder()
+        val first = store(files)
+        val state = buildJsonObject { put("score", 7) }
+        first.setCardState(id, "m:0", state)
+        first.updateVars(id, mapOf("step" to JsonPrimitive(3)))
+        val target = File(files, "card_states/$id.json")
+        val legacy = File(files, "$id.json")
+        assertTrue(target.renameTo(legacy))
+        val unrelated = File(files, "33400000-a123-4267-8910-0123456789ab.json").apply { writeText("{}") }
+        File(target.parentFile, "$id.json.tmp").writeText("pending")
+        val zip = temp.newFile()
+        ZipOutputStream(zip.outputStream()).use { packAppFiles(files, it, {}) }
+        assertFalse(legacy.exists())
+        assertTrue(unrelated.exists())
+        val restored = temp.newFolder()
+        ZipFile(zip).use { archive ->
+            val entry = archive.entries().asSequence().single()
+            assertEquals("card_states/$id.json", entry.name)
+            val dest = File(restored, entry.name)
+            requireNotNull(dest.parentFile).mkdirs()
+            archive.getInputStream(entry).use { input -> dest.outputStream().use { input.copyTo(it) } }
+        }
+        val reader = store(restored)
+        assertEquals(state, reader.cardState(id, "m:0"))
+        assertEquals(JsonPrimitive(3), reader.vars(id)["step"])
+        reader.deleteConversation(id)
+        assertNull(store(restored).cardState(id, "m:0"))
+    }
+
+    @Test
+    fun restoredStateWinsAndLegacyReadIsIdempotent() {
+        val id = "23400000-a123-4267-8910-0123456789ab"
+        val files = temp.newFolder()
+        val store = store(files)
+        store.updateVars(id, mapOf("n" to JsonPrimitive(1)))
+        val target = store.fileFor(id)
+        val legacy = File(files, "$id.json")
+        assertTrue(target.renameTo(legacy))
+        assertEquals(JsonPrimitive(1), store.vars(id)["n"])
+        assertFalse(legacy.exists())
+        target.copyTo(legacy)
+        store.updateVars(id, mapOf("n" to JsonPrimitive(2)))
+        repeat(2) { store.migrateBeforeBackup() }
+        assertEquals(JsonPrimitive(2), store.vars(id)["n"])
+        assertTrue(File(target.parentFile, "$id.json.legacy").exists())
+        target.writeText("{invalid")
+        assertEquals(JsonPrimitive(1), store.vars(id)["n"])
+        store.deleteConversation(id)
+        assertTrue(requireNotNull(target.parentFile).listFiles().isNullOrEmpty())
+    }
 
     @Test
     fun `independent cards cannot lose concurrent increments`() {
@@ -118,7 +175,7 @@ class CardStateStoreTest {
         file.writeText("{not json")
 
         assertEquals(0, store.vars("conv").size)
-        assertTrue(File(root, file.name + ".corrupt").exists())
+        assertTrue(File(file.parentFile, file.name + ".corrupt").exists())
         assertNull(store.cardState("conv", "card"))
     }
 

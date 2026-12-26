@@ -98,6 +98,10 @@ internal class RecoveryBackupExporter(private val context: Context) {
                     val directory = File(context.filesDir, name)
                     if (directory.exists()) addSource(directory, "files/$name", recursive = true)
                 }
+                // Rescue must remain read-only, even before the first normal migration.
+                app.androidrik.rikkahub.data.cards.CardStateStore(context.filesDir).legacyDocuments().forEach {
+                    addSource(it, "files/${it.name}", recursive = false)
+                }
                 appFilesPackingPlan().forEach { packing ->
                     val directory = File(context.filesDir, packing.folder)
                     if (directory.exists()) {

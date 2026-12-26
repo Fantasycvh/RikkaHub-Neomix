@@ -170,6 +170,7 @@ internal class BackupArchiveWriter(
                 .filter { scope.includesFileFolder(it, ::backupFileGroupFor) }
                 .forEach { inputs += File(context.filesDir, it) }
             if (scope.includesFileGroup(BackupFileGroup.MISC)) {
+                inputs += app.androidrik.rikkahub.data.cards.CardStateStore(context.filesDir).legacyDocuments()
                 inputs += File(context.filesDir, app.androidrik.rikkahub.data.draft.CHAT_DRAFTS_FILE_NAME)
             }
         }

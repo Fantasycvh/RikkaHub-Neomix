@@ -10,6 +10,20 @@ class BackupSnapshotCaptureTest {
     @get:Rule val temp = TemporaryFolder()
     private fun put(path: String) = temp.root.resolve(path).also { requireNotNull(it.parentFile).mkdirs(); it.writeText("content") }
 
+    @Test fun legacyCardStateRespectsScopeAndSkipsPendingWrites() {
+        val id = "23400000-a123-4267-8910-0123456789ab"
+        val legacy = put("files/$id.json").apply { writeText("""{"version":1,"cards":{},"vars":{"a":1}}""") }
+        put("files/card_states/$id.json.tmp")
+        val files = temp.root.resolve("files")
+        val workspace = temp.root.resolve("workspaces")
+        assertTrue(collectSnapshotFiles(files, workspace, emptyList()).isEmpty())
+        assertTrue(legacy.isFile)
+        val input = collectSnapshotFiles(files, workspace, listOf(BackupItem.FILES)).single()
+        assertEquals("card_states/$id.json", input.path)
+        assertTrue(input.file.isFile)
+        assertFalse(legacy.exists())
+    }
+
     @Test fun isolatedTaskCopiesAreExcludedFromIncrementalSnapshots() {
         put("workspaces/main/files/main.txt")
         put("workspaces/isolated-${java.util.UUID.randomUUID()}/files/unmerged.txt")
