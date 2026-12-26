@@ -1,0 +1,15 @@
+// Isolated, non-debuggable, R8-optimized comparison host. No app data, services or INTERNET permission.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.layout.buildDirectory.set(new File(project.rootDir, 'build/chart-c1/android'))
+        project.plugins.withId('com.android.application') {
+            def host = new File(project.rootDir, 'scripts/verification/chart_c1')
+            project.androidComponents.finalizeDsl { dsl ->
+                dsl.defaultConfig.applicationId = 'app.androidrik.rikkahub.chartverification'
+                dsl.buildTypes.release.signingConfig = dsl.signingConfigs.debug
+                dsl.sourceSets.main.manifest.srcFile(new File(host, 'AndroidManifest.xml'))
+                dsl.sourceSets.release.kotlin.srcDir(new File(host, 'src'))
+            }
+        }
+    }
+}
