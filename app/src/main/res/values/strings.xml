@@ -2385,6 +2385,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_chart_stats">This session · %1$d Web charts drawn · %2$d native fallbacks</string>
   <string name="chart_web_fallback">Showing the native chart because the Web chart failed.</string>
   <string name="chart_web_retry">Retry Web chart</string>
+  <string name="chart_table_previous">Previous</string>
+  <string name="chart_table_next">Next</string>
   <string name="chart_mode_table">Table</string>
   <string name="chart_series">Series</string>
   <string name="chart_series_name">Series %1$d</string>

@@ -2422,6 +2422,8 @@
   <string name="setting_chart_stats">本次執行 · Web 繪製成功 %1$d 次 · 改用原生 %2$d 次</string>
   <string name="chart_web_fallback">Web 繪製失敗，已顯示原生圖表。</string>
   <string name="chart_web_retry">用卡片重試</string>
+  <string name="chart_table_previous">上一頁</string>
+  <string name="chart_table_next">下一頁</string>
   <string name="chart_mode_table">表格</string>
   <string name="chart_series">數列</string>
   <string name="chart_series_name">數列 %1$d</string>

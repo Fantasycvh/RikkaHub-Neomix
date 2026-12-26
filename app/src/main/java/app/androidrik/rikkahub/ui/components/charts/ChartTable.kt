@@ -6,17 +6,20 @@ import app.androidrik.rikkahub.data.charts.ChartStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.table.DataTable
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 
 internal class ChartTableColumn(
     val title: String,
@@ -40,10 +44,18 @@ internal class ChartTableData(
     val rows: List<List<String>>,
 )
 
+private const val TABLE_PAGE_ROWS = 50
+
+internal val ChartModel.tableRowCount: Int
+    get() = if (style == ChartStyle.Scatter) series.sumOf { it.points.size } else categoryCount
+
+// Offline HTML needs the entire table. Native preview formats only the selected page.
 internal fun ChartModel.buildTableData(
     colors: List<Color>,
     seriesNames: List<String>,
     seriesHeader: String,
+    offset: Int = 0,
+    limit: Int = Int.MAX_VALUE,
 ): ChartTableData = when (style) {
     ChartStyle.Scatter -> ChartTableData(
         columns = listOf(
@@ -51,12 +63,12 @@ internal fun ChartModel.buildTableData(
             ChartTableColumn(xAxis.title ?: "x", numeric = true),
             ChartTableColumn(yAxis.title ?: "y", numeric = true),
         ),
-        rows = series.flatMapIndexed { index, s ->
+        rows = series.asSequence().flatMapIndexed { index, s ->
             val name = seriesNames[index]
-            s.points.map { point ->
-                listOf(name, formatChartNumber(point.x, xAxis.format), formatChartNumber(point.y, yAxis.format))
-            }
-        },
+            s.points.asSequence().map { point -> name to point }
+        }.drop(offset).take(limit).map { (name, point) ->
+            listOf(name, formatChartNumber(point.x, xAxis.format), formatChartNumber(point.y, yAxis.format))
+        }.toList(),
     )
 
     else -> ChartTableData(
@@ -66,7 +78,7 @@ internal fun ChartModel.buildTableData(
                 add(ChartTableColumn(seriesNames[index], numeric = true, color = colors[index]))
             }
         },
-        rows = (0 until categoryCount).map { index ->
+        rows = (offset until offset + minOf(limit, (categoryCount - offset).coerceAtLeast(0))).map { index ->
             buildList {
                 add(categoryLabel(index))
                 series.forEach { s ->
@@ -88,56 +100,75 @@ internal fun ChartTable(
     modifier: Modifier = Modifier,
 ) {
     val seriesHeader = stringResource(R.string.chart_series)
-    val table = remember(spec, colors, seriesNames, seriesHeader) {
-        spec.buildTableData(colors, seriesNames, seriesHeader)
+    var page by remember(spec) { mutableIntStateOf(0) }
+    val lastPage = (spec.tableRowCount - 1).coerceAtLeast(0) / TABLE_PAGE_ROWS
+    val table = remember(spec, colors, seriesNames, seriesHeader, page) {
+        spec.buildTableData(colors, seriesNames, seriesHeader, page * TABLE_PAGE_ROWS, TABLE_PAGE_ROWS)
     }
 
-    Box(
-        modifier = modifier
-            .heightIn(max = 320.dp)
-            .verticalScroll(rememberScrollState())
-    ) {
-        DataTable(
-            headers = table.columns.map { column ->
-                @Composable {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (column.color != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(column.color, RoundedCornerShape(2.dp))
-                            )
-                        }
-                        Text(
-                            text = column.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+    Column(modifier) {
+        if (lastPage > 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppTextButton(onClick = { page = (page - 1).coerceAtLeast(0) }, enabled = page > 0) {
+                    Text(stringResource(R.string.chart_table_previous))
                 }
-            },
-            rows = table.rows.map { row ->
-                row.mapIndexed { columnIndex, cell ->
-                    val numeric = table.columns[columnIndex].numeric
-                    @Composable {
-                        Text(
-                            text = cell,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = if (numeric) TextAlign.End else TextAlign.Start,
-                        )
-                    }
+                Text("${page + 1} / ${lastPage + 1}")
+                AppTextButton(onClick = { page = (page + 1).coerceAtMost(lastPage) }, enabled = page < lastPage) {
+                    Text(stringResource(R.string.chart_table_next))
                 }
-            },
-            cellPadding = 6.dp,
-            columnMinWidths = table.columns.map { if (it.numeric) 64.dp else 48.dp },
-            columnMaxWidths = table.columns.map { if (it.numeric) Dp.Infinity else 200.dp },
-            columnAlignments = table.columns.map { if (it.numeric) Alignment.CenterEnd else Alignment.CenterStart },
-            modifier = Modifier.fillMaxWidth(),
-        )
+            }
+        }
+        key(spec, page) { ChartTablePage(table) }
     }
+}
+
+@Composable
+private fun ChartTablePage(table: ChartTableData) {
+    DataTable(
+        headers = table.columns.map { column ->
+            @Composable {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (column.color != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(column.color, RoundedCornerShape(2.dp))
+                        )
+                    }
+                    Text(
+                        text = column.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        rows = table.rows.map { row ->
+            row.mapIndexed { columnIndex, cell ->
+                val numeric = table.columns[columnIndex].numeric
+                @Composable {
+                    Text(
+                        text = cell,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = if (numeric) TextAlign.End else TextAlign.Start,
+                    )
+                }
+            }
+        },
+        cellPadding = 6.dp,
+        columnMinWidths = table.columns.map { if (it.numeric) 64.dp else 48.dp },
+        columnMaxWidths = table.columns.map { if (it.numeric) Dp.Infinity else 200.dp },
+        columnAlignments = table.columns.map { if (it.numeric) Alignment.CenterEnd else Alignment.CenterStart },
+        enableVerticalScroll = true,
+        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+    )
 }

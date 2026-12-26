@@ -2436,6 +2436,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_chart_stats">本次运行 · Web 绘制成功 %1$d 次 · 原生兜底 %2$d 次</string>
   <string name="chart_web_fallback">Web 绘制失败，已显示原生图表。</string>
   <string name="chart_web_retry">用卡片重试</string>
+  <string name="chart_table_previous">上一页</string>
+  <string name="chart_table_next">下一页</string>
   <string name="chart_mode_table">表格</string>
   <string name="chart_series">系列</string>
   <string name="chart_series_name">系列 %1$d</string>
