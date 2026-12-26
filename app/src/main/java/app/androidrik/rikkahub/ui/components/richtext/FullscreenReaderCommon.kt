@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -212,7 +212,7 @@ internal fun FullscreenReaderTopBar(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(appSkinRoundedShape(4f))
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
                             .clickable { currentOnResetZoom() }
                             .semantics { contentDescription = resetZoomDesc }

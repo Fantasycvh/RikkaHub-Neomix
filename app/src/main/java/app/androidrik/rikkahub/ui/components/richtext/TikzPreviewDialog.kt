@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -221,7 +221,7 @@ internal fun TikzFullscreenPreviewDialog(
                     .align(Alignment.TopCenter)
                     .padding(top = 12.dp)
                     .zIndex(1f)
-                    .clip(RoundedCornerShape(50))
+                    .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(Color.Black.copy(alpha = 0.55f))
                     .clickable {
                         zoom = MIN_PREVIEW_ZOOM
@@ -252,7 +252,7 @@ internal fun TikzFullscreenPreviewDialog(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 20.dp)
                     .zIndex(1f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(appSkinRoundedShape(24f))
                     .background(Color.Black.copy(alpha = 0.55f))
                     .padding(horizontal = 8.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

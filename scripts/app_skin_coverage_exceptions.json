@@ -12,8 +12,8 @@
       "path": "StartupGate.kt",
       "kind": "control",
       "expression": "TextButton(...)",
-      "count": 3,
-      "reason": "Startup/recovery runs before settings are available; GateTheme must not depend on AppSkin loading."
+      "count": 4,
+      "reason": "GateTheme handles restore expiry, downgrade and recovery confirmations before settings and skin loading."
     },
     {
       "path": "ui/activity/RecoveryExport.kt",
