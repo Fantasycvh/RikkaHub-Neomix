@@ -66,10 +66,15 @@ private fun buildLinearScale(
     }
     if (high <= low) {
         // 所有值相同或 min/max 冲突时扩展出一个可见范围
-        val pad = if (low == 0.0) 1.0 else abs(low) * 0.1
-        if (includeZero && low == 0.0) high = low + pad else {
-            low -= pad
-            high = low + pad * 2
+        val anchor = userMax ?: low
+        val pad = if (anchor == 0.0) 1.0 else max(Double.MIN_VALUE, abs(anchor) * 0.1)
+        when {
+            userMax != null -> low = userMax - pad
+            userMin != null || (includeZero && low == 0.0) -> high = low + pad
+            else -> {
+                low -= pad
+                high += pad
+            }
         }
     }
 
@@ -88,19 +93,21 @@ private fun buildLinearScale(
 
 private fun buildLogScale(values: List<Double>, userMin: Double?, userMax: Double?): ChartAxisScale {
     val positive = values.filter { it > 0 }
-    val lo = userMin?.takeIf { it > 0 }?.let { log10(it) }
+    var lo = userMin?.takeIf { it > 0 }?.let { log10(it) }
         ?: floor(log10(positive.minOrNull() ?: 1.0))
     var hi = userMax?.takeIf { it > 0 }?.let { log10(it) }
         ?: ceil(log10(positive.maxOrNull() ?: 10.0))
-    if (hi <= lo) hi = lo + 1
+    if (hi <= lo) {
+        if (userMax != null && userMin == null) lo = hi - 1 else hi = lo + 1
+    }
 
-    val first = ceil(lo - 1e-9).toInt()
+    val first = ceil(lo - 1e-9).toInt().coerceAtLeast(-323)
     val last = floor(hi + 1e-9).toInt()
     val stride = max(1, ceil((last - first + 1) / 6.0).toInt())
     val ticks = (first..last step stride).map { 10.0.pow(it) }
     return ChartAxisScale(
-        min = 10.0.pow(lo),
-        max = 10.0.pow(hi),
+        min = userMin ?: 10.0.pow(lo).coerceAtLeast(Double.MIN_VALUE),
+        max = userMax ?: 10.0.pow(hi),
         ticks = ticks,
         log = true,
         tickDecimals = max(0, -first),

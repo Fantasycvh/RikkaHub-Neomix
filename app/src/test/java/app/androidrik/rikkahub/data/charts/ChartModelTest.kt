@@ -18,6 +18,14 @@ import org.junit.Test
 
 /** C0：共享契约的纯 JVM 边界测试，不依赖 Compose / Android。 */
 class ChartModelTest {
+    @Test
+    fun rejectsOneSidedBoundsOutsideData() {
+        rejected("""{"style":"line","y_axis":{"scale":"log","max":5e-324},"series":[{"values":[5e-324]}]}""", "y_axis.max")
+        rejected("""{"style":"line","y_axis":{"max":5},"series":[{"values":[10,11]}]}""", "y_axis.max")
+        rejected("""{"style":"scatter","x_axis":{"scale":"log","min":9},"series":[{"points":[{"x":1,"y":2}]}]}""", "x_axis.min")
+        parsed("""{"style":"line","y_axis":{"max":5},"series":[{"values":[5,11]}]}""")
+    }
+
     private fun parsed(raw: String): ChartModel {
         val result = ChartModel.parse(raw)
         assertTrue("expected valid chart, got $result for $raw", result is ChartParseResult.Success)

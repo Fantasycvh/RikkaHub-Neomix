@@ -179,6 +179,23 @@ private fun parseChartModel(element: JsonElement): ChartModel {
     val xAxis = obj["x_axis"]?.let { parseAxis("x_axis", it, style) } ?: ChartAxis()
     val yAxis = obj["y_axis"]?.let { parseAxis("y_axis", it, style) } ?: ChartAxis()
     val series = parseSeries(obj["series"], style, xAxis, yAxis)
+    // A lone bound beyond all data leaves no axis to infer. Equality is valid:
+    // the renderer pads only the free end so the boundary point stays visible.
+    fun checkRange(name: String, axis: ChartAxis, values: Sequence<Double>) {
+        if (axis.min != null && axis.max == null && values.none { it >= axis.min }) {
+            invalid("$name.min exceeds all data")
+        }
+        if (axis.max != null && axis.min == null && values.none { it <= axis.max }) {
+            invalid("$name.max is below all data")
+        }
+    }
+    if (style == ChartStyle.Scatter) {
+        val points = series.asSequence().flatMap { it.points }
+        checkRange("x_axis", xAxis, points.map { it.x })
+        checkRange("y_axis", yAxis, points.map { it.y })
+    } else {
+        checkRange("y_axis", yAxis, series.asSequence().flatMap { it.values })
+    }
     return ChartModel(style = style, title = title, xAxis = xAxis, yAxis = yAxis, series = series)
 }
 
@@ -234,6 +251,7 @@ private fun parseAxis(axisName: String, element: JsonElement, style: ChartStyle)
     if (scale == ChartScaleType.Log) {
         if (min != null && min <= 0) invalid("$axisName.min must be > 0 on a log scale")
         if (max != null && max <= 0) invalid("$axisName.max must be > 0 on a log scale")
+        if (max == Double.MIN_VALUE) invalid("$axisName.max leaves no smaller positive value on a log scale")
     }
     return ChartAxis(title = title, data = labels, min = min, max = max, scale = scale, format = format)
 }
