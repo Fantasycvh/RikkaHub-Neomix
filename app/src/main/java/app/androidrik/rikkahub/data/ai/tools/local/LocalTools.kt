@@ -87,6 +87,7 @@ class LocalTools(
         options: List<LocalToolOption>,
         phoneUseApproval: Boolean = true,
         allowPhoneUse: Boolean = true,
+        preferStandardCharts: Boolean = false,
     ): List<Tool> {
         val tools = mutableListOf<Tool>()
         if (options.contains(LocalToolOption.JavascriptEngine)) {
@@ -112,7 +113,7 @@ class LocalTools(
             tools.add(calendarCreateTool)
         }
         if (options.contains(LocalToolOption.ChartDisplay)) {
-            tools.add(chartDisplayTool)
+            tools.add(if (preferStandardCharts) buildChartDisplayTool(preferStandardCharts = true) else chartDisplayTool)
         }
         if (options.contains(LocalToolOption.TodoPlan)) {
             tools.add(todoWriteTool)

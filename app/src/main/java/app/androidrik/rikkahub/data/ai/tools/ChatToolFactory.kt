@@ -27,6 +27,8 @@ import app.androidrik.rikkahub.data.ai.mcp.McpNameSanitizer
 import app.androidrik.rikkahub.data.ai.mcp.formatMcpServerInstructionsPrompt
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.ai.tools.local.LocalTools
+import app.androidrik.rikkahub.data.ai.resolveVisualCardGuidance
+import app.androidrik.rikkahub.data.datastore.ChartBackendPreference
 import app.androidrik.rikkahub.data.ai.tools.local.buildJavascriptTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildTimeInfoTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildGoalCompleteTool
@@ -424,6 +426,8 @@ class ChatToolFactory(
                         options = assistant.localTools,
                         phoneUseApproval = assistant.phoneUseApproval,
                         allowPhoneUse = allowPhoneUse,
+                        preferStandardCharts = settings.displaySetting.chartBackend == ChartBackendPreference.WEB &&
+                            resolveVisualCardGuidance(settings.displaySetting, assistant),
                     ),
                 )
                 // goal 连跑（批次 1）：开关 + 有运行态控制器两层都成立才装配——沿用

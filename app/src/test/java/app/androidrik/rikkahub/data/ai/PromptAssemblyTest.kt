@@ -2,6 +2,9 @@ package app.androidrik.rikkahub.data.ai
 
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.Tool
+import app.androidrik.ai.provider.ModelAbility
+import app.androidrik.rikkahub.data.ai.tools.local.buildChartDisplayTool
+import app.androidrik.rikkahub.data.datastore.ChartBackendPreference
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
@@ -832,6 +835,36 @@ class PromptAssemblyTest {
         tools = emptyList(),
         conversationSystemPrompt = null,
     )
+
+    @Test
+    fun chartRoutingOnlyNamesAnAvailableToolForOptedInCards() {
+        fun hint(
+            preference: ChartBackendPreference = ChartBackendPreference.WEB,
+            available: Boolean = true,
+            capable: Boolean = true,
+            guidance: Boolean = true,
+            cards: Boolean = true,
+        ): String? {
+            val request = hintSettings(guidance = guidance, cards = cards)
+            return buildSystemBlocks(
+                assistant = assistant(systemPrompt = "SYS"),
+                settings = request.copy(displaySetting = request.displaySetting.copy(chartBackend = preference)),
+                model = if (capable) model.copy(abilities = listOf(ModelAbility.TOOL)) else model,
+                messages = emptyList(), memories = emptyList(),
+                tools = if (available) listOf(buildChartDisplayTool()) else emptyList(),
+                conversationSystemPrompt = null,
+            ).singleOrNull { it.source == SystemBlockSource.VISUAL_CARD_HINT }?.content
+        }
+        assertTrue(hint()!!.startsWith("$VISUAL_CARD_HINT\nPrefer chart_display"))
+        assertFalse(buildChartDisplayTool().description.contains("html-card"))
+        assertTrue(buildChartDisplayTool(preferStandardCharts = true).description.endsWith(hint()!!.substringAfterLast('\n')))
+        assertEquals(VISUAL_CARD_HINT, hint(ChartBackendPreference.FOLLOW_DEFAULT))
+        assertEquals(VISUAL_CARD_HINT, hint(ChartBackendPreference.NATIVE))
+        assertEquals(VISUAL_CARD_HINT, hint(available = false))
+        assertEquals(VISUAL_CARD_HINT, hint(capable = false))
+        assertEquals(null, hint(cards = false))
+        assertEquals(null, hint(guidance = false))
+    }
 
     @Test
     fun `visual card guidance is off by default and no tikz hint is emitted`() {

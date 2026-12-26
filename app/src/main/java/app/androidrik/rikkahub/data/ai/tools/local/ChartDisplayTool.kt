@@ -12,7 +12,10 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartParseResult
 
-internal fun buildChartDisplayTool(): Tool = Tool(
+internal const val CHART_ROUTING_HINT = "Prefer chart_display for standard line, bar and scatter charts. " +
+    "Use html-card for custom interaction or unsupported charts only. Never duplicate the same chart."
+
+internal fun buildChartDisplayTool(preferStandardCharts: Boolean = false): Tool = Tool(
     name = "chart_display",
     description = """
         Display a line, bar, or scatter chart to the user inside the chat.
@@ -26,7 +29,7 @@ internal fun buildChartDisplayTool(): Tool = Tool(
         At most ${ChartModel.MAX_SERIES} series, and at most ${ChartModel.MAX_SERIES_POINTS} values/points per series.
         Numeric fields must be finite JSON numbers within ±${ChartModel.MAX_ABS_VALUE}; unknown fields are rejected.
         The chart is rendered for the user directly; you don't need to repeat the raw data in your reply.
-    """.trimIndent().replace("\n", " "),
+    """.trimIndent().replace("\n", " ") + if (preferStandardCharts) " $CHART_ROUTING_HINT" else "",
     parameters = {
         InputSchema.Obj(
             properties = buildJsonObject {
