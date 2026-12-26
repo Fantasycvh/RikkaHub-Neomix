@@ -17,6 +17,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import app.androidrik.rikkahub.ui.components.charts.CHART_LANGUAGE
 import app.androidrik.rikkahub.ui.components.webview.WebViewProcessTimerBudget
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -236,6 +237,7 @@ internal class CardWebView(
     private val timerOwner = Any()
     private var zones = CardScrollZones()
     private var theme = initialTheme
+    private var documentTheme = initialTheme
     private var currentHtml = rawHtml
     private var loadedExternalFlag = allowExternalResources
     private var ready = false
@@ -341,7 +343,11 @@ internal class CardWebView(
             override fun onPageFinished(view: WebView, url: String) {
                 if (destroyed) return
                 ready = true
-                view.evaluateJavascript(CardDocumentBuilder.buildThemeUpdateScript(theme), null)
+                // The generated chart already drew with the embedded theme. Its theme listener
+                // destroys and rebuilds Chart.js, so only replay changes made during the load.
+                if (sourceLanguage != CHART_LANGUAGE || theme != documentTheme) {
+                    view.evaluateJavascript(CardDocumentBuilder.buildThemeUpdateScript(theme), null)
+                }
                 onPageLoaded?.invoke()
             }
 
@@ -423,6 +429,7 @@ internal class CardWebView(
         currentHtml = rawHtml
         loadedExternalFlag = allowExternalResources
         this.theme = theme
+        documentTheme = theme
         val built = CardDocumentBuilder.buildDocument(
             rawHtml = rawHtml,
             theme = theme,

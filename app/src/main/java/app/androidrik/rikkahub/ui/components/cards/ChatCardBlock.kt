@@ -75,6 +75,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import app.androidrik.rikkahub.ui.components.charts.ChartEvent
+import app.androidrik.rikkahub.ui.components.charts.ChartPaint
 import app.androidrik.rikkahub.ui.components.charts.chartEngine
 import app.androidrik.rikkahub.ui.components.charts.awaitChartPaint
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -100,6 +101,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
 import com.dokar.sonner.ToastType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1142,24 +1144,27 @@ internal fun CardPreview(
 
                 val theme = currentCardTheme()
                 val webSlotToken = remember(permitted, activation, webKey, reloadEpoch, attempt) { Any() }
-                var chartView by remember(webSlotToken) { mutableStateOf<WebView?>(null) }
-                if (chart) {
-                    LaunchedEffect(owner, webSlotToken, chartView) {
-                        val view = chartView ?: return@LaunchedEffect
+                val chartPage = if (chart && permitted) remember(webSlotToken) { CompletableDeferred<WebView>() } else null
+                if (chartPage != null) {
+                    LaunchedEffect(owner, chartPage) {
                         reportChart?.invoke(ChartEvent.MOUNT, 0)
                         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                             if (contentReady || !isCurrent()) return@repeatOnLifecycle
                             val started = android.os.SystemClock.elapsedRealtime()
-                            val result = view.awaitChartPaint()
+                            // Wait for the page callback before inspecting the canvas. Both loading
+                            // and the compositor acknowledgement share the original three seconds.
+                            val result = withTimeoutOrNull(3000L) {
+                                chartPage.await().awaitChartPaint()
+                            } ?: ChartPaint(ChartEvent.TIMEOUT)
                             val elapsed = android.os.SystemClock.elapsedRealtime() - started
-                            if (!isCurrent() || chartView !== view) return@repeatOnLifecycle
+                            if (!isCurrent()) return@repeatOnLifecycle
                             if (result.event == ChartEvent.READY) {
                                 if (!fullscreen) {
                                     height = result.heightCss
                                     pool.saveHeight(slotKey, height)
                                 }
                                 contentReady = true
-                                onWebViewChanged?.invoke(view)
+                                onWebViewChanged?.invoke(chartPage.await())
                                 reportChart?.invoke(result.event, elapsed)
                             } else {
                                 failChart(result.event, elapsed)
@@ -1228,14 +1233,12 @@ internal fun CardPreview(
                                         height = card.height
                                         pool.saveHeight(slotKey, card.height)
                                     }
-                                    if (chart) {
-                                        chartView = card.view
-                                    } else if (card.isReady) {
-                                        contentReady = true
+                                    fun pageLoaded() {
+                                        if (!isCurrent()) return
+                                        if (chartPage != null) chartPage.complete(card.view) else contentReady = true
                                     }
-                                    card.onPageLoaded = {
-                                        if (!chart && !lifecycle.disposed) contentReady = true
-                                    }
+                                    if (card.isReady) pageLoaded()
+                                    card.onPageLoaded = ::pageLoaded
                                     card.onResize = { reported ->
                                         if (!lifecycle.disposed && (!chart || contentReady)) {
                                             height = reported
@@ -1269,7 +1272,7 @@ internal fun CardPreview(
                             },
                             onRelease = {
                                 onWebViewChanged?.invoke(null)
-                                if (chart) chartView = null
+                                chartPage?.cancel()
                                 val entry = slot.retained
                                 slot.retained = null
                                 if (entry != null) {
