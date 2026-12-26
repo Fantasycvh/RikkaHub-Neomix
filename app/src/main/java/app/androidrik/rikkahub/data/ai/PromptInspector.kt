@@ -863,7 +863,8 @@ internal fun systemBlocksToSegments(
         SystemBlockSource.TOOL -> PromptSegmentKind.TOOL_GUIDANCE to (
             labels.toolGuidance.ifBlank { labels.toolSchema }
             )
-        SystemBlockSource.DIAGRAM_HINT, SystemBlockSource.MATH_HINT ->
+        SystemBlockSource.DIAGRAM_HINT, SystemBlockSource.MATH_HINT,
+        SystemBlockSource.VISUAL_CARD_HINT ->
             PromptSegmentKind.RENDER_HINT to labels.renderHint
     }
     PromptSegment(

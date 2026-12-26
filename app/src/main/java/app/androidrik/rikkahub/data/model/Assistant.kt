@@ -17,6 +17,7 @@ import app.androidrik.rikkahub.data.ai.regex.RegexScriptJson
 import app.androidrik.rikkahub.data.ai.regex.RegexSubstitute
 import app.androidrik.rikkahub.data.ai.regex.TavernRegexScript
 import app.androidrik.rikkahub.data.ai.regex.runScripts
+import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import kotlin.uuid.Uuid
 
 @Serializable
@@ -212,6 +213,8 @@ data class Assistant(
     val allowConversationPromptInjection: Boolean = false, // 允许对话单独绑定提示词注入
     /** HTML/SVG 卡片渲染策略（默认跟随全局设定，支持按助手强开/仅显式卡片/关闭）。 */
     val htmlCardMode: AssistantHtmlCardMode = AssistantHtmlCardMode.FOLLOW_GLOBAL,
+    /** 模型可视化引导（#2475）三档覆写；默认跟随全局开关。 */
+    val visualCardGuidanceMode: AssistantVisualGuidanceMode = AssistantVisualGuidanceMode.FOLLOW_GLOBAL,
     /**
      * 助手**归档**开关（false = 已停用）。
      *
@@ -275,6 +278,34 @@ enum class AssistantHtmlCardMode {
     RENDER_ALL,
     EXPLICIT_OR_RAW_ONLY,
     DISABLED,
+}
+
+/**
+ * 助手级「模型可视化引导」三档覆写（#2475，包 3）。
+ *
+ * 语义与 [AssistantHtmlCardMode] 的四档刻意不同：引导只关心「是否向模型注入提示词」，
+ * 不涉及渲染通道，因此三档足够（跟随全局 / 强开 / 强关）。
+ */
+@Serializable
+enum class AssistantVisualGuidanceMode {
+    FOLLOW_GLOBAL,
+    ENABLED,
+    DISABLED,
+}
+
+/**
+ * HTML/SVG 卡片渲染是否生效的**唯一合成规则**（全局总开关优先于助手档位）。
+ *
+ * 为什么单列纯函数：UI 侧（`resolveCardRenderConfig`）与提示词侧
+ * （`resolveVisualCardGuidance`）都要判断同一件事，两处各写一遍迟早漂移——
+ * 一处认为「卡片开着」、另一处认为「关着」，就会教模型输出前端根本不渲染的卡片源码。
+ */
+fun isHtmlCardRenderingEnabled(
+    displaySetting: DisplaySetting,
+    assistant: Assistant?,
+): Boolean {
+    val mode = assistant?.htmlCardMode ?: AssistantHtmlCardMode.FOLLOW_GLOBAL
+    return displaySetting.enableHtmlCards && mode != AssistantHtmlCardMode.DISABLED
 }
 
 @Serializable

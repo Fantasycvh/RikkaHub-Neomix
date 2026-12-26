@@ -5,6 +5,7 @@ import app.androidrik.rikkahub.data.datastore.MAX_ACTIVE_HTML_CARDS
 import app.androidrik.rikkahub.data.datastore.MIN_ACTIVE_HTML_CARDS
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.AssistantHtmlCardMode
+import app.androidrik.rikkahub.data.model.isHtmlCardRenderingEnabled
 
 data class CardRenderConfig(
     val enabled: Boolean,
@@ -23,7 +24,7 @@ fun resolveCardRenderConfig(
     assistant: Assistant? = null,
 ): CardRenderConfig {
     val mode = assistant?.htmlCardMode ?: AssistantHtmlCardMode.FOLLOW_GLOBAL
-    val enabled = displaySetting.enableHtmlCards && mode != AssistantHtmlCardMode.DISABLED
+    val enabled = isHtmlCardRenderingEnabled(displaySetting, assistant)
     val autoRenderFencedHtml = enabled && when (mode) {
         AssistantHtmlCardMode.FOLLOW_GLOBAL -> displaySetting.codeBlockAutoPreview
         AssistantHtmlCardMode.RENDER_ALL -> true

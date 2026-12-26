@@ -1,6 +1,6 @@
 # 划选引用（#2255）、统一交互式卡片（#2467/#2475）与模型可视化引导详细设计
 
-2026-12-26 · v2 方案已确认（方案 C + 以 HTML/SVG 替换 TikZ 及 T0→T1 衔接），待按包 1→2→3→4→5 分批实施 · 基线 `c7bbbd7661`
+2026-12-26 · v2 方案已确认（方案 C + 以 HTML/SVG 替换 TikZ 及 T0→T1 衔接），包 1（划选引用 #2255）、包 2（统一卡片引擎）、包 3（可视化引导）已落地，待按包 4→5 继续实施 · 基线 `c7bbbd7661`
 
 > 参考来源：上游 `#2255`、`#2402`、`#2416`、`#2467`、`#2475`，以及 `Yueby/rikkahub`（RikkaHub Ex）PR #1/#2/#10/#13/#22/#24–#27/#30 的卡片引擎与划选引用架构。
 
@@ -262,16 +262,17 @@ flowchart LR
 ### 6.1 开关策略与纯函数解析
 
 - **默认关闭**：`DisplaySetting.enableVisualCardGuidance = false`，`Assistant.visualCardGuidanceMode = FOLLOW_GLOBAL`；老用户零改动，不破坏既有 KV 前缀缓存与 `PromptAssemblyTest` 逐字节断言。
-- **纯函数解析**：
+- **纯函数解析**（实现落在 `data/ai/PromptAssembly.kt`，`CardRenderConfig` 留在 UI 层，数据层只依赖共享的 `isHtmlCardRenderingEnabled`，避免 data→ui 反向依赖）：
   ```kotlin
   internal fun resolveVisualCardGuidance(
-      settings: DisplaySetting,
+      displaySetting: DisplaySetting,
       assistant: Assistant,
-      cardConfig: CardRenderConfig,
   ): Boolean {
-      if (assistant.pureRequest || !cardConfig.enabled) return false
+      if (assistant.pureRequest) return false
+      // 与 UI 侧 resolveCardRenderConfig 共用同一「卡片是否启用」规则（全局总开关优先于助手档位）
+      if (!isHtmlCardRenderingEnabled(displaySetting, assistant)) return false
       return when (assistant.visualCardGuidanceMode) {
-          AssistantVisualGuidanceMode.FOLLOW_GLOBAL -> settings.enableVisualCardGuidance
+          AssistantVisualGuidanceMode.FOLLOW_GLOBAL -> displaySetting.enableVisualCardGuidance
           AssistantVisualGuidanceMode.ENABLED -> true
           AssistantVisualGuidanceMode.DISABLED -> false
       }

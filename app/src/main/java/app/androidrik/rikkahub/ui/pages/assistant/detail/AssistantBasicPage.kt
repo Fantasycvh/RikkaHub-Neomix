@@ -46,6 +46,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.AssistantHtmlCardMode
+import app.androidrik.rikkahub.data.model.AssistantVisualGuidanceMode
 import app.androidrik.rikkahub.ui.components.ai.ModelSelector
 import app.androidrik.rikkahub.ui.components.ai.ReasoningButton
 import app.androidrik.rikkahub.ui.components.nav.BackButton
@@ -273,6 +274,35 @@ internal fun AssistantBasicContent(
                                 stringResource(R.string.assistant_html_card_mode_explicit_or_svg)
                             AssistantHtmlCardMode.DISABLED ->
                                 stringResource(R.string.assistant_html_card_mode_disabled)
+                        }
+                    },
+                )
+            }
+            HorizontalDivider()
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = {
+                    Text(stringResource(R.string.assistant_page_visual_card_guidance_mode))
+                },
+                description = {
+                    Text(stringResource(R.string.assistant_page_visual_card_guidance_mode_desc))
+                },
+            ) {
+                Select(
+                    options = AssistantVisualGuidanceMode.entries,
+                    selectedOption = assistant.visualCardGuidanceMode,
+                    onOptionSelected = { mode ->
+                        onUpdate(assistant.copy(visualCardGuidanceMode = mode))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    optionToString = { mode ->
+                        when (mode) {
+                            AssistantVisualGuidanceMode.FOLLOW_GLOBAL ->
+                                stringResource(R.string.assistant_visual_card_guidance_follow_global)
+                            AssistantVisualGuidanceMode.ENABLED ->
+                                stringResource(R.string.assistant_visual_card_guidance_enabled)
+                            AssistantVisualGuidanceMode.DISABLED ->
+                                stringResource(R.string.assistant_visual_card_guidance_disabled)
                         }
                     },
                 )

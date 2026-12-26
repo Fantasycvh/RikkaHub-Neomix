@@ -976,6 +976,15 @@ object SettingSearchIndex {
             keywords = listOf("卡片", "外部资源", "图片", "字体", "CSS", "external resources", "https"),
         ),
         entry(
+            title = R.string.setting_display_page_enable_visual_card_guidance_title,
+            description = R.string.setting_display_page_enable_visual_card_guidance_desc,
+            route = Screen.SettingAppearanceTypography,
+            pageTitle = R.string.setting_appearance_typography_title,
+            section = R.string.setting_page_code_display_settings,
+            advancedSection = SettingAdvancedSection.UI_CODE_DISPLAY,
+            keywords = listOf("可视化", "引导", "图表", "函数图像", "visual card", "guidance", "chart", "tulip"),
+        ),
+        entry(
             title = R.string.setting_display_page_code_block_auto_wrap_title,
             description = R.string.setting_display_page_code_block_auto_wrap_desc,
             route = Screen.SettingAppearanceTypography,

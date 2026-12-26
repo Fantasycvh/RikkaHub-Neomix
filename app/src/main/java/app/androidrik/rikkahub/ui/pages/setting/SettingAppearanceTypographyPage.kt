@@ -583,6 +583,21 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             },
                         )
                         item(
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_enable_visual_card_guidance_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_display_page_enable_visual_card_guidance_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = displaySetting.enableVisualCardGuidance,
+                                    enabled = displaySetting.enableHtmlCards,
+                                    onCheckedChange = {
+                                        updateDisplaySetting { current ->
+                                            current.copy(enableVisualCardGuidance = it)
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                        item(
                             headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_title)) },
                             supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_desc)) },
                             trailingContent = {

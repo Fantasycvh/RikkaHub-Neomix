@@ -134,6 +134,7 @@ class SystemBlocksAttributionTest {
             SystemBlock(SystemBlockSource.TOOL, content = "t"),
             SystemBlock(SystemBlockSource.DIAGRAM_HINT, content = "d"),
             SystemBlock(SystemBlockSource.MATH_HINT, content = "h"),
+            SystemBlock(SystemBlockSource.VISUAL_CARD_HINT, content = "v"),
         )
         val segments = systemBlocksToSegments(blocks, labels, role = "system")
         assertEquals(
@@ -146,10 +147,15 @@ class SystemBlocksAttributionTest {
                 PromptSegmentKind.TOOL_GUIDANCE,
                 PromptSegmentKind.RENDER_HINT,
                 PromptSegmentKind.RENDER_HINT,
+                // 可视化卡片引导与 TikZ/公式同属「渲染提示」归因（包 3，复用同一 label）
+                PromptSegmentKind.RENDER_HINT,
             ),
             segments.map { it.kind },
         )
-        assertEquals(listOf("系统提示词", "注入的记忆", "工具引导", "渲染提示", "渲染提示"), segments.map { it.label })
+        assertEquals(
+            listOf("系统提示词", "注入的记忆", "工具引导", "渲染提示", "渲染提示", "渲染提示"),
+            segments.map { it.label },
+        )
     }
 
     @Test

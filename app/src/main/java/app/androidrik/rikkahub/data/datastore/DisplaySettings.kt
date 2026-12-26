@@ -373,6 +373,14 @@ data class DisplaySetting(
     val allowHtmlCardExternalResources: Boolean = false,
     /** Maximum concurrently active card WebViews in the chat list pool (clamped 1..4). */
     val maxActiveHtmlCards: Int = DEFAULT_MAX_ACTIVE_HTML_CARDS,
+    /**
+     * 模型可视化引导（#2475，包 3）：为真时向 system 追加 `VISUAL_CARD_HINT`，
+     * 引导模型以 HTML/SVG 卡片输出图表与交互控件，并抑制传统 TikZ 引导。
+     *
+     * **默认关闭**：老用户的请求前缀逐字节不变（保护 prompt 缓存），也让
+     * `PromptAssemblyTest` 的既有断言零改动。
+     */
+    val enableVisualCardGuidance: Boolean = false,
     val showLineNumbers: Boolean = false,
     val ttsOnlyReadQuoted: Boolean = false,
     val ttsOnlyReadOutsideBrackets: Boolean = false,

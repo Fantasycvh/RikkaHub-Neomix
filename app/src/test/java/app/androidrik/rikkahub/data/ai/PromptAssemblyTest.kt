@@ -9,6 +9,7 @@ import app.androidrik.rikkahub.data.ai.prompts.buildCompactionCheckpointText
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.AssistantMemory
+import app.androidrik.rikkahub.data.model.AssistantVisualGuidanceMode
 import app.androidrik.rikkahub.data.model.CardSlot
 import app.androidrik.rikkahub.data.model.buildCardSystemPrompt
 import app.androidrik.rikkahub.data.model.rebuildSystemPromptFromCardParts
@@ -812,4 +813,123 @@ class PromptAssemblyTest {
         assertTrue("记忆块仍在尾部", tailTexts.any { it.contains("Memory") || it.isNotBlank() })
         assertTrue("提醒在最后一条", tailTexts.last().contains("Automatic progress check"))
     }
+
+    // region 包 3：模型可视化引导（#2475）——VISUAL_CARD_HINT 与 DIAGRAM_HINT 互斥
+
+    private fun hintSettings(
+        guidance: Boolean = false,
+        diagram: Boolean = true,
+        latex: Boolean = true,
+        cards: Boolean = true,
+    ) = settings.copy(
+        displaySetting = settings.displaySetting.copy(
+            enableVisualCardGuidance = guidance,
+            enableDiagramRendering = diagram,
+            enableLatexRendering = latex,
+            enableHtmlCards = cards,
+        ),
+    )
+
+    private fun blocksOf(
+        requestSettings: Settings = hintSettings(),
+        assistant: Assistant = assistant(systemPrompt = "SYS"),
+    ) = buildSystemBlocks(
+        assistant = assistant,
+        settings = requestSettings,
+        model = model,
+        messages = emptyList(),
+        memories = emptyList(),
+        tools = emptyList(),
+        conversationSystemPrompt = null,
+    )
+
+    @Test
+    fun `visual card guidance is off by default and keeps the legacy tikz hint`() {
+        val blocks = blocksOf()
+        assertTrue(
+            "默认关闭时不得注入可视化引导（老用户前缀逐字节不变）",
+            blocks.none { it.source == SystemBlockSource.VISUAL_CARD_HINT },
+        )
+        assertTrue("T0 过渡期默认仍发 TikZ 引导", blocks.any { it.source == SystemBlockSource.DIAGRAM_HINT })
+    }
+
+    @Test
+    fun `enabling visual card guidance suppresses the tikz hint but keeps math`() {
+        val blocks = blocksOf(hintSettings(guidance = true))
+        val visual = blocks.filter { it.source == SystemBlockSource.VISUAL_CARD_HINT }
+        assertEquals("引导块只应出现一次", 1, visual.size)
+        assertEquals(VISUAL_CARD_HINT, visual.single().content)
+        assertTrue(
+            "两套绘图规范互斥：开启可视化引导时不得再发 TikZ 规范",
+            blocks.none { it.source == SystemBlockSource.DIAGRAM_HINT },
+        )
+        // 数学公式引导与绘图无关，照常注入
+        assertTrue(blocks.any { it.source == SystemBlockSource.MATH_HINT })
+        // 顺序契约（前缀缓存稳定性）：固定在 system 末尾、MATH_HINT 之后
+        assertEquals(SystemBlockSource.VISUAL_CARD_HINT, blocks.last().source)
+    }
+
+    @Test
+    fun `assistant override can force guidance on or off`() {
+        val forcedOn = blocksOf(
+            hintSettings(guidance = false),
+            assistant(systemPrompt = "SYS").copy(
+                visualCardGuidanceMode = AssistantVisualGuidanceMode.ENABLED,
+            ),
+        )
+        assertTrue(forcedOn.any { it.source == SystemBlockSource.VISUAL_CARD_HINT })
+        assertTrue(forcedOn.none { it.source == SystemBlockSource.DIAGRAM_HINT })
+
+        val forcedOff = blocksOf(
+            hintSettings(guidance = true),
+            assistant(systemPrompt = "SYS").copy(
+                visualCardGuidanceMode = AssistantVisualGuidanceMode.DISABLED,
+            ),
+        )
+        assertTrue(forcedOff.none { it.source == SystemBlockSource.VISUAL_CARD_HINT })
+        assertTrue(
+            "引导落到助手级关闭时应回落到旧 TikZ 提示，而不是两边都不发",
+            forcedOff.any { it.source == SystemBlockSource.DIAGRAM_HINT },
+        )
+    }
+
+    @Test
+    fun `guidance never injects for pure request assistants or disabled card rendering`() {
+        val pure = blocksOf(
+            hintSettings(guidance = true),
+            assistant(systemPrompt = "SYS").copy(
+                pureRequest = true,
+                visualCardGuidanceMode = AssistantVisualGuidanceMode.ENABLED,
+            ),
+        )
+        assertTrue("纯净请求承诺不发任何附加指令", pure.none { it.source == SystemBlockSource.VISUAL_CARD_HINT })
+
+        val cardsOff = blocksOf(
+            hintSettings(guidance = true, cards = false),
+            assistant(systemPrompt = "SYS").copy(
+                visualCardGuidanceMode = AssistantVisualGuidanceMode.ENABLED,
+            ),
+        )
+        assertTrue(
+            "卡片渲染被禁用时不能教模型输出前端不渲染的卡片源码",
+            cardsOff.none { it.source == SystemBlockSource.VISUAL_CARD_HINT },
+        )
+    }
+
+    @Test
+    fun `visual card hint stays in sync with the bundled sandbox capabilities`() {
+        // 提示词与真实渲染能力必须同步：外链脚本永远被 CSP 拦、本地库名与沙箱高度约束写错
+        // 会让模型产出空白卡片（见 VISUAL_CARD_HINT 的 kdoc）。
+        assertTrue(VISUAL_CARD_HINT.contains("https://cards.rikkahub.invalid/assets/chart.umd.min.js"))
+        assertTrue(VISUAL_CARD_HINT.contains("katex.min.js"))
+        assertTrue(VISUAL_CARD_HINT.contains("mhchem.min.js"))
+        assertTrue(VISUAL_CARD_HINT.contains("rikka-plot.min.js"))
+        assertTrue(VISUAL_CARD_HINT.contains("html-card"))
+        assertTrue(VISUAL_CARD_HINT.contains("100vh"))
+        assertTrue(VISUAL_CARD_HINT.contains("--md-on-surface"))
+        assertTrue("必须明确禁止外部 CDN 脚本", VISUAL_CARD_HINT.contains("CDN"))
+        assertTrue("必须显式替代 TikZ", VISUAL_CARD_HINT.contains("tikzpicture"))
+    }
+
+    // endregion
 }

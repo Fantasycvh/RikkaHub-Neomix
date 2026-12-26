@@ -13,14 +13,17 @@ import app.androidrik.ai.ui.expandNotices
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.data.ai.prompts.partitionCheckpointMessages
 import app.androidrik.ai.ui.limitContext
+import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.AssistantMemory
+import app.androidrik.rikkahub.data.model.AssistantVisualGuidanceMode
 import app.androidrik.rikkahub.data.model.CardSlot
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.cardPartsDivergeFromSystemPrompt
 import app.androidrik.rikkahub.data.model.effectiveCardSlotOrder
 import app.androidrik.rikkahub.data.model.hasCardParts
+import app.androidrik.rikkahub.data.model.isHtmlCardRenderingEnabled
 import app.androidrik.rikkahub.data.model.renderCardSlotBlock
 
 /**
@@ -80,7 +83,49 @@ internal enum class SystemBlockSource {
     DIAGRAM_HINT,
 
     MATH_HINT,
+
+    /**
+     * 交互式可视化卡片引导（#2475，包 3）。**与 [DIAGRAM_HINT] 互斥**：
+     * 两者同时注入等于给模型两套互相竞争的绘图规范（参见 [resolveVisualCardGuidance]）。
+     */
+    VISUAL_CARD_HINT,
 }
+
+/**
+ * 解析「模型可视化引导」是否生效（纯函数，包 3 / #2475）。
+ *
+ * 三条短路规则都有实际后果，改动前请确认：
+ * 1. `pureRequest`（纯净请求）永不注入 —— 该模式承诺「不给模型任何附加指令」。
+ * 2. 卡片渲染本身被禁用时强制不注入 —— 否则会教模型输出前端根本不渲染的卡片源码，
+ *    用户只看到一坨原始 HTML。这里的「禁用」判定与 UI 侧共用
+ *    [isHtmlCardRenderingEnabled] 同一规则（全局总开关优先于助手档位）。
+ * 3. 助手三档覆写全局开关（`FOLLOW_GLOBAL` / `ENABLED` / `DISABLED`）。
+ */
+internal fun resolveVisualCardGuidance(
+    displaySetting: DisplaySetting,
+    assistant: Assistant,
+): Boolean {
+    if (assistant.pureRequest) return false
+    if (!isHtmlCardRenderingEnabled(displaySetting, assistant)) return false
+    return when (assistant.visualCardGuidanceMode) {
+        AssistantVisualGuidanceMode.FOLLOW_GLOBAL -> displaySetting.enableVisualCardGuidance
+        AssistantVisualGuidanceMode.ENABLED -> true
+        AssistantVisualGuidanceMode.DISABLED -> false
+    }
+}
+
+/**
+ * 交互式可视化卡片引导正文（#2475，包 3）。
+ *
+ * **必须与客户端真实渲染能力严格同步**（`CardDocumentBuilder` 的沙箱 CSP、
+ * `CardLocalAssets.ALLOWED_ASSET_PATHS` 的随包库清单）——教出跑不起来的代码
+ * 比不引导更糟：模型会写 `height:100vh`、外链 CDN 脚本，卡片里将是一片空白。
+ * 随包库路径/全局变量由 `CardLocalAssets` 与 `assets/cards/` 决定，改任一侧都要同步这里。
+ */
+internal const val VISUAL_CARD_HINT = """When a figure explains better than prose (function plots, geometry or circuit diagrams, data charts, flowcharts, interactive teaching widgets), embed a self-contained visual card in your reply instead of describing it in words.
+Fence selection: prefer ```html-card (always rendered, independent of the plain HTML preview setting) or ```html; you may start the block with <!-- title: short title --> for a heading. Use ```svg with an explicit viewBox for static vector geometry, and ```mermaid for flowcharts/sequence/state diagrams. While this guidance is active, do NOT emit tikzpicture, circuitikz, pgfplots or other TikZ sources — reproduce that content with HTML5 SVG/Canvas and the bundled libraries below.
+Sandbox rules: each card must be one self-contained document (inline style and script only). NEVER reference external CDN scripts or remote stylesheets; connect-src is disabled. For charts, math or function plots load only these bundled files: https://cards.rikkahub.invalid/assets/chart.umd.min.js (global Chart), https://cards.rikkahub.invalid/assets/katex.min.js plus katex.min.css and katex-auto-render.min.js (globals katex / renderMathInElement; add mhchem.min.js to typeset \ce chemistry), and https://cards.rikkahub.invalid/assets/rikka-plot.min.js (global RikkaPlot.plot(el, {xDomain, yDomain, series:[{type:'fn'|'parametric'|'polar'|'points', fn | xFn+yFn | rFn | data, label}]})).
+Layout: never lock the height with height:100vh or min-height:100vh; use width:100%; max-width:100% and let the card grow with its content. Colors must follow light/dark automatically via the CSS variables --md-on-surface, --md-surface-container, --md-primary and --md-outline-variant."""
 
 /**
  * 组装 system 消息的**块列表**（[buildSystemPromptText] 的真相源，拼装预览的归因来源）。
@@ -197,7 +242,11 @@ internal fun buildSystemBlocks(
     // TikZ 渲染提示（启用时引导模型以闭合 $$...$$ 块输出图表，触发 MathBlock 渲染）。
     // 注意：必须是原始字符串——普通字符串里 $$ 会被 Kotlin 转义成单个 $，模型将收到错误指令。
     // 强调「闭合」：只写开头 $$ 漏掉结尾 $$ 的块，客户端不会识别为图表（显示为源码）。
-    if (settings.displaySetting.enableDiagramRendering) {
+    //
+    // 与 VISUAL_CARD_HINT 互斥（#2475 包 3，T0 过渡期规则）：可视化引导开启时不再发 TikZ 规范——
+    // 两套绘图规范同时在场会让模型混用格式，且那 450 tokens 的前缀纯属白付。
+    val visualCardGuidance = resolveVisualCardGuidance(settings.displaySetting, assistant)
+    if (!visualCardGuidance && settings.displaySetting.enableDiagramRendering) {
         blocks += SystemBlock(
             SystemBlockSource.DIAGRAM_HINT,
             content = """For TikZ diagrams, wrap the ENTIRE environment in a CLOSED $$...$$ block: open with $$ immediately before \begin{tikzpicture} (or \begin{tikzcd}, \begin{axis}, \begin{circuitikz}, \begin{forest}, \begin{quantikz}, \begin{tcolorbox}, etc.), and close with $$ immediately after the matching \end{...}. Never omit the closing $$, and never put anything between the closing \end{...} and the closing $$. Full \documentclass[tikz]{standalone} snippets are also accepted and normalized. Full TikZ/pgf/pgfplots (including groupplots, fillbetween, polar, statistics) is supported with CJK text in regular, bold (\textbf), italic (\textit), and scaled font sizes (\small, \large, etc.). Domain packages loaded on demand: circuitikz, tikz-timing, karnaugh-map, chemfig, mhchem (\ce inside diagrams; standalone \ce works in math), forest, tcolorbox, pgf-pie, smartdiagram, bchart, pgf-umlsd, tkz-euclide, tikz-3dplot, nicematrix, xy (\xymatrix), amscd, quantikz, blochsphere, and tikz-feynman (use explicit coordinates — XeTeX has no Lua auto-layout). Math macros inside node text are supported: amsmath, amssymb, mathtools, bm, cancel, siunitx, physics, and braket (\dfrac, \tfrac, \binom, \text, \operatorname, \mathbb, \mathfrak, \bm, \cancel, \SI). Colors: xcolor dvipsnames/svgnames/x11names named colors (with !opacity mixes) and #RGB/#RRGGBB hex colors inside [...] options are both supported. PGF Math trigonometry: prefer sin(deg(x)) or sin(x*pi/180) over sin(x rad). Even though wrapped in $$...$$, the diagram body is plain TikZ—never write math spacing escapes (such as ,\ or \,) inside \foreach lists, coordinates (x,y), or [...] options.""",
@@ -212,6 +261,10 @@ internal fun buildSystemBlocks(
             SystemBlockSource.MATH_HINT,
             content = """For math formulas, wrap them in \( ... \) (preferred) or $...$ with NO whitespace immediately after the opening delimiter and before the closing delimiter, e.g. \(x^2 + y^2 = r^2\) or $\frac{a}{b}$ or $\sqrt{x}$. They render as inline math symbols. If a formula contains Chinese text, put the Chinese inside \text{...} (e.g. \(\text{质能方程}: E = mc^2\)), or keep it outside the formula (质能方程：\(E = mc^2\)). NEVER write a backslash directly before a Chinese character: \质能方程 is invalid LaTeX and renders as red error text.""",
         )
+    }
+    // 交互式可视化卡片引导（#2475，包 3）：位置固定在 MATH_HINT 之后（顺序即前缀缓存的稳定性来源）。
+    if (visualCardGuidance) {
+        blocks += SystemBlock(SystemBlockSource.VISUAL_CARD_HINT, content = VISUAL_CARD_HINT)
     }
     return blocks
 }
