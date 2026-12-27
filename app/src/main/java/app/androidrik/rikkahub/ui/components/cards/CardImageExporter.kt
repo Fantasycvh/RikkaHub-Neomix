@@ -11,13 +11,20 @@ import android.webkit.WebView
 import androidx.core.content.FileProvider
 import app.androidrik.rikkahub.utils.tryExportImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 private const val MAX_IMAGE_DIMENSION = 4096
 private const val MAX_PIXELS = 6_000_000L
+private const val MAX_FULL_CAPTURE_HEIGHT = 8192
+private const val MAX_FULL_CAPTURE_PIXELS = 8_000_000L
 private const val IMAGE_RETENTION_MILLIS = 24 * 60 * 60 * 1000L
 
 /**
@@ -53,17 +60,91 @@ internal object CardImageExporter {
         throw IOException("Unable to allocate card image", error)
     }
 
+    /**
+     * Captures the full scrollable height of [webView] by stitching viewport-sized bands when
+     * content exceeds the visible viewport, avoiding truncation of tall scrollable cards.
+     */
+    suspend fun captureFullBitmap(webView: WebView): Bitmap = try {
+        withContext(Dispatchers.Main.immediate) {
+            val width = webView.width
+            val viewportHeight = webView.height
+            check(webView.isAttachedToWindow && width > 0 && viewportHeight > 0) {
+                "Card preview is unavailable"
+            }
+            val targetHeight = measureContentHeightPx(webView)
+                .coerceIn(viewportHeight, MAX_FULL_CAPTURE_HEIGHT)
+            if (targetHeight <= viewportHeight + 2) {
+                return@withContext captureBitmap(webView)
+            }
+            val scale = minOf(
+                1.0,
+                MAX_FULL_CAPTURE_HEIGHT.toDouble() / maxOf(width, targetHeight),
+                sqrt(MAX_FULL_CAPTURE_PIXELS.toDouble() / (width.toLong() * targetHeight)),
+            )
+            val bitmap = Bitmap.createBitmap(
+                (width * scale).toInt().coerceAtLeast(1),
+                (targetHeight * scale).toInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            )
+            bitmap.eraseColor(Color.WHITE)
+            val canvas = Canvas(bitmap)
+            canvas.scale(scale.toFloat(), scale.toFloat())
+            val origScrollX = webView.scrollX
+            val origScrollY = webView.scrollY
+            try {
+                val maxScroll = (targetHeight - viewportHeight).coerceAtLeast(0)
+                var y = 0
+                while (y < targetHeight) {
+                    val scrollTarget = y.coerceAtMost(maxScroll)
+                    webView.scrollTo(0, scrollTarget)
+                    delay(48L)
+                    val bandBottom = minOf(y + viewportHeight, targetHeight)
+                    val saved = canvas.save()
+                    canvas.clipRect(0f, y.toFloat(), width.toFloat(), bandBottom.toFloat())
+                    canvas.translate(-webView.scrollX.toFloat(), 0f)
+                    webView.draw(canvas)
+                    canvas.restoreToCount(saved)
+                    y += viewportHeight
+                }
+            } finally {
+                webView.scrollTo(origScrollX, origScrollY)
+            }
+            bitmap
+        }
+    } catch (error: OutOfMemoryError) {
+        throw IOException("Unable to allocate full card image", error)
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun measureContentHeightPx(webView: WebView): Int {
+        val cssHeight = withTimeoutOrNull(500L) {
+            suspendCancellableCoroutine<Int?> { cont ->
+                webView.evaluateJavascript(
+                    "(function(){var d=document.documentElement,b=document.body;return Math.ceil(Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0));})();",
+                ) { raw ->
+                    val parsed = raw?.trim()?.toDoubleOrNull()?.roundToInt()
+                    if (cont.isActive) cont.resume(parsed)
+                }
+            }
+        }
+        val scale = if (webView.scale > 0f) webView.scale else webView.resources.displayMetrics.density
+        val effectiveCss = cssHeight?.takeIf { it > 0 } ?: webView.contentHeight
+        return (effectiveCss * scale).roundToInt()
+    }
+
     suspend fun saveToGallery(
         context: Context,
         activity: Activity,
         webView: WebView,
         title: String,
     ): Boolean {
-        val bitmap = captureBitmap(webView)
+        val bitmap = captureFullBitmap(webView)
         return try {
             val safeTitle = sanitizeFileTitle(title)
             val fileName = "${safeTitle}_${System.currentTimeMillis()}.png"
-            context.tryExportImage(activity, bitmap, fileName)
+            withContext(Dispatchers.IO) {
+                context.tryExportImage(activity, bitmap, fileName)
+            }
         } finally {
             bitmap.recycle()
         }
@@ -74,7 +155,7 @@ internal object CardImageExporter {
         webView: WebView,
         title: String,
     ): File {
-        val bitmap = captureBitmap(webView)
+        val bitmap = captureFullBitmap(webView)
         return try {
             withContext(Dispatchers.IO) {
                 val directory = File(context.cacheDir, "shared_cards")

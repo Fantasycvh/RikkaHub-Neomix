@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,17 +52,22 @@ import app.androidrik.rikkahub.ui.components.webview.APP_SKIN_HTML_META
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import app.androidrik.rikkahub.ui.components.cards.CardExportSnapshots
+import app.androidrik.rikkahub.ui.components.cards.CardImageExporter
 import app.androidrik.rikkahub.ui.components.cards.CardScrollZones
 import app.androidrik.rikkahub.ui.components.cards.attachCardTouchArbiter
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import kotlin.math.ceil
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.LocalDarkMode
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.ui.theme.toComposeColorOrNull
 import app.androidrik.rikkahub.utils.escapeHtml
-import app.androidrik.rikkahub.utils.exportImage
+import app.androidrik.rikkahub.utils.tryExportImage
 import app.androidrik.rikkahub.utils.toCssHex
 
 @Composable
@@ -109,35 +115,63 @@ fun Mermaid(
     var heightDp by remember(code) { mutableIntStateOf(200) }
     val capDp = (LocalConfiguration.current.screenHeightDp * 0.65f).toInt().coerceIn(80, 800)
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val scope = rememberCoroutineScope()
+    var currentWebView by remember(code) { mutableStateOf<android.webkit.WebView?>(null) }
+    val latestWebView by rememberUpdatedState(currentWebView)
 
-    val jsInterface = remember(mainHandler) {
+    val jsInterface = remember(mainHandler, scope) {
         MermaidInterface(
             onExportImage = { base64Image ->
-                runCatching {
-                    activity?.let {
+                scope.launch {
+                    val act = activity
+                    val saved = if (act == null) {
+                        false
+                    } else {
                         try {
-                            val imageBytes = Base64.decode(base64Image, Base64.DEFAULT)
-                            val bitmap =
-                                BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-                            context.exportImage(
-                                it,
-                                bitmap,
-                                "mermaid_${System.currentTimeMillis()}.png"
-                            )
+                            val decodedSaved = if (base64Image.isNotBlank()) {
+                                withContext(Dispatchers.IO) {
+                                    val imageBytes = runCatching { Base64.decode(base64Image, Base64.DEFAULT) }.getOrNull()
+                                    val bitmap = imageBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                                    if (bitmap != null) {
+                                        try {
+                                            context.tryExportImage(act, bitmap, "mermaid_${System.currentTimeMillis()}.png")
+                                        } finally {
+                                            bitmap.recycle()
+                                        }
+                                    } else {
+                                        false
+                                    }
+                                }
+                            } else {
+                                false
+                            }
+                            if (decodedSaved) {
+                                true
+                            } else {
+                                // 部分含 <foreignObject> HTML 标签的图表会让 HTML5 canvas 受污染而返回空串，
+                                // 降级走 WebView 直接截屏保底导出。
+                                latestWebView?.let { webView ->
+                                    CardImageExporter.saveToGallery(context, act, webView, "mermaid")
+                                } ?: false
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (e: Exception) {
                             e.printStackTrace()
+                            false
                         }
                     }
-                    toaster.show(
-                        resources.getString(R.string.mermaid_export_success),
-                        type = ToastType.Success
-                    )
-                }.onFailure {
-                    it.printStackTrace()
-                    toaster.show(
-                        resources.getString(R.string.mermaid_export_failed),
-                        type = ToastType.Error
-                    )
+                    if (saved) {
+                        toaster.show(
+                            resources.getString(R.string.mermaid_export_success),
+                            type = ToastType.Success
+                        )
+                    } else {
+                        toaster.show(
+                            resources.getString(R.string.mermaid_export_failed),
+                            type = ToastType.Error
+                        )
+                    }
                 }
             },
             onReportHeight = { reportedPx ->
@@ -195,6 +229,7 @@ fun Mermaid(
                     .clip(appSkinRoundedShape(4f))
                     .height(heightDp.coerceIn(80, capDp).dp),
                 onCreated = { view ->
+                    currentWebView = view
                     attachCardTouchArbiter(
                         webView = view,
                         isHeightCapped = {
@@ -410,32 +445,101 @@ internal fun buildMermaidHtml(
                         return;
                     }
 
+                    const resolveSize = (el) => {
+                        const vb = el.viewBox && el.viewBox.baseVal;
+                        if (vb && vb.width > 0 && vb.height > 0) {
+                            return { width: vb.width, height: vb.height };
+                        }
+                        const attrW = el.getAttribute('width') || '';
+                        const attrH = el.getAttribute('height') || '';
+                        if (!attrW.includes('%') && !attrH.includes('%')) {
+                            const pw = parseFloat(attrW);
+                            const ph = parseFloat(attrH);
+                            if (pw > 0 && ph > 0) {
+                                return { width: pw, height: ph };
+                            }
+                        }
+                        const rect = el.getBoundingClientRect();
+                        return { width: rect.width, height: rect.height };
+                    };
+
+                    const dims = resolveSize(svgElement);
+                    const width = dims.width;
+                    const height = dims.height;
+                    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+                        AndroidInterface.exportImage('');
+                        return;
+                    }
+
+                    const clonedSvg = svgElement.cloneNode(true);
+                    if (!clonedSvg.getAttribute('xmlns')) {
+                        clonedSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+                    }
+                    clonedSvg.setAttribute('width', String(width));
+                    clonedSvg.setAttribute('height', String(height));
+                    if (!clonedSvg.getAttribute('viewBox')) {
+                        clonedSvg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+                    }
+
+                    const MAX_DIM = 4096;
+                    const MAX_PIXELS = 8000000;
+                    const desiredScale = Math.max(window.devicePixelRatio || 1, 1) * 2;
+                    const scaleFactor = Math.min(
+                        desiredScale,
+                        MAX_DIM / width,
+                        MAX_DIM / height,
+                        Math.sqrt(MAX_PIXELS / (width * height))
+                    );
+                    if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) {
+                        AndroidInterface.exportImage('');
+                        return;
+                    }
+
                     const canvas = document.createElement('canvas');
                     const ctx = canvas.getContext('2d');
+                    if (!ctx) {
+                        AndroidInterface.exportImage('');
+                        return;
+                    }
+                    canvas.width = Math.max(1, Math.round(width * scaleFactor));
+                    canvas.height = Math.max(1, Math.round(height * scaleFactor));
 
-                    const svgRect = svgElement.getBoundingClientRect();
-                    const width = svgRect.width;
-                    const height = svgRect.height;
+                    const encodeSvgBase64 = (xml) => {
+                        if (typeof TextEncoder !== 'undefined') {
+                            const bytes = new TextEncoder().encode(xml);
+                            let bin = '';
+                            for (let i = 0; i < bytes.length; i += 0x8000) {
+                                bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+                            }
+                            return btoa(bin);
+                        }
+                        return btoa(unescape(encodeURIComponent(xml)));
+                    };
 
-                    const scaleFactor = window.devicePixelRatio * 2;
-                    canvas.width = width * scaleFactor;
-                    canvas.height = height * scaleFactor;
-
-                    const svgXml = new XMLSerializer().serializeToString(svgElement);
-                    const svgBase64 = btoa(unescape(encodeURIComponent(svgXml)));
+                    const svgXml = new XMLSerializer().serializeToString(clonedSvg);
+                    const svgBase64 = encodeSvgBase64(svgXml);
 
                     const img = new Image();
                     img.onload = function() {
-                        ctx.fillStyle = '${background}';
-                        ctx.fillRect(0, 0, canvas.width, canvas.height);
-                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        try {
+                            ctx.fillStyle = '${background}';
+                            ctx.fillRect(0, 0, canvas.width, canvas.height);
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-                        const pngBase64 = canvas.toDataURL('image/png').split(',')[1];
-                        AndroidInterface.exportImage(pngBase64);
+                            const dataUrl = canvas.toDataURL('image/png');
+                            if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,')) {
+                                AndroidInterface.exportImage('');
+                                return;
+                            }
+                            const pngBase64 = dataUrl.slice('data:image/png;base64,'.length);
+                            AndroidInterface.exportImage(pngBase64 || '');
+                        } catch (err) {
+                            AndroidInterface.exportImage('');
+                        }
                     };
                     img.onerror = function(e) {
                         AndroidInterface.exportImage('');
-                    }
+                    };
                     img.src = 'data:image/svg+xml;base64,' + svgBase64;
                 } catch (e) {
                     AndroidInterface.exportImage('');

@@ -28,9 +28,9 @@ import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.db.entity.ManagedFileEntity
 import app.androidrik.rikkahub.data.repository.FilesRepository
-import app.androidrik.rikkahub.utils.exportImage
-import app.androidrik.rikkahub.utils.exportImageFile
 import app.androidrik.rikkahub.utils.getActivity
+import app.androidrik.rikkahub.utils.tryExportImage
+import app.androidrik.rikkahub.utils.tryExportImageFile
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -563,40 +563,62 @@ class FilesManager(
             image.startsWith("data:image") -> {
                 val byteArray = Base64.decode(image.substringAfter("base64,").toByteArray())
                 val bitmap = BitmapFactory.decodeByteArray(byteArray, 0, byteArray.size)
-                activityContext.exportImage(activity, bitmap)
+                    ?: throw IOException("Failed to decode image bytes")
+                val saved = try {
+                    activityContext.tryExportImage(activity, bitmap, "RikkaHub_${System.currentTimeMillis()}.png")
+                } finally {
+                    bitmap.recycle()
+                }
+                if (!saved) throw IOException("Failed to save image")
             }
 
             image.startsWith("file:") -> {
                 val file = image.toUri().toFile()
-                activityContext.exportImageFile(activity, file)
+                if (!activityContext.tryExportImageFile(activity, file)) {
+                    throw IOException("Failed to save image file")
+                }
             }
 
             image.startsWith("/") -> {
-                activityContext.exportImageFile(activity, File(image))
+                if (!activityContext.tryExportImageFile(activity, File(image))) {
+                    throw IOException("Failed to save image file")
+                }
             }
 
             image.startsWith("content:") -> {
                 // SAF/相册来源：先落到自己的 cache 再导出（导出接口只吃 File）
                 val file = copyImageToCache(image) ?: error("Invalid image format")
-                activityContext.exportImageFile(activity, file)
+                if (!activityContext.tryExportImageFile(activity, file)) {
+                    throw IOException("Failed to save image file")
+                }
             }
 
             image.startsWith("http") -> {
-                runCatching {
-                    val url = URL(image)
-                    val connection = url.openConnection() as HttpURLConnection
+                val url = URL(image)
+                val connection = url.openConnection() as HttpURLConnection
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 30_000
+                try {
                     connection.connect()
-
-                    if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                        val bitmap = BitmapFactory.decodeStream(connection.inputStream)
-                        activityContext.exportImage(activity, bitmap)
-                    } else {
+                    val code = connection.responseCode
+                    if (code != HttpURLConnection.HTTP_OK) {
                         Log.e(
                             TAG,
-                            "saveMessageImage: Failed to download image from $image, response code: ${connection.responseCode}"
+                            "saveMessageImage: Failed to download image from $image, response code: $code"
                         )
+                        throw IOException("Failed to download image: HTTP $code")
                     }
-                }.getOrNull()
+                    val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                        ?: throw IOException("Failed to decode downloaded image")
+                    val saved = try {
+                        activityContext.tryExportImage(activity, bitmap, "RikkaHub_${System.currentTimeMillis()}.png")
+                    } finally {
+                        bitmap.recycle()
+                    }
+                    if (!saved) throw IOException("Failed to save image")
+                } finally {
+                    connection.disconnect()
+                }
             }
 
             else -> error("Invalid image format")

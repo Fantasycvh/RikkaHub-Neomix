@@ -10,6 +10,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 
 import android.net.Uri
 import android.os.Build
@@ -249,52 +250,55 @@ private fun Context.saveGalleryMedia(
 fun Context.exportImageFile(
     activity: Activity,
     file: File,
-    fileName: String = "RikkaHub_${System.currentTimeMillis()}.png"
+    fileName: String? = null,
 ) {
-    // 检查存储权限（Android 9及以下需要）
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                activity,
-                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                1
-            )
-            return
+    tryExportImageFile(activity, file, fileName)
+}
+
+internal fun resolveImageMimeAndExtension(
+    fileName: String,
+    probedMime: String? = null,
+): Pair<String, String> {
+    val mimeFromProbe = probedMime?.trim()?.lowercase()?.takeIf { it.startsWith("image/") }
+    if (mimeFromProbe != null) {
+        val ext = when (mimeFromProbe) {
+            "image/jpeg", "image/jpg" -> "jpg"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            "image/png" -> "png"
+            "image/bmp", "image/x-ms-bmp" -> "bmp"
+            else -> fileName.substringAfterLast('.', "").lowercase().takeIf { it.isNotBlank() } ?: "png"
         }
+        val normalizedMime = if (mimeFromProbe == "image/jpg") "image/jpeg" else mimeFromProbe
+        return normalizedMime to ext
     }
+    return when (fileName.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg" to "jpg"
+        "webp" -> "image/webp" to "webp"
+        "gif" -> "image/gif" to "gif"
+        "bmp" -> "image/bmp" to "bmp"
+        else -> "image/png" to "png"
+    }
+}
 
-    // 保存到相册
-    var outputStream: OutputStream? = null
-    try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Android 10及以上使用MediaStore API
-            val contentValues = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
-            }
-            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-            uri?.let {
-                outputStream = contentResolver.openOutputStream(it)
-                file.inputStream().copyTo(outputStream!!)
-            }
-        } else {
-            // Android 9及以下直接写入文件
-            val imagesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-            val image = File(imagesDir, fileName)
-            file.copyTo(image, overwrite = true)
-
-            // 通知图库更新
-            val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
-            mediaScanIntent.data = Uri.fromFile(image)
-            sendBroadcast(mediaScanIntent)
+internal fun Context.tryExportImageFile(
+    activity: Activity,
+    file: File,
+    fileName: String? = null,
+): Boolean {
+    if (!file.isFile) return false
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }
+    val (mimeType, ext) = resolveImageMimeAndExtension(file.name, bounds.outMimeType)
+    val resolvedFileName = fileName?.takeIf { it.isNotBlank() } ?: "RikkaHub_${System.currentTimeMillis()}.$ext"
+    return saveGalleryMedia(
+        activity = activity,
+        fileName = resolvedFileName,
+        mimeType = mimeType,
+    ) { stream ->
+        file.inputStream().use { input ->
+            input.copyTo(stream)
+            stream.flush()
         }
-        Log.i(TAG, "Image file saved successfully: $fileName")
-    } catch (e: Exception) {
-        Log.e(TAG, "Failed to save image file", e)
-    } finally {
-        outputStream?.close()
     }
 }
