@@ -390,12 +390,12 @@ internal fun AssistantBasicContent(
                     var temperatureInput by remember(assistant.id) {
                         mutableStateOf(assistant.temperature.toString())
                     }
-                    val temperatureValue = temperatureInput.toFloatOrNull()
+                    val temperatureValue = temperatureInput.parseDecimalOrNull()
                     OutlinedTextField(
                         value = temperatureInput,
                         onValueChange = { value ->
                             temperatureInput = value
-                            value.toFloatOrNull()?.takeIf { it in 0f..2f }?.let { temperature ->
+                            value.parseDecimalOrNull()?.takeIf { it in 0f..2f }?.let { temperature ->
                                 onUpdate(
                                     assistant.copy(
                                         temperature = temperature
@@ -443,12 +443,12 @@ internal fun AssistantBasicContent(
                     var topPInput by remember(assistant.id) {
                         mutableStateOf(topP.toString())
                     }
-                    val topPValue = topPInput.toFloatOrNull()
+                    val topPValue = topPInput.parseDecimalOrNull()
                     OutlinedTextField(
                         value = topPInput,
                         onValueChange = { value ->
                             topPInput = value
-                            value.toFloatOrNull()?.takeIf { it in 0f..1f }?.let { nextTopP ->
+                            value.parseDecimalOrNull()?.takeIf { it in 0f..1f }?.let { nextTopP ->
                                 onUpdate(
                                     assistant.copy(
                                         topP = nextTopP
@@ -694,6 +694,9 @@ private const val MIN_CONTEXT_MESSAGE_LIMIT = 20
 /**
  * 把滑块取值吸附到 0(不限制) 或不低于 [MIN_CONTEXT_MESSAGE_LIMIT] 的有效档位
  */
+// 部分语言的数字键盘用逗号作小数点，toFloatOrNull 只认句点（#2486）
+private fun String.parseDecimalOrNull(): Float? = replace(',', '.').toFloatOrNull()
+
 private fun snapContextMessageLimit(value: Float): Int {
     val raw = value.roundToInt()
     return when {
