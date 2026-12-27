@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.pages.chat
 
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.ui.components.cards.CardRenderConfig
+import app.androidrik.rikkahub.ui.components.cards.MessagePiece
 import app.androidrik.rikkahub.ui.components.richtext.exportTableColumns
 import app.androidrik.rikkahub.ui.components.cards.fullCardCaptureScale
 import app.androidrik.rikkahub.ui.components.cards.resolveSvgRenderSize
@@ -105,6 +106,20 @@ class ExportImagePlanTest {
             assertTrue(panels.all { it.size in 1..4 && it.first() == 0 })
             assertEquals((1 until count).toList(), panels.flatMap { it.drop(1) })
         }
+    }
+
+    @Test
+    fun `PNG preheat and capture consume the same card surrounded by both text fragments`() {
+        val text = "before\n\n```html-card\n<div>diagram</div>\n```\n\nafter"
+        val config = CardRenderConfig(true, true, true, false, 2)
+        val plan = planImageExportText(listOf(UIMessage.user(text)), config)
+        val pieces = plan.getValue(text)
+        assertEquals("before", (pieces.first() as MessagePiece.Markdown).content.trim())
+        assertEquals("after", (pieces.last() as MessagePiece.Markdown).content.trim())
+        val card = pieces[1] as MessagePiece.HtmlCard
+        assertEquals(card.html, imageSnapshotRequests(plan, config).single().html)
+        val disabled = planImageExportText(listOf(UIMessage.user(text)), config.copy(enabled = false))
+        assertEquals(text, (disabled.getValue(text).single() as MessagePiece.Markdown).content)
     }
 
     @Test

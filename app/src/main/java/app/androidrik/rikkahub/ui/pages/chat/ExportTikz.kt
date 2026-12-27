@@ -4,6 +4,7 @@ import android.content.Context
 import java.util.Base64
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.export.readableExportParts
 import app.androidrik.rikkahub.tikz.TikzDiagramDetector
 import app.androidrik.rikkahub.tikz.TikzSvgCache
 import app.androidrik.rikkahub.tikz.parseValidTikzSvg
@@ -77,19 +78,24 @@ internal fun cachedTikzSvg(context: Context, code: String): String? {
     return cached.takeIf { parseValidTikzSvg(it) != null }
 }
 
-/** 收集消息里的可交互卡片（html/svg 围栏与裸 HTML），与聊天渲染同一份 [HtmlCardSplitter] 口径。 */
-internal fun collectExportCards(
+/** Use the very same split for snapshot lookup, measurement and each captured page. */
+internal fun planImageExportText(
     messages: List<UIMessage>,
     cardConfig: CardRenderConfig,
-): List<MessagePiece.HtmlCard> {
-    if (!cardConfig.enabled) return emptyList()
-    return messages.flatMap { message ->
-        message.parts.filterIsInstance<UIMessagePart.Text>().flatMap { part ->
-            HtmlCardSplitter.split(
-                text = part.text,
-                autoRenderFencedHtml = cardConfig.autoRenderFencedHtml,
-                autoRenderRawHtml = cardConfig.autoRenderRawHtml,
-            ).filterIsInstance<MessagePiece.HtmlCard>()
+): Map<String, List<MessagePiece>> = buildMap {
+    messages.forEach { message ->
+        message.readableExportParts().filterIsInstance<UIMessagePart.Text>().forEach { part ->
+            getOrPut(part.text) {
+                if (cardConfig.enabled) {
+                    HtmlCardSplitter.split(
+                        part.text,
+                        autoRenderFencedHtml = cardConfig.autoRenderFencedHtml,
+                        autoRenderRawHtml = cardConfig.autoRenderRawHtml,
+                    )
+                } else {
+                    listOf(MessagePiece.Markdown(part.text))
+                }
+            }
         }
     }
 }
@@ -109,35 +115,26 @@ internal fun collectCardSnapshotRequests(
     messages: List<UIMessage>,
     cardConfig: CardRenderConfig,
 ): List<CardSnapshotRequest> {
-    val htmlCards = collectExportCards(messages, cardConfig)
+    return imageSnapshotRequests(planImageExportText(messages, cardConfig), cardConfig)
+}
+
+internal fun imageSnapshotRequests(
+    pieces: Map<String, List<MessagePiece>>,
+    cardConfig: CardRenderConfig,
+): List<CardSnapshotRequest> {
+    val blocks = pieces.values.flatten()
+    val cards = blocks.filterIsInstance<MessagePiece.HtmlCard>()
         .filterNot { it.sourceLanguage.equals("svg", ignoreCase = true) && !shouldPreRenderSvgSnapshot(it.html) }
         .map { CardExportSnapshots.request(it.html, it.sourceLanguage, cardConfig.allowExternalResources) }
-
-    val mermaidBlocks = messages.flatMap { message ->
-        message.parts.filterIsInstance<UIMessagePart.Text>().flatMap { part ->
-            val markdownTexts: List<String> = if (cardConfig.enabled) {
-                HtmlCardSplitter.split(
-                    text = part.text,
-                    autoRenderFencedHtml = cardConfig.autoRenderFencedHtml,
-                    autoRenderRawHtml = cardConfig.autoRenderRawHtml,
-                ).mapNotNull { (it as? MessagePiece.Markdown)?.content }
-            } else {
-                listOf(part.text)
-            }
-            markdownTexts.flatMap { md ->
-                markdownCodeRegions(md).mapNotNull { region ->
-                    val body = region.body ?: return@mapNotNull null
-                    if (region.language.equals(CardExportSnapshots.MERMAID_LANGUAGE, ignoreCase = true)) {
-                        md.substring(body)
-                    } else {
-                        null
-                    }
-                }
-            }
+    val mermaid = blocks.filterIsInstance<MessagePiece.Markdown>().flatMap { piece ->
+        markdownCodeRegions(piece.content).mapNotNull { region ->
+            val body = region.body ?: return@mapNotNull null
+            if (region.language.equals(CardExportSnapshots.MERMAID_LANGUAGE, ignoreCase = true)) {
+                CardExportSnapshots.mermaidRequest(piece.content.substring(body))
+            } else null
         }
-    }.map { CardExportSnapshots.mermaidRequest(it) }
-
-    return (htmlCards + mermaidBlocks).distinctBy { it.key }
+    }
+    return (cards + mermaid).distinctBy { it.key }
 }
 
 /** Escapes a document for the `srcdoc` attribute of a sandboxed iframe. */

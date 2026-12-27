@@ -82,6 +82,8 @@ import app.androidrik.rikkahub.data.export.resolveExportMessageTimestamp
 import app.androidrik.rikkahub.data.export.resolveExportModelLabel
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.ui.components.cards.CardExportSnapshots
+import app.androidrik.rikkahub.ui.components.cards.ChatCardBlock
+import app.androidrik.rikkahub.ui.components.cards.MessagePiece
 import app.androidrik.rikkahub.ui.components.cards.preheatCardSnapshots
 import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
 import app.androidrik.rikkahub.ui.components.message.ChatMessageNarrationStep
@@ -244,7 +246,8 @@ private suspend fun captureImagePages(
         assistant = settings.assistants.find { it.id == conversation.assistantId },
     )
     val charts = chartSnapshots(activity, messages, cardConfig, settings.assistants, widthPx = exportWidthPx)
-    val snapshotRequests = collectCardSnapshotRequests(messages, cardConfig)
+    val textPieces = withContext(Dispatchers.Default) { planImageExportText(messages, cardConfig) }
+    val snapshotRequests = withContext(Dispatchers.Default) { imageSnapshotRequests(textPieces, cardConfig) }
     if (snapshotRequests.isNotEmpty()) {
         CardExportSnapshots.clear()
         preheatCardSnapshots(
@@ -280,6 +283,7 @@ private suspend fun captureImagePages(
             LocalChartSnapshots provides charts,
         ) {
             ExportedChatImage(
+                textPieces = textPieces,
                 conversation = conversation,
                 messages = messages,
                 assistantName = assistantName,
@@ -378,7 +382,8 @@ private suspend fun captureImagePages(
 data class ImageExportOptions(val expandReasoning: Boolean = false)
 
 @Composable
-private fun ExportedChatImage(
+internal fun ExportedChatImage(
+    textPieces: Map<String, List<MessagePiece>>,
     conversation: Conversation,
     messages: List<UIMessage>,
     assistantName: String? = null,
@@ -435,14 +440,15 @@ private fun ExportedChatImage(
 
                     // Messages: 字体只解析一次，所有消息共用（与聊天页 ChatFontProvider 一致）
                     ChatFontProvider(displaySetting = settings.displaySetting) {
-                        messages.forEach { message ->
+                        messages.forEachIndexed { index, message ->
                             ExportedChatMessage(
+                                textPieces = textPieces,
                                 message = message,
                                 assistantName = assistantName,
                                 displayConfig = displayConfig,
                                 messageOverrides = messageOverrides,
                                 options = options,
-                                prevMessage = messages.getOrNull(messages.indexOf(message) - 1)
+                                prevMessage = messages.getOrNull(index - 1)
                             )
                         }
                     }
@@ -464,6 +470,7 @@ private fun ExportedChatImage(
 @Suppress("DEPRECATION")
 @Composable
 private fun ExportedChatMessage(
+    textPieces: Map<String, List<MessagePiece>>,
     message: UIMessage,
     prevMessage: UIMessage? = null,
     assistantName: String? = null,
@@ -579,7 +586,7 @@ private fun ExportedChatMessage(
                                             padWhenHidden = user,
                                             tailAtEnd = user == appearance.layout.userAlignEnd,
                                         ) {
-                                            MarkdownBlock(content = part.text, textGradient = appearance.typography.gradient)
+                                            ExportedTextPieces(message, textPieces.getValue(part.text))
                                         }
                                     }
                                 }
@@ -867,4 +874,24 @@ private fun ChainOfThoughtScope.ExportedToolStep(
         contentVisible = false,
         content = null,
     )
+}
+
+@Composable
+private fun ExportedTextPieces(message: UIMessage, pieces: List<MessagePiece>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        pieces.forEachIndexed { index, piece ->
+            when (piece) {
+                is MessagePiece.Markdown -> if (piece.content.isNotBlank()) {
+                    MarkdownBlock(content = piece.content)
+                }
+                is MessagePiece.HtmlCard -> ChatCardBlock(
+                    cardKey = "export-${message.id}-$index",
+                    messageId = message.id,
+                    html = piece.html,
+                    title = piece.title,
+                    sourceLanguage = piece.sourceLanguage,
+                )
+            }
+        }
+    }
 }
