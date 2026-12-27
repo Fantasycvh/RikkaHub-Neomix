@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
 import app.androidrik.rikkahub.ui.components.cards.CARD_ASSET_BASE_URL
+import app.androidrik.rikkahub.ui.components.cards.CardDocumentBuilder
+import app.androidrik.rikkahub.ui.components.cards.CardExportSnapshots
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +23,53 @@ class ExportHtmlTest {
         \end{tikzpicture}
         ```
     """.trimIndent()
+
+    @Test
+    fun buildOfflineRedrawGallery() {
+        val app = listOf(java.io.File("."), java.io.File("app")).first { it.resolve("src/main/assets/cards").isDirectory }
+        val root = app.resolve("src/main/assets/cards")
+        val body = """
+            <link rel="stylesheet" href="${CARD_ASSET_BASE_URL}katex.min.css">
+            <script src="${CARD_ASSET_BASE_URL}katex.min.js"></script>
+            <script src="${CARD_ASSET_BASE_URL}rikka-geo.min.js"></script>
+            <script src="${CARD_ASSET_BASE_URL}smiles-drawer.min.js"></script>
+            <script src="${CARD_ASSET_BASE_URL}rikka-chem.min.js"></script>
+            <div id="geo"></div><div id="a"></div><div id="b"></div>
+            <script>
+            const board=RikkaGeo.board('#geo',{viewBox:[-3,-2,3,2],axes:true});
+            const circle=board.circle([0,0],1);
+            for(const p of RikkaGeo.tangentPoints([2,0],circle)){
+              board.segment([2,0],p);
+              board.point(p);
+              board.rightAngle([0,0],p,[2,0]);
+            }
+            board.label([0,1],'x^2',{tex:true,anchor:'ne',dx:4,dy:-4});
+            for(const target of ['#a','#b']) RikkaChem.draw(target,'CCO.CC(=O)O>>CCOC(=O)C.O');
+            </script>
+        """.trimIndent()
+        val doc = CardDocumentBuilder.buildDocument(body, CardExportSnapshots.defaultTheme(), false)
+        val inlined = inlineCardLocalAssets(doc) { root.resolve(it).readBytes() }
+        assertFalse(Regex("""(?:src|href)="https://cards\.rikkahub\.invalid""").containsMatchIn(inlined))
+        app.resolve("build/reports/card-parity/gallery.html").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText("""<!doctype html><meta charset="utf-8">""" + buildCardExportIframe(inlined, "Parity"))
+        }
+    }
+
+    @Test
+    fun bundledGeometryAndChemistrySurviveOfflineInliningWithNotices() {
+        val root = listOf(java.io.File("src/main/assets/cards"), java.io.File("app/src/main/assets/cards"))
+            .first { it.isDirectory }
+        val files = listOf("rikka-geo.min.js", "smiles-drawer.min.js", "rikka-chem.min.js")
+        val doc = files.joinToString("") { """<script src="$CARD_ASSET_BASE_URL$it"></script>""" }
+        val result = inlineCardLocalAssets(doc) { root.resolve(it).readBytes() }
+        assertFalse(CARD_ASSET_BASE_URL in result)
+        assertTrue("RikkaGeo" in result && "RikkaChem" in result)
+        assertTrue("alexbol99" in result && "Reymond Research Group" in result && "Gregor Aisch" in result)
+        assertTrue("END OF TERMS AND CONDITIONS" in result)
+        assertTrue(Regex("</script", RegexOption.IGNORE_CASE).findAll(result).count() == files.size)
+        assertTrue(result == files.joinToString("") { "<script>" + root.resolve(it).readText() + "</script>" })
+    }
 
     @Test
     fun `uncached tikz exports as escaped source block`() = runBlocking {
