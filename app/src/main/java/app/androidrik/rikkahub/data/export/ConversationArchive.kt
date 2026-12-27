@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
@@ -112,9 +113,17 @@ data class ArchiveUnpackResult(
     val missingEntries: List<String>,
 )
 
+/** Release ZIP resources on all paths while leaving the caller's stream open for fsync. */
+internal fun writeExportZip(output: OutputStream, write: (ZipOutputStream) -> Unit) {
+    val buffer = object : BufferedOutputStream(output, STREAM_BUFFER_BYTES) {
+        override fun close() = flush()
+    }
+    ZipOutputStream(buffer).use(write)
+}
+
 /**
  * 流式打包核心逻辑（不持有整包内存，便于 JVM 单测）。
- * 只调用 [ZipOutputStream.finish] / [ZipOutputStream.flush]，不关闭宿主传入的 [output]。
+ * 关闭 ZIP 压缩器，保留宿主传入的 [output] 供后续同步落盘。
  */
 internal fun packConversationArchiveFilesToStream(
     conversation: Conversation,
@@ -126,7 +135,7 @@ internal fun packConversationArchiveFilesToStream(
     val manifest = mutableListOf<ExportFileEntry>()
     val missing = mutableListOf<String>()
     val oversized = mutableListOf<String>()
-    val entryToFile = LinkedHashMap<String, File>()
+    val entryToFile = LinkedHashMap<String, Pair<File, String>>()
     var attachmentBytes = 0L
 
     urls.forEach { url ->
@@ -149,8 +158,11 @@ internal fun packConversationArchiveFilesToStream(
         val mime = guessMimeFromFileName(fileName)
         val ext = guessExtension(url, fileName, mime)
         val entry = attachmentEntryName(sha, ext)
-        if (entryToFile.putIfAbsent(entry, file) == null) {
+        val previous = entryToFile.putIfAbsent(entry, file to sha)
+        if (previous == null) {
             attachmentBytes += size
+        } else if (previous.second != sha) {
+            throw IOException("Conflicting archive entry: $entry")
         }
         manifest += ExportFileEntry(
             originalUrl = url,
@@ -167,24 +179,33 @@ internal fun packConversationArchiveFilesToStream(
         exportData.copy(version = 2, files = manifest),
     )
 
-    val zip = ZipOutputStream(BufferedOutputStream(output))
-    zip.putNextEntry(ZipEntry(CONVERSATION_JSON_ENTRY))
-    zip.write(json.toByteArray(Charsets.UTF_8))
-    zip.closeEntry()
-    val buffer = ByteArray(STREAM_BUFFER_BYTES)
-    entryToFile.forEach { (entry, file) ->
-        zip.putNextEntry(ZipEntry(entry))
-        file.inputStream().use { input ->
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                zip.write(buffer, 0, read)
-            }
-        }
+    writeExportZip(output) { zip ->
+        zip.putNextEntry(ZipEntry(CONVERSATION_JSON_ENTRY))
+        zip.write(json.toByteArray(Charsets.UTF_8))
         zip.closeEntry()
+        val buffer = ByteArray(STREAM_BUFFER_BYTES)
+        entryToFile.forEach { (entry, source) ->
+            val (file, expectedSha) = source
+            zip.putNextEntry(ZipEntry(entry))
+            // 文件可能在清单生成后被替换。拒绝发布与清单不符的归档。
+            val digest = MessageDigest.getInstance("SHA-256")
+            var written = 0L
+            file.inputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    written += read
+                    if (written > ATTACHMENT_MAX_BYTES) throw IOException("Attachment grew during export: $entry")
+                    digest.update(buffer, 0, read)
+                    zip.write(buffer, 0, read)
+                }
+            }
+            if (digest.digest().joinToString("") { "%02x".format(it) } != expectedSha) {
+                throw IOException("Attachment changed during export: $entry")
+            }
+            zip.closeEntry()
+        }
     }
-    zip.finish()
-    zip.flush()
 
     Log.i(
         TAG,

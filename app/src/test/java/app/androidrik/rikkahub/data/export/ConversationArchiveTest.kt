@@ -252,6 +252,28 @@ class ConversationArchiveTest {
     }
 
     @Test
+    fun `attachment replacement between manifest and streaming aborts export`() {
+        val file = Files.createTempFile("archive-source", ".png").toFile()
+        try {
+            file.writeText("original")
+            val conv = conversationOf(imagePart("file:///first.png"), imagePart("file:///second.png"))
+            val result = runCatching {
+                packConversationArchiveFilesToStream(
+                    conv, ConversationSerializer.export(conv), java.io.ByteArrayOutputStream(),
+                ) { url ->
+                    if (url.endsWith("first.png")) file else {
+                        file.writeText("replaced")
+                        null
+                    }
+                }
+            }
+            assertTrue(result.exceptionOrNull() is java.io.IOException)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun `stream packing deduplicates identical files skips missing and round-trips`() {
         val tempDir = Files.createTempDirectory("conv_archive_stream_test").toFile()
         try {
