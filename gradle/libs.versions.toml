@@ -48,7 +48,7 @@ sonner = "0.4.0"
 leakcanary = "2.14"
 workmanager = "2.11.2"
 reorderable = "3.1.0"
-mcp = "0.14.0"
+mcp4k = "0.2.0"
 pebble = "4.1.1"
 browser = "1.10.0"
 appcompat = "1.7.1"
@@ -59,7 +59,7 @@ uiautomator = "2.4.0"
 benchmarkMacroJunit4 = "1.4.1"
 baselineprofile = "1.5.0-beta01"
 profileinstaller = "1.4.1"
-ktor = "3.5.1"
+ktor = "3.6.3"
 sqlite-vector = "0.9.92"
 jmdns = "3.6.4"
 slf4j = "2.0.18"
@@ -166,7 +166,7 @@ sonner = { module = "io.github.dokar3:sonner", version.ref = "sonner" }
 leakcanary-android = { module = "com.squareup.leakcanary:leakcanary-android", version.ref = "leakcanary" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 commons-text = { module = "org.apache.commons:commons-text", version.ref = "commons-text" }
-modelcontextprotocol-kotlin-sdk = { module = "io.modelcontextprotocol:kotlin-sdk", version.ref = "mcp" }
+mcp4k = { module = "com.github.rikkahub.mcp4k:mcp4k", version.ref = "mcp4k" }
 pebble = { module = "io.pebbletemplates:pebble", version.ref = "pebble" }
 diffutils = { module = "io.github.java-diff-utils:java-diff-utils", version.ref = "diffutils" }
 snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }

@@ -1,6 +1,5 @@
 package app.androidrik.rikkahub.data.ai.mcp
 
-import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -276,13 +275,10 @@ class McpSchemaRefsTest {
     // 解析服务器响应形态的 JSON（与 `sdkClient.listTools()` 走同一条解析路径），
     // 再断言产出的 InputSchema 里没有悬空 `$ref`。
 
-    private val sdkJson = Json { ignoreUnknownKeys = true }
-
-    private fun serverToolSchema(text: String): ToolSchema =
-        sdkJson.decodeFromString(ToolSchema.serializer(), text)
+    private fun serverToolSchema(text: String): JsonObject = json.parseToJsonElement(text).jsonObject
 
     @Test
-    fun `toSchema inlines defs refs in the real sdk conversion`() {
+    fun `toInputSchema inlines defs refs in the real sdk conversion`() {
         // 形态对齐 Devin MCP 的工具：$defs 在顶层，properties 里用 $ref 引用
         val toolSchema = serverToolSchema(
             """
@@ -304,7 +300,7 @@ class McpSchemaRefsTest {
             """.trimIndent(),
         )
 
-        val schema = toolSchema.toSchema() as InputSchema.Obj
+        val schema = toolSchema.toInputSchema() as InputSchema.Obj
 
         assertEquals(listOf("action"), schema.required)
         assertTrue(
@@ -321,13 +317,13 @@ class McpSchemaRefsTest {
     }
 
     @Test
-    fun `toSchema keeps plain schemas byte identical`() {
+    fun `toInputSchema keeps plain schemas byte identical`() {
         // 不用 $defs 的常规服务器：转换结果必须与修复前完全一致（零行为变更）
         val toolSchema = serverToolSchema(
             """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}""",
         )
 
-        val schema = toolSchema.toSchema() as InputSchema.Obj
+        val schema = toolSchema.toInputSchema() as InputSchema.Obj
 
         assertEquals(
             """{"path":{"type":"string"}}""",
@@ -337,7 +333,7 @@ class McpSchemaRefsTest {
     }
 
     @Test
-    fun `toSchema degrades dangling refs rather than emitting them`() {
+    fun `toInputSchema degrades dangling refs rather than emitting them`() {
         // 服务器 schema 自身不合法（引用不存在的定义）：宁可宽松，不可让请求 400
         val toolSchema = serverToolSchema(
             """{
@@ -347,7 +343,7 @@ class McpSchemaRefsTest {
             }""",
         )
 
-        val schema = toolSchema.toSchema() as InputSchema.Obj
+        val schema = toolSchema.toInputSchema() as InputSchema.Obj
 
         assertTrue(!schema.properties.toString().contains("\$ref"))
         assertEquals(

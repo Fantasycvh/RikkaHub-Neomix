@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import mcp4k.types.McpHttpException
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.event.AppEvent
@@ -271,6 +272,7 @@ internal class McpOAuthCoordinator(
         }
 
     private fun looksUnauthorized(error: Throwable): Boolean {
+        if (generateSequence(error) { it.cause }.any { it is McpHttpException && it.status == 401 }) return true
         val message = generateSequence(error) { it.cause }
             .mapNotNull { it.message }
             .joinToString(" ")
