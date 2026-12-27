@@ -38,7 +38,13 @@ class CardLocalAssetsTest {
             "fonts/KaTeX_Main-Regular.woff2",
             CardLocalAssets.resolveAllowedAssetPath("${CARD_ASSET_BASE_URL}fonts/KaTeX_Main-Regular.woff2"),
         )
-        assertEquals(26, CardLocalAssets.ALLOWED_ASSET_PATHS.size)
+        for (asset in listOf("rikka-geo.min.js", "smiles-drawer.min.js", "rikka-chem.min.js")) {
+            assertEquals(asset, CardLocalAssets.resolveAllowedAssetPath(CARD_ASSET_BASE_URL + asset))
+        }
+        val root = listOf(java.io.File("src/main/assets/cards"), java.io.File("app/src/main/assets/cards"))
+            .first { it.isDirectory }
+        assertEquals(29, CardLocalAssets.ALLOWED_ASSET_PATHS.size)
+        CardLocalAssets.ALLOWED_ASSET_PATHS.forEach { assertTrue(it, root.resolve(it).isFile) }
     }
 
     @Test
