@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.pages.chat
 
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.ui.components.cards.CardRenderConfig
+import app.androidrik.rikkahub.ui.components.richtext.exportTableColumns
 import app.androidrik.rikkahub.ui.components.cards.fullCardCaptureScale
 import app.androidrik.rikkahub.ui.components.cards.resolveSvgRenderSize
 import org.junit.Assert.assertEquals
@@ -95,6 +96,15 @@ class ExportImagePlanTest {
                 targetWidthPx = 1080,
             ),
         )
+    }
+
+    @Test
+    fun `wide export tables repeat the row key and preserve every column in order`() {
+        for (count in 1..24) {
+            val panels = exportTableColumns(count)
+            assertTrue(panels.all { it.size in 1..4 && it.first() == 0 })
+            assertEquals((1 until count).toList(), panels.flatMap { it.drop(1) })
+        }
     }
 
     @Test

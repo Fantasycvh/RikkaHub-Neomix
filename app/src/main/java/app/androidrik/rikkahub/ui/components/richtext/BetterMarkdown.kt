@@ -229,7 +229,8 @@ fun MarkdownBlock(
         )
     }
 
-    val components = remember(enableLatexRendering) {
+    val exporting = LocalExportContext.current
+    val components = remember(enableLatexRendering, exporting) {
         MarkdownComponents(
             codeBlock = { block ->
                 HighlightCodeBlock(
@@ -256,7 +257,8 @@ fun MarkdownBlock(
                 null
             },
             table = { table -> TableCard(table) },
-            details = MarkdownDefaults.components.details,
+            // The default non-interactive renderer emits both summary and children.
+            details = if (exporting) null else MarkdownDefaults.components.details,
             inlineMath = if (enableLatexRendering) {
                 { formula -> LatexInline.cached(formula, context) }
             } else {
@@ -498,6 +500,10 @@ private fun Details(
 private fun TableCard(table: MarkdownBlock.Table) {
     val columnCount = max(table.header.size, table.rows.maxOfOrNull { it.size } ?: 0)
     if (columnCount == 0) return
+    if (LocalExportContext.current) {
+        ExportTable(table, columnCount)
+        return
+    }
 
     val headers: List<@Composable () -> Unit> = remember(table) {
         table.header.mapIndexed { index, cell ->
@@ -540,7 +546,6 @@ private fun TableCard(table: MarkdownBlock.Table) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val latestTable by rememberUpdatedState(table)
-    val isExportContext = LocalExportContext.current
     var showFullscreenReader by remember { mutableStateOf(false) }
 
     // 浮窗/悬浮面板等无 Activity 宿主的组合环境没有 ActivityResultRegistryOwner，
@@ -647,18 +652,16 @@ private fun TableCard(table: MarkdownBlock.Table) {
                     )
                 }
 
-                if (!isExportContext) {
-                    Icon(
-                        imageVector = Lucide.Maximize2,
-                        contentDescription = androidx.compose.ui.res.stringResource(R.string.markdown_table_fullscreen),
-                        tint = iconTint,
-                        modifier = Modifier
-                            .clip(appSkinRoundedShape(4f))
-                            .onClick { showFullscreenReader = true }
-                            .padding(4.dp)
-                            .size(iconSize)
-                    )
-                }
+                Icon(
+                    imageVector = Lucide.Maximize2,
+                    contentDescription = androidx.compose.ui.res.stringResource(R.string.markdown_table_fullscreen),
+                    tint = iconTint,
+                    modifier = Modifier
+                        .clip(appSkinRoundedShape(4f))
+                        .onClick { showFullscreenReader = true }
+                        .padding(4.dp)
+                        .size(iconSize)
+                )
             }
         }
         DataTable(

@@ -140,7 +140,7 @@ fun HighlightCodeBlock(
     val isExportContext = LocalExportContext.current
     var showFullscreenReader by remember { mutableStateOf(false) }
     val normalizedLanguage = remember(language) { language.lowercase() }
-    val canInlinePreview = allowInlinePreview && completeCodeBlock && normalizedLanguage in PREVIEWABLE_LANGUAGES
+    val canInlinePreview = !isExportContext && allowInlinePreview && completeCodeBlock && normalizedLanguage in PREVIEWABLE_LANGUAGES
     var previewOverride by remember(canInlinePreview, code, normalizedLanguage) { mutableStateOf<Boolean?>(null) }
     val autoPreview = rememberAutoInlineWebViewSlot(
         enabled = canInlinePreview &&
@@ -154,7 +154,7 @@ fun HighlightCodeBlock(
     var isExpanded by remember(settings.displaySetting.codeBlockAutoCollapse) {
         mutableStateOf(!settings.displaySetting.codeBlockAutoCollapse)
     }
-    val autoWrap = settings.displaySetting.codeBlockAutoWrap
+    val autoWrap = isExportContext || settings.displaySetting.codeBlockAutoWrap
     val showLineNumbers = settings.displaySetting.showLineNumbers
 
     val hasResultRegistryOwner = LocalActivityResultRegistryOwner.current != null
@@ -255,7 +255,7 @@ fun HighlightCodeBlock(
                     val textStyle = LocalTextStyle.current.merge(resolvedStyle)
                     val codeLines = remember(code) { code.lines() }
                     val collapsedCode = remember(codeLines) { codeLines.take(COLLAPSE_LINES).joinToString("\n") }
-                    val displayCode = if (isExpanded) code else collapsedCode
+                    val displayCode = if (isExportContext || isExpanded) code else collapsedCode
                     val displayLines = remember(displayCode) { displayCode.lines() }
 
                     // 如果显示行号且自动换行，需要逐行渲染以保持对齐
@@ -287,7 +287,7 @@ fun HighlightCodeBlock(
 
                     Spacer(Modifier.height(4.dp))
                     // 代码折叠按钮
-                    if (settings.displaySetting.codeBlockAutoCollapse && codeLines.size > COLLAPSE_LINES) {
+                    if (!isExportContext && settings.displaySetting.codeBlockAutoCollapse && codeLines.size > COLLAPSE_LINES) {
                         Box(
                             modifier = Modifier
                                 .onClick {
