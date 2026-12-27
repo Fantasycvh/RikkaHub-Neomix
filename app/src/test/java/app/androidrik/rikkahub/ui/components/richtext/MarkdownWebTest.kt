@@ -16,6 +16,16 @@ class MarkdownWebTest {
     }
 
     @Test
+    fun `preview leaves template tokens inside markdown untouched`() {
+        val html = renderMarkdownPreviewDocument(
+            template = readMarkTemplate(),
+            markdown = "`{{LOCAL_SCRIPTS}} {{PRIMARY_COLOR}} {{MERMAID_THEME}}`",
+            colorScheme = lightColorScheme(),
+        )
+        assertTrue(html.contains("<code>{{LOCAL_SCRIPTS}} {{PRIMARY_COLOR}} {{MERMAID_THEME}}</code>"))
+    }
+
+    @Test
     fun `preview html uses local bundled assets and contains zero external CDNs`() {
         val template = readMarkTemplate()
         val html = renderMarkdownPreviewDocument(

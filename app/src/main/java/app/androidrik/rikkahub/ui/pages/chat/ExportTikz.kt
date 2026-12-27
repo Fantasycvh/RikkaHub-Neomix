@@ -19,6 +19,7 @@ import app.androidrik.rikkahub.ui.components.richtext.LatexEnvironments
 import app.androidrik.rikkahub.ui.components.richtext.markdownCodeRegions
 import app.androidrik.rikkahub.ui.components.richtext.normalizeDisplayMath
 import app.androidrik.rikkahub.utils.escapeHtml
+import org.jsoup.Jsoup
 
 /** 匹配 `$$...$$` 与 `\[...\]` 块级数学定界符，跳过行内 `\\` 换行命令避免将 `\\[4pt]` 误判为公式起点。 */
 internal val EXPORT_DISPLAY_MATH_REGEX = Regex("""(\\\\)|\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]""")
@@ -222,12 +223,14 @@ private val SVG_PROLOGUE_REGEX = Regex(
     """^(?:[\s\uFEFF]|<\?xml\b[\s\S]*?\?>|<!--[\s\S]*?-->)*""",
     RegexOption.IGNORE_CASE,
 )
-private val SVG_UNSAFE_FEATURE_REGEX = Regex(
-    """<script\b|<style\b|<foreignobject\b|\bon[a-z]+\s*=|javascript\s*:""",
-    RegexOption.IGNORE_CASE,
+private val INLINE_SVG_TAGS = setOf(
+    "svg", "g", "defs", "symbol", "use", "title", "desc", "path", "rect", "circle", "ellipse",
+    "line", "polygon", "polyline", "text", "tspan", "textpath", "marker", "clippath", "mask",
+    "lineargradient", "radialgradient", "stop", "pattern",
 )
+private val SVG_LOCAL_URL = Regex("""url\(\s*["']?#[\w.:-]+["']?\s*\)""", RegexOption.IGNORE_CASE)
 private val SVG_STRUCTURE_TAG_REGEX = Regex(
-    """<!--[\s\S]*?-->|<(/?)svg(?=\s|>|/)(?:[^>"']+|"[^"]*"|'[^']*')*(/?)>""",
+    """<!--[\s\S]*?-->|<(/?)svg(?=[\s>/])(?:[^>"'/]++|/(?!>)|"[^"]*"|'[^']*')*+(/?)>""",
     RegexOption.IGNORE_CASE,
 )
 private val SVG_ID_DEF_REGEX = Regex(
@@ -250,7 +253,20 @@ internal fun stripSvgPrologue(svg: String): String =
 internal fun isPureInlineSvg(html: String): Boolean {
     val cleaned = stripSvgPrologue(html)
     if (!cleaned.startsWith("<svg", ignoreCase = true)) return false
-    if (SVG_UNSAFE_FEATURE_REGEX.containsMatchIn(cleaned)) return false
+    // Check the browser-facing structure and decoded attribute values. Only
+    // static shapes and local references belong in the parent document.
+    val root = Jsoup.parseBodyFragment(cleaned).body().children().singleOrNull() ?: return false
+    if (root.normalName() != "svg") return false
+    for (element in root.allElements) {
+        if (element.normalName().lowercase() !in INLINE_SVG_TAGS) return false
+        for (attr in element.attributes()) {
+            val key = attr.key.lowercase()
+            val value = attr.value.trim()
+            if (key.startsWith("on") || key == "style" || key == "src" || key == "xml:base") return false
+            if ((key == "href" || key.endsWith(":href")) && !value.startsWith('#')) return false
+            if (value.contains("url(", ignoreCase = true) && !SVG_LOCAL_URL.matches(value)) return false
+        }
+    }
     var depth = 0
     var opened = false
     for (match in SVG_STRUCTURE_TAG_REGEX.findAll(cleaned)) {

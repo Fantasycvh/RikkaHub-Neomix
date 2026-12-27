@@ -56,7 +56,6 @@ internal fun renderMarkdownPreviewDocument(
 
     return template
         .replace("{{KATEX_STYLESHEET_TAG}}", katexStyleTag)
-        .replace("{{CONTENT_HTML}}", renderedContentHtml)
         .replace("{{LOCAL_SCRIPTS}}", localScripts)
         .replace("{{MERMAID_THEME}}", mermaidTheme)
         .replace("{{BACKGROUND_COLOR}}", colorScheme.background.toCssHex())
@@ -68,4 +67,6 @@ internal fun renderMarkdownPreviewDocument(
         .replace("{{PRIMARY_COLOR}}", colorScheme.primary.toCssHex())
         .replace("{{OUTLINE_COLOR}}", colorScheme.outline.toCssHex())
         .replace("{{OUTLINE_VARIANT_COLOR}}", colorScheme.outlineVariant.toCssHex())
+        // Insert user content last so literal template examples are never expanded.
+        .replace("{{CONTENT_HTML}}", renderedContentHtml)
 }

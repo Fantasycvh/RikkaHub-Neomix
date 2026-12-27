@@ -43,7 +43,7 @@ internal suspend fun renderExportMarkdown(
 ): String = renderExportMarkdown(
     content = content,
     cardConfig = cardConfig,
-    nextSvgIdPrefix = { "c" },
+    nextSvgIdPrefix = { "c${java.util.UUID.randomUUID()}_" },
     compileTikz = { cachedTikzSvg(context, it) },
     readCardAsset = { path -> runCatching { context.assets.open("cards/$path").use { it.readBytes() } }.getOrNull() },
 )

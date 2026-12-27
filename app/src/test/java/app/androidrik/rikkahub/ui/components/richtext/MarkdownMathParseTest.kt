@@ -259,6 +259,18 @@ class MarkdownMathParseTest {
     }
 
     @Test
+    fun malformedLinksAndAlternativeImageSourcesAreRemoved() {
+        val html = generateMarkdownHtml(
+            """<a href="broken:has spaces">bad</a> <a href="https://example.org">good</a>
+                <img src="https://example.org/a.png" srcset="alternate.png 2x" style="display:none">
+            """.trimIndent(),
+        )
+        val doc = Jsoup.parseBodyFragment(html)
+        assertEquals("https://example.org", doc.select("a[href]").single().attr("href"))
+        assertTrue(doc.select("[style], [srcset]").isEmpty())
+    }
+
+    @Test
     fun wideTableIsWrappedInTableWrapAndEventAttrsAreStripped() {
         val md = """
             | C1 | C2 | C3 |

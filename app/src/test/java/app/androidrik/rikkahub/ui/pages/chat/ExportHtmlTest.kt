@@ -284,6 +284,16 @@ class ExportHtmlTest {
     }
 
     @Test
+    fun `only static SVG with local references is eligible for inline export`() {
+        assertTrue(isPureInlineSvg("""<svg><svg x="2"/><use href="#a"/></svg>"""))
+        assertFalse(isPureInlineSvg("""<svg><use href="https://example.org/foo.svg#a"/></svg>"""))
+        assertFalse(isPureInlineSvg("""<svg><image href="https://example.org/x.png"/></svg>"""))
+        assertFalse(isPureInlineSvg("""<svg><rect style="position:fixed"/></svg>"""))
+        assertFalse(isPureInlineSvg("""<svg><animate attributeName="width"/></svg>"""))
+        assertFalse(isPureInlineSvg("""<svg><rect fill="url(https://example.org/fill)"/></svg>"""))
+    }
+
+    @Test
     fun `query parameters on bundled card assets still inline safely`() {
         val doc = """<script src="${CARD_ASSET_BASE_URL}katex.min.js?v=2"></script><script src="${CARD_ASSET_BASE_URL}../bad.js?v=1"></script>"""
         val inlined = inlineCardLocalAssets(doc) { path ->

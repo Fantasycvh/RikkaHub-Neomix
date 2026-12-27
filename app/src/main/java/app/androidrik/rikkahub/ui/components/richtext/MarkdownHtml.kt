@@ -83,6 +83,10 @@ private val SAFE_HTML_TAGS = setOf(
     "tr", "tt", "u", "ul", "var", "wbr",
 )
 
+private val UNSAFE_HTML_ATTRIBUTES = setOf(
+    "style", "srcset", "background", "srcdoc", "formaction", "ping", "target", "autofocus",
+)
+
 private val DISALLOWED_HTML_SELECTOR =
     "script, style, iframe, object, embed, applet, textarea, title, xmp, noscript, base, meta, link, form, input, button, select, svg, math, template"
 
@@ -152,11 +156,10 @@ private class ExportMathProvider(private val inline: Boolean) : GeneratingProvid
 private fun isAllowedLinkHref(rawHref: String): Boolean {
     val trimmed = rawHref.trim()
     if (trimmed.isEmpty()) return true
-    if (trimmed.startsWith('#') || trimmed.startsWith('/') || trimmed.startsWith("./") || trimmed.startsWith("../") || trimmed.startsWith('?')) {
-        return true
-    }
-    val scheme = runCatching { URI(trimmed).scheme?.lowercase() }.getOrNull()
-    return scheme == null || scheme == "http" || scheme == "https" || scheme == "mailto"
+    // A parse error is not a relative URL. Reject malformed input instead of
+    // handing it to a browser that may normalize it to a different scheme.
+    val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+    return uri.scheme?.lowercase() in setOf(null, "http", "https", "mailto")
 }
 
 private fun isAllowedImageSrc(rawSrc: String): Boolean {
@@ -180,7 +183,7 @@ private fun balanceAndSanitizeHtmlFragment(rawHtml: String): String {
         val toRemove = mutableListOf<String>()
         for (attr in el.attributes()) {
             val key = attr.key.lowercase()
-            if (key.startsWith("on") || key == "srcdoc" || key == "formaction") {
+            if (key.startsWith("on") || key in UNSAFE_HTML_ATTRIBUTES) {
                 toRemove += attr.key
             } else if ((key == "href" || key == "xlink:href") && !isAllowedLinkHref(attr.value)) {
                 toRemove += attr.key
