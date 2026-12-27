@@ -2,7 +2,7 @@
   <img src="docs/icon.png" alt="App Icon" width="100" />
   <h1>RikkaHub Neomix</h1>
 
-基于 [RikkaHub](https://github.com/rikkahub/rikkahub) 的**非官方**定制版 —— 原生 Android LLM 聊天客户端（多提供商 / Agent 工作区 / 群聊与 IM 模式 / UI 设计语言 / TikZ 渲染 / 三类记忆 / 实验性插件）
+基于 [RikkaHub](https://github.com/rikkahub/rikkahub) 的**非官方**定制版 —— 原生 Android LLM 聊天客户端（多提供商 / Agent 工作区 / 群聊与 IM 模式 / UI 设计语言 / HTML·SVG 交互卡片 / 三类记忆 / 实验性插件）
 
 [English (上游原版 README)](README-en-origin.md)
 </div>
@@ -11,9 +11,9 @@
 > 本项目由个人维护，代理、S3、MLTS等部分功能未经测试，**不承诺及时响应**。AGPL-3.0 许可，保留上游 `LICENSE` 与出处。
 > **本仓有意不接 issue**，反馈请走 [💬 Discussions](https://github.com/Fantasycvh/RikkaHub-Neomix/discussions)（详见下方「与上游的关系 → 反馈渠道」）。
 > 应用显示名 **Neomix**（仓库名 `RikkaHub-Neomix`），包名 `app.androidrik.rikkahub`。
-> **发布**：正式版 **`v1.0.27`**（`1.0.27 (294)`）；最新预发布 **`1.0.28-beta.30`**（`1.0.28-beta.30 (335)`，2026-12-24；说明见 [`docs/releases/1.0.28-beta.30.md`](docs/releases/1.0.28-beta.30.md)）。
-> **beta.30 要点**：IM 模式（跨助手时间流 / 宽屏双栏）、可切换 UI 设计语言、内置 TikZ 图表渲染、纯净请求、备份草稿与 S3 自定义路径、启动 / 滚动与后台内存优化；并修复数据库损坏删库、关闭思考丢失工具参数、签名工具回合压缩锁等问题。
-> **Nightly**：滚动预发布 **`Nightly Build`**（`nightly` 标签随构建移动，最近构建 2026-12-21）承接尚未进版本号的 `master` 提交；IM 模式、可切换 UI 设计语言与悬浮窗层等已随 beta.30 发布。
+> **发布**：正式版 **`v1.0.27`**（`1.0.27 (294)`）；最新预发布 **`1.0.28-beta.31`**（`1.0.28-beta.31 (336)`，2026-12-27，tag 与 arm64 APK 已上架，说明见 [`docs/releases/1.0.28-beta.31.md`](docs/releases/1.0.28-beta.31.md) 与 [Releases](https://github.com/Fantasycvh/RikkaHub-Neomix/releases)）。
+> **beta.31 要点**：HTML/SVG 统一交互卡片与随包本地绘图库（RikkaGeo 几何 / RikkaChem 化学 / RikkaDiag 电路·交换图·量子线路），**移除 TikZ 原生编译链**（历史 TikZ 保留只读 SVG 回放与固化回填）；划选引用追问、SSH 工作区文件卡片与技能、中心圆环输入与权限三档 / 会话级配置覆写（DB 91 → 92，**迁移后不支持降级回旧版**）、精简设置层级、导出防截断 / 防 OOM 与统一命名、DeepSeek 图片搜索。
+> **Nightly**：滚动预发布 **`Nightly Build`**（`nightly` 标签随构建移动，最近构建 2026-12-27）承接尚未进版本号的 `master` 提交；IM 模式、可切换 UI 设计语言与悬浮窗层等已随 beta.30 发布，交互卡片与本地绘图库等已随 beta.31 发布。
 > **APK**：**自 `1.0.28-beta.7` 起随 release 提供预编译 APK**（仅 arm64-v8a，见下方「下载与安装」）；更早的 `1.0.28-beta.1`…`beta.6` 与 `v1.0.27` 仅 tag、无资产。
 > **tag 前缀**：`v1.0.0`–`v1.0.27` 带 `v`，**自 `1.0.28-beta.1` 起不再带 `v`**。
 
@@ -40,7 +40,7 @@
 
 > 不在下表的两类：①**吸收自上游**的修复与功能；②**上游同样具备**、只是实现来源不同的能力。两者都归入下面「核心功能（继承上游）」。
 
-> **版本标注**：下表条目均已包含在最新带版本号的预发布 `1.0.28-beta.30` 中；`master` 上的后续提交会进入滚动预发布 `Nightly Build`。
+> **版本标注**：下表条目均已包含在最新预发布 `1.0.28-beta.31`（或更早版本）中；`master` 上的后续提交会进入滚动预发布 `Nightly Build`。
 
 **对话与生成**
 
@@ -52,13 +52,19 @@
 | 🎯 **主动执行** | goal 连跑（`goal_set` / `goal_complete` + 轮末自唤醒 + 轮次上限）、定时任务 CRON 触发与任务级模型绑定；跟进议程与跨夜调度、记忆卡片时间线与一次性主动跟进（beta.27–28） |
 | 🎬 **媒体生成扩展** | 新增 Google、OpenRouter、阿里云、火山、MiniMax、APIMart 提供方，支持 MiniMax-H3 视频模型；会话内连续创作与可恢复任务（beta.26 / 29） |
 | ⌨️ **斜杠命令与流式滚动** | 分组补全弹窗与 11 个高频斜杠命令（发送时盲打解析、多 Skill 叠加，定时任务支持 `/skill`）；流式滚动三态：跟随底部 / 锚定回复开头 / 不滚动（beta.26） |
-| 💾 **会话草稿持久化** | 输入草稿按会话持久化，切走再回来不丢；IM 首页显示草稿徽标与预览（beta.27 / beta.30 的 IM 首页） |
+| 💾 **会话草稿持久化** | 输入草稿按会话持久化，切走再回来不丢；IM 首页显示草稿徽标与预览；草稿文字纳入备份（`drafts.json`，仅文字不含附件，覆盖模式清文字留附件，beta.31） |
 | 📊 **上下文容量面板** | 剩余/占用/上限 + 预计可容纳轮数 + 上下文组成明细 + 一键压缩；标题旁占用读数；输入栏指示器细条/圆环可切换 |
 | 🧮 **真 tokenizer** | cl100k BPE 精确 token 计数（估算、统计、预算判定同源），后台预热 + 启发式兜底 |
 | 🧷 **消息引用** | QQ 式引用（快照 + ID 双存、输入框预览卡、点击跳转、队列携带）——对应上游 issue #1906，**上游 2026-10-01 以「AI 看不到引用、本质都是文本」为由 closed as wontfix，未实现** |
 | 🖼️ **会话内生图工具** | 模型可在对话里直接生图（`generate_image`），**结果渲染在工具卡里**、不进消息上下文（下一轮不会被当输入图再发一遍）；默认零审批 + 单次 ≤4 张 / 每轮 ≤2 次硬上限（失败不计「花钱次数」但计入尝试上限），助手级审批可选；没配生图模型就不注册该工具——对应上游 issue #2123，本仓自行实现 |
 | 🏷️ **生成来源标注** | 每条回复末尾可选显示实际「路由 · 模型」（默认关，多中转核对/成本归因）——对应上游 issue #1805，上游尚未实现 |
 | 🔍 **拼装预览与缓存诊断** | 发送前提示词逐段归因（Tier 1–4，可点注入段跳到产出条目、工具 schema 独立成段）；缓存稳定性三档分组；**前缀分叉诊断**（对比上次/本次请求，定位缓存断点并估算可命中前缀） |
+| 🖱️ **划选引用追问** | 选中回复中的任意文字即可引用并追问（上游 issue #2255，本仓自行实现；beta.31） |
+| 🧼 **纯净请求** | 请求级助手/模型收敛、工具覆写剔除、Transformer 白名单与纯历史投影，可选保留最小工具集（默认关；beta.30） |
+| 🎛️ **权限档位与会话级覆写** | 权限三档「只读 / 常规 / 全放行」（只读不注册写入、命令、设备控制与任务变更工具；常规按既有审批逐项判定；全放行跳过动态审批但仍守工作区可写边界与预算）；会话级模型/思考等配置真覆写（独立思考按钮只改当前会话）、运行态控制台（beta.31） |
+| 🖼️ **图片搜索扩展** | 适配 DeepSeek Search API 图片搜索：以文搜图、以图搜图与区域框选（实验性；beta.31） |
+| 🧩 **HTML / SVG 交互卡片引擎** | 沙箱隔离渲染消息内 HTML / SVG 可视化（`html-card` 与 `svg` 围栏，助手级四档模式：跟随全局 / 渲染全部 / 仅显式卡片与 SVG / 禁用仅源码）；视口同时活跃卡片上限 1–4（超出自动休眠）；外部资源仅代理公网 HTTPS 图片/字体/样式表（拦截外部脚本并防内网探测）；卡片交互桥与状态持久化；`chart_display` 可选离线 Web 图表（Chart.js）+ 原生图表故障回退（beta.31，接替 TikZ 链路） |
+| 📐 **本地绘图库（替代 TikZ）** | 随包提供纯本地 **RikkaGeo**（几何）、**RikkaChem**（化学）、**RikkaDiag**（电路、交换图、量子线路）绘图库，离线 HTML/SVG 渲染、不依赖 TeX 编译；可视化卡片引导开关替代原 TikZ 提示引导；历史 TikZ 改为只读 SVG 回放与源码卡，支持一键「重绘回填 / 原位卡片固化」与默认开启的预览归档保护（beta.31；原 `libtex_poc` / Tectonic 原生编译链已移除） |
 
 **Agent / 工作区**
 
@@ -67,6 +73,7 @@
 | 🤖 **子代理系统** | 独立上下文（信封隔离父对话注入）+ 对话内派发 + 升级到人审批 + 并行上限 + 上下文预算 |
 | ⚙️ **工作区后台任务** | `run_background / status / kill` 三工具 + 完整输出落盘 `.tasks/` + 30 分钟时长上限 + 可见性 UI |
 | 🧯 **护栏与预算** | LoopGuard 三档制（严格/标准/宽松）+ rootfs 单轮字符/步数预算 + 子代理并行上限——全部可配 |
+| 🖥️ **SSH 工作区增强** | SSH 文件卡片支持打开、分享与导出（按需 SFTP 下载 + 元数据校验，#2470）；SSH 工作区按需调用手机端技能并经 SFTP 传送依赖文件（#2480）；工作区文件页支持新建目录与多选导入（beta.31） |
 
 **知识与提示词**
 
@@ -78,6 +85,7 @@
 | 🧬 **三类记忆（画像 / 话题 / 事务）** | **借鉴**业界「按用途给记忆分型」的思路（Claude 式文件记忆的分层做法；本仓不采用其文件形态，只借「按用途分三类」这个维度），把它作为记录上的第二维度加在现有单表与四层注入框架上：`PROFILE` / `TOPIC` / `TASK` 分型，画像与话题按打分注入，事务有 open / done / dropped 生命周期；整理器按类型校准并支持 `complete` / `drop` 提案，记忆页可按类型筛选、查看容量与恢复元数据；助手级「整理时可调整类型」默认关，开启后仅凭新轮次用户证据改类，未完成事务仍不可改 |
 | 🗂️ **文件记忆** | 助手级记忆文件库：空闲整理范围可配、可参考历史聊天记录、时间提醒；可将选定文件固化到当前会话或该助手的全部会话（见「备份与数据」及「借鉴」的思路说明） |
 | 🤝 **共享记忆库与取证** | 记忆库支持按条目授权、按助手共享（现有记忆不会自动共享）；带来源的记忆取证视图；记忆工具审批显示修改前后对比；别名召回、记忆星图与容量 / 恢复元数据（beta.27 / 29.1） |
+| 📥 **助手记忆导入导出** | 助手记忆支持导出与导入；导入前按预览版本校验、解析移出主线程，避免大库卡 UI（beta.31） |
 
 **扩展（实验性）**
 
@@ -99,7 +107,7 @@
 
 | 功能 | 说明 |
 |---|---|
-| 💾 **备份加固** | 兼容上游原版包名（`me.rerere.`）备份自动迁移；大文件加固（STORED 采样 + S3 分片 8MB + 单遍哈希 + 空间预检/字节级进度 + 换库前完整性校验）；生成的图片纳入备份 |
+| 💾 **备份加固** | 兼容上游原版包名（`me.rerere.`）备份自动迁移；大文件加固（STORED 采样 + S3 分片 8MB + 单遍哈希 + 空间预检/字节级进度 + 换库前完整性校验）；生成的图片纳入备份；待恢复库校验 SQLite 完整头并 fsync 持久化后才写 marker，合并导入记录基准摘要（期间本机库变更则作废本次换库并提示「导入已过期」，beta.31）；覆盖恢复先合并暂存 WAL 再清理 SSH 凭据（beta.31） |
 | 📦 **对话导入导出** | 自家格式 zip + 附件原字节往返（导入即换新 id）+ 统一导入器 + 导出留存区（TTL 自动清理）；支持导入 **DeepSeek 官方导出包**（前置判重：重复导入跳过已有会话、不重复落盘附件）与 **Chatbox v2 ZIP 备份** |
 | ⭐ **收藏管理增强** | 基础收藏继承上游，本项目增量：标签筛选/管理页、排序切换、双向侧滑撤销 |
 | 📡 **局域网双向同步** | 两台设备同一局域网配对后双向收敛：自签证书 SHA-256 指纹即设备身份、PIN + 二维码配对；内容寻址差量传输（只传变了的会话与附件、分段续传）；`updateTime` 新者胜、并列按哈希定序防震荡，败者留冲突分支不丢内容；会话删除经墓碑传播（保留 30 天），附件删除仍走引用计数保护。两台 Android 15 实体设备验收（借鉴 Cuplivo，见「借鉴」） |
@@ -110,7 +118,7 @@
 | 功能 | 说明 |
 |---|---|
 | 📝 **日志落盘** | 请求日志可落盘 `files/logs`，敏感请求头双重脱敏 |
-| 📐 **TikZ 图表渲染** | mupdf SVG 路线（`$$...$$` 内嵌 + `tikz` 围栏双触发；导出 HTML 内嵌矢量）；三层崩溃防线（尺寸校验/生成端上限/采样上限 + HeightClamp） |
+| 🛡️ **协议与限流纪律** | Gemini 内置搜索与客户端工具混合调用保持轮次、顺序与思考签名（对应上游 #2464/#2482）；HTTP 429 按 `Retry-After` 等待、流式错误保留 HTTP 状态码与限流来源；HTTP 524 后不再自动重发；安全模式崩溃报告补复制反馈引导（beta.31） |
 
 **界面**
 
@@ -123,6 +131,8 @@
 | 🧹 **移除上游营销** | 移除应用内更新检查、赞助入口/捐赠页/启动次数赞助弹窗、导出图片中的 `rikka-ai.com` 品牌水印 |
 | 🌐 **外置社区语言包** | ZIP 导入 / 导出、预览、占位符与未知键校验、缺词回退，应用与 Web UI 动态生效，安全模式可重置（beta.27） |
 | 🎨 **可切换 UI 设计语言（beta.30）** | 统一组件样式层（进度 / 加载 / 悬浮工具栏 / 开关 / 卡片 / 弹层 / 输入栏 / 头像等）：Material You Classic、MD3 Expressive、Minimal、HyperOS、iOS、Engineering 六套风格，聊天、抽屉、设置与预览一致；跨风格个性化覆写按字段继承。 |
+| 🎯 **中心圆环输入与双主壳** | 输入交互支持标准底部动作行与「中心圆环」（HUB_RING 手势底栏）切换，切换保留草稿与焦点，支持双击圆环返回；主壳模式支持「IM 工作台 / 经典抽屉」与统一空间转场（beta.31） |
+| 🔠 **代码/终端字号与全屏阅读器** | 代码与终端字号独立调节（修复倍率跳变竞态）；新增全屏代码与表格阅读器；设置页与经典抽屉可查看并编辑用户资料；设置与助手详情层级精简、超长设置页拆解（beta.31） |
 
 ## 🧪 未在设备上验证（从上方清单移出）
 
@@ -156,7 +166,7 @@
 - 🖥️ Web 访问，多平台使用
 - 🛠️ MCP 支持（含 OAuth 授权、工具 schema `$defs` 内联展开）
 - 📝 Markdown 渲染（代码高亮、LaTeX 公式、表格、Mermaid）
-- 📊 图表工具（`chart_display`：折线 / 柱状 / 散点）
+- 📊 图表工具（`chart_display`：折线 / 柱状 / 散点；本仓已扩展可选离线 Web 图表与原生故障回退，见上方「定制功能」）
 - ✨ ExpressivePopup（Material Expressive 动效弹层）
 - 🗂️ 模型列表折叠（按供应商分组）
 - 🧭 模型元数据自动补全
@@ -189,9 +199,10 @@
 | **MineChat** | [Mr060805/MineChat](https://github.com/Mr060805/MineChat) | RAG-as-tool 知识库检索移植、输入侧正则与动态宏（st 宏运行时） |
 | **agentd** | [hue913/agentd](https://github.com/hue913/agentd) | 经验记忆 + 信用记账（已接进记忆打分） |
 | **rikkahub-pro**（Turbo） | [dcs666/rikkahub-pro](https://github.com/dcs666/rikkahub-pro) | R3.2 块级流式渲染、`setJob` 修复；其 80+ bug 清单被本仓用作 bug 审计对照表 |
-| **RikkaHub Math+** | [test27818/rikkahub-math-plus](https://github.com/test27818/rikkahub-math-plus) | TikZ 渲染管线架构（检测 → preamble 生成 → 编译 → 三层缓存）与 `standalone[border]` 裁剪留白的作法 |
+| **RikkaHub Math+** | [test27818/rikkahub-math-plus](https://github.com/test27818/rikkahub-math-plus) | 早期 TikZ 渲染管线架构（检测 → preamble 生成 → 编译 → 三层缓存）与 `standalone[border]` 裁剪留白的作法（**原生 TikZ 链已于 beta.31 整体移除**，现由本地 HTML/SVG 绘图库接替） |
 | **rikkahub-agent** | [ExTV/rikkahub-agent](https://github.com/ExTV/rikkahub-agent) | Agent 化的同类探索（与上游 `3a533a6a` 一并做过终端/工具链分析） |
 | **BiliPai** | [jay3-yy/BiliPai](https://github.com/jay3-yy/BiliPai) | 主题引擎工程化的**实现参照**（源码级调研在档，见 [`docs/references/other projects/bilipai.md`](docs/references/other%20projects/bilipai.md)）：seed 优先管线、**角色覆写全局层**（覆写作用于任意色源基底 + 对比度预警）、主题 = 设置快照——对应本仓自定义主题增强三项（`userBubbleHex` 为本 fork 特有第五槽位，槽位空值语义更轻）；**液态玻璃**的「门控层 + 可读性 + 回归测试」防线参照；**插件体系仅借思路**（见下） |
+| **Eta** | [Mangi-11/Eta](https://github.com/Mangi-11/Eta) | **运行时纪律**（2026-12 落地）：签名思考工具回合在签名上下文锁定期间禁止压缩（手动提示、自动静默跳过；后补强工具与最终答复同条合并时解锁）、定时任务改全局单一 PendingIntent 闹钟（按最早到期任务排程，避免请求数随任务线性增长）、关闭思考时剥离 custom body 思考覆盖键（后补强仅清理请求配置，保留结构化输出与工具参数）。产品轴相反，只借运行时纪律 |
 
 **仅作设计参考、未采用其实现细节的**：`opencode` / `codex` / `Cherry Studio` —— 子代理与独立上下文设计稿只借其**思路**，
 其实现细节本仓**未核实、也未抄**（见 [`docs/design/in-progress/design-subagent-context.md`](docs/design/in-progress/design-subagent-context.md)）。
@@ -203,9 +214,7 @@
 **橘瓣 OrangeChat**（[watermio123-droid/orangechat](https://github.com/watermio123-droid/orangechat) 的 `liquid-glass-ui` 分支）同样只借思路：
 轻量个性化只借「用户想直接改哪几个颜色位」（背景/气泡/重点色）的需求洞察，实现不照抄，由自定义主题的角色覆写全量承接；
 两者是**不同应用**（橘瓣 ≠ BiliPai，见 [`docs/design/completed/design-custom-theme.md`](docs/design/completed/design-custom-theme.md) §2.2）。
-**Eta**（[Mangi-11/Eta](https://github.com/Mangi-11/Eta)）是 **2026-12-06 新增的常设跟踪源**：文档全量 + 源码抽样首轮，判定「产品轴相反、只借运行时纪律」，
-候选 5 项（中断工具批次补桩、签名工具回合禁止压缩、敏感工具身份级瞬态化等）**均未实施**，因此暂不进上表（上表口径是「已据其改进实现」）——
-评估与逐条结论在档：[`docs/references/other projects/eta.md`](docs/references/other%20projects/eta.md)。
+**Eta**（上表已列）自 2026-12-06 起作为常设跟踪源：首轮 5 项候选中 3 项已吸收（见上表），中断工具批次补桩本仓已有 `ToolResultBalancingTransformer` 等价，「敏感工具身份级瞬态化」经评估决定**跳过**；后续各轮判决见 [`docs/references/other projects/eta.md`](docs/references/other%20projects/eta.md)。
 
 > **备注**：`SoLab` 的源码在 **MT 论坛**开源（上表已给帖链接），**没有 GitHub 仓库**，故不伪造 GitHub 链接。
 > 若作者愿意提供正式仓库地址，欢迎提 issue 或 PR 补上。
@@ -215,45 +224,37 @@
 
 ## 🧱 原生库
 
-分两类：**Gradle 参与编译的**（`workspace` 模块，CMake + NDK）与**预编译签入的**（其余全部，手工拷进 `jniLibs/`）。
+分两类：**Gradle 参与编译的**（`:workspace` 与 `:terminal` 模块，CMake + NDK）与**预编译签入的**（其余全部，放进各模块 `jniLibs/`）。
+自 **`1.0.28-beta.31`**（#2475 包 5 T1）起，**`app` 模块已不含任何 `src/main/cpp`、`externalNativeBuild` 或原生 TeX/TikZ 编译链**（无 CMake 任务、无 `:texcompile` 服务、无 `libtex_poc` / `libicu*` / `pdf2svg_bridge`）。
 
 ### 1. 构建时编译（不进版本库）
 
-`workspace/src/main/cpp/`（`CMakeLists.txt` + `workspace.cpp` + `termux_pty.cpp`）→ CMake **3.22.1** + NDK 产出 `libworkspace.so` / `libtermux.so`。
-这两个是唯一由 Gradle 编译的原生库；`app` 打包时对 `libtermux.so` 用 `pickFirsts` 去重。
+- `workspace/src/main/cpp/`（`CMakeLists.txt` + `workspace.cpp`）→ CMake **3.22.1** + NDK 产出 **`libworkspace.so`**（工作区沙箱辅助库）。
+- `terminal/src/main/cpp/`（`CMakeLists.txt` + `termux_pty.cpp`）→ 产出 **`libtermux.so`**（终端 PTY；随 `:terminal` 模块独立构建，源文件已从 `workspace` 迁入）。
+
+这两个是唯一由 Gradle/CMake 编译的原生库。
 
 ### 2. 预编译签入（Gradle 不参与编译）
 
 | 库 | 位置 / ABI | 体积 | 用途 | 来源与版本 | 依赖 |
 |---|---|---|---|---|---|
-| `libtex_poc.so` | `app/src/main/jniLibs/`，**仅 arm64-v8a** | 13.5 MB | TikZ 的 TeX 引擎（Tectonic 编译 TeX → PDF），跑在**独立进程 `:texcompile`** 里 | [`tools/tex-poc/`](tools/tex-poc/)（Rust + **Tectonic 0.17**，NDK r27c 交叉编译） | `libicuuc78` / `libc++_shared` / `libz`（Graphite2 1.3.15 PIC 静态并入） |
-| `libpdf2svg_bridge.so` | app Gradle CMake 产物，仅 arm64 | 构建生成 | 调 mupdf 的 C API 把 PDF 转 SVG（`FZ_SVG_TEXT_AS_PATH`，文字转轮廓） | `app/src/main/cpp/CMakeLists.txt`（纯 C，16 KB 对齐，自带 mupdf 原型声明） | `libmupdf_java` |
-| `libmupdf_java.so` | `document/src/main/jniLibs/`，arm64 + x86_64 | 9.4 / 9.8 MB | PDF 解析；TikZ 链路里被上一条调用 | Artifex **MuPDF 1.26.8**（上游 RikkaHub 引入的官方 Android SDK 产物） | `libz` / `libstdc++` / `libjnigraphics` |
+| `libmupdf_java.so` | `document/src/main/jniLibs/`，arm64 + x86_64 | 9.4 / 9.8 MB | PDF 解析（现网引擎；另有纯 Kotlin 分块惰性流解析 `PdfPureKotlinPreview` 在并行验证中，尚未替换现网调用链） | Artifex **MuPDF 1.26.8**（上游 RikkaHub 引入的官方 Android SDK 产物） | `libz` / `libstdc++` / `libjnigraphics` |
 | `libsimple.so` | `app/src/main/jniLibs/`，arm64 + x86_64 | 7.6 / 7.3 MB | SQLite **FTS5 `simple` 分词扩展**（消息全文搜索：中文单字 `NEAR`、英文/数字走 `simple_query`），经 Requery `customExtensions` 注册 | 上游按 [wangfenjin/simple](https://github.com/wangfenjin/simple) **v0.6.1** 的 Android 参数加 `-DSIMPLE_WITH_JIEBA=OFF` 重编（NDK 29 / android-21 / 静态 libc++）：不含 jieba 代码，`simple` 分词器与 `simple_query` 不变，**已有索引无需重建**；14MB `simple_dict` 已不再使用 | 仅系统库 |
 | `libproot_exec.so` | `workspace/src/main/jniLibs/`，arm64 + x86_64 | 323 / 340 KB | 工作区沙箱的 proot 可执行体（root-id），静态链接 | 上游静态链接二进制，**proot 5.1.107.105**（2026-12-20 随上游 #2468 升级，sha256 与上游一致；`/tmp` 粘滞位 1777 由 `RootfsPatcher` 补齐） | 仅 `libc` / `liblog`（无 talloc/shmem 动态依赖） |
 | `libproot_loader.so` | 同上 | 18 KB | proot 的 loader 垫片（与上一条成对使用，`PROOT_LOADER` 指向它） | 同上 | — |
-| `libicuuc78.so` / `libicudata78.so` | `app/src/main/jniLibs/`，仅 arm64 | 2.2 MB / 33 MB | Tectonic 的 ICU 运行时（**ICU 78**） | Termux libicu 交叉版 | 互相依赖 |
-| `libc++_shared.so` | 同上，仅 arm64 | 1.8 MB | NDK C++ 运行时 | NDK 自带 | — |
 
-打包体积（`assembleRelease` 后的实际 APK，arm64-v8a）：AGP 会对签入的 `.so` 做 **strip**，所以仓库里的大小 ≠ APK 里的大小——
+原 TikZ 时代的 `libtex_poc`（Tectonic）、`libpdf2svg_bridge` 及 `libicuuc78`/`libicudata78` 已随 T1 从仓库与 APK 中删除，本地可视化改走纯本地 HTML/SVG 卡片与随包绘图库（见「定制功能」）。
 
-| 库 | 仓库内 | APK 内（未压缩 → 压缩后） |
-|---|---|---|
-| `libicudata78.so` | 33.1 MB | 31.6 MB → **12.2 MB** |
-| `libtex_poc.so` | 13.5 MB | 9.9 MB → 3.5 MB |
-| `libmupdf_java.so` | 9.4 MB | 9.0 MB → 4.4 MB |
-| `libsimple.so` | 7.6 MB | 1.5 MB → 0.5 MB |
-
-arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；APK 随版本增长：beta.7 为 **59.7 MiB**，最新 beta.30 为 **75.3 MiB**（78,988,223 B，见[发布说明](docs/releases/1.0.28-beta.30.md)）。
-另：`libquickjs-android-wrapper.so`（1.3 MB）来自 JS 插件沙箱的 Maven 依赖 `wang.harlon.quickjs`，不属签入库。
+打包体积（`assembleRelease` 后的实际 APK，arm64-v8a）：
+- beta.7 为 **59.7 MiB**；移除 TikZ 原生链之前的 beta.30 为 **75.3 MiB**（78,988,223 B，见[发布说明](docs/releases/1.0.28-beta.30.md)）。
+- **beta.31**（移除 TikZ 原生链后）为 **30.6 MiB**（32,083,747 B，较 beta.30 大幅缩小，见[发布说明](docs/releases/1.0.28-beta.31.md)）。
+- 另：`libquickjs-android-wrapper.so` 来自 JS 插件沙箱的 Maven 依赖 `wang.harlon.quickjs`（`wrapper-android` 3.2.3），不属签入库。
 
 注意事项：
 
-- **JNI 符号名与包名绑定**（`Java_app_androidrik_rikkahub_tikz_*`）：改包名必须按新符号重编 `libtex_poc.so` / `libpdf2svg_bridge.so`，否则运行时 `UnsatisfiedLinkError`。
-- 签入库**只做 arm64 交叉编译**（`libtex_poc` / `pdf2svg_bridge` / icu / graphite2 / `c++_shared` 都没有 x86_64 版本）⇒ x86_64 模拟器上 TikZ 引擎不可用，会走既有回退链（纯 Kotlin 子集渲染 → PDF 位图）。x86_64 的 `libproot_*` / `libmupdf_java` / `libsimple` 虽然在包里，但只做过 ELF 解析，**没有 x86_64 设备实跑记录**。
-- icu 的 **SONAME 必须是 `libicuuc78.so`**（不带 `.78`）：AGP 的 jniLibs 不接受版本化文件名，重编时用 `patchelf --replace-needed libicuuc.so.78 libicuuc78.so` 改写（见 `tools/tex-poc/README.md`）。
-- 这些库在构建中**不需要你重编**：仓库已带产物，`assembleRelease` 只会打包。仅当你改包名、换 NDK、或要升级 Tectonic/MuPDF 时才需要按对应源码目录重编。
-- 许可证各自沿上游：**MuPDF 为 AGPL-3.0（或商业授权）**、proot 为 GPLv2+、ICU/Graphite2 为各自开源许可；本仓整体 AGPL-3.0，随包分发时请自行核对。
+- 三种预编译签入库（`libmupdf_java`、`libsimple`、`libproot_*`）均同时带 **arm64-v8a 与 x86_64**，两个 CMake 模块随 `abiFilters` 同编 arm64 / x86_64；此前 TikZ 时代「部分原生库仅 arm64、x86_64 模拟器 TikZ 不可用」的限制已随 TikZ 链移除而消失。`libproot_*` / `libmupdf_java` / `libsimple` 的 x86_64 版本做过 ELF 解析，但仍未在 x86_64 真机实跑。
+- 预编译签入库**不需要你重编**：仓库已带 `.so` 产物，`assembleRelease` 直接打包；只有 `workspace` 与 `terminal` 两个 CMake 目标由本机 NDK 正常编译。
+- 许可证各自沿上游：**MuPDF 为 AGPL-3.0（或商业授权）**、proot 为 GPLv2+；本仓整体 AGPL-3.0，随包分发时请自行核对。
 
 ## 📦 下载与安装（预编译 APK）
 
@@ -261,7 +262,7 @@ arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；APK 随�
 
 | 项 | 值 |
 |---|---|
-| 文件 | `Neomix-<versionName>-arm64-v8a.apk`（如 `Neomix-1.0.28-beta.30-arm64-v8a.apk`） |
+| 文件 | `Neomix-<versionName>-arm64-v8a.apk`（如 `Neomix-1.0.28-beta.31-arm64-v8a.apk`） |
 | 架构 | **仅 arm64-v8a**（真机；x86_64 模拟器请自编） |
 | 签名 | 自签密钥 `CN=neomix`，证书 SHA-256 `D1:5B:69:3A:20:10:B2:EE:5F:78:F3:A6:EE:D0:A1:57:E0:74:B4:B2:0F:47:6E:C3:1F:5C:91:74:D9:4E:EC:78` |
 | 安装 | `adb install -r Neomix-<version>.apk`；或手机端打开安装（需允许「安装未知来源」） |
@@ -269,7 +270,7 @@ arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；APK 随�
 | 升级 | `beta.1` 起所有版本均为同一把密钥 ⇒ 可直接覆盖升级、本地数据保留；**换密钥或装其他签名的包必须先卸载（会丢数据）** |
 
 > 本仓不提供 Google Play / 上游官方签名，安装前请核对签名与 SHA-256。发布说明原文存档在 [`docs/releases/`](docs/releases/)。
-> 最新带版本号的预发布为 **`1.0.28-beta.30`**（2026-12-24，arm64-v8a APK 78,988,223 B ≈ 75.3 MiB，SHA-256 见[发布说明](docs/releases/1.0.28-beta.30.md)）；`nightly` 标签随每次构建移动，属于滚动预发布。
+> 最新预发布为 **`1.0.28-beta.31`**（2026-12-27；精确 APK 大小与 SHA-256 见[发布说明](docs/releases/1.0.28-beta.31.md)及 Release 资产）；`nightly` 标签随每次构建移动，属于滚动预发布。
 > 只想自己构建：见下方「构建指南」；构建产物包含 `arm64-v8a` / `universal` / `x86_64` 三个 APK。
 
 ## 🛠️ 构建指南
@@ -279,7 +280,7 @@ arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；APK 随�
 - **JDK 21+**
 - **AGP 9.4.0** / **Gradle 9.6.0** / **Kotlin 2.4.20**（版本目录见 [`gradle/libs.versions.toml`](gradle/libs.versions.toml)；wrapper 已入库，`gradlew` 自带）
 - **Android SDK Platform 37.2** + **Build-Tools 37.0.0**（`compileSdk` = 37.2、`targetSdk` = 37、`minSdk` = 26；平台 37 需在 `sdkmanager` 里勾选，可能与稳定通道不同步）
-- **Android NDK + CMake 3.22.1**（`workspace` 模块用 CMake 编 `termux_pty` / `workspace` 原生库；NDK 未指定版本，用 AGP 默认版本即可）
+- **Android NDK + CMake 3.22.1**（`workspace` 与 `terminal` 模块用 CMake 编 `libworkspace.so` / `libtermux.so`；NDK 未指定版本，用 AGP 默认版本即可）
 - Android SDK（release 走 R8 混淆，**必须配签名**，见步骤 1）
 - `web` 模块在 `preBuild` 阶段构建 `web-ui/`，需要 **Node 22** + **pnpm 11**（CI 用 Node 22 / pnpm 11）
 
@@ -310,7 +311,7 @@ arm64 原生库合计约 **62 MB**（未压缩），占 APK 的大头；APK 随�
 3. 产物：`app/build/outputs/apk/release/app-{arm64-v8a,universal,x86_64}-release.apk`（本项目只发 arm64-v8a）
 4. 测试：`bash scripts/build.sh :app:testDebugUnitTest`
 
-> **CI 现状**：`release.yml` 由版本 tag 自动触发发版（构建签名 release APK、创建 GitHub Release 并上传 arm64 资产）；`daily-build.yml` 的定时触发已停用，只能在 Actions 页面手动 `workflow_dispatch`，构建成功会更新滚动预发布 `Nightly Build`（最近更新 2026-12-21）。
+> **CI 现状**：`release.yml` 由版本 tag 自动触发发版（构建签名 release APK、创建 GitHub Release 并上传 arm64 资产）；`daily-build.yml` 的定时触发已停用，只能在 Actions 页面手动 `workflow_dispatch`，构建成功会更新滚动预发布 `Nightly Build`（最近更新 2026-12-27）。
 > 只想快速验证编译：`./gradlew :app:compileDebugKotlin -x :web:buildWebUi -q`（跳过 web-ui 构建）。
 > Gradle wrapper 下载可能超时，可改用本地已缓存的 Gradle 9.6.0 发行版（wrapper 配置为 `gradle-9.6.0-bin.zip`）。
 
