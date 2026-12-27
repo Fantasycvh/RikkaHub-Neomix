@@ -88,6 +88,24 @@ def check(browser, width, save_shots=True):
     assert b2_stats["qftLabels"] == ["|x₀⟩", "|x₁⟩", "|x₂⟩"], b2_stats
     assert b2_stats["fits"], b2_stats
 
+    # qviz draws only the first target of an uncontrolled X gate. Verify the
+    # adapter emits both symbols in one column, including the non-adjacent wire.
+    assert frame.evaluate("""() => {
+        const host = document.createElement('div')
+        document.body.append(host)
+        try {
+            const svg = RikkaDiag.quantum(host, {qubits:3, ops:[
+                {gate:'X', targets:[0,2], t:0}, {gate:'Measure', target:2, t:1}
+            ]})
+            const xs = [...svg.querySelectorAll('circle')]
+            return xs.length === 2 && xs[0].getAttribute('cx') === xs[1].getAttribute('cx')
+                && xs[0].getAttribute('cy') !== xs[1].getAttribute('cy')
+        } finally {
+            RikkaDiag.destroy(host)
+            host.remove()
+        }
+    }""")
+
     if save_shots:
         full_h = frame.evaluate("() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) + 32")
         page.locator("iframe").evaluate("(el, h) => { el.style.height = h + 'px'; }", full_h)

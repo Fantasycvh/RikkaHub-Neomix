@@ -150,6 +150,19 @@ test('cd-core lays out 2x3 diagrams with bends, hooks, shapes, and trimmed endpo
   assert.throws(() => resolveCD({cells: [{c: 0, r: 0, tex: 'A'}], arrows: [{from: [0, 0], to: [0, 0]}]}))
 })
 
+test('quantum-core retains all X targets and recognizes Measure in qviz spelling', () => {
+  for (const t of [undefined, 3]) {
+    const result = compileQuantum({qubits: 3, ops: [
+      {gate: 'X', targets: [0, 2], t},
+      {gate: 'H', target: 1, t},
+      {gate: 'Measure', target: 2},
+    ]})
+    assert.deepEqual(result.operations.slice(0, 2).map(op => op.targets), [[{qId: 0}], [{qId: 2}]])
+    assert.deepEqual(result.opColumns, [0, 0, 0, 1])
+    assert.equal(result.operations[3].isMeasurement, true)
+  }
+})
+
 test('quantum-core validates Bell, QFT, explicit t alignment, and invalid gates', () => {
   const bell = compileQuantum({
     qubits: 2,

@@ -48,7 +48,7 @@ export function compileQuantum(spec) {
     const rawType = raw.type ? String(raw.type).toLowerCase() : null
     const rawGate = raw.gate != null ? String(raw.gate) : (rawType === 'swap' ? 'SWAP' : (rawType === 'measure' ? 'measure' : ''))
     const gateUpper = rawGate.toUpperCase()
-    const isMeasure = rawType === 'measure' || rawGate === 'measure' || gateUpper === 'M'
+    const isMeasure = rawType === 'measure' || gateUpper === 'MEASURE' || gateUpper === 'M'
     const isSwap = rawType === 'swap' || gateUpper === 'SWAP'
     const isCnotAlias = gateUpper === 'CNOT' || gateUpper === 'CX'
 
@@ -82,6 +82,18 @@ export function compileQuantum(spec) {
     if (!rawGate) throw new RangeError(`Missing gate name at op ${idx}`)
     if (targets.length === 0) throw new RangeError(`Gate ${rawGate} requires at least one target`)
     if (isCnotAlias && controls.length === 0) throw new RangeError(`${rawGate} requires control qubit`)
+
+    // qviz's uncontrolled X formatter draws only targetsY[0]. Emit each X
+    // independently, keeping explicit time and allowing disjoint wires in parallel.
+    if (rawGate === 'X' && !controls.length && targets.length > 1) {
+      for (const target of targets) {
+        expanded.push({
+          kind: 'gate', gate: 'X', controls, targets: [target],
+          isControlled: false, isAdjoint: !!raw.adjoint, t, order: expanded.length,
+        })
+      }
+      continue
+    }
 
     expanded.push({
       kind: 'gate',
