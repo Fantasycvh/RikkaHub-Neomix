@@ -23,9 +23,22 @@ import kotlin.math.sqrt
 
 private const val MAX_IMAGE_DIMENSION = 4096
 private const val MAX_PIXELS = 6_000_000L
-private const val MAX_FULL_CAPTURE_HEIGHT = 8192
+private const val MAX_OUTPUT_EDGE = 8192
 private const val MAX_FULL_CAPTURE_PIXELS = 8_000_000L
 private const val IMAGE_RETENTION_MILLIS = 24 * 60 * 60 * 1000L
+
+/** Limit output memory and scroll work separately. Never crop the source to the bitmap limit. */
+internal fun fullCardCaptureScale(width: Int, viewportHeight: Int, contentHeight: Int): Double {
+    require(width > 0 && viewportHeight > 0 && contentHeight >= viewportHeight)
+    if (contentHeight.toLong() > viewportHeight * 64L) {
+        throw IOException("Card is too tall to capture in 64 viewports")
+    }
+    return minOf(
+        1.0,
+        MAX_OUTPUT_EDGE.toDouble() / maxOf(width, contentHeight),
+        sqrt(MAX_FULL_CAPTURE_PIXELS.toDouble() / (width.toLong() * contentHeight)),
+    )
+}
 
 /**
  * Captures an inline card WebView into a PNG image for saving to gallery or sharing.
@@ -72,15 +85,11 @@ internal object CardImageExporter {
                 "Card preview is unavailable"
             }
             val targetHeight = measureContentHeightPx(webView)
-                .coerceIn(viewportHeight, MAX_FULL_CAPTURE_HEIGHT)
+                .coerceAtLeast(viewportHeight)
             if (targetHeight <= viewportHeight + 2) {
                 return@withContext captureBitmap(webView)
             }
-            val scale = minOf(
-                1.0,
-                MAX_FULL_CAPTURE_HEIGHT.toDouble() / maxOf(width, targetHeight),
-                sqrt(MAX_FULL_CAPTURE_PIXELS.toDouble() / (width.toLong() * targetHeight)),
-            )
+            val scale = fullCardCaptureScale(width, viewportHeight, targetHeight)
             val bitmap = Bitmap.createBitmap(
                 (width * scale).toInt().coerceAtLeast(1),
                 (targetHeight * scale).toInt().coerceAtLeast(1),
@@ -88,7 +97,7 @@ internal object CardImageExporter {
             )
             bitmap.eraseColor(Color.WHITE)
             val canvas = Canvas(bitmap)
-            canvas.scale(scale.toFloat(), scale.toFloat())
+            canvas.scale(bitmap.width.toFloat() / width, bitmap.height.toFloat() / targetHeight)
             val origScrollX = webView.scrollX
             val origScrollY = webView.scrollY
             try {
@@ -98,14 +107,22 @@ internal object CardImageExporter {
                     val scrollTarget = y.coerceAtMost(maxScroll)
                     webView.scrollTo(0, scrollTarget)
                     delay(48L)
-                    val bandBottom = minOf(y + viewportHeight, targetHeight)
+                    if (!webView.isAttachedToWindow || webView.width != width || webView.height != viewportHeight ||
+                        kotlin.math.abs(webView.scrollY - scrollTarget) > 2
+                    ) {
+                        throw IOException("Card viewport changed or could not reach the capture band")
+                    }
+                    val bandBottom = y + minOf(viewportHeight, targetHeight - y)
                     val saved = canvas.save()
                     canvas.clipRect(0f, y.toFloat(), width.toFloat(), bandBottom.toFloat())
                     canvas.translate(-webView.scrollX.toFloat(), 0f)
                     webView.draw(canvas)
                     canvas.restoreToCount(saved)
-                    y += viewportHeight
+                    y = bandBottom
                 }
+            } catch (error: Throwable) {
+                bitmap.recycle()
+                throw error
             } finally {
                 webView.scrollTo(origScrollX, origScrollY)
             }
@@ -128,7 +145,7 @@ internal object CardImageExporter {
             }
         }
         val scale = if (webView.scale > 0f) webView.scale else webView.resources.displayMetrics.density
-        val effectiveCss = cssHeight?.takeIf { it > 0 } ?: webView.contentHeight
+        val effectiveCss = maxOf(cssHeight ?: 0, webView.contentHeight)
         return (effectiveCss * scale).roundToInt()
     }
 

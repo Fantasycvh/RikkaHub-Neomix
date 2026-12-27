@@ -241,7 +241,14 @@ private suspend fun runOffscreenCapture(
                     return@withTimeoutOrNull null
                 }
             }
-            val bitmap = CardImageExporter.captureBitmap(webView)
+            // The offscreen host is bounded, but cards can extend past its last visible row.
+            val bitmap = if (!chart && (heightPx == SNAPSHOT_MAX_HEIGHT_PX ||
+                    (latestHeight?.get() ?: 0) * scale > webView.height + 2)
+            ) {
+                CardImageExporter.captureFullBitmap(webView)
+            } else {
+                CardImageExporter.captureBitmap(webView)
+            }
             if (chart && !bitmap.hasChartInk()) {
                 bitmap.recycle()
                 null

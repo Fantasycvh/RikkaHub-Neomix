@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.pages.chat
 
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.rikkahub.ui.components.cards.CardRenderConfig
+import app.androidrik.rikkahub.ui.components.cards.fullCardCaptureScale
 import app.androidrik.rikkahub.ui.components.cards.resolveSvgRenderSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -19,6 +20,15 @@ class ExportImagePlanTest {
         val singlePage = computePlannedPageRanges(totalHeightPx = 12_000, pageHeightPx = 15_000)
         assertEquals(listOf(0..11_999), singlePage)
         assertEquals(12_000, nextOverflowStartOffset(singlePage))
+    }
+
+    @Test
+    fun `tall cards preserve the full source within output size and pixel limits`() {
+        val scale = fullCardCaptureScale(1440, 2400, 24_000)
+        assertEquals(8192.0, scale * 24_000, 0.001)
+        assertTrue(scale * scale * 1440 * 24_000 <= 8_000_000)
+        assertTrue(fullCardCaptureScale(1440, 9000, 10_000) < 1)
+        assertTrue(runCatching { fullCardCaptureScale(1440, 100, 100_000) }.exceptionOrNull() is java.io.IOException)
     }
 
     @Test
