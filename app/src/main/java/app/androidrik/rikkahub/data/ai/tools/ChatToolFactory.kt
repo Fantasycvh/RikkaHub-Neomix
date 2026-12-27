@@ -510,8 +510,12 @@ class ChatToolFactory(
         // 动态添加 Skill（上游 #1031）：AI 可从 GitHub 安装 / 把对话经验保存为技能。始终注册（不依赖已启用技能）。
         segments += ToolSegment(ToolSource.SkillInstall, createSkillInstallTools(SkillInstaller(skillManager)))
 
-        if (skills.isNotEmpty()) {
-            segments += ToolSegment(ToolSource.Skills, createSkillTools(skills))
+        val mcpSkills = mcpManager.getAvailableSkills(assistant)
+        if (skills.isNotEmpty() || mcpSkills.isNotEmpty()) {
+            segments += ToolSegment(
+                ToolSource.Skills,
+                createSkillTools(skills, mcpSkills, mcpManager::readSkill),
+            )
         }
 
         // 知识库检索（RAG-as-tool）：助手绑定了至少一个知识库才装配；单工具跨库检索。

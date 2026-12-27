@@ -576,7 +576,8 @@ private fun McpServerItem(
 @Composable
 private fun McpServerConfigModal(state: EditState<McpServerConfig>) {
     state.EditStateContent { config, updateValue ->
-        val pagerState = rememberPagerState { 2 }
+        val hasSkills = config.commonOptions.skills.isNotEmpty()
+        val pagerState = rememberPagerState { if (config.commonOptions.skills.isNotEmpty()) 3 else 2 }
         val scope = rememberCoroutineScope()
         ModalBottomSheet(
             onDismissRequest = {
@@ -617,6 +618,19 @@ private fun McpServerConfigModal(state: EditState<McpServerConfig>) {
                             Text(stringResource(R.string.setting_mcp_page_tools))
                         }
                     )
+                    if (hasSkills) {
+                        Tab(
+                            selected = pagerState.currentPage == 2,
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(2)
+                                }
+                            },
+                            text = {
+                                Text(stringResource(R.string.extension_selector_tab_skills))
+                            }
+                        )
+                    }
                 }
                 HorizontalPager(
                     state = pagerState,
@@ -637,6 +651,25 @@ private fun McpServerConfigModal(state: EditState<McpServerConfig>) {
                                 config = config,
                                 update = updateValue,
                             )
+                        }
+
+                        2 -> {
+                            if (hasSkills) {
+                                McpSkillsConfigure(
+                                    skills = config.commonOptions.skills,
+                                    onEnableChange = { skill, enable ->
+                                        updateValue(
+                                            config.clone(
+                                                commonOptions = config.commonOptions.copy(
+                                                    skills = config.commonOptions.skills.map { item ->
+                                                        if (item.uri == skill.uri) item.copy(enable = enable) else item
+                                                    }
+                                                )
+                                            )
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -1197,6 +1230,68 @@ private fun McpToolsConfigure(
                     )
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun McpSkillsConfigure(
+    skills: List<app.androidrik.rikkahub.data.ai.mcp.McpSkill>,
+    onEnableChange: (app.androidrik.rikkahub.data.ai.mcp.McpSkill, Boolean) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Text(
+                text = "技能是服务器写给模型的说明，模型可能照着它运行命令，不信任的可以关掉。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+        items(skills, key = { it.uri }) { skill ->
+            var expanded by remember { mutableStateOf(false) }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                colors = CardDefaults.cardColors(
+                    containerColor = CustomColors.listItemColors.containerColor
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(text = skill.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = skill.description.trim(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (expanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (expanded) {
+                            Text(
+                                text = skill.uri,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Switch(checked = skill.enable, onCheckedChange = { onEnableChange(skill, it) })
+                }
+            }
         }
     }
 }

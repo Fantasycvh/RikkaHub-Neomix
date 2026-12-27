@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.components.message.tools
 
+import app.androidrik.rikkahub.data.ai.tools.SKILL_SERVER_ARGUMENT
+
 import app.androidrik.ai.core.DEFERRED_TOOL_SEARCH_TOOL_NAME
 import app.androidrik.ai.ui.DeferredToolSearchResultMetadata
 import app.androidrik.ai.ui.metadataAs
@@ -563,7 +565,12 @@ object UseSkillToolUI : ToolUIRenderer {
     override fun title(context: ToolUIContext): String {
         val skillName = context.arguments.getStringContent("name") ?: ""
         val path = context.arguments.getStringContent("path")
-        return if (path != null) "Skill: $skillName / $path" else "Skill: $skillName"
+        val server = context.arguments.getStringContent(SKILL_SERVER_ARGUMENT)?.takeIf { it.isNotBlank() }
+        return buildString {
+            append("Skill: $skillName")
+            if (path != null) append(" / $path")
+            if (server != null) append(" ($server)")
+        }
     }
 }
 

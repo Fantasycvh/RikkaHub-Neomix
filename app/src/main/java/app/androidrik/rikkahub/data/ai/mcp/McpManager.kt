@@ -18,6 +18,7 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
+import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.event.AppEventBus
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.files.saveUploadFromBytes
@@ -105,6 +106,14 @@ class McpManager(
                     .map { tool -> Triple(server.id, server.commonOptions.name, tool) }
             }
     }
+
+    fun getAvailableSkills(assistant: Assistant): List<McpSkillRef> =
+        settingsStore.settingsFlow.value.mcpServers
+            .filter { it.commonOptions.enable && it.id in assistant.mcpServers }
+            .flatMap { it.availableSkills() }
+
+    suspend fun readSkill(skill: McpSkillRef, path: String?): String =
+        sessionRegistry.readSkill(skill.serverId, skill.uri, path)
 
     suspend fun callTool(serverId: Uuid, toolName: String, args: JsonObject, expectedGroupGrant: GroupMcpGrant? = null,
         beforeCall: (suspend () -> Unit)? = null): List<UIMessagePart> {

@@ -11,6 +11,7 @@ data class McpCommonOptions(
     val name: String = "",
     val headers: List<Pair<String, String>> = emptyList(),
     val tools: List<McpTool> = emptyList(),
+    val skills: List<McpSkill> = emptyList(),
     val oauth: McpOAuthState? = null,
     val clientCertificate: McpClientCertificate = McpClientCertificate(),
     /** 服务端在 MCP initialize 握手中返回的 instructions（可选），用于向模型传达工具使用指导。 */
@@ -152,6 +153,10 @@ internal fun McpServerConfig.withBasicSettings(draft: McpServerConfig): McpServe
             name = draft.commonOptions.name,
             headers = draft.commonOptions.headers,
             tools = mergedTools,
+            skills = commonOptions.skills.map { storedSkill ->
+                draft.commonOptions.skills.find { it.uri == storedSkill.uri }
+                    ?.let { draftSkill -> storedSkill.copy(enable = draftSkill.enable) } ?: storedSkill
+            },
             clientCertificate = draft.commonOptions.clientCertificate,
             oauth = commonOptions.oauth.takeIf { draft.serverUrl == serverUrl },
         )
