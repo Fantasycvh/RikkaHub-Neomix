@@ -135,6 +135,7 @@ internal fun resolveCardInteractionGuidance(
 internal const val VISUAL_LIBRARY_HINT = """Use inline CSS/JS and only bundled assets. No CDN, remote images or network requests. For html-card use absolute URLs under https://cards.rikkahub.invalid/assets/ in script src or stylesheet href:
 https://cards.rikkahub.invalid/assets/chart.umd.min.js (Chart), katex.min.css + katex.min.js (katex.render, optional katex-auto-render.min.js and mhchem.min.js for \ce), rikka-plot.min.js (RikkaPlot.plot(el,{xDomain,yDomain,series:[{type:'fn',fn:Math.sin,shadeTo:'xAxis',shadeDomain:[0,Math.PI],shadeOpacity:.2,dashed:true}],annotations:[{x:0,y:0,text:'O'}]})). Other series: parametric (xFn,yFn), polar (rFn), points (data), vector/segment (from,to).
 Geometry: rikka-geo.min.js, const b=RikkaGeo.board(el,{viewBox:[-4,-3,4,3]}); b.circle([0,0],2); b.segment([0,0],[2,0]); b.label([2,0],'A',{anchor:'ne'}). Coordinates are y-up.
+Diagrams: rikka-diag.min.js provides RikkaDiag.circuit(el,{components,wires}), RikkaDiag.cd(el,{cells,arrows}), and RikkaDiag.quantum(el,{qubits,ops}).
 Molecules/reactions: load smiles-drawer.min.js then rikka-chem.min.js; RikkaChem.draw(el,'c1ccccc1') takes SMILES or reaction SMILES.
 For math labels use a position:relative wrapper with a display:block;width:100% SVG and absolute HTML labels (pointer-events:none) at matching percentages. Render with katex.render(tex,span,{throwOnError:false})."""
 
@@ -143,6 +144,9 @@ internal const val TIKZ_REDRAW_GUIDE = """$VISUAL_LIBRARY_HINT
 Load scripts in order before drawing into a div. Use width:100%, content height, and var(--md-on-surface).
 RikkaGeo points are [x,y] or {x,y}. viewBox=[xmin,ymin,xmax,ymax]. Board methods: point(P), line(A,B), ray(A,B), segment(A,B), arrow(A,B), vector(O,displacement), polygon(points,{fillOpacity:.2}), circle(C,r), circle3(A,B,C), rightAngle(A,O,B), angleArc(O,A,B,{r,label}), tickMarks(segment,count), label(P,text,{dx,dy,tex:true}). Load KaTeX for tex labels.
 RikkaGeo.midpoint(A,B), foot(P,[A,B]), parallelLine(P,[A,B]), perpendicularLine(P,[A,B]), bisector(O,A,B), intersectLL(line,line) (point or null), intersectLC(line,circle), intersectCC(circle,circle), tangentPoints(P,circle) (arrays). Circle={c:[x,y],r}. Example: const c=b.circle([0,0],1); for(const p of RikkaGeo.tangentPoints([2,0],c)) b.segment([2,0],p);
+RikkaDiag.circuit(el,{components:[{id,type,at:[x,y],rotate:0|90|180|270,mirror:false|true|'y',label,value,style:'iec'|'ansi'}],wires:[['R1.p2',[3,2],'Q1.b']],dots,terminals:[{at,label}]}) uses y-up grid coords; mirror runs before rotate, explicit waypoints preferred, T-junctions auto-dot, crossings auto-hop. Pins: resistor/potentiometer/capacitor/inductor/switch/switch_nc/voltmeter/ammeter/lamp (p1,p2; pot wiper), cap_pol/vdc/battery/idc/vdep/idep (pos,neg), vac (p1,p2), diode/led/zener (a,k), bridge (ac1,ac2,pos,neg), gnd/vcc (p1), npn/pnp (b,c,e), nmos/pmos (g,d,s), opamp/opamp_pwr (in_p,in_n,out,vp,vn).
+RikkaDiag.cd(el,{cells:[{c,r,tex}],arrows:[{from:[c,r],to:[c,r],label,tex:true,pos:.5,bend:.25,dashed,hook:'tail'|'head',shape:'two'|'equal'}]}). Load KaTeX for tex.
+RikkaDiag.quantum(el,{qubits:2 or ['|0⟩','|1⟩'],ops:[{gate:'H',target:0,t:0},{gate:'CNOT',ctrl:0,target:1,t:1},{gate:'R2',ctrl:1,target:0,t:2},{type:'swap',targets:[0,2],t:3},{type:'measure',target:0,t:4}]}).
 Use RikkaChem.draw(el,smiles) for known structures. Separate molecules with dots and reaction sides with > (reactants>agents>products or reactants>>products). Preserve stereochemistry. Use mhchem for formula text."""
 
 /**
