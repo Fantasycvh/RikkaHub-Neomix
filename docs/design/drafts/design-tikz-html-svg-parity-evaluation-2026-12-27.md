@@ -1,15 +1,15 @@
 # TikZ → HTML/SVG 替代与补全能力全量扩展评估（0+1+2+3）
 
 - 日期：2026-12-27
-- 状态：**仅评估，未实施（等待人工审批门禁）**；本批不修改生产源码、不新增 APK 资产。
-- 评估目标：评估通过「第 0 级提示词与范式补全 + 第 1 级自研几何内核 `rikka-geo` + 第 2 级电路/交换图/量子线路库 `rikka-diag` + 第 3 级 SmilesDrawer 化学键线式与反应式」四档扩展，HTML/SVG 卡片能在多大程度上替代原 TikZ 绘图能力，以及能否补全历史未缓存 TikZ 的缺口。
+- 状态：**已确认采用混合复用方案，分批实施**。原评估见 `6cf7d3687d`，交付顺序与预检证据见[实施计划](plan-tikz-html-svg-parity-2026-12-27.md)。
+- 目标：以现有卡片宿主承载绘图。第 0 级补齐可视化引导，第 1 级以 Flatten.js 支持几何，第 2 级复用电路符号和量子线路渲染器，第 3 级用 SmilesDrawer 画化学结构。模型使用稳定的 RikkaGeo、RikkaDiag、RikkaChem 接口。
 - 关联文档：[design-interactive-cards-and-selection-quote-2026-12-26.md](design-interactive-cards-and-selection-quote-2026-12-26.md) §8.4；[tikz-to-card-conversion-2026-12-27.md](../verification/tikz-to-card-conversion-2026-12-27.md)。
 
 ## 1. 结论摘要
 
-1. **替代新生成/AI 重绘的绘图能力**：0+1+2+3 全量落地后，日常数学、物理、电路、交换图、量子线路、化学结构与数据可视化场景合计可覆盖原 TikZ 使用量的 **约 90–95%（语义清晰可用且多数更直观）**，且交互、明暗主题自适应、渲染速度与导出能力优于静态 TikZ。
+1. **替代范围**。目标覆盖常见数学、物理、电路、交换图、量子线路、化学结构与数据可视化。早期 90–95% 是未经样本验证的假设。实际以可回填率、拓扑与数值复核及离线导出为准。
 2. **离线补全未缓存的历史 TikZ 源码**：**做不到**。不重引 TeX 引擎的前提下，未命中 `TikzSvgCache` 的源码无法在本地离线编译；唯一现实路径是 AI 借助本地库重绘。扩展 HTML/SVG 的作用是显著提高 AI 重绘的保真度与成功率。
-3. **包体积完全不是瓶颈**：四级全量的 APK 净增量实测与估算合计 **约 76–80 KB**（当前 arm64 Release APK 约 31.8 MB，占比约 **0.24%**）。真正成本在自研几何/电路符号的领域正确性、以及模型能否按约束写对代码。
+3. **体积与成本**。混合方案预计压缩载荷约 109–122 KiB，详见 §7。用一部分体积换取经过维护的求交、符号及线路能力。重点验证退化几何、引脚映射、窄屏可读性与第三方升级兼容性。
 
 ## 2. 现有基线与实测硬数据（2026-12-27 本仓库实测）
 
@@ -59,13 +59,13 @@
 内容：
 1. 在 `VISUAL_CARD_HINT` 补全 `RikkaPlot` 的 `shadeTo` / `shadeDomain` / `shadeOpacity`、`annotations`、`dashed` 签名与简例。
 2. 给出「`html-card` 内嵌 SVG 画布 + HTML 覆盖层放 `katex.render` 数学标签」的标准范式（要求覆盖层 `position:relative`，SVG `display:block;width:100%`，标签容器 `pointer-events:none`，颜色用 `var(--md-on-surface)`）。相比 `<foreignObject>`，HTML 覆盖层在导出到桌面浏览器 iframe `srcdoc` 时兼容性更稳。
-3. `tikz_convert_prompt` 同步引用同一核心规则——建议把公共片段抽成共享常量拼接（避免 `PromptAssembly` 与 `strings.xml` 两份文字各自漂移；注意资源字符串改动需保持三语同步）。
+3. 三语 `tikz_convert_prompt` 与常驻引导共用技术说明。历史转换只请求一个可回填围栏，静态图用 svg，依赖脚本、公式、交互或图表库时用 html-card。工具描述与系统路由为明确要求回填或围栏的任务保留例外，普通聊天继续按偏好选择 chart_display。
 
 收益与成本：
 - 零资产体积、零额外库维护，立刻补上积分阴影、极值标注、数学标签排版能力；
 - `VISUAL_CARD_HINT` 当前实测 **1,689 字符（约 444 tokens）**，第 0 级预计净增 **150–250 tokens/轮**（仅在可视化引导开启且非 pureRequest 时注入）。
 
-### 3.2 第 1 级：自研 `rikka-geo` 几何与坐标内核
+### 3.2 第 1 级：RikkaGeo 适配 Flatten.js
 
 解决的核心痛点：模型手写 SVG 时**坐标单位换算错、SVG y 轴向下导致几何上下颠倒、手算交点数值误差、标签压线**。
 
@@ -84,14 +84,14 @@
   - `tex: true` 时调用已加载的全局 `katex.render(text, span, {throwOnError: false})` 渲染成 HTML 标签放到覆盖层（若页面未加载 `katex.min.js` 则回退普通文字并给出提示，不抛未捕获异常）；
   - 标签支持 `dx/dy`（像素偏移微调）与 `anchor` 方位（`n/s/e/w/ne/...`），减少压线。
 
-体积预估：约 450–600 行源码，minify 后 **16–22 KB raw**，Deflate 进 APK **约 5–7 KB**（对齐 `rikka-plot` 21.4KB → 5.7KB 的压缩比）。
+采用 [Flatten.js](https://github.com/alexbol99/flatten-js) 的点、直线、圆及求交等能力。本仓处理输入、退化、容差、标记、画板和标签，模型无须学习底层类。参考 [Euclid](https://github.com/mathigon/euclid.js) 的对象表示与 [JSXGraph](https://github.com/jsxgraph/jsxgraph) 的交互思路，不打包这两套库。
 
-### 3.3 第 2 级：自研 `rikka-diag` 电路 / 交换图 / 量子线路库
+### 3.3 第 2 级：RikkaDiag 专用图形适配
 
 建议打包为**单个 `rikka-diag.min.js`**（全局 `RikkaDiag`），避免模型漏引多文件脚本。
 
 子模块 A：电路 `RikkaDiag.circuit(el, spec)`
-- 元件库：所有符号以**内嵌 SVG path 字面量**保存（禁止 fetch）。内置 IEC 默认、ANSI 可选（`style: "iec" | "ansi"`）：
+- 元件库：从 [tscircuit](https://github.com/tscircuit/schematic-symbols) 的 `schematic-symbols` 按需提取图元和引脚，在构建时内嵌。参考 [Schemdraw 锚点](https://schemdraw.readthedocs.io/en/latest/usage/placement.html)，本仓补足缺失符号、命名、极性和布线。IEC 默认，ANSI 可选。
   - 电阻（方框/锯齿）、电位器、电容、极性电容、电感、二极管、LED、稳压二极管、桥式整流封装；
   - 直流电源、交流电源、电池组、受控源/独立源圆圈（`+`/`-` 或箭头）、接地 `gnd`、开关 `switch`（常开/常闭）、节点实心点与跨线跳弧；
   - NPN / PNP 三极管、N-MOS / P-MOS、理想运放（含 `+` / `-` 输入脚与电源脚标识）、电压表 / 电流表、灯泡。
@@ -102,12 +102,12 @@
 
 子模块 B：交换图 `RikkaDiag.cd(el, spec)`
 - `columns` / `rows`、`cells: [{c, r, tex?}]`、`arrows: [{from:[c,r], to:[c,r], label?, pos?:0.5, bend?:0.25, dashed?, hook?:'tail'|'head', shape?:'two'|'equal'}]`。
-- 布局用安全固定最小行列间距 + 按 `tex` 长度估算的列宽，不为测文字宽度引入异步排版依赖（同步首屏绘制）。
+- 参考 [Quiver](https://github.com/varkor/quiver) 的箭头组合和网格。用最小间距与标签估宽同步布局，不打包编辑器。
 
 子模块 C：量子线路 `RikkaDiag.quantum(el, spec)`
-- `qubits`（行数，自动生成 `|0⟩` 或给定初态标签）、`ops` 按时间列 `t` 排列：单比特门 `gate`（H/X/Y/Z/S/T/Rx/Ry/Rz 带角度参数）、控制门 `ctrl` + `target`（实心控制点 + 竖连线 + 靶 `⊕`）、`swap`（× 符号与竖线）、测量 `measure`（方框+指针弧线）。布局高度规则，约 120–180 行代码即可画出规整的量子线路，性价比极高。
+- `qubits`（行数，自动生成 `|0⟩` 或给定初态标签）、`ops` 按时间列 `t` 排列：单比特门 `gate`（H/X/Y/Z/S/T/Rx/Ry/Rz 带角度参数）、控制门 `ctrl` + `target`（实心控制点 + 竖连线 + 靶 `⊕`）、`swap`（× 符号与竖线）、测量 `measure`（方框+指针弧线）。布局高度规则，验收时对照电路门序列。
 
-体积预估：三块合计 minify 后 **28–38 KB raw**，Deflate 进 APK **约 8–12 KB**。
+使用 [Microsoft qviz](https://github.com/microsoft/quantum-viz.js) 生成 SVG。本仓转换门与寄存器描述，补齐 viewBox、主题及窄屏策略。上游没有显式时间列时必须核对各列的并行与先后关系。
 主要风险：元件引脚极性、运放 `+/-` 方向、旋转后标签可读性都需要真机样例逐个调准，工作量明显大于第 1 级。
 
 ### 3.4 第 3 级：化学键线式与反应式（集成 SmilesDrawer）
@@ -124,13 +124,13 @@
 | 额外能力 | 内含 `ReactionDrawer`、`ReactionParser`、`SvgDrawer` | **化学反应式（SMILES `A>B>C` 箭头流程）也能画**；支持 SVG 矢量输出 |
 | `</script` 字面量 | **无** | 导出 HTML 内联 `<script>` 安全 |
 | `fetch(` / `XMLHttpRequest` / `Worker(` | **均无** | 符合 `connect-src 'none'` 与 `worker-src 'none'` CSP |
-| `setTimeout(` / `requestAnimationFrame` | **均为 0**（`parse` 回调同步触发） | **100% 同步渲染**，完美匹配 3s 离屏截图预算 |
+| `setTimeout(` / `requestAnimationFrame` | 静态扫描未命中 | SVG 预检查到同步图元，快照仍需 Android 实测 |
 
 接入要点：
 1. 输出形态优先用 **`SvgDrawer` 输出 SVG**（而非默认 `canvas[data-smiles]`），矢量清晰且随卡片缩放不模糊。
 2. 主题色适配：SmilesDrawer 默认按 `theme`（`light`/`dark`）传固定色板，与 App 动态主题色不完全一致。建议配一个 **约 1–2 KB 的自研薄封装 `rikka-chem.min.js`**（或写进提示词模板）：
    - 从 `getComputedStyle(document.body).color` 读取当前 `--md-on-surface` 颜色作为键线与文字主色、背景透明（不画背景矩形），自动与卡片明暗主题一致；
-   - 用 `MutationObserver` 监听根元素 `class` / `data-theme` 变化（`CardDocumentBuilder` 主题切换时更新的属性），变化时自动重新绘制——无需改原生桥接口；
+   - 首次绘制读取当前配色，监听宿主的 `rikka-theme-change`，同明暗下换色也要处理。反应式按实例隔离 SVG ID 与引用，覆盖窄屏。
    - 固定宽度 `100%` 容器、同步绘制完成后再结束脚本。
 3. 模型提示策略：不让模型学复杂 JS 调用，而是教它**把 `chemfig` 或名称结构翻译成 SMILES 字符串**（模型对 SMILES 的训练语料远多于 chemfig），再由固定几行模板渲染。典型覆盖：链状/支链烷烃醇酸、苯环与芳香杂环、卤代物、简单手性 `@`、桥环示意，以及 `A>B>C` 反应式。
 4. 保真边界：大型稠环（如多环甾体复杂立体化学）的二维自动坐标排布可能出现局部重叠，定位是「清晰的结构示意图」而非 ChemDraw 级出版排版。
@@ -155,7 +155,7 @@
 5. 不改 CSP（`script-src` / `font-src` / `connect-src 'none'` / `worker-src 'none'` 均按原样即可兼容上述全部设计）。
 6. 关于页或 `assets` 声明文件补第三方许可证说明。
 
-## 6. 测试与验收计划（后续实施阶段执行，本评估阶段不跑生产改造）
+## 6. 测试与验收计划
 
 1. **纯 JS 层（Node 单测，毫秒级）**：
    - `rikka-geo`：中点/垂足/平行线/角平分线、线线/线圆/圆圆交点（0/1/2 解与相切容差）、圆外切点、任意 `viewBox` 下 `toPx`/`fromPx` 往返误差 `< 1e-9`，验证文字元素的 SVG 坐标 y 不翻转。
@@ -175,10 +175,10 @@
 
 | 批次 | 内容 | APK 净增量（估算/实测） | 常驻提示词增量 | 主要工作 |
 |---|---|---:|---:|---|
-| 批次 1 | 第 0 级 + 第 1 级 `rikka-geo` + 第 3 级 SmilesDrawer（含薄封装与合规声明） | **约 +66 KB** | 约 +200–300 tokens/轮 | 提示词补全、自研几何核与 Node 单测、化学薄封装主题自适配、白名单与导出内联接线 |
-| 批次 2 | 第 2 级 `rikka-diag`（电路 + 交换图 + 量子线路） | **约 +8–12 KB** | 约 +180–250 tokens/轮（累计约 400–550） | 元件 SVG 符号库与引脚坐标、正交布线、电路/交换图/量子样例真机逐张调准 |
+| 批次 1 | 0 引导 + 1 RikkaGeo + 3 RikkaChem | 库约 82.8 KiB，另计适配层 | ≤300 tokens/轮 | 围栏回填、Flatten.js 几何、SmilesDrawer、主题与导出 |
+| 批次 2 | 2 RikkaDiag | 符号样本和 qviz 约 14.2 KiB，另计适配层 | 累计 ≤500 tokens/轮 | 引脚映射、正交布线、交换图和量子线路 |
 
-合计 APK 净增量 **约 74–78 KB**（与 §1 摘要同一量级，以最终构建产物 zip 条目实测为准）。
+预计上述载荷加 12–25 KiB 适配代码与额外符号，共约 109–122 KiB。估算不含许可证打包差异，最终对比同基线 Release APK。禁止用运行时 CDN、放宽 CSP 或另开 WebView 池来换体积。
 
 仍未改变的三条硬边界：
 1. 不恢复任何 TeX 编译引擎，不承诺未缓存历史 TikZ 在**无 AI、纯离线**条件下自动恢复图形；
