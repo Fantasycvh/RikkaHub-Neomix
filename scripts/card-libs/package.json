@@ -8,8 +8,10 @@
   },
   "devDependencies": {
     "@flatten-js/core": "1.7.1",
+    "@microsoft/quantum-viz.js": "1.0.5",
     "chroma-js": "2.4.2",
     "esbuild": "0.25.12",
+    "schematic-symbols": "0.0.252",
     "smiles-drawer": "2.4.2"
   }
 }
