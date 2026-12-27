@@ -9,6 +9,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Response
 import java.io.IOException
+import java.net.ProtocolException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
@@ -51,7 +52,8 @@ internal fun Response.generationHttpError(): HttpException {
 /** close(null) 是正常结束。建连被拒和已建连后的中断必须分开处理。 */
 internal fun sseFailure(error: Throwable?, response: Response?): Throwable {
     if (response != null && !response.isSuccessful) return response.generationHttpError()
-    if (response?.body?.contentType()?.subtype == "json") {
+    val type = response?.body?.contentType()
+    if (response != null && (type?.subtype == "json" || (type == null && error is ProtocolException))) {
         val raw = runCatching { response.peekBody(64 * 1024L).string() }.getOrNull()
         if (!raw.isNullOrBlank()) {
             runCatching { Json.parseToJsonElement(raw).parseErrorDetail() }.getOrNull()?.let { return it }

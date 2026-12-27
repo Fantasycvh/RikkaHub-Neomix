@@ -4,7 +4,7 @@ import app.androidrik.ai.provider.AccountCredentialProvider
 import app.androidrik.common.http.CustomHeader
 import app.androidrik.ai.provider.OAuthCredential
 import app.androidrik.ai.provider.ProviderSetting
-import app.androidrik.ai.util.mergeCustomHeaders
+import app.androidrik.ai.util.applyCustomHeaders
 import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.OkHttpClient
@@ -32,7 +32,7 @@ internal suspend fun Request.Builder.configureAccountAuth(
     applyHeaders: AccountHeaders,
 ) {
     val credential = credentials.getCredential(setting, rejectedAccessToken = null)
-    headers(setting.mergeCustomHeaders(customHeaders))
+    applyCustomHeaders(setting, customHeaders)
     applyCredential(credential, applyHeaders)
     tag(AccountRequestTag::class.java, AccountRequestTag(setting, applyHeaders))
 }

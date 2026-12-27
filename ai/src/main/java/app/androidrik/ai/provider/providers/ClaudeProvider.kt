@@ -73,9 +73,9 @@ import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import app.androidrik.common.http.sse.newEventSource
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
-import okhttp3.sse.EventSources
 import kotlin.time.Clock
 import app.androidrik.ai.util.summarizeRequestBody
 import app.androidrik.ai.util.summarizeSseEvent
@@ -216,7 +216,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             }
         }
 
-        val eventSource = EventSources.createFactory(client.configureClientWithProxy(providerSetting.proxy))
+        val eventSource = client.configureClientWithProxy(providerSetting.proxy)
             .newEventSource(request, listener)
 
         awaitClose {

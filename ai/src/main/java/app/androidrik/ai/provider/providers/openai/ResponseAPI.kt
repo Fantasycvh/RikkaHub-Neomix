@@ -92,7 +92,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
-import okhttp3.sse.EventSources
+import app.androidrik.common.http.sse.newEventSource
 import kotlin.time.Clock
 import app.androidrik.ai.util.summarizeRequestBody
 import app.androidrik.ai.util.summarizeErrorBody
@@ -111,8 +111,8 @@ private const val MAX_FAILURE_DETAIL_CHARS = 300
  * Responses API 请求的目标：发往哪里、怎么鉴权，以及该网关对请求体的特殊要求（[capabilities]）。
  *
  * OpenAI 兼容提供商由 [ProviderSetting.OpenAI] 生成（`toResponsesEndpoint`）；地址写死的账号型
- * 提供商（ChatGPT / Grok）各自构造。抽象与上游 #2186 相同，末尾三个字段是本仓扩展
- * （P1 两层代理、思考强度覆盖、Codex 类后端的 SSE 容错）。
+ * 提供商（ChatGPT / Grok）各自构造。抽象与上游 #2186 相同，末尾两个字段是本仓扩展
+ * （P1 两层代理、思考强度覆盖）。
  */
 internal class ResponsesEndpoint(
     val url: String,
@@ -126,11 +126,6 @@ internal class ResponsesEndpoint(
     val reasoningOverride: ReasoningOverride? = null,
     /** 本仓扩展：P1 两层代理——Inherit 时沿用 app 全局 client 的 ProxySelector */
     val proxy: ProviderProxy = ProviderProxy.Inherit,
-    /**
-     * 本仓扩展：Codex 类后端不发 `Content-Type: text/event-stream`，需要补 Accept 头并挂
-     * [CodexSseContentTypeInterceptor]；其它网关保持 OkHttp 的严格校验。
-     */
-    val forceEventStream: Boolean = false,
 )
 
 /**
@@ -156,7 +151,6 @@ internal fun ProviderSetting.OpenAI.toResponsesEndpoint(
         },
         reasoningOverride = reasoningOverride,
         proxy = proxy,
-        forceEventStream = looksLikeCodexEndpoint(),
     )
 }
 
@@ -228,10 +222,6 @@ class ResponseAPI(
         val requestBuilder = Request.Builder()
             .url(endpoint.url)
             .post(json.encodeToString(requestBody).toRequestBody("application/json".toMediaType()))
-            .apply {
-                // Codex 后端只支持流式；显式声明可避免部分网关按普通 JSON 响应处理
-                if (endpoint.forceEventStream) addHeader("Accept", "text/event-stream")
-            }
         // 鉴权可能要先刷新 token（挂起），因此在构建器上单独调用
         endpoint.configureRequest.invoke(requestBuilder)
         val request = requestBuilder.build()
@@ -310,15 +300,7 @@ class ResponseAPI(
             }
         }
 
-        // Codex 类后端有时不发 Content-Type: text/event-stream：只对这类端点挂补头拦截器，
-        // 其他 provider 的严格校验与真实错误不受影响
-        var streamClient = client.configureClientWithProxy(endpoint.proxy)
-        if (endpoint.forceEventStream) {
-            streamClient = streamClient.newBuilder()
-                .addNetworkInterceptor(CodexSseContentTypeInterceptor())
-                .build()
-        }
-        val eventSource = EventSources.createFactory(streamClient)
+        val eventSource = client.configureClientWithProxy(endpoint.proxy)
             .newEventSource(request, listener)
 
         awaitClose {

@@ -78,9 +78,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import app.androidrik.common.http.sse.newEventSource
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
-import okhttp3.sse.EventSources
 import kotlin.time.Clock
 import app.androidrik.ai.util.SseTraceRecorder
 import app.androidrik.ai.util.summarizeRequestBody
@@ -94,11 +94,13 @@ class ChatCompletionsAPI(
     /**
      * SSE 事件源工厂（**测试注入点**）。
      *
-     * 生产环境用 `EventSources.createFactory(configureClientWithProxy(...))`；单测用 fake 工厂
+     * 生产环境用 `configureClientWithProxy(...).newEventSource(...)`；单测用 fake 工厂
      * 驱动真实 listener 的回调，覆盖「结构 400 重发 / 取消 / 旧 source 迟到回调」这些
      * 无法用纯函数验证的并发路径。
      */
-    private val eventSourceFactory: (OkHttpClient) -> EventSource.Factory = { EventSources.createFactory(it) },
+    private val eventSourceFactory: (OkHttpClient) -> EventSource.Factory = { client ->
+        EventSource.Factory { request, listener -> client.newEventSource(request, listener) }
+    },
 ) : OpenAIImpl {
     private val authenticator = OpenAIRequestAuthenticator(keyRoulette)
     override suspend fun generateText(

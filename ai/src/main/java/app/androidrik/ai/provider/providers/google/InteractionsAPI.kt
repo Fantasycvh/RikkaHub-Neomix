@@ -75,9 +75,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import app.androidrik.common.http.sse.newEventSource
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
-import okhttp3.sse.EventSources
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -191,7 +191,7 @@ internal class InteractionsAPI(
             }
         }
 
-        val eventSource = EventSources.createFactory(client.configureClientWithProxy(providerSetting.proxy))
+        val eventSource = client.configureClientWithProxy(providerSetting.proxy)
             .newEventSource(request, listener)
 
         awaitClose {

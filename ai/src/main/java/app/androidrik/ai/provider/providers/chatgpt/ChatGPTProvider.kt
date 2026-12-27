@@ -155,8 +155,6 @@ class ChatGPTProvider(
                 },
                 reasoningOverride = providerSetting.reasoningOverride,
                 proxy = providerSetting.proxy,
-                // Codex 后端不发 Content-Type: text/event-stream，需要补 Accept 头与补头拦截器
-                forceEventStream = !isSiwc,
             ),
             messages = messages,
             params = params,

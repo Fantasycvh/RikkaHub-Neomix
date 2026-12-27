@@ -19,7 +19,7 @@ import org.junit.Test
  *
  * 锁三件事：
  * - API Key 模式：URL 仍是 `baseUrl + responsesPath`、走默认能力；
- * - Codex 端点（baseUrl 指向官方 Codex 后端）：`developer` 角色、不吃采样参数、需要 SSE 容错；
+ * - Codex 端点（baseUrl 指向官方 Codex 后端）：`developer` 角色、不吃采样参数；
  * - 请求头顺序语义不变：refer 头与自定义头都在、鉴权是最后写的那一个（自定义 Authorization 被盖掉）。
  */
 class OpenAIResponsesEndpointTest {
@@ -40,7 +40,6 @@ class OpenAIResponsesEndpointTest {
 
         assertEquals("https://api.openai.com/v1/responses", endpoint.url)
         assertEquals(ResponseProviderCapabilities(), endpoint.capabilities)
-        assertFalse(endpoint.forceEventStream)
         assertEquals(setting.proxy, endpoint.proxy)
     }
 
@@ -54,7 +53,6 @@ class OpenAIResponsesEndpointTest {
         assertEquals("developer", endpoint.capabilities.systemMessageRole)
         assertFalse(endpoint.capabilities.supportsSamplingParams)
         assertTrue(endpoint.capabilities.alwaysIncludeEncryptedContent)
-        assertTrue(endpoint.forceEventStream)
     }
 
     @Test

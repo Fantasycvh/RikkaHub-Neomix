@@ -544,8 +544,8 @@ P3 = 账号层基础设施：`oauth` 模块（loopback PKCE / 设备码 / 前台
 | 项 | 上游 | 本仓 | 原因 |
 | --- | --- | --- | --- |
 | `TextGenerationParams.sessionId` 默认值 | 随机 UUID | `null`；由 app 层显式传 `conversationId` | 本仓旧 Codex 链路用 `codexPromptCacheKey` 稳定键，随机默认会破坏 P1 行为与既有单测 |
-| `ResponsesEndpoint` 字段 | 只有 url/capabilities/configureRequest | 多 `reasoningOverride`/`proxy`/`forceEventStream` | 本仓 P2 提供商级思考强度兜底、P1 两层代理、Codex SSE 容错 |
-| Codex SSE 容错 | 改 common `newEventSource` 全局宽容 | 沿用 `CodexSseContentTypeInterceptor`（只补 Codex 端点）+ 显式 `Accept: text/event-stream` | 其它网关保持 OkHttp 严格校验，不放大全局宽容面 |
+| `ResponsesEndpoint` 字段 | 只有 url/capabilities/configureRequest | 多 `reasoningOverride`/`proxy`（曾短暂带 `forceEventStream`） | 本仓 P2 提供商级思考强度兜底、P1 两层代理（2026-12-27 已随 `common/http/sse` 收敛移除 `forceEventStream`） |
+| Codex SSE 容错 | 改 common `newEventSource` 全局宽容 | 原沿用 `CodexSseContentTypeInterceptor`（只补 Codex 端点）+ 显式 `Accept: text/event-stream` | 历史偏离记录：2026-12-27 SIWC 真机在 `api.openai.com/v1/responses` 暴露同款缺失 `Content-Type` 问题，该偏离已退役并统一收敛为上游 `common/http/sse/RealEventSource` |
 | 旧 `buildRequestBody(ProviderSetting.OpenAI, …)` 重载 | 已删 | 保留 | 旧 Codex 设备码链路与 P1 既有单测仍在用；订阅态回填 `codexPromptCacheKey` 保证逐字不变 |
 | server-tool 回传 / 全局 session 头（含 Chat Completions 的 `session_id`） | 有 | **已移植**（P6，见 §18） | 补齐 P1 起既有缺口；app 层已传 `sessionId = conversationId`，会话头有实际作用 |
 | `ProviderAccountManager` 并发刷新测试 | 有 | 未移植（P3 已说明：无 Robolectric） | 并发/杀进程语义改为真机与代码审查覆盖 |
