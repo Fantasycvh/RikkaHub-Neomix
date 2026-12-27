@@ -123,6 +123,26 @@ const convMd = convertConversationToMarkdown(convDto, false);
 check("会话导出隐藏思考时不输出 Thinking", convMd.includes("> **Thinking:**"), false);
 check("会话导出包含 tool 与正文", convMd.includes("**Tool**: `run_cmd`") && convMd.includes("Final reply"), true);
 
+const boundaryMessage: MessageDto = {
+  ...sampleMessage,
+  parts: [
+    { type: "reasoning", reasoning: "literal <i> <s> <script> <style>" },
+    { type: "text", text: "`<script>`\n\n````html\r\n<style>\n```" },
+    { type: "notice", text: "    <script>", eventId: "n1" },
+    { type: "text", text: "<!-- interrupted\n<details><summary>More</summary>" },
+    { type: "text", text: "~~~~js\nx()" },
+    { type: "text", text: "$$\nx+y" },
+    { type: "text", text: "**TAIL_TEST**" },
+  ],
+};
+const boundary = convertMessageToMarkdown(boundaryMessage, true);
+check("Indented notice is not a code block after trim", boundary.includes("> *&lt;script>*"), true);
+check("思考中的裸标签保持字面含义", boundary.includes("&lt;i> &lt;s> &lt;script> &lt;style>"), true);
+check("保护行内示例，按原长度补齐围栏", boundary.includes("`<script>`\n\n````html\n<style>\n```\n````\n\n"), true);
+check("注释及折叠块不跨越消息", boundary.includes("&lt;!-- interrupted") && boundary.includes("</details>\n\n~~~~js"), true);
+check("波浪围栏与公式不吞掉下文", boundary.includes("x()\n~~~~\n\n$$\nx+y\n$$\n\n**TAIL_TEST**"), true);
+check("隐藏思考时没有残留标签", convertMessageToMarkdown(boundaryMessage, false).includes("literal"), false);
+
 if (failed > 0) {
   console.log(`\n${failed} check(s) FAILED`);
   process.exit(1);

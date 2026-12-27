@@ -58,7 +58,7 @@ internal suspend fun buildConversationMarkdown(
     )
 
     val sb = StringBuilder()
-    sb.append("# ").append(conversation.title).append("\n\n")
+    sb.append("# ").append(markdownExportLabel(conversation.title)).append("\n\n")
     sb.append("*Exported on ").append(exportedAt).append("*\n\n")
 
     // 会话所属助手名（自定义文案的 {assistant} 占位符）：整篇导出只解析一次
@@ -88,10 +88,10 @@ internal suspend fun buildConversationMarkdown(
         val timestamp = resolveExportMessageTimestamp(message, resolvedConfig)
         val roleLine = StringBuilder(role)
         if (message.role == MessageRole.ASSISTANT && message.groupSpeakerId != null) {
-            roleLine.append(" · ").append(message.groupSpeakerName ?: "群成员")
+            roleLine.append(" · ").append(markdownExportLabel(message.groupSpeakerName ?: "群成员"))
         }
         if (label.isNotBlank()) {
-            roleLine.append(" (").append(label).append(")")
+            roleLine.append(" (").append(markdownExportLabel(label)).append(")")
         }
         if (timestamp.isNotBlank()) {
             roleLine.append(" · *").append(timestamp).append("*")
@@ -101,7 +101,7 @@ internal suspend fun buildConversationMarkdown(
         for (part in message.readableExportParts()) {
             when (part) {
                 is UIMessagePart.Text -> {
-                    sb.append(part.text)
+                    sb.appendLine(boundExportMarkdown(part.text))
                     sb.appendLine()
                 }
 
@@ -128,11 +128,8 @@ internal suspend fun buildConversationMarkdown(
                 }
 
                 is UIMessagePart.Notice -> {
-                    val noticeLines = part.text
-                        .replace("\r\n", "\n")
-                        .replace('\r', '\n')
-                        .lines()
-                        .map { it.trim() }
+                    val noticeLines = part.text.lines()
+                        .map { markdownExportLabel(it.trim()) }
                         .filter { it.isNotEmpty() }
                     if (noticeLines.isNotEmpty()) {
                         noticeLines.forEach { sb.append("> *").append(it).appendLine('*') }
@@ -222,9 +219,7 @@ internal suspend fun buildConversationMarkdown(
 }
 
 private fun StringBuilder.appendReasoningQuote(reasoning: String): Boolean {
-    val lines = reasoning
-        .replace("\r\n", "\n")
-        .replace('\r', '\n')
+    val lines = boundExportMarkdown(reasoning, quoted = true)
         .lines()
         .filter { it.isNotBlank() }
     if (lines.isEmpty()) return false
@@ -257,7 +252,7 @@ private fun appendMarkdownAttachment(
     url: String,
     fileName: String? = null,
 ) {
-    val caption = if (!fileName.isNullOrBlank()) "$label: $fileName" else label
+    val caption = if (!fileName.isNullOrBlank()) "$label: ${markdownExportLabel(fileName)}" else label
     if (url.isNotBlank()) {
         sb.append('[').append(caption).append("](").append(url).appendLine(')')
     } else {

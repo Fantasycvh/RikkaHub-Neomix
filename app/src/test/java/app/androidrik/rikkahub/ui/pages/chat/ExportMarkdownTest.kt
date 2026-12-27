@@ -17,6 +17,47 @@ import org.junit.Test
 class ExportMarkdownTest {
 
     @Test
+    fun `raw tags in reasoning cannot hide later messages in HTML enabled readers`() = runBlocking {
+        val messages = listOf(
+            UIMessage(role = MessageRole.ASSISTANT, parts = listOf(
+                UIMessagePart.Reasoning(reasoning = "literal <i> <s>\nthen <script> and <STYLE>"),
+                UIMessagePart.Text("`<script>` and `<style>`"),
+                UIMessagePart.Text("````html\r\n<style>\r\n```"),
+                UIMessagePart.Notice(eventId = "n1", text = "    <script>"),
+                UIMessagePart.Text("<!-- interrupted\n<details><summary>Details</summary>"),
+            )),
+            UIMessage.user("**TAIL_TEST**"),
+        )
+        val md = buildConversationMarkdown(
+            conversation = Conversation(
+                assistantId = Uuid.random(),
+                title = "Example <script>",
+                messageNodes = messages.map { MessageNode.of(it) },
+            ),
+            messages = messages,
+            settings = Settings(),
+        )
+        assertTrue(md.contains("> literal &lt;i> &lt;s>\n> then &lt;script> and &lt;STYLE>"))
+        assertTrue(md.contains("`<script>` and `<style>`"))
+        assertTrue(md.contains("````html\n<style>\n```\n````\n\n"))
+        assertTrue(md.contains("> *&lt;script>*"))
+        assertTrue(md.contains("&lt;!-- interrupted"))
+        assertTrue(md.indexOf("</details>") in 0 until md.indexOf("**User**"))
+        assertTrue(md.contains("Example &lt;script>"))
+        assertTrue(md.contains("**TAIL_TEST**"))
+    }
+
+    @Test
+    fun `close only unfinished blocks and preserve literal samples`() {
+        val complete = "````md\n```\n<script>\n<!--\n`````\n\n~~~html\n<style>\n~~~"
+        org.junit.Assert.assertEquals(complete, boundExportMarkdown(complete))
+        org.junit.Assert.assertEquals("~~~~js\nx()\n~~~~", boundExportMarkdown("~~~~js\nx()\n"))
+        org.junit.Assert.assertEquals("$$\nx+y\n$$", boundExportMarkdown("$$\nx+y"))
+        org.junit.Assert.assertEquals("`<style>`", boundExportMarkdown("`<style>`", quoted = true))
+        org.junit.Assert.assertEquals("    ```\n    code", boundExportMarkdown("    ```\n    code"))
+    }
+
+    @Test
     fun `reasoning lines preserve line breaks across LF and CRLF`() = runBlocking {
         val messages = listOf(
             UIMessage(

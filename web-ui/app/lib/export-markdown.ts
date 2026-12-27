@@ -18,8 +18,57 @@ function formatToolInputJson(raw: string): string {
   }
 }
 
-function normalizeLines(text: string): string[] {
-  return text.replace(/\r\n?/g, "\n").trim().split("\n");
+// Match ExportMarkdownBoundary.kt. Keep an unfinished block in its original
+// part so a reader cannot absorb subsequent messages into it.
+function boundExportMarkdown(raw: string, quoted = false): string {
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  let fence = "";
+  let math = false;
+  const containers: string[] = [];
+  const tokens = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|<!--|<!\[CDATA\[|<\?|<\/?(?:script|style|textarea|title|xmp|plaintext|iframe|noscript|template|redacted|details|pre|i|s|del|strike)\b/gi;
+  for (const [index, line] of lines.entries()) {
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const marker = match?.[1];
+    const info = match?.[2] ?? "";
+    if (fence) {
+      if (marker?.startsWith(fence) && !info.trim()) fence = "";
+      continue;
+    }
+    if (marker && (marker[0] !== "`" || !info.includes("`"))) {
+      fence = marker;
+      continue;
+    }
+    if (/^(    |\t)/.test(line)) continue;
+    const trimmed = line.trim();
+    if (math && trimmed.endsWith("$$")) math = false;
+    else if (trimmed.startsWith("$$") && !trimmed.includes("$$", 2)) math = true;
+    if (!line.includes("<")) continue;
+    lines[index] = line.replace(tokens, (value) => {
+      if (value.startsWith("`")) return value;
+      const name = value.replace(/^<\/?/, "").toLowerCase();
+      if (quoted) return "&lt;" + value.slice(1);
+      if (["i", "s", "del", "strike"].includes(name)) return value;
+      if (name !== "details" && name !== "pre") return "&lt;" + value.slice(1);
+      if (value.startsWith("</")) {
+        const pos = containers.lastIndexOf(name);
+        if (pos >= 0) containers.splice(pos, 1);
+      } else {
+        containers.push(name);
+      }
+      return value;
+    });
+  }
+  if (fence) {
+    if (lines.at(-1) === "") lines.pop();
+    lines.push(fence);
+  }
+  if (math) lines.push("$$");
+  for (const name of containers.reverse()) lines.push("", `</${name}>`);
+  return lines.join("\n");
+}
+
+function exportLabel(text: string): string {
+  return text.replace(/[\r\n]/g, " ").replaceAll("<", "&lt;");
 }
 
 function appendAttachmentOrNoticePart(
@@ -32,7 +81,7 @@ function appendAttachmentOrNoticePart(
     if (!inToolOutput) {
       lines.push("> **Thinking:**");
     }
-    for (const line of normalizeLines(part.reasoning)) {
+    for (const line of boundExportMarkdown(part.reasoning, true).split("\n")) {
       lines.push(`> ${line}`);
     }
     if (!inToolOutput) lines.push("");
@@ -45,9 +94,9 @@ function appendAttachmentOrNoticePart(
   }
   if (part.type === "document" && (part.fileName || part.url)) {
     if (part.url) {
-      lines.push(`[${part.fileName || part.url}](${part.url})`);
+      lines.push(`[${exportLabel(part.fileName || part.url)}](${part.url})`);
     } else {
-      lines.push(`[Document: ${part.fileName}]`);
+      lines.push(`[Document: ${exportLabel(part.fileName)}]`);
     }
     if (!inToolOutput) lines.push("");
     return true;
@@ -66,7 +115,7 @@ function appendAttachmentOrNoticePart(
     const noticeLines = part.text
       .replace(/\r\n?/g, "\n")
       .split("\n")
-      .map((line) => line.trim())
+      .map((line) => exportLabel(line.trim()))
       .filter(Boolean);
     if (noticeLines.length > 0) {
       for (const line of noticeLines) {
@@ -86,7 +135,7 @@ function appendMessageParts(
 ) {
   for (const part of parts) {
     if (part.type === "text" && part.text.trim()) {
-      lines.push(part.text.trim());
+      lines.push(boundExportMarkdown(part.text));
       lines.push("");
     } else if (appendAttachmentOrNoticePart(lines, part, includeReasoning, false)) {
       continue;
@@ -128,7 +177,7 @@ export function convertMessageToMarkdown(
 ): string {
   const lines: string[] = [];
   appendMessageParts(lines, message.parts, includeReasoning);
-  return lines.join("\n").trim();
+  return lines.join("\n").trimEnd();
 }
 
 export function convertConversationToMarkdown(
@@ -138,7 +187,7 @@ export function convertConversationToMarkdown(
   const lines: string[] = [];
 
   if (detail.title) {
-    lines.push(`# ${detail.title}`);
+    lines.push(`# ${exportLabel(detail.title)}`);
     lines.push("");
   }
 
@@ -158,7 +207,7 @@ export function convertConversationToMarkdown(
     appendMessageParts(lines, message.parts, includeReasoning);
   }
 
-  return lines.join("\n").trim();
+  return lines.join("\n").trimEnd();
 }
 
 const DEFAULT_EXPORT_TITLE = "conversation";
