@@ -185,6 +185,15 @@ val repositoryModule = module {
     }
 
     single {
+        app.androidrik.rikkahub.tikz.TikzCacheSolidifier(
+            context = get<Context>(),
+            database = get(),
+            conversationRepository = get(),
+            chatService = get(),
+        )
+    }
+
+    single {
         SkillManager(get(), get())
     }
     single { app.androidrik.rikkahub.service.SkillUpdateMonitor(get(), get(), get(), get()) }

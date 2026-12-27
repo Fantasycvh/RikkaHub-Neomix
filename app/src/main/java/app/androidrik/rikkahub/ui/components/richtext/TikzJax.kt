@@ -180,9 +180,9 @@ fun TikzJax(
             onShowDiagram = { showSource = false },
             onCopySource = ::copySource,
             onConvert = {
-                chatHost?.fillInput(
+                chatHost?.requestTikzConvert(
                     text = resources.getString(R.string.tikz_convert_prompt, code),
-                    replace = false,
+                    tikzCode = code,
                 )
                 toaster.show(
                     resources.getString(R.string.tikz_convert_filled),

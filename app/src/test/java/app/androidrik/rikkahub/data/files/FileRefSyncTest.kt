@@ -251,5 +251,7 @@ class FileRefSyncTest {
         override suspend fun getMaxNodeIndex(conversationId: String): Int = error("unused")
         override suspend fun hasFileReference(encodedFileUrl: String): Boolean = error("unused")
         override suspend fun getAllRefRows(): List<app.androidrik.rikkahub.data.db.dao.MessageNodeRefRow> = error("unused")
+        override suspend fun countTikzCandidateConversations(): Int = error("unused")
+        override suspend fun findTikzCandidateConversationIds(afterId: String, limit: Int): List<String> = error("unused")
     }
 }

@@ -103,32 +103,118 @@ fun SettingStoragePage(
                         failureReport = result
                     }
                 }
+                is StorageEvent.TikzSolidified -> {
+                    val summary = event.summary
+                    val base = context.getString(
+                        if (event.clearResult != null) {
+                            R.string.setting_storage_page_solidify_done_cleared
+                        } else {
+                            R.string.setting_storage_page_solidify_done_kept
+                        },
+                        summary.solidifiedBlocks,
+                    )
+                    val skipped = summary.skippedGeneratingConversations
+                    val message = if (skipped > 0) {
+                        base + context.getString(R.string.setting_storage_page_solidify_skipped_suffix, skipped)
+                    } else base
+                    toaster.show(message)
+                    if (event.clearResult != null && !event.clearResult.success) {
+                        failureReport = event.clearResult
+                    }
+                }
             }
         }
     }
 
     pendingClear?.let { id ->
-        RikkaConfirmDialog(
-            show = true,
-            title = stringResource(
-                R.string.setting_storage_page_clear_title,
-                stringResource(id.titleRes()),
-            ),
-            confirmText = stringResource(R.string.setting_files_page_clean_action),
-            dismissText = stringResource(R.string.cancel),
-            onConfirm = {
-                pendingClear = null
-                vm.clear(id)
-            },
-            onDismiss = { pendingClear = null },
-        ) {
-            val message = if (id == StorageCategoryId.TIKZ_CACHE) {
-                R.string.setting_storage_page_clear_tikz_message
-            } else {
-                R.string.setting_storage_page_clear_message
+        if (id == StorageCategoryId.TIKZ_CACHE) {
+            AlertDialog(
+                onDismissRequest = { pendingClear = null },
+                title = { Text(stringResource(R.string.setting_storage_page_solidify_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.setting_storage_page_solidify_message))
+                        Text(
+                            stringResource(R.string.setting_storage_page_clear_tikz_message),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        TextButton(onClick = {
+                            pendingClear = null
+                            vm.solidifyTikzCache(clearAfter = true)
+                        }) {
+                            Text(
+                                stringResource(R.string.setting_storage_page_solidify_and_clear),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        TextButton(onClick = {
+                            pendingClear = null
+                            vm.solidifyTikzCache(clearAfter = false)
+                        }) {
+                            Text(stringResource(R.string.setting_storage_page_solidify_only))
+                        }
+                        TextButton(onClick = {
+                            pendingClear = null
+                            vm.clear(id)
+                        }) {
+                            Text(stringResource(R.string.setting_storage_page_solidify_direct_clear))
+                        }
+                        TextButton(onClick = { pendingClear = null }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                },
+            )
+        } else {
+            RikkaConfirmDialog(
+                show = true,
+                title = stringResource(
+                    R.string.setting_storage_page_clear_title,
+                    stringResource(id.titleRes()),
+                ),
+                confirmText = stringResource(R.string.setting_files_page_clean_action),
+                dismissText = stringResource(R.string.cancel),
+                onConfirm = {
+                    pendingClear = null
+                    vm.clear(id)
+                },
+                onDismiss = { pendingClear = null },
+            ) {
+                Text(stringResource(R.string.setting_storage_page_clear_message))
             }
-            Text(stringResource(message))
         }
+    }
+
+    if (state.tikzSolidifying) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(stringResource(R.string.setting_storage_page_solidify_title)) },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                    Text(
+                        stringResource(
+                            R.string.setting_storage_page_solidify_progress,
+                            state.tikzProgressProcessed,
+                            state.tikzProgressTotal,
+                            state.tikzProgressBlocks,
+                        ),
+                    )
+                }
+            },
+            confirmButton = { },
+        )
     }
 
     state.error?.let { message ->

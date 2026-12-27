@@ -403,6 +403,8 @@ class ConversationNodeStoreIsolationTest {
         override suspend fun getMaxNodeIndex(conversationId: String): Int = -1
         override suspend fun hasFileReference(encodedFileUrl: String): Boolean = false
         override suspend fun getAllRefRows(): List<MessageNodeRefRow> = emptyList()
+        override suspend fun countTikzCandidateConversations(): Int = 0
+        override suspend fun findTikzCandidateConversationIds(afterId: String, limit: Int): List<String> = emptyList()
     }
 
     private class FakeFavoriteDAO(

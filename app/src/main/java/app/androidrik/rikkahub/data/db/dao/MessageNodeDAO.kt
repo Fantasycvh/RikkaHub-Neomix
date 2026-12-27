@@ -156,4 +156,26 @@ interface MessageNodeDAO {
     @Query("SELECT conversation_id, messages FROM message_node")
     suspend fun getAllRefRows(): List<MessageNodeRefRow>
 
+    /**
+     * 历史 TikZ 离线固化的 SQL 粗筛：只取可能含 TikZ 的会话 id（键集分页，避免修改后结果集收缩导致跳页）。
+     * 粗筛是超集，精确判定由 `TikzBlockLocator` 完成；`begin{` 不带反斜杠以兼容 JSON 双反斜杠转义。
+     */
+    @Query("SELECT COUNT(*) FROM (SELECT 1 FROM message_node WHERE $TIKZ_CANDIDATE_WHERE GROUP BY conversation_id)")
+    suspend fun countTikzCandidateConversations(): Int
+
+    @Query(
+        "SELECT conversation_id FROM message_node WHERE conversation_id > :afterId AND ($TIKZ_CANDIDATE_PREDICATE) " +
+            "GROUP BY conversation_id ORDER BY conversation_id ASC LIMIT :limit",
+    )
+    suspend fun findTikzCandidateConversationIds(afterId: String, limit: Int): List<String>
+
+    companion object {
+        const val TIKZ_CANDIDATE_PREDICATE: String =
+            "instr(messages, 'tikz') > 0 OR instr(messages, 'pgfplots') > 0 OR " +
+                "instr(messages, 'chemfig') > 0 OR instr(messages, 'forest') > 0 OR " +
+                "instr(messages, 'begin{') > 0 OR instr(messages, 'xymatrix') > 0 OR " +
+                "instr(messages, 'smartdiagram') > 0"
+        const val TIKZ_CANDIDATE_WHERE: String = "($TIKZ_CANDIDATE_PREDICATE)"
+    }
+
 }

@@ -464,6 +464,22 @@ class ChatService internal constructor(
         }
     }
 
+    /** 本地离线消息改写（如历史 TikZ 缓存固化）用于跳过正在流式生成的会话，避免与增量状态互相覆盖。 */
+    fun isConversationGenerating(conversationId: Uuid): Boolean = sessions[conversationId]?.isGenerating == true
+
+    /**
+     * 本地离线写库后，把已加载到内存 session 的非生成会话从 Room 重新装载，
+     * 让正在展示的聊天页立即刷新，也防止后续内存态写回旧快照。
+     */
+    suspend fun refreshConversationsAfterLocalWrite(conversationIds: Collection<Uuid>) {
+        for (id in conversationIds) {
+            val session = sessions[id] ?: continue
+            if (session.isGenerating) continue
+            val refreshed = conversationRepo.getConversationById(id) ?: continue
+            if (!session.isGenerating) session.state.value = refreshed
+        }
+    }
+
     /**
      * 该会话**当前轮次**的后台任务归属令牌（P0.5 定时取消的 Job 归属判据）；无 session → null。
      *

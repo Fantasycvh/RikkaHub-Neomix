@@ -9,6 +9,7 @@ import app.androidrik.rikkahub.data.storage.StorageCategory
 import app.androidrik.rikkahub.data.storage.StorageCategoryId
 import app.androidrik.rikkahub.data.storage.StorageDetail
 import app.androidrik.rikkahub.data.storage.StorageUsageManager
+import app.androidrik.rikkahub.tikz.TikzCacheSolidifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,10 @@ data class StorageUiState(
     val detailsLoading: StorageCategoryId? = null,
     /** 非空 = 备份/恢复正在进行，清理需禁用。清理自身不算阻塞。 */
     val blockingOperation: DataOperation? = null,
+    val tikzSolidifying: Boolean = false,
+    val tikzProgressProcessed: Int = 0,
+    val tikzProgressTotal: Int = 0,
+    val tikzProgressBlocks: Int = 0,
 ) {
     val totalBytes: Long get() = categories.sumOf { it.sizeBytes }
     val busy: Boolean get() = loading || clearingId != null
@@ -37,11 +42,13 @@ data class StorageUiState(
 
 sealed interface StorageEvent {
     data class Cleared(val result: ClearResult) : StorageEvent
+    data class TikzSolidified(val summary: TikzCacheSolidifier.SolidifySummary, val clearResult: ClearResult?) : StorageEvent
     data object Busy : StorageEvent
 }
 
 class StorageVM(
     private val manager: StorageUsageManager,
+    private val tikzSolidifier: TikzCacheSolidifier,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(StorageUiState())
@@ -154,6 +161,63 @@ class StorageVM(
                 // 清理已成功；重扫失败下次刷新会补上，不覆盖清理结果
             }
             _events.emit(StorageEvent.Cleared(result))
+        }
+    }
+
+    /**
+     * 离线固化 `tikz_cache` 已缓存的历史 TikZ 预览为正文 `svg` 卡片；可选固化成功后立即清理缓存。
+     * 全程持有存储清理互斥锁，避免与备份/恢复或其他清理并发。
+     */
+    fun solidifyTikzCache(clearAfter: Boolean) {
+        val snapshot = _state.value
+        if (snapshot.busy || snapshot.tikzSolidifying) return
+        if (snapshot.blocked) {
+            viewModelScope.launch { _events.emit(StorageEvent.Busy) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    tikzSolidifying = true,
+                    tikzProgressProcessed = 0,
+                    tikzProgressTotal = 0,
+                    tikzProgressBlocks = 0,
+                    error = null,
+                )
+            }
+            try {
+                val outcome = DataOperationLock.runWaiting(DataOperation.STORAGE_CLEANUP) {
+                    val summary = tikzSolidifier.solidifyAll { processed, total, blocks ->
+                        _state.update { current ->
+                            current.copy(
+                                tikzProgressProcessed = processed,
+                                tikzProgressTotal = total,
+                                tikzProgressBlocks = blocks,
+                            )
+                        }
+                    }
+                    val clearResult = if (clearAfter) manager.clear(StorageCategoryId.TIKZ_CACHE) else null
+                    summary to clearResult
+                }
+                _state.update { it.copy(tikzSolidifying = false) }
+                try {
+                    val categories = manager.scan()
+                    val details = loadDetailsFor(_state.value.expanded)
+                    _state.update { it.copy(categories = categories, details = it.details + details) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // 重扫失败不覆盖已完成的固化/清理结果
+                }
+                _events.emit(StorageEvent.TikzSolidified(outcome.first, outcome.second))
+            } catch (cancelled: CancellationException) {
+                _state.update { it.copy(tikzSolidifying = false) }
+                throw cancelled
+            } catch (failure: Exception) {
+                _state.update {
+                    it.copy(tikzSolidifying = false, error = failure.message ?: failure.javaClass.simpleName)
+                }
+            }
         }
     }
 

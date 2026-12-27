@@ -1405,6 +1405,9 @@ private fun ChatPageContent(
             setting = setting,
             modifier = Modifier.hazeSourceCompat(hazeState).hazeSourceCompat(glassHazeState)
                 .then(if (setting.displaySetting.enablePageGlassTheme) Modifier.hazeSourceCompat(drawerGlassState) else Modifier))
+        var tikzBackfillSession by remember(conversation.id) {
+            mutableStateOf<ChatPageTikzBackfillSession?>(null)
+        }
         Scaffold(
             topBar = {
                 TopBar(
@@ -1547,6 +1550,46 @@ private fun ChatPageContent(
                         onOpenSpeechSettings = { navController.navigate(Screen.SettingSpeech) },
                     )
                 } else null
+                tikzBackfillSession?.let { backfillSession ->
+                    TikzBackfillBanner(
+                        session = backfillSession,
+                        messages = conversation.currentMessages,
+                        isGenerating = loadingJob != null,
+                        onApply = { fence ->
+                            scope.launch {
+                                val applied = vm.applyTikzBackfill(backfillSession.tikzCode, fence)
+                                if (applied != null) {
+                                    tikzBackfillSession = backfillSession.copy(applied = applied)
+                                    toaster.show(resources.getString(R.string.tikz_backfill_applied_toast))
+                                } else {
+                                    toaster.show(
+                                        resources.getString(
+                                            if (vm.conversationJob.value != null) R.string.tikz_backfill_busy_toast
+                                            else R.string.tikz_backfill_no_source_toast,
+                                        ),
+                                        type = ToastType.Error,
+                                    )
+                                }
+                            }
+                        },
+                        onUndo = {
+                            val applied = backfillSession.applied ?: return@TikzBackfillBanner
+                            scope.launch {
+                                if (vm.undoTikzBackfill(applied)) {
+                                    tikzBackfillSession = backfillSession.copy(applied = null)
+                                    toaster.show(resources.getString(R.string.tikz_backfill_undone_toast))
+                                } else {
+                                    toaster.show(
+                                        resources.getString(R.string.tikz_backfill_undo_failed_toast),
+                                        type = ToastType.Error,
+                                    )
+                                }
+                            }
+                        },
+                        onDismiss = { tikzBackfillSession = null },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
                 ChatInput(
                     groupChat = conversation.groupChat != null,
                     hubRingBindings = hubRingBindings,
@@ -1742,6 +1785,18 @@ private fun ChatPageContent(
                             vm.handleMessageSend(parts)
                             chatListScrollController.scrollToBottomAfter(conversation.currentMessages.lastOrNull()?.id)
                         }
+                    }
+
+                    override fun requestTikzConvert(text: String, tikzCode: String) {
+                        if (vm.conversation.value.id.toString() != conversationId) return
+                        val assistantIds = vm.conversation.value.currentMessages
+                            .filter { it.role == app.androidrik.ai.core.MessageRole.ASSISTANT }
+                            .mapTo(mutableSetOf()) { it.id }
+                        tikzBackfillSession = ChatPageTikzBackfillSession(
+                            tikzCode = tikzCode,
+                            baselineAssistantIds = assistantIds,
+                        )
+                        fillInput(text, replace = false)
                     }
 
                     override fun recentChatMessages(limit: Int) =

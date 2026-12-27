@@ -58,6 +58,14 @@ internal interface CardChatHost {
 
     fun fillInput(text: String, replace: Boolean)
 
+    /**
+     * 历史 TikZ「转为卡片」入口：默认只把提示词填入输入框（不自动发送）。
+     * 聊天页可覆写以记录回填上下文，在新卡片生成后提供「原位替换 / 撤销」动作。
+     */
+    fun requestTikzConvert(text: String, tikzCode: String) {
+        fillInput(text, false)
+    }
+
     fun sendText(text: String)
 
     fun recentChatMessages(limit: Int): List<CardChatEntry>

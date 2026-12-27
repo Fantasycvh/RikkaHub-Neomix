@@ -716,6 +716,62 @@ class ChatVM(
         }
     }
 
+    /** 历史 TikZ 转换回填结果：记录消息 id 与改动区间，供「撤销」在未被二次编辑时精确恢复。 */
+    data class AppliedTikzBackfill(
+        val nodeId: Uuid,
+        val messageId: Uuid,
+        val edit: app.androidrik.rikkahub.tikz.TikzCardConversion.BackfillEdit,
+    )
+
+    /**
+     * 把 AI 新回复中的 html-card / svg 围栏原位写回历史 TikZ 所在位置。
+     * 保留消息 id、模型来源、候选列表与 selectIndex，不新建候选分支也不触发重新生成。
+     */
+    suspend fun applyTikzBackfill(tikzCode: String, fence: String): AppliedTikzBackfill? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (chatService.isConversationGenerating(_conversationId)) return@withContext null
+            if (conversation.value.isSparse) chatService.hydrateAll(_conversationId)
+            if (chatService.isConversationGenerating(_conversationId)) return@withContext null
+            val current = chatService.getConversationFlow(_conversationId).value
+
+            for (node in current.messageNodes) {
+                val targetIndex = node.messages.indexOfFirst { m ->
+                    m.parts.filterIsInstance<app.androidrik.ai.ui.UIMessagePart.Text>().any { part ->
+                        app.androidrik.rikkahub.tikz.TikzBlockLocator.findSpans(part.text)
+                            .any { it.code.trim() == tikzCode.trim() }
+                    }
+                }
+                if (targetIndex < 0) continue
+                val targetMessage = node.messages[targetIndex]
+                val edit = app.androidrik.rikkahub.tikz.TikzCardConversion
+                    .replaceFirstInMessage(targetMessage, tikzCode, fence) ?: continue
+                val newMessages = node.messages.toMutableList().apply { set(targetIndex, edit.message) }
+                val updatedNode = node.copy(messages = newMessages)
+                chatService.saveConversation(_conversationId, current.withReplacedNode(updatedNode), force = true)
+                return@withContext AppliedTikzBackfill(node.id, targetMessage.id, edit)
+            }
+            null
+        }
+
+    suspend fun undoTikzBackfill(applied: AppliedTikzBackfill): Boolean =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (chatService.isConversationGenerating(_conversationId)) return@withContext false
+            if (conversation.value.isSparse) chatService.hydrateAll(_conversationId)
+            val current = chatService.getConversationFlow(_conversationId).value
+            val node = current.messageNodes.firstOrNull { it.id == applied.nodeId } ?: return@withContext false
+            val index = node.messages.indexOfFirst { it.id == applied.messageId }
+            if (index < 0) return@withContext false
+            val restored = app.androidrik.rikkahub.tikz.TikzCardConversion
+                .undoInMessage(node.messages[index], applied.edit) ?: return@withContext false
+            val newMessages = node.messages.toMutableList().apply { set(index, restored) }
+            chatService.saveConversation(
+                _conversationId,
+                current.withReplacedNode(node.copy(messages = newMessages)),
+                force = true,
+            )
+            true
+        }
+
     /** 手动压缩阶段进度（ChatService 状态提升，design-manual-compress-background §4.2）；
      *  页面按当前会话 id 过滤渲染提示条。未压缩时该会话无条目。 */
     val compressionStates: StateFlow<Map<Uuid, CompressionProgress>> = chatService.compressionStates
