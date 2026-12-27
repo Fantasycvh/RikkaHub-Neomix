@@ -67,8 +67,11 @@ class ExporterState<T>(
         scope.launch(Dispatchers.IO) {
             // 部分 ROM 的 SAF Uri 并未真正创建文件，openOutputStream 抛 FileNotFoundException（上游 #2263/#2264）
             runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output ->
+                val stream = runCatching { context.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                    ?: context.contentResolver.openOutputStream(uri)
+                stream?.use { output ->
                     output.write(value.toByteArray())
+                    output.flush()
                 }
             }.onFailure { it.printStackTrace() }
         }

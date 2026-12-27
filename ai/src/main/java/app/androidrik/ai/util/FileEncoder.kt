@@ -150,7 +150,10 @@ fun UIMessagePart.Image.encodeBase64(withPrefix: Boolean = true): Result<Encoded
         // mime 无法从内容反推，按最常见形态给 image/png。
         url.isNotBlank() && url.length % 4 == 0 && url.all { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=" } -> {
             requireImagePayloadSize(url)
-            EncodedImage(base64 = url, mimeType = "image/png")
+            EncodedImage(
+                base64 = if (withPrefix) "data:image/png;base64,$url" else url,
+                mimeType = "image/png",
+            )
         }
         else -> throw IllegalArgumentException("Unsupported URL format: $url")
     }

@@ -41,7 +41,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.androidrik.ai.ui.UIMessage
 import com.dokar.sonner.ToastType
 import app.androidrik.rikkahub.R
@@ -155,9 +157,15 @@ fun ChatExportSheet(
         }
         scope.launch {
             runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    target.file.inputStream().use { it.copyTo(out) }
-                } ?: error("Cannot open output stream")
+                withContext(Dispatchers.IO) {
+                    val output = runCatching { context.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                        ?: context.contentResolver.openOutputStream(uri)
+                        ?: error("Cannot open output stream")
+                    output.use { out ->
+                        target.file.inputStream().use { it.copyTo(out) }
+                        out.flush()
+                    }
+                }
             }.onSuccess {
                 toaster.show(resources.getString(R.string.chat_page_export_saved), type = ToastType.Success)
                 // **顺序关键**：onExported 必须先于 onDismissRequest。

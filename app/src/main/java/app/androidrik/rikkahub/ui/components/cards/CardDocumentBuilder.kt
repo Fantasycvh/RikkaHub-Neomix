@@ -269,8 +269,75 @@ object CardDocumentBuilder {
             } catch (_) {}
           };
 
-          let scheduled = false, lastHeight = 0, lastZones = '';
+          let scheduled = false, exportScheduled = false, lastHeight = 0, lastZones = '';
+          let mutatedSeq = 0, lastMutatedSeq = -1, lastMeasureWidth = 0, pureResizeEchoes = 0;
+
+          function measureExportHeight(body) {
+            const bodyRect = body.getBoundingClientRect();
+            const bodyCs = getComputedStyle(body);
+            const padBottom = (parseFloat(bodyCs.paddingBottom) || 0) + (parseFloat(bodyCs.borderBottomWidth) || 0);
+            const bodyMarginBottom = parseFloat(bodyCs.marginBottom) || 0;
+            let childrenBottom = 0;
+            for (const child of body.children) {
+              const tag = child.tagName;
+              if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK') continue;
+              const cs = getComputedStyle(child);
+              if (cs.display === 'none' || cs.position === 'fixed') continue;
+              const r = child.getBoundingClientRect();
+              const b = (r.bottom - bodyRect.top) + (parseFloat(cs.marginBottom) || 0);
+              if (b > childrenBottom) childrenBottom = b;
+            }
+            const byChildren = childrenBottom > 0 ? Math.ceil(childrenBottom + padBottom + bodyMarginBottom) : 0;
+            const byBody = Math.ceil(Math.max(body.scrollHeight, bodyRect.height));
+            let base;
+            if (byChildren > 0 && byBody >= innerHeight && byChildren < byBody && Math.abs(byBody - innerHeight) <= 64) {
+              base = byChildren;
+            } else {
+              base = Math.max(byChildren, byBody);
+            }
+            const hasHScroll = document.documentElement.scrollWidth > innerWidth + 1 || body.scrollWidth > body.clientWidth + 1;
+            const hBuffer = hasHScroll ? 18 : 0;
+            const subpixelBuffer = base !== innerHeight ? 2 : 0;
+            return Math.max(48, Math.min(12000, base + hBuffer + subpixelBuffer));
+          }
+
+          function flushExportHeight() {
+            const body = document.body;
+            if (!body || !window.parent || window.parent === window) return;
+            const height = measureExportHeight(body);
+            if (height !== lastHeight) {
+              const isEcho = height > lastHeight &&
+                lastHeight > 0 &&
+                innerWidth === lastMeasureWidth &&
+                mutatedSeq === lastMutatedSeq &&
+                innerHeight >= lastHeight - 2;
+              if (isEcho) {
+                pureResizeEchoes += 1;
+                if (pureResizeEchoes >= 2) return;
+              } else {
+                pureResizeEchoes = 0;
+              }
+              lastHeight = height;
+              lastMeasureWidth = innerWidth;
+              lastMutatedSeq = mutatedSeq;
+              try {
+                window.parent.postMessage({ type: 'rikka-card-height', height }, '*');
+              } catch (_) {}
+            }
+          }
+
           function schedule() {
+            if (!host) {
+              // Offscreen cross-origin sandboxed iframes freeze requestAnimationFrame in Chromium;
+              // schedule via microtask so below-the-fold cards resize before scroll/print.
+              if (exportScheduled) return;
+              exportScheduled = true;
+              Promise.resolve().then(() => {
+                exportScheduled = false;
+                flushExportHeight();
+              });
+              return;
+            }
             if (scheduled) return;
             scheduled = true;
             requestAnimationFrame(() => {
@@ -320,17 +387,37 @@ object CardDocumentBuilder {
             });
           }
 
+          if (!host && window.parent && window.parent !== window) {
+            addEventListener('message', ev => {
+              if (ev.source === window.parent && ev.data && ev.data.type === 'rikka-card-measure') {
+                lastHeight = 0;
+                lastZones = '';
+                pureResizeEchoes = 0;
+                schedule();
+              }
+            });
+          }
+
           addEventListener('DOMContentLoaded', () => {
             syncCssMediaRules(currentTheme);
             if (document.body) {
               new ResizeObserver(schedule).observe(document.body);
-              new MutationObserver(schedule).observe(document.body, {
+              new MutationObserver(() => {
+                mutatedSeq += 1;
+                pureResizeEchoes = 0;
+                schedule();
+              }).observe(document.body, {
                 subtree: true, childList: true, attributes: true, characterData: true
               });
             }
             addEventListener('scroll', schedule, true);
             addEventListener('resize', schedule);
             addEventListener('load', schedule, true);
+            addEventListener('load', schedule);
+            if (!host) setTimeout(flushExportHeight, 60);
+            if (document.fonts && document.fonts.ready) {
+              document.fonts.ready.then(schedule, schedule);
+            }
             schedule();
           }, { once: true });
         })();

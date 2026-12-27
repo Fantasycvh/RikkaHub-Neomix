@@ -20,8 +20,8 @@ import app.androidrik.rikkahub.ui.components.richtext.markdownCodeRegions
 import app.androidrik.rikkahub.ui.components.richtext.normalizeDisplayMath
 import app.androidrik.rikkahub.utils.escapeHtml
 
-/** 匹配 `$$...$$` 与 `\[...\]` 块级数学定界符 */
-internal val EXPORT_DISPLAY_MATH_REGEX = Regex("""\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]""")
+/** 匹配 `$$...$$` 与 `\[...\]` 块级数学定界符，跳过行内 `\\` 换行命令避免将 `\\[4pt]` 误判为公式起点。 */
+internal val EXPORT_DISPLAY_MATH_REGEX = Regex("""(\\\\)|\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]""")
 
 /**
  * 扫描并替换 markdown 中的 TikZ 图表（先归一化裸环境，再统一识别代码围栏与 `$$`/`\[...\]`）。
@@ -36,7 +36,8 @@ internal fun extractTikzPlaceholders(content: String, prefix: String = "%%TIKZ_P
     // 第一遍：按文本顺序扫描代码围栏；围栏外再替换 $$...$$ / \[...\] 图表块
     fun processOutsideFence(segment: String) {
         val replaced = EXPORT_DISPLAY_MATH_REGEX.replace(segment) { match ->
-            val inner = (match.groupValues[1].ifEmpty { match.groupValues[2] })
+            if (match.groups[1] != null) return@replace match.value
+            val inner = match.groupValues[2].ifEmpty { match.groupValues[3] }
             if (TikzDiagramDetector.isDiagramCode(inner)) {
                 val placeholder = "$prefix${pending.size}%%"
                 // 与聊天中的空行折叠一致，否则导出与聊天使用不同的缓存键。
@@ -141,10 +142,14 @@ internal fun escapeHtmlAttribute(value: String): String = value
 /**
  * Wraps a fully self-contained card document in a sandboxed iframe so the exported `.html`
  * keeps scripts enabled without granting access to the surrounding document.
+ *
+ * Uses `height` (as the initial no-JS fallback) + `min-height:80px` instead of a rigid `min-height:320px`
+ * so the parent resize bridge can both expand tall cards and shrink short cards cleanly.
  */
 internal fun buildCardExportIframe(document: String, title: String?, chart: Boolean = false): String = buildString {
     val height = if (chart) "clamp(340px, calc(170px + 48vw), 460px)" else "320px"
-    append("<iframe sandbox=\"allow-scripts\" style=\"width:100%;min-height:$height;border:0;\"")
+    append("<iframe sandbox=\"allow-scripts\" class=\"card-frame\" data-rikka-card-frame=\"1\"")
+    append(" style=\"width:100%;height:$height;min-height:80px;border:0;display:block;\"")
     if (!title.isNullOrBlank()) {
         append(" title=\"").append(escapeHtmlAttribute(title)).append("\"")
     }
@@ -174,13 +179,13 @@ internal fun inlineCardLocalAssets(
         RegexOption.IGNORE_CASE,
     )
     val withScripts = scripts.replace(document) { match ->
-        val path = match.groupValues[1]
-        val bytes = path.takeIf { it in CardLocalAssets.ALLOWED_ASSET_PATHS }?.let(readAsset)
+        val resolved = CardLocalAssets.resolveAllowedAssetPath(CARD_ASSET_BASE_URL + match.groupValues[1])
+        val bytes = resolved?.let(readAsset)
         if (bytes == null) "" else "<script>${bytes.toString(Charsets.UTF_8)}</script>"
     }
     return links.replace(withScripts) { match ->
-        val path = match.groupValues[1]
-        val css = path.takeIf { it in CardLocalAssets.ALLOWED_ASSET_PATHS && it.endsWith(".css") }
+        val resolved = CardLocalAssets.resolveAllowedAssetPath(CARD_ASSET_BASE_URL + match.groupValues[1])
+        val css = resolved?.takeIf { it.endsWith(".css") }
             ?.let(readAsset)
             ?.toString(Charsets.UTF_8)
         if (css == null) "" else "<style>${inlineCssFontUrls(css, readAsset)}</style>"
@@ -189,7 +194,7 @@ internal fun inlineCardLocalAssets(
 
 /** Rewrites KaTeX font references (`url(fonts/X.woff2)`) into base64 data URIs. */
 internal fun inlineCssFontUrls(css: String, readAsset: (String) -> ByteArray?): String {
-    val fontUrl = Regex("""url\(\s*["']?(?:\./)?(fonts/[A-Za-z0-9_.-]+\.woff2)["']?\s*\)""")
+    val fontUrl = Regex("""url\(\s*["']?(?:\./)?(fonts/[A-Za-z0-9_.-]+\.woff2)(?:[?#][^)"'\s]*)?["']?\s*\)""")
     return fontUrl.replace(css) { match ->
         val path = match.groupValues[1]
         val bytes = path.takeIf { it in CardLocalAssets.ALLOWED_ASSET_PATHS }?.let(readAsset)
@@ -206,17 +211,119 @@ internal fun inlineCssFontUrls(css: String, readAsset: (String) -> ByteArray?): 
 internal fun tikzSourceFallbackBlock(code: String): String =
     "<pre><code class=\"language-tikz\">${code.escapeHtml()}</code></pre>"
 
+private val SVG_PROLOGUE_REGEX = Regex(
+    """^(?:[\s\uFEFF]|<\?xml\b[\s\S]*?\?>|<!--[\s\S]*?-->)*""",
+    RegexOption.IGNORE_CASE,
+)
+private val SVG_UNSAFE_FEATURE_REGEX = Regex(
+    """<script\b|<style\b|<foreignobject\b|\bon[a-z]+\s*=|javascript\s*:""",
+    RegexOption.IGNORE_CASE,
+)
+private val SVG_STRUCTURE_TAG_REGEX = Regex(
+    """<!--[\s\S]*?-->|<(/?)svg(?=\s|>|/)(?:[^>"']+|"[^"]*"|'[^']*')*(/?)>""",
+    RegexOption.IGNORE_CASE,
+)
+private val SVG_ID_DEF_REGEX = Regex(
+    """(?<![\w:-])id\s*=\s*(?:"([^"\s]+)"|'([^'\s]+)')""",
+    RegexOption.IGNORE_CASE,
+)
+private val SVG_ID_REF_REGEX = Regex(
+    """((?<![\w:-])id\s*=\s*)(?:"([^"\s]+)"|'([^'\s]+)')|(url\(\s*["']?#)([^)"'\s]+)(["']?\s*\))|((?:xlink:)?href\s*=\s*["']#)([^"'\s]+)(["'])|(aria-(?:labelledby|describedby)\s*=\s*)(?:"([^"]*)"|'([^']*)')""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun stripSvgPrologue(svg: String): String =
+    SVG_PROLOGUE_REGEX.replaceFirst(svg, "").trim()
+
 /**
- * Renders one html/svg card for the HTML export: SVG stays inline vector, HTML becomes a
- * self-contained sandboxed iframe with the local visualization libraries inlined.
+ * Returns true only when [html] is a single balanced `<svg>...</svg>` root free of `<style>`,
+ * `<script>`, `<foreignObject>`, inline event handlers, or `javascript:` URLs.
+ * Impure SVGs are routed to a sandboxed card iframe so their styles/scripts stay isolated.
+ */
+internal fun isPureInlineSvg(html: String): Boolean {
+    val cleaned = stripSvgPrologue(html)
+    if (!cleaned.startsWith("<svg", ignoreCase = true)) return false
+    if (SVG_UNSAFE_FEATURE_REGEX.containsMatchIn(cleaned)) return false
+    var depth = 0
+    var opened = false
+    for (match in SVG_STRUCTURE_TAG_REGEX.findAll(cleaned)) {
+        val raw = match.value
+        if (raw.startsWith("<!--")) continue
+        val isClosing = match.groupValues[1].isNotEmpty()
+        val isSelfClosing = match.groupValues[2].isNotEmpty()
+        if (!opened) {
+            if (match.range.first != 0 || isClosing) return false
+            opened = true
+            if (isSelfClosing) return match.range.last == cleaned.lastIndex
+            depth = 1
+        } else if (!isClosing) {
+            if (!isSelfClosing) depth++
+        } else {
+            depth--
+            if (depth == 0) return match.range.last == cleaned.lastIndex
+            if (depth < 0) return false
+        }
+    }
+    return false
+}
+
+/**
+ * Prefixes `id` definitions and intra-SVG `#id` references (`url(#...)`, `href`, `xlink:href`,
+ * `aria-labelledby`, `aria-describedby`) so multiple inline SVGs never collide on `<clipPath>`,
+ * gradients, markers, or glyphs. Returns [svg] unchanged when it declares no `id`.
+ */
+internal fun namespaceSvgIds(svg: String, prefix: String): String {
+    if (prefix.isEmpty()) return svg
+    val ids = SVG_ID_DEF_REGEX.findAll(svg)
+        .mapNotNull { it.groupValues[1].ifEmpty { it.groupValues[2] }.takeIf(String::isNotEmpty) }
+        .toSet()
+    if (ids.isEmpty()) return svg
+    return SVG_ID_REF_REGEX.replace(svg) { m ->
+        when {
+            m.groupValues[1].isNotEmpty() -> {
+                val id = m.groupValues[2].ifEmpty { m.groupValues[3] }
+                if (id !in ids) m.value
+                else {
+                    val q = if (m.groupValues[2].isNotEmpty()) '"' else '\''
+                    "${m.groupValues[1]}$q$prefix$id$q"
+                }
+            }
+            m.groupValues[4].isNotEmpty() -> {
+                val id = m.groupValues[5]
+                if (id in ids) "${m.groupValues[4]}$prefix$id${m.groupValues[6]}" else m.value
+            }
+            m.groupValues[7].isNotEmpty() -> {
+                val id = m.groupValues[8]
+                if (id in ids) "${m.groupValues[7]}$prefix$id${m.groupValues[9]}" else m.value
+            }
+            m.groupValues[10].isNotEmpty() -> {
+                val doubleQuoted = m.groupValues[11].isNotEmpty() || !m.value.endsWith('\'')
+                val rawList = if (doubleQuoted) m.groupValues[11] else m.groupValues[12]
+                val q = if (doubleQuoted) '"' else '\''
+                val mapped = rawList.split(Regex("""\s+""")).joinToString(" ") { tok ->
+                    if (tok in ids) "$prefix$tok" else tok
+                }
+                "${m.groupValues[10]}$q$mapped$q"
+            }
+            else -> m.value
+        }
+    }
+}
+
+/**
+ * Renders one html/svg card for the HTML export: pure SVG stays inline vector with isolated IDs,
+ * while HTML (and `<style>`/`<script>`/`<foreignObject>` SVGs) becomes a self-contained sandboxed
+ * iframe with the local visualization libraries inlined.
  */
 internal fun renderCardPieceHtml(
-    context: Context,
     piece: MessagePiece.HtmlCard,
     allowExternalResources: Boolean,
+    svgIdPrefix: String = "",
+    readAsset: (String) -> ByteArray?,
 ): String {
-    if (piece.sourceLanguage.equals("svg", ignoreCase = true)) {
-        return "<div class=\"card-svg\">${piece.html}</div>"
+    if (piece.sourceLanguage.equals("svg", ignoreCase = true) && isPureInlineSvg(piece.html)) {
+        val cleaned = stripSvgPrologue(piece.html)
+        return "<div class=\"card-svg\">${namespaceSvgIds(cleaned, svgIdPrefix)}</div>"
     }
     val document = CardDocumentBuilder.buildDocument(
         rawHtml = piece.html,
@@ -224,8 +331,19 @@ internal fun renderCardPieceHtml(
         allowExternalResources = allowExternalResources,
         sourceLanguage = piece.sourceLanguage,
     )
-    val inlined = inlineCardLocalAssets(document) { path ->
-        runCatching { context.assets.open("cards/$path").use { it.readBytes() } }.getOrNull()
-    }
+    val inlined = inlineCardLocalAssets(document, readAsset)
     return buildCardExportIframe(inlined, piece.title)
+}
+
+internal fun renderCardPieceHtml(
+    context: Context,
+    piece: MessagePiece.HtmlCard,
+    allowExternalResources: Boolean,
+    svgIdPrefix: String = "",
+): String = renderCardPieceHtml(
+    piece = piece,
+    allowExternalResources = allowExternalResources,
+    svgIdPrefix = svgIdPrefix,
+) { path ->
+    runCatching { context.assets.open("cards/$path").use { it.readBytes() } }.getOrNull()
 }

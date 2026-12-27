@@ -4,6 +4,9 @@ import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.parser.MarkdownParser
 import org.jsoup.Jsoup
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -181,5 +184,94 @@ class MarkdownMathParseTest {
         assert(dels == listOf("已删除", "a~b")) {
             "双波浪号应生成删除线并保留内部单波浪号：actual=$dels html=$doubleHtml"
         }
+    }
+
+    @Test
+    fun crlfFencedCodeBlockClosesCleanly() {
+        val md = "```kotlin\r\nval a = 1\r\n```\r\n\r\nAfter fence paragraph."
+        val html = generateMarkdownHtml(md)
+        val doc = Jsoup.parseBodyFragment(html)
+        assertTrue(doc.select("pre code.language-kotlin").text().contains("val a = 1"))
+        assertTrue(doc.select("p").any { it.text().contains("After fence paragraph.") })
+    }
+
+    @Test
+    fun bareAlignAndTrimmedInlineLatexAndLineBreakSpacingRenderAsMath() {
+        val md = """
+            行内 \( x + y \) 与换行公式：
+
+            \[
+            a = 1 \\[4pt]
+            b = 2
+            \]
+
+            \begin{align}
+            u &= 1 \\
+
+            v &= 2
+            \end{align}
+        """.trimIndent()
+        val html = generateMarkdownHtml(md)
+        val spans = Jsoup.parseBodyFragment(html).select("span.math")
+        assertEquals(3, spans.size)
+        assertEquals("true", spans[0].attr("inline"))
+        assertEquals("x + y", spans[0].text())
+        assertTrue(spans[1].text().contains("\\\\[4pt]"))
+        assertTrue(spans[2].text().contains("\\begin{aligned}"))
+    }
+
+    @Test
+    fun unclosedRawTextTagsAndCommentsDoNotSwallowSubsequentMarkdown() {
+        val adversarial = listOf(
+            "<style>body{display:none}",
+            "<script>while(true){",
+            "<textarea>open",
+            "<title>oops",
+            "<!-- unclosed comment",
+        )
+        for (opener in adversarial) {
+            val md = "$opener\n\nSURVIVING_AFTER"
+            val html = generateMarkdownHtml(md)
+            val text = Jsoup.parseBodyFragment(html).text()
+            assertTrue("Missing SURVIVING_AFTER for $opener: $html", text.contains("SURVIVING_AFTER"))
+            assertFalse("Raw unsafe tag leaked for $opener: $html", html.contains("<style", ignoreCase = true))
+            assertFalse("Raw unsafe tag leaked for $opener: $html", html.contains("<script", ignoreCase = true))
+            assertFalse("Raw unsafe tag leaked for $opener: $html", html.contains("<textarea", ignoreCase = true))
+            assertFalse("Raw unsafe tag leaked for $opener: $html", html.contains("<title", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun genericUnknownAndRedactedTagsRemainVisibleAndStrayClosersAreBalanced() {
+        val md = """
+            List<String> and <think>thought</think> and <redacted api_key/>
+            </div></details>
+
+            <div>unclosed container
+        """.trimIndent()
+        val html = generateMarkdownHtml(md)
+        assertFalse(html.contains("<body", ignoreCase = true))
+        val text = Jsoup.parseBodyFragment(html).text()
+        assertTrue("Expected List<String> in text: $text", text.contains("List<String>"))
+        assertTrue("Expected <think> in text: $text", text.contains("<think>"))
+        assertTrue("Expected <redacted api_key/> in text: $text", text.contains("<redacted api_key/>"))
+        assertFalse("Stray </div> should not remain unbalanced: $html", html.startsWith("</div>"))
+    }
+
+    @Test
+    fun wideTableIsWrappedInTableWrapAndEventAttrsAreStripped() {
+        val md = """
+            | C1 | C2 | C3 |
+            |---|---|---|
+            | 1 | 2 | 3 |
+
+            <a href="javascript:alert(1)" onclick="alert(2)">click</a>
+        """.trimIndent()
+        val html = generateMarkdownHtml(md)
+        val doc = Jsoup.parseBodyFragment(html)
+        assertEquals(1, doc.select("div.table-wrap > table").size)
+        val link = doc.select("a").first()!!
+        assertFalse(link.hasAttr("onclick"))
+        assertFalse(link.attr("href").contains("javascript", ignoreCase = true))
     }
 }

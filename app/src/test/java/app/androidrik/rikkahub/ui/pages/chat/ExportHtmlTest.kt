@@ -1,13 +1,28 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
+import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.ui.ServerToolStatus
+import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.ai.util.EncodedImage
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.ui.components.cards.CARD_ASSET_BASE_URL
 import app.androidrik.rikkahub.ui.components.cards.CardDocumentBuilder
 import app.androidrik.rikkahub.ui.components.cards.CardExportSnapshots
+import app.androidrik.rikkahub.ui.components.cards.CardRenderConfig
+import app.androidrik.rikkahub.ui.components.cards.MessagePiece
+import app.androidrik.rikkahub.ui.components.charts.ChartWebLabels
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.util.Base64
-import kotlinx.coroutines.runBlocking
 
 /**
  * T1（包 5）HTML export contract (design §8.5):
@@ -231,5 +246,263 @@ class ExportHtmlTest {
         val block = tikzSourceFallbackBlock("\\node {a < b};")
         assertTrue(block.contains("&lt;"))
         assertFalse(block.contains("a < b"))
+    }
+
+    @Test
+    fun `namespaceSvgIds isolates colliding ids while leaving id-less svg unchanged`() {
+        val noIds = """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"""
+        assertEquals(noIds, namespaceSvgIds(noIds, "s1_"))
+
+        val withIds = """<svg viewBox="0 0 20 20" aria-labelledby="t1"><defs><linearGradient id="g1"/><clipPath id='c1'><rect width="10" height="10"/></clipPath></defs><title id="t1">X</title><g clip-path="url(#c1)" fill="url('#g1')"><use xlink:href="#g1"/><use href="#c1"/></g></svg>"""
+        val namespaced = namespaceSvgIds(withIds, "p7_")
+        assertTrue(namespaced.contains("id=\"p7_g1\""))
+        assertTrue(namespaced.contains("id='p7_c1'"))
+        assertTrue(namespaced.contains("clip-path=\"url(#p7_c1)\""))
+        assertTrue(namespaced.contains("fill=\"url('#p7_g1')\""))
+        assertTrue(namespaced.contains("xlink:href=\"#p7_g1\""))
+        assertTrue(namespaced.contains("href=\"#p7_c1\""))
+        assertTrue(namespaced.contains("aria-labelledby=\"p7_t1\""))
+    }
+
+    @Test
+    fun `impure svg routes to sandboxed iframe while pure svg stays inline`() {
+        val pure = MessagePiece.HtmlCard(
+            html = """<svg viewBox="0 0 40 20"><defs><clipPath id="clip"><rect width="40" height="20"/></clipPath></defs><rect clip-path="url(#clip)" width="40" height="20"/></svg>""",
+            sourceLanguage = "svg",
+        )
+        val pureOut = renderCardPieceHtml(pure, allowExternalResources = false, svgIdPrefix = "s0_") { null }
+        assertTrue(pureOut.startsWith("<div class=\"card-svg\">"))
+        assertTrue(pureOut.contains("id=\"s0_clip\""))
+
+        val withStyle = MessagePiece.HtmlCard(
+            html = """<svg viewBox="0 0 40 20"><style>body{display:none}</style><rect width="40" height="20"/></svg>""",
+            sourceLanguage = "svg",
+        )
+        val styledOut = renderCardPieceHtml(withStyle, allowExternalResources = false, svgIdPrefix = "s1_") { null }
+        assertTrue(styledOut.startsWith("<iframe sandbox=\"allow-scripts\""))
+        assertFalse(styledOut.contains("allow-same-origin"))
+    }
+
+    @Test
+    fun `query parameters on bundled card assets still inline safely`() {
+        val doc = """<script src="${CARD_ASSET_BASE_URL}katex.min.js?v=2"></script><script src="${CARD_ASSET_BASE_URL}../bad.js?v=1"></script>"""
+        val inlined = inlineCardLocalAssets(doc) { path ->
+            if (path == "katex.min.js") "window.__katexOk=1;".toByteArray() else null
+        }
+        assertEquals("<script>window.__katexOk=1;</script>", inlined)
+    }
+
+    @Test
+    fun `full conversation html export survives adversarial markup resizes frames and renders offline`() = runBlocking {
+        val appDir = listOf(File("."), File("app")).first { it.resolve("src/main/assets/cards").isDirectory }
+        val cardAssets = appDir.resolve("src/main/assets/cards")
+        val htmlAssets = appDir.resolve("src/main/assets/html")
+
+        val tallCardBody = """
+            <link rel="stylesheet" href="${CARD_ASSET_BASE_URL}katex.min.css">
+            <script src="${CARD_ASSET_BASE_URL}katex.min.js"></script>
+            <script src="${CARD_ASSET_BASE_URL}rikka-diag.min.js"></script>
+            <div style="font-weight:600;margin-bottom:8px">Tall Diagram Card (>450px)</div>
+            <div id="tall-ce"></div>
+            <div id="tall-spacer" style="height:140px;background:#eef;padding:8px">Additional card notes</div>
+            <script>
+            RikkaDiag.circuit('#tall-ce',{
+              components:[
+                {id:'Cin',type:'capacitor',at:[-1,0],label:'Cin',value:'10µF'},
+                {id:'R1',type:'resistor',at:[1,2],rotate:90,label:'R1',value:'47k',labelPos:'w'},
+                {id:'R2',type:'resistor',at:[1,-2],rotate:90,label:'R2',value:'10k',labelPos:'w'},
+                {id:'Q1',type:'npn',at:[3,0],label:'Q1',labelPos:'e'},
+                {id:'Rc',type:'resistor',at:[3,3],rotate:90,label:'Rc',value:'2.2k',labelPos:'e'},
+                {id:'Re',type:'resistor',at:[3,-3],rotate:90,label:'Re',value:'470',labelPos:'w'},
+                {id:'V1',type:'vcc',at:[2,4.5],label:'+12V'},
+                {id:'G1',type:'gnd',at:[3,-4.5]}
+              ],
+              wires:[
+                [[-2,0],'Cin.p1'],['Cin.p2',[1,0],'Q1.b'],
+                ['R1.p1','R2.p2'],
+                ['R1.p2',[1,4.5],[3,4.5],'Rc.p2'],
+                ['Rc.p1','Q1.c'],
+                ['Q1.e','Re.p2'],
+                ['R2.p1',[1,-4.5],[3,-4.5]],
+                ['Re.p1',[3,-4.5]]
+              ]
+            });
+            </script>
+        """.trimIndent()
+        val shortCardBody = """<div style="padding:8px;background:#e8f5e9;border-radius:6px">Compact card 110px</div>"""
+        val vhCardBody = """<style>body{min-height:100vh;background:#f3e5f5;margin:0}</style><div style="height:100px;background:#ce93d8;padding:8px">Viewport-height card</div>"""
+
+        val messages = listOf(
+            UIMessage(
+                role = MessageRole.SYSTEM,
+                parts = listOf(UIMessagePart.Notice(eventId = "n1", text = "Notice **markdown** preserved")),
+            ),
+            UIMessage(
+                role = MessageRole.USER,
+                parts = listOf(
+                    UIMessagePart.Text("Inline ${'$'}a < b${'$'}, trimmed \\( x + y \\), chem ${'$'}\\ce{2H2 + O2 -> 2H2O}${'$'}, List<String> & <redacted api_key/>."),
+                    UIMessagePart.Document(url = "file:///tmp/notes.pdf", fileName = "notes.pdf"),
+                ),
+            ),
+            UIMessage(
+                role = MessageRole.ASSISTANT,
+                parts = listOf(
+                    UIMessagePart.Reasoning(reasoning = "Thinking with unclosed <style>body{display:none}\n\nAnd still readable after style."),
+                    UIMessagePart.Text(
+                        listOf(
+                            """
+                            Display math with spacing and leading minus:
+
+                            \[
+                            \begin{aligned}
+                            f(x) &= x^2 \\[4pt]
+                            - y &= z
+                            \end{aligned}
+                            \]
+
+                            ```mermaid
+                            graph LR
+                              Start --> Done
+                            ```
+                            """.trimIndent(),
+                            "```html-card\n$tallCardBody\n```",
+                            "```html-card\n$shortCardBody\n```",
+                            "```html-card\n$vhCardBody\n```",
+                            """
+                            ```svg
+                            <svg viewBox="0 0 120 40"><defs><linearGradient id="clip1"><stop offset="0%" stop-color="#f00"/></linearGradient></defs><rect width="120" height="40" fill="url(#clip1)"/></svg>
+                            ```
+
+                            ```svg
+                            <svg viewBox="0 0 120 40"><defs><linearGradient id="clip1"><stop offset="0%" stop-color="#00f"/></linearGradient></defs><rect width="120" height="40" fill="url(#clip1)"/></svg>
+                            ```
+
+                            ```svg
+                            <svg viewBox="0 0 80 30"><style>.message{display:none!important}</style><circle cx="40" cy="15" r="10"/></svg>
+                            ```
+
+                            | ColA | ColB | ColC | ColD | ColE | ColF | ColG | ColH |
+                            |---|---|---|---|---|---|---|---|
+                            | 1234567890 | 1234567890 | 1234567890 | 1234567890 | 1234567890 | 1234567890 | 1234567890 | 1234567890 |
+
+                            Adversarial trailing tags:
+                            <script>/* unclosed
+                            <!-- broken comment
+                            </div></details><div>unclosed
+                            """.trimIndent(),
+                        ).joinToString("\n\n"),
+                    ),
+                    UIMessagePart.Tool(
+                        toolCallId = "chart_1",
+                        toolName = "chart_display",
+                        input = """{"title":"Sales","style":"bar","series":[{"name":"North","values":[3,7,5,9]}]}""",
+                        output = listOf(UIMessagePart.Text("""{"success":true}""")),
+                    ),
+                    UIMessagePart.ServerTool(
+                        toolCallId = "srv_1",
+                        toolName = "web_search",
+                        status = ServerToolStatus.COMPLETED,
+                        input = JsonPrimitive("query"),
+                        output = JsonPrimitive("result"),
+                    ),
+                ),
+            ),
+            UIMessage(
+                role = MessageRole.USER,
+                parts = listOf(UIMessagePart.Text("TAIL_SURVIVAL_SENTINEL_12345")),
+            ),
+        )
+
+        val conv = Conversation(
+            assistantId = Uuid.random(),
+            title = "Export <Regression> E2E",
+            messageNodes = messages.map { MessageNode.of(it) },
+        )
+        val labels = ChartWebLabels("en", "Chart", "Table", "Series", "Unavailable", "Saved data") { "Series $it" }
+        val cardConfig = CardRenderConfig(
+            enabled = true,
+            autoRenderFencedHtml = true,
+            autoRenderRawHtml = true,
+            allowExternalResources = false,
+            maxActiveCards = 4,
+            useWebCharts = true,
+        )
+
+        val html = buildConversationHtmlDocument(
+            conversation = conv,
+            messages = messages,
+            settings = Settings(),
+            cardConfig = cardConfig,
+            chartLabels = labels,
+            reasoningSummaryLabel = "Reasoning",
+            exportedAt = "2026-12-27 12:00:00",
+            encodeImage = { EncodedImage("data:image/png;base64," + it.url, "image/png") },
+            compileTikz = { null },
+            readCardAsset = { path -> cardAssets.resolve(path).takeIf { it.isFile }?.readBytes() },
+            readHtmlAsset = { path -> htmlAssets.resolve(path).takeIf { it.isFile }?.readBytes() },
+        )
+
+        val reportFile = appDir.resolve("build/reports/export-html/conversation-e2e.html")
+        requireNotNull(reportFile.parentFile).mkdirs()
+        reportFile.writeText(html, Charsets.UTF_8)
+
+        assertTrue("Expected parent resize script in head", html.contains("rikka-card-height"))
+        assertTrue("Expected KaTeX stylesheet inlined", html.contains(".katex"))
+        assertTrue("Expected mhchem inlined for \\ce", html.contains("\\ce{2H2 + O2 -&gt; 2H2O}") && html.contains("mhchem"))
+        assertTrue("Expected mermaid inlined", html.contains("rikka-mmd-"))
+        assertTrue("Expected Notice part", html.contains("class=\"notice\""))
+        assertTrue("Expected ServerTool part", html.contains("web_search"))
+        assertTrue("Expected Document part", html.contains("notes.pdf"))
+        assertTrue("Expected final message sentinel to survive", html.contains("TAIL_SURVIVAL_SENTINEL_12345"))
+        assertFalse(
+            "Un-inlined card asset src/href must not remain",
+            Regex("""(?:src|href)\s*=\s*(?:["']|&quot;)https://cards\.rikkahub\.invalid""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(html),
+        )
+        val parsed = org.jsoup.Jsoup.parse(html)
+        val topMessages = parsed.select("body > div.message")
+        assertEquals("All 4 messages must stay top-level siblings", 4, topMessages.size)
+        assertTrue(topMessages.last()!!.text().contains("TAIL_SURVIVAL_SENTINEL_12345"))
+        val clipIds = Regex("""id="(rsvg\d+_clip1)"""").findAll(html).map { it.groupValues[1] }.toSet()
+        assertEquals("Two pure SVGs should get distinct IDs", 2, clipIds.size)
+        assertEquals(
+            "Must contain 5 sandboxed card/chart iframes (tall, short, 100vh, impure svg, chart)",
+            5,
+            parsed.select("iframe[data-rikka-card-frame]").size,
+        )
+    }
+
+    @Test
+    fun `plain conversation omits katex and mermaid payloads`() = runBlocking {
+        val appDir = listOf(File("."), File("app")).first { it.resolve("src/main/assets/cards").isDirectory }
+        val cardAssets = appDir.resolve("src/main/assets/cards")
+        val htmlAssets = appDir.resolve("src/main/assets/html")
+        val messages = listOf(
+            UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text("Hello offline world."))),
+            UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text("Plain Markdown **only** reply."))),
+        )
+        val conv = Conversation(
+            assistantId = Uuid.random(),
+            title = "Plain Conversation",
+            messageNodes = messages.map { MessageNode.of(it) },
+        )
+        val html = buildConversationHtmlDocument(
+            conversation = conv,
+            messages = messages,
+            settings = Settings(),
+            cardConfig = CardRenderConfig(
+                enabled = true,
+                autoRenderFencedHtml = true,
+                autoRenderRawHtml = true,
+                allowExternalResources = false,
+                maxActiveCards = 4,
+            ),
+            chartLabels = ChartWebLabels("en", "Chart", "Table", "Series", "Unavailable", "Saved data") { "Series $it" },
+            readCardAsset = { path -> cardAssets.resolve(path).takeIf { it.isFile }?.readBytes() },
+            readHtmlAsset = { path -> htmlAssets.resolve(path).takeIf { it.isFile }?.readBytes() },
+        )
+        assertFalse(html.contains("katex.render"))
+        assertFalse(html.contains("rikka-mmd-"))
+        assertTrue(html.contains("<strong>only</strong>"))
     }
 }

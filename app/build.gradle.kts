@@ -573,6 +573,9 @@ dependencies {
     implementation(libs.bettertext.latex)
     implementation(libs.bettertext.highlight)
 
+    // HTML fragment balancing / sanitization (also transitively provided by :search)
+    implementation(libs.jsoup)
+
     // mcp
     implementation(libs.modelcontextprotocol.kotlin.sdk)
 

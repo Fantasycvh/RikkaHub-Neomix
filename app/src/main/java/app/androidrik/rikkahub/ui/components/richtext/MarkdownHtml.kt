@@ -1,24 +1,69 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
 import me.rerere.bettertext.markdown.DoubleTildeGfmFlavourDescriptor
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.getTextInNode
+import org.intellij.markdown.flavours.gfm.GFMElementTypes
+import org.intellij.markdown.html.GeneratingProvider
 import org.intellij.markdown.html.HtmlGenerator
+import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import java.net.URI
 
 // ---- Preprocessing ----
 
-private val INLINE_LATEX_REGEX = Regex("\\\\\\((.+?)\\\\\\)")
-private val BLOCK_LATEX_REGEX = Regex("\\\\\\[(.+?)\\\\\\]", RegexOption.DOT_MATCHES_ALL)
+private val LINE_ENDING_REGEX = Regex("""\r\n?""")
+private val INLINE_LATEX_REGEX = Regex("""(\\\\)|\\\((.+?)\\\)|\\\[([\s\S]+?)\\\]""")
+private val LATEX_LINE_BREAK_REGEX = Regex("""[ \t]*\n[ \t]*""")
+private val EQUATION_OPERATOR_REGEX = Regex("""(?m)^ {0,3}[+*-](?=[ \t])""")
 
 private fun preProcess(content: String): String {
-    // 先补裸块级环境的 $$ 定界符并归一环境名：必须早于 $ / \[ \] 改写，
-    // 否则已带定界符的环境会被二次包裹成 $$ $$ ... $$ $$（见 LatexEnvironments）。
-    val normalized = LatexEnvironments.normalize(content)
+    // 统一 CRLF -> LF（IntelliJ Markdown 仅识别 \n 作为行尾，\r 会导致闭合围栏匹配失败）；
+    // 先补裸块级环境 $$ 并归一环境名，再折叠块内空行，最后在代码区外转换 \(...\) 与 \[...\]。
+    val normalizedLf = content.replace(LINE_ENDING_REGEX, "\n")
+    val withEnvs = normalizeDisplayMath(LatexEnvironments.normalize(normalizedLf))
 
     fun math(text: String): String {
-        val inline = INLINE_LATEX_REGEX.replace(text) { "$" + it.groupValues[1] + "$" }
-        return BLOCK_LATEX_REGEX.replace(inline) { "$$" + it.groupValues[1] + "$$" }
+        if ("\\(" !in text && "\\[" !in text) return text
+        return INLINE_LATEX_REGEX.replace(text) { match ->
+            if (match.groups[1] != null) return@replace match.value
+            val inline = match.groups[2]?.value?.trim()
+            if (inline != null) {
+                if (inline.isEmpty()) match.value else "$$inline$"
+            } else {
+                "$$" + match.groupValues[3].trim().replace(LATEX_LINE_BREAK_REGEX, " ") + "$$"
+            }
+        }
     }
-    return transformOutsideMarkdownCode(normalized, ::math)
+    return transformOutsideMarkdownCode(withEnvs, ::math)
+}
+
+/**
+ * 与 `bettertext-markdown` 保持一致：若 `$$\n...\n$$` 公式内部续行以 `+`/`-`/`*` 开头，
+ * GFM 会把整块拆成无序列表。仅在建树阶段屏蔽该操作符（偏移量不变），[HtmlGenerator] 仍读取原文。
+ */
+private fun parseTreeSafely(text: String): ASTNode {
+    val tree = parser.buildMarkdownTreeFromString(text)
+    if ("$$\n" !in text || tree.children.none { it.type == MarkdownElementTypes.UNORDERED_LIST }) return tree
+
+    var masked: StringBuilder? = null
+    for (node in tree.children) {
+        val start = node.startOffset
+        if (node.type != MarkdownElementTypes.PARAGRAPH || !text.startsWith("$$\n", start)) continue
+        val end = text.indexOf("$$", start + 3)
+        if (end < 0 || text[end - 1] != '\n' || (end + 2 < text.length && text[end + 2] != '\n')) continue
+        val body = text.substring(start + 3, end)
+        if ("\n\n" in body || "```" in body || "~~~" in body) continue
+        for (match in EQUATION_OPERATOR_REGEX.findAll(body)) {
+            val copy = masked ?: StringBuilder(text).also { masked = it }
+            copy[start + 3 + match.range.last] = 'x'
+        }
+    }
+    return masked?.let { parser.buildMarkdownTreeFromString(it.toString()) } ?: tree
 }
 
 // ---- HTML generation (导出 / 预览用；聊天内渲染已迁移到 BetterText) ----
@@ -29,29 +74,160 @@ private val flavour by lazy {
 
 private val parser by lazy { MarkdownParser(flavour) }
 
+private val SAFE_HTML_TAGS = setOf(
+    "a", "abbr", "b", "blockquote", "br", "caption", "center", "cite", "code", "col", "colgroup",
+    "dd", "del", "details", "dfn", "div", "dl", "dt", "em", "figcaption", "figure", "font",
+    "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "img", "ins", "kbd", "li", "mark", "ol",
+    "p", "pre", "q", "rp", "rt", "ruby", "s", "samp", "section", "small", "span", "strike",
+    "strong", "sub", "summary", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "time",
+    "tr", "tt", "u", "ul", "var", "wbr",
+)
+
+private val DISALLOWED_HTML_SELECTOR =
+    "script, style, iframe, object, embed, applet, textarea, title, xmp, noscript, base, meta, link, form, input, button, select, svg, math, template"
+
+private val HTML_CHUNK_SCAN_REGEX = Regex(
+    """<!--[\s\S]*?-->|<!--|</?([a-zA-Z][a-zA-Z0-9-]*)\b(?:[^>"']++|"[^"]*"|'[^']*')*+>""",
+)
+
+private val SAFE_IMAGE_DATA_URL_REGEX = Regex(
+    """^data:image/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun escapeHtmlText(text: CharSequence): String =
+    text.toString().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+/**
+ * 转义非白名单/原始文本容器标签（如未闭合 `<style>`/`<script>`/`<textarea>`/`<title>`、
+ * `<!--`、泛型 `List<String>`、脱敏 `<redacted .../>` 等），保留允许的排版标签供后续 Jsoup 片段配平。
+ */
+private fun sanitizeRawHtmlChunk(chunk: String): String {
+    if ('<' !in chunk) return chunk
+    return HTML_CHUNK_SCAN_REGEX.replace(chunk) { match ->
+        val raw = match.value
+        when {
+            raw == "<!--" -> "&lt;!--"
+            raw.startsWith("<!--") -> ""
+            else -> {
+                val tagName = match.groupValues[1].lowercase()
+                if (tagName in SAFE_HTML_TAGS) raw else escapeHtmlText(raw)
+            }
+        }
+    }
+}
+
+private object SafeExportHtmlTagProvider : GeneratingProvider {
+    override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+        visitor.consumeHtml(sanitizeRawHtmlChunk(node.getTextInNode(text).toString()))
+    }
+}
+
+private object SafeExportHtmlBlockProvider : GeneratingProvider {
+    override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+        visitor.consumeHtml(sanitizeRawHtmlChunk(node.getTextInNode(text).toString()))
+    }
+}
+
+private class ExportMathProvider(private val inline: Boolean) : GeneratingProvider {
+    override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+        val children = node.children
+        val formula = if (children.size >= 2) {
+            children.subList(1, children.size - 1).joinToString("") { it.getTextInNode(text) }
+        } else {
+            node.getTextInNode(text).toString()
+        }
+        visitor.consumeTagOpen(node, "span", "class=\"math\"", "inline=\"$inline\"")
+        visitor.consumeHtml(escapeHtmlText(formula.trimSurroundingBackticks()))
+        visitor.consumeTagClose("span")
+    }
+
+    private fun String.trimSurroundingBackticks(): String {
+        var n = 0
+        while (length - 2 * n > 2 && this[n] == '`' && this[lastIndex - n] == '`') n++
+        return substring(n, length - n).trim()
+    }
+}
+
+private fun isAllowedLinkHref(rawHref: String): Boolean {
+    val trimmed = rawHref.trim()
+    if (trimmed.isEmpty()) return true
+    if (trimmed.startsWith('#') || trimmed.startsWith('/') || trimmed.startsWith("./") || trimmed.startsWith("../") || trimmed.startsWith('?')) {
+        return true
+    }
+    val scheme = runCatching { URI(trimmed).scheme?.lowercase() }.getOrNull()
+    return scheme == null || scheme == "http" || scheme == "https" || scheme == "mailto"
+}
+
+private fun isAllowedImageSrc(rawSrc: String): Boolean {
+    val trimmed = rawSrc.trim()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+        return true
+    }
+    if (SAFE_IMAGE_DATA_URL_REGEX.matches(trimmed)) {
+        return !trimmed.startsWith("data:image/svg+xml", ignoreCase = true)
+    }
+    return false
+}
+
+private fun balanceAndSanitizeHtmlFragment(rawHtml: String): String {
+    val doc = Jsoup.parseBodyFragment(rawHtml)
+    doc.outputSettings().prettyPrint(false)
+    doc.body().select(DISALLOWED_HTML_SELECTOR).remove()
+
+    for (el in doc.body().select("*")) {
+        val toRemove = mutableListOf<String>()
+        for (attr in el.attributes()) {
+            val key = attr.key.lowercase()
+            if (key.startsWith("on") || key == "srcdoc" || key == "formaction") {
+                toRemove += attr.key
+            } else if ((key == "href" || key == "xlink:href") && !isAllowedLinkHref(attr.value)) {
+                toRemove += attr.key
+            } else if (key == "src" && (el.normalName() != "img" || !isAllowedImageSrc(attr.value))) {
+                toRemove += attr.key
+            }
+        }
+        toRemove.forEach { el.removeAttr(it) }
+    }
+
+    wrapTopLevelTables(doc.body())
+    return doc.body().html()
+}
+
+private fun wrapTopLevelTables(body: Element) {
+    for (table in body.select("table")) {
+        val nestedInTable = table.parents().any { it.normalName() == "table" }
+        val alreadyWrapped = table.parent()?.hasClass("table-wrap") == true
+        if (!nestedInTable && !alreadyWrapped) {
+            table.wrap("<div class=\"table-wrap\"></div>")
+        }
+    }
+}
+
 internal fun generateMarkdownHtml(content: String): String {
-    // 与聊天渲染保持一致：显示公式块内的空行会提前结束 GFM block math（TikZ 常见）。
-    val preprocessed = preProcess(normalizeDisplayMath(content))
-    val tree = parser.buildMarkdownTreeFromString(preprocessed)
-    return escapeMathSpanHtml(HtmlGenerator(preprocessed, tree, flavour).generateHtml())
+    val preprocessed = preProcess(content)
+    val tree = parseTreeSafely(preprocessed)
+    val providers = flavour.createHtmlGeneratingProviders(LinkMap.buildLinkMap(tree, preprocessed), null) + mapOf(
+        MarkdownTokenTypes.HTML_TAG to SafeExportHtmlTagProvider,
+        MarkdownElementTypes.HTML_BLOCK to SafeExportHtmlBlockProvider,
+        GFMElementTypes.INLINE_MATH to ExportMathProvider(inline = true),
+        GFMElementTypes.BLOCK_MATH to ExportMathProvider(inline = false),
+    )
+    val rawHtml = HtmlGenerator(preprocessed, tree, providers, false).generateHtml()
+    return escapeMathSpanHtml(balanceAndSanitizeHtmlFragment(rawHtml))
 }
 
 /**
- * 转义 math span 内的 `<` / `&`。
- *
- * 背景（上游 issue #2224 / #2221）：markdown 解析器把 `$$…$$` 的内容**原样**写进
- * `<span class="math">`，公式里的 `1\le i<j\le n` 于是让后续 `Jsoup.parse` 把 `<j…`
- * 当成 HTML 标签起点——公式在第一个 `<` 处截断，后半段（乃至后续段落）被吞掉。
- *
- * 只处理 math span：普通文本由 HtmlGenerator 正常转义；span 外不做改动，
- * 避免影响用户自己写的 HTML 与代码块。
+ * 转义 math span 内的 `<` / `&`（保留作为纯函数幂等兜底；主路径已由 [ExportMathProvider] 在 AST 层转义）。
  */
 private val MATH_SPAN_REGEX = Regex("""(<span class="math"[^>]*>)([\s\S]*?)</span>""")
+private val UNESCAPED_AMP_REGEX = Regex("""&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)""")
 
 internal fun escapeMathSpanHtml(html: String): String =
     MATH_SPAN_REGEX.replace(html) { match ->
-        val escaped = match.groupValues[2]
-            .replace("&", "&amp;")
+        val escaped = UNESCAPED_AMP_REGEX.replace(match.groupValues[2], "&amp;")
             .replace("<", "&lt;")
+            .replace(">", "&gt;")
         match.groupValues[1] + escaped + "</span>"
     }

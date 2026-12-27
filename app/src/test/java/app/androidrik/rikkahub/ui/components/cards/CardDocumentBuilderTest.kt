@@ -57,6 +57,9 @@ class CardDocumentBuilderTest {
         assertTrue(":where(body > svg:not([viewBox]))" in doc)
         assertTrue("window.__rikkaApplyTheme" in doc)
         assertTrue("RTCPeerConnection" in doc)
+        assertTrue("rikka-card-height" in doc)
+        assertTrue("rikka-card-measure" in doc)
+        assertTrue("document.fonts" in doc)
     }
 
     @Test

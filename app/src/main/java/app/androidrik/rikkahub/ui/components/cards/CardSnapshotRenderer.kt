@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 private const val TAG = "CardSnapshotRenderer"
@@ -75,6 +76,7 @@ internal suspend fun renderCardSnapshot(
 ): Bitmap? = withContext(Dispatchers.Main.immediate) {
     val loaded = CompletableDeferred<Unit>()
     val sized = CompletableDeferred<Int>()
+    val latestHeight = AtomicInteger(0)
     val chart = request.sourceLanguage == CHART_LANGUAGE
     val card = try {
         CardWebView(
@@ -89,13 +91,19 @@ internal suspend fun renderCardSnapshot(
     }
     card.onCrash = { loaded.completeExceptionally(IllegalStateException("Renderer unavailable")) }
     card.onPageLoaded = { if (!loaded.isCompleted) loaded.complete(Unit) }
-    card.onResize = { height -> if (height > 0 && !sized.isCompleted) sized.complete(height) }
+    card.onResize = { height ->
+        if (height > 0) {
+            latestHeight.set(height)
+            if (!sized.isCompleted) sized.complete(height)
+        }
+    }
     runOffscreenCapture(
         activity = activity,
         webView = card.view,
         widthPx = widthPx,
         loaded = loaded,
         sized = sized,
+        latestHeight = latestHeight,
         chart = chart,
         dispose = { card.dispose() },
     )
@@ -121,6 +129,7 @@ private suspend fun renderMermaidSnapshot(
 ): Bitmap? = withContext(Dispatchers.Main.immediate) {
     val loaded = CompletableDeferred<Unit>()
     val sized = CompletableDeferred<Int>()
+    val latestHeight = AtomicInteger(0)
     val webView = WebView(activity)
     webView.settings.javaScriptEnabled = true
     webView.settings.domStorageEnabled = true
@@ -141,7 +150,13 @@ private suspend fun renderMermaidSnapshot(
         }
     }
     webView.addJavascriptInterface(
-        MermaidSnapshotBridge { height -> if (height > 0 && !sized.isCompleted) sized.complete(height.roundToInt()) },
+        MermaidSnapshotBridge { height ->
+            val rounded = height.roundToInt()
+            if (rounded > 0) {
+                latestHeight.set(rounded)
+                if (!sized.isCompleted) sized.complete(rounded)
+            }
+        },
         "AndroidInterface",
     )
     val html = buildMermaidHtml(
@@ -157,6 +172,7 @@ private suspend fun renderMermaidSnapshot(
         widthPx = widthPx,
         loaded = loaded,
         sized = sized,
+        latestHeight = latestHeight,
         onLoad = { webView.loadDataWithBaseURL(WEB_VIEW_BASE_URL, html, "text/html", "UTF-8", null) },
         dispose = {
             webView.stopLoading()
@@ -172,6 +188,7 @@ private suspend fun runOffscreenCapture(
     widthPx: Int,
     loaded: CompletableDeferred<Unit>,
     sized: CompletableDeferred<Int>,
+    latestHeight: AtomicInteger? = null,
     chart: Boolean = false,
     onLoad: () -> Unit = {},
     dispose: () -> Unit,
@@ -189,14 +206,14 @@ private suspend fun runOffscreenCapture(
         onLoad()
         withTimeoutOrNull(CARD_SNAPSHOT_TIMEOUT_MS) {
             loaded.await()
-            val cssHeight = if (chart) {
+            var cssHeight = if (chart) {
                 val paint = webView.awaitChartPaint()
                 if (paint.event != ChartEvent.READY) return@withTimeoutOrNull null
                 paint.heightCss
             } else sized.await()
             val scale = if (webView.scale > 0f) webView.scale else activity.resources.displayMetrics.density
             if (chart && cssHeight * scale > SNAPSHOT_MAX_HEIGHT_PX) return@withTimeoutOrNull null
-            val heightPx = (cssHeight * scale).roundToInt()
+            var heightPx = (cssHeight * scale).roundToInt()
                 .coerceIn(SNAPSHOT_MIN_HEIGHT_PX, SNAPSHOT_MAX_HEIGHT_PX)
             host.layoutParams = (host.layoutParams as FrameLayout.LayoutParams).apply { height = heightPx }
             webView.layoutParams = (webView.layoutParams as FrameLayout.LayoutParams).apply { height = heightPx }
@@ -204,6 +221,20 @@ private suspend fun runOffscreenCapture(
             host.requestLayout()
             // Give the runtime one layout + paint pass (fonts/Canvas draws happen after load).
             delay(SNAPSHOT_SETTLE_DELAY_MS)
+            if (!chart && latestHeight != null) {
+                for (attempt in 0 until 2) {
+                    val grownCssHeight = latestHeight.get()
+                    if (grownCssHeight <= cssHeight) break
+                    cssHeight = grownCssHeight
+                    heightPx = (cssHeight * scale).roundToInt()
+                        .coerceIn(SNAPSHOT_MIN_HEIGHT_PX, SNAPSHOT_MAX_HEIGHT_PX)
+                    host.layoutParams = (host.layoutParams as FrameLayout.LayoutParams).apply { height = heightPx }
+                    webView.layoutParams = (webView.layoutParams as FrameLayout.LayoutParams).apply { height = heightPx }
+                    webView.requestLayout()
+                    host.requestLayout()
+                    delay(SNAPSHOT_SETTLE_DELAY_MS)
+                }
+            }
             if (chart) {
                 val final = webView.awaitChartPaint(snapshot = true)
                 if (final.event != ChartEvent.READY || webView.height < (final.heightCss * scale).roundToInt()) {
