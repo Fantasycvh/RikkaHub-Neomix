@@ -62,7 +62,17 @@ export interface ToolPart extends BaseMessagePart {
  */
 export interface NoticePart extends BaseMessagePart { type: "notice"; eventId: string; text: string; }
 
+export interface ServerToolPart extends BaseMessagePart {
+  type: "server_tool";
+  toolCallId: string;
+  toolName: string;
+  input?: unknown;
+  output?: unknown;
+  status?: string;
+}
+
 export type UIMessagePart =
+  | ServerToolPart
   | NoticePart
   | TextPart
   | ImagePart

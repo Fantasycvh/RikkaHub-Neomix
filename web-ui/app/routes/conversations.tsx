@@ -129,6 +129,7 @@ function getQuickJumpPreview(
       return fallbackPart.reasoning.trim().length > 0
         ? truncatePreviewText(fallbackPart.reasoning.trim().replace(/\s+/g, " "))
         : t("conversations.preview.thinking");
+    case "server_tool":
     case "tool":
       return fallbackPart.toolName.trim().length > 0
         ? t("conversations.preview.tool_with_name", {

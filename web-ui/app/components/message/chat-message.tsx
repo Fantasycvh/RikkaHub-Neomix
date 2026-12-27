@@ -72,6 +72,7 @@ function hasRenderablePart(part: UIMessagePart): boolean {
       return part.url.trim().length > 0 || part.fileName.trim().length > 0;
     case "reasoning":
       return part.reasoning.trim().length > 0;
+    case "server_tool":
     case "tool":
       return true;
   }
@@ -92,6 +93,7 @@ function formatPartForCopy(part: UIMessagePart, t: TFunction): string | null {
       return `[${t("chat_message.copy_document")}] ${part.fileName}`;
     case "reasoning":
       return part.reasoning;
+    case "server_tool":
     case "tool":
       return `[${t("chat_message.copy_tool")}] ${part.toolName}`;
   }

@@ -70,7 +70,7 @@ const sampleMessage: MessageDto = {
   createdAt: "2026-12-27T13:30:00Z",
   parts: [
     { type: "reasoning", reasoning: "step1\r\nstep2" },
-    { type: "notice", text: "System notice" },
+    { type: "notice", eventId: "evt1", text: "System notice" },
     {
       type: "tool",
       toolCallId: "call_9",
@@ -81,6 +81,13 @@ const sampleMessage: MessageDto = {
         { type: "text", text: "before\n```ts\nconst x = 1;\n```\nafter" },
         { type: "image", url: "/files/tool.png" },
       ],
+    },
+    {
+      type: "server_tool",
+      toolCallId: "search1",
+      toolName: "web_search",
+      input: { query: "query" },
+      output: { result: "output ```" },
     },
     { type: "video", url: "/files/clip.mp4" },
     { type: "audio", url: "/files/voice.m4a" },
@@ -98,6 +105,8 @@ check("单消息导出包含 video", msgMd.includes("[Video](/files/clip.mp4)"),
 check("单消息导出包含 audio", msgMd.includes("[Audio](/files/voice.m4a)"), true);
 check("单消息导出包含无 URL 文档占位", msgMd.includes("[Document: notes.pdf]"), true);
 check("单消息导出包含有 URL 文档链接", msgMd.includes("[spec.md](/files/spec.md)"), true);
+
+check("服务端工具含输入与结果", msgMd.includes("`web_search`") && msgMd.includes('"query": "query"') && msgMd.includes('"result": "output ```"'), true);
 
 const convDto: ConversationDto = {
   id: "c1",

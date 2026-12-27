@@ -93,6 +93,8 @@ function renderContentPart(
       return (
         <ReasoningFallbackPart reasoning={part.reasoning} isFinished={part.finishedAt != null} />
       );
+    case "server_tool":
+      return <div className="text-xs text-muted-foreground">{part.toolName}</div>;
     case "tool":
       return (
         <div className="text-xs text-muted-foreground">{t("message_parts.tool_step_hint")}</div>

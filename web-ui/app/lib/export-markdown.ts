@@ -1,10 +1,10 @@
 import type { ConversationDto, MessageDto, UIMessagePart } from "~/types";
 
 function markdownCodeFence(content: string, language = ""): string {
-  const matches = content.match(/`{3,}/g);
-  const longest = matches
-    ? Math.max(...matches.map((m) => m.length))
-    : 2;
+  let longest = 2;
+  for (const match of content.matchAll(/`{3,}/g)) {
+    longest = Math.max(longest, match[0].length);
+  }
   const fence = "`".repeat(longest + 1);
   const suffix = content.endsWith("\n") ? "" : "\n";
   return `${fence}${language}\n${content}${suffix}${fence}`;
@@ -90,10 +90,20 @@ function appendMessageParts(
       lines.push("");
     } else if (appendAttachmentOrNoticePart(lines, part, includeReasoning, false)) {
       continue;
-    } else if (part.type === "tool") {
+    } else if (part.type === "tool" || part.type === "server_tool") {
       lines.push(`**Tool**: \`${part.toolName}\``);
       if (part.toolCallId) {
         lines.push(`- Call ID: \`${part.toolCallId}\``);
+      }
+      if (part.type === "server_tool") {
+        if (part.input != null) {
+          lines.push("Input:", markdownCodeFence(JSON.stringify(part.input, null, 2), "json"));
+        }
+        if (part.output != null) {
+          lines.push("Output:", markdownCodeFence(JSON.stringify(part.output, null, 2), "json"));
+        }
+        lines.push("");
+        continue;
       }
       lines.push("Input:");
       lines.push(markdownCodeFence(formatToolInputJson(part.input), "json"));
