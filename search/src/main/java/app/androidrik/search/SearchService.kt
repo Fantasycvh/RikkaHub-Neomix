@@ -83,6 +83,7 @@ interface SearchService<T : SearchServiceOptions> {
                 is SearchServiceOptions.TinyfishOptions -> TinyfishSearchService
                 is SearchServiceOptions.SerperOptions -> SerperSearchService
                 is SearchServiceOptions.KimiOptions -> KimiSearchService
+                is SearchServiceOptions.AnySearchOptions -> AnySearchService
                 is SearchServiceOptions.CustomJsOptions -> CustomJsSearchService
             } as SearchService<T>
         }
@@ -246,6 +247,7 @@ sealed class SearchServiceOptions : Enableable {
             TinyfishOptions::class to "Tinyfish",
             SerperOptions::class to "Serper",
             KimiOptions::class to "Kimi",
+            AnySearchOptions::class to "AnySearch",
             CustomJsOptions::class to "Custom JS",
         )
     }
@@ -445,6 +447,16 @@ sealed class SearchServiceOptions : Enableable {
     ) : SearchServiceOptions()
 
     @Serializable
+    @SerialName("anysearch")
+    data class AnySearchOptions(
+        override val id: Uuid = Uuid.random(),
+        override val enabled: Boolean = true,
+        /** 可留空，留空时使用按 IP 限制的匿名额度 */
+        override val apiKey: String = "",
+        override val apiKeys: List<ApiKeyEntry> = emptyList(),
+    ) : SearchServiceOptions()
+
+    @Serializable
     @SerialName("custom_js")
     data class CustomJsOptions(
         override val id: Uuid = Uuid.random(),
@@ -578,6 +590,7 @@ fun <T : SearchServiceOptions> T.withEnabled(enabled: Boolean): T {
         is SearchServiceOptions.TinyfishOptions -> copy(enabled = enabled)
         is SearchServiceOptions.SerperOptions -> copy(enabled = enabled)
         is SearchServiceOptions.KimiOptions -> copy(enabled = enabled)
+        is SearchServiceOptions.AnySearchOptions -> copy(enabled = enabled)
     } as T
 }
 
@@ -642,5 +655,6 @@ fun <T : SearchServiceOptions> T.withNextKey(failedIndex: Int = 0): T? {
         is SearchServiceOptions.TinyfishOptions -> copy(apiKeys = entries, apiKey = legacy)
         is SearchServiceOptions.SerperOptions -> copy(apiKeys = entries, apiKey = legacy)
         is SearchServiceOptions.KimiOptions -> copy(apiKeys = entries, apiKey = legacy)
+        is SearchServiceOptions.AnySearchOptions -> copy(apiKeys = entries, apiKey = legacy)
     } as T?
 }

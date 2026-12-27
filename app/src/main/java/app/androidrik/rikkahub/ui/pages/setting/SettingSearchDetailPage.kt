@@ -274,6 +274,9 @@ private fun SearchServiceOptionsEditor(
         is SearchServiceOptions.KimiOptions -> {
             KimiOptions(options) { onUpdateOptions(it) }
         }
+        is SearchServiceOptions.AnySearchOptions -> {
+            AnySearchOptions(options) { onUpdateOptions(it) }
+        }
         is SearchServiceOptions.CustomJsOptions -> {
             CustomJsOptions(options) { onUpdateOptions(it) }
         }
@@ -1084,6 +1087,24 @@ internal fun DeepSeekOptions(
             "(¥5 / 1000 calls each); Search shares an account-level 100 QPS quota across text & image search.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+internal fun AnySearchOptions(
+    options: SearchServiceOptions.AnySearchOptions,
+    onUpdateOptions: (SearchServiceOptions.AnySearchOptions) -> Unit
+) {
+    ApiKeysFormItem(
+        apiKeys = options.apiKeys,
+        legacyKey = options.apiKey,
+        onChange = { newKeys -> onUpdateOptions(options.copy(apiKeys = newKeys)) },
+    )
+    Text(
+        text = "Optional. Leave empty to use the limited anonymous quota.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp),
     )
 }
 
