@@ -6,15 +6,19 @@ import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.rikkahub.utils.normalizeLocalFileUrl
-import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 private const val TAG = "ConversationArchive"
+private const val STREAM_BUFFER_BYTES = 64 * 1024
 
 /** zip 内主 JSON 的条目名。 */
 const val CONVERSATION_JSON_ENTRY: String = "conversation.json"
@@ -28,8 +32,8 @@ const val ATTACHMENT_MAX_BYTES: Long = 50L * 1024 * 1024
 /**
  * 附件的**预算结果**（只 stat 不读内容 —— 软上限确认要在打包前做，避免白读一遍大文件）。
  *
- * ⚠️ [planAttachments] 与 [packConversationArchive] **都在 IO 线程执行**：它们做文件 stat/读取
- * 与 SHA-256（大附件下是重活）。调用方多在 Compose 的 `rememberCoroutineScope()`（Main）里，
+ * ⚠️ [planAttachments] 与 [packConversationArchive] / [packConversationArchiveToStream] **都在 IO 线程执行**：
+ * 它们做文件 stat/读取与 SHA-256（大附件下是重活）。调用方多在 Compose 的 `rememberCoroutineScope()`（Main）里，
  * 若在这两个函数内部不切线程就会把主线程卡住 → **ANR**（本实现首次真机验证时即因此 ANR）。
  *
  * @param totalBytes 可打包附件的合计字节（已扣除缺失与超限项）
@@ -54,28 +58,39 @@ data class AttachmentPlan(
  */
 suspend fun planAttachments(context: Context, conversation: Conversation): AttachmentPlan =
     withContext(Dispatchers.IO) {
-    var total = 0L
-    var count = 0
-    val missing = mutableListOf<String>()
-    val oversized = mutableListOf<String>()
-    conversation.collectAttachmentUrls().forEach { url ->
-        val file = resolveAttachmentFile(context, url)
-        if (file == null) {
-            missing += url
-        } else if (file.length() > ATTACHMENT_MAX_BYTES) {
-            oversized += url
-        } else {
-            total += file.length()
-            count++
+        var total = 0L
+        var count = 0
+        val missing = mutableListOf<String>()
+        val oversized = mutableListOf<String>()
+        conversation.collectAttachmentUrls().forEach { url ->
+            val file = resolveAttachmentFile(context, url)
+            if (file == null) {
+                missing += url
+            } else if (file.length() > ATTACHMENT_MAX_BYTES) {
+                oversized += url
+            } else {
+                total += file.length()
+                count++
+            }
         }
+        AttachmentPlan(
+            totalBytes = total,
+            missingUrls = missing,
+            oversizedUrls = oversized,
+            count = count,
+        )
     }
-    AttachmentPlan(
-        totalBytes = total,
-        missingUrls = missing,
-        oversizedUrls = oversized,
-        count = count,
-    )
-}
+
+/** 流式打包结果（不把完整 zip/附件字节堆进内存）。 */
+data class ArchiveStreamPackResult(
+    val manifest: List<ExportFileEntry>,
+    /** 引用存在但读不到（已被删、或旧包名且同名文件也不在）的 URL。 */
+    val missingUrls: List<String>,
+    /** 体积超过 [ATTACHMENT_MAX_BYTES] 而跳过的 URL。 */
+    val oversizedUrls: List<String>,
+    /** zip 内附件合计字节（用于软上限提示）。 */
+    val attachmentsBytes: Long,
+)
 
 /** 打包结果：zip 字节 + 清单 + 缺失/超限的跳过统计。 */
 data class ArchivePackResult(
@@ -98,56 +113,51 @@ data class ArchiveUnpackResult(
 )
 
 /**
- * 把会话打包成 zip（`conversation.json` + `attachments/<sha256 前 16>.<ext>`）。
- *
- * **始终 zip**（阶段 2 决策：本功能未发布，无裸 JSON 的历史包袱）。
- *
- * 附件读取用 [normalizeLocalFileUrl] 归一化 URL——存量数据的 part URL 大量写成**旧包名**
- * `file:///data/user/0/me.rerere.rikkahub/files/upload/...`（磁盘上不存在），只能靠取
- * basename 重解析找到真实文件；不归一化会把大量附件误判为"缺失"（设计稿 §六 阶段 2 约束 5）。
- *
- * 去重范围 = **单次导出内**（同 sha256 只存一份条目，但清单里每个 URL 各有一条记录）——
- * **不做跨会话全局去重**，那会重新引入"删一个会话删掉共用文件"的危险（约束 8）。
- *
- * 缺失/超限的附件**跳过并计数**，导出照常成功（约束 6）。
+ * 流式打包核心逻辑（不持有整包内存，便于 JVM 单测）。
+ * 只调用 [ZipOutputStream.finish] / [ZipOutputStream.flush]，不关闭宿主传入的 [output]。
  */
-suspend fun packConversationArchive(
-    context: Context,
+internal fun packConversationArchiveFilesToStream(
     conversation: Conversation,
     exportData: ExportData,
-): ArchivePackResult = withContext(Dispatchers.IO) {
+    output: OutputStream,
+    resolveFile: (String) -> File?,
+): ArchiveStreamPackResult {
     val urls = conversation.collectAttachmentUrls()
     val manifest = mutableListOf<ExportFileEntry>()
     val missing = mutableListOf<String>()
     val oversized = mutableListOf<String>()
-    // 内容哈希 → zip 条目名，实现单次导出内去重
-    val entryBySha = LinkedHashMap<String, ByteArray>()
+    val entryToFile = LinkedHashMap<String, File>()
     var attachmentBytes = 0L
 
     urls.forEach { url ->
-        val bytes = readAttachmentBytes(context, url)
-        if (bytes == null) {
+        val file = resolveFile(url)
+        if (file == null || !file.isFile) {
             missing += url
             return@forEach
         }
-        if (bytes.size.toLong() > ATTACHMENT_MAX_BYTES) {
+        val size = file.length()
+        if (size > ATTACHMENT_MAX_BYTES) {
             oversized += url
             return@forEach
         }
-        val sha = sha256Of(bytes)
+        val sha = runCatching { sha256OfFile(file) }.getOrNull()
+        if (sha == null) {
+            missing += url
+            return@forEach
+        }
         val fileName = attachmentBasename(url)
         val mime = guessMimeFromFileName(fileName)
         val ext = guessExtension(url, fileName, mime)
         val entry = attachmentEntryName(sha, ext)
-        if (entryBySha.putIfAbsent(entry, bytes) == null) {
-            attachmentBytes += bytes.size
+        if (entryToFile.putIfAbsent(entry, file) == null) {
+            attachmentBytes += size
         }
         manifest += ExportFileEntry(
             originalUrl = url,
             entry = entry,
             fileName = fileName,
             mime = mime,
-            size = bytes.size.toLong(),
+            size = size,
             sha256 = sha,
         )
     }
@@ -157,28 +167,71 @@ suspend fun packConversationArchive(
         exportData.copy(version = 2, files = manifest),
     )
 
-    val out = ByteArrayOutputStream()
-    ZipOutputStream(out).use { zip ->
-        zip.putNextEntry(ZipEntry(CONVERSATION_JSON_ENTRY))
-        zip.write(json.toByteArray(Charsets.UTF_8))
-        zip.closeEntry()
-        entryBySha.forEach { (entry, bytes) ->
-            zip.putNextEntry(ZipEntry(entry))
-            zip.write(bytes)
-            zip.closeEntry()
+    val zip = ZipOutputStream(BufferedOutputStream(output))
+    zip.putNextEntry(ZipEntry(CONVERSATION_JSON_ENTRY))
+    zip.write(json.toByteArray(Charsets.UTF_8))
+    zip.closeEntry()
+    val buffer = ByteArray(STREAM_BUFFER_BYTES)
+    entryToFile.forEach { (entry, file) ->
+        zip.putNextEntry(ZipEntry(entry))
+        file.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                zip.write(buffer, 0, read)
+            }
         }
+        zip.closeEntry()
     }
+    zip.finish()
+    zip.flush()
+
     Log.i(
         TAG,
-        "packConversationArchive: urls=${urls.size} entries=${entryBySha.size} " +
-            "missing=${missing.size} oversized=${oversized.size} bytes=${out.size()}",
+        "packConversationArchiveToStream: urls=${urls.size} entries=${entryToFile.size} " +
+            "missing=${missing.size} oversized=${oversized.size} attachmentsBytes=$attachmentBytes",
     )
-    ArchivePackResult(
-        bytes = out.toByteArray(),
+    return ArchiveStreamPackResult(
         manifest = manifest,
         missingUrls = missing,
         oversizedUrls = oversized,
         attachmentsBytes = attachmentBytes,
+    )
+}
+
+/**
+ * 流式把会话打包写进 [output]（`conversation.json` + `attachments/<sha256 前 16>.<ext>`），
+ * 避免全量附件字节与整份 zip 同时常驻堆内存。
+ */
+suspend fun packConversationArchiveToStream(
+    context: Context,
+    conversation: Conversation,
+    exportData: ExportData,
+    output: OutputStream,
+): ArchiveStreamPackResult = withContext(Dispatchers.IO) {
+    packConversationArchiveFilesToStream(conversation, exportData, output) { url ->
+        resolveAttachmentFile(context, url)
+    }
+}
+
+/**
+ * 把会话打包成 zip（`conversation.json` + `attachments/<sha256 前 16>.<ext>`）。
+ *
+ * 复用流式打包路径写出到 [ByteArrayOutputStream]（供仍需内存字节数组的测试/调用方兼容使用）。
+ */
+suspend fun packConversationArchive(
+    context: Context,
+    conversation: Conversation,
+    exportData: ExportData,
+): ArchivePackResult = withContext(Dispatchers.IO) {
+    val out = ByteArrayOutputStream()
+    val packed = packConversationArchiveToStream(context, conversation, exportData, out)
+    ArchivePackResult(
+        bytes = out.toByteArray(),
+        manifest = packed.manifest,
+        missingUrls = packed.missingUrls,
+        oversizedUrls = packed.oversizedUrls,
+        attachmentsBytes = packed.attachmentsBytes,
     )
 }
 
@@ -228,22 +281,60 @@ private fun isSafeEntryName(name: String): Boolean {
     return relative.split('/').none { it.isBlank() || it == ".." || it == "." }
 }
 
+internal fun sha256OfFile(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(STREAM_BUFFER_BYTES)
+    file.inputStream().use { input ->
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * 解码本地 `file://` URL 中的 RFC-3986 百分号转义 UTF-8 路径（保留 `+` 原义，不与查询串空格混淆）。
+ */
+internal fun decodeFileUrlPath(normalizedUrl: String): String? {
+    val raw = normalizedUrl.removePrefix("file://").takeIf { it.isNotBlank() } ?: return null
+    if ('%' !in raw) return raw
+    val out = ByteArrayOutputStream(raw.length)
+    var i = 0
+    while (i < raw.length) {
+        val ch = raw[i]
+        if (ch == '%' && i + 2 < raw.length) {
+            val hi = raw[i + 1].digitToIntOrNull(16)
+            val lo = raw[i + 2].digitToIntOrNull(16)
+            if (hi != null && lo != null) {
+                out.write((hi shl 4) or lo)
+                i += 3
+                continue
+            }
+        }
+        val cp = raw.codePointAt(i)
+        val charCount = Character.charCount(cp)
+        out.write(raw.substring(i, i + charCount).toByteArray(Charsets.UTF_8))
+        i += charCount
+    }
+    return out.toString(Charsets.UTF_8.name())
+}
+
 /**
  * 按归一化后的 URL 定位附件文件；找不到返回 null（= 缺失，跳过并计数）。
  *
- * 用 [normalizeLocalFileUrl] 归一化：把旧包名/绝对路径重写到**当前包** `files/upload/<name>`，
- * 从而既兼容跨包迁移的存量数据，也仍然读不到时明确判为缺失（设计稿 §六 阶段 2 约束 5）。
+ * 先按原路径匹配，若未命中再按 UTF-8 百分号解码后的路径匹配（兼容带空格/中文转义的 `file://` URL）。
  */
 private fun resolveAttachmentFile(context: Context, url: String): File? {
     val normalized = runCatching { context.normalizeLocalFileUrl(url) }.getOrNull() ?: return null
-    val path = normalized.removePrefix("file://").takeIf { it.isNotBlank() } ?: return null
-    return File(path).takeIf { it.isFile }
-}
-
-/** 读取附件字节（读失败按缺失处理）。 */
-private fun readAttachmentBytes(context: Context, url: String): ByteArray? {
-    val file = resolveAttachmentFile(context, url) ?: return null
-    return runCatching { file.readBytes() }.getOrNull()
+    val rawPath = normalized.removePrefix("file://").takeIf { it.isNotBlank() } ?: return null
+    File(rawPath).takeIf { it.isFile }?.let { return it }
+    val decodedPath = decodeFileUrlPath(normalized)
+    if (decodedPath != null && decodedPath != rawPath) {
+        File(decodedPath).takeIf { it.isFile }?.let { return it }
+    }
+    return null
 }
 
 /** 由文件名推测 MIME（内置常见映射；未知回退 `application/octet-stream`）。 */

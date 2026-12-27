@@ -3,11 +3,13 @@ package app.androidrik.rikkahub.ui.pages.chat
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.io.OutputStream
 import org.koin.java.KoinJavaComponent.getKoin
+import app.androidrik.rikkahub.data.export.ArchiveStreamPackResult
 import app.androidrik.rikkahub.data.export.AttachmentPlan
 import app.androidrik.rikkahub.data.export.ConversationSerializer
 import app.androidrik.rikkahub.data.export.buildConversationExportFileName
-import app.androidrik.rikkahub.data.export.packConversationArchive
+import app.androidrik.rikkahub.data.export.packConversationArchiveToStream
 import app.androidrik.rikkahub.data.export.planAttachments
 import app.androidrik.rikkahub.data.files.FilesManager
 import app.androidrik.rikkahub.data.model.Conversation
@@ -20,28 +22,35 @@ private const val TAG = "ChatExport"
  * 与 Markdown/HTML/PNG 不同：那三种只出不能回填。**始终 zip**（阶段 2 决策——本功能未发布，
  * 无裸 JSON 的历史包袱），见 `docs/design/design-conversation-import-export.md` §六 阶段 2。
  *
- * 落点 = **留存区 `files/exports`**（原子写入），随后由调用方分享或另存。
- * 文件名清洗非法字符（用字符列表而非正则，避免转义歧义）。
- *
+ * 落点 = **留存区 `files/exports`**（流式原子写入，避免大附件归档堆内存翻倍），随后由调用方分享或另存。
  * 缺失附件**跳过并计数**（导出照常成功）——挡死导出会让人连文字部分都导不出。
  */
 internal suspend fun exportToConversationArchive(
     context: Context,
     conversation: Conversation,
 ): ExportedFile {
-    val packed = packConversationArchive(context, conversation, ConversationSerializer.export(conversation))
-    if (packed.missingUrls.isNotEmpty() || packed.oversizedUrls.isNotEmpty()) {
-        Log.i(
-            TAG,
-            "exportConversationArchive: skipped ${packed.missingUrls.size} missing, " +
-                "${packed.oversizedUrls.size} oversized attachment(s)",
+    var packResult: ArchiveStreamPackResult? = null
+    val exported = writeExportStream(
+        displayName = buildConversationExportFileName(conversation.title, "zip"),
+        mimeType = "application/zip",
+    ) { output ->
+        packResult = packConversationArchiveToStream(
+            context = context,
+            conversation = conversation,
+            exportData = ConversationSerializer.export(conversation),
+            output = output,
         )
     }
-    return writeExportBytes(
-        displayName = buildConversationExportFileName(conversation.title, "zip"),
-        bytes = packed.bytes,
-        mimeType = "application/zip",
-    )
+    packResult?.let { packed ->
+        if (packed.missingUrls.isNotEmpty() || packed.oversizedUrls.isNotEmpty()) {
+            Log.i(
+                TAG,
+                "exportConversationArchive: skipped ${packed.missingUrls.size} missing, " +
+                    "${packed.oversizedUrls.size} oversized attachment(s)",
+            )
+        }
+    }
+    return exported
 }
 
 /** 供 UI 在打包前决定是否提示软上限（只 stat，不读内容；内部切 IO 线程）。 */
@@ -56,6 +65,27 @@ internal data class ExportedFile(
     val displayName: String,
     val mimeType: String,
 )
+
+/**
+ * 把导出内容**流式原子地写进留存区**（`files/exports`）。
+ */
+internal suspend fun writeExportStream(
+    displayName: String,
+    mimeType: String,
+    writer: suspend (OutputStream) -> Unit,
+): ExportedFile {
+    val filesManager = getKoin().get<FilesManager>()
+    val entity = filesManager.saveExportAtomically(
+        displayName = displayName,
+        mimeType = mimeType,
+        writer = writer,
+    )
+    return ExportedFile(
+        file = filesManager.getFile(entity),
+        displayName = displayName,
+        mimeType = mimeType,
+    )
+}
 
 /**
  * 把导出内容**原子地写进留存区**（`files/exports`）。

@@ -1,30 +1,123 @@
-import type { ConversationDto, MessageDto } from "~/types";
+import type { ConversationDto, MessageDto, UIMessagePart } from "~/types";
+
+function markdownCodeFence(content: string, language = ""): string {
+  const matches = content.match(/`{3,}/g);
+  const longest = matches
+    ? Math.max(...matches.map((m) => m.length))
+    : 2;
+  const fence = "`".repeat(longest + 1);
+  const suffix = content.endsWith("\n") ? "" : "\n";
+  return `${fence}${language}\n${content}${suffix}${fence}`;
+}
+
+function formatToolInputJson(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
+function normalizeLines(text: string): string[] {
+  return text.replace(/\r\n?/g, "\n").trim().split("\n");
+}
+
+function appendAttachmentOrNoticePart(
+  lines: string[],
+  part: UIMessagePart,
+  includeReasoning: boolean,
+  inToolOutput: boolean,
+): boolean {
+  if (part.type === "reasoning" && includeReasoning && part.reasoning.trim()) {
+    if (!inToolOutput) {
+      lines.push("> **Thinking:**");
+    }
+    for (const line of normalizeLines(part.reasoning)) {
+      lines.push(`> ${line}`);
+    }
+    if (!inToolOutput) lines.push("");
+    return true;
+  }
+  if (part.type === "image" && part.url) {
+    lines.push(`![${inToolOutput ? "Tool Image" : "image"}](${part.url})`);
+    if (!inToolOutput) lines.push("");
+    return true;
+  }
+  if (part.type === "document" && (part.fileName || part.url)) {
+    if (part.url) {
+      lines.push(`[${part.fileName || part.url}](${part.url})`);
+    } else {
+      lines.push(`[Document: ${part.fileName}]`);
+    }
+    if (!inToolOutput) lines.push("");
+    return true;
+  }
+  if (part.type === "video" && part.url) {
+    lines.push(`[Video](${part.url})`);
+    if (!inToolOutput) lines.push("");
+    return true;
+  }
+  if (part.type === "audio" && part.url) {
+    lines.push(`[Audio](${part.url})`);
+    if (!inToolOutput) lines.push("");
+    return true;
+  }
+  if (part.type === "notice" && part.text.trim()) {
+    const noticeLines = part.text
+      .replace(/\r\n?/g, "\n")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (noticeLines.length > 0) {
+      for (const line of noticeLines) {
+        lines.push(`> *${line}*`);
+      }
+      if (!inToolOutput) lines.push("");
+    }
+    return true;
+  }
+  return false;
+}
+
+function appendMessageParts(
+  lines: string[],
+  parts: UIMessagePart[],
+  includeReasoning: boolean,
+) {
+  for (const part of parts) {
+    if (part.type === "text" && part.text.trim()) {
+      lines.push(part.text.trim());
+      lines.push("");
+    } else if (appendAttachmentOrNoticePart(lines, part, includeReasoning, false)) {
+      continue;
+    } else if (part.type === "tool") {
+      lines.push(`**Tool**: \`${part.toolName}\``);
+      if (part.toolCallId) {
+        lines.push(`- Call ID: \`${part.toolCallId}\``);
+      }
+      lines.push("Input:");
+      lines.push(markdownCodeFence(formatToolInputJson(part.input), "json"));
+      if (part.output && part.output.length > 0) {
+        lines.push("Output:");
+        for (const out of part.output) {
+          if (out.type === "text") {
+            lines.push(markdownCodeFence(out.text, "text"));
+          } else {
+            appendAttachmentOrNoticePart(lines, out, includeReasoning, true);
+          }
+        }
+      }
+      lines.push("");
+    }
+  }
+}
 
 export function convertMessageToMarkdown(
   message: MessageDto,
   includeReasoning: boolean,
 ): string {
   const lines: string[] = [];
-
-  for (const part of message.parts) {
-    if (part.type === "text" && part.text.trim()) {
-      lines.push(part.text.trim());
-      lines.push("");
-    } else if (part.type === "reasoning" && includeReasoning && part.reasoning.trim()) {
-      lines.push("> **Thinking:**");
-      for (const line of part.reasoning.trim().split("\n")) {
-        lines.push(`> ${line}`);
-      }
-      lines.push("");
-    } else if (part.type === "image" && part.url) {
-      lines.push(`![image](${part.url})`);
-      lines.push("");
-    } else if (part.type === "document" && part.fileName) {
-      lines.push(`[${part.fileName}](${part.url})`);
-      lines.push("");
-    }
-  }
-
+  appendMessageParts(lines, message.parts, includeReasoning);
   return lines.join("\n").trim();
 }
 
@@ -52,25 +145,7 @@ export function convertConversationToMarkdown(
 
     lines.push(roleLabel);
     lines.push("");
-
-    for (const part of message.parts) {
-      if (part.type === "text" && part.text.trim()) {
-        lines.push(part.text.trim());
-        lines.push("");
-      } else if (part.type === "reasoning" && includeReasoning && part.reasoning.trim()) {
-        lines.push("> **Thinking:**");
-        for (const line of part.reasoning.trim().split("\n")) {
-          lines.push(`> ${line}`);
-        }
-        lines.push("");
-      } else if (part.type === "image" && part.url) {
-        lines.push(`![image](${part.url})`);
-        lines.push("");
-      } else if (part.type === "document" && part.fileName) {
-        lines.push(`[${part.fileName}](${part.url})`);
-        lines.push("");
-      }
-    }
+    appendMessageParts(lines, message.parts, includeReasoning);
   }
 
   return lines.join("\n").trim();

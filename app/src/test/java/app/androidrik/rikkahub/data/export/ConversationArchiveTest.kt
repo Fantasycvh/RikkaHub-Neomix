@@ -11,6 +11,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 import kotlin.uuid.Uuid
 
 /**
@@ -247,6 +249,50 @@ class ConversationArchiveTest {
         val unpacked = unpackConversationArchive(zip)
         assertNotNull(unpacked)
         assertTrue(unpacked!!.attachments.isEmpty())
+    }
+
+    @Test
+    fun `stream packing deduplicates identical files skips missing and round-trips`() {
+        val tempDir = Files.createTempDirectory("conv_archive_stream_test").toFile()
+        try {
+            val fileA = File(tempDir, "a.png").apply { writeBytes("SAME_CONTENT_BYTES".toByteArray()) }
+            val fileB = File(tempDir, "b.png").apply { writeBytes("SAME_CONTENT_BYTES".toByteArray()) }
+            val conv = conversationOf(
+                imagePart("file://${fileA.absolutePath}"),
+                imagePart("file://${fileB.absolutePath}"),
+                docPart("file://${tempDir.absolutePath}/missing.pdf", "missing.pdf"),
+            )
+            val exportData = ConversationSerializer.export(conv)
+            val zipFile = File(tempDir, "out.zip")
+            val result = zipFile.outputStream().use { out ->
+                packConversationArchiveFilesToStream(conv, exportData, out) { url ->
+                    val path = url.removePrefix("file://")
+                    File(path).takeIf { it.isFile }
+                }
+            }
+            assertEquals(2, result.manifest.size)
+            assertEquals(listOf("file://${tempDir.absolutePath}/missing.pdf"), result.missingUrls)
+            assertEquals("SAME_CONTENT_BYTES".toByteArray().size.toLong(), result.attachmentsBytes)
+
+            val unpacked = unpackConversationArchive(zipFile.readBytes())
+            assertNotNull(unpacked)
+            assertEquals(1, unpacked!!.attachments.size)
+            assertEquals("SAME_CONTENT_BYTES", unpacked.attachments.values.single().decodeToString())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `decodeFileUrlPath decodes percent escapes and utf8 without altering plus`() {
+        assertEquals(
+            "/data/user/0/app/files/upload/report+v1 final 中文.pdf",
+            decodeFileUrlPath("file:///data/user/0/app/files/upload/report+v1%20final%20%E4%B8%AD%E6%96%87.pdf"),
+        )
+        assertEquals(
+            "/data/user/0/app/files/upload/literal_100%_file.txt",
+            decodeFileUrlPath("file:///data/user/0/app/files/upload/literal_100%_file.txt"),
+        )
     }
 
     /** 单测用：直接构造 zip（不走 Context 依赖的 packConversationArchive）。 */

@@ -17,9 +17,12 @@ function check(label: string, actual: unknown, expected: unknown) {
 
 const {
   buildConversationExportFileName,
+  convertConversationToMarkdown,
+  convertMessageToMarkdown,
   formatExportTimestamp,
   sanitizeExportFileName,
 } = await import("./export-markdown");
+import type { ConversationDto, MessageDto } from "~/types";
 
 const fixedNow = new Date(2026, 11, 25, 10, 30, 5);
 const utf8Len = (s: string) => new TextEncoder().encode(s).length;
@@ -60,6 +63,56 @@ check(
   buildConversationExportFileName("", ".md", fixedNow),
   "conversation_2026-12-25_10-30-05.md",
 );
+
+const sampleMessage: MessageDto = {
+  id: "m1",
+  role: "ASSISTANT",
+  createdAt: "2026-12-27T13:30:00Z",
+  parts: [
+    { type: "reasoning", reasoning: "step1\r\nstep2" },
+    { type: "notice", text: "System notice" },
+    {
+      type: "tool",
+      toolCallId: "call_9",
+      toolName: "run_cmd",
+      input: '{"cmd":"ls"}',
+      approvalState: { type: "auto" },
+      output: [
+        { type: "text", text: "before\n```ts\nconst x = 1;\n```\nafter" },
+        { type: "image", url: "/files/tool.png" },
+      ],
+    },
+    { type: "video", url: "/files/clip.mp4" },
+    { type: "audio", url: "/files/voice.m4a" },
+    { type: "document", url: "", fileName: "notes.pdf", mime: "application/pdf" },
+    { type: "document", url: "/files/spec.md", fileName: "spec.md", mime: "text/markdown" },
+    { type: "text", text: "Final reply" },
+  ],
+};
+
+const msgMd = convertMessageToMarkdown(sampleMessage, true);
+check("单消息导出包含 CRLF 拆分思考", msgMd.includes("> step1\n> step2"), true);
+check("单消息导出包含 notice", msgMd.includes("> *System notice*"), true);
+check("单消息导出包含 tool 动态围栏", msgMd.includes("````text\nbefore\n```ts\nconst x = 1;\n```\nafter\n````"), true);
+check("单消息导出包含 video", msgMd.includes("[Video](/files/clip.mp4)"), true);
+check("单消息导出包含 audio", msgMd.includes("[Audio](/files/voice.m4a)"), true);
+check("单消息导出包含无 URL 文档占位", msgMd.includes("[Document: notes.pdf]"), true);
+check("单消息导出包含有 URL 文档链接", msgMd.includes("[spec.md](/files/spec.md)"), true);
+
+const convDto: ConversationDto = {
+  id: "c1",
+  assistantId: "a1",
+  title: "Full Parts Chat",
+  messages: [{ id: "n1", selectIndex: 0, messages: [sampleMessage] }],
+  chatSuggestions: [],
+  isPinned: false,
+  createAt: 1,
+  updateAt: 2,
+  isGenerating: false,
+};
+const convMd = convertConversationToMarkdown(convDto, false);
+check("会话导出隐藏思考时不输出 Thinking", convMd.includes("> **Thinking:**"), false);
+check("会话导出包含 tool 与正文", convMd.includes("**Tool**: `run_cmd`") && convMd.includes("Final reply"), true);
 
 if (failed > 0) {
   console.log(`\n${failed} check(s) FAILED`);

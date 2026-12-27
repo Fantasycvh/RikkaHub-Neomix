@@ -11,6 +11,7 @@ import androidx.core.net.toUri
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CancellationException
@@ -134,16 +135,32 @@ class FilesManager(
         displayName: String,
         mimeType: String = "application/octet-stream",
         folder: String = FileFolders.EXPORTS,
+    ): ManagedFileEntity = saveExportAtomically(
+        displayName = displayName,
+        mimeType = mimeType,
+        folder = folder,
+    ) { output ->
+        output.write(bytes)
+    }
+
+    /**
+     * 流式原子写入留存区（`files/exports`）：边写边落盘，避免大归档/分页打包占用数倍堆内存。
+     */
+    suspend fun saveExportAtomically(
+        displayName: String,
+        mimeType: String = "application/octet-stream",
+        folder: String = FileFolders.EXPORTS,
+        writer: suspend (OutputStream) -> Unit,
     ): ManagedFileEntity = withContext(Dispatchers.IO) {
         val dir = File(context.filesDir, folder).apply { if (!exists()) mkdirs() }
         val finalFile = File(dir, FileUtils.buildUuidFileName(displayName, mimeType))
         val tempFile = File(dir, "$EXPORT_TEMP_PREFIX${finalFile.name}")
         try {
-            tempFile.outputStream().use { output ->
-                output.write(bytes)
+            FileOutputStream(tempFile).use { output ->
+                writer(output)
                 output.flush()
                 // fsync：确保数据落盘后再 rename，避免断电/崩溃留下 0 字节的最终文件
-                (output as? FileOutputStream)?.fd?.sync()
+                output.fd.sync()
             }
             // 同目录内 rename 是原子的（同一文件系统）；失败则抛错，最终名未被触碰
             check(tempFile.renameTo(finalFile)) {
