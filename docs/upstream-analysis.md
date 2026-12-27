@@ -10,6 +10,8 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
+> **同步点（2026-12-27 更新）**：已评估到上游 **`ad431bc5b`**（2026-12-27 17:47 +0800，`versionName` 仍 `3.4.1`），`3a6ee1224` 之后新增 **20 提交**（逐条见「2026-12-27 同步」）；issue 扫描覆盖 **#2485–#2495**（#2485 已在 12-24 记，新增 #2486–#2495 十件）。本轮**新候选 5**（**P2×3**：`ded60289b` DiffView 超长行崩溃截断（#2491）、`#2494` Web 公式内 `<` 被 remend 截断（本仓实测复现，`remend@1.5.3` 实测已修）、`0fd273067` 子集「MCP 改 URL 丢弃 OAuth 并取消进行中授权」；**P3×2**：`b9d502933` 残件 Temperature/TopP 接受逗号小数点、`9c2afcaa0` AnySearch 搜索源）+ **需拍板 4**（ChatGPT SIWC 三包 `52073b7f1`+`d02925f23`+`ee8079944` 更新 12-12 旧挂账、`ad431bc5b` 同时绑定多工作区、`abf370ac8` MCP 技能 SEP-2640、`#2488` 工作区终端 API Key 保险库）；`#2469` 白名单拍板项获 `#2492`（`.eml`）旁证强化。本轮**只评不施**。
+
 > **同步点（2026-12-24 更新）**：已评估到上游 **`3a6ee1224`**（2026-12-22 12:14 +0800；**tag `3.4.1` = `52656fa1f`**，Release 2026-12-21 23:19 +0800），`00154fa00` 之后新增 **6 提交**（逐条见「2026-12-24 同步」），issue 扫描新增 **#2479–#2486**。**候选 5**：**P1** `a09e4dc54` 数据库报损坏不再删库 + FTS 索引损坏只重建（本仓 requery 工厂仍用默认 `onCorruption`，风险同构）；**P3×4** `8248807a0` S3 自定义存放路径（关闭 #2478）、`#2486` 透明度滑条小数逗号 locale、`#2484` Gemini 工具 schema `deprecated` 字段、`411cda2ca`+`52656fa1f` web 文件夹滚轮与发送后置顶（#2433）；**已有等价 1** `3a6ee1224` OpenRouter admission 429 自动重试（Fixes #2477，本仓 429 通用重试/换 key 已覆盖）；**不适用 2**（版本 bump、README 赞助商）。issue 侧 `#2482`（Vertex Gemini 搜索+记忆/搜索工具丢 `thought_signature`）与 `#2464` 同族、强化既有 P2 候选；`#2479` 老版本丢库 closed 佐证 DB 候选；`#2480`/#2481/#2483 观察，`#2485` Ateve 搜索源不跟/待拍板。peer 23 克隆 15 源有新增约 510 条（−merges 437）、8 源零新增，无新 peer 候选（L3Hub `d2e70bd65` 与 DB 候选同族、作旁证）。本轮只评不施。**2026-12-24 晚吸收实施（工作树未提交）**：候选 1/2/3/4 已落地并验证（真机 `MessageIndexCorruptionTest` OK (1 test)）；候选 5 仅移植文件夹栏滚轮与 `MessageDtoRole` 类型收窄，发送后置顶未移植（本仓无 `chatScrollMode` 设置，且此前已定保留三态、不移植用户消息置顶）。
 
 > **同步点（2026-12-21 更新）**：已评估到上游 **`00154fa00`**（2026-12-21 01:25 +0800，版本仍 `3.4.0`），`7a8a55164` 之后追加 **3 提交**（均文档：`328d9b7fd` README 赞助商文案；`1f8672458`+`00154fa00` 新增 `docs/rust-server-migration/` 四篇设计提案），**#2478 之后无新 issue**。判决：README 不适用；Rust Server 迁移方案列**观察（架构路线，不跟、无代码）**，详见「2026-12-21 早间增量」。候选池不变（P2 `#2464` + P3×5 + 需拍板 `#2469`）。**本地进度**：12-20 落地 11 笔 + 12-20 晚至 12-21 早新增 **18 笔**（IM 模式阶段 1+2、性能批等）均已推送 `origin/master`（HEAD `b39e21b56d`）。本轮只评不施。
@@ -2896,6 +2898,94 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
 **未动旧挂账（含 12-20 issue 扫描候选）**：12-20 候选 `7a8a55164`（工作区新建文件夹+多选导入）、`12d343db0`（safe-mode 提示）、`#2460`（百炼经典 ASR 协议）、`#2463`（记忆导出导入）；需拍板 `#2469`（未知扩展上传白名单）；12-09 思考链信息架构与依赖批、Thinking Machines 图标、L3Hub SSH 凭据清理、12-12 候选 7 暂缓、ChatGPT SIWC、出站敏感过滤/凭据脱敏、记账项。
 
 **判据记账（不立项）**：SDK `f766ac46a`（用户消息插进 tool batch 时结果仍成组，同 12-12 同 id `tool_call_id` 纪律族）；Kelivo `4b639b718`（HTTP 524 不重复提交生成请求）；Eta `538d076c`（全链路过滤纯空白思考块）；NMoi `2786414`（加密思维链回传 + 发送历史思考开关，等产品决定）。
+
+## 2026-12-27 同步（上游 20 提交 + issue #2485–#2495）
+
+> 范围：`rikkahub` 本地克隆 `git fetch upstream`，`3a6ee1224..ad431bc5b` 共 **20 提交**（逐条读提交说明与 diff 并回本仓 HEAD `dccde53276` 核对）；issue 经 `gh` 拉取 #2485–#2495 正文、评论与 timeline。本仓 12-24 之后已自行落地一批同族修复（#2486 opacity、#2470 SSH 文件卡片、#2480 SSH 技能、记忆导入导出、新建目录等），下列「已有等价」均以本仓当前代码为准。本轮**只评不施**，未改任何源码。
+
+### 上游 20 提交逐条判决
+
+| 提交 | 内容（改动量） | 判决 | 本仓核对与落点 |
+|---|---|---|---|
+| `ad431bc5b` | feat(workspace)：同时绑定多个工作区（1 本地主 + 多 SSH，`extraWorkspaceIds`，多绑时工具加必填 `workspace` 参数、工作区标识带 ID 前缀防名称复用误执行、按目标审批，17 文件 +640/−226） | **需拍板** | 本仓 `Assistant.kt:190` 只有单个 `workspaceId`；工具 schema 与审批/提示词变化较大（详见拍板点） |
+| `b9d502933` | fix(assistant)：逗号小数 locale（Close #2486）——opacity 直接 `(it*100).roundToInt()/100f`，Temperature/TopP 用 `parseDecimalOrNull`（1 文件） | **已有等价（opacity）+ P3 残件（Temperature/TopP）** | opacity 本仓已落地 `3f91e830f2`（`roundToHundredths`）；但 `AssistantBasicPage.kt:393/398`（Temperature）与 `:446`（TopP）仍是 `toFloatOrNull()`，逗号 locale 下解析失败 |
+| `ec23f9c38` | fix(ui)：切换界面键盘残留（`Navigator` 加 `onBeforePop` 清焦点收键盘，`NavDisplay.onBack` 改走 `navigator.popBackStack()`；`ChatPage` 抽屉改监听 `drawerState.targetValue`） | **观察（慎改，须过 IME 纪律）** | 本仓 `NavContext.kt:82` `popBackStack` 无 `onBeforePop`，`RouteActivity.kt:566` `onBack` 未统一收口；但本仓 AGENTS.md 有严格 TextField Host / IME 防回归规则（多次历史事故），键盘与焦点改动需按 IME 审计门槛专项验证，不单列无脑小件 |
+| `1792d746f` | feat(memory)：记忆导出导入 JSON（按路径合并，支持当前助手库或全局库；Ref #2463） | **已有等价（主体）** | 本仓 `a67a95c89e` 已落地助手记忆导入导出（按预览版本校验、解析移出主线程）；上游「按路径合并、当前助手或全局库」为合并粒度/入口差异，不另列候选 |
+| `ee8079944` | fix(provider)：补回 ChatGPT `session-id` 并加 `thread-id`/`x-client-request-id`（均为会话 ID，修 SIWC 下提示缓存不命中；Ref #2446） | **观察（本仓链路不同）** | 本仓 `ChatGPTProvider.kt:120` 已有 `session-id`，但走 Codex `backend-api` 而非 SIWC `api.openai.com`；三头在 backend-api 下的缓存增益未实测，若拍板 SIWC 则随包落地 |
+| `d02925f23` | fix(provider)：避免 ChatGPT 重复注册客户端（`chatGPTRegistrations` 持久化 `client_id`、登录界面复用账号） | **并入 SIWC 拍板包** | SIWC 链路的配套修复，见 `52073b7f1` |
+| `52073b7f1` | feat(provider)：ChatGPT 登录迁移官方 SIWC（35 文件 +1006/−458；`api.openai.com/v1`、函数工具改 `additional_tools`、动态注册 client_id、清旧 Codex 凭据、凭据不进备份/不推 Web、用量改跳网页） | **需拍板** | 更新 12-12 搁置的「ChatGPT SIWC」挂账：上游已带两个补丁走完完整链（详见拍板点） |
+| `244cbe0ab` | chore(deps)：core-ktx 1.20.0、media3 1.11.2、mcp4k 0.2.0、quickjs 1.1.4、kotlinx-datetime 0.9.1、jsoup 1.24.1、haze 2.3.0 等 | **并入依赖批挂账** | 本仓 MCP 用 `io.modelcontextprotocol:kotlin-sdk` 0.14.0、QuickJS 用 `wang.harlon.quickjs` 3.2.3，版本不可直接照抄 |
+| `abf370ac8` | feat(mcp)：支持 MCP 服务器提供的技能（SEP-2640 `skills/list`，详情「技能」页开关，`use_skill` 加 `server` 参数按需读取） | **需拍板** | 上游代码耦合 `mcp4k.ext.SkillsClient`（依赖先迁 mcp4k）；本仓 mcp-kotlin-sdk 0.14.0 需自写 JSON-RPC 封装（详见拍板点） |
+| `f9d2df555` | feat(chat)：MCP 工具调用显示服务器图标和工具标题（无图标回退通用 MCP 图标，无标题回退去前缀工具名） | **观察** | UI 展示增强，非缺陷；随 MCP serverInfo 改版一并考虑 |
+| `20de8ce43` / `dc85b8eeb` | feat(i18n)：MCP 标题统一改为「连接器 (MCP)」 | **不跟** | 上游品牌文案口径，本仓设置/术语体系独立 |
+| `90c6ba1a3` | style(mcp)：重做详情页工具列表（分组卡片，收起两行描述+开关，展开显描述与审批不再显示参数） | **观察** | 上游 MCP 详情 IA 风格，本仓刚完成第五轮 IA 减负，非缺陷不自动跟 |
+| `0fd273067` | feat(mcp)：服务器头像/serverInfo 持久化、详情 OAuth 授权/登出入口；**改服务器地址时丢弃 `oauth` 并 `cancelAuthorization`**（14 文件） | **P2 子集候选（OAuth 安全小修）**；头像/serverInfo/改版部分观察 | 本仓同构缺陷已核实：`SettingMcpPage.kt:830-835` 改 URL 仅 `config.copy(url = url)` 保留 `commonOptions.oauth`，`:138-150` 保存时整体替换 `newConfig`——旧服务器令牌会发给新地址（详见候选落点） |
+| `62a77fa9c` | refactor(mcp)：MCP 客户端从 `mcp-kotlin-sdk` 迁到 `mcp4k` | **观察（不单独迁移）** | 上游为跟进 MCP 新规范（含 `mcp4k.ext` 技能）做的迁移；本仓 mcp-kotlin-sdk 0.14.0 链路稳定，无单独迁移收益 |
+| `87a191901` | feat(search)：DeepSeek 搜索置顶，不再允许添加「RikkaHub 搜索」 | **不适用** | 上游自营「RikkaHub 搜索」服务收口；本仓搜索源列表无上游自营项绑定，DeepSeek 搜索本仓已有自家适配线 |
+| `9c2afcaa0` | feat(search)：新增 AnySearch 搜索服务（`/v1/search` + `/v1/extract`，Key 可空走匿名按 IP 限额，单次结果 ≤10；Close #2490） | **P3 候选** | 上游作者本人合入（非厂商自荐搁置项），本仓 `search`/app 内无 AnySearch；产品口味可再拍板（落点见下） |
+| `ded60289b` | fix(ui)：DiffView 单行超 1000 字截断并标 `… +N chars`，避免切断 surrogate pair（Fixes #2491，2 文件 +40/−1，附 3 单测） | **P2 候选** | **本仓同构已核实**：`app/.../ui/components/richtext/DiffView.kt:80` 同为 `.width(IntrinsicSize.Max)` 且行 `Text` 无截断（详见候选落点） |
+| `d13986710` | docs(readme)：更新云彩 AI 与 CheapAI 域名 | **不适用** | 上游赞助商 README 链接 |
+| `920ad00cb` | docs：Rust 设计文档迁至 `rikkahub-core`（主仓删 `docs/rust-server-migration/`） | **观察（架构信号）** | 上游 Rust 迁移方案文档从主仓迁至独立仓 `rikkahub-core`（4 文件 −327 行文档）；印证 Rust 线从主仓 docs 阶段向独立代码仓演进，继续观察不跟 |
+
+### 新候选落点（5 项，均未实施）
+
+1. **P2 `ded60289b` DiffView 超长行截断（Fixes #2491，~15–30 分钟）**
+   - 现象（上游 #2491）：模型发含 base64/压缩 JS 等超长单行工具调用 diff 后，切后台崩溃；`diff` 随消息落库，**重开该会话立即再次崩溃**（`IllegalArgumentException: Can't represent a width of 282483 and height of 0 in Constraints`）。
+   - 本仓同构：`app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/DiffView.kt:80` `.width(IntrinsicSize.Max)` 按最长行测宽，`:87`/`:117` 的 `Text` 直接渲染整行，无长度截断。
+   - 做法：照搬上游 `DIFF_LINE_MAX_CHARS = 1000` 与 `truncateDiffLine`（`maxChars - 1` 处为高代理项时退 1 避免切断 surrogate pair，拼 `… +${line.length - end} chars`，只影响显示不改数据）；`remember(line)` 包裹。配 `DiffViewTest` 3 用例（限内不变、截断计数、emoji 不切断）。
+2. **P2 `#2494` Web 端公式含 `<` 后续整段不显示（上游 open 未修，本仓实测复现且已验证解法，~15–30 分钟）**
+   - 现象：公式如 `$x<y$`（`<` 紧跟字母/斜杠，且其后到消息结尾没有 `>`）时 Web 端从 `<` 起整段消失，App 原生端正常。
+   - **本仓实测证据**：本仓 `web-ui` 用 `Streamdown`（`web-ui/app/components/markdown/markdown.tsx:145`，`package.json` 写 `streamdown: ^2.2.0`，本地 lock 解析 `streamdown@2.5.0` + `remend@1.3.0`）。直接 node 调用本仓 `node_modules` 里的 `remend@1.3.0`：
+     - `remend("A $x<y$ B")` → **`"A $x"`**（截断复现）
+     - `remend("A $x<y$ 后无闭合")` → **`"A $x"`**
+     - `remend("A $x < y$ B")` → 正常
+   - **已验证修复路径**：下载 `remend@1.5.3` tarball 实测，上述两条均原样返回 `"A $x<y$ B"`、`"A $x<y$ 后无闭合"`（官方已修）。
+   - 建议做法：优先最小变更——在 `web-ui/package.json` 用 `pnpm.overrides` 锁 `remend` ≥ `1.5.3`（或把 `streamdown` 升到含修复的版本如最新 `2.8.4`，需先核对它声明的 `remend` 依赖范围），然后跑 `pnpm install` 更新 lockfile + `pnpm run typecheck` + 本仓已有 `test:latex` / `test:markdown` 脚本，并在浏览器实测 `A $x<y$ B`。注意 Streamdown 若对 `remend` 有封装参数，锁 overrides 比全量升 Streamdown 引入其它 Markdown 行为变化更稳。
+3. **P2 `0fd273067` 子集：MCP 修改服务器地址时丢弃 OAuth 并取消进行中授权（安全小修，~1 小时）**
+   - 本仓缺陷：`SettingMcpPage.kt:830-835` URL 变更仅 `copy(url = url)` 不动 `commonOptions.oauth`，`editState` 保存（`:138-150`）直接以 `newConfig` 替换；`McpServerConfig.serverUrl` 作 OAuth canonical resource，但改 URL 后旧 token 未失效清理。
+   - 做法：保存回调中比较 `old.serverUrl != newConfig.serverUrl`（或直接 `newConfig.serverUrl` 变更时），`newConfig` 的 `commonOptions.oauth` 置 `null`，并调用 `McpOAuthCoordinator` 对应取消授权方法（参考 `McpManager` / `McpOAuthCoordinator.kt` 已有的 cancel/clear 路径，确保进行中的回调不会把新拿的 token 写回）。JSON 导入/批量粘贴导入路径顺带核对。单测覆盖「URL 未变保留 oauth / URL 变了清 oauth / 仅改 name 或 headers 保留 oauth」。
+4. **P3 `b9d502933` 残件：Temperature / TopP 输入接受逗号小数点（~15 分钟）**
+   - `AssistantBasicPage.kt:393/398`（Temperature）与 `:446`（TopP）改用 `parseDecimalOrNull()`（`replace(',', '.').toFloatOrNull()`），与已落地的 `roundToHundredths()` 同属 #2486 完整修复；可顺带全局搜一遍参数输入框是否还有同类 `toFloatOrNull` 直解析。
+5. **P3 `9c2afcaa0` AnySearch 搜索源（可选，~2 小时）**
+   - 上游已正式合入：通用搜索 `POST https://api.anysearch.com/v1/search` + 网页抓取 `/v1/extract`，Key 留空不带 `Authorization`（匿名按 IP 限额），单次结果上限 10，字段 `title/url/snippet`（`content` 补充）映射，附 `anysearch-color.svg` 与设置页接入。本仓无 AnySearch，按 `search` 模块既有 provider 接口实现即可。是否扩充内置搜索源列表可按产品口味拍板。
+
+### 需拍板 4 项（大特性 / 路线方向）
+
+1. **ChatGPT 登录迁移官方 SIWC（`52073b7f1` + `d02925f23` + `ee8079944`，更新 12-12 搁置项）**
+   - 上游现状：已完整落地（35 + 10 + 3 文件）——放弃借用 Codex CLI `client_id` 与 `chatgpt.com/backend-api`，改用官方 Sign in with ChatGPT 动态客户端注册，按账号持久化 `client_id` 避免在 ChatGPT 后台重复产生无法删除的客户端；对话走 `api.openai.com/v1/responses`，函数工具放 `additional_tools` 而非顶层 `tools`，支持 `web_search` 不支持 `image_generation`；带 `session-id`/`thread-id`/`x-client-request-id` 命中套餐缓存；退出撤销服务端 session；无用量接口改跳 ChatGPT 设置页；**清除旧 Codex 凭据要求重登**；ChatGPT 凭据不进备份、不推 Web。
+   - 本仓现状：仍走 Codex backend-api（`ChatGPTProvider.kt` `CODEX_BASE_URL` + `originator` + `ChatGPT-Account-ID`，带 `session-id`，App 内 `wham/usage` 订阅用量窗口可用，`CODEX_CLIENT_VERSION` 已对齐 0.177.4）。
+   - 拍板要点：收益是摆脱借 Codex 身份的合规/封禁风险并跟上上游主线；代价是用户必须重新登录、函数工具改走 `additional_tools` 协议需适配验证、失去 App 内 Codex 用量窗口且模型列表/能力可能与 Codex 端点不同。约 1–1.5 天（含 `additional_tools` 适配与凭据迁移清理测试）。
+2. **同时绑定多个工作区（`ad431bc5b`，~1–1.5 天）**
+   - 上游形态：助手/会话加 `extraWorkspaceIds`，本地工作区固定为主工作区（工作目录、路径补全、终端入口跟随），远程 SSH 多选；绑多个时 `workspace_*` 工具加必填 `workspace` 参数并在系统提示逐个介绍，工作区标识带 ID 前缀（改名/删除复用名称后旧调用直接报错，不会在错的机器上执行）；审批按目标工作区判定；选择面板本地单选 + 远程开关多选；删主工作区自动递补。
+   - 本仓现状：仅单 `Assistant.workspaceId`（另有群聊 `GroupWorkspace` 授权体系，需先理顺两者关系）。拍板要点：是否引入多 SSH 绑定；工具 schema 增加必填参数对存量助手与模型调用的影响（上游用「仅一个可用时参数不变」缓解）。
+3. **MCP 服务器技能（SEP-2640，`abf370ac8`，~1 天，且取决于 SDK 路线）**
+   - 上游依赖 `mcp4k.ext.SkillsClient`（先迁 mcp4k 再实现）：连接时 `skills/list` 同步名称与描述（失败不影响工具连接）、详情页「技能」页逐个开关、`use_skill` 加 `server` 参数按需拉取正文与附属文件、与本地技能重名必须指定 `server`。
+   - 本仓选项：A) 留在 mcp-kotlin-sdk 0.14.0 自写 `skills/list` JSON-RPC 请求与 `resources/read` 读取；B) 先评估迁移 mcp4k（`62a77fa9c` + `244cbe0ab` mcp4k 0.2.0），迁移面涉及 `McpSessionRegistry` 与各 transport，成本显著上升。建议若只需要技能，走 A 并先验证本仓 transport 的自定义请求支持。
+4. **工作区终端 API Key 保险库（issue `#2488`，上游 open 未实现，中-大成本需设计）**
+   - 提案：Android Keystore（AES/GCM）加密存密钥、排除云/Auto Backup；AI 只见 key 别名（`list_secrets`）并在需要时触发遮蔽输入卡（`request_secret`）；执行 `workspace_shell` 时内存注入 `$ALIAS` 环境变量、`{{secret:ALIAS}}` 改写为 `${ALIAS}`；支持从命令输出捕获生成的新密钥（`save_secret_alias` / `RIKKAHUB_SECRET_SET:ALIAS=VALUE`）并**只对模型可见输出做原始密钥抹除**。
+   - 价值与难点：避免用户把密钥贴进对话暴露给 LLM 提供商，方向与本仓凭据脱敏/工具参数脱敏线契合；难点在**流式命令输出跨 chunk 的密钥擦洗**、子进程 env 生命周期清理、proot/SSH 两后端的注入与排除备份规则一致性。属差异化新功能，不建议当小件顺手做。
+
+### issue #2485–#2495 判决
+
+| issue | 状态 / 上游处置 | 判决 |
+|---|---|---|
+| `#2485` Ateve 搜索源 | open（厂商自荐） | 不跟（维持 12-24 判） |
+| `#2486` opacity 逗号小数 locale | closed（`b9d502933`） | opacity 部分**本仓已落地**（`3f91e830f2`）；Temperature/TopP 残件列上方 **P3** |
+| `#2487` 可灵 AI 双区远程 MCP 收录 | closed（无关联代码提交，timeline closed 无 commit） | **不跟**：厂商生态团队推广收录诉求，上游未加预设代码即关闭；用户可自行填 Streamable HTTP URL |
+| `#2488` 工作区 API Key 保险库 | open | **需拍板**（见上） |
+| `#2489` 日历工具按日历查询/更多自定义字段 | open | 观察（低优先小功能扩展，本仓日历工具已有基础能力，不主动扩） |
+| `#2490` AnySearch Custom JS 示例 | closed（`9c2afcaa0` 直接做成内置搜索源） | 并入 **P3 候选 `9c2afcaa0`**（上游做法比文档示例更彻底） |
+| `#2491` 后台长工具 diff 崩溃、重进会话再崩 | closed（`ded60289b`） | 并入 **P2 候选 `ded60289b`**（本仓 `DiffView.kt` 同构已核实） |
+| `#2492` `.eml`（`message/rfc822`）上传被拒 | open | **强化既有需拍板 `#2469`**：本仓 `ui/navigation/ChatUtil.kt:50` 扩展名集合同样无 `eml`；`.eml` 本质纯文本邮件，比 `.dat` 更无争议，若拍板放宽白名单建议与 `.eml`/`message/rfc822` 或文本嗅探一并处理 |
+| `#2493` 一键导入角色生成世界书/提示词/工作区 | open | 观察：描述宽泛（角色文件跨生成世界书 + 提示词 + 工作区三项产物），本仓已有角色卡与世界书导入体系，生成质量口径未定义，不列候选 |
+| `#2494` Web 公式含 `<` 后续整段不显示 | open（上游未修） | **P2 候选**（本仓 remend 1.3.0 实测复现，`remend@1.5.3` 实测已修，见候选 2） |
+| `#2495` Keenable 搜索源 | open（免 Key 公共接口或 API Key） | 不自动跟（同 `#2485`：外部搜索源请求，上游未合入；若拍板扩搜索源可与 AnySearch 一并考虑） |
+
+### 本轮候选汇总
+
+- **新候选 5**：P2 `ded60289b`（DiffView 截断）、P2 `#2494`（remend 升级修 `<` 截断）、P2 `0fd273067` 子集（MCP 改 URL 清 OAuth）；P3 `b9d502933` 残件（Temperature/TopP 逗号输入）、P3 `9c2afcaa0`（AnySearch）。
+- **需拍板 4 + 既有强化 1**：ChatGPT SIWC 三包、`ad431bc5b` 多工作区、`abf370ac8` MCP 技能（SEP-2640）、`#2488` API Key 保险库；既有 `#2469` 白名单拍板项并入 `#2492` `.eml`。
+- **peer 侧**：本轮 peer 新候选 **0**（详见 `peer-verdicts-2026-11-08.md` §十八）；Eta 定时认领推进与损坏 SKILL 隔离经核对**本仓已有等价**。
 
 ## 关联
 

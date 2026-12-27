@@ -227,6 +227,7 @@
 - **2026-12-20 晚间 issue 补扫（#2451–#2478）+ 上游追加 2 提交**：上游同步点 `5ba2690245..7a8a55164`（`12d343db0` safe-mode 报错提示；`7a8a55164` 工作区文件页新建文件夹 + 多选导入，Fixes #2471）。issue 新增候选 6（**P2**：`#2464` Gemini 内置搜索 + MCP 并行调用回传 parts 重排/拆 model 消息，本仓 `GoogleProvider.addModelMessage` + `groupPartsByToolBoundary` + `parseMessageParts` 同构；**P3×5**：`7a8a55164` 工作区新建文件夹+多选导入、`#2460` 百炼 Fun-ASR 经典协议、`12d343db0` safe-mode 报错提示、`#2478` S3 前缀/设备标签、`#2463` 助手记忆导出/导入）+ 需拍板 1（`#2469` `.dat` 等未知扩展上传白名单）+ 已有等价 7（`#2452`/`#2456`/`#2468` 已落地提交、`#2470`/`#2474`/`#2477`/`#1805`）；其余不适用/不跟/观察。均未实施，明细见 [upstream-analysis「2026-12-20 issue 扫描」](upstream-analysis.md)。
 - **2026-12-21 早间**：上游增 3 提交（`7a8a55164..00154fa00`，全文档：README 赞助商文案 + `docs/rust-server-migration/` 四篇 Rust 引擎迁移设计提案，列**观察/不跟**）；#2478 后无新 issue，候选池不变（P2 `#2464` + P3×5 + 需拍板 `#2469`）。本地 `origin/master` 已推进到 `b39e21b56d`（12-20 落地 11 笔与随后的 IM 模式阶段 1+2、性能批等 18 笔新提交均已推送；IM 模式即 12-12 搁置项，已由并行会话落地并升 DB v91；`7572e79410`/`997066840d` 补强 12-20 的签名锁与思考覆盖键剥离）；工作树仅两份评估文档未提交。明细见 [upstream-analysis「2026-12-21 早间增量」](upstream-analysis.md)。
 - **2026-12-24 同步（上游 6 提交 3.4.1 + 23 克隆复检）**：上游同步点 `3a6ee1224`（tag `3.4.1` = `52656fa1f`）：候选 5（**P1** `a09e4dc54` 数据库损坏不删库 + FTS 仅损坏重建，本仓 requery 工厂仍默认删库；**P3×4** `8248807a0` S3 自定义 path（#2478）、`#2486` 透明度滑条小数逗号 locale、`#2484` Gemini schema 剥离 `deprecated`、`411cda2ca`+`52656fa1f` web 文件夹滚轮与发送后置顶（#2433））、已有等价 1（`3a6ee1224` OpenRouter admission 429 重试，Fixes #2477）、不适用 2；issue #2479–#2486（`#2482` 强化 P2 `#2464`；`#2480`/`#2481`/`#2483` 观察；`#2485` Ateve 搜索源不跟/待拍板）。peer 15 源约 510 条（437 非合并）、8 源零新增，无新 peer 候选（L3Hub `d2e70bd65` 为 DB 同族旁证）。明细见 §十七与 upstream-analysis 12-24 节。
+- **2026-12-27 全量同步（上游 20 提交 + issue #2485–#2495 + 23 克隆复检）**：上游同步点 `ad431bc5b`（版本仍 `3.4.1`）：新候选 **5**（P2 `ded60289b` DiffView 超长行截断、P2 `#2494` Web 公式 `<` remend 截断（本仓实测复现，`remend@1.5.3` 实测已修）、P2 `0fd273067` 子集 MCP 改 URL 清 OAuth、P3 `b9d502933` 残件 Temperature/TopP 逗号输入、P3 `9c2afcaa0` AnySearch）；需拍板 **4**（ChatGPT SIWC 三包、`ad431bc5b` 多工作区绑定、MCP 技能 SEP-2640、`#2488` 工作区 API Key 保险库），`#2469` 白名单拍板项获 `#2492`（`.eml`）强化。peer 新候选 **0**；nmoi 历史重写已按新根重建锚点。本轮**只评不施**，明细见 §十八与 `upstream-analysis.md` 12-27 节。
 
 ## 五、本轮增量判决（2026-11-08：NMoi 173 提交 + BiliPai 108 提交）
 
@@ -964,3 +965,65 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 - **实施**：② pending 载荷 SQLite 头校验 + fsync/原子换名后才写 marker；⑤ merge `baseDigest`（`VACUUM INTO` 摘要）+ 启动 `DatabaseFingerprint` 比对，变了清 pending 并弹「导入已过期」；⑥ 草稿仅文字 `drafts.json` 随 FILES/MISC 出入备份，覆盖清文字留附件，`RestoreOutcome.draftsRestored` 与 `ChatDraftStore.restoreTexts`。
 - **已有等价**：① 本仓覆盖恢复不整目录清工作区；③ 换库前 A 档 `safety_backup`（VACUUM INTO）+ 旧库三件套 `restore_applied/` 回滚；④ `RikkaHubApp.doBoot` 仅在 Application 启动执行一次。
 - 验证：JVM 相关 7 个测试类全绿；真机 `DatabaseFingerprintInstrumentedTest` **OK (1 test)**（摘要稳定/写入变化/与 merge 基准一致），回归 `MessageIndexCorruptionTest` **OK (1 test)**；普通 `:app:assembleDebug` 已重建。
+
+## 十八、2026-12-27 全量克隆同步轮判决（上游 20 提交 + 23 克隆复检）
+
+> 范围：`<work>\projects` 本地克隆逐仓就地 `git fetch`（`-c http.proxy=` 直连；OpenHands 临时改官方 URL 后恢复、SillyTavern 直取官方 staging URL，见 18.4）。计数取「12-24 新 tip..当前 tip」总数，括号内 `--no-merges`。证据级别：上游 20 提交逐条读 diff/说明并回本仓代码核对；L3Hub、Eta、Kelivo 为标题级 + 关键提交 diff/stat 级并回本仓代码核对（Eta `9e87d42d`/`269500b0`、Kelivo `2c9c19d30`）；NMoi 因历史重写按新链提交说明与日期核对；其余为标题级。上游 20 提交与 issue #2485–#2495 明细见 [upstream-analysis「2026-12-27 同步」](upstream-analysis.md)，本节不重复。**本轮只评不施**（未改源码、未提交）。
+
+### 18.1 各源同步点与增量
+
+| 来源 | 12-24 tip → 新 tip | 新增（非 merge） | 结论 |
+|---|---|---|---|
+| 上游 RikkaHub | `3a6ee1224` → `ad431bc5b`（12-27；`versionName` 仍 `3.4.1`） | 20 | 新候选 5（P2×3 + P3×2）、需拍板 4（含 SIWC 完整三包）；Rust 设计文档迁至 `rikkahub-core`（观察） |
+| L3Hub | `007cd3e4e` → `350226522b3f`（12-27） | 47（47） | 浮动 dock/输入栏几何、侧边栏直达一级页、LWA P0–P4 旧布局与旧图像生成清理；`bfa2bd631` ProviderGuard 时段锁定边界（本仓无时段锁定功能，不适用）；`379926a39` Nav3 `saveable navigation entry keys`（小判据）→ 无新候选 |
+| Eta | `043e9e95` → `379d7f53a2ab`（12-27） | 29（29） | `9e87d42d` 认领时推进 `next_run_at`（**本仓已有等价**）；`269500b0` 损坏/不可读 SKILL.md 隔离（**本仓主体已有等价**）；`su -mm` root 命名空间与 DMP SQLite 快照（不适用）；Mind 多源记忆、Magpie 网关、悬浮语音线（观察/不适用）→ 无新候选 |
+| Kelivo | `561fcd0f1` → `00870b93dde0`（12-27） | 31（31） | `2c9c19d30` 不完整/重复客户端工具调用拦截（**本仓已有等价 + 判据**）；`70b792638` Kimi 托管搜索占位符过滤（判据）；分时费率 `db6428125`、按协议/key 分组路由 `1e4316f4c`、视频参考/可灵协议、会话归档保留期（观察）→ 无新候选 |
+| NMoi | `264d2e1`（**锚点失效·历史重写**）→ `ff30ccf56743`（12-27） | 新链自根 `a53697ba` 起 **14**（含根） | `merge-base` 为空、全新历史；新链含 D624–D628（句柄泄漏/主线程开库修复、历史版本切换不删后续轮次、流式 Markdown 后台解析+节流、live/draft 传 State 防整页重组、benchmark 包）→ 判据对照，无新候选（锚点已按新根重建） |
+| software-agent-sdk | `e463c498d` → `29b3f1b7f596`（12-27） | 12（12） | `4e5990987` condensation 从 Agent 移到 conversation（内部归属重构）+ deps/docs/ts-client abort → 不适用/观察 |
+| OpenHands | `c7815b7b0e` → `9e2b45125477`（12-27） | 26（26） | 大量 deps bump + factories 示例卡片 + Web Canvas composer 同步 → 不适用 |
+| billion-context | `2c66a1811` → `a1ced1cce320`（12-27） | 551（418） | egress/fold-carrier 锚定 rid 单调性（消除 #9555 502）、LaneArgs 中立签名与去 double-booking（自研代理内核演进）→ 不适用 |
+| BiliPai | `2f6f85de9` → `0343aa504136`（12-26） | 32（31） | v0.15.2–0.15.5 播放器/直播/皮肤中心；`0343aa504`+`79430c129` 升 R8 9.6.3 与拆导航侧栏消 Release `VerifyError`、`421ba4b67` 子模块 compileSdk 37.2 → 判据记账，其余不适用 |
+| archify | `bca5338f3` → `877e195f61f4`（12-27） | 12（12） | 官网 SEO 落地页与赞助商横幅 → 不适用 |
+| dsh-go | `da15c4d81` → `2fd1604f8494`（12-27） | 3（3） | 渠道归档旧 APK 清理与外部 issue 表单回滚 → 不适用 |
+| 零新增 13 源 | 见 18.3 | 0 | — |
+
+**总评**：上游侧新候选 **5**（P2 `ded60289b` DiffView 截断、P2 `#2494` Web `<` remend 截断、P2 `0fd273067` 子集 MCP 改 URL 清 OAuth；P3 Temperature/TopP 逗号输入、P3 AnySearch）+ 需拍板 **4**（SIWC 三包、多工作区、MCP 技能 SEP-2640、`#2488` 密钥保险库）+ `#2469` 拍板项获 `#2492` 强化；**peer 侧新候选 0**；已有等价/主体等价（peer 侧）3 类；判据记账 6 条；零新增 **13 源**；锚点失效重建 **1 源（nmoi）**。本轮**只评不施**。
+
+### 18.2 peer 已有等价与判据核对（对照本仓最新 HEAD）
+
+- **Eta `9e87d42d`（启动认领时推进 `next_run_at` 消 5 秒重复触发）→ 已有等价**：本仓 `ScheduledTaskDAO.kt:82` 的 `claim(id, seen, advanced, claimedAt)` SQL 为 `WHERE id=:id AND enabled=1 AND next_run_at=:seen` 原子更新 `next_run_at`（ONCE 走 `claimOnce` 认领即 `enabled=0`，`:85-89`），`ScheduledTaskExecutor.kt:89-91` 先 `taskRepository.claim(task)` 未认领成功直接跳过——多入口并发触发只会执行一次，覆盖 Eta 修复语义。
+- **Eta `269500b0`（损坏/不可读 SKILL.md 隔离不阻断对话）→ 主体已有等价**：本仓 `SkillDirectoryScan.kt` `parseSkillDir` 对 `readText()` 与解析包了 `try/catch(Exception)` 返回 `Result.failure(ReadFailed)` 并打 `Log.w`（`:80-86`），`listInvalidSkillDirsIn` 单独列出不可识别目录，单个坏 skill 不阻断扫描。小差异记判据：严格有界 UTF-8、符号链接拦截（`isSymbolicLink`）、内置 skill 损坏时 `unlink` 自愈与同名 ZIP 原位覆盖提示；本仓未做这几项强化，但无「阻断对话」缺陷，不单列候选。
+- **Kelivo `2c9c19d30`（不完整/重复客户端工具调用拦截）→ 已有等价 + 判据**：本仓 `GenerationToolExecutor.kt:332-343` 在发起时经 `loopGuard.record(toolName, signature)` 判重，命中 `Verdict.Loop` 时标记 `ToolLoopStopped` 通知并「stop this turn after applying results」（保留已执行结果、不重放整轮），失败调用按约束 `forget` 撤回记录（与 Kelivo「保留已派发结果不重放」同口径）。判据补充：Kelivo 明确**执行前校验参数为完整 JSON 对象**、流式 Responses input 按 call identity 对账、熔断时**撤回 pending approvals**；本仓 `loopGuard` 阈值与 pending 审批撤回联动可作后续核对点，不单列候选。
+- **判据记账（6 条）**：
+  1. **Kimi 托管搜索占位符不进回复与历史**（Kelivo `70b792638`）：托管搜索 intermediate placeholder 若原样落历史会污染上下文；本仓如接 Moonshot/Kimi 内置搜索占位需过滤。
+  2. **Nav3 使用 saveable 导航 entry keys**（L3Hub `379926a39`）：避免进程重建/状态恢复时 entry key 不可保存异常；本仓 `Screen` 序列化键已有基础，作为恢复回归测试判据。
+  3. **R8 `VerifyError` 治理**（BiliPai `0343aa504`+`79430c129`）：升 R8 至 9.6.3 + 拆分导航侧栏与底部覆层 composable 树解决 Release 启动 `VerifyError`；本仓 beta.31 R8 正常，若后续依赖批升级遇 `VerifyError` 可参照「先拆重组树、再考虑显式升 R8」顺序。
+  4. **子模块 `compileSdk` 统一 37.2**（BiliPai `421ba4b67`）：避免 Release AAR 元数据检查失败；本仓当前 release 已验证通过。
+  5. **聊天页 live/draft 传 `State` 避免每 token 整页重组 + 流式 Markdown 后台解析节流**（NMoi `e9eff754`/`7d0c2bba`）：本仓 12-20 性能批已做平滑节奏与增量渲染，作为后续长会话帧率对照基准（NMoi 自带 benchmark 构建变体思路亦可参考）。
+  6. **fold carrier rid 须高于 in-flight 请求 mint**（billion-context `89f960cd3`）：代理网关折叠续传锚点 ID 与在途请求 ID 撞车致 502 的教训——本仓无该代理架构，仅记「标识生成单调性与命名空间隔离」通用判据。
+- **L3Hub 其余 45 条**：集中在浮动 dock 接管全局操作、compact composer 44dp 几何、侧边栏整栈替换推页、OpenAGW 卡片与定时锁定 UI；本仓已有自己的双主壳 / HUB_RING / 权限三档线，且 `bfa2bd631` 依赖 L3Hub 独有 `ProviderGuard` 时段锁定，均不适用。
+
+### 18.3 零新增的 13 源锚点（下轮核对用）
+
+| 来源 | 当前 tip（本轮复核仍零新增） | 默认跟踪 ref |
+|---|---|---|
+| 华灯（目录 `rikkahub-sillytavern-android`） | `257df9a359f8` | `origin/huadeng` |
+| Cuplivo（`cuplivo`） | `de1499c214be` | `origin/master` |
+| SillyTavern | `b48ed9ad108d` | `upstream/staging`（直取 URL） |
+| Miffan | `702c19a83545` | `origin/master` |
+| purrcat | `0f891251eee0` | `origin/main` |
+| MineChat | `32d4b05962a1` | `origin/main` |
+| RP-Hub | `639b1309a381` | `origin/main` |
+| bigeye | `18382b0902a0` | `origin/main` |
+| agentd | `eb554bfa9b04` | `origin/main` |
+| senera | `614b11176b0e` | `origin/main` |
+| Yuihub | `08825f5a74e1` | `origin/master` |
+| rikkahub-agent（目录 `rikkahub-agent-src`） | `a88f5854b4d2` | `origin/master` |
+| SoLab（目录 `solab-open-source-2.3`） | `72d28b149f7d` | `origin/master` |
+
+### 18.4 异常与方法论
+
+- **NMoi 第三次历史重写（本轮首次发现其旧锚点失效）**：旧锚点 `264d2e1`（12-23）`merge-base --is-ancestor` 为假，且与 `origin/main` **`merge-base` 为空**（完全无共同祖先的全新历史）。新链最老提交为根 `a53697ba version 1.0`（2026-12-27 05:04），其上共 14 条提交至 `ff30ccf5`（含 D624–D628）。本轮起 NMoi 下轮锚点取 **`ff30ccf56743`**（新链 `origin/main`）。教训：历史完全重写时连 merge-base 都为空，`rev-list --count` 会因非祖先直接返回 `?`，必须先看 `--max-parents=0` 找新根。
+- **OpenHands `origin` 镜像域名第三次出现解析问题隐患**：`origin` 仍为 `https://ghfast.top/https://github.com/OpenHands/OpenHands.git`，本轮沿用既定方案临时 `remote set-url` 为官方 URL + `--filter=blob:none` fetch `main` 后**立即恢复原 URL**（已核对恢复结果一致）。SillyTavern 仍无 `upstream` remote，直取官方 `staging` 写入 `refs/remotes/upstream/staging`。
+- **其余 22 个 peer 克隆就地 `fetch origin` 一次通过**，祖先核验除 NMoi 外全部 `anc=True`。
+- **并行工作提示**：本轮回写时本仓 HEAD 为 `dccde53276`（README 已由并行会话提交、beta.31 发布文档已由 `545f432923` 回填），工作树干净；本轮仅改评估文档与 memory，未提交。
