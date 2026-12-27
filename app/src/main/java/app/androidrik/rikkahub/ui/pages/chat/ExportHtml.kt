@@ -412,13 +412,18 @@ internal suspend fun buildConversationHtmlDocument(
                         bodySb.append("<div style=\"color:#888;font-size:0.8em;\">Call ID: ").append(part.toolCallId.escapeHtml()).append("</div>\n")
                     }
                     bodySb.append("<div><strong>Input</strong></div>\n")
-                    bodySb.append("<pre>").append(JsonInstantPretty.encodeToString(part.inputAsJson()).escapeHtml()).append("</pre>\n")
+                    bodySb.append("<pre>").append(readableToolInput(part).escapeHtml()).append("</pre>\n")
                     if (part.output.isNotEmpty()) {
                         bodySb.append("<div><strong>Output</strong></div>\n")
                         part.output.forEach { outputPart ->
                             when (outputPart) {
                                 is UIMessagePart.Text -> {
                                     bodySb.append("<pre>").append(outputPart.text.escapeHtml()).append("</pre>\n")
+                                }
+
+                                is UIMessagePart.Notice -> {
+                                    bodySb.append("<div class=\"notice\">").append(generateMarkdownHtml(outputPart.text))
+                                        .append("</div>\n")
                                 }
 
                                 is UIMessagePart.Reasoning -> {

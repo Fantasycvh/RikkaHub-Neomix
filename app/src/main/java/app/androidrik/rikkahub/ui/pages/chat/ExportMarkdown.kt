@@ -16,7 +16,6 @@ import app.androidrik.rikkahub.data.export.readableExportParts
 import app.androidrik.rikkahub.data.export.resolveExportMessageTimestamp
 import app.androidrik.rikkahub.data.export.resolveExportModelLabel
 import app.androidrik.rikkahub.data.model.Conversation
-import app.androidrik.rikkahub.ui.components.message.isSuccessfulChartDisplay
 import app.androidrik.rikkahub.utils.JsonInstantPretty
 import app.androidrik.rikkahub.utils.toLocalString
 import kotlinx.coroutines.Dispatchers
@@ -164,7 +163,6 @@ internal suspend fun buildConversationMarkdown(
                     }
 
                     sb.appendLine("Input:")
-                    // Preserve even malformed historical chart data. inputAsJson() substitutes {} on failure.
                     sb.appendLine(markdownToolInput(part))
 
                     if (part.output.isNotEmpty()) {
@@ -173,6 +171,11 @@ internal suspend fun buildConversationMarkdown(
                             when (outputPart) {
                                 is UIMessagePart.Text -> {
                                     sb.appendLine(markdownCodeFence(outputPart.text, "text"))
+                                }
+
+                                is UIMessagePart.Notice -> {
+                                    sb.appendReasoningQuote(outputPart.text)
+                                    sb.appendLine()
                                 }
 
                                 is UIMessagePart.Reasoning -> {
@@ -269,12 +272,9 @@ internal fun markdownCodeFence(content: String, language: String = ""): String {
     return "$fence$language\n$content$suffix$fence"
 }
 
-internal fun markdownToolInput(tool: UIMessagePart.Tool): String {
-    val input = if (tool.isSuccessfulChartDisplay()) {
-        runCatching { JsonInstantPretty.encodeToString(JsonInstantPretty.parseToJsonElement(tool.input)) }
-            .getOrDefault(tool.input)
-    } else {
-        JsonInstantPretty.encodeToString(tool.inputAsJson())
-    }
-    return markdownCodeFence(input, "json")
-}
+internal fun readableToolInput(tool: UIMessagePart.Tool): String = runCatching {
+    JsonInstantPretty.encodeToString(JsonInstantPretty.parseToJsonElement(tool.input))
+}.getOrDefault(tool.input)
+
+internal fun markdownToolInput(tool: UIMessagePart.Tool): String =
+    markdownCodeFence(readableToolInput(tool), "json")

@@ -43,6 +43,12 @@ class ExportMarkdownTest {
     }
 
     @Test
+    fun `partial tool input survives export even for ordinary tools`() {
+        val tool = UIMessagePart.Tool(toolCallId = "1", toolName = "shell", input = "{broken")
+        assertTrue(markdownToolInput(tool).contains("{broken"))
+    }
+
+    @Test
     fun `tool text output containing backticks uses dynamic fence`() = runBlocking {
         val toolOutputText = "Here is code:\n```kotlin\nprintln(1)\n```\nDone."
         val messages = listOf(
