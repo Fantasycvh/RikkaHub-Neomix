@@ -188,12 +188,6 @@ internal fun Context.tryExportImage(activity: Activity, bitmap: Bitmap, fileName
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "PNG compression failed" }
     }
 
-internal fun Context.tryExportPngBytes(activity: Activity, pngBytes: ByteArray, fileName: String): Boolean =
-    saveGalleryMedia(activity = activity, fileName = fileName, mimeType = "image/png") { stream ->
-        stream.write(pngBytes)
-        stream.flush()
-    }
-
 private fun Context.saveGalleryMedia(
     activity: Activity,
     fileName: String,

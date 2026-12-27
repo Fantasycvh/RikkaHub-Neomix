@@ -12,7 +12,31 @@ import org.junit.Test
 class ExportImagePlanTest {
 
     @Test
+    fun `pages zip preserves order resolves name collisions and keeps output open`() {
+        val file = java.nio.file.Files.createTempFile("page", ".png").toFile()
+        try {
+            file.writeText("page bytes")
+            val pages = listOf("a.png", "a_2.png", "a.png").map { ExportedFile(file, it, "image/png") }
+            val output = object : java.io.ByteArrayOutputStream() {
+                override fun close() = error("Output belongs to the atomic writer")
+            }
+            writeExportPagesZip(pages, output)
+            java.util.zip.ZipInputStream(output.toByteArray().inputStream()).use { zip ->
+                for (name in listOf("a.png", "a_2.png", "a_3.png")) {
+                    assertEquals(name, zip.nextEntry.name)
+                    assertEquals("page bytes", zip.readBytes().decodeToString())
+                }
+                assertNull(zip.nextEntry)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun `planned page ranges cover exact total height and leave zero overflow gap`() {
+        assertTrue(runCatching { computePlannedPageRanges(30_001, 15_000, 2) }.isFailure)
+        assertEquals(2, computePlannedPageRanges(30_000, 15_000, 2).size)
         val twoPages = computePlannedPageRanges(totalHeightPx = 18_000, pageHeightPx = 15_000)
         assertEquals(listOf(0..14_999, 15_000..17_999), twoPages)
         assertEquals(18_000, nextOverflowStartOffset(twoPages))

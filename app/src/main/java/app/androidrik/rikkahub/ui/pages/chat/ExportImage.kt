@@ -8,7 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.graphics.Bitmap
 import android.util.Log
-import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
@@ -118,12 +119,11 @@ import app.androidrik.rikkahub.ui.theme.LocalChatTextGradient
 import app.androidrik.rikkahub.ui.components.message.chatBubbleBaseColor
 import app.androidrik.rikkahub.ui.theme.RikkahubTheme
 import app.androidrik.rikkahub.ui.theme.adaptiveContentColor
-import app.androidrik.rikkahub.utils.exportImage
 import app.androidrik.rikkahub.utils.getActivity
 import app.androidrik.rikkahub.utils.jsonPrimitiveOrNull
 import app.androidrik.rikkahub.utils.normalizeLocalFileUrl
 import app.androidrik.rikkahub.utils.toLocalString
-import app.androidrik.rikkahub.utils.tryExportPngBytes
+import app.androidrik.rikkahub.utils.tryExportImageFile
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
@@ -147,10 +147,11 @@ internal fun computePlannedPageRanges(
     val safeHeight = totalHeightPx.coerceAtLeast(1)
     val safePage = pageHeightPx.coerceAtLeast(1)
     val safeMax = maxPages.coerceAtLeast(1)
+    require(safeHeight <= safeMax.toLong() * safePage) { "Image export exceeds $safeMax pages" }
     val result = mutableListOf<IntRange>()
     var offset = 0
     while (offset < safeHeight && result.size < safeMax) {
-        val endExclusive = minOf(offset + safePage, safeHeight)
+        val endExclusive = offset + minOf(safePage, safeHeight - offset)
         result += offset until endExclusive
         offset = endExclusive
     }
@@ -197,12 +198,8 @@ private fun trimTrailingBlankRows(bitmap: Bitmap, paddingPx: Int = 32): Bitmap? 
     }
 }
 
-private suspend fun encodeBitmapToPngBytes(bitmap: Bitmap): ByteArray = withContext(Dispatchers.IO) {
-    ByteArrayOutputStream().use { out ->
-        check(bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)) { "PNG compression failed" }
-        out.toByteArray()
-    }
-}
+// The offscreen bitmap cache is shared. Another export must not clear it between pages.
+private val imageExportMutex = Mutex()
 
 internal suspend fun exportToImage(
     context: Context,
@@ -212,6 +209,23 @@ internal suspend fun exportToImage(
     messages: List<UIMessage>,
     settings: Settings,
     options: ImageExportOptions = ImageExportOptions()
+): List<ExportedFile> = imageExportMutex.withLock {
+    try {
+        captureImagePages(context, scope, density, conversation, messages, settings, options)
+    } finally {
+        // Includes cancellation during preheat or the first height measurement.
+        CardExportSnapshots.clear()
+    }
+}
+
+private suspend fun captureImagePages(
+    context: Context,
+    scope: CoroutineScope,
+    density: Density,
+    conversation: Conversation,
+    messages: List<UIMessage>,
+    settings: Settings,
+    options: ImageExportOptions,
 ): List<ExportedFile> {
     val baseName = buildConversationExportBaseName(conversation.title)
     val composer = BitmapComposer(scope)
@@ -289,18 +303,15 @@ internal suspend fun exportToImage(
     val pageCount = plannedRanges.size
 
     suspend fun persistPage(bitmap: Bitmap, name: String): ExportedFile {
-        val pngBytes = try {
-            encodeBitmapToPngBytes(bitmap)
+        val exported = try {
+            writeExportStream(displayName = name, mimeType = "image/png") { output ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 90, output)) { "PNG compression failed" }
+            }
         } finally {
             bitmap.recycle()
         }
-        val exported = writeExportBytes(
-            displayName = name,
-            bytes = pngBytes,
-            mimeType = "image/png",
-        )
         val savedToGallery = withContext(Dispatchers.IO) {
-            context.tryExportPngBytes(activity, pngBytes, name)
+            context.tryExportImageFile(activity, exported.file, name)
         }
         if (!savedToGallery) {
             Log.w(TAG, "Failed to save image page $name to gallery")
@@ -327,7 +338,7 @@ internal suspend fun exportToImage(
 
         // 兜底补页：从规划末页下沿紧邻偏移开始捕获，避免高度增长时出现整段空洞。
         var overflowOffsetPx = nextOverflowStartOffset(plannedRanges)
-        while (files.size < MAX_EXPORT_PAGES) {
+        while (true) {
             val overflowRaw = composer.composableToBitmapPage(
                 activity = activity,
                 width = widthDp,
@@ -340,6 +351,10 @@ internal suspend fun exportToImage(
             if (trimmed == null) {
                 overflowRaw.recycle()
                 break
+            }
+            if (files.size >= MAX_EXPORT_PAGES) {
+                trimmed.recycle()
+                error("Image export exceeds $MAX_EXPORT_PAGES pages")
             }
             val nextPageNumber = files.size + 1
             val name = buildConversationImagePageFileName(baseName, nextPageNumber, nextPageNumber)
@@ -357,9 +372,6 @@ internal suspend fun exportToImage(
         // **不再吞异常**：写盘/渲染失败必须冒泡，否则卡片会误报「已导出」（设计稿 §1.2 ①）
         Log.e(TAG, "exportToImage failed", e)
         throw e
-    } finally {
-        // 快照只在本次捕获期间有效；及时释放位图，避免多轮导出累积内存。
-        CardExportSnapshots.clear()
     }
 }
 

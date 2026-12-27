@@ -64,10 +64,10 @@ import app.androidrik.rikkahub.utils.prepareShareUri
 import app.androidrik.rikkahub.utils.prepareShareUris
 import app.androidrik.rikkahub.utils.shareFile
 import app.androidrik.rikkahub.utils.shareFiles
-import java.io.ByteArrayOutputStream
+import app.androidrik.rikkahub.data.export.writeExportZip
+import java.io.OutputStream
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -178,6 +178,7 @@ fun ChatExportSheet(
                 onExported?.invoke()
                 onDismissRequest()
             }.onFailure {
+                if (it is CancellationException) throw it
                 toaster.show(
                     message = resources.getString(R.string.chat_page_export_save_failed, it.message ?: ""),
                     type = ToastType.Error,
@@ -282,8 +283,9 @@ fun ChatExportSheet(
                         scope.launch {
                             runCatching {
                                 exportToConversationArchive(context, conversation)
-                            }.onSuccess { deliver(it) }
+                            }.mapCatching { deliver(it) }
                                 .onFailure {
+                                    if (it is CancellationException) throw it
                                     toaster.show(
                                         message = it.message ?: "Export failed",
                                         type = ToastType.Error,
@@ -423,15 +425,16 @@ fun ChatExportSheet(
                             // 避免"读一遍大文件才发现超限"。
                             val plan = runCatching {
                                 conversationAttachmentPlan(context, conversation)
-                            }.getOrNull()
+                            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                             if (plan != null && plan.exceedsSoftLimit && !oversizeConfirmed) {
                                 oversizePlan = plan
                                 return@launch
                             }
                             runCatching {
                                 exportToConversationArchive(context, conversation)
-                            }.onSuccess { deliver(it) }
+                            }.mapCatching { deliver(it) }
                                 .onFailure {
+                                    if (it is CancellationException) throw it
                                     // 写盘失败**不上报成功**（原先会报「已导出」+ 触发续作）
                                     toaster.show(
                                         message = it.message ?: "Export failed",
@@ -461,11 +464,12 @@ fun ChatExportSheet(
                             // 现在失败会冒泡，这里统一报错、不上报成功。
                             runCatching {
                                 exportToMarkdown(context, conversation, exportMessagesForFiles, settings)
-                            }.onSuccess {
+                            }.mapCatching {
                                 notifyRedaction()
                                 deliver(it)
                             }
                                 .onFailure {
+                                    if (it is CancellationException) throw it
                                     toaster.show(
                                         message = it.message ?: "Export failed",
                                         type = ToastType.Error,
@@ -494,11 +498,12 @@ fun ChatExportSheet(
                         scope.launch {
                             runCatching {
                                 exportToHtml(context, conversation, exportMessagesForFiles, settings)
-                            }.onSuccess {
+                            }.mapCatching {
                                 notifyRedaction()
                                 deliver(it)
                             }
                                 .onFailure {
+                                    if (it is CancellationException) throw it
                                     toaster.show(
                                         message = it.message ?: "Export failed",
                                         type = ToastType.Error,
@@ -570,7 +575,7 @@ fun ChatExportSheet(
                                                 settings = settings,
                                                 options = imageExportOptions
                                             )
-                                        }.onSuccess {
+                                        }.mapCatching {
                                             notifyRedaction()
                                             deliverAll(it, "image/png")
                                         }
@@ -641,28 +646,26 @@ fun ChatExportSheet(
 private suspend fun packExportPagesZip(files: List<ExportedFile>): ExportedFile {
     val firstStem = files.first().displayName.substringBeforeLast('.')
     val baseStem = firstStem.replace(Regex("-p\\d+$"), "").ifBlank { "conversation" }
-    val zipBytes = withContext(Dispatchers.IO) {
-        val out = ByteArrayOutputStream()
-        ZipOutputStream(out).use { zip ->
-            zip.setLevel(Deflater.NO_COMPRESSION)
-            val seen = HashSet<String>()
-            files.forEachIndexed { index, exported ->
-                var entryName = exported.displayName
-                if (!seen.add(entryName)) {
-                    val stem = entryName.substringBeforeLast('.')
-                    val ext = entryName.substringAfterLast('.', "png")
-                    entryName = "${stem}_${index + 1}.$ext"
-                }
-                zip.putNextEntry(ZipEntry(entryName))
-                exported.file.inputStream().use { it.copyTo(zip) }
-                zip.closeEntry()
-            }
-        }
-        out.toByteArray()
-    }
-    return writeExportBytes(
+    return writeExportStream(
         displayName = "${baseStem}_pages.zip",
-        bytes = zipBytes,
         mimeType = "application/zip",
-    )
+    ) { output -> writeExportPagesZip(files, output) }
+}
+
+internal fun writeExportPagesZip(files: List<ExportedFile>, output: OutputStream) {
+    writeExportZip(output) { zip ->
+        zip.setLevel(Deflater.NO_COMPRESSION)
+        val seen = HashSet<String>()
+        files.forEach { exported ->
+            val name = exported.displayName
+            var entryName = name
+            var suffix = 2
+            while (!seen.add(entryName)) {
+                entryName = "${name.substringBeforeLast('.')}_${suffix++}.${name.substringAfterLast('.', "png")}"
+            }
+            zip.putNextEntry(ZipEntry(entryName))
+            exported.file.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
+        }
+    }
 }
