@@ -2,6 +2,9 @@ package app.androidrik.rikkahub.data.ai.transformers
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
@@ -10,7 +13,8 @@ import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.workspace.PackageMirrorCatalog
 import app.androidrik.workspace.PackageMirrorSetup
 import app.androidrik.workspace.WorkspaceLayout
-import app.androidrik.workspace.WorkspaceShellStatus
+import app.androidrik.rikkahub.data.ai.tools.BoundWorkspace
+import app.androidrik.rikkahub.data.ai.tools.readyWorkspacesOf
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.nio.file.Paths
@@ -34,13 +38,44 @@ class WorkspaceReminderTransformer(
         ctx: TransformerContext,
         messages: List<UIMessage>,
     ): List<UIMessage> {
-        val workspaceId = ctx.assistant.workspaceId?.toString() ?: return messages
-        val workspace = workspaceRepository.getById(workspaceId) ?: return messages
-        // 与 ChatToolFactory.readyWorkspace 保持一致: 仅在 shell 就绪时注入
-        if (workspace.shellStatus != WorkspaceShellStatus.READY.name) return messages
-        val layout = workspaceRepository.layout(workspaceId) ?: return messages
+        val workspaces = workspaceRepository.readyWorkspacesOf(ctx.assistant, ctx.workspaceCwd)
+        if (workspaces.isEmpty()) return messages
+        if (workspaces.size == 1) return messages.withPrompt(promptFor(workspaces.single()))
+        val local = workspaces.firstOrNull { !it.entity.isRemote() }
+        val annotated = if (local == null) messages else messages.map { message ->
+            if (message.parts.none { it is UIMessagePart.Tool }) return@map message
+            message.copy(parts = message.parts.map { part ->
+                if (part !is UIMessagePart.Tool) part else part.copy(output = part.output.map { output ->
+                    if (output !is UIMessagePart.Text) output
+                    else output.copy(text = labelSavedOutput(output.text, local.label))
+                })
+            })
+        }
+        // Probe independent SSH hosts concurrently, but keep the binding order in the prompt.
+        val prompts = coroutineScope {
+            workspaces.map { bound -> async { promptFor(bound) } }.awaitAll()
+        }
+        return annotated.withPrompt(buildString {
+            appendLine("Multiple workspaces are available. Every workspace_* call requires the exact workspace label from the tool enum.")
+            appendLine("Paths, permissions, instructions and task IDs apply only to the selected workspace. Never guess a target.")
+            appendLine("Use isolation_task_id only locally. Use workspace_stage_skill only on SSH if available.")
+            if (local != null) {
+                appendLine("Full tool outputs saved under /tool_outputs/ can be read only in workspace \"${local.label}\".")
+            } else {
+                appendLine("App-local /tool_outputs/ files are not accessible on SSH hosts.")
+            }
+            workspaces.forEachIndexed { index, bound ->
+                appendLine()
+                appendLine("Workspace label: ${bound.label}")
+                appendLine(prompts[index])
+            }
+        })
+    }
 
-        val prompt = if (workspace.isSsh()) {
+    private suspend fun promptFor(bound: BoundWorkspace): String {
+        val (workspace, layout, cwd) = bound
+        val workspaceId = bound.id
+        return if (workspace.isSsh()) {
             val masker = workspaceRepository.pathMasker(workspace, layout)
             val environment = remoteEnvironments.get(workspaceId, workspace.sshConfig) {
                 // shell 探测需要连接, 失败时不再读发行版, 以免再等一次超时
@@ -50,20 +85,19 @@ class WorkspaceReminderTransformer(
                 )
             }.getOrElse { e ->
                 Log.w("WorkspaceReminder", "Workspace unreachable: $workspaceId", e)
-                return messages.withPrompt(buildUnreachablePrompt(workspace, layout, masker, e))
+                return buildUnreachablePrompt(workspace, layout, masker, e)
             }
-            buildSshWorkspacePrompt(workspace, layout, masker, environment.shell, environment.distro, ctx.workspaceCwd)
+            buildSshWorkspacePrompt(workspace, layout, masker, environment.shell, environment.distro, cwd)
         } else {
             val masker = workspaceRepository.pathMasker(workspace, layout)
             buildWorkspacePrompt(
                 workspace = workspace,
                 shell = workspaceRepository.rootfsShell(workspaceId),
                 distro = readDistroName(workspaceId),
-                cwd = ctx.workspaceCwd?.let(masker::maskPath),
-            ) + buildAgentsPrompt(workspaceId, ctx.workspaceCwd) +
+                cwd = cwd?.let(masker::maskPath),
+            ) + buildAgentsPrompt(workspaceId, cwd) +
                 buildPackageMirrorPrompt(workspace.packageMirrorSetup())
         }
-        return messages.withPrompt(prompt)
     }
 
     // 追加到第一条 system 消息; 若不存在则插入一条
@@ -142,6 +176,16 @@ class WorkspaceReminderTransformer(
         const val MAX_OS_RELEASE_BYTES = 16L * 1024
         val OS_RELEASE_PATHS = listOf("/etc/os-release", "/usr/lib/os-release")
     }
+}
+
+private val savedOutputLine = Regex("""(?m)^Full output saved to: /tool_outputs/\S+$""")
+
+/** Annotate generated envelopes only, on the request copy. Persisted tool results keep their original form. */
+internal fun labelSavedOutput(text: String, label: String): String {
+    if (!text.startsWith("[Tool output truncated:") && !text.startsWith("[Context guard: output offloaded]") &&
+        !text.startsWith(app.androidrik.rikkahub.data.ai.OVERFLOW_EVICTED_MARKER)) return text
+    val line = savedOutputLine.find(text) ?: return text
+    return text.replaceRange(line.range, "${line.value} in workspace \"$label\"")
 }
 
 /** 远程工作区提示词里描述的执行环境 */

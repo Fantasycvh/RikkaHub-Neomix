@@ -31,7 +31,7 @@ data class TransformerOmission(val id: String, val label: String) {
         "builtin.ocr" -> Modality.IMAGE !in model.inputModalities && messages.any { message ->
             message.parts.any { it is UIMessagePart.Image && it.url.startsWith("file:") }
         }
-        "builtin.workspace_reminder" -> assistant.workspaceId != null
+        "builtin.workspace_reminder" -> assistant.workspaceId != null || assistant.extraWorkspaceIds.isNotEmpty()
         else -> true
     }
 }

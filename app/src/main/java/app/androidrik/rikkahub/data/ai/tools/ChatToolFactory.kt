@@ -33,7 +33,6 @@ import app.androidrik.rikkahub.data.ai.tools.local.buildTimeInfoTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildGoalCompleteTool
 import app.androidrik.rikkahub.data.ai.tools.local.buildGoalSetTool
 import app.androidrik.rikkahub.data.ai.transformers.invokedSkillsForTurn
-import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.image.ImageGenerationRunner
@@ -55,7 +54,6 @@ import app.androidrik.rikkahub.data.plugin.PluginToolProvider
 import app.androidrik.plugin.api.PluginCapability
 import app.androidrik.plugin.manager.PluginManager
 import app.androidrik.workspace.ExecutionScope
-import app.androidrik.workspace.WorkspaceShellStatus
 import app.androidrik.rikkahub.utils.getStringContent
 import app.androidrik.rikkahub.service.ScheduledMediaRunner
 import app.androidrik.rikkahub.service.scheduledRunId
@@ -493,8 +491,8 @@ class ChatToolFactory(
             segments += ToolSegment(ToolSource.Conversation, createConversationTools(conversationRepository, assistant.id))
         }
 
-        val workspace = readyWorkspace(workspaceOverrideId ?: assistant.workspaceId?.toString())
-        val ssh = workspace?.isSsh() == true
+        val workspaces = workspaceRepository.readyWorkspacesOf(assistant, workspaceCwd, workspaceOverrideId)
+        val ssh = workspaces.any { it.entity.isSsh() }
         val invoked = if (ssh) skillMessages.invokedSkillsForTurn() else emptyList()
         val skills = if (assistant.enabledSkills.isEmpty() && invoked.isEmpty()) emptyList() else withContext(Dispatchers.IO) {
             val installed = skillManager.listSkills()
@@ -502,7 +500,7 @@ class ChatToolFactory(
             else installed.filter { it.name in assistant.enabledSkills }
         }
         val workspaceTools = createWorkspaceTools(
-            workspace?.id, workspaceRepository, workspaceCwd, turnOwner, workspaceNoticeTarget,
+            workspaces, workspaceRepository, turnOwner, workspaceNoticeTarget,
             sshSkills = if (ssh && permissionMode != SessionPermissionMode.PLAN) skills else emptyList(),
         )
         segments += ToolSegment(ToolSource.Workspace, workspaceTools)
@@ -840,20 +838,6 @@ class ChatToolFactory(
         }.onFailure {
             Log.w(TAG, "logSchemaBreakdown failed", it)
         }
-    }
-
-
-    private suspend fun readyWorkspace(workspaceId: String?): WorkspaceEntity? {
-        if (workspaceId.isNullOrBlank()) return null
-        val workspace = workspaceRepository.getById(workspaceId) ?: return null
-        if (workspace.shellStatus != WorkspaceShellStatus.READY.name) {
-            Log.d(
-                TAG,
-                "readyWorkspace: skip workspace tools, workspace=$workspaceId, status=${workspace.shellStatus}"
-            )
-            return null
-        }
-        return workspace
     }
 }
 

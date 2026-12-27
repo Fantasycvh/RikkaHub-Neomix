@@ -29,6 +29,16 @@ class WorkspaceNoticeInboxTest {
     @Before fun main() { Dispatchers.setMain(StandardTestDispatcher()) }
     @After fun reset() { Dispatchers.resetMain() }
 
+    @Test fun `an additional workspace can wake its own conversation`() = runTest {
+        val f = Fixture(this)
+        val remote = Uuid.random()
+        f.settings.value = f.settings.value.copy(assistants = listOf(f.assistant.copy(extraWorkspaceIds = setOf(remote))))
+        f.dao.insert(f.row.copy(workspaceId = remote.toString()))
+        f.inbox.start(backgroundScope)
+        runCurrent()
+        assertEquals(1, f.wakes)
+    }
+
     @Test fun `busy generation and approval defer delivery until the safe idle boundary`() = runTest {
         val f = Fixture(this)
         val job = Job()

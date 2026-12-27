@@ -1,6 +1,9 @@
 package app.androidrik.rikkahub.data.ai.tools
 
 import android.content.ContextWrapper
+import app.androidrik.ai.core.InputSchema
+import app.androidrik.rikkahub.data.model.Assistant
+import kotlin.uuid.Uuid
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.AppScope
@@ -58,6 +61,7 @@ class WorkspaceToolConcurrencyTest {
     private lateinit var pool: SshConnectionPool
     private lateinit var appScope: AppScope
     private var beforeCommand: (String) -> Unit = {}
+    private var others = emptyList<WorkspaceEntity>()
     private var entity = WorkspaceEntity("test", "test", "root", createdAt = 0, updatedAt = 0)
 
     @Before fun setUp() {
@@ -79,7 +83,7 @@ class WorkspaceToolConcurrencyTest {
         manager.ensureWorkspace(entity.root)
         val dao = object : WorkspaceDAO {
             override fun listFlow() = flowOf(listOf(entity))
-            override suspend fun getById(id: String) = entity.takeIf { it.id == id }
+            override suspend fun getById(id: String) = entity.takeIf { it.id == id } ?: others.find { it.id == id }
             override suspend fun getByRoot(root: String) = entity.takeIf { it.root == root }
             override suspend fun getAll() = listOf(entity)
             override suspend fun upsert(workspace: WorkspaceEntity) = Unit
@@ -103,6 +107,58 @@ class WorkspaceToolConcurrencyTest {
         (execute(args).first() as UIMessagePart.Text).text
     ).jsonObject
     private fun file(name: String) = File(manager.filesDir(entity.root), name)
+
+    @Test fun `mixed bindings filter unready and extra local hosts and dispatch by supported capability`() = runBlocking {
+        val primary = Uuid.random()
+        val remote = Uuid.random()
+        val otherLocal = Uuid.random()
+        val disabled = Uuid.random()
+        entity = entity.copy(id = primary.toString(), shellStatus = WorkspaceShellStatus.READY.name)
+        val ssh = entity.copy(
+            id = remote.toString(), type = WorkspaceType.SSH.name, root = "ssh",
+            sshConfig = JsonInstant.encodeToString(SshWorkspaceSettings(host = "example.invalid", username = "test", remoteDir = "/srv")),
+            toolApprovals = """{"workspace_shell":false}""",
+        )
+        others = listOf(ssh, entity.copy(id = otherLocal.toString()),
+            ssh.copy(id = disabled.toString(), shellStatus = WorkspaceShellStatus.DISABLED.name))
+        val assistant = Assistant(workspaceId = primary, extraWorkspaceIds = setOf(remote, otherLocal, disabled))
+        val hosts = repository.readyWorkspacesOf(assistant, "subdir")
+        assertEquals(listOf(primary.toString(), remote.toString()), hosts.map { it.id })
+        assertEquals(listOf("subdir", null), hosts.map { it.cwd })
+        assertTrue(repository.readyWorkspacesOf(assistant, null, "missing-isolation").isEmpty())
+        assertEquals(listOf(ssh), repository.readyWorkspacesOf(assistant, null, ssh.id).map { it.entity })
+
+        val single = createWorkspaceTools(hosts.take(1), repository, null, null, emptyList())
+        val original = createWorkspaceTools(entity.id, repository, "subdir")
+        assertEquals(original.map { it.name to it.parameters() }, single.map { it.name to it.parameters() })
+        val skill = SkillMetadata("demo", "test", skillDir = temporaryFolder.newFolder("demo"))
+        val mixed = createWorkspaceTools(hosts, repository, null, null, listOf(skill))
+        assertEquals(mixed.size, mixed.distinctBy { it.name }.size)
+        val schemas = mixed.associate { it.name to it.parameters() as InputSchema.Obj }
+        assertTrue(schemas.values.all { it.required?.first() == "workspace" })
+        fun labels(name: String) = schemas.getValue(name).properties.getValue("workspace").jsonObject["enum"]
+        assertEquals(JsonInstant.parseToJsonElement("""["${hosts.first().label}"]"""), labels("workspace_glob"))
+        assertEquals(JsonInstant.parseToJsonElement("""["${hosts.last().label}"]"""), labels(STAGE_SKILL_TOOL))
+        val shell = mixed.single { it.name == "workspace_shell" }
+        fun args(host: BoundWorkspace, command: String = "touch a.txt") = buildJsonObject {
+            put("workspace", host.label)
+            put("command", command)
+        }
+        assertFalse(shell.needsApproval(args(hosts.first(), "ls")))
+        assertTrue(shell.needsApproval(args(hosts.first())))
+        assertFalse(shell.needsApproval(args(hosts.last())))
+        val write = mixed.single { it.name == "workspace_write_file" }
+        assertTrue(write.needsApproval(buildJsonObject { put("workspace", hosts.last().label); put("path", "/etc/hosts") }))
+        assertFalse(write.needsApproval(buildJsonObject { put("workspace", hosts.last().label); put("path", "/srv/test") }))
+        val result = write.call(buildJsonObject {
+            put("workspace", hosts.first().label); put("path", "/workspace/out.txt"); put("text", "ok")
+        })
+        assertEquals(primary.toString(), result.getValue("workspaceId").jsonPrimitive.content)
+        assertEquals("ok", file("out.txt").readText())
+        others = listOf(ssh.copy(name = "renamed"))
+        val failure = runCatching { shell.execute(args(hosts.last())) }.exceptionOrNull()
+        assertTrue(failure?.message.orEmpty(), failure?.message.orEmpty().contains("Workspace changed"))
+    }
 
     @Test fun `removing a captured deny rule cannot execute an unapproved shell call`() = runBlocking {
         for (name in listOf("workspace_shell", "workspace_run_background")) {

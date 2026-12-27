@@ -127,6 +127,19 @@ suspend fun createWorkspaceTools(
     if (workspaceId.isNullOrBlank()) return emptyList()
     val layout = workspaceRepository.layout(workspaceId) ?: return emptyList()
     val workspace = workspaceRepository.getById(workspaceId) ?: return emptyList()
+    return createBoundTools(BoundWorkspace(workspace, layout, cwd), workspaceRepository, turnOwner, noticeTarget, sshSkills)
+}
+
+internal fun createBoundTools(
+    bound: BoundWorkspace,
+    workspaceRepository: WorkspaceRepository,
+    turnOwner: ExecutionScope?,
+    noticeTarget: app.androidrik.workspace.WorkspaceTaskNoticeTarget?,
+    sshSkills: List<SkillMetadata>,
+    multiple: Boolean = false,
+): List<Tool> {
+    val (workspace, layout, cwd) = bound
+    val workspaceId = bound.id
     val capabilities = workspace.capabilities()
     val approvalOverrides = workspace.toolApprovalOverrides()
     val blockRules = workspace.shellBlockRuleList()
@@ -164,7 +177,7 @@ suspend fun createWorkspaceTools(
         ))
         add(createShellTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, blockRules, pathMasker))
         if (capabilities.backgroundTasks) {
-            add(createRunBackgroundTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, turnOwner, noticeTarget, blockRules, pathMasker))
+            add(createRunBackgroundTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, turnOwner, noticeTarget, blockRules, pathMasker, multiple))
             add(createTaskStatusTool(workspaceId, ::needsApproval, workspaceRepository))
             add(createKillTaskTool(workspaceId, ::needsApproval, workspaceRepository))
         }
@@ -894,11 +907,14 @@ private fun createRunBackgroundTool(
     noticeTarget: app.androidrik.workspace.WorkspaceTaskNoticeTarget? = null,
     blockRules: List<ShellCommandBlockRule> = emptyList(),
     pathMasker: WorkspacePathMasker = WorkspacePathMasker(),
+    multiple: Boolean = false,
 ) = Tool(
     name = "workspace_run_background",
     description = buildString {
         val displayWorkspaceDir = pathMasker.maskPath(layout.workspaceDir)
-        if (rootfs) {
+        if (multiple) {
+            append("Start a background command in the selected workspace and return a task id immediately. ")
+        } else if (rootfs) {
             append("Start a shell command in the assistant's bound workspace Rootfs **in the background** and return a task id immediately. ")
         } else {
             append("Start a shell command on the remote machine of the assistant's bound SSH workspace **in the background** and return a task id immediately. ")
@@ -911,7 +927,9 @@ private fun createRunBackgroundTool(
         }
         append("Use this for long builds, downloads or training scripts; use workspace_shell when you need the output in this same turn. ")
         append("Interactive commands are NOT supported (stdin is closed, so anything prompting for input fails immediately) - run those with workspace_shell or the terminal. ")
-        if (rootfs) {
+        if (multiple) {
+            append("Use the same workspace for status and termination. SSH commands run with the remote user's permissions.")
+        } else if (rootfs) {
             append("A task is stopped automatically when it exceeds its time limit, and the full output is written to ")
             append("$displayWorkspaceDir/.tasks/<taskId>.stdout.log and .stderr.log inside the workspace, so use workspace_read_file if the reported tail is not enough. ")
             append("The workspace files area is mounted at $displayWorkspaceDir. ")

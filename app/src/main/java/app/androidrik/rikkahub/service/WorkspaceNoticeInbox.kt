@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import app.androidrik.workspace.WorkspaceTaskTerminal
 import app.androidrik.rikkahub.data.datastore.getAssistantById
+import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.workspaceIds
+import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.mergeGenerationMessages
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.data.db.AppDatabase
@@ -187,16 +190,22 @@ internal class WorkspaceNoticeInbox(
         }
     }
 
+    private fun Conversation.noticeWorkspaces(): Set<String> {
+        val base = settings.value.getAssistantById(assistantId) ?: return emptySet()
+        val bound = (upstreamConfig?.applyTo(base) ?: base).workspaceIds
+        return if (groupChat != null || bound.isEmpty()) setOf("") else bound.map { it.toString() }.toSet()
+    }
+
     private suspend fun process(session: ConversationSession, rows: List<ExternalNoticeEntity>, beforeUser: Boolean) =
         withContext(Dispatchers.Main.immediate) {
             if (rows.isEmpty() || settings.value.init) return@withContext
             if (session.taskHandoffInProgress) return@withContext
             val original = session.state.value
-            val assistant = settings.value.getAssistantById(original.assistantId)
+            val workspaces = original.noticeWorkspaces()
             val selected = original.currentMessages.map { it.id.toString() }.toSet()
             val sourceEvents = app.androidrik.rikkahub.data.task.selectedTaskCompletionEvents(original.currentMessages)
             val matching = rows.filter {
-                externalNoticeMatches(it, original.assistantId.toString(), assistant?.workspaceId?.toString(), selected) && it.id in sourceEvents &&
+                externalNoticeMatches(it, original.assistantId.toString(), workspaces, selected) && it.id in sourceEvents &&
                     (!beforeUser ||
                         it.rootScope == (session.externalNoticeRootScope ?: session.backgroundTaskOwner))
             }
@@ -271,7 +280,7 @@ internal class WorkspaceNoticeInbox(
             dao.wake(ids, "claimed")
             // DB suspension may have allowed a user send/stop. The callback rechecks under the session lock.
             val current = session.state.value
-            val currentWorkspace = settings.value.getAssistantById(current.assistantId)?.workspaceId?.toString()
+            val currentWorkspace = current.noticeWorkspaces()
             val currentIds = current.currentMessages.map { it.id.toString() }.toSet()
             val currentEvents = app.androidrik.rikkahub.data.task.selectedTaskCompletionEvents(current.currentMessages)
             if (group.any { !externalNoticeMatches(it, current.assistantId.toString(), currentWorkspace, currentIds) || it.id !in currentEvents })

@@ -61,7 +61,14 @@ fun externalNoticeMatches(
     assistantId: String,
     workspaceId: String?,
     selectedMessageIds: Set<String>,
-): Boolean = notice.assistantId == assistantId && notice.workspaceId == workspaceId.orEmpty() &&
+): Boolean = externalNoticeMatches(notice, assistantId, setOf(workspaceId.orEmpty()), selectedMessageIds)
+
+fun externalNoticeMatches(
+    notice: ExternalNoticeEntity,
+    assistantId: String,
+    workspaceIds: Set<String>,
+    selectedMessageIds: Set<String>,
+): Boolean = notice.assistantId == assistantId && notice.workspaceId in workspaceIds &&
     notice.anchorMessageId in selectedMessageIds
 
 /** A user anchor alone is insufficient: regenerating that user's reply changes the selected tool branch. */
