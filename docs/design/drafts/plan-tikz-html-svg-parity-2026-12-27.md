@@ -1,6 +1,6 @@
 # TikZ 重绘扩展实施计划
 
-2026-12-27 · **已确认混合复用方案，准备实施第一批**。依据 [四级评估](design-tikz-html-svg-parity-evaluation-2026-12-27.md)，基线 `dfe299d994`，保留已接入的历史 SVG 归档保护。
+2026-12-27 · **已确认混合复用方案，第一批代码与隔离验证已完成**。依据 [四级评估](design-tikz-html-svg-parity-evaluation-2026-12-27.md)，基线 `dfe299d994`，保留已接入的历史 SVG 归档保护。见[第一批验证记录](../verification/tikz-html-svg-parity-batch1-2026-12-27.md)。真实 AI 重绘和第二批仍待验证。
 
 ## 选型与分工
 
