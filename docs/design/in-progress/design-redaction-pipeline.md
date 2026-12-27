@@ -120,7 +120,7 @@ plan.toCompress.map { it.currentMessage }.messagesForAuxGeneration()
 ## 9. 实施记录（2026-11-21，本地未提交）
 
 **落地件**：
-- **判定层** `data/ai/Redactor.kt`（新）：`Redactor.redact(text, credentials)`（L3 私钥块含截断容忍 → L1 已知密钥最长优先精确匹配 → L2 白名单六形态 lookbehind 防误伤）+ `collectCredentials(providers, assistants)` + `List<UIMessage>.redactedForExport`（Text/Reasoning/Notice + Tool.output 内嵌同类 part；无命中共享实例零成本）。旧版 `ToolResult` 的 content 是 JsonElement，**不在 v1 范围**（非文本 part，导出 JSON 里原样——白名单命中样本出现再议）。
+- **判定层** `data/ai/Redactor.kt`（新）：`Redactor.redact(text, credentials)`（L3 私钥块含截断容忍 → L1 已知密钥最长优先精确匹配 → L2 白名单六形态 lookbehind 防误伤）+ `collectCredentials(providers, assistants)` + `List<UIMessage>.redactedForExport`。2026-12-27 补齐可读导出的工具内容。登记凭据非空时，处理 Text、Reasoning、Notice、Tool.input、Tool.output 内嵌内容及 ServerTool 的输入和输出。按 JSON 结构处理字符串，未完成的参数按文本处理。无命中时共享原消息实例。旧版 `ToolResult` 的 content 是 JsonElement，**不在 v1 范围**（非文本 part，导出 JSON 里原样——白名单命中样本出现再议）。
 - **压缩侧** `ChatService.compressToCheckpoint`：凭据登记收集一次；`contentToCompress` 截断后脱敏 + `priorContext` 脱敏（历史检查点可能是上线前产物）+ 计数归集；`attachTraceSection` 新增 `redactionCounts` 参数渲染「脱敏 credential×2、api-key×1」审计行（parseTraceBundle 对未识别行跳过，接力不受影响）；审计日志只记 kind×次数。
 - **导出侧**：`Settings.exportRedactEnabled`（默认开，PreferencesStore 三处键同步）+ `ChatExportSheet` 三出口（Markdown/HTML/图片）用脱敏副本 + 完成提示「已脱敏 N 处密钥」+ 设置页开关（SettingPreferencesUIPage 导出区，文案暂硬编码中文——周边条目走 stringResource，此处是后续 i18n 漏网点）。**JSON 归档导出（`exportToConversationArchive`）与长按分享走归档路径不脱敏**——可回读产物属备份语义（§4.3）；抽屉/列表长按分享走同一 sheet（archive 路径）。
 - **Web API**：`ConversationRoutes` 三处 toDto（GET 单会话 / 更新响应 / 流推送）过 `redactedForWeb`——流推送凭据**流开始时取一次**（事件频率随生成节拍，流内全量正则不可承受）；Web 服务是 LAN 暴露面（NSD 注册），与本地导出同域处理。

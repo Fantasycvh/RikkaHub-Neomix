@@ -5,6 +5,11 @@ import app.androidrik.ai.provider.effectiveApiKeys
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 脱敏管线判定层（`docs/design/drafts/design-redaction-pipeline.md` §3，纯函数无 Android 依赖）。
@@ -64,11 +69,13 @@ internal object Redactor {
         ),
     )
 
-    fun redact(text: String, credentials: Set<String>): Result {
+    fun redact(text: String, credentials: Set<String>): Result = redactWithPattern(text, credentialPattern(credentials))
+
+    fun redactWithPattern(text: String, pattern: Regex?): Result {
         if (text.isEmpty()) return Result(text, emptyMap())
         val counts = mutableMapOf<String, Int>()
         var current = redactPrivateKeys(text, counts)
-        current = redactRegistered(current, credentials, counts)
+        current = redactRegistered(current, pattern, counts)
         current = redactWhitelist(current, counts)
         return Result(current, counts.toMap())
     }
@@ -96,12 +103,15 @@ internal object Redactor {
     }
 
     /** L1：登记值精确匹配（最长优先，防短 key 是长 key 前缀时半截替换） */
-    private fun redactRegistered(text: String, credentials: Set<String>, counts: MutableMap<String, Int>): String {
+    fun credentialPattern(credentials: Set<String>): Regex? {
         val sorted = credentials
             .filter { it.length >= CREDENTIAL_MIN_CHARS }
             .sortedByDescending { it.length }
-        if (sorted.isEmpty()) return text
-        val pattern = Regex(sorted.joinToString("|") { Regex.escape(it) })
+        return if (sorted.isEmpty()) null else Regex(sorted.joinToString("|") { Regex.escape(it) })
+    }
+
+    private fun redactRegistered(text: String, pattern: Regex?, counts: MutableMap<String, Int>): String {
+        if (pattern == null) return text
         var hits = 0
         val out = pattern.replace(text) {
             hits++
@@ -151,7 +161,7 @@ internal fun collectCredentials(providers: List<ProviderSetting>, assistants: Li
 
 /**
  * 导出语义的消息级脱敏（§4.2，拍板「仅导出/备份」+ 默认开）：替换 Text/Reasoning/Notice
- * part 的文本（含 [UIMessagePart.Tool].output 内嵌同类 part），媒体/文件引用等非文本 part
+ * part 的文本（含工具输出）、工具参数和服务端工具输入输出。媒体/文件引用等非文本 part
  * 原样共享实例；无命中的消息共享原实例（零成本快速路径）。
  *
  * 返回（脱敏副本, 命中总数）——副本进导出/分享/Web API 产物，命中数给完成提示。
@@ -159,61 +169,59 @@ internal fun collectCredentials(providers: List<ProviderSetting>, assistants: Li
  */
 internal fun List<UIMessage>.redactedForExport(credentials: Set<String>): Pair<List<UIMessage>, Int> {
     if (credentials.isEmpty()) return this to 0
+    val pattern = Redactor.credentialPattern(credentials)
     var totalHits = 0
     val out = map { message ->
         var messageHits = 0
-        val parts = message.parts.map { part ->
-            when (part) {
-                is UIMessagePart.Text -> {
-                    val r = Redactor.redact(part.text, credentials)
-                    if (r.counts.isEmpty()) part else {
-                        messageHits += r.counts.values.sum()
-                        part.copy(text = r.text)
-                    }
-                }
-                is UIMessagePart.Reasoning -> {
-                    val r = Redactor.redact(part.reasoning, credentials)
-                    if (r.counts.isEmpty()) part else {
-                        messageHits += r.counts.values.sum()
-                        part.copy(reasoning = r.text)
-                    }
-                }
-                is UIMessagePart.Notice -> {
-                    val r = Redactor.redact(part.text, credentials)
-                    if (r.counts.isEmpty()) part else {
-                        messageHits += r.counts.values.sum()
-                        part.copy(text = r.text)
-                    }
-                }
-                is UIMessagePart.Tool -> {
-                    var toolHits = 0
-                    val output = part.output.map { outputPart ->
-                        when (outputPart) {
-                            is UIMessagePart.Text -> {
-                                val r = Redactor.redact(outputPart.text, credentials)
-                                if (r.counts.isEmpty()) outputPart else {
-                                    toolHits += r.counts.values.sum()
-                                    outputPart.copy(text = r.text)
-                                }
-                            }
-                            is UIMessagePart.Reasoning -> {
-                                val r = Redactor.redact(outputPart.reasoning, credentials)
-                                if (r.counts.isEmpty()) outputPart else {
-                                    toolHits += r.counts.values.sum()
-                                    outputPart.copy(reasoning = r.text)
-                                }
-                            }
-                            else -> outputPart
-                        }
-                    }
-                    if (toolHits == 0) part else {
-                        messageHits += toolHits
-                        part.copy(output = output)
-                    }
-                }
-                else -> part
+        fun redactText(value: String): String {
+            val result = Redactor.redactWithPattern(value, pattern)
+            messageHits += result.counts.values.sum()
+            return result.text
+        }
+
+        // Redact decoded strings so the quotes in <redacted ... /> stay JSON-escaped.
+        fun redactJson(value: JsonElement): JsonElement = when (value) {
+            is JsonPrimitive -> if (value.isString) JsonPrimitive(redactText(value.content)) else value
+            is JsonArray -> JsonArray(value.map(::redactJson))
+            is JsonObject -> JsonObject(value.entries.associate { redactText(it.key) to redactJson(it.value) })
+        }
+
+        fun redactInput(raw: String): String {
+            val before = messageHits
+            // Avoid building large tool argument trees on ordinary clean messages.
+            if ('\\' !in raw && Redactor.redactWithPattern(raw, pattern).counts.isEmpty()) return raw
+            return try {
+                val clean = redactJson(Json.parseToJsonElement(raw))
+                if (messageHits == before) raw else clean.toString()
+            } catch (_: IllegalArgumentException) {
+                redactText(raw)
+            } catch (_: StackOverflowError) {
+                // Same deep JSON boundary as UIMessagePart.Tool.inputAsJson().
+                messageHits = before
+                redactText(raw)
             }
         }
+
+        fun redactPart(part: UIMessagePart): UIMessagePart {
+            val before = messageHits
+            val clean = when (part) {
+                is UIMessagePart.Text -> part.copy(text = redactText(part.text))
+                is UIMessagePart.Reasoning -> part.copy(reasoning = redactText(part.reasoning))
+                is UIMessagePart.Notice -> part.copy(text = redactText(part.text))
+                is UIMessagePart.Tool -> part.copy(
+                    input = redactInput(part.input),
+                    output = part.output.map(::redactPart),
+                )
+                is UIMessagePart.ServerTool -> part.copy(
+                    input = part.input?.let(::redactJson),
+                    output = part.output?.let(::redactJson),
+                )
+                else -> part
+            }
+            return if (messageHits == before) part else clean
+        }
+
+        val parts = message.parts.map(::redactPart)
         if (messageHits == 0) message else {
             totalHits += messageHits
             message.copy(parts = parts)

@@ -178,6 +178,27 @@ class RedactorTest {
     }
 
     @Test
+    fun `readable tool exports redact nested payloads and preserve valid JSON and originals`() {
+        val key = "example-secret-value"
+        val payload = kotlinx.serialization.json.Json.parseToJsonElement("""{"query":["$key"]}""")
+        val tool = UIMessagePart.Tool(
+            toolCallId = "call", toolName = "test", input = payload.toString(),
+            output = listOf(UIMessagePart.Notice("evt", key)),
+        )
+        val server = UIMessagePart.ServerTool("server", "search", input = payload, output = JsonPrimitive(key))
+        val message = UIMessage(role = app.androidrik.ai.core.MessageRole.ASSISTANT, parts = listOf(
+            tool, server, tool.copy(input = "{broken $key", output = emptyList()),
+        ))
+        val (redacted, hits) = listOf(message).redactedForExport(credential(key))
+        assertEquals(5, hits)
+        val parts = redacted.single().parts
+        assertFalse(parts.toString().contains(key))
+        val parsed = kotlinx.serialization.json.Json.parseToJsonElement((parts.first() as UIMessagePart.Tool).input)
+        assertEquals(parsed, (parts[1] as UIMessagePart.ServerTool).input)
+        assertTrue(message.parts.toString().contains(key))
+    }
+
+    @Test
     fun `empty credentials short circuit the message level pass`() {
         val messages = listOf(UIMessage.user("sk-" + "a1B2c3D4e5F6g7H8i9J0k1"))
         val (redacted, hits) = messages.redactedForExport(emptySet())
