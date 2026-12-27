@@ -50,8 +50,8 @@ android {
         }
         minSdk = 26
         targetSdk = 37
-        versionCode = 335
-        versionName = "1.0.28-beta.30"
+        versionCode = 336
+        versionName = "1.0.28-beta.31"
 
         // C3 is rehearsed with an isolated application ID until the controlled release gate passes.
         // A rollback changes only the build default. Never migrate users' saved preferences.
