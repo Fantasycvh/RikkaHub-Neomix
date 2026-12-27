@@ -39,9 +39,9 @@ class UpstreamConfigControlsTest {
 
     @Test fun explicitNullAndEmptyControlValuesAreApplied() {
         val config = UpstreamConversationConfig(chatModelId = Uuid.random(), mcpServers = setOf(Uuid.random()),
-            workspaceId = Uuid.random(), enabledSkills = setOf("a"))
+            workspaceId = Uuid.random(), extraWorkspaceIds = setOf(Uuid.random()), enabledSkills = setOf("a"))
         val before = config.applyTo(Assistant())
-        val after = before.copy(chatModelId = null, mcpServers = emptySet(), workspaceId = null, enabledSkills = emptySet())
+        val after = before.copy(chatModelId = null, mcpServers = emptySet(), workspaceId = null, extraWorkspaceIds = emptySet(), enabledSkills = emptySet())
         assertEquals(UpstreamConversationConfig(), config.withAssistantChanges(before, after))
     }
 }

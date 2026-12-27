@@ -243,6 +243,7 @@ fun Assistant.forGroupChat(context: GroupChatContext): Assistant = copy(
     enableMemory = false,
     enableWebSearch = false,
     workspaceId = null,
+    extraWorkspaceIds = emptySet(),
     mcpServers = emptySet(),
     localTools = emptyList(),
     enabledSkills = emptySet(),

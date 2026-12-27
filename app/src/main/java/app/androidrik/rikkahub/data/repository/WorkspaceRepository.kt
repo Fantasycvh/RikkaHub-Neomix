@@ -58,6 +58,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import app.androidrik.rikkahub.data.model.withoutWorkspace
 import kotlin.uuid.Uuid
 
 class WorkspaceRepository(
@@ -1401,15 +1402,13 @@ class WorkspaceRepository(
     }
 
     private suspend fun cleanupAssistantReferences(workspaceId: String) {
+        val id = Uuid.parseOrNull(workspaceId) ?: return
         settingsStore.update { settings ->
             settings.copy(
-                assistants = settings.assistants.map { assistant ->
-                    if (assistant.workspaceId?.toString() == workspaceId) {
-                        assistant.copy(workspaceId = null)
-                    } else {
-                        assistant
-                    }
-                }
+                assistants = settings.assistants.map { it.withoutWorkspace(id) },
+                subagentPresets = settings.subagentPresets.map {
+                    if (it.workspaceId == id) it.copy(workspaceId = null) else it
+                },
             )
         }
     }

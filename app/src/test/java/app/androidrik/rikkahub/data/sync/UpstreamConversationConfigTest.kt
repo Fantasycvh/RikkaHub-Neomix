@@ -32,7 +32,7 @@ class UpstreamConversationConfigTest {
     fun emptySnapshotUsesUpstreamDefaultsNotAssistantDefaults() {
         val stored = Assistant(
             chatModelId = modelId,
-            workspaceId = workspaceId,
+            workspaceId = workspaceId, extraWorkspaceIds = setOf(Uuid.random()),
             reasoningLevel = ReasoningLevel.HIGH,
             enableWebSearch = true,
             mcpServers = setOf(serverId),
@@ -44,6 +44,7 @@ class UpstreamConversationConfigTest {
             .applyTo(stored)
         assertNull(effective.chatModelId)
         assertNull(effective.workspaceId)
+        assertEquals(emptySet<Uuid>(), effective.extraWorkspaceIds)
         assertEquals(ReasoningLevel.AUTO, effective.reasoningLevel)
         assertFalse(effective.enableWebSearch)
         assertTrue(effective.mcpServers.isEmpty())
@@ -78,7 +79,7 @@ class UpstreamConversationConfigTest {
     fun importsAllSupportedFieldsWithoutChangingIdentifiers() {
         val raw = """{
             "chatModelId":"$modelId","reasoningLevel":"high","enableWebSearch":true,
-            "builtInSearch":true,"mcpServers":["$serverId"],"workspaceId":"$workspaceId",
+            "builtInSearch":true,"mcpServers":["$serverId"],"workspaceId":"$workspaceId","extraWorkspaceIds":["$serverId"],
             "enabledSkills":["me.rerere.rikkahub.skill","/data/user/0/me.rerere.rikkahub/opaque"]
         }""".trimIndent()
         val config = requireNotNull(UpstreamConversationConfig.fromLegacyJson(raw))
@@ -88,6 +89,7 @@ class UpstreamConversationConfigTest {
         assertTrue(effective.enableWebSearch)
         assertEquals(setOf(serverId), effective.mcpServers)
         assertEquals(workspaceId, effective.workspaceId)
+        assertEquals(setOf(serverId), effective.extraWorkspaceIds)
         assertEquals(setOf("me.rerere.rikkahub.skill", "/data/user/0/me.rerere.rikkahub/opaque"),
             effective.enabledSkills)
         assertEquals(Json.parseToJsonElement(raw), Json.parseToJsonElement(

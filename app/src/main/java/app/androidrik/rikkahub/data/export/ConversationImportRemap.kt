@@ -91,6 +91,7 @@ fun Conversation.remapForImport(targetAssistantId: Uuid): Conversation {
             enableWebSearch = false,
             builtInSearch = false,
             workspaceId = null,
+            extraWorkspaceIds = emptySet(),
             mcpServers = emptySet(),
             enabledSkills = emptySet(),
             groupChat = groupChat?.let { group ->

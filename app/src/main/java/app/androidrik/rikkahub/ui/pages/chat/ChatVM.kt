@@ -110,6 +110,7 @@ internal fun UpstreamConversationConfig.withAssistantChanges(old: Assistant, new
     enableWebSearch = if (old.enableWebSearch != new.enableWebSearch) new.enableWebSearch else enableWebSearch,
     mcpServers = if (old.mcpServers != new.mcpServers) new.mcpServers else mcpServers,
     workspaceId = if (old.workspaceId != new.workspaceId) new.workspaceId else workspaceId,
+    extraWorkspaceIds = if (old.extraWorkspaceIds != new.extraWorkspaceIds) new.extraWorkspaceIds else extraWorkspaceIds,
     enabledSkills = if (old.enabledSkills != new.enabledSkills) new.enabledSkills else enabledSkills,
 )
 
@@ -530,10 +531,12 @@ class ChatVM(
             editGroupMemberOverrides(updated.id) { it.copy(reasoning = GroupReasoningOverride(updated.reasoningLevel, updated.reasoningPresetId)) }.join()
             return@launch
         }
+        val workspaceEdit = previous.workspaceId != updated.workspaceId || previous.extraWorkspaceIds != updated.extraWorkspaceIds
         if (conversation.value.upstreamConfig != null) {
             chatService.updateConversationUpstreamConfig(_conversationId) { config ->
                 config.withAssistantChanges(previous, updated)
             }
+            if (workspaceEdit) return@launch
             // Other controls (e.g. injection bindings) still belong to the global assistant.
             // Never leak the UI's effective frozen fields into that assistant as a side effect.
             settingsStore.update { settings ->
@@ -545,6 +548,7 @@ class ChatVM(
                         enableWebSearch = global.enableWebSearch,
                         mcpServers = global.mcpServers,
                         workspaceId = global.workspaceId,
+                        extraWorkspaceIds = global.extraWorkspaceIds,
                         enabledSkills = global.enabledSkills,
                     ) else global
                 })
@@ -552,7 +556,11 @@ class ChatVM(
         } else {
             settingsStore.update { settings ->
                 settings.copy(assistants = settings.assistants.map {
-                    if (it.id == updated.id) updated else it
+                    when {
+                        it.id != updated.id -> it
+                        workspaceEdit -> it.copy(workspaceId = updated.workspaceId, extraWorkspaceIds = updated.extraWorkspaceIds)
+                        else -> updated.copy(workspaceId = it.workspaceId, extraWorkspaceIds = it.extraWorkspaceIds)
+                    }
                 })
             }
         }

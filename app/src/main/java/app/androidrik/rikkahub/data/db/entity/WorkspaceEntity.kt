@@ -73,6 +73,8 @@ data class WorkspaceEntity(
     @ColumnInfo("shell_block_rules", defaultValue = "[]")
     val shellBlockRules: String = "[]",
 ) {
+    fun isRemote(): Boolean = !capabilities().rootfs
+
     fun isSsh(): Boolean = type == WorkspaceType.SSH.name
 
     fun capabilities(): WorkspaceCapabilities =

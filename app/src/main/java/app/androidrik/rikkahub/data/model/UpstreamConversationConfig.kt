@@ -26,6 +26,7 @@ data class UpstreamConversationConfig(
     val builtInSearch: Boolean = false,
     val mcpServers: Set<Uuid> = emptySet(),
     val workspaceId: Uuid? = null,
+    val extraWorkspaceIds: Set<Uuid> = emptySet(),
     val enabledSkills: Set<String> = emptySet(),
     /** Group members own their individual generation settings; the wrapper stores only the roster. */
     val groupChat: GroupChatConfig? = null,
@@ -37,6 +38,7 @@ data class UpstreamConversationConfig(
         enableWebSearch = enableWebSearch,
         mcpServers = mcpServers,
         workspaceId = workspaceId,
+        extraWorkspaceIds = extraWorkspaceIds,
         enabledSkills = enabledSkills,
     )
 

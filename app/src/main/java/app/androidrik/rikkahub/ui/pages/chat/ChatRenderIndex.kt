@@ -270,6 +270,7 @@ internal fun rememberStaticDocuments(
                     name = current.groupSpeakerName ?: actual?.name.orEmpty(),
                     useAssistantAvatar = true,
                     workspaceId = null,
+                    extraWorkspaceIds = emptySet(),
                 )
             } else {
                 assistant
