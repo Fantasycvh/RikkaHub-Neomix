@@ -89,6 +89,8 @@ import app.androidrik.rikkahub.ui.theme.LocalChatTextGradient
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import app.androidrik.rikkahub.ui.theme.toBrush
 import app.androidrik.rikkahub.data.model.AppearanceGradient
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -553,11 +555,22 @@ private fun TableCard(table: MarkdownBlock.Table) {
                 scope.launch(Dispatchers.IO) {
                     try {
                         val csvBytes = buildMarkdownTableCsv(snapshot).toByteArray()
-                        context.contentResolver.openOutputStream(it)?.use { outputStream ->
+                        val output = context.contentResolver.openTruncatingOutputStream(it)
+                            ?: error("Cannot open destination")
+                        output.use { outputStream ->
                             outputStream.write(csvBytes)
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         e.printStackTrace()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.chat_page_export_save_failed, e.message ?: ""),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                     }
                 }
             }

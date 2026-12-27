@@ -1,0 +1,159 @@
+package app.androidrik.rikkahub.ui.pages.chat
+
+import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.ui.ServerToolStatus
+import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.MessageNode
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ExportMarkdownTest {
+
+    @Test
+    fun `reasoning lines preserve line breaks across LF and CRLF`() = runBlocking {
+        val messages = listOf(
+            UIMessage(
+                role = MessageRole.ASSISTANT,
+                parts = listOf(
+                    UIMessagePart.Reasoning(reasoning = "Step 1\r\nStep 2\n\nStep 3"),
+                    UIMessagePart.Text("Final answer"),
+                ),
+            ),
+        )
+        val conv = Conversation(
+            assistantId = Uuid.random(),
+            title = "Reasoning Test",
+            messageNodes = messages.map { MessageNode.of(it) },
+        )
+        val md = buildConversationMarkdown(
+            conversation = conv,
+            messages = messages,
+            settings = Settings(),
+            exportedAt = "2026-12-27 13:30",
+        )
+        assertTrue(md.contains("> Step 1\n> Step 2\n> Step 3\n"))
+        assertFalse(md.contains("> Step 1> Step 2"))
+    }
+
+    @Test
+    fun `tool text output containing backticks uses dynamic fence`() = runBlocking {
+        val toolOutputText = "Here is code:\n```kotlin\nprintln(1)\n```\nDone."
+        val messages = listOf(
+            UIMessage(
+                role = MessageRole.ASSISTANT,
+                parts = listOf(
+                    UIMessagePart.Tool(
+                        toolCallId = "call_1",
+                        toolName = "shell",
+                        input = """{"cmd":"echo ```hi```"}""",
+                        output = listOf(UIMessagePart.Text(toolOutputText)),
+                    ),
+                    UIMessagePart.Text("AFTER_TOOL_TEXT"),
+                ),
+            ),
+        )
+        val conv = Conversation(
+            assistantId = Uuid.random(),
+            title = "Fence Test",
+            messageNodes = messages.map { MessageNode.of(it) },
+        )
+        val md = buildConversationMarkdown(
+            conversation = conv,
+            messages = messages,
+            settings = Settings(),
+            exportedAt = "2026-12-27 13:30",
+        )
+        assertTrue(md.contains("````text\n$toolOutputText\n````"))
+        assertTrue(md.contains("AFTER_TOOL_TEXT"))
+    }
+
+    @Test
+    fun `failed image encoding never emits literal null and preserves http url`() = runBlocking {
+        val messages = listOf(
+            UIMessage(
+                role = MessageRole.USER,
+                parts = listOf(
+                    UIMessagePart.Image(url = "file:///missing/local.png"),
+                    UIMessagePart.Image(url = "https://example.com/pic.png"),
+                    UIMessagePart.Tool(
+                        toolCallId = "t_img",
+                        toolName = "read_image",
+                        input = "{}",
+                        output = listOf(UIMessagePart.Image(url = "file:///missing/tool.png")),
+                    ),
+                ),
+            ),
+        )
+        val conv = Conversation(
+            assistantId = Uuid.random(),
+            title = "Image Test",
+            messageNodes = messages.map { MessageNode.of(it) },
+        )
+        val md = buildConversationMarkdown(
+            conversation = conv,
+            messages = messages,
+            settings = Settings(),
+            exportedAt = "2026-12-27 13:30",
+            encodeImage = { null },
+        )
+        assertFalse(md.contains("![Image](null)"))
+        assertFalse(md.contains("![Tool Image](null)"))
+        assertTrue(md.contains("*[Image unavailable]*"))
+        assertTrue(md.contains("*[Tool Image unavailable]*"))
+        assertTrue(md.contains("![Image](https://example.com/pic.png)"))
+    }
+
+    @Test
+    fun `top level document video audio notice and server tool are exported`() = runBlocking {
+        val messages = listOf(
+            UIMessage(
+                role = MessageRole.SYSTEM,
+                parts = listOf(UIMessagePart.Notice(eventId = "n1", text = "Scheduled trigger\nLine 2")),
+            ),
+            UIMessage(
+                role = MessageRole.USER,
+                parts = listOf(
+                    UIMessagePart.Document(url = "file:///tmp/spec.pdf", fileName = "spec.pdf"),
+                    UIMessagePart.Video(url = "file:///tmp/demo.mp4"),
+                    UIMessagePart.Audio(url = "file:///tmp/clip.m4a"),
+                ),
+            ),
+            UIMessage(
+                role = MessageRole.ASSISTANT,
+                parts = listOf(
+                    UIMessagePart.ServerTool(
+                        toolCallId = "srv_1",
+                        toolName = "web_search",
+                        status = ServerToolStatus.COMPLETED,
+                        input = JsonPrimitive("query ```k"),
+                        output = JsonPrimitive("result"),
+                    ),
+                ),
+            ),
+        )
+        val conv = Conversation(
+            assistantId = Uuid.random(),
+            title = "All Parts Test",
+            messageNodes = messages.map { MessageNode.of(it) },
+        )
+        val md = buildConversationMarkdown(
+            conversation = conv,
+            messages = messages,
+            settings = Settings(),
+            exportedAt = "2026-12-27 13:30",
+        )
+        assertTrue(md.contains("> *Scheduled trigger*\n> *Line 2*"))
+        assertTrue(md.contains("[Document: spec.pdf](file:///tmp/spec.pdf)"))
+        assertTrue(md.contains("[Video](file:///tmp/demo.mp4)"))
+        assertTrue(md.contains("[Audio](file:///tmp/clip.m4a)"))
+        assertTrue(md.contains("**Tool**: `web_search`"))
+        assertTrue(md.contains("srv_1"))
+    }
+}

@@ -67,6 +67,7 @@ import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.fileSizeToString
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import app.androidrik.rikkahub.utils.writeClipboardText
 import app.androidrik.workspace.RootfsCatalog
 import app.androidrik.workspace.RootfsMirrorSpeed
@@ -152,8 +153,7 @@ fun WorkspaceDetailPage(id: String) {
     ) { uri ->
         val entry = exportTarget.also { exportTarget = null } ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
-        val outputStream = context.contentResolver.openOutputStream(uri) ?: return@rememberLauncherForActivityResult
-        vm.exportFile(entry, outputStream, exportArea)
+        vm.exportFileToUri(entry, uri, exportArea)
     }
 
     fun finishSelection() {
@@ -225,14 +225,9 @@ fun WorkspaceDetailPage(id: String) {
         pendingExport = null
         pendingExportEntries = emptyList()
         if (uri == null || entries.isEmpty()) return@rememberLauncherForActivityResult
-        val outputStream = context.contentResolver.openOutputStream(uri)
-        if (outputStream == null) {
-            toaster.show(resources.getString(R.string.workspace_export_failed))
-            return@rememberLauncherForActivityResult
-        }
         exportProgress = 0 to entries.size
         scope.launch {
-            val result = vm.exportSelectionAsZip(entries, outputStream, batchArea, batchPath) { done, total ->
+            val result = vm.exportSelectionAsZipToUri(entries, uri, batchArea, batchPath) { done, total ->
                 exportProgress = done to total
             }
             exportProgress = null
@@ -266,7 +261,7 @@ fun WorkspaceDetailPage(id: String) {
                 area = batchArea,
                 basePath = batchPath,
                 tree = tree,
-                openOutputStream = { documentUri -> context.contentResolver.openOutputStream(documentUri) },
+                openOutputStream = { documentUri -> context.contentResolver.openTruncatingOutputStream(documentUri) },
             ) { done, total ->
                 exportProgress = done to total
             }

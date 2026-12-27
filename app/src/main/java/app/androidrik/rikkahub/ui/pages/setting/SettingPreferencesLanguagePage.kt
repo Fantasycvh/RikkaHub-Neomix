@@ -65,6 +65,7 @@ import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.CustomColors
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.ExternalLink
 import com.composables.icons.lucide.Info
@@ -159,7 +160,7 @@ fun SettingPreferencesLanguagePage() {
             try {
                 withContext(Dispatchers.IO) {
                     val baseline = LanguagePackRuntime.getBaseline(context)
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                    context.contentResolver.openTruncatingOutputStream(uri)?.use { out ->
                         LanguagePackCodec.writeEnglishTemplateZip(baseline, out)
                     } ?: throw IllegalStateException("Cannot write selected file")
                 }
@@ -192,7 +193,7 @@ fun SettingPreferencesLanguagePage() {
                 withContext(Dispatchers.IO) {
                     val baseline = LanguagePackRuntime.getBaseline(context)
                     val existing = LanguagePackRuntime.loadAndroidStrings(context, pack.id)
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                    context.contentResolver.openTruncatingOutputStream(uri)?.use { out ->
                         LanguagePackCodec.writeMissingPatchZip(baseline, pack, existing, out)
                     } ?: throw IllegalStateException("Cannot write selected file")
                 }

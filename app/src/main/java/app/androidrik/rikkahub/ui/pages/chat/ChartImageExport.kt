@@ -41,6 +41,7 @@ internal suspend fun chartSnapshots(
     messages: List<UIMessage>,
     config: CardRenderConfig,
     assistants: List<Assistant>,
+    widthPx: Int = activity.resources.displayMetrics.widthPixels,
 ): Map<String, ImageBitmap> = withContext(Dispatchers.Main.immediate) {
     val inputs = chartInputs(messages, config, assistants)
     if (inputs.isEmpty()) return@withContext emptyMap()
@@ -54,7 +55,7 @@ internal suspend fun chartSnapshots(
         }
         val bitmap = request?.let {
             renderCardSnapshot(
-                activity, it, activity.resources.displayMetrics.widthPixels,
+                activity, it, widthPx,
                 CardExportSnapshots.defaultTheme(),
             )
         }

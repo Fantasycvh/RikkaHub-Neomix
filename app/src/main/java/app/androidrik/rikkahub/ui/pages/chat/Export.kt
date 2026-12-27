@@ -59,10 +59,15 @@ import app.androidrik.rikkahub.data.model.messagesOfAllVersionsInTreeOrder
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.pages.setting.components.ExportDisplaySchemeSheet
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import app.androidrik.rikkahub.utils.prepareShareUri
 import app.androidrik.rikkahub.utils.prepareShareUris
 import app.androidrik.rikkahub.utils.shareFile
 import app.androidrik.rikkahub.utils.shareFiles
+import java.io.ByteArrayOutputStream
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -158,8 +163,7 @@ fun ChatExportSheet(
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val output = runCatching { context.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
-                        ?: context.contentResolver.openOutputStream(uri)
+                    val output = context.contentResolver.openTruncatingOutputStream(uri)
                         ?: error("Cannot open output stream")
                     output.use { out ->
                         target.file.inputStream().use { it.copyTo(out) }
@@ -204,13 +208,17 @@ fun ChatExportSheet(
         }
     }
 
-    /** 多文件（PNG 分页）分流：分享整批；另存只存第一页（PNG 已进相册，见设计稿 §六.5）。 */
+    /** 多文件（PNG 分页）分流：分享整批；另存超过一页时打包 zip，确保所有分页完整落盘。 */
     suspend fun deliverAll(files: List<ExportedFile>, mimeType: String) {
         if (saveToDocument) {
-            files.firstOrNull()?.let { first ->
-                pendingSave = first
-                saveLauncher.launch(first.displayName)
+            if (files.isEmpty()) return
+            val target = if (files.size == 1) {
+                files.first()
+            } else {
+                packExportPagesZip(files)
             }
+            pendingSave = target
+            saveLauncher.launch(target.displayName)
         } else {
             val uris = context.prepareShareUris(files.map { it.file to it.displayName })
             toaster.show(
@@ -628,4 +636,33 @@ fun ChatExportSheet(
             onDismissRequest = { showMessageOverrideSheet = false },
         )
     }
+}
+
+private suspend fun packExportPagesZip(files: List<ExportedFile>): ExportedFile {
+    val firstStem = files.first().displayName.substringBeforeLast('.')
+    val baseStem = firstStem.replace(Regex("-p\\d+$"), "").ifBlank { "conversation" }
+    val zipBytes = withContext(Dispatchers.IO) {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.setLevel(Deflater.NO_COMPRESSION)
+            val seen = HashSet<String>()
+            files.forEachIndexed { index, exported ->
+                var entryName = exported.displayName
+                if (!seen.add(entryName)) {
+                    val stem = entryName.substringBeforeLast('.')
+                    val ext = entryName.substringAfterLast('.', "png")
+                    entryName = "${stem}_${index + 1}.$ext"
+                }
+                zip.putNextEntry(ZipEntry(entryName))
+                exported.file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+        out.toByteArray()
+    }
+    return writeExportBytes(
+        displayName = "${baseStem}_pages.zip",
+        bytes = zipBytes,
+        mimeType = "application/zip",
+    )
 }

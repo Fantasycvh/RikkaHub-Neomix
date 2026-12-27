@@ -20,6 +20,7 @@ import app.androidrik.rikkahub.data.sync.RestoreOutcome
 import app.androidrik.rikkahub.data.sync.WorkspaceBackupHelper
 import app.androidrik.rikkahub.data.sync.s3.S3Client
 import app.androidrik.rikkahub.data.sync.webdav.WebDavClient
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -318,7 +319,7 @@ class IncrementalBackupService(
                     mergeSnapshotDatabase(snapshot, objects, dir, warnings)
                 }
                 try {
-                    val output = requireNotNull(context.contentResolver.openOutputStream(target)) { "无法写入所选文件" }
+                    val output = requireNotNull(context.contentResolver.openTruncatingOutputStream(target)) { "无法写入所选文件" }
                     output.use { out -> FileInputStream(zip).use { it.copyTo(out) } }
                     if (warnings.isNotEmpty()) Log.i("IncrementalBackup", "snapshot export cross-schema warnings=${warnings.size}")
                 } finally {

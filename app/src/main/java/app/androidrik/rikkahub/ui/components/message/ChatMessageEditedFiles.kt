@@ -49,6 +49,7 @@ import me.rerere.hugeicons.stroke.Share08
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import org.koin.compose.koinInject
 import java.io.File
 
@@ -92,7 +93,7 @@ internal fun EditedFilesList(
             runCatching {
                 // 部分 ROM 的系统文件选择器返回的 Uri 并没有真正创建文件，openOutputStream 会抛
                 // FileNotFoundException —— 原先在主线程回调里裸开流直接闪退（上游 #2263/#2264）
-                val outputStream = withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri) }
+                val outputStream = withContext(Dispatchers.IO) { context.contentResolver.openTruncatingOutputStream(uri) }
                     ?: return@runCatching
                 outputStream.use { output ->
                     workspaceRepository.exportRootfsFile(workspaceId, path, output)

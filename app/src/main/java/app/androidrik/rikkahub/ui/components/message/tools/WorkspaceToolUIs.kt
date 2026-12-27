@@ -37,7 +37,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.dokar.sonner.ToastType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
@@ -67,9 +71,11 @@ import app.androidrik.rikkahub.ui.components.richtext.DiffView
 import app.androidrik.rikkahub.ui.components.richtext.HighlightCodeBlock
 import app.androidrik.rikkahub.ui.components.richtext.parseDiffStats
 import app.androidrik.rikkahub.ui.context.LocalNavController
+import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.modifier.shimmer
 import app.androidrik.rikkahub.utils.generateUnifiedDiff
 import app.androidrik.rikkahub.utils.jsonPrimitiveOrNull
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import app.androidrik.workspace.WorkspaceStorageArea
 import org.koin.compose.koinInject
 import java.io.File
@@ -799,17 +805,30 @@ private fun PresentFileCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val navController = LocalNavController.current
+    val toaster = LocalToaster.current
     val workspaceRepository: WorkspaceRepository = koinInject()
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*"),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
-                val (area, relativePath) = resolvePresentPath(path)
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    workspaceRepository.exportFile(workspaceId, area, relativePath, output)
+            try {
+                withContext(Dispatchers.IO) {
+                    val (area, relativePath) = resolvePresentPath(path)
+                    val output = context.contentResolver.openTruncatingOutputStream(uri)
+                        ?: error("Cannot open destination")
+                    output.use { stream ->
+                        workspaceRepository.exportFile(workspaceId, area, relativePath, stream)
+                    }
                 }
+                toaster.show(context.getString(R.string.chat_page_export_saved), type = ToastType.Success)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toaster.show(
+                    context.getString(R.string.chat_page_export_save_failed, e.message ?: ""),
+                    type = ToastType.Error,
+                )
             }
         }
     }

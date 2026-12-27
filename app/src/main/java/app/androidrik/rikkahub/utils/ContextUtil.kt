@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.utils
 import android.Manifest
 import android.app.Activity
 import android.app.AppOpsManager
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
@@ -169,6 +170,10 @@ fun Context.getComponentActivity(): ComponentActivity? {
     return null
 }
 
+fun ContentResolver.openTruncatingOutputStream(uri: Uri): OutputStream? =
+    runCatching { openOutputStream(uri, "wt") }.getOrNull()
+        ?: openOutputStream(uri)
+
 fun Context.exportImage(
     activity: Activity,
     bitmap: Bitmap,
@@ -177,7 +182,23 @@ fun Context.exportImage(
     tryExportImage(activity, bitmap, fileName)
 }
 
-internal fun Context.tryExportImage(activity: Activity, bitmap: Bitmap, fileName: String): Boolean {
+internal fun Context.tryExportImage(activity: Activity, bitmap: Bitmap, fileName: String): Boolean =
+    saveGalleryMedia(activity = activity, fileName = fileName, mimeType = "image/png") { stream ->
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "PNG compression failed" }
+    }
+
+internal fun Context.tryExportPngBytes(activity: Activity, pngBytes: ByteArray, fileName: String): Boolean =
+    saveGalleryMedia(activity = activity, fileName = fileName, mimeType = "image/png") { stream ->
+        stream.write(pngBytes)
+        stream.flush()
+    }
+
+private fun Context.saveGalleryMedia(
+    activity: Activity,
+    fileName: String,
+    mimeType: String,
+    writeContent: (OutputStream) -> Unit,
+): Boolean {
     // 检查存储权限（Android 9及以下需要）
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -190,21 +211,17 @@ internal fun Context.tryExportImage(activity: Activity, bitmap: Bitmap, fileName
         }
     }
 
-    // 保存到相册
-    fun writePng(stream: OutputStream) = stream.use {
-        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { "PNG compression failed" }
-    }
     return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // Android 10及以上使用MediaStore API
             val contentValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
             }
             val uri = checkNotNull(contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues))
             try {
-                writePng(checkNotNull(contentResolver.openOutputStream(uri)))
+                checkNotNull(contentResolver.openOutputStream(uri)).use(writeContent)
             } catch (e: Exception) {
                 runCatching { contentResolver.delete(uri, null, null) }
                 throw e
@@ -212,8 +229,9 @@ internal fun Context.tryExportImage(activity: Activity, bitmap: Bitmap, fileName
         } else {
             // Android 9及以下直接写入文件
             val imagesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+            imagesDir.mkdirs()
             val image = File(imagesDir, fileName)
-            writePng(FileOutputStream(image))
+            FileOutputStream(image).use(writeContent)
 
             // 通知图库更新
             val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)

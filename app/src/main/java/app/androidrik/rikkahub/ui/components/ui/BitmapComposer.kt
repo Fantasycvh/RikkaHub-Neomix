@@ -306,25 +306,35 @@ class BitmapComposer(private val mainScope: CoroutineScope) {
                 decor.addView(container)
 
                 Handler(Looper.getMainLooper()).post {
-                    container.measure(
-                        View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(pageHeightPx, View.MeasureSpec.EXACTLY)
-                    )
-                    container.layout(0, 0, widthPx, pageHeightPx)
-                    Handler(Looper.getMainLooper()).postDelayed({
+                    fun measureAndLayout() {
+                        container.measure(
+                            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(pageHeightPx, View.MeasureSpec.EXACTLY)
+                        )
+                        container.layout(0, 0, widthPx, pageHeightPx)
+                    }
+
+                    fun captureWhenSettled(remainingExtraPasses: Int) {
                         try {
-                            container.measure(
-                                View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
-                                View.MeasureSpec.makeMeasureSpec(pageHeightPx, View.MeasureSpec.EXACTLY)
-                            )
-                            container.layout(0, 0, widthPx, pageHeightPx)
+                            measureAndLayout()
+                            if (remainingExtraPasses > 0 && composeView.isLayoutRequested) {
+                                Handler(Looper.getMainLooper()).postDelayed({
+                                    captureWhenSettled(remainingExtraPasses - 1)
+                                }, 100)
+                                return
+                            }
                             continuation.resume(composeView.drawToBitmap())
+                            decor.removeView(container)
                         } catch (e: Exception) {
                             continuation.resumeWithException(e)
-                        } finally {
                             decor.removeView(container)
                         }
-                    }, 100)
+                    }
+
+                    measureAndLayout()
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        captureWhenSettled(remainingExtraPasses = 2)
+                    }, 150)
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -29,6 +29,7 @@ import app.androidrik.rikkahub.data.export.RegexScriptMergeResult
 import app.androidrik.rikkahub.data.model.AssistantRegex
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import app.androidrik.rikkahub.ui.context.LocalToaster
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import com.dokar.sonner.ToastType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -163,7 +164,7 @@ private fun rememberRegexFileActionsForAssistant(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val output = context.contentResolver.openOutputStream(uri)
+                    val output = context.contentResolver.openTruncatingOutputStream(uri)
                         ?: error("无法打开目标文件")
                     output.use { it.write(request.text.toByteArray(Charsets.UTF_8)) }
                 }

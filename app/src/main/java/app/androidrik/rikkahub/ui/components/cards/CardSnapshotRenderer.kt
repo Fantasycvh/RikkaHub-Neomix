@@ -34,7 +34,7 @@ import kotlin.math.roundToInt
 private const val TAG = "CardSnapshotRenderer"
 
 /** Per-card budget for the offscreen render; a slow card degrades to the source placeholder. */
-internal const val CARD_SNAPSHOT_TIMEOUT_MS = 3_000L
+internal const val CARD_SNAPSHOT_TIMEOUT_MS = 6_000L
 private const val SNAPSHOT_SETTLE_DELAY_MS = 150L
 private const val SNAPSHOT_MIN_HEIGHT_PX = 48
 private const val SNAPSHOT_MAX_HEIGHT_PX = 6_000

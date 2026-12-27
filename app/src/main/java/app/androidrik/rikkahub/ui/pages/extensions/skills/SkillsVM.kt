@@ -23,6 +23,7 @@ import app.androidrik.rikkahub.data.files.SkillUpdatePlan
 import app.androidrik.rikkahub.data.files.SkillMetadata
 import app.androidrik.rikkahub.data.files.SkillValidationException
 import app.androidrik.rikkahub.data.files.SkillValidator
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import kotlin.collections.iterator
 
 /** 单个 zip 条目最大未压缩大小（技能文件通常 <1MB，32MB 覆盖一切合法场景） */
@@ -131,7 +132,7 @@ class SkillsVM(
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     java.io.File(path).inputStream().use { input ->
-                        requireNotNull(context.contentResolver.openOutputStream(uri)).use { input.copyTo(it) }
+                        requireNotNull(context.contentResolver.openTruncatingOutputStream(uri)).use { input.copyTo(it) }
                     }
                 }
             }

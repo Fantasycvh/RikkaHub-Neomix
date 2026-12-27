@@ -68,6 +68,7 @@ import app.androidrik.rikkahub.ui.theme.exportTheme
 import app.androidrik.rikkahub.ui.theme.importTheme
 import app.androidrik.rikkahub.ui.theme.textureIds
 import app.androidrik.rikkahub.ui.theme.toAppearanceSnapshot
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import app.androidrik.rikkahub.ui.theme.withAppearanceSnapshot
 import app.androidrik.rikkahub.utils.plus
 import com.dokar.sonner.ToastType
@@ -113,7 +114,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
         pendingThemeArchive = null
         if (uri != null && bytes != null) scope.launch {
             try {
-                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("theme archive: cannot write") }
+                withContext(Dispatchers.IO) { context.contentResolver.openTruncatingOutputStream(uri)?.use { it.write(bytes) } ?: error("theme archive: cannot write") }
                 toaster.show(exportSuccessMsg, type = ToastType.Success)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { toaster.show(context.getString(R.string.setting_theme_archive_save_failed, failure.message.orEmpty())) }

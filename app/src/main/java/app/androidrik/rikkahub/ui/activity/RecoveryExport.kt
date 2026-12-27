@@ -26,6 +26,7 @@ import app.androidrik.rikkahub.data.DataOperation
 import app.androidrik.rikkahub.data.DataOperationLock
 import app.androidrik.rikkahub.data.sync.RecoveryArchive
 import app.androidrik.rikkahub.data.sync.RecoveryBackupExporter
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -104,7 +105,7 @@ internal class RecoveryExportViewModel(private val app: Application) : AndroidVi
                 withContext(Dispatchers.IO) {
                     val resolver = app.contentResolver
                     try {
-                        val output = resolver.openOutputStream(uri) ?: throw IOException("Cannot open destination")
+                        val output = resolver.openTruncatingOutputStream(uri) ?: throw IOException("Cannot open destination")
                         output.use { out ->
                             archive.file.inputStream().use { input ->
                                 val buffer = ByteArray(64 * 1024)

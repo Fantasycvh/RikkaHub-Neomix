@@ -23,6 +23,7 @@ import app.androidrik.rikkahub.data.export.WorkspaceBatchResult
 import app.androidrik.rikkahub.data.repository.AptIndexRefresh
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.data.model.WorkspaceStorageMount
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import app.androidrik.workspace.PackageMirrorPick
 import app.androidrik.workspace.RootfsCatalog
 import app.androidrik.workspace.RootfsInstallProgress
@@ -270,6 +271,29 @@ class WorkspaceDetailVM(
         }
     }
 
+    /** 在 IO 线程通过截断式 SAF 流导出工作区单文件，避免主线程裸开流崩溃与覆写残留。 */
+    fun exportFileToUri(entry: WorkspaceFileEntry, uri: Uri, area: WorkspaceStorageArea = state.value.area) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val outputStream = context.contentResolver.openTruncatingOutputStream(uri)
+                        ?: error(context.getString(R.string.workspace_detail_export_file_failed))
+                    outputStream.use { output ->
+                        repository.exportFile(
+                            id = id,
+                            area = area,
+                            path = entry.path,
+                            outputStream = output,
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                _state.update { it.copy(error = error.message ?: context.getString(R.string.workspace_detail_export_file_failed)) }
+            }
+        }
+    }
+
     /**
      * 把当前区域下的文件导出到 cacheDir 的临时文件, 完成后回调 [onReady].
      * 供分享 / 图片预览 / 交给系统应用打开等复用 (它们都需要一个 FileProvider 可访问的真实 File).
@@ -390,9 +414,36 @@ class WorkspaceDetailVM(
             onProgress = onProgress,
         )
     }.onFailure { error ->
-                if (error is CancellationException) throw error
+        if (error is CancellationException) throw error
         _state.update { it.copy(error = error.message ?: context.getString(R.string.workspace_export_failed)) }
-    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+    }.getOrNull()
+
+    /** 在 IO 线程通过截断式 SAF 流打包导出选中工作区条目。 */
+    suspend fun exportSelectionAsZipToUri(
+        entries: List<WorkspaceFileEntry>,
+        uri: Uri,
+        area: WorkspaceStorageArea = state.value.area,
+        basePath: String = state.value.path,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): WorkspaceBatchResult? = runCatching {
+        withContext(Dispatchers.IO) {
+            val outputStream = context.contentResolver.openTruncatingOutputStream(uri)
+                ?: error(context.getString(R.string.workspace_export_failed))
+            outputStream.use { output ->
+                repository.exportSelectionAsZip(
+                    id = id,
+                    area = area,
+                    basePath = basePath,
+                    selection = entries,
+                    outputStream = output,
+                    onProgress = onProgress,
+                )
+            }
+        }
+    }.onFailure { error ->
+        if (error is CancellationException) throw error
+        _state.update { it.copy(error = error.message ?: context.getString(R.string.workspace_export_failed)) }
+    }.getOrNull()
 
     /** 逐个导出到 SAF 授权目录（保留原目录结构）。 */
     suspend fun exportSelectionToTree(

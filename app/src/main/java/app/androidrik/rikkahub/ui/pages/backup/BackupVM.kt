@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 import app.androidrik.rikkahub.utils.UiState
 import app.androidrik.rikkahub.utils.fileSizeToString
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import java.io.File
 import java.io.FileInputStream
 import android.net.Uri
@@ -428,7 +429,7 @@ class BackupVM(
             val file = webDavSync.prepareBackupFile(settings.value.webDavConfig, report)
             try {
                 withContext(Dispatchers.IO) {
-                    val output = context.contentResolver.openOutputStream(uri) ?: error("无法写入所选文件")
+                    val output = context.contentResolver.openTruncatingOutputStream(uri) ?: error("无法写入所选文件")
                     output.use { out -> FileInputStream(file).use { it.copyTo(out) } }
                 }
                 recordBackupTime()

@@ -24,6 +24,7 @@ import app.androidrik.rikkahub.data.model.*
 import app.androidrik.rikkahub.ui.components.message.ChatBubbleSurface
 import app.androidrik.rikkahub.ui.components.ui.Select
 import app.androidrik.rikkahub.ui.context.LocalToaster
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,7 +90,7 @@ fun BubbleLayersEditor(title: String, initial: ChatBubble, onSave: (ChatBubble) 
         pendingExport = null
         if (uri != null && data != null) runOperation {
             withContext(Dispatchers.IO) {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(data) } ?: error("material package: cannot write")
+                context.contentResolver.openTruncatingOutputStream(uri)?.use { it.write(data) } ?: error("material package: cannot write")
             }
             toaster.show(context.getString(R.string.setting_bubble_pkg_saved))
         }

@@ -399,22 +399,8 @@ internal fun ChatCardBlock(
     )
 
     if (LocalExportContext.current) {
-        // SVG cards render synchronously as vector on white paper (design §8.5).
-        if (sourceLanguage.equals("svg", ignoreCase = true)) {
-            val vector = remember(html) { renderSvgVectorBitmap(html) }
-            if (vector != null) {
-                Image(
-                    bitmap = vector,
-                    contentDescription = null,
-                    modifier = modifier
-                        .fillMaxWidth()
-                        .clip(appSkinRoundedShape(12f)),
-                )
-                return
-            }
-        }
-        // Dynamic cards are pre-rendered offscreen (CardSnapshotRenderer); use the snapshot when
-        // the 3s budget was met, otherwise fall back to the readable summary placeholder.
+        // Dynamic cards and impure SVGs are pre-rendered offscreen (CardSnapshotRenderer); prefer the snapshot
+        // so CSS variables / <style> / <foreignObject> are preserved accurately.
         val snapshot = CardExportSnapshots.get(CardExportSnapshots.key(html, sourceLanguage))
         if (snapshot != null) {
             Image(
@@ -425,6 +411,23 @@ internal fun ChatCardBlock(
                     .clip(appSkinRoundedShape(12f)),
             )
             return
+        }
+        // Pure SVG cards render synchronously as vector on white paper (design §8.5).
+        if (sourceLanguage.equals("svg", ignoreCase = true)) {
+            val exportTargetWidthPx = with(LocalDensity.current) { 540.dp.roundToPx() }
+            val vector = remember(html, exportTargetWidthPx) {
+                renderSvgVectorBitmap(html, targetWidthPx = exportTargetWidthPx)
+            }
+            if (vector != null) {
+                Image(
+                    bitmap = vector,
+                    contentDescription = null,
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .clip(appSkinRoundedShape(12f)),
+                )
+                return
+            }
         }
         Surface(
             modifier = modifier.fillMaxWidth(),

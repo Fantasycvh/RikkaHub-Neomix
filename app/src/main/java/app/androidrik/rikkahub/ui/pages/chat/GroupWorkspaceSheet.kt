@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.data.export.buildGroupWorkspaceExportFileName
 import app.androidrik.rikkahub.data.model.*
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import kotlinx.coroutines.*
 import java.io.OutputStream
 import kotlin.uuid.Uuid
@@ -51,7 +52,7 @@ internal fun GroupWorkspaceSheet(conversation: Conversation, assistants: List<As
     }
     LaunchedEffect(conversation.id) { try { files = onList() } catch (e: Exception) { if (e is CancellationException) throw e; notice = e.message } }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri != null) run { withContext(Dispatchers.IO) { requireNotNull(context.contentResolver.openOutputStream(uri)).use { onExport(it) } }; notice = context.getString(R.string.grp_ws_exported) }
+        if (uri != null) run { withContext(Dispatchers.IO) { requireNotNull(context.contentResolver.openTruncatingOutputStream(uri)).use { onExport(it) } }; notice = context.getString(R.string.grp_ws_exported) }
     }
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp).testTag("group_workspace_sheet"),

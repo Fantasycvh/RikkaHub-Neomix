@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
+import app.androidrik.rikkahub.ui.components.ui.appSkinButtonShape
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import android.content.Context
@@ -17,7 +18,10 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Book02
 import me.rerere.hugeicons.stroke.Book04
 import me.rerere.hugeicons.stroke.Earth
+import me.rerere.hugeicons.stroke.File02
+import me.rerere.hugeicons.stroke.MusicNote03
 import me.rerere.hugeicons.stroke.Search01
+import me.rerere.hugeicons.stroke.Video01
 import me.rerere.hugeicons.stroke.Wrench01
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -117,7 +121,9 @@ import app.androidrik.rikkahub.ui.theme.adaptiveContentColor
 import app.androidrik.rikkahub.utils.exportImage
 import app.androidrik.rikkahub.utils.getActivity
 import app.androidrik.rikkahub.utils.jsonPrimitiveOrNull
+import app.androidrik.rikkahub.utils.normalizeLocalFileUrl
 import app.androidrik.rikkahub.utils.toLocalString
+import app.androidrik.rikkahub.utils.tryExportPngBytes
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
@@ -129,19 +135,73 @@ private val PAGE_CAPTURE_HEIGHT_PX = 15_000
 /** 页数上限（防异常输入导致页数爆炸；15000px/页 ≈ 300 万 px 内容） */
 private const val MAX_EXPORT_PAGES = 200
 
-/** 整页是否纯背景色：逐行精确比较（真空白页每行同色；含任何内容必有色差行） */
-private fun isBlankPage(bitmap: Bitmap): Boolean {
+/**
+ * Computes contiguous `[start..endInclusive]` Y ranges for planned PNG pagination.
+ * Keeping exact height per planned page avoids blank trailing space on the last planned page.
+ */
+internal fun computePlannedPageRanges(
+    totalHeightPx: Int,
+    pageHeightPx: Int = PAGE_CAPTURE_HEIGHT_PX,
+    maxPages: Int = MAX_EXPORT_PAGES,
+): List<IntRange> {
+    val safeHeight = totalHeightPx.coerceAtLeast(1)
+    val safePage = pageHeightPx.coerceAtLeast(1)
+    val safeMax = maxPages.coerceAtLeast(1)
+    val result = mutableListOf<IntRange>()
+    var offset = 0
+    while (offset < safeHeight && result.size < safeMax) {
+        val endExclusive = minOf(offset + safePage, safeHeight)
+        result += offset until endExclusive
+        offset = endExclusive
+    }
+    return result
+}
+
+/**
+ * Next vertical offset right after [plannedRanges] so overflow capture continues seamlessly
+ * without leaving an uncaptured vertical gap.
+ */
+internal fun nextOverflowStartOffset(plannedRanges: List<IntRange>): Int =
+    plannedRanges.lastOrNull()?.let { it.last + 1 } ?: 0
+
+/**
+ * Returns null when [bitmap] is entirely uniform background; otherwise crops excess uniform
+ * trailing background rows (keeping [paddingPx]) so overflow pages don't carry huge white tails.
+ */
+private fun trimTrailingBlankRows(bitmap: Bitmap, paddingPx: Int = 32): Bitmap? {
     val w = bitmap.width
     val h = bitmap.height
-    if (w <= 0 || h <= 0) return true
+    if (w <= 0 || h <= 0) return null
     val row = IntArray(w)
-    val ref = IntArray(w)
-    bitmap.getPixels(ref, 0, w, 0, 0, w, 1)
-    for (y in 1 until h) {
-        bitmap.getPixels(row, 0, w, 0, y, w, 1)
-        if (!row.contentEquals(ref)) return false
+    bitmap.getPixels(row, 0, w, 0, h - 1, w, 1)
+    val bg = row[0]
+    for (x in 1 until w) {
+        if (row[x] != bg) return bitmap
     }
-    return true
+    var lastContentRow = -1
+    for (y in h - 2 downTo 0) {
+        bitmap.getPixels(row, 0, w, 0, y, w, 1)
+        for (x in 0 until w) {
+            if (row[x] != bg) {
+                lastContentRow = y
+                break
+            }
+        }
+        if (lastContentRow >= 0) break
+    }
+    if (lastContentRow < 0) return null
+    val targetHeight = (lastContentRow + 1 + paddingPx.coerceAtLeast(0)).coerceAtMost(h)
+    if (targetHeight >= h) return bitmap
+    return Bitmap.createBitmap(bitmap, 0, 0, w, targetHeight).also {
+        bitmap.recycle()
+    }
+}
+
+private suspend fun encodeBitmapToPngBytes(bitmap: Bitmap): ByteArray = withContext(Dispatchers.IO) {
+    ByteArrayOutputStream().use { out ->
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)) { "PNG compression failed" }
+        out.toByteArray()
+    }
 }
 
 internal suspend fun exportToImage(
@@ -160,14 +220,16 @@ internal suspend fun exportToImage(
         // 又一处假成功。改为抛错，由调用方统一走失败分支。
         ?: error("Failed to get activity for image export")
 
-    // PNG 是逐页捕获：动态 html-card 必须在捕获前离屏预渲染为位图快照
-    // （单卡 3s 超时，超时/失败回退摘要占位，design §8.5）；历史 TikZ 命中缓存时由
-    // TikzJax 同步矢量直出，未命中显示源码卡片，不再依赖任何编译管线。
+    val widthDp = 540.dp
+    val exportWidthPx = with(density) { widthDp.roundToPx() }.coerceAtLeast(320)
+
+    // PNG 是逐页捕获：动态 html-card 与非纯 SVG 必须在捕获前离屏预渲染为位图快照
+    // （单卡超时回退摘要占位，design §8.5）；图表卡片同步使用与 Compose 版心一致的宽度。
     val cardConfig = resolveCardRenderConfig(
         displaySetting = settings.displaySetting,
         assistant = settings.assistants.find { it.id == conversation.assistantId },
     )
-    val charts = chartSnapshots(activity, messages, cardConfig, settings.assistants)
+    val charts = chartSnapshots(activity, messages, cardConfig, settings.assistants, widthPx = exportWidthPx)
     val snapshotRequests = collectCardSnapshotRequests(messages, cardConfig)
     if (snapshotRequests.isNotEmpty()) {
         CardExportSnapshots.clear()
@@ -175,7 +237,7 @@ internal suspend fun exportToImage(
             context = context,
             activity = activity,
             requests = snapshotRequests,
-            widthPx = context.resources.displayMetrics.widthPixels,
+            widthPx = exportWidthPx,
         )
     }
 
@@ -213,7 +275,6 @@ internal suspend fun exportToImage(
             )
         }
     }
-    val widthDp = 540.dp
 
     // 长对话高度可能超过单 Bitmap 硬件上限（16384~32768px）——分页每页一张 PNG，
     // 一次分享全部（ACTION_SEND_MULTIPLE）。UNSPECIFIED 测量（无高度约束）得到内容
@@ -224,18 +285,34 @@ internal suspend fun exportToImage(
         screenDensity = density,
         content = exportContent,
     )
-    val pageCount = if (totalHeightPx > 0) {
-        ((totalHeightPx + PAGE_CAPTURE_HEIGHT_PX - 1) / PAGE_CAPTURE_HEIGHT_PX)
-            .coerceAtMost(MAX_EXPORT_PAGES)
-    } else {
-        1
+    val plannedRanges = computePlannedPageRanges(totalHeightPx)
+    val pageCount = plannedRanges.size
+
+    suspend fun persistPage(bitmap: Bitmap, name: String): ExportedFile {
+        val pngBytes = try {
+            encodeBitmapToPngBytes(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+        val exported = writeExportBytes(
+            displayName = name,
+            bytes = pngBytes,
+            mimeType = "image/png",
+        )
+        val savedToGallery = withContext(Dispatchers.IO) {
+            context.tryExportPngBytes(activity, pngBytes, name)
+        }
+        if (!savedToGallery) {
+            Log.w(TAG, "Failed to save image page $name to gallery")
+        }
+        return exported
     }
 
     val files = mutableListOf<ExportedFile>()
     try {
-        for (pageIndex in 0 until pageCount) {
-            val offsetPx = pageIndex * PAGE_CAPTURE_HEIGHT_PX
-            val pageHeightPx = minOf(PAGE_CAPTURE_HEIGHT_PX, totalHeightPx - offsetPx).coerceAtLeast(1)
+        plannedRanges.forEachIndexed { pageIndex, range ->
+            val offsetPx = range.first
+            val pageHeightPx = (range.last - range.first + 1).coerceAtLeast(1)
             val pageBitmap = composer.composableToBitmapPage(
                 activity = activity,
                 width = widthDp,
@@ -245,17 +322,13 @@ internal suspend fun exportToImage(
                 content = exportContent,
             )
             val name = buildConversationImagePageFileName(baseName, pageIndex + 1, pageCount)
-            files += writeBitmapToRetention(pageBitmap, name)
-            // 每页分别存入相册（独立文件名）——相册是 PNG 的主留存路径（见设计稿 §六.5）
-            context.exportImage(activity, pageBitmap, name)
-            pageBitmap.recycle()
+            files += persistPage(pageBitmap, name)
         }
 
-        // 兜底补页：图片/Mermaid 等异步内容就绪后实际高度可能高于量测值 → 量测偏小会截掉尾部。
-        // 继续逐页捕获，直到出现整页纯背景为止（逐行精确判定，误判率为零）
-        var overflowOffsetPx = pageCount * PAGE_CAPTURE_HEIGHT_PX
+        // 兜底补页：从规划末页下沿紧邻偏移开始捕获，避免高度增长时出现整段空洞。
+        var overflowOffsetPx = nextOverflowStartOffset(plannedRanges)
         while (files.size < MAX_EXPORT_PAGES) {
-            val overflow = composer.composableToBitmapPage(
+            val overflowRaw = composer.composableToBitmapPage(
                 activity = activity,
                 width = widthDp,
                 pageHeight = density.run { PAGE_CAPTURE_HEIGHT_PX.toDp() },
@@ -263,15 +336,14 @@ internal suspend fun exportToImage(
                 screenDensity = density,
                 content = exportContent,
             )
-            if (isBlankPage(overflow)) {
-                overflow.recycle()
+            val trimmed = trimTrailingBlankRows(overflowRaw)
+            if (trimmed == null) {
+                overflowRaw.recycle()
                 break
             }
             val nextPageNumber = files.size + 1
             val name = buildConversationImagePageFileName(baseName, nextPageNumber, nextPageNumber)
-            files += writeBitmapToRetention(overflow, name)
-            context.exportImage(activity, overflow, name)
-            overflow.recycle()
+            files += persistPage(trimmed, name)
             overflowOffsetPx += PAGE_CAPTURE_HEIGHT_PX
         }
 
@@ -289,22 +361,6 @@ internal suspend fun exportToImage(
         // 快照只在本次捕获期间有效；及时释放位图，避免多轮导出累积内存。
         CardExportSnapshots.clear()
     }
-}
-
-/** 把一页 PNG 原子写入留存区（保留展示名），供后续分享或另存。 */
-private suspend fun writeBitmapToRetention(
-    bitmap: Bitmap,
-    displayName: String,
-): ExportedFile {
-    val bytes = ByteArrayOutputStream().use { out ->
-        bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
-        out.toByteArray()
-    }
-    return writeExportBytes(
-        displayName = displayName,
-        bytes = bytes,
-        mimeType = "image/png",
-    )
 }
 
 data class ImageExportOptions(val expandReasoning: Boolean = false)
@@ -520,7 +576,7 @@ private fun ExportedChatMessage(
                             is UIMessagePart.Image -> {
                                 AsyncImage(
                                     model = ImageRequest.Builder(context)
-                                        .data(part.url)
+                                        .data(context.normalizeLocalFileUrl(part.url))
                                         .allowHardware(false)
                                         .crossfade(false)
                                         .build(),
@@ -531,9 +587,98 @@ private fun ExportedChatMessage(
                                 )
                             }
 
-                            else -> {
-                                // Other parts are not rendered in image export for now
+                            is UIMessagePart.Document -> {
+                                Surface(
+                                    shape = appSkinButtonShape(),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = HugeIcons.File02,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = part.fileName.ifBlank { part.url.ifBlank { "Document" } },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             }
+
+                            is UIMessagePart.Video -> {
+                                Surface(
+                                    shape = appSkinButtonShape(),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = HugeIcons.Video01,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = part.url.substringAfterLast('/').ifBlank { "Video" },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+
+                            is UIMessagePart.Audio -> {
+                                Surface(
+                                    shape = appSkinButtonShape(),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = HugeIcons.MusicNote03,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = part.url.substringAfterLast('/').ifBlank { "Audio" },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+
+                            is UIMessagePart.Notice -> {
+                                if (part.text.isNotBlank()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = appSkinRoundedShape(12f),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = part.text,
+                                            modifier = Modifier.padding(12.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                            }
+
+                            else -> {}
                         }
                     }
                 }

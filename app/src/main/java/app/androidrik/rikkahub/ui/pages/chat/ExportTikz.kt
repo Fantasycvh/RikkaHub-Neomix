@@ -94,7 +94,14 @@ internal fun collectExportCards(
 }
 
 /**
- * PNG 导出预热清单：动态 html 卡片与 mermaid 围栏（SVG 由矢量路径直出，无需预热）。
+ * 纯 SVG 走同步矢量光栅；含 `<style>` / CSS 变量 / `<script>` / `<foreignObject>` 的非纯 SVG
+ * 必须进离屏 WebView 快照列表，避免 AndroidSVG 丢失样式或失败退化为源码。
+ */
+internal fun shouldPreRenderSvgSnapshot(html: String): Boolean =
+    !isPureInlineSvg(html) || html.contains("var(--", ignoreCase = true)
+
+/**
+ * PNG 导出预热清单：动态 html 卡片、非纯 svg 卡片与 mermaid 围栏（纯 SVG 由矢量路径直出，无需预热）。
  * mermaid 只从 Markdown 文本段中抽取围栏，避免把卡片内部或代码示例里的字样误当成图。
  */
 internal fun collectCardSnapshotRequests(
@@ -102,7 +109,7 @@ internal fun collectCardSnapshotRequests(
     cardConfig: CardRenderConfig,
 ): List<CardSnapshotRequest> {
     val htmlCards = collectExportCards(messages, cardConfig)
-        .filterNot { it.sourceLanguage.equals("svg", ignoreCase = true) }
+        .filterNot { it.sourceLanguage.equals("svg", ignoreCase = true) && !shouldPreRenderSvgSnapshot(it.html) }
         .map { CardExportSnapshots.request(it.html, it.sourceLanguage, cardConfig.allowExternalResources) }
 
     val mermaidBlocks = messages.flatMap { message ->

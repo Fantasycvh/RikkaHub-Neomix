@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import java.io.File
 
 @Stable
@@ -67,8 +68,7 @@ class ExporterState<T>(
         scope.launch(Dispatchers.IO) {
             // 部分 ROM 的 SAF Uri 并未真正创建文件，openOutputStream 抛 FileNotFoundException（上游 #2263/#2264）
             runCatching {
-                val stream = runCatching { context.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
-                    ?: context.contentResolver.openOutputStream(uri)
+                val stream = context.contentResolver.openTruncatingOutputStream(uri)
                 stream?.use { output ->
                     output.write(value.toByteArray())
                     output.flush()

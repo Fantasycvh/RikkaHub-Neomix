@@ -25,6 +25,7 @@ import app.androidrik.rikkahub.R
 import com.composables.icons.lucide.Import
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.context.Navigator
+import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import app.androidrik.workspace.WorkspaceFileEntry
 import kotlinx.coroutines.launch
 
@@ -74,7 +75,7 @@ internal fun WorkspaceFilesPanel(
         if (uri != null && entries.isNotEmpty()) scope.launch {
             try {
                 val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { output ->
+                    context.contentResolver.openTruncatingOutputStream(uri)?.use { output ->
                         repository.exportSelectionAsZip(workspaceId, app.androidrik.workspace.WorkspaceStorageArea.FILES, base, entries, output)
                     } ?: error(context.getString(R.string.chat_drawer_export_write_failed))
                 }

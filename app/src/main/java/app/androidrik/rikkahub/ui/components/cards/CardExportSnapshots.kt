@@ -98,16 +98,41 @@ internal object CardExportSnapshots {
 }
 
 /**
- * Synchronously rasterizes an `<svg>` card onto white paper for offscreen `BitmapComposer` capture
- * (design §8.5). Returns null on invalid XML or extreme dimensions so callers fall back safely.
+ * Computes the intrinsic logical `(width, height)` for an SVG card, falling back to `viewBox`
+ * when explicit width/height attributes are absent or non-positive.
  */
-internal fun renderSvgVectorBitmap(svgText: String, targetWidthPx: Int = 1080): ImageBitmap? {
-    val svg = runCatching { SVG.getFromString(svgText.trim()) }.getOrNull() ?: return null
-    val docW = svg.documentWidth
-    val docH = svg.documentHeight
-    if (!docW.isFinite() || !docH.isFinite() || docW <= 0f || docH <= 0f || docW > 50_000f || docH > 50_000f) {
+internal fun resolveSvgDocSize(
+    docWidth: Float,
+    docHeight: Float,
+    viewBoxWidth: Float?,
+    viewBoxHeight: Float?,
+): Pair<Float, Float>? {
+    val hasW = docWidth.isFinite() && docWidth > 0f
+    val hasH = docHeight.isFinite() && docHeight > 0f
+    val vbW = viewBoxWidth?.takeIf { it.isFinite() && it > 0f }
+    val vbH = viewBoxHeight?.takeIf { it.isFinite() && it > 0f }
+    val resolved = when {
+        hasW && hasH -> docWidth to docHeight
+        hasW && !hasH && vbW != null && vbH != null -> docWidth to (docWidth * (vbH / vbW))
+        !hasW && hasH && vbW != null && vbH != null -> (docHeight * (vbW / vbH)) to docHeight
+        vbW != null && vbH != null -> vbW to vbH
+        else -> return null
+    }
+    val (w, h) = resolved
+    if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f || w > 50_000f || h > 50_000f) {
         return null
     }
+    return resolved
+}
+
+internal fun resolveSvgRenderSize(
+    docWidth: Float,
+    docHeight: Float,
+    viewBoxWidth: Float?,
+    viewBoxHeight: Float?,
+    targetWidthPx: Int = 1080,
+): Pair<Int, Int>? {
+    val (docW, docH) = resolveSvgDocSize(docWidth, docHeight, viewBoxWidth, viewBoxHeight) ?: return null
     val scale = minOf(
         targetWidthPx.coerceAtLeast(1).toFloat() / docW,
         8192f / docW,
@@ -117,6 +142,34 @@ internal fun renderSvgVectorBitmap(svgText: String, targetWidthPx: Int = 1080): 
     if (!scale.isFinite() || scale <= 0f) return null
     val w = (docW * scale).toInt().coerceIn(1, 8192)
     val h = (docH * scale).toInt().coerceIn(1, 8192)
+    return w to h
+}
+
+/**
+ * Synchronously rasterizes an `<svg>` card onto white paper for offscreen `BitmapComposer` capture
+ * (design §8.5). Returns null on invalid XML or extreme dimensions so callers fall back safely.
+ */
+internal fun renderSvgVectorBitmap(svgText: String, targetWidthPx: Int = 1080): ImageBitmap? {
+    val svg = runCatching { SVG.getFromString(svgText.trim()) }.getOrNull() ?: return null
+    val rawDocW = svg.documentWidth
+    val rawDocH = svg.documentHeight
+    val viewBox = runCatching { svg.documentViewBox }.getOrNull()
+    val (docW, docH) = resolveSvgDocSize(
+        docWidth = rawDocW,
+        docHeight = rawDocH,
+        viewBoxWidth = viewBox?.width(),
+        viewBoxHeight = viewBox?.height(),
+    ) ?: return null
+    val (w, h) = resolveSvgRenderSize(
+        docWidth = docW,
+        docHeight = docH,
+        viewBoxWidth = viewBox?.width(),
+        viewBoxHeight = viewBox?.height(),
+        targetWidthPx = targetWidthPx,
+    ) ?: return null
+    val scale = w.toFloat() / docW
+    if (!rawDocW.isFinite() || rawDocW <= 0f) svg.setDocumentWidth(docW)
+    if (!rawDocH.isFinite() || rawDocH <= 0f) svg.setDocumentHeight(docH)
     return runCatching {
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
