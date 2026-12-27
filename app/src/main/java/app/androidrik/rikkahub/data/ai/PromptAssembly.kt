@@ -131,6 +131,20 @@ internal fun resolveCardInteractionGuidance(
     return displaySetting.enableHtmlCardInteraction
 }
 
+/** Both the optional system guidance and a standalone legacy redraw request need these rules. */
+internal const val VISUAL_LIBRARY_HINT = """Use inline CSS/JS and only bundled assets. No CDN, remote images or network requests. For html-card use absolute URLs under https://cards.rikkahub.invalid/assets/ in script src or stylesheet href:
+https://cards.rikkahub.invalid/assets/chart.umd.min.js (Chart), katex.min.css + katex.min.js (katex.render, optional katex-auto-render.min.js and mhchem.min.js for \ce), rikka-plot.min.js (RikkaPlot.plot(el,{xDomain,yDomain,series:[{type:'fn',fn:Math.sin,shadeTo:'xAxis',shadeDomain:[0,Math.PI],shadeOpacity:.2,dashed:true}],annotations:[{x:0,y:0,text:'O'}]})). Other series: parametric (xFn,yFn), polar (rFn), points (data), vector/segment (from,to).
+Geometry: rikka-geo.min.js, const b=RikkaGeo.board(el,{viewBox:[-4,-3,4,3]}); b.circle([0,0],2); b.segment([0,0],[2,0]); b.label([2,0],'A',{anchor:'ne'}). Coordinates are y-up.
+Molecules/reactions: load smiles-drawer.min.js then rikka-chem.min.js; RikkaChem.draw(el,'c1ccccc1') takes SMILES or reaction SMILES.
+For math labels use a position:relative wrapper with a display:block;width:100% SVG and absolute HTML labels (pointer-events:none) at matching percentages. Render with katex.render(tex,span,{throwOnError:false})."""
+
+/** Expanded only for a user-initiated redraw. The original source is formatted separately. */
+internal const val TIKZ_REDRAW_GUIDE = """$VISUAL_LIBRARY_HINT
+Load scripts in order before drawing into a div. Use width:100%, content height, and var(--md-on-surface).
+RikkaGeo points are [x,y] or {x,y}. viewBox=[xmin,ymin,xmax,ymax]. Board methods: point(P), line(A,B), ray(A,B), segment(A,B), arrow(A,B), vector(O,displacement), polygon(points,{fillOpacity:.2}), circle(C,r), circle3(A,B,C), rightAngle(A,O,B), angleArc(O,A,B,{r,label}), tickMarks(segment,count), label(P,text,{dx,dy,tex:true}). Load KaTeX for tex labels.
+RikkaGeo.midpoint(A,B), foot(P,[A,B]), parallelLine(P,[A,B]), perpendicularLine(P,[A,B]), bisector(O,A,B), intersectLL(line,line) (point or null), intersectLC(line,circle), intersectCC(circle,circle), tangentPoints(P,circle) (arrays). Circle={c:[x,y],r}. Example: const c=b.circle([0,0],1); for(const p of RikkaGeo.tangentPoints([2,0],c)) b.segment([2,0],p);
+Use RikkaChem.draw(el,smiles) for known structures. Separate molecules with dots and reaction sides with > (reactants>agents>products or reactants>>products). Preserve stereochemistry. Use mhchem for formula text."""
+
 /**
  * 交互式可视化卡片引导正文（#2475，包 3）。
  *
@@ -141,7 +155,7 @@ internal fun resolveCardInteractionGuidance(
  */
 internal const val VISUAL_CARD_HINT = """When a figure explains better than prose (function plots, geometry or circuit diagrams, data charts, flowcharts, interactive teaching widgets), embed a self-contained visual card in your reply instead of describing it in words.
 Fence selection: prefer ```html-card (always rendered, independent of the plain HTML preview setting) or ```html; you may start the block with <!-- title: short title --> for a heading. Use ```svg with an explicit viewBox for static vector geometry, and ```mermaid for flowcharts/sequence/state diagrams. While this guidance is active, do NOT emit tikzpicture, circuitikz, pgfplots or other TikZ sources — reproduce that content with HTML5 SVG/Canvas and the bundled libraries below.
-Sandbox rules: each card must be one self-contained document (inline style and script only). NEVER reference external CDN scripts or remote stylesheets; connect-src is disabled. For charts, math or function plots load only these bundled files: https://cards.rikkahub.invalid/assets/chart.umd.min.js (global Chart), https://cards.rikkahub.invalid/assets/katex.min.js plus katex.min.css and katex-auto-render.min.js (globals katex / renderMathInElement; add mhchem.min.js to typeset \ce chemistry), and https://cards.rikkahub.invalid/assets/rikka-plot.min.js (global RikkaPlot.plot(el, {xDomain, yDomain, series:[{type:'fn'|'parametric'|'polar'|'points', fn | xFn+yFn | rFn | data, label}]})).
+$VISUAL_LIBRARY_HINT
 Layout: never lock the height with height:100vh or min-height:100vh; use width:100%; max-width:100% and let the card grow with its content. Colors must follow light/dark automatically via the CSS variables --md-on-surface, --md-surface-container, --md-primary and --md-outline-variant."""
 
 /**

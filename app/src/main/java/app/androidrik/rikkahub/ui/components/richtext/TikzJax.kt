@@ -48,6 +48,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.TIKZ_REDRAW_GUIDE
 import app.androidrik.rikkahub.tikz.TIKZ_DARK_PAPER_ARGB
 import app.androidrik.rikkahub.tikz.TikzSvgCache
 import app.androidrik.rikkahub.tikz.createTikzDarkColorFilter
@@ -187,7 +188,7 @@ fun TikzJax(
             onCopySource = ::copySource,
             onConvert = {
                 chatHost?.requestTikzConvert(
-                    text = resources.getString(R.string.tikz_convert_prompt, code),
+                    text = resources.getString(R.string.tikz_convert_prompt, code, TIKZ_REDRAW_GUIDE),
                     tikzCode = code,
                 )
                 toaster.show(

@@ -960,5 +960,28 @@ class PromptAssemblyTest {
         assertTrue("必须显式替代 TikZ", VISUAL_CARD_HINT.contains("tikzpicture"))
     }
 
+    @Test
+    fun legacyRedrawUsesOneBackfillableFenceAndPreservesSourceInEveryLocale() {
+        val root = listOf(java.io.File("src/main/res"), java.io.File("app/src/main/res")).first { it.isDirectory }
+        val code = "\\begin{tikzpicture}\n% 90% %2\$s\n\\end{tikzpicture}"
+        for (locale in listOf("values", "values-zh", "values-zh-rTW")) {
+            val xml = root.resolve("$locale/strings.xml").readText()
+            val template = xml.substringAfter("""<string name="tikz_convert_prompt">""")
+                .substringBefore("</string>").replace("\\n", "\n")
+            val prompt = template.format(code, TIKZ_REDRAW_GUIDE)
+            assertTrue(locale, prompt.endsWith("\n$code"))
+            assertTrue(locale, prompt.contains("\n$VISUAL_LIBRARY_HINT\n"))
+            assertTrue(locale, "```html-card" in prompt && "```svg" in prompt)
+            assertFalse(locale, "//n" in prompt)
+        }
+        assertTrue(VISUAL_LIBRARY_HINT in VISUAL_CARD_HINT)
+        assertTrue("tangentPoints" in TIKZ_REDRAW_GUIDE)
+        assertFalse("tangentPoints" in VISUAL_CARD_HINT)
+        assertTrue("RikkaGeo.board" in VISUAL_CARD_HINT && "RikkaChem.draw" in VISUAL_CARD_HINT)
+        assertTrue(VISUAL_CARD_HINT.indexOf("smiles-drawer.min.js") in 0 until VISUAL_CARD_HINT.indexOf("rikka-chem.min.js"))
+        assertTrue("shadeDomain" in VISUAL_LIBRARY_HINT && "annotations" in VISUAL_LIBRARY_HINT)
+        assertTrue("in-place TikZ replacement" in buildChartDisplayTool(preferStandardCharts = true).description)
+    }
+
     // endregion
 }

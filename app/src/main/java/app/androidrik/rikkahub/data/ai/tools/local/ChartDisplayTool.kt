@@ -13,7 +13,7 @@ import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartParseResult
 
 internal const val CHART_ROUTING_HINT = "Prefer chart_display for standard line, bar and scatter charts. " +
-    "Use html-card for custom interaction or unsupported charts only. Never duplicate the same chart."
+    "Use html-card for custom interaction or unsupported charts. For a requested card fence or in-place TikZ replacement, return the requested fence instead of calling the tool. Never duplicate the same chart."
 
 internal fun buildChartDisplayTool(preferStandardCharts: Boolean = false): Tool = Tool(
     name = "chart_display",
