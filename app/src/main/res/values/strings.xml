@@ -2013,7 +2013,10 @@
   <string name="assistant_page_gradient_background">Gradient Background</string>
   <string name="assistant_page_gradient_background_desc">Use a dynamic gradient background on the chat page</string>
   <string name="assistant_page_workspace">Workspace</string>
-  <string name="assistant_page_workspace_desc">After binding, the Agent can use this workspace\'s files and sandbox capabilities</string>
+  <string name="assistant_page_workspace_desc">Choose up to one local workspace and any number of SSH workspaces. SSH commands run with the remote account permissions.</string>
+  <string name="workspace_local_section">Local workspace</string>
+  <string name="workspace_no_local">No local workspace</string>
+  <string name="workspace_primary_label">Primary</string>
   <string name="assistant_page_workspace_unbound">Not bound</string>
   <string name="workspace_page_title">Workspace</string>
   <string name="workspace_page_create">Create Workspace</string>

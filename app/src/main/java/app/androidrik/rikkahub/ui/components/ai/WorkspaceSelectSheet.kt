@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -28,45 +31,81 @@ import androidx.compose.ui.unit.dp
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Codesandbox
-import me.rerere.hugeicons.stroke.Tick02
+import androidx.compose.material3.Button
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import app.androidrik.rikkahub.data.model.withBoundWorkspaces
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.boundWorkspaces
 import app.androidrik.rikkahub.ui.pages.extensions.workspace.statusLabel
 
 @Composable
 internal fun WorkspaceSelectContent(
     assistant: Assistant,
     workspaces: List<WorkspaceEntity>,
-    onSelect: (String?) -> Unit,
+    onSelect: (Assistant) -> Unit,
     onManage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var selection by remember(assistant.id, assistant.workspaceId, assistant.extraWorkspaceIds) {
+        mutableStateOf(assistant)
+    }
+    val selected = selection.boundWorkspaces(workspaces)
+    val (remotes, locals) = workspaces.partition { it.isRemote() }
+    val selectedRemotes = selected.filter { it.isRemote() }
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Column(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .heightIn(max = 360.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // 不绑定
+            Text(stringResource(R.string.workspace_local_section), style = MaterialTheme.typography.labelLarge)
             WorkspaceSelectRow(
-                title = stringResource(R.string.workspace_no_binding),
-                selected = assistant.workspaceId == null,
-                onClick = { onSelect(null) },
+                title = stringResource(R.string.workspace_no_local),
+                selected = selected.none { !it.isRemote() },
+                onClick = { selection = assistant.withBoundWorkspaces(selectedRemotes) },
             )
-            workspaces.forEach { workspace ->
+            locals.forEach { workspace ->
                 WorkspaceSelectRow(
                     title = workspace.name,
                     status = workspace.statusLabel(),
-                    selected = workspace.id == assistant.workspaceId?.toString(),
-                    onClick = { onSelect(workspace.id) },
+                    selected = workspace in selected,
+                    onClick = { selection = assistant.withBoundWorkspaces(listOf(workspace) + selectedRemotes) },
                 )
             }
+            if (remotes.isNotEmpty()) {
+                Text("SSH", style = MaterialTheme.typography.labelLarge)
+                remotes.forEach { workspace ->
+                    val checked = workspace in selected
+                    WorkspaceSelectRow(
+                        title = workspace.name,
+                        status = if (workspace.id == selection.workspaceId?.toString()) {
+                            stringResource(R.string.workspace_primary_label) + " · " + workspace.statusLabel()
+                        } else workspace.statusLabel(),
+                        selected = checked,
+                        remote = true,
+                        onClick = {
+                            selection = assistant.withBoundWorkspaces(if (checked) selected - workspace else selected + workspace)
+                        },
+                    )
+                }
+            }
         }
+        Button(
+            onClick = { onSelect(assistant.withBoundWorkspaces(selected)) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.confirm)) }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
@@ -97,7 +136,7 @@ internal fun WorkspaceSelectContent(
 internal fun WorkspaceSelectSheet(
     assistant: Assistant,
     workspaces: List<WorkspaceEntity>,
-    onSelect: (String?) -> Unit,
+    onSelect: (Assistant) -> Unit,
     onManage: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -137,6 +176,7 @@ private fun WorkspaceSelectRow(
     selected: Boolean,
     onClick: () -> Unit,
     status: String? = null,
+    remote: Boolean = false,
 ) {
     ListItem(
         leadingContent = {
@@ -160,15 +200,10 @@ private fun WorkspaceSelectRow(
                 )
             }
         },
-        trailingContent = if (selected) {
-            {
-                Icon(
-                    imageVector = HugeIcons.Tick02,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-        } else null,
+        trailingContent = {
+            if (remote) AppSwitch(checked = selected, onCheckedChange = null)
+            else RadioButton(selected = selected, onClick = null)
+        },
         colors = ListItemDefaults.colors(
             containerColor = if (selected) {
                 MaterialTheme.colorScheme.surfaceContainerHigh
@@ -178,6 +213,9 @@ private fun WorkspaceSelectRow(
         ),
         modifier = Modifier
             .clip(MaterialTheme.shapes.large)
-            .clickable { onClick() },
+            .then(
+                if (remote) Modifier.toggleable(selected, role = Role.Switch) { onClick() }
+                else Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick)
+            ),
     )
 }

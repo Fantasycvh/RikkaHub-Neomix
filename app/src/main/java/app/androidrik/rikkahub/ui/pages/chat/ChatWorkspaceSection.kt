@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.boundWorkspaces
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.ui.components.ai.ConfigTile
 import app.androidrik.rikkahub.ui.components.ai.ConfigTileGrid
@@ -41,13 +42,11 @@ import me.rerere.hugeicons.stroke.Codesandbox
 import me.rerere.hugeicons.stroke.ComputerTerminal01
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.Settings02
-import kotlin.uuid.Uuid
 
 /**
  * 工作区行（「+」面板形态）：入口 + 绑定态副标题 + 详情/终端快捷动作 + 选择面板。
  *
- * 写回语义（与抽出前一致）：换绑写 `assistant.workspaceId`；换绑时若会话有
- * `workspaceCwd` 则一并清空——CWD 属于旧工作区，留着会指向不存在的目录。
+ * 详情、终端和工作目录始终跟随主工作区。只增删附加工作区时保留会话当前目录。
  */
 @Composable
 internal fun ChatWorkspaceRow(
@@ -68,7 +67,8 @@ internal fun ChatWorkspaceRow(
     CompactPickerListItem(
         icon = HugeIcons.Codesandbox,
         text = stringResource(R.string.assistant_page_workspace),
-        supportingText = boundWorkspace?.name ?: stringResource(R.string.assistant_page_workspace_unbound),
+        supportingText = assistant.boundWorkspaces(workspaces).joinToString { it.name }.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.assistant_page_workspace_unbound),
         onClick = { showSheet = true },
     ) {
         Row(
@@ -118,16 +118,14 @@ internal fun ChatWorkspaceTile(
     onClick: (() -> Unit)? = null,
 ) {
     var showSheet by remember { mutableStateOf(false) }
-    val boundWorkspace = remember(workspaces, assistant.workspaceId) {
-        workspaces.find { it.id == assistant.workspaceId?.toString() }
-    }
 
     ConfigTile(
         modifier = Modifier.fillMaxWidth(),
         spec = ConfigTileSpec(
             icon = HugeIcons.Codesandbox,
             label = stringResource(R.string.assistant_page_workspace),
-            supporting = boundWorkspace?.name ?: stringResource(R.string.assistant_page_workspace_unbound),
+            supporting = assistant.boundWorkspaces(workspaces).joinToString { it.name }.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.assistant_page_workspace_unbound),
             onClick = {
                 if (onClick != null) {
                     onClick()
@@ -249,14 +247,13 @@ internal fun chatWorkspaceCwdAvailable(
 internal fun applyWorkspaceSelection(
     assistant: Assistant,
     conversation: Conversation,
-    workspaceId: String?,
+    selection: Assistant,
     onUpdateAssistant: (Assistant) -> Unit,
     onUpdateConversation: (Conversation) -> Unit,
 ) {
-    val newId = workspaceId?.let { Uuid.parse(it) }
-    if (newId != assistant.workspaceId) {
-        onUpdateAssistant(assistant.copy(workspaceId = newId))
-        if (conversation.workspaceCwd != null) {
+    if (selection.workspaceId != assistant.workspaceId || selection.extraWorkspaceIds != assistant.extraWorkspaceIds) {
+        onUpdateAssistant(selection)
+        if (selection.workspaceId != assistant.workspaceId && conversation.workspaceCwd != null) {
             onUpdateConversation(conversation.copy(workspaceCwd = null))
         }
     }
@@ -276,11 +273,11 @@ private fun ChatWorkspaceSheetHost(
     WorkspaceSelectSheet(
         assistant = assistant,
         workspaces = workspaces,
-        onSelect = { workspaceId ->
+        onSelect = { selection ->
             applyWorkspaceSelection(
                 assistant = assistant,
                 conversation = conversation,
-                workspaceId = workspaceId,
+                selection = selection,
                 onUpdateAssistant = onUpdateAssistant,
                 onUpdateConversation = onUpdateConversation,
             )

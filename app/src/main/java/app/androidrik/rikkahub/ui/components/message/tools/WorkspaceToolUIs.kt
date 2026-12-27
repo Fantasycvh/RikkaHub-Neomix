@@ -139,7 +139,7 @@ object EditFileToolUI : ToolUIRenderer {
         val workspaceRepository: WorkspaceRepository = koinInject()
         val existingState by produceState<ExistingFileState?>(
             initialValue = null,
-            context.tool.toolCallId, path,
+            context.tool.toolCallId, path, workspaceId, workspaceId,
         ) {
             value = try {
                 ExistingFileState.Exists(workspaceRepository.readText(workspaceId, path))

@@ -230,11 +230,11 @@ internal fun ChatConfigSubPageBody(
                 WorkspaceSelectContent(
                     assistant = assistant,
                     workspaces = workspaces,
-                    onSelect = { workspaceId ->
+                    onSelect = { selection ->
                         applyWorkspaceSelection(
                             assistant = assistant,
                             conversation = conversation,
-                            workspaceId = workspaceId,
+                            selection = selection,
                             onUpdateAssistant = onUpdateAssistant,
                             onUpdateConversation = { vm.setWorkspaceCwd(it.workspaceCwd) },
                         )

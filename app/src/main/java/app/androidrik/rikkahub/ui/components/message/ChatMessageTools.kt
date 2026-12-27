@@ -88,6 +88,12 @@ import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.ui.components.ui.DotLoading
 import app.androidrik.rikkahub.ui.modifier.shimmer
 import app.androidrik.rikkahub.utils.JsonInstant
+import app.androidrik.rikkahub.data.ai.tools.workspaceNameOfLabel
+import app.androidrik.rikkahub.data.ai.tools.readyWorkspacesOf
+import app.androidrik.rikkahub.data.ai.tools.WorkspaceTargets
+import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import org.koin.compose.koinInject
 
 /**
  * 服务端内置工具（googleSearch / urlContext 等）的链内步骤。
@@ -177,6 +183,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
     onApproveAll: (() -> Unit)? = null,
     workspaceId: String? = null,
     memoryStoreId: String? = null,
+    workspaceAssistant: Assistant? = null,
 ) {
     // ask_user 是交互式问答流程, 不走注册式渲染框架
     if (tool.toolName == ASK_USER_TOOL_NAME) {
@@ -226,13 +233,39 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
     // 输出不是 JSON (例如超长被截断后只剩文本预览) 时, 定制渲染器读不到任何字段, 详情改用默认渲染展示原文
     // 大载荷后台解析完成前不误判为不可解析
     val outputUnparsable = tool.isExecuted && outputJsonState.settled && outputJson == null
-    val context = remember(tool, parsedArgs, outputJson, loading, workspaceId, memoryStoreId) {
+    val label = if (tool.toolName.startsWith("workspace_")) {
+        ((parsedArgs as? JsonObject)?.get("workspace") as? JsonPrimitive)?.contentOrNull
+    } else null
+    // Never preview an SSH write against the primary workspace while the target is unresolved.
+    val targetId = when {
+        !tool.toolName.startsWith("workspace_") -> workspaceId
+        tool.isExecuted -> ((outputJson as? JsonObject)?.get("workspaceId") as? JsonPrimitive)?.contentOrNull
+        workspaceAssistant == null -> workspaceId.takeIf { label == null }
+        workspaceAssistant.extraWorkspaceIds.isEmpty() && label == null -> workspaceId
+        parsedArgs == null || loading -> null
+        else -> {
+            val repository = koinInject<WorkspaceRepository>()
+            androidx.compose.runtime.key(workspaceId, workspaceAssistant.extraWorkspaceIds, label, tool.toolCallId) {
+                produceState<String?>(null) {
+                    value = try {
+                        val ready = repository.readyWorkspacesOf(workspaceAssistant, null)
+                        WorkspaceTargets(ready, selectable = ready.size > 1).resolve(parsedArgs).id
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }.value
+            }
+        }
+    }
+    val context = remember(tool, parsedArgs, outputJson, loading, targetId, memoryStoreId) {
         ToolUIContext(
             tool = tool,
             arguments = parsedArgs ?: JsonObject(emptyMap()),
             content = if (tool.isExecuted) outputJson ?: JsonObject(emptyMap()) else null,
             loading = loading,
-            workspaceId = workspaceId,
+            workspaceId = targetId,
             memoryStoreId = if (tool.toolName == ENTRY_MEMORY_TOOL) {
                 tool.memoryContext?.takeIf { it.startsWith("entries:") }?.substringAfter(':')
                     ?.takeIf { it == memoryStoreId }
@@ -290,7 +323,8 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
         label = {
             Text(
                 text = (tool.metadata?.get("groupMcpLabel") as? JsonPrimitive)?.contentOrNull?.take(300)
-                    ?: (tool.metadata?.get("groupLinuxLabel") as? JsonPrimitive)?.contentOrNull?.take(300) ?: memoryLabel ?: renderer.title(context),
+                    ?: (tool.metadata?.get("groupLinuxLabel") as? JsonPrimitive)?.contentOrNull?.take(300) ?: memoryLabel
+                    ?: (label?.let { "${if (isPending) it else workspaceNameOfLabel(it)} · " }.orEmpty() + renderer.title(context)),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.shimmer(isLoading = loading),

@@ -50,6 +50,7 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.boundWorkspaces
 import app.androidrik.rikkahub.data.model.Avatar
 import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.data.model.MemoryMode
@@ -102,9 +103,8 @@ internal fun resolveAssistantDetailSummaries(
     val customModel = assistant.chatModelId?.let { settings.findModelById(it) }
     val customModelName = customModel?.displayName?.takeIf { it.isNotBlank() }
         ?: customModel?.modelId?.takeIf { it.isNotBlank() }
-    val workspaceName = assistant.workspaceId?.let { wsId ->
-        workspaces.firstOrNull { it.id == wsId.toString() }?.name?.takeIf { it.isNotBlank() }
-    }
+    val bound = assistant.boundWorkspaces(workspaces)
+    val workspaceName = bound.joinToString { it.name }.takeIf { it.isNotBlank() }
     return AssistantDetailSummaries(
         customModelName = customModelName,
         promptLength = assistant.systemPrompt.length,
@@ -112,7 +112,7 @@ internal fun resolveAssistantDetailSummaries(
         requestOverrideCount = assistant.customHeaders.size + assistant.customBodies.size,
         boundMcpCount = assistant.mcpServers.size,
         localToolCount = assistant.localTools.size +
-            (if (assistant.workspaceId != null) 1 else 0) +
+            bound.size +
             (if (assistant.enableWebSearch) 1 else 0),
         workspaceName = workspaceName,
         imageMaxPerCall = assistant.imageToolSettings.maxImagesPerCall,

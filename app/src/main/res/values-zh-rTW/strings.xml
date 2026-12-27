@@ -2021,7 +2021,10 @@
   <string name="assistant_page_gradient_background">漸層背景</string>
   <string name="assistant_page_gradient_background_desc">在聊天頁面上使用動態漸變背景</string>
   <string name="assistant_page_workspace">工作區</string>
-  <string name="assistant_page_workspace_desc">綁定後，Agent可以使用此工作區的檔案和沙箱功能</string>
+  <string name="assistant_page_workspace_desc">可選一個本機工作區和多個 SSH 工作區。SSH 指令將以遠端帳戶的權限執行。</string>
+  <string name="workspace_local_section">本機工作區</string>
+  <string name="workspace_no_local">不使用本機工作區</string>
+  <string name="workspace_primary_label">主工作區</string>
   <string name="assistant_page_workspace_unbound">未綁定</string>
   <string name="workspace_page_title">工作區</string>
   <string name="workspace_page_create">創建工作區</string>

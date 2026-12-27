@@ -43,8 +43,13 @@ import app.androidrik.ai.util.reasoningOverrideKeys
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.ai.provider.ModelType
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.ui.context.LocalNavController
+import app.androidrik.rikkahub.ui.components.ai.WorkspaceSelectSheet
+import androidx.compose.material3.OutlinedButton
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.boundWorkspaces
 import app.androidrik.rikkahub.data.model.AssistantHtmlCardMode
 import app.androidrik.rikkahub.data.model.AssistantVisualGuidanceMode
 import app.androidrik.rikkahub.ui.components.ai.ModelSelector
@@ -61,7 +66,6 @@ import app.androidrik.rikkahub.utils.roundToHundredths
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.math.roundToInt
-import kotlin.uuid.Uuid
 import app.androidrik.rikkahub.data.model.Tag as DataTag
 
 @Composable
@@ -206,22 +210,27 @@ internal fun AssistantBasicContent(
                 },
                 modifier = Modifier.padding(8.dp),
             ) {
-                val selectedWorkspace = workspaces.find { it.id == assistant.workspaceId?.toString() }
-                Select(
-                    options = listOf<WorkspaceEntity?>(null) + workspaces,
-                    selectedOption = selectedWorkspace,
-                    onOptionSelected = { workspace ->
-                        onUpdate(
-                            assistant.copy(
-                                workspaceId = workspace?.id?.let { Uuid.parse(it) }
-                            )
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    optionToString = { workspace ->
-                        workspace?.name ?: stringResource(R.string.workspace_no_binding)
-                    },
-                )
+                val nav = LocalNavController.current
+                var showWorkspaces by remember(assistant.id) { mutableStateOf(false) }
+                OutlinedButton(onClick = { showWorkspaces = true }, modifier = Modifier.fillMaxWidth()) {
+                    val names = assistant.boundWorkspaces(workspaces).joinToString { it.name }
+                    Text(names.ifBlank { stringResource(R.string.workspace_no_binding) })
+                }
+                if (showWorkspaces) {
+                    WorkspaceSelectSheet(
+                        assistant = assistant,
+                        workspaces = workspaces,
+                        onSelect = {
+                            vm.updateWorkspaces(it)
+                            showWorkspaces = false
+                        },
+                        onManage = {
+                            showWorkspaces = false
+                            nav.navigate(Screen.Workspaces)
+                        },
+                        onDismiss = { showWorkspaces = false },
+                    )
+                }
             }
 
             HorizontalDivider()

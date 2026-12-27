@@ -370,6 +370,10 @@ class AssistantDetailVM(
      * 每键整份 Settings 落盘后旧值回灌活跃编辑框 ⇒ 「逐字符抖动 / 丢字」（120ms/字符注入
      * `abcdefghij` 得到 `bcdefghija`）。本地权威态 + 本方法才是正确链路。
      */
+    fun updateWorkspaces(selection: Assistant) = updateAssistantField {
+        it.copy(workspaceId = selection.workspaceId, extraWorkspaceIds = selection.extraWorkspaceIds)
+    }
+
     fun updateName(name: String) = updateAssistantField { it.copy(name = name) }
 
     fun updateAvatar(avatar: Avatar) {

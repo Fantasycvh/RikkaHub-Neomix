@@ -39,8 +39,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
+import app.androidrik.rikkahub.data.model.workspaceIds
+import app.androidrik.rikkahub.data.ai.tools.workspaceNameOfLabel
+import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.File02
@@ -56,22 +58,34 @@ import java.io.File
 private const val DEFAULT_VISIBLE_COUNT = 3
 private val WORKSPACE_FILE_TOOL_NAMES = setOf("workspace_write_file", "workspace_edit_file")
 
+internal data class EditedFile(val workspaceId: String, val path: String, val label: String?) {
+    val displayName get() = label?.let { "${workspaceNameOfLabel(it)} · " }.orEmpty() + path.substringAfterLast('/')
+}
+
+internal fun editedFile(tool: UIMessagePart.Tool, assistant: Assistant): EditedFile? {
+    if (tool.toolName !in WORKSPACE_FILE_TOOL_NAMES || !tool.isExecuted) return null
+    val args = tool.inputAsJson() as? JsonObject ?: return null
+    val path = (args["path"] as? JsonPrimitive)?.contentOrNull ?: return null
+    val label = (args["workspace"] as? JsonPrimitive)?.contentOrNull
+    val text = tool.output.filterIsInstance<UIMessagePart.Text>().firstOrNull()?.text
+    val result = text?.let { runCatching { JsonInstant.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+    val id = (result?.get("workspaceId") as? JsonPrimitive)?.contentOrNull
+        ?: assistant.workspaceId?.toString()?.takeIf { "workspace" !in args && assistant.extraWorkspaceIds.isEmpty() }
+        ?: return null
+    if (assistant.workspaceIds.none { it.toString() == id }) return null
+    if (label != null && !label.endsWith("#${id.take(8)}")) return null
+    return EditedFile(id, path, label)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EditedFilesList(
     parts: List<UIMessagePart>,
     assistant: Assistant?,
 ) {
-    val workspaceId = assistant?.workspaceId?.toString() ?: return
-    val editedFiles = remember(parts) {
-        parts.filterIsInstance<UIMessagePart.Tool>()
-            .filter { it.toolName in WORKSPACE_FILE_TOOL_NAMES && it.isExecuted }
-            .mapNotNull { tool ->
-                // 流式合并的 tool-call 参数可能是 JsonArray 等畸形形态（第三方中转），
-                // 安全 cast 跳过，不因缺 path 崩溃聊天页（#1873）
-                (tool.inputAsJson() as? JsonObject)?.get("path")?.jsonPrimitive?.contentOrNull
-            }
-            .distinct()
+    if (assistant == null) return
+    val editedFiles = remember(parts, assistant.workspaceId, assistant.extraWorkspaceIds) {
+        parts.filterIsInstance<UIMessagePart.Tool>().mapNotNull { editedFile(it, assistant) }.distinct()
     }
     if (editedFiles.isEmpty()) return
 
@@ -79,7 +93,7 @@ internal fun EditedFilesList(
     val scope = rememberCoroutineScope()
     val workspaceRepository: WorkspaceRepository = koinInject()
 
-    var selectedPath by remember { mutableStateOf<String?>(null) }
+    var selectedPath by remember(assistant.workspaceId, assistant.extraWorkspaceIds) { mutableStateOf<EditedFile?>(null) }
     var expanded by remember { mutableStateOf(false) }
     val visibleFiles = if (expanded) editedFiles else editedFiles.take(DEFAULT_VISIBLE_COUNT)
     val hasMore = editedFiles.size > DEFAULT_VISIBLE_COUNT
@@ -96,7 +110,7 @@ internal fun EditedFilesList(
                 val outputStream = withContext(Dispatchers.IO) { context.contentResolver.openTruncatingOutputStream(uri) }
                     ?: return@runCatching
                 outputStream.use { output ->
-                    workspaceRepository.exportRootfsFile(workspaceId, path, output)
+                    workspaceRepository.exportRootfsFile(path.workspaceId, path.path, output)
                 }
             }
         }
@@ -107,7 +121,7 @@ internal fun EditedFilesList(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         visibleFiles.forEach { path ->
-            val fileName = remember(path) { path.substringAfterLast('/') }
+            val fileName = path.displayName
             Surface(
                 onClick = { selectedPath = path },
                 shape = appSkinButtonShape(),
@@ -150,7 +164,7 @@ internal fun EditedFilesList(
 
     if (selectedPath != null) {
         val path = selectedPath!!
-        val fileName = remember(path) { path.substringAfterLast('/') }
+        val fileName = path.displayName
         ModalBottomSheet(
             onDismissRequest = { selectedPath = null },
             sheetState = rememberBottomSheetState(
@@ -173,7 +187,7 @@ internal fun EditedFilesList(
                 Card(
                     onClick = {
                         val p = selectedPath ?: return@Card
-                        exportLauncher.launch(p.substringAfterLast('/'))
+                        exportLauncher.launch(p.path.substringAfterLast('/'))
                     },
                     shape = MaterialTheme.shapes.medium,
                 ) {
@@ -202,9 +216,9 @@ internal fun EditedFilesList(
                         scope.launch {
                             runCatching {
                                 val dir = File(context.cacheDir, "workspace_share").apply { mkdirs() }
-                                val file = File(dir, p.substringAfterLast('/'))
+                                val file = File(dir, p.path.substringAfterLast('/'))
                                 file.outputStream().use { output ->
-                                    workspaceRepository.exportRootfsFile(workspaceId, p, output)
+                                    workspaceRepository.exportRootfsFile(p.workspaceId, p.path, output)
                                 }
                                 val uri = FileProvider.getUriForFile(
                                     context,

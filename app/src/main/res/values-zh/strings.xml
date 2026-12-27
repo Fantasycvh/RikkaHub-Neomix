@@ -2060,7 +2060,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_gradient_background">渐变背景</string>
   <string name="assistant_page_gradient_background_desc">在聊天页面使用动态渐变背景</string>
   <string name="assistant_page_workspace">工作区</string>
-  <string name="assistant_page_workspace_desc">绑定后，Agent 可以使用此工作区的文件和沙盒功能</string>
+  <string name="assistant_page_workspace_desc">可选一个本地工作区和多个 SSH 工作区。SSH 命令将以远程账户的权限执行。</string>
+  <string name="workspace_local_section">本地工作区</string>
+  <string name="workspace_no_local">不使用本地工作区</string>
+  <string name="workspace_primary_label">主工作区</string>
   <string name="assistant_page_workspace_unbound">未绑定</string>
   <string name="workspace_page_title">工作区</string>
   <string name="workspace_page_create">创建工作区</string>

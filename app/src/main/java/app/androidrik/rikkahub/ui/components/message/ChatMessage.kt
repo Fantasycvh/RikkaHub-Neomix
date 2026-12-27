@@ -171,7 +171,7 @@ fun ChatMessage(
     val messageAssistant = if (message.groupSpeakerId != null) {
         val actual = LocalSettings.current.assistants.find { it.id == message.groupSpeakerId }
         (actual ?: Assistant(id = requireNotNull(message.groupSpeakerId))).copy(
-            name = message.groupSpeakerName ?: actual?.name.orEmpty(), useAssistantAvatar = true, workspaceId = null,
+            name = message.groupSpeakerName ?: actual?.name.orEmpty(), useAssistantAvatar = true, workspaceId = null, extraWorkspaceIds = emptySet(),
         )
     } else assistant
     val followUp = message.annotations.filterIsInstance<UIMessageAnnotation.ScheduledTrigger>().firstOrNull { it.proactive }
@@ -899,6 +899,7 @@ private fun MessagePartsBlock(
                                         onToolSkip = onToolSkip,
                                         onApproveAll = onApproveAll,
                                         workspaceId = assistant?.workspaceId?.toString(),
+                                        workspaceAssistant = assistant,
                                         memoryStoreId = assistant?.memoryId(),
                                     )
                                 }
