@@ -129,3 +129,31 @@ val McpServerConfig.serverUrl: String
         is McpServerConfig.SseTransportServer -> url
         is McpServerConfig.StreamableHTTPServer -> url
     }
+
+/**
+ * 把基础设置表单里的修改合并到已保存的配置，工具描述/Schema、instructions 等由后台同步写回的字段以已保存的为准；
+ * 工具开关与审批以草稿为准。
+ *
+ * 地址变了就丢弃 OAuth 状态，否则旧服务器的令牌会被发给新地址（上游 0fd273067 / #2491 同批）。
+ */
+internal fun McpServerConfig.withBasicSettings(draft: McpServerConfig): McpServerConfig {
+    val draftToolsByName = draft.commonOptions.tools.associateBy { it.name }
+    val mergedTools = commonOptions.tools.map { storedTool ->
+        draftToolsByName[storedTool.name]?.let { draftTool ->
+            storedTool.copy(enable = draftTool.enable, needsApproval = draftTool.needsApproval)
+        } ?: storedTool
+    } + draft.commonOptions.tools.filter { draftTool ->
+        commonOptions.tools.none { it.name == draftTool.name }
+    }
+    return draft.clone(
+        id = id,
+        commonOptions = commonOptions.copy(
+            enable = draft.commonOptions.enable,
+            name = draft.commonOptions.name,
+            headers = draft.commonOptions.headers,
+            tools = mergedTools,
+            clientCertificate = draft.commonOptions.clientCertificate,
+            oauth = commonOptions.oauth.takeIf { draft.serverUrl == serverUrl },
+        )
+    )
+}

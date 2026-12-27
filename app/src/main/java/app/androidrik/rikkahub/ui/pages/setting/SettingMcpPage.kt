@@ -105,6 +105,7 @@ import app.androidrik.rikkahub.data.ai.tools.DeferredToolScope
 import app.androidrik.rikkahub.data.ai.mcp.McpCommonOptions
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.ai.mcp.McpServerConfig
+import app.androidrik.rikkahub.data.ai.mcp.withBasicSettings
 import app.androidrik.rikkahub.data.ai.mcp.McpStatus
 import app.androidrik.rikkahub.data.ai.mcp.displayText
 import app.androidrik.rikkahub.data.ai.mcp.McpTool
@@ -136,16 +137,13 @@ fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
         )
     }
     val editState = useEditState<McpServerConfig> { newConfig ->
-        vm.updateSettings(
-            settings.copy(
-                mcpServers = mcpConfigs.map {
-                    if (it.id == newConfig.id) {
-                        newConfig
-                    } else {
-                        it
-                    }
+        vm.updateSettings { latest ->
+            latest.copy(
+                mcpServers = latest.mcpServers.map { stored ->
+                    if (stored.id == newConfig.id) stored.withBasicSettings(newConfig) else stored
                 }
-            ))
+            )
+        }
     }
     var showImportDialog by remember { mutableStateOf(false) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()

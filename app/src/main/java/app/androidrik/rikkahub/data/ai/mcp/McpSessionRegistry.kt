@@ -137,6 +137,10 @@ internal class McpSessionRegistry(
                 return@forEach
             }
 
+            // 地址变了，针对旧地址的授权流程不再有意义
+            if (existing.config.serverUrl != newConfig.serverUrl) {
+                oauthCoordinator.abortAuthorization(newConfig.id)
+            }
             val mustReconnect = !hasSameConnectionParameters(existing.config, newConfig)
             existing.config = newConfig
             if (mustReconnect) {

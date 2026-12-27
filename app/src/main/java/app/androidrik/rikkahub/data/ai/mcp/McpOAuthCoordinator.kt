@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
@@ -61,8 +62,13 @@ internal class McpOAuthCoordinator(
     }
 
     fun cancelAuthorization(configId: Uuid) {
-        authorizationJobs.remove(configId)?.cancel()
+        abortAuthorization(configId)
         updateStatus(configId, McpStatus.NeedsAuthorization)
+    }
+
+    /** 中止授权流程但不改状态，由调用方负责后续状态。 */
+    fun abortAuthorization(configId: Uuid) {
+        authorizationJobs.remove(configId)?.cancel()
     }
 
     fun forget(configId: Uuid) {
@@ -71,7 +77,11 @@ internal class McpOAuthCoordinator(
     }
 
     suspend fun clearAuthorization(config: McpServerConfig): McpServerConfig {
-        persistOAuthState(config.id, null)
+        authorizationJobs.remove(config.id)?.cancelAndJoin()
+        // 和刷新用同一把锁，避免正在进行的刷新把令牌又写回来
+        refreshLocks.computeIfAbsent(config.id) { Mutex() }.withLock {
+            persistOAuthState(config, null)
+        }
         return settingsStore.settingsFlow.value.mcpServers.find { it.id == config.id }
             ?: config.clone(commonOptions = config.commonOptions.copy(oauth = null))
     }
@@ -108,7 +118,7 @@ internal class McpOAuthCoordinator(
                     expiresAt = computeExpiry(token.expiresIn),
                     scope = token.scope ?: oauth.scope,
                 )
-                persistOAuthState(config.id, updated)
+                persistOAuthState(config, updated)
                 config.clone(commonOptions = config.commonOptions.copy(oauth = updated))
             }.getOrElse {
                 Log.w(TAG, "Token refresh failed for ${config.commonOptions.name}: ${it.message}")
@@ -167,7 +177,7 @@ internal class McpOAuthCoordinator(
         val state = oauthClient.generateState()
         val resource = McpOAuthClient.canonicalResource(serverUrl)
         persistOAuthState(
-            config.id,
+            config,
             (existing ?: McpOAuthState()).copy(
                 enabled = true,
                 clientId = clientId,
@@ -203,7 +213,7 @@ internal class McpOAuthCoordinator(
             resource = resource,
         )
         persistOAuthState(
-            config.id,
+            config,
             McpOAuthState(
                 enabled = true,
                 clientId = clientId,
@@ -241,11 +251,12 @@ internal class McpOAuthCoordinator(
         callback.await()
     }
 
-    private suspend fun persistOAuthState(configId: Uuid, oauth: McpOAuthState?) {
+    /** 授权或刷新期间地址可能被改掉，只在地址没变时写入，避免把旧服务器的令牌存到新地址下。 */
+    private suspend fun persistOAuthState(config: McpServerConfig, oauth: McpOAuthState?) {
         settingsStore.update { old ->
             old.copy(
                 mcpServers = old.mcpServers.map { server ->
-                    if (server.id != configId) server
+                    if (server.id != config.id || server.serverUrl != config.serverUrl) server
                     else server.clone(commonOptions = server.commonOptions.copy(oauth = oauth))
                 }
             )
