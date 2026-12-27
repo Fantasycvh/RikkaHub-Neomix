@@ -55,6 +55,7 @@ internal object BackupContentFilter {
         "retrySetting",
         "globalProxy",
         "globalUserAgent",
+        "chatGPTRegistrations",
     )
 
     private val DISPLAY_KEYS = setOf(

@@ -44,6 +44,7 @@ import app.androidrik.search.SearchServiceOptions
 import app.androidrik.tts.provider.TTSProviderSetting
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
+import app.androidrik.ai.provider.ChatGPTRegistration
 import kotlinx.serialization.Transient
 import org.koin.core.component.get
 
@@ -171,6 +172,7 @@ data class Settings(
     val usageDisplayMode: UsageDisplayMode = UsageDisplayMode.USED,
     val assistantId: Uuid = DEFAULT_ASSISTANT_ID,
     val providers: List<ProviderSetting> = DEFAULT_PROVIDERS,
+    val chatGPTRegistrations: List<ChatGPTRegistration> = emptyList(),
     /** 用户显式删除的内置提供商 id（墓碑）——默认回填逻辑跳过这些 */
     val removedBuiltInProviderIds: Set<Uuid> = emptySet(),
     val assistants: List<Assistant> = DEFAULT_ASSISTANTS,

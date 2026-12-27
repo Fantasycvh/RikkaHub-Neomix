@@ -132,6 +132,30 @@ val ProviderSetting.effectiveApiKeys: String
 /** 官方 Codex 后端（ChatGPT 订阅账号态）。 */
 const val OPENAI_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
 
+/** ChatGPT 账号登录方式：官方 SIWC（api.openai.com/v1）或 Codex 兼容后端。 */
+@Serializable
+enum class ChatGPTLoginMode {
+    @SerialName("siwc")
+    SIWC,
+
+    @SerialName("codex")
+    CODEX,
+}
+
+/**
+ * Sign in with ChatGPT（SIWC）在某个账号某个工作区下的客户端注册，首次登录时由 OpenAI 签发。
+ * 同一个邮箱可以有多份，用 [clientId] 区分。里面没有密钥，退出登录后也保留以便下次沿用。
+ */
+@Serializable
+data class ChatGPTRegistration(
+    val clientId: String,
+    // ID token 的 sub，重新登录时用来确认还是同一个账号。已经签发、但登录没走完时还不知道
+    val subject: String? = null,
+    val email: String? = null,
+    // 用户是否允许使用套餐额度，没允许时下次登录要重新征求同意
+    val planUsageGranted: Boolean = true,
+)
+
 @Serializable
 sealed class ProviderSetting : Enableable {
     abstract override val id: Uuid
@@ -499,6 +523,10 @@ sealed class ProviderSetting : Enableable {
         @Transient override val description: @Composable() () -> Unit = {},
         @Transient override val shortDescription: @Composable() () -> Unit = {},
         override val credential: OAuthCredential? = null,
+        /** 默认官方 SIWC；存量 Codex 凭据由设置加载时自动迁回 [ChatGPTLoginMode.CODEX]。 */
+        val loginMode: ChatGPTLoginMode = ChatGPTLoginMode.SIWC,
+        /** 仅 SIWC 使用：OpenAI 签发给本应用的 client_id 等注册信息。 */
+        val registration: ChatGPTRegistration? = null,
     ) : Account() {
         override fun withCredential(credential: OAuthCredential?): Account =
             copy(credential = credential)

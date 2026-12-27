@@ -18,6 +18,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -237,5 +238,61 @@ class ChatGPTProviderTest {
 
         assertTrue(usage.limitReached)
         assertEquals(listOf(UsageWindow(usedPercent = 100.0, windowMinutes = null, resetsAt = null)), usage.windows)
+    }
+
+    @Test
+    fun `siwc capabilities put function tools in additional_tools and omit image_generation`() {
+        val caps = CHATGPT_CAPABILITIES
+        val params = TextGenerationParams(
+            model = Model(
+                modelId = "gpt-siwc",
+                abilities = listOf(ModelAbility.TOOL, ModelAbility.REASONING),
+                tools = setOf(app.androidrik.ai.provider.BuiltInTools.Search, app.androidrik.ai.provider.BuiltInTools.ImageGeneration),
+            ),
+            tools = listOf(
+                app.androidrik.ai.core.Tool(
+                    name = "calc",
+                    description = "calc",
+                    parameters = { app.androidrik.ai.core.InputSchema.Obj(properties = app.androidrik.ai.util.json.parseToJsonElement("{\"x\":{\"type\":\"string\"}}") as kotlinx.serialization.json.JsonObject) },
+                    execute = { emptyList() },
+                )
+            ),
+        )
+        val body = api.buildRequestBody(caps, listOf(UIMessage.system("sys"), UIMessage.user("hi")), params, stream = true)
+        val tools = body["tools"]!!.jsonArray.map { it.jsonObject["type"]!!.jsonPrimitive.content }
+        assertEquals(listOf("web_search"), tools)
+        val input = body["input"]!!.jsonArray
+        val first = input[0].jsonObject
+        assertEquals("additional_tools", first["type"]!!.jsonPrimitive.content)
+        assertEquals("developer", first["role"]!!.jsonPrimitive.content)
+        assertEquals("calc", first["tools"]!!.jsonArray[0].jsonObject["name"]!!.jsonPrimitive.content)
+        assertEquals("developer", input[1].jsonObject["role"]!!.jsonPrimitive.content)
+        assertFalse(body.toString().contains("image_generation"))
+    }
+
+    @Test
+    fun `session headers used for prompt caching carry the session id`() {
+        fun headers(sessionId: String?) =
+            Request.Builder().url("https://api.openai.com/v1/responses").configureSession(sessionId).build().headers
+
+        listOf("session-id", "thread-id", "x-client-request-id").forEach {
+            assertEquals("conversation-42", headers("conversation-42")[it])
+        }
+        assertEquals(0, headers(null).size)
+    }
+
+    @Test
+    fun `parseChatGPTModels filters hidden models and maps modalities`() {
+        val body = """
+            {"models":[
+              {"slug":"gpt-a","display_name":"GPT A","visibility":"list","input_modalities":["text","image"],"supported_reasoning_levels":[{"effort":"high"}],"context_window":400000},
+              {"slug":"gpt-hidden","visibility":"hide"}
+            ]}
+        """.trimIndent()
+        val models = parseChatGPTModels(body)
+        assertEquals(1, models.size)
+        assertEquals("gpt-a", models[0].modelId)
+        assertTrue(Modality.IMAGE in models[0].inputModalities)
+        assertTrue(ModelAbility.REASONING in models[0].abilities)
     }
 }

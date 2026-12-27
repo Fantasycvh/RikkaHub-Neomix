@@ -3388,7 +3388,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_provider_page_usage_limit_days">%1$d-day limit</string>
   <string name="setting_provider_page_usage_limit_hours">%1$d-hour limit</string>
   <string name="setting_provider_page_usage_limit_minutes">%1$d-minute limit</string>
-  <string name="setting_provider_page_chatgpt_disclaimer">Uses your ChatGPT subscription through the Codex backend. Experimental: OpenAI may change or restrict this at any time.</string>
+  <string name="setting_provider_page_chatgpt_disclaimer">Uses your ChatGPT subscription via official Sign in with ChatGPT (SIWC) or the Codex-compatible backend. You can switch the login method above.</string>
   <string name="setting_provider_page_grok_disclaimer">Uses your SuperGrok subscription by signing in like the Grok CLI. Experimental: xAI may change or restrict this at any time.</string>
   <string name="catalog_refresh">Refresh model list</string>
   <string name="catalog_refresh_all">Refresh all model lists</string>
@@ -5407,4 +5407,12 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="card_send_confirm_fill_input">Fill into input</string>
   <string name="card_send_confirm_send">Send</string>
   <string name="card_send_rejected_generating">Wait for the current reply to finish first</string>
+  <string name="setting_provider_page_chatgpt_plan_not_granted">Signed in, but RikkaHub was not allowed to use your ChatGPT plan. Sign in again and allow plan usage.</string>
+  <string name="setting_provider_page_chatgpt_session_not_revoked">Signed out on this device, but the ChatGPT session could not be ended. You can disconnect RikkaHub in ChatGPT settings.</string>
+  <string name="setting_provider_page_chatgpt_manage_usage">Manage usage</string>
+  <string name="setting_provider_page_chatgpt_other_account">Use a different ChatGPT account</string>
+  <string name="setting_provider_page_continue_with_chatgpt">Continue with ChatGPT</string>
+  <string name="setting_provider_page_chatgpt_login_method">Login method</string>
+  <string name="setting_provider_page_chatgpt_method_siwc">Sign in with ChatGPT (official SIWC)</string>
+  <string name="setting_provider_page_chatgpt_method_codex">Codex compatible login</string>
 </resources>

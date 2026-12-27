@@ -8,6 +8,7 @@ import app.androidrik.ai.provider.*
 import app.androidrik.ai.util.mergeCustomHeaders
 import app.androidrik.common.http.configureClientWithProxy
 import kotlinx.serialization.json.*
+import app.androidrik.ai.provider.ChatGPTLoginMode
 import app.androidrik.ai.provider.OPENAI_CODEX_BASE_URL
 import app.androidrik.ai.provider.Provider
 import app.androidrik.ai.provider.ProviderQuota
@@ -17,6 +18,7 @@ import app.androidrik.ai.provider.TextGenerationResult
 import app.androidrik.ai.provider.UsageWindow
 import app.androidrik.ai.provider.providers.configureAccountAuth
 import app.androidrik.ai.provider.providers.openai.CODEX_CAPABILITIES
+import app.androidrik.ai.provider.providers.openai.ResponseProviderCapabilities
 import app.androidrik.ai.provider.providers.openai.CODEX_CLIENT_VERSION
 import app.androidrik.ai.provider.providers.openai.CODEX_ORIGINATOR
 import app.androidrik.ai.provider.providers.openai.ResponseAPI
@@ -45,6 +47,21 @@ internal const val CODEX_BASE_URL = OPENAI_CODEX_BASE_URL
 
 // 订阅用量，参照 codex-rs/backend-client 的 rate_limit_status_url
 private const val CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
+
+// 使用 ChatGPT 套餐额度的官方接口（SIWC），参照 https://developers.openai.com/siwc/token-sharing-open-source
+private const val SIWC_BASE_URL = "https://api.openai.com/v1"
+
+/**
+ * SIWC 用套餐额度调用 Responses API 的请求体限制：函数工具放 `additional_tools`、不支持 `image_generation`，
+ * system 以 developer 消息放在 input 里、不吃采样参数、`store=false` 需回传加密推理内容。
+ */
+internal val CHATGPT_CAPABILITIES = ResponseProviderCapabilities(
+    systemMessageRole = "developer",
+    supportsSamplingParams = false,
+    alwaysIncludeEncryptedContent = true,
+    functionToolsInInput = true,
+    supportsImageGenerationTool = false,
+)
 
 /** 与上游一致：订阅用量接口，取 `rate_limit` 下的两个窗口（通常是 5 小时和一周）。 */
 internal fun parseCodexUsage(body: String): ProviderQuota.UsageLimits {
@@ -87,6 +104,16 @@ class ChatGPTProvider(
 
     override suspend fun fetchModelCatalog(providerSetting: ProviderSetting.ChatGPT): CatalogFetchResult {
         val scope = CatalogScope(providerSetting.id.toString(), listOf("chatgpt"))
+        if (providerSetting.loginMode == ChatGPTLoginMode.SIWC) {
+            return collectCatalogPages(scope) {
+                val credential = credentials.catalogCredential(providerSetting)
+                val request = Request.Builder().url("$SIWC_BASE_URL/models")
+                    .headers(providerSetting.mergeCustomHeaders())
+                    .header("Authorization", "Bearer ${credential.accessToken}")
+                    .get().build()
+                parseSiwcCatalog(client.configureClientWithProxy(providerSetting.proxy).catalogJson(request))
+            }
+        }
         return collectCatalogPages(scope) {
             // Obtain/refresh once, then pin this catalog request to that account credential.
             val credential = credentials.catalogCredential(providerSetting)
@@ -99,6 +126,10 @@ class ChatGPTProvider(
     }
 
     override suspend fun getQuota(providerSetting: ProviderSetting.ChatGPT): ProviderQuota {
+        if (providerSetting.loginMode == ChatGPTLoginMode.SIWC) {
+            // SIWC 无可用用量接口，界面改为跳转 ChatGPT 用量设置（supportsQuota = false）
+            return ProviderQuota.UsageLimits(windows = emptyList(), limitReached = false)
+        }
         val request = Request.Builder()
             .url(CODEX_USAGE_URL)
             .apply { configureAuth(providerSetting) }
@@ -111,22 +142,26 @@ class ChatGPTProvider(
         providerSetting: ProviderSetting.ChatGPT,
         messages: List<UIMessage>,
         params: TextGenerationParams
-    ): Flow<StreamChunk> = responseAPI.streamText(
-        endpoint = ResponsesEndpoint(
-            url = "$CODEX_BASE_URL/responses",
-            capabilities = CODEX_CAPABILITIES,
-            configureRequest = {
-                configureAuth(providerSetting, params.customHeaders)
-                params.sessionId?.let { header("session-id", it) }
-            },
-            reasoningOverride = providerSetting.reasoningOverride,
-            proxy = providerSetting.proxy,
-            // Codex 后端不发 Content-Type: text/event-stream，需要补 Accept 头与补头拦截器
-            forceEventStream = true,
-        ),
-        messages = messages,
-        params = params,
-    )
+    ): Flow<StreamChunk> {
+        val isSiwc = providerSetting.loginMode == ChatGPTLoginMode.SIWC
+        return responseAPI.streamText(
+            endpoint = ResponsesEndpoint(
+                url = if (isSiwc) "$SIWC_BASE_URL/responses" else "$CODEX_BASE_URL/responses",
+                capabilities = if (isSiwc) CHATGPT_CAPABILITIES else CODEX_CAPABILITIES,
+                configureRequest = {
+                    configureAuth(providerSetting, params.customHeaders)
+                    if (isSiwc) configureSession(params.sessionId)
+                    else params.sessionId?.let { header("session-id", it) }
+                },
+                reasoningOverride = providerSetting.reasoningOverride,
+                proxy = providerSetting.proxy,
+                // Codex 后端不发 Content-Type: text/event-stream，需要补 Accept 头与补头拦截器
+                forceEventStream = !isSiwc,
+            ),
+            messages = messages,
+            params = params,
+        )
+    }
 
     override suspend fun generateText(
         providerSetting: ProviderSetting.ChatGPT,
@@ -156,8 +191,10 @@ class ChatGPTProvider(
         setting: ProviderSetting.ChatGPT,
         customHeaders: List<CustomHeader> = emptyList(),
     ) = configureAccountAuth(credentials, setting, customHeaders) { credential ->
-        credential.accountId?.let { header("ChatGPT-Account-ID", it) }
-        header("originator", CODEX_ORIGINATOR)
+        if (setting.loginMode == ChatGPTLoginMode.CODEX) {
+            credential.accountId?.let { header("ChatGPT-Account-ID", it) }
+            header("originator", CODEX_ORIGINATOR)
+        }
     }
 }
 
@@ -171,4 +208,50 @@ internal fun parseCodexCatalog(root: JsonObject): CatalogPage {
     }
     return if (root.hasUnknownCatalogPagination())
         page.copy(incomplete = IncompleteReason.PAGINATION) else page
+}
+
+/**
+ * 和 Codex CLI 一致的会话头。套餐路由靠它们把同一会话送到有缓存的机器，只带 `prompt_cache_key` 几乎命中不了。
+ * 官方文档没有写，参照 https://github.com/anomalyco/opencode/issues/53765（上游 ee8079944）
+ */
+internal fun Request.Builder.configureSession(sessionId: String?): Request.Builder = apply {
+    if (sessionId == null) return@apply
+    header("session-id", sessionId)
+    header("thread-id", sessionId)
+    header("x-client-request-id", sessionId)
+}
+
+/** 解析 SIWC `GET /models` 的结果（与 Codex 不同，字段为 slug/input_modalities/supported_reasoning_levels 等） */
+internal fun parseChatGPTModels(body: String): List<Model> {
+    val models = json.parseToJsonElement(body).jsonObject["models"]?.jsonArray.orEmpty()
+        .map { it.jsonObject }
+    val visible = models.filter { it.catalogString("visibility") == "list" }.ifEmpty { models }
+    return visible.mapNotNull { model ->
+        val slug = model.catalogString("slug") ?: return@mapNotNull null
+        val inputModalities = model["input_modalities"]?.jsonArray
+            ?.mapNotNull { modality ->
+                when (modality.jsonPrimitiveOrNull?.contentOrNull) {
+                    "text" -> Modality.TEXT
+                    "image" -> Modality.IMAGE
+                    else -> null
+                }
+            }
+            ?.ifEmpty { null }
+            ?: listOf(Modality.TEXT, Modality.IMAGE)
+        val reasoning = model["supported_reasoning_levels"]?.jsonArray?.isNotEmpty() == true
+        Model(
+            modelId = slug,
+            displayName = model.catalogString("display_name") ?: slug,
+            inputModalities = inputModalities,
+            abilities = if (reasoning) listOf(ModelAbility.TOOL, ModelAbility.REASONING) else listOf(ModelAbility.TOOL),
+            contextLength = model["context_window"]?.jsonPrimitiveOrNull?.intOrNull ?: Model().contextLength,
+        )
+    }
+}
+
+private fun parseSiwcCatalog(root: JsonObject): CatalogPage {
+    val page = CatalogPage(entries = parseChatGPTModels(root.toString()).map { CatalogEntry.fromModel(it) })
+    return if (root.hasUnknownCatalogPagination()) {
+        page.copy(incomplete = IncompleteReason.PAGINATION)
+    } else page
 }

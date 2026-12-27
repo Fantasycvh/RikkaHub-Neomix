@@ -100,7 +100,9 @@ data class QuotaSource(
 val ProviderSetting.supportsQuota: Boolean
     get() = when (this) {
         is ProviderSetting.ApiKey -> quotaQuery.enabled
-        is ProviderSetting.Account -> credential != null
+        is ProviderSetting.Grok -> credential != null
+        // SIWC 没有开放用量接口（只能跳转 ChatGPT 设置）；Codex 兼容后端有 wham/usage
+        is ProviderSetting.ChatGPT -> loginMode == ChatGPTLoginMode.CODEX && credential != null
     }
 
 private val TEMPLATE_VARIABLE = Regex("""\{\{\s*(\w+)\s*\}\}""")

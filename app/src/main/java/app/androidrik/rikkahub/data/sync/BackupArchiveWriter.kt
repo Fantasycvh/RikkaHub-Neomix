@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.datastore.withoutSiwcChatGPTCredentials
 import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.utils.fileSizeToString
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,7 @@ import java.util.zip.ZipOutputStream
 private const val TAG = "BackupArchive"
 
 internal fun encodeBackupSettings(json: Json, settings: Settings, scope: BackupScope): String =
-    BackupContentFilter.filterSettingsJson(json.encodeToJsonElement(settings).jsonObject, scope)
+    BackupContentFilter.filterSettingsJson(json.encodeToJsonElement(settings.withoutSiwcChatGPTCredentials()).jsonObject, scope)
         .let(BackupPortability::portable)
         .toString()
 

@@ -49,13 +49,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.ai.provider.ApiKeyEntry
+import app.androidrik.ai.provider.ChatGPTLoginMode
+import app.androidrik.ai.provider.ChatGPTRegistration
 import app.androidrik.ai.provider.ClaudePromptCacheTtl
 import app.androidrik.ai.provider.ProviderManager
 import app.androidrik.ai.provider.ProviderQuota
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.supportsQuota
 import app.androidrik.rikkahub.data.ai.account.AccountLoginStatus
-import app.androidrik.rikkahub.data.ai.account.ChatGPTAuth
+import app.androidrik.rikkahub.data.ai.account.CodexAuth
+import app.androidrik.rikkahub.data.datastore.chatGPTAccountsFor
 import app.androidrik.rikkahub.data.ai.account.ProviderAccountManager
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -79,6 +82,7 @@ import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupIcon
 import app.androidrik.rikkahub.ui.theme.JetbrainsMono
+import app.androidrik.rikkahub.utils.openUrl
 import app.androidrik.rikkahub.utils.toMessageTimeString
 import app.androidrik.oauth.CustomTabsOAuthAuthorizationLauncher
 import me.rerere.hugeicons.stroke.ArrowRight01
@@ -135,9 +139,11 @@ fun ProviderConfigure(
                 provider = provider,
                 onEdit = onEdit,
                 serviceName = "ChatGPT",
-                plan = provider.credential?.plan?.let { plan ->
-                    "ChatGPT ${ChatGPTAuth.planDisplayName(plan)}"
-                },
+                plan = if (provider.loginMode == ChatGPTLoginMode.CODEX) {
+                    provider.credential?.plan?.let { plan ->
+                        "ChatGPT ${CodexAuth.planDisplayName(plan)}"
+                    }
+                } else null,
                 disclaimer = stringResource(R.string.setting_provider_page_chatgpt_disclaimer),
             )
 
@@ -689,6 +695,9 @@ private fun ProviderConfigureGoogle(
     }
 }
 
+// SIWC 套餐用量、应用的用量上限和断开连接都在这里管理
+private const val CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage"
+
 /**
  * 账号类提供商（ChatGPT / Grok）的登录状态、订阅用量和说明。
  *
@@ -709,6 +718,34 @@ private fun ProviderConfigureAccount(
     val loginStatus by accountManager.loginStatus.collectAsStateWithLifecycle()
     val status = loginStatus[provider.id]
     val credential = provider.credential
+    val settings = LocalSettings.current
+    val toaster = LocalToaster.current
+    val sessionNotRevokedWarning = stringResource(R.string.setting_provider_page_chatgpt_session_not_revoked)
+
+    val methodGroupTitle = stringResource(R.string.setting_provider_page_chatgpt_login_method)
+    val siwcModeLabel = stringResource(R.string.setting_provider_page_chatgpt_method_siwc)
+    val codexModeLabel = stringResource(R.string.setting_provider_page_chatgpt_method_codex)
+    if (provider is ProviderSetting.ChatGPT) {
+        CardGroup(title = { Text(methodGroupTitle) }) {
+            listOf(
+                ChatGPTLoginMode.SIWC to siwcModeLabel,
+                ChatGPTLoginMode.CODEX to codexModeLabel,
+            ).forEach { (mode, label) ->
+                item(
+                    onClick = { scope.launch { accountManager.switchLoginMode(provider.id, mode) } },
+                    supportingContent = {
+                        Text(if (mode == ChatGPTLoginMode.SIWC) "api.openai.com/v1" else "chatgpt.com/backend-api/codex")
+                    },
+                    trailingContent = {
+                        if (provider.loginMode == mode) {
+                            Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                    headlineContent = { Text(label) },
+                )
+            }
+        }
+    }
 
     OutlinedTextField(
         value = provider.name,
@@ -728,7 +765,13 @@ private fun ProviderConfigureAccount(
                 },
             )
             item(
-                onClick = { scope.launch { accountManager.logout(provider.id) } },
+                onClick = {
+                    scope.launch {
+                        if (!accountManager.logout(provider.id)) {
+                            toaster.show(message = sessionNotRevokedWarning, type = ToastType.Warning)
+                        }
+                    }
+                },
                 leadingContent = {
                     CardGroupIcon(
                         icon = HugeIcons.Logout03,
@@ -769,6 +812,56 @@ private fun ProviderConfigureAccount(
                 },
                 headlineContent = { Text(stringResource(R.string.setting_provider_page_waiting_authorization)) },
             )
+        } else if (provider is ProviderSetting.ChatGPT) {
+            if (provider.loginMode == ChatGPTLoginMode.SIWC) {
+                val savedAccounts = settings.chatGPTAccountsFor(provider)
+                val lastAccount = savedAccounts.firstOrNull()
+                val firstSupport: (@Composable () -> Unit)? = when {
+                    status is AccountLoginStatus.Failed -> {
+                        { Text(status.message, color = MaterialTheme.colorScheme.error) }
+                    }
+                    lastAccount != null -> {
+                        { Text(lastAccount.label(savedAccounts)) }
+                    }
+                    else -> null
+                }
+                item(
+                    onClick = { accountManager.startLogin(provider.id, context, ChatGPTLoginMode.SIWC, lastAccount) },
+                    leadingContent = { CardGroupIcon(HugeIcons.Login03) },
+                    supportingContent = firstSupport,
+                    trailingContent = { Icon(HugeIcons.ArrowRight01, contentDescription = null) },
+                    headlineContent = { Text(stringResource(R.string.setting_provider_page_continue_with_chatgpt)) },
+                )
+                savedAccounts.drop(1).forEach { account ->
+                    item(
+                        onClick = { accountManager.startLogin(provider.id, context, ChatGPTLoginMode.SIWC, account) },
+                        leadingContent = { CardGroupIcon(HugeIcons.Login03) },
+                        supportingContent = { Text(account.label(savedAccounts)) },
+                        trailingContent = { Icon(HugeIcons.ArrowRight01, contentDescription = null) },
+                        headlineContent = { Text(stringResource(R.string.setting_provider_page_continue_with_chatgpt)) },
+                    )
+                }
+                if (lastAccount != null) {
+                    item(
+                        onClick = { accountManager.startLogin(provider.id, context, ChatGPTLoginMode.SIWC, null) },
+                        leadingContent = { CardGroupIcon(HugeIcons.UserCircle) },
+                        trailingContent = { Icon(HugeIcons.ArrowRight01, contentDescription = null) },
+                        headlineContent = { Text(stringResource(R.string.setting_provider_page_chatgpt_other_account)) },
+                    )
+                }
+            } else {
+                item(
+                    onClick = { accountManager.startLogin(provider.id, context, ChatGPTLoginMode.CODEX) },
+                    leadingContent = { CardGroupIcon(HugeIcons.Login03) },
+                    supportingContent = (status as? AccountLoginStatus.Failed)?.let { failed ->
+                        { Text(failed.message, color = MaterialTheme.colorScheme.error) }
+                    },
+                    trailingContent = { Icon(HugeIcons.ArrowRight01, contentDescription = null) },
+                    headlineContent = {
+                        Text(stringResource(R.string.setting_provider_page_sign_in_with, serviceName))
+                    },
+                )
+            }
         } else {
             item(
                 onClick = { accountManager.startLogin(provider.id, context) },
@@ -786,6 +879,15 @@ private fun ProviderConfigureAccount(
 
     if (provider.supportsQuota) {
         AccountUsage(provider)
+    } else if (provider is ProviderSetting.ChatGPT && credential != null) {
+        CardGroup(title = { Text(stringResource(R.string.setting_provider_page_usage)) }) {
+            item(
+                onClick = { context.openUrl(CHATGPT_USAGE_URL) },
+                leadingContent = { CardGroupIcon(HugeIcons.DashboardSpeed02) },
+                trailingContent = { Icon(HugeIcons.ArrowRight01, contentDescription = null) },
+                headlineContent = { Text(stringResource(R.string.setting_provider_page_chatgpt_manage_usage)) },
+            )
+        }
     }
 
     Row(
@@ -1007,4 +1109,10 @@ fun ProviderApiKeysEditor(
             )
         }
     }
+}
+
+// 同一个邮箱在不同工作区下是不同的注册，邮箱重复时带上 client_id 的末尾几位区分
+private fun ChatGPTRegistration.label(accounts: List<ChatGPTRegistration>): String {
+    val email = email ?: return clientId
+    return if (accounts.count { it.email == email } > 1) "$email (${clientId.takeLast(6)})" else email
 }

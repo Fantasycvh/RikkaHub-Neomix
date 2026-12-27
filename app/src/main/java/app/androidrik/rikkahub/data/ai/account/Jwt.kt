@@ -2,10 +2,15 @@ package app.androidrik.rikkahub.data.ai.account
 
 import app.androidrik.oauth.OAuthHttpClient
 import app.androidrik.rikkahub.utils.JsonInstant
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.RSAPublicKeySpec
 import java.util.Base64
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 
@@ -30,3 +35,22 @@ internal fun OAuthHttpClient.TokenResponse.expiresAtMillis(accessClaims: JsonObj
     expiresIn?.takeIf { it > 0 }?.let { now + it * 1000 }
         ?: accessClaims?.claimLong("exp")?.let { it * 1000 }
         ?: 0L
+
+/** 用 [jwks] 里的公钥校验 RS256 签名，格式不对、找不到公钥或签名不符都返回 false（上游 SIWC） */
+internal fun verifyJwtSignature(jwt: String, jwks: JsonObject): Boolean = runCatching {
+    val (header, payload, signature) = jwt.split('.').also { require(it.size == 3) }
+    val decoder = Base64.getUrlDecoder()
+    val headerJson = JsonInstant.parseToJsonElement(decoder.decode(header).decodeToString()).jsonObject
+    // 算法写死，不能由 token 自己决定
+    require(headerJson.claimString("alg") == "RS256")
+    val keyId = requireNotNull(headerJson.claimString("kid"))
+    val key = jwks.getValue("keys").jsonArray.map { it.jsonObject }
+        .first { it.claimString("kid") == keyId && it.claimString("kty") == "RSA" }
+    fun number(name: String) = BigInteger(1, decoder.decode(key.claimString(name)))
+    val publicKey = KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(number("n"), number("e")))
+    Signature.getInstance("SHA256withRSA").run {
+        initVerify(publicKey)
+        update("$header.$payload".toByteArray(Charsets.US_ASCII))
+        verify(decoder.decode(signature))
+    }
+}.getOrDefault(false)

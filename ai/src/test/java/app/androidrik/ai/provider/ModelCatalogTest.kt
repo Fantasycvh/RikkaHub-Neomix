@@ -142,12 +142,30 @@ class ModelCatalogTest {
             val credentials = AccountCredentialProvider { _, _ -> OAuthCredential("token", accountId = "account") }
             val provider = ChatGPTProvider(rewrittenClient(server), credentials)
             server.enqueue(MockResponse(body = """{"models":[{"slug":"visible","visibility":"list"},{"slug":"hidden","visibility":"hide"}]}"""))
-            val result = provider.fetchModelCatalog(ProviderSetting.ChatGPT()) as CatalogFetchResult.Complete
+            val codexSetting = ProviderSetting.ChatGPT(loginMode = ChatGPTLoginMode.CODEX)
+            val result = provider.fetchModelCatalog(codexSetting) as CatalogFetchResult.Complete
             assertEquals(listOf("visible", "hidden"), result.entries.map { it.modelId })
             assertEquals(listOf("visible"), result.candidateModels().map { it.modelId })
             assertEquals("account", server.takeRequest().headers["ChatGPT-Account-ID"])
             server.enqueue(MockResponse(body = "{}"))
-            assertTrue(provider.fetchModelCatalog(ProviderSetting.ChatGPT()) is CatalogFetchResult.Failed)
+            assertTrue(provider.fetchModelCatalog(codexSetting) is CatalogFetchResult.Failed)
+        }
+    }
+
+    @Test fun `ChatGPT SIWC catalog hits official v1 models without codex headers`() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val credentials = AccountCredentialProvider { _, _ -> OAuthCredential("siwc-token", accountId = "acc") }
+            val provider = ChatGPTProvider(rewrittenClient(server), credentials)
+            server.enqueue(MockResponse(body = """{"models":[{"slug":"gpt-siwc","display_name":"SIWC","visibility":"list"}]}"""))
+            val setting = ProviderSetting.ChatGPT(loginMode = ChatGPTLoginMode.SIWC)
+            val result = provider.fetchModelCatalog(setting) as CatalogFetchResult.Complete
+            assertEquals(listOf("gpt-siwc"), result.entries.map { it.modelId })
+            val req = server.takeRequest()
+            assertTrue(req.target.contains("/v1/models"))
+            assertEquals("Bearer siwc-token", req.headers["Authorization"])
+            assertEquals(null, req.headers["ChatGPT-Account-ID"])
+            assertEquals(null, req.headers["originator"])
         }
     }
 

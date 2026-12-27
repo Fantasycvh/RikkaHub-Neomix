@@ -103,6 +103,7 @@ internal fun SettingsStore.Companion.encodeSettingsFields(
     preferences[TOOL_SCHEMA_COMPACT_LEVEL] = settings.toolSchemaCompactLevel
 
     preferences[PROVIDERS] = JsonInstant.encodeToString(corrected.providers)
+    preferences[CHATGPT_REGISTRATIONS] = JsonInstant.encodeToString(corrected.chatGPTRegistrations)
     preferences.writeRemovedIds(REMOVED_BUILTIN_PROVIDERS, settings.removedBuiltInProviderIds)
     preferences.writeRemovedIds(REMOVED_ASSISTANTS, corrected.removedAssistantIds)
     preferences[LEGACY_DEFAULT_ASSISTANT_MERGED] = corrected.legacyDefaultAssistantMerged
@@ -300,6 +301,9 @@ internal fun SettingsStore.Companion.decodePreferenceFields(preferences: Prefere
             serializer = ProviderSetting.serializer(),
             fieldName = "providers",
         ).items,
+        chatGPTRegistrations = preferences[CHATGPT_REGISTRATIONS]?.let {
+            JsonInstant.decodeFromString<List<app.androidrik.ai.provider.ChatGPTRegistration>>(it)
+        } ?: emptyList(),
         removedBuiltInProviderIds = preferences.readRemovedIds(REMOVED_BUILTIN_PROVIDERS),
         removedTtsProviderIds = preferences.readRemovedIds(REMOVED_TTS_PROVIDERS),
         removedAssistantIds = preferences.readRemovedIds(REMOVED_ASSISTANTS),

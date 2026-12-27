@@ -134,6 +134,14 @@ class OAuthHttpClient(
         val encoding: TokenEncoding = TokenEncoding.FORM,
     )
 
+    /** RFC 7009 令牌撤销请求（SIWC 退出登录用）。 */
+    data class RevokeTokenRequest(
+        val revocationEndpoint: String,
+        val clientId: String,
+        val token: String,
+        val tokenTypeHint: String? = null,
+    )
+
     suspend fun registerClient(
         registrationEndpoint: String,
         request: ClientRegistrationRequest,
@@ -221,6 +229,21 @@ class OAuthHttpClient(
             }
             postToken(request.tokenEndpoint, body)
         }
+
+    /** 撤销令牌，服务端没有确认时抛出异常（上游 SIWC 同款）。 */
+    suspend fun revokeToken(request: RevokeTokenRequest) {
+        val form = FormBody.Builder()
+            .add("token", request.token)
+            .add("client_id", request.clientId)
+            .apply { if (!request.tokenTypeHint.isNullOrBlank()) add("token_type_hint", request.tokenTypeHint) }
+            .build()
+        val httpRequest = Request.Builder()
+            .url(request.revocationEndpoint)
+            .header("Accept", "application/json")
+            .post(form)
+            .build()
+        withContext(Dispatchers.IO) { execute(httpRequest) }
+    }
 
     suspend fun requestDeviceAuthorization(
         request: DeviceAuthorizationRequest,

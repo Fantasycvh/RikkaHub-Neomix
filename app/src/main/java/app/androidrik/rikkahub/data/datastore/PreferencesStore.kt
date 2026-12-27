@@ -305,6 +305,7 @@ class SettingsStore(
 
         // 提供商
         val PROVIDERS = stringPreferencesKey("providers")
+        val CHATGPT_REGISTRATIONS = stringPreferencesKey("chatgpt_registrations")
 
         // 生成重试（全局默认，per-provider retryOption 覆盖；#1812 半截保留三字段同存）
         val RETRY_SETTING = stringPreferencesKey("retry_setting")
@@ -604,6 +605,7 @@ class SettingsStore(
                     quickMessages = settings.quickMessages.distinctBy { it.id },
                 )
             }
+            .map { it.withChatGPTAccountNormalization() }
     }
 
     @Volatile
@@ -816,7 +818,7 @@ class SettingsStore(
             webServerJwtEnabled = true,
             providers = settings.providers.ensureCatalogSessions(),
             favoriteModels = normalizeFavoriteModelIds(settings.favoriteModels, settings.providers),
-        )
+        ).withChatGPTAccountNormalization()
         val previous = settingsFlow.value
         if (!rollbackLanChange && !previous.init && previous.assistants !== corrected.assistants) {
             val known = previous.assistants.mapTo(hashSetOf()) { it.id }

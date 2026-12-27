@@ -420,10 +420,58 @@ class ResponseAPI(
                 put("instructions", systemPrompt)
             }
 
+            val useFunctionTools =
+                params.model.abilities.contains(ModelAbility.TOOL) && params.tools.isNotEmpty()
+            val useToolSearch = !capabilities.functionToolsInInput && useFunctionTools &&
+                deferredProtocol == DeferredToolProtocol.RESPONSES_TOOL_SEARCH &&
+                params.tools.any { it.deferLoading } &&
+                params.tools.any { it.isDeferredToolSearch }
+            val builtInTools = params.model.tools.filter { supportsDeepSeekWebTools || !it.isDeepSeekWebTool }
+            val functionToolsArray = buildJsonArray {
+                if (useFunctionTools) {
+                    params.tools.forEach { tool ->
+                        when {
+                            useToolSearch && tool.deferLoading -> Unit // 延迟工具不进顶层 tools[]，搜索命中后由 tool_search_output 注入
+                            useToolSearch && tool.isDeferredToolSearch -> add(buildJsonObject {
+                                put("type", "tool_search")
+                                put("execution", "client")
+                                put("description", tool.description)
+                                put(
+                                    "parameters",
+                                    json.encodeToJsonElement(
+                                        tool.parameters() ?: InputSchema.Obj(properties = JsonObject(emptyMap()))
+                                    ).ensureArrayItems()
+                                )
+                            })
+                            else -> add(buildJsonObject {
+                                put("type", "function")
+                                put("name", tool.name)
+                                put("description", tool.description)
+                                put(
+                                    "parameters",
+                                    json.encodeToJsonElement(
+                                        tool.parameters()
+                                    ).ensureArrayItems()
+                                )
+                                // Response API 不传 strict 时默认按严格模式处理, 会把 schema 里的可选字段全部变成必填 (#1990)
+                                put("strict", false)
+                            })
+                        }
+                    }
+                }
+            }
+
             // messages
             // 见 requiresToolReasoningBackfill：思考模式下带 tool_call 的 assistant 消息缺 reasoning item
             // 会被网关直接拒（DeepSeek Responses / opencode 实测：400「reasoning_text must be passed back」）
             put("input", buildJsonArray {
+                if (capabilities.functionToolsInInput && functionToolsArray.isNotEmpty()) {
+                    add(buildJsonObject {
+                        put("type", "additional_tools")
+                        put("role", "developer")
+                        put("tools", functionToolsArray)
+                    })
+                }
                 if (systemRole != null && systemPrompt != null) {
                     add(buildJsonObject {
                         put("role", systemRole)
@@ -470,86 +518,45 @@ class ResponseAPI(
             // 本仓 app 层尚未传 sessionId 时由旧 Codex 稳定键兜底，见下面的 providerSetting 重载）
             params.sessionId?.let { put("prompt_cache_key", it) }
 
-            // tools
-            // Response API 的 tools 是扁平数组, 函数工具和内置工具可以共存, 必须写在同一个 key 下,
-            // 否则后写入的会覆盖前者
-            val useFunctionTools =
-                params.model.abilities.contains(ModelAbility.TOOL) && params.tools.isNotEmpty()
-            val useToolSearch = useFunctionTools &&
-                deferredProtocol == DeferredToolProtocol.RESPONSES_TOOL_SEARCH &&
-                params.tools.any { it.deferLoading } &&
-                params.tools.any { it.isDeferredToolSearch }
-            val builtInTools = params.model.tools.filter { supportsDeepSeekWebTools || !it.isDeepSeekWebTool }
-            if (useFunctionTools || builtInTools.isNotEmpty()) {
-                putJsonArray("tools") {
-                    if (useFunctionTools) {
-                        params.tools.forEach { tool ->
-                            when {
-                                useToolSearch && tool.deferLoading -> Unit // 延迟工具不进顶层 tools[]，搜索命中后由 tool_search_output 注入
-                                useToolSearch && tool.isDeferredToolSearch -> add(buildJsonObject {
-                                    put("type", "tool_search")
-                                    put("execution", "client")
-                                    put("description", tool.description)
-                                    put(
-                                        "parameters",
-                                        json.encodeToJsonElement(
-                                            tool.parameters() ?: InputSchema.Obj(properties = JsonObject(emptyMap()))
-                                        ).ensureArrayItems()
-                                    )
-                                })
-                                else -> add(buildJsonObject {
-                                    put("type", "function")
-                                    put("name", tool.name)
-                                    put("description", tool.description)
-                                    put(
-                                        "parameters",
-                                        json.encodeToJsonElement(
-                                            tool.parameters()
-                                        ).ensureArrayItems()
-                                    )
-                                    // Response API 不传 strict 时默认按严格模式处理, 会把 schema 里的可选字段全部变成必填,
-                                    // 模型只能给本应省略的字段硬填默认值 (0 / "" / []), 导致工具参数校验失败
-                                    // （#1990：chart_display 等带可选字段的工具即因此被中转/官方端拒绝）
-                                    put("strict", false)
-                                })
-                            }
+            // tools：函数工具默认放顶层 tools；SIWC 要求放 input 开头的 additional_tools（上面已写入）
+            val topLevelTools = buildJsonArray {
+                if (!capabilities.functionToolsInInput) {
+                    functionToolsArray.forEach { add(it) }
+                }
+                // built-in tools
+                builtInTools.forEach { builtInTool ->
+                    when (builtInTool) {
+                        BuiltInTools.Search -> {
+                            add(buildJsonObject {
+                                put("type", "web_search")
+                            })
                         }
-                    }
-                    // built-in tools
-                    builtInTools.forEach { builtInTool ->
-                        when (builtInTool) {
-                            BuiltInTools.Search -> {
-                                add(buildJsonObject {
-                                    put("type", "web_search")
-                                })
-                            }
 
-                            BuiltInTools.UrlContext -> {} // not supported
+                        BuiltInTools.UrlContext -> {} // not supported
 
-                            BuiltInTools.ImageGeneration -> {
-                                add(buildJsonObject {
-                                    put("type", "image_generation")
-                                    put("model", "gpt-image-2")
-                                })
-                            }
+                        BuiltInTools.ImageGeneration -> if (capabilities.supportsImageGenerationTool) {
+                            add(buildJsonObject {
+                                put("type", "image_generation")
+                                put("model", "gpt-image-2")
+                            })
+                        }
 
-                            // DeepSeek Responses 协议内置工具（deepseek-flash 限定；
-                            // 见配料 01 §8：Responses 只需 type，tool_choice 不能指定）
-                            BuiltInTools.DeepSeekWebSearch -> {
-                                add(buildJsonObject {
-                                    put("type", "deepseek_web_search")
-                                })
-                            }
+                        // DeepSeek Responses 协议内置工具（deepseek-flash 限定）
+                        BuiltInTools.DeepSeekWebSearch -> {
+                            add(buildJsonObject {
+                                put("type", "deepseek_web_search")
+                            })
+                        }
 
-                            BuiltInTools.DeepSeekReadUrl -> {
-                                add(buildJsonObject {
-                                    put("type", "deepseek_read_url")
-                                })
-                            }
+                        BuiltInTools.DeepSeekReadUrl -> {
+                            add(buildJsonObject {
+                                put("type", "deepseek_read_url")
+                            })
                         }
                     }
                 }
             }
+            if (topLevelTools.isNotEmpty()) put("tools", topLevelTools)
         }.mergeCustomBody(params.effectiveCustomBody)
     }
 
@@ -1155,6 +1162,10 @@ internal data class ResponseProviderCapabilities(
      * （Codex 后端必须回传）。
      */
     val alwaysIncludeEncryptedContent: Boolean = false,
+    /** 函数工具放在 input 开头的 additional_tools 里，不放进顶层 tools（ChatGPT 官方 SIWC 要求） */
+    val functionToolsInInput: Boolean = false,
+    /** 是否支持服务端的 image_generation 工具（ChatGPT 官方 SIWC 不支持） */
+    val supportsImageGenerationTool: Boolean = true,
     /** 推理档位 → `reasoning.effort`；返回 null 时不带该字段（默认：AUTO 由调用侧跳过） */
     val reasoningEffort: (ReasoningLevel, String) -> String? =
         { level, _ -> level.effort.takeIf { level != ReasoningLevel.AUTO } },

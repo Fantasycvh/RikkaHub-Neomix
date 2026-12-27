@@ -3411,7 +3411,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_provider_page_usage_limit_days">%1$d 天限额</string>
   <string name="setting_provider_page_usage_limit_hours">%1$d 小时限额</string>
   <string name="setting_provider_page_usage_limit_minutes">%1$d 分钟限额</string>
-  <string name="setting_provider_page_chatgpt_disclaimer">通过 Codex 后端使用你的 ChatGPT 订阅。实验性功能：OpenAI 可能随时更改或限制此功能。</string>
+  <string name="setting_provider_page_chatgpt_disclaimer">通过官方 ChatGPT 登录（SIWC）或 Codex 兼容后端使用你的 ChatGPT 订阅。可在上方切换登录方式。</string>
   <string name="setting_provider_page_grok_disclaimer">以 Grok CLI 的方式登录，使用你的 SuperGrok 订阅。实验性功能：xAI 可能随时更改或限制此功能。</string>
   <string name="catalog_refresh">刷新模型列表</string>
   <string name="catalog_refresh_all">刷新全部模型列表</string>
@@ -5409,4 +5409,12 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="card_send_confirm_fill_input">填入输入框</string>
   <string name="card_send_confirm_send">发送</string>
   <string name="card_send_rejected_generating">请先等待当前回复结束</string>
+  <string name="setting_provider_page_chatgpt_plan_not_granted">已登录，但未授予 RikkaHub 使用你的 ChatGPT 套餐额度权限。请重新登录并允许套餐用量。</string>
+  <string name="setting_provider_page_chatgpt_session_not_revoked">已在本机退出登录，但未能结束服务端 ChatGPT 会话。你可以在 ChatGPT 设置中断开 RikkaHub。</string>
+  <string name="setting_provider_page_chatgpt_manage_usage">管理用量</string>
+  <string name="setting_provider_page_chatgpt_other_account">使用其他 ChatGPT 账号</string>
+  <string name="setting_provider_page_continue_with_chatgpt">使用 ChatGPT 登录</string>
+  <string name="setting_provider_page_chatgpt_login_method">登录方式</string>
+  <string name="setting_provider_page_chatgpt_method_siwc">ChatGPT 官方登录（SIWC，RikkaHub 名义）</string>
+  <string name="setting_provider_page_chatgpt_method_codex">Codex 兼容登录（原方式）</string>
 </resources>

@@ -3397,7 +3397,7 @@
   <string name="setting_provider_page_usage_limit_days">%1$d 天上限</string>
   <string name="setting_provider_page_usage_limit_hours">%1$d 小時上限</string>
   <string name="setting_provider_page_usage_limit_minutes">%1$d 分鐘上限</string>
-  <string name="setting_provider_page_chatgpt_disclaimer">透過 Codex 後端使用您的 ChatGPT 訂閱。實驗性：OpenAI 可能隨時變更或限制此功能。</string>
+  <string name="setting_provider_page_chatgpt_disclaimer">透過官方 ChatGPT 登入（SIWC）或 Codex 相容後端使用你的 ChatGPT 方案。可在上方切換登入方式。</string>
   <string name="setting_provider_page_grok_disclaimer">以 Grok CLI 的方式登入，使用你的 SuperGrok 訂閱。實驗性功能：xAI 可能隨時變更或限制此功能。</string>
   <string name="catalog_refresh">重新整理模型列表</string>
   <string name="catalog_refresh_all">重新整理所有模型列表</string>
@@ -5407,4 +5407,12 @@
   <string name="card_send_confirm_fill_input">填入輸入框</string>
   <string name="card_send_confirm_send">傳送</string>
   <string name="card_send_rejected_generating">請先等待目前回覆結束</string>
+  <string name="setting_provider_page_chatgpt_plan_not_granted">已登入，但未授予 RikkaHub 使用你的 ChatGPT 方案額度權限。請重新登入並允許方案用量。</string>
+  <string name="setting_provider_page_chatgpt_session_not_revoked">已在本機登出，但未能結束伺服器端 ChatGPT 工作階段。你可以在 ChatGPT 設定中斷開 RikkaHub。</string>
+  <string name="setting_provider_page_chatgpt_manage_usage">管理用量</string>
+  <string name="setting_provider_page_chatgpt_other_account">使用其他 ChatGPT 帳號</string>
+  <string name="setting_provider_page_continue_with_chatgpt">使用 ChatGPT 登入</string>
+  <string name="setting_provider_page_chatgpt_login_method">登入方式</string>
+  <string name="setting_provider_page_chatgpt_method_siwc">ChatGPT 官方登入（SIWC，RikkaHub 名義）</string>
+  <string name="setting_provider_page_chatgpt_method_codex">Codex 相容登入（原方式）</string>
 </resources>
