@@ -34,6 +34,7 @@ data class StorageUiState(
     val tikzProgressProcessed: Int = 0,
     val tikzProgressTotal: Int = 0,
     val tikzProgressBlocks: Int = 0,
+    val tikzArchiveCount: Int = 0,
 ) {
     val totalBytes: Long get() = categories.sumOf { it.sizeBytes }
     val busy: Boolean get() = loading || clearingId != null
@@ -75,6 +76,8 @@ class StorageVM(
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             try {
+                // 进入存储页即顺手把所有缓存 SVG 硬链接归档（幂等、零额外磁盘），再读取归档计数
+                val archiveCount = runCatching { tikzSolidifier.protectArchiveAndCount() }.getOrDefault(0)
                 val categories = manager.scan()
                 val details = loadDetailsFor(_state.value.expanded)
                 _state.update {
@@ -82,6 +85,7 @@ class StorageVM(
                         categories = categories,
                         details = it.details + details,
                         loading = false,
+                        tikzArchiveCount = archiveCount,
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -201,9 +205,10 @@ class StorageVM(
                 }
                 _state.update { it.copy(tikzSolidifying = false) }
                 try {
+                    val archiveCount = tikzSolidifier.protectArchiveAndCount()
                     val categories = manager.scan()
                     val details = loadDetailsFor(_state.value.expanded)
-                    _state.update { it.copy(categories = categories, details = it.details + details) }
+                    _state.update { it.copy(categories = categories, details = it.details + details, tikzArchiveCount = archiveCount) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

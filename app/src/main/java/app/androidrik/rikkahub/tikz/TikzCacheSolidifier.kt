@@ -35,6 +35,11 @@ class TikzCacheSolidifier(
         val failedConversations: Int,
     )
 
+    /** 立即把现有 `tikz_cache` 文件全部硬链接进独立归档目录并返回归档总数（IO 线程、幂等）。 */
+    suspend fun protectArchiveAndCount(): Int = withContext(Dispatchers.IO) {
+        TikzSvgCache.pinAllExisting(context.filesDir)
+    }
+
     suspend fun solidifyAll(
         onProgress: suspend (processed: Int, total: Int, solidifiedBlocks: Int) -> Unit = { _, _, _ -> },
     ): SolidifySummary = withContext(Dispatchers.IO) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -143,29 +144,33 @@ fun SettingStoragePage(
                 },
                 confirmButton = {
                     Column(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        Button(
+                            onClick = {
+                                pendingClear = null
+                                vm.solidifyTikzCache(clearAfter = false)
+                            },
+                            enabled = !state.tikzSolidifying,
+                        ) {
+                            Text(stringResource(R.string.setting_storage_page_solidify_only))
+                        }
                         TextButton(onClick = {
                             pendingClear = null
                             vm.solidifyTikzCache(clearAfter = true)
                         }) {
-                            Text(
-                                stringResource(R.string.setting_storage_page_solidify_and_clear),
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        TextButton(onClick = {
-                            pendingClear = null
-                            vm.solidifyTikzCache(clearAfter = false)
-                        }) {
-                            Text(stringResource(R.string.setting_storage_page_solidify_only))
+                            Text(stringResource(R.string.setting_storage_page_solidify_and_clear))
                         }
                         TextButton(onClick = {
                             pendingClear = null
                             vm.clear(id)
                         }) {
-                            Text(stringResource(R.string.setting_storage_page_solidify_direct_clear))
+                            Text(
+                                stringResource(R.string.setting_storage_page_solidify_direct_clear),
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                         TextButton(onClick = { pendingClear = null }) {
                             Text(stringResource(R.string.cancel))
@@ -277,6 +282,15 @@ fun SettingStoragePage(
                 StorageSummaryCard(
                     totalBytes = state.totalBytes,
                     categoryCount = state.categories.size,
+                )
+            }
+
+            item {
+                TikzPreviewProtectionCard(
+                    archiveCount = state.tikzArchiveCount,
+                    solidifying = state.tikzSolidifying,
+                    enabled = !state.busy && !state.blocked && !state.tikzSolidifying,
+                    onSolidifyOnly = { vm.solidifyTikzCache(clearAfter = false) },
                 )
             }
 
@@ -398,6 +412,57 @@ private fun BlockingOperationBanner() {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
+        }
+    }
+}
+
+@Composable
+private fun TikzPreviewProtectionCard(
+    archiveCount: Int,
+    solidifying: Boolean,
+    enabled: Boolean,
+    onSolidifyOnly: () -> Unit,
+) {
+    Card(colors = CustomColors.cardColors) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = HugeIcons.Archive02,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(R.string.setting_storage_page_tikz_protection_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Text(
+                text = stringResource(R.string.setting_storage_page_tikz_protection_desc, archiveCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Button(
+                    onClick = onSolidifyOnly,
+                    enabled = enabled && !solidifying,
+                ) {
+                    Text(stringResource(R.string.setting_storage_page_solidify_only))
+                }
+            }
         }
     }
 }

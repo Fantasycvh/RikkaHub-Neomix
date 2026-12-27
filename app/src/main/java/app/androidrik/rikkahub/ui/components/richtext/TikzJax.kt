@@ -1,5 +1,9 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import android.content.ClipData
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Canvas
@@ -118,6 +122,8 @@ fun TikzJax(
         mutableStateOf(if (isExport) parseValidTikzSvg(TikzSvgCache.get(context, code)) else null)
     }
     var showSource by remember(code) { mutableStateOf(false) }
+    val inlineSolidify = LocalTikzInlineSolidifyAction.current?.takeIf { !isExport }
+    var showSolidifyConfirm by remember(code) { mutableStateOf(false) }
     var showFullscreen by remember(code) { mutableStateOf(false) }
     var darkPaperOverride by remember(code) { mutableStateOf<Boolean?>(null) }
     val darkAdapted = darkPaperOverride ?: darkMode
@@ -239,6 +245,7 @@ fun TikzJax(
                 showSourceToggle = showSourceToggle,
                 showCopyAction = showCopyAction,
                 canExport = activity != null,
+                onSolidify = if (inlineSolidify != null) ({ showSolidifyConfirm = true }) else null,
                 onShowSource = { showSource = true },
                 onToggleDarkAdapted = { darkPaperOverride = !darkAdapted },
                 onOpenFullscreen = { showFullscreen = true },
@@ -247,6 +254,35 @@ fun TikzJax(
                 modifier = Modifier.align(Alignment.End),
             )
         }
+    }
+
+    if (showSolidifyConfirm && inlineSolidify != null && !isExport) {
+        AlertDialog(
+            onDismissRequest = { showSolidifyConfirm = false },
+            title = { Text(stringResource(R.string.tikz_inline_solidify_title)) },
+            text = { Text(stringResource(R.string.tikz_inline_solidify_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSolidifyConfirm = false
+                    scope.launch {
+                        val ok = inlineSolidify.onSolidify(code)
+                        toaster.show(
+                            resources.getString(
+                                if (ok) R.string.tikz_inline_solidify_done else R.string.tikz_inline_solidify_failed,
+                            ),
+                            type = if (ok) ToastType.Success else ToastType.Error,
+                        )
+                    }
+                }) {
+                    Text(stringResource(R.string.confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSolidifyConfirm = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 
     if (showFullscreen && !isExport) {
@@ -269,6 +305,7 @@ private fun TikzDiagramToolbar(
     showSourceToggle: Boolean,
     showCopyAction: Boolean,
     canExport: Boolean,
+    onSolidify: (() -> Unit)? = null,
     onShowSource: () -> Unit,
     onToggleDarkAdapted: () -> Unit,
     onOpenFullscreen: () -> Unit,
@@ -285,6 +322,19 @@ private fun TikzDiagramToolbar(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onSolidify != null) {
+            TextButton(
+                onClick = onSolidify,
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.height(32.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.tikz_inline_solidify_action),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
         if (showSourceToggle) {
             IconButton(onClick = onShowSource) {
                 Icon(

@@ -238,7 +238,44 @@ fun ChatMessage(
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
+    val currentNodeForTikz = androidx.compose.runtime.rememberUpdatedState(node)
+    val loadingForTikz = androidx.compose.runtime.rememberUpdatedState(loading)
+    val onUpdateForTikz = androidx.compose.runtime.rememberUpdatedState(onUpdate)
+    val targetMessageIdForTikz = message.id
+    val inlineTikzSolidify = remember(node.id, targetMessageIdForTikz, context) {
+        app.androidrik.rikkahub.ui.components.richtext.TikzInlineSolidifyAction(node.id) { code ->
+            val snapshot = currentNodeForTikz.value
+            if (loadingForTikz.value) return@TikzInlineSolidifyAction false
+            val targetIdx = snapshot.messages.indexOfFirst { it.id == targetMessageIdForTikz }
+            if (targetIdx < 0) return@TikzInlineSolidifyAction false
+            val targetMsg = snapshot.messages[targetIdx]
+            var changedCount = 0
+            val computedParts: List<app.androidrik.ai.ui.UIMessagePart> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                targetMsg.parts.map { part ->
+                    if (part is app.androidrik.ai.ui.UIMessagePart.Text) {
+                        val (after, count) = app.androidrik.rikkahub.tikz.TikzCardConversion.solidifyText(part.text) { blockCode ->
+                            if (blockCode.trim() == code.trim()) {
+                                app.androidrik.rikkahub.tikz.TikzSvgCache.get(context, blockCode)
+                                    ?.takeIf { svg -> app.androidrik.rikkahub.tikz.parseValidTikzSvg(svg) != null }
+                            } else null
+                        }
+                        if (count > 0) {
+                            changedCount += count
+                            part.copy(text = after)
+                        } else part
+                    } else part
+                }
+            }
+            if (changedCount == 0) return@TikzInlineSolidifyAction false
+            // 若计算期间正文又被编辑过，放弃本次落库避免覆盖新输入
+            if (currentNodeForTikz.value.messages.getOrNull(targetIdx) != targetMsg) return@TikzInlineSolidifyAction false
+            val newMessages = snapshot.messages.toMutableList().apply { set(targetIdx, targetMsg.copy(parts = computedParts)) }
+            onUpdateForTikz.value(snapshot.copy(messages = newMessages))
+            true
+        }
+    }
     CompositionLocalProvider(LocalWorkspaceId provides messageAssistant?.workspaceId?.toString(),
+        app.androidrik.rikkahub.ui.components.richtext.LocalTikzInlineSolidifyAction provides inlineTikzSolidify,
         LocalChatTextGradient provides appearance.typography.gradient) {
     ChatMessageLayoutHost(
         layout = appearance.layout,

@@ -15,9 +15,13 @@ import java.security.MessageDigest
  *
  * 缓存目录 tikz_cache 无上限增长防护：单图 SVG 通常 1-10KB，
  * 千图级 ~10MB；清理入口挂在设置 → 存储管理（分类 `StorageCategoryId.TIKZ_CACHE`）。
+ * 默认归档保护：命中缓存的 SVG 会硬链接到独立的 `tikz_archive` 目录（不占额外磁盘），
+ * 清理 `tikz_cache` 后由归档兜底回放，正文与原生渲染方式均不变。
  */
 object TikzSvgCache {
     private const val DIR = "tikz_cache"
+    /** 独立归档目录：不属于存储管理里的 `TIKZ_CACHE` 清理范围，清理缓存后预览仍可回放。 */
+    internal const val ARCHIVE_DIR = "tikz_archive"
 
     // 渲染链路版本号：T1 之前由 native 引擎输出决定。引擎移除后不再有新的写入方，
     // 因此 CACHE_VERSION **冻结**在 v9——递增会清空用户仅存的历史 SVG，反而破坏兼容性。
@@ -39,9 +43,58 @@ object TikzSvgCache {
 
     fun get(context: Context, code: String): String? = get(context.filesDir, code)
 
+    internal fun svgFileName(code: String): String = "${key(code)}.svg"
+
+    /**
+     * 读取 SVG：优先读 `tikz_cache`，未命中时回查归档目录 `tikz_archive`。
+     * 命中 `tikz_cache` 时顺手把该文件硬链接（不支持硬链接则复制）进归档目录，实现默认零感保护：
+     * 不改正文、不改渲染方式，也不影响存储页「清理 TikZ 图表缓存」清空 `tikz_cache`。
+     */
     // 版本已包含在文件名哈希中。即使恢复时丢失目录标记，也不能删除无法再生成的历史图。
-    internal fun get(filesDir: File, code: String): String? = runCatching {
-        val file = File(File(filesDir, DIR), "${key(code)}.svg")
-        if (file.isFile) file.readText() else null
-    }.getOrNull()
+    internal fun get(filesDir: File, code: String): String? {
+        val name = svgFileName(code)
+        val cacheFile = File(File(filesDir, DIR), name)
+        if (cacheFile.isFile) {
+            val text = runCatching { cacheFile.readText().takeIf(String::isNotBlank) }.getOrNull()
+            if (text != null) {
+                runCatching { pinCacheFile(filesDir, cacheFile) }
+                return text
+            }
+        }
+        val archiveFile = File(File(filesDir, ARCHIVE_DIR), name)
+        return runCatching {
+            if (archiveFile.isFile) archiveFile.readText().takeIf(String::isNotBlank) else null
+        }.getOrNull()
+    }
+
+    /** 把尚未归档的缓存 SVG 全部硬链接进归档目录（幂等），返回归档目录当前有效 SVG 数。IO 线程调用。 */
+    internal fun pinAllExisting(filesDir: File): Int {
+        val cacheDir = File(filesDir, DIR)
+        runCatching {
+            cacheDir.listFiles { f -> f.isFile && f.name.endsWith(".svg") }?.forEach { file ->
+                runCatching { pinCacheFile(filesDir, file) }
+            }
+        }
+        return archiveFileCount(filesDir)
+    }
+
+    internal fun archiveFileCount(filesDir: File): Int = runCatching {
+        File(filesDir, ARCHIVE_DIR).listFiles { f -> f.isFile && f.name.endsWith(".svg") }?.size ?: 0
+    }.getOrDefault(0)
+
+    private fun pinCacheFile(filesDir: File, cacheFile: File) {
+        if (!cacheFile.isFile || cacheFile.length() <= 0L) return
+        val archiveDir = File(filesDir, ARCHIVE_DIR)
+        val target = File(archiveDir, cacheFile.name)
+        if (target.isFile && target.length() == cacheFile.length()) return
+        if (!archiveDir.exists() && !archiveDir.mkdirs()) return
+        // 同一 filesDir 文件系统内优先硬链接：两个目录共享同一 inode，不产生额外磁盘占用；
+        // 文件系统不支持硬链接或跨设备时回退普通复制。失败只放弃本次保护，不抛给渲染主链路。
+        runCatching {
+            if (target.exists()) target.delete()
+            java.nio.file.Files.createLink(target.toPath(), cacheFile.toPath())
+        }.getOrElse {
+            runCatching { cacheFile.copyTo(target, overwrite = true) }
+        }
+    }
 }
