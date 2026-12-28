@@ -20,8 +20,11 @@ class AtomicWriteTextTest {
     private fun run(command: String, input: String): Int {
         // Windows bash's -c argument goes through a second, incompatible quoting layer.
         val script = temporaryFolder.newFile().apply { writeText(command) }
-        val process = ProcessBuilder(shell(), script.path.replace('\\', '/')).redirectErrorStream(true).start()
-        process.outputStream.use { it.write(input.toByteArray()) }
+        // Failure cases deliberately exit without reading. A pipe may close before the
+        // Windows host flushes it, hiding the exit code and skipping the file assertions.
+        val stdin = temporaryFolder.newFile().apply { writeText(input) }
+        val process = ProcessBuilder(shell(), script.path.replace('\\', '/'))
+            .redirectInput(stdin).redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().readText()
         check(process.waitFor(10, TimeUnit.SECONDS)) { "shell timed out: $output" }
         if (process.exitValue() != 0) println(output)
