@@ -251,6 +251,7 @@ internal class BackupArchiveWriter(
                         check(db.version in 1..AppDatabase.SCHEMA_VERSION) { "Unsupported recovery database version" }
                     }
                 }
+                db.stripSandboxSessionsFromSnapshot()
                 db.stripWorldBookTimingStateFromSnapshot()
             }
             validateBackupDatabase(snapshot)

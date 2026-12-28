@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.data.sync
 
 import android.database.sqlite.SQLiteDatabase
+import app.androidrik.rikkahub.data.model.SandboxWorkspaceSettings
+import app.androidrik.rikkahub.utils.JsonInstant
 import java.io.File
 
 internal const val WORLD_BOOK_TIMING_STATE_TABLE = "conversation_world_book_state"
@@ -11,6 +13,47 @@ private fun SQLiteDatabase.hasWorldBookTimingStateTable(): Boolean =
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE",
         arrayOf(WORLD_BOOK_TIMING_STATE_TABLE),
     ).use { it.moveToFirst() }
+
+/** Only for isolated copies. Never transfer a live (possibly billable) instance to another installation. */
+internal fun SQLiteDatabase.stripSandboxSessionsFromSnapshot() {
+    val columns = rawQuery("PRAGMA table_info(workspaces)", null).use { cursor ->
+        buildSet { while (cursor.moveToNext()) add(cursor.getString(1)) }
+    }
+    if ("sandbox_config" !in columns && "sandbox_id" !in columns) return
+    val rows = rawQuery(
+        "SELECT id, sandbox_config FROM workspaces WHERE sandbox_config IS NOT NULL OR sandbox_id IS NOT NULL",
+        null,
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                val sanitized = cursor.getString(1)?.let { raw ->
+                    val settings = JsonInstant.decodeFromString<SandboxWorkspaceSettings>(raw)
+                    JsonInstant.encodeToString(settings.copy(encryptedApiKey = null, publicAccess = false))
+                }
+                add(cursor.getString(0) to sanitized)
+            }
+        }
+    }
+    if (rows.isEmpty()) return
+    rawQuery("PRAGMA secure_delete = ON", null).use { check(it.moveToFirst() && it.getInt(0) == 1) }
+    beginTransaction()
+    try {
+        for ((id, config) in rows) {
+            execSQL("UPDATE workspaces SET sandbox_config = ?, sandbox_id = NULL WHERE id = ?", arrayOf(config, id))
+        }
+        setTransactionSuccessful()
+    } finally {
+        endTransaction()
+    }
+    // Rebuild the file to remove stale ciphertext from unused pages as well.
+    execSQL("VACUUM")
+}
+
+internal fun stripSandboxSessionsFromSnapshot(snapshot: File) {
+    SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READWRITE).use {
+        it.stripSandboxSessionsFromSnapshot()
+    }
+}
 
 internal fun SQLiteDatabase.stripWorldBookTimingStateFromSnapshot() {
     if (!hasWorldBookTimingStateTable()) return

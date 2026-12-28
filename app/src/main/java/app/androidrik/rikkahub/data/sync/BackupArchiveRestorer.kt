@@ -309,6 +309,7 @@ internal suspend fun restoreBackupArchive(
                             "(+${outcome.mergedConversations} new, ${outcome.skippedConversations} skipped)",
                     )
                 } else {
+                    stripSandboxSessionsFromSnapshot(stagedMain)
                     restoreEmptyWorldBookTimingState(stagedMain)
                     val sanitizedCount = runCatching { SshCredentialSanitizer.sanitizeDatabaseFile(stagedMain) }
                         .onFailure { Log.w(TAG, "restoreFromBackupFile: failed to sanitize SSH credentials (overwrite)", it) }

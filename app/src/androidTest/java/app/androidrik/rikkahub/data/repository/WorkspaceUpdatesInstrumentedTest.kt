@@ -1,5 +1,20 @@
 package app.androidrik.rikkahub.data.repository
 
+import android.database.sqlite.SQLiteDatabase
+import app.androidrik.rikkahub.AppScope
+import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.model.SandboxService
+import app.androidrik.rikkahub.data.model.SandboxWorkspaceDraft
+import app.androidrik.rikkahub.data.model.SandboxWorkspaceSettings
+import app.androidrik.rikkahub.data.sync.stripSandboxSessionsFromSnapshot
+import app.androidrik.rikkahub.utils.JsonInstant
+import app.androidrik.rikkahub.utils.SecretCipher
+import app.androidrik.workspace.RootfsInstaller
+import app.androidrik.workspace.WorkspaceManager
+import app.androidrik.workspace.ssh.SshConnectionPool
+import java.io.File
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.cancel
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -15,6 +30,63 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class WorkspaceUpdatesInstrumentedTest {
+    @Test
+    fun sandboxCredentialsAndInstancesStayOnDevice() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tmp = File(context.cacheDir, "sandbox-test-${System.nanoTime()}").apply { mkdirs() }
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val manager = WorkspaceManager(File(tmp, "workspaces"))
+        val pool = SshConnectionPool()
+        val scope = AppScope().also { it.cancel() }
+        try {
+            val dao = db.workspaceDao()
+            val repo = WorkspaceRepository(
+                dao, manager, RootfsInstaller(manager),
+                SettingsStore(context, scope, File(tmp, "settings.preferences_pb")), pool,
+            )
+            val draft = SandboxWorkspaceDraft(
+                "demo", SandboxService.CUSTOM, "https://api.example.invalid", "example.invalid", "base",
+                "/home/user", 5, autoPause = true, publicAccess = true, apiKey = "test-cloud-credential",
+            )
+            val saved = repo.saveSandbox(null, draft)
+            assertNull(saved.sandboxId)
+            assertFalse(saved.sandboxConfig!!.contains(draft.apiKey))
+            val ciphertext = requireNotNull(saved.sandboxSettings()?.encryptedApiKey)
+            assertEquals(draft.apiKey, SecretCipher.decrypt(ciphertext))
+            val edit = draft.copy(apiKey = "", idleMinutes = 10)
+            withContext(Dispatchers.IO) { assertEquals(1, dao.setSandboxId(saved.id, "active-instance")) }
+            val blocked = runCatching { repo.saveSandbox(saved.id, edit.copy(publicAccess = false)) }
+            assertTrue(blocked.exceptionOrNull() is SandboxLockedException)
+            val updated = repo.saveSandbox(saved.id, edit)
+            assertEquals(ciphertext, updated.sandboxSettings()?.encryptedApiKey)
+            assertEquals("active-instance", updated.sandboxId)
+            val snapshot = File(tmp, "snapshot.db")
+            db.openHelper.writableDatabase.execSQL("VACUUM INTO ?", arrayOf(snapshot.path))
+            stripSandboxSessionsFromSnapshot(snapshot)
+            SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READONLY).use { copy ->
+                copy.rawQuery("SELECT sandbox_config, sandbox_id FROM workspaces", null).use {
+                    assertTrue(it.moveToFirst())
+                    val settings = JsonInstant.decodeFromString<SandboxWorkspaceSettings>(it.getString(0))
+                    assertEquals(10, settings.idleMinutes)
+                    assertNull(settings.encryptedApiKey)
+                    assertFalse(settings.publicAccess)
+                    assertTrue(it.isNull(1))
+                }
+            }
+            val bytes = snapshot.readBytes().toString(Charsets.ISO_8859_1)
+            assertFalse(bytes.contains(ciphertext))
+            assertFalse(bytes.contains("active-instance"))
+            assertEquals(updated, dao.getById(saved.id))
+            withContext(Dispatchers.IO) { dao.setSandboxId(saved.id, null) }
+            val moved = repo.saveSandbox(saved.id, edit.copy(apiUrl = "https://other.invalid"))
+            assertNull(moved.sandboxSettings()?.encryptedApiKey)
+        } finally {
+            db.close()
+            pool.close()
+            tmp.deleteRecursively()
+        }
+    }
+
     @Test
     fun concurrentEditsAndLateCompletionAfterDeletion() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

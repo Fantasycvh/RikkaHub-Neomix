@@ -113,7 +113,7 @@ internal class LanFamilyStore(
             descriptors += LanFamilyObject(lanFamilyKey("skill", skill.name), name = skill.name, files = files)
         }
         for (workspace in database.workspaceDao().getAll().sortedBy { it.root }) {
-            if (workspace.isSsh() || !WorkspaceBackupHelper.isValidRoot(workspace.root)) continue
+            if (workspace.isRemote() || !WorkspaceBackupHelper.isValidRoot(workspace.root)) continue
             val root = File(WorkspaceBackupHelper.workspacesDir(app), "${workspace.root}/files")
             for (file in captureTree(root, objects)) {
                 descriptors += LanFamilyObject(lanFamilyKey("workspace", "${workspace.root}/${file.path}"),
@@ -575,7 +575,7 @@ internal class LanFamilyStore(
     private suspend fun ensureWorkspace(value: LanFamilyObject) {
         val dao = database.workspaceDao()
         val existing = dao.getByRoot(value.root)
-        require(existing == null || !existing.isSsh())
+        require(existing == null || !existing.isRemote())
         if (existing == null) {
             val now = System.currentTimeMillis()
             require(dao.getById(requireNotNull(value.workspaceId)) == null) { "Workspace identity already has a different root" }
