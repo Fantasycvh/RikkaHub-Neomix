@@ -329,11 +329,12 @@ class WorkspaceRepository(
         }
         val settings = withContext(Dispatchers.IO) { draft.toSettings(existing?.sshSettings()) }
         val now = System.currentTimeMillis()
-        val workspace = existing?.copy(
-            name = finalName,
-            sshConfig = JsonInstant.encodeToString(settings),
-            updatedAt = now,
-        ) ?: Uuid.random().toString().let { newId ->
+        val config = JsonInstant.encodeToString(settings)
+        val workspace = if (existing != null) {
+            check(dao.updateSsh(existing.id, finalName, config, now) == 1) { "Workspace not found: $id" }
+            dao.getById(existing.id) ?: error("Workspace not found: $id")
+        } else {
+            val newId = Uuid.random().toString()
             WorkspaceEntity(
                 id = newId,
                 name = finalName,
@@ -343,10 +344,9 @@ class WorkspaceRepository(
                 createdAt = now,
                 updatedAt = now,
                 type = WorkspaceType.SSH.name,
-                sshConfig = JsonInstant.encodeToString(settings),
-            )
+                sshConfig = config,
+            ).also { dao.upsert(it) }
         }
-        dao.upsert(workspace)
         withContext(Dispatchers.IO) { sshPool.close(workspace.id) }
         return workspace
     }
@@ -357,13 +357,7 @@ class WorkspaceRepository(
         require(!isNameTaken(finalName, excludeId = id)) {
             "Workspace name already exists: $finalName"
         }
-        dao.upsert(
-            workspace.copy(
-                name = finalName,
-                updatedAt = System.currentTimeMillis(),
-            )
-        )
-        return true
+        return dao.updateName(id, finalName, System.currentTimeMillis()) == 1
     }
 
     /** 名字是否已被其他 workspace 占用（trim 后精确匹配，排除 [excludeId] 自身） */
@@ -374,47 +368,24 @@ class WorkspaceRepository(
 
     /** 设置工作区的单次读取上限（字节）；非正值忽略（用 `DEFAULT_MAX_READ_FILE_BYTES`） */
     suspend fun setMaxReadFileBytes(id: String, bytes: Long): Boolean {
-        val workspace = getById(id) ?: return false
         if (bytes <= 0) return false
-        dao.upsert(
-            workspace.copy(
-                maxReadFileBytes = bytes,
-                updatedAt = System.currentTimeMillis(),
-            )
-        )
-        return true
+        return dao.updateMaxReadFileBytes(id, bytes, System.currentTimeMillis()) == 1
     }
 
-    suspend fun setToolApproval(id: String, toolName: String, needsApproval: Boolean): Boolean {
-        val workspace = getById(id) ?: return false
-        val overrides = workspace.toolApprovalOverrides() + (toolName to needsApproval)
-        dao.upsert(
-            workspace.copy(
-                toolApprovals = JsonInstant.encodeToString(overrides),
-                updatedAt = System.currentTimeMillis(),
-            )
-        )
-        return true
-    }
+    suspend fun setToolApproval(id: String, toolName: String, needsApproval: Boolean): Boolean =
+        dao.setToolApproval(id, toolName, needsApproval)
 
     suspend fun setShellBlockRules(
         id: String,
         rules: List<app.androidrik.rikkahub.data.ai.tools.ShellCommandBlockRule>,
     ): Boolean {
-        val workspace = getById(id) ?: return false
         val normalized = rules.map { rule ->
             val trimmedPattern = rule.pattern.trim()
             val error = app.androidrik.rikkahub.data.ai.tools.validateShellBlockRule(trimmedPattern, rule.kind)
             require(error == null) { error ?: "Invalid block rule" }
             rule.copy(pattern = trimmedPattern, note = rule.note.trim())
         }
-        dao.upsert(
-            workspace.copy(
-                shellBlockRules = JsonInstant.encodeToString(normalized),
-                updatedAt = System.currentTimeMillis(),
-            )
-        )
-        return true
+        return dao.updateShellBlockRules(id, JsonInstant.encodeToString(normalized), System.currentTimeMillis()) == 1
     }
 
     suspend fun installRootfs(
@@ -473,24 +444,15 @@ class WorkspaceRepository(
         } else {
             AptIndexRefresh.SKIPPED to null
         }
-        dao.upsert(
-            workspace.copy(
-                packageMirrors = JsonInstant.encodeToString(outcome.setup),
-                updatedAt = System.currentTimeMillis(),
-            )
-        )
+        check(dao.updatePackageMirrors(id, JsonInstant.encodeToString(outcome.setup), System.currentTimeMillis()) == 1) {
+            "Workspace not found: $id"
+        }
         return PackageMirrorApplyResult(outcome, aptIndex, aptIndexDetail)
     }
 
     /** 清除记录里的镜像源摘要（rootfs 里的配置文件保留，重新安装时会回到默认源）。 */
     suspend fun clearPackageMirrors(id: String) {
-        val workspace = getById(id) ?: return
-        dao.upsert(
-            workspace.copy(
-                packageMirrors = JsonInstant.encodeToString(PackageMirrorSetup()),
-                updatedAt = System.currentTimeMillis(),
-            )
-        )
+        dao.updatePackageMirrors(id, JsonInstant.encodeToString(PackageMirrorSetup()), System.currentTimeMillis())
     }
 
     /** @return 索引刷新状态与失败原因文本 */
@@ -986,12 +948,9 @@ class WorkspaceRepository(
                 }
             }
         }
-        dao.upsert(
-            workspace.copy(
-                storageMounts = JsonInstant.encodeToString(normalized),
-                updatedAt = System.currentTimeMillis(),
-            )
-        )
+        check(dao.updateStorageMounts(id, JsonInstant.encodeToString(normalized), System.currentTimeMillis()) == 1) {
+            "Workspace not found: $id"
+        }
     }
 
     suspend fun executeCommand(

@@ -157,6 +157,13 @@ class ChatServiceModuleTest {
                     override suspend fun upsert(workspace: WorkspaceEntity) = Unit
                     override suspend fun updateShellStatus(id: String, shellStatus: String, updatedAt: Long) = 0
                     override suspend fun setShellCompatibilityMode(id: String, enabled: Boolean, updatedAt: Long) = 0
+                    override suspend fun updateName(id: String, value: String, updatedAt: Long) = 0
+                    override suspend fun updateSsh(id: String, name: String, value: String, updatedAt: Long) = 0
+                    override suspend fun updateMaxReadFileBytes(id: String, value: Long, updatedAt: Long) = 0
+                    override suspend fun updateToolApprovals(id: String, value: String, updatedAt: Long) = 0
+                    override suspend fun updateShellBlockRules(id: String, value: String, updatedAt: Long) = 0
+                    override suspend fun updatePackageMirrors(id: String, value: String, updatedAt: Long) = 0
+                    override suspend fun updateStorageMounts(id: String, value: String, updatedAt: Long) = 0
                     override suspend fun deleteById(id: String) = 0
                 }
             }
