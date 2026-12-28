@@ -15,6 +15,7 @@ import app.androidrik.rikkahub.data.files.FileRefBackfillPending
 import app.androidrik.rikkahub.data.sync.BackupArchiveEngine
 import app.androidrik.rikkahub.data.sync.RestoreMode
 import app.androidrik.rikkahub.data.sync.BackupItem
+import app.androidrik.rikkahub.data.sync.BackupScope
 import app.androidrik.rikkahub.data.sync.BackupProgress
 import app.androidrik.rikkahub.data.sync.RestoreOutcome
 import app.androidrik.rikkahub.data.sync.WorkspaceBackupHelper
@@ -200,9 +201,10 @@ class IncrementalBackupService(
                 val sourceDir = File(cache, "capture-${UUID.randomUUID()}").also { check(it.mkdir()) }
                 try {
                     val current = settings.settingsFlow.value
-                    val inputs = collectSnapshotFiles(context.filesDir, WorkspaceBackupHelper.workspacesDir(context), current.backupItems).toMutableList()
-                    val settingsFile = File(sourceDir, "settings.json").apply { writeText(json.encodeToString(current)) }
-                    inputs += SnapshotInput("settings.json", settingsFile)
+                    check(!current.init) { "Settings not loaded" }
+                    val inputs = collectSnapshotFiles(
+                        context.filesDir, WorkspaceBackupHelper.workspacesDir(context), current.backupItems, current.backupScope,
+                    ) + captureSnapshotSettings(sourceDir, json, current)
                     val dbObjects: List<SnapshotDbObjectInput>
                     val state: SnapshotDatabaseState
                     if (BackupItem.DATABASE !in current.backupItems) {
@@ -226,7 +228,7 @@ class IncrementalBackupService(
                         state = SnapshotDatabaseState.PRESENT
                     }
                     protocol.plan(targetStore, inputs, current.backupItems,
-                        state, deviceId(), AppDatabase.SCHEMA_VERSION, BuildConfig.VERSION_CODE, dbObjects).also { captured = it }
+                        state, deviceId(), AppDatabase.SCHEMA_VERSION, BuildConfig.VERSION_CODE, dbObjects, scope = current.backupScope).also { captured = it }
                 } finally { sourceDir.deleteRecursively() }
             }
         }
@@ -247,6 +249,10 @@ class IncrementalBackupService(
                 if (BuildConfig.DEBUG) access?.reset()
                 try {
                     val engine = engine(onProgress)
+                    val current = settings.settingsFlow.value
+                    check(!current.init && current.backupItems.toSet() == plan.snapshot.items.toSet() &&
+                        current.backupScope == plan.snapshot.scope
+                    ) { "备份范围已变化，请重新扫描" }
                     val result = engine.commit(plan)
                     localTarget()?.takeIf { it.treeUri == plan.store.destinationId }?.let { saveTarget(it.copy(repoId = result.repoId)) }
                     // 保留策略：提交成功后按「本设备最新 N 份」清理旧快照清单；对象留给手动 GC。
@@ -276,7 +282,12 @@ class IncrementalBackupService(
         }
     }
 
-    internal suspend fun restore(destination: BackupDestination, snapshot: BackupSnapshotManifest, onProgress: (BackupProgress) -> Unit): RestoreOutcome = withContext(Dispatchers.IO) {
+    internal suspend fun restore(
+        destination: BackupDestination,
+        snapshot: BackupSnapshotManifest,
+        onProgress: (BackupProgress) -> Unit,
+        scopeOverride: BackupScope?,
+    ): RestoreOutcome = withContext(Dispatchers.IO) {
         mutex.withLock {
             val warnings = ArrayList<String>()
             val zip = DataOperationLock.runWaiting(DataOperation.RESTORE) {
@@ -289,7 +300,7 @@ class IncrementalBackupService(
             try {
                 // 快照 = 完整视图，恢复恒为整表替换语义（不提供 merge 选项）
                 val outcome = BackupArchiveEngine(settings, json, context, database)
-                    .restoreFromBackupFile(zip, snapshot.items, RestoreMode.OVERWRITE, scopeOverride = null, onProgress = onProgress)
+                    .restoreFromBackupFile(zip, snapshot.items, RestoreMode.OVERWRITE, scopeOverride = scopeOverride, onProgress = onProgress)
                 // 逻辑对象快照不含 FTS；换库后由启动期按当前数据重建搜索索引。
                 if (snapshot.dbObjects.isNotEmpty()) FtsRebuildPending.mark(context.filesDir)
                 // 快照可能来自旧版本（不含 message_file_ref）：清回填完成标记，下次启动重灌。

@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.sync.repo
 
 import app.androidrik.rikkahub.data.sync.BackupItem
+import app.androidrik.rikkahub.data.sync.BackupScope
 import app.androidrik.rikkahub.data.sync.BackupManifest
 import app.androidrik.rikkahub.data.sync.BackupManifestSection
 import app.androidrik.rikkahub.data.sync.BackupPhase
@@ -172,6 +173,7 @@ internal class IncrementalBackupEngine(
         databaseObjects: List<SnapshotDbObjectInput> = emptyList(),
         /** v3 小对象打包；测试可关闭以单独验证对象层语义。 */
         packing: Boolean = true,
+        scope: BackupScope = BackupScope(),
     ): BackupSnapshotPlan {
         val dir = taskDir()
         try {
@@ -313,7 +315,7 @@ internal class IncrementalBackupEngine(
                 formatVersion = formatVersion,
                 snapshotId = UUID.randomUUID().toString(), repoId = repo.repoId, createdAt = Instant.now().toString(),
                 deviceId = deviceId, appVersionCode = appVersionCode, dbVersion = dbVersion,
-                items = items.distinct(), databaseState = databaseState, files = entries, dbObjects = dbEntries,
+                items = items.distinct(), databaseState = databaseState, files = entries, dbObjects = dbEntries, scope = scope,
             )
             validateSnapshot(snapshot)
             return BackupSnapshotPlan(store, snapshot, dir, uploads, reused)
@@ -480,7 +482,7 @@ internal class IncrementalBackupEngine(
                         BackupSectionStats(files.size, files.sumOf { it.size })
                     }.toMutableMap()
                     if (database != null) sections[BackupManifestSection.DATABASE] = BackupSectionStats(1, database.length())
-                    val manifest = BackupManifest(createdAt = snapshot.createdAt, items = snapshot.items,
+                    val manifest = BackupManifest(createdAt = snapshot.createdAt, items = snapshot.items, scope = snapshot.scope,
                         sections = sections, settingsSha256 = settings.sha256, settingsBytes = settings.size,
                         databaseSha256 = fileDatabase?.sha256 ?: database?.let { fileSha256(it) },
                         databaseBytes = fileDatabase?.size ?: database?.length())

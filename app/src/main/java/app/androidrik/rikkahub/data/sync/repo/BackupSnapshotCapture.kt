@@ -2,13 +2,29 @@ package app.androidrik.rikkahub.data.sync.repo
 
 import app.androidrik.rikkahub.data.files.FileFolders
 import app.androidrik.rikkahub.data.sync.BackupItem
+import app.androidrik.rikkahub.data.sync.BackupScope
 import app.androidrik.rikkahub.data.sync.appFilesPackingPlan
 import app.androidrik.rikkahub.data.sync.WorkspaceBackupHelper
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.sync.backupFileGroupFor
+import app.androidrik.rikkahub.data.sync.encodeBackupSettings
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.nio.file.Files
 
+internal fun captureSnapshotSettings(directory: File, json: Json, settings: Settings): SnapshotInput {
+    val file = File(directory, "settings.json")
+    file.writeText(encodeBackupSettings(json, settings, settings.backupScope))
+    return SnapshotInput(file.name, file)
+}
+
 /** Enumerates the same registry as full ZIP backups; failures are never interpreted as deletions. */
-internal fun collectSnapshotFiles(filesDir: File, workspaceDir: File, items: List<BackupItem>): List<SnapshotInput> {
+internal fun collectSnapshotFiles(
+    filesDir: File,
+    workspaceDir: File,
+    items: List<BackupItem>,
+    scope: BackupScope = BackupScope(),
+): List<SnapshotInput> {
     val result = ArrayList<SnapshotInput>()
     fun visit(root: File, file: File, prefix: String, recursive: Boolean, managed: Boolean) {
         require(!Files.isSymbolicLink(file.toPath())) { "Symbolic links are not supported in backup: ${file.name}" }
@@ -32,6 +48,7 @@ internal fun collectSnapshotFiles(filesDir: File, workspaceDir: File, items: Lis
         }
     }
     if (BackupItem.FILES in items) appFilesPackingPlan().forEach { packing ->
+        if (!scope.includesFileFolder(packing.folder, ::backupFileGroupFor)) return@forEach
         val root = packing.sourceDirectory(filesDir)
         if (root.exists()) {
             require(root.isDirectory && !Files.isSymbolicLink(root.toPath())) { "Invalid source folder" }

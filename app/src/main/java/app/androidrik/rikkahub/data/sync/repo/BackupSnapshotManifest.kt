@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.sync.repo
 
 import app.androidrik.rikkahub.data.sync.BackupItem
+import app.androidrik.rikkahub.data.sync.BackupScope
 import app.androidrik.rikkahub.data.sync.BackupManifest
 import app.androidrik.rikkahub.data.sync.backupFolderSpecFor
 import app.androidrik.rikkahub.data.sync.BackupRestoreKind
@@ -87,6 +88,7 @@ internal data class BackupSnapshotManifest(
     val databaseState: SnapshotDatabaseState,
     val files: List<SnapshotFileEntry>,
     val dbObjects: List<SnapshotDbObject> = emptyList(),
+    val scope: BackupScope = BackupScope(),
 ) {
     val manifestKey get() = "v3/snapshots/$snapshotId.json.gz"
     val completionKey get() = "v3/snapshots/$snapshotId.complete.json"

@@ -52,8 +52,9 @@ fun RestoreConfirmDialog(
     onDismissRequest: () -> Unit,
     databaseWarning: String? = null,
     scope: BackupScope? = null,
+    allowMerge: Boolean = true,
 ) {
-    var mode by remember { mutableStateOf(RestoreMode.OVERWRITE) }
+    var mode by remember(allowMerge, items) { mutableStateOf(RestoreMode.OVERWRITE) }
     var overrideScope by remember { mutableStateOf(BackupScope()) }
     val hasDatabase = BackupItem.DATABASE in items
     val hasFiles = BackupItem.FILES in items
@@ -70,6 +71,7 @@ fun RestoreConfirmDialog(
                 // 恢复模式（仅勾了数据库时可选——merge/overwrite 的差异只在数据库与 settings 合并）
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     RestoreMode.entries.forEach { candidate ->
+                        if (!allowMerge && candidate == RestoreMode.MERGE) return@forEach
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(
                                 selected = mode == candidate,

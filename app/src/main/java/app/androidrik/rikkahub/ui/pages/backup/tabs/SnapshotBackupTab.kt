@@ -118,7 +118,12 @@ fun SnapshotBackupTab(vm: BackupVM) {
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (enabled) BackupItemsSelector(settings.backupItems, { vm.updateSettings(settings.copy(backupItems = it)) })
+                if (enabled) BackupItemsSelector(
+                    items = settings.backupItems,
+                    onItemsChange = { items -> vm.updateSettings { it.copy(backupItems = items) } },
+                    scope = settings.backupScope,
+                    onScopeChange = { scope -> vm.updateSettings { it.copy(backupScope = scope) } },
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = vm::prepareSnapshot, enabled = enabled && writable) { Text(stringResource(R.string.snapshot_backup_scan_estimate)) }
                     OutlinedButton(onClick = vm::loadSnapshots, enabled = enabled) { Text(stringResource(R.string.snapshot_backup_refresh)) }
@@ -224,7 +229,12 @@ fun SnapshotBackupTab(vm: BackupVM) {
         } else null
         RestoreConfirmDialog(
             items = snapshot.items,
-            onConfirm = { _, _ -> restoring = null; vm.restoreSnapshot(snapshot) },
+            scope = snapshot.scope,
+            allowMerge = false,
+            onConfirm = { _, scope ->
+                restoring = null
+                vm.restoreSnapshot(snapshot, scope)
+            },
             onDismissRequest = { restoring = null },
             databaseWarning = databaseWarning,
         )

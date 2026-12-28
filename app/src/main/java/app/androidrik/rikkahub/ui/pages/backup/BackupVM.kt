@@ -220,13 +220,13 @@ class BackupVM(
         }
     }
 
-    internal fun restoreSnapshot(snapshot: BackupSnapshotManifest) {
+    internal fun restoreSnapshot(snapshot: BackupSnapshotManifest, scopeOverride: BackupScope?) {
         if (snapshotBusy.value || backupRun.state.value != null) return
         snapshotError.value = null
         viewModelScope.launch {
             try {
                 val outcome = backupRun.await(BackupRunKind.SNAPSHOT_RESTORE) { report ->
-                    incrementalBackup.restore(snapshotDestination.value, snapshot, report)
+                    incrementalBackup.restore(snapshotDestination.value, snapshot, report, scopeOverride)
                 }
                 if (outcome.settingsWarnings.isNotEmpty()) snapshotNotice.value = outcome.settingsWarnings.joinToString("\n")
                 RestoreRestartSignal.requestRestart()

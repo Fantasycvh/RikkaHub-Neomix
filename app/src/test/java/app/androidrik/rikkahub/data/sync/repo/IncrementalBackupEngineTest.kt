@@ -1,5 +1,16 @@
 package app.androidrik.rikkahub.data.sync.repo
 
+import app.androidrik.ai.provider.ChatGPTLoginMode
+import app.androidrik.ai.provider.ChatGPTRegistration
+import app.androidrik.ai.provider.OAuthCredential
+import app.androidrik.ai.provider.ProviderSetting
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.sync.BackupCategory
+import app.androidrik.rikkahub.data.sync.BackupFileGroup
+import app.androidrik.rikkahub.data.sync.BackupScope
+import app.androidrik.rikkahub.data.sync.encodeBackupSettings
+import app.androidrik.rikkahub.utils.JsonInstant
+import kotlinx.serialization.json.jsonObject
 import app.androidrik.rikkahub.data.sync.BackupItem
 import app.androidrik.rikkahub.data.sync.BackupManifest
 import app.androidrik.rikkahub.data.sync.BackupSectionStats
@@ -29,6 +40,44 @@ class IncrementalBackupEngineTest {
         // 本测试类聚焦对象层语义（对象数量/复用/孤儿校验），关掉 pack 让断言直观；pack 行为由 SnapshotPacking 测试覆盖。
         engine().plan(store, inputs, items, state, device, 58, "1", packing = false)
     private suspend fun save(inputs: List<SnapshotInput>): BackupSnapshotManifest = plan(inputs).use { engine().commit(it) }
+
+    @Test fun snapshotScrubsCredentialsAndRoundTripsSelection() = runBlocking<Unit> {
+        val registration = ChatGPTRegistration(clientId = "public-registration", subject = "sub", email = "a@test")
+        val credential = OAuthCredential(accessToken = "siwc-encrypted", refreshToken = "siwc-refresh", expiresAt = 1)
+        val siwc = ProviderSetting.ChatGPT(loginMode = ChatGPTLoginMode.SIWC, credential = credential, registration = registration)
+        val codex = ProviderSetting.ChatGPT(id = kotlin.uuid.Uuid.random(), loginMode = ChatGPTLoginMode.CODEX,
+            credential = credential.copy(accessToken = "codex-access", refreshToken = "codex-refresh"))
+        val dir = temp.newFolder()
+        dir.resolve("backgrounds").mkdir()
+        dir.resolve("backgrounds/a.png").writeText("profile")
+        val limited = BackupScope(setOf(BackupCategory.PROVIDERS), setOf(BackupFileGroup.PROFILE))
+        for (scope in listOf(BackupScope(), limited)) {
+            val settings = Settings(providers = listOf(siwc, codex), chatGPTRegistrations = listOf(registration), backupScope = scope)
+            val items = listOf(BackupItem.FILES)
+            val inputs = collectSnapshotFiles(dir, temp.newFolder(), items, scope) + captureSnapshotSettings(dir, JsonInstant, settings)
+            val saved = engine().plan(store, inputs, items, SnapshotDatabaseState.NOT_SELECTED, device, 58, "1",
+                scope = scope).use { engine().commit(it) }
+            assertEquals(scope, saved.scope)
+            ZipFile(engine().assemble(store, saved, 58)).use { zip ->
+                fun read(name: String) = zip.getInputStream(zip.getEntry(name)).reader().readText()
+                val raw = read("settings.json")
+                assertEquals(encodeBackupSettings(JsonInstant, settings, scope), raw)
+                assertFalse(raw.contains("siwc-encrypted") || raw.contains("siwc-refresh"))
+                assertFalse("appLock" in json.parseToJsonElement(raw).jsonObject)
+                assertEquals(scope != limited, raw.contains("codex-access"))
+                assertEquals(scope != limited, raw.contains("public-registration"))
+                assertEquals(scope != limited, zip.getEntry("backgrounds/a.png") != null)
+                assertEquals(scope, json.decodeFromString<BackupManifest>(read("manifest.json")).scope)
+            }
+        }
+    }
+
+    @Test fun legacyMissingScopeMeansAllCategories() = runBlocking<Unit> {
+        val snapshot = save(listOf(settings()))
+        val legacy = json.encodeToString(snapshot)
+        assertFalse("scope" in json.parseToJsonElement(legacy).jsonObject)
+        assertEquals(BackupScope(), json.decodeFromString<BackupSnapshotManifest>(legacy).scope)
+    }
 
     @Test fun firstBackupAndUnchangedBackupReuseObjects() = runBlocking<Unit> {
         val inputs = listOf(settings(), source("upload/a.txt", "hello"))
