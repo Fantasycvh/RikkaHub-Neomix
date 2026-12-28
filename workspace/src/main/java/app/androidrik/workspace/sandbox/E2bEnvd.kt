@@ -111,7 +111,7 @@ internal class E2bEnvd(http: OkHttpClient, config: SandboxConnectionConfig, priv
             .setType(MultipartBody.FORM)
             .addFormDataPart("file", "file", content)
             .build()
-        http.newCall(request(filesUrl(path)).post(body).build()).executeInterruptibly { response ->
+        http.newCall(request(filesUrl(path)).post(OneShotBody(body)).build()).executeInterruptibly { response ->
             response.use { it.requireSuccess() }
         }
     }
@@ -165,8 +165,9 @@ internal class E2bEnvd(http: OkHttpClient, config: SandboxConnectionConfig, priv
         /** 不再等待命令。进程可能还没报告 pid, 这时留着连接, 等收到后再终止 */
         @Synchronized
         fun abandon() {
+            if (abandoned) return
             abandoned = true
-            started.getNow(null)?.let(::killAndDisconnect)
+            if (!started.isCompletedExceptionally) started.getNow(null)?.let(::killAndDisconnect)
         }
 
         fun result(exitCode: Int, timedOut: Boolean) = WorkspaceCommandResult(
@@ -199,11 +200,23 @@ internal class E2bEnvd(http: OkHttpClient, config: SandboxConnectionConfig, priv
 
         private fun onStarted(pid: Int) {
             synchronized(this) {
-                started.complete(pid)
-                if (abandoned) killAndDisconnect(pid)
+                if (pid <= 0) throw SandboxException("Sandbox returned an invalid process ID")
+                if (!started.complete(pid)) return
+                if (abandoned) {
+                    killAndDisconnect(pid)
+                    return
+                }
             }
             // 单独的线程: 命令不读 stdin 时写入会阻塞, 不能影响读取输出
-            stdin?.let { daemon("sandbox-stdin") { runCatching { sendStdin(pid, it) } } }
+            if (stdin != null) daemon("sandbox-stdin") {
+                try {
+                    sendStdin(pid, stdin)
+                } catch (failure: Exception) {
+                    if (exitCode.completeExceptionally(SandboxException(
+                            "Failed to send sandbox stdin. The command may have partially executed.", failure,
+                        ))) abandon()
+                }
+            }
         }
 
         private fun killAndDisconnect(pid: Int) = daemon("sandbox-kill") {
@@ -264,7 +277,7 @@ internal class E2bEnvd(http: OkHttpClient, config: SandboxConnectionConfig, priv
     private fun rpc(service: String, method: String, message: JsonObject): JsonObject {
         val request = request(rpcUrl(service, method))
             .header("Connect-Protocol-Version", "1")
-            .post(message.toBody())
+            .post(OneShotBody(message.toBody()))
             .build()
         return http.newCall(request).executeInterruptibly { response ->
             response.use {

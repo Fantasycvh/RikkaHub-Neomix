@@ -44,7 +44,7 @@ class SandboxWorkspaceBackend(
         // 还没有 sandbox 就没有文件, 不必为了浏览而创建
         if (!sessions.exists(id)) return emptyList()
         val entries = try {
-            use { it.list(dir) }
+            read { it.list(dir) }
         } catch (e: EnvdNotFoundException) {
             // 工作目录在首次写入或执行命令时才创建
             if (dir == workspaceDir) return emptyList()
@@ -58,7 +58,7 @@ class SandboxWorkspaceBackend(
 
     override fun readText(path: String): String {
         val file = resolve(WorkspaceStorageArea.FILES, path)
-        return use { envd ->
+        return read { envd ->
             val size = envd.requireFile(file, path).size
             require(size <= workspaceConfig.maxReadBytes) { "File is too large to read: $size bytes" }
             ByteArrayOutputStream().also { envd.download(file, it) }.toString(Charsets.UTF_8.name())
@@ -85,12 +85,7 @@ class SandboxWorkspaceBackend(
         return inputStream.use { input ->
             use(TRANSFER_TIMEOUT_MS) { envd ->
                 val target = envd.resolveConflict(file)
-                try {
-                    envd.upload(target, StreamBody(input))
-                } catch (e: SandboxException) {
-                    // 输入流已经读过一部分, 不能重新连接后再传一次
-                    throw if (e.mayBePaused()) SandboxException(e.message.orEmpty(), e) else e
-                }
+                envd.upload(target, StreamBody(input))
                 envd.stat(target).toEntry(relativePath(area, target))
             }
         }
@@ -107,7 +102,7 @@ class SandboxWorkspaceBackend(
 
     override fun fileSize(area: WorkspaceStorageArea, path: String): Long {
         val file = resolve(area, path)
-        return use { it.requireFile(file, path).size }
+        return read { it.requireFile(file, path).size }
     }
 
     override fun exportFile(area: WorkspaceStorageArea, path: String, outputStream: OutputStream) =
@@ -127,12 +122,12 @@ class SandboxWorkspaceBackend(
 
     override fun absoluteFileMtime(path: String): Long? {
         val file = normalizeAbsolute(path)
-        return use { it.statOrNull(file)?.modifiedAt?.takeIf { time -> time > 0L } }
+        return read { it.statOrNull(file)?.modifiedAt?.takeIf { time -> time > 0L } }
     }
 
     override fun absoluteFileSize(path: String): Long {
         val file = normalizeAbsolute(path)
-        return use { it.requireFile(file, path).size }
+        return read { it.requireFile(file, path).size }
     }
 
     override fun exportAbsoluteFile(path: String, outputStream: OutputStream) =
@@ -200,7 +195,11 @@ class SandboxWorkspaceBackend(
     }
 
     private fun <T> use(operationMillis: Long = DEFAULT_TIMEOUT_MS, block: (E2bEnvd) -> T): T =
-        sessions.use(id, config, operationMillis, block)
+        sessions.use(id, config, operationMillis, block = block)
+
+    // Only reads with no caller-owned stream or other externally visible side effects.
+    private fun <T> read(block: (E2bEnvd) -> T): T =
+        sessions.use(id, config, DEFAULT_TIMEOUT_MS, replaySafe = true, block = block)
 
     private fun E2bEnvd.statOrNull(path: String): EnvdEntry? = try {
         stat(path)

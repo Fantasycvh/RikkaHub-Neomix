@@ -83,7 +83,7 @@ class SandboxAddressException(val address: String) : SandboxException("Invalid s
 
 internal class SandboxNotFoundException(sandboxId: String) : SandboxException("Sandbox not found: $sandboxId")
 
-/** 代理连不上 sandbox, 请求没有送达, 唤醒后重试是安全的 */
+/** 代理未收到正常响应，无法推断命令是否执行，只允许重试可重放的读取 */
 internal class SandboxUnavailableException(message: String) : SandboxException(message)
 
 /** 千问AI平台的沙箱暂停后返回 500 而不是 502, 要查询状态才能和其他错误区分 */

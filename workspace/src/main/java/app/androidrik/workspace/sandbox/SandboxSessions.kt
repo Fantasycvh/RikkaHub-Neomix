@@ -3,6 +3,7 @@ package app.androidrik.workspace.sandbox
 import okhttp3.OkHttpClient
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -38,6 +39,9 @@ class SandboxSessions(
         var session: Session? = null
 
         var active = 0
+        var shortenQueued = false
+        var shortening: Session? = null
+        val shortened = lock.newCondition()
 
         /** sandbox 每丢失或终止一次加一。操作开始后变了, 说明它依赖的文件已经没有了 */
         @Volatile
@@ -78,6 +82,7 @@ class SandboxSessions(
     fun kill(workspaceId: String, config: SandboxConnectionConfig) {
         val entry = entryOf(workspaceId)
         entry.lock.withLockInterruptibly {
+            if (entry.active > 0) throw SandboxBusyException()
             checkCurrent(workspaceId, config)
             val sandboxId = store.load(workspaceId) ?: return
             entry.session = null
@@ -94,6 +99,7 @@ class SandboxSessions(
     fun delete(workspaceId: String, config: () -> SandboxConnectionConfig?, remove: () -> Unit) {
         val entry = entryOf(workspaceId)
         entry.lock.withLockInterruptibly {
+            if (entry.active > 0) throw SandboxBusyException()
             store.load(workspaceId)?.let { sandboxId ->
                 config()?.let {
                     checkCurrent(workspaceId, it)
@@ -102,6 +108,7 @@ class SandboxSessions(
             }
             entry.session = null
             remove()
+            entry.generation++
         }
     }
 
@@ -114,6 +121,7 @@ class SandboxSessions(
         workspaceId: String,
         config: SandboxConnectionConfig,
         operationMillis: Long,
+        replaySafe: Boolean = false,
         block: (E2bEnvd) -> T,
     ): T {
         val entry = entryOf(workspaceId)
@@ -126,9 +134,18 @@ class SandboxSessions(
         try {
             return try {
                 block(E2bEnvd(http, config, session.sandbox))
-            } catch (e: SandboxException) {
-                // 可能在别处被暂停或提前到期, 请求没有送达, 重新连接后再执行一次
-                if (!e.mayBePaused()) throw e
+            } catch (e: IOException) {
+                // A gateway error or pause cannot establish whether envd applied a write.
+                if (!replaySafe) {
+                    if (e is SandboxException && !e.mayBePaused() &&
+                        !(e is SandboxRequestException && e.code >= 500)
+                    ) throw e
+                    entry.lock.withLock { if (entry.session === session) entry.session = null }
+                    throw SandboxException(
+                        "Sandbox operation outcome unknown. It may have executed. Check the result before retrying.", e,
+                    )
+                }
+                if (e !is SandboxException || !e.mayBePaused()) throw e
                 if (e !is SandboxUnavailableException && !isPaused(config, session.sandbox)) throw e
                 val renewed = entry.lock.withLockInterruptibly {
                     if (entry.generation != generation) throw SandboxLostException()
@@ -164,7 +181,20 @@ class SandboxSessions(
         config: SandboxConnectionConfig,
         operationSeconds: Int,
     ): Session {
-        checkCurrent(workspaceId, config)
+        // A late shorten must never cut short a longer concurrent lease. Short operations
+        // reuse the conservative expiry immediately. Only a renewal for this ID needs to wait.
+        val generation = entry.generation
+        while (true) {
+            checkCurrent(workspaceId, config)
+            val shortening = entry.shortening ?: break
+            if (store.load(workspaceId) != shortening.sandbox.sandboxID) break
+            val cached = entry.session
+            if (cached != null && cached.config == config &&
+                cached.expiresAt - now() >= (operationSeconds + config.idleTimeoutSeconds / 2) * 1000L
+            ) return cached
+            entry.shortened.await()
+            if (entry.generation != generation) throw SandboxLostException()
+        }
         val cached = entry.session?.takeIf { it.config == config }
         // 留一半空闲时间的余量, 连续操作时不必每次都续期
         val minimum = operationSeconds + config.idleTimeoutSeconds / 2
@@ -212,33 +242,39 @@ class SandboxSessions(
 
     /** 为长命令续的时间没用完时缩短到空闲时间, 免得闲着继续计费。失败只会晚一点暂停 */
     private fun shortenInBackground(entry: Entry) {
-        if (!needsShortening(entry)) return
-        Thread({
-            entry.lock.withLock {
-                val session = entry.session
-                if (session == null || !needsShortening(entry)) return@withLock
-                val startedAt = now()
-                runCatching {
-                    E2bApi(
-                        http,
-                        session.config
-                    ).setTimeout(session.sandbox.sandboxID, session.config.idleTimeoutSeconds)
-                }.onSuccess {
-                    entry.session = Session(
-                        session.config,
-                        session.sandbox,
-                        startedAt + session.config.idleTimeoutSeconds * 1000L,
-                    )
+        entry.lock.withLock {
+            val session = entry.session ?: return
+            if (entry.active != 0 || entry.shortenQueued || entry.shortening != null || session.config.dialect == SandboxDialect.QWEN ||
+                session.expiresAt - now() <= (session.config.idleTimeoutSeconds + SHORTEN_THRESHOLD_SECONDS) * 1000L
+            ) return
+            entry.shortenQueued = true
+        }
+        SHORTEN_EXECUTOR.execute {
+            val pending = entry.lock.withLock {
+                entry.shortenQueued = false
+                val candidate = entry.session ?: return@execute
+                if (entry.active != 0 || entry.shortening != null || candidate.config.dialect == SandboxDialect.QWEN) return@execute
+                val expiry = now() + candidate.config.idleTimeoutSeconds * 1000L
+                if (expiry + SHORTEN_THRESHOLD_SECONDS * 1000L >= candidate.expiresAt) return@execute
+                // Publish the shorter bound before sending. Even a failed response may mean
+                // the server changed its timer, so never restore the old longer expiry.
+                val conservative = Session(candidate.config, candidate.sandbox, expiry)
+                entry.session = conservative
+                entry.shortening = conservative
+                conservative
+            }
+            try {
+                E2bApi(http, pending.config, timeoutSeconds = 3)
+                    .setTimeout(pending.sandbox.sandboxID, pending.config.idleTimeoutSeconds)
+            } catch (_: IOException) {
+                // Best effort. The next renewal will reconcile the timeout.
+            } finally {
+                entry.lock.withLock {
+                    if (entry.shortening === pending) entry.shortening = null
+                    entry.shortened.signalAll()
                 }
             }
-        }, "sandbox-shorten").apply { isDaemon = true }.start()
-    }
-
-    private fun needsShortening(entry: Entry): Boolean = entry.lock.withLock {
-        val session = entry.session ?: return false
-        // 千问AI平台还不支持修改运行时间
-        session.config.dialect != SandboxDialect.QWEN && entry.active == 0 &&
-            session.expiresAt - now() > (session.config.idleTimeoutSeconds + SHORTEN_THRESHOLD_SECONDS) * 1000L
+        }
     }
 
     private fun entryOf(workspaceId: String) = entries.computeIfAbsent(workspaceId) { Entry() }
@@ -255,5 +291,8 @@ class SandboxSessions(
 
     private companion object {
         const val SHORTEN_THRESHOLD_SECONDS = 60
+        val SHORTEN_EXECUTOR = Executors.newFixedThreadPool(2) { task ->
+            Thread(task, "sandbox-shorten").apply { isDaemon = true }
+        }
     }
 }

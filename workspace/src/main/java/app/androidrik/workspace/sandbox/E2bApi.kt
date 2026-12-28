@@ -38,8 +38,12 @@ internal data class E2bSandbox(
 }
 
 /** E2B 控制面: 管理 sandbox 的创建、唤醒、暂停和终止 */
-internal class E2bApi(http: OkHttpClient, private val config: SandboxConnectionConfig) {
-    private val http = http.newBuilder().callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+internal class E2bApi(
+    http: OkHttpClient,
+    private val config: SandboxConnectionConfig,
+    timeoutSeconds: Long = CALL_TIMEOUT_SECONDS,
+) {
+    private val http = http.newBuilder().callTimeout(timeoutSeconds, TimeUnit.SECONDS).build()
 
     private val baseUrl: HttpUrl = config.apiUrl.trim().toHttpUrlOrNull()
         ?: throw SandboxAddressException(config.apiUrl)

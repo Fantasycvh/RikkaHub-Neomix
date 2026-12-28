@@ -50,6 +50,7 @@ class SandboxSessionsTest {
     private var redirectTo: String? = null
     private var beforeCreate: () -> Unit = {}
     private var beforeCommand: () -> Unit = {}
+    private var beforeShorten: () -> Unit = {}
     private var beforeUpload: () -> Unit = {}
     private var onCommand: (String) -> Unit = {}
 
@@ -233,7 +234,7 @@ class SandboxSessionsTest {
         backend.run("a")
         sandboxes["sbx1"] = false
 
-        assertEquals("hi", backend.run("b").stdout)
+        assertTrue(backend.listFiles(WorkspaceStorageArea.FILES, "").isEmpty())
         assertEquals(1, count("POST /v2/sandboxes/sbx1/connect"))
     }
 
@@ -244,7 +245,7 @@ class SandboxSessionsTest {
         backend.run("a")
         sandboxes["sbx1"] = false
 
-        assertEquals("hi", backend.run("b").stdout)
+        assertTrue(backend.listFiles(WorkspaceStorageArea.FILES, "").isEmpty())
         assertEquals(1, count("POST /v2/sandboxes/sbx1/connect"))
     }
 
@@ -256,7 +257,7 @@ class SandboxSessionsTest {
         beforeCommand = { attempts++ }
         commandError = 500
 
-        assertThrows(SandboxRequestException::class.java) { backend.run("b") }
+        assertThrows(SandboxException::class.java) { backend.run("b") }
         assertEquals(1, attempts)
         assertEquals(0, count("POST /v2/sandboxes/sbx1/connect"))
     }
@@ -296,7 +297,7 @@ class SandboxSessionsTest {
         backend.run("a")
         sandboxes.clear()
 
-        assertThrows(SandboxLostException::class.java) { backend.run("b") }
+        assertThrows(SandboxLostException::class.java) { backend.listFiles(WorkspaceStorageArea.FILES, "") }
         assertNull(store.id)
         assertEquals("hi", backend.run("c").stdout)
         assertEquals("sbx2", store.id)
@@ -352,13 +353,19 @@ class SandboxSessionsTest {
         val creating = blockCreation()
         val run = async { runCatching { backend(sessions).run("a") } }
         creating.awaitStarted()
-        val delete = async { sessions.delete("w", { config }) { store.revision = null } }
+        val delete = async {
+            runCatching { sessions.delete("w", { config }) { store.revision = null } }.exceptionOrNull()
+        }
         Thread.sleep(200)
         assertTrue(!delete.isDone)
 
         creating.release.countDown()
-        delete.get(5, TimeUnit.SECONDS)
+        val failure = delete.get(5, TimeUnit.SECONDS)
         run.get(5, TimeUnit.SECONDS)
+        if (failure != null) {
+            assertTrue(failure is SandboxBusyException)
+            sessions.delete("w", { config }) { store.revision = null }
+        }
         assertTrue(sandboxes.isEmpty())
         assertEquals(1, count("POST /v2/sandboxes"))
     }
@@ -393,19 +400,88 @@ class SandboxSessionsTest {
     }
 
     @Test
-    fun `an operation interrupted by a reset is not rerun in a new sandbox`() {
+    fun `busy sandbox rejects both reset and deletion`() {
         val sessions = SandboxSessions(http, store) { time }
         val backend = backend(sessions)
-        backend.run("a")
         beforeCommand = {
-            beforeCommand = {}
-            sessions.kill("w", config)
+            assertThrows(SandboxBusyException::class.java) { sessions.kill("w", config) }
+            assertThrows(SandboxBusyException::class.java) { sessions.delete("w", { config }) { error("deleted") } }
         }
+        assertEquals("hi", backend.run("b").stdout)
+        assertEquals("sbx1", store.id)
+    }
 
-        assertThrows(SandboxLostException::class.java) { backend.run("b") }
-        assertEquals(1, count("POST /v2/sandboxes"))
-        assertEquals("hi", backend.run("c").stdout)
-        assertEquals("sbx2", store.id)
+    @Test fun ambiguousStartAndPostUploadStatNeverReplay() {
+        for (code in listOf(500, 502)) {
+            val backend = backend()
+            var starts = 0
+            var uploads = 0
+            fileResponse = { request ->
+                when (request.url.encodedPath.substringAfterLast('/')) {
+                    "Start" -> {
+                        starts++
+                        sandboxes[store.id!!] = false
+                        MockResponse(code = code)
+                    }
+                    "files" -> {
+                        uploads++
+                        sandboxes[store.id!!] = false
+                        MockResponse(code = 200)
+                    }
+                    else -> null
+                }
+            }
+            pausedCode = code
+            val error = assertThrows(SandboxException::class.java) { backend.run("append") }
+            assertTrue(error.message.orEmpty().contains("outcome unknown"))
+            assertEquals(1, starts)
+            assertThrows(SandboxException::class.java) {
+                backend.importFile(WorkspaceStorageArea.FILES, "", "a.txt", "content".byteInputStream())
+            }
+            assertEquals(1, uploads)
+        }
+    }
+
+    @Test fun slowShorteningDoesNotBlockShortCommandsOrStatus() {
+        val sessions = SandboxSessions(http, store) { time }
+        val backend = backend(sessions)
+        val blocked = BlockedCreation()
+        beforeShorten = { blocked.started.countDown(); blocked.release.await(5, TimeUnit.SECONDS) }
+        backend.run("long", timeoutMillis = 600_000)
+        blocked.awaitStarted()
+        try {
+            assertEquals("hi", async { backend.run("short") }.get(2, TimeUnit.SECONDS).stdout)
+            assertEquals(SandboxStatus.RUNNING, async { sessions.status("w", config) }.get(2, TimeUnit.SECONDS))
+            assertEquals(1, count("POST /sandboxes/sbx1/timeout"))
+        } finally {
+            blocked.release.countDown()
+        }
+    }
+
+    @Test fun stdinFailureTerminatesWaitingCommand() {
+        val backend = backend()
+        val killed = CountDownLatch(1)
+        var starts = 0
+        fileResponse = { request ->
+            when (request.url.encodedPath.substringAfterLast('/')) {
+                "Start" -> if (++starts == 1) {
+                    val frame = """{"event":{"start":{"pid":7}}}"""
+                    MockResponse.Builder().body(Buffer().writeByte(0).writeInt(frame.length).writeUtf8(frame)
+                        .writeByte(2).writeInt(2).writeUtf8("{}"))
+                        .throttleBody((frame.length + 5).toLong(), 4, TimeUnit.SECONDS).build()
+                } else {
+                    killed.countDown()
+                    null
+                }
+                "SendInput" -> MockResponse(code = 502)
+                else -> null
+            }
+        }
+        val failure = assertThrows(SandboxException::class.java) {
+            backend.executeCommand("cat", "", 3_000, "content".toByteArray())
+        }
+        assertTrue(failure.message.orEmpty().contains("stdin"))
+        assertTrue(killed.await(3, TimeUnit.SECONDS))
     }
 
     @Test
@@ -521,7 +597,7 @@ class SandboxSessionsTest {
                 request.method == "DELETE" -> MockResponse(code = 204).also { sandboxes.remove(id) }
                 path.endsWith("/connect") -> sandbox(200, id).also { sandboxes[id] = true }
                 path.endsWith("/pause") -> MockResponse(code = 204).also { sandboxes[id] = false }
-                path.endsWith("/timeout") -> MockResponse(code = 204)
+                path.endsWith("/timeout") -> MockResponse(code = 204).also { beforeShorten() }
                 else -> MockResponse(body = """{"state":"${if (running) "running" else "paused"}"}""")
             }
         }
