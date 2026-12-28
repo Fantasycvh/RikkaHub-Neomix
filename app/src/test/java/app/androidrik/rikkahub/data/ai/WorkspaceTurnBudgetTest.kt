@@ -15,6 +15,25 @@ import org.junit.Test
  * 状态挂会话、跨审批续跑累积（挂载教训同源）。
  */
 class WorkspaceTurnBudgetTest {
+    @Test fun concurrentAccountingDoesNotLoseCharges() {
+        val budget = WorkspaceTurnBudget(outputBudgetChars = 0, maxSteps = 3999)
+        val gate = java.util.concurrent.CyclicBarrier(4)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val tasks = List(4) {
+                pool.submit<Int> {
+                    gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    (1..1000).count { budget.record(3) is WorkspaceTurnBudget.Verdict.Exceeded }
+                }
+            }
+            assertEquals(1, tasks.sumOf { it.get(10, java.util.concurrent.TimeUnit.SECONDS) })
+            assertEquals(4000, budget.usedSteps)
+            assertEquals(12000L, budget.usedOutputChars)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
 
     @Test
     fun `under budget continues`() {

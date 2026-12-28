@@ -5496,6 +5496,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chat_tool_spawn">Launch PRoot</string>
   <string name="chat_tool_process">Wait for process exit</string>
   <string name="chat_tool_drain">Drain streams</string>
+  <string name="chat_tool_commit_wait">Waiting to commit result</string>
   <string name="chat_tool_result">Result processing</string>
   <string name="chat_tool_ms">%1$d ms</string>
 </resources>

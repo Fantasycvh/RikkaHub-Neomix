@@ -521,7 +521,8 @@ private fun ToolStepDuration(tool: UIMessagePart.Tool) {
                 ToolTimingRow(R.string.chat_tool_queue, timing.queueMs)
                 ToolTimingRow(R.string.chat_tool_preparation, timing.preparationMs)
                 ToolTimingRow(R.string.chat_tool_execution, timing.executionMs)
-                ToolTimingRow(R.string.chat_tool_total, timing.queueMs + timing.preparationMs + timing.executionMs)
+                if (timing.commitWaitMs > 0) ToolTimingRow(R.string.chat_tool_commit_wait, timing.commitWaitMs)
+                ToolTimingRow(R.string.chat_tool_total, timing.queueMs + timing.preparationMs + timing.executionMs + timing.commitWaitMs)
                 Text(stringResource(R.string.chat_tool_included), style = MaterialTheme.typography.titleSmall)
                 timing.shell?.let {
                     ToolTimingRow(R.string.chat_tool_snapshot, it.snapshotMs)

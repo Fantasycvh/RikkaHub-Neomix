@@ -5498,6 +5498,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chat_tool_spawn">启动 PRoot</string>
   <string name="chat_tool_process">等待进程退出</string>
   <string name="chat_tool_drain">收尾输入输出</string>
+  <string name="chat_tool_commit_wait">等待提交结果</string>
   <string name="chat_tool_result">结果处理</string>
   <string name="chat_tool_ms">%1$d 毫秒</string>
 </resources>

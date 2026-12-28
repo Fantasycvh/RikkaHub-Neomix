@@ -10,6 +10,7 @@ data class ToolTiming(
     val executionMs: Long,
     val resultMs: Long,
     val shell: ShellTiming? = null,
+    val commitWaitMs: Long = 0,
 )
 
 @Serializable

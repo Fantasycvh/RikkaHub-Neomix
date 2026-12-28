@@ -5496,6 +5496,7 @@
   <string name="chat_tool_spawn">啟動 PRoot</string>
   <string name="chat_tool_process">等待程序結束</string>
   <string name="chat_tool_drain">輸入輸出收尾</string>
+  <string name="chat_tool_commit_wait">等待提交結果</string>
   <string name="chat_tool_result">結果處理</string>
   <string name="chat_tool_ms">%1$d 毫秒</string>
 </resources>

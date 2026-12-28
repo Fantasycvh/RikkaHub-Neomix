@@ -42,6 +42,7 @@ internal const val TOOL_LANE_MAX_CONCURRENCY = 4
 
 /** 已过预检、待执行的工具调用（车道并行与串行共用的执行单元）。 */
 internal data class PreparedTool(
+    val partIndex: Int,
     val tool: UIMessagePart.Tool,
     val signature: String,
     val outputBudget: Int,
@@ -150,23 +151,22 @@ internal class GenerationToolExecutor(
         //   与下方串行的逐个回填同款取消安全语义）；
         // - 同签名重复下发（Gemini 系实测）：串行靠「先执行先入 map」天然去重，并行车道
         //   里重复项的预检先于执行——挂起等首调用出结果再复用（deferredDuplicates），
-        //   失败的首调用不进 map，重复项照常重走执行（与串行的失败重试语义一致）；
-        // - endTurnAfterTools/stopNotice 会被并行子协程并发写：都是「置真/设一次」的
-        //   单向写，竞态最坏情形是两个等价 stopNotice 互相覆盖，语义无害。
+        //   首调用失败也要回填，避免重放可能已经生效的操作。下一批仍可重试；
+        // - 结果、单轮计费和首次超限提示在同一个提交临界区发布。
         private val preparedSignatures = mutableSetOf<String>()
-        private val deferredDuplicates = mutableListOf<UIMessagePart.Tool>()
+        private val deferredDuplicates = mutableListOf<Pair<Int, UIMessagePart.Tool>>()
         private val pendingLane = mutableListOf<PreparedTool>()
         private val pendingAccess = mutableListOf<ToolResourceAccess>()
         private val laneSemaphore = Semaphore(TOOL_LANE_MAX_CONCURRENCY)
         // Only the collector coroutine may emit. In-flight overlays never enter the committed history.
         private val laneMutex = Mutex()
-        private val running = mutableMapOf<String, UIMessagePart.Tool>()
+        private val running = mutableMapOf<Int, UIMessagePart.Tool>()
 
         private fun displaySnapshot(): List<UIMessage> {
             val last = messages.last()
-            val parts = last.parts.map { part ->
+            val parts = last.parts.mapIndexed { index, part ->
                 if (part !is UIMessagePart.Tool || part.isExecuted || part.isPending) part
-                else running[part.toolCallId] ?: when (part.approvalState) {
+                else running[index] ?: when (part.approvalState) {
                     ToolApprovalState.Auto, ToolApprovalState.Approved -> part.copy(queued = true)
                     else -> part
                 }
@@ -198,7 +198,13 @@ internal class GenerationToolExecutor(
         )
 
         suspend fun execute(): ToolBatchResult {
-            toolsToProcess.forEach { tool ->
+            // A relay may reuse IDs even within a single message. Resolution preserves part order.
+            val positions = messages.last().parts.mapIndexedNotNull { index, part ->
+                index.takeIf { part is UIMessagePart.Tool && !part.isExecuted }
+            }
+            check(positions.size == toolsToProcess.size)
+            toolsToProcess.forEachIndexed { ordinal, tool ->
+                val partIndex = positions[ordinal]
                 when (tool.approvalState) {
                     is ToolApprovalState.Denied -> {
                         // 冲刷车道：拒绝/应答/待审批的提交先于并行工具的结果进入消息序
@@ -219,6 +225,7 @@ internal class GenerationToolExecutor(
                             }
                         }
                         commitToolResult(
+                            partIndex,
                             tool.copy(
                                 output = listOf(
                                     UIMessagePart.Text(
@@ -241,6 +248,7 @@ internal class GenerationToolExecutor(
                         flushParallelLane()
                         val answer = (tool.approvalState as ToolApprovalState.Answered).answer
                         commitToolResult(
+                            partIndex,
                             tool.copy(
                                 output = listOf(
                                     UIMessagePart.Text(answer)
@@ -258,7 +266,7 @@ internal class GenerationToolExecutor(
                         // Auto or Approved - execute the tool
                         // 预检保持顺序语义（去重/护栏/预算，见 prepareExecutableTool）；
                         // Resource conflicts and unknown accesses form barriers.
-                        val prepared = prepareExecutableTool(tool)
+                        val prepared = prepareExecutableTool(partIndex, tool)
                         if (prepared != null) {
                             val definition = toolsInternal.find { it.name == tool.toolName }
                             val resolver = definition?.resourceAccess
@@ -322,10 +330,10 @@ internal class GenerationToolExecutor(
         //    这条路径不依赖 flow（emit 仍照常尽力送达：collector 还活着时 UI 立刻可见）。
         // 注意：**工具执行本身不在 NonCancellable 内**（上面 `runCatching` 里的 execute 仍是
         // 可取消的），否则用户点停止后会继续跑到工具结束。
-        private suspend fun commitToolResult(result: UIMessagePart.Tool) {
+        private suspend fun commitToolResult(partIndex: Int, result: UIMessagePart.Tool) {
             executedTools += result
             val committed = withContext(NonCancellable) {
-                messages = applyToolOutput(messages, result)
+                messages = applyToolOutput(messages, result, partIndex)
                 onMessagesCommitted?.invoke(messages)
                 messages
             }
@@ -336,19 +344,19 @@ internal class GenerationToolExecutor(
          * 预检（顺序语义与串行一致）：去重 → 规则提醒/LoopGuard/ContextBudget 记录 →
          * 输出预算与执行窗口起点。返回 null = 该调用已被处理（复用提交或挂起等首调用）。
          */
-        private suspend fun prepareExecutableTool(tool: UIMessagePart.Tool): PreparedTool? {
+        private suspend fun prepareExecutableTool(partIndex: Int, tool: UIMessagePart.Tool): PreparedTool? {
             // Include the initial batch token estimate in the first call's preflight.
             val preparingAt = if (tool === toolsToProcess.first()) batchStart else System.nanoTime()
             val signature = toolCallSignature(tool.toolName, tool.input, json)
             executedSignature[signature]?.let { priorOutput ->
                 Log.i(TAG, "generateText: duplicate ${tool.toolName} call skipped (same args), reused result")
-                commitToolResult(tool.copy(output = priorOutput.output, sharedMemoryAccess = priorOutput.sharedMemoryAccess))
+                commitToolResult(partIndex, tool.copy(output = priorOutput.output, sharedMemoryAccess = priorOutput.sharedMemoryAccess))
                 return null
             }
             if (!preparedSignatures.add(signature)) {
-                // 同批先到的同签名调用还没出结果（并行车道执行中/失败重试中）：挂起，
-                // 冲刷后按结果复用或重走执行
-                deferredDuplicates += tool
+                // 同批先到的同签名调用还没出结果（并行车道执行中）：挂起，
+                // 冲刷后按结果复用
+                deferredDuplicates += partIndex to tool
                 return null
             }
             // 护栏记录发生在**发起时**（而非执行成功后）：判定的是「模型反复要什么」，
@@ -392,13 +400,14 @@ internal class GenerationToolExecutor(
             // 上下文闸 A + 阶段 2 两级限幅/执行前预留（design-tool-output-budget A1/A2）：
             // 预留 `min(批次份额, 全局档位上限)`，避免并行工具合力撑爆窗口；能力判定放 runCatching 外
             val reservation = batchBudget.reserve(
-                toolCallId = tool.toolCallId,
+                toolCallId = partIndex.toString(),
                 currentUsedTokens = toolBudgetUsedTokens(),
             )
             val outputBudget = reservation.budgetChars
             val hasShellAccess = toolsInternal.any { it.name == "workspace_shell" }
             val workspaceBound = toolsInternal.any { it.name == "workspace_read_file" }
             return PreparedTool(
+                partIndex = partIndex,
                 tool = tool,
                 signature = signature,
                 outputBudget = outputBudget,
@@ -420,216 +429,192 @@ internal class GenerationToolExecutor(
             var budgetSettled = false
             try {
                 val startSnapshot = laneMutex.withLock {
-                    running[tool.toolCallId] = tool.copy(
+                    running[prepared.partIndex] = tool.copy(
                         startedAt = startedAt, finishedAt = null, timing = null, runningSinceNanos = timer.start,
                     )
                     displaySnapshot().also { updates?.trySend(it) }
                 }
                 if (updates == null) emitSnapshot(startSnapshot)
-            runCatching {
-                if (isMemoryTool(tool.toolName)) {
-                    check(memoryBinding != MEMORY_CONTEXT_OFF && tool.memoryContext == memoryBinding) {
-                        "This memory request has no matching library. Ask the assistant to retry."
-                    }
-                }
-                val toolDef = toolsInternal.find { toolDef -> toolDef.name == tool.toolName }
-                    ?: throw ToolNotAvailableException(
-                        "Tool ${tool.toolName} is not available in this turn (not enabled for this " +
-                            "request's source). Do not retry it; reply in text or use another available tool."
-                    )
-                val args = try {
-                    val parsed = parseToolArguments(tool.input.ifBlank { "{}" }, json)
-                    if (parsed.trailingChars > 0 || parsed.lenient) {
-                        // 降级修复命中（#1985 双拼接 / Yuihub `0eaf2057` 同源的宽松
-                        // 兜底）：已恢复执行；记 warning 便于定位是哪家中转/模型的流
-                        // 拼接或畸形输出问题
-                        Log.w(
-                            TAG,
-                            "Tool args for ${tool.toolName} repaired" +
-                                "(lenient=${parsed.lenient}, trailingChars=${parsed.trailingChars})"
-                        )
-                    }
-                    parsed.args
-                } catch (t: Throwable) {
-                    // Throwable：深嵌套工具输入抛 StackOverflowError（Error），runCatching 捕不到
-                    error("Invalid tool arguments JSON for ${tool.toolName}: ${t.message}")
-                }
-                if (tool.toolName == ENTRY_MEMORY_TOOL && sharedMemory != null) {
-                    val fields = args as? JsonObject
-                    val action = (fields?.get("action") as? JsonPrimitive)?.content
-                    val id = (fields?.get("id") as? JsonPrimitive)?.content
-                    check(action !in setOf("edit", "delete", "complete", "drop") || !sharedMemory.isShared(id)) {
-                        "Shared memories are read-only."
-                    }
-                }
-                Log.i(TAG, "generateText: executing tool ${toolDef.name} with args: $args")
-                val result = timer.invoke(toolDef.name == "workspace_shell") {
-                    executeToolWithTimeout(toolDef, args) { input ->
-                        if (toolDef.name == PHONE_USE_TOOL_NAME) {
-                            withContext(checkNotNull(phoneUseDisplay)) { toolDef.execute(input) }
-                        } else {
-                            toolDef.execute(input)
+                runCatching {
+                    if (isMemoryTool(tool.toolName)) {
+                        check(memoryBinding != MEMORY_CONTEXT_OFF && tool.memoryContext == memoryBinding) {
+                            "This memory request has no matching library. Ask the assistant to retry."
                         }
                     }
-                }
-                if (toolDef.shouldEndTurn(result)) endTurnAfterTools = true
-                val (boundTool, cleanResult) = sharedMemory?.bind(tool, result) ?: (tool to result)
-                // 空输出补占位：否则 isExecuted 仍为假 ⇒ 下一轮又被选出来重复执行
-                val output = finalizeToolOutput(
-                    maybeTruncateToolOutput(
-                        context,
-                        boundTool,
-                        cleanResult,
-                        maxChars = prepared.outputBudget,
-                        workspaceBound = prepared.workspaceBound,
-                        hasShellAccess = prepared.hasShellAccess,
-                        globalCapChars = prepared.globalCapChars,
-                        baseCapChars = settings.toolContextBudget.policy.baseChars,
-                    )
-                )
-                // A2 + A4：按最终到达模型的完整线载荷结清预留，盈余自动回池
-                batchBudget.settle(
-                    tool.toolCallId,
-                    measureWirePayload(tool.toolName, tool.toolCallId, output).wireTokens,
-                )
-                budgetSettled = true
-                // 车道合并点：并发子协程只发送快照，不直接向 Flow 发射。NonCancellable
-                // 保持与 commitToolResult 相同的「已完成结果必须落地」语义
-                withContext(NonCancellable) {
-                    laneMutex.withLock {
-                        val committed = boundTool.copy(
-                            output = output,
-                            startedAt = startedAt,
-                            timing = timer.finish(),
-                            finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
+                    val toolDef = toolsInternal.find { toolDef -> toolDef.name == tool.toolName }
+                        ?: throw ToolNotAvailableException(
+                            "Tool ${tool.toolName} is not available in this turn (not enabled for this " +
+                                "request's source). Do not retry it; reply in text or use another available tool."
                         )
-                        executedSignature[prepared.signature] = committed
-                        messages = applyToolOutput(messages, committed)
-                        executedTools += committed
-                        onMessagesCommitted?.invoke(messages)
-                        running.remove(tool.toolCallId)
-                        updates?.trySend(displaySnapshot())
-                    }
-                }
-                // workspace 单轮预算：**执行并截断后**计费——计的是「实际进入上下文」
-                // 的字符数（截断掉的部分写进了 tool_outputs 文件、不进上下文）。
-                // 执行前拒绝会让本调用的结果变成合成错误文本，与 LoopGuard 的
-                // 「优雅停止」不一致；此处超限只设提示，本批结果照常回填后停本轮。
-                if (tool.toolName.startsWith(WorkspaceTurnBudget.TOOL_NAME_PREFIX)) {
-                    val chars = output.filterIsInstance<UIMessagePart.Text>().sumOf { it.text.length }
-                    val verdict = workspaceBudget.record(chars)
-                    if (verdict is WorkspaceTurnBudget.Verdict.Exceeded && stopNotice == null) {
-                        Log.w(
-                            TAG,
-                            "generateText: workspace budget exceeded " +
-                                "(${verdict.usedChars}/${verdict.budgetChars} chars, " +
-                                "${verdict.steps} steps, by=${verdict.by}), " +
-                                "will stop this turn after applying results",
-                        )
-                        stopNotice = GenerationNotice.WorkspaceBudgetExhausted(
-                            usedChars = verdict.usedChars,
-                            budgetChars = verdict.budgetChars,
-                            steps = verdict.steps,
-                            by = verdict.by,
-                        )
-                    }
-                }
-                // Phone Use 单轮步数：同样执行后计数（失败调用也耗时间与上下文）。
-                if (tool.toolName == PHONE_USE_TOOL_NAME) {
-                    when (val verdict = phoneUseBudget.record()) {
-                        PhoneUseTurnBudget.Verdict.Continue -> Unit
-                        is PhoneUseTurnBudget.Verdict.Exceeded -> if (stopNotice == null) {
+                    val args = try {
+                        val parsed = parseToolArguments(tool.input.ifBlank { "{}" }, json)
+                        if (parsed.trailingChars > 0 || parsed.lenient) {
+                            // 降级修复命中（#1985 双拼接 / Yuihub `0eaf2057` 同源的宽松
+                            // 兜底）：已恢复执行；记 warning 便于定位是哪家中转/模型的流
+                            // 拼接或畸形输出问题
                             Log.w(
                                 TAG,
-                                "generateText: phone use steps exceeded " +
-                                    "(${verdict.steps}/${verdict.limit}), will stop this turn after applying results",
-                            )
-                            stopNotice = GenerationNotice.PhoneUseBudgetExhausted(
-                                steps = verdict.steps,
-                                limit = verdict.limit,
+                                "Tool args for ${tool.toolName} repaired" +
+                                    "(lenient=${parsed.lenient}, trailingChars=${parsed.trailingChars})"
                             )
                         }
+                        parsed.args
+                    } catch (t: Throwable) {
+                        // Throwable：深嵌套工具输入抛 StackOverflowError（Error），runCatching 捕不到
+                        error("Invalid tool arguments JSON for ${tool.toolName}: ${t.message}")
                     }
-                }
-            }.onFailure {
-                // 取消必须向上传播，否则停止生成会被误报为工具执行错误
-                if (it is CancellationException || it is SharedMemoryChanged) throw it
-                // forget() 补丁：把本次标记为**失败**，使「失败调用」不被算作
-                // 「成功调用的重复」——网络恢复后用相同参数重试是合理恢复路径。
-                // 注意本仓**不采用**同源实现的「直接移出窗口」：真机实测那样会让
-                // 「反复撞同一个必然失败」永远不触发（详见 ToolCallLoopGuard 类注释）。
-                loopGuard.markFailed(prepared.signature)
-                it.printStackTrace()
-                // 失败调用的错误文本（含堆栈）同样进入上下文 ⇒ 同样计费——否则
-                // 「每步换参数、每次都失败」的 shell 调用既不占输出预算也不占步数。
-                // 判定结果此处不设提示（成功路径统一负责），只记账。
-                // 错误文本同样受 per-call 限幅（堆栈可以非常长）；JSON 包裹后
-                // 截断会破坏结构，故在编码前硬切。
-                // 专用异常：工具不在本回合工具表里（来源门控，如重生成前旧候选里的
-                // phone_use 调用被模仿重发）。onFailure 对它不带堆栈——模型只需要
-                // 一句「不可用、别重试」，长栈只会污染上下文诱导再试。
-                // 失败路径共用单一压缩器（D2 + B5）：错误头进不可裁剪信封，堆栈按余量去重+保头保尾
-                val errorHeader = "[${it.javaClass.name}] ${it.message}"
-                val stackTrace = if (it is ToolNotAvailableException) null else it.stackTraceToString()
-                val errorText = ToolOutputCompressor.compressError(
-                    errorHeader = errorHeader,
-                    stackTrace = stackTrace,
-                    maxChars = prepared.outputBudget,
-                )
-                val errorOutput = listOf(
-                    UIMessagePart.Text(
-                        json.encodeToString(
-                            buildJsonObject {
-                                put("error", JsonPrimitive(errorText))
+                    if (tool.toolName == ENTRY_MEMORY_TOOL && sharedMemory != null) {
+                        val fields = args as? JsonObject
+                        val action = (fields?.get("action") as? JsonPrimitive)?.content
+                        val id = (fields?.get("id") as? JsonPrimitive)?.content
+                        check(action !in setOf("edit", "delete", "complete", "drop") || !sharedMemory.isShared(id)) {
+                            "Shared memories are read-only."
+                        }
+                    }
+                    Log.i(TAG, "generateText: executing tool ${toolDef.name} with args: $args")
+                    val result = timer.invoke(toolDef.name == "workspace_shell") {
+                        executeToolWithTimeout(toolDef, args) { input ->
+                            if (toolDef.name == PHONE_USE_TOOL_NAME) {
+                                withContext(checkNotNull(phoneUseDisplay)) { toolDef.execute(input) }
+                            } else {
+                                toolDef.execute(input)
                             }
-                        )
-                    )
-                )
-                batchBudget.settle(
-                    tool.toolCallId,
-                    measureWirePayload(tool.toolName, tool.toolCallId, errorOutput).wireTokens,
-                )
-                budgetSettled = true
-                if (tool.toolName.startsWith(WorkspaceTurnBudget.TOOL_NAME_PREFIX)) {
-                    workspaceBudget.record(errorText.length)
-                }
-                if (tool.toolName == PHONE_USE_TOOL_NAME) {
-                    when (val verdict = phoneUseBudget.record()) {
-                        PhoneUseTurnBudget.Verdict.Continue -> Unit
-                        is PhoneUseTurnBudget.Verdict.Exceeded -> if (stopNotice == null) {
-                            Log.w(
-                                TAG,
-                                "generateText: phone use steps exceeded " +
-                                    "(${verdict.steps}/${verdict.limit}), will stop this turn after applying results",
-                            )
-                            stopNotice = GenerationNotice.PhoneUseBudgetExhausted(
-                                steps = verdict.steps,
-                                limit = verdict.limit,
-                            )
                         }
                     }
-                }
-                // 失败输出与成功路径相同，先提交再通知收集协程。
-                withContext(NonCancellable) {
-                    laneMutex.withLock {
-                        val committed = tool.copy(
-                            output = errorOutput,
-                            startedAt = startedAt,
-                            timing = timer.finish(),
-                            finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
+                    val endsTurn = toolDef.shouldEndTurn(result)
+                    val (boundTool, cleanResult) = sharedMemory?.bind(tool, result) ?: (tool to result)
+                    // 空输出补占位：否则 isExecuted 仍为假 ⇒ 下一轮又被选出来重复执行
+                    val output = finalizeToolOutput(
+                        maybeTruncateToolOutput(
+                            context,
+                            boundTool,
+                            cleanResult,
+                            maxChars = prepared.outputBudget,
+                            workspaceBound = prepared.workspaceBound,
+                            hasShellAccess = prepared.hasShellAccess,
+                            globalCapChars = prepared.globalCapChars,
+                            baseCapChars = settings.toolContextBudget.policy.baseChars,
                         )
-                        messages = applyToolOutput(messages, committed)
-                        executedTools += committed
-                        onMessagesCommitted?.invoke(messages)
-                        running.remove(tool.toolCallId)
-                        updates?.trySend(displaySnapshot())
-                    }
+                    )
+                    // A2 + A4：按最终到达模型的完整线载荷结清预留，盈余自动回池
+                    batchBudget.settle(
+                        prepared.partIndex.toString(),
+                        measureWirePayload(tool.toolName, tool.toolCallId, output).wireTokens,
+                    )
+                    budgetSettled = true
+                    commitPrepared(prepared, boundTool.copy(output = output, startedAt = startedAt), timer, updates, endsTurn, success = true)
+                }.onFailure {
+                    // 取消必须向上传播，否则停止生成会被误报为工具执行错误
+                    if (budgetSettled || it is CancellationException || it is SharedMemoryChanged) throw it
+                    it.printStackTrace()
+                    // 失败调用的错误文本（含堆栈）同样进入上下文 ⇒ 同样计费——否则
+                    // 「每步换参数、每次都失败」的 shell 调用既不占输出预算也不占步数。
+                    // 错误文本同样受 per-call 限幅（堆栈可以非常长）；JSON 包裹后
+                    // 截断会破坏结构，故在编码前硬切。
+                    // 专用异常：工具不在本回合工具表里（来源门控，如重生成前旧候选里的
+                    // phone_use 调用被模仿重发）。onFailure 对它不带堆栈——模型只需要
+                    // 一句「不可用、别重试」，长栈只会污染上下文诱导再试。
+                    // 失败路径共用单一压缩器（D2 + B5）：错误头进不可裁剪信封，堆栈按余量去重+保头保尾
+                    val errorHeader = "[${it.javaClass.name}] ${it.message}"
+                    val stackTrace = if (it is ToolNotAvailableException) null else it.stackTraceToString()
+                    val errorText = ToolOutputCompressor.compressError(
+                        errorHeader = errorHeader,
+                        stackTrace = stackTrace,
+                        maxChars = prepared.outputBudget,
+                    )
+                    val errorOutput = listOf(
+                        UIMessagePart.Text(
+                            json.encodeToString(
+                                buildJsonObject {
+                                    put("error", JsonPrimitive(errorText))
+                                }
+                            )
+                        )
+                    )
+                    batchBudget.settle(
+                        prepared.partIndex.toString(),
+                        measureWirePayload(tool.toolName, tool.toolCallId, errorOutput).wireTokens,
+                    )
+                    budgetSettled = true
+                    commitPrepared(prepared, tool.copy(output = errorOutput, startedAt = startedAt), timer, updates, endsTurn = false, success = false)
                 }
-            }
                 if (updates == null) emitSnapshot(displaySnapshot())
             } finally {
                 if (!budgetSettled) {
-                    batchBudget.release(tool.toolCallId)
+                    batchBudget.release(prepared.partIndex.toString())
+                }
+            }
+        }
+
+        private suspend fun commitPrepared(
+            prepared: PreparedTool,
+            result: UIMessagePart.Tool,
+            timer: ToolExecutionTiming,
+            updates: Channel<List<UIMessage>>?,
+            endsTurn: Boolean,
+            success: Boolean,
+        ) {
+            val timing = timer.finish()
+            val finished = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+            val waitingSince = System.nanoTime()
+            withContext(NonCancellable) {
+                laneMutex.withLock {
+                    val committed = result.copy(
+                        timing = timing.copy(commitWaitMs = (System.nanoTime() - waitingSince).coerceAtLeast(0) / 1_000_000),
+                        finishedAt = finished,
+                    )
+                    if (endsTurn) endTurnAfterTools = true
+                    executedSignature[prepared.signature] = committed
+                    if (!success) loopGuard.markFailed(prepared.signature)
+                    messages = applyToolOutput(messages, committed, prepared.partIndex)
+                    executedTools += committed
+                    recordTurnBudget(committed)
+                    onMessagesCommitted?.invoke(messages)
+                    running.remove(prepared.partIndex)
+                    updates?.trySend(displaySnapshot())
+                }
+            }
+        }
+
+        private fun recordTurnBudget(tool: UIMessagePart.Tool) {
+            // workspace 单轮预算：**执行并截断后**计费——计的是「实际进入上下文」
+            // 的字符数（截断掉的部分写进了 tool_outputs 文件、不进上下文）。
+            // 执行前拒绝会让本调用的结果变成合成错误文本，与 LoopGuard 的
+            // 「优雅停止」不一致；此处超限只设提示，本批结果照常回填后停本轮。
+            if (tool.toolName.startsWith(WorkspaceTurnBudget.TOOL_NAME_PREFIX)) {
+                val chars = tool.output.filterIsInstance<UIMessagePart.Text>().sumOf { it.text.length }
+                val verdict = workspaceBudget.record(chars)
+                if (verdict is WorkspaceTurnBudget.Verdict.Exceeded && stopNotice == null) {
+                    Log.w(
+                        TAG,
+                        "generateText: workspace budget exceeded " +
+                            "(${verdict.usedChars}/${verdict.budgetChars} chars, " +
+                            "${verdict.steps} steps, by=${verdict.by}), " +
+                            "will stop this turn after applying results",
+                    )
+                    stopNotice = GenerationNotice.WorkspaceBudgetExhausted(
+                        usedChars = verdict.usedChars,
+                        budgetChars = verdict.budgetChars,
+                        steps = verdict.steps,
+                        by = verdict.by,
+                    )
+                }
+            }
+            // Phone Use 单轮步数：同样执行后计数（失败调用也耗时间与上下文）。
+            if (tool.toolName == PHONE_USE_TOOL_NAME) {
+                when (val verdict = phoneUseBudget.record()) {
+                    PhoneUseTurnBudget.Verdict.Continue -> Unit
+                    is PhoneUseTurnBudget.Verdict.Exceeded -> if (stopNotice == null) {
+                        Log.w(
+                            TAG,
+                            "generateText: phone use steps exceeded " +
+                                "(${verdict.steps}/${verdict.limit}), will stop this turn after applying results",
+                        )
+                        stopNotice = GenerationNotice.PhoneUseBudgetExhausted(
+                            steps = verdict.steps,
+                            limit = verdict.limit,
+                        )
+                    }
                 }
             }
         }
@@ -655,20 +640,13 @@ internal class GenerationToolExecutor(
                     for (snapshot in updates) emitSnapshot(snapshot)
                 }
             }
-            // 兑现挂起的重复调用：首调用已出结果则复用；没出（首调用失败）则重走
-            // 预检+执行，与串行的「失败调用重试」语义一致
+            // 同批重复项复用首调用的结果，包含失败结果。
             val deferred = deferredDuplicates.toList()
             deferredDuplicates.clear()
-            deferred.forEach { tool ->
+            deferred.forEach { (partIndex, tool) ->
                 val signature = toolCallSignature(tool.toolName, tool.input, json)
-                val priorOutput = executedSignature[signature]
-                if (priorOutput != null) {
-                    commitToolResult(tool.copy(output = priorOutput.output, sharedMemoryAccess = priorOutput.sharedMemoryAccess))
-                } else {
-                    prepareExecutableTool(tool)?.let {
-                        runPreparedTool(it)
-                    }
-                }
+                val priorOutput = executedSignature.getValue(signature)
+                commitToolResult(partIndex, tool.copy(output = priorOutput.output, sharedMemoryAccess = priorOutput.sharedMemoryAccess))
             }
         }
     }

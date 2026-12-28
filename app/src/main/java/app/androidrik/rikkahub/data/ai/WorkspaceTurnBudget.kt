@@ -35,17 +35,19 @@ class WorkspaceTurnBudget(
     private var steps: Int = 0
 
     /** 本轮已使用的输出字符数（诊断/提示用）。 */
+    @get:Synchronized
     val usedOutputChars: Long get() = usedChars
 
     /** 本轮已发生的 workspace 工具调用步数（诊断/提示用）。 */
+    @get:Synchronized
     val usedSteps: Int get() = steps
 
     /**
      * 记一次 workspace 工具调用并给出判定。
      *
-     * @param outputChars 本次进入上下文的输出字符数（截断后）；失败的调用计 0 步由调用点
-     *   直接跳过（无输出可计）
+     * @param outputChars 本次进入上下文的输出字符数（截断后，失败时含回填的错误信息）
      */
+    @Synchronized
     fun record(outputChars: Int): Verdict {
         usedChars += outputChars.toLong().coerceAtLeast(0)
         steps += 1
@@ -74,12 +76,14 @@ class WorkspaceTurnBudget(
      * 改不了预算本身（与 `usageRatio` 只读、`record` 才计费的分工一致）。
      * 不受限的维度不参与比例（0）；两个维度都不受限时恒为 0。
      */
+    @Synchronized
     fun usageRatio(): Double = listOfNotNull(
         if (outputBudgetChars > 0) usedChars.toDouble() / outputBudgetChars else null,
         if (maxSteps > 0) steps.toDouble() / maxSteps else null,
     ).maxOrNull() ?: 0.0
 
     /** 清零（新一轮开始时调用）。 */
+    @Synchronized
     fun reset() {
         usedChars = 0
         steps = 0

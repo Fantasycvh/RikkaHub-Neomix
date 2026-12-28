@@ -382,6 +382,85 @@ class GenerationToolLoopTest {
         assertTrue(outputs.any { it.filterIsInstance<UIMessagePart.Text>().any { t -> t.text == "done:read_2" } })
     }
 
+    @Test fun parallelFailuresTriggerOneBudgetNoticeAndAllResultsCommit() = runBlocking {
+        val budget = WorkspaceTurnBudget(maxSteps = 1)
+        val notices = mutableListOf<GenerationNotice>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val entered = AtomicInteger()
+        val tools = List(3) { i ->
+            tool("workspace_fail_$i", concurrentSafe = true) {
+                if (entered.incrementAndGet() == 3) gate.complete(Unit)
+                kotlinx.coroutines.withTimeout(3000) { gate.await() }
+                error("sample failure $i")
+            }
+        }
+        val provider = ScriptedProvider { index, _ ->
+            if (index == 0) toolCallStep(*tools.map { toolCall(it.name, it.name) }.toTypedArray())
+            else textStep("unexpected continuation")
+        }
+        var committed = emptyList<UIMessagePart.Tool>()
+        handler(provider).generateText(
+            settings = Settings(providers = listOf(providerSetting), chatModelId = model.id),
+            model = model,
+            messages = listOf(UIMessage.user("hi")),
+            assistant = Assistant(chatModelId = model.id),
+            tools = tools,
+            workspaceBudget = budget,
+        ).collect { chunk ->
+            if (chunk is GenerationChunk.Notice) notices += chunk.notice
+            if (chunk is GenerationChunk.Messages) committed = chunk.messages.last().getTools()
+        }
+        assertEquals(1, provider.calls.get())
+        assertEquals(3, budget.usedSteps)
+        assertEquals(3, committed.count { it.isExecuted })
+        assertEquals(2, notices.filterIsInstance<GenerationNotice.WorkspaceBudgetExhausted>().single().steps)
+    }
+
+    @Test fun failedDuplicateCallsSettleEveryPartWithoutReplayingTheOperation() {
+        for (parallel in listOf(false, true)) {
+            val attempts = AtomicInteger()
+            val failing = tool("uncertain", concurrentSafe = parallel) {
+                attempts.incrementAndGet()
+                error("outcome unknown")
+            }
+            val provider = ScriptedProvider { index, _ ->
+                if (index == 0) toolCallStep(toolCall("a", failing.name), toolCall("b", failing.name))
+                else textStep("done")
+            }
+            val snapshots = runGeneration(provider, listOf(failing))
+            val calls = snapshots.last { it.last().getTools().size == 2 }.last().getTools()
+            assertEquals(1, attempts.get())
+            assertTrue(calls.all { it.isExecuted })
+            assertEquals(calls.first().output, calls.last().output)
+            assertTrue((calls.first().output.single() as UIMessagePart.Text).text.contains("outcome unknown"))
+        }
+    }
+
+    @Test fun duplicateIdsKeepIndependentRunningPartsAndResults() {
+        val slow = tool("slow_read", concurrentSafe = true) {
+            delay(250)
+            listOf(UIMessagePart.Text("first"))
+        }
+        val quick = tool("quick_read", concurrentSafe = true) {
+            delay(60)
+            listOf(UIMessagePart.Text("second"))
+        }
+        val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(
+            toolCall("call_0", slow.name).copy(approvalState = ToolApprovalState.Approved),
+            UIMessagePart.Text("between"),
+            toolCall("call_0", quick.name).copy(approvalState = ToolApprovalState.Approved),
+        ))
+        val snapshots = runGeneration(
+            ScriptedProvider { _, _ -> textStep("done") }, listOf(slow, quick), listOf(UIMessage.user("hi"), message),
+        ).map { it.last().getTools() }
+        assertTrue(snapshots.any { calls ->
+            calls.size == 2 && calls[0].toolName == slow.name && calls[0].runningSinceNanos != null &&
+                calls[1].toolName == quick.name && calls[1].isExecuted
+        })
+        val finished = snapshots.last { it.size == 2 && it.all { call -> call.isExecuted } }
+        assertEquals(listOf("first", "second"), finished.map { (it.output.single() as UIMessagePart.Text).text })
+    }
+
     @Test fun `serial tool between concurrent-safe tools flushes the lane first`() {
         // 车道冲刷语义：只读工具后面跟写类工具时，写类工具等车道全部完成再执行——
         // 顺序语义与串行一致（读先完成，写不与读并发）。

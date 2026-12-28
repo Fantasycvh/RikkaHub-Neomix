@@ -93,11 +93,12 @@ internal fun toolsToExecute(tools: List<UIMessagePart.Tool>): List<UIMessagePart
 internal fun applyToolOutput(
     messages: List<UIMessage>,
     result: UIMessagePart.Tool,
+    partIndex: Int? = null,
 ): List<UIMessage> {
     val lastMessage = messages.last()
     // 只替换结果所属的那一条调用。同一条消息里可能有同 id 的多次调用（部分中转每轮都从 call_0
     // 重新编号），按 id 替换全部同名分片会把上一轮的结果一并改掉。
-    val targetIndex = lastMessage.parts.indexOfToolCallUpdateTarget(result.toolCallId)
+    val targetIndex = partIndex ?: lastMessage.parts.indexOfToolCallUpdateTarget(result.toolCallId)
     val updatedParts = if (targetIndex >= 0) {
         lastMessage.parts.toMutableList().also { it[targetIndex] = result }
     } else {

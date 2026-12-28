@@ -24,7 +24,7 @@ class ToolTimingAndStepCountTest {
 
     @Test
     fun `timing persists but live clocks and queue state do not`() {
-        val timing = ToolTiming(12, 30, 350, 6, ShellTiming(5, 8, 3, 4, 285, 1))
+        val timing = ToolTiming(12, 30, 350, 6, ShellTiming(5, 8, 3, 4, 285, 1), commitWaitMs = 12)
         val tool = UIMessagePart.Tool("t", "workspace_shell", "{}", timing = timing)
         val raw = JsonInstant.encodeToString(tool.copy(queued = true, runningSinceNanos = 42))
         val decoded = JsonInstant.decodeFromString<UIMessagePart.Tool>(raw)

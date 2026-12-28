@@ -1612,9 +1612,10 @@ class GenerationHandler(
             if (updatedTools != unexecutedTools) {
                 val lastMessage = messages.last()
                 // 只回写尚未执行的调用：同 id 的上一轮旧调用已执行，不能被进行中调用的审批态覆盖
+                val approvals = updatedTools.iterator()
                 val updatedParts = lastMessage.parts.map { part ->
                     if (part is UIMessagePart.Tool && !part.isExecuted) {
-                        updatedTools.find { it.toolCallId == part.toolCallId } ?: part
+                        approvals.next()
                     } else {
                         part
                     }
