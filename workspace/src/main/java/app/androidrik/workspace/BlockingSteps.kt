@@ -4,9 +4,27 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 private val blockingSteps: ExecutorService = Executors.newCachedThreadPool { runnable ->
     Thread(runnable, "workspace-blocking-step").apply { isDaemon = true }
+}
+
+/** Some Android runtimes poll in 100 ms increments in Process.waitFor(timeout, unit).
+ * Use the blocking exit notification and retain a bounded, interruptible wait on the caller. */
+internal fun Process.awaitExit(timeoutMillis: Long): Boolean {
+    val waiter = blockingSteps.submit<Int> { waitFor() }
+    return try {
+        waiter.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        true
+    } catch (_: TimeoutException) {
+        !isAlive
+    } catch (error: ExecutionException) {
+        throw error.cause ?: error
+    } finally {
+        waiter.cancel(true)
+    }
 }
 
 /**

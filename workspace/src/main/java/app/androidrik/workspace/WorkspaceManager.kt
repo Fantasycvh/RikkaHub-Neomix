@@ -382,7 +382,9 @@ class WorkspaceManager(
         // 是 /upload 只读保护的唯一绕过面；失败向上传播，与 cwd 预检同层。
         // 租约覆盖整条命令（审计 #20）：命令跑完才释放，期间这一代不会被 GC 回收。
         val mounts = mountsOf(extraMounts, root)
-        val leased = preparedBindMountLease(mounts)
+        val leased = WorkspaceCommandTrace.measure(WorkspaceCommandTrace.Stage.SNAPSHOT) {
+            preparedBindMountLease(mounts)
+        }
         try {
             shellRunner.execute(
                 WorkspaceShellContext(

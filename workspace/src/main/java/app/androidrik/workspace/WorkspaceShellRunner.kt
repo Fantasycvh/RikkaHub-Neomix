@@ -3,7 +3,6 @@ package app.androidrik.workspace
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.util.concurrent.TimeUnit
 
 interface WorkspaceShellRunner {
     fun execute(context: WorkspaceShellContext): WorkspaceCommandResult
@@ -60,13 +59,17 @@ fun Process.readResult(
         }
     }
     try {
-        val finished = waitFor(timeoutMillis, TimeUnit.MILLISECONDS)
+        val finished = WorkspaceCommandTrace.measure(WorkspaceCommandTrace.Stage.PROCESS) {
+            awaitExit(timeoutMillis)
+        }
         if (!finished) {
             terminateTree(marker) { destroyForcibly() }
         }
-        stdinWriter?.join(1_000)
-        stdout.join(1_000)
-        stderr.join(1_000)
+        WorkspaceCommandTrace.measure(WorkspaceCommandTrace.Stage.DRAIN) {
+            stdinWriter?.join(1_000)
+            stdout.join(1_000)
+            stderr.join(1_000)
+        }
         return WorkspaceCommandResult(
             exitCode = if (finished) exitValue() else -1,
             stdout = stdout.text(),

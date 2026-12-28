@@ -86,25 +86,29 @@ class ProotShellRunner(
         }
 
         context.tempDir.mkdirs()
-        patcher.patch(context.linuxDir)
-        prepareRootfsBindTargets(context.linuxDir,
-            listOf(WorkspaceManager.ROOTFS_WORKSPACE_DIR) + context.bindMounts.map { it.target } + WorkspaceManager.KERNEL_FS_MOUNTS)
-        val process = ProcessBuilder(buildCommand(context, proot, argvTag))
-            .directory(context.filesDir)
-            .redirectErrorStream(false)
-            .apply {
-                // Shell 兼容模式：禁用 PRoot seccomp 加速（部分内核/ROM 上 seccomp 导致命令异常，上游 03246406）
-                if (context.shellCompatibilityMode) {
-                    environment()["PROOT_NO_SECCOMP"] = "1"
-                } else {
-                    environment().remove("PROOT_NO_SECCOMP")
+        WorkspaceCommandTrace.measure(WorkspaceCommandTrace.Stage.PATCH) { patcher.patch(context.linuxDir) }
+        WorkspaceCommandTrace.measure(WorkspaceCommandTrace.Stage.BIND) {
+            prepareRootfsBindTargets(context.linuxDir,
+                listOf(WorkspaceManager.ROOTFS_WORKSPACE_DIR) + context.bindMounts.map { it.target } + WorkspaceManager.KERNEL_FS_MOUNTS)
+        }
+        val process = WorkspaceCommandTrace.measure(WorkspaceCommandTrace.Stage.SPAWN) {
+            ProcessBuilder(buildCommand(context, proot, argvTag))
+                .directory(context.filesDir)
+                .redirectErrorStream(false)
+                .apply {
+                    // Shell 兼容模式：禁用 PRoot seccomp 加速（部分内核/ROM 上 seccomp 导致命令异常，上游 03246406）
+                    if (context.shellCompatibilityMode) {
+                        environment()["PROOT_NO_SECCOMP"] = "1"
+                    } else {
+                        environment().remove("PROOT_NO_SECCOMP")
+                    }
+                    // proot 二进制为静态链接（DT_NEEDED 只有 libc/liblog），无需运行时库目录
+                    environment()["PROOT_LOADER"] = loader.absolutePath
+                    environment()["PROOT_TMP_DIR"] = context.tempDir.absolutePath
+                    environment()["TMPDIR"] = context.tempDir.absolutePath
                 }
-                // proot 二进制为静态链接（DT_NEEDED 只有 libc/liblog），无需运行时库目录
-                environment()["PROOT_LOADER"] = loader.absolutePath
-                environment()["PROOT_TMP_DIR"] = context.tempDir.absolutePath
-                environment()["TMPDIR"] = context.tempDir.absolutePath
-            }
-            .start()
+                .start()
+        }
 
         return ProotStart.Started(process)
     }
