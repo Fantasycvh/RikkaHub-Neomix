@@ -309,6 +309,9 @@ fun DeepSeekImportResultDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (result.repairedParents > 0) {
+                    Text("已修复 ${result.repairedParents} 条消息的异常父节点引用", style = MaterialTheme.typography.bodySmall)
+                }
                 if (result.droppedTokenUsageMessages > 0) {
                     Text(
                         text = stringResource(

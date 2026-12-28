@@ -171,6 +171,40 @@ class DeepSeekImporterTest {
         }
     }
 
+    @Test
+    fun `malformed parent keeps text on predecessor while null and absent stay roots`() {
+        fun user(id: Int, parent: Int?) = msg(id, parent, "USER", fragments = arrayOf(request("body$id")))
+        for (bad in listOf("1.5", "9223372036854775808", "{}", "false", "\"oops\"")) {
+            val zip = buildZip("manifest.json" to manifest(), "chat_sessions/$sid.json" to session(
+                sid, 2, user(1, null), user(2, null).replace("null", bad), user(3, null),
+                user(4, null).replace("\"parent_id\": null,", ""), user(2, null),
+            ))
+            val outcome = import(zip)
+            val chat = outcome.conversations.single()
+            val nodes = chat.messageNodes
+            assertEquals(4, nodes.size)
+            assertEquals(nodes[0].id, nodes[1].parentId)
+            assertNull(nodes[2].parentId)
+            assertNull(nodes[3].parentId)
+            assertEquals(nodes[1].id, chat.activeLeafNodeId)
+            assertEquals(1, outcome.result.repairedParents)
+        }
+    }
+
+    @Test
+    fun `breaks cyclic references and preserves valid forward references`() {
+        fun user(id: Int, parent: Int?) = msg(id, parent, "USER", fragments = arrayOf(request("body$id")))
+        val outcome = import(buildZip("manifest.json" to manifest(), "chat_sessions/$sid.json" to session(
+            sid, 2, user(1, 2), user(2, 1), user(3, 4), user(4, null), user(5, 5),
+        )))
+        val nodes = outcome.conversations.single().messageNodes
+        assertNull(nodes[0].parentId)
+        assertEquals(nodes[0].id, nodes[1].parentId)
+        assertEquals(nodes[3].id, nodes[2].parentId)
+        assertNull(nodes[4].parentId)
+        assertEquals(2, outcome.result.repairedParents)
+    }
+
     // ---- 2. 线性会话 ----
 
     @Test

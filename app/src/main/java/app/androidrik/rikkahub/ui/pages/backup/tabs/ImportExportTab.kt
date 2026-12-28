@@ -257,6 +257,7 @@ fun ImportExportTab(
                 result.droppedTemplateResponses > 0 ||
                 result.droppedServiceTips > 0 ||
                 result.droppedReadLinks > 0 ||
+                result.repairedParents > 0 ||
                 result.droppedTokenUsageMessages > 0 ||
                 result.missingImages > 0 ||
                 result.nonImageAttachments > 0

@@ -210,9 +210,11 @@ object DeepSeekImporter {
                 // FINISHED → finishReason=null；INCOMPLETE/WIP → 裸断流标记（设计稿 §6.4）
                 finishIncomplete = message.status == DeepSeekStatus.INCOMPLETE || message.status == DeepSeekStatus.WIP,
             )
+            if (message.malformedParent) stats.repairedParents++
             val node = MessageNode(
                 id = stableUuid("deepseek-node:$sid:${message.id}"),
-                parentId = message.parentId?.let { stableUuid("deepseek-node:$sid:$it") },
+                parentId = if (message.malformedParent) nodes.lastOrNull()?.id else
+                    message.parentId?.let { stableUuid("deepseek-node:$sid:$it") },
                 messages = listOf(uiMessage),
                 selectIndex = 0,
             )
@@ -231,14 +233,36 @@ object DeepSeekImporter {
         val preservedIds = HashSet<Uuid>(nodes.size * 2)
         nodes.forEach { preservedIds.add(it.id) }
         var previous: MessageNode? = null
-        val healed = nodes.map { node ->
+        val healed = nodes.mapTo(ArrayList(nodes.size)) { node ->
             val parentId = when {
                 node.parentId == null -> null
                 node.parentId in preservedIds -> node.parentId
-                else -> previous?.id
+                else -> {
+                    stats.repairedParents++
+                    previous?.id
+                }
             }
             previous = node
             node.copy(parentId = parentId)
+        }
+
+        // 允许父节点排在子节点之后。每条链只遍历一次，遇到环时断开环中最早节点的父边。
+        val index = healed.withIndex().associate { it.value.id to it.index }
+        val visited = hashSetOf<Uuid>()
+        for (start in healed) {
+            if (start.id in visited) continue
+            val path = linkedSetOf<Uuid>()
+            var cursor: Uuid? = start.id
+            while (cursor != null && cursor !in visited) {
+                if (!path.add(cursor)) {
+                    val first = path.dropWhile { it != cursor }.minOf { index.getValue(it) }
+                    healed[first] = healed[first].copy(parentId = null)
+                    stats.repairedParents++
+                    break
+                }
+                cursor = healed[index.getValue(cursor)].parentId
+            }
+            visited.addAll(path)
         }
 
         // 激活路径定位（设计稿 §7.2）：current_message_id → 节点；指向的节点被丢弃/缺失时
@@ -441,6 +465,7 @@ object DeepSeekImporter {
         var droppedTemplateResponses = 0
         var droppedServiceTips = 0
         var droppedReadLinks = 0
+        var repairedParents = 0
         var droppedTokenUsageMessages = 0
         var nonImageAttachments = 0
         var restoredImages = 0
@@ -455,6 +480,7 @@ object DeepSeekImporter {
             droppedTemplateResponses = droppedTemplateResponses,
             droppedServiceTips = droppedServiceTips,
             droppedReadLinks = droppedReadLinks,
+            repairedParents = repairedParents,
             droppedTokenUsageMessages = droppedTokenUsageMessages,
             nonImageAttachments = nonImageAttachments,
             restoredImages = restoredImages,
@@ -487,4 +513,5 @@ data class DeepSeekImportResult(
     val restoredImages: Int,
     /** 原件缺失/物化失败的图片数。 */
     val missingImages: Int,
+    val repairedParents: Int = 0,
 )

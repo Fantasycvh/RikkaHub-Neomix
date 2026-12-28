@@ -70,7 +70,7 @@ object DeepSeekFormat {
         )
     }
 
-    /** 单条消息解析：id/parent_id/role/inserted_at 任一非法 → null（该消息丢弃）。 */
+    /** 单条消息解析：非法父引用单独标记，保留正文并交由导入器修复。 */
     private fun parseMessage(element: JsonElement): DeepSeekMessage? {
         val obj = element as? JsonObject ?: return null
         val id = obj["id"]?.asLongOrNull ?: return null
@@ -82,9 +82,12 @@ object DeepSeekFormat {
         } ?: return null
         val insertedAt = obj["inserted_at"]?.asStringOrNull?.let(::parseTime) ?: return null
         val fragments = (obj["fragments"] as? JsonArray)?.mapNotNull { parseFragment(it) } ?: emptyList()
+        val parent = obj["parent_id"]
+        val parentId = parent?.asLongOrNull
         return DeepSeekMessage(
             id = id,
-            parentId = obj["parent_id"]?.asLongOrNull,
+            parentId = parentId,
+            malformedParent = parent != null && parent !is JsonNull && parentId == null,
             role = role,
             status = status,
             insertedAt = insertedAt,
@@ -219,6 +222,7 @@ data class DeepSeekMessage(
     /** 沿分支累计的上下文 token；官方口径，**不导入**（见设计稿 §7.4）。 */
     val accumulatedTokenUsage: Long?,
     val fragments: List<DeepSeekFragment>,
+    val malformedParent: Boolean = false,
 )
 
 enum class DeepSeekRole { USER, ASSISTANT }

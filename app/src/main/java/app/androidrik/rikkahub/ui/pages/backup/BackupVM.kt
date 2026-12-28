@@ -770,6 +770,7 @@ class BackupVM(
             droppedTemplateResponses = result.droppedTemplateResponses,
             droppedServiceTips = result.droppedServiceTips,
             droppedReadLinks = result.droppedReadLinks,
+            repairedParents = result.repairedParents,
             droppedTokenUsageMessages = result.droppedTokenUsageMessages,
             nonImageAttachments = result.nonImageAttachments,
             restoredImages = result.restoredImages,
@@ -860,6 +861,7 @@ data class DeepSeekRestoreResult(
     val droppedReadLinks: Int,
     /** 携带历史 token 用量的消息数：口径不符，不导入。 */
     val droppedTokenUsageMessages: Int,
+    val repairedParents: Int,
     val nonImageAttachments: Int,
     val restoredImages: Int,
     val missingImages: Int,
