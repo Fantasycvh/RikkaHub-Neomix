@@ -676,10 +676,13 @@ private fun McpServerConfigModal(
                     }
                 }
                 if (changedUrl) {
-                    Text("地址已更改，保存后会清除 OAuth、工具、技能和服务说明。")
+                    Text(stringResource(R.string.setting_mcp_page_url_changed_warning))
                     if (config.commonOptions.headers.isNotEmpty() || config.commonOptions.clientCertificate.isConfigured) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("将当前请求头和客户端证书发送到新地址", Modifier.weight(1f))
+                            Text(
+                                stringResource(R.string.setting_mcp_page_transfer_headers_and_cert),
+                                Modifier.weight(1f),
+                            )
                             Switch(
                                 checked = transferTo == config.serverUrl,
                                 onCheckedChange = { setTransfer(if (it) config.serverUrl else null) },
@@ -1260,7 +1263,7 @@ private fun McpSkillsConfigure(
     ) {
         item {
             Text(
-                text = "技能是服务器写给模型的说明，模型可能照着它运行命令，不信任的可以关掉。",
+                text = stringResource(R.string.setting_mcp_page_skills_warning),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 6.dp),

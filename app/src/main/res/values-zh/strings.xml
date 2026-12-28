@@ -1486,6 +1486,8 @@
   <string name="setting_mcp_page_no_mcp_servers_found">未找到 MCP 服务器</string>
   <string name="setting_mcp_page_save">保存</string>
   <string name="setting_mcp_page_server_url">服务器地址</string>
+  <string name="setting_mcp_page_url_changed_warning">保存新地址后，原服务器的 OAuth 凭据、工具、技能和服务说明将被清除。</string>
+  <string name="setting_mcp_page_transfer_headers_and_cert">将当前请求头和客户端证书发送到新地址</string>
   <string name="setting_mcp_page_sse_url_desc">SSE传输服务器的URL地址</string>
   <string name="setting_mcp_page_sse_url_placeholder">https://example.com/sse</string>
   <string name="setting_mcp_page_streamable_http_url_desc">流式HTTP服务器的URL地址</string>
@@ -1500,6 +1502,7 @@
   <string name="setting_mcp_page_deferred_scope_mcp_heavy">重型 MCP（&gt;600t）</string>
   <string name="setting_mcp_page_deferred_scope_plugins">插件工具</string>
   <string name="setting_mcp_page_deferred_scope_skills">技能工具</string>
+  <string name="setting_mcp_page_skills_warning">技能是服务器提供给模型的指令，模型可能据此运行命令。请关闭你不信任的技能。</string>
   <string name="setting_mcp_page_deferred_scope_optional_local">低频本地工具</string>
   <string name="chat_message_tool_search_tools">搜索工具：%1$s</string>
   <string name="chat_message_tool_search_tools_loaded">已加载：%1$s</string>

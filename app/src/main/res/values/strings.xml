@@ -1444,6 +1444,8 @@
   <string name="setting_mcp_page_no_mcp_servers_found">No MCP servers found</string>
   <string name="setting_mcp_page_save">Save</string>
   <string name="setting_mcp_page_server_url">Server URL</string>
+  <string name="setting_mcp_page_url_changed_warning">Saving the new URL will clear the previous server’s OAuth credentials, tools, skills, and instructions.</string>
+  <string name="setting_mcp_page_transfer_headers_and_cert">Send the current request headers and client certificate to the new URL</string>
   <string name="setting_mcp_page_sse_url_desc">URL address for SSE transport server</string>
   <string name="setting_mcp_page_sse_url_placeholder">https://example.com/sse</string>
   <string name="setting_mcp_page_streamable_http_url_desc">URL address for Streamable HTTP server</string>
@@ -1458,6 +1460,7 @@
   <string name="setting_mcp_page_deferred_scope_mcp_heavy">Heavy MCP (&gt;600t)</string>
   <string name="setting_mcp_page_deferred_scope_plugins">Plugins</string>
   <string name="setting_mcp_page_deferred_scope_skills">Skills</string>
+  <string name="setting_mcp_page_skills_warning">Skills are instructions from the server. The model may run commands based on them. Disable any skills you don’t trust.</string>
   <string name="setting_mcp_page_deferred_scope_optional_local">Optional local tools</string>
   <string name="chat_message_tool_search_tools">Search tools: %1$s</string>
   <string name="chat_message_tool_search_tools_loaded">Loaded: %1$s</string>
