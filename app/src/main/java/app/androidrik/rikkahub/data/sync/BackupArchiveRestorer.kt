@@ -114,6 +114,9 @@ internal suspend fun restoreBackupArchive(
     var restoredLanguagePackFiles = false
     val transaction = ArchiveRestoreTransaction.begin(context.filesDir, replacePending)
     val incoming = transaction.incoming
+    val workspaceDir = WorkspaceBackupHelper.workspacesDir(context)
+    val incomingWorkspaces = incoming.resolve(workspaceDir.name)
+    val restoredRoots = mutableSetOf<String>()
     var draftTexts: Map<String, String>? = null
     fun restoreUserFileEntry(zipIn: ZipInputStream, zipEntry: ZipEntry) {
         val bounded = boundedEntryStream(zipIn)
@@ -152,9 +155,14 @@ internal suspend fun restoreBackupArchive(
         if (BackupItem.WORKSPACE_FILES in items &&
             zipEntry.name.startsWith(WorkspaceBackupHelper.ZIP_PREFIX)
         ) {
+            if (mode == RestoreMode.MERGE) {
+                val target = WorkspaceBackupHelper.resolveRestoreTarget(workspaceDir, zipEntry.name) ?: return
+                restoredRoots += zipEntry.name.removePrefix(WorkspaceBackupHelper.ZIP_PREFIX).substringBefore('/')
+                if (target.isFile) return // Local edits take precedence when merging.
+            }
             val restored = WorkspaceBackupHelper.restoreEntry(
                 context = context,
-                workspaceBaseDir = incoming.resolve(WorkspaceBackupHelper.workspacesDir(context).name),
+                workspaceBaseDir = incomingWorkspaces,
                 zipEntryName = zipEntry.name,
             ) { output -> bounded.copyTo(output) }
             if (restored) {
@@ -264,6 +272,7 @@ internal suspend fun restoreBackupArchive(
             }
         }
 
+        WorkspaceRestore.markIncoming(incomingWorkspaces)
         if (BackupItem.DATABASE in items) {
             consolidateStagedWalIntoMain(stagedDatabaseFiles)
             prepareStagedDatabase(context, stagedDatabaseFiles)
@@ -280,6 +289,7 @@ internal suspend fun restoreBackupArchive(
                     runCatching { SshCredentialSanitizer.sanitizeDatabaseFile(outcome.mergedDb) }
                         .onFailure { Log.w(TAG, "restoreFromBackupFile: failed to sanitize SSH credentials (merge)", it) }
                     try {
+                        WorkspaceRestore.mergeLocalRecords(stagedMain, outcome.mergedDb, restoredRoots)
                         validateBackupDatabase(outcome.mergedDb, AppDatabase.SCHEMA_VERSION)
                         PendingRestoreStore.stage(
                             filesDir = transaction.directory,

@@ -72,6 +72,22 @@ class IncrementalBackupEngineTest {
         }
     }
 
+    @Test fun workspaceSnapshotKeepsOnlyFileAreaAndUsesArchiveLayout() = runBlocking<Unit> {
+        val base = temp.newFolder("workspaces")
+        fun add(path: String) = base.resolve(path).apply { parentFile!!.mkdirs(); writeText(path) }
+        add("project/files/src/app.kt")
+        add("project/linux/bin/sh")
+        add("project/.restored-files")
+        val items = listOf(BackupItem.WORKSPACE_FILES)
+        val inputs = collectSnapshotFiles(temp.root, base, items)
+        assertEquals(listOf("workspace_files/project/src/app.kt"), inputs.map { it.path })
+        val snapshot = plan(inputs + settings(), items = items).use { engine().commit(it) }
+        ZipFile(engine().assemble(store, snapshot, 58)).use { zip ->
+            val entry = zip.getEntry(inputs.single().path)
+            assertEquals("project/files/src/app.kt", zip.getInputStream(entry).reader().readText())
+        }
+    }
+
     @Test fun legacyMissingScopeMeansAllCategories() = runBlocking<Unit> {
         val snapshot = save(listOf(settings()))
         val legacy = json.encodeToString(snapshot)

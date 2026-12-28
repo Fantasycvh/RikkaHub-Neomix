@@ -421,7 +421,10 @@
   <string name="backup_page_restore_mode_overwrite">覆盖恢复</string>
   <string name="backup_page_restore_mode_merge">合并恢复</string>
   <string name="backup_page_restore_mode_overwrite_hint">覆盖恢复：勾选的数据被备份完整替换（与既往行为一致）。</string>
-  <string name="backup_page_restore_mode_merge_hint">合并恢复：本地没有的会话会被补入，同 id 会话保留本地版本；其余勾选数据仍会被替换。</string>
+  <string name="backup_page_restore_mode_merge_hint">合并恢复会补入缺失的会话和有文件待恢复的本地工作区。已有会话和同路径的工作区文件保留本地版本，其余勾选数据仍会被替换。</string>
+  <string name="backup_page_workspace_register_hint">如果文件没有对应的本地工作区，恢复后可在工作区列表中注册。</string>
+  <string name="workspace_page_register">将恢复的文件注册为本地工作区</string>
+  <string name="workspace_page_register_failed">无法注册，请检查工作区名称与目录。</string>
   <string name="backup_page_restore_scope_not_included">本备份未包含（恢复时保留本机值）：</string>
   <string name="backup_page_restore_merge_result">合并完成：新增 %1$s 个会话，跳过 %2$s 个（本地已存在）</string>
   <string name="backup_page_restore_drafts_restored">已恢复 %1$d 条草稿</string>

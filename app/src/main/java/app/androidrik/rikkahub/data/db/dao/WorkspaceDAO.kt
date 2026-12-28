@@ -61,6 +61,15 @@ interface WorkspaceDAO {
         return updateToolApprovals(id, JsonInstant.encodeToString(overrides), System.currentTimeMillis()) == 1
     }
 
+    @Transaction
+    suspend fun registerRestored(workspace: WorkspaceEntity): Boolean {
+        if (getByRoot(workspace.root) != null || getById(workspace.id) != null ||
+            getAll().any { it.name.trim() == workspace.name }
+        ) return false
+        upsert(workspace)
+        return true
+    }
+
     @Query("DELETE FROM workspaces WHERE id = :id")
     suspend fun deleteById(id: String): Int
 }

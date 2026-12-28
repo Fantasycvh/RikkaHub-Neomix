@@ -206,7 +206,7 @@ class BackupArchiveEngine(
      * 返回的 mergedDb 由调用方移交 [PendingRestoreStore.stage]（move 语义）；本函数内任何异常
      * 都会由调用方的 finally 清理 staged 文件，现库不受影响。
      */
-    private fun mergeStagedDatabaseIntoCurrent(stagedSnapshot: File): MergeDatabaseOutcome {
+    internal fun mergeStagedDatabaseIntoCurrent(stagedSnapshot: File): MergeDatabaseOutcome {
         val workDir = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "restore-merge-").toFile()
         try {
             val base = File(workDir, "rikka_hub.db")

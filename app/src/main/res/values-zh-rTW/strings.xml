@@ -421,7 +421,10 @@
   <string name="backup_page_restore_mode_overwrite">覆蓋恢復</string>
   <string name="backup_page_restore_mode_merge">合併恢復</string>
   <string name="backup_page_restore_mode_overwrite_hint">覆蓋恢復：勾選的資料被備份完整替換（與既往行為一致）。</string>
-  <string name="backup_page_restore_mode_merge_hint">合併恢復：本地沒有的會話會被補入，同 id 會話保留本地版本；其餘勾選資料仍會被替換。</string>
+  <string name="backup_page_restore_mode_merge_hint">合併還原會補入缺少的對話和有檔案待還原的本機工作區。已有對話和同路徑的工作區檔案保留本機版本，其餘勾選資料仍會被取代。</string>
+  <string name="backup_page_workspace_register_hint">如果檔案沒有對應的本機工作區，還原後可在工作區清單中註冊。</string>
+  <string name="workspace_page_register">將還原的檔案註冊為本機工作區</string>
+  <string name="workspace_page_register_failed">無法註冊，請檢查工作區名稱與目錄。</string>
   <string name="backup_page_restore_scope_not_included">本備份未包含（恢復時保留本機值）：</string>
   <string name="backup_page_restore_merge_result">合併完成：新增 %1$s 個會話，略過 %2$s 個（本地已存在）</string>
   <string name="backup_page_restore_drafts_restored">已恢復 %1$d 條草稿</string>

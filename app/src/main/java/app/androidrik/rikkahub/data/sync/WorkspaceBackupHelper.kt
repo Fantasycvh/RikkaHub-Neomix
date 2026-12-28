@@ -142,7 +142,7 @@ internal object WorkspaceBackupHelper {
         val root = segments[0]
         val relative = segments.drop(1).joinToString("/")
         if (root.isEmpty() || relative.isEmpty()) return null
-        if (!isValidRoot(root)) {
+        if (!isValidRoot(root) || WorkspaceIsolationStore.isTaskRoot(root)) {
             Log.w(TAG, "reject invalid root in backup entry: $zipEntryName")
             return null
         }

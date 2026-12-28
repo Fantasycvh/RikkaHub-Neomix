@@ -110,6 +110,9 @@ fun RestoreConfirmDialog(
                 val includedSettings = BackupCategory.entries.filter {
                     it.isSettingsCategory && (scope?.includes(it) ?: false)
                 }
+                if (BackupItem.WORKSPACE_FILES in items && !hasDatabase) {
+                    Text(stringResource(R.string.backup_page_workspace_register_hint))
+                }
                 val includedFileGroups = if (hasFiles) {
                     BackupFileGroup.entries.filter { scope?.includesFileGroup(it) ?: false }
                 } else {

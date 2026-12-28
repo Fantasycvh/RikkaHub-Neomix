@@ -49,6 +49,25 @@ class WorkspaceBackupHelperTest {
     // ===== root 名校验（与 WorkspaceManager.ROOT_NAME_REGEX 同规则）=====
 
     @Test
+    fun `registration requires a restored file area and excludes task roots and installed shells`() {
+        val base = java.nio.file.Files.createTempDirectory("restored-roots").toFile()
+        try {
+            val directory = base.resolve("project")
+            val file = directory.resolve("files/readme").apply { parentFile!!.mkdirs(); writeText("test") }
+            assertFalse(WorkspaceRestore.canRegister(directory))
+            WorkspaceRestore.markIncoming(base)
+            assertTrue(WorkspaceRestore.canRegister(directory))
+            directory.resolve("linux/bin/sh").apply { parentFile!!.mkdirs(); writeText("shell") }
+            assertFalse(WorkspaceRestore.canRegister(directory))
+            val task = "isolated-${java.util.UUID.randomUUID()}"
+            assertNull(WorkspaceBackupHelper.resolveRestoreTarget(base, "workspace_files/$task/test"))
+            assertTrue(file.isFile)
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `accepts ordinary root names`() {
         assertTrue(WorkspaceBackupHelper.isValidRoot("01w5enkg"))
         assertTrue(WorkspaceBackupHelper.isValidRoot("my-workspace_1.0"))

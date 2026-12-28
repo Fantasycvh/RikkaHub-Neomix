@@ -5,7 +5,15 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
+import app.androidrik.rikkahub.data.sync.BackupArchiveEngine
+import app.androidrik.rikkahub.data.sync.DatabaseFingerprint
+import app.androidrik.rikkahub.data.sync.WorkspaceRestore
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.cancel
 import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.data.db.entity.ConversationEntity
 import app.androidrik.rikkahub.data.db.entity.MessageNodeEntity
@@ -127,6 +135,134 @@ class DatabaseObjectRealSchemaInstrumentedTest {
         }
     }
 
+    private fun profile(name: String) = object : ContextWrapper(context) {
+        override fun getFilesDir() = root.resolve("$name/files").apply { mkdirs() }
+        override fun getCacheDir() = root.resolve("$name/cache").apply { mkdirs() }
+        override fun getDatabasePath(db: String) = root.resolve("$name.db")
+    }
+
+    private val workspaceId = Uuid.random()
+    private val assistant = Assistant(name = "owner", workspaceId = workspaceId)
+    private val items = listOf(BackupItem.DATABASE, BackupItem.WORKSPACE_FILES)
+
+    private suspend fun workspaceArchive(): File {
+        val profile = profile("source")
+        val directory = profile.filesDir.resolve("workspaces/project/files").apply { mkdirs() }
+        directory.resolve("new.txt").writeText("restored")
+        directory.resolve("existing.txt").writeText("incoming")
+        val source = openRoom("source.db")
+        try {
+            source.workspaceDao().upsert(WorkspaceEntity(
+                id = workspaceId.toString(), root = "project", name = "Project", createdAt = 1, updatedAt = 2,
+                shellStatus = "READY", toolApprovals = """{"workspace_shell":false}""",
+                storageMounts = """[{"path":"/sdcard"}]""",
+            ))
+            source.workspaceDao().upsert(WorkspaceEntity(
+                id = "ssh", root = "remote", name = "SSH", createdAt = 1, updatedAt = 2,
+                type = "SSH", sshConfig = """{"host":"example.invalid","username":"test","remoteDir":"/srv"}""",
+            ))
+            return BackupArchiveWriter(profile, JsonInstant) { destination ->
+                source.openHelper.writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(destination.absolutePath))
+            }.prepare(items, BackupScope()) { Settings(assistants = listOf(assistant), assistantId = assistant.id) }
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun workspaceOverwriteAndFilesOnly() = runBlocking<Unit> {
+        val archive = workspaceArchive()
+        val target = profile("target")
+        var settings = Settings()
+        val restored = restoreBackupArchive(target, JsonInstant, archive, items, RestoreMode.OVERWRITE, null,
+            updateSettings = { _, transform -> settings = transform(settings) })
+        assertEquals(2, restored.workspaceFilesRestored)
+        assertEquals(workspaceId, settings.assistants.single { it.id == assistant.id }.workspaceId)
+        assertTrue(PendingRestoreStore.applyIfPending(target.filesDir, root.resolve("target.db"), ::validateBackupDatabase))
+        val db = openRoom("target.db")
+        try {
+            assertEquals("project", db.workspaceDao().getById(workspaceId.toString())?.root)
+            assertEquals("example.invalid", db.workspaceDao().getById("ssh")?.sshSettings()?.host)
+            assertEquals("restored", target.filesDir.resolve("workspaces/project/files/new.txt").readText())
+        } finally {
+            db.close()
+        }
+
+        val filesOnly = profile("filesOnly")
+        restoreBackupArchive(filesOnly, JsonInstant, archive, listOf(BackupItem.WORKSPACE_FILES),
+            RestoreMode.OVERWRITE, null, updateSettings = { _, _ -> })
+        assertFalse(PendingRestoreStore.hasPending(filesOnly.filesDir))
+        assertTrue(WorkspaceRestore.canRegister(filesOnly.filesDir.resolve("workspaces/project")))
+        val empty = openRoom("filesOnly.db")
+        try {
+            val record = WorkspaceEntity("claimed", "Restored", "project", createdAt = 1, updatedAt = 1)
+            assertTrue(empty.workspaceDao().registerRestored(record))
+            assertFalse(empty.workspaceDao().registerRestored(record.copy(id = "other")))
+            assertEquals(record, empty.workspaceDao().getByRoot("project"))
+        } finally {
+            empty.close()
+        }
+    }
+
+    @Test
+    fun mergeRestoresMissingWorkspaceEvenWithoutConversationsAndPreservesLocalFiles() = runBlocking<Unit> {
+        val archive = workspaceArchive()
+        val target = profile("merge")
+        val directory = target.filesDir.resolve("workspaces/project/files").apply { mkdirs() }
+        directory.resolve("existing.txt").writeText("local")
+        val local = openRoom("merge.db")
+        try {
+            local.workspaceDao().upsert(WorkspaceEntity("local", "Project", "other", createdAt = 1, updatedAt = 2))
+            val store = SettingsStore(target, AppScope().apply { cancel() }, root.resolve("isolated.preferences_pb"))
+            val engine = BackupArchiveEngine(store, JsonInstant, target, local)
+            val result = restoreBackupArchive(target, JsonInstant, archive, items, RestoreMode.MERGE, null,
+                mergeStagedDatabase = { engine.mergeStagedDatabaseIntoCurrent(it) }, updateSettings = { _, _ -> })
+            assertEquals(1, result.workspaceFilesRestored)
+        } finally {
+            local.close()
+        }
+        assertTrue(PendingRestoreStore.applyIfPending(target.filesDir, root.resolve("merge.db"), ::validateBackupDatabase) {
+            DatabaseFingerprint.digest(it, target.cacheDir)
+        })
+        val restored = openRoom("merge.db")
+        try {
+            assertEquals("local", directory.resolve("existing.txt").readText())
+            assertEquals("restored", directory.resolve("new.txt").readText())
+            val row = requireNotNull(restored.workspaceDao().getById(workspaceId.toString()))
+            assertEquals("project", row.root)
+            assertEquals("Project (2)", row.name)
+            assertEquals("DISABLED", row.shellStatus)
+            assertEquals("{}", row.toolApprovals)
+            assertEquals("[]", row.storageMounts)
+            assertEquals("Project", restored.workspaceDao().getById("local")?.name)
+            assertNull(restored.workspaceDao().getById("ssh"))
+        } finally {
+            restored.close()
+        }
+    }
+
+    @Test
+    fun conflictingWorkspaceIdentityAbortsBeforePublishingFiles() = runBlocking<Unit> {
+        val archive = workspaceArchive()
+        val target = profile("conflict")
+        val local = openRoom("conflict.db")
+        try {
+            local.workspaceDao().upsert(WorkspaceEntity("local", "Local", "project", createdAt = 1, updatedAt = 2))
+            val store = SettingsStore(target, AppScope().apply { cancel() }, root.resolve("isolated.preferences_pb"))
+            val engine = BackupArchiveEngine(store, JsonInstant, target, local)
+            val error = runCatching {
+                restoreBackupArchive(target, JsonInstant, archive, items, RestoreMode.MERGE, null,
+                    mergeStagedDatabase = { engine.mergeStagedDatabaseIntoCurrent(it) },
+                    updateSettings = { _, _ -> fail("unexpected settings write") })
+            }.exceptionOrNull()
+            assertTrue(error.toString(), error?.message.orEmpty().contains("Workspace identity conflict"))
+            assertFalse(PendingRestoreStore.hasPending(target.filesDir))
+            assertFalse(target.filesDir.resolve("workspaces/project/files/new.txt").exists())
+        } finally {
+            local.close()
+        }
+    }
+
     @Test
     fun realSchemaCaptureAndMergePassRestoreChecks() {
         val conversationId = UUID.randomUUID().toString()
@@ -134,6 +270,7 @@ class DatabaseObjectRealSchemaInstrumentedTest {
         val source = openRoom("source.db")
         try {
             runBlocking {
+                source.workspaceDao().upsert(WorkspaceEntity("incremental", "Project", "project", createdAt = 1, updatedAt = 2))
                 source.conversationDao().insert(
                     ConversationEntity(
                         id = conversationId,
@@ -224,6 +361,10 @@ class DatabaseObjectRealSchemaInstrumentedTest {
         val merged = DatabaseObjectMerge.merge(File(root, "base-copy.db"), objects.map { it.objectKey to it.file }, AppDatabase.SCHEMA_VERSION)
 
         SQLiteDatabase.openDatabase(merged.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { database ->
+            database.rawQuery("SELECT root FROM workspaces WHERE id = 'incremental'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("project", cursor.getString(0))
+            }
             database.rawQuery("SELECT content FROM MemoryEntity WHERE assistant_id = 'private'", null).use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("entry backup", cursor.getString(0))

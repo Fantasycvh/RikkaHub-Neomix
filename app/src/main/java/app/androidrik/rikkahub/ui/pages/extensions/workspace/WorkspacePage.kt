@@ -58,6 +58,7 @@ import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupIcon
 import app.androidrik.rikkahub.ui.components.ui.RikkaConfirmDialog
 import app.androidrik.rikkahub.ui.context.LocalNavController
+import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.fileSizeToString
 import app.androidrik.rikkahub.utils.plus
@@ -68,6 +69,10 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
     val navController = LocalNavController.current
     val workspaces by vm.workspaces.collectAsStateWithLifecycle()
     val diskSizes by vm.diskSizes.collectAsStateWithLifecycle()
+    val recovered by vm.restoredRoots.collectAsStateWithLifecycle()
+    var registerRoot by rememberSaveable { mutableStateOf<String?>(null) }
+    val toaster = LocalToaster.current
+    val registerFailed = stringResource(R.string.workspace_page_register_failed)
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showTypeSheet by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
@@ -96,7 +101,16 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
             contentPadding = innerPadding + PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (workspaces.isEmpty()) {
+            items(recovered, key = { "restored:$it" }) { root ->
+                CardGroup(modifier = Modifier.fillMaxWidth()) {
+                    item(
+                        headlineContent = { Text(stringResource(R.string.workspace_page_register)) },
+                        supportingContent = { Text(root) },
+                        onClick = { registerRoot = root },
+                    )
+                }
+            }
+            if (workspaces.isEmpty() && recovered.isEmpty()) {
                 item {
                     EmptyWorkspaceState()
                 }
@@ -142,6 +156,19 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
                 )
             }
         }
+    }
+
+    registerRoot?.let { root ->
+        EditWorkspaceDialog(
+            title = stringResource(R.string.workspace_page_register),
+            initialName = root,
+            existingNames = workspaces.map { it.name.trim() }.toSet(),
+            onDismiss = { registerRoot = null },
+            onConfirm = { name ->
+                vm.registerRestored(root, name) { toaster.show(message = registerFailed) }
+                registerRoot = null
+            },
+        )
     }
 
     if (showAddDialog) {

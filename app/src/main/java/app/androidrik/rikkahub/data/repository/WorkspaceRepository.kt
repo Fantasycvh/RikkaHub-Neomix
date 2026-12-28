@@ -26,6 +26,7 @@ import app.androidrik.rikkahub.data.export.collectWorkspaceExportPlan
 import app.androidrik.rikkahub.data.export.exportPlanToTree
 import app.androidrik.rikkahub.data.export.writeWorkspaceZip
 import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
+import app.androidrik.rikkahub.data.sync.WorkspaceRestore
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.rikkahub.utils.SecretCipher
@@ -290,6 +291,16 @@ class WorkspaceRepository(
     suspend fun getByRoot(root: String): WorkspaceEntity? =
         if (app.androidrik.workspace.WorkspaceIsolationStore.isTaskRoot(root)) getById(isolatedWorkspaceId(root))
         else withContext(Dispatchers.IO) { dao.getByRoot(root) }
+
+    suspend fun registerRestored(root: String, name: String): Boolean = withContext(Dispatchers.IO) {
+        if (name.isBlank() || !WorkspaceRestore.canRegister(manager.workspaceDir(root)) || manager.hasRootfs(root)) {
+            return@withContext false
+        }
+        val now = System.currentTimeMillis()
+        dao.registerRestored(WorkspaceEntity(
+            id = Uuid.random().toString(), name = name.trim(), root = root, createdAt = now, updatedAt = now,
+        ))
+    }
 
     suspend fun create(name: String): WorkspaceEntity {
         val id = Uuid.random().toString()
