@@ -137,14 +137,30 @@ val McpServerConfig.serverUrl: String
  *
  * 地址变了就丢弃 OAuth 状态，否则旧服务器的令牌会被发给新地址（上游 0fd273067 / #2491 同批）。
  */
-internal fun McpServerConfig.withBasicSettings(draft: McpServerConfig): McpServerConfig {
+internal fun McpServerConfig.withBasicSettings(
+    draft: McpServerConfig,
+    transferCredentials: Boolean = false,
+): McpServerConfig {
+    val sameUrl = draft.serverUrl == serverUrl
+    if (!sameUrl || draft::class != this::class) {
+        // 同地址切换协议可复用认证，新端点的目录和审批偏好一律重新建立。
+        val keep = sameUrl || transferCredentials
+        return draft.clone(
+            id = id,
+            commonOptions = McpCommonOptions(
+                name = draft.commonOptions.name,
+                enable = draft.commonOptions.enable,
+                headers = if (keep) draft.commonOptions.headers else emptyList(),
+                clientCertificate = if (keep) draft.commonOptions.clientCertificate else McpClientCertificate(),
+                oauth = commonOptions.oauth.takeIf { sameUrl },
+            ),
+        )
+    }
     val draftToolsByName = draft.commonOptions.tools.associateBy { it.name }
     val mergedTools = commonOptions.tools.map { storedTool ->
         draftToolsByName[storedTool.name]?.let { draftTool ->
             storedTool.copy(enable = draftTool.enable, needsApproval = draftTool.needsApproval)
         } ?: storedTool
-    } + draft.commonOptions.tools.filter { draftTool ->
-        commonOptions.tools.none { it.name == draftTool.name }
     }
     return draft.clone(
         id = id,
@@ -158,7 +174,7 @@ internal fun McpServerConfig.withBasicSettings(draft: McpServerConfig): McpServe
                     ?.let { draftSkill -> storedSkill.copy(enable = draftSkill.enable) } ?: storedSkill
             },
             clientCertificate = draft.commonOptions.clientCertificate,
-            oauth = commonOptions.oauth.takeIf { draft.serverUrl == serverUrl },
+            oauth = commonOptions.oauth,
         )
     )
 }

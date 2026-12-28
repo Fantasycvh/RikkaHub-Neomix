@@ -62,9 +62,23 @@ private const val MAX_SKILLS_PER_SERVER = 200
 private const val MAX_SKILL_TEXT_BYTES = 256 * 1024
 
 /** 单个 MCP Server 的全部运行时状态。 */
-private class McpSession(initialConfig: McpServerConfig) {
+internal class McpSession(initialConfig: McpServerConfig) {
+    @Volatile
+    var generation = Any()
+        private set
+
     @Volatile
     var config: McpServerConfig = initialConfig
+        @Synchronized set(value) {
+            if (!hasSameConnectionParameters(field, value)) generation = Any()
+            field = value
+        }
+
+    fun matches(expected: Any, connection: McpServerConfig): Boolean =
+        generation === expected && hasSameConnectionParameters(config, connection)
+
+    @Volatile
+    var connectedGeneration: Any? = null
 
     @Volatile
     var client: Client? = null
@@ -117,12 +131,20 @@ internal class McpSessionRegistry(
     private val mtlsClientFactory: McpTlsClientFactory = McpTlsClientFactory(),
 ) {
     private val sessions = ConcurrentHashMap<Uuid, McpSession>()
-    private val mtlsClients = ConcurrentHashMap<Uuid, HttpClient>()
+    private val mtlsClients = ConcurrentHashMap<Uuid, Pair<McpClientCertificate, HttpClient>>()
 
-    fun getClient(configId: Uuid): Client? = sessions[configId]?.client
+    fun getClient(configId: Uuid): Client? {
+        val session = sessions[configId] ?: return null
+        val client = session.client ?: return null
+        val stored = settingsStore.settingsFlow.value.mcpServers.find { it.id == configId }
+        return client.takeIf {
+            session === sessions[configId] && client === session.client && session.connectedGeneration === session.generation &&
+                session.connectedConfig?.acceptsCatalog(stored) == true
+        }
+    }
 
     fun getServerInstructions(configId: Uuid): String? =
-        normalizeMcpServerInstructions(sessions[configId]?.client?.instructions)
+        normalizeMcpServerInstructions(getClient(configId)?.instructions)
 
     fun getStatus(configId: Uuid): Flow<McpStatus> = statusStore.get(configId)
 
@@ -182,6 +204,7 @@ internal class McpSessionRegistry(
             }
         }
         beforeCall?.invoke()
+        if (getClient(serverId) !== sdkClient) throw McpClientUnavailableException("MCP connection changed")
         Log.i(TAG, "Calling tool $toolName on $serverId (${config.commonOptions.name})")
         return try {
             sdkClient.callTool(
@@ -215,17 +238,22 @@ internal class McpSessionRegistry(
         }
         val sdkClient = session.client
             ?: throw McpClientUnavailableException("MCP client $serverId is not connected")
-        val enabled = settingsStore.settingsFlow.value.mcpServers
-            .find { it.id == serverId && it.commonOptions.enable }
-            ?.commonOptions?.skills
-            ?.any { it.uri == uri && it.enable } == true
-        if (!enabled) error("Skill $uri is not enabled")
+        fun checkSkillAccess() {
+            if (getClient(serverId) !== sdkClient) throw McpClientUnavailableException("MCP connection changed")
+            val stored = settingsStore.settingsFlow.value.mcpServers.find { it.id == serverId && it.commonOptions.enable }
+            check(stored?.commonOptions?.skills?.any { it.uri == uri && it.enable } == true) {
+                "Skill $uri is not enabled"
+            }
+        }
+        checkSkillAccess()
 
         return try {
             val skillsClient = SkillsClient(sdkClient, skipInvalid = true)
             // 每次取最新条目，服务器更新过技能时校验才对得上
             val entry = skillsClient.get(uri)
+            checkSkillAccess()
             val file = skillsClient.read(entry, path ?: "SKILL.md")
+            checkSkillAccess()
             if (file.bytes.size > MAX_SKILL_TEXT_BYTES) {
                 error("${file.uri} is too large to read (${file.bytes.size} bytes, limit $MAX_SKILL_TEXT_BYTES)")
             }
@@ -234,7 +262,7 @@ internal class McpSessionRegistry(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (oauthCoordinator.needsAuthorization(session.config, e)) {
+            if (getClient(serverId) === sdkClient && oauthCoordinator.needsAuthorization(session.config, e)) {
                 statusStore.update(serverId, McpStatus.NeedsAuthorization)
             }
             throw e
@@ -294,9 +322,12 @@ internal class McpSessionRegistry(
             }
 
             val config = oauthCoordinator.ensureFreshToken(session.config)
+            if (sessions[config.id] !== session ||
+                !config.acceptsCatalog(settingsStore.settingsFlow.value.mcpServers.find { it.id == config.id })
+            ) return@withLock ConnectResult.Stale
             session.config = config
             if (!forceReconnect &&
-                session.client != null &&
+                session.client != null && session.connectedGeneration === session.generation &&
                 hasSameConnectionParameters(session.connectedConfig, config)
             ) {
                 return@withLock ConnectResult.Success
@@ -308,13 +339,14 @@ internal class McpSessionRegistry(
             session.connectedConfig = null
             oldClient?.let { closeClient(it, config.commonOptions.name) }
 
+            val generation = session.generation
             val sdkClient = createSdkClient(config)
             installCallbacks(config, sdkClient)
 
             try {
                 sdkClient.connect(createTransport(config))
-                val syncedConfig = syncTools(session, sdkClient, config)
-                if (sessions[config.id] !== session ||
+                val syncedConfig = syncTools(session, sdkClient, config, generation)
+                if (syncedConfig == null || sessions[config.id] !== session ||
                     !hasSameConnectionParameters(config, syncedConfig)
                 ) {
                     closeClient(sdkClient, config.commonOptions.name)
@@ -323,6 +355,7 @@ internal class McpSessionRegistry(
 
                 session.config = syncedConfig
                 session.connectedConfig = syncedConfig
+                session.connectedGeneration = generation
                 session.client = sdkClient
                 session.reconnectAttempt = 0
                 statusStore.update(config.id, McpStatus.Connected)
@@ -333,6 +366,9 @@ internal class McpSessionRegistry(
                 throw e
             } catch (e: Exception) {
                 closeClient(sdkClient, config.commonOptions.name)
+                if (sessions[config.id] !== session || !session.matches(generation, config)) {
+                    return@withLock ConnectResult.Stale
+                }
                 Log.e(TAG, "Failed to connect MCP server ${config.id}", e)
                 if (oauthCoordinator.needsAuthorization(config, e)) {
                     statusStore.update(config.id, McpStatus.NeedsAuthorization)
@@ -357,9 +393,12 @@ internal class McpSessionRegistry(
             session.lifecycleMutex.withLock {
                 val sdkClient = session.client ?: return@withLock
                 val connectedConfig = session.connectedConfig ?: return@withLock
+                val generation = session.connectedGeneration ?: return@withLock
+                if (!session.matches(generation, connectedConfig)) return@withLock
                 statusStore.update(config.id, McpStatus.Connecting)
                 try {
-                    val syncedConfig = syncTools(session, sdkClient, session.config)
+                    val syncedConfig = syncTools(session, sdkClient, connectedConfig, generation)
+                        ?: return@withLock
                     session.config = syncedConfig
                     if (hasSameConnectionParameters(connectedConfig, syncedConfig)) {
                         session.connectedConfig = syncedConfig
@@ -370,6 +409,7 @@ internal class McpSessionRegistry(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    if (sessions[config.id] !== session || !session.matches(generation, connectedConfig)) return@withLock
                     if (e.isSessionLost()) {
                         session.client = null
                         session.connectedConfig = null
@@ -390,8 +430,12 @@ internal class McpSessionRegistry(
         session: McpSession,
         sdkClient: Client,
         connectionConfig: McpServerConfig,
-    ): McpServerConfig {
+        generation: Any,
+    ): McpServerConfig? {
+        fun current() = sessions[connectionConfig.id] === session && session.matches(generation, connectionConfig)
+        if (!current()) return null
         val serverTools = sdkClient.listTools(cacheMode = CacheMode.Refresh).tools
+        if (!current()) return null
         val serverSkills = listSkills(sdkClient, connectionConfig)
         val serverInstructions = normalizeMcpServerInstructions(sdkClient.instructions)
         Log.i(
@@ -399,11 +443,12 @@ internal class McpSessionRegistry(
             "Synced ${serverTools.size} tools from ${connectionConfig.id}" +
                 if (serverInstructions != null) " (instructions=${serverInstructions.length} chars)" else "",
         )
-        var updatedConfig = connectionConfig
+        var updatedConfig: McpServerConfig? = null
         settingsStore.update { old ->
+            if (!current()) return@update old
             old.copy(
                 mcpServers = old.mcpServers.map { storedConfig ->
-                    if (storedConfig.id != connectionConfig.id) return@map storedConfig
+                    if (!connectionConfig.acceptsCatalog(storedConfig)) return@map storedConfig
                     val tools = mergeTools(storedConfig.commonOptions.tools, serverTools)
                     storedConfig.clone(
                         commonOptions = storedConfig.commonOptions.copy(
@@ -416,8 +461,7 @@ internal class McpSessionRegistry(
                 }
             )
         }
-        session.config = updatedConfig
-        return updatedConfig
+        return updatedConfig?.takeIf { current() }
     }
 
     /** 技能是可选能力，列出失败时返回 null，不影响连接和工具。 */
@@ -574,15 +618,20 @@ internal class McpSessionRegistry(
 
     /** 按 server 选择 HttpClient：配置了 mTLS 客户端证书则用独立 mTLS client（缓存），否则用默认共享 client */
     private fun releaseMtlsClient(configId: Uuid) {
-        mtlsClients.remove(configId)?.close()
+        mtlsClients.remove(configId)?.second?.close()
     }
 
     private fun clientFor(config: McpServerConfig): HttpClient {
         val cert = config.commonOptions.clientCertificate
-        if (!cert.enabled || !cert.isConfigured) return httpClient
-        return mtlsClients.getOrPut(config.id) {
-            mtlsClientFactory.createHttpClient(cert) ?: httpClient
+        if (!cert.enabled || !cert.isConfigured) {
+            releaseMtlsClient(config.id)
+            return httpClient
         }
+        return mtlsClients.compute(config.id) { _, cached ->
+            if (cached?.first == cert) return@compute cached
+            cached?.second?.close()
+            mtlsClientFactory.createHttpClient(cert)?.let { cert to it }
+        }?.second ?: httpClient
     }
 
     private fun calculateBackoffDelay(attempt: Int): Long {
@@ -598,7 +647,12 @@ internal data class McpConnectionKey(
     val serverUrl: String,
     val clientName: String,
     val headers: List<Pair<String, String>>,
+    val certificate: McpClientCertificate,
 )
+
+internal fun McpServerConfig.acceptsCatalog(stored: McpServerConfig?): Boolean =
+    stored != null && stored.id == id && stored.commonOptions.enable &&
+        stored.commonOptions.name.isNotBlank() && hasSameConnectionParameters(this, stored)
 
 internal fun McpServerConfig.connectionKey(): McpConnectionKey = McpConnectionKey(
     transportType = when (this) {
@@ -608,6 +662,7 @@ internal fun McpServerConfig.connectionKey(): McpConnectionKey = McpConnectionKe
     serverUrl = serverUrl,
     clientName = commonOptions.name,
     headers = resolvedHeaders(),
+    certificate = commonOptions.clientCertificate,
 )
 
 /** 服务器已不认识当前会话（例如重启过）。规范要求返回 404，也有不少实现返回 400。 */

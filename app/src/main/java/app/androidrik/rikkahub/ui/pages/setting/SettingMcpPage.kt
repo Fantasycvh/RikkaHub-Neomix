@@ -106,6 +106,7 @@ import app.androidrik.rikkahub.data.ai.mcp.McpCommonOptions
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
 import app.androidrik.rikkahub.data.ai.mcp.McpServerConfig
 import app.androidrik.rikkahub.data.ai.mcp.withBasicSettings
+import app.androidrik.rikkahub.data.ai.mcp.serverUrl
 import app.androidrik.rikkahub.data.ai.mcp.McpStatus
 import app.androidrik.rikkahub.data.ai.mcp.displayText
 import app.androidrik.rikkahub.data.ai.mcp.McpTool
@@ -129,18 +130,20 @@ import org.koin.compose.koinInject
 fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val mcpConfigs = settings.mcpServers
-    val creationState = useEditState<McpServerConfig> {
-        vm.updateSettings(
-            settings.copy(
-                mcpServers = mcpConfigs + it
-            )
-        )
+    val creationState = useEditState<McpServerConfig> { created ->
+        vm.updateSettings { current -> current.copy(mcpServers = current.mcpServers + created) }
     }
+    var original by remember { mutableStateOf<McpServerConfig?>(null) }
+    var transferTo by remember { mutableStateOf<String?>(null) }
     val editState = useEditState<McpServerConfig> { newConfig ->
+        val source = original
+        val transfer = transferTo == newConfig.serverUrl
         vm.updateSettings { latest ->
             latest.copy(
                 mcpServers = latest.mcpServers.map { stored ->
-                    if (stored.id == newConfig.id) stored.withBasicSettings(newConfig) else stored
+                    if (stored.id == newConfig.id && stored.serverUrl == source?.serverUrl && stored::class == source::class) {
+                        stored.withBasicSettings(newConfig, transferCredentials = transfer)
+                    } else stored
                 }
             )
         }
@@ -220,11 +223,7 @@ fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
                                 Switch(
                                     checked = settings.mcpDynamicSchemaLoading,
                                     onCheckedChange = { checked ->
-                                        scope.launch {
-                                            vm.updateSettings(
-                                                settings.copy(mcpDynamicSchemaLoading = checked)
-                                            )
-                                        }
+                                        vm.updateSettings { it.copy(mcpDynamicSchemaLoading = checked) }
                                     }
                                 )
                             },
@@ -263,22 +262,17 @@ fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
                                                 FilterChip(
                                                     selected = selected,
                                                     onClick = {
-                                                        val next = settings.deferredToolScopes.toMutableSet()
-                                                        if (selected) {
-                                                            next -= scopeOption
-                                                        } else {
-                                                            next += scopeOption
-                                                            // MCP_ALL 与 MCP_HEAVY 互斥切换，避免粒度歧义
-                                                            if (scopeOption == DeferredToolScope.MCP_ALL) {
-                                                                next -= DeferredToolScope.MCP_HEAVY
-                                                            } else if (scopeOption == DeferredToolScope.MCP_HEAVY) {
-                                                                next -= DeferredToolScope.MCP_ALL
+                                                        vm.updateSettings { current ->
+                                                            val next = current.deferredToolScopes.toMutableSet()
+                                                            if (!next.remove(scopeOption)) {
+                                                                next += scopeOption
+                                                                if (scopeOption == DeferredToolScope.MCP_ALL) {
+                                                                    next -= DeferredToolScope.MCP_HEAVY
+                                                                } else if (scopeOption == DeferredToolScope.MCP_HEAVY) {
+                                                                    next -= DeferredToolScope.MCP_ALL
+                                                                }
                                                             }
-                                                        }
-                                                        scope.launch {
-                                                            vm.updateSettings(
-                                                                settings.copy(deferredToolScopes = next)
-                                                            )
+                                                            current.copy(deferredToolScopes = next)
                                                         }
                                                     },
                                                     label = { Text(label) },
@@ -292,11 +286,7 @@ fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
                                 Switch(
                                     checked = settings.nativeDeferredToolLoading,
                                     onCheckedChange = { checked ->
-                                        scope.launch {
-                                            vm.updateSettings(
-                                                settings.copy(nativeDeferredToolLoading = checked)
-                                            )
-                                        }
+                                        vm.updateSettings { it.copy(nativeDeferredToolLoading = checked) }
                                     }
                                 )
                             },
@@ -307,14 +297,14 @@ fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
                     McpServerItem(
                         item = mcpConfig,
                         onEdit = {
+                            original = mcpConfig
+                            transferTo = null
                             editState.open(mcpConfig)
                         },
                         onDelete = {
-                            vm.updateSettings(
-                                settings.copy(
-                                    mcpServers = mcpConfigs.filter { it.id != mcpConfig.id }
-                                )
-                            )
+                            vm.updateSettings { current ->
+                                current.copy(mcpServers = current.mcpServers.filterNot { it.id == mcpConfig.id })
+                            }
                         },
                         modifier = Modifier.animateItem()
                     )
@@ -337,14 +327,20 @@ fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
         }
     }
     McpServerConfigModal(creationState)
-    McpServerConfigModal(editState)
+    McpServerConfigModal(editState, original, transferTo) { transferTo = it }
     if (showImportDialog) {
         McpImportModal(
             onDismiss = { showImportDialog = false },
             onImport = { newConfigs ->
-                val existingIds = mcpConfigs.map { it.commonOptions.name }.toSet()
-                val toAdd = newConfigs.filter { it.commonOptions.name.isNotBlank() && it.commonOptions.name !in existingIds }
-                vm.updateSettings(settings.copy(mcpServers = mcpConfigs + toAdd))
+                vm.updateSettings { current ->
+                    val names = current.mcpServers.mapTo(hashSetOf()) { it.commonOptions.name }
+                    val ids = current.mcpServers.mapTo(hashSetOf()) { it.id }
+                    val toAdd = newConfigs.filter {
+                        it.commonOptions.name.isNotBlank() && it.id !in ids &&
+                            names.add(it.commonOptions.name) && ids.add(it.id)
+                    }
+                    current.copy(mcpServers = current.mcpServers + toAdd)
+                }
                 showImportDialog = false
             }
         )
@@ -574,8 +570,14 @@ private fun McpServerItem(
 }
 
 @Composable
-private fun McpServerConfigModal(state: EditState<McpServerConfig>) {
+private fun McpServerConfigModal(
+    state: EditState<McpServerConfig>,
+    original: McpServerConfig? = null,
+    transferTo: String? = null,
+    setTransfer: (String?) -> Unit = {},
+) {
     state.EditStateContent { config, updateValue ->
+        val changedUrl = original != null && original.serverUrl != config.serverUrl
         val hasSkills = config.commonOptions.skills.isNotEmpty()
         val pagerState = rememberPagerState { if (config.commonOptions.skills.isNotEmpty()) 3 else 2 }
         val scope = rememberCoroutineScope()
@@ -670,6 +672,18 @@ private fun McpServerConfigModal(state: EditState<McpServerConfig>) {
                                     },
                                 )
                             }
+                        }
+                    }
+                }
+                if (changedUrl) {
+                    Text("地址已更改，保存后会清除 OAuth、工具、技能和服务说明。")
+                    if (config.commonOptions.headers.isNotEmpty() || config.commonOptions.clientCertificate.isConfigured) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("将当前请求头和客户端证书发送到新地址", Modifier.weight(1f))
+                            Switch(
+                                checked = transferTo == config.serverUrl,
+                                onCheckedChange = { setTransfer(if (it) config.serverUrl else null) },
+                            )
                         }
                     }
                 }
