@@ -172,8 +172,8 @@ class BackupScopeGranularityTest {
     )
 
     @Test
-    fun `manifest v2 v3 v4 all verify against v4 limit`() {
-        listOf(2, 3, 4).forEach { version ->
+    fun `legacy manifests verify against v4 limit`() {
+        listOf(2, 3).forEach { version ->
             verifyBackupManifest(
                 manifest = manifestOf(version),
                 settingsSha256 = null,
@@ -189,7 +189,10 @@ class BackupScopeGranularityTest {
     @Test
     fun `verify skips settings checksum when verifySettings is false`() {
         // 「仅恢复对话对象」不读 settings 条目：免双校验也能通过
-        val manifest = manifestOf(4).copy(settingsSha256 = "deadbeef", settingsBytes = 123)
+        val manifest = manifestOf(4).copy(
+            settingsSha256 = "a".repeat(64), settingsBytes = 123,
+            sections = mapOf(BackupManifestSection.SETTINGS to BackupSectionStats(1, 123)),
+        )
         verifyBackupManifest(
             manifest = manifest,
             settingsSha256 = null,
@@ -197,7 +200,7 @@ class BackupScopeGranularityTest {
             stagedMainSha256 = null,
             stagedMainBytes = 0L,
             restoreDatabase = false,
-            sectionEntries = emptyMap(),
+            sectionEntries = mapOf(BackupManifestSection.SETTINGS to 1),
             verifySettings = false,
         )
     }

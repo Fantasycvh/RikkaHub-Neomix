@@ -79,6 +79,38 @@ class WorkspaceUpdatesInstrumentedTest {
     }
 
     @Test
+    fun malformedAndUnknownSandboxRowsAreClearedWithoutLosingOtherRows() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val snapshot = File.createTempFile("sandbox-scrub", ".db", context.cacheDir)
+        try {
+            SQLiteDatabase.openOrCreateDatabase(snapshot, null).use { db ->
+                db.execSQL("CREATE TABLE workspaces(id TEXT PRIMARY KEY, sandbox_config TEXT, sandbox_id TEXT)")
+                val config = """{"service":"E2B","apiUrl":"a","domain":"d","template":"t","workspaceDir":"w","encryptedApiKey":"private-token","publicAccess":true}"""
+                listOf(config, config.replace("E2B", "FUTURE"), "{broken").forEachIndexed { index, row ->
+                    db.execSQL("INSERT INTO workspaces VALUES (?, ?, ?)", arrayOf(index.toString(), row, "active-id"))
+                }
+            }
+            stripSandboxSessionsFromSnapshot(snapshot)
+            SQLiteDatabase.openDatabase(snapshot.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                db.rawQuery("SELECT sandbox_config,sandbox_id FROM workspaces ORDER BY id", null).use {
+                    assertEquals(3, it.count)
+                    assertTrue(it.moveToFirst())
+                    val clean = JsonInstant.decodeFromString<SandboxWorkspaceSettings>(it.getString(0))
+                    assertNull(clean.encryptedApiKey)
+                    assertFalse(clean.publicAccess)
+                    assertTrue(it.isNull(1))
+                    while (it.moveToNext()) assertTrue(it.isNull(0) && it.isNull(1))
+                }
+            }
+            val bytes = snapshot.readBytes().toString(Charsets.ISO_8859_1)
+            assertFalse(bytes.contains("private-token"))
+            assertFalse(bytes.contains("active-id"))
+        } finally {
+            SQLiteDatabase.deleteDatabase(snapshot)
+        }
+    }
+
+    @Test
     fun sandboxCredentialsAndInstancesStayOnDevice() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val tmp = File(context.cacheDir, "sandbox-test-${System.nanoTime()}").apply { mkdirs() }

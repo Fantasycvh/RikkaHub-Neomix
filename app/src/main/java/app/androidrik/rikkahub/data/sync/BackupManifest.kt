@@ -4,14 +4,14 @@ import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 
 /**
- * 备份 manifest v2（design-backup-manifest-and-safety §3.1，Yuihub 3.0.0 `BackupModels` 同域）。
+ * 备份 manifest v4（design-backup-manifest-and-safety §3.1，Yuihub 3.0.0 `BackupModels` 同域）。
  *
  * 作为 **zip 末条目** `manifest.json` 写入（实现偏离设计稿的「首条目」：本仓恢复流程本就把
  * settings 缓冲、数据库暂存到最后，校验天然可以末置，无需约束打包顺序）。恢复时在读毕后
- * 统一校验，通过才执行破坏性步骤（settings 写入、换库）——损坏/外来/被篡改的备份零破坏。
+ * 统一校验，通过才执行破坏性步骤（settings 写入、换库）——清单用于一致性检查，不能认证归档来源。
  *
  * 双 SHA-256 只做 settings + 主库（全量逐文件哈希成本不成立）；FILES/WORKSPACE_FILES 的
- * section 统计（条数+字节）是**预览信息**，恢复侧只强制条目数（字节流中逐条计费不可得）。
+ * v4 同时检查 section 条数和字节数，实际读取时还会校验条目大小与 CRC。
  */
 @Serializable
 data class BackupManifest(
@@ -34,6 +34,8 @@ data class BackupManifest(
     companion object {
         const val FORMAT_VERSION = 4
         const val ZIP_ENTRY = "manifest.json"
+        const val MAX_MANIFEST_BYTES = 1024L * 1024
+        const val MAX_SETTINGS_BYTES = 64L * 1024 * 1024
 
         /** 恢复侧单条目解压上限（zip 炸弹兜底；ZipEntry.size 常为 -1，必须边拷边数）。 */
         const val MAX_ENTRY_BYTES: Long = 2L * 1024 * 1024 * 1024
@@ -102,12 +104,36 @@ internal fun verifyBackupManifest(
     restoreDatabase: Boolean,
     sectionEntries: Map<BackupManifestSection, Int>,
     verifySettings: Boolean = true,
+    sectionBytes: Map<BackupManifestSection, Long>? = null,
 ) {
     if (manifest.formatVersion > BackupManifest.FORMAT_VERSION) {
         throw Exception(
             "Backup manifest version ${manifest.formatVersion} is newer than supported " +
                 "(${BackupManifest.FORMAT_VERSION}); update the app first"
         )
+    }
+    require(manifest.formatVersion >= 1) { "Invalid backup manifest version" }
+    if (manifest.formatVersion >= 4) {
+        val sections = manifest.sections
+        require(sections.mapValues { it.value.entries } == sectionEntries &&
+            sectionEntries[BackupManifestSection.SETTINGS] == 1
+        ) { "Backup section entry count mismatch" }
+        require(sectionBytes == null || sections.mapValues { it.value.uncompressedBytes } == sectionBytes) {
+            "Backup section size mismatch"
+        }
+        val hash = Regex("[0-9a-f]{64}")
+        require(manifest.settingsSha256?.matches(hash) == true && manifest.settingsBytes != null &&
+            manifest.settingsBytes == sections.getValue(BackupManifestSection.SETTINGS).uncompressedBytes
+        ) { "Missing or invalid backup settings integrity fields" }
+        // The writer can select DATABASE before the first database exists.
+        val database = sections[BackupManifestSection.DATABASE]
+        if (database != null) {
+            require(manifest.databaseSha256?.matches(hash) == true && manifest.databaseBytes != null &&
+                manifest.databaseBytes in 1..database.uncompressedBytes
+            ) { "Missing or invalid backup database integrity fields" }
+        } else {
+            require(manifest.databaseSha256 == null && manifest.databaseBytes == null) { "Missing database section" }
+        }
     }
     if (verifySettings) {
         manifest.settingsSha256?.let { expected ->

@@ -22,10 +22,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 
 /**
  * 备份归档引擎：把「打包成 zip」与「从 zip 恢复」的逻辑集中一处。
@@ -168,16 +166,15 @@ class BackupArchiveEngine(
             check(zipFile.getEntry(RESCUE_REPORT_ENTRY) == null) {
                 context.getString(R.string.safe_mode_rescue_manual_only)
             }
+            val archive = RestoreZip(zipFile)
             val manifestEntry = zipFile.getEntry(BackupManifest.ZIP_ENTRY)
             val manifest: BackupManifest? = manifestEntry?.let {
-                json.decodeFromString<BackupManifest>(zipFile.getInputStream(it).readBytes().decodeToString())
+                json.decodeFromString<BackupManifest>(archive.bytes(it).decodeToString())
             }
             val sections = mutableMapOf<BackupManifestSection, Int>()
             val bytes = mutableMapOf<BackupManifestSection, Long>()
             var count = 0
-            val entries = zipFile.entries()
-            while (entries.hasMoreElements()) {
-                val entry = entries.nextElement()
+            for (entry in archive.entries) {
                 count++
                 classifyBackupEntry(entry.name)?.let { section ->
                     sections.merge(section, 1, Int::plus)
@@ -263,7 +260,7 @@ class BackupArchiveEngine(
      * 「仅恢复对话对象」（不换库）：只从备份库读会话对象幂等并入**当前库**，
      * settings/文件/其余表全部不动，也不走 staged 换库与重启应用。
      *
-     * 流程：单遍流式读 zip（只暂存数据库家族条目）→ manifest 校验（免 settings 双校验，
+     * 流程：按中央目录读取 zip（只暂存数据库家族条目）→ manifest 校验（免 settings 双校验，
      * settings 条目不读）→ 安全备份 → 家族分流/迁移（兼容原版库）→ checkpoint + 捕获会话对象 →
      * [DatabaseObjectMerge.mergeMissingConversationsLive] 经第二连接直写现库（WAL 多连接安全，
      * 单事务原子，FK 失败回滚 = 现库无痕）。
@@ -288,57 +285,38 @@ class BackupArchiveEngine(
             var stagedMainSha256: String? = null
             var stagedMainBytes = 0L
             var manifest: BackupManifest? = null
-            val seenEntries = mutableSetOf<String>()
+            val sectionBytes: Map<BackupManifestSection, Long>
             val sectionEntries = mutableMapOf<BackupManifestSection, Int>()
 
-            // 空间预检：本路径只暂存数据库条目，但保险按整包未压缩体积把关（与整库恢复同口径）
-            val uncompressedTotal = BackupSpaceCheck.uncompressedSizeOfZip(backupFile)
-            if (uncompressedTotal != null && uncompressedTotal > BackupManifest.MAX_TOTAL_BYTES) {
-                throw IllegalStateException(
-                    "Backup decompressed size ${uncompressedTotal.fileSizeToString()} exceeds the " +
-                        "${BackupManifest.MAX_TOTAL_BYTES.fileSizeToString()} restore limit"
-                )
-            }
-
             val throttle = ProgressThrottle()
-            val archiveTotal = backupFile.length()
-            val countingIn = CountingInputStream(FileInputStream(backupFile)) { consumed ->
-                val progress = BackupProgress(BackupPhase.EXTRACTING, consumed, archiveTotal)
-                if (throttle.shouldEmit(progress)) onProgress(progress)
-            }
-
             try {
-                ZipInputStream(countingIn).use { zipIn ->
-                    var entry: ZipEntry?
-                    while (zipIn.nextEntry.also { entry = it } != null) {
-                        val zipEntry = entry ?: continue
-                        if (!seenEntries.add(zipEntry.name)) {
-                            throw Exception("Duplicate backup entry: ${zipEntry.name}")
-                        }
+                ZipFile(backupFile).use { zip ->
+                    val archive = RestoreZip(zip) { consumed, total ->
+                        val progress = BackupProgress(BackupPhase.EXTRACTING, consumed, total)
+                        if (throttle.shouldEmit(progress)) onProgress(progress)
+                    }
+                    sectionBytes = archive.sectionBytes()
+                    for (zipEntry in archive.entries) {
                         classifyBackupEntry(zipEntry.name)?.let { section ->
                             sectionEntries.merge(section, 1, Int::plus)
                         }
                         when (zipEntry.name) {
                             BackupManifest.ZIP_ENTRY -> {
-                                manifest = json.decodeFromString<BackupManifest>(zipIn.readBytes().decodeToString())
+                                manifest = json.decodeFromString<BackupManifest>(archive.bytes(zipEntry).decodeToString())
                             }
 
                             "rikka_hub.db", "rikka_hub-wal", "rikka_hub-shm" -> {
                                 val staged = File(context.cacheDir, "restore_conv_${zipEntry.name}")
-                                boundedEntryCopy(zipIn, zipEntry) { FileOutputStream(staged) }
                                 stagedDatabaseFiles[zipEntry.name] = staged
+                                archive.read(zipEntry) { input -> FileOutputStream(staged).use { input.copyTo(it) } }
                                 if (zipEntry.name == "rikka_hub.db") {
                                     stagedMainSha256 = sha256Of(staged)
                                     stagedMainBytes = staged.length()
                                 }
                             }
 
-                            else -> {
-                                // settings/FILES/WORKSPACE_FILES：仅记账（classify 已计数），
-                                // closeEntry 消费内容，不落盘
-                            }
+                            else -> Unit
                         }
-                        zipIn.closeEntry()
                     }
                 }
 
@@ -353,6 +331,7 @@ class BackupArchiveEngine(
                     restoreDatabase = true,
                     sectionEntries = sectionEntries,
                     verifySettings = false,
+                    sectionBytes = sectionBytes,
                 )
 
                 if (stagedDatabaseFiles.isEmpty()) {

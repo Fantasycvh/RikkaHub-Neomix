@@ -165,13 +165,18 @@ internal object BackupSpaceCheck {
 
     /**
      * 读 zip **中央目录**求各条目未压缩大小之和（不解压，开销极小）。
-     * 读失败（非 zip / 损坏）返回 null，调用方应跳过该项检查而非报错。
+     * 读失败或总量未知时返回 null，恢复时必须拒绝。
      */
     fun uncompressedSizeOfZip(zip: File): Long? = runCatching {
         ZipFile(zip).use { zf ->
-            zf.entries().asSequence().sumOf { it.size.coerceAtLeast(0) }
+            checkedTotal(zf.entries().asSequence().map { it.size })
         }
     }.getOrNull()
+
+    internal fun checkedTotal(sizes: Sequence<Long>): Long = sizes.fold(0L) { sum, size ->
+        check(size >= 0 && size <= Long.MAX_VALUE - sum) { "Unknown or overflowing backup size" }
+        sum + size
+    }
 
     /**
      * 备份打包所需空间估算（**保守**：按不压缩计，故用各源文件原始大小之和）。

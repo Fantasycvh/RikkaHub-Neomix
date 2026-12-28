@@ -106,7 +106,22 @@ class BackupManifestTest {
 
     @Test
     fun `legacy manifest without checksums passes structurally`() {
-        verify(m = manifest.copy(settingsSha256 = null, settingsBytes = null, databaseSha256 = null, databaseBytes = null))
+        verify(m = manifest.copy(formatVersion = 2, settingsSha256 = null, settingsBytes = null, databaseSha256 = null, databaseBytes = null))
+    }
+
+    @Test fun v4RequiresIntegrityFieldsAndAllActualSections() {
+        listOf(
+            manifest.copy(settingsSha256 = null), manifest.copy(settingsBytes = null),
+            manifest.copy(databaseSha256 = null), manifest.copy(databaseBytes = null),
+            manifest.copy(sections = emptyMap()),
+            manifest.copy(sections = manifest.sections - BackupManifestSection.FILES),
+        ).forEach { broken -> assertThrows(Exception::class.java) { verify(m = broken, restoreDatabase = false) } }
+        verify(
+            m = manifest.copy(databaseBytes = null, databaseSha256 = null,
+                sections = manifest.sections - BackupManifestSection.DATABASE),
+            dbSha = null, dbBytes = 0,
+            sections = mapOf(BackupManifestSection.SETTINGS to 1, BackupManifestSection.FILES to 3),
+        )
     }
 
     // ---- 条目分类（打包/恢复/巡检三处共用的分类器） ----

@@ -19,12 +19,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
-import java.io.OutputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 
 private const val TAG = "BackupArchive"
 
@@ -72,7 +70,8 @@ internal suspend fun restoreBackupArchive(
     }
 
     val uncompressedTotal = BackupSpaceCheck.uncompressedSizeOfZip(backupFile)
-    if (uncompressedTotal != null && uncompressedTotal > 0) {
+        ?: error("Cannot determine backup size")
+    if (uncompressedTotal > 0) {
         if (uncompressedTotal > BackupManifest.MAX_TOTAL_BYTES) {
             throw IllegalStateException(
                 "Backup decompressed size ${uncompressedTotal.fileSizeToString()} exceeds the " +
@@ -94,14 +93,6 @@ internal suspend fun restoreBackupArchive(
     }
 
     val throttle = ProgressThrottle()
-    val archiveTotal = backupFile.length()
-    val archiveTotalTwice = archiveTotal * 2
-    fun countingIn() = CountingInputStream(FileInputStream(backupFile)) { consumed ->
-        val progress = BackupProgress(BackupPhase.EXTRACTING, consumed, archiveTotalTwice)
-        if (throttle.shouldEmit(progress)) onProgress(progress)
-    }
-
-    val seenEntries = mutableSetOf<String>()
     var settingsJson: String? = null
     var settingsSha256: String? = null
     var settingsBytes = 0L
@@ -118,11 +109,10 @@ internal suspend fun restoreBackupArchive(
     val incomingWorkspaces = incoming.resolve(workspaceDir.name)
     val restoredRoots = mutableSetOf<String>()
     var draftTexts: Map<String, String>? = null
-    fun restoreUserFileEntry(zipIn: ZipInputStream, zipEntry: ZipEntry) {
-        val bounded = boundedEntryStream(zipIn)
+    fun restoreUserFileEntry(archive: RestoreZip, zipEntry: ZipEntry) {
         if (BackupItem.FILES in items && zipEntry.name == DraftBackup.ZIP_ENTRY) {
             if (BackupFileGroup.MISC !in effectiveExcludedFileGroups) {
-                val payload = boundedEntryStream(zipIn, DraftBackup.MAX_BYTES).readBytes()
+                val payload = archive.read(zipEntry) { it.readBytes() }
                 draftsRestored = if (draftStore != null) {
                     DraftBackup.decode(payload).also { draftTexts = it }.size
                 } else {
@@ -138,10 +128,12 @@ internal suspend fun restoreBackupArchive(
         if (spec != null && BackupItem.FILES in items) {
             val group = spec.group
             if (group != null && group in effectiveExcludedFileGroups) return
-            when (spec.restoreKind) {
-                BackupRestoreKind.FLAT -> restoreFlatEntry(incoming, bounded, zipEntry.name, spec.folder)
-                BackupRestoreKind.FONTS -> restoreFontEntry(incoming, bounded, zipEntry.name)
-                BackupRestoreKind.SKILLS -> restoreSkillEntry(incoming, bounded, zipEntry.name)
+            archive.read(zipEntry) { input ->
+                when (spec.restoreKind) {
+                    BackupRestoreKind.FLAT -> restoreFlatEntry(incoming, input, zipEntry.name, spec.folder)
+                    BackupRestoreKind.FONTS -> restoreFontEntry(incoming, input, zipEntry.name)
+                    BackupRestoreKind.SKILLS -> restoreSkillEntry(incoming, input, zipEntry.name)
+                }
             }
             if (spec.folder == FileFolders.LANGUAGE_PACKS) {
                 restoredLanguagePackFiles = true
@@ -149,7 +141,7 @@ internal suspend fun restoreBackupArchive(
             return
         }
         if (BackupItem.FILES in items && zipEntry.name.startsWith("${FileFolders.TOOL_OUTPUTS}/")) {
-            restoreFlatEntry(incoming, bounded, zipEntry.name, FileFolders.TOOL_OUTPUTS)
+            archive.read(zipEntry) { restoreFlatEntry(incoming, it, zipEntry.name, FileFolders.TOOL_OUTPUTS) }
             return
         }
         if (BackupItem.WORKSPACE_FILES in items &&
@@ -164,7 +156,7 @@ internal suspend fun restoreBackupArchive(
                 context = context,
                 workspaceBaseDir = incomingWorkspaces,
                 zipEntryName = zipEntry.name,
-            ) { output -> bounded.copyTo(output) }
+            ) { output -> archive.read(zipEntry) { it.copyTo(output) } }
             if (restored) {
                 workspaceFilesRestored++
                 Log.i(TAG, "restoreFromBackupFile: restored workspace file ${zipEntry.name}")
@@ -175,24 +167,23 @@ internal suspend fun restoreBackupArchive(
     }
 
     try {
-        ZipInputStream(countingIn()).use { zipIn ->
-            var entry: ZipEntry?
-            while (zipIn.nextEntry.also { entry = it } != null) {
-                val zipEntry = entry ?: continue
-                if (!seenEntries.add(zipEntry.name)) {
-                    throw Exception("Duplicate backup entry: ${zipEntry.name}")
-                }
+        val (incomingJson, effectiveScope, legacyScope) = ZipFile(backupFile).use { zip ->
+            val archive = RestoreZip(zip) { consumed, total ->
+                val progress = BackupProgress(BackupPhase.EXTRACTING, consumed, total)
+                if (throttle.shouldEmit(progress)) onProgress(progress)
+            }
+            for (zipEntry in archive.entries) {
                 Log.i(TAG, "restoreFromBackupFile: entry ${zipEntry.name}")
                 classifyBackupEntry(zipEntry.name)?.let { section ->
                     sectionEntries.merge(section, 1, Int::plus)
                 }
                 when (zipEntry.name) {
                     BackupManifest.ZIP_ENTRY -> {
-                        manifest = json.decodeFromString<BackupManifest>(boundedEntryStream(zipIn).readBytes().decodeToString())
+                        manifest = json.decodeFromString<BackupManifest>(archive.bytes(zipEntry).decodeToString())
                     }
 
                     "settings.json" -> {
-                        val raw = boundedEntryStream(zipIn).readBytes()
+                        val raw = archive.bytes(zipEntry)
                         settingsJson = raw.toString(Charsets.UTF_8)
                         settingsSha256 = sha256Hex(raw)
                         settingsBytes = raw.size.toLong()
@@ -202,7 +193,7 @@ internal suspend fun restoreBackupArchive(
                     "rikka_hub.db", "rikka_hub-wal", "rikka_hub-shm" -> {
                         if (BackupItem.DATABASE in items) {
                             val staged = File(transaction.directory, "restore_${zipEntry.name}")
-                            boundedEntryCopy(zipIn, zipEntry) { FileOutputStream(staged) }
+                            archive.read(zipEntry) { input -> FileOutputStream(staged).use { input.copyTo(it) } }
                             stagedDatabaseFiles[zipEntry.name] = staged
                             if (zipEntry.name == "rikka_hub.db") {
                                 stagedMainSha256 = sha256Of(staged)
@@ -217,59 +208,54 @@ internal suspend fun restoreBackupArchive(
 
                     else -> Unit
                 }
-                zipIn.closeEntry()
             }
-        }
 
-        if (requirePayload) {
-            require(settingsJson != null || stagedDatabaseFiles.containsKey("rikka_hub.db")) {
-                "Archive is not a valid Neomix/RikkaHub backup"
-            }
-        }
-
-        manifest?.let { m ->
-            verifyBackupManifest(
-                manifest = m,
-                settingsSha256 = settingsSha256,
-                settingsBytes = settingsBytes,
-                stagedMainSha256 = stagedMainSha256,
-                stagedMainBytes = stagedMainBytes,
-                restoreDatabase = BackupItem.DATABASE in items,
-                sectionEntries = sectionEntries,
-            )
-            Log.i(TAG, "restoreFromBackupFile: manifest verification passed (${m.createdAt})")
-        }
-
-        val manifestScope = manifest?.scope ?: BackupScope()
-        val effectiveScope = if (scopeOverride != null) {
-            manifestScope.copy(
-                excluded = manifestScope.excluded + scopeOverride.excluded,
-                excludedFileGroups = manifestScope.excludedFileGroups + scopeOverride.excludedFileGroups,
-            )
-        } else {
-            manifestScope
-        }
-        val legacyScope = (manifest?.formatVersion ?: BackupManifest.FORMAT_VERSION) < 4
-        effectiveExcludedFileGroups = effectiveScope.excludedFileGroups
-
-        // Invalid legacy JSON must fail before any live file or database marker is touched.
-        val incomingJson = settingsJson?.let {
-            Json.parseToJsonElement(SettingsJsonMigrator.migrate(it)).jsonObject
-        }
-
-        if (BackupItem.FILES in items || BackupItem.WORKSPACE_FILES in items) {
-            val secondPassIn = CountingInputStream(FileInputStream(backupFile)) { consumed ->
-                val progress = BackupProgress(BackupPhase.EXTRACTING, archiveTotal + consumed, archiveTotalTwice)
-                if (throttle.shouldEmit(progress)) onProgress(progress)
-            }
-            ZipInputStream(secondPassIn).use { zipIn ->
-                var entry: ZipEntry?
-                while (zipIn.nextEntry.also { entry = it } != null) {
-                    val zipEntry = entry ?: continue
-                    restoreUserFileEntry(zipIn, zipEntry)
-                    zipIn.closeEntry()
+            if (requirePayload) {
+                require(settingsJson != null || stagedDatabaseFiles.containsKey("rikka_hub.db")) {
+                    "Archive is not a valid Neomix/RikkaHub backup"
                 }
             }
+
+            manifest?.let { m ->
+                verifyBackupManifest(
+                    manifest = m,
+                    settingsSha256 = settingsSha256,
+                    settingsBytes = settingsBytes,
+                    stagedMainSha256 = stagedMainSha256,
+                    stagedMainBytes = stagedMainBytes,
+                    restoreDatabase = BackupItem.DATABASE in items,
+                    sectionEntries = sectionEntries,
+                    sectionBytes = archive.sectionBytes(),
+                )
+                Log.i(TAG, "restoreFromBackupFile: manifest verification passed (${m.createdAt})")
+            }
+
+            val manifestScope = manifest?.scope ?: BackupScope()
+            val effectiveScope = if (scopeOverride != null) {
+                manifestScope.copy(
+                    excluded = manifestScope.excluded + scopeOverride.excluded,
+                    excludedFileGroups = manifestScope.excludedFileGroups + scopeOverride.excludedFileGroups,
+                )
+            } else {
+                manifestScope
+            }
+            val legacyScope = (manifest?.formatVersion ?: BackupManifest.FORMAT_VERSION) < 4
+            effectiveExcludedFileGroups = effectiveScope.excludedFileGroups
+
+            // Invalid legacy JSON must fail before any live file or database marker is touched.
+            val incomingJson = settingsJson?.let {
+                Json.parseToJsonElement(SettingsJsonMigrator.migrate(it)).jsonObject
+            }
+
+            if (BackupItem.FILES in items || BackupItem.WORKSPACE_FILES in items) {
+                for (entry in archive.entries) {
+                    when (classifyBackupEntry(entry.name)) {
+                        BackupManifestSection.FILES, BackupManifestSection.WORKSPACE_FILES -> restoreUserFileEntry(archive, entry)
+                        else -> Unit
+                    }
+                }
+            }
+            Triple(incomingJson, effectiveScope, legacyScope)
         }
 
         WorkspaceRestore.markIncoming(incomingWorkspaces)
@@ -383,7 +369,7 @@ internal suspend fun restoreBackupArchive(
         }
 
         Log.i(TAG, "restoreFromBackupFile: completed")
-        runCatching { onProgress(BackupProgress(BackupPhase.EXTRACTING, archiveTotalTwice, archiveTotalTwice)) }
+        runCatching { onProgress(BackupProgress(BackupPhase.EXTRACTING, uncompressedTotal, uncompressedTotal)) }
         if (workspaceFilesRestored > 0) {
             Log.i(
                 TAG,
@@ -401,44 +387,6 @@ internal suspend fun restoreBackupArchive(
     } finally {
         transaction.abort()
         stagedDatabaseFiles.values.forEach { it.takeIf(File::exists)?.delete() }
-    }
-}
-
-internal fun boundedEntryStream(zipIn: ZipInputStream, limit: Long = BackupManifest.MAX_ENTRY_BYTES): InputStream =
-    object : java.io.FilterInputStream(zipIn) {
-        private var total = 0L
-        override fun read(): Int {
-            val result = super.read()
-            if (result >= 0) count(1L)
-            return result
-        }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
-            val result = super.read(b, off, len)
-            if (result > 0) count(result.toLong())
-            return result
-        }
-
-        override fun close() {}
-
-        private fun count(delta: Long) {
-            total += delta
-            if (total > limit) {
-                throw Exception("Backup entry exceeds the ${limit.fileSizeToString()} restore limit")
-            }
-        }
-    }
-
-internal inline fun boundedEntryCopy(
-    zipIn: ZipInputStream,
-    entry: ZipEntry,
-    openOutput: () -> OutputStream,
-) {
-    if (entry.size >= 0 && entry.size > BackupManifest.MAX_ENTRY_BYTES) {
-        throw Exception("Backup entry exceeds the ${BackupManifest.MAX_ENTRY_BYTES.fileSizeToString()} restore limit")
-    }
-    boundedEntryStream(zipIn).use { bounded ->
-        openOutput().use { output -> bounded.copyTo(output) }
     }
 }
 

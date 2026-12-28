@@ -80,6 +80,7 @@ internal class BackupArchiveWriter(
                 // 设备态字段（launchCount 等）再经 BackupPortability 剥离——备份只描述用户数据。
                 val settingsContent = encodeBackupSettings(json, readSettings(), scope)
                 val settingsRaw = settingsContent.toByteArray(Charsets.UTF_8)
+                check(settingsRaw.size <= BackupManifest.MAX_SETTINGS_BYTES) { "Backup settings exceed the restore limit" }
                 addVirtualFileToZip(
                     zipOut = zipOut,
                     name = "settings.json",
@@ -118,7 +119,7 @@ internal class BackupArchiveWriter(
                     Log.i(TAG, "prepareBackupFile: backed up $count workspace file(s) from ${roots.size} workspace(s)")
                 }
 
-                // manifest v3（v2 基础上新增 scope）：zip 末条目。
+                // manifest v4 写在 zip 末尾。
                 // 恢复侧读毕统一校验（双 SHA-256 + 各 section 条目数），通过才执行破坏性步骤。
                 val manifest = BackupManifest(
                     createdAt = timestamp,
