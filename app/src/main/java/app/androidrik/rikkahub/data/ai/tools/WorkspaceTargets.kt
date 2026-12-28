@@ -55,7 +55,7 @@ internal class WorkspaceTargets(
                 putWorkspaceProperty(this)
                 schema.properties.forEach { (key, value) ->
                     val hint = when (key) {
-                        "path" -> "Absolute or ~/ path in the selected workspace"
+                        "path" -> "Absolute path in the selected workspace (~/ also supported locally and on SSH)"
                         "cwd" -> "Directory relative to the selected workspace root"
                         "isolation_task_id" -> "Local only. Run in this isolated task's private workspace"
                         else -> null
@@ -110,6 +110,7 @@ internal fun createWorkspaceTools(
         targets.route(entries.associate { (bound, tool) -> bound.id to tool }) { bound ->
             val current = workspaceRepository.getById(bound.id)
             check(current != null && current.name == bound.entity.name && current.type == bound.entity.type &&
+                current.sandboxConfig == bound.entity.sandboxConfig &&
                 current.sshConfig == bound.entity.sshConfig && current.shellStatus == bound.entity.shellStatus &&
                 current.toolApprovals == bound.entity.toolApprovals) {
                 "Workspace changed. Refresh the available workspaces and retry."

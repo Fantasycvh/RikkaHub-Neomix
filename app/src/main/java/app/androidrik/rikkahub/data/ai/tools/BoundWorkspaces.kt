@@ -40,6 +40,7 @@ suspend fun WorkspaceRepository.readyWorkspacesOf(
         val primary = workspaceOverrideId != null || id == assistant.workspaceId?.toString()
         if (!primary && !workspace.isRemote()) return@mapNotNull null
         if (workspace.shellStatus != WorkspaceShellStatus.READY.name) return@mapNotNull null
+        if (workspace.isSandbox() && workspace.sandboxSettings()?.encryptedApiKey.isNullOrBlank()) return@mapNotNull null
         val layout = layout(workspace.id) ?: return@mapNotNull null
         BoundWorkspace(entity = workspace, layout = layout, cwd = workspaceCwd.takeIf { primary })
     }

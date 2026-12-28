@@ -140,6 +140,7 @@ internal fun buildWorkspacePathMasker(
     appDataPath: String? = null,
     resolvedRemoteHome: String? = null,
 ): WorkspacePathMasker {
+    if (workspace.isSandbox()) return WorkspacePathMasker()
     if (workspace.isSsh()) {
         val inferredHome = resolvedRemoteHome
             ?.trim()

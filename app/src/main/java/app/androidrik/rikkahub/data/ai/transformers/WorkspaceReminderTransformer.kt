@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.ai.transformers
 
+import app.androidrik.rikkahub.data.model.SandboxWorkspaceSettings
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -26,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 当助手绑定了一个 shell 已就绪的 workspace 时, 在系统提示词中追加一段引导,
  * 让模型了解 workspace 环境与 workspace_* 工具的使用方式。
  * 本地工作区同时读取 ~/.agents、/workspace 和会话当前目录中的 AGENTS.md 作为工作区指令。
- * 远程工作区不读取 AGENTS.md, shell 与发行版读到一次后缓存 (见 [RemoteEnvironmentCache]),
+ * 云沙箱只使用本地配置，避免探测触发计费。SSH 不读取 AGENTS.md, shell 与发行版读到一次后缓存 (见 [RemoteEnvironmentCache]),
  * 连不上时只注入一段说明, 不阻塞对话。
  */
 class WorkspaceReminderTransformer(
@@ -62,7 +63,7 @@ class WorkspaceReminderTransformer(
             if (local != null) {
                 appendLine("Full tool outputs saved under /tool_outputs/ can be read only in workspace \"${local.label}\".")
             } else {
-                appendLine("App-local /tool_outputs/ files are not accessible on SSH hosts.")
+                appendLine("App-local /tool_outputs/ files are not accessible on remote hosts.")
             }
             workspaces.forEachIndexed { index, bound ->
                 appendLine()
@@ -75,6 +76,7 @@ class WorkspaceReminderTransformer(
     private suspend fun promptFor(bound: BoundWorkspace): String {
         val (workspace, layout, cwd) = bound
         val workspaceId = bound.id
+        if (workspace.isSandbox()) return buildSandboxWorkspacePrompt(bound, workspace.name)
         return if (workspace.isSsh()) {
             val masker = workspaceRepository.pathMasker(workspace, layout)
             val environment = remoteEnvironments.get(workspaceId, workspace.sshConfig) {
@@ -333,6 +335,62 @@ internal fun buildSshWorkspacePrompt(
         appendLine("- Current working directory: `$displayCwd`. Use this as the default context for file operations and shell commands.")
     }
     append("</workspace>")
+}
+
+private fun buildSandboxWorkspacePrompt(workspace: BoundWorkspace, name: String): String = buildString {
+    val dir = workspace.layout.workspaceDir
+    val keepsFiles = workspace.entity.sandboxSettings()?.autoPause ?: true
+    appendLine("<workspace>")
+    appendLine(
+        "You have access to a Linux workspace named \"$name\", running in an isolated cloud sandbox. It is separate from the user's phone and computers, so you can install packages and experiment freely."
+    )
+    appendLine("- The workspace directory is `$dir`. Use it as your working directory.")
+    appendLine(
+        "- All paths passed to workspace tools must be absolute paths inside the sandbox (for example `$dir/notes.md`)."
+    )
+    appendLine(
+        "- The sandbox starts when you first use a workspace tool, so do not call tools just to check on it: the user pays for the time it runs."
+    )
+    appendLine(
+        if (keepsFiles) {
+            "- It is paused after a few idle minutes and resumes on the next call with its files and running processes. While it is paused nothing runs, and servers in it are unreachable."
+        } else {
+            "- It is deleted after a few idle minutes together with all its files. Finish and deliver results in the same turn, and do not rely on files from earlier turns."
+        }
+    )
+    appendLine(
+        "- If a tool reports that the previous sandbox no longer exists, its files are lost. Tell the user, and recreate what is needed."
+    )
+    appendShellLine("/bin/bash")
+    appendLine("- Available tools:")
+    appendLine("  - `workspace_read_file`: read file contents.")
+    appendLine(
+        "  - `workspace_write_file` / `workspace_edit_file`: create files, or make precise edits to existing files."
+    )
+    appendLine("  - `workspace_shell`: run shell commands (defaults to the workspace directory).")
+    appendLine(
+        "- To keep a long-running process alive, redirect its output and detach it (`nohup cmd > out.log 2>&1 &`); without the redirection the call waits until it times out."
+    )
+    appendLine("- Local app directories including /skills, /builtin_skills and /tool_outputs are not mounted here. File cards and background task management are unavailable.")
+    workspace.entity.sandboxSettings()?.let { appendLine(sandboxPortsLine(it)) }
+    val cwd = workspace.cwd
+    if (!cwd.isNullOrBlank()) {
+        appendLine(
+            "- Current working directory: `$cwd`. Use this as the default context for file operations and shell commands."
+        )
+    }
+    append("</workspace>")
+}
+
+internal fun sandboxPortsLine(settings: SandboxWorkspaceSettings): String = if (settings.publicAccess) {
+    "- Only expose a server if the user requests it. A server listening on a port in the sandbox can be opened at `https://<port>-<sandbox host>`. " +
+        "Get the host with `echo \$SANDBOX_HOST`, make the server listen on 0.0.0.0, and give the user the complete link. " +
+        "Anyone who has the link can open it, so never serve secrets or an unprotected admin interface. " +
+        "The link stops working about ${settings.idleMinutes} minutes after your last tool call, because visits do not keep the sandbox running. Tell the user this."
+} else {
+    "- Servers in the sandbox cannot be reached from outside it, so do not give the user links to them. " +
+        "If the user wants to open one, tell them to turn on public port access in the settings of this workspace. " +
+        "An existing sandbox has to be reset first, which deletes its files."
 }
 
 private fun buildUnreachablePrompt(

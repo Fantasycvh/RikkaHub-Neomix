@@ -154,7 +154,7 @@ internal fun createBoundTools(
         add(
             createReadFileTool(
                 workspaceId, layout, ::needsApproval, workspaceRepository,
-                maxReadBytes, capabilities.localFiles, pathMasker,
+                maxReadBytes, capabilities.localFiles, pathMasker, sandbox = workspace.isSandbox(),
             )
         )
         // 只读检索工具（批次 5b）：FILES 区 Kotlin 实现，免 rootfs 镜像差异；
@@ -167,15 +167,17 @@ internal fun createBoundTools(
             if (workspace.isSsh() && sshSkills.isNotEmpty()) {
                 add(createStageSkillTool(sshSkills) { files -> workspaceRepository.stageSkillFiles(workspace, files) })
             }
-            add(createWriteFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker))
-            add(createEditFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker))
+            add(createWriteFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker, sandbox = workspace.isSandbox()))
+            add(createEditFileTool(workspaceId, layout, ::needsApproval, workspaceRepository, capabilities.rootfs, pathMasker, sandbox = workspace.isSandbox()))
         }
-        add(createPresentFileTool(
-            workspaceId, ::needsApproval, workspaceRepository, pathMasker,
-            sshSource = if (workspace.isSsh()) workspace.sshDeliverySource() else null,
-            directory = pathMasker.maskPath(layout.workspaceDir),
-        ))
-        add(createShellTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, blockRules, pathMasker))
+        if (!workspace.isSandbox()) {
+            add(createPresentFileTool(
+                workspaceId, ::needsApproval, workspaceRepository, pathMasker,
+                sshSource = if (workspace.isSsh()) workspace.sshDeliverySource() else null,
+                directory = pathMasker.maskPath(layout.workspaceDir),
+            ))
+        }
+        add(createShellTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, blockRules, pathMasker, sandbox = workspace.isSandbox()))
         if (capabilities.backgroundTasks) {
             add(createRunBackgroundTool(workspaceId, layout, ::needsApproval, workspaceRepository, shellCwd, capabilities.rootfs, turnOwner, noticeTarget, blockRules, pathMasker, multiple))
             add(createTaskStatusTool(workspaceId, ::needsApproval, workspaceRepository))
@@ -405,6 +407,7 @@ private fun createReadFileTool(
     maxReadBytes: Long,
     supportsDocumentExtraction: Boolean,
     pathMasker: WorkspacePathMasker = WorkspacePathMasker(),
+    sandbox: Boolean = false,
 ) = Tool(
     name = "workspace_read_file",
     description = buildString {
@@ -415,12 +418,14 @@ private fun createReadFileTool(
             append("Supports UTF-8 text files, image files (png, jpg, jpeg, gif, webp, bmp, svg, heic, heif, avif, ico) ")
             append("and documents (pdf, docx, pptx, epub). ")
         } else {
-            append("Read a file using the assistant's bound remote workspace. Paths must be absolute (or `~/...`) on the remote machine. ")
+            if (sandbox) append("Read a file in the cloud sandbox using an absolute path. ")
+            else append("Read a file using the assistant's bound remote workspace. Paths must be absolute (or `~/...`) on the remote machine. ")
             append("Use $displayWorkspaceDir for the workspace directory. ")
             append("Supports UTF-8 text files and image files (png, jpg, jpeg, gif, webp, bmp, svg, heic, heif, avif, ico). ")
         }
-        append("For text files offset (1-based first line) and limit (max lines) read a window; the window is streamed, ")
-        append("so files larger than the single-read limit can still be read this way. ")
+        append("For text files offset (1-based first line) and limit (max lines) read a window, ")
+        if (supportsDocumentExtraction) append("so files larger than the single-read limit can still be read this way. ")
+        else append("but remote files are subject to the single-read size limit even for windows. ")
         if (supportsDocumentExtraction) {
             append("For documents offset/limit mean units: pdf pages, pptx slides, epub chapters, docx blocks of 100 ")
             append("paragraphs (docx has no real pagination); the extracted text comes back with firstUnit/lastUnit/totalUnits ")
@@ -555,6 +560,7 @@ private fun createWriteFileTool(
     workspaceRepository: WorkspaceRepository,
     rootfs: Boolean = true,
     pathMasker: WorkspacePathMasker = WorkspacePathMasker(),
+    sandbox: Boolean = false,
 ) = Tool(
     name = "workspace_write_file",
     description = buildString {
@@ -562,6 +568,8 @@ private fun createWriteFileTool(
         if (rootfs) {
             append("Write a UTF-8 text file using the assistant's bound workspace Rootfs. Paths must be absolute inside Rootfs. ")
             append("Use $displayWorkspaceDir for the workspace files area. ")
+        } else if (sandbox) {
+            append("Write a UTF-8 text file in the cloud sandbox using an absolute path. Workspace directory: $displayWorkspaceDir. ")
         } else {
             append("Write a UTF-8 text file on the remote machine of the assistant's bound SSH workspace over SFTP. ")
             append("Paths must be absolute (or ~/... home-relative) on the remote host; the workspace directory is $displayWorkspaceDir. ")
@@ -646,6 +654,7 @@ private fun createEditFileTool(
     workspaceRepository: WorkspaceRepository,
     rootfs: Boolean = true,
     pathMasker: WorkspacePathMasker = WorkspacePathMasker(),
+    sandbox: Boolean = false,
 ) = Tool(
     name = "workspace_edit_file",
     description = buildString {
@@ -653,6 +662,8 @@ private fun createEditFileTool(
         if (rootfs) {
             append("Edit a UTF-8 text file using the assistant's bound workspace Rootfs. Paths must be absolute inside Rootfs. ")
             append("Use $displayWorkspaceDir for the workspace files area. ")
+        } else if (sandbox) {
+            append("Edit a UTF-8 text file in the cloud sandbox using an absolute path. Workspace directory: $displayWorkspaceDir. ")
         } else {
             append("Edit a UTF-8 text file on the remote machine of the assistant's bound SSH workspace over SFTP. ")
             append("Paths must be absolute (or ~/... home-relative) on the remote host; the workspace directory is $displayWorkspaceDir. ")
@@ -785,6 +796,7 @@ private fun createShellTool(
     rootfs: Boolean = true,
     blockRules: List<ShellCommandBlockRule> = emptyList(),
     pathMasker: WorkspacePathMasker = WorkspacePathMasker(),
+    sandbox: Boolean = false,
 ) = Tool(
     name = "workspace_shell",
     description = buildString {
@@ -797,6 +809,9 @@ private fun createShellTool(
             }
             append("Requires Rootfs to be installed and ready. ")
             append(SANDBOX_INTERPRETER_NOTE)
+        } else if (sandbox) {
+            append("Run a shell command in the cloud sandbox. Use cwd relative to $displayWorkspaceDir. ")
+            if (!defaultCwd.isNullOrBlank()) append("Defaults to '$defaultCwd'. ")
         } else {
             append("Run a shell command on the remote machine of the assistant's bound SSH workspace. The workspace directory is $displayWorkspaceDir. ")
             append("Use cwd for a path relative to the workspace directory. ")
@@ -1266,7 +1281,7 @@ private fun kotlinx.serialization.json.JsonObject.absolutePath(
     val raw = string(name) ?: error("$name is required")
     val path = pathMasker.expandPath(raw)
     require(path.isNotBlank()) { "$name is required" }
-    require(path.startsWith("/")) { "$name must be an absolute path inside Rootfs" }
+    require(path.startsWith("/")) { "$name must be an absolute path in the target workspace" }
     require(!path.contains('\u0000')) { "$name contains invalid character" }
     return path
 }

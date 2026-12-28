@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.data.ai.tools
 
+import app.androidrik.rikkahub.data.model.SandboxService
+import app.androidrik.rikkahub.data.model.SandboxWorkspaceSettings
 import android.content.ContextWrapper
 import app.androidrik.ai.core.InputSchema
 import app.androidrik.rikkahub.data.model.Assistant
@@ -119,6 +121,30 @@ class WorkspaceToolConcurrencyTest {
         (execute(args).first() as UIMessagePart.Text).text
     ).jsonObject
     private fun file(name: String) = File(manager.filesDir(entity.root), name)
+
+    @Test fun `cloud tools do not probe the service and exclude local and SSH capabilities`() = runBlocking {
+        val id = Uuid.random()
+        val settings = SandboxWorkspaceSettings(
+            service = SandboxService.E2B, template = "base", workspaceDir = "/home/user",
+            apiUrl = "https://example.invalid", domain = "sandbox.invalid", encryptedApiKey = "not-a-real-key",
+        )
+        entity = entity.copy(
+            id = id.toString(), shellStatus = WorkspaceShellStatus.READY.name,
+            type = WorkspaceType.SANDBOX.name, sandboxConfig = JsonInstant.encodeToString(settings),
+        )
+        val assistant = Assistant(workspaceId = id)
+        val hosts = repository.readyWorkspacesOf(assistant, null)
+        assertEquals("/home/user", hosts.single().layout.workspaceDir)
+        val tools = createWorkspaceTools(hosts, repository, null, null, emptyList()).associateBy { it.name }
+        assertEquals(setOf("workspace_read_file", "workspace_write_file", "workspace_edit_file", "workspace_shell"), tools.keys)
+        assertFalse(tools.values.any { "SSH" in it.description || "SFTP" in it.description })
+        assertFalse(entity.capabilities().terminal)
+        assertEquals(setOf("sandbox/$id"), repository.workspaceAccess(id.toString()).writes)
+        entity = entity.copy(sandboxConfig = JsonInstant.encodeToString(settings.copy(encryptedApiKey = null)))
+        assertTrue(repository.readyWorkspacesOf(assistant, null).isEmpty())
+        val stale = runCatching { tools.getValue("workspace_shell").execute(buildJsonObject { put("command", "pwd") }) }
+        assertTrue(stale.exceptionOrNull()?.message.orEmpty().contains("Workspace changed"))
+    }
 
     @Test fun `mixed bindings filter unready and extra local hosts and dispatch by supported capability`() = runBlocking {
         val primary = Uuid.random()
