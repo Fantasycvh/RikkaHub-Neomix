@@ -119,7 +119,7 @@ class BackupArchiveEngine(
         mergeStagedDatabase = if (mode == RestoreMode.MERGE) { stagedMain ->
             mergeStagedDatabaseIntoCurrent(stagedMain)
         } else null,
-        updateSettings = { transform -> settingsStore.update(transform) },
+        updateSettings = settingsStore::restoreSettings,
     )
 
     /**

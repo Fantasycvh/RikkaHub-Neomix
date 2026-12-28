@@ -262,7 +262,11 @@ class ChatDraftStore(
     }
 
     /** 与常规保存共用写锁。旧去抖任务拿到锁后会读取合并后的内存快照。 */
-    internal suspend fun restoreTexts(texts: Map<String, String>, overwrite: Boolean) {
+    internal suspend fun restoreTexts(
+        texts: Map<String, String>,
+        overwrite: Boolean,
+        publish: suspend (File, String) -> Unit = { file, content -> writeSnapshotFile(file, content) },
+    ) {
         loaded.await()
         persistMutex.withLock {
             val before = synchronized(lock) { LinkedHashMap(drafts) }
@@ -280,7 +284,7 @@ class ChatDraftStore(
                 merged[id] = before[id]?.copy(text = text) ?: ChatDraft(text = text, updatedAt = clock())
             }
             check(merged.size <= maxEntries) { "Too many drafts to restore without losing local drafts" }
-            writeSnapshot(merged)
+            publish(storageFile, encodeSnapshot(merged))
             synchronized(lock) {
                 // 写文件期间用户新输入或已发送的草稿优先，后续常规保存会负责落盘。
                 (before.keys + merged.keys).forEach { id ->
@@ -335,12 +339,16 @@ class ChatDraftStore(
         }
     }
 
-    private fun writeSnapshot(snapshot: Map<Uuid, ChatDraft>) {
+    private fun encodeSnapshot(snapshot: Map<Uuid, ChatDraft>): String =
+        JsonInstant.encodeToString(ChatDraftEnvelope(drafts = snapshot.mapKeys { it.key.toString() }))
+
+    private fun writeSnapshot(snapshot: Map<Uuid, ChatDraft>) = writeSnapshotFile(storageFile, encodeSnapshot(snapshot))
+
+    private fun writeSnapshotFile(storageFile: File, content: String) {
         val parent = storageFile.parentFile ?: File(".")
         parent.mkdirs()
-        val envelope = ChatDraftEnvelope(drafts = snapshot.mapKeys { it.key.toString() })
         val tmp = File(parent, "${storageFile.name}.tmp")
-        tmp.writeText(JsonInstant.encodeToString(envelope))
+        tmp.writeText(content)
         try {
             Files.move(tmp.toPath(), storageFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } catch (_: AtomicMoveNotSupportedException) {

@@ -26,6 +26,8 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.uuid.Uuid
 
+internal val RESTORE_COMMIT_ID = androidx.datastore.preferences.core.stringPreferencesKey("archive_restore_commit_id")
+
 internal const val RECOVERY_LARGE_FIELD_MIN_CHARS = 5_000_000
 
 internal fun recoverySettingsFile(context: Context): File = context.preferencesDataStoreFile("settings")
@@ -89,7 +91,7 @@ internal class RecoverySettings(private val context: Context) {
      * 安全模式导入恢复时把恢复后的设置直接写入 DataStore（无需启动 Koin / Room）。
      * 与 [SettingsStore.update] 共用 [SettingsStore.writeSettingsToPreferences]，保证键集一致。
      */
-    suspend fun writeRestored(settings: Settings) {
+    suspend fun writeRestored(settings: Settings, restoreId: String? = null) {
         require(!settings.init) { "Backup contains uninitialized settings" }
         val corrected = settings.copy(
             webServerJwtEnabled = true,
@@ -99,8 +101,13 @@ internal class RecoverySettings(private val context: Context) {
         withStore(recoverySettingsFile(context)) { store ->
             store.edit { preferences ->
                 SettingsStore.writeSettingsToPreferences(preferences, settings, corrected)
+                if (restoreId != null) preferences[RESTORE_COMMIT_ID] = restoreId
             }
         }
+    }
+
+    suspend fun lastRestoreCommit(): String? = withStore(recoverySettingsFile(context)) {
+        it.data.first()[RESTORE_COMMIT_ID]
     }
 
     private suspend fun <T> withStore(

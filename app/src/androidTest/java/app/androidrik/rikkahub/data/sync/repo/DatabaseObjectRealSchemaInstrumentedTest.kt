@@ -106,7 +106,7 @@ class DatabaseObjectRealSchemaInstrumentedTest {
         var restoredSettings = Settings()
         restoreBackupArchive(
             isolated, JsonInstant, file, items, RestoreMode.OVERWRITE, scopeOverride = null,
-            updateSettings = { restoredSettings = it(restoredSettings) }, requirePayload = true,
+            updateSettings = { _, transform -> restoredSettings = transform(restoredSettings) }, requirePayload = true,
         )
         val destination = File(root, "roundtrip.db")
         assertTrue(PendingRestoreStore.applyIfPending(isolated.filesDir, destination, ::validateBackupDatabase))

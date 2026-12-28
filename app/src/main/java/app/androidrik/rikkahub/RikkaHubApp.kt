@@ -48,6 +48,7 @@ import app.androidrik.rikkahub.data.task.ProcessStartClock
 import app.androidrik.rikkahub.data.sync.DowngradeQuarantineStore
 import app.androidrik.rikkahub.data.sync.DatabaseFingerprint
 import app.androidrik.rikkahub.data.sync.PendingRestoreStore
+import app.androidrik.rikkahub.data.sync.ArchiveRestoreTransaction
 import app.androidrik.rikkahub.data.sync.repo.FtsRebuildPending
 import app.androidrik.rikkahub.data.db.fts.SearchIndexRebuildSignal
 import app.androidrik.rikkahub.data.files.FileConversationScanner
@@ -257,6 +258,15 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
 
     private suspend fun doBoot() {
         val dbFile = getDatabasePath(AppDatabase.NAME)
+        try {
+            ArchiveRestoreTransaction.recover(filesDir) {
+                app.androidrik.rikkahub.data.datastore.RecoverySettings(this).lastRestoreCommit()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Interrupted archive restore could not be reconciled", e)
+            _startupState.value = StartupState.Failed(e.message ?: "Archive recovery failed", canRetry = true)
+            return
+        }
         // 第 0 步：降级隔离（design-db-downgrade-rebuild.md §4.3）。现库版本高于本应用可开
         // 版本时 copy 三件套到 downgrade_pending/ 并删原件，让 Room 全新建库。失败进
         // Failed(retry)——隔离是 copy 语义、原件未动（fail-closed），磁盘满等瞬时故障重试即可。

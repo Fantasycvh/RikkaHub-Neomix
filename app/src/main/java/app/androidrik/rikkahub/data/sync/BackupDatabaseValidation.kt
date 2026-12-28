@@ -58,8 +58,13 @@ internal fun restoreEmptyWorldBookTimingState(snapshot: File) {
 }
 
 /** Validate the captured bytes, never the live database. Any failure aborts publication. */
-internal fun validateBackupDatabase(snapshot: File) {
+internal fun validateBackupDatabase(snapshot: File) = validateBackupDatabase(snapshot, maxVersion = null)
+
+internal fun validateBackupDatabase(snapshot: File, maxVersion: Int?) {
     SQLiteDatabase.openDatabase(snapshot.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        if (maxVersion != null) {
+            check(db.version in 1..maxVersion) { "Incompatible backup database version: ${db.version}" }
+        }
         db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
             check(cursor.moveToFirst() && cursor.getString(0) == "ok" && !cursor.moveToNext()) {
                 "Backup database integrity_check failed"

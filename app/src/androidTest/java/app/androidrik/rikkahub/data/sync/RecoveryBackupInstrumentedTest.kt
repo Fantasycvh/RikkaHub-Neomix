@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.androidrik.rikkahub.data.datastore.RecoverySettings
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.datastore.recoverySettingsFile
@@ -32,6 +33,91 @@ import kotlin.uuid.Uuid
 @RunWith(AndroidJUnit4::class)
 class RecoveryBackupInstrumentedTest {
     @Test
+    fun restoreReceiptSurvivesClosingDataStoreAndReplayingBootTwice() = withProfile { profile ->
+        val files = profile.filesDir
+        val settings = RecoverySettings(profile)
+        val live = profile.getDatabasePath(AppDatabase.NAME)
+        val existing = files.resolve("upload/a").apply { parentFile!!.mkdirs(); writeText("before") }
+        for (editCommitted in listOf(false, true)) {
+            val tx = ArchiveRestoreTransaction.begin(files)
+            val staged = tx.directory.resolve("db")
+            SQLiteDatabase.openOrCreateDatabase(staged, null).use { db ->
+                db.execSQL("CREATE TABLE MemoryEntity(id INTEGER PRIMARY KEY)")
+                db.version = AppDatabase.SCHEMA_VERSION
+            }
+            PendingRestoreStore.stage(tx.directory, staged, null, null)
+            tx.incoming.resolve("upload/a").apply { parentFile!!.mkdirs(); writeText("after") }
+            // Simulate losing the process on either side of the atomic DataStore edit. Do not run abort().
+            val error = runCatching {
+                tx.commit { id ->
+                    if (editCommitted) settings.writeRestored(Settings(developerMode = true), id)
+                    throw java.io.IOException("interrupt")
+                }
+            }.exceptionOrNull()
+            assertEquals("interrupt", error?.message)
+            assertFalse(PendingRestoreStore.hasPending(files))
+            repeat(2) { ArchiveRestoreTransaction.recover(files, RecoverySettings(profile)::lastRestoreCommit) }
+            assertEquals(if (editCommitted) "after" else "before", existing.readText())
+            assertEquals(editCommitted, PendingRestoreStore.applyIfPending(files, live, ::validateBackupDatabase))
+            assertEquals(editCommitted, live.isFile)
+        }
+    }
+
+    @Test
+    fun failedSettingsNeverPublishesDatabaseOrFiles() = withProfile { profile ->
+        val live = profile.getDatabasePath(AppDatabase.NAME)
+        fun seed(file: File, label: String) {
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+                db.execSQL("CREATE TABLE MemoryEntity(id INTEGER PRIMARY KEY, value TEXT)")
+                db.execSQL("INSERT INTO MemoryEntity VALUES(1, ?)", arrayOf(label))
+                db.version = AppDatabase.SCHEMA_VERSION
+            }
+        }
+        seed(live, "live")
+        val db = profile.cacheDir.resolve("stage.db")
+        seed(db, "stage")
+        val path = "${FileFolders.UPLOAD}/attachment.txt"
+        val target = profile.filesDir.resolve(path).apply { parentFile!!.mkdirs(); writeText("original") }
+        val archive = profile.cacheDir.resolve("legacy.zip")
+        for ((settings, version) in listOf(
+            "{broken" to AppDatabase.SCHEMA_VERSION,
+            "{}" to (AppDatabase.SCHEMA_VERSION + 1),
+            "{}" to AppDatabase.SCHEMA_VERSION,
+        )) {
+            SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = version }
+            java.util.zip.ZipOutputStream(archive.outputStream()).use { out ->
+                for ((name, data) in listOf("settings.json" to settings.toByteArray(),
+                    "rikka_hub.db" to db.readBytes(), path to "replacement".toByteArray())) {
+                    out.putNextEntry(java.util.zip.ZipEntry(name))
+                    out.write(data)
+                    out.closeEntry()
+                }
+            }
+            var reachedEdit = false
+            val failure = runCatching {
+                restoreBackupArchive(profile, JsonInstant, archive, BackupItem.entries, RestoreMode.OVERWRITE, null,
+                    updateSettings = { _, transform ->
+                        transform(Settings())
+                        reachedEdit = true
+                        assertFalse(PendingRestoreStore.hasPending(profile.filesDir))
+                        throw java.io.IOException("simulated settings failure")
+                    })
+            }.exceptionOrNull()
+            assertNotNull(failure)
+            assertEquals(failure.toString(), settings == "{}" && version == AppDatabase.SCHEMA_VERSION, reachedEdit)
+            assertEquals("original", target.readText())
+            assertFalse(PendingRestoreStore.hasPending(profile.filesDir))
+            assertFalse(PendingRestoreStore.applyIfPending(profile.filesDir, live) {})
+            SQLiteDatabase.openDatabase(live.path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
+                sqlite.rawQuery("SELECT value FROM MemoryEntity", null).use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("live", it.getString(0))
+                }
+            }
+        }
+    }
+
+    @Test
     fun archiveRoundTripUsesPendingDraftsAndRespectsExcludedGroup() = withProfile { profile ->
         val job = Job()
         try {
@@ -45,7 +131,7 @@ class RecoveryBackupInstrumentedTest {
             store.save(id, ChatDraft(text = "current", pendingSkills = listOf("local")))
             suspend fun restore(scope: BackupScope) = restoreBackupArchive(
                 context = profile, json = JsonInstant, backupFile = archive, items = items,
-                mode = RestoreMode.OVERWRITE, scopeOverride = scope, draftStore = store, updateSettings = {},
+                mode = RestoreMode.OVERWRITE, scopeOverride = scope, draftStore = store, updateSettings = { _, _ -> },
             )
             val excluded = BackupScope(excludedFileGroups = setOf(BackupFileGroup.MISC))
             assertEquals(0, restore(excluded).draftsRestored)

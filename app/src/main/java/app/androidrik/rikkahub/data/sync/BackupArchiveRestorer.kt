@@ -8,7 +8,8 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.migration.SettingsCompatDecoder
 import app.androidrik.rikkahub.data.datastore.migration.SettingsJsonMigrator
 import app.androidrik.rikkahub.data.files.FileFolders
-import app.androidrik.rikkahub.data.files.FileRefBackfillPending
+import app.androidrik.rikkahub.data.db.AppDatabase
+import app.androidrik.rikkahub.data.draft.CHAT_DRAFTS_FILE_NAME
 import app.androidrik.rikkahub.data.files.SkillPaths
 import app.androidrik.rikkahub.data.i18n.LanguagePackRuntime
 import app.androidrik.rikkahub.utils.fileSizeToString
@@ -53,7 +54,8 @@ internal suspend fun restoreBackupArchive(
     onProgress: (BackupProgress) -> Unit = {},
     createSafetyBackup: suspend () -> Unit = {},
     mergeStagedDatabase: (suspend (File) -> MergeDatabaseOutcome)? = null,
-    updateSettings: suspend ((Settings) -> Settings) -> Unit,
+    updateSettings: suspend (String, (Settings) -> Settings) -> Unit,
+    replacePending: Boolean = false,
     requirePayload: Boolean = false,
     draftStore: app.androidrik.rikkahub.data.draft.ChatDraftStore? = null,
 ): RestoreOutcome = withContext(Dispatchers.IO) {
@@ -94,7 +96,7 @@ internal suspend fun restoreBackupArchive(
     val throttle = ProgressThrottle()
     val archiveTotal = backupFile.length()
     val archiveTotalTwice = archiveTotal * 2
-    val countingIn = CountingInputStream(FileInputStream(backupFile)) { consumed ->
+    fun countingIn() = CountingInputStream(FileInputStream(backupFile)) { consumed ->
         val progress = BackupProgress(BackupPhase.EXTRACTING, consumed, archiveTotalTwice)
         if (throttle.shouldEmit(progress)) onProgress(progress)
     }
@@ -110,17 +112,21 @@ internal suspend fun restoreBackupArchive(
 
     var effectiveExcludedFileGroups: Set<BackupFileGroup> = emptySet()
     var restoredLanguagePackFiles = false
-    suspend fun restoreUserFileEntry(zipIn: ZipInputStream, zipEntry: ZipEntry) {
+    val transaction = ArchiveRestoreTransaction.begin(context.filesDir, replacePending)
+    val incoming = transaction.incoming
+    var draftTexts: Map<String, String>? = null
+    fun restoreUserFileEntry(zipIn: ZipInputStream, zipEntry: ZipEntry) {
         val bounded = boundedEntryStream(zipIn)
         if (BackupItem.FILES in items && zipEntry.name == DraftBackup.ZIP_ENTRY) {
             if (BackupFileGroup.MISC !in effectiveExcludedFileGroups) {
                 val payload = boundedEntryStream(zipIn, DraftBackup.MAX_BYTES).readBytes()
                 draftsRestored = if (draftStore != null) {
-                    val texts = DraftBackup.decode(payload)
-                    draftStore.restoreTexts(texts, overwrite = mode == RestoreMode.OVERWRITE)
-                    texts.size
+                    DraftBackup.decode(payload).also { draftTexts = it }.size
                 } else {
-                    DraftBackup.importBytes(context.filesDir, payload, mode)
+                    check(incoming.isDirectory || incoming.mkdirs())
+                    val current = context.filesDir.resolve(CHAT_DRAFTS_FILE_NAME)
+                    if (current.isFile) current.copyTo(incoming.resolve(CHAT_DRAFTS_FILE_NAME))
+                    DraftBackup.importBytes(incoming, payload, mode)
                 }
             }
             return
@@ -130,9 +136,9 @@ internal suspend fun restoreBackupArchive(
             val group = spec.group
             if (group != null && group in effectiveExcludedFileGroups) return
             when (spec.restoreKind) {
-                BackupRestoreKind.FLAT -> restoreFlatEntry(context, bounded, zipEntry.name, spec.folder)
-                BackupRestoreKind.FONTS -> restoreFontEntry(context, bounded, zipEntry.name)
-                BackupRestoreKind.SKILLS -> restoreSkillEntry(context, bounded, zipEntry.name)
+                BackupRestoreKind.FLAT -> restoreFlatEntry(incoming, bounded, zipEntry.name, spec.folder)
+                BackupRestoreKind.FONTS -> restoreFontEntry(incoming, bounded, zipEntry.name)
+                BackupRestoreKind.SKILLS -> restoreSkillEntry(incoming, bounded, zipEntry.name)
             }
             if (spec.folder == FileFolders.LANGUAGE_PACKS) {
                 restoredLanguagePackFiles = true
@@ -140,7 +146,7 @@ internal suspend fun restoreBackupArchive(
             return
         }
         if (BackupItem.FILES in items && zipEntry.name.startsWith("${FileFolders.TOOL_OUTPUTS}/")) {
-            restoreFlatEntry(context, bounded, zipEntry.name, FileFolders.TOOL_OUTPUTS)
+            restoreFlatEntry(incoming, bounded, zipEntry.name, FileFolders.TOOL_OUTPUTS)
             return
         }
         if (BackupItem.WORKSPACE_FILES in items &&
@@ -148,7 +154,7 @@ internal suspend fun restoreBackupArchive(
         ) {
             val restored = WorkspaceBackupHelper.restoreEntry(
                 context = context,
-                workspaceBaseDir = WorkspaceBackupHelper.workspacesDir(context),
+                workspaceBaseDir = incoming.resolve(WorkspaceBackupHelper.workspacesDir(context).name),
                 zipEntryName = zipEntry.name,
             ) { output -> bounded.copyTo(output) }
             if (restored) {
@@ -161,7 +167,7 @@ internal suspend fun restoreBackupArchive(
     }
 
     try {
-        ZipInputStream(countingIn).use { zipIn ->
+        ZipInputStream(countingIn()).use { zipIn ->
             var entry: ZipEntry?
             while (zipIn.nextEntry.also { entry = it } != null) {
                 val zipEntry = entry ?: continue
@@ -174,11 +180,11 @@ internal suspend fun restoreBackupArchive(
                 }
                 when (zipEntry.name) {
                     BackupManifest.ZIP_ENTRY -> {
-                        manifest = json.decodeFromString<BackupManifest>(zipIn.readBytes().decodeToString())
+                        manifest = json.decodeFromString<BackupManifest>(boundedEntryStream(zipIn).readBytes().decodeToString())
                     }
 
                     "settings.json" -> {
-                        val raw = zipIn.readBytes()
+                        val raw = boundedEntryStream(zipIn).readBytes()
                         settingsJson = raw.toString(Charsets.UTF_8)
                         settingsSha256 = sha256Hex(raw)
                         settingsBytes = raw.size.toLong()
@@ -187,7 +193,7 @@ internal suspend fun restoreBackupArchive(
 
                     "rikka_hub.db", "rikka_hub-wal", "rikka_hub-shm" -> {
                         if (BackupItem.DATABASE in items) {
-                            val staged = File(context.cacheDir, "restore_${zipEntry.name}")
+                            val staged = File(transaction.directory, "restore_${zipEntry.name}")
                             boundedEntryCopy(zipIn, zipEntry) { FileOutputStream(staged) }
                             stagedDatabaseFiles[zipEntry.name] = staged
                             if (zipEntry.name == "rikka_hub.db") {
@@ -238,6 +244,11 @@ internal suspend fun restoreBackupArchive(
         val legacyScope = (manifest?.formatVersion ?: BackupManifest.FORMAT_VERSION) < 4
         effectiveExcludedFileGroups = effectiveScope.excludedFileGroups
 
+        // Invalid legacy JSON must fail before any live file or database marker is touched.
+        val incomingJson = settingsJson?.let {
+            Json.parseToJsonElement(SettingsJsonMigrator.migrate(it)).jsonObject
+        }
+
         if (BackupItem.FILES in items || BackupItem.WORKSPACE_FILES in items) {
             val secondPassIn = CountingInputStream(FileInputStream(backupFile)) { consumed ->
                 val progress = BackupProgress(BackupPhase.EXTRACTING, archiveTotal + consumed, archiveTotalTwice)
@@ -254,7 +265,6 @@ internal suspend fun restoreBackupArchive(
         }
 
         if (BackupItem.DATABASE in items) {
-            FileRefBackfillPending.clear(context.filesDir)
             consolidateStagedWalIntoMain(stagedDatabaseFiles)
             prepareStagedDatabase(context, stagedDatabaseFiles)
             val stagedMain = stagedDatabaseFiles["rikka_hub.db"]
@@ -269,17 +279,20 @@ internal suspend fun restoreBackupArchive(
                     }
                     runCatching { SshCredentialSanitizer.sanitizeDatabaseFile(outcome.mergedDb) }
                         .onFailure { Log.w(TAG, "restoreFromBackupFile: failed to sanitize SSH credentials (merge)", it) }
-                    PendingRestoreStore.stage(
-                        filesDir = context.filesDir,
-                        stagedMain = outcome.mergedDb,
-                        stagedWal = null,
-                        stagedShm = null,
-                        baseDigest = outcome.baseDigest,
-                    )
+                    try {
+                        validateBackupDatabase(outcome.mergedDb, AppDatabase.SCHEMA_VERSION)
+                        PendingRestoreStore.stage(
+                            filesDir = transaction.directory,
+                            stagedMain = outcome.mergedDb,
+                            stagedWal = null,
+                            stagedShm = null,
+                            baseDigest = outcome.baseDigest,
+                        )
+                    } finally {
+                        outcome.workDir.deleteRecursively()
+                    }
                     mergedConversations = outcome.mergedConversations
                     skippedConversations = outcome.skippedConversations
-                    stagedDatabaseFiles.clear()
-                    outcome.workDir.deleteRecursively()
                     Log.i(
                         TAG,
                         "restoreFromBackupFile: merged database staged " +
@@ -295,39 +308,36 @@ internal suspend fun restoreBackupArchive(
                             stagedDatabaseFiles.remove(name)?.delete()
                         }
                     }
+                    validateBackupDatabase(stagedMain, AppDatabase.SCHEMA_VERSION)
+                    val stagedBytes = stagedMain.length()
                     PendingRestoreStore.stage(
-                        filesDir = context.filesDir,
+                        filesDir = transaction.directory,
                         stagedMain = stagedMain,
                         stagedWal = stagedDatabaseFiles["rikka_hub-wal"],
                         stagedShm = stagedDatabaseFiles["rikka_hub-shm"],
                     )
-                    Log.i(TAG, "restoreFromBackupFile: database staged for next startup (${stagedMain.length()} bytes)")
+                    Log.i(TAG, "restoreFromBackupFile: database prepared for next startup ($stagedBytes bytes)")
                 }
             } else {
                 Log.i(TAG, "restoreFromBackupFile: no database entry in backup; skipping database restore")
             }
         }
 
-        settingsJson?.let { settingsString ->
-            Log.i(TAG, "restoreFromBackupFile: Restoring settings (mode=$mode)")
-            try {
-                val migratedJson = SettingsJsonMigrator.migrate(settingsString)
-                val incomingJson = Json.parseToJsonElement(migratedJson).jsonObject
-                val scope = effectiveScope
-                var droppedEntries: List<String> = emptyList()
-                updateSettings { current ->
+        val writeSettings: (suspend (String) -> Unit)? = incomingJson?.let { parsed ->
+            { restoreId ->
+                updateSettings(restoreId) { current ->
                     val currentJson = json.encodeToJsonElement(current).jsonObject
                     val mergedJson = BackupPortability.preserveDeviceState(
                         incoming = BackupContentFilter.preserveUnselected(
-                            incomingJson,
+                            parsed,
                             currentJson,
-                            scope,
+                            effectiveScope,
                             legacy = legacyScope,
                         ),
                         current = currentJson,
                     )
                     val decoded = SettingsCompatDecoder.decode(json, mergedJson.toString())
-                    droppedEntries = decoded.droppedEntries
+                    settingsWarnings += decoded.droppedEntries
                     val base = decoded.settings.copy(
                         providers = decoded.settings.providers.renewCatalogSessions(),
                     )
@@ -337,21 +347,23 @@ internal suspend fun restoreBackupArchive(
                         base
                     }
                 }
-                settingsWarnings += droppedEntries
-                if (droppedEntries.isNotEmpty()) {
-                    Log.w(
-                        TAG,
-                        "restoreFromBackupFile: settings restored with " +
-                            "${droppedEntries.size} unsupported entr(ies) dropped: " +
-                            droppedEntries.joinToString(", "),
-                    )
-                } else {
-                    Log.i(TAG, "restoreFromBackupFile: Settings restored successfully")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "restoreFromBackupFile: Failed to restore settings", e)
-                throw Exception("Failed to restore settings: ${e.message}")
             }
+        }
+        suspend fun commit() {
+            transaction.commit(writeSettings)?.let {
+                Log.w(TAG, "Restore committed, publication will resume on startup", it)
+            }
+        }
+        val texts = draftTexts
+        if (draftStore != null && texts != null) {
+            draftStore.restoreTexts(texts, overwrite = mode == RestoreMode.OVERWRITE) { target, content ->
+                check(target.canonicalFile == context.filesDir.resolve(CHAT_DRAFTS_FILE_NAME).canonicalFile)
+                check(incoming.isDirectory || incoming.mkdirs())
+                incoming.resolve(CHAT_DRAFTS_FILE_NAME).writeText(content)
+                commit()
+            }
+        } else {
+            commit()
         }
 
         if (restoredLanguagePackFiles) {
@@ -360,7 +372,7 @@ internal suspend fun restoreBackupArchive(
         }
 
         Log.i(TAG, "restoreFromBackupFile: completed")
-        onProgress(BackupProgress(BackupPhase.EXTRACTING, archiveTotalTwice, archiveTotalTwice))
+        runCatching { onProgress(BackupProgress(BackupPhase.EXTRACTING, archiveTotalTwice, archiveTotalTwice)) }
         if (workspaceFilesRestored > 0) {
             Log.i(
                 TAG,
@@ -376,6 +388,7 @@ internal suspend fun restoreBackupArchive(
             draftsRestored = draftsRestored,
         )
     } finally {
+        transaction.abort()
         stagedDatabaseFiles.values.forEach { it.takeIf(File::exists)?.delete() }
     }
 }
@@ -497,10 +510,10 @@ internal fun prepareStagedDatabase(context: Context, staged: MutableMap<String, 
     }
 }
 
-private fun restoreFlatEntry(context: Context, zipIn: InputStream, entryName: String, folder: String) {
+private fun restoreFlatEntry(filesDir: File, zipIn: InputStream, entryName: String, folder: String) {
     val fileName = entryName.substringAfter("$folder/")
     if (fileName.isEmpty()) return
-    val destDir = File(context.filesDir, folder).apply { mkdirs() }
+    val destDir = File(filesDir, folder).apply { mkdirs() }
     val targetFile = destDir.resolve(fileName).canonicalFile
     if (!targetFile.path.startsWith(destDir.canonicalFile.path + File.separator)) {
         Log.w(TAG, "restoreFromBackupFile: Skipping path-traversal entry $entryName")
@@ -516,19 +529,19 @@ private fun restoreFlatEntry(context: Context, zipIn: InputStream, entryName: St
     }
 }
 
-private fun restoreFontEntry(context: Context, zipIn: InputStream, entryName: String) {
+private fun restoreFontEntry(filesDir: File, zipIn: InputStream, entryName: String) {
     val fileName = entryName.substringAfter("${FileFolders.FONTS}/")
     if (fileName.isEmpty() || fileName.contains('/')) {
         Log.w(TAG, "restoreFromBackupFile: Skipping invalid font entry $entryName")
         return
     }
-    val fontsFolder = File(context.filesDir, FileFolders.FONTS).apply { mkdirs() }
+    val fontsFolder = File(filesDir, FileFolders.FONTS).apply { mkdirs() }
     val targetFile = File(fontsFolder, fileName)
     FileOutputStream(targetFile).use { outputStream -> zipIn.copyTo(outputStream) }
     Log.i(TAG, "restoreFromBackupFile: Restored $entryName (${targetFile.length()} bytes)")
 }
 
-private fun restoreSkillEntry(context: Context, zipIn: InputStream, entryName: String) {
+private fun restoreSkillEntry(filesDir: File, zipIn: InputStream, entryName: String) {
     val relativePath = entryName.substringAfter("${FileFolders.SKILLS}/")
     val skillName = relativePath.substringBefore('/', missingDelimiterValue = "")
     val skillRelativePath = relativePath.substringAfter('/', missingDelimiterValue = "")
@@ -536,7 +549,7 @@ private fun restoreSkillEntry(context: Context, zipIn: InputStream, entryName: S
         Log.w(TAG, "restoreFromBackupFile: Invalid skill entry $entryName")
         return
     }
-    val skillsRoot = File(context.filesDir, FileFolders.SKILLS).apply { mkdirs() }
+    val skillsRoot = File(filesDir, FileFolders.SKILLS).apply { mkdirs() }
     val skillDir = SkillPaths.resolveSkillDir(skillsRoot, skillName)
         ?: throw Exception("Invalid skill directory: $entryName")
     val targetFile = SkillPaths.resolveSkillFile(skillDir, skillRelativePath)

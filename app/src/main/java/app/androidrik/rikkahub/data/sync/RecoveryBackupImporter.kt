@@ -20,7 +20,7 @@ private const val TAG = "RecoveryImport"
  * 在 `crashRecoveryPending == true`（常规启动暂停、Koin/Room 均未启动）下：
  * 1. 校验备份 zip（拒绝救援包，必须含 `settings.json` 或 `rikka_hub.db`，通过 manifest 双 SHA-256）；
  * 2. 尽力写一份安全备份到 `filesDir/safety_backup/`（失败不阻断恢复）；
- * 3. 若此前有未消费的 `PendingRestoreStore` 残留则清理后重新 stage 数据库家族；
+ * 3. 提交成功后才用本次数据库家族替换旧的待恢复库；
  * 4. 恢复附件/工作区文件并通过 [RecoverySettings.writeRestored] 覆盖设置；
  * 5. 调用方随后清掉崩溃标记并重启进程，由下次启动的 `PendingRestoreStore.applyIfPending` 原子换库。
  */
@@ -47,12 +47,8 @@ internal class RecoveryBackupImporter(private val context: Context) {
             RecoveryArchiveCheck.VALID -> Unit
         }
 
-        // 用户在安全模式显式确认导入新备份：清掉可能残留的未应用 pending，避免卡死在二次 stage 检查
-        if (PendingRestoreStore.hasPending(context.filesDir)) {
-            PendingRestoreStore.clearPending(context.filesDir)
-        }
-
         val recoverySettings = RecoverySettings(context)
+        ArchiveRestoreTransaction.recover(context.filesDir, recoverySettings::lastRestoreCommit)
         restoreBackupArchive(
             context = context,
             json = JsonInstant,
@@ -61,9 +57,10 @@ internal class RecoveryBackupImporter(private val context: Context) {
             mode = RestoreMode.OVERWRITE,
             scopeOverride = null,
             createSafetyBackup = { writeSafetyBackupBestEffort() },
-            updateSettings = { transform ->
+            replacePending = true,
+            updateSettings = { id, transform ->
                 val current = recoverySettings.readForRestoreOrDefault()
-                recoverySettings.writeRestored(transform(current))
+                recoverySettings.writeRestored(transform(current), id)
             },
             requirePayload = true,
         )

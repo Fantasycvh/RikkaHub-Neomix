@@ -804,7 +804,21 @@ class SettingsStore(
         }
     }
 
-    private suspend fun updateLocked(settings: Settings, rollbackLanChange: Boolean = false) {
+    internal suspend fun restoreSettings(restoreId: String, transform: (Settings) -> Settings) {
+        updateMutex.withLock {
+            val current = settingsFlow.value
+            check(!current.init) { "Settings not loaded" }
+            val restored = transform(current)
+            check(!restored.init) { "Cannot restore placeholder settings" }
+            updateLocked(restored, restoreId = restoreId)
+        }
+    }
+
+    private suspend fun updateLocked(
+        settings: Settings,
+        rollbackLanChange: Boolean = false,
+        restoreId: String? = null,
+    ) {
         if(settings.init) {
             Log.w(TAG, "Cannot update dummy settings")
             return
@@ -827,6 +841,7 @@ class SettingsStore(
         }
         dataStore.edit { preferences ->
             writeSettingsToPreferences(preferences, settings, corrected)
+            if (restoreId != null) preferences[RESTORE_COMMIT_ID] = restoreId
         }
         // 落盘成功后再广播内存态：edit 抛异常（序列化失败等）时内存与磁盘不分叉
         settingsFlow.value = corrected

@@ -41,6 +41,7 @@ object PendingRestoreStore {
     /** pending.marker 的内容：换库家族各文件的大小（size 对不上 = payload 残缺，fail-closed）。 */
     @Serializable
     private data class PendingManifest(
+        val pendingId: String? = null,
         val databaseSize: Long = 0,
         val databaseWalSize: Long? = null,
         val databaseShmSize: Long? = null,
@@ -73,6 +74,10 @@ object PendingRestoreStore {
 
     fun hasPending(filesDir: File): Boolean = markerFile(filesDir).exists()
 
+    // Compare the whole marker so even a corrupt legacy marker can be superseded in safe mode.
+    internal fun pendingMarker(filesDir: File): String? =
+        markerFile(filesDir).takeIf { it.isFile }?.readText()
+
     fun hasApplied(filesDir: File): Boolean = File(appliedDir(filesDir), APPLIED_MARKER).exists()
 
     /**
@@ -103,6 +108,7 @@ object PendingRestoreStore {
         syncDirectory(dir)
         val main = stagedDb(filesDir)
         val manifest = PendingManifest(
+            pendingId = java.util.UUID.randomUUID().toString(),
             databaseSize = main.length(),
             databaseWalSize = File(dir, "$STAGED_DB-wal").takeIf(File::isFile)?.length(),
             databaseShmSize = File(dir, "$STAGED_DB-shm").takeIf(File::isFile)?.length(),
