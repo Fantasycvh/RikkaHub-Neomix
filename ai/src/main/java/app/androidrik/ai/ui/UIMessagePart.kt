@@ -187,6 +187,12 @@ sealed class UIMessagePart {
         @OptIn(ExperimentalSerializationApi::class)
         @EncodeDefault(EncodeDefault.Mode.NEVER)
         val sharedMemoryAccess: Map<String, List<String>> = emptyMap(),
+        @OptIn(ExperimentalSerializationApi::class)
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        val timing: ToolTiming? = null,
+        // Presentation only. Never restore a running clock or queued state from disk.
+        @kotlinx.serialization.Transient val queued: Boolean = false,
+        @kotlinx.serialization.Transient val runningSinceNanos: Long? = null,
     ) : UIMessagePart() {
         /** Whether the tool has been executed (has output) */
         val isExecuted: Boolean get() = output.isNotEmpty()
@@ -224,6 +230,7 @@ sealed class UIMessagePart {
                 sharedMemoryAccess = sharedMemoryAccess.ifEmpty { other.sharedMemoryAccess },
                 startedAt = other.startedAt ?: startedAt,
                 finishedAt = other.finishedAt ?: finishedAt,
+                timing = other.timing ?: timing,
                 metadata = if (other.metadata != null) other.metadata else metadata,
             )
         }

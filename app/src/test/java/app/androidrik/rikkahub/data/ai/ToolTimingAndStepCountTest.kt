@@ -1,5 +1,8 @@
 package app.androidrik.rikkahub.data.ai
 
+import app.androidrik.ai.ui.ShellTiming
+import app.androidrik.ai.ui.ToolTiming
+import kotlinx.coroutines.runBlocking
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.utils.JsonInstant
@@ -18,6 +21,37 @@ import org.junit.Test
 class ToolTimingAndStepCountTest {
     private val started = LocalDateTime(year = 2026, monthNumber = 10, dayOfMonth = 26, hour = 12, minute = 0, second = 0)
     private val finished = LocalDateTime(year = 2026, monthNumber = 10, dayOfMonth = 26, hour = 12, minute = 0, second = 2)
+
+    @Test
+    fun `timing persists but live clocks and queue state do not`() {
+        val timing = ToolTiming(12, 30, 350, 6, ShellTiming(5, 8, 3, 4, 285, 1))
+        val tool = UIMessagePart.Tool("t", "workspace_shell", "{}", timing = timing)
+        val raw = JsonInstant.encodeToString(tool.copy(queued = true, runningSinceNanos = 42))
+        val decoded = JsonInstant.decodeFromString<UIMessagePart.Tool>(raw)
+        assertEquals(tool, decoded)
+        assertEquals(timing, tool.copy(timing = null).merge(decoded).timing)
+    }
+
+    @Test
+    fun `queue includes prior tools and barrier waits but excludes own preparation and execution`() = runBlocking {
+        var now = 19_000_000L
+        val timer = ToolExecutionTiming(0, 5_000_000L, 8_000_000L) { now }
+        timer.invoke(localTrace = false) { now = 40_000_000L }
+        now = 42_000_000L
+        assertEquals(ToolTiming(3, 16, 23, 2), timer.finish())
+    }
+
+    @Test
+    fun `budget projection and token count only reused on the same immutable snapshot`() {
+        var projections = 0
+        var counts = 0
+        val cache = ToolBudgetCache(project = { projections++; it }, count = { ++counts })
+        val messages = listOf(UIMessage.user("test"))
+        assertEquals(1, cache.measure(messages).tokens)
+        assertEquals(1, cache.measure(messages).tokens)
+        assertEquals(2, cache.measure(messages + UIMessage.user("next")).tokens)
+        assertEquals(2, projections)
+    }
 
     @Test
     fun `tool part serializes timestamps`() {
@@ -40,6 +74,7 @@ class ToolTimingAndStepCountTest {
         val decoded = JsonInstant.decodeFromString<UIMessagePart.Tool>(legacy)
         assertNull(decoded.startedAt)
         assertNull(decoded.finishedAt)
+        assertNull(decoded.timing)
     }
 
     @Test

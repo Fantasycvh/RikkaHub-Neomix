@@ -82,6 +82,7 @@ fun planContextBudget(
     overheadTokens: Int,
     minReplyTokens: Int = MIN_REPLY_TOKENS,
     warningRatio: Float = CONTEXT_BUDGET_WARNING_RATIO,
+    estimatedMessageTokens: Int? = null,
 ): ContextBudget {
     val anchoredUsed = messages.asReversed()
         .firstNotNullOfOrNull { message ->
@@ -90,7 +91,7 @@ fun planContextBudget(
         }
         ?.takeIf { it > 0 }
 
-    val used = anchoredUsed ?: (estimateTokenCount(messages) + overheadTokens.coerceAtLeast(0))
+    val used = anchoredUsed ?: ((estimatedMessageTokens ?: estimateTokenCount(messages)) + overheadTokens.coerceAtLeast(0))
 
     return ContextBudget(
         windowTokens = windowTokens,
@@ -113,13 +114,14 @@ class ContextBudgetGuard(
     private val warningRatio: Float = CONTEXT_BUDGET_WARNING_RATIO,
 ) {
     /** 逐步评估：返回当前预算快照（判定由调用方按 [ContextBudget.verdict] 处置）。 */
-    fun evaluate(messages: List<UIMessage>, overheadTokens: Int): ContextBudget =
+    fun evaluate(messages: List<UIMessage>, overheadTokens: Int, estimatedMessageTokens: Int? = null): ContextBudget =
         planContextBudget(
             windowTokens = windowTokens,
             messages = messages,
             overheadTokens = overheadTokens,
             minReplyTokens = minReplyTokens,
             warningRatio = warningRatio,
+            estimatedMessageTokens = estimatedMessageTokens,
         )
 
 }

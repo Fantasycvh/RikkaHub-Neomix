@@ -19,6 +19,7 @@ import app.androidrik.rikkahub.utils.estimateTokenCount
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -47,8 +48,28 @@ internal data class PreparedTool(
     val globalCapChars: Int = outputBudget,
     val hasShellAccess: Boolean,
     val workspaceBound: Boolean,
-    val toolStartedAt: kotlinx.datetime.LocalDateTime,
+    val preparingAt: Long,
+    val readyAt: Long,
 )
+
+/** A batch replaces its immutable message list on every commit. Never share counts across batches. */
+internal class ToolBudgetCache(
+    private val project: (List<UIMessage>) -> List<UIMessage>,
+    private val count: (List<UIMessage>) -> Int = ::estimateTokenCount,
+) {
+    class Measurement(val messages: List<UIMessage>, val tokens: Int)
+    private var source: List<UIMessage>? = null
+    private lateinit var last: Measurement
+
+    fun measure(messages: List<UIMessage>): Measurement {
+        if (source !== messages) {
+            val projected = project(messages)
+            last = Measurement(projected, count(projected))
+            source = messages
+        }
+        return last
+    }
+}
 
 // The persisted history is longer than the active window used for tool and compression budgets.
 internal fun toolBudgetMessages(
@@ -109,6 +130,7 @@ internal class GenerationToolExecutor(
         private var stopNotice: GenerationNotice?,
         private var planWrittenThisTurn: Boolean,
     ) {
+        private val batchStart = System.nanoTime()
         private val executedTools = arrayListOf<UIMessagePart.Tool>()
         // 同一批里「工具名 + 参数」完全相同的重复调用只真正执行一次，其余复用首个结果。
         // 为什么需要：部分提供商（实测 Gemini 系）会在一次响应里下发**多条内容相同、
@@ -136,13 +158,22 @@ internal class GenerationToolExecutor(
         private val pendingLane = mutableListOf<PreparedTool>()
         private val pendingAccess = mutableListOf<ToolResourceAccess>()
         private val laneSemaphore = Semaphore(TOOL_LANE_MAX_CONCURRENCY)
-        // 车道子协程只「合并进 messages + 写旁路落点」，**不 emit**——flow 的
-        // SafeCollector 禁止跨协程并发发射（`GenerationToolLoopTest` 实测：
-        // "Emission from another coroutine is detected"），发射统一由冲刷点在
-        // join 之后按合并序补发。合并本身串行化在 laneMutex 里（executedSignature
-        // 的并发写同样由它兜住）。
+        // Only the collector coroutine may emit. In-flight overlays never enter the committed history.
         private val laneMutex = Mutex()
-        private val lanePendingEmissions = mutableListOf<List<UIMessage>>()
+        private val running = mutableMapOf<String, UIMessagePart.Tool>()
+
+        private fun displaySnapshot(): List<UIMessage> {
+            val last = messages.last()
+            val parts = last.parts.map { part ->
+                if (part !is UIMessagePart.Tool || part.isExecuted || part.isPending) part
+                else running[part.toolCallId] ?: when (part.approvalState) {
+                    ToolApprovalState.Auto, ToolApprovalState.Approved -> part.copy(queued = true)
+                    else -> part
+                }
+            }
+            return messages.dropLast(1) + last.copy(parts = parts)
+        }
+
         // 阶段 2 批次预算协调器（design-tool-output-budget A1 两级限幅 + A2 执行前预留/结清 + A3 零额度）：
         // 本批即将执行的工具共用同一份额池；执行前预留、完成/失败统一结清、下一步请求前断言清零。
         private val executableToolCount = toolsToProcess.count {
@@ -150,13 +181,14 @@ internal class GenerationToolExecutor(
                 it.approvalState !is ToolApprovalState.Answered &&
                 it.approvalState !is ToolApprovalState.Pending
         }
-        private fun budgetMessages(): List<UIMessage> = if (pureHistoryLimit != null) {
-            applyOverflowEvictions(messages.pureHistory(targetModel, toolsInternal, window, pureHistoryLimit), overflowEvictions)
-        } else {
-            toolBudgetMessages(messages, window, overflowEvictions)
-        }
-
-        private fun toolBudgetUsedTokens(): Int = estimateTokenCount(budgetMessages()) + overheadTokens
+        private val estimates = ToolBudgetCache(project = { current ->
+            if (pureHistoryLimit != null) {
+                applyOverflowEvictions(current.pureHistory(targetModel, toolsInternal, window, pureHistoryLimit), overflowEvictions)
+            } else {
+                toolBudgetMessages(current, window, overflowEvictions)
+            }
+        })
+        private fun toolBudgetUsedTokens(): Int = estimates.measure(messages).tokens + overheadTokens
         private val batchBudget = ToolOutputBatchBudget(
             windowTokens = targetModel.effectiveContextLength(settings),
             initialUsedTokens = toolBudgetUsedTokens(),
@@ -251,7 +283,6 @@ internal class GenerationToolExecutor(
                             } else {
                                 flushParallelLane()
                                 runPreparedTool(prepared)
-                                emitLaneSnapshots()
                             }
                         }
                     }
@@ -301,19 +332,13 @@ internal class GenerationToolExecutor(
             emitSnapshot(committed)
         }
 
-        private suspend fun emitLaneSnapshots() {
-            val latestSnapshot = lanePendingEmissions.lastOrNull()
-            lanePendingEmissions.clear()
-            if (latestSnapshot != null) {
-                emitSnapshot(latestSnapshot)
-            }
-        }
-
         /**
          * 预检（顺序语义与串行一致）：去重 → 规则提醒/LoopGuard/ContextBudget 记录 →
          * 输出预算与执行窗口起点。返回 null = 该调用已被处理（复用提交或挂起等首调用）。
          */
         private suspend fun prepareExecutableTool(tool: UIMessagePart.Tool): PreparedTool? {
+            // Include the initial batch token estimate in the first call's preflight.
+            val preparingAt = if (tool === toolsToProcess.first()) batchStart else System.nanoTime()
             val signature = toolCallSignature(tool.toolName, tool.input, json)
             executedSignature[signature]?.let { priorOutput ->
                 Log.i(TAG, "generateText: duplicate ${tool.toolName} call skipped (same args), reused result")
@@ -349,7 +374,8 @@ internal class GenerationToolExecutor(
             // 上下文预算：**执行前**判定（与另外两个护栏不同）——撞满窗口是硬墙，
             // provider 会直接报错，先停能保住已经攒到的结果
             if (contextGuard != null && stopNotice == null) {
-                val budget = contextGuard.evaluate(budgetMessages(), overheadTokens)
+                val measured = estimates.measure(messages)
+                val budget = contextGuard.evaluate(measured.messages, overheadTokens, measured.tokens)
                 Log.i(TAG, "generateText: context budget ${budget.describe()}")
                 if (budget.verdict is ContextBudget.Verdict.Exhausted) {
                     Log.w(
@@ -372,8 +398,6 @@ internal class GenerationToolExecutor(
             val outputBudget = reservation.budgetChars
             val hasShellAccess = toolsInternal.any { it.name == "workspace_shell" }
             val workspaceBound = toolsInternal.any { it.name == "workspace_read_file" }
-            // 执行窗口起点：**护栏全过后、真正执行前**（不含审批等待——语义=执行耗时）
-            val toolStartedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
             return PreparedTool(
                 tool = tool,
                 signature = signature,
@@ -381,14 +405,27 @@ internal class GenerationToolExecutor(
                 globalCapChars = reservation.globalCapChars,
                 hasShellAccess = hasShellAccess,
                 workspaceBound = workspaceBound,
-                toolStartedAt = toolStartedAt,
+                preparingAt = preparingAt,
+                readyAt = System.nanoTime(),
             )
         }
 
-        private suspend fun runPreparedTool(prepared: PreparedTool) {
+        private suspend fun runPreparedTool(
+            prepared: PreparedTool,
+            updates: Channel<List<UIMessage>>? = null,
+        ) {
             val tool = prepared.tool
+            val timer = ToolExecutionTiming(batchStart, prepared.preparingAt, prepared.readyAt)
+            val startedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
             var budgetSettled = false
             try {
+                val startSnapshot = laneMutex.withLock {
+                    running[tool.toolCallId] = tool.copy(
+                        startedAt = startedAt, finishedAt = null, timing = null, runningSinceNanos = timer.start,
+                    )
+                    displaySnapshot().also { updates?.trySend(it) }
+                }
+                if (updates == null) emitSnapshot(startSnapshot)
             runCatching {
                 if (isMemoryTool(tool.toolName)) {
                     check(memoryBinding != MEMORY_CONTEXT_OFF && tool.memoryContext == memoryBinding) {
@@ -426,11 +463,13 @@ internal class GenerationToolExecutor(
                     }
                 }
                 Log.i(TAG, "generateText: executing tool ${toolDef.name} with args: $args")
-                val result = executeToolWithTimeout(toolDef, args) { input ->
-                    if (toolDef.name == PHONE_USE_TOOL_NAME) {
-                        withContext(checkNotNull(phoneUseDisplay)) { toolDef.execute(input) }
-                    } else {
-                        toolDef.execute(input)
+                val result = timer.invoke(toolDef.name == "workspace_shell") {
+                    executeToolWithTimeout(toolDef, args) { input ->
+                        if (toolDef.name == PHONE_USE_TOOL_NAME) {
+                            withContext(checkNotNull(phoneUseDisplay)) { toolDef.execute(input) }
+                        } else {
+                            toolDef.execute(input)
+                        }
                     }
                 }
                 if (toolDef.shouldEndTurn(result)) endTurnAfterTools = true
@@ -454,20 +493,22 @@ internal class GenerationToolExecutor(
                     measureWirePayload(tool.toolName, tool.toolCallId, output).wireTokens,
                 )
                 budgetSettled = true
-                // 车道合并点：只合并不发射（见 laneMutex 处注释）；NonCancellable
+                // 车道合并点：并发子协程只发送快照，不直接向 Flow 发射。NonCancellable
                 // 保持与 commitToolResult 相同的「已完成结果必须落地」语义
                 withContext(NonCancellable) {
                     laneMutex.withLock {
                         val committed = boundTool.copy(
                             output = output,
-                            startedAt = prepared.toolStartedAt,
+                            startedAt = startedAt,
+                            timing = timer.finish(),
                             finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
                         )
                         executedSignature[prepared.signature] = committed
                         messages = applyToolOutput(messages, committed)
                         executedTools += committed
                         onMessagesCommitted?.invoke(messages)
-                        lanePendingEmissions += messages
+                        running.remove(tool.toolCallId)
+                        updates?.trySend(displaySnapshot())
                     }
                 }
                 // workspace 单轮预算：**执行并截断后**计费——计的是「实际进入上下文」
@@ -568,21 +609,24 @@ internal class GenerationToolExecutor(
                         }
                     }
                 }
-                // 失败输出同样走车道合并点（只合并不发射，冲刷点统一补发）
+                // 失败输出与成功路径相同，先提交再通知收集协程。
                 withContext(NonCancellable) {
                     laneMutex.withLock {
                         val committed = tool.copy(
                             output = errorOutput,
-                            startedAt = prepared.toolStartedAt,
+                            startedAt = startedAt,
+                            timing = timer.finish(),
                             finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
                         )
                         messages = applyToolOutput(messages, committed)
                         executedTools += committed
                         onMessagesCommitted?.invoke(messages)
-                        lanePendingEmissions += messages
+                        running.remove(tool.toolCallId)
+                        updates?.trySend(displaySnapshot())
                     }
                 }
             }
+                if (updates == null) emitSnapshot(displaySnapshot())
             } finally {
                 if (!budgetSettled) {
                     batchBudget.release(tool.toolCallId)
@@ -598,16 +642,18 @@ internal class GenerationToolExecutor(
             pendingAccess.clear()
             if (lane.size == 1) {
                 runPreparedTool(lane.single())
-                emitLaneSnapshots()
             } else {
                 Log.i(TAG, "generateText: parallel lane with ${lane.size} concurrent-safe tools")
                 coroutineScope {
-                    lane.forEach { prepared ->
-                        launch { laneSemaphore.withPermit { runPreparedTool(prepared) } }
+                    val updates = Channel<List<UIMessage>>(Channel.CONFLATED)
+                    val workers = launch {
+                        lane.forEach { prepared ->
+                            launch { laneSemaphore.withPermit { runPreparedTool(prepared, updates) } }
+                        }
                     }
+                    workers.invokeOnCompletion { updates.close(it) }
+                    for (snapshot in updates) emitSnapshot(snapshot)
                 }
-                // join 之后按合并序补发（车道子协程不 emit，见 laneMutex 处注释）
-                emitLaneSnapshots()
             }
             // 兑现挂起的重复调用：首调用已出结果则复用；没出（首调用失败）则重走
             // 预检+执行，与串行的「失败调用重试」语义一致
@@ -621,7 +667,6 @@ internal class GenerationToolExecutor(
                 } else {
                     prepareExecutableTool(tool)?.let {
                         runPreparedTool(it)
-                        emitLaneSnapshots()
                     }
                 }
             }

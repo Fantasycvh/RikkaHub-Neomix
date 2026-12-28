@@ -1282,7 +1282,15 @@ class GenerationHandler(
                     }
                 }
             }
-            collector.emit(GenerationChunk.Messages(messages))
+            // The provider has finished sending arguments. Keep the queue marker out of replay history.
+            val last = messages.last()
+            val snapshot = if (last.parts.any { it is UIMessagePart.Tool && !it.isExecuted }) {
+                messages.dropLast(1) + last.copy(parts = last.parts.map { part ->
+                    if (part is UIMessagePart.Tool && !part.isExecuted && !part.isPending) part.copy(queued = true)
+                    else part
+                })
+            } else messages
+            collector.emit(GenerationChunk.Messages(snapshot))
 
             // 思考退化护栏（家族第四员）：调用内已断流，或本步属于「纯思考 / 复述上一步」的连续计数
             // 达阈值 ⇒ 记停止提示。**先于**空回复补救与续写判定生效——两者都会再发一次请求，

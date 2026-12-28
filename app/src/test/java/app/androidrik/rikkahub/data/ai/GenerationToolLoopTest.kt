@@ -325,6 +325,26 @@ class GenerationToolLoopTest {
             .filterIsInstance<UIMessagePart.Text>().any { it.text.contains("\"status\":\"ready\"") } })
     }
 
+    @Test fun `serial tool starts are visible before results and later tools wait for admission`() {
+        val first = tool("workspace_shell") { listOf(UIMessagePart.Text("one")) }
+        val second = tool("serial_next") { listOf(UIMessagePart.Text("two")) }
+        val provider = ScriptedProvider { index, _ ->
+            if (index == 0) toolCallStep(toolCall("a", first.name), toolCall("b", second.name))
+            else textStep("done")
+        }
+        val states = runGeneration(provider, listOf(first, second)).map { it.last().getTools() }
+        assertTrue(states.any { calls ->
+            calls.size == 2 && calls.first().runningSinceNanos != null && !calls.first().isExecuted &&
+                calls.last().queued && calls.last().startedAt == null
+        })
+        assertTrue(states.any { calls ->
+            calls.size == 2 && calls.first().timing != null && calls.last().runningSinceNanos != null
+        })
+        assertTrue(states.any { calls ->
+            calls.size == 2 && calls.all { it.isExecuted && it.timing != null && !it.queued && it.runningSinceNanos == null }
+        })
+    }
+
     @Test fun `concurrent-safe tools in the same batch execute in parallel and all results commit`() {
         // 车道并行（借鉴 NMoi D254）：同批连续 concurrentSafe 工具并发执行。
         // 判据用**在飞计数**钉住：两个各挂 150ms 的只读工具若串行，max in-flight = 1；
@@ -350,6 +370,9 @@ class GenerationToolLoopTest {
             }
         }
         val sent = runGeneration(provider, listOf(read1, read2))
+        assertTrue(sent.any { snapshot ->
+            snapshot.last().getTools().count { it.runningSinceNanos != null && !it.isExecuted } == 2
+        })
         assertEquals(2, provider.calls.get())
         assertTrue("expected parallel execution, max in-flight was ${maxInFlight.get()}",
             maxInFlight.get() >= 2)
