@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.extensions.workspace
 
+import android.content.Context
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.content.Intent
 import android.os.Build
 import android.webkit.MimeTypeMap
@@ -107,6 +109,17 @@ fun WorkspaceDetailPage(id: String) {
     val diskSize by vm.diskSize.collectAsStateWithLifecycle()
     val mirrorError by vm.mirrorError.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState { 2 }
+    val sandboxState by vm.sandboxState.collectAsStateWithLifecycle()
+    val sandbox = state.workspace?.isSandbox() == true
+    LifecycleResumeEffect(vm) {
+        vm.onResume()
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(sandbox, pagerState.settledPage) {
+        if (sandbox) {
+            if (pagerState.settledPage == 1) vm.onFilesTabOpened() else vm.refreshSandboxStatus()
+        }
+    }
     // 后台任务的剩余时长需要「现在」这个输入；轮询的每一跳顺带刷新它，避免再挂一个秒级 ticker
     var tasksNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -320,7 +333,7 @@ fun WorkspaceDetailPage(id: String) {
                             )
                         }
                     }
-                    IconButton(onClick = { vm.refresh() }) {
+                    IconButton(onClick = { if (sandbox && pagerState.currentPage == 0) vm.refreshSandboxStatus() else vm.refresh() }) {
                         Icon(HugeIcons.Refresh01, contentDescription = null)
                     }
                     if (state.workspace?.supportsTerminal() == true) {
@@ -405,6 +418,10 @@ fun WorkspaceDetailPage(id: String) {
                     onMaxReadBytesChange = vm::setMaxReadFileBytes,
                     onShellCompatibilityModeChange = vm::setShellCompatibilityMode,
                     onStorageMountsChange = vm::setStorageMounts,
+                    sandboxState = sandboxState,
+                    onPauseSandbox = vm::pauseSandbox,
+                    onResetSandbox = vm::resetSandbox,
+                    onEditSandbox = { navController.navigate(Screen.WorkspaceSandboxEditor(id)) },
                     onEditSsh = { navController.navigate(Screen.WorkspaceSshEditor(id)) },
                     mirrorSetupRunning = mirrorSetupRunning,
                     mirrorPicks = mirrorPicks,
@@ -910,12 +927,18 @@ private fun InstallRootfsDialog(
 
 /** 列表里展示的状态: 远程工作区显示连接地址, 本地工作区显示 shell 状态 */
 @Composable
-internal fun WorkspaceEntity.statusLabel(): String =
-    if (isSsh()) {
-        sshSettings()?.let { "SSH · ${it.username}@${it.host}" } ?: "SSH"
-    } else {
-        shellStatus.toShellStatusLabel()
-    }
+internal fun WorkspaceError.text(): String = detail ?: stringResource(messageRes, *args.toTypedArray())
+
+internal fun WorkspaceError.text(context: Context): String = detail ?: context.getString(messageRes, *args.toTypedArray())
+
+@Composable
+internal fun WorkspaceEntity.statusLabel(): String = when {
+    isSsh() -> sshSettings()?.let { "SSH · ${it.username}@${it.host}" } ?: "SSH"
+    isSandbox() -> listOfNotNull(
+        stringResource(R.string.workspace_page_type_sandbox), sandboxSettings()?.service?.label(),
+    ).joinToString(" · ")
+    else -> shellStatus.toShellStatusLabel()
+}
 
 @Composable
 internal fun String.toShellStatusLabel(): String = when (this) {

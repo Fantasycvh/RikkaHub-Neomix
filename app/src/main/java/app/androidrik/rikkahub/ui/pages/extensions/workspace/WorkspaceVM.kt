@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.extensions.workspace
 
+import app.androidrik.rikkahub.R
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import app.androidrik.rikkahub.data.sync.WorkspaceBackupHelper
@@ -85,10 +86,30 @@ class WorkspaceVM(
         }
     }
 
-    fun delete(workspace: WorkspaceEntity) {
+    private val _deleteFailure = MutableStateFlow<WorkspaceDeleteFailure?>(null)
+    val deleteFailure = _deleteFailure.asStateFlow()
+
+    fun dismissDeleteFailure() {
+        _deleteFailure.value = null
+    }
+
+    fun delete(workspace: WorkspaceEntity, force: Boolean = false) {
         viewModelScope.launch {
             terminalSessionManager.closeWorkspace(workspace.root)
-            repository.delete(workspace.id)
+            try {
+                repository.delete(workspace.id, force)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // 只有终止云沙箱会走到这里, 其余类型保持原来的行为
+                if (!workspace.isSandbox() || force) return@launch
+                _deleteFailure.value = WorkspaceDeleteFailure(
+                    workspace = workspace,
+                    error = error.toWorkspaceError(R.string.workspace_sandbox_delete_failed),
+                )
+            }
         }
     }
 }
+
+data class WorkspaceDeleteFailure(val workspace: WorkspaceEntity, val error: WorkspaceError)

@@ -316,6 +316,9 @@ sealed interface Screen : NavKey {
     data class WorkspaceSshEditor(val id: String? = null) : Screen
 
     @Serializable
+    data class WorkspaceSandboxEditor(val id: String? = null) : Screen
+
+    @Serializable
     data class WorkspaceFileEditor(val id: String, val area: String, val path: String) : Screen
 
     @Serializable

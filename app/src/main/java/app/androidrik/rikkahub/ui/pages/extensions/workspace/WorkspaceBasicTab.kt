@@ -65,7 +65,6 @@ import app.androidrik.workspace.PackageManager
 import app.androidrik.workspace.PackageMirrorPick
 import app.androidrik.workspace.PackageMirrorSetup
 import app.androidrik.workspace.RootfsInstallProgress
-import app.androidrik.workspace.WorkspaceType
 import app.androidrik.workspace.RootfsInstallStage
 import app.androidrik.workspace.WorkspaceShellStatus
 import app.androidrik.workspace.WorkspaceTaskSnapshot
@@ -94,6 +93,10 @@ internal fun WorkspaceBasicPage(
     onMaxReadBytesChange: (Long) -> Unit,
     onShellCompatibilityModeChange: (Boolean) -> Unit,
     onStorageMountsChange: (List<WorkspaceStorageMount>) -> Unit,
+    sandboxState: SandboxUiState,
+    onPauseSandbox: () -> Unit,
+    onResetSandbox: () -> Unit,
+    onEditSandbox: () -> Unit,
     onEditSsh: () -> Unit,
     mirrorSetupRunning: Boolean,
     mirrorPicks: List<PackageMirrorPick>,
@@ -118,7 +121,7 @@ internal fun WorkspaceBasicPage(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (workspace?.isSsh() == false) item { isolationContent() }
+        if (workspace?.capabilities()?.localFiles == true) item { isolationContent() }
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -137,7 +140,7 @@ internal fun WorkspaceBasicPage(
                     WorkspaceInfoRow(stringResource(R.string.workspace_detail_name), workspace?.name ?: stringResource(R.string.workspace_detail_loading))
                     WorkspaceInfoRow(stringResource(R.string.workspace_detail_shell_status), workspace?.shellStatus?.toShellStatusLabel() ?: "-")
                     // 磁盘占用：本地工作区显示 + 点击行重算；SSH 在远端不标注（v1）
-                    if (workspace?.type != WorkspaceType.SSH.name) {
+                    if (workspace?.capabilities()?.localFiles == true) {
                         WorkspaceInfoRow(
                             label = stringResource(R.string.workspace_detail_disk_usage),
                             value = diskSize?.fileSizeToString()
@@ -174,6 +177,9 @@ internal fun WorkspaceBasicPage(
             }
         }
 
+        if (workspace?.isSandbox() == true) {
+            item { WorkspaceSandboxCard(workspace, sandboxState, onPauseSandbox, onResetSandbox, onEditSandbox) }
+        }
         if (workspace?.isSsh() == true) {
             item {
                 SshConnectionCard(workspace = workspace, onEdit = onEditSsh)

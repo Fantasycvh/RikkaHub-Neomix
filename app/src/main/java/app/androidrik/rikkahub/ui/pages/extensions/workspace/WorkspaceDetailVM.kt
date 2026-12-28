@@ -1,5 +1,18 @@
 package app.androidrik.rikkahub.ui.pages.extensions.workspace
 
+import androidx.annotation.StringRes
+import app.androidrik.rikkahub.data.repository.SandboxApiKeyMissingException
+import app.androidrik.rikkahub.data.repository.SandboxLockedException
+import app.androidrik.rikkahub.data.repository.WorkspaceCredentialsException
+import app.androidrik.rikkahub.data.repository.WorkspaceNameTakenException
+import app.androidrik.workspace.WorkspacePathExistsException
+import app.androidrik.workspace.sandbox.SandboxAddressException
+import app.androidrik.workspace.sandbox.SandboxAuthException
+import app.androidrik.workspace.sandbox.SandboxBusyException
+import app.androidrik.workspace.sandbox.SandboxLostException
+import app.androidrik.workspace.sandbox.SandboxRedirectException
+import app.androidrik.workspace.sandbox.SandboxRequestException
+import app.androidrik.workspace.sandbox.SandboxStatus
 import android.app.Application
 import android.net.Uri
 import android.os.Build
@@ -134,7 +147,9 @@ class WorkspaceDetailVM(
 
     init {
         loadWorkspace()
-        refresh()
+        viewModelScope.launch {
+            if (repository.getById(id)?.capabilities()?.startsOnAccess == false) refresh()
+        }
         viewModelScope.launch {
             runCatching { repository.diskSize(id) }
                 .getOrNull()
@@ -186,7 +201,7 @@ class WorkspaceDetailVM(
     fun refreshTasks() {
         viewModelScope.launch {
             _tasks.value = runCatching { repository.listBackgroundTasks(id) }.getOrDefault(emptyList())
-            if (_state.value.workspace?.isSsh() != true && !repository.idIsIsolated(id)) {
+            if (_state.value.workspace?.capabilities()?.localFiles == true && !repository.idIsIsolated(id)) {
                 try { _isolatedTasks.value = repository.listIsolatedTasks(id) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) { _isolationMessage.value = error.message }
@@ -200,6 +215,53 @@ class WorkspaceDetailVM(
             runCatching { repository.killBackgroundTask(id, taskId) }
             _tasks.value = runCatching { repository.listBackgroundTasks(id) }.getOrDefault(emptyList())
         }
+    }
+
+    private val _sandboxState = MutableStateFlow(SandboxUiState())
+    val sandboxState = _sandboxState.asStateFlow()
+
+    /** 页面回到前台时调用: 可能刚在编辑页改过配置, sandbox 也可能已经自动暂停 */
+    fun onResume() {
+        loadWorkspace()
+        refreshSandboxStatus()
+    }
+
+    fun refreshSandboxStatus() = updateSandbox {}
+
+    fun pauseSandbox() = updateSandbox { repository.pauseSandbox(id) }
+
+    fun resetSandbox() = updateSandbox {
+        repository.resetSandbox(id)
+        _state.update { it.copy(path = "", entries = emptyList(), error = null) }
+        filesRequested = false
+    }
+
+    private fun updateSandbox(action: suspend () -> Unit) {
+        if (sandboxState.value.busy) return
+        _sandboxState.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                if (repository.getById(id)?.isSandbox() != true) return@launch
+                action()
+                val status = repository.sandboxStatus(id)
+                _sandboxState.update { it.copy(status = status) }
+                loadWorkspace()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _sandboxState.update { it.copy(error = error.toWorkspaceError(R.string.workspace_detail_load_failed)) }
+            } finally {
+                _sandboxState.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    private var filesRequested = false
+
+    /** 列文件会启动沙箱并开始计费, 所以这类工作区等用户打开文件页才加载 */
+    fun onFilesTabOpened() {
+        if (!filesRequested && state.value.workspace?.isSandbox() == true) refresh()
+        filesRequested = true
     }
 
     fun refresh() {
@@ -216,7 +278,7 @@ class WorkspaceDetailVM(
             } catch (error: Exception) {
                 _state.update {
                     if (it.area == location.area && it.path == location.path)
-                        it.copy(entries = emptyList(), loading = false, error = error.message ?: context.getString(R.string.workspace_detail_load_files_failed)) else it
+                        it.copy(entries = emptyList(), loading = false, error = error.toWorkspaceError(R.string.workspace_detail_load_files_failed).text(context)) else it
                 }
             }
         }
@@ -699,6 +761,37 @@ data class WorkspaceDetailState(
     val loading: Boolean = false,
     val error: String? = null,
 )
+
+data class SandboxUiState(
+    /** 查询到之前为 null */
+    val status: SandboxStatus? = null,
+    val busy: Boolean = false,
+    val error: WorkspaceError? = null,
+)
+
+/** 界面展示的错误: 有 [detail] 时原样显示 (系统或远端给出的原因), 否则显示 [messageRes], [args] 是它的参数 */
+data class WorkspaceError(
+    @param:StringRes val messageRes: Int,
+    val detail: String? = null,
+    val args: List<Any> = emptyList(),
+)
+
+internal fun Throwable.toWorkspaceError(@StringRes fallback: Int): WorkspaceError = when (this) {
+    is SandboxLostException -> WorkspaceError(R.string.workspace_sandbox_lost)
+    is SandboxBusyException -> WorkspaceError(R.string.workspace_sandbox_error_busy)
+    is SandboxAuthException -> WorkspaceError(R.string.workspace_sandbox_error_auth, args = listOf(detail))
+    is SandboxRequestException -> WorkspaceError(R.string.workspace_sandbox_error_request, args = listOf(code, detail))
+    is SandboxAddressException -> WorkspaceError(R.string.workspace_sandbox_error_address, args = listOf(address))
+    is SandboxRedirectException ->
+        WorkspaceError(R.string.workspace_sandbox_error_redirect, args = listOf(target ?: "HTTP $code"))
+
+    is SandboxLockedException -> WorkspaceError(R.string.workspace_sandbox_locked)
+    is SandboxApiKeyMissingException -> WorkspaceError(R.string.workspace_sandbox_error_key_missing)
+    is WorkspaceCredentialsException -> WorkspaceError(R.string.workspace_error_credentials)
+    is WorkspaceNameTakenException -> WorkspaceError(R.string.workspace_page_name_duplicate)
+    is WorkspacePathExistsException -> WorkspaceError(R.string.workspace_detail_name_exists)
+    else -> WorkspaceError(fallback, message)
+}
 
 data class WorkspaceTerminalState(
     val input: String = "",

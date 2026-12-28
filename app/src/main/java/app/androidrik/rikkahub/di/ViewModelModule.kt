@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.di
 
+import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceSandboxEditorVM
 import app.androidrik.rikkahub.ui.pages.assistant.AssistantVM
 import app.androidrik.rikkahub.ui.pages.assistant.detail.AssistantDetailVM
 import app.androidrik.rikkahub.ui.pages.assistant.detail.AssistantKnowledgeBaseVM
@@ -156,6 +157,9 @@ val viewModelModule = module {
             terminalSessionManager = get(),
             context = get(),
         )
+    }
+    viewModel<WorkspaceSandboxEditorVM> { params ->
+        WorkspaceSandboxEditorVM(id = params.getOrNull(), repository = get())
     }
     viewModel<WorkspaceSshEditorVM> { params ->
         WorkspaceSshEditorVM(

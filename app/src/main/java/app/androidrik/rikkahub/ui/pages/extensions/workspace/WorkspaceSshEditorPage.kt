@@ -552,7 +552,7 @@ fun WorkspaceSshEditorPage(id: String?) {
 }
 
 @Composable
-private fun SecretTextField(
+internal fun SecretTextField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String?,

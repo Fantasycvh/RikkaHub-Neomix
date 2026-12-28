@@ -85,7 +85,7 @@ internal fun WorkspaceSelectContent(
                 )
             }
             if (remotes.isNotEmpty()) {
-                Text("SSH", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.workspace_remote_section), style = MaterialTheme.typography.labelLarge)
                 remotes.forEach { workspace ->
                     val checked = workspace in selected
                     WorkspaceSelectRow(

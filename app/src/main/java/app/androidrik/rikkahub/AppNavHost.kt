@@ -50,6 +50,7 @@ import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceDetailPage
 import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceFileEditorPage
 import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspacePage
 import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceSshEditorPage
+import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceSandboxEditorPage
 import app.androidrik.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalPage
 import app.androidrik.rikkahub.ui.pages.favorite.FavoritePage
 import app.androidrik.rikkahub.ui.pages.history.HistoryPage
@@ -516,6 +517,9 @@ internal fun appEntryProvider(
     WorkspaceTerminalPage(key.id)
                     }
 
+                    entry<Screen.WorkspaceSandboxEditor> { key ->
+                        WorkspaceSandboxEditorPage(key.id)
+                    }
                     entry<Screen.WorkspaceSshEditor> { key ->
     WorkspaceSshEditorPage(key.id)
                     }

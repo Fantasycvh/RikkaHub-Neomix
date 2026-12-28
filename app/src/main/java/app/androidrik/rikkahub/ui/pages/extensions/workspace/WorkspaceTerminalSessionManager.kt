@@ -105,6 +105,7 @@ class WorkspaceTerminalSessionManager internal constructor(
     }
 
     private fun launchCreateTab(workspace: WorkspaceEntity, onlyIfEmpty: Boolean) {
+        if (!workspace.capabilities().terminal) return
         val root = workspace.root
         if (root in creationJobs) return
 
