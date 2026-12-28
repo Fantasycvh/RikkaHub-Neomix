@@ -330,6 +330,14 @@
   <string name="backup_page_import_export">本地</string>
   <string name="backup_page_import_export_title">本地备份与导入</string>
   <string name="backup_page_import_export_desc">导出全部数据为 ZIP，或从本地导入备份文件</string>
+  <string name="backup_zip_title">ZIP 备份大小限制</string>
+  <string name="backup_zip_summary">单文件 %1$s · 总量 %2$s</string>
+  <string name="backup_zip_entry">单文件上限</string>
+  <string name="backup_zip_total">备份总量上限</string>
+  <string name="backup_zip_help">本机备份和恢复均按解压后的大小计算。1024 MiB = 1 GiB。清单、设置和草稿另有上限。调高前请确认剩余空间足够。</string>
+  <string name="backup_zip_invalid">请输入 1 至 %1$d MiB 的整数，单文件上限不能超过总量上限。</string>
+  <string name="backup_zip_reset">恢复默认值</string>
+  <string name="backup_zip_error">无法读取或保存限制，请重试。</string>
   <string name="backup_page_section_methods">备份方式</string>
   <string name="backup_page_section_automation">自动化</string>
   <string name="backup_page_section_experimental">实验功能</string>

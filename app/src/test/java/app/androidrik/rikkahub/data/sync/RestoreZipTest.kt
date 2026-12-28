@@ -33,13 +33,13 @@ class RestoreZipTest {
             assertThrows(IllegalStateException::class.java) { BackupSpaceCheck.checkedTotal(sizes) }
         }
         ZipFile(archive()).use { zip ->
-            assertThrows(IllegalStateException::class.java) { RestoreZip(zip, 15) }
+            assertThrows(IllegalStateException::class.java) { RestoreZip(zip, BackupZipLimits(15, 15)) }
         }
     }
 
     @Test fun repeatedPassesShareOneBudgetAndRejectBeforeWritingMore() {
         ZipFile(archive()).use { zip ->
-            val reader = RestoreZip(zip, 16)
+            val reader = RestoreZip(zip, BackupZipLimits(16, 16))
             assertEquals(8, reader.bytes(reader.entries.first()).size)
             val output = ByteArrayOutputStream()
             reader.read(reader.entries.last()) { it.copyTo(output) }
@@ -60,7 +60,7 @@ class RestoreZipTest {
         bytes[central + 24] = 2
         file.writeBytes(bytes)
         ZipFile(file).use { zip ->
-            val reader = RestoreZip(zip, 10)
+            val reader = RestoreZip(zip, BackupZipLimits(10, 10))
             assertEquals(10L, reader.declaredBytes)
             val output = ByteArrayOutputStream()
             assertThrows(IllegalStateException::class.java) {

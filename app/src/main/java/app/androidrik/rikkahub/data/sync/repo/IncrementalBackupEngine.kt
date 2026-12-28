@@ -3,12 +3,11 @@ package app.androidrik.rikkahub.data.sync.repo
 import app.androidrik.rikkahub.data.sync.BackupItem
 import app.androidrik.rikkahub.data.sync.BackupScope
 import app.androidrik.rikkahub.data.sync.BackupManifest
-import app.androidrik.rikkahub.data.sync.BackupManifestSection
+import app.androidrik.rikkahub.data.sync.BackupZipLimits
 import app.androidrik.rikkahub.data.sync.BackupPhase
 import app.androidrik.rikkahub.data.sync.BackupProgress
-import app.androidrik.rikkahub.data.sync.BackupSectionStats
+import app.androidrik.rikkahub.data.sync.BackupZipOutputStream
 import app.androidrik.rikkahub.data.sync.ProgressThrottle
-import app.androidrik.rikkahub.data.sync.classifyBackupEntry
 import app.androidrik.rikkahub.data.sync.addFileToZip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -30,7 +29,6 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
-import java.util.zip.ZipOutputStream
 
 internal data class SnapshotInput(val path: String, val file: File)
 
@@ -75,6 +73,7 @@ internal class BackupSnapshotPlan(
 internal class IncrementalBackupEngine(
     private val cache: File,
     private val json: Json = Json { ignoreUnknownKeys = true },
+    val limits: BackupZipLimits = BackupZipLimits.DEFAULT,
     private val progress: (BackupProgress) -> Unit = {},
 ) {
     private fun taskDir(): File {
@@ -141,7 +140,7 @@ internal class IncrementalBackupEngine(
         val raw = File(dir, "manifest-$id.json")
         GZIPInputStream(manifest.inputStream()).use { input -> raw.outputStream().use { copyBounded(input, it, METADATA_LIMIT) } }
         return json.decodeFromString<BackupSnapshotManifest>(raw.readText()).also {
-            validateSnapshot(it)
+            validateSnapshot(it, BackupZipLimits.MAX)
             require(it.snapshotId == id && it.repoId == repoId) { "Snapshot identity mismatch" }
         }
     }
@@ -190,8 +189,12 @@ internal class IncrementalBackupEngine(
                 "Logical database objects require a present database"
             }
             require(inputs.size <= ENTRY_LIMIT && databaseObjects.size <= ENTRY_LIMIT) { "Too many files" }
-            val plannedRaw = inputs.sumOf { it.file.length() } + databaseObjects.sumOf { it.file.length() }
-            require(plannedRaw <= BackupManifest.MAX_TOTAL_BYTES) { "Backup exceeds restore size limit" }
+            val plannedRaw = inputs.sumOf {
+                it.file.length().also { size -> require(size in 0..limits.limitFor(it.path)) { "Backup file exceeds size limit: ${it.path}" } }
+            } + databaseObjects.sumOf {
+                it.file.length().also { size -> require(size in 1..limits.entryBytes) { "Database object exceeds size limit" } }
+            }
+            require(plannedRaw <= limits.totalBytes) { "Backup exceeds restore size limit" }
             // v3 需要同时放：原始捕获副本 + pack zip（或独立对象编码），预留 3 倍原始量。
             check(cache.usableSpace >= Math.addExact(Math.multiplyExact(plannedRaw, 3), RESERVE_BYTES)) { "Not enough cache space to capture backup" }
             val entries = ArrayList<SnapshotFileEntry>()
@@ -216,7 +219,7 @@ internal class IncrementalBackupEngine(
                 val originalSize = source.file.length()
                 val originalTime = source.file.lastModified()
                 val size = source.file.inputStream().use { input -> raw.outputStream().use { out ->
-                    copyBounded(input, out, BackupManifest.MAX_ENTRY_BYTES) { count ->
+                    copyBounded(input, out, minOf(limits.limitFor(source.path), limits.totalBytes - captured)) { count ->
                         coroutine.ensureActive()
                         captured += count
                         progress(BackupProgress(BackupPhase.SCANNING, captured, plannedRaw))
@@ -231,7 +234,7 @@ internal class IncrementalBackupEngine(
                 validateDbObjectKey(source.objectKey)
                 require(source.file.isFile) { "Database object disappeared: ${source.objectKey}" }
                 val size = source.file.length()
-                require(size > 0) { "Database object is empty: ${source.objectKey}" }
+                require(size in 1..limits.entryBytes) { "Invalid database object size: ${source.objectKey}" }
                 work += WorkItem(source.file, size, source.objectKey, databaseObject = true)
             }
 
@@ -299,7 +302,7 @@ internal class IncrementalBackupEngine(
             work.forEachIndexed { index, item ->
                 val sha = hashes[index]
                 totalRaw = Math.addExact(totalRaw, item.size)
-                require(totalRaw <= BackupManifest.MAX_TOTAL_BYTES) { "Backup grew beyond the size limit" }
+                require(totalRaw <= limits.totalBytes) { "Backup grew beyond the size limit" }
                 val pack = when (val decision = decisions.getValue(sha)) {
                     is ObjectDecision.Reuse -> decision.pack
                     ObjectDecision.Upload -> packed.shaToPack[sha]
@@ -317,13 +320,14 @@ internal class IncrementalBackupEngine(
                 deviceId = deviceId, appVersionCode = appVersionCode, dbVersion = dbVersion,
                 items = items.distinct(), databaseState = databaseState, files = entries, dbObjects = dbEntries, scope = scope,
             )
-            validateSnapshot(snapshot)
+            validateSnapshot(snapshot, limits)
             return BackupSnapshotPlan(store, snapshot, dir, uploads, reused)
         } catch (failure: Throwable) { dir.deleteRecursively(); throw failure }
     }
 
     suspend fun commit(plan: BackupSnapshotPlan): BackupSnapshotManifest {
         check(plan.directory.isDirectory && Instant.now().isBefore(plan.expiresAt)) { "Backup plan expired; scan again" }
+        validateSnapshot(plan.snapshot, limits)
         val store = plan.store
         val repository = inspectRepository(store)
         if (repository == null) {
@@ -434,6 +438,7 @@ internal class IncrementalBackupEngine(
             val repo = requireNotNull(inspectRepository(store)) { "Missing repository" }
             val snapshot = readSnapshot(store, selected.snapshotId, repo.repoId, dir)
             require(snapshot == selected) { "Snapshot changed; refresh the list" }
+            validateSnapshot(snapshot, limits)
             when (snapshot.formatVersion) {
                 SNAPSHOT_FORMAT_V1 -> require(snapshot.dbVersion <= maxDbVersion) { "Database version is newer than this app" }
                 // v2 跨 schema：旧快照按当前 schema 合并（列交集 + 新增列默认值 + 已删表忽略），
@@ -465,7 +470,7 @@ internal class IncrementalBackupEngine(
                 // 文件先并行下载+解包，再单线程写 ZIP（ZipOutputStream 不是并发安全的）。
                 val decodedFileRaws = downloadObjects(store, snapshot.files, dir, "file", downloaded, snapshot.logicalBytes)
                 decodedFiles.addAll(decodedFileRaws)
-                ZipOutputStream(zip.outputStream().buffered()).use { out ->
+                BackupZipOutputStream(zip.outputStream().buffered(), limits).use { out ->
                     snapshot.files.forEachIndexed { index, entry ->
                         coroutine.ensureActive()
                         addFileToZip(out, decodedFileRaws[index], entry.path, { coroutine.ensureActive() })
@@ -478,12 +483,8 @@ internal class IncrementalBackupEngine(
                     if (database != null) addFileToZip(out, database, "rikka_hub.db", { coroutine.ensureActive() }, forceStored = true)
                     val settings = snapshot.files.single { it.path == "settings.json" }
                     val fileDatabase = snapshot.files.singleOrNull { it.path == "rikka_hub.db" }
-                    val sections = snapshot.files.groupBy { requireNotNull(classifyBackupEntry(it.path)) }.mapValues { (_, files) ->
-                        BackupSectionStats(files.size, files.sumOf { it.size })
-                    }.toMutableMap()
-                    if (database != null) sections[BackupManifestSection.DATABASE] = BackupSectionStats(1, database.length())
                     val manifest = BackupManifest(createdAt = snapshot.createdAt, items = snapshot.items, scope = snapshot.scope,
-                        sections = sections, settingsSha256 = settings.sha256, settingsBytes = settings.size,
+                        sections = out.sectionStats(), settingsSha256 = settings.sha256, settingsBytes = settings.size,
                         databaseSha256 = fileDatabase?.sha256 ?: database?.let { fileSha256(it) },
                         databaseBytes = fileDatabase?.size ?: database?.length())
                     out.putNextEntry(java.util.zip.ZipEntry(BackupManifest.ZIP_ENTRY))
@@ -861,7 +862,7 @@ internal class IncrementalBackupEngine(
                 dbObjects = snapshot.dbObjects.map { it.copy(pack = updatedPack(it.pack)) },
             )
             if (updated == snapshot) return@forEach
-            validateSnapshot(updated)
+            validateSnapshot(updated, BackupZipLimits.MAX)
             val oldManifest = File(dir, "old-${snapshot.snapshotId}.json.gz")
             store.get(snapshot.manifestKey, oldManifest, METADATA_LIMIT)
             val marker = readCompletion(store, snapshot.snapshotId, repoId, dir)
@@ -977,7 +978,7 @@ internal class IncrementalBackupEngine(
 
     suspend fun deleteSnapshot(store: BackupObjectStore, snapshot: BackupSnapshotManifest) {
         require(inspectRepository(store)?.repoId == snapshot.repoId)
-        validateSnapshot(snapshot)
+        validateSnapshot(snapshot, BackupZipLimits.MAX)
         store.delete(snapshot.completionKey)
         store.delete(snapshot.manifestKey)
         // Shared objects are deliberately retained. Safe GC is a later phase.

@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.sync.repo
 
+import app.androidrik.rikkahub.data.sync.BackupZipLimitsStore
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -90,7 +91,7 @@ class IncrementalBackupService(
             cache.listFiles()?.forEach { check(it.deleteRecursively()) { "Cannot clean interrupted backup task" } }
             cacheInitialized = true
         }
-        return IncrementalBackupEngine(cache, progress = onProgress)
+        return IncrementalBackupEngine(cache, limits = BackupZipLimitsStore.read(context), progress = onProgress)
     }
 
     internal fun localTarget(): LocalBackupTarget? {
@@ -224,7 +225,7 @@ class IncrementalBackupService(
                         check(snapshotFile.isFile && snapshotFile.length() > 0) { "Consistent database snapshot failed" }
                         // P2：整库不直接上传，改为从同一一致性快照导出按会话/按表的逻辑对象。
                         val staging = File(sourceDir, "db-objects").also { check(it.mkdir()) }
-                        dbObjects = DatabaseObjectCapture.capture(snapshotFile, staging)
+                        dbObjects = DatabaseObjectCapture.capture(snapshotFile, staging, protocol.limits)
                         snapshotFile.delete()
                         state = SnapshotDatabaseState.PRESENT
                     }

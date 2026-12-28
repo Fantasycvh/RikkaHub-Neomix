@@ -32,6 +32,7 @@ import me.rerere.hugeicons.stroke.Upload02
 import app.androidrik.rikkahub.utils.plus
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Network
+import com.composables.icons.lucide.HardDrive
 
 /**
  * 数据备份入口页（二级）：只列「有哪些备份方式」，点进去才是具体功能页（三级）。
@@ -42,6 +43,7 @@ import com.composables.icons.lucide.Network
  */
 @Composable
 fun BackupPage() {
+    val zipLimits = rememberBackupZipLimitsEditor()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navController = LocalNavController.current
 
@@ -88,6 +90,17 @@ fun BackupPage() {
                         leadingContent = { AppSkinListItemIcon(HugeIcons.ServerStack01, null) },
                         headlineContent = { Text(stringResource(R.string.backup_page_s3_backup)) },
                         supportingContent = { Text(stringResource(R.string.backup_page_s3_desc)) },
+                    )
+                }
+            }
+
+            item("backupZipLimits") {
+                CardGroup(modifier = Modifier.padding(horizontal = 8.dp)) {
+                    item(
+                        onClick = zipLimits::open,
+                        leadingContent = { AppSkinListItemIcon(Lucide.HardDrive, null) },
+                        headlineContent = { Text(stringResource(R.string.backup_zip_title)) },
+                        supportingContent = { zipLimits.current?.let { Text(it.summary()) } },
                     )
                 }
             }

@@ -88,6 +88,7 @@ internal fun addFileToZip(
     forceStored: Boolean = false,
     entryTime: Long = -1L,
 ) {
+    if (zipOut is BackupZipOutputStream) zipOut.checkSize(entryName, file.length())
     val entry = prepareZipEntry(file, entryName, onLog, forceStored)
     // 内容寻址 pack 需要可复现的 zip 字节（条目顺序 + 时间戳都固定），否则同一批内容每次哈希都变。
     if (entryTime >= 0) entry.time = entryTime

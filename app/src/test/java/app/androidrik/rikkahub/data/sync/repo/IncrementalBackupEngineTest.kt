@@ -12,6 +12,7 @@ import app.androidrik.rikkahub.data.sync.encodeBackupSettings
 import app.androidrik.rikkahub.utils.JsonInstant
 import kotlinx.serialization.json.jsonObject
 import app.androidrik.rikkahub.data.sync.BackupItem
+import app.androidrik.rikkahub.data.sync.BackupZipLimits
 import app.androidrik.rikkahub.data.sync.BackupManifest
 import app.androidrik.rikkahub.data.sync.BackupSectionStats
 import app.androidrik.rikkahub.data.sync.BackupManifestSection
@@ -40,6 +41,28 @@ class IncrementalBackupEngineTest {
         // 本测试类聚焦对象层语义（对象数量/复用/孤儿校验），关掉 pack 让断言直观；pack 行为由 SnapshotPacking 测试覆盖。
         engine().plan(store, inputs, items, state, device, 58, "1", packing = false)
     private suspend fun save(inputs: List<SnapshotInput>): BackupSnapshotManifest = plan(inputs).use { engine().commit(it) }
+
+    @Test fun loweringLimitsKeepsSnapshotVisibleButBlocksPlanCommitAndRestore() = runBlocking<Unit> {
+        val inputs = listOf(settings(), source("upload/a.txt", "hello"))
+        val saved = save(inputs)
+        for (limits in listOf(BackupZipLimits(4, 100), BackupZipLimits(5, 6))) {
+            val low = IncrementalBackupEngine(temp.root.resolve("cache"), limits = limits)
+            assertEquals(listOf(saved), low.list(store))
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { low.assemble(store, saved, 58) }
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { low.plan(store, inputs, saved.items, saved.databaseState, device, 58, "1") }
+            }
+            plan(inputs).use { pending ->
+                assertThrows(IllegalArgumentException::class.java) { runBlocking { low.commit(pending) } }
+            }
+        }
+        // The logical snapshot fits exactly but its reconstructed ZIP also contains the manifest.
+        val exact = IncrementalBackupEngine(temp.root.resolve("cache"), limits = BackupZipLimits(7, 7))
+        assertThrows(IllegalStateException::class.java) { runBlocking { exact.assemble(store, saved, 58) } }
+        assertTrue(engine().assemble(store, saved, 58).isFile)
+    }
 
     @Test fun snapshotScrubsCredentialsAndRoundTripsSelection() = runBlocking<Unit> {
         val registration = ChatGPTRegistration(clientId = "public-registration", subject = "sub", email = "a@test")

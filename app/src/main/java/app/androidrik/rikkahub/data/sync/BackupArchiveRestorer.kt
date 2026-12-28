@@ -69,13 +69,14 @@ internal suspend fun restoreBackupArchive(
         createSafetyBackup()
     }
 
+    val limits = BackupZipLimitsStore.read(context)
     val uncompressedTotal = BackupSpaceCheck.uncompressedSizeOfZip(backupFile)
         ?: error("Cannot determine backup size")
     if (uncompressedTotal > 0) {
-        if (uncompressedTotal > BackupManifest.MAX_TOTAL_BYTES) {
+        if (uncompressedTotal > limits.totalBytes) {
             throw IllegalStateException(
                 "Backup decompressed size ${uncompressedTotal.fileSizeToString()} exceeds the " +
-                    "${BackupManifest.MAX_TOTAL_BYTES.fileSizeToString()} restore limit"
+                    "${limits.totalBytes.fileSizeToString()} restore limit"
             )
         }
         val available = context.cacheDir.usableSpace
@@ -168,7 +169,7 @@ internal suspend fun restoreBackupArchive(
 
     try {
         val (incomingJson, effectiveScope, legacyScope) = ZipFile(backupFile).use { zip ->
-            val archive = RestoreZip(zip) { consumed, total ->
+            val archive = RestoreZip(zip, limits) { consumed, total ->
                 val progress = BackupProgress(BackupPhase.EXTRACTING, consumed, total)
                 if (throttle.shouldEmit(progress)) onProgress(progress)
             }

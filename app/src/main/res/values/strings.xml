@@ -321,6 +321,14 @@
   <string name="backup_page_import_export">Local</string>
   <string name="backup_page_import_export_title">Local Backup and Import</string>
   <string name="backup_page_import_export_desc">Export all data as a ZIP, or import a backup file from local storage</string>
+  <string name="backup_zip_title">ZIP backup limits</string>
+  <string name="backup_zip_summary">%1$s per file · %2$s total</string>
+  <string name="backup_zip_entry">Single file</string>
+  <string name="backup_zip_total">Entire backup</string>
+  <string name="backup_zip_help">Backup and restore use uncompressed sizes on this device. 1024 MiB = 1 GiB. The manifest, settings and drafts keep their own caps. Higher limits need more free space.</string>
+  <string name="backup_zip_invalid">Enter whole numbers from 1 to %1$d MiB. The single-file limit cannot exceed the total.</string>
+  <string name="backup_zip_reset">Reset to defaults</string>
+  <string name="backup_zip_error">Could not read or save limits. Please try again.</string>
   <string name="backup_page_section_methods">Backup Methods</string>
   <string name="backup_page_section_automation">Automation</string>
   <string name="backup_page_section_experimental">Experimental</string>

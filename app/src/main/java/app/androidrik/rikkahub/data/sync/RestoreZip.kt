@@ -8,7 +8,7 @@ import java.util.zip.ZipFile
 /** One budget per open archive, shared by metadata, database and file extraction. */
 internal class RestoreZip(
     private val zip: ZipFile,
-    private val totalLimit: Long = BackupManifest.MAX_TOTAL_BYTES,
+    private val limits: BackupZipLimits = BackupZipLimits.DEFAULT,
     private val onBytes: (Long, Long) -> Unit = { _, _ -> },
 ) {
     val entries = zip.entries().asSequence().toList()
@@ -16,11 +16,12 @@ internal class RestoreZip(
     private var consumed = 0L
 
     init {
-        check(declaredBytes <= totalLimit) { "Backup exceeds the total restore limit" }
+        check(declaredBytes <= limits.totalBytes) { "Backup exceeds the total restore limit (${limits.totalMiB} MiB)" }
         val names = HashSet<String>()
         for (entry in entries) {
             check(names.add(entry.name)) { "Duplicate backup entry: ${entry.name}" }
-            check(entry.size <= limit(entry)) { "Backup entry exceeds the restore limit: ${entry.name}" }
+            val limit = limits.limitFor(entry.name)
+            check(entry.size <= limit) { "Backup entry exceeds the restore limit ($limit bytes): ${entry.name}" }
         }
     }
 
@@ -28,14 +29,6 @@ internal class RestoreZip(
         val sizes = mutableMapOf<BackupManifestSection, Long>()
         entries.forEach { entry -> classifyBackupEntry(entry.name)?.let { sizes.merge(it, entry.size, Long::plus) } }
         return sizes
-    }
-
-    // Bound materialized JSON separately from streamed files.
-    private fun limit(entry: ZipEntry): Long = when (entry.name) {
-        BackupManifest.ZIP_ENTRY -> BackupManifest.MAX_MANIFEST_BYTES
-        "settings.json" -> BackupManifest.MAX_SETTINGS_BYTES
-        DraftBackup.ZIP_ENTRY -> DraftBackup.MAX_BYTES
-        else -> BackupManifest.MAX_ENTRY_BYTES
     }
 
     fun bytes(entry: ZipEntry): ByteArray {
@@ -55,7 +48,7 @@ internal class RestoreZip(
 
             override fun read(buffer: ByteArray, off: Int, len: Int): Int {
                 if (len == 0) return 0
-                val remaining = minOf(entry.size - size, totalLimit - consumed)
+                val remaining = minOf(entry.size - size, limits.totalBytes - consumed)
                 val count = input.read(buffer, off, minOf(len.toLong(), remaining + 1).toInt())
                 if (count > 0) {
                     check(count <= remaining) { "Backup entry exceeds declared size or restore limit: ${entry.name}" }

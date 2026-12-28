@@ -42,6 +42,7 @@ internal class BackupArchiveWriter(
         onProgress: (BackupProgress) -> Unit = {},
         readSettings: suspend () -> Settings,
     ): File = withContext(Dispatchers.IO) {
+        val limits = BackupZipLimitsStore.read(context)
         val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
         // 空间预检：保守按「输入不压缩」估算；不足则提前失败（2.8GB 跑到一半失败代价太大）
         val plannedInputs = collectBackupInputs(items, scope)
@@ -74,13 +75,13 @@ internal class BackupArchiveWriter(
             File(context.cacheDir, "backup_$timestamp.zip")
         }
         try {
-            ManifestZipOutputStream(FileOutputStream(backupFile)).use { zipOut ->
+            BackupZipOutputStream(FileOutputStream(backupFile), limits).use { zipOut ->
                 // settings.json 恒含（首个 section；manifest 记其 SHA-256 供恢复侧校验）。
                 // scope 排除的类别在 JSON 键级剔除（BackupContentFilter），恢复侧据此回填本机值；
                 // 设备态字段（launchCount 等）再经 BackupPortability 剥离——备份只描述用户数据。
                 val settingsContent = encodeBackupSettings(json, readSettings(), scope)
                 val settingsRaw = settingsContent.toByteArray(Charsets.UTF_8)
-                check(settingsRaw.size <= BackupManifest.MAX_SETTINGS_BYTES) { "Backup settings exceed the restore limit" }
+                zipOut.checkSize("settings.json", settingsRaw.size.toLong())
                 addVirtualFileToZip(
                     zipOut = zipOut,
                     name = "settings.json",
@@ -183,31 +184,6 @@ internal class BackupArchiveWriter(
             }
         }
         return inputs
-    }
-
-    private class ManifestZipOutputStream(out: java.io.OutputStream) : ZipOutputStream(out) {
-        private val entries = mutableMapOf<BackupManifestSection, Int>()
-        private val bytes = mutableMapOf<BackupManifestSection, Long>()
-        private var currentSection: BackupManifestSection? = null
-
-        override fun putNextEntry(entry: ZipEntry) {
-            currentSection = classifyBackupEntry(entry.name)
-            currentSection?.let { entries.merge(it, 1, Int::plus) }
-            super.putNextEntry(entry)
-        }
-
-        override fun write(b: ByteArray, off: Int, len: Int) {
-            currentSection?.let { bytes.merge(it, len.toLong(), Long::plus) }
-            super.write(b, off, len)
-        }
-
-        fun sectionStats(): Map<BackupManifestSection, BackupSectionStats> =
-            BackupManifestSection.entries.associateWith { section ->
-                BackupSectionStats(
-                    entries = entries.getOrDefault(section, 0),
-                    uncompressedBytes = bytes.getOrDefault(section, 0L),
-                )
-            }.filterValues { it.entries > 0 || it.uncompressedBytes > 0 }
     }
 
     private fun addDatabaseToZip(zipOut: ZipOutputStream, onBytes: (Long) -> Unit): Pair<String, Long> {

@@ -33,6 +33,27 @@ import kotlin.uuid.Uuid
 @RunWith(AndroidJUnit4::class)
 class RecoveryBackupInstrumentedTest {
     @Test
+    fun localZipLimitsApplyToBothExportAndRecovery() = withProfile { profile ->
+        val small = checkNotNull(BackupZipLimits.fromMiB("1", "4"))
+        val upload = profile.filesDir.resolve("upload").apply { mkdirs() }.resolve("large.bin")
+        upload.writeBytes(ByteArray(1024 * 1024 + 1))
+        val writer = BackupArchiveWriter(profile, JsonInstant)
+        suspend fun export() = writer.prepare(listOf(BackupItem.FILES), BackupScope()) { Settings() }
+        assertEquals(BackupZipLimits.DEFAULT, BackupZipLimitsStore.read(profile))
+        val archive = export()
+        ZipFile(archive).use { zip -> assertNotNull(zip.getEntry("upload/large.bin")) }
+        BackupZipLimitsStore.save(profile, small)
+        assertEquals(small, BackupZipLimitsStore.read(profile))
+        assertTrue(runCatching { export() }.exceptionOrNull() is IllegalStateException)
+        val failure = runCatching { RecoveryBackupImporter(profile).importArchive(archive) }.exceptionOrNull()
+        assertTrue(failure?.message.orEmpty().contains("large.bin"))
+        assertEquals(small, BackupZipLimitsStore.read(profile))
+        assertFalse(PendingRestoreStore.hasPending(profile.filesDir))
+        BackupZipLimitsStore.save(profile, BackupZipLimits.DEFAULT)
+        assertTrue(export().isFile)
+    }
+
+    @Test
     fun restoreReceiptSurvivesClosingDataStoreAndReplayingBootTwice() = withProfile { profile ->
         val files = profile.filesDir
         val settings = RecoverySettings(profile)
@@ -298,6 +319,7 @@ class RecoveryBackupInstrumentedTest {
                 override fun getDatabasePath(name: String) = File(directory, name)
                 override fun getFilesDir() = files
                 override fun getCacheDir() = cache
+                override fun getNoBackupFilesDir() = File(directory, "no_backup").apply { mkdirs() }
             }
             check(recoverySettingsFile(profile).canonicalPath.startsWith(directory.canonicalPath + File.separator)) {
                 "Recovery fixture must not use the installed profile's DataStore"

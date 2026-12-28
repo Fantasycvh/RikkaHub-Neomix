@@ -2,7 +2,7 @@ package app.androidrik.rikkahub.data.sync.repo
 
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import app.androidrik.rikkahub.data.sync.BackupManifest
+import app.androidrik.rikkahub.data.sync.BackupZipLimits
 import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -72,10 +72,22 @@ internal object DatabaseObjectCapture {
         }
     }
 
-    fun capture(snapshotDb: File, outputDir: File): List<SnapshotDbObjectInput> {
+    fun capture(
+        snapshotDb: File,
+        outputDir: File,
+        limits: BackupZipLimits = BackupZipLimits.DEFAULT,
+    ): List<SnapshotDbObjectInput> {
         require(snapshotDb.isFile && snapshotDb.length() > 0) { "Missing consistent database snapshot" }
         check(outputDir.isDirectory || outputDir.mkdirs()) { "Cannot create database object staging directory" }
         val inputs = ArrayList<SnapshotDbObjectInput>()
+        var remaining = limits.totalBytes
+        fun record(input: SnapshotDbObjectInput) {
+            val size = input.file.length()
+            require(inputs.size < ENTRY_LIMIT) { "Too many database objects" }
+            require(size in 1..minOf(remaining, limits.entryBytes)) { "Database objects exceed the backup size limit" }
+            remaining -= size
+            inputs += input
+        }
         try {
             val schemaDb = SQLiteDatabase.openDatabase(snapshotDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
             val tables: List<SourceTable>
@@ -101,7 +113,7 @@ internal object DatabaseObjectCapture {
 
             // 1) 会话对象：一条会话 = 三张表的相关行，哈希天然按会话增量；并行导出。
             val conversationInputs = captureConversations(snapshotDb, outputDir, conversationIds, present, schemas)
-            conversationInputs.forEach { write(inputs, it) }
+            conversationInputs.forEach(::record)
 
             // 2) 其余表：整表对象（含空表），按表名排序保证哈希稳定。
             val tableDb = SQLiteDatabase.openDatabase(snapshotDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
@@ -117,7 +129,7 @@ internal object DatabaseObjectCapture {
                                 writer.row(source.actualName) { appender -> appendCursorRow(cursor, appender) }
                             }
                         }
-                        write(inputs, SnapshotDbObjectInput(tableObjectKey(source.actualName), file))
+                        record(SnapshotDbObjectInput(tableObjectKey(source.actualName), file))
                     }
             } finally {
                 tableDb.close()
@@ -126,14 +138,6 @@ internal object DatabaseObjectCapture {
             return inputs
         } finally {
             listOf("", "-wal", "-shm").forEach { suffix -> File(snapshotDb.path + suffix).delete() }
-        }
-    }
-
-    private fun write(inputs: MutableList<SnapshotDbObjectInput>, input: SnapshotDbObjectInput) {
-        inputs += input
-        require(inputs.size <= ENTRY_LIMIT) { "Too many database objects" }
-        require(inputs.sumOf { it.file.length() } <= BackupManifest.MAX_TOTAL_BYTES) {
-            "Database objects exceed the backup size limit"
         }
     }
 

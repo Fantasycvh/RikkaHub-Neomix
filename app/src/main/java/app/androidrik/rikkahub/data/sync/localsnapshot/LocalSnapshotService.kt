@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.sync.localsnapshot
 
+import app.androidrik.rikkahub.data.sync.BackupZipLimitsStore
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
@@ -65,13 +66,13 @@ internal class LocalSnapshotService(
 
     suspend fun stageImportedArchive(uri: Uri): File = stageArchive("local_snapshot_import_") { target ->
         requireNotNull(resolver.openInputStream(uri)).buffered().use { input ->
-            target.outputStream().buffered().use { output -> EncryptedBackupZip.copy(input, output) }
+            target.outputStream().buffered().use { output -> EncryptedBackupZip.copy(input, output, limits = BackupZipLimitsStore.read(app)) }
         }
     }
 
     suspend fun unlockArchive(file: File, password: String): File = stageArchive("local_snapshot_unlock_") { target ->
         val key = password.toCharArray()
-        try { EncryptedBackupZip.unwrap(file, target, key) } finally { key.fill('\u0000') }
+        try { EncryptedBackupZip.unwrap(file, target, key, BackupZipLimitsStore.read(app)) } finally { key.fill('\u0000') }
     }
 
     suspend fun attach(uri: Uri, flags: Int) = withContext(Dispatchers.IO) {
@@ -225,7 +226,7 @@ internal class LocalSnapshotService(
                         val target = File.createTempFile("local_snapshot_encrypted_", ".zip", app.cacheDir)
                         wrapper = target
                         val password = SecretCipher.decrypt(encrypted).toCharArray()
-                        try { EncryptedBackupZip.wrap(archive, target, password) } finally { password.fill('\u0000') }
+                        try { EncryptedBackupZip.wrap(archive, target, password, BackupZipLimitsStore.read(app)) } finally { password.fill('\u0000') }
                         target
                     } ?: archive
                     bytes = published.length()

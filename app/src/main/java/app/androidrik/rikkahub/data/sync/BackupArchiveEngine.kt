@@ -166,7 +166,7 @@ class BackupArchiveEngine(
             check(zipFile.getEntry(RESCUE_REPORT_ENTRY) == null) {
                 context.getString(R.string.safe_mode_rescue_manual_only)
             }
-            val archive = RestoreZip(zipFile)
+            val archive = RestoreZip(zipFile, BackupZipLimitsStore.read(context))
             val manifestEntry = zipFile.getEntry(BackupManifest.ZIP_ENTRY)
             val manifest: BackupManifest? = manifestEntry?.let {
                 json.decodeFromString<BackupManifest>(archive.bytes(it).decodeToString())
@@ -291,7 +291,7 @@ class BackupArchiveEngine(
             val throttle = ProgressThrottle()
             try {
                 ZipFile(backupFile).use { zip ->
-                    val archive = RestoreZip(zip) { consumed, total ->
+                    val archive = RestoreZip(zip, BackupZipLimitsStore.read(context)) { consumed, total ->
                         val progress = BackupProgress(BackupPhase.EXTRACTING, consumed, total)
                         if (throttle.shouldEmit(progress)) onProgress(progress)
                     }

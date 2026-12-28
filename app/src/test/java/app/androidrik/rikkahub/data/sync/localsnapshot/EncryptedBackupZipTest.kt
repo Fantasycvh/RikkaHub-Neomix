@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.sync.localsnapshot
 
+import app.androidrik.rikkahub.data.sync.BackupZipLimits
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +13,16 @@ import java.util.zip.ZipOutputStream
 
 class EncryptedBackupZipTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test
+    fun rejectsOversizedWrapperBeforeCopying() = runBlocking {
+        val limits = checkNotNull(BackupZipLimits.fromMiB("1", "2"))
+        val input = byteArrayOf(42).inputStream()
+        val output = java.io.ByteArrayOutputStream()
+        val result = runCatching { EncryptedBackupZip.copy(input, output, limits.archiveBytes + 1, limits) }
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(input.available() == 1 && output.size() == 0)
+    }
 
     @Test
     fun roundTripAndRejectWrongPasswordOrTampering() = runBlocking {

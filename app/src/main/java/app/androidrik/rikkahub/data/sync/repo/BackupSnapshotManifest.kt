@@ -2,7 +2,7 @@ package app.androidrik.rikkahub.data.sync.repo
 
 import app.androidrik.rikkahub.data.sync.BackupItem
 import app.androidrik.rikkahub.data.sync.BackupScope
-import app.androidrik.rikkahub.data.sync.BackupManifest
+import app.androidrik.rikkahub.data.sync.BackupZipLimits
 import app.androidrik.rikkahub.data.sync.backupFolderSpecFor
 import app.androidrik.rikkahub.data.sync.BackupRestoreKind
 import app.androidrik.rikkahub.data.sync.WorkspaceBackupHelper
@@ -120,7 +120,7 @@ internal fun validateKey(key: String) {
     require(key.split('/').all { it.isNotEmpty() && it != "." && it != ".." }) { "Invalid repository path" }
 }
 
-internal fun validateSnapshot(snapshot: BackupSnapshotManifest) {
+internal fun validateSnapshot(snapshot: BackupSnapshotManifest, limits: BackupZipLimits = BackupZipLimits.DEFAULT) {
     if (snapshot.formatVersion !in SNAPSHOT_FORMAT_V1..SNAPSHOT_FORMAT_V3) {
         throw UnsupportedOperationException("Unsupported snapshot version; update the app")
     }
@@ -133,10 +133,11 @@ internal fun validateSnapshot(snapshot: BackupSnapshotManifest) {
     snapshot.files.forEach { entry ->
         validateKey(entry.path)
         require(entry.path.length <= 4096 && seen.add(entry.path)) { "Duplicate or excessive backup path" }
-        require(validHash(entry.sha256) && entry.size in 0..BackupManifest.MAX_ENTRY_BYTES) { "Invalid object metadata" }
+        require(validHash(entry.sha256) && entry.size >= 0) { "Invalid object metadata" }
+        require(entry.size <= limits.limitFor(entry.path)) { "Backup file exceeds size limit: ${entry.path}" }
         validatePackedRef(snapshot.formatVersion, entry)
         total = Math.addExact(total, entry.size)
-        require(total <= BackupManifest.MAX_TOTAL_BYTES) { "Backup exceeds restore size limit" }
+        require(total <= limits.totalBytes) { "Backup exceeds restore size limit" }
         when (entry.path) {
             "settings.json" -> require(entry.size <= METADATA_LIMIT) { "Settings exceed size limit" }
             "rikka_hub.db" -> require(snapshot.databaseState == SnapshotDatabaseState.PRESENT)
@@ -176,7 +177,8 @@ internal fun validateSnapshot(snapshot: BackupSnapshotManifest) {
             snapshot.dbObjects.forEach { obj ->
                 validateDbObjectKey(obj.objectKey)
                 require(objectKeys.add(obj.objectKey)) { "Duplicate database object" }
-                require(validHash(obj.sha256) && obj.size in 0..BackupManifest.MAX_ENTRY_BYTES) { "Invalid database object metadata" }
+                require(validHash(obj.sha256) && obj.size >= 0) { "Invalid database object metadata" }
+                require(obj.size <= limits.entryBytes) { "Database object exceeds size limit" }
                 validatePackedRef(snapshot.formatVersion, obj)
                 if (dbObjectKind(obj.objectKey) == "table") {
                     require(!isConversationObjectTable(dbObjectValue(obj.objectKey))) {
@@ -184,7 +186,7 @@ internal fun validateSnapshot(snapshot: BackupSnapshotManifest) {
                     }
                 }
                 total = Math.addExact(total, obj.size)
-                require(total <= BackupManifest.MAX_TOTAL_BYTES) { "Backup exceeds restore size limit" }
+                require(total <= limits.totalBytes) { "Backup exceeds restore size limit" }
             }
             val expectsObjects = snapshot.databaseState == SnapshotDatabaseState.PRESENT
             require(expectsObjects == snapshot.dbObjects.isNotEmpty()) { "Missing database objects" }

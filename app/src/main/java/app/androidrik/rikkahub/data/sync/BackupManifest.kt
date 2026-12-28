@@ -37,11 +37,11 @@ data class BackupManifest(
         const val MAX_MANIFEST_BYTES = 1024L * 1024
         const val MAX_SETTINGS_BYTES = 64L * 1024 * 1024
 
-        /** 恢复侧单条目解压上限（zip 炸弹兜底；ZipEntry.size 常为 -1，必须边拷边数）。 */
-        const val MAX_ENTRY_BYTES: Long = 2L * 1024 * 1024 * 1024
+        /** 备份和恢复默认单条目上限（未压缩字节）。 */
+        const val DEFAULT_ENTRY_BYTES: Long = 2L * 1024 * 1024 * 1024
 
-        /** 恢复侧总解压上限。 */
-        const val MAX_TOTAL_BYTES: Long = 8L * 1024 * 1024 * 1024
+        /** 备份和恢复默认总量上限（未压缩字节）。 */
+        const val DEFAULT_TOTAL_BYTES: Long = 8L * 1024 * 1024 * 1024
     }
 }
 

@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.activity
 
 import app.androidrik.rikkahub.ui.components.ui.appSkinButtonShape
+import app.androidrik.rikkahub.ui.pages.backup.rememberBackupZipLimitsEditor
 import app.androidrik.rikkahub.RikkaHubApp
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -92,6 +93,7 @@ class SafeModeActivity : ComponentActivity() {
             GateTheme {
                 val export: RecoveryExportViewModel = viewModel()
                 val importVm: RecoveryImportViewModel = viewModel()
+                val zipLimits = rememberBackupZipLimitsEditor()
                 var settings by remember { mutableStateOf<Settings?>(null) }
                 var showAssistantPicker by remember { mutableStateOf(false) }
                 var largeFields by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
@@ -130,6 +132,11 @@ class SafeModeActivity : ComponentActivity() {
 
                         RecoveryExportActions(export, enabled = !repairing && !importVm.importing && !importVm.restoreStaged)
                         RecoveryImportActions(importVm, enabled = !repairing && !export.busy)
+                        TextButton(
+                            enabled = zipLimits.current != null && !repairing && !export.busy &&
+                                !importVm.importing && !importVm.restoreStaged,
+                            onClick = zipLimits::open,
+                        ) { Text(stringResource(R.string.backup_zip_title)) }
 
                         settings?.let { loaded ->
                             Text(
