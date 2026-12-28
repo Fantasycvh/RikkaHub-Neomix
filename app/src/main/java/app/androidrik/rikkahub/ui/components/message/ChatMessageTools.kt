@@ -5,6 +5,9 @@ import app.androidrik.rikkahub.data.ai.FILE_MEMORY_TOOL
 import app.androidrik.rikkahub.data.ai.isMemoryTool
 import app.androidrik.rikkahub.data.repository.MemoryRepository
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,10 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toJavaLocalDateTime
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Clock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -388,10 +388,16 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
                     }
                 }
             }
-        } else if (tool.startedAt != null) {
-            // 执行耗时（8bb488e3a）：有执行窗口就显示；执行中实时计时（每 200ms 重算，不进消息流）
+        } else if (tool.finishedAt != null || (loading && tool.runningSinceNanos != null)) {
             {
                 ToolStepDuration(tool = tool)
+            }
+        } else if (loading && !isPending && !tool.isExecuted && !isDenied) {
+            {
+                Text(
+                    stringResource(if (tool.queued) R.string.chat_tool_queued else R.string.chat_tool_receiving),
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
         } else {
             null
@@ -475,36 +481,68 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ToolStepDuration(tool: UIMessagePart.Tool) {
-    val startedAt = tool.startedAt ?: return
-    // 执行中：tick 驱动重算「起点→现在」；结束后固定 finishedAt
-    var tick by remember(startedAt) { mutableLongStateOf(0L) }
-    val stillRunning = tool.finishedAt == null
-    if (stillRunning) {
-        LaunchedEffect(startedAt) {
-            while (isActive) {
-                delay(200)
-                tick++
+    val timing = tool.timing
+    val running = tool.runningSinceNanos
+    val millis = when {
+        timing != null -> timing.executionMs
+        running != null -> {
+            var elapsed by remember(running) { mutableLongStateOf(0L) }
+            LaunchedEffect(running) {
+                while (isActive) {
+                    elapsed = (System.nanoTime() - running).coerceAtLeast(0) / 1_000_000
+                    delay(200)
+                }
+            }
+            elapsed
+        }
+        else -> java.time.Duration.between(
+            tool.startedAt?.toJavaLocalDateTime() ?: return,
+            tool.finishedAt?.toJavaLocalDateTime() ?: return,
+        ).toMillis().coerceAtLeast(0)
+    }
+    var details by remember(tool.toolCallId) { mutableStateOf(false) }
+    val label = stringResource(R.string.chat_tool_timing)
+    Text(
+        text = if (running == null) formatToolDuration(millis)
+            else stringResource(R.string.chat_tool_running, formatToolDuration(millis)),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.secondary,
+        modifier = Modifier.then(
+            if (timing != null) Modifier.clickable(onClickLabel = label) { details = true } else Modifier
+        ).padding(4.dp),
+    )
+    if (details && timing != null) {
+        ModalBottomSheet(onDismissRequest = { details = false }) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(label, style = MaterialTheme.typography.titleMedium)
+                ToolTimingRow(R.string.chat_tool_queue, timing.queueMs)
+                ToolTimingRow(R.string.chat_tool_preparation, timing.preparationMs)
+                ToolTimingRow(R.string.chat_tool_execution, timing.executionMs)
+                ToolTimingRow(R.string.chat_tool_total, timing.queueMs + timing.preparationMs + timing.executionMs)
+                Text(stringResource(R.string.chat_tool_included), style = MaterialTheme.typography.titleSmall)
+                timing.shell?.let {
+                    ToolTimingRow(R.string.chat_tool_snapshot, it.snapshotMs)
+                    ToolTimingRow(R.string.chat_tool_patch, it.patchMs)
+                    ToolTimingRow(R.string.chat_tool_bind, it.bindMs)
+                    ToolTimingRow(R.string.chat_tool_spawn, it.spawnMs)
+                    ToolTimingRow(R.string.chat_tool_process, it.processMs)
+                    ToolTimingRow(R.string.chat_tool_drain, it.drainMs)
+                }
+                ToolTimingRow(R.string.chat_tool_result, timing.resultMs)
             }
         }
     }
-    val end = if (stillRunning) {
-        tick // 读取以建立 recompose 订阅：每 200ms 用「现在」重算
-        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-    } else {
-        tool.finishedAt
+}
+
+@Composable
+private fun ToolTimingRow(label: Int, millis: Long) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(stringResource(label), modifier = Modifier.weight(1f))
+        Text(stringResource(R.string.chat_tool_ms, millis))
     }
-    val millis = end?.let {
-        java.time.Duration
-            .between(startedAt.toJavaLocalDateTime(), it.toJavaLocalDateTime())
-            .toMillis()
-            .coerceAtLeast(0L)
-    } ?: 0L
-    Text(
-        text = formatToolDuration(millis),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
-        modifier = Modifier.padding(horizontal = 2.dp),
-    )
 }
 
 private fun formatToolDuration(millis: Long): String {

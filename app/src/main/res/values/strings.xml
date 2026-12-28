@@ -5478,4 +5478,21 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="workspace_remote_section">Remote workspaces</string>
   <string name="workspace_detail_load_failed">Failed to load files</string>
   <string name="workspace_detail_name_exists">A file or folder with this name already exists</string>
+  <string name="chat_tool_receiving">Receiving input</string>
+  <string name="chat_tool_queued">Queued</string>
+  <string name="chat_tool_running">Running %1$s</string>
+  <string name="chat_tool_timing">Tool timing</string>
+  <string name="chat_tool_queue">Queue and scheduling</string>
+  <string name="chat_tool_preparation">Preflight checks</string>
+  <string name="chat_tool_execution">Execution</string>
+  <string name="chat_tool_total">Total since batch admission</string>
+  <string name="chat_tool_included">Included in execution</string>
+  <string name="chat_tool_snapshot">Read-only snapshots</string>
+  <string name="chat_tool_patch">Environment checks</string>
+  <string name="chat_tool_bind">Mount targets</string>
+  <string name="chat_tool_spawn">Launch PRoot</string>
+  <string name="chat_tool_process">Wait for process exit</string>
+  <string name="chat_tool_drain">Drain streams</string>
+  <string name="chat_tool_result">Result processing</string>
+  <string name="chat_tool_ms">%1$d ms</string>
 </resources>

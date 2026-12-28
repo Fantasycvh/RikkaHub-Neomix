@@ -5480,4 +5480,21 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="workspace_remote_section">远程工作区</string>
   <string name="workspace_detail_load_failed">加载文件失败</string>
   <string name="workspace_detail_name_exists">已存在同名的文件或文件夹</string>
+  <string name="chat_tool_receiving">接收参数中</string>
+  <string name="chat_tool_queued">等待执行</string>
+  <string name="chat_tool_running">执行中 %1$s</string>
+  <string name="chat_tool_timing">工具耗时</string>
+  <string name="chat_tool_queue">排队与调度</string>
+  <string name="chat_tool_preparation">执行前检查</string>
+  <string name="chat_tool_execution">工具执行</string>
+  <string name="chat_tool_total">自进入执行批次起合计</string>
+  <string name="chat_tool_included">其中，工具执行包含</string>
+  <string name="chat_tool_snapshot">只读快照</string>
+  <string name="chat_tool_patch">环境修补</string>
+  <string name="chat_tool_bind">挂载目录准备</string>
+  <string name="chat_tool_spawn">启动 PRoot</string>
+  <string name="chat_tool_process">等待进程退出</string>
+  <string name="chat_tool_drain">收尾输入输出</string>
+  <string name="chat_tool_result">结果处理</string>
+  <string name="chat_tool_ms">%1$d 毫秒</string>
 </resources>

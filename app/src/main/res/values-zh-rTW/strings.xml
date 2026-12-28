@@ -5478,4 +5478,21 @@
   <string name="workspace_remote_section">遠端工作區</string>
   <string name="workspace_detail_load_failed">載入檔案失敗</string>
   <string name="workspace_detail_name_exists">已有相同名稱的檔案或資料夾</string>
+  <string name="chat_tool_receiving">接收參數中</string>
+  <string name="chat_tool_queued">等待執行</string>
+  <string name="chat_tool_running">執行中 %1$s</string>
+  <string name="chat_tool_timing">工具耗時</string>
+  <string name="chat_tool_queue">排隊與排程</string>
+  <string name="chat_tool_preparation">執行前檢查</string>
+  <string name="chat_tool_execution">工具執行</string>
+  <string name="chat_tool_total">自進入執行批次起合計</string>
+  <string name="chat_tool_included">其中，工具執行包含</string>
+  <string name="chat_tool_snapshot">唯讀快照</string>
+  <string name="chat_tool_patch">環境修補</string>
+  <string name="chat_tool_bind">掛載目錄準備</string>
+  <string name="chat_tool_spawn">啟動 PRoot</string>
+  <string name="chat_tool_process">等待程序結束</string>
+  <string name="chat_tool_drain">輸入輸出收尾</string>
+  <string name="chat_tool_result">結果處理</string>
+  <string name="chat_tool_ms">%1$d 毫秒</string>
 </resources>
