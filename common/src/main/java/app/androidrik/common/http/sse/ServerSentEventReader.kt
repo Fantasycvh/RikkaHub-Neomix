@@ -14,10 +14,9 @@
  * limitations under the License.
  */
 
-// 抄自 okhttp-sse 5.5.0 的 okhttp3.sse.internal.ServerSentEventReader，未改动逻辑
+// Adapted from okhttp-sse 5.5.0. Handle all SSE line endings, BOM and persistent event IDs.
 package app.androidrik.common.http.sse
 
-import okio.Buffer
 import okio.BufferedSource
 import okio.ByteString.Companion.encodeUtf8
 import okio.Options
@@ -39,146 +38,69 @@ internal class ServerSentEventReader(
         fun onRetryChange(timeMs: Long)
     }
 
-    /**
-     * Process the next event. This will result in a single call to [Callback.onEvent] *unless* the
-     * data section was empty. Any number of calls to [Callback.onRetryChange] may occur while
-     * processing an event.
-     *
-     * @return false when EOF is reached
-     */
+    private var firstLine = true
+    private var skipLf = false
+
+    /** Only a blank line dispatches an event. Discard an unterminated final block at EOF. */
     @Throws(IOException::class)
     fun processNextEvent(): Boolean {
-        var id = lastId
+        if (firstLine) {
+            firstLine = false
+            source.skipBom()
+        }
         var type: String? = null
-        val data = Buffer()
-
+        val data = StringBuilder()
         while (true) {
-            when (source.select(options)) {
-                in 0..2 -> {
-                    completeEvent(id, type, data)
-                    return true
+            // CR terminates the line immediately, even if the peer pauses before sending LF.
+            if (skipLf && source.request(1) && source.buffer[0] == LF) source.skip(1)
+            val length = source.indexOfElement(CRLF)
+            if (length < 0) return false
+            val line = source.readUtf8(length)
+            skipLf = source.readByte() == CR
+            if (line.isEmpty()) {
+                if (data.isNotEmpty()) {
+                    data.setLength(data.length - 1)
+                    callback.onEvent(lastId, type, data.toString())
                 }
-
-                in 3..4 -> {
-                    source.readData(data)
-                }
-
-                in 5..7 -> {
-                    data.writeByte('\n'.code) // 'data' on a line of its own.
-                }
-
-                in 8..9 -> {
-                    id = source.readUtf8LineStrict().takeIf { it.isNotEmpty() }
-                }
-
-                in 10..12 -> {
-                    id = null // 'id' on a line of its own.
-                }
-
-                in 13..14 -> {
-                    type = source.readUtf8LineStrict().takeIf { it.isNotEmpty() }
-                }
-
-                in 15..17 -> {
-                    type = null // 'event' on a line of its own
-                }
-
-                in 18..19 -> {
-                    val retryMs = source.readRetryMs()
-                    if (retryMs != -1L) {
-                        callback.onRetryChange(retryMs)
-                    }
-                }
-
-                -1 -> {
-                    val lineEnd = source.indexOfElement(CRLF)
-                    if (lineEnd != -1L) {
-                        // Skip the line and newline
-                        source.skip(lineEnd)
-                        source.select(options)
-                    } else {
-                        return false // No more newlines.
-                    }
-                }
-
-                else -> {
-                    throw AssertionError()
-                }
+                return true
+            }
+            if (line.startsWith(':')) continue
+            val field = line.substringBefore(':')
+            val value = line.substringAfter(':', "").removePrefix(" ")
+            when (field) {
+                "data" -> data.append(value).append('\n')
+                "id" -> if ('\u0000' !in value) lastId = value.ifEmpty { null }
+                "event" -> type = value.ifEmpty { null }
+                "retry" -> if (value.all { it in '0'..'9' }) value.toLongOrNull()?.let(callback::onRetryChange)
             }
         }
     }
 
-    @Throws(IOException::class)
-    private fun completeEvent(
-        id: String?,
-        type: String?,
-        data: Buffer,
-    ) {
-        if (data.size != 0L) {
-            lastId = id
-            data.skip(1L) // Leading newline.
-            callback.onEvent(id, type, data.readUtf8())
-        }
-    }
-
     companion object {
-        val options =
-            Options.of(
-                // 0
-                "\r\n".encodeUtf8(),
-                // 1
-                "\r".encodeUtf8(),
-                // 2
-                "\n".encodeUtf8(),
-                // 3
-                "data: ".encodeUtf8(),
-                // 4
-                "data:".encodeUtf8(),
-                // 5
-                "data\r\n".encodeUtf8(),
-                // 6
-                "data\r".encodeUtf8(),
-                // 7
-                "data\n".encodeUtf8(),
-                // 8
-                "id: ".encodeUtf8(),
-                // 9
-                "id:".encodeUtf8(),
-                // 10
-                "id\r\n".encodeUtf8(),
-                // 11
-                "id\r".encodeUtf8(),
-                // 12
-                "id\n".encodeUtf8(),
-                // 13
-                "event: ".encodeUtf8(),
-                // 14
-                "event:".encodeUtf8(),
-                // 15
-                "event\r\n".encodeUtf8(),
-                // 16
-                "event\r".encodeUtf8(),
-                // 17
-                "event\n".encodeUtf8(),
-                // 18
-                "retry: ".encodeUtf8(),
-                // 19
-                "retry:".encodeUtf8(),
-            )
-
+        private val CR = '\r'.code.toByte()
+        private val LF = '\n'.code.toByte()
         private val CRLF = "\r\n".encodeUtf8()
+        private val BOM = "\uFEFF".encodeUtf8()
+        private val prefixes = Options.of(
+            *listOf(":", "data:", "id:", "event:", "retry:", "data\r", "data\n", "id\r", "id\n", "event\r", "event\n")
+                .map { it.encodeUtf8() }.toTypedArray(),
+        )
 
-        @Throws(IOException::class)
-        private fun BufferedSource.readData(data: Buffer) {
-            data.writeByte('\n'.code)
-            readFully(data, indexOfElement(CRLF))
-            select(options) // Skip the newline bytes.
+        private fun BufferedSource.skipBom() {
+            if (rangeEquals(0L, BOM)) skip(BOM.size.toLong())
         }
 
-        @Throws(IOException::class)
-        private fun BufferedSource.readRetryMs(): Long {
-            val retryString = readUtf8LineStrict()
-            return retryString.toLongOrNull() ?: -1L
+        /** Probe a bounded prefix without consuming the first event or an error body. */
+        fun looksLikeEventStream(source: BufferedSource): Boolean = source.peek().use { preview ->
+            preview.skipBom()
+            repeat(64) {
+                if (!preview.request(1)) return false
+                when (preview.buffer[0]) {
+                    CR, LF -> preview.skip(1)
+                    else -> return preview.select(prefixes) != -1
+                }
+            }
+            false
         }
     }
 }

@@ -1,6 +1,8 @@
 package app.androidrik.common.http
 
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import app.androidrik.common.http.sse.newEventSource
@@ -51,43 +53,32 @@ sealed class SseEvent {
  */
 fun OkHttpClient.sseFlow(request: Request): Flow<SseEvent> {
     return callbackFlow {
-        // 1. 创建 EventSourceListener
-        // 监听 SSE 连接的各种事件并转换为 Flow 事件
+        // OkHttp invokes these callbacks on its I/O thread. Backpressure must reach the reader:
+        // trySend alone silently dropped audio and even the final Closed event on a full channel.
+        fun deliver(source: EventSource, event: SseEvent): Boolean {
+            val result = trySendBlocking(event)
+            if (result.isFailure) source.cancel()
+            return result.isSuccess
+        }
+
         val listener = object : EventSourceListener() {
             override fun onOpen(eventSource: EventSource, response: Response) {
-                // 从回调中安全地发送事件到 Flow
-                // 连接成功建立时触发
-                trySend(SseEvent.Open)
+                deliver(eventSource, SseEvent.Open)
             }
 
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                // 收到服务器发送的数据事件时触发
-                // 将事件数据封装后发送到 Flow
-                trySend(SseEvent.Event(id, type, data))
+                deliver(eventSource, SseEvent.Event(id, type, data))
             }
 
             override fun onClosed(eventSource: EventSource) {
-                // 连接正常关闭时触发
-                trySend(SseEvent.Closed)
-                channel.close() // 关闭 Flow 通道
+                if (deliver(eventSource, SseEvent.Closed)) channel.close()
             }
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                // 连接发生错误时触发
-                trySend(SseEvent.Failure(t, response))
-                channel.close(t) // 以异常关闭 Flow 通道
+                if (deliver(eventSource, SseEvent.Failure(t, response))) channel.close(t)
             }
         }
-
-        // 2. 创建 EventSource
-        // 使用当前 OkHttpClient 创建 EventSource
         val eventSource = this@sseFlow.newEventSource(request, listener)
-
-        // 3. awaitClose 用于在 Flow 被取消时执行清理操作
-        // 当收集 Flow 的协程被取消时，这个块会被调用
-        awaitClose {
-            // 关闭 SSE 连接，释放资源
-            eventSource.cancel()
-        }
-    }
+        awaitClose { eventSource.cancel() }
+    }.buffer(capacity = 64)
 }

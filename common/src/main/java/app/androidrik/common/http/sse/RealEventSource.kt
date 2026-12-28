@@ -30,7 +30,6 @@ import okhttp3.ResponseBody
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okio.Buffer
-import okio.ByteString.Companion.encodeUtf8
 import okio.Source
 import okio.Timeout
 import okio.buffer
@@ -145,18 +144,7 @@ internal class RealEventSource(
         val type = contentType()
         if (type != null) return type.type == "text" && type.subtype == "event-stream"
 
-        // 只探测开头，不读取完整首行。错误回调仍能读到原始 JSON，首个事件也不会被消耗。
-        return source().peek().use { preview ->
-            repeat(32) {
-                if (preview.rangeEquals(0L, COMMENT)) return true
-                when (preview.select(ServerSentEventReader.options)) {
-                    -1 -> return false
-                    in 0..2 -> Unit // 与 reader 相同的 CRLF、CR、LF
-                    else -> return true
-                }
-            }
-            false
-        }
+        return ServerSentEventReader.looksLikeEventStream(source())
     }
 
     override fun onFailure(
@@ -185,8 +173,6 @@ internal class RealEventSource(
         // Ignored. We do not auto-retry.
     }
 }
-
-private val COMMENT = ":".encodeUtf8()
 
 private fun Response.stripBody(): Response =
     newBuilder()
