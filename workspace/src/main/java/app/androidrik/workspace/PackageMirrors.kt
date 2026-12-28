@@ -257,7 +257,7 @@ class PackageMirrorConfigurator(
     /**
      * Go 没有全局配置文件，靠 `/etc/profile.d` 注入环境变量。
      *
-     * shell 工具与交互终端都以 `bash -l` 启动，会读 /etc/profile 并 source 这里的脚本。
+     * 登录 Shell 和交互终端由 /etc/profile 加载这里的脚本。快速模式由 ProotShellRunner 直接传入镜像变量。
      */
     private fun writeGoProfile(linuxDir: File, proxyUrl: String) {
         val profileD = File(File(linuxDir, "etc"), "profile.d").apply { mkdirs() }

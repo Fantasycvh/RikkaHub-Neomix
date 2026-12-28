@@ -888,7 +888,7 @@ private fun createShellTool(
             ?.coerceIn(1L, SHELL_TIMEOUT_MAX_SECONDS)
             ?.times(1_000L)
             ?: WorkspaceManager.DEFAULT_COMMAND_TIMEOUT_MS
-        val result = workspaceRepository.executeCommand(workspaceId, command, cwd, timeoutMillis)
+        val result = workspaceRepository.executeCommand(workspaceId, command, cwd, timeoutMillis, fromShellTool = true)
         listOf(
             UIMessagePart.Text(
                 buildJsonObject {

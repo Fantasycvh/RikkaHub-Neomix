@@ -561,6 +561,20 @@ class WorkspaceDetailVM(
         }
     }
 
+    fun setFastShell(enabled: Boolean) {
+        val workspace = state.value.workspace ?: return
+        viewModelScope.launch {
+            try {
+                repository.setFastShell(workspace.id, enabled)
+                loadWorkspace()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _installError.value = context.getString(R.string.workspace_detail_fast_shell_save_failed)
+            }
+        }
+    }
+
     // Shell 兼容模式（上游 03246406）：开关只落库，新开的终端/命令生效；已有终端需重开
     fun setShellCompatibilityMode(enabled: Boolean) {
         viewModelScope.launch {

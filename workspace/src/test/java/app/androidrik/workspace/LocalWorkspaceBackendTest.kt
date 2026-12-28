@@ -31,6 +31,34 @@ class LocalWorkspaceBackendTest {
     }
 
     @Test
+    fun fastShellOnlyChangesLoginFlagAndConfiguredMirrorArguments() {
+        val dir = tempFolder.newFolder()
+        val runner = ProotShellRunner(dir)
+        val executable = File(dir, "proot")
+        val base = WorkspaceShellContext(
+            root, "printf '%s' \"a b; &\"", "path with spaces", dir, dir, dir, dir, 500,
+            bindMounts = listOf(WorkspaceBindMount(dir, "/upload")),
+        )
+        for (shell in listOf("/bin/sh", "/bin/bash")) {
+            File(dir, shell.drop(1)).apply { parentFile.mkdirs(); createNewFile() }
+            for (compat in listOf(false, true)) {
+                val ctx = base.copy(shellCompatibilityMode = compat)
+                val login = runner.buildCommand(ctx, executable, "marker")
+                val fast = runner.buildCommand(ctx.copy(fastShell = FastShell()), executable, "marker")
+                assertEquals(listOf(shell, "-l", "-c"), login.takeLast(7).take(3))
+                assertEquals(login - "-l", fast)
+                assertEquals(listOf("marker", "/workspace/path with spaces", ctx.command), fast.takeLast(3))
+                assertTrue("LANG=C.UTF-8" in fast && "LC_ALL=C.UTF-8" in fast)
+                assertTrue("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" in fast)
+                val mirror = runner.buildCommand(ctx.copy(fastShell = FastShell("https://goproxy.cn")), executable, "marker")
+                assertTrue("GOPROXY=https://goproxy.cn,direct" in mirror)
+                assertTrue("GOSUMDB=sum.golang.google.cn" in mirror)
+                assertEquals(fast, mirror.filterNot { it.startsWith("GO") })
+            }
+        }
+    }
+
+    @Test
     fun layoutWritableRootsMatchToolApprovalBoundary() {
         val (manager, _) = createManager()
         val layout = manager.layout()

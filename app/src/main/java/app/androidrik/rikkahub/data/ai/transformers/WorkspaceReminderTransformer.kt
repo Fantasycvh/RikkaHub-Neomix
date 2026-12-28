@@ -270,6 +270,9 @@ private fun buildWorkspacePrompt(
     appendLine("You have access to a persistent Linux workspace named \"${workspace.name}\", running in a sandboxed proot rootfs environment.")
     // 告知实际的 shell 与发行版：模型默认会按 Ubuntu + bash + apt 猜，遇到别的发行版就一路试错
     appendLine("- Shell: `$shell`. Commands run as root inside the Rootfs.")
+    if (workspace.fastShell) {
+        appendLine("- `workspace_shell` skips login profiles. Use absolute paths for tools installed outside the standard PATH.")
+    }
     if (distro != null) {
         appendLine("- Distribution: $distro. Use that distribution's package manager and tools; do not assume another one.")
     }

@@ -113,7 +113,7 @@ class ProotShellRunner(
         return ProotStart.Started(process)
     }
 
-    private fun buildCommand(
+    internal fun buildCommand(
         context: WorkspaceShellContext,
         proot: File,
         argvTag: String = DEFAULT_ARGV_TAG,
@@ -166,9 +166,15 @@ class ProotShellRunner(
             "CI=true",
             "NO_COLOR=1",
             "PAGER=cat",
-            // 无 bash 的 rootfs 回退 /bin/sh（对齐上游 298e2771）；脚本体只用 cd/eval，两种 shell 都成立
-            WorkspaceManager.rootfsShellFor(context.linuxDir),
-            "-l",
+        )
+        context.fastShell?.goProxy?.takeIf { it.isNotBlank() }?.let { proxy ->
+            command += "GOPROXY=$proxy,direct"
+            command += "GOSUMDB=sum.golang.google.cn"
+        }
+        // 无 bash 的 rootfs 回退 /bin/sh；脚本体只用 cd/eval，两种 shell 都成立
+        command += WorkspaceManager.rootfsShellFor(context.linuxDir)
+        if (context.fastShell == null) command += "-l"
+        command += listOf(
             "-c",
             // 命令通过位置参数传入, 避免任何转义; eval "$2" 对命令文本只求值一次, 等价于 bash -c "$cmd"
             cdCommand,

@@ -11,6 +11,7 @@ class LocalWorkspaceBackend(
     private val shellCompatibilityMode: Boolean = false,
     /** 该工作区自己的附加挂载（如共享存储目录），叠加在全局挂载表之上 */
     private val extraMounts: List<WorkspaceBindMount> = emptyList(),
+    private val fastShell: FastShell? = null,
 ) : WorkspaceBackend {
     override val layout: WorkspaceLayout
         get() = manager.layout(extraMounts, root)
@@ -121,6 +122,7 @@ class LocalWorkspaceBackend(
             timeoutMillis = timeoutMillis,
             stdin = stdin,
             shellCompatibilityMode = shellCompatibilityMode,
+            fastShell = fastShell,
             extraMounts = extraMounts,
         )
     }

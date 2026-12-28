@@ -2056,6 +2056,9 @@
   <string name="workspace_detail_workspace_info">工作區</string>
   <string name="workspace_detail_name">名稱</string>
   <string name="workspace_detail_shell_status">Shell 狀態</string>
+  <string name="workspace_detail_fast_shell">前景命令快速模式</string>
+  <string name="workspace_detail_fast_shell_desc">僅讓 workspace_shell 略過登入指令碼。依賴自訂 PATH 或 profile 的工具可能無法使用。終端機和背景工作不受影響。</string>
+  <string name="workspace_detail_fast_shell_save_failed">無法儲存前景命令快速模式設定</string>
   <string name="workspace_detail_shell_compatibility">Shell 相容模式</string>
   <string name="workspace_detail_shell_compatibility_desc">為新終端機及後續命令停用 PRoot seccomp 加速。對新開啟的終端機生效。警告：部分 root 裝置（KernelSU 等）開啟後可能導致路徑解析失敗（ENOSYS）——若開啟後命令報錯請關閉本開關。</string>
   <string name="workspace_detail_loading">載入中</string>

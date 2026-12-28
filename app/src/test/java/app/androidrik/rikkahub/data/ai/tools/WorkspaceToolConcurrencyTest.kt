@@ -62,6 +62,7 @@ class WorkspaceToolConcurrencyTest {
     private lateinit var repository: WorkspaceRepository
     private lateinit var pool: SshConnectionPool
     private lateinit var appScope: AppScope
+    @Volatile private var lastShell: WorkspaceShellContext? = null
     private var beforeCommand: (String) -> Unit = {}
     private var others = emptyList<WorkspaceEntity>()
     private var entity = WorkspaceEntity("test", "test", "root", createdAt = 0, updatedAt = 0)
@@ -72,6 +73,7 @@ class WorkspaceToolConcurrencyTest {
         val shell = listOf("/bin/sh", "C:/Program Files/Git/bin/bash.exe").first { File(it).isFile }
         manager = WorkspaceManager(temporaryFolder.newFolder("workspaces"), shellRunner = object : WorkspaceShellRunner {
             override fun execute(context: WorkspaceShellContext): WorkspaceCommandResult {
+                lastShell = context
                 beforeCommand(context.command)
                 val command = context.command.replace("/workspace", context.filesDir.path.replace('\\', '/'))
                 val script = File.createTempFile("shell-", ".sh", temporaryFolder.root).apply { writeText(command) }
@@ -91,6 +93,7 @@ class WorkspaceToolConcurrencyTest {
             override suspend fun upsert(workspace: WorkspaceEntity) = Unit
             override suspend fun updateShellStatus(id: String, shellStatus: String, updatedAt: Long) = 0
             override suspend fun setShellCompatibilityMode(id: String, enabled: Boolean, updatedAt: Long) = 0
+            override suspend fun setFastShell(id: String, enabled: Boolean, updatedAt: Long) = 0
             override suspend fun updateName(id: String, value: String, updatedAt: Long) = 0
             override suspend fun updateSsh(id: String, name: String, value: String, updatedAt: Long) = 0
             override suspend fun updateMaxReadFileBytes(id: String, value: Long, updatedAt: Long) = 0
@@ -413,6 +416,21 @@ class WorkspaceToolConcurrencyTest {
         assertEquals(WorkspaceRepository.isolatedWorkspaceId(task.id), result.getValue("workspaceId").jsonPrimitive.content)
         assertTrue(repository.mergeIsolatedTask(entity.id, task.id).conflicts.isEmpty())
         assertEquals("task", file("a.txt").readText())
+    }
+
+    @Test fun `only the foreground shell tool uses the live workspace fast mode`() = runBlocking {
+        val shell = tools().getValue("workspace_shell")
+        val args = buildJsonObject { put("command", "true") }
+        shell.call(args)
+        assertEquals(null, checkNotNull(lastShell).fastShell)
+        entity = entity.copy(fastShell = true)
+        shell.call(args)
+        assertTrue(checkNotNull(lastShell).fastShell != null)
+        repository.executeCommand(entity.id, "true")
+        assertEquals(null, checkNotNull(lastShell).fastShell)
+        entity = entity.copy(fastShell = false)
+        shell.call(args)
+        assertEquals(null, checkNotNull(lastShell).fastShell)
     }
 
     @Test fun `shells in separate isolated tasks run concurrently and cannot change main files`() = runBlocking {

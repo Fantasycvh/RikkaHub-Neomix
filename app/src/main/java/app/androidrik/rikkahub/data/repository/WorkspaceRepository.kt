@@ -52,6 +52,7 @@ import app.androidrik.workspace.WorkspaceFileEntry
 import app.androidrik.workspace.WorkspaceSearchMatch
 import app.androidrik.workspace.RootfsLineWindow
 import app.androidrik.workspace.WorkspaceLayout
+import app.androidrik.workspace.FastShell
 import app.androidrik.workspace.WorkspaceManager
 import app.androidrik.workspace.WorkspaceKillResult
 import app.androidrik.workspace.WorkspaceShellStatus
@@ -1007,6 +1008,12 @@ class WorkspaceRepository(
         }
     }
 
+    suspend fun setFastShell(id: String, enabled: Boolean) {
+        check(dao.setFastShell(id, enabled, System.currentTimeMillis()) == 1) {
+            "Local workspace not found: $id"
+        }
+    }
+
     suspend fun setShellCompatibilityMode(id: String, enabled: Boolean) {
         val workspace = getById(id) ?: return
         require(workspace.capabilities().rootfs) {
@@ -1044,8 +1051,9 @@ class WorkspaceRepository(
         cwd: String = "",
         timeoutMillis: Long = WorkspaceManager.DEFAULT_COMMAND_TIMEOUT_MS,
         stdin: ByteArray? = null,
+        fromShellTool: Boolean = false,
     ): WorkspaceCommandResult = withFileAccess(workspaceAccess(id)) {
-        executeFileCommand(id, command, cwd, timeoutMillis, stdin)
+        executeFileCommand(id, command, cwd, timeoutMillis, stdin, fromShellTool)
     }
 
     /** Only for built-in file tools which already own the precise file access lease. */
@@ -1055,11 +1063,12 @@ class WorkspaceRepository(
         cwd: String = "",
         timeoutMillis: Long = WorkspaceManager.DEFAULT_COMMAND_TIMEOUT_MS,
         stdin: ByteArray? = null,
+        fromShellTool: Boolean = false,
     ): WorkspaceCommandResult {
         val workspace = getById(id) ?: error("Workspace not found: $id")
         // runInterruptible 让协程取消转化为线程中断，从而打断阻塞的 Process.waitFor 并杀掉进程
         return runInterruptible(Dispatchers.IO) {
-            backendOf(workspace).executeCommand(command, cwd, timeoutMillis, stdin)
+            backendOf(workspace, fromShellTool).executeCommand(command, cwd, timeoutMillis, stdin)
         }
     }
 
@@ -1275,7 +1284,7 @@ class WorkspaceRepository(
         return backend.openShell(columns, rows)
     }
 
-    private fun backendOf(workspace: WorkspaceEntity): WorkspaceBackend =
+    private fun backendOf(workspace: WorkspaceEntity, fromShellTool: Boolean = false): WorkspaceBackend =
         when {
             workspace.isSsh() -> {
                 val settings = workspace.sshSettings() ?: error("SSH workspace config is missing: ${workspace.id}")
@@ -1285,7 +1294,12 @@ class WorkspaceRepository(
             workspace.isSandbox() ->
                 SandboxWorkspaceBackend(sandboxSessions, workspace.id, workspace.sandboxConnection())
 
-            else -> manager.backend(workspace.root, workspace.shellCompatibilityMode, workspace.extraBindMounts())
+            else -> manager.backend(
+                workspace.root, workspace.shellCompatibilityMode, workspace.extraBindMounts(),
+                fastShell = if (fromShellTool && workspace.fastShell && workspace.type == WorkspaceType.LOCAL.name) {
+                    FastShell(workspace.packageMirrorSetup().goProxy)
+                } else null,
+            )
         }
 
     private fun WorkspaceEntity.sandboxConnection(): SandboxConnectionConfig =

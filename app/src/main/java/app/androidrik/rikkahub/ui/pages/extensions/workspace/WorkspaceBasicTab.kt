@@ -92,6 +92,7 @@ internal fun WorkspaceBasicPage(
     onShellBlockRulesChange: (List<ShellCommandBlockRule>) -> Unit = {},
     onMaxReadBytesChange: (Long) -> Unit,
     onShellCompatibilityModeChange: (Boolean) -> Unit,
+    onFastShellChange: (Boolean) -> Unit,
     onStorageMountsChange: (List<WorkspaceStorageMount>) -> Unit,
     sandboxState: SandboxUiState,
     onPauseSandbox: () -> Unit,
@@ -150,28 +151,18 @@ internal fun WorkspaceBasicPage(
                     }
 
                     if (hasRootfs) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.workspace_detail_shell_compatibility),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                Text(
-                                    text = stringResource(R.string.workspace_detail_shell_compatibility_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = workspace?.shellCompatibilityMode ?: false,
-                                onCheckedChange = onShellCompatibilityModeChange,
-                                enabled = workspace != null,
-                            )
-                        }
+                        ShellModeSwitch(
+                            title = stringResource(R.string.workspace_detail_fast_shell),
+                            description = stringResource(R.string.workspace_detail_fast_shell_desc),
+                            checked = workspace?.fastShell,
+                            onCheckedChange = onFastShellChange,
+                        )
+                        ShellModeSwitch(
+                            title = stringResource(R.string.workspace_detail_shell_compatibility),
+                            description = stringResource(R.string.workspace_detail_shell_compatibility_desc),
+                            checked = workspace?.shellCompatibilityMode,
+                            onCheckedChange = onShellCompatibilityModeChange,
+                        )
                     }
                 }
             }
@@ -914,6 +905,37 @@ private fun workspaceToolApprovalItems() = listOf(
     "workspace_task_status" to stringResource(R.string.workspace_detail_tool_task_status),
     "workspace_kill_task" to stringResource(R.string.workspace_detail_tool_kill_task),
 )
+
+@Composable
+private fun ShellModeSwitch(
+    title: String,
+    description: String,
+    checked: Boolean?,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked ?: false,
+            onCheckedChange = onCheckedChange,
+            enabled = checked != null,
+        )
+    }
+}
 
 @Composable
 internal fun WorkspaceInfoRow(

@@ -417,6 +417,7 @@ fun WorkspaceDetailPage(id: String) {
                     onShellBlockRulesChange = vm::setShellBlockRules,
                     onMaxReadBytesChange = vm::setMaxReadFileBytes,
                     onShellCompatibilityModeChange = vm::setShellCompatibilityMode,
+                    onFastShellChange = vm::setFastShell,
                     onStorageMountsChange = vm::setStorageMounts,
                     sandboxState = sandboxState,
                     onPauseSandbox = vm::pauseSandbox,

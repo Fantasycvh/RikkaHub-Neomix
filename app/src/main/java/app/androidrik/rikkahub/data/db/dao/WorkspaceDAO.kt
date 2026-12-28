@@ -33,6 +33,9 @@ interface WorkspaceDAO {
     @Query("UPDATE workspaces SET shell_compatibility_mode = :enabled, updated_at = :updatedAt WHERE id = :id")
     suspend fun setShellCompatibilityMode(id: String, enabled: Boolean, updatedAt: Long): Int
 
+    @Query("UPDATE workspaces SET fast_shell = :enabled, updated_at = :updatedAt WHERE id = :id AND type = 'LOCAL'")
+    suspend fun setFastShell(id: String, enabled: Boolean, updatedAt: Long): Int
+
     @Query("UPDATE workspaces SET name = :value, updated_at = :updatedAt WHERE id = :id")
     suspend fun updateName(id: String, value: String, updatedAt: Long): Int
 

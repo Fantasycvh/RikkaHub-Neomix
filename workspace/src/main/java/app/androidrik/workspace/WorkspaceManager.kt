@@ -57,7 +57,8 @@ class WorkspaceManager(
         root: String,
         shellCompatibilityMode: Boolean = false,
         extraMounts: List<WorkspaceBindMount> = emptyList(),
-    ): WorkspaceBackend = LocalWorkspaceBackend(this, root, shellCompatibilityMode, extraMounts)
+        fastShell: FastShell? = null,
+    ): WorkspaceBackend = LocalWorkspaceBackend(this, root, shellCompatibilityMode, extraMounts, fastShell)
 
     private fun mountsOf(extraMounts: List<WorkspaceBindMount>, root: String? = null): List<WorkspaceBindMount> =
         if (root != null && WorkspaceIsolationStore.isTaskRoot(root)) isolatedTasks.mounts(root)
@@ -370,6 +371,7 @@ class WorkspaceManager(
         stdin: ByteArray? = null,
         shellCompatibilityMode: Boolean = false,
         extraMounts: List<WorkspaceBindMount> = emptyList(),
+        fastShell: FastShell? = null,
     ): WorkspaceCommandResult = isolatedTasks.acquireExecution(root).use {
         if (WorkspaceIsolationStore.isTaskRoot(root)) isolatedTasks.refreshInputs(root)
         require(command.isNotBlank()) { "Command is required" }
@@ -399,6 +401,7 @@ class WorkspaceManager(
                     stdin = stdin,
                     bindMounts = leased?.mounts ?: mounts,
                     shellCompatibilityMode = shellCompatibilityMode,
+                    fastShell = fastShell,
                 )
             )
         } finally {

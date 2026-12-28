@@ -2095,6 +2095,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="workspace_detail_workspace_info">工作区</string>
   <string name="workspace_detail_name">名称</string>
   <string name="workspace_detail_shell_status">Shell 状态</string>
+  <string name="workspace_detail_fast_shell">前台命令快速模式</string>
+  <string name="workspace_detail_fast_shell_desc">仅让 workspace_shell 跳过登录脚本。依赖自定义 PATH 或 profile 的工具可能无法使用。终端和后台任务不受影响。</string>
+  <string name="workspace_detail_fast_shell_save_failed">无法保存前台命令快速模式设置</string>
   <string name="workspace_detail_shell_compatibility">Shell 兼容模式</string>
   <string name="workspace_detail_shell_compatibility_desc">为新终端及后续命令禁用 PRoot seccomp 加速。对新打开的终端生效。警告：部分 root 设备（KernelSU 等）开启后可能导致路径解析失败（ENOSYS）——若开启后命令报错请关闭本开关。</string>
   <string name="workspace_detail_loading">加载中</string>

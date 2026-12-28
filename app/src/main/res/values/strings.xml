@@ -2048,6 +2048,9 @@
   <string name="workspace_detail_workspace_info">Workspace</string>
   <string name="workspace_detail_name">Name</string>
   <string name="workspace_detail_shell_status">Shell Status</string>
+  <string name="workspace_detail_fast_shell">Fast Shell for foreground tools</string>
+  <string name="workspace_detail_fast_shell_desc">Skip login scripts for foreground workspace_shell commands. Tools that rely on a custom PATH or profile may be unavailable. Terminals and background tasks are unchanged.</string>
+  <string name="workspace_detail_fast_shell_save_failed">Could not save Fast Shell setting</string>
   <string name="workspace_detail_shell_compatibility">Shell compatibility mode</string>
   <string name="workspace_detail_shell_compatibility_desc">Disable PRoot seccomp acceleration for new terminals and commands. Takes effect for newly opened terminals. Warning: on some rooted devices (KernelSU etc.) this mode breaks path resolution (ENOSYS) — if commands fail after enabling, turn it back off.</string>
   <string name="workspace_detail_loading">Loading</string>

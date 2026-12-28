@@ -80,6 +80,9 @@ data class WorkspaceEntity(
     // 当前使用的 sandbox, 首次使用时才创建
     @ColumnInfo("sandbox_id")
     val sandboxId: String? = null,
+    // 仅本机前台 workspace_shell 可跳过登录脚本，旧工作区仍以登录模式启动。
+    @ColumnInfo("fast_shell", defaultValue = "0")
+    val fastShell: Boolean = false,
 ) {
     fun isSandbox(): Boolean = type == WorkspaceType.SANDBOX.name
 

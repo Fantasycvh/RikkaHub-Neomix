@@ -10,6 +10,9 @@ import app.androidrik.rikkahub.data.sync.stripSandboxSessionsFromSnapshot
 import app.androidrik.rikkahub.utils.JsonInstant
 import app.androidrik.rikkahub.utils.SecretCipher
 import app.androidrik.workspace.RootfsInstaller
+import app.androidrik.workspace.WorkspaceCommandResult
+import app.androidrik.workspace.WorkspaceShellContext
+import app.androidrik.workspace.WorkspaceShellRunner
 import app.androidrik.workspace.WorkspaceManager
 import app.androidrik.workspace.ssh.SshConnectionPool
 import java.io.File
@@ -30,6 +33,51 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class WorkspaceUpdatesInstrumentedTest {
+    @Test
+    fun fastShellIsLocalAndOnlyAffectsForegroundToolCommands() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tmp = File(context.cacheDir, "fast-shell-" + System.nanoTime()).apply { mkdirs() }
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val pool = SshConnectionPool()
+        val scope = AppScope().also { it.cancel() }
+        val runner = object : WorkspaceShellRunner {
+            override fun execute(context: WorkspaceShellContext) =
+                WorkspaceCommandResult(0, context.fastShell?.goProxy ?: "login", "")
+        }
+        try {
+            val manager = WorkspaceManager(File(tmp, "workspaces"), shellRunner = runner)
+            val dao = db.workspaceDao()
+            val repo = WorkspaceRepository(
+                dao, manager, RootfsInstaller(manager),
+                SettingsStore(context, scope, File(tmp, "settings.preferences_pb")), pool,
+            )
+            val first = WorkspaceEntity(
+                "first", "one", "one", createdAt = 1, updatedAt = 1,
+                packageMirrors = """{"goProxy":"https://goproxy.cn"}""",
+            )
+            dao.upsert(first)
+            dao.upsert(first.copy(id = "second", root = "two"))
+            for (type in listOf("SSH", "SANDBOX")) {
+                dao.upsert(first.copy(id = type, root = type, type = type))
+                assertEquals(0, dao.setFastShell(type, true, 2))
+            }
+            suspend fun invoke(id: String, tool: Boolean = true) =
+                repo.executeCommand(id, "true", fromShellTool = tool).stdout
+            assertEquals("login", invoke(first.id))
+            repo.setFastShell(first.id, true)
+            assertTrue(dao.getById(first.id)!!.fastShell)
+            assertEquals("https://goproxy.cn", invoke(first.id))
+            assertEquals("login", invoke(first.id, tool = false))
+            assertEquals("login", invoke("second"))
+            repo.setFastShell(first.id, false)
+            assertEquals("login", invoke(first.id))
+        } finally {
+            db.close()
+            pool.close()
+            tmp.deleteRecursively()
+        }
+    }
+
     @Test
     fun sandboxCredentialsAndInstancesStayOnDevice() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

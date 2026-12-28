@@ -8,6 +8,9 @@ interface WorkspaceShellRunner {
     fun execute(context: WorkspaceShellContext): WorkspaceCommandResult
 }
 
+/** Non-login invocation. Supply app-managed Go settings without sourcing guest profile scripts. */
+data class FastShell(val goProxy: String = "")
+
 data class WorkspaceShellContext(
     val root: String,
     val command: String,
@@ -21,6 +24,7 @@ data class WorkspaceShellContext(
     val bindMounts: List<WorkspaceBindMount> = emptyList(),
     // Shell 兼容模式：禁用 PRoot seccomp 加速（对齐上游 03246406，部分内核/ROM 上 seccomp 会导致命令异常）
     val shellCompatibilityMode: Boolean = false,
+    val fastShell: FastShell? = null,
 )
 
 class HostShellRunner : WorkspaceShellRunner {
