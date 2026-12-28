@@ -59,10 +59,13 @@ object ToolSchemaSize {
         providerType: ProviderSetting?,
         json: Json,
     ): JsonElement {
+        val interactions = providerType is ProviderSetting.Google &&
+            providerType.useInteractionsApi && providerType.supportsInteractionsApi
         val schemaElement = runCatching {
-            json.encodeToJsonElement(
+            val parameters = tool.parameters()
+            if (interactions && parameters == null) null else json.encodeToJsonElement(
                 InputSchema.serializer(),
-                tool.parameters() ?: InputSchema.Obj(properties = JsonObject(emptyMap()))
+                parameters ?: InputSchema.Obj(properties = JsonObject(emptyMap()))
             )
         }.getOrNull()
 
@@ -101,10 +104,14 @@ object ToolSchemaSize {
                 })
             }
             is ProviderSetting.Google -> buildJsonObject {
+                if (interactions) put("type", "function")
                 put("name", tool.name)
                 put("description", tool.description)
-                put("parameters", (schemaElement ?: JsonObject(emptyMap()))
-                    .googleFunctionSchema())
+                if (interactions) {
+                    schemaElement?.let { put("parameters", it.googleInteractionSchema()) }
+                } else {
+                    put("parameters", (schemaElement ?: JsonObject(emptyMap())).googleFunctionSchema())
+                }
             }
             // 未知/自定义类型：按最常见的 OpenAI 形状估（与 provider 默认 OpenAI 兼容一致）
             null -> buildJsonObject {
@@ -146,22 +153,37 @@ private val googleUnsupportedKeywords = setOf(
     "additionalProperties", "propertyNames", "enum", "deprecated",
 )
 
-/** 请求与估算共用。properties 下是参数名，即使与 schema 关键字同名也必须保留。 */
-internal fun JsonElement.googleFunctionSchema(): JsonElement =
-    stripGoogleKeywords().ensureArrayItems()
+private val interactionsUnsupportedKeywords = setOf("propertyNames", "deprecated")
 
-private fun JsonElement.stripGoogleKeywords(): JsonElement = when (this) {
+internal fun JsonElement.googleFunctionSchema(): JsonElement = normalizeSchema(googleUnsupportedKeywords)
+
+internal fun JsonElement.googleInteractionSchema(): JsonElement = normalizeSchema(interactionsUnsupportedKeywords)
+
+private val schemaDataKeys = setOf("type", "default", "examples", "example", "enum", "const")
+private val schemaMaps = setOf("properties", "patternProperties", "definitions", "\$defs", "dependentSchemas")
+private val schemaChildren = setOf(
+    "items", "prefixItems", "contains", "additionalItems", "additionalProperties", "propertyNames",
+    "unevaluatedItems", "unevaluatedProperties", "allOf", "anyOf", "oneOf", "not", "if", "then", "else",
+    "contentSchema",
+)
+
+/** Traverse only schema positions. Never interpret defaults, examples or user-defined names as keywords. */
+private fun JsonElement.normalizeSchema(unsupported: Set<String>): JsonElement = when (this) {
+    is JsonArray -> JsonArray(map { it.normalizeSchema(unsupported) })
     is JsonObject -> buildJsonObject {
-        this@stripGoogleKeywords.forEach { (key, value) ->
-            if (key in googleUnsupportedKeywords) return@forEach
-            if (key == "properties" && value is JsonObject) {
-                put(key, JsonObject(value.mapValues { it.value.stripGoogleKeywords() }))
-            } else {
-                put(key, value.stripGoogleKeywords())
-            }
+        this@normalizeSchema.forEach { (key, value) ->
+            if (key in unsupported) return@forEach
+            put(key, when {
+                key in schemaMaps && value is JsonObject ->
+                    JsonObject(value.mapValues { it.value.normalizeSchema(unsupported) })
+                key in schemaChildren -> value.normalizeSchema(unsupported)
+                else -> value
+            })
+        }
+        if (this@normalizeSchema.isArrayTyped() && "items" !in this@normalizeSchema) {
+            put("items", buildJsonObject { put("type", "string") })
         }
     }
-    is JsonArray -> JsonArray(map { it.stripGoogleKeywords() })
     else -> this
 }
 
@@ -195,20 +217,13 @@ private fun estimateTextTokens(text: String): Int {
  * 避免估算与真实发送的形状漂移。
  */
 fun JsonElement.ensureArrayItems(): JsonElement {
-    val obj = this as? JsonObject ?: return this
-    return buildJsonObject {
-        obj.forEach { (key, value) ->
-            if (value is JsonObject && value.isArrayTyped()) {
-                val resolvedItems = value["items"] ?: buildJsonObject { put("type", "string") }
-                put(key, buildJsonObject {
-                    value.forEach { (k, v) -> put(k, v) }
-                    put("items", resolvedItems.ensureArrayItems())
-                })
-            } else {
-                put(key, value.ensureArrayItems())
-            }
-        }
+    // Legacy callers can also pass a bare map of property names to schemas.
+    if (this is JsonObject && values.all { it is JsonObject } &&
+        keys.none { it in schemaMaps || it in schemaChildren || it in schemaDataKeys }
+    ) {
+        return JsonObject(mapValues { it.value.normalizeSchema(emptySet()) })
     }
+    return normalizeSchema(emptySet())
 }
 
 /** type 判定：`"array"` 或 type 列表含 "array"；畸形 type 按非数组处理、不抛。 */

@@ -57,13 +57,12 @@ import app.androidrik.ai.util.checkAttachmentLimit
 import app.androidrik.common.http.configureClientWithProxy
 import app.androidrik.ai.util.configureSessionHeaders
 import app.androidrik.ai.util.encodeBase64
-import app.androidrik.ai.util.ensureArrayItems
+import app.androidrik.ai.util.googleInteractionSchema
 import app.androidrik.ai.util.HttpException
 import app.androidrik.ai.util.json
 import app.androidrik.common.http.mergeCustomBody
 import app.androidrik.ai.util.generationHttpError
 import app.androidrik.ai.util.parseErrorDetail
-import app.androidrik.ai.util.removeElements
 import app.androidrik.common.http.await
 import app.androidrik.common.http.jsonArrayOrNull
 import app.androidrik.common.http.jsonObjectOrNull
@@ -393,8 +392,7 @@ internal class InteractionsAPI(
                                 put(
                                     "parameters",
                                     json.encodeToJsonElement(schema)
-                                        .removeElements(listOf("propertyNames"))
-                                        .ensureArrayItems(),
+                                        .googleInteractionSchema(),
                                 )
                             }
                         })

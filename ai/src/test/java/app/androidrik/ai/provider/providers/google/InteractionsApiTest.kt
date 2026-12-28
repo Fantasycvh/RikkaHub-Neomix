@@ -3,6 +3,8 @@ package app.androidrik.ai.provider.providers.google
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.core.Tool
+import app.androidrik.ai.core.InputSchema
+import app.androidrik.ai.util.ToolSchemaSize
 import app.androidrik.common.http.CustomBody
 import app.androidrik.common.http.CustomHeader
 import app.androidrik.ai.provider.Model
@@ -154,6 +156,33 @@ class InteractionsApiTest {
         assertEquals("high", levelFor("gemini-4-argon", ReasoningLevel.MAX))
         assertEquals("high", levelFor("gemini-3-pro", ReasoningLevel.XHIGH))
         assertEquals("high", levelFor("gemini-3-flash", ReasoningLevel.MAX))
+    }
+
+    @Test
+    fun interactionSchemaAndEstimateKeepParameterNamesAndLiteralData() {
+        val properties = json.parseToJsonElement("""
+            {"propertyNames":{"type":"string","enum":["a"],"deprecated":true},
+             "deprecated":{"type":"object","propertyNames":{},"default":{"type":"array","deprecated":true}}}
+        """).jsonObject
+        val tools = listOf(
+            Tool("demo", "Example", parameters = { InputSchema.Obj(properties) }) { emptyList() },
+            Tool("now", "Time") { emptyList() },
+        )
+        val provider = vertex.copy(useInteractionsApi = true)
+        val body = api.buildRequestBody(
+            provider, listOf(UIMessage.user("Test")),
+            params.copy(model = params.model.copy(abilities = listOf(ModelAbility.TOOL)), tools = tools),
+            stream = false,
+        )
+        val functions = body.getValue("tools").jsonArray
+        val actual = functions.first().jsonObject.getValue("parameters").jsonObject.getValue("properties")
+        assertEquals(json.parseToJsonElement("""
+            {"propertyNames":{"type":"string","enum":["a"]},
+             "deprecated":{"type":"object","default":{"type":"array","deprecated":true}}}
+        """), actual)
+        tools.forEachIndexed { index, tool ->
+            assertEquals(functions[index], json.parseToJsonElement(ToolSchemaSize.wireJson(tool, provider, json)))
+        }
     }
 
     @Test

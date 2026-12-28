@@ -7,6 +7,9 @@ import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.util.googleFunctionSchema
+import app.androidrik.ai.util.ensureArrayItems
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +29,38 @@ import org.junit.Test
 class GoogleProviderFunctionSchemaTest {
 
     private val provider = GoogleProvider(OkHttpClient())
+
+    @Test
+    fun schemaKeywordsDoNotRewriteExamplesDefaultsOrDefinitionNames() {
+        val data = """{"deprecated":true,"format":"markdown","type":"array"}"""
+        val input = Json.parseToJsonElement("""
+            {
+              "default":$data, "examples":[$data],
+              "${'$'}defs":{"deprecated":{"type":"array","deprecated":true}},
+              "definitions":{"format":{"type":"string","format":"date"}},
+              "anyOf":[{"items":{"type":"array","deprecated":true}}],
+              "properties":{"enum":{"type":"array","items":{"type":"string","deprecated":true}}},
+              "required":["enum"]
+            }
+        """)
+        val expected = Json.parseToJsonElement("""
+            {
+              "default":$data, "examples":[$data],
+              "${'$'}defs":{"deprecated":{"type":"array","items":{"type":"string"}}},
+              "definitions":{"format":{"type":"string"}},
+              "anyOf":[{"items":{"type":"array","items":{"type":"string"}}}],
+              "properties":{"enum":{"type":"array","items":{"type":"string"}}},
+              "required":["enum"]
+            }
+        """)
+        assertEquals(expected, input.googleFunctionSchema())
+        assertEquals(expected, expected.googleFunctionSchema())
+        val generic = input.ensureArrayItems().jsonObject
+        assertEquals(input.jsonObject["default"], generic["default"])
+        assertEquals(input.jsonObject["examples"], generic["examples"])
+        assertTrue(generic["definitions"]!!.jsonObject["format"]!!.jsonObject.containsKey("format"))
+    }
+
 
     private fun hasKey(element: JsonElement, key: String): Boolean = when (element) {
         is JsonObject -> element.containsKey(key) || element.values.any { hasKey(it, key) }
