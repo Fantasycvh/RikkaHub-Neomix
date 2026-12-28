@@ -5,6 +5,8 @@ import android.system.Os
 import android.system.OsConstants
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /**
  * Android 系统证书库的候选路径。
@@ -103,13 +105,15 @@ class RootfsPatcher {
     // Android system stores are read-only. A remounted APEX or a changed directory invalidates
     // the catalog. Never use a guest-provided bundle as the source of trust.
     private data class StoreVersion(val path: String, val stamp: FileStamp)
-    private data class GuestCertificates(val path: String, val directory: FileStamp, val bundle: FileStamp)
+    private data class GuestCertificates(
+        val path: String, val directory: FileStamp, val bundle: FileStamp, val copies: List<FileStamp>,
+    )
     private var lastCertificates: GuestCertificates? = null
 
-    private fun guestCertificates(dir: File): GuestCertificates? {
+    private fun guestCertificates(dir: File, names: Set<String>): GuestCertificates? {
         val directory = stamp(dir, directory = true) ?: return null
         val bundle = stamp(File(dir, CA_BUNDLE_NAME)) ?: return null
-        return GuestCertificates(dir.path, directory, bundle)
+        return GuestCertificates(dir.path, directory, bundle, names.map { stamp(File(dir, it)) ?: return null })
     }
 
     private data class CertificateCatalog(
@@ -133,9 +137,9 @@ class RootfsPatcher {
         if (sources.isEmpty()) return
 
         val version = if (sourceDirs == DEFAULT_CA_SOURCE_DIRS) systemVersion(sources) else null
-        val guest = guestCertificates(sslCertsDir)
         val cached = catalog?.takeIf { version != null && it.version == version }
-        if (cached != null && guest != null && guest == lastCertificates) return
+        val guest = cached?.let { guestCertificates(sslCertsDir, it.certificates.keys) }
+        if (guest != null && guest == lastCertificates) return
         lastCertificates = null
         val current = cached ?: run {
             val certificates = linkedMapOf<String, String>()
@@ -169,24 +173,33 @@ class RootfsPatcher {
             }
         }
 
-        // Shell commands can delete individual copies or overwrite the bundle between runs.
-        val existing = sslCertsDir.list()?.toHashSet().orEmpty()
-        for ((name, text) in current.certificates) {
-            if (name in existing) continue
-            runCatching {
-                sslCertsDir.mkdirs()
-                File(sslCertsDir, name).writeText(text)
-            }
-        }
-        val bundle = File(sslCertsDir, CA_BUNDLE_NAME)
-        if (bundle.isFile && bundle.readText() == current.bundle) {
-            if (current === catalog && guest != null && guest == guestCertificates(sslCertsDir) &&
-                existing.containsAll(current.certificates.keys)
-            ) lastCertificates = guest
-            return
-        }
         sslCertsDir.mkdirs()
-        bundle.writeText(current.bundle)
+        val before = guest ?: guestCertificates(sslCertsDir, current.certificates.keys)
+        for ((name, text) in current.certificates) {
+            ensureCertificate(File(sslCertsDir, name), text)
+        }
+        ensureCertificate(File(sslCertsDir, CA_BUNDLE_NAME), current.bundle)
+        // A failed write throws, and changed files must pass a stable content check before caching.
+        if (current === catalog && before != null && before == guestCertificates(sslCertsDir, current.certificates.keys)) {
+            lastCertificates = before
+        }
+    }
+
+    private fun ensureCertificate(target: File, expected: String) {
+        val path = target.toPath()
+        val bytes = expected.toByteArray()
+        if (Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) && target.length() == bytes.size.toLong() &&
+            Files.readAllBytes(path).contentEquals(bytes)
+        ) return
+        // Never write through a guest-created link. Publish a complete PEM in one rename.
+        val temp = Files.createTempFile(path.parent, ".rikka-ca-", ".tmp")
+        try {
+            Files.write(temp, bytes)
+            temp.toFile().setReadable(true, false)
+            Files.move(temp, path, ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temp)
+        }
     }
 
     private fun ensureRootfsDns(

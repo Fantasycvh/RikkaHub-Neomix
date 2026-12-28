@@ -30,13 +30,33 @@ class RootfsPatcherCaTest {
         val certsDir: File = File(linuxDir, "etc/ssl/certs")
         val bundle: File = File(certsDir, "ca-certificates.crt")
 
-        fun patch() = RootfsPatcher().patch(
+        private val patcher = RootfsPatcher()
+        fun patch() = patcher.patch(
             linuxDir,
             RootfsPatchOptions(caSourceDirs = listOf(store.absolutePath)),
         )
     }
 
     private fun fixture() = Fixture()
+
+    @Test fun damagedAndDeletedCopiesAreRepairedWithoutRewritingOtherCertificates() {
+        val f = fixture()
+        File(f.store, "aaaa.0").writeText(pem("A"))
+        File(f.store, "bbbb.0").writeText(pem("B"))
+        f.patch()
+        val damaged = File(f.certsDir, "aaaa.0")
+        val removed = File(f.certsDir, "bbbb.0")
+        val extra = File(f.certsDir, "local.0").apply { writeText(pem("local")) }
+        val stamp = damaged.lastModified()
+        damaged.writeText(pem("X"))
+        damaged.setLastModified(stamp)
+        f.patch()
+        assertEquals(pem("A"), damaged.readText())
+        assertTrue(removed.delete())
+        f.patch()
+        assertEquals(pem("B"), removed.readText())
+        assertEquals(pem("local"), extra.readText())
+    }
 
     @Test
     fun `missing bundle is generated from the android store`() {
