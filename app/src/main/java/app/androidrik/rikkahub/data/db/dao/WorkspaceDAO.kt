@@ -70,6 +70,22 @@ interface WorkspaceDAO {
         return true
     }
 
+    // 下面几个在 SandboxSessions 的锁内同步调用, 必须在 IO 线程上
+    @Query("SELECT sandbox_id FROM workspaces WHERE id = :id AND type = 'SANDBOX'")
+    fun getSandboxId(id: String): String?
+
+    @Query("UPDATE workspaces SET sandbox_id = :sandboxId WHERE id = :id AND type = 'SANDBOX'")
+    fun setSandboxId(id: String, sandboxId: String?): Int
+
+    @Query("SELECT sandbox_config FROM workspaces WHERE id = :id AND type = 'SANDBOX'")
+    fun getSandboxConfig(id: String): String?
+
+    @Query("UPDATE workspaces SET name = :name, sandbox_config = :config, updated_at = :updatedAt WHERE id = :id AND type = 'SANDBOX'")
+    fun updateSandbox(id: String, name: String, config: String, updatedAt: Long): Int
+
+    @Query("DELETE FROM workspaces WHERE id = :id AND type = 'SANDBOX'")
+    fun deleteByIdBlocking(id: String): Int
+
     @Query("DELETE FROM workspaces WHERE id = :id")
     suspend fun deleteById(id: String): Int
 }

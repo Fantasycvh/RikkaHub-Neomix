@@ -1,5 +1,16 @@
 package app.androidrik.rikkahub.data.repository
 
+import app.androidrik.rikkahub.data.model.QWEN_MIN_IDLE_MINUTES
+import app.androidrik.rikkahub.data.model.SandboxProvider
+import app.androidrik.rikkahub.data.model.SandboxService
+import app.androidrik.rikkahub.data.model.SandboxWorkspaceDraft
+import app.androidrik.rikkahub.data.model.SandboxWorkspaceSettings
+import app.androidrik.workspace.sandbox.validateSandboxAddress
+import app.androidrik.workspace.sandbox.SandboxConnectionConfig
+import app.androidrik.workspace.sandbox.SandboxDialect
+import app.androidrik.workspace.sandbox.SandboxSessions
+import app.androidrik.workspace.sandbox.SandboxStatus
+import app.androidrik.workspace.sandbox.SandboxWorkspaceBackend
 import android.net.Uri
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -68,6 +79,7 @@ class WorkspaceRepository(
     private val rootfsInstaller: RootfsInstaller,
     private val settingsStore: SettingsStore,
     private val sshPool: SshConnectionPool,
+    private val sandboxSessions: SandboxSessions = sandboxSessions(dao, okhttp3.OkHttpClient()),
 ) {
     private val mirrorConfigurator = PackageMirrorConfigurator()
     private val fileAccess = ToolResourceCoordinator()
@@ -77,13 +89,13 @@ class WorkspaceRepository(
 
     suspend fun listIsolatedTasks(id: String): List<app.androidrik.workspace.IsolatedWorkspaceTask> = withContext(Dispatchers.IO) {
         val workspace = getById(id) ?: error("Workspace not found: $id")
-        require(!workspace.isSsh() && !id.startsWith(ISOLATED_ID_PREFIX)) { "Task isolation requires a main local workspace" }
+        require(workspace.capabilities().localFiles && !id.startsWith(ISOLATED_ID_PREFIX)) { "Task isolation requires a main local workspace" }
         manager.isolatedTasks.list(workspace.root)
     }
 
     suspend fun createIsolatedTask(id: String, name: String): app.androidrik.workspace.IsolatedWorkspaceTask {
         val workspace = getById(id) ?: error("Workspace not found: $id")
-        require(!workspace.isSsh() && !id.startsWith(ISOLATED_ID_PREFIX)) { "Task isolation requires a main local workspace" }
+        require(workspace.capabilities().localFiles && !id.startsWith(ISOLATED_ID_PREFIX)) { "Task isolation requires a main local workspace" }
         withContext(Dispatchers.IO) { manager.isolatedTasks.withIdleWorkspace(workspace.root) {} }
         return withFileAccess(ToolResourceAccess(reads = workspaceAccess(id).writes)) {
             runInterruptible(Dispatchers.IO) {
@@ -196,7 +208,7 @@ class WorkspaceRepository(
 
     suspend fun workspaceAccess(id: String): ToolResourceAccess {
         val workspace = getById(id) ?: error("Workspace not found: $id")
-        if (workspace.isSsh()) return ToolResourceAccess(writes = setOf("ssh/$id"))
+        if (workspace.isRemote()) return ToolResourceAccess(writes = setOf("${workspace.type.lowercase()}/$id"))
         return withContext(Dispatchers.IO) {
             val mounts = if (idIsIsolated(id)) manager.isolatedTasks.mounts(workspace.root)
                 else manager.taskSourceMounts(workspace.extraBindMounts())
@@ -208,8 +220,8 @@ class WorkspaceRepository(
     /** Canonical host identity also joins aliases and mounts shared by different workspaces. */
     suspend fun fileResourceKey(id: String, path: String): String = withContext(Dispatchers.IO) {
         val workspace = getById(id) ?: error("Workspace not found: $id")
-        if (workspace.isSsh()) {
-            "ssh/$id/" + java.nio.file.Paths.get(path).normalize().toString().replace('\\', '/').trimStart('/')
+        if (workspace.isRemote()) {
+            "${workspace.type.lowercase()}/$id/" + java.nio.file.Paths.get(path).normalize().toString().replace('\\', '/').trimStart('/')
         } else {
             val file = manager.rootfsFileIdentity(workspace.root, path, workspace.extraBindMounts())
             "file/" + file.canonicalPath.replace('\\', '/')
@@ -282,7 +294,7 @@ class WorkspaceRepository(
         if (!id.startsWith(ISOLATED_ID_PREFIX)) return dao.getById(id)
         val task = withContext(Dispatchers.IO) { manager.isolatedTasks.task(id.removePrefix(ISOLATED_ID_PREFIX)) } ?: return null
         val parent = dao.getById(task.parentWorkspaceId) ?: return null
-        if (parent.root != task.parentRoot || parent.isSsh()) return null
+        if (parent.root != task.parentRoot || parent.isRemote()) return null
         return parent.copy(id = id, root = task.id, name = "${parent.name} / ${task.name}", storageMounts = "[]",
             shellStatus = if (manager.hasRootfs(task.id)) WorkspaceShellStatus.READY.name else WorkspaceShellStatus.DISABLED.name)
     }
@@ -360,6 +372,68 @@ class WorkspaceRepository(
         }
         withContext(Dispatchers.IO) { sshPool.close(workspace.id) }
         return workspace
+    }
+
+    suspend fun probeSandbox(id: String?, draft: SandboxWorkspaceDraft) {
+        val previous = id?.let { dao.getById(it)?.sandboxSettings() }
+        runInterruptible(Dispatchers.IO) {
+            sandboxSessions.verify(draft.toSettings(previous).toConnectionConfig())
+        }
+    }
+
+    suspend fun saveSandbox(id: String?, draft: SandboxWorkspaceDraft): WorkspaceEntity {
+        val existing = id?.let { dao.getById(it) ?: error("Workspace not found: $it") }
+        require(existing == null || existing.isSandbox()) { "Not a sandbox workspace: $id" }
+        val finalName = draft.name.trim().ifBlank { "Workspace" }
+        if (isNameTaken(finalName, excludeId = id)) throw WorkspaceNameTakenException(finalName)
+        val now = System.currentTimeMillis()
+        if (existing != null) return updateSandbox(existing, finalName, draft, now)
+
+        val settings = withContext(Dispatchers.IO) { draft.toSettings(previous = null) }
+        val newId = Uuid.random().toString()
+        return WorkspaceEntity(
+            id = newId,
+            name = finalName,
+            root = newId,
+            // 首次使用时才创建 sandbox, 不需要安装, 视为 shell 已就绪
+            shellStatus = WorkspaceShellStatus.READY.name,
+            createdAt = now,
+            updatedAt = now,
+            type = WorkspaceType.SANDBOX.name,
+            sandboxConfig = JsonInstant.encodeToString(settings),
+        ).also { dao.upsert(it) }
+    }
+
+    private suspend fun updateSandbox(
+        existing: WorkspaceEntity,
+        name: String,
+        draft: SandboxWorkspaceDraft,
+        now: Long,
+    ): WorkspaceEntity = runInterruptible(Dispatchers.IO) {
+        val previous = existing.sandboxSettings()
+        val settings = draft.toSettings(previous)
+        val config = JsonInstant.encodeToString(settings)
+        // 可能正在创建 sandbox, 等它结束后再判断能不能改
+        sandboxSessions.exclusive(existing.id) {
+            check(dao.getSandboxConfig(existing.id) == existing.sandboxConfig) { "Sandbox configuration changed" }
+            // 这些只在创建时生效, 换了服务商还会找不到原来的 sandbox, 留下没人管的
+            if (dao.getSandboxId(existing.id) != null && previous != null && !settings.sameSandboxAs(previous)) {
+                throw SandboxLockedException()
+            }
+            check(dao.updateSandbox(existing.id, name, config, now) > 0) { "Workspace not found: ${existing.id}" }
+        }
+        existing.copy(name = name, sandboxConfig = config, updatedAt = now, sandboxId = dao.getSandboxId(existing.id))
+    }
+
+    suspend fun sandboxStatus(id: String): SandboxStatus = withSandbox(id) { sandboxSessions.status(id, it) }
+
+    suspend fun pauseSandbox(id: String) = withSandbox(id) { sandboxSessions.pause(id, it) }
+
+    suspend fun resetSandbox(id: String) = withSandbox(id) { sandboxSessions.kill(id, it) }
+
+    private suspend fun <T> withSandbox(id: String, block: (SandboxConnectionConfig) -> T): T {
+        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+        return runInterruptible(Dispatchers.IO) { block(workspace.sandboxConnection()) }
     }
 
     suspend fun rename(id: String, name: String): Boolean {
@@ -447,7 +521,7 @@ class WorkspaceRepository(
      */
     suspend fun configurePackageMirrors(id: String): PackageMirrorApplyResult {
         val workspace = getById(id) ?: error("Workspace not found: $id")
-        require(!workspace.isSsh()) { "Package mirrors are not available for SSH workspaces" }
+        require(workspace.capabilities().rootfs) { "Package mirrors require a local workspace" }
         require(manager.hasRootfs(workspace.root)) { "Rootfs is not installed" }
         val outcome = mirrorConfigurator.configure(manager.linuxDir(workspace.root))
         val (aptIndex, aptIndexDetail) = if (outcome.setup.aptRepoUrl.isNotBlank()) {
@@ -1118,6 +1192,8 @@ class WorkspaceRepository(
         // 只需要目录约定, 不解密凭据也不建立连接
         if (workspace.isSsh()) {
             workspace.sshSettings()?.let { SshWorkspaceBackend.layoutOf(it.remoteDir) }
+        } else if (workspace.isSandbox()) {
+            workspace.sandboxSettings()?.let { SandboxWorkspaceBackend.layoutOf(it.workspaceDir) }
         } else {
             manager.layout(workspace.extraBindMounts(), workspace.root)
         }
@@ -1128,7 +1204,7 @@ class WorkspaceRepository(
         workspace: WorkspaceEntity,
         layout: WorkspaceLayout,
     ): app.androidrik.rikkahub.data.ai.tools.WorkspacePathMasker {
-        if (workspace.isSsh()) {
+        if (workspace.isRemote()) {
             return app.androidrik.rikkahub.data.ai.tools.buildWorkspacePathMasker(
                 workspace = workspace,
                 layout = layout,
@@ -1200,12 +1276,67 @@ class WorkspaceRepository(
     }
 
     private fun backendOf(workspace: WorkspaceEntity): WorkspaceBackend =
-        if (workspace.isSsh()) {
-            val settings = workspace.sshSettings() ?: error("SSH workspace config is missing: ${workspace.id}")
-            SshWorkspaceBackend(sshPool, workspace.id, settings.toConnectionConfig())
-        } else {
-            manager.backend(workspace.root, workspace.shellCompatibilityMode, workspace.extraBindMounts())
+        when {
+            workspace.isSsh() -> {
+                val settings = workspace.sshSettings() ?: error("SSH workspace config is missing: ${workspace.id}")
+                SshWorkspaceBackend(sshPool, workspace.id, settings.toConnectionConfig())
+            }
+
+            workspace.isSandbox() ->
+                SandboxWorkspaceBackend(sandboxSessions, workspace.id, workspace.sandboxConnection())
+
+            else -> manager.backend(workspace.root, workspace.shellCompatibilityMode, workspace.extraBindMounts())
         }
+
+    private fun WorkspaceEntity.sandboxConnection(): SandboxConnectionConfig =
+        (sandboxSettings() ?: error("Sandbox workspace config is missing: $id")).toConnectionConfig()
+            .copy(revision = sandboxConfig.orEmpty())
+
+    private fun SandboxWorkspaceSettings.toConnectionConfig(): SandboxConnectionConfig = when (provider) {
+        SandboxProvider.E2B -> SandboxConnectionConfig(
+            apiUrl = apiUrl,
+            domain = domain,
+            apiKey = encryptedApiKey?.let { try { SecretCipher.decrypt(it) } catch (e: Exception) { throw WorkspaceCredentialsException(e) } } ?: throw SandboxApiKeyMissingException(),
+            template = template,
+            workspaceDir = workspaceDir,
+            idleTimeoutSeconds = idleMinutes * 60,
+            autoPause = autoPause,
+            publicAccess = publicAccess,
+            dialect = if (service == SandboxService.QWEN) SandboxDialect.QWEN else SandboxDialect.E2B,
+        )
+    }
+
+    private fun SandboxWorkspaceSettings.sameSandboxAs(other: SandboxWorkspaceSettings): Boolean =
+        service == other.service && provider == other.provider && apiUrl == other.apiUrl && domain == other.domain &&
+            template == other.template && autoPause == other.autoPause &&
+            publicAccess == other.publicAccess
+
+    private fun SandboxWorkspaceDraft.toSettings(previous: SandboxWorkspaceSettings?): SandboxWorkspaceSettings {
+        require(workspaceDir.isNotBlank() && workspaceDir.none { it.isISOControl() }) { "Invalid directory" }
+        val workspaceDir = workspaceDir.trim().trimEnd('/').ifEmpty { "/" }
+        require(workspaceDir.startsWith("/")) { "Working directory must be an absolute path" }
+        val isQwen = service == SandboxService.QWEN
+        require(apiUrl.isNotBlank() && (isQwen || domain.isNotBlank())) { "API URL and domain are required" }
+        require(template.isNotBlank()) { "Template is required" }
+        require(idleMinutes >= if (isQwen) QWEN_MIN_IDLE_MINUTES else 1) { "Invalid idle time: $idleMinutes" }
+        val apiUrl = apiUrl.trim().trimEnd('/')
+        validateSandboxAddress(apiUrl, domain.trim())
+        require(idleMinutes <= 24 * 60) { "Idle time must not exceed 24 hours" }
+        require(workspaceDir.split('/').none { it == ".." || it == "." }) { "Invalid sandbox directory" }
+        return SandboxWorkspaceSettings(
+            service = service,
+            apiUrl = apiUrl,
+            domain = domain.trim(),
+            template = template.trim(),
+            workspaceDir = workspaceDir,
+            idleMinutes = idleMinutes,
+            autoPause = autoPause,
+            publicAccess = publicAccess,
+            encryptedApiKey = apiKey.trim().takeIf { it.isNotEmpty() }?.let(SecretCipher::encrypt)
+                // 换了地址就不沿用, 避免把原来的 API Key 发给别的服务
+                ?: previous?.takeIf { it.apiUrl == apiUrl }?.encryptedApiKey,
+        )
+    }
 
     private fun SshWorkspaceSettings.toConnectionConfig() = SshConnectionConfig(
         host = host,
@@ -1344,8 +1475,19 @@ class WorkspaceRepository(
         return withFileAccess(ToolResourceAccess(writes = keys)) { withBackend(id, block) }
     }
 
-    suspend fun delete(id: String): Boolean {
+    suspend fun delete(id: String, force: Boolean = false): Boolean {
         val workspace = getById(id) ?: return false
+        if (workspace.isSandbox()) {
+            runInterruptible(Dispatchers.IO) {
+                sandboxSessions.delete(
+                    workspaceId = id,
+                    config = { if (force) null else workspace.sandboxConnection() },
+                    remove = { check(dao.deleteByIdBlocking(id) == 1) { "Workspace not found: $id" } },
+                )
+            }
+            cleanupAssistantReferences(id)
+            return true
+        }
         withContext(Dispatchers.IO) {
             // 先按 root 终止仍在运行的后台任务（SSH 任务需在关闭连接池前发出终止信号）
             manager.killBackgroundTasks(workspace.root)

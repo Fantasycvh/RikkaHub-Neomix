@@ -96,6 +96,11 @@ class WorkspaceToolConcurrencyTest {
             override suspend fun updateShellBlockRules(id: String, value: String, updatedAt: Long) = 0
             override suspend fun updatePackageMirrors(id: String, value: String, updatedAt: Long) = 0
             override suspend fun updateStorageMounts(id: String, value: String, updatedAt: Long) = 0
+            override fun getSandboxId(id: String): String? = null
+            override fun setSandboxId(id: String, sandboxId: String?): Int = 0
+            override fun getSandboxConfig(id: String): String? = null
+            override fun updateSandbox(id: String, name: String, config: String, updatedAt: Long): Int = 0
+            override fun deleteByIdBlocking(id: String): Int = 0
             override suspend fun deleteById(id: String) = 0
         }
         pool = SshConnectionPool()

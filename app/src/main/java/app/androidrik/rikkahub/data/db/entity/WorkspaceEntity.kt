@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.data.db.entity
 
+import app.androidrik.rikkahub.data.model.SandboxWorkspaceSettings
+import app.androidrik.workspace.sandbox.SandboxWorkspaceBackend
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
@@ -72,7 +74,15 @@ data class WorkspaceEntity(
     // 工作区 Shell 命令拦截规则（List<ShellCommandBlockRule> 的 JSON，支持 glob / regex），默认空列表
     @ColumnInfo("shell_block_rules", defaultValue = "[]")
     val shellBlockRules: String = "[]",
+    // 云沙箱工作区的配置 (SandboxWorkspaceSettings 的 JSON, API Key 为 Keystore 密文), 其他类型为 null
+    @ColumnInfo("sandbox_config")
+    val sandboxConfig: String? = null,
+    // 当前使用的 sandbox, 首次使用时才创建
+    @ColumnInfo("sandbox_id")
+    val sandboxId: String? = null,
 ) {
+    fun isSandbox(): Boolean = type == WorkspaceType.SANDBOX.name
+
     fun isRemote(): Boolean = !capabilities().rootfs
 
     fun isSsh(): Boolean = type == WorkspaceType.SSH.name
@@ -84,13 +94,16 @@ data class WorkspaceEntity(
         runCatching { JsonInstant.decodeFromString<SshWorkspaceSettings>(config) }.getOrNull()
     }
 
-    /** 工作区文件目录在执行环境内的绝对路径，不需要连接即可得到，供界面展示 */
-    fun workspaceDir(): String =
-        if (isSsh()) {
-            sshSettings()?.let { SshWorkspaceBackend.layoutOf(it.remoteDir).workspaceDir } ?: "/"
-        } else {
-            WorkspaceManager.ROOTFS_WORKSPACE_DIR
-        }
+    fun sandboxSettings(): SandboxWorkspaceSettings? = sandboxConfig?.let { config ->
+        runCatching { JsonInstant.decodeFromString<SandboxWorkspaceSettings>(config) }.getOrNull()
+    }
+
+    /** 工作区文件目录在执行环境内的绝对路径, 不需要连接即可得到, 供界面展示 */
+    fun workspaceDir(): String = when {
+        isSsh() -> sshSettings()?.let { SshWorkspaceBackend.layoutOf(it.remoteDir).workspaceDir } ?: "/"
+        isSandbox() -> sandboxSettings()?.let { SandboxWorkspaceBackend.layoutOf(it.workspaceDir).workspaceDir } ?: "/"
+        else -> WorkspaceManager.ROOTFS_WORKSPACE_DIR
+    }
 
     fun storageMountList(): List<WorkspaceStorageMount> = runCatching {
         JsonInstant.decodeFromString<List<WorkspaceStorageMount>>(storageMounts)

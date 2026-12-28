@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.di
 
+import app.androidrik.rikkahub.data.db.dao.WorkspaceDAO
+import okhttp3.OkHttpClient
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.data.datastore.SettingsStore
@@ -25,6 +27,7 @@ import app.androidrik.rikkahub.data.repository.SharedMemoryRepository
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
 import app.androidrik.rikkahub.data.repository.TranslationHistoryRepository
 import app.androidrik.rikkahub.data.scheduled.ScheduledTaskRepository
+import app.androidrik.rikkahub.data.repository.sandboxSessions
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.data.storage.StorageUsageManager
 import app.androidrik.workspace.ProotBackgroundLauncher
@@ -162,7 +165,16 @@ val repositoryModule = module {
     }
 
     single {
-        WorkspaceRepository(get(), get(), get(), get(), get())
+        val dao: WorkspaceDAO = get()
+        // Keep the app proxy and TLS settings, but never send sandbox traffic through request loggers.
+        val client = get<OkHttpClient>().newBuilder().apply {
+            interceptors().clear()
+            networkInterceptors().clear()
+            cookieJar(okhttp3.CookieJar.NO_COOKIES)
+            cache(null)
+            eventListener(okhttp3.EventListener.NONE)
+        }.build()
+        WorkspaceRepository(dao, get(), get(), get(), get(), sandboxSessions(dao, client))
     }
 
     single {
