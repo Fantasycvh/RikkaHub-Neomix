@@ -40,6 +40,18 @@ enum class WorkspaceType(val capabilities: WorkspaceCapabilities) {
             backgroundTasks = true,
         )
     ),
+
+    /** 云上按需创建、闲置后暂停的 sandbox */
+    SANDBOX(
+        WorkspaceCapabilities(
+            rootfs = false,
+            terminal = false,
+            localFiles = false,
+            fileWriteTools = true,
+            backgroundTasks = false,
+            startsOnAccess = true,
+        )
+    ),
 }
 
 /** 一种工作区能用哪些功能 */
@@ -54,6 +66,7 @@ data class WorkspaceCapabilities(
     val fileWriteTools: Boolean,
     /** 支持工作区后台任务（本地 PRoot 与远程 SSH 均可用） */
     val backgroundTasks: Boolean,
+    val startsOnAccess: Boolean = false,
 )
 
 enum class WorkspaceStorageArea {

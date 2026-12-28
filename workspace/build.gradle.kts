@@ -31,6 +31,8 @@ dependencies {
     implementation(libs.jsch)
     // Android 不认 multi-release jar, JSch 的 Ed25519 / Curve25519 等算法只能走 BouncyCastle 实现
     implementation(libs.bouncycastle.bcprov)
+    implementation(libs.okhttp)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.junit)
     // 单测里起一个嵌入式 SSH/SFTP 服务器验证 SshWorkspaceBackend
     testImplementation(libs.apache.sshd.core)
