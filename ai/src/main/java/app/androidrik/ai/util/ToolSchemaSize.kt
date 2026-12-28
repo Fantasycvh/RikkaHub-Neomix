@@ -3,6 +3,7 @@ package app.androidrik.ai.util
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -63,7 +64,7 @@ object ToolSchemaSize {
             providerType.useInteractionsApi && providerType.supportsInteractionsApi
         val schemaElement = runCatching {
             val parameters = tool.parameters()
-            if (interactions && parameters == null) null else json.encodeToJsonElement(
+            if (providerType is ProviderSetting.Google && parameters == null) null else json.encodeToJsonElement(
                 InputSchema.serializer(),
                 parameters ?: InputSchema.Obj(properties = JsonObject(emptyMap()))
             )
@@ -110,7 +111,7 @@ object ToolSchemaSize {
                 if (interactions) {
                     schemaElement?.let { put("parameters", it.googleInteractionSchema()) }
                 } else {
-                    put("parameters", (schemaElement ?: JsonObject(emptyMap())).googleFunctionSchema())
+                    put("parameters", schemaElement?.googleFunctionSchema() ?: JsonNull)
                 }
             }
             // 未知/自定义类型：按最常见的 OpenAI 形状估（与 provider 默认 OpenAI 兼容一致）
@@ -219,12 +220,16 @@ private fun estimateTextTokens(text: String): Int {
 fun JsonElement.ensureArrayItems(): JsonElement {
     // Legacy callers can also pass a bare map of property names to schemas.
     if (this is JsonObject && values.all { it is JsonObject } &&
-        keys.none { it in schemaMaps || it in schemaChildren || it in schemaDataKeys }
+        (this["type"] is JsonObject || keys.none { it in schemaMaps || it in schemaChildren || it in schemaDataKeys })
     ) {
-        return JsonObject(mapValues { it.value.normalizeSchema(emptySet()) })
+        return ensurePropertyArrayItems()
     }
     return normalizeSchema(emptySet())
 }
+
+/** Explicit entry for bare property maps with names such as "default" or "properties". */
+fun JsonObject.ensurePropertyArrayItems(): JsonObject =
+    JsonObject(mapValues { it.value.normalizeSchema(emptySet()) })
 
 /** type 判定：`"array"` 或 type 列表含 "array"；畸形 type 按非数组处理、不抛。 */
 private fun JsonObject.isArrayTyped(): Boolean {

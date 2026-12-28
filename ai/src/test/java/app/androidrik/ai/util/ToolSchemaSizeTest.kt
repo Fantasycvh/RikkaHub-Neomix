@@ -239,6 +239,14 @@ class ToolSchemaSizeTest {
         assertEquals(openai, nullProvider)
     }
 
+    @Test fun bareKeywordNamesAreNormalizedWithoutChangingDefaultData() {
+        val bare = Json.parseToJsonElement("""{"type":{"type":"array"}}""") as JsonObject
+        assertEquals(bare.ensurePropertyArrayItems(), bare.ensureArrayItems())
+        val ambiguous = Json.parseToJsonElement("""{"default":{"type":"array"}}""") as JsonObject
+        assertEquals(ambiguous, ambiguous.ensureArrayItems())
+        assertTrue((ambiguous.ensurePropertyArrayItems()["default"] as JsonObject).containsKey("items"))
+    }
+
     @Test
     fun `schema-less tool still estimates something`() {
         // parameters 返回 null（如某些内置工具）→ 走空 Obj，不应崩且应为正
@@ -249,6 +257,9 @@ class ToolSchemaSizeTest {
             execute = { emptyList() },
         )
         assertTrue(ToolSchemaSize.estimate(t, providerOf(ProviderSetting.OpenAI()), json) > 0)
+        val google = ProviderSetting.Google(useInteractionsApi = false)
+        val payload = Json.parseToJsonElement(ToolSchemaSize.wireJson(t, google, json)) as JsonObject
+        assertEquals(kotlinx.serialization.json.JsonNull, payload["parameters"])
     }
 
     @Test
