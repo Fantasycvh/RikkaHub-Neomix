@@ -7,6 +7,7 @@ import androidx.annotation.VisibleForTesting
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -33,7 +34,7 @@ import java.util.concurrent.locks.ReentrantLock
  * 现在改为两段式：
  *
  * 1. [quickSignature]：只做 stat 遍历（相对路径 + 类型 + 大小 + mtime + 可执行位 + symlink 目标
- *    字符串），**不读文件内容**。源的签名与 [sourceCache] 里上次的签名一致 ⇒ 直接复用上次的全量
+ *    字符串，Android 27+ 普通文件另含 inode、ctime 和纳秒时间），**不读文件内容**。源的签名与 [sourceCache] 里上次的签名一致 ⇒ 直接复用上次的全量
  *    指纹，0 字节内容读取；只有签名变化才重算内容哈希并更新缓存。
  * 2. 已发布代在发布瞬间记下自己的快速签名（[Snapshot.publishedQuick]）。复用前只比较「当前代的
  *    快速签名 == 发布时记录值」，不再全量复验代目录内容（脏代判定的最终确认交给下一次发布时的
@@ -43,9 +44,8 @@ import java.util.concurrent.locks.ReentrantLock
  * 构建中的代按完整预计大小预留预算，并从 GC 排除；不同源的大文件复制不会阻塞彼此的启动。
  *
  * **残余风险（刻意接受，换取常态路径 0 内容读取）**：
- * - 快速签名不读内容，**同大小、同 mtime 的原地内容改写不会触发换代**，直到该文件下一次被写入/
- *   替换（大小或 mtime 变化）。/upload 是用户上传目录、shell 只读视图，这个近似可接受；真正需要
- *   内容级判定的场景由「复制后全量复验」兜底（复制出来的树必须与本次指纹完全一致才发布）。
+ * - 快速签名不读内容。Android 27+ 普通文件原地改写通常会更新 ctime；若所有采样字段都相同，
+ *   仍无法发现改写。旧平台和 stat 回退路径不能依赖 ctime。新代发布前仍会复制后全量复验。
  * - 源树里的 symlink 目标字符串变化会触发重算；但 symlink 指向的内部子树内容变化**不在**快速签名
  *   覆盖范围内（遍历刻意不跟随 symlink，以避免环/逃逸判定重复做两遍）。
  *
@@ -331,22 +331,31 @@ class ReadOnlyMountSnapshots(
      */
     private fun quickSignature(root: Path): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        visitQuick(root, "", digest)
+        visitQuick(root, "", digest, ByteBuffer.allocate(256))
         return digest.digest().toHex()
     }
 
-    private fun visitQuick(path: Path, relative: String, digest: MessageDigest) {
+    private fun visitQuick(path: Path, relative: String, digest: MessageDigest, scratch: ByteBuffer) {
+        if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Snapshot preparation interrupted")
         // Avoid an access() failure and exception per non-executable regular file on Android.
         // Keep both the source and the published generation under full, no-follow inspection.
         if (Build.VERSION.SDK_INT >= 27) {
             val stat = try { Os.lstat(path.toString()) } catch (_: android.system.ErrnoException) { null }
             if (stat != null && OsConstants.S_ISREG(stat.st_mode)) {
                 val executable = (stat.st_mode and 0b001001001) != 0 && Files.isExecutable(path)
-                digest.record(
-                    "file", relative, stat.st_ino.toString(), stat.st_size.toString(),
-                    stat.st_mtim.tv_sec.toString(), stat.st_mtim.tv_nsec.toString(),
-                    stat.st_ctim.tv_sec.toString(), stat.st_ctim.tv_nsec.toString(), executable.toString(),
-                )
+                // Signatures live only in memory. Encode the same metadata without allocating
+                // decimal strings and joining them for every entry in both trees. 0xff cannot
+                // start a UTF-8 record; the path length separates it from the fixed-width fields.
+                val name = relative.toByteArray(Charsets.UTF_8)
+                val size = 1 + Int.SIZE_BYTES + name.size + 6 * Long.SIZE_BYTES + 1
+                val record = if (size <= scratch.capacity()) scratch else ByteBuffer.allocate(size)
+                record.clear()
+                record.put((-1).toByte()).putInt(name.size).put(name)
+                record.putLong(stat.st_ino).putLong(stat.st_size)
+                record.putLong(stat.st_mtim.tv_sec).putLong(stat.st_mtim.tv_nsec)
+                record.putLong(stat.st_ctim.tv_sec).putLong(stat.st_ctim.tv_nsec)
+                record.put(if (executable) 1.toByte() else 0.toByte())
+                digest.update(record.array(), 0, record.position())
                 return
             }
         }
@@ -360,7 +369,7 @@ class ReadOnlyMountSnapshots(
                 Files.newDirectoryStream(path).use { children ->
                     // Decode each name once rather than on every sort comparison.
                     children.map { it.fileName.toString() to it }.sortedBy { it.first }.forEach { (name, child) ->
-                        visitQuick(child, if (relative.isEmpty()) name else "$relative/$name", digest)
+                        visitQuick(child, if (relative.isEmpty()) name else "$relative/$name", digest, scratch)
                     }
                 }
             }
