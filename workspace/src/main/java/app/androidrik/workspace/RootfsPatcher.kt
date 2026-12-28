@@ -1,5 +1,8 @@
 package app.androidrik.workspace
 
+import android.os.Build
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import java.nio.file.Files
 
@@ -25,10 +28,40 @@ class RootfsPatcher {
         // 终端页各自 new 的实例都可能并发 patch 同一个 rootfs——这些读-改-写非原子的
         // 关键文件（ca bundle / resolv.conf / group / hosts）交错写入会留下截断的
         // ca-certificates.crt（容器内 https 全部**静默**失败）或重复行。
-        // patch 是幂等且毫秒级的（不变即不写），串行化代价可忽略。
+        // 系统 CA 清单按版本复用；每次仍检查工作区内的目标文件。
         synchronized(RootfsPatcher::class.java) {
             patchLocked(linuxDir, options)
         }
+    }
+
+    private data class FileStamp(
+        val device: Long, val inode: Long, val size: Long, val seconds: Long, val nanos: Long,
+    )
+
+    // ctime catches in-place edits even if a command restores the original mtime. On API 26,
+    // missing files, symlinks and unsupported filesystems, fall back to the full check.
+    private fun stamp(file: File, directory: Boolean = false): FileStamp? {
+        if (Build.VERSION.SDK_INT < 27) return null
+        return try {
+            val stat = Os.lstat(file.path)
+            val expectedType = if (directory) OsConstants.S_ISDIR(stat.st_mode) else OsConstants.S_ISREG(stat.st_mode)
+            if (!expectedType) return null
+            FileStamp(stat.st_dev, stat.st_ino, stat.st_size, stat.st_ctim.tv_sec, stat.st_ctim.tv_nsec)
+        } catch (_: android.system.ErrnoException) {
+            null
+        }
+    }
+
+    private data class ConfigVersion(
+        val path: String, val hostname: String, val locale: String, val dns: List<String>,
+        val groups: List<Long>, val files: List<FileStamp>,
+    )
+
+    private var lastConfig: ConfigVersion? = null
+    private fun configVersion(dir: File, options: RootfsPatchOptions, groups: List<Long>): ConfigVersion? {
+        val files = listOf("resolv.conf", "hosts", "hostname", "default/locale", "group")
+            .map { stamp(File(dir, it)) ?: return null }
+        return ConfigVersion(dir.path, options.hostname, options.locale, options.nameservers.toList(), groups.toList(), files)
     }
 
     private fun patchLocked(
@@ -38,16 +71,18 @@ class RootfsPatcher {
         val etcDir = File(linuxDir, "etc")
         if (!etcDir.isDirectory) return
 
-        // 证书放最前且**放在任何短路之前**：ubuntu-base 裸镜像不含 ca-certificates，
-        // 不补的话容器内一切 https 都是静默失败（git/pip/npm 报"证书验证失败"、curl 报 000），
-        // 而 apt 装证书本身又依赖网络 ⇒ 这里直接复用 **Android 系统证书库**离线生成，
-        // 新装的与**已存在的** rootfs 都会在下一次会话启动时自愈（ProotShellRunner 每次 start 都调 patch）。
         ensureCaCertificates(etcDir, options.caSourceDirs)
-        ensureRootfsDns(etcDir, options.nameservers)
-        ensureHosts(etcDir, options.hostname)
-        ensureHostname(etcDir, options.hostname)
-        ensureLocale(etcDir, options.locale)
-        ensureGroupNames(etcDir, options.groupIds.ifEmpty { currentSupplementaryGroupIds() })
+        val groups = options.groupIds.ifEmpty { currentSupplementaryGroupIds() }
+        val version = configVersion(etcDir, options, groups)
+        if (version == null || version != lastConfig) {
+            ensureRootfsDns(etcDir, options.nameservers)
+            ensureHosts(etcDir, options.hostname)
+            ensureHostname(etcDir, options.hostname)
+            ensureLocale(etcDir, options.locale)
+            ensureGroupNames(etcDir, groups)
+            // Only memoize a stable pass. A repair or racing edit must be checked again.
+            lastConfig = version?.takeIf { it == configVersion(etcDir, options, groups) }
+        }
         ensureTempDirs(linuxDir)
         ensureAptMirror(linuxDir)
     }
@@ -65,66 +100,93 @@ class RootfsPatcher {
         AptSources.rewriteTo(linuxDir, AptSources.DEFAULT_MIRROR, explicit = false)
     }
 
-    /**
-     * 用 Android 系统证书库离线生成 rootfs 的 CA bundle。
-     *
-     * 产出两样东西，缺一不可（不同工具读不同路径）：
-     *  - `etc/ssl/certs/ca-certificates.crt`：Debian/Ubuntu 系 curl/openssl/git 的默认信任链
-     *  - `etc/ssl/certs/<hash>.0`：Android 原有哈希名逐张拷贝，给按目录查找的调用方
-     *
-     * **与参考实现（Yuihub `8a3a37ac`）的唯一偏差**：它用「bundle 非空就短路」，
-     * 本仓改成「**内容变了才写**」。理由是 patch 在本仓是**每次会话启动**都跑的
-     * （`ProotShellRunner.start` 第 68 行），若按"非空即返回"，证书库就永远停在第一次
-     * 生成的快照 —— Android 侧更新 CA（系统升级/cons?rypt apex 更新）后 rootfs 仍信旧库，
-     * 而这类失败的形态恰恰是**静默**的。按内容比对既保留幂等（不变就不写），
-     * 又不把"每次读几个文件"的成本变成"每次写一个文件"。
-     */
+    // Android system stores are read-only. A remounted APEX or a changed directory invalidates
+    // the catalog. Never use a guest-provided bundle as the source of trust.
+    private data class StoreVersion(val path: String, val stamp: FileStamp)
+    private data class GuestCertificates(val path: String, val directory: FileStamp, val bundle: FileStamp)
+    private var lastCertificates: GuestCertificates? = null
+
+    private fun guestCertificates(dir: File): GuestCertificates? {
+        val directory = stamp(dir, directory = true) ?: return null
+        val bundle = stamp(File(dir, CA_BUNDLE_NAME)) ?: return null
+        return GuestCertificates(dir.path, directory, bundle)
+    }
+
+    private data class CertificateCatalog(
+        val version: List<StoreVersion>?,
+        val certificates: Map<String, String>,
+        val bundle: String,
+    )
+
+    private var catalog: CertificateCatalog? = null
+
+    private fun systemVersion(sources: List<File>): List<StoreVersion>? = runCatching {
+        sources.map { dir ->
+            val real = dir.canonicalFile
+            StoreVersion(real.path, stamp(real, directory = true) ?: return null)
+        }
+    }.getOrNull()
+
     private fun ensureCaCertificates(etcDir: File, sourceDirs: List<String>) {
         val sslCertsDir = File(etcDir, "ssl/certs")
         val sources = sourceDirs.map(::File).filter { it.isDirectory }
         if (sources.isEmpty()) return
 
-        val builder = StringBuilder()
-        // **跨来源按文件名去重**（真机验出来的：不去重会让每张证书进 bundle 两遍）。
-        // Android 14+ 上 `/system/etc/security/cacerts` 与 apex 那份**就是同一批证书**
-        // （145 张的来源目录被读了两遍 ⇒ bundle 里 290 个 BEGIN CERTIFICATE、体积翻倍）。
-        // 用文件名而不是内容做键：Android 的 `<subject_hash>.<n>` 名本身由内容派生，
-        // 同名即同一张；且**先到先得**——列表里 apex 排第一，正是 Android 14+ 的活库。
-        val seen = mutableSetOf<String>()
-        var count = 0
-        sources.forEach { dir ->
-            // 按名字排序：产物**确定性**（同一套输入永远得到逐字节相同的 bundle），
-            // 否则"内容变了才写"会被目录枚举顺序抖动成每次都写。
-            val certs = dir.listFiles { file -> file.isFile && file.name.endsWith(CA_SUFFIX) }
-                ?.sortedBy { it.name }
-                .orEmpty()
-            certs.forEach { cert ->
-                runCatching {
-                    val text = cert.readText()
-                    if (!text.contains(CA_PEM_MARKER)) return@runCatching
-                    if (!seen.add(cert.name)) return@runCatching
-                    // 逐证书副本：Android 的哈希名对 openssl 有效，直接沿用
-                    val target = File(sslCertsDir, cert.name)
-                    if (!target.exists()) {
-                        sslCertsDir.mkdirs()
-                        target.writeText(text)
+        val version = if (sourceDirs == DEFAULT_CA_SOURCE_DIRS) systemVersion(sources) else null
+        val guest = guestCertificates(sslCertsDir)
+        val cached = catalog?.takeIf { version != null && it.version == version }
+        if (cached != null && guest != null && guest == lastCertificates) return
+        lastCertificates = null
+        val current = cached ?: run {
+            val certificates = linkedMapOf<String, String>()
+            var complete = true
+            for (dir in sources) {
+                val names = dir.list()
+                if (names == null) {
+                    complete = false
+                    continue
+                }
+                for (name in names.sorted()) {
+                    if (!name.endsWith(CA_SUFFIX) || name in certificates) continue
+                    val text = try {
+                        File(dir, name).readText()
+                    } catch (_: java.io.IOException) {
+                        complete = false
+                        continue
                     }
-                    builder.append(text)
-                    if (!text.endsWith("\n")) builder.append('\n')
-                    count++
+                    if (CA_PEM_MARKER in text) certificates[name] = text
                 }
             }
+            if (certificates.isEmpty()) return
+            val content = buildString {
+                certificates.values.forEach { text ->
+                    append(text)
+                    if (!text.endsWith("\n")) append('\n')
+                }
+            }
+            CertificateCatalog(version, certificates, content).also {
+                if (complete && version != null && version == systemVersion(sources)) catalog = it
+            }
         }
-        // 一张都没读到就什么都不做：宁可保持"缺证书"的原样，也不留一个空 bundle
-        // （空文件会让"非空即短路"式的判断误以为已就绪，反倒更难查）
-        if (count == 0) return
 
-        val content = builder.toString()
+        // Shell commands can delete individual copies or overwrite the bundle between runs.
+        val existing = sslCertsDir.list()?.toHashSet().orEmpty()
+        for ((name, text) in current.certificates) {
+            if (name in existing) continue
+            runCatching {
+                sslCertsDir.mkdirs()
+                File(sslCertsDir, name).writeText(text)
+            }
+        }
         val bundle = File(sslCertsDir, CA_BUNDLE_NAME)
-        if (bundle.isFile && bundle.readText() == content) return
-
+        if (bundle.isFile && bundle.readText() == current.bundle) {
+            if (current === catalog && guest != null && guest == guestCertificates(sslCertsDir) &&
+                existing.containsAll(current.certificates.keys)
+            ) lastCertificates = guest
+            return
+        }
         sslCertsDir.mkdirs()
-        bundle.writeText(content)
+        bundle.writeText(current.bundle)
     }
 
     private fun ensureRootfsDns(

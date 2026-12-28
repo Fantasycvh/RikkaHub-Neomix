@@ -1,5 +1,8 @@
 package app.androidrik.workspace
 
+import android.os.Build
+import android.system.Os
+import android.system.OsConstants
 import androidx.annotation.VisibleForTesting
 import java.io.File
 import java.io.IOException
@@ -322,7 +325,7 @@ class ReadOnlyMountSnapshots(
     /**
      * 快速签名：SHA-256 over 确定性遍历的**元数据**摘要，绝不读文件内容。
      *
-     * 记录：相对路径 + 类型（directory/file/link/other）+ 文件大小 + mtime(ms) + 可执行位 +
+     * 记录：相对路径 + 类型（directory/file/link/other）+ 文件大小 + mtime（Android 27+ 另含 inode、ctime）+ 可执行位 +
      * symlink 目标字符串。目录项排序与 [visit] 一致。遍历**不跟随** symlink，因此天然无环，也不需要
      * 逃逸判定（逃逸/环在真正建立快照时由 [visit] fail-closed）。
      */
@@ -333,6 +336,20 @@ class ReadOnlyMountSnapshots(
     }
 
     private fun visitQuick(path: Path, relative: String, digest: MessageDigest) {
+        // Avoid an access() failure and exception per non-executable regular file on Android.
+        // Keep both the source and the published generation under full, no-follow inspection.
+        if (Build.VERSION.SDK_INT >= 27) {
+            val stat = try { Os.lstat(path.toString()) } catch (_: android.system.ErrnoException) { null }
+            if (stat != null && OsConstants.S_ISREG(stat.st_mode)) {
+                val executable = (stat.st_mode and 0b001001001) != 0 && Files.isExecutable(path)
+                digest.record(
+                    "file", relative, stat.st_ino.toString(), stat.st_size.toString(),
+                    stat.st_mtim.tv_sec.toString(), stat.st_mtim.tv_nsec.toString(),
+                    stat.st_ctim.tv_sec.toString(), stat.st_ctim.tv_nsec.toString(), executable.toString(),
+                )
+                return
+            }
+        }
         val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
         when {
             attributes.isSymbolicLink ->
@@ -341,8 +358,8 @@ class ReadOnlyMountSnapshots(
             attributes.isDirectory -> {
                 digest.record("directory", relative)
                 Files.newDirectoryStream(path).use { children ->
-                    children.toList().sortedBy { it.fileName.toString() }.forEach { child ->
-                        val name = child.fileName.toString()
+                    // Decode each name once rather than on every sort comparison.
+                    children.map { it.fileName.toString() to it }.sortedBy { it.first }.forEach { (name, child) ->
                         visitQuick(child, if (relative.isEmpty()) name else "$relative/$name", digest)
                     }
                 }
@@ -530,13 +547,20 @@ class ReadOnlyMountSnapshots(
     }
 
     private fun MessageDigest.record(vararg fields: String) {
-        fields.forEach { field ->
-            update(field.toByteArray(Charsets.UTF_8))
-            update(0.toByte())
-        }
+        // Keep the existing NUL-delimited format with one digest update per record.
+        update(fields.joinToString("\u0000", postfix = "\u0000").toByteArray(Charsets.UTF_8))
     }
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+    private fun ByteArray.toHex(): String {
+        val digits = "0123456789abcdef"
+        return buildString(size * 2) {
+            for (byte in this@toHex) {
+                val value = byte.toInt() and 0xff
+                append(digits[value ushr 4])
+                append(digits[value and 0xf])
+            }
+        }
+    }
 
     private fun lockFor(directory: File): Any = storageLocks.getOrPut(directory.canonicalPath) { Any() }
 
