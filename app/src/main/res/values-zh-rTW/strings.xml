@@ -5672,4 +5672,12 @@
   <string name="stats_page_source_tool_approval">工具審批</string>
   <string name="chat_message_tool_auto_approved">自動審批放行</string>
   <string name="chat_message_tool_auto_approval_note">快速模型未自動放行：%1$s</string>
+  <string name="chart_confirm_percent">請確認這些百分比屬於同一整體的構成，再進行堆疊。</string>
+  <string name="chart_bad_composition">存在負數或列合計超過 100%，不能按整體佔比解讀。</string>
+  <string name="chart_confirm_units">無法識別單位，請確認所選欄單位一致且可以比較。</string>
+  <string name="chart_single">改回單欄</string>
+  <string name="chart_continue">確認繪製</string>
+  <string name="chart_only">僅此欄</string>
+  <string name="chart_unknown">單位未知</string>
+  <string name="chart_conflict">不同單位不能合繪。點「僅此欄」可切換單位。</string>
 </resources>

@@ -63,33 +63,75 @@ private val styleLabels = listOf(
 
 @Composable
 private fun ChartOptions(chart: MarkdownTableChart) {
-    var selected by remember(chart) { mutableStateOf(if (chart.canCombine) null else chart.columns.first()) }
+    var indices by remember(chart) { mutableStateOf(setOf(chart.columns.first().index)) }
     var style by remember { mutableStateOf(ChartStyle.Bar) }
-    val spec = remember(chart, selected, style) { chart.chart(style, selected) }
-    if (spec != null) {
-        key(style, selected?.index) {
-            ChartCard(spec, Modifier.testTag("table-chart-${style.wireName}"))
-        }
-    } else {
+    val fields = remember(indices) { chart.columns.filter { it.index in indices } }
+    var unitsConfirmed by remember(indices) { mutableStateOf(false) }
+    var percentConfirmed by remember(indices, style) { mutableStateOf(false) }
+    val status = remember(fields, style, unitsConfirmed, percentConfirmed) {
+        evaluateSelection(fields, style, unitsConfirmed, percentConfirmed)
+    }
+    if (status == SelectionStatus.Ready) {
+        if (style == ChartStyle.StackedBar && fields.first().unit == ColumnUnit.Percent &&
+            remember(fields) { fields.invalidComposition() }
+        ) Text(stringResource(R.string.chart_bad_composition), color = MaterialTheme.colorScheme.error)
+        val spec = remember(fields, style) { checkNotNull(chart.chart(style, fields, unitsConfirmed, percentConfirmed)) }
+        key(style, indices) { ChartCard(spec, Modifier.testTag("table-chart-${style.wireName}")) }
+    } else if (status == SelectionStatus.Overflow) {
         Text(stringResource(R.string.markdown_chart_overflow), color = MaterialTheme.colorScheme.error)
+    } else {
+        val percent = status == SelectionStatus.ConfirmPercent
+        Text(stringResource(if (percent) R.string.chart_confirm_percent else R.string.chart_confirm_units))
+        if (percent && remember(fields) { fields.invalidComposition() }) {
+            Text(stringResource(R.string.chart_bad_composition), color = MaterialTheme.colorScheme.error)
+        }
+        FlowRow {
+            Button(onClick = { if (percent) percentConfirmed = true else unitsConfirmed = true },
+                modifier = Modifier.testTag("chart-confirm")) { Text(stringResource(R.string.chart_continue)) }
+            TextButton(onClick = {
+                indices = setOf(fields.first().index)
+                style = ChartStyle.Bar
+            }) { Text(stringResource(R.string.chart_single)) }
+        }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((option, label) in styleLabels) {
-            if (option == ChartStyle.StackedBar && selected != null) continue
+            if (option == ChartStyle.StackedBar && fields.size < 2) continue
             FilterChip(style == option, { style = option }, { Text(stringResource(label)) })
         }
     }
     if (chart.columns.size > 1) {
         Text(stringResource(R.string.markdown_chart_columns), style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (chart.canCombine) {
-                FilterChip(selected == null, { selected = null }, { Text(stringResource(R.string.markdown_chart_all)) })
+        if (chart.columns.any { it.unit != fields.first().unit }) {
+            Text(stringResource(R.string.chart_conflict), style = MaterialTheme.typography.bodySmall)
+        }
+        chart.columns.forEach { column ->
+            val checked = column.index in indices
+            val compatible = fields.first().unit == column.unit
+            val label = when (val unit = column.unit) {
+                ColumnUnit.Unknown -> stringResource(R.string.chart_unknown)
+                ColumnUnit.Percent -> "%"
+                is ColumnUnit.Known -> unit.symbol
             }
-            chart.columns.forEach { column ->
-                FilterChip(selected == column, {
-                    if (style == ChartStyle.StackedBar) style = ChartStyle.Bar
-                    selected = column
-                }, { Text("${column.index + 1} · ${column.name}") })
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = checked,
+                    enabled = if (checked) indices.size > 1 else compatible && indices.size < app.androidrik.rikkahub.data.charts.ChartModel.MAX_SERIES,
+                    onClick = {
+                        indices = if (checked) indices - column.index else indices + column.index
+                        if (indices.size == 1 && style == ChartStyle.StackedBar) style = ChartStyle.Bar
+                    },
+                    label = { Text("${column.index + 1} · ${column.name} · $label") },
+                    modifier = Modifier.weight(1f, fill = false).testTag("chart-column-${column.index}"),
+                )
+                if (!checked || indices.size > 1) {
+                    TextButton(onClick = {
+                        indices = setOf(column.index)
+                        if (style == ChartStyle.StackedBar) style = ChartStyle.Bar
+                    }, modifier = Modifier.testTag("chart-only-${column.index}")) {
+                        Text(stringResource(R.string.chart_only))
+                    }
+                }
             }
         }
     }

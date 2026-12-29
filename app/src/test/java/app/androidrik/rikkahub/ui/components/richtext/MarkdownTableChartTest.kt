@@ -20,10 +20,9 @@ class MarkdownTableChartTest {
         assertEquals(listOf("Feb", "Jan"), chart.axis.data)
         assertEquals(listOf(1234.5, -200.0), chart.columns.first().values)
         assertEquals(listOf(6.2, -1.0), chart.columns.last().values)
-        assertEquals("%", chart.chart(ChartStyle.Bar, chart.columns.last())!!.yAxis.title)
+        assertEquals("%", chart.chart(ChartStyle.Bar, listOf(chart.columns.last()))!!.yAxis.title)
         assertEquals(1, chart.skipped)
-        assertFalse(chart.canCombine)
-        assertNull(chart.chart(ChartStyle.Area, null))
+        assertNull(chart.chart(ChartStyle.Area, chart.columns))
         assertEquals(original, table.source)
     }
 
@@ -41,8 +40,35 @@ class MarkdownTableChartTest {
     @Test fun multipleSeriesAndStackLimit() {
         val chart = checkNotNull(parseMarkdown("|t|A|B|\n|-|-|-|\n|x|1e300|1e300|").blocks
             .filterIsInstance<Table>().single().toTableChart())
-        assertTrue(chart.canCombine)
-        assertEquals(2, chart.chart(ChartStyle.Line, null)!!.series.size)
-        assertNull(chart.chart(ChartStyle.StackedBar, null))
+        assertNull(chart.chart(ChartStyle.Line, chart.columns))
+        assertEquals(2, chart.chart(ChartStyle.Line, chart.columns, unitsConfirmed = true)!!.series.size)
+        assertNull(chart.chart(ChartStyle.StackedBar, chart.columns, unitsConfirmed = true))
+    }
+
+    @Test fun unitSelectionNeverConvertsOrGuesses() {
+        val data = checkNotNull(parseMarkdown(
+            "|x|A (ms)|B（毫秒）|C MB|D|E (token/s)|F (s)|\n|-|-|-|-|-|-|-|\n|x|1|2|3|4|5|6|"
+        ).blocks.filterIsInstance<Table>().single().toTableChart())
+        val cols = data.columns
+        assertEquals("ms", data.chart(ChartStyle.StackedBar, cols.take(2))!!.yAxis.title)
+        cols.drop(2).forEach { other ->
+            for (style in ChartStyle.entries) assertNull(data.chart(style, listOf(cols.first(), other), true, true))
+        }
+        assertEquals(ColumnUnit.Unknown, headerUnit("Items"))
+        assertEquals(ColumnUnit.Unknown, headerUnit("Time (ms"))
+        assertEquals(ColumnUnit.Unknown, headerUnit("Bandwidth (Mb)"))
+        assertEquals(ColumnUnit.Known("s"), headerUnit("延迟（秒）"))
+        assertEquals(ColumnUnit.Known("token/s"), headerUnit("Speed tokens/s"))
+        assertEquals(ColumnUnit.Percent, headerUnit("Rate (%)"))
+        assertNull(data.chart(ChartStyle.StackedBar, cols.take(1)))
+    }
+
+    @Test fun stackedPercentRequiresExplicitConfirmationAndFlagsInvalidTotals() {
+        val data = table("96%", "2%").toTableChart()!!
+        assertTrue(data.columns.invalidComposition())
+        assertNotNull(data.chart(ChartStyle.Line, data.columns))
+        assertNull(data.chart(ChartStyle.StackedBar, data.columns, unitsConfirmed = true))
+        assertNotNull(data.chart(ChartStyle.StackedBar, data.columns, percentConfirmed = true))
+        assertFalse(data.columns.map { it.copy(values = listOf(50.0)) }.invalidComposition())
     }
 }

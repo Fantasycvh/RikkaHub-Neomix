@@ -5674,4 +5674,12 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="stats_page_source_tool_approval">工具审批</string>
   <string name="chat_message_tool_auto_approved">自动审批放行</string>
   <string name="chat_message_tool_auto_approval_note">快速模型未自动放行：%1$s</string>
+  <string name="chart_confirm_percent">请确认这些百分比属于同一整体的构成，再进行堆叠。</string>
+  <string name="chart_bad_composition">存在负数或行合计超过 100%，不能按整体占比解读。</string>
+  <string name="chart_confirm_units">无法识别单位，请确认所选列单位一致且可以比较。</string>
+  <string name="chart_single">改回单列</string>
+  <string name="chart_continue">确认绘制</string>
+  <string name="chart_only">仅此列</string>
+  <string name="chart_unknown">单位未知</string>
+  <string name="chart_conflict">不同单位不能合绘。点「仅此列」可切换单位。</string>
 </resources>

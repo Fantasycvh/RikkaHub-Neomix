@@ -5672,4 +5672,12 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="stats_page_source_tool_approval">Tool approval</string>
   <string name="chat_message_tool_auto_approved">Auto-approved</string>
   <string name="chat_message_tool_auto_approval_note">Fast model did not auto-approve: %1$s</string>
+  <string name="chart_confirm_percent">Confirm that the percentages are parts of the same whole before stacking.</string>
+  <string name="chart_bad_composition">Negative values or row totals above 100% cannot represent a whole.</string>
+  <string name="chart_confirm_units">Units are unknown. Confirm the selected columns use the same units and can be compared.</string>
+  <string name="chart_single">Use one column</string>
+  <string name="chart_continue">Confirm and plot</string>
+  <string name="chart_only">Only this</string>
+  <string name="chart_unknown">Unknown unit</string>
+  <string name="chart_conflict">Different units cannot share an axis. Choose Only this to switch units.</string>
 </resources>
