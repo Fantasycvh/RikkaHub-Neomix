@@ -30,6 +30,20 @@ import java.util.Base64
  * exported as self-contained sandboxed iframes with local libraries inlined.
  */
 class ExportHtmlTest {
+    @Test fun nativeCalloutsAreSafeInOfflineHtml() = runBlocking {
+        val sample = "> [!tip]\n> first\n\n::: danger- **Risk**\nsecond\n:::\n\n???+ note \"Help\"\n    third\n\n" +
+            "!!! note \"\"\n    fourth\n\n> [!QUESTION]+ <img src=x onerror=bad>\n> fifth\n\n```\n::: note\ntext\n:::\n```"
+        val html = renderTikzHtml(sample) { null }
+        val doc = org.jsoup.Jsoup.parseBodyFragment(html)
+        assertEquals(html, 5, doc.select(".callout").size)
+        assertEquals("Tip", doc.select(".callout-tip .callout-title").text())
+        assertEquals("Risk", doc.select("details.callout-caution:not([open]) summary strong").text())
+        assertEquals("Help", doc.select("details.callout-note[open] summary").text())
+        assertEquals("fourth", doc.select("div.callout-note").text())
+        assertTrue(doc.select("pre").text().contains("::: note"))
+        assertFalse("onerror" in html || "bt-container" in html)
+    }
+
 
     private val tikzBlock = """
         ```tikz

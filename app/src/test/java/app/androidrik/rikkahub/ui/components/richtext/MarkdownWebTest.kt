@@ -9,6 +9,16 @@ import org.junit.Test
 import java.io.File
 
 class MarkdownWebTest {
+    @Test fun previewUsesTheSameSanitizedCalloutsInBothThemes() {
+        for (theme in listOf(lightColorScheme(), darkColorScheme())) {
+            val page = renderMarkdownPreviewDocument(readMarkTemplate(), "::: warn- Title\nbody\n:::", theme)
+            assertTrue(page.contains("<details class=\"callout callout-warning\""))
+            assertTrue(page.contains(".callout > summary"))
+            assertFalse(page.contains("{{CALLOUT_CSS}}"))
+            assertFalse(page.contains("bt-container"))
+        }
+    }
+
 
     private fun readMarkTemplate(): String {
         val appDir = listOf(File("."), File("app")).first { it.resolve("src/main/assets/html/mark.html").isFile }

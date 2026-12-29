@@ -24,6 +24,7 @@ import app.androidrik.rikkahub.ui.components.cards.resolveCardRenderConfig
 import app.androidrik.rikkahub.ui.components.charts.CHART_LIBRARY
 import app.androidrik.rikkahub.ui.components.charts.ChartWebLabels
 import app.androidrik.rikkahub.ui.components.message.isSuccessfulChartDisplay
+import app.androidrik.rikkahub.ui.components.richtext.CALLOUT_CSS
 import app.androidrik.rikkahub.ui.components.richtext.generateMarkdownHtml
 import app.androidrik.rikkahub.utils.JsonInstantPretty
 import app.androidrik.rikkahub.utils.escapeHtml
@@ -249,6 +250,7 @@ private val MERMAID_RENDER_SCRIPT = """
 """.trimIndent()
 
 private val EXPORT_BASE_CSS = """
+$CALLOUT_CSS
 *, *::before, *::after { box-sizing: border-box; }
 body { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; max-width: 800px; margin: 0 auto; padding: 16px; background: #f5f6f8; color: #1a1a1a; line-height: 1.6; overflow-wrap: break-word; }
 h1 { font-size: 1.5em; margin-bottom: 4px; }

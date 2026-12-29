@@ -55,6 +55,7 @@ internal fun renderMarkdownPreviewDocument(
     val mermaidTheme = if (colorScheme.background.luminance() < 0.5f) "dark" else "default"
 
     return template
+        .replace("{{CALLOUT_CSS}}", CALLOUT_CSS)
         .replace("{{KATEX_STYLESHEET_TAG}}", katexStyleTag)
         .replace("{{LOCAL_SCRIPTS}}", localScripts)
         .replace("{{MERMAID_THEME}}", mermaidTheme)

@@ -15,6 +15,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExportMarkdownTest {
+    @Test fun calloutsKeepTheirOriginalSyntax() = runBlocking {
+        val source = "> [!Tip]- **Example**\n> text\n\n::: warning\nfirst\n\nsecond\n:::\n\n??? note\n    body"
+        val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text(source)))
+        val markdown = buildConversationMarkdown(
+            Conversation(assistantId = Uuid.random(), messageNodes = listOf(MessageNode.of(message))),
+            messages = listOf(message),
+            settings = Settings(),
+        )
+        assertTrue(markdown, source in markdown)
+    }
+
 
     @Test
     fun `raw tags in reasoning cannot hide later messages in HTML enabled readers`() = runBlocking {

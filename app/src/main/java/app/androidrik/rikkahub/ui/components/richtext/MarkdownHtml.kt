@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
 import me.rerere.bettertext.markdown.DoubleTildeGfmFlavourDescriptor
+import me.rerere.bettertext.markdown.MarkdownContainers
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
@@ -13,6 +14,24 @@ import org.intellij.markdown.parser.MarkdownParser
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.net.URI
+
+internal const val CALLOUT_CSS = """
+.callout { --accent: #4387d5; margin: 1em 0; padding: .7em 1em; border: 1px solid var(--accent);
+  border-inline-start-width: 4px; border-radius: .75em; background: color-mix(in srgb,var(--accent) 8%,transparent); }
+.callout-tip, .callout-success { --accent: #239a72; }
+.callout-important, .callout-example { --accent: #a06dd9; }
+.callout-warning { --accent: #d98d17; }
+.callout-error, .callout-caution, .callout-bug { --accent: #d95052; }
+.callout-quote { --accent: #8893a0; }
+.callout-question, .callout-summary { --accent: #7385df; }
+.callout > .callout-title { font-weight: 650; color: inherit; }
+.callout > summary { cursor: pointer; }
+.callout > .callout-title::before { content: ""; display: inline-block; width: .6em; height: .6em;
+  border-radius: 50%; background: var(--accent); margin-inline-end: .55em; }
+.callout > :last-child { margin-bottom: 0; }
+@media (prefers-color-scheme: dark) { .callout { border-color: var(--accent); } }
+@media print { .callout { break-inside: avoid; background: none; } .callout::details-content { content-visibility: visible; } }
+"""
 
 // ---- Preprocessing ----
 
@@ -194,6 +213,22 @@ private fun balanceAndSanitizeHtmlFragment(rawHtml: String): String {
         toRemove.forEach { el.removeAttr(it) }
     }
 
+    // Work only on sanitized nodes. No untrusted text is interpolated into tags or attributes.
+    for (quote in doc.body().select("blockquote")) {
+        val header = MarkdownContainers.Default.takeHeader(quote) ?: continue
+        val kind = header.kind ?: continue
+        val title = quote.child(0)
+        val folding = header.fold != null
+        quote.tagName(if (folding) "details" else "div")
+            .addClass("callout").addClass("callout-${kind.name.lowercase()}")
+        if (header.fold == '+') quote.attr("open", "")
+        title.tagName(if (folding) "summary" else "div").addClass("callout-title")
+        if (header.hideTitle) {
+            if (folding) title.attr("aria-label", kind.name) else title.remove()
+        } else if (title.text().isBlank() && title.childrenSize() == 0) {
+            title.text(kind.name.lowercase().replaceFirstChar { it.uppercase() })
+        }
+    }
     wrapTopLevelTables(doc.body())
     return doc.body().html()
 }
@@ -209,7 +244,7 @@ private fun wrapTopLevelTables(body: Element) {
 }
 
 internal fun generateMarkdownHtml(content: String): String {
-    val preprocessed = preProcess(content)
+    val preprocessed = preProcess(MarkdownContainers.Default.project(content).markdown)
     val tree = parseTreeSafely(preprocessed)
     val providers = flavour.createHtmlGeneratingProviders(LinkMap.buildLinkMap(tree, preprocessed), null) + mapOf(
         MarkdownTokenTypes.HTML_TAG to SafeExportHtmlTagProvider,
