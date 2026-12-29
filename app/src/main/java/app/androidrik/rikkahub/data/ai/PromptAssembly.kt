@@ -152,6 +152,9 @@ RikkaDiag.cd(el,{cells:[{c,r,tex}],arrows:[{from:[c,r],to:[c,r],label,tex:true,p
 RikkaDiag.quantum(el,{qubits:3,ops:[{gate:'H',target:0,t:0},{gate:'CNOT',ctrl:0,target:1,t:1},{gate:'R2',ctrl:1,target:0,t:2},{type:'swap',targets:[0,2],t:3},{type:'measure',target:0,t:4}]}).
 Use RikkaChem.draw(el,smiles) for known structures. Separate molecules with dots and reaction sides with > (reactants>agents>products or reactants>>products). Preserve stereochemistry. Use mhchem for formula text."""
 
+internal const val VISUAL_INTERACTIVE_KIT_HINT =
+    "Interactive learning & project kit: https://cards.rikkahub.invalid/assets/rikka-edu.min.js exposes RikkaEdu for parameter labs (lab(el,{title,params:[{id,label,type:'range'|'toggle'|'select',min,max,step,value}],render(stage,vals,ctx)})), code/algorithm steppers (stepper(el,{code,steps})), flashcards(el,{cards:[{front,back,hint}]}), quiz(el,{questions:[{prompt,options,answer,explanation}]}), gantt(el,{tasks}), board(el,{columns}), mindmap(el,{root}), graph(el,{direction,nodes,edges}), compare(el,{before,after}), annotate(el,{svg,hotspots:[{x,y,label,detail}]}) and gallery(el,{items}). Paint frame 0 synchronously; prefer plain Markdown, tables, Mermaid or chart_display whenever static presentation suffices."
+
 /**
  * 交互式可视化卡片引导正文（#2475，包 3）。
  *
@@ -163,6 +166,7 @@ Use RikkaChem.draw(el,smiles) for known structures. Separate molecules with dots
 internal const val VISUAL_CARD_HINT = """When a figure explains better than prose (function plots, geometry or circuit diagrams, data charts, flowcharts, interactive teaching widgets), embed a self-contained visual card in your reply instead of describing it in words.
 Fence selection: prefer ```html-card (always rendered, independent of the plain HTML preview setting) or ```html; you may start the block with <!-- title: short title --> for a heading. Use ```svg with an explicit viewBox for static vector geometry, and ```mermaid for flowcharts/sequence/state diagrams. While this guidance is active, do NOT emit tikzpicture, circuitikz, pgfplots or other TikZ sources — reproduce that content with HTML5 SVG/Canvas and the bundled libraries below.
 $VISUAL_LIBRARY_HINT
+$VISUAL_INTERACTIVE_KIT_HINT
 Layout: never lock the height with height:100vh or min-height:100vh; use width:100%; max-width:100% and let the card grow with its content. Colors must follow light/dark automatically via the CSS variables --md-on-surface, --md-surface-container, --md-primary and --md-outline-variant."""
 
 /**

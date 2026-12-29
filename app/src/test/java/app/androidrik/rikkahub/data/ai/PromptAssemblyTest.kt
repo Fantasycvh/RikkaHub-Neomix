@@ -1017,5 +1017,19 @@ class PromptAssemblyTest {
         assertTrue("in-place TikZ replacement" in buildChartDisplayTool(preferStandardCharts = true).description)
     }
 
+    @Test
+    fun `interactive edu kit guidance extends visual card hint while leaving tikz redraw untouched`() {
+        for (token in listOf(
+            "rikka-edu.min.js", "RikkaEdu", "lab(", "stepper(", "flashcards(",
+            "quiz(", "gantt(", "board(", "mindmap(", "graph(", "compare(", "annotate(", "gallery(",
+        )) {
+            assertTrue("VISUAL_CARD_HINT missing $token", token in VISUAL_CARD_HINT)
+        }
+        assertFalse("flashcards" in TIKZ_REDRAW_GUIDE)
+        assertFalse("quiz(" in TIKZ_REDRAW_GUIDE)
+        assertFalse("mindmap(" in TIKZ_REDRAW_GUIDE)
+        assertFalse("rikka-edu.min.js" in TIKZ_REDRAW_GUIDE)
+    }
+
     // endregion
 }
