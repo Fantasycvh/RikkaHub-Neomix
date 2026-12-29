@@ -57,6 +57,48 @@ class ToolApprovalReviewerTest {
     )
 
     @Test
+    fun `shared memory writes need personal confirmation and stay out of sibling transcripts`() {
+        val writes = listOf("create", "edit").map {
+            call("w", ENTRY_MEMORY_TOOL, """{"action":"$it","content":"shared material"}""")
+        }
+        assertTrue(writes.all { it.requiresPersonalMemoryConfirmation(true) })
+        assertTrue(writes.none { it.requiresPersonalMemoryConfirmation(false) })
+        val transcript = buildApprovalTranscript(listOf(UIMessage(role = MessageRole.ASSISTANT, parts = writes)))
+        assertFalse(transcript.toString().contains("shared material"))
+    }
+
+    @Test
+    fun `disabling review in flight invalidates its result`() = runTest {
+        var live = settings()
+        val reviewer = ToolApprovalReviewer(currentSettings = { live }) { _, _, _, _, _ ->
+            live = live.copy(enableToolAutoApproval = false)
+            "ALLOW"
+        }
+        val result = reviewer.review(emptyList(), listOf(toolDef()), listOf(call("a")), live, null, Uuid.random(), null)
+        assertFalse(result.getValue("a").approved)
+    }
+
+    @Test
+    fun `ambiguous or malformed approval cannot grant consent`() {
+        for (reply in listOf("!ALLOW", "0 ALLOW", "ASK\nALLOW", "<think>not finished\nALLOW", "**ALLOW**")) {
+            assertFalse(reply, parseApprovalReview(reply).approved)
+        }
+        val calls = listOf(call("x", "ask_user"), call("x"), call(""))
+        val reviews = listOf("x", "").associateWith { ToolApprovalReview(true) }
+        assertTrue(applyAutoApprovalResults(calls, reviews).all { it.isPending })
+    }
+
+    @Test
+    fun `duplicate ids missing definitions and invalid arguments stay manual`() = runTest {
+        var requests = 0
+        val reviewer = ToolApprovalReviewer { _, _, _, _, _ -> requests++; "ALLOW" }
+        val calls = listOf(call("x", "ask_user"), call("x"), call("bad", input = "{"), call("other", "unknown"))
+        val results = reviewer.review(emptyList(), listOf(toolDef()), calls, settings(), null, Uuid.random(), null)
+        assertEquals(0, requests)
+        assertTrue(results.values.none { it.approved })
+    }
+
+    @Test
     fun `parseApprovalReview only accepts an explicit ALLOW last line`() {
         assertTrue(parseApprovalReview("Reads a file without secrets.\nALLOW").approved)
         assertEquals("Reads a file without secrets.", parseApprovalReview("Reads a file without secrets.\nALLOW").reason)

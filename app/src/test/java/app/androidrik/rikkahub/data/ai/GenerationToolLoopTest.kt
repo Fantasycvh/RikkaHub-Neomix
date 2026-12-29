@@ -936,6 +936,30 @@ class GenerationToolLoopTest {
     }
 
     @Test
+    fun `interrupted auto approvals are not durable user consent even if still enabled`() = runBlocking {
+        val executions = AtomicInteger()
+        val provider = ScriptedProvider { _, _ -> error("pending confirmation") }
+        val stale = toolCall("stale", "write").copy(approvalState = ToolApprovalState.AutoApproved("previous"))
+        val snapshots = mutableListOf<List<UIMessage>>()
+        handler(provider).generateText(
+            settings = Settings(
+                providers = listOf(providerSetting), chatModelId = model.id,
+                fastModelId = model.id, enableToolAutoApproval = true,
+            ),
+            model = model,
+            assistant = Assistant(chatModelId = model.id),
+            messages = listOf(UIMessage.user("continue"), UIMessage(role = MessageRole.ASSISTANT, parts = listOf(stale))),
+            tools = listOf(tool("write", needsApproval = true) {
+                executions.incrementAndGet()
+                listOf(UIMessagePart.Text("ran"))
+            }),
+            toolApprovalReviewer = autoApprovalReviewer("ALLOW"),
+        ).collect { if (it is GenerationChunk.Messages) snapshots += it.messages }
+        assertEquals(0, executions.get())
+        assertTrue(snapshots.last().last().getTools().single().isPending)
+    }
+
+    @Test
     fun `auto approval allow executes guarded tool in same batch and continues turn`() = runBlocking {
         val executions = AtomicInteger(0)
         val reviewCalls = AtomicInteger(0)

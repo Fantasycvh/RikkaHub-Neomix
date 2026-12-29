@@ -31,7 +31,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
@@ -71,6 +70,7 @@ data class ToolApprovalReview(
  * [callModel] 由 DI 注入（内部走 `usageRecorder` 记 `TOOL_APPROVAL` 用量）；传入 fake 即可纯 JVM 单测。
  */
 class ToolApprovalReviewer(
+    private val currentSettings: (() -> Settings)? = null,
     private val reviewTimeout: Duration = 30.seconds,
     private val callModel: suspend (settings: Settings, model: Model, systemPrompt: String, userPrompt: String, tag: UsageTag) -> String,
 ) {
@@ -83,11 +83,19 @@ class ToolApprovalReviewer(
         assistantId: Uuid,
         conversationId: Uuid?,
     ): Map<String, ToolApprovalReview> {
+        fun stillEnabled(): Boolean {
+            val latest = currentSettings?.invoke() ?: settings
+            return settings.enableToolAutoApproval && latest.enableToolAutoApproval &&
+                latest.fastModelId == settings.fastModelId
+        }
+        fun disabled() = calls.associate { it.toolCallId to ToolApprovalReview(false, REASON_USER_INPUT) }
+        if (!stillEnabled()) return disabled()
+        val counts = calls.groupingBy { it.toolCallId }.eachCount()
         val fastModel = settings.fastModelId
             ?.let { settings.findModelById(it) }
             ?.copy(tools = emptySet())
             ?: return calls.associate { it.toolCallId to ToolApprovalReview(false, "No fast model configured") }
-        val providerSetting = fastModel.findProvider(settings.providers)
+        fastModel.findProvider(settings.providers)
             ?: return calls.associate { it.toolCallId to ToolApprovalReview(false, "Fast model provider not found") }
 
         val transcript = buildApprovalTranscript(messages)
@@ -100,11 +108,14 @@ class ToolApprovalReviewer(
             coroutineScope {
                 calls.map { call ->
                     async {
+                        if (call.toolCallId.isBlank() || counts[call.toolCallId] != 1) {
+                            return@async call.toolCallId to ToolApprovalReview(false, REASON_USER_INPUT)
+                        }
                         val result = reviewSingleCall(
                             call = call,
                             transcript = transcript,
                             workspaceCwd = workspaceCwd,
-                            tool = tools.find { it.name == call.toolName },
+                            tool = tools.singleOrNull { it.name == call.toolName },
                             systemPrompt = systemPrompt,
                             settings = settings,
                             model = fastModel,
@@ -115,6 +126,7 @@ class ToolApprovalReviewer(
                 }.awaitAll().toMap()
             }
         }
+        if (!stillEnabled()) return disabled()
         return completed ?: calls.associate {
             it.toolCallId to ToolApprovalReview(false, "Auto-approval review timed out; please confirm manually")
         }
@@ -136,10 +148,13 @@ class ToolApprovalReviewer(
         if (call.input.length > MAX_APPROVAL_ARGUMENTS_LENGTH) {
             return ToolApprovalReview(false, REASON_ARGS_TOO_LONG)
         }
-        val command = runCatching {
-            Json.parseToJsonElement(call.input.ifBlank { "{}" }).jsonObject["command"]?.jsonPrimitive?.contentOrNull
-        }.getOrNull()
-        if (!command.isNullOrBlank() && runCatching { classifyShellCommand(command) }.getOrNull() == ShellCommandRisk.DANGEROUS) {
+        if (tool == null) return ToolApprovalReview(false, REASON_USER_INPUT)
+        val args = runCatching { Json.parseToJsonElement(call.input.ifBlank { "{}" }).jsonObject }
+            .getOrNull() ?: return ToolApprovalReview(false, REASON_USER_INPUT)
+        val command = (args["command"] as? JsonPrimitive)?.contentOrNull
+        if (!command.isNullOrBlank() &&
+            runCatching { classifyShellCommand(command) }.getOrDefault(ShellCommandRisk.DANGEROUS) == ShellCommandRisk.DANGEROUS
+        ) {
             return ToolApprovalReview(false, REASON_DANGEROUS_SHELL)
         }
         val input = buildApprovalInput(
@@ -154,7 +169,7 @@ class ToolApprovalReviewer(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            ToolApprovalReview(false, "Auto-approval review failed: ${(e.message ?: e.javaClass.simpleName).take(120)}")
+            ToolApprovalReview(false, "Auto-approval review failed; please confirm manually")
         }
     }
 }
@@ -165,10 +180,12 @@ class ToolApprovalReviewer(
  */
 internal fun parseApprovalReview(reply: String): ToolApprovalReview {
     val lines = reply.replace(ThinkBlock, "").lines().map { it.trim() }.filter { it.isNotEmpty() }
-    val verdict = lines.lastOrNull()?.trim { !it.isLetter() }?.uppercase(Locale.ROOT)
+    fun verdictOf(line: String) = line.removeSuffix(".").uppercase(Locale.ROOT)
+    val verdict = lines.lastOrNull()?.let(::verdictOf)
     val reasonLines = if (verdict == "ALLOW" || verdict == "ASK") lines.dropLast(1) else lines
     return ToolApprovalReview(
-        approved = verdict == "ALLOW",
+        approved = verdict == "ALLOW" && reasonLines.none { verdictOf(it) == "ASK" } &&
+            lines.none { it.contains("<think>", ignoreCase = true) },
         reason = reasonLines.joinToString(" ").ellipsize(MAX_REASON_LENGTH),
     )
 }
@@ -196,7 +213,9 @@ internal fun buildApprovalTranscript(messages: List<UIMessage>): JsonArray {
                 .orEmpty()
 
             MessageRole.ASSISTANT -> buildList {
-                message.getTools().forEach { tool ->
+                // The current call is supplied separately. Do not send sibling calls
+                // awaiting personal confirmation to the fast-model provider.
+                message.getTools().filter { it.isExecuted }.forEach { tool ->
                     val call = arrayOf(
                         "tool" to tool.toolName,
                         "arguments" to tool.input.ellipsize(MAX_CONTEXT_TEXT_LENGTH),
@@ -258,17 +277,29 @@ internal fun buildApprovalInput(
 internal fun applyAutoApprovalResults(
     tools: List<UIMessagePart.Tool>,
     results: Map<String, ToolApprovalReview>,
-): List<UIMessagePart.Tool> = tools.map { part ->
-    if (part.approvalState !is ToolApprovalState.Pending) return@map part
-    val review = results[part.toolCallId] ?: return@map part
-    if (review.approved) {
-        part.copy(approvalState = ToolApprovalState.AutoApproved(reason = review.reason))
-    } else if (review.reason.isNotBlank()) {
-        val merged = JsonObject(part.metadata.orEmpty() + (AUTO_APPROVAL_REASON_METADATA_KEY to JsonPrimitive(review.reason)))
-        part.copy(metadata = merged)
-    } else {
-        part
+): List<UIMessagePart.Tool> {
+    // Results are keyed by ID. Never transfer a verdict to another call, including an older pending one.
+    val counts = tools.groupingBy { it.toolCallId }.eachCount()
+    return tools.map { part ->
+        if (!part.isPending || part.toolCallId.isBlank() || counts[part.toolCallId] != 1) return@map part
+        val review = results[part.toolCallId] ?: return@map part
+        if (review.approved) {
+            part.copy(approvalState = ToolApprovalState.AutoApproved(reason = review.reason))
+        } else if (review.reason.isNotBlank()) {
+            val merged = JsonObject(part.metadata.orEmpty() + (AUTO_APPROVAL_REASON_METADATA_KEY to JsonPrimitive(review.reason)))
+            part.copy(metadata = merged)
+        } else {
+            part
+        }
     }
 }
+
+internal fun UIMessagePart.Tool.requiresPersonalMemoryConfirmation(sawSharedMemory: Boolean): Boolean =
+    sawSharedMemory && toolName == ENTRY_MEMORY_TOOL && requiresSharedMemoryWriteApproval(
+        permissionMode = app.androidrik.rikkahub.data.model.SessionPermissionMode.GUARDED,
+        sawSharedMemory = true,
+        toolName = toolName,
+        action = ((inputAsJson() as? JsonObject)?.get("action") as? JsonPrimitive)?.content,
+    )
 
 private fun String.ellipsize(maxLength: Int) = if (length > maxLength) take(maxLength) + "..." else this

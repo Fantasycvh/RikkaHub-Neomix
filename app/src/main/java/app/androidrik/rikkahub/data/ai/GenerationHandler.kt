@@ -801,9 +801,10 @@ class GenerationHandler(
                     addAll(tools)
                 }
 
-                // Check if we have tool calls ready to continue after user interaction.
+                // A reverted automatic grant can be the only pending call. Route it through
+                // the existing approval gate even when no other call is ready for execution.
                 val pendingTools = messages.lastOrNull()?.getTools()?.filter {
-                    it.canResumeExecution
+                    it.isPending || it.canResumeExecution
                 } ?: emptyList()
 
                 val toolsToProcess: List<UIMessagePart.Tool>
@@ -812,7 +813,7 @@ class GenerationHandler(
                 if (pendingTools.isEmpty() && messages.none { m -> m.getTools().any { it.isPending } }) {
                     consumeStepNoticesIfNeeded()
                 }
-                // Skip generation if we have approved/denied tool calls to handle
+                // Skip generation while the previous batch is awaiting user interaction.
                 if (pendingTools.isEmpty()) {
                     // 规则提醒：**每一步拼装前**求值 ⇒ 作用于下一步（本仓工具循环每步重拼提示词）。
                     // 刻意放在 `if` 内：`reminder()` 有副作用（标记已提醒），算了不发等于白丢一次提醒。
@@ -1579,14 +1580,13 @@ class GenerationHandler(
                 !config.autoDenyApproval &&
                 config.assistant.groupChatContext == null
 
-        /** 非自动审批环境下，把最后一条助手消息里尚未执行的 AutoApproved 撤回为 Pending（安全兜底）。 */
+        /** 自动批准仅对当次审核后的直接执行有效。中断恢复时环境和参数都可能已变。 */
         private suspend fun revertStaleAutoApprovalsIfNeeded() {
-            if (isAutoApprovalActive()) return
             val lastMessage = messages.lastOrNull() ?: return
             if (lastMessage.parts.none { it is UIMessagePart.Tool && !it.isExecuted && it.approvalState is ToolApprovalState.AutoApproved }) return
             val updatedParts = lastMessage.parts.map { part ->
                 if (part is UIMessagePart.Tool && !part.isExecuted && part.approvalState is ToolApprovalState.AutoApproved) {
-                    part.copy(approvalState = ToolApprovalState.Pending)
+                    part.copy(approvalState = ToolApprovalState.Pending, queued = false)
                 } else {
                     part
                 }
@@ -1639,8 +1639,7 @@ class GenerationHandler(
             } else {
                 val newlyPending = updatedTools.zip(unexecutedTools).mapNotNull { (after, before) ->
                     after.takeIf {
-                        it.approvalState is ToolApprovalState.Pending &&
-                            before.approvalState !is ToolApprovalState.Pending
+                        it.isPending && !before.isPending && !it.requiresPersonalMemoryConfirmation(sawSharedMemory())
                     }
                 }
                 if (newlyPending.isNotEmpty()) {

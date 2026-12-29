@@ -345,7 +345,10 @@ val appModule = module {
 
     // 快速模型自动审批器：用量独立记为 TOOL_APPROVAL（上游 4da52bd79）
     single {
-        app.androidrik.rikkahub.data.ai.ToolApprovalReviewer { settings, model, systemPrompt, userPrompt, tag ->
+        val store = get<app.androidrik.rikkahub.data.datastore.SettingsStore>()
+        app.androidrik.rikkahub.data.ai.ToolApprovalReviewer(
+            currentSettings = { store.settingsFlow.value },
+        ) { settings, model, systemPrompt, userPrompt, tag ->
             val providerSetting = model.findProvider(settings.providers)
                 ?: error("Fast model provider not found")
             val provider = get<app.androidrik.rikkahub.data.ai.UsageRecorder>().wrap(
