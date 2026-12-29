@@ -38,6 +38,9 @@ private const val TAG = "MessageFtsManager"
 /** DELETE ... IN (?) 的分批上限（SQLite 变量数上限 999，留余量）。 */
 private const val SQLITE_CHUNK = 500
 
+// Speaker labels are optional. Keep large group nodes out of Android's CursorWindow.
+private const val MAX_SPEAKER_PROJECTION_BYTES = 512 * 1024
+
 /**
  * 建立消息索引用到的表，每次打开数据库时调用。
  *
@@ -236,10 +239,13 @@ class MessageFtsManager(private val database: AppDatabase) {
                    conversation.title, conversation.update_at,
                    simple_snippet(message_fts, 0, '[', ']', '...', 30) AS snippet,
                    conversation.conversation_kind,
-                   CASE WHEN conversation.conversation_kind = '$GROUP_CONVERSATION_KIND' THEN node.messages ELSE NULL END
+                   CASE WHEN conversation.conversation_kind = '$GROUP_CONVERSATION_KIND'
+                        AND length(CAST(node.messages AS BLOB)) <= $MAX_SPEAKER_PROJECTION_BYTES
+                        THEN node.messages ELSE NULL END
             FROM message_fts
             JOIN conversationentity AS conversation ON conversation.id = message_fts.conversation_id
-            LEFT JOIN message_node AS node ON node.id = message_fts.node_id
+            LEFT JOIN message_node AS node ON conversation.conversation_kind = '$GROUP_CONVERSATION_KIND'
+                AND node.id = message_fts.node_id AND node.conversation_id = message_fts.conversation_id
             WHERE message_fts.text MATCH ?
             $assistantFilter
             ORDER BY ${sort.orderBy}
