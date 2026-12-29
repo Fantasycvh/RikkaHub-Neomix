@@ -122,10 +122,37 @@ internal fun ChartPlot(
     }
 
     val interactiveModifier = if (interactive && onSelectionChange != null) {
+        val suppressNextTap = remember { BooleanArray(1) }
         modifier
             .pointerInput(layoutHolder) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { start ->
+                        suppressNextTap[0] = true
+                        val b = layoutHolder.bounds ?: return@detectDragGesturesAfterLongPress
+                        currentCallback?.invoke(
+                            hitTestChartCrosshair(currentSpec, currentSeriesNames, b, start.x, start.y),
+                        )
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val b = layoutHolder.bounds ?: return@detectDragGesturesAfterLongPress
+                        currentCallback?.invoke(
+                            hitTestChartCrosshair(currentSpec, currentSeriesNames, b, change.position.x, change.position.y),
+                        )
+                    },
+                )
+            }
+            .pointerInput(layoutHolder) {
                 detectTapGestures(
+                    onPress = {
+                        suppressNextTap[0] = false
+                        tryAwaitRelease()
+                    },
                     onTap = { pos ->
+                        if (suppressNextTap[0]) {
+                            suppressNextTap[0] = false
+                            return@detectTapGestures
+                        }
                         val b = layoutHolder.bounds ?: return@detectTapGestures
                         val hit = hitTestChartTap(
                             spec = currentSpec,
@@ -140,23 +167,6 @@ internal fun ChartPlot(
                             prev.seriesIndex == hit.seriesIndex && prev.categoryIndex == hit.categoryIndex
                         ) null else hit
                         currentCallback?.invoke(next)
-                    },
-                )
-            }
-            .pointerInput(layoutHolder) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { start ->
-                        val b = layoutHolder.bounds ?: return@detectDragGesturesAfterLongPress
-                        currentCallback?.invoke(
-                            hitTestChartCrosshair(currentSpec, currentSeriesNames, b, start.x, start.y),
-                        )
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        val b = layoutHolder.bounds ?: return@detectDragGesturesAfterLongPress
-                        currentCallback?.invoke(
-                            hitTestChartCrosshair(currentSpec, currentSeriesNames, b, change.position.x, change.position.y),
-                        )
                     },
                 )
             }

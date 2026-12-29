@@ -50,41 +50,12 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
-    val cacheKey = remember(table) { table.chartCacheKey() }
-    var data by remember(table) { mutableStateOf<MarkdownTableChart?>(null) }
-    var loading by remember(table) { mutableStateOf(true) }
-    LaunchedEffect(table) {
-        data = withContext(Dispatchers.Default) { table.toTableChart() }
-        loading = false
-    }
-    var configState by remember(table) { mutableStateOf<TableChartConfig?>(null) }
-    LaunchedEffect(data) {
-        val loaded = data ?: return@LaunchedEffect
-        val cached = TableChartSessionCache.get(cacheKey)?.let { loaded.sanitizeConfig(it) }
-        configState = cached ?: loaded.defaultConfig()
-    }
-    val chart = data
-    val config = configState
-    val projection = remember(chart, config) {
-        if (chart != null && config != null) chart.project(config) else null
-    }
-    val visibleModelPair = remember(projection?.model, config?.hiddenSeries) {
-        val model = projection?.model ?: return@remember null
-        val hidden = config?.hiddenSeries.orEmpty()
-        filterVisibleSeries(model, hidden)
-    }
-
     val context = LocalContext.current
     val activity = LocalActivity.current
     val toaster = LocalToaster.current
-    val palette = MaterialTheme.colorScheme
-    val cardTheme = rememberCurrentCardTheme()
     val scope = rememberCoroutineScope()
     val savedMsg = stringResource(R.string.table_chart_save_success)
     val exportFailedMsg = stringResource(R.string.card_export_failed)
-    val defaultSeriesLabel = stringResource(R.string.chart_series_name, 1)
-    val titleText = stringResource(R.string.markdown_table_chart)
-
     var pendingTextExport by remember { mutableStateOf<String?>(null) }
     val hasResultRegistry = LocalActivityResultRegistryOwner.current != null
     val saveTextLauncher = if (hasResultRegistry) {
@@ -106,27 +77,55 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
         }
     } else null
 
-    val visibleSpec = visibleModelPair?.first
-    val sourceJson = remember(visibleSpec) { visibleSpec?.asChartArguments()?.toString() }
-    val openReader = if (visibleSpec != null) {
-        rememberVisualReader(visibleSpec, visibleSpec.title ?: titleText, sourceJson) {
-            val act = activity ?: return@rememberVisualReader null
-            val image = BitmapComposer(scope).composableToBitmap(
-                act,
-                width = 560.dp,
-                screenDensity = Density(act),
-            ) {
-                CompositionLocalProvider(LocalExportContext provides true) {
-                    MaterialTheme(colorScheme = palette) {
-                        ChartCard(spec = visibleSpec, interactive = false)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        val cacheKey = remember(table) { table.chartCacheKey() }
+        var data by remember(table) { mutableStateOf<MarkdownTableChart?>(null) }
+        var loading by remember(table) { mutableStateOf(true) }
+        LaunchedEffect(table) {
+            data = withContext(Dispatchers.Default) { table.toTableChart() }
+            loading = false
+        }
+        var configState by remember(table) { mutableStateOf<TableChartConfig?>(null) }
+        LaunchedEffect(data) {
+            val loaded = data ?: return@LaunchedEffect
+            val cached = TableChartSessionCache.get(cacheKey)?.let { loaded.sanitizeConfig(it) }
+            configState = cached ?: loaded.defaultConfig()
+        }
+        val chart = data
+        val config = configState
+        val projection = remember(chart, config) {
+            if (chart != null && config != null) chart.project(config) else null
+        }
+        val visibleModelPair = remember(projection?.model, config?.hiddenSeries) {
+            val model = projection?.model ?: return@remember null
+            val hidden = config?.hiddenSeries.orEmpty()
+            filterVisibleSeries(model, hidden)
+        }
+
+        val palette = MaterialTheme.colorScheme
+        val cardTheme = rememberCurrentCardTheme()
+        val defaultSeriesLabel = stringResource(R.string.chart_series_name, 1)
+        val titleText = stringResource(R.string.markdown_table_chart)
+        val visibleSpec = visibleModelPair?.first
+        val sourceJson = remember(visibleSpec) { visibleSpec?.asChartArguments()?.toString() }
+        val openReader = if (visibleSpec != null) {
+            rememberVisualReader(visibleSpec, visibleSpec.title ?: titleText, sourceJson) {
+                val act = activity ?: return@rememberVisualReader null
+                val image = BitmapComposer(scope).composableToBitmap(
+                    act,
+                    width = 560.dp,
+                    screenDensity = Density(act),
+                ) {
+                    CompositionLocalProvider(LocalExportContext provides true) {
+                        MaterialTheme(colorScheme = palette) {
+                            ChartCard(spec = visibleSpec, interactive = false)
+                        }
                     }
                 }
+                VisualFrame(image)
             }
-            VisualFrame(image)
-        }
-    } else null
+        } else null
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(titleText, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)

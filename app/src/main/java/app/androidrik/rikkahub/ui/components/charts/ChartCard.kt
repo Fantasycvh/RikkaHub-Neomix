@@ -191,9 +191,11 @@ fun ChartCard(
                                     hidden = isHidden,
                                     enabled = canToggleThis,
                                     modifier = Modifier.testTag("chart-legend-$index"),
-                                    onClick = if (canToggleThis) {
+                                    onClick = if (canToggleSeries) {
                                         {
-                                            setHidden(if (isHidden) activeHidden - index else activeHidden + index)
+                                            if (canToggleThis) {
+                                                setHidden(if (isHidden) activeHidden - index else activeHidden + index)
+                                            }
                                         }
                                     } else null,
                                 )
