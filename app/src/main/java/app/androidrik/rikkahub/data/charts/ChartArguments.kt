@@ -16,11 +16,18 @@ internal fun ChartModel.asChartArguments(): JsonObject = buildJsonObject {
     }
     put("x_axis", axis(xAxis))
     put("y_axis", axis(yAxis))
+    if (style == ChartStyle.Combo) {
+        y2Axis?.let { put("y2_axis", axis(it)) }
+    }
     putJsonArray("series") {
         series.forEach { series ->
             addJsonObject {
                 series.name?.let { put("name", it) }
                 series.colorArgb?.let { put("color", "#" + (it and 0xffffffL).toString(16).padStart(6, '0')) }
+                if (style == ChartStyle.Combo) {
+                    series.kind?.let { put("kind", it.wireName) }
+                    if (series.yAxisIndex != 0) put("y_axis_index", series.yAxisIndex)
+                }
                 if (style == ChartStyle.Scatter) {
                     putJsonArray("points") {
                         series.points.forEach { point -> addJsonObject { put("x", point.x); put("y", point.y) } }

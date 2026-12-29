@@ -275,6 +275,9 @@ internal fun ChartPlot(
                     }
                 }
             }
+
+            ChartStyle.HorizontalBar, ChartStyle.Pie, ChartStyle.Donut,
+            ChartStyle.StackedPercentBar, ChartStyle.Radar, ChartStyle.Combo -> Unit
         }
 
         if (interactive) {

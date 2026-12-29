@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.components.charts
 
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartStyle
+import java.util.Locale
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -56,37 +57,113 @@ internal fun ChartModel.buildTableData(
     seriesHeader: String,
     offset: Int = 0,
     limit: Int = Int.MAX_VALUE,
-): ChartTableData = when (style) {
-    ChartStyle.Scatter -> ChartTableData(
-        columns = listOf(
-            ChartTableColumn(seriesHeader, numeric = false),
-            ChartTableColumn(xAxis.title ?: "x", numeric = true),
-            ChartTableColumn(yAxis.title ?: "y", numeric = true),
-        ),
-        rows = series.asSequence().flatMapIndexed { index, s ->
-            val name = seriesNames[index]
-            s.points.asSequence().map { point -> name to point }
-        }.drop(offset).take(limit).map { (name, point) ->
-            listOf(name, formatChartNumber(point.x, xAxis.format), formatChartNumber(point.y, yAxis.format))
-        }.toList(),
-    )
+    leftAxisTag: String = "L",
+    rightAxisTag: String = "R",
+): ChartTableData {
+    fun pctString(value: Double, total: Double): String =
+        if (total > 0.0) String.format(Locale.US, "%.1f%%", value / total * 100.0) else "0.0%"
 
-    else -> ChartTableData(
-        columns = buildList {
-            add(ChartTableColumn(xAxis.title.orEmpty(), numeric = false))
-            series.indices.forEach { index ->
-                add(ChartTableColumn(seriesNames[index], numeric = true, color = colors[index]))
-            }
-        },
-        rows = (offset until offset + minOf(limit, (categoryCount - offset).coerceAtLeast(0))).map { index ->
-            buildList {
-                add(categoryLabel(index))
-                series.forEach { s ->
-                    add(s.values.getOrNull(index)?.let { formatChartNumber(it, yAxis.format) } ?: "-")
+    return when (style) {
+        ChartStyle.Scatter -> ChartTableData(
+            columns = listOf(
+                ChartTableColumn(seriesHeader, numeric = false),
+                ChartTableColumn(xAxis.title ?: "x", numeric = true),
+                ChartTableColumn(yAxis.title ?: "y", numeric = true),
+            ),
+            rows = series.asSequence().flatMapIndexed { index, s ->
+                val name = seriesNames[index]
+                s.points.asSequence().map { point -> name to point }
+            }.drop(offset).take(limit).map { (name, point) ->
+                listOf(name, formatChartNumber(point.x, xAxis.format), formatChartNumber(point.y, yAxis.format))
+            }.toList(),
+        )
+
+        ChartStyle.Pie, ChartStyle.Donut -> {
+            val s = series.firstOrNull()
+            val total = s?.values?.sum() ?: 0.0
+            ChartTableData(
+                columns = listOf(
+                    ChartTableColumn(xAxis.title.orEmpty(), numeric = false),
+                    ChartTableColumn(seriesNames.firstOrNull() ?: seriesHeader, numeric = true, color = colors.firstOrNull()),
+                    ChartTableColumn("%", numeric = true),
+                ),
+                rows = (offset until offset + minOf(limit, (categoryCount - offset).coerceAtLeast(0))).map { index ->
+                    val v = s?.values?.getOrNull(index)
+                    listOf(
+                        categoryLabel(index),
+                        v?.let { formatChartNumber(it, yAxis.format) } ?: "-",
+                        v?.let { pctString(it, total) } ?: "-",
+                    )
+                },
+            )
+        }
+
+        ChartStyle.StackedPercentBar -> ChartTableData(
+            columns = buildList {
+                add(ChartTableColumn(xAxis.title.orEmpty(), numeric = false))
+                series.indices.forEach { index ->
+                    add(ChartTableColumn(seriesNames[index], numeric = true, color = colors[index]))
+                    add(ChartTableColumn("${seriesNames[index]} (%)", numeric = true))
                 }
-            }
-        },
-    )
+            },
+            rows = (offset until offset + minOf(limit, (categoryCount - offset).coerceAtLeast(0))).map { index ->
+                val catSum = series.sumOf { (it.values.getOrNull(index) ?: 0.0).coerceAtLeast(0.0) }
+                buildList {
+                    add(categoryLabel(index))
+                    series.forEach { s ->
+                        val v = s.values.getOrNull(index)
+                        add(v?.let { formatChartNumber(it, yAxis.format) } ?: "-")
+                        add(v?.let { pctString(it.coerceAtLeast(0.0), catSum) } ?: "-")
+                    }
+                }
+            },
+        )
+
+        ChartStyle.Combo -> ChartTableData(
+            columns = buildList {
+                add(ChartTableColumn(xAxis.title.orEmpty(), numeric = false))
+                val dual = y2Axis != null
+                series.forEachIndexed { index, s ->
+                    val title = if (dual) {
+                        val right = s.yAxisIndex == 1
+                        val tag = if (right) rightAxisTag else leftAxisTag
+                        val axisTitle = (if (right) y2Axis?.title else yAxis.title)?.takeIf { it.isNotBlank() }
+                        if (axisTitle != null) "${seriesNames[index]} ($tag · $axisTitle)"
+                        else "${seriesNames[index]} ($tag)"
+                    } else {
+                        seriesNames[index]
+                    }
+                    add(ChartTableColumn(title, numeric = true, color = colors[index]))
+                }
+            },
+            rows = (offset until offset + minOf(limit, (categoryCount - offset).coerceAtLeast(0))).map { index ->
+                buildList {
+                    add(categoryLabel(index))
+                    series.forEach { s ->
+                        val fmt = if (s.yAxisIndex == 1) y2Axis?.format else yAxis.format
+                        add(s.values.getOrNull(index)?.let { formatChartNumber(it, fmt) } ?: "-")
+                    }
+                }
+            },
+        )
+
+        else -> ChartTableData(
+            columns = buildList {
+                add(ChartTableColumn(xAxis.title.orEmpty(), numeric = false))
+                series.indices.forEach { index ->
+                    add(ChartTableColumn(seriesNames[index], numeric = true, color = colors[index]))
+                }
+            },
+            rows = (offset until offset + minOf(limit, (categoryCount - offset).coerceAtLeast(0))).map { index ->
+                buildList {
+                    add(categoryLabel(index))
+                    series.forEach { s ->
+                        add(s.values.getOrNull(index)?.let { formatChartNumber(it, yAxis.format) } ?: "-")
+                    }
+                }
+            },
+        )
+    }
 }
 
 /**
@@ -100,10 +177,20 @@ internal fun ChartTable(
     modifier: Modifier = Modifier,
 ) {
     val seriesHeader = stringResource(R.string.chart_series)
+    val leftAxisTag = stringResource(R.string.chart_axis_left)
+    val rightAxisTag = stringResource(R.string.chart_axis_right)
     var page by remember(spec) { mutableIntStateOf(0) }
     val lastPage = (spec.tableRowCount - 1).coerceAtLeast(0) / TABLE_PAGE_ROWS
-    val table = remember(spec, colors, seriesNames, seriesHeader, page) {
-        spec.buildTableData(colors, seriesNames, seriesHeader, page * TABLE_PAGE_ROWS, TABLE_PAGE_ROWS)
+    val table = remember(spec, colors, seriesNames, seriesHeader, leftAxisTag, rightAxisTag, page) {
+        spec.buildTableData(
+            colors = colors,
+            seriesNames = seriesNames,
+            seriesHeader = seriesHeader,
+            offset = page * TABLE_PAGE_ROWS,
+            limit = TABLE_PAGE_ROWS,
+            leftAxisTag = leftAxisTag,
+            rightAxisTag = rightAxisTag,
+        )
     }
 
     Column(modifier) {

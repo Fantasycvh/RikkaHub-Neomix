@@ -73,7 +73,7 @@ class ChartDisplayToolTest {
 
     @Test
     fun `invalid style is rejected with reason`() = runBlocking {
-        val output = executeOutput("""{"style":"pie","series":[{"values":[1]}]}""")
+        val output = executeOutput("""{"style":"treemap","series":[{"values":[1]}]}""")
         assertEquals("INVALID_CHART", (output["error"] as? JsonPrimitive)?.contentOrNull)
         assertTrue(output.getValue("message").toString().contains("style must be one of"))
     }
@@ -146,7 +146,7 @@ class ChartDisplayToolTest {
 
     @Test
     fun `spec returns null for invalid input`() {
-        assertNull(ChartModel.fromJson(json.parseToJsonElement("""{"style":"pie"}""")))
+        assertNull(ChartModel.fromJson(json.parseToJsonElement("""{"style":"treemap"}""")))
         assertNull(ChartModel.fromJson(json.parseToJsonElement("""{"style":"line","series":[]}""")))
         assertNull(ChartModel.fromJson(json.parseToJsonElement("[]")))
     }
@@ -174,7 +174,7 @@ class ChartDisplayToolTest {
     @Test
     fun `invalid fixtures fail the tool without success and report the shared model reason`() = runBlocking {
         val invalid = listOf(
-            """{"style":"pie","series":[{"values":[1]}]}""",
+            """{"style":"treemap","series":[{"values":[1]}]}""",
             """{"style":"line","series":[]}""",
             """{"style":"line"}""",
             """{"style":"line","series":[{"values":[]}]}""",
@@ -213,6 +213,23 @@ class ChartDisplayToolTest {
             assertEquals("INVALID_CHART", (output["error"] as? JsonPrimitive)?.contentOrNull)
             assertFalse("failure must not include success: $args", output.containsKey("success"))
             assertEquals("tool and model reasons must be identical", (failure as ChartParseResult.Failure).message, (output["message"] as? JsonPrimitive)?.contentOrNull)
+        }
+    }
+
+    @Test
+    fun `p1 new styles and dual-axis combo succeed through chart_display tool`() = runBlocking {
+        val valid = listOf(
+            """{"style":"horizontal_bar","x_axis":{"data":["A","B"]},"series":[{"values":[12,34]}]}""",
+            """{"style":"pie","x_axis":{"data":["Go","Rust"]},"series":[{"values":[40,60]}]}""",
+            """{"style":"donut","x_axis":{"data":["Win","Mac","Linux"]},"series":[{"values":[50,30,20]}]}""",
+            """{"style":"stacked_percent_bar","x_axis":{"data":["Q1","Q2"]},"series":[{"name":"Pass","values":[8,9]},{"name":"Fail","values":[2,1]}]}""",
+            """{"style":"radar","x_axis":{"data":["Speed","Memory","Quality"]},"series":[{"values":[80,70,90]}]}""",
+            """{"style":"combo","x_axis":{"data":["M1","M2"]},"y_axis":{"title":"Count"},"y2_axis":{"title":"ms","min":0,"max":100},"series":[{"name":"Req","kind":"bar","values":[10,20]},{"name":"Lat","kind":"line","y_axis_index":1,"values":[35,28]}]}""",
+        )
+        for (args in valid) {
+            val output = executeOutput(args)
+            assertEquals("true", output["success"].toString())
+            assertTrue(ChartModel.parse(args) is ChartParseResult.Success)
         }
     }
 

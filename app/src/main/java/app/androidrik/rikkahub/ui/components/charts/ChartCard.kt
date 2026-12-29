@@ -388,9 +388,10 @@ private fun ChartModeToggle(
         ) {
             ChartModeButton(
                 icon = when (style) {
-                    ChartStyle.Line, ChartStyle.Step, ChartStyle.Area -> HugeIcons.ChartLineData01
-                    ChartStyle.Bar, ChartStyle.StackedBar -> HugeIcons.ChartColumn
-                    ChartStyle.Scatter -> HugeIcons.ChartScatter
+                    ChartStyle.Line, ChartStyle.Step, ChartStyle.Area, ChartStyle.Radar -> HugeIcons.ChartLineData01
+                    ChartStyle.Bar, ChartStyle.StackedBar, ChartStyle.HorizontalBar,
+                    ChartStyle.StackedPercentBar, ChartStyle.Combo -> HugeIcons.ChartColumn
+                    ChartStyle.Scatter, ChartStyle.Pie, ChartStyle.Donut -> HugeIcons.ChartScatter
                 },
                 contentDescription = stringResource(R.string.chart_mode_chart),
                 selected = mode == ChartDisplayMode.Chart,

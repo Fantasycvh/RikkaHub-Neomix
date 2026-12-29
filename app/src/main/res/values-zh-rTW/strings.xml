@@ -5629,7 +5629,7 @@
   <string name="visual_cap_kpi_metrics_title">輕量指標卡</string>
   <string name="visual_cap_kpi_metrics_desc">從緊湊的兩欄或三欄表格產生自適應指標網格。</string>
   <string name="visual_cap_chart_display_tool_title">結構化 chart_display 工具</string>
-  <string name="visual_cap_chart_display_tool_desc">支援 6 種圖形的原生 Canvas 與離線 Chart.js 契約。</string>
+  <string name="visual_cap_chart_display_tool_desc">支援 12 種圖形與雙軸組合圖的原生 Canvas 與離線 Chart.js 契約。</string>
   <string name="visual_cap_mermaid_diagrams_title">Mermaid 流程圖</string>
   <string name="visual_cap_mermaid_diagrams_desc">離線繪製流程圖、循序圖與狀態圖。</string>
   <string name="visual_cap_latex_math_title">LaTeX 數學公式</string>
@@ -5727,4 +5727,6 @@
   <string name="table_chart_export_csv">儲存目前 CSV</string>
   <string name="table_chart_export_raw_csv">儲存原表 CSV</string>
   <string name="table_chart_save_success">已儲存</string>
+  <string name="chart_axis_left">左軸</string>
+  <string name="chart_axis_right">右軸</string>
 </resources>

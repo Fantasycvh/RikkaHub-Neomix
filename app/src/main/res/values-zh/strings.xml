@@ -5631,7 +5631,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="visual_cap_kpi_metrics_title">轻量指标卡</string>
   <string name="visual_cap_kpi_metrics_desc">从紧凑的两列或三列表格生成自适应指标网格。</string>
   <string name="visual_cap_chart_display_tool_title">结构化 chart_display 工具</string>
-  <string name="visual_cap_chart_display_tool_desc">支持 6 种图形的原生 Canvas 与离线 Chart.js 契约。</string>
+  <string name="visual_cap_chart_display_tool_desc">支持 12 种图形与双轴组合图的原生 Canvas 与离线 Chart.js 契约。</string>
   <string name="visual_cap_mermaid_diagrams_title">Mermaid 流程图</string>
   <string name="visual_cap_mermaid_diagrams_desc">离线绘制流程图、时序图与状态图。</string>
   <string name="visual_cap_latex_math_title">LaTeX 数学公式</string>
@@ -5729,4 +5729,6 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="table_chart_export_csv">保存当前 CSV</string>
   <string name="table_chart_export_raw_csv">保存原表 CSV</string>
   <string name="table_chart_save_success">已保存</string>
+  <string name="chart_axis_left">左轴</string>
+  <string name="chart_axis_right">右轴</string>
 </resources>

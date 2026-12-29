@@ -84,7 +84,13 @@ class ChartModelTest {
         assertEquals(3, model.categoryCount)
         assertEquals("2月", model.categoryLabel(1))
         assertEquals(1, ChartModel.CONTRACT_VERSION)
-        assertEquals(listOf("line", "bar", "scatter", "area", "step", "stacked_bar"), ChartModel.supportedStyles)
+        assertEquals(
+            listOf(
+                "line", "bar", "scatter", "area", "step", "stacked_bar",
+                "horizontal_bar", "pie", "donut", "stacked_percent_bar", "radar", "combo",
+            ),
+            ChartModel.supportedStyles,
+        )
         assertEquals(listOf("linear", "log"), ChartModel.supportedAxisScales)
     }
 
@@ -292,7 +298,7 @@ class ChartModelTest {
     @Test
     fun `wrong types for declared string fields are rejected rather than coerced`() {
         rejected("""{"style":"LINE","series":[{"values":[1]}]}""", "style must be one of")
-        rejected("""{"style":"pie","series":[{"values":[1]}]}""", "style must be one of")
+        rejected("""{"style":"treemap","series":[{"values":[1]}]}""", "style must be one of")
         rejected("""{"series":[{"values":[1]}]}""", "style must be one of")
         rejected("""{"style":1,"series":[{"values":[1]}]}""", "style must be one of")
         rejected("""{"style":"line","title":1,"series":[{"values":[1]}]}""", "title must be a string")
@@ -334,9 +340,76 @@ class ChartModelTest {
         val model = ChartModel.fromJson(element)
         assertNotNull(model)
         assertEquals(ChartStyle.Line, model!!.style)
-        assertNull(ChartModel.fromJson(Json.parseToJsonElement("""{"style":"pie"}""")))
+        assertNull(ChartModel.fromJson(Json.parseToJsonElement("""{"style":"treemap"}""")))
         assertNull(ChartModel.fromJson(JsonObject(emptyMap())))
         assertNull(ChartModel.fromJson(JsonArray(emptyList())))
         assertNull(ChartModel.fromJson(JsonNull))
+    }
+
+    @Test
+    fun `p1 extended styles and dual-axis combo enforce strict boundaries and round-trip`() {
+        val hbar = parsed("""{"style":"horizontal_bar","x_axis":{"data":["Go","Rust"]},"y_axis":{"title":"ms"},"series":[{"name":"P50","values":[12,34]}]}""")
+        assertEquals(ChartStyle.HorizontalBar, hbar.style)
+        rejected("""{"style":"horizontal_bar","y_axis":{"min":1},"series":[{"values":[1,2]}]}""", "horizontal_bar requires a linear y_axis")
+        rejected("""{"style":"horizontal_bar","y_axis":{"scale":"log"},"series":[{"values":[1,2]}]}""", "horizontal_bar requires a linear y_axis")
+
+        for (styleName in listOf("pie", "donut")) {
+            val m = parsed("""{"style":"$styleName","x_axis":{"data":["A","B","C"]},"series":[{"name":"Share","values":[30,50,20]}]}""")
+            assertEquals(ChartParseResult.Success(m), ChartModel.parse(m.asChartArguments()))
+            rejected("""{"style":"$styleName","series":[{"values":[1]},{"values":[2]}]}""", "requires exactly 1 series")
+            rejected("""{"style":"$styleName","series":[{"values":[0,0]}]}""", "total must be > 0")
+            rejected("""{"style":"$styleName","series":[{"values":[5,-1]}]}""", "values must be >= 0")
+            val overMax = List(ChartModel.MAX_PIE_SLICES + 1) { 1 }.joinToString(",")
+            rejected("""{"style":"$styleName","series":[{"values":[$overMax]}]}""", "at most ${ChartModel.MAX_PIE_SLICES}")
+            rejected("""{"style":"$styleName","y_axis":{"max":100},"series":[{"values":[50,50]}]}""", "linear y_axis")
+        }
+
+        val pct = parsed("""{"style":"stacked_percent_bar","x_axis":{"data":["Q1","Q2"]},"series":[{"name":"Cloud","values":[60,40]},{"name":"Local","values":[40,60]}]}""")
+        assertEquals(ChartStyle.StackedPercentBar, pct.style)
+        assertEquals(ChartParseResult.Success(pct), ChartModel.parse(pct.asChartArguments()))
+        rejected("""{"style":"stacked_percent_bar","series":[{"values":[10,20]}]}""", "at least 2 series")
+        rejected("""{"style":"stacked_percent_bar","series":[{"values":[0,10]},{"values":[0,20]}]}""", "category total at index 0 must be > 0")
+        rejected("""{"style":"stacked_percent_bar","series":[{"values":[-1,10]},{"values":[10,20]}]}""", "values must be >= 0")
+
+        val radar = parsed("""{"style":"radar","x_axis":{"data":["Speed","Cost","Code","Math"]},"y_axis":{"max":100},"series":[{"name":"A","values":[80,90,70,85]}]}""")
+        assertEquals(ChartStyle.Radar, radar.style)
+        assertEquals(100.0, radar.yAxis.max!!, 0.0)
+        assertEquals(ChartParseResult.Success(radar), ChartModel.parse(radar.asChartArguments()))
+        rejected("""{"style":"radar","x_axis":{"data":["A","B"]},"series":[{"values":[1,2]}]}""", "3..16 dimensions")
+        rejected("""{"style":"radar","y_axis":{"min":10},"series":[{"values":[20,30,40]}]}""", "radar only supports optional positive y_axis.max")
+        rejected("""{"style":"radar","y_axis":{"max":0},"series":[{"values":[20,30,40]}]}""", "y_axis.max must be > 0")
+        rejected("""{"style":"radar","series":[{"values":[20,-1,40]}]}""", "values must be >= 0")
+        val sevenSeries = List(ChartModel.MAX_RADAR_SERIES + 1) { """{"values":[1,2,3]}""" }.joinToString(",")
+        rejected("""{"style":"radar","series":[$sevenSeries]}""", "at most ${ChartModel.MAX_RADAR_SERIES}")
+
+        val combo = parsed(
+            """{
+                "style":"combo",
+                "x_axis":{"data":["Jan","Feb","Mar"]},
+                "y_axis":{"title":"Requests"},
+                "y2_axis":{"title":"Latency ms","min":0,"max":120},
+                "series":[
+                    {"name":"Req","kind":"bar","values":[120,180,150]},
+                    {"name":"P95","kind":"line","y_axis_index":1,"values":[42,68,51]}
+                ]
+            }"""
+        )
+        assertEquals(ChartStyle.Combo, combo.style)
+        assertEquals("Latency ms", combo.y2Axis?.title)
+        assertEquals(ChartSeriesKind.Bar, combo.series[0].kind)
+        assertEquals(1, combo.series[1].yAxisIndex)
+        assertEquals(ChartParseResult.Success(combo), ChartModel.parse(combo.asChartArguments()))
+
+        // Combo implicit default kinds (first=bar, second=line) also pass round-trip.
+        val implicitCombo = parsed("""{"style":"combo","x_axis":{"data":["A","B"]},"series":[{"values":[10,20]},{"values":[30,40]}]}""")
+        assertEquals(ChartParseResult.Success(implicitCombo), ChartModel.parse(implicitCombo.asChartArguments()))
+
+        rejected("""{"style":"combo","series":[{"kind":"bar","values":[1,2]},{"kind":"bar","values":[3,4]}]}""", "one bar series and one line series")
+        rejected("""{"style":"combo","y2_axis":{"title":"ms"},"series":[{"kind":"bar","values":[1,2]},{"kind":"line","values":[3,4]}]}""", "requires at least one series with y_axis_index=1")
+        rejected("""{"style":"combo","y2_axis":{"title":"ms"},"series":[{"kind":"bar","y_axis_index":1,"values":[1,2]},{"kind":"line","y_axis_index":1,"values":[3,4]}]}""", "only allowed for line series")
+        rejected("""{"style":"combo","series":[{"kind":"bar","values":[1,2]},{"kind":"line","y_axis_index":1,"values":[3,4]}]}""", "requires y2_axis")
+        rejected("""{"style":"line","y2_axis":{"title":"ms"},"series":[{"values":[1,2]}]}""", "y2_axis is only supported for combo")
+        rejected("""{"style":"line","series":[{"kind":"line","values":[1,2]}]}""", "kind is only supported for combo")
+        rejected("""{"style":"bar","series":[{"y_axis_index":0,"values":[1,2]}]}""", "y_axis_index is only supported for combo")
     }
 }

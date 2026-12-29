@@ -194,7 +194,7 @@ internal object VisualCapabilityCatalog {
             renderKind = VisualCapabilityRenderKind.CHART_TOOL,
             titleRes = R.string.visual_cap_chart_display_tool_title,
             summaryRes = R.string.visual_cap_chart_display_tool_desc,
-            syntaxSummary = "tool: chart_display (line, bar, scatter, area, step, stacked_bar)",
+            syntaxSummary = "tool: chart_display (12 styles: line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo)",
             sampleContent = """
                 {
                   "style": "area",

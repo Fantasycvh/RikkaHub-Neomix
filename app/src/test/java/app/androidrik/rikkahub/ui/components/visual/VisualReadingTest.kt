@@ -31,11 +31,24 @@ class VisualReadingTest {
     @Test fun chartSourceRoundTripsAndHeightIsBounded() {
         for (style in ChartStyle.entries) {
             val scatter = style == ChartStyle.Scatter
-            val spec = ChartModel(style, title = "test", xAxis = if (scatter) ChartAxis() else ChartAxis(data = listOf("a","b")),
-                series = listOf(if (scatter) ChartSeries(points = listOf(ChartPoint(1.0, 2.0), ChartPoint(2.0, 4.0)))
-                    else ChartSeries(name = "series", values = listOf(1.0, 2.0), colorArgb = 0xff13aafeL)))
+            val labels = if (style == ChartStyle.Radar) listOf("a", "b", "c") else listOf("a", "b")
+            val values = if (style == ChartStyle.Radar) listOf(1.0, 2.0, 3.0) else listOf(1.0, 2.0)
+            val series = when {
+                scatter -> listOf(ChartSeries(points = listOf(ChartPoint(1.0, 2.0), ChartPoint(2.0, 4.0))))
+                style == ChartStyle.Combo || style == ChartStyle.StackedPercentBar -> listOf(
+                    ChartSeries(name = "s1", values = values, colorArgb = 0xff13aafeL),
+                    ChartSeries(name = "s2", values = values.map { it + 1.0 }),
+                )
+                else -> listOf(ChartSeries(name = "series", values = values, colorArgb = 0xff13aafeL))
+            }
+            val spec = ChartModel(
+                style = style,
+                title = "test",
+                xAxis = if (scatter) ChartAxis() else ChartAxis(data = labels),
+                series = series,
+            )
             assertEquals(ChartParseResult.Success(spec), ChartModel.parse(spec.asChartArguments()))
-            assertTrue(chartHeightDp(spec) in 160..219)
+            assertTrue(chartHeightDp(spec) in 160..240)
             assertEquals(380, chartHeightDp(spec.copy(series = List(30) { spec.series.first() })))
         }
     }

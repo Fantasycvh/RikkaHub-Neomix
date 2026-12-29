@@ -23,6 +23,17 @@ enum class ChartStyle(val wireName: String) {
     Area("area"),
     Step("step"),
     StackedBar("stacked_bar"),
+    HorizontalBar("horizontal_bar"),
+    Pie("pie"),
+    Donut("donut"),
+    StackedPercentBar("stacked_percent_bar"),
+    Radar("radar"),
+    Combo("combo"),
+}
+
+enum class ChartSeriesKind(val wireName: String) {
+    Bar("bar"),
+    Line("line"),
 }
 
 enum class ChartScaleType { Linear, Log }
@@ -45,7 +56,12 @@ data class ChartSeries(
     val colorArgb: Long? = null,
     val values: List<Double> = emptyList(),
     val points: List<ChartPoint> = emptyList(),
+    val kind: ChartSeriesKind? = null,
+    val yAxisIndex: Int = 0,
 )
+
+internal fun ChartSeries.effectiveComboKind(index: Int, hasExplicitKind: Boolean = false): ChartSeriesKind =
+    kind ?: if (!hasExplicitKind && index == 0) ChartSeriesKind.Bar else ChartSeriesKind.Line
 
 data class ChartModel(
     val style: ChartStyle,
@@ -53,6 +69,7 @@ data class ChartModel(
     val xAxis: ChartAxis = ChartAxis(),
     val yAxis: ChartAxis = ChartAxis(),
     val series: List<ChartSeries>,
+    val y2Axis: ChartAxis? = null,
 ) {
     /** 类目数量，取 x_axis.data 与最长系列的较大值。 */
     val categoryCount: Int
@@ -67,6 +84,10 @@ data class ChartModel(
         const val CONTRACT_VERSION: Int = 1
         const val MAX_SERIES: Int = 12
         const val MAX_SERIES_POINTS: Int = 2000
+        const val MAX_PIE_SLICES: Int = 24
+        const val MIN_RADAR_AXES: Int = 3
+        const val MAX_RADAR_AXES: Int = 16
+        const val MAX_RADAR_SERIES: Int = 6
 
         /**
          * 允许的有限数值幅值。Math 上所有 Double 都有限，但接近 Double.MAX_VALUE 时
@@ -121,9 +142,9 @@ private class InvalidChart(message: String) : RuntimeException(message)
 
 private fun invalid(message: String): Nothing = throw InvalidChart(message)
 
-private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "series")
+private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "y2_axis", "series")
 private val AXIS_FIELDS = setOf("title", "data", "min", "max", "scale", "format")
-private val SERIES_FIELDS = setOf("name", "color", "values", "points")
+private val SERIES_FIELDS = setOf("name", "color", "values", "points", "kind", "y_axis_index")
 private val POINT_FIELDS = setOf("x", "y")
 private val HEX_COLOR_REGEX = Regex("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -175,16 +196,94 @@ private fun parseChartModel(element: JsonElement): ChartModel {
     rejectUnknownFields(obj, TOP_LEVEL_FIELDS, "")
     val style = parseStyle(obj["style"])
     val title = obj.optionalString("title", "title")
+    if ("y2_axis" in obj && style != ChartStyle.Combo) {
+        invalid("y2_axis is only supported for combo charts")
+    }
     val xAxis = obj["x_axis"]?.let { parseAxis("x_axis", it, style) } ?: ChartAxis()
     val yAxis = obj["y_axis"]?.let { parseAxis("y_axis", it, style) } ?: ChartAxis()
-    val series = parseSeries(obj["series"], style, xAxis, yAxis)
-    if (style == ChartStyle.StackedBar) {
-        if (series.any { it.values.size != series.first().values.size }) {
-            invalid("stacked_bar requires equal series lengths")
+    val y2Axis = obj["y2_axis"]?.let { parseAxis("y2_axis", it, style) }
+    val series = parseSeries(obj["series"], style, xAxis, yAxis, y2Axis)
+    when (style) {
+        ChartStyle.StackedBar -> {
+            if (series.any { it.values.size != series.first().values.size }) {
+                invalid("stacked_bar requires equal series lengths")
+            }
+            if (stackedBarBounds(series).any { abs(it) > ChartModel.MAX_ABS_VALUE }) {
+                invalid("stacked_bar totals exceed the supported range")
+            }
         }
-        if (stackedBarBounds(series).any { abs(it) > ChartModel.MAX_ABS_VALUE }) {
-            invalid("stacked_bar totals exceed the supported range")
+        ChartStyle.Pie, ChartStyle.Donut -> {
+            if (series.size != 1) {
+                invalid("${style.wireName} requires exactly 1 series")
+            }
+            val vals = series.single().values
+            if (vals.size > ChartModel.MAX_PIE_SLICES) {
+                invalid("${style.wireName} can contain at most ${ChartModel.MAX_PIE_SLICES} slices")
+            }
+            if (vals.any { it < 0.0 }) {
+                invalid("${style.wireName} values must be >= 0")
+            }
+            val total = vals.sum()
+            if (!total.isFinite() || total <= 0.0 || total > ChartModel.MAX_ABS_VALUE) {
+                invalid("${style.wireName} total must be > 0 and within supported range")
+            }
         }
+        ChartStyle.StackedPercentBar -> {
+            if (series.size < 2) {
+                invalid("stacked_percent_bar requires at least 2 series")
+            }
+            val len = series.first().values.size
+            if (series.any { it.values.size != len }) {
+                invalid("stacked_percent_bar requires equal series lengths")
+            }
+            if (series.any { s -> s.values.any { it < 0.0 } }) {
+                invalid("stacked_percent_bar values must be >= 0")
+            }
+            for (idx in 0 until len) {
+                val colSum = series.sumOf { it.values[idx] }
+                if (!colSum.isFinite() || colSum <= 0.0 || colSum > ChartModel.MAX_ABS_VALUE) {
+                    invalid("stacked_percent_bar category total at index $idx must be > 0 and within supported range")
+                }
+            }
+        }
+        ChartStyle.Radar -> {
+            if (series.size > ChartModel.MAX_RADAR_SERIES) {
+                invalid("radar can contain at most ${ChartModel.MAX_RADAR_SERIES} series")
+            }
+            val len = series.first().values.size
+            if (len !in ChartModel.MIN_RADAR_AXES..ChartModel.MAX_RADAR_AXES) {
+                invalid("radar requires ${ChartModel.MIN_RADAR_AXES}..${ChartModel.MAX_RADAR_AXES} dimensions")
+            }
+            if (series.any { it.values.size != len }) {
+                invalid("radar requires equal series lengths")
+            }
+            if (series.any { s -> s.values.any { it < 0.0 } }) {
+                invalid("radar values must be >= 0")
+            }
+        }
+        ChartStyle.Combo -> {
+            if (series.size < 2) {
+                invalid("combo requires at least 2 series")
+            }
+            val len = series.first().values.size
+            if (series.any { it.values.size != len }) {
+                invalid("combo requires equal series lengths")
+            }
+            val hasExplicitKind = series.any { it.kind != null }
+            val resolvedKinds = series.mapIndexed { idx, s -> s.effectiveComboKind(idx, hasExplicitKind) }
+            if (resolvedKinds.none { it == ChartSeriesKind.Bar } || resolvedKinds.none { it == ChartSeriesKind.Line }) {
+                invalid("combo requires at least one bar series and one line series")
+            }
+            series.forEachIndexed { idx, s ->
+                if (s.yAxisIndex == 1 && resolvedKinds[idx] != ChartSeriesKind.Line) {
+                    invalid("y_axis_index=1 is only allowed for line series in combo charts")
+                }
+            }
+            if (y2Axis != null && series.none { it.yAxisIndex == 1 }) {
+                invalid("y2_axis requires at least one series with y_axis_index=1")
+            }
+        }
+        else -> Unit
     }
     // A lone bound beyond all data leaves no axis to infer. Equality is valid:
     // the renderer pads only the free end so the boundary point stays visible.
@@ -196,14 +295,21 @@ private fun parseChartModel(element: JsonElement): ChartModel {
             invalid("$name.max is below all data")
         }
     }
-    if (style == ChartStyle.Scatter) {
-        val points = series.asSequence().flatMap { it.points }
-        checkRange("x_axis", xAxis, points.map { it.x })
-        checkRange("y_axis", yAxis, points.map { it.y })
-    } else {
-        checkRange("y_axis", yAxis, series.asSequence().flatMap { it.values })
+    when (style) {
+        ChartStyle.Scatter -> {
+            val points = series.asSequence().flatMap { it.points }
+            checkRange("x_axis", xAxis, points.map { it.x })
+            checkRange("y_axis", yAxis, points.map { it.y })
+        }
+        ChartStyle.Combo -> {
+            checkRange("y_axis", yAxis, series.asSequence().filter { it.yAxisIndex == 0 }.flatMap { it.values })
+            if (y2Axis != null) {
+                checkRange("y2_axis", y2Axis, series.asSequence().filter { it.yAxisIndex == 1 }.flatMap { it.values })
+            }
+        }
+        else -> checkRange("y_axis", yAxis, series.asSequence().flatMap { it.values })
     }
-    return ChartModel(style = style, title = title, xAxis = xAxis, yAxis = yAxis, series = series)
+    return ChartModel(style = style, title = title, xAxis = xAxis, yAxis = yAxis, series = series, y2Axis = y2Axis)
 }
 
 /** Each category grows away from zero in both directions. Opposite signs never cancel. */
@@ -232,8 +338,8 @@ private fun parseAxis(axisName: String, element: JsonElement, style: ChartStyle)
 
     // data 是已知字段，但只在折线/柱状图的 X 轴有意义；其余位置显式拒绝，不能静默忽略。
     val labels: List<String> = when {
-        axisName == "y_axis" && "data" in axis ->
-            invalid("y_axis.data is not supported; category labels belong to x_axis.data")
+        (axisName == "y_axis" || axisName == "y2_axis") && "data" in axis ->
+            invalid("$axisName.data is not supported; category labels belong to x_axis.data")
         axisName == "x_axis" && style == ChartStyle.Scatter && "data" in axis ->
             invalid("x_axis.data is not supported for scatter charts (the X axis is numeric); use points[].x")
         "data" in axis -> {
@@ -265,10 +371,19 @@ private fun parseAxis(axisName: String, element: JsonElement, style: ChartStyle)
     if (categorical && (hasMin || hasMax || scale == ChartScaleType.Log)) {
         invalid("x_axis.min/max and log scale are not supported for ${style.wireName} charts (the X axis is categorical); use y_axis for range and log scale")
     }
-    if (axisName == "y_axis" && (style == ChartStyle.Area || style == ChartStyle.StackedBar) &&
+    if (axisName == "y_axis" && (style == ChartStyle.Area || style == ChartStyle.StackedBar ||
+            style == ChartStyle.StackedPercentBar || style == ChartStyle.Pie || style == ChartStyle.Donut) &&
         (hasMin || hasMax || scale == ChartScaleType.Log)
     ) {
         invalid("${style.wireName} requires a linear y_axis with automatic bounds")
+    }
+    if (axisName == "y_axis" && style == ChartStyle.Radar && (hasMin || scale == ChartScaleType.Log)) {
+        invalid("radar only supports optional positive y_axis.max on a linear scale")
+    }
+    if (axisName == "y_axis" && (style == ChartStyle.HorizontalBar || style == ChartStyle.Combo) &&
+        (hasMin || hasMax || scale == ChartScaleType.Log)
+    ) {
+        invalid("${style.wireName} requires a linear y_axis starting from 0 with automatic bounds")
     }
     if (style == ChartStyle.Bar && (hasMin || hasMax)) {
         invalid("$axisName.min/max are not supported for bar charts (bars always start from 0)")
@@ -276,6 +391,9 @@ private fun parseAxis(axisName: String, element: JsonElement, style: ChartStyle)
 
     val min = if (hasMin) finiteNumber(axis.getValue("min"), "$axisName.min") else null
     val max = if (hasMax) finiteNumber(axis.getValue("max"), "$axisName.max") else null
+    if (style == ChartStyle.Radar && axisName == "y_axis" && max != null && max <= 0.0) {
+        invalid("y_axis.max must be > 0 for radar charts")
+    }
     if (min != null && max != null && min >= max) invalid("$axisName.min must be less than $axisName.max")
     if (scale == ChartScaleType.Log) {
         if (min != null && min <= 0) invalid("$axisName.min must be > 0 on a log scale")
@@ -290,17 +408,43 @@ private fun parseSeries(
     style: ChartStyle,
     xAxis: ChartAxis,
     yAxis: ChartAxis,
+    y2Axis: ChartAxis?,
 ): List<ChartSeries> {
     val array = element as? JsonArray ?: invalid("series must be a non-empty array")
     if (array.isEmpty()) invalid("series must be a non-empty array")
     if (array.size > ChartModel.MAX_SERIES) invalid("series can contain at most ${ChartModel.MAX_SERIES} items")
     val yLog = yAxis.scale == ChartScaleType.Log
+    val y2Log = y2Axis?.scale == ChartScaleType.Log
     val xLog = xAxis.scale == ChartScaleType.Log
     val labels = xAxis.data.takeIf { style != ChartStyle.Scatter && it.isNotEmpty() }
     return array.mapIndexed { index, rawSeries ->
         val path = "series[$index]"
         val item = rawSeries as? JsonObject ?: invalid("$path must be an object")
         rejectUnknownFields(item, SERIES_FIELDS, path)
+        if ("kind" in item && style != ChartStyle.Combo) {
+            invalid("$path.kind is only supported for combo charts")
+        }
+        if ("y_axis_index" in item && style != ChartStyle.Combo) {
+            invalid("$path.y_axis_index is only supported for combo charts")
+        }
+        val kind = if ("kind" in item) {
+            val rawKind = (item["kind"] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.contentOrNull
+            ChartSeriesKind.entries.firstOrNull { it.wireName == rawKind }
+                ?: invalid("$path.kind must be 'bar' or 'line'")
+        } else null
+        val yAxisIndex = if ("y_axis_index" in item) {
+            val rawIdx = item["y_axis_index"]
+            if (rawIdx !is JsonPrimitive || rawIdx is JsonNull || rawIdx.isString) {
+                invalid("$path.y_axis_index must be integer 0 or 1")
+            }
+            val parsedIdx = rawIdx.content.toIntOrNull()
+                ?: invalid("$path.y_axis_index must be integer 0 or 1")
+            if (parsedIdx != 0 && parsedIdx != 1) invalid("$path.y_axis_index must be 0 or 1")
+            if (parsedIdx == 1 && y2Axis == null) {
+                invalid("$path.y_axis_index=1 requires y2_axis to be defined")
+            }
+            parsedIdx
+        } else 0
         val name = item.optionalString("name", "$path.name")
         val colorArgb = parseColor(item["color"], "$path.color")
         if (style == ChartStyle.Scatter) {
@@ -330,15 +474,23 @@ private fun parseSeries(
             if (values.size > ChartModel.MAX_SERIES_POINTS) {
                 invalid("$path.values can contain at most ${ChartModel.MAX_SERIES_POINTS} items")
             }
+            val axisLog = if (yAxisIndex == 1) y2Log else yLog
+            val axisLabel = if (yAxisIndex == 1) "y2_axis" else "y_axis"
             val parsedValues = values.mapIndexed { valueIndex, rawValue ->
                 val value = finiteNumber(rawValue, "$path.values[$valueIndex]")
-                if (yLog && value <= 0) invalid("$path.values[$valueIndex] must be > 0 on a log y_axis")
+                if (axisLog && value <= 0) invalid("$path.values[$valueIndex] must be > 0 on a log $axisLabel")
                 value
             }
             if (labels != null && labels.size != parsedValues.size) {
                 invalid("$path.values has ${parsedValues.size} items but x_axis.data has ${labels.size}")
             }
-            ChartSeries(name = name, colorArgb = colorArgb, values = parsedValues)
+            ChartSeries(
+                name = name,
+                colorArgb = colorArgb,
+                values = parsedValues,
+                kind = kind,
+                yAxisIndex = yAxisIndex,
+            )
         }
     }
 }

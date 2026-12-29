@@ -5629,7 +5629,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="visual_cap_kpi_metrics_title">KPI Metric Cards</string>
   <string name="visual_cap_kpi_metrics_desc">Structured metric grid parsed from compact 2- or 3-column tables.</string>
   <string name="visual_cap_chart_display_tool_title">Structured chart_display Tool</string>
-  <string name="visual_cap_chart_display_tool_desc">Native Canvas and offline Chart.js tool supporting 6 chart styles.</string>
+  <string name="visual_cap_chart_display_tool_desc">Native Canvas and offline Chart.js tool supporting 12 chart styles including dual-axis combo.</string>
   <string name="visual_cap_mermaid_diagrams_title">Mermaid Diagrams</string>
   <string name="visual_cap_mermaid_diagrams_desc">Flowcharts, sequence diagrams and state machines in bundled WebView.</string>
   <string name="visual_cap_latex_math_title">LaTeX Formulas</string>
@@ -5727,4 +5727,6 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="table_chart_export_csv">Save filtered CSV</string>
   <string name="table_chart_export_raw_csv">Save original CSV</string>
   <string name="table_chart_save_success">Saved</string>
+  <string name="chart_axis_left">Left</string>
+  <string name="chart_axis_right">Right</string>
 </resources>
