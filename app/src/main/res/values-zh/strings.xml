@@ -5739,4 +5739,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="table_chart_combo">组合</string>
   <string name="table_chart_combo_bar_cols">柱状系列（左轴）</string>
   <string name="table_chart_combo_line_cols">折线系列（右轴）</string>
+  <string name="visual_cap_markdown_progress_title">百分比进度条</string>
+  <string name="visual_cap_markdown_progress_desc">从百分比或分式小表格原生渲染进度轨道与目标说明。</string>
+  <string name="visual_cap_markdown_ranking_title">排行榜</string>
+  <string name="visual_cap_markdown_ranking_desc">保留原行序的序号榜单与相对最大值比例条。</string>
+  <string name="visual_cap_markdown_sparkline_title">迷你趋势图卡片</string>
+  <string name="visual_cap_markdown_sparkline_desc">内置极值点标注与离线 SVG 导出的紧凑趋势图网格。</string>
 </resources>

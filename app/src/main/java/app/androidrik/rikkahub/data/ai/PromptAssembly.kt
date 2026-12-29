@@ -346,7 +346,8 @@ internal fun buildSystemBlocks(
                     "::: steps, ::: tabs (with ::: tab), ::: timeline, ::: compare (with ### headings), or ```tree fences.")
             }
             if (rich && groups.dataMetrics) {
-                add("For a few key figures, wrap a Markdown table (label, value, optional change) between ::: metrics and :::.")
+                add("For compact data blocks, wrap a Markdown table inside ::: metrics (label, value, optional change with [good]/[bad], optional 4th-column comma numbers or target), " +
+                    "::: progress (item, % or num/den, optional note), ::: ranking (name, value, optional note; keeps order), or ::: sparkline (label, value, comma numbers, optional change).")
             }
         }.joinToString(" ")
         if (content.isNotEmpty()) blocks += SystemBlock(SystemBlockSource.MARKDOWN_VISUAL_HINT, content = content)

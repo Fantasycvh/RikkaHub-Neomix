@@ -21,7 +21,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 import java.net.URI
 
-internal const val CALLOUT_CSS = """
+internal val CALLOUT_CSS: String = """
 .callout { --accent: #4387d5; margin: 1em 0; padding: .7em 1em; border: 1px solid var(--accent);
   border-inline-start-width: 4px; border-radius: .75em; background: color-mix(in srgb,var(--accent) 8%,transparent); }
 .callout-tip, .callout-success { --accent: #239a72; }
@@ -123,7 +123,7 @@ mark { background: rgba(255, 214, 10, 0.36); color: inherit; padding: 0.05em 0.2
   .md-spoiler { color: inherit !important; background: rgba(128, 128, 128, 0.08) !important; border: 1px dashed rgba(128, 128, 128, 0.45); }
   .md-spoiler * { opacity: 1 !important; }
 }
-"""
+""" + DATA_VIZ_CSS
 
 // ---- Preprocessing ----
 
@@ -398,13 +398,17 @@ private fun transformContainerBlockquote(
     when (name) {
         "metrics" -> {
             val table = bodyEls.singleOrNull()?.takeIf { it.normalName() == "table" }
-            if (table != null && header.closed && isMetricTable(table)) {
+            if (table != null && header.closed && isEnhancedMetricTable(table)) {
                 quote.tagName("div").addClass("md-metrics")
                 appendOuterTitle(quote)
+                enhanceMetricTableHtml(doc, table)
                 quote.appendChild(table)
                 return
             }
         }
+        "progress" -> if (header.closed && tryConvertProgressHtml(doc, quote, bodyEls, ::appendOuterTitle)) return
+        "ranking" -> if (header.closed && tryConvertRankingHtml(doc, quote, bodyEls, ::appendOuterTitle)) return
+        "sparkline" -> if (header.closed && tryConvertSparklineHtml(doc, quote, bodyEls, ::appendOuterTitle)) return
         "steps" -> {
             val sections = extractHtmlSectionsOrListItems(bodyEls)
             if (sections != null) {
@@ -543,14 +547,6 @@ private fun transformContainerBlockquote(
     quote.tagName("div").addClass("md-container").addClass("md-container-$name")
     appendOuterTitle(quote)
     bodyEls.forEach { quote.appendChild(it) }
-}
-
-private fun isMetricTable(table: Element): Boolean {
-    val columns = table.select("thead th").size
-    val rows = table.select("tbody tr")
-    return columns in 2..3 && rows.size in 1..MAX_METRICS && rows.all {
-        it.childrenSize() == columns && it.child(0).text().isNotBlank() && it.child(1).text().isNotBlank()
-    }
 }
 
 private data class HtmlStructuredItem(

@@ -246,4 +246,25 @@ class MarkdownStructuredBatch2Test {
         val codeBlocks = inCode.blocks
         assertFalse(codeBlocks.any { it is Footnotes })
     }
+
+    @Test
+    fun `lightweight data containers progress ranking sparkline parse when closed and stay literal in code`() {
+        for (kind in listOf("progress", "ranking", "sparkline")) {
+            val md = ":::\n|A|B|\n|---|---|\n|One|50%|\n:::".replaceFirst(":::", "::: $kind Title")
+            val container = parseMarkdown(md).blocks.single() as CustomContainer
+            assertEquals(kind, container.name)
+            assertTrue(container.closed)
+            assertEquals("Title", container.title.plainText())
+            assertTrue(container.children.single() is Table)
+
+            val streamingOpen = MarkdownStreamParser().parse(md.dropLast(3), streaming = true).blocks.single() as CustomContainer
+            assertFalse(streamingOpen.closed)
+
+            val unclosed = parseMarkdown(md.dropLast(3), streaming = false).blocks
+            assertFalse(unclosed.any { it is CustomContainer })
+
+            val inCode = parseMarkdown("```md\n$md\n```").blocks
+            assertFalse(inCode.any { it is CustomContainer })
+        }
+    }
 }

@@ -177,13 +177,65 @@ internal object VisualCapabilityCatalog {
             renderKind = VisualCapabilityRenderKind.MARKDOWN,
             titleRes = R.string.visual_cap_kpi_metrics_title,
             summaryRes = R.string.visual_cap_kpi_metrics_desc,
-            syntaxSummary = "::: metrics [Title] + 2/3-col table",
+            syntaxSummary = "::: metrics [Title] + 2..4-col table",
             sampleContent = """
                 ::: metrics Monthly Summary
-                | Metric | Value | Change |
+                | Metric | Value | Change | Trend |
+                | --- | --- | --- | --- |
+                | Active Users | **12,480** | +14% [good] | 98,104,112,119,125 |
+                | Error Rate | 0.18% | -0.05% [good] | Target 0.20% |
+                :::
+            """.trimIndent(),
+            isAvailable = { true },
+        ),
+        VisualCapabilityItem(
+            id = "markdown_progress",
+            category = VisualCapabilityCategory.DATA_CHARTS,
+            renderKind = VisualCapabilityRenderKind.MARKDOWN,
+            titleRes = R.string.visual_cap_markdown_progress_title,
+            summaryRes = R.string.visual_cap_markdown_progress_desc,
+            syntaxSummary = "::: progress [Title] + 2/3-col table (% or num/den)",
+            sampleContent = """
+                ::: progress Sprint Coverage
+                | Module | Progress | Status |
                 | --- | --- | --- |
-                | Active Users | **12,480** | +14% |
-                | Error Rate | 0.18% | -0.05% |
+                | Core Engine | 92% | On track [good] |
+                | Docs Audit | 860/1000 | Final pass |
+                :::
+            """.trimIndent(),
+            isAvailable = { true },
+        ),
+        VisualCapabilityItem(
+            id = "markdown_ranking",
+            category = VisualCapabilityCategory.DATA_CHARTS,
+            renderKind = VisualCapabilityRenderKind.MARKDOWN,
+            titleRes = R.string.visual_cap_markdown_ranking_title,
+            summaryRes = R.string.visual_cap_markdown_ranking_desc,
+            syntaxSummary = "::: ranking [Title] + 2/3-col table (keeps order)",
+            sampleContent = """
+                ::: ranking Throughput Top 3
+                | Model | Speed | Note |
+                | --- | --- | --- |
+                | Model A | 92.4 t/s | Best |
+                | Model B | 84.1 t/s | Balanced |
+                | Model C | 73.5 t/s | Compact |
+                :::
+            """.trimIndent(),
+            isAvailable = { true },
+        ),
+        VisualCapabilityItem(
+            id = "markdown_sparkline",
+            category = VisualCapabilityCategory.DATA_CHARTS,
+            renderKind = VisualCapabilityRenderKind.MARKDOWN,
+            titleRes = R.string.visual_cap_markdown_sparkline_title,
+            summaryRes = R.string.visual_cap_markdown_sparkline_desc,
+            syntaxSummary = "::: sparkline [Title] + 2..4-col table (comma numbers)",
+            sampleContent = """
+                ::: sparkline Weekly Pulse
+                | Metric | Current | Series | Change |
+                | --- | --- | --- | --- |
+                | P50 Latency | 34 ms | 48,45,42,39,36,34 | -18% [good] |
+                | RPS | 1,420 | 980,1050,1180,1290,1420 | +12% |
                 :::
             """.trimIndent(),
             isAvailable = { true },

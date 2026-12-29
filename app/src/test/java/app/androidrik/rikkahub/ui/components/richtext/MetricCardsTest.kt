@@ -37,4 +37,32 @@ class MetricCardsTest {
             assertFalse(parseMarkdown(sample).blocks.any { it is CustomContainer })
         }
     }
+
+    @Test fun enhancedSemanticChangeTagsAnd4thColSparklineParseAndExport() {
+        assertEquals(MetricChangeDisplay("-18%", MetricChangeTone.GOOD), parseMetricSemanticChange("-18% [good]"))
+        assertEquals(MetricChangeDisplay("+5%", MetricChangeTone.BAD), parseMetricSemanticChange("+5% [BAD]"))
+        // Never infer good/bad from + or - without explicit tag.
+        assertEquals(MetricChangeDisplay("-18%", MetricChangeTone.NEUTRAL), parseMetricSemanticChange("-18%"))
+        assertEquals(listOf(10.0, 20.5, 15.0), parseSparklineValues("10, 20.5, 15"))
+        assertNull(parseSparklineValues("10,20"))
+
+        val enhanced = """
+            ::: metrics Q2 KPI
+            | Metric | Value | Change | Trend |
+            | --- | --- | --- | --- |
+            | Latency | 42 ms | -18% [good] | 60,55,48,42 |
+            | Errors | 1.2% | +0.3% [bad] | SLA 1.0% |
+            :::
+        """.trimIndent()
+        val container = parseMarkdown(enhanced).blocks.single() as CustomContainer
+        val table = checkNotNull(container.metricTable())
+        assertEquals(4, table.header.size)
+
+        val html = Jsoup.parse(generateMarkdownHtml(enhanced))
+        assertEquals(1, html.select(".md-metrics .md-metric-good").size)
+        assertEquals(1, html.select(".md-metrics .md-metric-bad").size)
+        assertEquals("-18%", html.select(".md-metrics .md-metric-good").text())
+        assertEquals(1, html.select(".md-metrics svg.md-inline-spark").size)
+        assertTrue(html.text().contains("SLA 1.0%"))
+    }
 }

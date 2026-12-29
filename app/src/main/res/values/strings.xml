@@ -5737,4 +5737,10 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="table_chart_combo">Combo</string>
   <string name="table_chart_combo_bar_cols">Bars (left axis)</string>
   <string name="table_chart_combo_line_cols">Lines (right axis)</string>
+  <string name="visual_cap_markdown_progress_title">Progress Bars</string>
+  <string name="visual_cap_markdown_progress_desc">Native progress bars rendered from compact % or ratio Markdown tables.</string>
+  <string name="visual_cap_markdown_ranking_title">Ranked Leaderboard</string>
+  <string name="visual_cap_markdown_ranking_desc">Numbered ranking list with proportional bars keeping original row order.</string>
+  <string name="visual_cap_markdown_sparkline_title">Inline Sparklines</string>
+  <string name="visual_cap_markdown_sparkline_desc">Compact trend sparkline cards with extrema dots and offline SVG export.</string>
 </resources>

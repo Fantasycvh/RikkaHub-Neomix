@@ -5737,4 +5737,10 @@
   <string name="table_chart_combo">組合</string>
   <string name="table_chart_combo_bar_cols">長條數列（左軸）</string>
   <string name="table_chart_combo_line_cols">折線數列（右軸）</string>
+  <string name="visual_cap_markdown_progress_title">百分比進度條</string>
+  <string name="visual_cap_markdown_progress_desc">從百分比或分數小表格原生渲染進度軌道與目標說明。</string>
+  <string name="visual_cap_markdown_ranking_title">排行榜</string>
+  <string name="visual_cap_markdown_ranking_desc">保留原列序的序號榜單與相對最大值比例條。</string>
+  <string name="visual_cap_markdown_sparkline_title">迷你趨勢圖卡片</string>
+  <string name="visual_cap_markdown_sparkline_desc">內建極值點標註與離線 SVG 匯出的緊湊趨勢圖網格。</string>
 </resources>

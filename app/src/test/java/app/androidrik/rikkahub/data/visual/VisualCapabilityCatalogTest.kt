@@ -7,6 +7,10 @@ import app.androidrik.rikkahub.data.datastore.CalloutStyle
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.ui.components.cards.CARD_ASSET_BASE_URL
 import app.androidrik.rikkahub.ui.components.cards.CardLocalAssets
+import app.androidrik.rikkahub.ui.components.richtext.metricTable
+import app.androidrik.rikkahub.ui.components.richtext.progressSpec
+import app.androidrik.rikkahub.ui.components.richtext.rankingSpec
+import app.androidrik.rikkahub.ui.components.richtext.sparklineSpec
 import app.androidrik.rikkahub.ui.components.richtext.toTableChart
 import me.rerere.bettertext.markdown.MarkdownBlock
 import me.rerere.bettertext.markdown.MarkdownInline
@@ -21,7 +25,7 @@ class VisualCapabilityCatalogTest {
     @Test
     fun `catalog has unique ids, covers every category, and references only allowed local assets`() {
         val items = VisualCapabilityCatalog.items
-        assertEquals(26, items.size)
+        assertEquals(29, items.size)
         assertEquals(items.size, items.map { it.id }.toSet().size)
         assertEquals(VisualCapabilityCategory.entries.toSet(), items.map { it.category }.toSet())
 
@@ -76,7 +80,20 @@ class VisualCapabilityCatalogTest {
                             assertTrue(tableChart!!.columns.isNotEmpty())
                         }
                         "kpi_metrics" -> {
-                            assertTrue(doc.blocks.filterIsInstance<MarkdownBlock.CustomContainer>().any { it.name == "metrics" })
+                            val c = doc.blocks.filterIsInstance<MarkdownBlock.CustomContainer>().single { it.name == "metrics" }
+                            assertNotNull(c.metricTable())
+                        }
+                        "markdown_progress" -> {
+                            val c = doc.blocks.filterIsInstance<MarkdownBlock.CustomContainer>().single { it.name == "progress" }
+                            assertNotNull(c.progressSpec())
+                        }
+                        "markdown_ranking" -> {
+                            val c = doc.blocks.filterIsInstance<MarkdownBlock.CustomContainer>().single { it.name == "ranking" }
+                            assertNotNull(c.rankingSpec())
+                        }
+                        "markdown_sparkline" -> {
+                            val c = doc.blocks.filterIsInstance<MarkdownBlock.CustomContainer>().single { it.name == "sparkline" }
+                            assertNotNull(c.sparklineSpec())
                         }
                         "latex_math" -> {
                             val inlines = doc.blocks.filterIsInstance<MarkdownBlock.Paragraph>().flatMap { it.content }

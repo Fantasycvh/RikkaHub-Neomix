@@ -219,7 +219,10 @@ class MarkdownContainers(private val extraNames: Set<String> = emptySet()) {
     }
 
     companion object {
-        private val BLOCK_CONTAINERS = setOf("steps", "timeline", "tabs", "compare", "details", "metrics")
+        private val BLOCK_CONTAINERS = setOf(
+            "steps", "timeline", "tabs", "compare", "details", "metrics",
+            "progress", "ranking", "sparkline",
+        )
         private val CHILD_CONTAINERS = mapOf(
             "tabs" to setOf("tab"),
             "compare" to setOf("item", "col", "side", "option"),
