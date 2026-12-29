@@ -17,6 +17,13 @@ import org.junit.Test
 import kotlin.uuid.Uuid
 
 class ChatRenderIndexTest {
+    @Test fun largeCalloutPreviewKeepsReadableMarkerAndOriginalDocument() {
+        val source = "::: warning\n" + "text ".repeat(6000) + "\n:::"
+        val doc = me.rerere.bettertext.markdown.MarkdownStreamParser().parseRenderDocument(source)
+        assertTrue(atomicBlockPreview(doc, doc.units.single())!!.startsWith("> [!warning]"))
+        assertEquals(source, doc.document.source)
+    }
+
     @Test fun `pacing changes only the active parser prefix and finalizes the entire source`() = runBlocking {
         val prefix = "early paragraph\n\n".repeat(600)
         val text = prefix + "end of reply"

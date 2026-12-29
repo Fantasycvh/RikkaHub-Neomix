@@ -4,6 +4,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MarkdownParagraphsTest {
+    @Test fun preservesContainersAcrossBlankLines() {
+        val open = "::: tip\nfirst\n\nsecond"
+        assertEquals(listOf(open), splitMarkdownParagraphs(open, streaming = true))
+        assertEquals(listOf("::: tip\nfirst", "second"), splitMarkdownParagraphs(open))
+        for (sample in listOf("::: warning\nfirst\n\nsecond\n:::", "??? note\n    first\n\n    second", "> [!TIP]\n> a\n>\n> b")) {
+            val msg = "intro\n\n$sample\n\nend"
+            assertEquals(listOf("intro", sample, "end"), splitMarkdownParagraphs(msg.replace("\n", "\r\n")))
+        }
+    }
+
     @Test
     fun `splits on blank lines`() {
         val text = "上午去超市。\n\n下午看电影。\n\n\n晚上吃饭。\n"

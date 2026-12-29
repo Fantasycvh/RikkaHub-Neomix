@@ -62,7 +62,10 @@ internal fun atomicBlockPreview(document: MarkdownRenderDocument, unit: Markdown
     if (unit.sourceRange.end - unit.sourceRange.start <= LARGE_ATOMIC_BLOCK_CHARS) return null
     var end = (unit.sourceRange.start + 3000).coerceAtMost(unit.sourceRange.end)
     if (end < document.renderSource.length && document.renderSource[end].isLowSurrogate() && document.renderSource[end - 1].isHighSurrogate()) end--
-    return document.renderSource.substring(unit.sourceRange.start, end)
+    val preview = document.renderSource.substring(unit.sourceRange.start, end)
+    // The quote projection escapes the bang to bypass GFM's own titleless-alert renderer.
+    return if (unit.blocks.singleOrNull() is me.rerere.bettertext.markdown.MarkdownBlock.Callout)
+        me.rerere.bettertext.markdown.MarkdownContainers.readablePreview(preview) else preview
 }
 
 @Suppress("UNUSED_PARAMETER") // Layout/loading constrain slicing, not background preparation.

@@ -637,10 +637,10 @@ private fun MessageTextContent(
     val splitByParagraph = !user && !hasHtmlCards && markdownSlice == null && prepared == null &&
         appearance.assistantBubble.visible && settings.splitAssistantBubbleByParagraph &&
         content.isNotBlank()
-    val paragraphs = remember(content, splitByParagraph, preprocessKey) {
+    val paragraphs = remember(content, splitByParagraph, preprocessKey, loading) {
         if (splitByParagraph) {
             val preparedText = preprocess?.invoke(content) ?: content
-            splitMarkdownParagraphs(preparedText).ifEmpty { listOf(preparedText) }
+            splitMarkdownParagraphs(preparedText, streaming = loading).ifEmpty { listOf(preparedText) }
         } else listOf(content)
     }
     SelectableContent(group = markdownSlice?.group ?: selectionGroup) {

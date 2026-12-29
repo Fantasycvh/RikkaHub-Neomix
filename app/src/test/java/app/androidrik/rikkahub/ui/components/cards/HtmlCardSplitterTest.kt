@@ -7,6 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HtmlCardSplitterTest {
+    @Test fun nestedCardsStayInsideCallouts() {
+        val sample = "::: tip\n```html-card\n<div>Hi</div>\n```\n:::"
+        assertEquals(listOf(MessagePiece.Markdown(sample)), HtmlCardSplitter.split(sample, true, true))
+    }
+
     @Test
     fun `explicit card and svg fences split even when plain html fences are disabled`() {
         val text = """

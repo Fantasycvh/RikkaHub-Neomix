@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.components.message
 
+import me.rerere.bettertext.markdown.MarkdownContainers
+
 private val ListMarkerRegex = Regex("^ {0,3}([-*+]|\\d{1,9}[.)])\\s")
 private val FenceRegex = Regex("^ {0,3}(`{3,}|~{3,})")
 
@@ -9,16 +11,24 @@ private val FenceRegex = Regex("^ {0,3}(`{3,}|~{3,})")
  * 代码块、`$$`/`\[` 公式块里的空行不拆；空行后缩进的内容是上一个列表项的延续，并回上一段。
  * 每段内容原样保留。
  */
-fun splitMarkdownParagraphs(text: String): List<String> {
+fun splitMarkdownParagraphs(text: String, streaming: Boolean = false): List<String> {
     val chunks = mutableListOf<MutableList<String>>()
     var current: MutableList<String>? = null
     // 当前所在代码块的围栏，比如 ``` 或 ~~~~
     var fence: String? = null
     var mathEnd: String? = null
 
+    val containers = MarkdownContainers.Default.project(text, streaming).ranges
+    var next = 0
+    var offset = 0
     for (line in text.lines()) {
+        while (next < containers.size && containers[next].last < offset) next++
+        val inside = next < containers.size && offset in containers[next]
+        offset += line.length
+        offset += if (text.startsWith("\r\n", offset)) 2 else 1
         val trimmed = line.trim()
         when {
+            inside -> Unit
             fence != null -> {
                 if (trimmed.startsWith(fence) && trimmed.all { it == fence[0] }) fence = null
             }

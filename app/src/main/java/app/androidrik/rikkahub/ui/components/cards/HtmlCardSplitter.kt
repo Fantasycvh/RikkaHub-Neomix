@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.components.cards
 
+import me.rerere.bettertext.markdown.MarkdownContainers
+
 sealed interface MessagePiece {
     data class Markdown(val content: String) : MessagePiece
     data class HtmlCard(
@@ -73,6 +75,8 @@ object HtmlCardSplitter {
         allowDetails: Boolean,
     ): List<MessagePiece> {
         if (!marker.containsMatchIn(content)) return listOf(MessagePiece.Markdown(content))
+        val protectedContainers = MarkdownContainers.Default.project(content).ranges
+        var containerIndex = 0
         val pieces = mutableListOf<MessagePiece>()
         var cursor = 0
         var markdownStart = 0
@@ -97,6 +101,12 @@ object HtmlCardSplitter {
             val next = marker.find(content, cursor) ?: break
             val start = next.range.first
             cursor = next.range.last + 1
+            while (containerIndex < protectedContainers.size && protectedContainers[containerIndex].last < start) containerIndex++
+            val range = protectedContainers.getOrNull(containerIndex)
+            if (range != null && start in range) {
+                cursor = range.last + 1
+                continue
+            }
             val protected = codeCursor.at(start)
             if (protected != null) {
                 cursor = protected.end
