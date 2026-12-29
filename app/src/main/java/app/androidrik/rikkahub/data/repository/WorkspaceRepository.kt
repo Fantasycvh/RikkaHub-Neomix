@@ -329,9 +329,7 @@ class WorkspaceRepository(
         val id = Uuid.random().toString()
         val now = System.currentTimeMillis()
         val finalName = name.trim().ifBlank { "Workspace" }
-        require(!isNameTaken(finalName, excludeId = null)) {
-            "Workspace name already exists: $finalName"
-        }
+        if (isNameTaken(finalName, excludeId = null)) throw WorkspaceNameTakenException(finalName)
         val workspace = WorkspaceEntity(
             id = id,
             name = finalName,
@@ -358,9 +356,7 @@ class WorkspaceRepository(
         val existing = id?.let { dao.getById(it) ?: error("Workspace not found: $it") }
         require(existing == null || existing.isSsh()) { "Not an SSH workspace: $id" }
         val finalName = draft.name.trim().ifBlank { "Workspace" }
-        require(!isNameTaken(finalName, excludeId = id)) {
-            "Workspace name already exists: $finalName"
-        }
+        if (isNameTaken(finalName, excludeId = id)) throw WorkspaceNameTakenException(finalName)
         val settings = withContext(Dispatchers.IO) { draft.toSettings(existing?.sshSettings()) }
         val now = System.currentTimeMillis()
         val config = JsonInstant.encodeToString(settings)
@@ -450,9 +446,7 @@ class WorkspaceRepository(
     suspend fun rename(id: String, name: String): Boolean {
         val workspace = getById(id) ?: return false
         val finalName = name.trim().ifBlank { workspace.name }
-        require(!isNameTaken(finalName, excludeId = id)) {
-            "Workspace name already exists: $finalName"
-        }
+        if (isNameTaken(finalName, excludeId = id)) throw WorkspaceNameTakenException(finalName)
         return dao.updateName(id, finalName, System.currentTimeMillis()) == 1
     }
 
