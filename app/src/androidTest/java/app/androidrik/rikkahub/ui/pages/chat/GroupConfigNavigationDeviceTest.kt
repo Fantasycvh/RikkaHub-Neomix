@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.pages.chat
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.androidrik.rikkahub.SketchTestHostActivity
+import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupChatMember
 import org.junit.Assert.assertEquals
@@ -18,7 +19,9 @@ class GroupConfigNavigationDeviceTest {
         ))
         var selected = ""
         rule.setContent {
-            GroupChatControls(group, emptyList(), busy = false, onChange = {}, onReply = {}, onManage = {},
+            GroupChatControls(
+                Conversation(assistantId = group.members.first().assistantId, messageNodes = emptyList()),
+                group, emptyList(), busy = false, onChange = {}, onReply = {}, onManage = {},
                 onParameters = { selected = "parameters" }, onMemory = { selected = "memory" },
                 onCapabilities = { selected = "capabilities" }, onWorkspace = { selected = "workspace" },
                 onCompress = { selected = "compress" })
