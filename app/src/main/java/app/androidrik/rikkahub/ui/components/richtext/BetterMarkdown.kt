@@ -787,7 +787,7 @@ internal fun TableCellContent(
 }
 
 // 构建CSV内容，对包含逗号/引号/换行的字段进行转义
-private fun buildTableCsv(headerCells: List<String>, rows: List<List<String>>): String {
+internal fun buildTableCsv(headerCells: List<String>, rows: List<List<String>>): String {
     fun escape(field: String): String {
         return if (field.any { it == ',' || it == '"' || it == '\n' }) {
             "\"${field.replace("\"", "\"\"")}\""

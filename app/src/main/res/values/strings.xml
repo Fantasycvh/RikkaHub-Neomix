@@ -5709,4 +5709,22 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="visual_exit">Close reader</string>
   <string name="visual_file">Save source</string>
   <string name="chart_readout_total">Total: %1$s</string>
+  <string name="table_chart_scatter">Scatter</string>
+  <string name="table_chart_x_axis">Horizontal axis</string>
+  <string name="table_chart_sort">Sort</string>
+  <string name="table_chart_sort_original">Original</string>
+  <string name="table_chart_sort_desc">High to low</string>
+  <string name="table_chart_sort_asc">Low to high</string>
+  <string name="table_chart_filter_top">Row filter</string>
+  <string name="table_chart_top_all">All</string>
+  <string name="table_chart_top_n">Top %1$d</string>
+  <string name="table_chart_range_rows">Rows %1$d–%2$d of %3$d</string>
+  <string name="table_chart_projection_summary">Showing %1$d / %2$d rows</string>
+  <string name="table_chart_empty_filter">No rows match the current filter.</string>
+  <string name="table_chart_reset_filter">Reset filters</string>
+  <string name="table_chart_export_svg">Save SVG</string>
+  <string name="table_chart_share_svg">Share SVG</string>
+  <string name="table_chart_export_csv">Save filtered CSV</string>
+  <string name="table_chart_export_raw_csv">Save original CSV</string>
+  <string name="table_chart_save_success">Saved</string>
 </resources>

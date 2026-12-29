@@ -181,7 +181,38 @@ internal object CardImageExporter {
     }
 
     suspend fun shareBitmap(context: Context, bitmap: Bitmap, title: String) {
-        shareFile(context, writeShareFile(context, bitmap, title))
+        shareFile(context, writeShareFile(context, bitmap, title), "image/png")
+    }
+
+    suspend fun shareTextFile(
+        context: Context,
+        content: String,
+        title: String,
+        extension: String,
+        mimeType: String,
+    ) {
+        val file = withContext(Dispatchers.IO) {
+            val directory = File(context.cacheDir, "shared_cards")
+            check(directory.isDirectory || directory.mkdirs() || directory.isDirectory)
+            val cutoff = System.currentTimeMillis() - IMAGE_RETENTION_MILLIS
+            directory.listFiles()?.forEach { entry ->
+                if (entry.isFile && entry.extension in setOf("png", "svg", "csv") && entry.lastModified() < cutoff) {
+                    entry.delete()
+                }
+            }
+            val safeTitle = sanitizeFileTitle(title)
+            val safeExt = extension.lowercase().replace(Regex("[^a-z0-9]"), "").ifEmpty { "txt" }
+            val out = File.createTempFile("card_${safeTitle}_", ".$safeExt", directory)
+            var saved = false
+            try {
+                out.writeText(content, Charsets.UTF_8)
+                saved = true
+                out
+            } finally {
+                if (!saved) out.delete()
+            }
+        }
+        shareFile(context, file, mimeType)
     }
 
     private suspend fun writeShareFile(context: Context, bitmap: Bitmap, title: String): File =
@@ -189,9 +220,9 @@ internal object CardImageExporter {
             val directory = File(context.cacheDir, "shared_cards")
             check(directory.isDirectory || directory.mkdirs() || directory.isDirectory)
             val cutoff = System.currentTimeMillis() - IMAGE_RETENTION_MILLIS
-            directory.listFiles()?.forEach { image ->
-                if (image.isFile && image.extension == "png" && image.lastModified() < cutoff) {
-                    image.delete()
+            directory.listFiles()?.forEach { file ->
+                if (file.isFile && file.extension in setOf("png", "svg", "csv") && file.lastModified() < cutoff) {
+                    file.delete()
                 }
             }
             val safeTitle = sanitizeFileTitle(title)
@@ -213,13 +244,13 @@ internal object CardImageExporter {
         webView: WebView,
         title: String,
     ) {
-        shareFile(context, captureToShareFile(context, webView, title))
+        shareFile(context, captureToShareFile(context, webView, title), "image/png")
     }
 
-    private fun shareFile(context: Context, file: File) {
+    private fun shareFile(context: Context, file: File, mimeType: String) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             clipData = ClipData.newUri(context.contentResolver, file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
