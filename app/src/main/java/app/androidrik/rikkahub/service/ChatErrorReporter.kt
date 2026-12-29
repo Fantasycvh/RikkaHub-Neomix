@@ -21,14 +21,26 @@ internal class ChatErrorReporter {
         conversationId: Uuid? = null,
         title: String? = null,
         solution: ChatErrorSolution? = null,
+        autoDismiss: Boolean = true,
     ) {
         if (error is CancellationException) return
         // 线路侧拒绝（如中转重建 Gemini contents 丢 tool 消息）补一条可执行提示；
         // 判据见 ProviderErrorText 的 KDoc（真机 18/18 配平仍被拒）
         val shown = error.withProviderErrorHint()
         _errors.update {
-            it + ChatError(title = title, error = shown, conversationId = conversationId, solution = solution)
+            it + ChatError(
+                title = title,
+                error = shown,
+                conversationId = conversationId,
+                solution = solution,
+                autoDismiss = autoDismiss,
+            )
         }
+    }
+
+    /** 开始重新压缩前清掉该会话上次压缩失败的常驻错误卡（成功不该还挂着旧失败，再失败也不堆积） */
+    fun dismissCompressionErrors(conversationId: Uuid) {
+        _errors.update { list -> list.filterNot { !it.autoDismiss && it.conversationId == conversationId } }
     }
 
     fun dismissError(id: Uuid) {
@@ -61,5 +73,10 @@ internal class ChatErrorReporter {
 
     fun clearAllErrors() {
         _errors.value = emptyList()
+    }
+
+    /** 只清除在该对话可见的错误（本对话的 + 无归属对话的全局错误），别的对话的错误保留 */
+    fun clearErrors(conversationId: Uuid) {
+        _errors.update { list -> list.filterNot { it.isVisibleIn(conversationId) } }
     }
 }

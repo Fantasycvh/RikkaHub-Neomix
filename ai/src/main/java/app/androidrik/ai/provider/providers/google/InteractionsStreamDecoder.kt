@@ -27,6 +27,7 @@ internal class InteractionsStreamDecoder(
     private val steps = linkedMapOf<Int, StepState>()
     private var interactionId: String? = null
     private var model: String? = null
+    // 只取自 interaction.completed：status_update/in_progress 只是进行中状态，连接提前断开时保持 null 供调用方判不完整
     private var status: String? = null
     private var finished = false
 
@@ -50,6 +51,7 @@ internal class InteractionsStreamDecoder(
                 val interaction = payload["interaction"]?.jsonObjectOrNull
                 interaction?.requireSuccessfulInteraction()
                 captureInteraction(interaction)
+                status = interaction?.stringOrNull("status") ?: "completed"
                 DecodeResult(
                     chunks = buildList {
                         parseInteractionsUsage(interaction?.get("usage")?.jsonObjectOrNull)?.let {
@@ -67,8 +69,7 @@ internal class InteractionsStreamDecoder(
             }
 
             else -> {
-                // interaction.status_update 等状态事件；未知事件按文档要求直接跳过
-                payload.stringOrNull("status")?.let { status = it }
+                // interaction.status_update 只是进行中的状态，不能当成结束原因；未知事件按文档要求直接跳过
                 DecodeResult()
             }
         }
@@ -85,7 +86,6 @@ internal class InteractionsStreamDecoder(
         if (interaction == null) return
         interaction.stringOrNull("id")?.let { interactionId = it }
         interaction.stringOrNull("model")?.let { model = it }
-        interaction.stringOrNull("status")?.let { status = it }
     }
 
     private fun startStep(payload: JsonObject): List<StreamChunk> {

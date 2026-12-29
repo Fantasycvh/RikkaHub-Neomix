@@ -21,6 +21,8 @@ internal class AndroidChatStrings(
 
     override val compressErrorTitle: String
         get() = context.getString(R.string.error_title_compress_conversation)
+    override val compressing: String
+        get() = context.getString(R.string.chat_page_compressing)
     override val notEnoughMessages: String
         get() = context.getString(R.string.chat_page_compress_not_enough_messages)
     override val notEnoughMessagesKeepRecent: String

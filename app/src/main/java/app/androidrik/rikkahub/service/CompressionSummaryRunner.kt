@@ -1,11 +1,15 @@
 package app.androidrik.rikkahub.service
 
+import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
+import app.androidrik.ai.ui.StreamChunk
+import app.androidrik.ai.ui.StreamChunkHandler
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.ai.ProviderRequestObserver
 import app.androidrik.rikkahub.data.ai.Redactor
 import app.androidrik.rikkahub.data.ai.collectCredentials
@@ -37,7 +41,12 @@ import app.androidrik.rikkahub.utils.effectiveContextLength
 import app.androidrik.rikkahub.utils.estimateTokenCount
 import java.util.Locale
 import kotlin.uuid.Uuid
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
 internal fun interface CompressionTextHandler {
@@ -46,6 +55,46 @@ internal fun interface CompressionTextHandler {
         messages: List<UIMessage>,
         params: TextGenerationParams,
     ): TextGenerationResult
+
+    /**
+     * 流式生成压缩摘要：长摘要写几分钟时连接持续有数据，不被网关/运营商按空闲断连。
+     * 默认回退 `generateText` 仅供纯 JVM 测试桩；生产工厂必须覆写为 `streamText`。
+     */
+    suspend fun streamText(
+        provider: ProviderSetting,
+        messages: List<UIMessage>,
+        params: TextGenerationParams,
+        onReceiving: () -> Unit = {},
+    ): UIMessage = generateText(provider, messages, params).message
+}
+
+/**
+ * 把压缩响应流合并成一条消息；收到第一份内容调用 [onReceiving]。
+ * 流正常结束但没有非空结束原因（或连接提前断开未发 Finish）说明摘要可能只写了一半，
+ * 抛 [IOException] 供上层自动重试/降级，绝不把半截摘要写进检查点。
+ */
+internal suspend fun Flow<StreamChunk>.collectCompressionReply(
+    model: Model,
+    onReceiving: () -> Unit = {},
+): UIMessage {
+    val handler = StreamChunkHandler(model)
+    var reply = UIMessage(role = MessageRole.ASSISTANT, parts = emptyList(), modelId = model.id)
+    var receiving = false
+    var finishReason: String? = null
+    collect { chunk ->
+        if (!receiving) {
+            receiving = true
+            onReceiving()
+        }
+        if (chunk is StreamChunk.Finish) {
+            chunk.finishReason?.takeIf { it.isNotBlank() && it != "unknown" }?.let { finishReason = it }
+        }
+        reply = handler.handle(listOf(reply), chunk).last()
+    }
+    if (finishReason == null) throw IOException("The response ended before the summary was complete")
+    // 摘要只取正文 Text parts，避免 reasoning part 混入摘要文本或被 toText() 拼出前导换行
+    val textParts = reply.parts.filterIsInstance<UIMessagePart.Text>()
+    return if (textParts.isNotEmpty()) reply.copy(parts = textParts) else reply
 }
 
 internal fun interface CompressionHandlerFactory {
@@ -73,6 +122,10 @@ internal data class CompressionSummaryRequest(
     val onRequestFinished: ((TokenUsage?) -> Unit)? = null,
     val requestObserver: ProviderRequestObserver? = null,
     val localeName: String = Locale.getDefault().displayName,
+    /** 压缩请求遇到可恢复网络/超时错误进入重试前回调（第 attempt 次重试，共 maxRetries 次） */
+    val onRetry: (attempt: Int, maxRetries: Int, cause: Throwable) -> Unit = { _, _, _ -> },
+    /** 收到压缩流第一份内容时回调（说明重试已收到响应，可恢复「压缩中」状态） */
+    val onReceiving: () -> Unit = {},
 )
 
 /**
@@ -105,6 +158,23 @@ internal class CompressionSummaryRunner(
         val onRequestFinished = request.onRequestFinished
         val requestObserver = request.requestObserver
         val localeName = request.localeName
+
+        suspend fun <T> callWithRetry(block: suspend () -> T): T {
+            var attempt = 0
+            while (true) {
+                try {
+                    return block()
+                } catch (e: Throwable) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    val retryable = e is IOException || e is TimeoutCancellationException
+                    if (!retryable || attempt >= COMPRESSION_STREAM_MAX_RETRIES) throw e
+                    attempt++
+                    request.onRetry(attempt, COMPRESSION_STREAM_MAX_RETRIES, e)
+                    logWarn("compression stream request failed (retry $attempt/$COMPRESSION_STREAM_MAX_RETRIES): ${e.message}")
+                    delay(COMPRESSION_STREAM_RETRY_BASE_DELAY_MS * attempt)
+                }
+            }
+        }
 
         // L1 已知密钥登记（Redactor §3.1）：供应商 keys + 两级 customHeaders 值。全量收集——
         // 历史里的密钥来源不限于当前助手（用户可能切换过助手/供应商后再压缩）。
@@ -178,12 +248,15 @@ internal class CompressionSummaryRunner(
                     }
                 }
             }
-            val result = providerHandler.generateText(
-                provider = provider,
-                messages = listOf(UIMessage.user(prompt)),
-                params = backgroundTextGenerationParams(model),
-            )
-            return result.message.toText().trim()
+            val message = callWithRetry {
+                providerHandler.streamText(
+                    provider = provider,
+                    messages = listOf(UIMessage.user(prompt)),
+                    params = backgroundTextGenerationParams(model),
+                    onReceiving = request.onReceiving,
+                )
+            }
+            return message.toText().trim()
                 .takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException("Failed to generate compressed summary")
         }
@@ -258,12 +331,14 @@ internal class CompressionSummaryRunner(
                         targetTokens = targetTokens,
                         locale = localeName,
                         refineCall = { refinePrompt ->
-                            val result = refineProviderHandler.generateText(
-                                provider = refineProvider,
-                                messages = listOf(UIMessage.user(refinePrompt)),
-                                params = backgroundTextGenerationParams(refineModel),
-                            )
-                            result.message.toText().trim()
+                            callWithRetry {
+                                refineProviderHandler.streamText(
+                                    provider = refineProvider,
+                                    messages = listOf(UIMessage.user(refinePrompt)),
+                                    params = backgroundTextGenerationParams(refineModel),
+                                    onReceiving = request.onReceiving,
+                                )
+                            }.toText().trim()
                         },
                     )
                     logInfo(
@@ -328,3 +403,6 @@ internal class CompressionSummaryRunner(
         return checkpointBody
     }
 }
+
+private const val COMPRESSION_STREAM_MAX_RETRIES = 2
+private const val COMPRESSION_STREAM_RETRY_BASE_DELAY_MS = 1_000L

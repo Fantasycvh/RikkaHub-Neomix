@@ -57,6 +57,9 @@ import kotlinx.coroutines.withContext
 
 internal interface CompressionStrings {
     val compressErrorTitle: String
+    val compressing: String get() = "正在压缩上下文…"
+    fun compressRetrying(attempt: Int, maxRetries: Int, reason: String?): String =
+        "压缩请求中断，正在重试 ($attempt/$maxRetries)${reason?.let { "：$it" }.orEmpty()}".take(140)
     val notEnoughMessages: String
     val notEnoughMessagesKeepRecent: String
     val thinkingContextLockedAnthropic: String
@@ -250,24 +253,40 @@ internal class ChatCompressionController(
                 if (messagesToCompress.isEmpty()) return@runCatching null
                 onProgress(CompressionProgress(CompressionProgressStage.PREPARING))
                 val priorSummary = conversation.displayCompression()?.content.orEmpty()
-                val checkpointBody = summaryRunner.summarize(
-                    CompressionSummaryRequest(
-                        conversationId = conversationId,
-                        settings = settings,
-                        model = model,
-                        provider = provider,
-                        followModel = followModel,
-                        messagesToCompress = messagesToCompress,
-                        priorSummary = priorSummary,
-                        additionalPrompt = additionalPrompt,
-                        targetTokens = targetTokens,
-                        midTurn = midTurn,
-                        groupCompression = groupCompression,
-                        onProgress = onProgress,
-                        onRequestFinished = onRequestFinished,
-                        requestObserver = requestObserver,
+                // 开始重试压缩时清掉上次常驻失败卡：成功不该留着旧失败，再失败也只留最新一条（上游 26c320077）
+                errorReporter.dismissCompressionErrors(conversationId)
+                val statusFlow = conversations.sessionOrNull(conversationId)?.processingStatus
+                val previousStatus = statusFlow?.value
+                val checkpointBody = try {
+                    statusFlow?.value = strings.compressing
+                    summaryRunner.summarize(
+                        CompressionSummaryRequest(
+                            conversationId = conversationId,
+                            settings = settings,
+                            model = model,
+                            provider = provider,
+                            followModel = followModel,
+                            messagesToCompress = messagesToCompress,
+                            priorSummary = priorSummary,
+                            additionalPrompt = additionalPrompt,
+                            targetTokens = targetTokens,
+                            midTurn = midTurn,
+                            groupCompression = groupCompression,
+                            onProgress = onProgress,
+                            onRequestFinished = onRequestFinished,
+                            requestObserver = requestObserver,
+                            onRetry = { attempt, maxRetries, cause ->
+                                logWarn("compression retry $attempt/$maxRetries (conv=$conversationId)", cause)
+                                statusFlow?.value = strings.compressRetrying(attempt, maxRetries, cause.message)
+                            },
+                            onReceiving = { statusFlow?.value = strings.compressing },
+                        )
                     )
-                )
+                } finally {
+                    if (statusFlow != null && statusFlow.value != previousStatus) {
+                        statusFlow.value = previousStatus
+                    }
+                }
 
                 val boundaryNode = plan.toCompress.lastOrNull() ?: return@runCatching null
                 val (boundaryIndex, checkpoint) = conversation.prepareCompressionCheckpoint(
@@ -424,9 +443,10 @@ internal class ChatCompressionController(
         ).onFailure { error ->
             logWarn("auto compress failed for $conversationId", error)
             errorReporter.addError(
-                error,
+                error = error,
                 conversationId = conversationId,
                 title = strings.compressErrorTitle,
+                autoDismiss = false,
             )
         }
     }
@@ -559,9 +579,10 @@ internal class ChatCompressionController(
                 if (it is CancellationException) throw it
                 logWarn("manual compress failed for ${params.conversationId}", it)
                 errorReporter.addError(
-                    it,
+                    error = it,
                     conversationId = params.conversationId,
                     title = strings.compressErrorTitle,
+                    autoDismiss = false,
                 )
                 _compressionEvents.tryEmit(CompressionEvent.Failed(params.conversationId))
             }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
@@ -451,12 +452,14 @@ class ChatVM(
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    // 错误状态
+    // 错误状态：只显示本对话及全局无归属错误，其他对话的常驻压缩失败卡不串台（上游 26c320077）
     val errors: StateFlow<List<ChatError>> = chatService.errors
+        .map { list -> list.filter { it.isVisibleIn(_conversationId) } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun dismissError(id: Uuid) = chatService.dismissError(id)
 
-    fun clearAllErrors() = chatService.clearAllErrors()
+    fun clearAllErrors() = chatService.clearErrors(_conversationId)
 
     // 生成完成
     val generationDoneFlow: SharedFlow<Uuid> = chatService.generationDoneFlow

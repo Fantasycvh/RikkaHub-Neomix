@@ -7,6 +7,7 @@ import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderManager
 import app.androidrik.ai.provider.ProviderSetting
+import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.provider.TextGenerationResult
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.plugin.manager.PluginManager
@@ -119,8 +120,20 @@ internal fun createCompressionSummaryRunner(
             onRequestFinished = onRequestFinished,
             requestObserver = requestObserver,
         )
-        CompressionTextHandler { p, messages, params ->
-            wrapped.generateText(providerSetting = p, messages = messages, params = params)
+        object : CompressionTextHandler {
+            override suspend fun generateText(
+                provider: ProviderSetting,
+                messages: List<UIMessage>,
+                params: TextGenerationParams,
+            ) = wrapped.generateText(providerSetting = provider, messages = messages, params = params)
+
+            override suspend fun streamText(
+                provider: ProviderSetting,
+                messages: List<UIMessage>,
+                params: TextGenerationParams,
+                onReceiving: () -> Unit,
+            ) = wrapped.streamText(providerSetting = provider, messages = messages, params = params)
+                .collectCompressionReply(model = params.model, onReceiving = onReceiving)
         }
     },
 )

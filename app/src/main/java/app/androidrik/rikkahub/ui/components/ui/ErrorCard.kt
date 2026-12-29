@@ -113,10 +113,12 @@ fun ErrorCard(
     val checkTitleModelSettings = stringResource(R.string.chat_page_check_title_model_settings)
     val linkColor = MaterialTheme.colorScheme.primary
 
-    // 5 秒后自动消失
-    LaunchedEffect(error.id) {
-        delay(5000)
-        onDismiss()
+    // 5 秒后自动消失；autoDismiss=false 的（如压缩失败）常驻到用户手动关闭或下次重试清理
+    if (error.autoDismiss) {
+        LaunchedEffect(error.id) {
+            delay(5000)
+            onDismiss()
+        }
     }
 
     Surface(

@@ -294,7 +294,10 @@ class ChatService internal constructor(
         conversationId: Uuid? = null,
         title: String? = null,
         solution: ChatErrorSolution? = null,
-    ) = errorReporter.addError(error, conversationId, title, solution)
+        autoDismiss: Boolean = true,
+    ) = errorReporter.addError(error, conversationId, title, solution, autoDismiss)
+
+    fun clearErrors(conversationId: Uuid) = errorReporter.clearErrors(conversationId)
 
     fun dismissError(id: Uuid) = errorReporter.dismissError(id)
 
@@ -1262,7 +1265,12 @@ class ChatService internal constructor(
                     )
                 },
                 onFailure = { error ->
-                    addError(error, conversationId, title = context.getString(R.string.error_title_compress_conversation))
+                    addError(
+                        error = error,
+                        conversationId = conversationId,
+                        title = context.getString(R.string.error_title_compress_conversation),
+                        autoDismiss = false,
+                    )
                 },
             )
             generationRunner.run(session, base, options, prepared, turnCompression, groupRequestObserver)
