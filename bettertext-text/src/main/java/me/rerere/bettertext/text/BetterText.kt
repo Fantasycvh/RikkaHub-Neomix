@@ -1,6 +1,7 @@
 package me.rerere.bettertext.text
 
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.StaticLayout
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -15,8 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -38,6 +43,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 
 /**
  * Displays [text] with inline content, laid out with Android's `StaticLayout`.
@@ -84,6 +90,14 @@ fun BetterText(
     val uriHandler = LocalUriHandler.current
     val selectionColor = LocalTextSelectionColors.current.backgroundColor
     val selectionPath = remember { Path() }
+    val dashedPath = remember { Path() }
+    val dashedBounds = remember { RectF() }
+    val dashStrokeWidthPx = with(density) { 1.dp.toPx() }
+    val dashCornerPx = with(density) { 4.dp.toPx() }
+    val dashPadXPx = with(density) { 2.dp.toPx() }
+    val dashEffect = remember(density) {
+        with(density) { PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx()), 0f) }
+    }
 
     Layout(
         contents = prepared.composables.map { it.inline.content },
@@ -123,6 +137,39 @@ fun BetterText(
             )
             .drawBehind {
                 val layout = holder.layout ?: return@drawBehind
+                if (prepared.dashedBoxes.isNotEmpty()) {
+                    for (box in prepared.dashedBoxes) {
+                        val firstLine = layout.getLineForOffset(box.start)
+                        val lastLine = layout.getLineForOffset((box.end - 1).coerceAtLeast(box.start))
+                        for (line in firstLine..lastLine) {
+                            val segStart = maxOf(box.start, layout.getLineStart(line))
+                            val segEnd = minOf(box.end, layout.getLineVisibleEnd(line))
+                            if (segStart >= segEnd) continue
+                            dashedPath.reset()
+                            layout.getSelectionPath(segStart, segEnd, dashedPath)
+                            dashedPath.computeBounds(dashedBounds, true)
+                            if (dashedBounds.width() <= 0f || dashedBounds.height() <= 0f) continue
+                            val left = (dashedBounds.left - dashPadXPx).coerceAtLeast(0f)
+                            val right = (dashedBounds.right + dashPadXPx).coerceAtMost(size.width)
+                            val top = dashedBounds.top
+                            val height = dashedBounds.height()
+                            val corner = CornerRadius(dashCornerPx, dashCornerPx)
+                            drawRoundRect(
+                                color = box.fill,
+                                topLeft = Offset(left, top),
+                                size = Size((right - left).coerceAtLeast(0f), height),
+                                cornerRadius = corner,
+                            )
+                            drawRoundRect(
+                                color = box.stroke,
+                                topLeft = Offset(left, top),
+                                size = Size((right - left).coerceAtLeast(0f), height),
+                                cornerRadius = corner,
+                                style = Stroke(width = dashStrokeWidthPx, pathEffect = dashEffect),
+                            )
+                        }
+                    }
+                }
                 val range = selectable?.let { registry?.rangeOf(it) }
                 if (range != null) {
                     selectionPath.reset()

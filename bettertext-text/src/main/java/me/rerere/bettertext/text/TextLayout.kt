@@ -56,6 +56,8 @@ internal class PreparedText(
     /** Composable inline items in text order, with their offsets in [spanned]. */
     val composables: List<ComposableSpan>,
     val composableOffsets: IntArray,
+    /** Dashed-border background pill ranges in [spanned]. */
+    val dashedBoxes: List<DashedBoxRange>,
 ) {
     companion object {
         fun create(
@@ -99,6 +101,16 @@ internal class PreparedText(
                 val start = expanded.offsets[range.start]
                 val end = expanded.endOffsets[range.end]
                 if (start < end) LinkRange(range.item, start, end) else null
+            }
+            val dashedBoxes = text.getStringAnnotations(DASHED_BOX_TAG, 0, text.length).mapNotNull { range ->
+                val start = expanded.offsets[range.start]
+                val end = expanded.endOffsets[range.end]
+                if (start >= end) return@mapNotNull null
+                val parts = range.item.split(',')
+                if (parts.size != 2) return@mapNotNull null
+                val fillRaw = parts[0].toLongOrNull() ?: return@mapNotNull null
+                val strokeRaw = parts[1].toLongOrNull() ?: return@mapNotNull null
+                DashedBoxRange(Color(fillRaw.toULong()), Color(strokeRaw.toULong()), start, end)
             }
             // Span styles, then link styles over them, in offsets of the expanded text.
             val styles = text.spanStyles.mapNotNull { range ->
@@ -150,6 +162,7 @@ internal class PreparedText(
                 links,
                 composables,
                 composableOffsets.toIntArray(),
+                dashedBoxes,
             )
         }
 
@@ -298,6 +311,8 @@ internal class TextLayoutCache(private val prepared: PreparedText) {
 }
 
 internal class LinkRange(val link: LinkAnnotation, val start: Int, val end: Int)
+
+internal class DashedBoxRange(val fill: Color, val stroke: Color, val start: Int, val end: Int)
 
 /** The index of the character under [x], [y] in [layout], or -1 if the point is beside the text. */
 internal fun Layout.charIndexAt(x: Float, y: Float): Int {

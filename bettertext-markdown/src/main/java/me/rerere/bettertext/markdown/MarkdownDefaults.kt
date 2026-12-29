@@ -37,6 +37,11 @@ data class MarkdownTheme(
     val dividerColor: Color = Color.Unspecified,
     /** Style of text in quotes ("…", “…”, 「…」, 『…』); null leaves it unstyled. */
     val quotedText: SpanStyle? = null,
+    val highlight: SpanStyle = SpanStyle(background = Color(0x66FFEB3B)),
+    val kbdBackground: Color = Color.Unspecified,
+    val kbdBorder: Color = Color.Unspecified,
+    val spoilerMaskColor: Color = Color.Unspecified,
+    val spoilerRevealedBackground: Color = Color.Unspecified,
 )
 
 /** What's available when building custom inline content. */
@@ -102,6 +107,13 @@ class MarkdownComponents(
     val customContainer: (
         @Composable (MarkdownBlock.CustomContainer, @Composable () -> Unit, @Composable () -> Unit) -> Unit
     )? = null,
+    val footnotes: (
+        @Composable (block: MarkdownBlock.Footnotes, onBackClick: (String) -> Unit, highlightedId: String?) -> Unit
+    )? = null,
+    val inlineKbd: (MarkdownInlineScope.(text: String) -> BetterInline?)? = null,
+    val inlineFootnoteRef: (MarkdownInlineScope.(ref: MarkdownInline.FootnoteRef, onClick: () -> Unit) -> BetterInline?)? = null,
+    val spoilerAlwaysRevealed: Boolean = false,
+    val onOpenFootnote: ((MarkdownBlock.FootnoteItem) -> Unit)? = null,
 )
 
 object MarkdownDefaults {

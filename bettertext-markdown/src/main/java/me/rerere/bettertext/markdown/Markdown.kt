@@ -1,21 +1,28 @@
 package me.rerere.bettertext.markdown
 
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.TextStyle
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
 
 /**
  * Renders Markdown: GFM (tables, task lists, strikethrough), LaTeX formulas and embedded HTML.
@@ -124,10 +131,21 @@ private fun ProvideMarkdownContext(
             null
         }
     }
+    val scope = rememberCoroutineScope()
+    val footnoteNav = remember(scope) { FootnoteNavController(scope) }
+    LaunchedEffect(footnoteNav.highlightedId) {
+        if (footnoteNav.highlightedId != null) {
+            delay(1600L)
+            footnoteNav.highlightedId = null
+        }
+    }
     val context = remember(theme, components, linkListener) {
         MarkdownContext(theme, components, linkListener)
     }
-    CompositionLocalProvider(LocalMarkdownContext provides context) {
+    CompositionLocalProvider(
+        LocalMarkdownContext provides context,
+        LocalFootnoteNav provides footnoteNav,
+    ) {
         ProvideMarkdownTextStyle(style) {
             content()
         }

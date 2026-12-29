@@ -44,7 +44,8 @@ class MarkdownCalloutTest {
     }
 
     @Test fun plainAndIncompleteKeepSource() {
-        for (text in listOf("> quote", "> [!other]\n> text", "::: tip\ntext", "::: steps\ntext\n:::",
+        for (text in listOf("> quote", "> [!other]\n> text", "> [!steps]\n> text", "!!! tabs \"Title\"\n    text",
+            "::: tab Solo\ntext\n:::", "::: item Solo\ntext\n:::", "::: tip\ntext", "::: unknown-box\ntext\n:::",
             "```\n::: tip\ntext\n:::\n```", "$$\n::: tip\nx\n:::\n$$", "\\[\n::: tip\nx\n:::\n\\]",
             "`\n::: tip\n`\n:::", "    ::: tip\n    text\n    :::")) {
             assertEquals(text, MarkdownContainers.Default.project(text).markdown)

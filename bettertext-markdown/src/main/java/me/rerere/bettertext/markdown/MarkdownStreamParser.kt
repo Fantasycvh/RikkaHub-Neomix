@@ -43,6 +43,10 @@ class MarkdownStreamParser(
     private var document: MarkdownDocument? = null
     private var source = ""
     private var codeChunks: List<CodeChunk> = emptyList()
+    private var spoilerSource = ""
+    private var spoilerChunks: List<CodeChunk> = emptyList()
+    private var lastHasFootnotes = false
+    private var lastFootnoteItems: List<FootnoteDefinition> = emptyList()
     private var projection: MarkdownRenderDocument? = null
     private var nextUnitId = 0L
 
@@ -55,10 +59,19 @@ class MarkdownStreamParser(
     /** Parses [content]; [streaming] is as in [parseMarkdown]. */
     fun parse(content: String, streaming: Boolean = false): MarkdownDocument {
         val appendOnly = document?.source?.let(content::startsWith) ?: true
-        val lines = containers.project(normalizeLineEndings(content), streaming).markdown
-        val normalized = if (hasLatexDelimiters(lines)) normalizeLatexDelimiters(lines, sourceCodeRanges(lines, streaming)) else lines
+        val lf = normalizeLineEndings(content)
+        val footnotes = MarkdownFootnotes.extract(lf, streaming)
+        val lines = containers.project(footnotes.body, streaming).markdown
+        val afterLatex = if (hasLatexDelimiters(lines)) normalizeLatexDelimiters(lines, sourceCodeRanges(lines, streaming)) else lines
+        val normalized = if (MarkdownSpoilers.hasCandidates(afterLatex)) {
+            MarkdownSpoilers.transform(afterLatex, sourceSpoilerProtectedRanges(afterLatex, streaming))
+        } else {
+            afterLatex
+        }
         document?.let {
-            if (normalized == lastInput && streaming == lastStreaming) {
+            if (normalized == lastInput && streaming == lastStreaming &&
+                footnotes.hasDefinitions == lastHasFootnotes && footnotes.items == lastFootnoteItems
+            ) {
                 if (it.source == content) return it
                 return MarkdownDocument(content, it.blocks).also { doc ->
                     document = doc
@@ -67,8 +80,13 @@ class MarkdownStreamParser(
             }
         }
         val common = commonPrefixLength(text, normalized)
-        var kept = if (!appendOnly && chunks.any { it.definitions.isNotEmpty() }) emptyList()
-            else chunks.takeWhile { it.end <= common }.dropLast(REPARSED_CHUNKS)
+        var kept = if ((!appendOnly && chunks.any { it.definitions.isNotEmpty() }) ||
+            footnotes.hasDefinitions || lastHasFootnotes
+        ) {
+            emptyList()
+        } else {
+            chunks.takeWhile { it.end <= common }.dropLast(REPARSED_CHUNKS)
+        }
         var tailStart = kept.lastOrNull()?.end ?: 0
         var tail = normalized.substring(tailStart)
 
@@ -89,8 +107,20 @@ class MarkdownStreamParser(
             for (chunk in kept) defined += chunk.definitions.keys
             defined += HashMap<CharSequence, LinkMap.LinkInfo>().also { collectLinkDefinitions(tail, tree.children, it) }.keys
             completeStreamingEnd(tail, tree, defined::contains).let { (completed, completedTree) ->
-                tail = completed
-                tree = completedTree
+                if (MarkdownSpoilers.hasCandidates(completed)) {
+                    val pending = unclosedCodeRange(completed, completedTree)
+                    val finalTail = MarkdownSpoilers.transform(completed, MarkdownSpoilers.collectAllProtected(completedTree, 0, pending))
+                    if (finalTail != completed) {
+                        tail = finalTail
+                        tree = parseTree(finalTail)
+                    } else {
+                        tail = completed
+                        tree = completedTree
+                    }
+                } else {
+                    tail = completed
+                    tree = completedTree
+                }
             }
         }
         val groups = group(tree, tail)
@@ -103,18 +133,41 @@ class MarkdownStreamParser(
             for ((label, info) in map) definitions.getOrPut(label) { info }
         }
         val linkMap = LinkMap(definitions)
-        val parsed = groups.mapIndexed { i, nodes ->
+        val parsedBody = groups.mapIndexed { i, nodes ->
             Chunk(
                 start = tailStart + nodes.first().startOffset,
                 end = tailStart + nodes.last().endOffset,
-                blocks = convertNodes(tail, tree, nodes, linkMap, softBreakAsLineBreak, containers),
+                blocks = convertNodes(tail, tree, nodes, linkMap, softBreakAsLineBreak, containers, footnotes.placeholders),
                 definitions = groupDefinitions[i].ifEmpty { emptyMap() },
             )
+        }
+        val bodyLength = tailStart + tail.length
+        val parsed = if (footnotes.items.isNotEmpty()) {
+            val footnoteItems = footnotes.items.map { item ->
+                val children = parseMarkdownInternal(
+                    content = item.rawBody,
+                    softBreakAsLineBreak = softBreakAsLineBreak,
+                    streaming = streaming && item.atStreamEnd,
+                    allowFootnotes = false,
+                    containers = containers,
+                ).blocks
+                MarkdownBlock.FootnoteItem(item.id, item.number, children)
+            }
+            parsedBody + Chunk(
+                start = bodyLength,
+                end = bodyLength,
+                blocks = listOf(MarkdownBlock.Footnotes(footnoteItems)),
+                definitions = emptyMap(),
+            )
+        } else {
+            parsedBody
         }
         text = normalized.substring(0, tailStart) + tail
         chunks = kept + parsed
         lastInput = normalized
         lastStreaming = streaming
+        lastHasFootnotes = footnotes.hasDefinitions
+        lastFootnoteItems = footnotes.items
         return MarkdownDocument(source = content, blocks = chunks.flatMap { it.blocks }).also {
             document = it
             project(it, appendOnly, tailStart)
@@ -184,6 +237,24 @@ class MarkdownStreamParser(
         return withUnclosedCode(codeChunks.flatMap { it.code }, pending)
     }
 
+    private fun sourceSpoilerProtectedRanges(newSource: String, streaming: Boolean): List<IntRange> {
+        val common = commonPrefixLength(spoilerSource, newSource)
+        val kept = spoilerChunks.takeWhile { it.end <= common }.dropLast(REPARSED_CHUNKS)
+        val tailStart = kept.lastOrNull()?.end ?: 0
+        val tail = newSource.substring(tailStart)
+        val tree = parseTree(tail)
+        val parsed = group(tree, tail).map { nodes ->
+            CodeChunk(
+                end = tailStart + nodes.last().endOffset,
+                code = nodes.flatMap { MarkdownSpoilers.collectAllProtected(it, tailStart) },
+            )
+        }
+        spoilerSource = newSource
+        spoilerChunks = kept + parsed
+        val pending = if (streaming) unclosedCodeRange(tail, tree)?.let { it.first + tailStart until it.last + 1 + tailStart } else null
+        return withUnclosedCode(spoilerChunks.flatMap { it.code }, pending)
+    }
+
     private companion object {
         const val REPARSED_CHUNKS = 2
 
@@ -233,7 +304,7 @@ class MarkdownStreamParser(
                     name in VOID_TAGS || it.groupValues[3] == "/" -> 0
                     it.groupValues[1] == "/" -> -1
                     else -> 1
-                }.toInt()
+                }
             }
 
             MarkdownElementTypes.CODE_SPAN, MarkdownElementTypes.CODE_FENCE, MarkdownElementTypes.CODE_BLOCK -> 0

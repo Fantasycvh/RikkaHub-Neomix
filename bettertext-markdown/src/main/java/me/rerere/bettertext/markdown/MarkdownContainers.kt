@@ -35,7 +35,25 @@ data class ContainerHeader(
  * No HTML or user-supplied attributes are generated. Unregistered names stay ordinary Markdown.
  */
 class MarkdownContainers(private val extraNames: Set<String> = emptySet()) {
-    private fun known(name: String) = CalloutKind.of(name) != null || name.lowercase() in extraNames
+    private val normalizedExtra = extraNames.map { it.lowercase() }.toSet()
+
+    private fun isCallout(name: String) = CalloutKind.of(name) != null
+
+    private fun isColonAllowed(name: String, parentName: String?): Boolean {
+        val lower = name.lowercase()
+        return isCallout(lower) ||
+            lower in BLOCK_CONTAINERS ||
+            lower in normalizedExtra ||
+            (parentName != null && lower in CHILD_CONTAINERS[parentName.lowercase()].orEmpty())
+    }
+
+    private fun isHeaderAllowed(name: String): Boolean {
+        val lower = name.lowercase()
+        return isCallout(lower) ||
+            lower in BLOCK_CONTAINERS ||
+            lower in ALL_CHILD_CONTAINERS ||
+            lower in normalizedExtra
+    }
 
     /** Called on a freshly parsed DOM, before soft line breaks can become spaces. */
     fun takeHeader(quote: Element): ContainerHeader? {
@@ -43,7 +61,7 @@ class MarkdownContainers(private val extraNames: Set<String> = emptySet()) {
         val node = paragraph.firstChild() as? TextNode ?: return null
         val match = header.find(node.wholeText) ?: return null
         val name = match.groupValues[1].lowercase()
-        if (!known(name)) return null
+        if (!isHeaderAllowed(name)) return null
         val rest = node.wholeText.substring(match.value.length)
         val hidden = rest == "\"\"" && paragraph.childNodeSize() == 1
         node.text(if (hidden) "" else rest)
@@ -51,9 +69,9 @@ class MarkdownContainers(private val extraNames: Set<String> = emptySet()) {
     }
 
     fun project(source: String, streaming: Boolean = false): ContainerProjection =
-        scan(source, streaming, 0)
+        scan(source, streaming, 0, parentName = null)
 
-    private fun scan(source: String, streaming: Boolean, depth: Int): ContainerProjection {
+    private fun scan(source: String, streaming: Boolean, depth: Int, parentName: String?): ContainerProjection {
         if (depth >= 16 || (!source.contains("[!") && !source.contains(":::") &&
                 !source.contains("!!!") && !source.contains("???") &&
                 !(streaming && partial.containsMatchIn(source.takeLast(80))))) {
@@ -86,7 +104,7 @@ class MarkdownContainers(private val extraNames: Set<String> = emptySet()) {
             }
             if (opener == null) continue
             val name = opener.groupValues[2].lowercase()
-            val valid = known(name)
+            val valid = if (colon != null) isColonAllowed(name, parentName) else isCallout(name)
             var fold = opener.groupValues[3]
             var title = opener.groupValues[4].trim()
             val body = ArrayList<String>()
@@ -111,7 +129,9 @@ class MarkdownContainers(private val extraNames: Set<String> = emptySet()) {
                             else if (colonEnd.matches(next) && next.trim().length >= fences.last()) {
                                 fences.removeAt(fences.lastIndex)
                                 if (fences.isEmpty()) break
-                            } else if (streaming && i == lines.size && next.trim() in listOf(":", "::")) break
+                            } else if (streaming && i == lines.size && next.trim().let {
+                                    it.isNotEmpty() && it.all { c -> c == ':' } && it.length < fences.last()
+                                }) break
                         }
                         body += next
                     }
@@ -151,7 +171,12 @@ class MarkdownContainers(private val extraNames: Set<String> = emptySet()) {
             if (title.isNotEmpty()) out.append(' ').append(title)
             if (body.isNotEmpty()) {
                 out.append("\n>")
-                val inner = scan(body.joinToString("\n"), streaming && end == source.length && (colon == null || !closed), depth + 1)
+                val inner = scan(
+                    body.joinToString("\n"),
+                    streaming && end == source.length && (colon == null || !closed),
+                    depth + 1,
+                    parentName = if (colon != null) name else null,
+                )
                 inner.markdown.lineSequence().forEach { out.append("\n> ").append(it) }
             }
             if (end < source.length) out.append("\n\n")
@@ -194,6 +219,13 @@ class MarkdownContainers(private val extraNames: Set<String> = emptySet()) {
     }
 
     companion object {
+        private val BLOCK_CONTAINERS = setOf("steps", "timeline", "tabs", "compare", "details")
+        private val CHILD_CONTAINERS = mapOf(
+            "tabs" to setOf("tab"),
+            "compare" to setOf("item", "col", "side", "option"),
+        )
+        private val ALL_CHILD_CONTAINERS = CHILD_CONTAINERS.values.flatten().toSet()
+
         val Default = MarkdownContainers()
         private val projectedMarker = Regex("""> \[\\!([\w-]+)[!?]]""")
         fun readablePreview(text: String) = projectedMarker.replace(text) { "> [!${it.groupValues[1]}]" }

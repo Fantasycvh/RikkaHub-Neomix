@@ -161,7 +161,7 @@ private fun closeUnfinishedInline(text: String, tree: ASTNode, isDefined: (CharS
     val end = block.endOffset
     // Delimiters left in the block's top level are unmatched; matched ones are inside composite nodes.
     val tokens = block.children
-    val openers = ArrayList<String>()
+    var openers = ArrayList<Pair<Int, String>>()
     var cut = end
     var insert = ""
     fun restIsBlank(from: Int) = text.substring(from, end).isBlank()
@@ -191,7 +191,23 @@ private fun closeUnfinishedInline(text: String, tree: ASTNode, isDefined: (CharS
                 }
                 val run = text.substring(token.startOffset, runEnd)
                 // Only a run followed by text can open, and a single ~ is usually "about".
-                if (!text[runEnd].isWhitespace() && !(token.type == GFMTokenTypes.TILDE && run.length < 2)) openers.add(run)
+                if (!text[runEnd].isWhitespace() && !(token.type == GFMTokenTypes.TILDE && run.length < 2)) {
+                    openers.add(token.startOffset to run)
+                }
+                i = last
+            }
+
+            GFMTokenTypes.EQUALS -> {
+                val last = runEnd(tokens, i, text)
+                val runEnd = tokens[last].endOffset
+                val runLen = last - i + 1
+                if (runLen == 2) {
+                    if (restIsBlank(runEnd)) {
+                        cut = token.startOffset
+                        break@scan
+                    }
+                    if (!text[runEnd].isWhitespace()) openers.add(token.startOffset to "==")
+                }
                 i = last
             }
 
@@ -231,9 +247,16 @@ private fun closeUnfinishedInline(text: String, tree: ASTNode, isDefined: (CharS
                 }
             }
 
-            MarkdownTokenTypes.LBRACKET -> if (afterImageMark || restIsBlank(token.endOffset)) {
-                cut = if (afterImageMark) previous!!.startOffset else token.startOffset
-                break@scan
+            MarkdownTokenTypes.LBRACKET -> {
+                val tail = text.substring(token.startOffset, end)
+                val unfinishedFootnote = tail.startsWith("[^") && ']' !in tail && '\n' !in tail && tail.none { it.isWhitespace() }
+                if (afterImageMark) {
+                    cut = checkNotNull(previous).startOffset
+                    break@scan
+                } else if (restIsBlank(token.endOffset) || unfinishedFootnote) {
+                    cut = token.startOffset
+                    break@scan
+                }
             }
 
             MarkdownTokenTypes.LT -> if (INCOMPLETE_TAG_REGEX.matches(text.substring(token.startOffset, end))) {
@@ -251,13 +274,28 @@ private fun closeUnfinishedInline(text: String, tree: ASTNode, isDefined: (CharS
         }
         i++
     }
+    var head = text.substring(0, cut) + insert
+    if (block.type != GFMTokenTypes.CELL && insert.isEmpty()) {
+        val pendingCode = unclosedCodeRange(text, tree)
+        val spoilerProtected = MarkdownSpoilers.collectAllProtected(tree, 0, pendingCode)
+        val spoilerStart = MarkdownSpoilers.findUnclosedOpener(head, block.startOffset, head.length, spoilerProtected)
+        if (spoilerStart != null) {
+            if (head.substring(spoilerStart + 2).isBlank()) {
+                head = head.substring(0, spoilerStart)
+                openers = openers.filterTo(ArrayList()) { it.first < spoilerStart }
+                if (cut == end && openers.isEmpty()) return head to parseTree(head)
+            } else {
+                openers.add(spoilerStart to "||")
+            }
+        }
+    }
     if (cut == end && insert.isEmpty() && openers.isEmpty()) return null
 
-    val head = text.substring(0, cut) + insert
     if (openers.isNotEmpty()) {
         // Closers only count when no whitespace precedes them.
         val body = head.trimEnd()
-        val closed = body + openers.asReversed().joinToString("")
+        val orderedClosers = openers.sortedByDescending { it.first }.joinToString("") { it.second }
+        val closed = body + orderedClosers
         val closedTree = parseTree(closed)
         // A closer the parser doesn't take as one would show as stray characters.
         val unmatched = lastBlock(closedTree).children.any { it.startOffset >= body.length && it.type in CLOSER_TYPES }
@@ -267,7 +305,7 @@ private fun closeUnfinishedInline(text: String, tree: ASTNode, isDefined: (CharS
     return head to parseTree(head)
 }
 
-private val CLOSER_TYPES = setOf<IElementType>(MarkdownTokenTypes.EMPH, GFMTokenTypes.TILDE)
+private val CLOSER_TYPES = setOf<IElementType>(MarkdownTokenTypes.EMPH, GFMTokenTypes.TILDE, GFMTokenTypes.EQUALS)
 
 /** The normalized label of a reference link, for looking up its definition. */
 private fun labelOf(reference: ASTNode, text: String): CharSequence {

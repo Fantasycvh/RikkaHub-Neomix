@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -19,11 +21,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,7 +61,54 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastForEachIndexed
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import me.rerere.bettertext.text.BetterText
+
+/**
+ * Renders arbitrary child [blocks] using the active [Markdown] context (styles, slots, selections).
+ * Safe to call from custom container / footnote renderers registered in [MarkdownComponents].
+ */
+@Composable
+fun MarkdownBlockContent(
+    blocks: List<MarkdownBlock>,
+    modifier: Modifier = Modifier,
+    spacing: Dp = LocalMarkdownContext.current.theme.blockSpacing,
+) {
+    MarkdownBlocks(blocks = blocks, modifier = modifier, spacing = spacing)
+}
+
+internal class FootnoteNavController(private val scope: CoroutineScope) {
+    val refRequesters = mutableStateMapOf<String, BringIntoViewRequester>()
+    val itemRequesters = mutableStateMapOf<String, BringIntoViewRequester>()
+    var highlightedId by mutableStateOf<String?>(null)
+
+    fun jumpToDefinition(
+        itemId: String,
+        lookupItem: () -> MarkdownBlock.FootnoteItem? = { null },
+        onFallbackOpen: ((MarkdownBlock.FootnoteItem) -> Unit)? = null,
+    ): Boolean {
+        val requester = itemRequesters[itemId]
+        if (requester != null) {
+            highlightedId = itemId
+            scope.launch { requester.bringIntoView() }
+            return true
+        }
+        val item = lookupItem()
+        if (item != null && onFallbackOpen != null) {
+            onFallbackOpen(item)
+            return true
+        }
+        return false
+    }
+
+    fun jumpBackToRef(itemId: String) {
+        val requester = refRequesters[itemId] ?: return
+        scope.launch { requester.bringIntoView() }
+    }
+}
+
+internal val LocalFootnoteNav = staticCompositionLocalOf<FootnoteNavController?> { null }
 
 @Composable
 internal fun MarkdownBlocks(
@@ -144,6 +196,7 @@ private fun MarkdownBlockNode(block: MarkdownBlock, first: Boolean) {
         is MarkdownBlock.Divider -> Divider()
         is MarkdownBlock.Details -> DetailsBlock(block)
         is MarkdownBlock.Container -> WithTextStyle(block.style) { MarkdownBlocks(block.children) }
+        is MarkdownBlock.Footnotes -> FootnotesBlock(block)
     }
 }
 
@@ -391,5 +444,75 @@ private fun DetailsBlock(block: MarkdownBlock.Details) {
             summary()
             content()
         }
+    }
+}
+
+@Composable
+private fun FootnotesBlock(block: MarkdownBlock.Footnotes) {
+    val components = LocalMarkdownContext.current.components
+    val nav = LocalFootnoteNav.current
+    val custom = components.footnotes
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (custom != null) {
+            // Register item requesters per footnote so inline jumps target each footnote row.
+            FootnotesHostWithRequesters(block, nav) { highlightedId ->
+                custom(block, { id -> nav?.jumpBackToRef(id) }, highlightedId)
+            }
+        } else {
+            Divider()
+            val theme = LocalMarkdownContext.current.theme
+            val highlightedId = nav?.highlightedId
+            Column(verticalArrangement = Arrangement.spacedBy(theme.blockSpacing / 2)) {
+                block.items.fastForEach { item ->
+                    val requester = remember(item.id) { BringIntoViewRequester() }
+                    DisposableEffect(nav, item.id, requester) {
+                        nav?.itemRequesters?.put(item.id, requester)
+                        onDispose {
+                            if (nav?.itemRequesters?.get(item.id) === requester) {
+                                nav.itemRequesters.remove(item.id)
+                            }
+                        }
+                    }
+                    val bg = if (highlightedId == item.id) textColor(0.08f) else Color.Transparent
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(requester)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(bg)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        BetterText(
+                            "[${item.number}]",
+                            style = LocalMarkdownTextStyle.current.merge(
+                                TextStyle(fontWeight = FontWeight.Medium, color = theme.markerColor.takeOrElse { textColor() }),
+                            ),
+                        )
+                        MarkdownBlocks(item.children, modifier = Modifier.weight(1f), spacing = theme.blockSpacing / 3)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FootnotesHostWithRequesters(
+    block: MarkdownBlock.Footnotes,
+    nav: FootnoteNavController?,
+    content: @Composable (highlightedId: String?) -> Unit,
+) {
+    val requester = remember(block) { BringIntoViewRequester() }
+    DisposableEffect(nav, block, requester) {
+        block.items.forEach { item -> nav?.itemRequesters?.put(item.id, requester) }
+        onDispose {
+            block.items.forEach { item ->
+                if (nav?.itemRequesters?.get(item.id) === requester) nav.itemRequesters.remove(item.id)
+            }
+        }
+    }
+    Box(modifier = Modifier.bringIntoViewRequester(requester)) {
+        content(nav?.highlightedId)
     }
 }

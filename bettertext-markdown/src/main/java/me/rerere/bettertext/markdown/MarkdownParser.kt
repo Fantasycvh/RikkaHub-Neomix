@@ -44,25 +44,85 @@ private val markdownParser = MarkdownParser(flavour)
  * @param streaming whether [content] is still being generated. Unfinished syntax at its end is then hidden
  * or closed, so it doesn't show as raw text first.
  */
-fun parseMarkdown(content: String, softBreakAsLineBreak: Boolean = true, streaming: Boolean = false): MarkdownDocument {
-    val source = MarkdownContainers.Default.project(normalizeLineEndings(content), streaming).markdown
+fun parseMarkdown(content: String, softBreakAsLineBreak: Boolean = true, streaming: Boolean = false): MarkdownDocument =
+    parseMarkdownInternal(content, softBreakAsLineBreak, streaming, allowFootnotes = true)
+
+internal fun parseMarkdownInternal(
+    content: String,
+    softBreakAsLineBreak: Boolean = true,
+    streaming: Boolean = false,
+    allowFootnotes: Boolean = true,
+    containers: MarkdownContainers = MarkdownContainers.Default,
+): MarkdownDocument {
+    val lf = normalizeLineEndings(content)
+    val footnotes = if (allowFootnotes) MarkdownFootnotes.extract(lf, streaming) else null
+    val bodySource = footnotes?.body ?: lf
+    val source = containers.project(bodySource, streaming).markdown
     var text = source
+    var tree: ASTNode? = null
     if (hasLatexDelimiters(source)) {
         val sourceTree = parseTree(source)
         val pending = if (streaming) unclosedCodeRange(source, sourceTree) else null
-        text = normalizeLatexDelimiters(source, withUnclosedCode(codeRanges(sourceTree, 0), pending))
+        val replaced = normalizeLatexDelimiters(source, withUnclosedCode(codeRanges(sourceTree, 0), pending))
+        if (replaced != source) text = replaced else tree = sourceTree
     }
-    var tree = parseTree(text)
-    if (streaming) {
-        val definitions = HashMap<CharSequence, LinkMap.LinkInfo>().also { collectLinkDefinitions(text, tree.children, it) }
-        completeStreamingEnd(text, tree, definitions::containsKey).let { (completed, completedTree) ->
-            text = completed
-            tree = completedTree
+    if (MarkdownSpoilers.hasCandidates(text)) {
+        val baseTree = tree ?: parseTree(text).also { tree = it }
+        val pending = if (streaming) unclosedCodeRange(text, baseTree) else null
+        val spoiled = MarkdownSpoilers.transform(text, MarkdownSpoilers.collectAllProtected(baseTree, 0, pending))
+        if (spoiled != text) {
+            text = spoiled
+            tree = null
         }
+    }
+    var resolvedTree = tree ?: parseTree(text)
+    if (streaming) {
+        val definitions = HashMap<CharSequence, LinkMap.LinkInfo>().also { collectLinkDefinitions(text, resolvedTree.children, it) }
+        completeStreamingEnd(text, resolvedTree, definitions::containsKey).let { (completed, completedTree) ->
+            if (MarkdownSpoilers.hasCandidates(completed)) {
+                val pending = unclosedCodeRange(completed, completedTree)
+                val finalText = MarkdownSpoilers.transform(completed, MarkdownSpoilers.collectAllProtected(completedTree, 0, pending))
+                if (finalText != completed) {
+                    text = finalText
+                    resolvedTree = parseTree(finalText)
+                } else {
+                    text = completed
+                    resolvedTree = completedTree
+                }
+            } else {
+                text = completed
+                resolvedTree = completedTree
+            }
+        }
+    }
+    val placeholders = footnotes?.placeholders.orEmpty()
+    val bodyBlocks = convertNodes(
+        text = text,
+        tree = resolvedTree,
+        nodes = resolvedTree.children,
+        linkMap = LinkMap.buildLinkMap(resolvedTree, text),
+        softBreakAsLineBreak = softBreakAsLineBreak,
+        containers = containers,
+        placeholders = placeholders,
+    )
+    val blocks = if (footnotes != null && footnotes.items.isNotEmpty()) {
+        val footnoteItems = footnotes.items.map { item ->
+            val children = parseMarkdownInternal(
+                content = item.rawBody,
+                softBreakAsLineBreak = softBreakAsLineBreak,
+                streaming = streaming && item.atStreamEnd,
+                allowFootnotes = false,
+                containers = containers,
+            ).blocks
+            MarkdownBlock.FootnoteItem(item.id, item.number, children)
+        }
+        bodyBlocks + MarkdownBlock.Footnotes(footnoteItems)
+    } else {
+        bodyBlocks
     }
     return MarkdownDocument(
         source = content,
-        blocks = convertNodes(text, tree, tree.children, LinkMap.buildLinkMap(tree, text), softBreakAsLineBreak),
+        blocks = blocks,
     )
 }
 
@@ -118,6 +178,7 @@ internal fun convertNodes(
     linkMap: LinkMap,
     softBreakAsLineBreak: Boolean,
     containers: MarkdownContainers = MarkdownContainers.Default,
+    placeholders: Map<String, FootnotePlaceholder> = emptyMap(),
 ): List<MarkdownBlock> {
     val providers = flavour.createHtmlGeneratingProviders(linkMap, null) + mapOf(
         MarkdownTokenTypes.HTML_TAG to InlineHtmlTagProvider,
@@ -127,7 +188,7 @@ internal fun convertNodes(
     val root = if (nodes === tree.children) tree else CompositeASTNode(MarkdownElementTypes.MARKDOWN_FILE, nodes)
     val html = HtmlGenerator(text, root, providers, false).generateHtml(tagRenderer)
     val body = Jsoup.parse(html).body()
-    return DomConverter(text, softBreakAsLineBreak, containers).flow(body.childNodes(), markdown = false)
+    return DomConverter(text, softBreakAsLineBreak, containers, placeholders).flow(body.childNodes(), markdown = false)
 }
 
 // ---- Preprocessing ----
@@ -188,7 +249,7 @@ internal fun codeRanges(node: ASTNode, base: Int): List<IntRange> =
 
 private fun collectCodeRanges(node: ASTNode, base: Int, into: MutableList<IntRange>) {
     if (node.type in CODE_TYPES) {
-        into.add(base + node.startOffset until base + node.endOffset)
+        if (node.startOffset < node.endOffset) into.add(base + node.startOffset until base + node.endOffset)
     } else {
         for (child in node.children) collectCodeRanges(child, base, into)
     }
@@ -276,7 +337,7 @@ private val SKIPPED_TAGS = setOf(
     "object", "embed", "canvas", "video", "audio", "input", "select", "textarea", "button",
 )
 
-private val CODE_TAGS = setOf("code", "kbd", "samp", "tt")
+private val CODE_TAGS = setOf("code", "samp", "tt")
 
 private val BOLD = SpanStyle(fontWeight = FontWeight.Bold)
 private val ITALIC = SpanStyle(fontStyle = FontStyle.Italic)
@@ -300,7 +361,6 @@ private val TAG_STYLES = mapOf(
     "sup" to SpanStyle(fontSize = 0.75.em, baselineShift = BaselineShift.Superscript),
     "small" to SpanStyle(fontSize = 0.85.em),
     "big" to SpanStyle(fontSize = 1.2.em),
-    "mark" to SpanStyle(background = Color(0x66FFEB3B)),
 )
 
 private val HTML_WHITESPACE_REGEX = Regex("""\s+""")
@@ -310,7 +370,11 @@ private class DomConverter(
     private val source: String,
     private val softBreakAsLineBreak: Boolean,
     private val containers: MarkdownContainers,
+    private val placeholders: Map<String, FootnotePlaceholder> = emptyMap(),
 ) {
+    private val placeholderRegex = if (placeholders.isEmpty()) null else {
+        Regex(placeholders.keys.joinToString("|") { Regex.escape(it) })
+    }
     /**
      * Converts a mixed list of child nodes. Each block element becomes its own block, and each run of
      * inline content between them becomes an implicit paragraph.
@@ -373,11 +437,19 @@ private class DomConverter(
                     paragraph.remove()
                     val children = flow(element.childNodes(), markdown = false)
                     val kind = header.kind
-                    out += if (kind != null) MarkdownBlock.Callout(
-                        kind, title.takeIf { header.hideTitle || it.isNotEmpty() }, children,
-                        collapsible = header.fold != null, defaultExpanded = header.fold != '-',
-                        closed = header.closed,
-                    ) else MarkdownBlock.CustomContainer(header.name, title, children, closed = header.closed)
+                    out += when {
+                        kind != null -> MarkdownBlock.Callout(
+                            kind, title.takeIf { header.hideTitle || it.isNotEmpty() }, children,
+                            collapsible = header.fold != null, defaultExpanded = header.fold != '-',
+                            closed = header.closed,
+                        )
+                        header.name == "details" -> MarkdownBlock.Details(
+                            summary = title,
+                            children = children,
+                            open = header.fold == '+',
+                        )
+                        else -> MarkdownBlock.CustomContainer(header.name, title, children, closed = header.closed)
+                    }
                 }
             }
 
@@ -470,9 +542,30 @@ private class DomConverter(
 
     private fun inline(node: Node, markdown: Boolean, out: MutableList<MarkdownInline>) {
         when (node) {
-            is TextNode -> out.appendText(normalizeText(node.wholeText, markdown))
+            is TextNode -> appendTextWithFootnotes(normalizeText(node.wholeText, markdown), out)
             is Element -> inlineElement(node, markdown, out)
         }
+    }
+
+    private fun appendTextWithFootnotes(text: String, out: MutableList<MarkdownInline>) {
+        val regex = placeholderRegex
+        if (regex == null) {
+            out.appendText(text)
+            return
+        }
+        var cursor = 0
+        for (match in regex.findAll(text)) {
+            val start = match.range.first
+            if (start > cursor) out.appendText(text.substring(cursor, start))
+            val target = placeholders[match.value]
+            if (target != null) {
+                out += MarkdownInline.FootnoteRef(target.id, target.number)
+            } else {
+                out.appendText(match.value)
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) out.appendText(text.substring(cursor))
     }
 
     private fun inlineElement(element: Element, markdown: Boolean, out: MutableList<MarkdownInline>) {
@@ -480,6 +573,15 @@ private class DomConverter(
         when {
             tag in SKIPPED_TAGS -> Unit
             tag == "br" -> out.appendText("\n")
+            tag == "kbd" -> element.wholeText().trim().takeIf { it.isNotEmpty() }?.let { out += MarkdownInline.Kbd(it) }
+            tag == "mark" -> {
+                val children = inlines(element.childNodes(), markdown)
+                if (children.isNotEmpty()) out += MarkdownInline.Highlight(children)
+            }
+            tag == "span" && element.hasClass("md-spoiler") -> {
+                val children = inlines(element.childNodes(), markdown)
+                if (children.isNotEmpty()) out += MarkdownInline.Spoiler(children)
+            }
             tag in CODE_TAGS -> out += MarkdownInline.Code(element.wholeText())
 
             tag == "img" -> element.attr("src").takeIf { it.isNotBlank() }?.let { src ->

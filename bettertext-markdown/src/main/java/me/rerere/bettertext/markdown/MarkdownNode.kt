@@ -106,6 +106,18 @@ sealed interface MarkdownBlock {
         val children: List<MarkdownBlock>,
         val style: TextStyle,
     ) : MarkdownBlock
+
+    @Immutable
+    data class FootnoteItem(
+        val id: String,
+        val number: Int,
+        val children: List<MarkdownBlock>,
+    )
+
+    @Immutable
+    data class Footnotes(
+        val items: List<FootnoteItem>,
+    ) : MarkdownBlock
 }
 
 /** The item is a task list item when [checked] is not null. */
@@ -163,6 +175,18 @@ sealed interface MarkdownInline {
         val formula: String,
         val display: Boolean = false,
     ) : MarkdownInline
+
+    @Immutable
+    data class Kbd(val text: String) : MarkdownInline
+
+    @Immutable
+    data class Highlight(val children: List<MarkdownInline>) : MarkdownInline
+
+    @Immutable
+    data class Spoiler(val children: List<MarkdownInline>) : MarkdownInline
+
+    @Immutable
+    data class FootnoteRef(val id: String, val number: Int) : MarkdownInline
 }
 
 /** Extracts the plain text, for copying, CSV export or accessibility descriptions. */
@@ -174,6 +198,10 @@ private fun StringBuilder.appendPlainText(nodes: List<MarkdownInline>) {
             is MarkdownInline.Text -> append(node.text)
             is MarkdownInline.Styled -> appendPlainText(node.children)
             is MarkdownInline.Code -> append(node.code)
+            is MarkdownInline.Kbd -> append(node.text)
+            is MarkdownInline.Highlight -> appendPlainText(node.children)
+            is MarkdownInline.Spoiler -> appendPlainText(node.children)
+            is MarkdownInline.FootnoteRef -> append("[${node.number}]")
             is MarkdownInline.Link -> appendPlainText(node.children)
             is MarkdownInline.Image -> append(node.alt.orEmpty())
             is MarkdownInline.Math -> append(node.formula)
@@ -224,6 +252,14 @@ internal fun List<MarkdownInline>.toSegments(): List<InlineSegment> {
                 visit(child, link) { wrap(node.copy(children = listOf(it))) }
             }
 
+            node is MarkdownInline.Highlight && node.hasEmbedded() -> node.children.forEach { child ->
+                visit(child, link) { wrap(node.copy(children = listOf(it))) }
+            }
+
+            node is MarkdownInline.Spoiler && node.hasEmbedded() -> node.children.forEach { child ->
+                visit(child, link) { wrap(node.copy(children = listOf(it))) }
+            }
+
             node is MarkdownInline.Link && node.hasEmbedded() -> node.children.forEach { child ->
                 visit(child, node.destination) { wrap(node.copy(children = listOf(it))) }
             }
@@ -241,6 +277,8 @@ private fun MarkdownInline.hasEmbedded(): Boolean = when (this) {
     is MarkdownInline.Image -> true
     is MarkdownInline.Math -> display
     is MarkdownInline.Styled -> children.any { it.hasEmbedded() }
+    is MarkdownInline.Highlight -> children.any { it.hasEmbedded() }
+    is MarkdownInline.Spoiler -> children.any { it.hasEmbedded() }
     is MarkdownInline.Link -> children.any { it.hasEmbedded() }
     else -> false
 }
