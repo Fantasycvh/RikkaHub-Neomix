@@ -193,7 +193,7 @@ export function layoutGantt(spec) {
     }
   }
 
-  return { width, height, leftCol, chartW, headerH, rowH, minT, maxT, isDateMode, ticks, rows, edges }
+  return { width, height, bounds: [0, 0, width, height], leftCol, chartW, headerH, rowH, minT, maxT, isDateMode, ticks, rows, edges }
 }
 
 export function layoutMindmap(spec, collapsedIds = new Set()) {
@@ -333,6 +333,7 @@ export function layoutMindmap(spec, collapsedIds = new Set()) {
   }
 
   return {
+    bounds: [padX, padY, maxX - minX, maxY - minY],
     width: Math.max(240, Math.ceil(maxX - minX + padX * 2)),
     height: Math.max(120, Math.ceil(maxY - minY + padY * 2 + vGap)),
     nodes,
@@ -499,7 +500,7 @@ export function layoutGraph(spec) {
   const totalCross = maxCross + pad * 2
   const width = Math.max(260, Math.ceil(direction === 'LR' ? totalMain : totalCross))
   const height = Math.max(160, Math.ceil(direction === 'LR' ? totalCross : totalMain))
-  return { width, height, direction, nodes, edges: routedEdges, groupBoxes }
+  return { width, height, bounds: [0, 0, width, height], direction, nodes, edges: routedEdges, groupBoxes }
 }
 
 export function normalizeStepper(spec) {

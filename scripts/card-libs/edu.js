@@ -788,7 +788,7 @@ function gantt(target, spec) {
     card.appendChild(head)
 
     const wrap = el('div', 're-svg-wrap')
-    const svg = svgNode('svg', {viewBox: `0 0 ${model.width} ${model.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
+    const svg = svgNode('svg', {'data-rikka-bounds': model.bounds.join(' '), viewBox: `0 0 ${model.width} ${model.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
     const defs = svgNode('defs')
     const marker = svgNode('marker', {id: mid, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse'})
     marker.appendChild(svgNode('path', {d: 'M 0 1 L 10 5 L 0 9 z', fill: 'var(--md-on-surface-variant, #64748b)'}))
@@ -809,7 +809,7 @@ function gantt(target, spec) {
       if (idx % 2 === 1) {
         svg.appendChild(svgNode('rect', {x: 0, y: r.rowY, width: model.width, height: model.rowH, fill: 'var(--md-surface-container, #f8fafc)'}))
       }
-      const lbl = svgNode('text', {x: 8, y: r.cy + 4, 'font-size': 12, fill: 'var(--md-on-surface, #1f2328)', 'font-weight': '600'})
+      const lbl = svgNode('text', {'data-rikka-node': r.id, x: 8, y: r.cy + 4, 'font-size': 12, fill: 'var(--md-on-surface, #1f2328)', 'font-weight': '600'})
       lbl.textContent = r.label
       svg.appendChild(lbl)
 
@@ -836,7 +836,8 @@ function gantt(target, spec) {
     for (const e of model.edges) {
       const mx = Math.min(e.x1, e.x2) + Math.abs(e.x2 - e.x1) * 0.5
       svg.appendChild(svgNode('path', {
-        d: `M${e.x1} ${e.y1} C${mx} ${e.y1} ${mx} ${e.y2} ${e.x2} ${e.y2}`,
+        'data-rikka-from': e.fromId, 'data-rikka-to': e.toId,
+          d: `M${e.x1} ${e.y1} C${mx} ${e.y1} ${mx} ${e.y2} ${e.x2} ${e.y2}`,
         fill: 'none', stroke: 'var(--md-on-surface-variant, #64748b)', 'stroke-width': 1.3, 'marker-end': `url(#${mid})`,
       }))
     }
@@ -957,15 +958,16 @@ function mindmap(target, spec) {
 
     function drawMap() {
       const m = layoutMindmap(spec, collapsed)
-      const svg = svgNode('svg', {viewBox: `0 0 ${m.width} ${m.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
+      const svg = svgNode('svg', {'data-rikka-bounds': m.bounds.join(' '), viewBox: `0 0 ${m.width} ${m.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
       for (const e of m.edges) {
         svg.appendChild(svgNode('path', {
+          'data-rikka-from': e.fromId, 'data-rikka-to': e.toId,
           d: `M${e.x1} ${e.y1} C${e.cx1} ${e.cy1} ${e.cx2} ${e.cy2} ${e.x2} ${e.y2}`,
           fill: 'none', stroke: e.color, 'stroke-width': 2, opacity: '0.75',
         }))
       }
       for (const n of m.nodes) {
-        const g = svgNode('g', {style: n.totalChildren > 0 && n.depth > 0 ? 'cursor:pointer' : 'cursor:default'})
+        const g = svgNode('g', {'data-rikka-node': n.id, style: n.totalChildren > 0 && n.depth > 0 ? 'cursor:pointer' : 'cursor:default'})
         g.appendChild(svgNode('rect', {
           x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: n.depth === 0 ? 12 : 9,
           fill: n.depth === 0 ? 'var(--md-primary-container, #dbeafe)' : 'var(--md-surface-container, #fff)',
@@ -1016,7 +1018,7 @@ function graph(target, spec) {
     card.appendChild(head)
 
     const wrap = el('div', 're-svg-wrap')
-    const svg = svgNode('svg', {viewBox: `0 0 ${model.width} ${model.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
+    const svg = svgNode('svg', {'data-rikka-bounds': model.bounds.join(' '), viewBox: `0 0 ${model.width} ${model.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
     const defs = svgNode('defs')
     const marker = svgNode('marker', {id: mid, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse'})
     marker.appendChild(svgNode('path', {d: 'M 0 1 L 10 5 L 0 9 z', fill: 'var(--md-on-surface-variant, #64748b)'}))
@@ -1047,6 +1049,7 @@ function graph(target, spec) {
       for (const e of model.edges) {
         const active = !selectedId || e.from === selectedId || e.to === selectedId
         const attrs = {
+          'data-rikka-from': e.from, 'data-rikka-to': e.to,
           d: `M${e.x1} ${e.y1} C${e.cx1} ${e.cy1} ${e.cx2} ${e.cy2} ${e.x2} ${e.y2}`,
           fill: 'none',
           stroke: active && selectedId ? 'var(--md-primary, #3b82f6)' : 'var(--md-on-surface-variant, #64748b)',
@@ -1066,7 +1069,7 @@ function graph(target, spec) {
 
       for (const n of model.nodes) {
         const active = !selectedId || activeNeighbors.has(n.id)
-        const g = svgNode('g', {style: 'cursor:pointer', opacity: active ? '1' : '0.35'})
+        const g = svgNode('g', {'data-rikka-node': n.id, style: 'cursor:pointer', opacity: active ? '1' : '0.35'})
         g.appendChild(svgNode('rect', {
           x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: 10,
           fill: selectedId === n.id ? 'var(--md-primary-container, #dbeafe)' : 'var(--md-surface-container-low, #fff)',
