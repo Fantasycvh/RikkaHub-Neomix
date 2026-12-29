@@ -72,7 +72,7 @@ class ChartWebExportTest {
 
     @Test
     fun axesTicksAndPaletteAreSharedWithNative() {
-        for (raw in listOf(line, bar, scatter)) {
+        for (raw in listOf(line, bar, scatter, bar.replace("bar", "area"), bar.replace("bar", "step"), bar.replace("bar", "stacked_bar"))) {
             val spec = model(raw)
             val geometry = spec.buildGeometry()
             val data = Json.parseToJsonElement(ChartWebDocument(spec, labels).payload()).jsonObject
@@ -146,7 +146,7 @@ class ChartWebExportTest {
         val gallery = buildString {
             append("""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Chart C1</title><style>body{margin:0;max-width:800px}pre{overflow:auto}</style><body>""")
             for (theme in listOf(light, dark)) {
-                for (raw in listOf(line, bar, scatter)) {
+                for (raw in listOf(line, bar, scatter, bar.replace("bar", "area"), bar.replace("bar", "step"), bar.replace("bar", "stacked_bar"))) {
                     append(renderChartExport(raw, labels, true, theme) { library })
                 }
             }
@@ -156,7 +156,7 @@ class ChartWebExportTest {
             append(renderChartExport(line, labels, false) { error("disabled") })
             append("</body></html>")
         }
-        assertEquals(8, Regex("<iframe ").findAll(gallery).count())
+        assertEquals(14, Regex("<iframe ").findAll(gallery).count())
         appDir.resolve("build/reports/chart-c1/gallery.html").apply {
             checkNotNull(parentFile).mkdirs()
             writeText(gallery)

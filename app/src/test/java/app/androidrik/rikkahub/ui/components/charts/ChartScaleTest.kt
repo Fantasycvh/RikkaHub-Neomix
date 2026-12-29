@@ -8,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChartScaleTest {
+    @Test fun denseBarsReserveSpaceForEverySeries() {
+        for (width in listOf(.125f, 1f, 16f, 512f)) for (count in 1..ChartModel.MAX_SERIES) {
+            val gap = barGap(width, count, 6f)
+            assertTrue(gap in 0f..6f)
+            assertTrue(width - (count - 1) * gap >= .75f * width)
+        }
+    }
+
     @Test
     fun singleBoundPadsOnlyTheOtherEnd() {
         for (log in listOf(false, true)) {

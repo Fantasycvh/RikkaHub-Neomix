@@ -20,6 +20,9 @@ enum class ChartStyle(val wireName: String) {
     Line("line"),
     Bar("bar"),
     Scatter("scatter"),
+    Area("area"),
+    Step("step"),
+    StackedBar("stacked_bar"),
 }
 
 enum class ChartScaleType { Linear, Log }
@@ -51,7 +54,7 @@ data class ChartModel(
     val yAxis: ChartAxis = ChartAxis(),
     val series: List<ChartSeries>,
 ) {
-    /** 类目数量（折线图/柱状图），取 x_axis.data 与最长系列的较大值。 */
+    /** 类目数量，取 x_axis.data 与最长系列的较大值。 */
     val categoryCount: Int
         get() = maxOf(xAxis.data.size, series.maxOfOrNull { it.values.size } ?: 0)
 
@@ -151,12 +154,8 @@ private fun finiteNumber(raw: JsonElement?, path: String, missingMessage: String
 
 private fun parseStyle(raw: JsonElement?): ChartStyle {
     val name = (raw as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.contentOrNull
-    return when (name) {
-        "line" -> ChartStyle.Line
-        "bar" -> ChartStyle.Bar
-        "scatter" -> ChartStyle.Scatter
-        else -> invalid("style must be one of ${ChartModel.supportedStyles.joinToString()}")
-    }
+    return ChartStyle.entries.firstOrNull { it.wireName == name }
+        ?: invalid("style must be one of ${ChartModel.supportedStyles.joinToString()}")
 }
 
 private fun parseColor(raw: JsonElement?, path: String): Long? {
@@ -179,6 +178,14 @@ private fun parseChartModel(element: JsonElement): ChartModel {
     val xAxis = obj["x_axis"]?.let { parseAxis("x_axis", it, style) } ?: ChartAxis()
     val yAxis = obj["y_axis"]?.let { parseAxis("y_axis", it, style) } ?: ChartAxis()
     val series = parseSeries(obj["series"], style, xAxis, yAxis)
+    if (style == ChartStyle.StackedBar) {
+        if (series.any { it.values.size != series.first().values.size }) {
+            invalid("stacked_bar requires equal series lengths")
+        }
+        if (stackedBarBounds(series).any { abs(it) > ChartModel.MAX_ABS_VALUE }) {
+            invalid("stacked_bar totals exceed the supported range")
+        }
+    }
     // A lone bound beyond all data leaves no axis to infer. Equality is valid:
     // the renderer pads only the free end so the boundary point stays visible.
     fun checkRange(name: String, axis: ChartAxis, values: Sequence<Double>) {
@@ -197,6 +204,23 @@ private fun parseChartModel(element: JsonElement): ChartModel {
         checkRange("y_axis", yAxis, series.asSequence().flatMap { it.values })
     }
     return ChartModel(style = style, title = title, xAxis = xAxis, yAxis = yAxis, series = series)
+}
+
+/** Each category grows away from zero in both directions. Opposite signs never cancel. */
+internal fun stackedBarBounds(series: List<ChartSeries>): List<Double> {
+    var lower = 0.0
+    var upper = 0.0
+    for (index in 0 until (series.maxOfOrNull { it.values.size } ?: 0)) {
+        var positive = 0.0
+        var negative = 0.0
+        for (row in series) {
+            val value = row.values.getOrNull(index) ?: continue
+            if (value > 0) positive += value else negative += value
+        }
+        upper = maxOf(upper, positive)
+        lower = minOf(lower, negative)
+    }
+    return listOf(lower, upper)
 }
 
 private fun parseAxis(axisName: String, element: JsonElement, style: ChartStyle): ChartAxis {
@@ -240,6 +264,11 @@ private fun parseAxis(axisName: String, element: JsonElement, style: ChartStyle)
 
     if (categorical && (hasMin || hasMax || scale == ChartScaleType.Log)) {
         invalid("x_axis.min/max and log scale are not supported for ${style.wireName} charts (the X axis is categorical); use y_axis for range and log scale")
+    }
+    if (axisName == "y_axis" && (style == ChartStyle.Area || style == ChartStyle.StackedBar) &&
+        (hasMin || hasMax || scale == ChartScaleType.Log)
+    ) {
+        invalid("${style.wireName} requires a linear y_axis with automatic bounds")
     }
     if (style == ChartStyle.Bar && (hasMin || hasMax)) {
         invalid("$axisName.min/max are not supported for bar charts (bars always start from 0)")

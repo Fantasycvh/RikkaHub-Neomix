@@ -84,7 +84,7 @@ class ChartModelTest {
         assertEquals(3, model.categoryCount)
         assertEquals("2月", model.categoryLabel(1))
         assertEquals(1, ChartModel.CONTRACT_VERSION)
-        assertEquals(listOf("line", "bar", "scatter"), ChartModel.supportedStyles)
+        assertEquals(listOf("line", "bar", "scatter", "area", "step", "stacked_bar"), ChartModel.supportedStyles)
         assertEquals(listOf("linear", "log"), ChartModel.supportedAxisScales)
     }
 

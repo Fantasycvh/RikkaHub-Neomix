@@ -179,8 +179,8 @@ private fun ChartModeToggle(
         ) {
             ChartModeButton(
                 icon = when (style) {
-                    ChartStyle.Line -> HugeIcons.ChartLineData01
-                    ChartStyle.Bar -> HugeIcons.ChartColumn
+                    ChartStyle.Line, ChartStyle.Step, ChartStyle.Area -> HugeIcons.ChartLineData01
+                    ChartStyle.Bar, ChartStyle.StackedBar -> HugeIcons.ChartColumn
                     ChartStyle.Scatter -> HugeIcons.ChartScatter
                 },
                 contentDescription = stringResource(R.string.chart_mode_chart),

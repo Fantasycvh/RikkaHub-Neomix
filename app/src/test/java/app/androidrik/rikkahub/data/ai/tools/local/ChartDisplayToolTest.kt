@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.ai.tools.local
 
+import app.androidrik.rikkahub.ui.components.charts.buildGeometry
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.add
@@ -19,6 +20,25 @@ import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartParseResult
 
 class ChartDisplayToolTest {
+    @Test fun extendedStylesShareTheValidatedContract() = runBlocking {
+        val series = """"series":[{"values":[-2,4]},{"values":[-3,6]}]"""
+        for (style in listOf("step", "area", "stacked_bar")) {
+            val raw = """{"style":"$style",$series}"""
+            assertEquals("true", executeOutput(raw)["success"].toString())
+            val model = (ChartModel.parse(raw) as ChartParseResult.Success).model
+            val geometry = model.buildGeometry()
+            if (style == "stacked_bar") {
+                assertTrue(geometry.yScale.min <= -5 && geometry.yScale.max >= 10)
+            }
+        }
+        for (bad in listOf(
+            """{"style":"area","y_axis":{"min":0},$series}""",
+            """{"style":"stacked_bar","y_axis":{"scale":"log"},"series":[{"values":[1]}]}""",
+            """{"style":"stacked_bar","series":[{"values":[1,2]},{"values":[3]}]}""",
+            """{"style":"stacked_bar","series":[{"values":[1e300]},{"values":[1e300]}]}""",
+        )) assertEquals(JsonPrimitive("INVALID_CHART"), executeOutput(bad)["error"])
+    }
+
     private val tool = buildChartDisplayTool()
     private val json = Json
 

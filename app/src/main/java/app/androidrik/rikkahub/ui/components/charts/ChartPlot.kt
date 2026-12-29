@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.ui.components.charts
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartScaleType
 import app.androidrik.rikkahub.data.charts.ChartStyle
+import app.androidrik.rikkahub.data.charts.stackedBarBounds
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+
+private val markerRadius = 3.dp
 
 internal class ChartGeometry(
     val yScale: ChartAxisScale,
@@ -62,12 +65,12 @@ internal fun ChartModel.buildGeometry(): ChartGeometry = when (style) {
 
     else -> ChartGeometry(
         yScale = buildAxisScale(
-            values = series.flatMap { it.values },
+            values = if (style == ChartStyle.StackedBar) stackedBarBounds(series) else series.flatMap { it.values },
             // 柱状图始终从 0 开始, 忽略 min/max
             userMin = if (style == ChartStyle.Bar) null else yAxis.min,
             userMax = if (style == ChartStyle.Bar) null else yAxis.max,
             log = yAxis.scale == ChartScaleType.Log,
-            includeZero = style == ChartStyle.Bar,
+            includeZero = style == ChartStyle.Bar || style == ChartStyle.StackedBar || style == ChartStyle.Area,
         ),
         xScale = null,
         categoryCount = categoryCount,
@@ -84,6 +87,7 @@ internal fun ChartPlot(
     modifier: Modifier = Modifier,
 ) {
     val geometry = remember(spec) { spec.buildGeometry() }
+    val scratch = remember { Path() }
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(
         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -131,24 +135,28 @@ internal fun ChartPlot(
         }
 
         when (spec.style) {
-            ChartStyle.Bar, ChartStyle.Line -> {
+            ChartStyle.Bar, ChartStyle.Line, ChartStyle.Area, ChartStyle.Step, ChartStyle.StackedBar -> {
                 val count = geometry.categoryCount
                 if (count == 0) return@Canvas
                 val slot = plot.width / count
                 drawCategoryLabels(spec, textMeasurer, labelStyle, plot, slot, labelGap)
 
                 val baseline = when {
-                    spec.style == ChartStyle.Line || yScale.log -> yScale.min
+                    spec.style == ChartStyle.Line || spec.style == ChartStyle.Step || yScale.log -> yScale.min
                     else -> 0.0.coerceIn(yScale.min, yScale.max)
                 }
                 val baselineY = yToPx(baseline)
                 drawLine(axisColor, Offset(plot.left, baselineY), Offset(plot.right, baselineY), 1.dp.toPx())
 
-                clipRect(plot.left, plot.top - 1.dp.toPx(), plot.right, plot.bottom + 1.dp.toPx()) {
-                    if (spec.style == ChartStyle.Bar) {
-                        drawBars(spec, colors, plot, slot, baselineY, ::yToPx)
+                val bars = spec.style == ChartStyle.Bar || spec.style == ChartStyle.StackedBar
+                // A point can land exactly on an automatic tick. Keep its marker inside the clip.
+                val topInset = if (bars || spec.yAxis.max != null) 1.dp else markerRadius
+                val bottomInset = if (bars || spec.yAxis.min != null) 1.dp else markerRadius
+                clipRect(plot.left, plot.top - topInset.toPx(), plot.right, plot.bottom + bottomInset.toPx()) {
+                    if (bars) {
+                        drawBars(spec, colors, plot, slot, baselineY, scratch, ::yToPx)
                     } else {
-                        drawLines(spec, colors, plot, slot, ::yToPx)
+                        drawLines(spec, colors, plot, slot, baselineY, scratch, ::yToPx)
                     }
                 }
             }
@@ -202,9 +210,12 @@ private fun DrawScope.drawCategoryLabels(
 ) {
     val count = spec.categoryCount
     val gap = 8.dp.toPx()
-    // 标签过密时间隔显示
-    val widest = (0 until count).maxOf { textMeasurer.measure(spec.categoryLabel(it), style, maxLines = 1).size.width }
-    val stride = max(1, ceil((widest + gap) / slot).toInt())
+    // Bound text shaping on dense tables. The final width constraint also covers unsampled outliers.
+    val sampleStep = (count + 31) / 32
+    val widest = (0 until count step sampleStep).maxOf {
+        textMeasurer.measure(spec.categoryLabel(it), style, maxLines = 1).size.width
+    }
+    val stride = max(sampleStep, ceil((widest + gap) / slot).toInt())
     // 单个标签比整个画布还宽时 stride 也无法兜住, 需再限制在画布宽度内, 否则省略号不生效
     val maxWidth = (slot * stride - gap).coerceAtMost(size.width).toInt().coerceAtLeast(1)
     for (index in 0 until count step stride) {
@@ -227,38 +238,50 @@ private fun DrawScope.drawCategoryLabels(
     }
 }
 
+/** Fit all series in their own category even when a single bar is narrower than one pixel. */
+internal fun barGap(groupWidth: Float, seriesCount: Int, preferred: Float): Float =
+    if (seriesCount <= 1) 0f else min(preferred, groupWidth / (seriesCount * 4f))
+
 private fun DrawScope.drawBars(
     spec: ChartModel,
     colors: List<Color>,
     plot: Rect,
     slot: Float,
     baselineY: Float,
+    path: Path,
     yToPx: (Double) -> Float,
 ) {
-    val seriesCount = spec.series.size
-    val gap = if (seriesCount > 1) 2.dp.toPx() else 0f
+    val stacked = spec.style == ChartStyle.StackedBar
+    val seriesCount = if (stacked) 1 else spec.series.size
     val groupWidth = slot * 0.72f
-    val barWidth = ((groupWidth - gap * (seriesCount - 1)) / seriesCount)
-        .coerceIn(1f, 40.dp.toPx())
+    val gap = barGap(groupWidth, seriesCount, 2.dp.toPx())
+    val barWidth = ((groupWidth - gap * (seriesCount - 1)) / seriesCount).coerceAtMost(40.dp.toPx())
     val totalWidth = barWidth * seriesCount + gap * (seriesCount - 1)
-    val radius = CornerRadius(min(4.dp.toPx(), barWidth / 2))
-    val path = Path()
+    val radius = if (stacked) CornerRadius.Zero else CornerRadius(min(4.dp.toPx(), barWidth / 2))
 
     for (index in 0 until spec.categoryCount) {
+        var positiveSum = 0.0
+        var negativeSum = 0.0
         val groupLeft = plot.left + slot * (index + 0.5f) - totalWidth / 2
         spec.series.forEachIndexed { seriesIndex, series ->
             val value = series.values.getOrNull(index) ?: return@forEachIndexed
-            val valueY = yToPx(value)
-            if (valueY == baselineY) return@forEachIndexed
-            val left = groupLeft + seriesIndex * (barWidth + gap)
-            val positive = valueY < baselineY
+            val start = if (value >= 0) positiveSum else negativeSum
+            val end = start + value
+            if (stacked) {
+                if (value >= 0) positiveSum = end else negativeSum = end
+            }
+            val baseY = if (stacked) yToPx(start) else baselineY
+            val valueY = yToPx(end)
+            if (valueY == baseY) return@forEachIndexed
+            val left = if (stacked) groupLeft else groupLeft + seriesIndex * (barWidth + gap)
+            val positive = valueY < baseY
             path.reset()
             path.addRoundRect(
                 RoundRect(
                     left = left,
-                    top = min(valueY, baselineY),
+                    top = min(valueY, baseY),
                     right = left + barWidth,
-                    bottom = max(valueY, baselineY),
+                    bottom = max(valueY, baseY),
                     // 圆角只加在远离基线的一端
                     topLeftCornerRadius = if (positive) radius else CornerRadius.Zero,
                     topRightCornerRadius = if (positive) radius else CornerRadius.Zero,
@@ -276,20 +299,31 @@ private fun DrawScope.drawLines(
     colors: List<Color>,
     plot: Rect,
     slot: Float,
+    baselineY: Float,
+    path: Path,
     yToPx: (Double) -> Float,
 ) {
     val showDots = spec.categoryCount <= 40
-    val dotRadius = 3.dp.toPx()
+    val dotRadius = markerRadius.toPx()
     val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
     spec.series.forEachIndexed { seriesIndex, series ->
         val color = colors[seriesIndex]
-        val path = Path()
+        path.reset()
         series.values.forEachIndexed { index, value ->
             val offset = Offset(plot.left + slot * (index + 0.5f), yToPx(value))
-            if (index == 0) path.moveTo(offset.x, offset.y) else path.lineTo(offset.x, offset.y)
+            if (index == 0) path.moveTo(offset.x, offset.y) else {
+                if (spec.style == ChartStyle.Step) path.lineTo(offset.x, yToPx(series.values[index - 1]))
+                path.lineTo(offset.x, offset.y)
+            }
         }
         drawPath(path, color, style = stroke)
+        if (spec.style == ChartStyle.Area && series.values.size > 1) {
+            path.lineTo(plot.left + slot * (series.values.size - .5f), baselineY)
+            path.lineTo(plot.left + slot * .5f, baselineY)
+            path.close()
+            drawPath(path, color.copy(alpha = .2f))
+        }
         if (showDots || series.values.size == 1) {
             series.values.forEachIndexed { index, value ->
                 drawCircle(color, dotRadius, Offset(plot.left + slot * (index + 0.5f), yToPx(value)))

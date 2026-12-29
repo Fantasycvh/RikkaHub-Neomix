@@ -66,18 +66,23 @@ internal const val CHART_SCRIPT = """
         return config;
       }
       let painted = false;
+      const area = model.type === 'area', step = model.type === 'step', stacked = model.type === 'stacked_bar';
+      const type = area || step ? 'line' : stacked ? 'bar' : model.type;
+      const x = axis(model.x), y = axis(model.y);
+      if (stacked) x.stacked = y.stacked = true;
       const datasets = model.series.map(s => ({
-        label:s.label, data:s.data, borderColor:s.color, backgroundColor:s.color,
-        borderWidth:model.type === 'line' ? 2 : 0,
+        label:s.label, data:s.data, borderColor:s.color, backgroundColor:area ? s.color + '33' : s.color,
+        fill:area ? 'origin' : false, stepped:step ? 'before' : false,
+        borderWidth:type === 'line' ? 2 : 0,
         pointRadius:s.data.length > 500 ? 2 : 3
       }));
       chart = new Chart(canvas, {
-        type:model.type, data:{labels:model.labels, datasets},
+        type, data:{labels:model.labels, datasets},
         options:{
           responsive:true, maintainAspectRatio:false, animation:false,
           locale:document.body.lang, color:ink, font:{size:parseFloat(style.fontSize)},
           plugins:{legend:{display:false}},
-          scales:{x:axis(model.x), y:axis(model.y)}
+          scales:{x, y}
         },
         plugins:[{id:'paint', afterDatasetsDraw:() => { painted = true; }}]
       });
