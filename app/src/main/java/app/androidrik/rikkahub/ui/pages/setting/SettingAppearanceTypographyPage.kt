@@ -80,6 +80,7 @@ import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.pages.setting.components.CalloutStyleCustomSheet
 import app.androidrik.rikkahub.ui.pages.setting.components.ExportDisplaySchemeSheet
+import app.androidrik.rikkahub.ui.pages.setting.components.VisualCapabilityCatalogSheet
 import app.androidrik.rikkahub.ui.pages.setting.components.label
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
@@ -160,6 +161,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
     }
 
     var showCalloutSheet by rememberSaveable { mutableStateOf(false) }
+    var showVisualCatalogSheet by rememberSaveable { mutableStateOf(false) }
     var showExportDisplaySheet by remember { mutableStateOf(false) }
     var deletingExportScheme by remember { mutableStateOf<ExportDisplayScheme?>(null) }
 
@@ -532,6 +534,11 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             onClick = { showCalloutSheet = true },
                         )
                         item(
+                            headlineContent = { Text(stringResource(R.string.visual_catalog_title)) },
+                            supportingContent = { Text(stringResource(R.string.visual_catalog_desc)) },
+                            onClick = { showVisualCatalogSheet = true },
+                        )
+                        item(
                             headlineContent = { Text(stringResource(R.string.setting_display_page_enable_html_cards_title)) },
                             supportingContent = { Text(stringResource(R.string.setting_display_page_enable_html_cards_desc)) },
                             trailingContent = {
@@ -800,6 +807,12 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
             updateDisplaySetting { it.copy(calloutStyle = style, calloutConfig = config, markdownVisualGuidanceMode = mode) }
             showCalloutSheet = false
         }
+    }
+    if (showVisualCatalogSheet) {
+        VisualCapabilityCatalogSheet(
+            displaySetting = displaySetting,
+            onDismiss = { showVisualCatalogSheet = false },
+        )
     }
     if (showExportDisplaySheet) {
         ExportDisplaySchemeSheet(
