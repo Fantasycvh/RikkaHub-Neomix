@@ -243,12 +243,15 @@ class WorkspaceRepository(
     private val diskSizeCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     // 进程级文件变更版本号：工作区 @ 文件补全缓存据此按工作区精准失效。
-    private val fileMutationVersions = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+    private val fileMutationVersions = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val nextFileVersion = java.util.concurrent.atomic.AtomicLong()
 
-    fun fileMutationVersion(id: String): Long = fileMutationVersions[id]?.get() ?: 0L
+    // A scan started before deletion must not match a recreated workspace's version.
+    fun fileMutationVersion(id: String): Long =
+        fileMutationVersions.computeIfAbsent(id) { nextFileVersion.incrementAndGet() }
 
     internal fun bumpFileMutation(id: String) {
-        fileMutationVersions.computeIfAbsent(id) { java.util.concurrent.atomic.AtomicLong() }.incrementAndGet()
+        fileMutationVersions.compute(id) { _, _ -> nextFileVersion.incrementAndGet() }
     }
 
     /**
@@ -362,6 +365,7 @@ class WorkspaceRepository(
         val config = JsonInstant.encodeToString(settings)
         val workspace = if (existing != null) {
             check(dao.updateSsh(existing.id, finalName, config, now) == 1) { "Workspace not found: $id" }
+            bumpFileMutation(existing.id)
             dao.getById(existing.id) ?: error("Workspace not found: $id")
         } else {
             val newId = Uuid.random().toString()
@@ -377,7 +381,13 @@ class WorkspaceRepository(
                 sshConfig = config,
             ).also { dao.upsert(it) }
         }
-        withContext(Dispatchers.IO) { sshPool.close(workspace.id) }
+        try {
+            withContext(Dispatchers.IO) { sshPool.close(workspace.id) }
+        } finally {
+            // A scan could have used the previous connection between the DB write and pool close.
+            bumpFileMutation(workspace.id)
+            WorkspaceCompletionProvider.evictWorkspace(workspace.id)
+        }
         return workspace
     }
 
@@ -428,6 +438,7 @@ class WorkspaceRepository(
                 throw SandboxLockedException()
             }
             check(dao.updateSandbox(existing.id, name, config, now) > 0) { "Workspace not found: ${existing.id}" }
+            bumpFileMutation(existing.id)
         }
         existing.copy(name = name, sandboxConfig = config, updatedAt = now, sandboxId = dao.getSandboxId(existing.id))
     }
@@ -447,7 +458,9 @@ class WorkspaceRepository(
         val workspace = getById(id) ?: return false
         val finalName = name.trim().ifBlank { workspace.name }
         if (isNameTaken(finalName, excludeId = id)) throw WorkspaceNameTakenException(finalName)
-        return dao.updateName(id, finalName, System.currentTimeMillis()) == 1
+        val updated = dao.updateName(id, finalName, System.currentTimeMillis()) == 1
+        if (updated) bumpFileMutation(id)
+        return updated
     }
 
     /** 名字是否已被其他 workspace 占用（trim 后精确匹配，排除 [excludeId] 自身） */

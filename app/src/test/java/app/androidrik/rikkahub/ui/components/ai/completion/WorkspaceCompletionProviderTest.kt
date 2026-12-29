@@ -83,6 +83,41 @@ class WorkspaceCompletionProviderTest {
     )
 
     @Test
+    fun `workspace changes refresh the root and label even on the same provider`() = runBlocking {
+        val source = FakeIndexSource()
+        source.putWorkspace("w", "Before", listOf(entry("old")), "/before")
+        val provider = WorkspaceCompletionProvider("w", source, showWorkspaceName = true)
+        val ctx = ChatCompletionContext("@", TextRange(1))
+        assertEquals("/before/old", provider.complete(ctx)!!.items.single().label)
+        source.putWorkspace("w", "After", listOf(entry("new")), "/after")
+        source.bumpVersion("w")
+        val result = provider.complete(ctx)!!.items.single()
+        assertEquals("/after/new", result.label)
+        assertEquals("After", result.detail)
+    }
+
+    @Test
+    fun `failed and superseded listings are not reused`() = runBlocking {
+        val source = FakeIndexSource()
+        source.putWorkspace("w", "Local", listOf(entry("ok")))
+        var attempt = 0
+        val racing = object : WorkspaceIndexSource by source {
+            override suspend fun listFiles(id: String, area: WorkspaceStorageArea, path: String): List<WorkspaceFileEntry> {
+                return when (++attempt) {
+                    1 -> error("temporary")
+                    2 -> listOf(entry("old")).also { source.bumpVersion(id) }
+                    else -> source.listFiles(id, area, path)
+                }
+            }
+        }
+        val provider = WorkspaceCompletionProvider("w", racing)
+        val ctx = ChatCompletionContext("@", TextRange(1))
+        assertEquals(null, provider.complete(ctx))
+        assertEquals(null, provider.complete(ctx))
+        assertEquals("/workspace/ok", provider.complete(ctx)!!.items.single().label)
+    }
+
+    @Test
     fun `different provider instances share global cache until version bumps or ttl expires`() = runBlocking {
         val clock = AtomicLong(10_000L)
         val source = FakeIndexSource(clock)
