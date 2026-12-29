@@ -19,8 +19,8 @@ import app.androidrik.common.tokenizer.TokenizerRegistry
  *
  * 为什么要按 provider 分形状、而不是拿 `description.length` 粗算：四个 provider 下发的
  * tool schema **不是同一个东西**——OpenAI 用 `{type,function:{...}}` 包装、Claude 换成
- * `input_schema` 键、Google 用 `functionDeclarations` 并**剥掉** `enum`/`format`/`const`
- * 等字段，且前两者会经 [ensureArrayItems] 补 `items`。实测三者体积差在 10% 以内，
+ * `input_schema` 键、Google 用 `functionDeclarations` 并按白名单**剥掉** `enum`/`format`/`deprecated`/`$defs`
+ * 等 Gemini Schema 不支持的字段，且前两者会经 [ensureArrayItems] 补 `items`。实测三者体积差在 10% 以内，
  * 但「精确」的定义必须绑定到具体 provider，否则数字不可解释。
  *
  * 用途是**定位大头**（例如 MCP 服务器下发的几十个工具），不是计费级精确；字符→token
@@ -149,14 +149,51 @@ object ToolSchemaSize {
 
 }
 
-private val googleUnsupportedKeywords = setOf(
-    "const", "exclusiveMaximum", "exclusiveMinimum", "format",
-    "additionalProperties", "propertyNames", "enum", "deprecated",
+/**
+ * Gemini API 与 Vertex AI 的 `Schema` 共同支持的字段（吸收上游 `559c1dafc` 白名单，关闭 #2484 根因）。
+ *
+ * 出现任何未定义的字段都会让整个请求返回 400，而 MCP 工具可能携带任意 JSON Schema 关键字（`deprecated`、
+ * `oneOf`、`$ref` 等），黑名单永远追不完，因此改白名单。`format` 和 `enum` 虽有定义但只接受部分取值，不发送。
+ * https://ai.google.dev/api/caching#Schema
+ */
+private val googleSupportedKeywords = setOf(
+    "type", "title", "description", "nullable", "default", "example",
+    "properties", "required", "propertyOrdering", "minProperties", "maxProperties",
+    "items", "minItems", "maxItems",
+    "minLength", "maxLength", "pattern",
+    "minimum", "maximum",
+    "anyOf",
 )
 
 private val interactionsUnsupportedKeywords = setOf("propertyNames", "deprecated")
 
-internal fun JsonElement.googleFunctionSchema(): JsonElement = normalizeSchema(googleUnsupportedKeywords)
+/**
+ * Gemini `functionDeclarations.parameters` 白名单过滤。
+ * 只递归 schema 位置（`properties` 的 value、`anyOf` 元素、`items`），因此与关键字同名的参数名以及
+ * `default`/`example` 字面量原样保留；同时保留本仓既有的 array 缺 `items` 自动补齐（Gemini 必填）。
+ */
+internal fun JsonElement.googleFunctionSchema(): JsonElement {
+    if (this !is JsonObject) return this
+    return buildJsonObject {
+        this@googleFunctionSchema.forEach { (key, value) ->
+            if (key !in googleSupportedKeywords) return@forEach
+            put(
+                key,
+                when {
+                    key == "properties" && value is JsonObject ->
+                        JsonObject(value.mapValues { it.value.googleFunctionSchema() })
+                    key == "anyOf" && value is JsonArray ->
+                        JsonArray(value.map { it.googleFunctionSchema() })
+                    key == "items" -> value.googleFunctionSchema()
+                    else -> value
+                },
+            )
+        }
+        if (isArrayTyped() && "items" !in this@googleFunctionSchema) {
+            put("items", buildJsonObject { put("type", "string") })
+        }
+    }
+}
 
 internal fun JsonElement.googleInteractionSchema(): JsonElement = normalizeSchema(interactionsUnsupportedKeywords)
 

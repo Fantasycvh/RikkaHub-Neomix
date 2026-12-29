@@ -43,11 +43,11 @@ class GoogleProviderFunctionSchemaTest {
               "required":["enum"]
             }
         """)
+        // 白名单过滤后 `$defs`/`definitions` 这类 Gemini Schema 不支持的组合容器被剥除，
+        // 而 `default`/`examples` 字面量原样保留，`properties`/`anyOf` 内的参数名与嵌套 schema 正确递归。
         val expected = Json.parseToJsonElement("""
             {
-              "default":$data, "examples":[$data],
-              "${'$'}defs":{"deprecated":{"type":"array","items":{"type":"string"}}},
-              "definitions":{"format":{"type":"string"}},
+              "default":$data,
               "anyOf":[{"items":{"type":"array","items":{"type":"string"}}}],
               "properties":{"enum":{"type":"array","items":{"type":"string"}}},
               "required":["enum"]
