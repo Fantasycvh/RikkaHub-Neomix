@@ -29,6 +29,7 @@ internal const val DOCUMENT_PREVIEW_CHARS = 1_000
 private const val MAX_READ_CHARS = 20_000
 private const val MAX_SEARCH_RESULTS = 20
 private const val SNIPPET_CONTEXT_CHARS = 80
+private const val MAX_QUERY_CHARS = 512
 
 /**
  * 对话里有长附件时才提供读取工具（吸收上游 `194e83f1b`）。
@@ -79,7 +80,7 @@ private fun readDocumentTool(
                 })
                 put("query", buildJsonObject {
                     put("type", "string")
-                    put("description", "Text to search for, case-insensitive. Not a regular expression. Omit to read")
+                    put("description", "Text to search for (up to $MAX_QUERY_CHARS characters), case-insensitive. Not a regular expression. Omit to read")
                 })
             },
             required = listOf("file_id"),
@@ -134,13 +135,19 @@ internal fun readDocumentRange(text: String, offset: Int, maxChars: Int = MAX_RE
 
 internal fun searchDocument(text: String, query: String, offset: Int, maxResults: Int = MAX_SEARCH_RESULTS): String {
     if (offset >= text.length) return outOfRange(text, offset)
-    val matches = query.toLooseRegex().findAll(text, offset).map { it.range }.toList()
+    if (query.isBlank() || query.length > MAX_QUERY_CHARS) return "[ERROR, query must contain 1-$MAX_QUERY_CHARS characters]"
+    val matches = mutableListOf<IntRange>()
+    var count = 0
+    for (hit in query.toLooseRegex().findAll(text, offset)) {
+        if (count <= maxResults) matches.add(hit.range)
+        count++
+    }
     val from = if (offset > 0) " from offset $offset" else ""
     if (matches.isEmpty()) return "[no matches$from]"
     val sections = text.sectionMarkers()
     return buildString {
-        append("[${matches.size} matches$from")
-        if (matches.size > maxResults) {
+        append("[$count matches$from")
+        if (count > maxResults) {
             append(", showing the first $maxResults, next offset: ${matches[maxResults].first}")
         }
         append("]")
@@ -149,7 +156,14 @@ internal fun searchDocument(text: String, query: String, offset: Int, maxResults
             val end = text.charBoundary((range.last + 1 + SNIPPET_CONTEXT_CHARS).coerceAtMost(text.length))
             val section = sections.lastOrNull { it.first <= range.first }?.let { " (${it.second})" }.orEmpty()
             append("\noffset ${range.first}$section: ...")
-            append(text.substring(start, end).replace(WHITESPACE, " ").trim())
+            // A single loose match can span an arbitrarily large run of whitespace.
+            val snippet = if (end - start <= MAX_QUERY_CHARS + 2 * SNIPPET_CONTEXT_CHARS) {
+                text.substring(start, end)
+            } else {
+                text.substring(start, text.charBoundary(start + MAX_QUERY_CHARS / 2)) + " … " +
+                    text.substring(text.charBoundary(end - MAX_QUERY_CHARS / 2), end)
+            }
+            append(snippet.replace(WHITESPACE, " ").trim())
             append("...")
         }
     }

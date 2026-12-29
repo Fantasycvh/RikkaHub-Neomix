@@ -29,6 +29,15 @@ class DocumentToolsTest {
     }
 
     @Test
+    fun `a whitespace spanning match must not return the entire document`() {
+        val result = searchDocument("alpha" + " ".repeat(100_000) + "beta", "alpha beta", 0)
+        assertTrue(result.contains("offset 0"))
+        assertTrue(result.length < 1000)
+        assertTrue(searchDocument("abc", "a".repeat(10_000), 0).startsWith("[ERROR"))
+        assertTrue(searchDocument("x".repeat(50_000), "x", 0).startsWith("[50000 matches, showing the first 20, next offset: 20]"))
+    }
+
+    @Test
     fun `tool is only offered when there is a long document`() = runBlocking {
         assertTrue(createDocumentTools(emptyList(), ::read).isEmpty())
         assertTrue(createDocumentTools(listOf(short), ::read).isEmpty())
