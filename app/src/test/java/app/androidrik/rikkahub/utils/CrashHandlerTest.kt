@@ -30,9 +30,47 @@ class CrashHandlerTest {
         val text = file.readText()
         assertTrue(text.contains("===== crash @ "))
         assertTrue(text.contains("thread: main"))
+        assertTrue(text.contains("===== environment ====="))
         assertTrue(text.contains("IllegalStateException"))
         // 脱敏必须已生效（原始 throwables 里的路径/账号类内容不应透传——这里至少断言分节存在）
         assertTrue(text.contains("===== recent logs ====="))
+    }
+
+    @Test
+    fun `crash file includes explicit environment header before stacktrace and avoids null literals`() {
+        val dir = newDir()
+        val env = CrashEnvironment(
+            brand = "OnePlus",
+            model = "PJX110",
+            device = "OP5D06L1",
+            androidRelease = "15",
+            sdkInt = 35,
+            abis = listOf("arm64-v8a", "armeabi-v7a"),
+            packageName = "app.androidrik.rikkahub.debug",
+            versionName = "1.0.28-beta.31",
+            versionCode = "336",
+        )
+        CrashHandler.writeCrashFile(
+            dir = dir,
+            thread = Thread.currentThread().apply { name = "worker-1" },
+            throwable = IllegalArgumentException("bad-arg"),
+            environment = env,
+        )
+        val file = dir.listFiles { f -> f.name.startsWith("crash-") }!!.single()
+        val text = file.readText()
+        val envIndex = text.indexOf("===== environment =====")
+        val stackIndex = text.indexOf("IllegalArgumentException: bad-arg")
+        assertTrue(envIndex in 0 until stackIndex)
+        assertTrue(text.contains("Device: OnePlus PJX110 (OP5D06L1)"))
+        assertTrue(text.contains("Android: 15 (API 35)"))
+        assertTrue(text.contains("ABI: arm64-v8a, armeabi-v7a"))
+        assertTrue(text.contains("Package: app.androidrik.rikkahub.debug"))
+        assertTrue(text.contains("Version: 1.0.28-beta.31 (336)"))
+
+        val defaultDir = crashFile()
+        val defaultText = defaultDir.listFiles { f -> f.name.startsWith("crash-") }!!.single().readText()
+        assertTrue(!defaultText.contains("Device: null"))
+        assertTrue(!defaultText.contains("ABI: null"))
     }
 
     @Test
