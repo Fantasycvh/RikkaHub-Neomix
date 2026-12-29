@@ -38,6 +38,8 @@
 
 > **2026-12-27 全量同步（上游 20 提交 + issue #2485–#2495 + 23 克隆复检）**：上游 `3a6ee1224..ad431bc5b`（仍 `3.4.1`）。新候选 **5**：P2 `ded60289b` DiffView 超长行崩溃截断（本仓 `DiffView.kt:80` `IntrinsicSize.Max` 同构）、P2 `#2494` Web 公式 `<` 被 remend 截断（本仓 remend 1.3.0 实测复现，`remend@1.5.3` 实测已修）、P2 `0fd273067` 子集 MCP 改服务器 URL 清 OAuth（本仓 `SettingMcpPage.kt:830` 保留旧 oauth 同构）、P3 Temperature/TopP 逗号小数输入（`b9d502933` 残件，本仓 opacity 已修）、P3 AnySearch 搜索源（`9c2afcaa0`）。需拍板 **4**（ChatGPT SIWC 三包 `52073b7f1`+`d02925f23`+`ee8079944` 更新 12-12 挂账、多工作区绑定 `ad431bc5b`、MCP 技能 SEP-2640 `abf370ac8`、工作区 API Key 保险库 `#2488`）；`#2469` 白名单拍板获 `#2492` `.eml` 强化。23 个 peer 中 10 源有增量（含 nmoi 历史重写 14 条新链）、13 源零新增：**peer 新候选 0**，已有等价（Eta 定时认领推进、SKILL 解析容错；Kelivo 重复工具调用拦截本仓已有 loopGuard 对应）+ 判据 6 条；BiliPai 的 R8 `VerifyError` 处理与 NMoi 历史重写重建锚点记档。本轮**只评不施**，明细见 [peer-verdicts §十八](peer-verdicts-2026-11-08.md) 与 [upstream-analysis](upstream-analysis.md)。
 
+> **2026-12-29 全量同步（上游 14 提交 + issue #2496–#2505 + 23 克隆复检）**：上游 `ad431bc5b..4da52bd79`（仍 `3.4.1`）。新候选 **6**（P2×4：压缩流式化与错误卡常驻 `179cf36be`+`26c320077`、请求体流式 JSON 编码与节点分批写 `7b028a40c`、上传内容嗅探 `f9b7ba02c`（关闭 `#2469/#2492`）、长附件 `read_document` 按需读取 `194e83f1b`；P3×2：Google 工具 schema 白名单 `559c1dafc`、提供商类别筛选 `db68fa6d4`）；需拍板 **2**（云沙箱工作区 `439e2fd5e`+`a8857476b`、快速模型自动审批 `4da52bd79`）；不跟 1（新希望商业推荐位）；已有等价 1（skill-creator 远端规避）。peer 侧 12 源有新增共 423 条（374 非合并）、11 源零新增：**peer 新候选 1**（Kelivo `59739c507` 并行工具调用共享 stream index 隔离 P2），NMoi D630/D631/D641/D642 与 Eta MCP 图片展示主体已有等价，判据约 9 条（含 NMoi D629/D640 观察、BiliPai UI 性能、SillyTavern 过期保存/向量索引/重定向硬化）；Cuplivo 锚点再次失效已按 `59b564124b96` 重建。本轮**只评不施**，明细见 [peer-verdicts §十九](peer-verdicts-2026-11-08.md) 与 [upstream-analysis 12-29 节](upstream-analysis.md)。
+
 **怎么读这份文档**：
 
 1. 要**做事** → 直接看 §三「落地顺序与状态」（唯一口径的当前状态）。

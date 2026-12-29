@@ -10,6 +10,8 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
+> **同步点（2026-12-29 更新）**：已评估到上游 **`4da52bd79`**（2026-12-29 17:05 +0800，`versionName` 仍 `3.4.1`），`ad431bc5b` 之后新增 **14 提交**（逐条见「2026-12-29 同步」）；issue 扫描新增 **#2496–#2505**。本轮**新候选 6**（**P2×4**：压缩流式化与失败错误卡常驻 `179cf36be`+`26c320077`、请求体流式 JSON 编码与节点分批写 `7b028a40c`、上传文件按内容嗅探 `f9b7ba02c`（回应 `#2469/#2492`）、长附件按需读取 `194e83f1b`；**P3×2**：Google 工具 schema 白名单 `559c1dafc`、提供商列表类别筛选 `db68fa6d4`）+ **需拍板 2**（云沙箱工作区 `439e2fd5e`+`a8857476b`、快速模型自动审批 `4da52bd79`）+ **不跟 1**（新希望商业推荐位 `051cadede`）+ **已有等价 1**（skill-creator 远端规避 `4768fe365`）。本轮**只评不施**；peer 侧复检见 [peer-verdicts §十九](peer-verdicts-2026-11-08.md)。
+
 > **同步点（2026-12-27 更新）**：已评估到上游 **`ad431bc5b`**（2026-12-27 17:47 +0800，`versionName` 仍 `3.4.1`），`3a6ee1224` 之后新增 **20 提交**（逐条见「2026-12-27 同步」）；issue 扫描覆盖 **#2485–#2495**（#2485 已在 12-24 记，新增 #2486–#2495 十件）。本轮**新候选 5**（**P2×3**：`ded60289b` DiffView 超长行崩溃截断（#2491）、`#2494` Web 公式内 `<` 被 remend 截断（本仓实测复现，`remend@1.5.3` 实测已修）、`0fd273067` 子集「MCP 改 URL 丢弃 OAuth 并取消进行中授权」；**P3×2**：`b9d502933` 残件 Temperature/TopP 接受逗号小数点、`9c2afcaa0` AnySearch 搜索源）+ **需拍板 4**（ChatGPT SIWC 三包 `52073b7f1`+`d02925f23`+`ee8079944` 更新 12-12 旧挂账、`ad431bc5b` 同时绑定多工作区、`abf370ac8` MCP 技能 SEP-2640、`#2488` 工作区终端 API Key 保险库）；`#2469` 白名单拍板项获 `#2492`（`.eml`）旁证强化。本轮**只评不施**。
 
 > **同步点（2026-12-24 更新）**：已评估到上游 **`3a6ee1224`**（2026-12-22 12:14 +0800；**tag `3.4.1` = `52656fa1f`**，Release 2026-12-21 23:19 +0800），`00154fa00` 之后新增 **6 提交**（逐条见「2026-12-24 同步」），issue 扫描新增 **#2479–#2486**。**候选 5**：**P1** `a09e4dc54` 数据库报损坏不再删库 + FTS 索引损坏只重建（本仓 requery 工厂仍用默认 `onCorruption`，风险同构）；**P3×4** `8248807a0` S3 自定义存放路径（关闭 #2478）、`#2486` 透明度滑条小数逗号 locale、`#2484` Gemini 工具 schema `deprecated` 字段、`411cda2ca`+`52656fa1f` web 文件夹滚轮与发送后置顶（#2433）；**已有等价 1** `3a6ee1224` OpenRouter admission 429 自动重试（Fixes #2477，本仓 429 通用重试/换 key 已覆盖）；**不适用 2**（版本 bump、README 赞助商）。issue 侧 `#2482`（Vertex Gemini 搜索+记忆/搜索工具丢 `thought_signature`）与 `#2464` 同族、强化既有 P2 候选；`#2479` 老版本丢库 closed 佐证 DB 候选；`#2480`/#2481/#2483 观察，`#2485` Ateve 搜索源不跟/待拍板。peer 23 克隆 15 源有新增约 510 条（−merges 437）、8 源零新增，无新 peer 候选（L3Hub `d2e70bd65` 与 DB 候选同族、作旁证）。本轮只评不施。**2026-12-24 晚吸收实施（工作树未提交）**：候选 1/2/3/4 已落地并验证（真机 `MessageIndexCorruptionTest` OK (1 test)）；候选 5 仅移植文件夹栏滚轮与 `MessageDtoRole` 类型收窄，发送后置顶未移植（本仓无 `chatScrollMode` 设置，且此前已定保留三态、不移植用户消息置顶）。
@@ -2986,6 +2988,81 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
 - **新候选 5**：P2 `ded60289b`（DiffView 截断）、P2 `#2494`（remend 升级修 `<` 截断）、P2 `0fd273067` 子集（MCP 改 URL 清 OAuth）；P3 `b9d502933` 残件（Temperature/TopP 逗号输入）、P3 `9c2afcaa0`（AnySearch）。
 - **需拍板 4 + 既有强化 1**：ChatGPT SIWC 三包、`ad431bc5b` 多工作区、`abf370ac8` MCP 技能（SEP-2640）、`#2488` API Key 保险库；既有 `#2469` 白名单拍板项并入 `#2492` `.eml`。
 - **peer 侧**：本轮 peer 新候选 **0**（详见 `peer-verdicts-2026-11-08.md` §十八）；Eta 定时认领推进与损坏 SKILL 隔离经核对**本仓已有等价**。
+
+## 2026-12-29 同步（上游 14 提交）
+
+> 范围：上游 `ad431bc5b..4da52bd79`（14 提交，`versionName` 仍 `3.4.1`；12-27 晚至 12-29）。逐条读 diff/说明并回本仓代码核对；issue 扫描覆盖 `#2496–#2505`。**本轮只评不施**（未改源码；评估时本仓工作树含并行会话未提交改动，HEAD `a57281d604`）。peer 侧 23 克隆复检见 [peer-verdicts §十九](peer-verdicts-2026-11-08.md)。
+
+### 1. 提交逐条判决
+
+| 提交 | 内容 | 判决 |
+|---|---|---|
+| `439e2fd5e` + `a8857476b` | 云沙箱工作区：按 E2B 协议新增第三种工作区，预设 E2B / 千问 AI 平台 / 自定义；AI 首次使用时创建、记实例 ID、闲置暂停或删除、暂停的自动唤醒、公网访问端口；API Key 加密保存、请求不记日志不跟重定向；`WorkspaceDAO` 改按列更新、DB 升 36 | **需拍板（大件）**：本仓 workspace 为本地 PRoot + SSH，无沙箱抽象，引入需外部沙箱服务与 API Key、DB 迁移及全套 UI，约 2 天以上 |
+| `a9295d9fa` / `95a26fa4b` | 赞助商 Logo/文案 | 不适用 |
+| `179cf36be` | 压缩上下文卡住且失败无提示：压缩一律流式（不看助手流式开关）、停止即断开、无结束原因报错、重试显示失败原因/次数、失败错误卡不自动消失且每会话只留最新一条（4 文件 +127/−25） | **P2 候选 1**：本仓 `CompressionSummaryRunner.kt:181/261` 仍走 `generateText` 非流式；`ErrorCard.kt:118` 恒 5 秒消失；`ChatVM.kt:455` 暴露全局错误不按会话过滤 |
+| `7b028a40c` | 降低长对话发送/保存内存：请求体用 `encodeToStream` 直写 okio 分段缓冲（`toJsonRequestBody()`，字节不变），消息节点每 32 条一批序列化写入、同一事务（8 文件） | **P2 候选 2**：本仓 Claude/Google/Interactions/ChatCompletions/ResponseAPI 仍 `encodeToString(...).toRequestBody`；节点保存虽已 id-diff，但 `computeNodeDiff` 仍一次编码全部待写行 |
+| `051cadede` | 内置并推荐「新希望」提供商（带推广文案/链接/图标） | **不跟**：商业推荐位；本仓当前无 `RECOMMENDED_PROVIDERS`，默认源不做商业增补 |
+| `db68fa6d4` | 提供商列表按类别筛选：`ProviderCategory`（按内置 provider id 查表，不写设置）、搜索框下 FilterChip、筛选时禁用拖动排序 | **P3 候选 6**：本仓 `SettingProviderPage.kt:93-125` 同为搜索 + reorderable 列表，缺类别维度 |
+| `26c320077` | 流式压缩完整性判断 + 错误卡片残留：Interactions 结束原因只取 `interaction.completed`、Chat Completions 收到 `[DONE]` 补 `finish_reason=stop`、提前结束抛 IOException 可重试；错误卡按会话显示/清理且开始压缩时清旧失败卡 | **并入 P2 候选 1**；解码器两处可独立小修：本仓 `InteractionsStreamDecoder.kt:71,88` 仍会把 status_update 写进 `status`；`ChatCompletionsStreamDecoder.kt:51` `[DONE]` 时 finishReason 为空（聊天主链因 `sawExplicitEnd` 不判不完整，但压缩完整性/落盘 finishReason 受影响） |
+| `559c1dafc` | Google/Vertex 工具参数由黑名单改白名单：`SUPPORTED_KEYWORDS`（保留 type/properties/required/items/anyOf/default 等，`properties` 递归参数行、`items`/`anyOf` 递归），删 `Request.kt` 的 `removeElements`，补组合与 schema 测试 | **P3 候选 5**：本仓 `ToolSchemaSize.kt:152-190` 为 8 项黑名单 + schema-position 遍历（属性名/default 误删已避免），剩余价值是未知/新 JSON Schema 关键字不再漏进 Gemini 请求，并排除 `oneOf/allOf/$ref` 等不支持项 |
+| `4768fe365` | skill-creator 避免写到远程工作区：限定本地工作区 `/skills`；无本地工作区（仅 SSH/云沙箱）改为输出完整 SKILL.md 或提示选择本地工作区 | **已有等价**：本仓 `app/src/main/assets/builtin_skills/skill-creator/SKILL.md:14-15` 已区分本地 PRoot 与 SSH（SSH 用 `save_skill`/`install_skill`、远端不写 `/skills`），且本仓无云沙箱 |
+| `194e83f1b` | 长附件改为按需读取：>2 万字符只附 1 千字预览，模型用 `read_document`（offset/query 搜索）读取；PDF/Word/PPT/EPUB 解析缓存落盘、删附件同清；重生成较早回复时只能访问该回复前附件；xlsx/doc 等无解析器二进制不再按文本发送；修 Word 表格行首竖线、支持 UTF-16（17 文件 +800/−91） | **P2 候选 4（大件）**：本仓 `DocumentAsPromptTransformer.kt:14,69` 每次请求重解析并内联至多 20 万字符，无缓存无 `read_document`；`DocumentFormat.fromMime` 不认识的 `application/msword`/`ms-excel` 等走 `file.readText()`，会发乱码（实证缺陷） |
+| `f9b7ba02c` | 上传文件按内容识别文本：去掉扩展名白名单，白名单文档格式之外看开头内容（UTF-16 BOM、0 字节即二进制、控制字符占比 >2% 判二进制）；选择与读取共用（6 文件） | **P2 候选 3**：本仓 `ui/navigation/ChatUtil.kt:62` `isAllowedFileType(fileName, mime)` 仍扩展名白名单，`.eml/.dat` 被拒（3 个调用点）；直接回应 `#2469/#2492` |
+| `4da52bd79` | 自动审批：快速模型审核需审批的工具调用（全局开关在默认模型页、默认开启；仅明确 ALLOW 执行，失败/超时/参数 >24k/含糊转手动，ask_user 不参与；审核输入 JSON 标注来源并去工具输出防注入；新增 AutoApproved 状态、理由与用量来源；40 文件 +882） | **需拍板（大件）**：默认开启涉及隐私外发与提示注入防线，且依赖上游 `AgentLoop` 审批状态机；本仓为自研权限三档 + `GenerationToolExecutor`，适配约 1.5 天以上 |
+
+### 2. 候选池（评估时均未实施）
+
+1. **P2 压缩流式化 + 压缩失败错误卡常驻（`179cf36be` + `26c320077`，约 0.5–1 天）**
+   - 本仓落点：`service/CompressionSummaryRunner.kt` 通过 `CompressionTextHandler.generateText`（`ChatServiceKoinAdapters.kt:115-126` 包装非流式 `wrapped.generateText`）请求摘要，长摘要期间无数据易被网关断开后等 10 分钟读超时；`service/ChatErrorReporter.kt` 无 `autoDismiss` 概念、`ui/components/ui/ErrorCard.kt:118` 恒 5 秒自动消失，`ChatVM.kt:455` 直接把全局错误交给所有聊天页。
+   - 做法：给 handler 增加流式入口（`streamText` + 收集成消息，校验收到 `Finish` 且 reason 非空，失败抛 `IOException` 以进入重试）；`CompressionSummaryRunner` 传 `onRetry`/`onReceiving` 回调到 `ChatCompressionController` 进度状态；错误加 `autoDismiss` 与每会话只留最新一条（按 `conversationId`）；`ChatVM` 过滤当前会话 + 全局（`conversationId == null`）错误、`clearAllErrors` 按会话清；开始压缩时清同会话旧失败卡；同步解码器两处小修。
+   - 范围：`CompressionSummaryRunner.kt`、`ChatServiceKoinAdapters.kt`、`ChatCompressionController.kt`、`ChatErrorReporter.kt`、`ChatVM.kt`、`ErrorCard.kt`、`InteractionsStreamDecoder.kt`、`ChatCompletionsStreamDecoder.kt` + 单测。
+
+2. **P2 请求体流式 JSON 编码 + 手动保存节点分批（`7b028a40c`，约 0.5 天，节点分批为 P3 附加）**
+   - 本仓落点：`ClaudeProvider.kt:114,161`、`GoogleProvider.kt:207,278`、`InteractionsAPI.kt:210`、`ChatCompletionsAPI.kt:120`（另 `:212` 为日志保留串编码路径需分开处理）、`ResponseAPI.kt:190,224` 全部先 `encodeToString` 再 `toRequestBody`，长对话带 base64 图片时产生多份连续大内存。
+   - 做法：新增 `ai/src/main/java/app/androidrik/ai/util/JsonRequestBody.kt`（`JsonElement.toJsonRequestBody()` 用 `json.encodeToStream` 写 `okio.Buffer` 再 `snapshot().toRequestBody()`，长度已知可重发）；逐处替换并加字节一致性/可重写单测（照上游 `JsonRequestBodyTest`）。节点分批：`ConversationNodeStore.saveMessageNodes` 目前 `computeNodeDiff` 一次性编码全部 `toWrite`；长会话首次保存/导入可改为每 32 节点编码 + `insertAll` 一批（同一事务内），前提是保持 id-diff 签名语义与分批后索引连续。
+
+3. **P2 上传文件按内容识别文本（`f9b7ba02c`，约 1–2 小时）**
+   - 本仓落点：`app/src/main/java/app/androidrik/rikkahub/ui/navigation/ChatUtil.kt:62` 的 `isAllowedFileType(fileName, mime)`（`ALLOWED_FILE_EXTENSIONS` 无 `eml/dat`）；调用点 `ui/pages/chat/ChatFilesPickerSheet.kt:212`、`ui/pages/chat/ChatPage.kt`、`ui/pages/share/handler/SharedAttachments.kt:47`。
+   - 做法：`FilesManager` 加 `isTextContent(uri)`（读取前 8KB：UTF-16 BOM 优先、遇 0 字节返回 false、`1..7/14..26/28..31` 控制字符过半判二进制，否则 UTF-8）；`isAllowedFileType` 改为 `(mime) -> Boolean` 或新增重载，文档白名单 MIME 直接放行、其余看内容；打开失败返回 true 让后续复制报读取错误而非“类型不支持”。同步改 `ChatUtilTest` 并新增嗅探单测（.eml/.dat 文本放行、xlsx/压缩包拒绝）。可关闭既有拍板项 `#2469/#2492`。
+
+4. **P2 长附件按需读取（`194e83f1b`，约 1–1.5 天，大件）**
+   - 本仓落点：`DocumentAsPromptTransformer.kt:14,69`（一次性 `readAllText` + `take(200_000)`，每条请求重解析）；`document` 模块 `DocumentFormat`/`DocumentReader` 已有 `readAllText` 与分片读取接口可复用；`FilesManager` 管上传目录；`ChatToolFactory` 装配工具；`WorkspaceToolUIs`/`ToolUI` 加 `read_document` 展示。
+   - 建议拆分落地：先做 **低风险半件**（未知/二进制文档不按文本发送、UTF-16 识别、Word 表格竖线修复、解析结果按文件哈希缓存到 `cacheDir`），再做 **`read_document` 工具**（>2 万字符改预览 + 工具按 `offset`/`query` 分段/搜索，附件 id 用短哈希，工具候选按“该回复之前的附件”过滤，避免重生成时看到未来附件）。
+
+5. **P3 Google/Vertex 工具参数改白名单（`559c1dafc`，约 0.5 小时）**
+   - 本仓落点：`ai/src/main/java/app/androidrik/ai/util/ToolSchemaSize.kt:152-190`（`googleUnsupportedKeywords` 黑名单 + `normalizeSchema`；已被 `GoogleProvider.kt:457`、`InteractionsAPI.kt:395` 与估算层共用）。改为 `SUPPORTED_GOOGLE_KEYWORDS` 白名单：只对 schema 位置过滤，保留 `properties` 下参数名与 `default` 数据，`items`/`anyOf`/`properties` 递归，保留本仓 `ensureArrayItems` 的数组 `items` 兜底（对 `googleFunctionSchema` 结果仍生效）；保留 `format`/`enum` 按上游说明不发送但确认现有估算/测试预期一致。更新 `ToolSchemaSizeTest`/Google schema 测试。
+
+6. **P3 提供商列表类别筛选（`db68fa6d4`，约 0.5 天）**
+   - 本仓落点：`ui/pages/setting/SettingProviderPage.kt`（搜索框 + `ReorderableLazyList`，搜索时已重置拖动）；新增 `data/datastore/ProviderCategory.kt`（按本仓 `DefaultProviders.kt` 的内置 id 分类：官方/聚合/第三方，未登记为 CUSTOM；加测试防漏登记）；搜索框下加 FilterChip 行、筛选或搜索时禁用拖动、新增提供商时清空类别与搜索；补中英文及繁体字符串。
+
+### 3. 需拍板 / 不跟
+
+- **云沙箱工作区（`439e2fd5e`+`a8857476b`，约 2 天+）**：上游新增 E2B 协议沙箱后端（E2B、千问 AI 平台、自定义）、工作区表/DB v36、闲置暂停/删除、公网端口、API Key 加密与不跟重定向。本仓工作区是本地 PRoot + SSH 两档，需先定是否引入第三方云沙箱产品线（涉及外部账号/计费/密钥托管与 [workspace] 后端抽象扩展），本轮不自动跟；若要做建议单独立项并复用上游 `workspace/sandbox/` 设计。
+- **快速模型自动审批（`4da52bd79`，约 1.5 天+）**：默认全局开启，自动放行需审批的工具调用；把工具参数与对话摘要发给快速模型（隐私外发），且有提示注入/误放行风险（上游用来源标注、去工具输出、仅明确 ALLOW、超时/失败转手动兜底）。本仓已有权限三档（`SessionPermissionMode`）与 `ShellCommandApproval` 只读命令自动放行，是否再引入“模型审模型”需产品/安全拍板。
+- **新希望提供商（`051cadede`）**：商业推荐位（含推广链接）且本仓当前无推荐提供商列表，不跟。
+
+### 4. 已有等价
+
+- **skill-creator 远端规避（`4768fe365`）**：本仓 `builtin_skills/skill-creator/SKILL.md` 早已区分本地 PRoot（`/skills` 可写）与 SSH（`save_skill`/`install_skill`，远端不写），并明确无工作区时输出 SKILL.md，覆盖上游意图。
+
+### 5. issue #2496–#2505
+
+| issue | 状态 | 判决 |
+|---|---|---|
+| `#2496` 备份无法备份工作区文件 | open | 观察（本仓不适用）：本仓 `BackupArchiveWriter.kt:112` 已通过 `WorkspaceBackupHelper` 打包各工作区文件 |
+| `#2497` DeepSeek Search API 图片搜索 | open | 观察：外部新 API，本仓搜索源未接，不主动跟 |
+| `#2498` 长文本按键位置设计冲突 | open | 观察：UI 布局偏好类 |
+| `#2500` 数学公式在等宽 112% 下截断 | open | 观察：本仓渲染链不同，待样本复现 |
+| `#2501` 自定义提供商语音模型（OpenAI 兼容 ASR/TTS） | open | 观察/需拍板：语音提供方扩展，本仓 speech 模块自研，未立项 |
+| `#2502` DeepSeek 旧会话切 GPT Responses 报 `input content` 数组长度错误 | closed（与 `#1723` 同族） | 观察：本仓 `ResponseAPI` 空文本/工具消息拼装已有自身处理，未复现，不列候选 |
+| `#2504` 对话内嵌渲染 HTML 与网络 SVG（QuickChart） | open | 观察：本仓有 HTML/SVG 卡片与富文本渲染线（近期卡片/可视化能力库），按需再评估 |
+| `#2505` 自动标题默认提示词包含对象名 | open | 观察：提示词微调，不列候选 |
+
+### 6. 异常与方法论
+
+- **OpenHands** 的 `origin` 仍为 `ghfast.top` 镜像，沿用临时 `remote set-url` 官方 URL + `--filter=blob:none` fetch 后立即恢复；**SillyTavern** 无 `upstream` remote，按官方 URL 直取 `staging`。其余 21 个 peer 就地 `fetch origin` 一次通过。
+- **Cuplivo 锚点再次失效**（旧锚点 `de1499c214be` 非祖先，`merge-base` 为 `04979dbd`，12-29 发布 6.6.0 并再次重写基线），按新链 `59b564124b96` 重建锚点（详见 peer-verdicts 19.4）。
+- **评估时本仓工作树含并行会话未提交改动**（涉及 `WorkspaceRepository`、`PreferencesStore`、`ChatService`、`ChatVM`、`ChatPage`、`CrashHandler` 等 29 个文件）；本轮仅追加评估文档与 memory，未触碰这些文件、未提交。
 
 ## 关联
 

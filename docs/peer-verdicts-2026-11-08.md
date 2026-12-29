@@ -228,6 +228,7 @@
 - **2026-12-21 早间**：上游增 3 提交（`7a8a55164..00154fa00`，全文档：README 赞助商文案 + `docs/rust-server-migration/` 四篇 Rust 引擎迁移设计提案，列**观察/不跟**）；#2478 后无新 issue，候选池不变（P2 `#2464` + P3×5 + 需拍板 `#2469`）。本地 `origin/master` 已推进到 `b39e21b56d`（12-20 落地 11 笔与随后的 IM 模式阶段 1+2、性能批等 18 笔新提交均已推送；IM 模式即 12-12 搁置项，已由并行会话落地并升 DB v91；`7572e79410`/`997066840d` 补强 12-20 的签名锁与思考覆盖键剥离）；工作树仅两份评估文档未提交。明细见 [upstream-analysis「2026-12-21 早间增量」](upstream-analysis.md)。
 - **2026-12-24 同步（上游 6 提交 3.4.1 + 23 克隆复检）**：上游同步点 `3a6ee1224`（tag `3.4.1` = `52656fa1f`）：候选 5（**P1** `a09e4dc54` 数据库损坏不删库 + FTS 仅损坏重建，本仓 requery 工厂仍默认删库；**P3×4** `8248807a0` S3 自定义 path（#2478）、`#2486` 透明度滑条小数逗号 locale、`#2484` Gemini schema 剥离 `deprecated`、`411cda2ca`+`52656fa1f` web 文件夹滚轮与发送后置顶（#2433））、已有等价 1（`3a6ee1224` OpenRouter admission 429 重试，Fixes #2477）、不适用 2；issue #2479–#2486（`#2482` 强化 P2 `#2464`；`#2480`/`#2481`/`#2483` 观察；`#2485` Ateve 搜索源不跟/待拍板）。peer 15 源约 510 条（437 非合并）、8 源零新增，无新 peer 候选（L3Hub `d2e70bd65` 为 DB 同族旁证）。明细见 §十七与 upstream-analysis 12-24 节。
 - **2026-12-27 全量同步（上游 20 提交 + issue #2485–#2495 + 23 克隆复检）**：上游同步点 `ad431bc5b`（版本仍 `3.4.1`）：新候选 **5**（P2 `ded60289b` DiffView 超长行截断、P2 `#2494` Web 公式 `<` remend 截断（本仓实测复现，`remend@1.5.3` 实测已修）、P2 `0fd273067` 子集 MCP 改 URL 清 OAuth、P3 `b9d502933` 残件 Temperature/TopP 逗号输入、P3 `9c2afcaa0` AnySearch）；需拍板 **4**（ChatGPT SIWC 三包、`ad431bc5b` 多工作区绑定、MCP 技能 SEP-2640、`#2488` 工作区 API Key 保险库），`#2469` 白名单拍板项获 `#2492`（`.eml`）强化。peer 新候选 **0**；nmoi 历史重写已按新根重建锚点。本轮**只评不施**，明细见 §十八与 `upstream-analysis.md` 12-27 节。
+- **2026-12-29 全量同步（上游 14 提交 + issue #2496–#2505 + 23 克隆复检）**：上游 `ad431bc5b..4da52bd79`（仍 `3.4.1`）。新候选 **6**：P2×4（`179cf36be`+`26c320077` 压缩流式化与失败错误卡常驻、`7b028a40c` 请求体流式 JSON 编码与节点分批写、`f9b7ba02c` 上传文件按内容嗅探（关闭 `#2469/#2492`）、`194e83f1b` 长附件 `read_document` 按需读取）；P3×2（`559c1dafc` Google 工具 schema 白名单、`db68fa6d4` 提供商列表类别筛选）。需拍板 **2**（`439e2fd5e`+`a8857476b` 云沙箱工作区、`4da52bd79` 快速模型自动审批）；不跟 1（`051cadede` 新希望商业推荐位）；已有等价 1（`4768fe365` skill-creator 远端规避）。peer 23 克隆 12 源有新增共 423 条（374 非合并）、11 源零新增：**peer 新候选 1**（Kelivo `59739c507` 并行工具调用共享 stream index 隔离 P2），已有等价/判据若干（Eta MCP 图片展示主体已有等价；NMoi D630/D631/D641/D642 本仓已有等价）；Cuplivo 锚点再次失效已重建。本轮**只评不施**，明细见 §十九与 `upstream-analysis.md` 12-29 节。
 
 ## 五、本轮增量判决（2026-11-08：NMoi 173 提交 + BiliPai 108 提交）
 
@@ -1027,3 +1028,81 @@ Miffan `702c19a8`（12-20）、purrcat `0f891251`（12-09）、MineChat `32d4b05
 - **OpenHands `origin` 镜像域名第三次出现解析问题隐患**：`origin` 仍为 `https://ghfast.top/https://github.com/OpenHands/OpenHands.git`，本轮沿用既定方案临时 `remote set-url` 为官方 URL + `--filter=blob:none` fetch `main` 后**立即恢复原 URL**（已核对恢复结果一致）。SillyTavern 仍无 `upstream` remote，直取官方 `staging` 写入 `refs/remotes/upstream/staging`。
 - **其余 22 个 peer 克隆就地 `fetch origin` 一次通过**，祖先核验除 NMoi 外全部 `anc=True`。
 - **并行工作提示**：本轮回写时本仓 HEAD 为 `dccde53276`（README 已由并行会话提交、beta.31 发布文档已由 `545f432923` 回填），工作树干净；本轮仅改评估文档与 memory，未提交。
+
+## 十九、2026-12-29 全量克隆同步轮判决（上游 14 提交 + issue #2496–#2505 + 23 克隆复检）
+
+> 范围：`<work>\projects` 本地克隆逐仓就地 `git fetch`（`-c http.proxy=` 直连；OpenHands 临时改官方 URL 后恢复、SillyTavern 直取官方 staging，见 19.4）。计数取「12-27 锚点..当前 tip」总数，括号内 `--no-merges`。证据级别：上游 14 提交逐条读 diff/说明并回本仓代码核对；Eta、Kelivo、NMoi、Cuplivo 为关键提交 diff/说明/决策文档级并回本仓核对；其余为标题级。上游 14 提交与 issue #2496–#2505 明细见 [upstream-analysis「2026-12-29 同步」](upstream-analysis.md)，本节不重复。**本轮只评不施**（只写评估文档与 memory，未改源码、未提交；评估时本仓工作树含并行会话未提交改动）。
+
+### 19.1 各源同步点与增量
+
+| 来源 | 12-27 tip → 新 tip | 新增（非 merge） | 结论 |
+|---|---|---|---|
+| 上游 RikkaHub | `ad431bc5b` → `4da52bd79`（12-29；`versionName` 仍 `3.4.1`） | 14 | 新候选 6（P2×4 + P3×2）、需拍板 2（云沙箱、自动审批）、不跟 1（新希望）、已有等价 1（skill-creator） |
+| L3Hub | `350226522b3f` | 0 | 零新增 |
+| Eta | `379d7f53a2ab` → `28c4cdd5a7f1`（12-29） | 7（7） | v4.0.4；`8dee21e3` MCP 图片卡（**承载主体本仓已有等价**，细项判据）；`23fe1c48` 上翻加载跳顶（本仓显式按钮方案不直接适用）；`92147219` provider HTTP 收口（观察）；其余 Miuix/deps/Magpie 不适用 → 无新候选 |
+| Kelivo | `00870b93dde0` → `3ef8fec56737`（12-28） | 16（15） | `59739c507` 并行工具调用共享 stream index 隔离（**新候选 P2**）；`08e28b7d4` reasoning off 时允许自定义 JSON（观察/不适用）；其余键组/移动端/Windows/Linux 修复不适用 → 新候选 1 |
+| NMoi | `ff30ccf56743` → `7b05098695cb`（12-29） | 43（43） | D629–D643；D630/D631/D641/D642 本仓已有等价；D629 长消息块级虚拟化、D640 预设对话信息观察；判据（D632/D635/D643）；forge/语音/唱歌引擎不适用 → 无新候选 |
+| software-agent-sdk | `29b3f1b7f596` → `de083aaac0ff`（12-28） | 1（1） | 维护映射文档 → 不适用 |
+| OpenHands | `9e2b45125477` → `0451ea0a9d61`（12-28） | 3（3） | vite/i18next/postcss 依赖 bump → 不适用 |
+| billion-context | `a1ced1cce320` → `8faf5d9ba6f6`（12-29） | 110（79） | egress-plane 账本/折叠载体/幂等重发/分叉继承等自研代理内核演进 → 不适用（仅延续“标识单调、账本幂等”判据） |
+| BiliPai | `0343aa504136` → `c4e5bdbaa6ce`（12-29） | 46（40） | v0.15.6–v0.15.8：播放器/弹幕/直播/本地音乐/BPX/AI 助手；UI 性能与滑块取整记判据 → 不适用/判据 |
+| archify | `877e195f61f4` → `4e9bcf344738`（12-29） | 152（145） | 官网/SEO/基准/MCP 模板/渲染器全为图生成与网站线 → 不适用 |
+| dsh-go | `2fd1604f8494` → `8d197d8a9f0f`（12-28） | 1（1） | 移动端本机引擎重启修复（其桌面运行时专属）→ 不适用 |
+| 华灯（`rikkahub-sillytavern-android`） | `257df9a359f8` → `7c55768aaf6a`（12-28） | 10（9） | PanelBridge 回调重绑、酒馆懒分发对齐、宏空闲时长冻结、语音降噪、Web SPA 路由 → 不适用（域外，宏冻结记判据） |
+| Cuplivo | `de1499c214be`（**锚点失效·再次重写**）→ `59b564124b96`（12-29，`6.6.0`） | 新链自 12-27 后 **9** | WebView+JS 插件系统、同步协议 17（路由模型与 key 组）、远程 DeepSeek Harness 助手、备份按 reader 命名、markdown 图片等 → 不适用/观察（Flutter 形态） |
+| SillyTavern | `b48ed9ad108d` → `6b64ca89ea8f`（12-29，`1.20.2`） | 25（22） | 酒馆 Web 服务修复；过期会话保存拒写、向量索引并发串行/进度、图片重定向逐跳校验记判据 → 不适用/判据 |
+| 零新增 11 源 | 见 19.4 | 0 | — |
+
+**总评**：上游侧新候选 **6**（P2×4 + P3×2）+ 需拍板 **2**（云沙箱、自动审批）+ 不跟 1 + 已有等价 1；peer 侧新候选 **1**（Kelivo 并行工具索引隔离 P2）；已有等价 4 类（Eta MCP 图片主体、NMoi D630/D631/D641/D642）+ 判据 ~9 条；零新增 **11 源**；锚点失效重建 **1 源（Cuplivo）**。本轮**只评不施**。
+
+### 19.2 peer 新候选与判据核对（对照本仓最新 HEAD）
+
+- **Kelivo `59739c507`（并行工具调用共享 stream index 隔离）→ 新候选 P2**
+  - 上游问题：OpenAI 兼容网关可让并行工具调用共用同一个流式 `index`；后续参数分片不带 vendor id，只凭 index 归属。Kelivo 此前 `_toolIdsByIndex` 首见 id 即绑定 index，第二个调用复用同 index 后，前一个调用的后续参数会被拼到后一个调用上（或反），静默损坏工具参数。
+  - Kelivo 修法：`_slotByWireIndex` 与 `_slotByVendorId` 双映射、本地 slot 编号与 wire index 脱钩；已知 vendor id 优先按 id 续接同名调用，处理 id 迟到/轮换（`firstVendorId` 保留与旧 id 清理）；完整快照（非流式/整包）对账冲突时抛 `ToolCallInterruption.invalidArguments()`；测试 176 行。
+  - 本仓现状：`ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsStreamDecoder.kt:52-99` 仍 `toolIdsByIndex[index]` + `toolId = id ?: getOrPut(index)`，后续无 id 分片会落到最后一次写入 index 的 id；同一 index 被网关并行复用时参数错配。适配约 0.5 天（解码器改双映射 + 快照对账 + 单测）。
+
+- **Eta `8dee21e3`（MCP 图片卡）→ 承载主体已有等价 + 判据**
+  - 本仓 `McpManager.kt:130,155` 已把 MCP `ImageContent` 落盘并转 `UIMessagePart.Image`，`ui/components/message/tools/ToolUI.kt:269`（ZoomableAsyncImage）与 `ChatMessageTools.kt:283` 已能展示工具输出图片；Eta 的 814 行独立 `ToolMedia` 时间线卡片/多图拼图/导出脱 JSON 属体验增强。
+  - 判据：MCP 工具返回图片属不可信输入，落盘前应校验魔数/像素面积/大小上限（Eta 已做），并放宽 `tools/call` 响应上限以防大图被通用响应上限截断；`EmbeddedResource` 内嵌图像本仓尚未处理。
+- **Eta `23fe1c48`（长会话上翻加载历史视口跳顶）→ 不直接适用 / 判据**
+  - 根因是历史加载占位胶囊作为 LazyColumn 首项抢占锚点 + 自动补页级联。本仓 `ChatList.kt:864-875` 采用显式“加载更早”按钮 + 稳定 key（无自动预取占位行），不在同构路径；若未来改为滚顶自动加载，需采用“顶部悬浮胶囊 + 限制单帧前插步长 + 补页期间抑制同向上翻预取”口径。
+- **Eta `92147219`（provider HTTP 统一入口）→ 观察**：纯重构（把 Anthropic/Gemini/Vertex 收口到 `ProviderHttp.execute`），无行为修正；本仓 ai 层各 provider 结构不同，不跟。
+- **NMoi 已有等价 4 类**：
+  - **D630 覆盖导入先留回滚副本** → 本仓 D596 ③ 已有 `safety_backup`（VACUUM INTO）+ `restore_applied/` 旧库三件套回滚；差异是 NMoi 覆盖导入的**全部数据目录**先建回滚副本，本仓若未来有覆盖整目录恢复需对照。
+  - **D631 自动压缩判据从已提交会话现算** → 本仓自动压缩在 `ChatCompressionController`（`ChatService` 会话状态，已提交节点）上判定，不读界面 meter 缓存（同口径）；记录判据：阈值判据不得依赖 UI 防抖缓存。
+  - **D641 助手系统提示词变量表** → 本仓 `PlaceholderTransformer.kt:63-110` 已有 `cur_date`/`cur_datetime`/`model_id`/`model_name`/`locale`/`timezone`/`system_version`/`device_info`/`battery_level` 等占位符表，按需替换。
+  - **D642 每条用户消息末尾带发送时间** → 本仓 `TemplateTransformer.kt:87` 已用消息自身发送时间渲染、保证多次请求稳定（不破坏 prompt 缓存）；无独立 `appendSendTime` 开关（属产品取舍，不单列候选）。
+- **NMoi 其余判决**：D629 长消息按块拆行 + LazyColumn 块级虚拟化（观察，性能长线）；D640 预设对话信息（观察，产品特性）；D632 发送失败按请求 id 判用户消息是否落库、D635 release R8 JNI 整类保留、D643 多 key 连删被旧快照盖回（本仓 SettingsStore 单写者原子更新，不适用，记判据：“连点删除的最后一把 key 不能被旧快照写回”）各记判据；D633 forge 蜜罐、D634/636/637/638/639 本地推理/唱歌/Transcribe 语音线不适用。
+- **其余 peer 判据**：
+  1. **宏/模板变量在同一生成轮内冻结**（华灯 `605f61a32`）：空闲时长等易变变量须在轮次开始冻结，避免同轮不同请求漂移打断缓存（本仓 `TemplateTransformer` 已按消息时间渲染，口径一致）。
+  2. **拒绝过期会话保存**（SillyTavern `60dc8a4bc`）：晚到的旧快照保存不得覆盖更新版本；本仓会话保存/同步需保持“因果序后写赢”。
+  3. **长耗时索引操作串行且进度不虚报**（SillyTavern `45bfe1d9d`/`9f6b770e9`）：重叠索引操作串行化、运行中不报 100%；对应本仓消息 FTS 重建/备份进度。
+  4. **图片外链逐跳校验重定向**（SillyTavern `4d0313c95`）：自定义图片 URL 跟随重定向时逐跳检查，防 SSRF/DNS rebinding；本仓图片加载链路可对照。
+  5. **大容器形状命中容差、全局壳层/覆盖层消除逐帧重组、滑块刻度取整与确认值统一**（BiliPai `30a000bdf`/`d8b914b68`/`c9c635605`）：UI 设计与设置数值一致性参考。
+- **BiliPai / billion-context / archify / OpenHands / SDK / dsh-go / Cuplivo**：均无与聊天客户端可移植的通用候选；billion-context 仅延续“标识单调、账本幂等”判据，Cuplivo 新链 9 条（WebView 插件、同步协议 17、远程 DeepSeek Harness 助手、按 reader 命名备份等）均 Flutter 产品线，作观察。
+
+### 19.3 零新增的 11 源锚点（下轮核对用）
+
+| 来源 | 当前 tip（本轮复核零新增） | 默认跟踪 ref |
+|---|---|---|
+| L3Hub（`L3Hub-RikkaHub-Fork-WFadnf`） | `350226522b3f` | `origin/master` |
+| Miffan | `702c19a83545` | `origin/master` |
+| purrcat | `0f891251eee0` | `origin/main` |
+| MineChat | `32d4b05962a1` | `origin/main` |
+| RP-Hub | `639b1309a381` | `origin/main` |
+| bigeye | `18382b0902a0` | `origin/main` |
+| agentd | `eb554bfa9b04` | `origin/main` |
+| senera | `614b11176b0e` | `origin/main` |
+| Yuihub | `08825f5a74e1` | `origin/master` |
+| rikkahub-agent（`rikkahub-agent-src`） | `a88f5854b4d2` | `origin/master` |
+| SoLab（`solab-open-source-2.3`） | `72d28b149f7d` | `origin/master` |
+
+（华灯 `rikkahub-sillytavern-android`、Cuplivo、SillyTavern 本轮有增量；下轮起按本轮新 tip 核对。）
+
+### 19.4 异常与方法论
+
+- **Cuplivo 锚点再次失效（第 N 次，历史重写/基线重置）**：旧锚点 `de1499c214be` `merge-base --is-ancestor` 为假，与 `origin/master` 的 `merge-base` 为 `04979dbd`；12-29 发布 `6.6.0` 并合并 `feat!: Cuplivo identity on the Kelivo v1.3.11 baseline` 后历史再次改写。本轮按新 tip `59b564124b96` 重建锚点，并以 `git log --since=2026-12-26` 枚举新链 9 条提交（`79f83f40c`…`59b564124`）。教训不变：每轮先 `merge-base --is-ancestor`，失效后按 `--since` + 新 tip 重建。
+- **OpenHands `origin` 仍为 `ghfast.top` 镜像**：沿用临时 `remote set-url` 为官方 URL + `--filter=blob:none` fetch `main`，随后立刻恢复原 URL（已核对恢复一致）。**SillyTavern** 仍无 `upstream` remote，按官方 `staging` URL 直取 `refs/remotes/upstream/staging`。
+- **其余 21 个 peer 就地 `fetch origin` 一次通过**；除 Cuplivo 外，12-27 锚点全部仍为祖先。
+- **并行工作提示**：本轮 fetch 期间本仓工作树已有并行会话大量未提交改动（29 个文件，涉及 `WorkspaceRepository`、`PreferencesStore`、`ChatService`、`ChatVM`、`ChatPage`、`CrashHandler` 等）；本轮仅追加评估文档与 memory，未触碰任何源码文件、未提交。
