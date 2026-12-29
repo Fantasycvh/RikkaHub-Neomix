@@ -1,6 +1,6 @@
 # 增强型 Markdown 与原生可视化体系 · 第五批实施规划
 
-2026-12-29 · **已确认规划，实施中**。基线 `cc6440cb78`。
+2026-12-29 · **已实施**，见[第五批验收](../verification/markdown-second-round-batch5-2026-12-30.md)。基线 `cc6440cb78`。
 
 基于前四批已落地的语义标注、结构化知识、数据图表及交互教学体系（[第一批规划](plan-enhanced-markdown-batch1-2026-12-29.md)、[第四批验收](../verification/markdown-interactive-batch4-2026-12-29.md)），本文档定义第二轮深化的首期工程——**第五批：能力库契约修正、表格单位护栏与模型引导能力组解耦**，为后续的[第六批规划](plan-enhanced-markdown-batch6-2026-12-29.md)奠定准确契约与配置基础。
 
@@ -93,7 +93,7 @@
 
 ## 四、分批交付顺序与验收矩阵
 
-1. **Commit 0 · 第五批与第六批规划文档**（待人工审阅确认）。
+1. **Commit 0 · 第五批与第六批规划文档**（已确认）。
 2. **子批 5A · 能力库协议修正与全量契约测试**：改动 `VisualCapabilityCatalog.kt`、`VisualCapabilityCatalogSheet.kt`、`SettingAppearanceTypographyPage.kt`、`VisualCapabilityCatalogTest.kt` 与三语字符串；放行：`VisualCapabilityCatalogTest` 与设置页编译 + 门禁通过。
 3. **子批 5B · 表格单位识别与多列合绘护栏**：改动 `MarkdownTableChart.kt`、`TableChartSheet.kt`、`MarkdownTableChartTest.kt`（新）与三语字符串；放行：单位解析与护栏单测全绿。
 4. **子批 5C · 引导能力组解耦与独立设置弹窗**：改动 `DisplaySettings.kt`、`PromptAssembly.kt`、`PromptAssemblyTest.kt`、`VisualGuidanceSheet.kt`（新）、`CalloutStyleCustomSheet.kt`、`SettingAppearanceTypographyPage.kt`、`SettingSearchIndex.kt` 与三语字符串；放行：`PromptAssemblyTest`、`DisplaySetting` 反序列化兼容与静态门禁通过。
