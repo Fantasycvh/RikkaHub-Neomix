@@ -194,6 +194,10 @@ private fun SelectionContainerImpl(
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
     gestures.onMove = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    // Remembered because a new magnifier modifier never equals the last one (its default zoom is NaN).
+    // Updating it reports the position of everything inside again, which recomposes the container
+    // through layoutVersion, so it would never settle while there's a selection.
+    val magnifier = remember(gestures) { Modifier.magnifier(sourceCenter = { gestures.magnifierCenter() }) }
 
     fun copy() {
         val text = registry.selectedText()
@@ -221,7 +225,7 @@ private fun SelectionContainerImpl(
                 // Not focusable(): it scrolls the container into view when focused.
                 .focusTarget()
                 .nestedScroll(gestures.confinement)
-                .magnifier(sourceCenter = { gestures.magnifierCenter() })
+                .then(magnifier)
                 .pointerInput(gestures) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)

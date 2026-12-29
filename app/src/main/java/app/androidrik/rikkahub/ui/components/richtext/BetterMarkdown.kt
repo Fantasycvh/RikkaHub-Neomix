@@ -16,7 +16,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +63,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -112,8 +112,10 @@ import me.rerere.bettertext.markdown.rememberMarkdownRenderDocument
 import me.rerere.bettertext.markdown.MarkdownRenderDocument
 import me.rerere.bettertext.markdown.MarkdownRenderUnit
 import me.rerere.bettertext.text.BetterInline
+import me.rerere.bettertext.text.BetterText
 import me.rerere.bettertext.text.ComposableInline
 import me.rerere.bettertext.text.InlineAlign
+import me.rerere.bettertext.text.appendInline
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Copy01
@@ -363,21 +365,22 @@ private val TREE_FENCE_LANGUAGES = setOf("tree", "filetree", "file-tree")
 
 internal fun normalizeMarkdownForDisplay(content: String) = normalizeDisplayMath(LatexEnvironments.normalize(content))
 
+private const val FORMULA_INLINE_ID = "formula"
+
 /**
- * 块级公式：TikZ 图块继续走原来的 TikzJax，普通公式用 BetterText 的 KaTeX 排版（超宽横向滚动）。
- * 两条路径都支持长按复制源码（[formulaSourceCopy]）。
+ * 块级公式：TikZ 图块继续走原来的 TikzJax；普通公式通过 [ComposableInline] 嵌入 [BetterText]，
+ * 接入统一选区容器，长按与全选复制均返回带 `$$` 定界符的源码（#2441）。
  */
 @Composable
 private fun FormulaBlock(latex: String, modifier: Modifier = Modifier) {
     val formula = stripFormulaWrappers(latex)
-    val copyModifier = Modifier.formulaSourceCopy(source = blockFormulaSource(formula))
+    val source = blockFormulaSource(formula)
     // T1：图表公式必须在此分流，绝不能落到 KaTeX（未渲染的 TikZ 环境会显示成红字错误）。
     if (isDiagramFormula(formula)) {
         val context = LocalContext.current
         val clipboard = LocalClipboard.current
         val scope = rememberCoroutineScope()
         val copiedMessage = androidx.compose.ui.res.stringResource(R.string.markdown_formula_copied)
-        val source = blockFormulaSource(formula)
         TikzJax(
             code = formula,
             modifier = modifier,
@@ -391,37 +394,23 @@ private fun FormulaBlock(latex: String, modifier: Modifier = Modifier) {
         return
     }
     val style = me.rerere.bettertext.markdown.LocalMarkdownTextStyle.current
-    LatexBlock(
-        latex = formula,
-        modifier = modifier.padding(8.dp).then(copyModifier),
-        fontSize = style.fontSize,
-        color = style.color.takeOrElse { LocalContentColor.current },
-    )
-}
-
-/**
- * 长按复制公式源码：渲染后的公式不在文本选择范围内，关掉 LaTeX 渲染反而能选中复制（上游 #2441）。
- * BetterText 交给组件的是公式正文，复制时补回块级定界符，粘回输入框可以重新渲染。
- *
- * 反馈沿用本文件沙箱链接那处的 Android Toast：这段 Markdown 的宿主不固定（悬浮面板、导出预览等），
- * 不能假设一定提供了 `LocalToaster`。
- */
-@Composable
-private fun Modifier.formulaSourceCopy(source: String): Modifier {
-    val context = LocalContext.current
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    val copiedMessage = androidx.compose.ui.res.stringResource(R.string.markdown_formula_copied)
-    val longClickLabel = androidx.compose.ui.res.stringResource(R.string.markdown_formula_copy)
-    return combinedClickable(
-        onLongClickLabel = longClickLabel,
-        onLongClick = {
-            scope.launch {
-                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("latex", source)))
-            }
-            Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
-        },
-        onClick = {},
+    val formulaSize = style.fontSize
+    val color = style.color.takeOrElse { LocalContentColor.current }
+    val text = remember(source) {
+        buildAnnotatedString { appendInline(FORMULA_INLINE_ID, altText = source) }
+    }
+    val inlineContent = remember(formula, formulaSize, color) {
+        mapOf(
+            FORMULA_INLINE_ID to ComposableInline {
+                LatexBlock(latex = formula, fontSize = formulaSize, color = color)
+            },
+        )
+    }
+    BetterText(
+        text = text,
+        modifier = modifier.padding(8.dp),
+        style = TextStyle(fontSize = formulaSize, color = color),
+        inlineContent = inlineContent,
     )
 }
 
