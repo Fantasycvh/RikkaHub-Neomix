@@ -10,7 +10,7 @@ import org.intellij.markdown.flavours.gfm.GFMTokenTypes
  * Transforms closed `||spoiler||` runs outside code, math, GFM tables, links, and raw HTML into
  * `<span class="md-spoiler">...</span>` so nested inline formatting (bold, code, math) stays intact.
  */
-internal object MarkdownSpoilers {
+object MarkdownSpoilers {
     private val PROTECTED_EXTRA_TYPES = setOf(
         GFMElementTypes.INLINE_MATH,
         GFMElementTypes.BLOCK_MATH,

@@ -852,7 +852,14 @@ class PromptAssemblyTest {
         assertEquals(before, blocksOf(rich).dropLast(1))
         assertEquals(SystemBlockSource.MARKDOWN_VISUAL_HINT, blocksOf(rich).last().source)
         assertTrue("[!EXAMPLE]-" in blocksOf(rich).last().content)
+        assertTrue("::: steps" in blocksOf(rich).last().content)
+        assertTrue("::: tabs" in blocksOf(rich).last().content)
+        assertTrue("::: timeline" in blocksOf(rich).last().content)
+        assertTrue("::: compare" in blocksOf(rich).last().content)
+        assertTrue("::: details" in blocksOf(rich).last().content)
+        assertTrue("```tree" in blocksOf(rich).last().content)
         assertFalse("[!EXAMPLE]-" in blocksOf(moderate).last().content)
+        assertFalse("::: steps" in blocksOf(moderate).last().content)
         assertTrue(blocksOf(rich, assistant().copy(pureRequest = true)).none { it.source == SystemBlockSource.MARKDOWN_VISUAL_HINT })
     }
 

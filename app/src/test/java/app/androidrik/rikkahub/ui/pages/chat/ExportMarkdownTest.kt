@@ -214,4 +214,40 @@ class ExportMarkdownTest {
         assertTrue(md.contains("**Tool**: `web_search`"))
         assertTrue(md.contains("srv_1"))
     }
+
+    @Test
+    fun `markdown export preserves batch 2 syntax verbatim`() = runBlocking {
+        val raw = """
+            ::: steps
+            ### Prepare
+            Press <kbd>Ctrl+K</kbd>, review ==highlights== and ||spoilers||[^fn1].
+            :::
+
+            ::: tabs
+            ::: tab Linux
+            echo ok
+            :::
+            :::
+
+            ```tree
+            app/
+            └── Main.kt
+            ```
+
+            [^fn1]: Raw footnote source.
+        """.trimIndent()
+        val messages = listOf(UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text(raw))))
+        val conv = Conversation(
+            assistantId = Uuid.random(),
+            title = "Batch 2 Raw Markdown",
+            messageNodes = messages.map { MessageNode.of(it) },
+        )
+        val md = buildConversationMarkdown(
+            conversation = conv,
+            messages = messages,
+            settings = Settings(),
+            exportedAt = "2026-12-29 13:45",
+        )
+        assertTrue(md.contains(raw))
+    }
 }

@@ -529,4 +529,128 @@ class ExportHtmlTest {
         assertFalse(html.contains("rikka-mmd-"))
         assertTrue(html.contains("<strong>only</strong>"))
     }
+
+    @Test
+    fun `batch 2 structured containers and inline enhancements render cleanly offline`() = runBlocking {
+        val sample = """
+            ::: steps Setup Guide
+            ### Install dependencies
+            Press <kbd>Ctrl+C</kbd> to cancel and mark ==important== output ||hidden **secret**||.
+            ### Verify
+            Ready to launch[^n1].
+            :::
+
+            ::: timeline Releases
+            - [v1.0] Initial GA
+            :::
+
+            ::: tabs Commands
+            ::: tab Linux
+            ```bash
+            sudo apt install app
+            ```
+            :::
+            ::: tab macOS
+            ```bash
+            brew install app
+            ```
+            :::
+            :::
+
+            ::: compare Options
+            ::: item SQLite
+            Embedded storage
+            :::
+            ::: item Postgres
+            Clustered storage
+            :::
+            :::
+
+            ::: details- Extra Note
+            Collapsed by default
+            :::
+
+            ```tree
+            app/
+            ├── src/
+            │   └── Main.kt # entrypoint <script>alert(1)</script>
+            └── README.md
+            ```
+
+            ```tree
+            fun plainCode() {
+                println(1)
+            }
+            ```
+
+            [^n1]: Footnote body with ||secret|| and <script>alert(9)</script>.
+        """.trimIndent()
+        val html = app.androidrik.rikkahub.ui.components.richtext.generateMarkdownHtml(sample, idPrefix = "m1-")
+        val doc = org.jsoup.Jsoup.parseBodyFragment(html)
+        assertEquals(2, doc.select(".md-steps .md-step-item").size)
+        assertEquals(1, doc.select(".md-timeline .md-timeline-item").size)
+        assertEquals("v1.0", doc.selectFirst(".md-timeline-tag")?.text())
+        assertEquals(2, doc.select(".md-tabs .md-tab-panel").size)
+        assertEquals(2, doc.select(".md-compare-grid .md-compare-item").size)
+        assertEquals(1, doc.select("details.md-details:not([open])").size)
+        assertEquals(1, doc.select(".md-file-tree").size)
+        assertEquals(1, doc.select("pre > code.language-tree").size)
+        assertTrue(doc.selectFirst(".md-file-tree")?.text()?.contains("Main.kt") == true)
+        assertEquals(0, doc.select("script").size)
+        assertTrue(doc.select("kbd").any { it.text() == "Ctrl+C" })
+        assertTrue(doc.select("mark").any { it.text() == "important" })
+        val spoilers = doc.select("span.md-spoiler[tabindex=0]")
+        assertEquals(2, spoilers.size)
+        assertTrue(spoilers.first()!!.html().contains("<strong>secret</strong>"))
+        assertEquals("#m1-fn-1", doc.selectFirst("#m1-fnref-1 a")?.attr("href"))
+        assertEquals("#m1-fnref-1", doc.selectFirst("#m1-fn-1 a.footnote-backref")?.attr("href"))
+    }
+
+    @Test
+    fun `multiple messages isolate footnote anchors with distinct per message prefixes`() = runBlocking {
+        val messages = listOf(
+            UIMessage(
+                role = MessageRole.ASSISTANT,
+                parts = listOf(
+                    UIMessagePart.Text(
+                        "First[^1] and again[^1].\n\n[^1]: Note for first message.",
+                    ),
+                ),
+            ),
+            UIMessage(
+                role = MessageRole.ASSISTANT,
+                parts = listOf(
+                    UIMessagePart.Text(
+                        "Second[^1].\n\n[^1]: Note for second message.",
+                    ),
+                ),
+            ),
+        )
+        val conv = Conversation(
+            assistantId = Uuid.random(),
+            title = "Footnote Prefix Isolation",
+            messageNodes = messages.map { MessageNode.of(it) },
+        )
+        val html = buildConversationHtmlDocument(
+            conversation = conv,
+            messages = messages,
+            settings = Settings(),
+            cardConfig = CardRenderConfig(
+                enabled = false,
+                autoRenderFencedHtml = false,
+                autoRenderRawHtml = false,
+                allowExternalResources = false,
+                maxActiveCards = 0,
+            ),
+            chartLabels = ChartWebLabels("en", "Chart", "Table", "Series", "Unavailable", "Saved data") { "Series $it" },
+        )
+        val doc = org.jsoup.Jsoup.parse(html)
+        assertEquals(1, doc.select("#m1-fnref-1").size)
+        assertEquals(1, doc.select("#m1-fn-1").size)
+        assertEquals(1, doc.select("#m2-fnref-1").size)
+        assertEquals(1, doc.select("#m2-fn-1").size)
+        assertEquals("#m1-fn-1", doc.selectFirst("#m1-fnref-1 a")?.attr("href"))
+        assertEquals("#m2-fn-1", doc.selectFirst("#m2-fnref-1 a")?.attr("href"))
+        assertEquals(2, doc.select("sup.footnote-ref a[href=#m1-fn-1]").size)
+    }
 }

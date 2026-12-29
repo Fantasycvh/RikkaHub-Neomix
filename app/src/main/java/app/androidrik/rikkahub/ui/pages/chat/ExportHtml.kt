@@ -41,12 +41,14 @@ internal suspend fun renderExportMarkdown(
     context: Context,
     content: String,
     cardConfig: CardRenderConfig,
+    footnoteIdPrefix: String = "",
 ): String = renderExportMarkdown(
     content = content,
     cardConfig = cardConfig,
     nextSvgIdPrefix = { "c${java.util.UUID.randomUUID()}_" },
     compileTikz = { cachedTikzSvg(context, it) },
     readCardAsset = { path -> runCatching { context.assets.open("cards/$path").use { it.readBytes() } }.getOrNull() },
+    footnoteIdPrefix = footnoteIdPrefix,
 )
 
 internal suspend fun renderExportMarkdown(
@@ -55,20 +57,25 @@ internal suspend fun renderExportMarkdown(
     nextSvgIdPrefix: () -> String,
     compileTikz: suspend (String) -> String?,
     readCardAsset: (String) -> ByteArray?,
+    footnoteIdPrefix: String = "",
 ): String {
-    suspend fun renderText(text: String): String =
-        renderTikzHtml(text, svgIdPrefix = nextSvgIdPrefix(), compile = compileTikz)
+    suspend fun renderText(text: String, textPrefix: String): String =
+        renderTikzHtml(text, svgIdPrefix = nextSvgIdPrefix(), footnoteIdPrefix = textPrefix, compile = compileTikz)
 
-    if (!cardConfig.enabled) return renderText(content)
+    if (!cardConfig.enabled) return renderText(content, footnoteIdPrefix)
     val pieces = HtmlCardSplitter.split(
         text = content,
         autoRenderFencedHtml = cardConfig.autoRenderFencedHtml,
         autoRenderRawHtml = cardConfig.autoRenderRawHtml,
     )
     val sb = StringBuilder(content.length + 256)
+    var mdSegmentIndex = 0
     pieces.forEach { piece ->
         when (piece) {
-            is MessagePiece.Markdown -> sb.append(renderText(piece.content))
+            is MessagePiece.Markdown -> {
+                val segPrefix = if (mdSegmentIndex++ == 0) footnoteIdPrefix else "${footnoteIdPrefix}s${mdSegmentIndex}-"
+                sb.append(renderText(piece.content, segPrefix))
+            }
             is MessagePiece.HtmlCard -> {
                 sb.append(
                     renderCardPieceHtml(
@@ -86,17 +93,18 @@ internal suspend fun renderExportMarkdown(
 }
 
 internal suspend fun renderTikzHtml(content: String, compile: suspend (String) -> String?): String =
-    renderTikzHtml(content = content, svgIdPrefix = "", compile = compile)
+    renderTikzHtml(content = content, svgIdPrefix = "", footnoteIdPrefix = "", compile = compile)
 
 internal suspend fun renderTikzHtml(
     content: String,
     svgIdPrefix: String,
+    footnoteIdPrefix: String = "",
     compile: suspend (String) -> String?,
 ): String {
     // 消息正文和代码示例也可能含有旧占位符。只替换本轮生成的标记，避免递归改写源码。
     val prefix = "%%TIKZ" + java.util.UUID.randomUUID().toString().replace("-", "") + "X"
     val (withPlaceholders, pendingRaw) = extractTikzPlaceholders(content, prefix)
-    val html = generateMarkdownHtml(withPlaceholders)
+    val html = generateMarkdownHtml(withPlaceholders, idPrefix = footnoteIdPrefix)
     if (pendingRaw.isEmpty()) return html
     val replacements = pendingRaw.mapIndexed { index, code ->
         // Markdown 已转换完毕，回退内容必须作为纯文本写入 HTML。
@@ -321,7 +329,9 @@ internal suspend fun buildConversationHtmlDocument(
     bodySb.append("<h1>").append(conversation.title.escapeHtml()).append("</h1>\n")
     bodySb.append("<p class=\"meta\">Exported on ").append(exportedAt.escapeHtml()).append("</p>\n")
 
-    messages.forEach { message ->
+    messages.forEachIndexed { messageIndex, message ->
+        var textPartIndex = 0
+        var reasoningPartIndex = 0
         val isUser = message.semanticRole == MessageRole.USER
         val roleClass = if (message.semanticRole == MessageRole.SYSTEM) "system" else if (isUser) "user" else "assistant"
         val roleLabel = if (message.semanticRole == MessageRole.SYSTEM) "System" else if (isUser) "User" else "Assistant"
@@ -351,13 +361,20 @@ internal suspend fun buildConversationHtmlDocument(
         message.readableExportParts().forEach partLoop@{ part ->
             when (part) {
                 is UIMessagePart.Text -> {
-                    bodySb.append(renderExportMarkdown(part.text, cardConfig, nextSvgIdPrefix, compileTikz, readCardAsset))
+                    val fnPrefix = if (textPartIndex++ == 0) {
+                        "m${messageIndex + 1}-"
+                    } else {
+                        "m${messageIndex + 1}-t${textPartIndex}-"
+                    }
+                    bodySb.append(renderExportMarkdown(part.text, cardConfig, nextSvgIdPrefix, compileTikz, readCardAsset, fnPrefix))
                     bodySb.append('\n')
                 }
 
                 is UIMessagePart.Notice -> {
                     if (part.text.isNotBlank()) {
-                        bodySb.append("<div class=\"notice\">").append(generateMarkdownHtml(part.text)).append("</div>\n")
+                        bodySb.append("<div class=\"notice\">")
+                            .append(generateMarkdownHtml(part.text, allowFootnotes = false))
+                            .append("</div>\n")
                     }
                 }
 
@@ -381,7 +398,7 @@ internal suspend fun buildConversationHtmlDocument(
 
                 is UIMessagePart.Reasoning -> {
                     bodySb.append("<details>\n<summary>").append(reasoningSummaryLabel.escapeHtml()).append("</summary>\n")
-                    bodySb.append(generateMarkdownHtml(part.reasoning))
+                    bodySb.append(generateMarkdownHtml(part.reasoning, idPrefix = "m${messageIndex + 1}-r${++reasoningPartIndex}-"))
                     bodySb.append("\n</details>\n")
                 }
 

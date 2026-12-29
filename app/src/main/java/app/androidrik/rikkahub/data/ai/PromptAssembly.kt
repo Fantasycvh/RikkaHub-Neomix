@@ -320,7 +320,9 @@ internal fun buildSystemBlocks(
         val basic = "For key advice or risks only, optionally use one or two Markdown callouts per reply. " +
             "Put > [!TIP], > [!NOTE] or > [!WARNING] on its own line and prefix body lines with >. Skip casual chat."
         val rich = " Other types: IMPORTANT, CAUTION, SUCCESS, ERROR, QUESTION, EXAMPLE, QUOTE, SUMMARY, BUG. " +
-            "For optional detail use > [!EXAMPLE]- Title to start folded. Keep warnings visible."
+            "For optional detail use > [!EXAMPLE]- Title or ::: details Title to start folded; keep warnings visible. " +
+            "When structure clarifies multi-step guides, variants, timelines, pros/cons, or folder layouts, optionally use " +
+            "::: steps, ::: tabs (with ::: tab), ::: timeline, ::: compare (with ### headings), or ```tree fences."
         blocks += SystemBlock(
             SystemBlockSource.MARKDOWN_VISUAL_HINT,
             content = if (display.markdownVisualGuidanceMode == MarkdownVisualGuidanceMode.RICH) basic + rich else basic,

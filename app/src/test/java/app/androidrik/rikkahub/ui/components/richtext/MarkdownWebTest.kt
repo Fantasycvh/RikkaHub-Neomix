@@ -86,4 +86,42 @@ class MarkdownWebTest {
         assertTrue(html.contains("theme: 'dark'"))
         assertFalse(html.contains("mermaid.min.js"))
     }
+
+    @Test
+    fun `preview html renders batch 2 components safely in light and dark themes`() {
+        val md = """
+            ::: steps
+            1. Step with <kbd>Alt+Enter</kbd> and ==highlight==.
+            :::
+
+            ::: tabs
+            ::: tab One
+            ||spoiler <img src="javascript:alert(1)" onerror="alert(2)">||[^ref]
+            :::
+            :::
+
+            ```tree
+            docs/
+            └── guide.md # <script>bad</script>
+            ```
+
+            [^ref]: Clarification text
+        """.trimIndent()
+        val template = readMarkTemplate()
+        for (theme in listOf(lightColorScheme(), darkColorScheme())) {
+            val page = renderMarkdownPreviewDocument(template, md, theme)
+            assertTrue(page.contains(".md-steps-list"))
+            assertTrue(page.contains(".md-compare-grid"))
+            assertTrue(page.contains(".md-spoiler"))
+            assertTrue(page.contains("<kbd>Alt+Enter</kbd>"))
+            assertTrue(page.contains("<mark>highlight</mark>"))
+            assertTrue(page.contains("class=\"md-tab-panel\""))
+            assertTrue(page.contains("class=\"md-file-tree\""))
+            assertTrue(page.contains("<section class=\"footnotes\">"))
+            val contentBody = page.substringAfter("<div id=\"content\">").substringBefore("<script>")
+            assertFalse(contentBody.contains("onerror=", ignoreCase = true))
+            assertFalse(contentBody.contains("javascript:", ignoreCase = true))
+            assertFalse(contentBody.contains("<script", ignoreCase = true))
+        }
+    }
 }
