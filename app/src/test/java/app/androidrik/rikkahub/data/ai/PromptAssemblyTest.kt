@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.data.ai
 
+import app.androidrik.rikkahub.data.datastore.CalloutStyle
+import app.androidrik.rikkahub.data.datastore.MarkdownVisualGuidanceMode
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.provider.ModelAbility
@@ -835,6 +837,24 @@ class PromptAssemblyTest {
         tools = emptyList(),
         conversationSystemPrompt = null,
     )
+
+    @Test
+    fun markdownGuidanceIsIndependentAndOptIn() {
+        val base = hintSettings(guidance = true)
+        val rich = base.copy(displaySetting = base.displaySetting.copy(markdownVisualGuidanceMode = MarkdownVisualGuidanceMode.RICH))
+        val moderate = rich.copy(displaySetting = rich.displaySetting.copy(markdownVisualGuidanceMode = MarkdownVisualGuidanceMode.MODERATE))
+        val plain = rich.copy(displaySetting = rich.displaySetting.copy(calloutStyle = CalloutStyle.PLAIN))
+        val before = blocksOf(base)
+        assertEquals(MarkdownVisualGuidanceMode.OFF, base.displaySetting.markdownVisualGuidanceMode)
+        assertEquals(SystemBlockSource.VISUAL_CARD_HINT, before.last().source)
+        assertEquals(before, blocksOf(plain))
+        assertEquals(before, blocksOf(moderate).dropLast(1))
+        assertEquals(before, blocksOf(rich).dropLast(1))
+        assertEquals(SystemBlockSource.MARKDOWN_VISUAL_HINT, blocksOf(rich).last().source)
+        assertTrue("[!EXAMPLE]-" in blocksOf(rich).last().content)
+        assertFalse("[!EXAMPLE]-" in blocksOf(moderate).last().content)
+        assertTrue(blocksOf(rich, assistant().copy(pureRequest = true)).none { it.source == SystemBlockSource.MARKDOWN_VISUAL_HINT })
+    }
 
     @Test
     fun chartRoutingOnlyNamesAnAvailableToolForOptedInCards() {

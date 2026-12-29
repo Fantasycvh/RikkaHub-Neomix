@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.data.ai
 
+import app.androidrik.rikkahub.data.datastore.CalloutStyle
+import app.androidrik.rikkahub.data.datastore.MarkdownVisualGuidanceMode
 import app.androidrik.rikkahub.data.db.entity.MemoryFileEntity
 import app.androidrik.rikkahub.data.ai.tools.PLAN_MODE_SYSTEM_NOTE
 import app.androidrik.rikkahub.data.model.MemoryMode
@@ -90,6 +92,7 @@ internal enum class SystemBlockSource {
      * 两者同时注入等于给模型两套互相竞争的绘图规范（参见 [resolveVisualCardGuidance]）。
      */
     VISUAL_CARD_HINT,
+    MARKDOWN_VISUAL_HINT,
 }
 
 /**
@@ -310,6 +313,17 @@ internal fun buildSystemBlocks(
         blocks += SystemBlock(
             SystemBlockSource.VISUAL_CARD_HINT,
             content = if (routeCharts) "$content\n$CHART_ROUTING_HINT" else content,
+        )
+    }
+    val display = settings.displaySetting
+    if (display.calloutStyle != CalloutStyle.PLAIN && display.markdownVisualGuidanceMode != MarkdownVisualGuidanceMode.OFF) {
+        val basic = "For key advice or risks only, optionally use one or two Markdown callouts per reply. " +
+            "Put > [!TIP], > [!NOTE] or > [!WARNING] on its own line and prefix body lines with >. Skip casual chat."
+        val rich = " Other types: IMPORTANT, CAUTION, SUCCESS, ERROR, QUESTION, EXAMPLE, QUOTE, SUMMARY, BUG. " +
+            "For optional detail use > [!EXAMPLE]- Title to start folded. Keep warnings visible."
+        blocks += SystemBlock(
+            SystemBlockSource.MARKDOWN_VISUAL_HINT,
+            content = if (display.markdownVisualGuidanceMode == MarkdownVisualGuidanceMode.RICH) basic + rich else basic,
         )
     }
     return blocks
