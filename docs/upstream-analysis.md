@@ -3007,7 +3007,7 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
 | `559c1dafc` | Google/Vertex 工具参数由黑名单改白名单：`SUPPORTED_KEYWORDS`（保留 type/properties/required/items/anyOf/default 等，`properties` 递归参数行、`items`/`anyOf` 递归），删 `Request.kt` 的 `removeElements`，补组合与 schema 测试 | **P3 候选 5**：本仓 `ToolSchemaSize.kt:152-190` 为 8 项黑名单 + schema-position 遍历（属性名/default 误删已避免），剩余价值是未知/新 JSON Schema 关键字不再漏进 Gemini 请求，并排除 `oneOf/allOf/$ref` 等不支持项 |
 | `4768fe365` | skill-creator 避免写到远程工作区：限定本地工作区 `/skills`；无本地工作区（仅 SSH/云沙箱）改为输出完整 SKILL.md 或提示选择本地工作区 | **已有等价**：本仓 `app/src/main/assets/builtin_skills/skill-creator/SKILL.md:14-15` 已区分本地 PRoot 与 SSH（SSH 用 `save_skill`/`install_skill`、远端不写 `/skills`），且本仓无云沙箱 |
 | `194e83f1b` | 长附件改为按需读取：>2 万字符只附 1 千字预览，模型用 `read_document`（offset/query 搜索）读取；PDF/Word/PPT/EPUB 解析缓存落盘、删附件同清；重生成较早回复时只能访问该回复前附件；xlsx/doc 等无解析器二进制不再按文本发送；修 Word 表格行首竖线、支持 UTF-16（17 文件 +800/−91） | **P2 候选 4（大件）**：本仓 `DocumentAsPromptTransformer.kt:14,69` 每次请求重解析并内联至多 20 万字符，无缓存无 `read_document`；`DocumentFormat.fromMime` 不认识的 `application/msword`/`ms-excel` 等走 `file.readText()`，会发乱码（实证缺陷） |
-| `f9b7ba02c` | 上传文件按内容识别文本：去掉扩展名白名单，白名单文档格式之外看开头内容（UTF-16 BOM、0 字节即二进制、控制字符占比 >2% 判二进制）；选择与读取共用（6 文件） | **P2 候选 3**：本仓 `ui/navigation/ChatUtil.kt:62` `isAllowedFileType(fileName, mime)` 仍扩展名白名单，`.eml/.dat` 被拒（3 个调用点）；直接回应 `#2469/#2492` |
+| `f9b7ba02c` | 上传文件按内容识别文本：去掉扩展名白名单，白名单文档格式之外看开头内容（UTF-16 BOM、0 字节即二进制、控制字符占比 >2% 判二进制）；选择与读取共用（6 文件） | **已在 `c099d38624` 落地**。解决 `#2469/#2492` 所涉扩展名限制，选择和读取共用 `detectTextCharset`。 |
 | `4da52bd79` | 自动审批：快速模型审核需审批的工具调用（全局开关在默认模型页、默认开启；仅明确 ALLOW 执行，失败/超时/参数 >24k/含糊转手动，ask_user 不参与；审核输入 JSON 标注来源并去工具输出防注入；新增 AutoApproved 状态、理由与用量来源；40 文件 +882） | **需拍板（大件）**：默认开启涉及隐私外发与提示注入防线，且依赖上游 `AgentLoop` 审批状态机；本仓为自研权限三档 + `GenerationToolExecutor`，适配约 1.5 天以上 |
 
 ### 2. 候选池（评估时均未实施）
@@ -3021,9 +3021,9 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
    - 本仓落点：`ClaudeProvider.kt:114,161`、`GoogleProvider.kt:207,278`、`InteractionsAPI.kt:210`、`ChatCompletionsAPI.kt:120`（另 `:212` 为日志保留串编码路径需分开处理）、`ResponseAPI.kt:190,224` 全部先 `encodeToString` 再 `toRequestBody`，长对话带 base64 图片时产生多份连续大内存。
    - 做法：新增 `ai/src/main/java/app/androidrik/ai/util/JsonRequestBody.kt`（`JsonElement.toJsonRequestBody()` 用 `json.encodeToStream` 写 `okio.Buffer` 再 `snapshot().toRequestBody()`，长度已知可重发）；逐处替换并加字节一致性/可重写单测（照上游 `JsonRequestBodyTest`）。节点分批：`ConversationNodeStore.saveMessageNodes` 目前 `computeNodeDiff` 一次性编码全部 `toWrite`；长会话首次保存/导入可改为每 32 节点编码 + `insertAll` 一批（同一事务内），前提是保持 id-diff 签名语义与分批后索引连续。
 
-3. **P2 上传文件按内容识别文本（`f9b7ba02c`，约 1–2 小时）**
-   - 本仓落点：`app/src/main/java/app/androidrik/rikkahub/ui/navigation/ChatUtil.kt:62` 的 `isAllowedFileType(fileName, mime)`（`ALLOWED_FILE_EXTENSIONS` 无 `eml/dat`）；调用点 `ui/pages/chat/ChatFilesPickerSheet.kt:212`、`ui/pages/chat/ChatPage.kt`、`ui/pages/share/handler/SharedAttachments.kt:47`。
-   - 做法：`FilesManager` 加 `isTextContent(uri)`（读取前 8KB：UTF-16 BOM 优先、遇 0 字节返回 false、`1..7/14..26/28..31` 控制字符过半判二进制，否则 UTF-8）；`isAllowedFileType` 改为 `(mime) -> Boolean` 或新增重载，文档白名单 MIME 直接放行、其余看内容；打开失败返回 true 让后续复制报读取错误而非“类型不支持”。同步改 `ChatUtilTest` 并新增嗅探单测（.eml/.dat 文本放行、xlsx/压缩包拒绝）。可关闭既有拍板项 `#2469/#2492`。
+3. **P2 上传文件按内容识别文本（`f9b7ba02c`，已在 `c099d38624` 落地）**
+   - [ChatUtil.kt](../app/src/main/java/app/androidrik/rikkahub/ui/navigation/ChatUtil.kt) 的 `isAllowedFileType(mime, isText)` 直接接受允许的 MIME 和 `text/*`，其余文件由 `FilesManager.isTextContent` 读取开头 8 KiB。选择器、聊天页和分享入口使用同一判定。
+   - [AttachmentDocumentReader.kt](../app/src/main/java/app/androidrik/rikkahub/data/files/AttachmentDocumentReader.kt) 的 `detectTextCharset` 优先识别 UTF-16 BOM，其他文件遇零字节或控制字符占比超过 2% 时判为二进制。打开失败时交给后续复制流程报告读取错误。
 
 4. **P2 长附件按需读取（`194e83f1b`，约 1–1.5 天，大件）**
    - 本仓落点：`DocumentAsPromptTransformer.kt:14,69`（一次性 `readAllText` + `take(200_000)`，每条请求重解析）；`document` 模块 `DocumentFormat`/`DocumentReader` 已有 `readAllText` 与分片读取接口可复用；`FilesManager` 管上传目录；`ChatToolFactory` 装配工具；`WorkspaceToolUIs`/`ToolUI` 加 `read_document` 展示。
