@@ -39,7 +39,9 @@ import kotlin.time.Clock
  */
 internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
     private val streamState = ChatCompletionsStreamState()
-    private val toolIdsByIndex = mutableMapOf<Int, String>()
+    private val activeToolSlotByWireIndex = mutableMapOf<Int, ToolSlot>()
+    private val toolSlotByVendorId = mutableMapOf<String, ToolSlot>()
+    private val allocatedToolCallIds = mutableSetOf<String>()
     private val reasoningDetailsByIndex = linkedMapOf<Int, JsonObject>()
     private var responseId: String? = null
     private var responseModel: String? = null
@@ -48,7 +50,11 @@ internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
 
     override fun accept(event: SseEvent): DecodeResult {
         if (finished) return DecodeResult(completed = true)
-        if (event.data == "[DONE]") return DecodeResult(finish(), completed = true)
+        if (event.data == "[DONE]") {
+            // 有的中转从不返回 finish_reason，但 [DONE] 已经说明回复是完整的；为空只留给连接提前断开
+            if (finishReason == null) finishReason = "stop"
+            return DecodeResult(finish(), completed = true)
+        }
 
         val chunks = buildList {
             event.data.trim().split("\n").filter(String::isNotBlank).forEach { line ->
@@ -65,22 +71,28 @@ internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
 
                         message["tool_calls"]?.jsonArray?.forEachIndexed { fallbackIndex, element ->
                             val toolCall = element.jsonObject
-                            val index = toolCall["index"]?.jsonPrimitive?.intOrNull ?: fallbackIndex
-                            val toolId = toolCall["id"]?.jsonPrimitive?.contentOrNull
-                                ?.also { toolIdsByIndex[index] = it }
-                                ?: toolIdsByIndex.getOrPut(index) {
-                                    "${responseId ?: "response"}:tool-$index"
-                                }
+                            val wireIndex = toolCall["index"]?.jsonPrimitive?.intOrNull ?: fallbackIndex
+                            val vendorId = toolCall["id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                             val function = toolCall["function"]?.jsonObject
+                            val toolName = function?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val arguments = function?.get("arguments")?.jsonPrimitive?.contentOrNull.orEmpty()
+                            if (vendorId.isEmpty() && toolName.isEmpty() && arguments.isEmpty()) return@forEachIndexed
+                            val slot = resolveToolSlot(
+                                wireIndex = wireIndex,
+                                vendorId = vendorId,
+                                hasName = toolName.isNotEmpty(),
+                                hasArgs = arguments.isNotEmpty(),
+                            )
+                            slot.arguments.append(arguments)
                             addAll(
                                 streamState.append(
                                     UIMessage(
                                         role = MessageRole.ASSISTANT,
                                         parts = listOf(
                                             UIMessagePart.Tool(
-                                                toolCallId = toolId,
-                                                toolName = function?.get("name")?.jsonPrimitive?.contentOrNull ?: "",
-                                                input = function?.get("arguments")?.jsonPrimitive?.contentOrNull ?: "",
+                                                toolCallId = slot.toolCallId,
+                                                toolName = toolName,
+                                                input = arguments,
                                                 output = emptyList(),
                                             )
                                         ),
@@ -104,6 +116,68 @@ internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
         if (finished) return emptyList()
         finished = true
         return streamState.finish(finishReason, responseId, responseModel)
+    }
+
+    /**
+     * 部分网关/中转会让并行的多个工具调用共享同一个 stream `index`（或后补、轮换 `id`）。
+     * 对外 `toolCallId` 一旦分配就固定不变：已知 vendor id 恢复到它自己的槽位，仅带 index 的
+     * 后续片段归到当前活跃槽位，避免把另一个工具调用的参数拼进本槽（借鉴 Kelivo `59739c507`）。
+     */
+    private fun resolveToolSlot(
+        wireIndex: Int,
+        vendorId: String,
+        hasName: Boolean,
+        hasArgs: Boolean,
+    ): ToolSlot {
+        val active = activeToolSlotByWireIndex[wireIndex]
+        if (active != null && (vendorId.isEmpty() || vendorId == active.vendorId)) return active
+
+        var slot = vendorId.takeIf(String::isNotEmpty)?.let { toolSlotByVendorId[it] }
+        if (slot == null && active != null) {
+            if (active.firstVendorId == null ||
+                (!hasName && (hasArgs || !active.hasCompleteArguments()))
+            ) {
+                slot = active
+            }
+        }
+        if (slot == null) {
+            val callId = vendorId.ifEmpty {
+                val base = "${responseId ?: "response"}:tool-$wireIndex"
+                var candidate = base
+                var suffix = 1
+                while (!allocatedToolCallIds.add(candidate)) {
+                    candidate = "$base-${++suffix}"
+                }
+                candidate
+            }
+            allocatedToolCallIds.add(callId)
+            slot = ToolSlot(toolCallId = callId, vendorId = null)
+        }
+        activeToolSlotByWireIndex[wireIndex] = slot
+        if (vendorId.isNotEmpty() && slot.vendorId != vendorId) {
+            val previous = slot.vendorId
+            if (previous != null && previous != slot.firstVendorId) {
+                toolSlotByVendorId.remove(previous)
+            }
+            if (slot.firstVendorId == null) slot.firstVendorId = vendorId
+            slot.vendorId = vendorId
+        }
+        if (vendorId.isNotEmpty()) toolSlotByVendorId[vendorId] = slot
+        return slot
+    }
+
+    private class ToolSlot(
+        val toolCallId: String,
+        var vendorId: String?,
+    ) {
+        var firstVendorId: String? = null
+        val arguments = StringBuilder()
+
+        fun hasCompleteArguments(): Boolean {
+            val raw = arguments.toString().trimEnd()
+            if (!raw.endsWith("}")) return false
+            return runCatching { json.parseToJsonElement(raw) is JsonObject }.getOrDefault(false)
+        }
     }
 
     internal fun parseMessage(payload: JsonObject): UIMessage {
