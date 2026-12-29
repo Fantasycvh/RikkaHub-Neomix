@@ -34,6 +34,16 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.runtime.DisposableEffect
+import app.androidrik.rikkahub.ui.components.visual.VisualFrame
+import app.androidrik.rikkahub.ui.components.visual.rememberVisualReader
+import app.androidrik.rikkahub.ui.components.visual.transparentBounds
+import coil3.BitmapImage
+import coil3.request.allowHardware
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Crop
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
@@ -59,6 +69,7 @@ import org.koin.compose.koinInject
 internal fun boundedImagePreviewRequest(context: android.content.Context, image: String): ImageRequest =
     ImageRequest.Builder(context)
         .data(resolveCachedSearchImage(context, image) ?: image)
+        .allowHardware(false)
         .size(2048, 2048)
         .scale(Scale.FIT)
         .precision(Precision.EXACT)
@@ -106,6 +117,15 @@ fun ImagePreviewDialog(
     // 加载失败的页: 文件被删 / 权限失效 / 网络失败时给可见占位，不能白屏
     val failedPages = remember(images) { mutableStateMapOf<Int, Boolean>() }
     val currentPage = state.currentPage
+    val decoded = remember(images) { mutableStateMapOf<Int, android.graphics.Bitmap>() }
+    val cropPreview = rememberVisualReader(images[currentPage], stringResource(R.string.visual_alpha)) {
+        val image = decoded[currentPage] ?: return@rememberVisualReader null
+        val bounds = withContext(Dispatchers.Default) { transparentBounds(image) }
+        if (bounds == null) {
+            toaster.show(context.getString(R.string.visual_no_alpha))
+            null
+        } else VisualFrame(image, bounds)
+    }
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -129,6 +149,11 @@ fun ImagePreviewDialog(
                     }
                     val painter = rememberAsyncImagePainter(request)
                     val painterState by painter.state.collectAsState()
+                    val image = ((painterState as? AsyncImagePainter.State.Success)?.result?.image as? BitmapImage)?.bitmap
+                    DisposableEffect(decoded, index, image) {
+                        if (image != null) decoded[index] = image
+                        onDispose { if (decoded[index] === image) decoded.remove(index) }
+                    }
                     val failed = painterState is AsyncImagePainter.State.Error
                     LaunchedEffect(failed) { failedPages[index] = failed }
                     // 失败时 intrinsicSize 为 0：交给库会拿 0 做缩放基准，兜一个 1x1
@@ -193,6 +218,11 @@ fun ImagePreviewDialog(
                     .padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (decoded[currentPage]?.hasAlpha() == true) {
+                    IconButton(onClick = cropPreview) {
+                        Icon(Lucide.Crop, stringResource(R.string.visual_alpha), tint = Color.White)
+                    }
+                }
                 IconButton(
                     onClick = {
                         lifecycleOwner.lifecycleScope.launch {

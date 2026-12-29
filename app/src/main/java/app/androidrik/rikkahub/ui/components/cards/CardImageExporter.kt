@@ -174,39 +174,49 @@ internal object CardImageExporter {
     ): File {
         val bitmap = captureFullBitmap(webView)
         return try {
-            withContext(Dispatchers.IO) {
-                val directory = File(context.cacheDir, "shared_cards")
-                check(directory.isDirectory || directory.mkdirs() || directory.isDirectory)
-                val cutoff = System.currentTimeMillis() - IMAGE_RETENTION_MILLIS
-                directory.listFiles()?.forEach { image ->
-                    if (image.isFile && image.extension == "png" && image.lastModified() < cutoff) {
-                        image.delete()
-                    }
-                }
-                val safeTitle = sanitizeFileTitle(title)
-                val file = File.createTempFile("card_${safeTitle}_", ".png", directory)
-                var saved = false
-                try {
-                    file.outputStream().use { output ->
-                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
-                    }
-                    saved = true
-                    file
-                } finally {
-                    if (!saved) file.delete()
-                }
-            }
+            writeShareFile(context, bitmap, title)
         } finally {
             bitmap.recycle()
         }
     }
+
+    suspend fun shareBitmap(context: Context, bitmap: Bitmap, title: String) {
+        shareFile(context, writeShareFile(context, bitmap, title))
+    }
+
+    private suspend fun writeShareFile(context: Context, bitmap: Bitmap, title: String): File =
+        withContext(Dispatchers.IO) {
+            val directory = File(context.cacheDir, "shared_cards")
+            check(directory.isDirectory || directory.mkdirs() || directory.isDirectory)
+            val cutoff = System.currentTimeMillis() - IMAGE_RETENTION_MILLIS
+            directory.listFiles()?.forEach { image ->
+                if (image.isFile && image.extension == "png" && image.lastModified() < cutoff) {
+                    image.delete()
+                }
+            }
+            val safeTitle = sanitizeFileTitle(title)
+            val file = File.createTempFile("card_${safeTitle}_", ".png", directory)
+            var saved = false
+            try {
+                file.outputStream().use { output ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                }
+                saved = true
+                file
+            } finally {
+                if (!saved) file.delete()
+            }
+        }
 
     suspend fun sharePng(
         context: Context,
         webView: WebView,
         title: String,
     ) {
-        val file = captureToShareFile(context, webView, title)
+        shareFile(context, captureToShareFile(context, webView, title))
+    }
+
+    private fun shareFile(context: Context, file: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"

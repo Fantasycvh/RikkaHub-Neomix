@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,18 +32,13 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dokar.sonner.ToastType
-import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.Download01
-import me.rerere.hugeicons.stroke.View
 import app.androidrik.rikkahub.R
-import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.ui.components.ui.LocalExportContext
 import app.androidrik.rikkahub.ui.components.webview.rememberAutoInlineWebViewSlot
 import app.androidrik.rikkahub.ui.components.webview.WEB_VIEW_ASSET_URL
 import app.androidrik.rikkahub.ui.components.webview.WEB_VIEW_BASE_URL
 import app.androidrik.rikkahub.ui.components.webview.WebView
-import app.androidrik.rikkahub.ui.components.webview.WebViewContentCache
 import app.androidrik.rikkahub.ui.components.webview.rememberWebViewState
 import app.androidrik.rikkahub.ui.components.webview.rememberWebSkinStyle
 import app.androidrik.rikkahub.ui.components.webview.APP_SKIN_HTML_META
@@ -61,7 +54,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.LocalDarkMode
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
@@ -74,6 +66,7 @@ import app.androidrik.rikkahub.utils.toCssHex
 fun Mermaid(
     code: String,
     modifier: Modifier = Modifier,
+    onViewChanged: (android.webkit.WebView?) -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val webSkin = rememberWebSkinStyle()
@@ -84,7 +77,6 @@ fun Mermaid(
     val resources by rememberUpdatedState(LocalResources.current)
     val activity = LocalActivity.current
     val toaster = LocalToaster.current
-    val navController = LocalNavController.current
 
     if (LocalExportContext.current) {
         // PNG 导出是首帧截图：优先展示预热阶段产出的离屏快照，未命中时展示可读源码摘要。
@@ -200,6 +192,10 @@ fun Mermaid(
         )
     }
 
+    androidx.compose.runtime.DisposableEffect(currentWebView, renderInline) {
+        onViewChanged(currentWebView.takeIf { renderInline })
+        onDispose { onViewChanged(null) }
+    }
     val webViewState = if (renderInline) {
         rememberWebViewState(
             data = html,
@@ -267,41 +263,6 @@ fun Mermaid(
             }
         }
 
-        if (activity != null) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                IconButton(
-                    onClick = {
-                        val contentId = WebViewContentCache.store(context.cacheDir, html)
-                        navController.navigate(Screen.WebView(contentId = contentId))
-                    },
-                ) {
-                    Icon(
-                        HugeIcons.View,
-                        contentDescription = "Preview"
-                    )
-                }
-                if (webViewState != null) {
-                    IconButton(
-                        onClick = {
-                            webViewState.webView?.evaluateJavascript(
-                                "exportSvgToPng();",
-                                null
-                            )
-                        },
-                    ) {
-                        Icon(
-                            HugeIcons.Download01,
-                            contentDescription = stringResource(R.string.mermaid_export)
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

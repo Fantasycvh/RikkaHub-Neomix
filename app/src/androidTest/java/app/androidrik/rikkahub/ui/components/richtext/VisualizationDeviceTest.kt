@@ -32,6 +32,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import app.androidrik.rikkahub.ui.components.visual.transparentBounds
+import app.androidrik.rikkahub.ui.components.visual.captureVisualFrame
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -137,6 +140,84 @@ class VisualizationDeviceTest {
         C --> E[输出渲染结果]
         D --> E
     """.trimIndent()
+
+    @Test fun fullScreenMermaidSearchAndRestore() {
+        var complete by mutableStateOf(false)
+        compose.setContent { TestEnvironment { HighlightCodeBlock(flow, "mermaid", Modifier.width(320.dp), complete) } }
+        compose.onNodeWithTag("visual-toolbar").assertDoesNotExist()
+        compose.runOnIdle { complete = true }
+        compose.onNodeWithTag("visual-toolbar").assertIsDisplayed()
+        val root = compose.activity.window.decorView
+        compose.waitUntil(15000) {
+            compose.runOnIdle { root.allViews.filterIsInstance<WebView>().singleOrNull()?.let { it.height > it.width } == true }
+        }
+        val browser = compose.runOnIdle { root.allViews.filterIsInstance<WebView>().single() }
+        val projection = runBlocking(Dispatchers.Main) { captureVisualFrame(browser, true) }
+        assertTrue("Expected Mermaid edges, nodes=${projection.labels.map { it.id }} edges=${projection.edges.map { it.from }}",
+            projection.edges.any { it.from == "0:A" && it.to == "0:B" && it.points.isNotEmpty() })
+        compose.onNodeWithTag("visual-open").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("visual-search").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("visual-search").performClick()
+        compose.onNodeWithTag("visual-query").performTextInput("类型判断")
+        compose.onNodeWithTag("visual-next").performClick()
+        compose.onNodeWithText("1/1").assertIsDisplayed()
+        compose.onNodeWithTag("visual-map").assertIsDisplayed()
+        capture("reader", compose.onNodeWithTag("visual-reader").captureToImage().asAndroidBitmap())
+        compose.onNodeWithTag("visual-All").performClick()
+        compose.onNodeWithTag("visual-map").assertDoesNotExist()
+        compose.onNodeWithContentDescription(label(R.string.visual_exit)).performClick()
+        compose.onNodeWithTag("visual-toggle").performClick()
+        compose.waitUntil(5000) { compose.runOnIdle { root.allViews.none { it is WebView } } }
+    }
+
+    @Test fun nativeChartReaderExportsWithoutControls() {
+        val spec = (ChartModel.parse("""{"style":"bar","title":"Sales","x_axis":{"data":["A","B"]},
+            "series":[{"values":[1,3]}]}""") as ChartParseResult.Success).model
+        compose.setContent { TestEnvironment { app.androidrik.rikkahub.ui.components.charts.ChartCard(spec) } }
+        compose.onNodeWithTag("visual-menu").performClick()
+        compose.onNodeWithText(label(R.string.card_action_fullscreen)).performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("visual-reader").fetchSemanticsNodes().isNotEmpty() }
+        capture("chart-reader", compose.onNodeWithTag("visual-canvas").captureToImage().asAndroidBitmap())
+        compose.onNodeWithContentDescription(label(R.string.visual_exit)).performClick()
+        compose.onNodeWithTag("visual-menu").assertIsDisplayed()
+    }
+
+    @Test fun svgTrimAndTransparentPixelsAreNonDestructive() {
+        val bitmap = Bitmap.createBitmap(12, 10, Bitmap.Config.ARGB_8888)
+        assertEquals(null, transparentBounds(bitmap))
+        bitmap.setPixel(2, 1, 0x01000000)
+        bitmap.setPixel(8, 6, 0xff000000.toInt())
+        assertEquals(android.graphics.Rect(2, 1, 9, 7), transparentBounds(bitmap))
+        assertEquals(12, bitmap.width)
+        bitmap.eraseColor(android.graphics.Color.WHITE)
+        assertEquals(null, transparentBounds(bitmap))
+        val code = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+            <rect x="60" y="60" width="80" height="80" fill="red" stroke="black" stroke-width="2"/>
+            <text x="80" y="100">SVG</text></svg>"""
+        compose.setContent { TestEnvironment { HighlightCodeBlock(code, "svg", Modifier.width(300.dp)) } }
+        val root = compose.activity.window.decorView
+        compose.waitUntil(10000) {
+            compose.runOnIdle { root.allViews.filterIsInstance<WebView>().singleOrNull()?.let { it.height >= it.width - 5 } == true }
+        }
+        val view = compose.runOnIdle { root.allViews.filterIsInstance<WebView>().single() }
+        fun snapshot() = runBlocking(Dispatchers.Main) { captureVisualFrame(view, true) }
+        val frame = snapshot()
+        assertTrue("Missing SVG trim, labels=${frame.labels}", frame.trim != null)
+        assertTrue(frame.trim!!.width() in frame.bitmap.width / 3..frame.bitmap.width * 2 / 3)
+        compose.onNodeWithTag("visual-open").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("visual-reader").fetchSemanticsNodes().isNotEmpty() }
+        capture("trim", compose.onNodeWithTag("visual-canvas").captureToImage().asAndroidBitmap())
+        compose.onNodeWithTag("visual-reader-menu").performClick()
+        compose.onNodeWithText(label(R.string.visual_restore)).performClick()
+        capture("restore", compose.onNodeWithTag("visual-canvas").captureToImage().asAndroidBitmap())
+        compose.onNodeWithContentDescription(label(R.string.visual_exit)).performClick()
+        val changed = AtomicReference<String>()
+        compose.runOnIdle {
+            view.evaluateJavascript("document.querySelector('svg').style.filter='blur(2px)'") { changed.set(it) }
+        }
+        compose.waitUntil(5000) { changed.get() != null }
+        assertEquals(null, snapshot().trim)
+    }
 
     @Test fun mermaidFitsChatWidthAndResizesWhenReused() {
         var code by mutableStateOf(flow)

@@ -5692,4 +5692,20 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="guide_card_note">Requires HTML cards. Assistants may override the global card switch. These groups also apply to overrides. Chart preference requires an available chart tool and Web charts.</string>
   <string name="guide_html">HTML, SVG and science diagrams</string>
   <string name="guide_edu">Interactive teaching and exploration</string>
+  <string name="visual_reader">Read snapshot</string>
+  <string name="visual_width">Fit width</string>
+  <string name="visual_fit">Fit all</string>
+  <string name="visual_size">Original size</string>
+  <string name="visual_trim">Trim margins</string>
+  <string name="visual_restore">Restore margins</string>
+  <string name="visual_alpha">Trim transparent edges</string>
+  <string name="visual_no_alpha">No transparent border detected</string>
+  <string name="visual_map">Overview map</string>
+  <string name="visual_search">Search labels</string>
+  <string name="visual_prev">Previous match</string>
+  <string name="visual_next">Next match</string>
+  <string name="visual_copy">Copy source</string>
+  <string name="visual_compact">Compact padding</string>
+  <string name="visual_exit">Close reader</string>
+  <string name="visual_file">Save source</string>
 </resources>

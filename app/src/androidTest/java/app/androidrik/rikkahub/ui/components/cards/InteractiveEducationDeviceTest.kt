@@ -248,6 +248,9 @@ class InteractiveEducationDeviceTest {
               Array.from(document.querySelectorAll('#bd button')).find(b => b.textContent === 'All').click();
               if (document.querySelectorAll('#bd .re-task').length !== 3) return 'board-all';
               // 6. mindmap collapse + expand
+              if (document.querySelectorAll('#mm svg[data-rikka-bounds] [data-rikka-node]').length < 2 ||
+                  !document.querySelector('#mm path[data-rikka-from][data-rikka-to]') ||
+                  !document.querySelector('#gn svg[data-rikka-bounds] [data-rikka-node]')) return 'reading-metadata';
               const mmRects0 = document.querySelectorAll('#mm svg rect').length;
               const frontNode = Array.from(document.querySelectorAll('#mm svg g')).find(g => g.textContent.includes('Frontend'));
               frontNode.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -435,6 +438,12 @@ class InteractiveEducationDeviceTest {
         assertTrue(copiedText!!.contains("```html-card"))
         assertTrue(copiedText!!.contains("RikkaEdu.quiz"))
 
+        compose.onNodeWithTag("visual-catalog-cat-DATA_CHARTS").performScrollTo().performClick()
+        compose.onNodeWithTag("visual-catalog-preview-chart_display_tool").performScrollTo().performClick()
+        compose.onNodeWithTag("visual-catalog-chart-hint-chart_display_tool").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("visual-catalog-chart-chart_display_tool").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("visual-catalog-chart-toggle-chart_display_tool").performScrollTo().performClick()
+        compose.onNodeWithTag("visual-catalog-json-chart_display_tool").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("visual-catalog-cat-MARKDOWN_NATIVE").performScrollTo().performClick()
         compose.waitUntil(5000) {
             compose.onAllNodesWithTag("visual-catalog-preview-markdown_callout").fetchSemanticsNodes().isNotEmpty()

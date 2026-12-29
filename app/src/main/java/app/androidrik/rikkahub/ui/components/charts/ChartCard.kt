@@ -1,5 +1,16 @@
 package app.androidrik.rikkahub.ui.components.charts
 
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.unit.Density
+import app.androidrik.rikkahub.ui.components.ui.BitmapComposer
+import app.androidrik.rikkahub.ui.components.ui.LocalExportContext
+import app.androidrik.rikkahub.ui.components.visual.CopySource
+import app.androidrik.rikkahub.ui.components.visual.VisualAction
+import app.androidrik.rikkahub.ui.components.visual.VisualFrame
+import app.androidrik.rikkahub.ui.components.visual.VisualMenu
+import app.androidrik.rikkahub.ui.components.visual.rememberVisualReader
+import app.androidrik.rikkahub.data.charts.asChartArguments
 import app.androidrik.rikkahub.data.charts.ChartAxis
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartPoint
@@ -100,11 +111,14 @@ fun ChartCard(
                         }
                     }
                 }
-                ChartModeToggle(
-                    style = spec.style,
-                    mode = mode,
-                    onModeChange = { mode = it },
-                )
+                if (!LocalExportContext.current) {
+                    ChartModeToggle(
+                        style = spec.style,
+                        mode = mode,
+                        onModeChange = { mode = it },
+                    )
+                    ChartReaderMenu(spec)
+                }
             }
 
             when (mode) {
@@ -114,7 +128,7 @@ fun ChartCard(
                         colors = colors,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp),
+                            .height(chartHeightDp(spec).dp),
                     )
                     spec.xAxis.title?.let {
                         Text(
@@ -142,6 +156,32 @@ fun ChartCard(
                 }
             }
         }
+    }
+}
+
+internal fun chartHeightDp(spec: ChartModel): Int {
+    val categories = maxOf(spec.xAxis.data.size, spec.series.maxOfOrNull { maxOf(it.points.size, it.values.size) } ?: 0)
+    val axisLines = listOf(spec.xAxis, spec.yAxis).sumOf { it.title?.lines()?.size ?: 0 }
+    val legendRows = spec.series.sumOf { (it.name?.length ?: 8).coerceAtLeast(8) } / 32
+    return (160 + categories.coerceAtMost(24) * 5 + (spec.series.size - 1) * 12 +
+        axisLines * 8 + legendRows * 10).coerceIn(160, 380)
+}
+
+@Composable
+private fun ChartReaderMenu(spec: ChartModel) {
+    val activity = LocalActivity.current ?: return
+    val scope = rememberCoroutineScope()
+    val palette = MaterialTheme.colorScheme
+    val source = remember(spec) { spec.asChartArguments().toString() }
+    val read = rememberVisualReader(spec, spec.title ?: "Chart", source) {
+        val image = BitmapComposer(scope).composableToBitmap(activity, width = 360.dp, screenDensity = Density(activity)) {
+            MaterialTheme(colorScheme = palette) { ChartCard(spec) }
+        }
+        VisualFrame(image)
+    }
+    VisualMenu { close ->
+        VisualAction(R.string.card_action_fullscreen, close, read)
+        CopySource(source, close)
     }
 }
 

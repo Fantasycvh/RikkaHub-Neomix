@@ -1,0 +1,32 @@
+package app.androidrik.rikkahub.data.charts
+
+import kotlinx.serialization.json.*
+
+/** Reconstruct chart_display arguments, never expose internal Web renderer fields. */
+internal fun ChartModel.asChartArguments(): JsonObject = buildJsonObject {
+    put("style", style.wireName)
+    title?.let { put("title", it) }
+    fun axis(value: ChartAxis) = buildJsonObject {
+        value.title?.let { put("title", it) }
+        value.format?.let { put("format", it) }
+        value.min?.let { put("min", it) }
+        value.max?.let { put("max", it) }
+        if (value.scale == ChartScaleType.Log) put("scale", "log")
+        if (value.data.isNotEmpty()) putJsonArray("data") { value.data.forEach { add(it) } }
+    }
+    put("x_axis", axis(xAxis))
+    put("y_axis", axis(yAxis))
+    putJsonArray("series") {
+        series.forEach { series ->
+            addJsonObject {
+                series.name?.let { put("name", it) }
+                series.colorArgb?.let { put("color", "#" + (it and 0xffffffL).toString(16).padStart(6, '0')) }
+                if (style == ChartStyle.Scatter) {
+                    putJsonArray("points") {
+                        series.points.forEach { point -> addJsonObject { put("x", point.x); put("y", point.y) } }
+                    }
+                } else putJsonArray("values") { series.values.forEach { add(it) } }
+            }
+        }
+    }
+}

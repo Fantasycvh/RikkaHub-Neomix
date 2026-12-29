@@ -1,5 +1,8 @@
 package app.androidrik.rikkahub.ui.components.cards
 
+import app.androidrik.rikkahub.ui.components.visual.VisualCardActions
+import app.androidrik.rikkahub.ui.components.visual.captureVisualFrame
+import app.androidrik.rikkahub.ui.components.visual.rememberVisualReader
 import android.content.Context
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -532,6 +535,10 @@ internal fun ChatCardBlock(
     }
     val bodyInstance = remember(bodyMode) { Any() }
     val titleTooltipState = rememberTooltipState()
+    val vector = sourceLanguage.equals("svg", ignoreCase = true)
+    val readSnapshot = rememberVisualReader(html, resolvedTitle, html) {
+        captureVisualFrame(checkNotNull(liveWebView), vector)
+    }
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -612,6 +619,9 @@ internal fun ChatCardBlock(
                         placement = ExpressivePopupPlacement.Below,
                         alignment = ExpressivePopupAlignment.End,
                     ) {
+                        if (!source) liveWebView?.let { view ->
+                            VisualCardActions(view, vector, readSnapshot) { menuExpanded = false }
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.card_action_fullscreen)) },
                             onClick = {

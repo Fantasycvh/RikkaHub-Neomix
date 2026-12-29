@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.components.richtext
 
+import app.androidrik.rikkahub.ui.components.visual.VisualBlockToolbar
 import app.androidrik.rikkahub.data.datastore.codeLineHeightSp
 import app.androidrik.rikkahub.data.datastore.coerceCodeFontSizeSp
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
@@ -199,13 +200,21 @@ fun HighlightCodeBlock(
             .clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Box(
+        val visual = allowInlinePreview && completeCodeBlock && normalizedLanguage in setOf("mermaid", "svg")
+        val visualPreview = if (normalizedLanguage == "mermaid") previewOverride != false else previewMode
+        var visualView by remember(code, normalizedLanguage) { mutableStateOf<android.webkit.WebView?>(null) }
+        if (!isExportContext || !visual) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = if (visual) 0.dp else 8.dp)
         ) {
-            HighlightCodeActions(
+            if (visual) VisualBlockToolbar(
+                language = normalizedLanguage, code = code, view = visualView, preview = visualPreview,
+                toggle = { previewOverride = !visualPreview },
+                readCode = { showFullscreenReader = true },
+                saveSource = createDocumentLauncher?.let { launcher -> { launcher.launch(codeBlockExportFileName(language)) } },
+            ) else HighlightCodeActions(
                 language = language,
                 scope = scope,
                 clipboardManager = clipboardManager,
@@ -236,11 +245,13 @@ fun HighlightCodeBlock(
                         code = code,
                         language = normalizedLanguage,
                         allowExternalResources = settings.displaySetting.allowHtmlCardExternalResources,
+                        onViewChanged = { visualView = it },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                completeCodeBlock && normalizedLanguage == "mermaid" -> {
+                visual && visualPreview && normalizedLanguage == "mermaid" -> {
                     Mermaid(
+                        onViewChanged = { visualView = it },
                         code = code,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -681,6 +692,7 @@ private fun CodeBlockPreview(
     code: String,
     language: String,
     allowExternalResources: Boolean,
+    onViewChanged: (android.webkit.WebView?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val theme = rememberCurrentCardTheme()
@@ -691,6 +703,10 @@ private fun CodeBlockPreview(
     var retryNonce by remember(code, language, allowExternalResources) { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    DisposableEffect(cardRef, crashed) {
+        onViewChanged(cardRef?.takeUnless { crashed || it.isDestroyed }?.view)
+        onDispose { onViewChanged(null) }
+    }
     DisposableEffect(lifecycleOwner, cardRef) {
         val card = cardRef
         if (card == null || card.isDestroyed) {
@@ -737,7 +753,7 @@ private fun CodeBlockPreview(
             }
         }
     } else {
-        key(retryNonce) {
+        key(retryNonce, code, language, allowExternalResources) {
             AndroidView(
                 modifier = modifier
                     .height(heightDp.coerceIn(48, capDp).dp)

@@ -5694,4 +5694,20 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="guide_card_note">需要开启 HTML 卡片。助手可覆盖全局卡片引导开关，仍遵循下方分组。图表工具偏好还需启用对应工具并使用 Web 图表。</string>
   <string name="guide_html">HTML、SVG 与科学绘图</string>
   <string name="guide_edu">交互教学与探索</string>
+  <string name="visual_reader">阅读快照</string>
+  <string name="visual_width">适宽</string>
+  <string name="visual_fit">全图</string>
+  <string name="visual_size">原尺寸</string>
+  <string name="visual_trim">自动收边</string>
+  <string name="visual_restore">恢复原边界</string>
+  <string name="visual_alpha">裁剪透明边缘</string>
+  <string name="visual_no_alpha">未检测到透明边缘</string>
+  <string name="visual_map">小地图</string>
+  <string name="visual_search">搜索标签</string>
+  <string name="visual_prev">上一处</string>
+  <string name="visual_next">下一处</string>
+  <string name="visual_copy">复制源码</string>
+  <string name="visual_compact">紧凑边距</string>
+  <string name="visual_exit">关闭阅读视图</string>
+  <string name="visual_file">保存源码</string>
 </resources>

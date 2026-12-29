@@ -5692,4 +5692,20 @@
   <string name="guide_card_note">需開啟 HTML 卡片。助手可覆寫全域卡片引導開關，仍遵循下方分組。圖表工具偏好另需啟用對應工具並使用 Web 圖表。</string>
   <string name="guide_html">HTML、SVG 與科學繪圖</string>
   <string name="guide_edu">互動教學與探索</string>
+  <string name="visual_reader">閱讀快照</string>
+  <string name="visual_width">適寬</string>
+  <string name="visual_fit">全圖</string>
+  <string name="visual_size">原尺寸</string>
+  <string name="visual_trim">自動收邊</string>
+  <string name="visual_restore">還原原邊界</string>
+  <string name="visual_alpha">裁剪透明邊緣</string>
+  <string name="visual_no_alpha">未偵測到透明邊緣</string>
+  <string name="visual_map">小地圖</string>
+  <string name="visual_search">搜尋標籤</string>
+  <string name="visual_prev">上一處</string>
+  <string name="visual_next">下一處</string>
+  <string name="visual_copy">複製原始碼</string>
+  <string name="visual_compact">緊湊邊距</string>
+  <string name="visual_exit">關閉閱讀檢視</string>
+  <string name="visual_file">儲存原始碼</string>
 </resources>
