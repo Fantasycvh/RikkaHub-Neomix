@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.components.richtext
 
 import app.androidrik.rikkahub.data.charts.ChartAxis
 import app.androidrik.rikkahub.data.charts.ChartModel
+import app.androidrik.rikkahub.data.charts.ChartPoint
 import app.androidrik.rikkahub.data.charts.ChartSeries
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import app.androidrik.rikkahub.data.charts.stackedBarBounds
@@ -9,6 +10,7 @@ import me.rerere.bettertext.markdown.MarkdownBlock.Table
 import me.rerere.bettertext.markdown.MarkdownInline
 import me.rerere.bettertext.markdown.TableCell
 import me.rerere.bettertext.markdown.plainText
+import java.security.MessageDigest
 import kotlin.math.abs
 
 private const val MAX_TABLE_COLUMNS = 64
@@ -42,11 +44,45 @@ internal fun headerUnit(title: String): ColumnUnit {
 
 internal data class NumericColumn(val index: Int, val name: String, val unit: ColumnUnit, val values: List<Double>)
 
-internal enum class SelectionStatus { Ready, Incompatible, ConfirmUnits, ConfirmPercent, Overflow }
+internal data class TableAxisColumn(val index: Int, val name: String, val labels: List<String>)
 
-internal fun List<NumericColumn>.invalidComposition(): Boolean = first().values.indices.any { row ->
-    any { it.values[row] < 0 } || sumOf { it.values[row] } > 100.0 + 1e-9
-}
+internal enum class TableSortOrder { ORIGINAL, DESCENDING, ASCENDING }
+
+internal enum class SelectionStatus { Ready, Incompatible, ConfirmUnits, ConfirmPercent, Overflow, EmptyFilter }
+
+internal data class TableChartConfig(
+    val style: ChartStyle = ChartStyle.Bar,
+    val xColumnIndex: Int = 0,
+    val yColumnIndices: Set<Int> = emptySet(),
+    val sortOrder: TableSortOrder = TableSortOrder.ORIGINAL,
+    val sortColumnIndex: Int? = null,
+    val topN: Int? = null,
+    val rangeStart: Int = 1,
+    val rangeEnd: Int? = null,
+    val hiddenSeries: Set<Int> = emptySet(),
+    val unitsConfirmed: Boolean = false,
+    val percentConfirmed: Boolean = false,
+)
+
+internal data class ProjectedTableData(
+    val headers: List<String>,
+    val rows: List<List<String>>,
+    val totalRows: Int,
+)
+
+internal data class TableChartProjectionResult(
+    val status: SelectionStatus,
+    val model: ChartModel?,
+    val projectedTable: ProjectedTableData?,
+    val shownRows: Int,
+    val totalRows: Int,
+    val activeColumns: List<NumericColumn> = emptyList(),
+)
+
+internal fun List<NumericColumn>.invalidComposition(): Boolean =
+    isNotEmpty() && first().values.indices.any { row ->
+        any { it.values[row] < 0 } || sumOf { it.values[row] } > 100.0 + 1e-9
+    }
 
 internal fun evaluateSelection(
     selected: List<NumericColumn>,
@@ -70,13 +106,128 @@ internal fun evaluateSelection(
     return SelectionStatus.Ready
 }
 
+internal fun evaluateScatterSelection(
+    xColumn: NumericColumn,
+    yColumns: List<NumericColumn>,
+    confirmUnknownCombine: Boolean = false,
+): SelectionStatus {
+    if (yColumns.size !in 1..ChartModel.MAX_SERIES ||
+        yColumns.any { it.index == xColumn.index } ||
+        yColumns.distinctBy { it.index }.size != yColumns.size ||
+        yColumns.any { it.unit != yColumns.first().unit }
+    ) return SelectionStatus.Incompatible
+    if (yColumns.size > 1 && yColumns.first().unit == ColumnUnit.Unknown && !confirmUnknownCombine) {
+        return SelectionStatus.ConfirmUnits
+    }
+    return SelectionStatus.Ready
+}
+
+internal object TableChartSessionCache {
+    private const val MAX_ENTRIES = 32
+    private val map = object : LinkedHashMap<String, TableChartConfig>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TableChartConfig>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun get(key: String): TableChartConfig? = map[key]
+
+    @Synchronized
+    fun put(key: String, config: TableChartConfig) {
+        map[key] = config
+    }
+
+    @Synchronized
+    fun remove(key: String) {
+        map.remove(key)
+    }
+
+    @Synchronized
+    fun clear() {
+        map.clear()
+    }
+
+    @Synchronized
+    internal fun size(): Int = map.size
+}
+
+internal fun Table.chartCacheKey(): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    fun feed(text: String) {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        digest.update(bytes)
+        digest.update(0x1F)
+    }
+    header.forEach { feed(it.content.plainText().trim()) }
+    digest.update(0x1E)
+    rows.forEach { row ->
+        row.forEach { feed(it.content.plainText().trim()) }
+        digest.update(0x1E)
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+private fun ColumnUnit.axisUnitTitle(colName: String? = null): String? = when (this) {
+    ColumnUnit.Unknown -> colName?.ifBlank { null }
+    ColumnUnit.Percent -> if (colName.isNullOrBlank()) "%" else if ("%" in colName || "％" in colName) colName else "$colName (%)"
+    is ColumnUnit.Known -> if (colName.isNullOrBlank()) symbol else if (symbol in colName) colName else "$colName ($symbol)"
+}
+
 internal data class MarkdownTableChart(
     val axis: ChartAxis,
     val columns: List<NumericColumn>,
     val skipped: Int,
+    val defaultAxisIndex: Int = 0,
+    val allAxisColumns: List<TableAxisColumn> = emptyList(),
+    val allNumericColumns: List<NumericColumn> = columns,
+    val rawHeaders: List<String> = emptyList(),
+    val rawRows: List<List<String>> = emptyList(),
 ) {
-    fun chart(style: ChartStyle, fields: List<NumericColumn>, unitsConfirmed: Boolean = false,
-              percentConfirmed: Boolean = false): ChartModel? {
+    val rowCount: Int get() = rawRows.size.takeIf { it > 0 } ?: maxOf(axis.data.size, columns.firstOrNull()?.values?.size ?: 0)
+    val supportsScatter: Boolean get() = allNumericColumns.size >= 2
+
+    fun defaultConfig(): TableChartConfig = TableChartConfig(
+        style = ChartStyle.Bar,
+        xColumnIndex = defaultAxisIndex,
+        yColumnIndices = columns.firstOrNull()?.let { setOf(it.index) } ?: emptySet(),
+    )
+
+    fun sanitizeConfig(saved: TableChartConfig): TableChartConfig {
+        val validAxis = if (saved.style == ChartStyle.Scatter) {
+            allNumericColumns.firstOrNull { it.index == saved.xColumnIndex }?.index
+                ?: allNumericColumns.firstOrNull()?.index
+                ?: defaultAxisIndex
+        } else {
+            allAxisColumns.firstOrNull { it.index == saved.xColumnIndex }?.index ?: defaultAxisIndex
+        }
+        val availableY = allNumericColumns.filter { it.index != validAxis }
+        val chosenY = saved.yColumnIndices.filter { idx -> availableY.any { it.index == idx } }.toSet()
+            .ifEmpty { availableY.firstOrNull()?.let { setOf(it.index) } ?: emptySet() }
+        val style = if (saved.style == ChartStyle.Scatter && !supportsScatter) ChartStyle.Bar
+        else if (saved.style == ChartStyle.StackedBar && chosenY.size < 2) ChartStyle.Bar
+        else saved.style
+        val validSortCol = saved.sortColumnIndex?.takeIf { it in chosenY }
+        val maxRow = rowCount.coerceAtLeast(1)
+        val rangeStart = saved.rangeStart.coerceIn(1, maxRow)
+        val rangeEnd = saved.rangeEnd?.coerceIn(rangeStart, maxRow)
+        val hidden = saved.hiddenSeries.filter { it in 0 until chosenY.size }.toSet()
+        return saved.copy(
+            style = style,
+            xColumnIndex = validAxis,
+            yColumnIndices = chosenY,
+            sortColumnIndex = validSortCol,
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd,
+            hiddenSeries = if (hidden.size >= chosenY.size) emptySet() else hidden,
+        )
+    }
+
+    fun chart(
+        style: ChartStyle,
+        fields: List<NumericColumn>,
+        unitsConfirmed: Boolean = false,
+        percentConfirmed: Boolean = false,
+    ): ChartModel? {
         if (evaluateSelection(fields, style, unitsConfirmed, percentConfirmed) != SelectionStatus.Ready) return null
         val label = when (val unit = fields.first().unit) {
             ColumnUnit.Unknown -> null
@@ -89,6 +240,91 @@ internal data class MarkdownTableChart(
             yAxis = ChartAxis(title = label),
             series = fields.map { ChartSeries(name = it.name, values = it.values) },
         )
+    }
+
+    fun project(config: TableChartConfig): TableChartProjectionResult {
+        val total = rowCount
+        val chosenY = allNumericColumns.filter { it.index in config.yColumnIndices && it.index != config.xColumnIndex }
+        if (chosenY.isEmpty() || total == 0) {
+            return TableChartProjectionResult(SelectionStatus.Incompatible, null, null, 0, total)
+        }
+        val rowIndices = (0 until total).toList()
+        val sortCol = config.sortColumnIndex?.let { idx -> chosenY.find { it.index == idx } } ?: chosenY.first()
+        val sorted = when (config.sortOrder) {
+            TableSortOrder.ORIGINAL -> rowIndices
+            TableSortOrder.DESCENDING -> rowIndices.sortedWith { a, b -> sortCol.values[b].compareTo(sortCol.values[a]) }
+            TableSortOrder.ASCENDING -> rowIndices.sortedWith { a, b -> sortCol.values[a].compareTo(sortCol.values[b]) }
+        }
+        val afterTop = config.topN?.let { limit -> sorted.take(limit.coerceAtLeast(0)) } ?: sorted
+        val startIdx = (config.rangeStart - 1).coerceAtLeast(0)
+        val endIdx = ((config.rangeEnd ?: afterTop.size) - 1).coerceAtMost(afterTop.lastIndex)
+        val visibleRows = if (afterTop.isEmpty() || startIdx > endIdx || startIdx >= afterTop.size) {
+            emptyList()
+        } else {
+            afterTop.subList(startIdx, endIdx + 1)
+        }
+        val projectedTable = if (rawHeaders.isNotEmpty() && rawRows.size == total) {
+            ProjectedTableData(
+                headers = rawHeaders,
+                rows = visibleRows.map { rawRows[it] },
+                totalRows = total,
+            )
+        } else {
+            null
+        }
+        if (visibleRows.isEmpty()) {
+            return TableChartProjectionResult(SelectionStatus.EmptyFilter, null, projectedTable, 0, total)
+        }
+        val slicedY = chosenY.map { col -> col.copy(values = visibleRows.map { r -> col.values[r] }) }
+        if (config.style == ChartStyle.Scatter) {
+            val xCol = allNumericColumns.firstOrNull { it.index == config.xColumnIndex }
+                ?: return TableChartProjectionResult(SelectionStatus.Incompatible, null, projectedTable, visibleRows.size, total, slicedY)
+            val slicedX = xCol.copy(values = visibleRows.map { r -> xCol.values[r] })
+            val status = evaluateScatterSelection(slicedX, slicedY, config.unitsConfirmed)
+            if (status != SelectionStatus.Ready) {
+                return TableChartProjectionResult(status, null, projectedTable, visibleRows.size, total, slicedY)
+            }
+            val yTitle = if (slicedY.size == 1) {
+                slicedY.first().unit.axisUnitTitle(slicedY.first().name)
+            } else {
+                slicedY.first().unit.axisUnitTitle(null)
+            }
+            val model = ChartModel(
+                style = ChartStyle.Scatter,
+                xAxis = ChartAxis(title = slicedX.unit.axisUnitTitle(slicedX.name)),
+                yAxis = ChartAxis(title = yTitle),
+                series = slicedY.map { yCol ->
+                    ChartSeries(
+                        name = yCol.name,
+                        points = visibleRows.indices.map { i -> ChartPoint(slicedX.values[i], yCol.values[i]) },
+                    )
+                },
+            )
+            return TableChartProjectionResult(SelectionStatus.Ready, model, projectedTable, visibleRows.size, total, slicedY)
+        }
+
+        val xAxisCol = allAxisColumns.firstOrNull { it.index == config.xColumnIndex }
+            ?: TableAxisColumn(0, axis.title.orEmpty(), axis.data).takeIf { config.xColumnIndex == 0 }
+            ?: return TableChartProjectionResult(SelectionStatus.Incompatible, null, projectedTable, visibleRows.size, total, slicedY)
+        val status = evaluateSelection(slicedY, config.style, config.unitsConfirmed, config.percentConfirmed)
+        if (status != SelectionStatus.Ready) {
+            return TableChartProjectionResult(status, null, projectedTable, visibleRows.size, total, slicedY)
+        }
+        val yLabel = when (val unit = slicedY.first().unit) {
+            ColumnUnit.Unknown -> null
+            ColumnUnit.Percent -> "%"
+            is ColumnUnit.Known -> unit.symbol
+        }
+        val model = ChartModel(
+            style = config.style,
+            xAxis = ChartAxis(
+                title = xAxisCol.name.ifEmpty { null },
+                data = visibleRows.map { r -> xAxisCol.labels[r] },
+            ),
+            yAxis = ChartAxis(title = yLabel),
+            series = slicedY.map { ChartSeries(name = it.name, values = it.values) },
+        )
+        return TableChartProjectionResult(SelectionStatus.Ready, model, projectedTable, visibleRows.size, total, slicedY)
     }
 }
 
@@ -106,6 +342,12 @@ private fun readable(nodes: List<MarkdownInline>): Boolean = nodes.all {
 private fun TableCell.chartText(): String? {
     if (!readable(content)) return null
     return content.plainText().trim().takeIf { it.length <= MAX_LABEL_LENGTH }
+}
+
+private fun Table.axisColumn(index: Int): TableAxisColumn? {
+    val name = header[index].chartText() ?: return null
+    val labels = rows.map { row -> row[index].chartText()?.takeIf(String::isNotEmpty) ?: return null }
+    return TableAxisColumn(index, name, labels)
 }
 
 private fun Table.numericColumn(index: Int): NumericColumn? {
@@ -133,13 +375,22 @@ internal fun Table.toTableChart(): MarkdownTableChart? {
     if (header.size !in 2..MAX_TABLE_COLUMNS || rows.size !in 1..ChartModel.MAX_SERIES_POINTS ||
         rows.size * header.size > MAX_CHART_CELLS || rows.any { it.size != header.size }
     ) return null
-    val axis = header.first().chartText() ?: return null
-    val labels = rows.map { it.first().chartText()?.takeIf(String::isNotEmpty) ?: return null }
-    val columns = (1 until header.size).mapNotNull { numericColumn(it) }
-    if (columns.isEmpty()) return null
+    val primaryAxis = axisColumn(0) ?: return null
+    val axisColumns = header.indices.mapNotNull { axisColumn(it) }
+    val numericColumns = header.indices.mapNotNull { numericColumn(it) }
+    if (numericColumns.isEmpty()) return null
+    val yColumns = numericColumns.filter { it.index != primaryAxis.index }
+    if (yColumns.isEmpty()) return null
+    val rawHeaders = header.map { it.content.plainText().trim() }
+    val rawRows = rows.map { row -> row.map { it.content.plainText().trim() } }
     return MarkdownTableChart(
-        ChartAxis(title = axis.ifEmpty { null }, data = labels),
-        columns,
-        skipped = header.size - columns.size - 1,
+        axis = ChartAxis(title = primaryAxis.name.ifEmpty { null }, data = primaryAxis.labels),
+        columns = yColumns,
+        skipped = header.size - yColumns.size - 1,
+        defaultAxisIndex = primaryAxis.index,
+        allAxisColumns = axisColumns,
+        allNumericColumns = numericColumns,
+        rawHeaders = rawHeaders,
+        rawRows = rawRows,
     )
 }

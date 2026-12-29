@@ -71,4 +71,90 @@ class MarkdownTableChartTest {
         assertNotNull(data.chart(ChartStyle.StackedBar, data.columns, percentConfirmed = true))
         assertFalse(data.columns.map { it.copy(values = listOf(50.0)) }.invalidComposition())
     }
+
+    @Test fun arbitraryAxisScatterSortTopNRangeAndSessionCacheWork() {
+        TableChartSessionCache.clear()
+        val md = """
+            | Model | Vendor | Latency (ms) | Memory (MB) | Throughput (ms) |
+            | --- | --- | ---: | ---: | ---: |
+            | Beta | TeamB | 30 | 200 | 10 |
+            | Alpha | TeamA | 10 | 400 | 25 |
+            | Delta | TeamD | 40 | 150 | 5 |
+            | Gamma | TeamC | 20 | 300 | 15 |
+        """.trimIndent()
+        val table = parseMarkdown(md).blocks.single() as Table
+        val originalSource = table.source
+        val chart = checkNotNull(table.toTableChart())
+
+        // Switch X axis to column 1 (Vendor) and sort descending by column 2 (Latency).
+        val sortedDesc = chart.project(
+            TableChartConfig(
+                style = ChartStyle.Bar,
+                xColumnIndex = 1,
+                yColumnIndices = setOf(2),
+                sortOrder = TableSortOrder.DESCENDING,
+                topN = 2,
+            ),
+        )
+        assertEquals(SelectionStatus.Ready, sortedDesc.status)
+        val sortedModel = checkNotNull(sortedDesc.model)
+        assertEquals(listOf("TeamD", "TeamB"), sortedModel.xAxis.data)
+        assertEquals(listOf(40.0, 30.0), sortedModel.series.single().values)
+        assertEquals(2, sortedDesc.shownRows)
+        assertEquals(4, sortedDesc.totalRows)
+        assertEquals(listOf("Delta", "Beta"), sortedDesc.projectedTable!!.rows.map { it[0] })
+
+        // Row range clipping (1-based inclusive) after ascending sort.
+        val ranged = chart.project(
+            TableChartConfig(
+                style = ChartStyle.Line,
+                xColumnIndex = 0,
+                yColumnIndices = setOf(2),
+                sortOrder = TableSortOrder.ASCENDING,
+                rangeStart = 2,
+                rangeEnd = 3,
+            ),
+        )
+        assertEquals(SelectionStatus.Ready, ranged.status)
+        assertEquals(listOf("Gamma", "Beta"), ranged.model!!.xAxis.data)
+
+        // Empty slice safely reports EmptyFilter.
+        val empty = chart.project(
+            TableChartConfig(yColumnIndices = setOf(2), rangeStart = 10, rangeEnd = 12),
+        )
+        assertEquals(SelectionStatus.EmptyFilter, empty.status)
+        assertNull(empty.model)
+
+        // Two-column numeric scatter allows distinct X (ms) and Y (MB) units.
+        val scatter = chart.project(
+            TableChartConfig(
+                style = ChartStyle.Scatter,
+                xColumnIndex = 2,
+                yColumnIndices = setOf(3),
+            ),
+        )
+        assertEquals(SelectionStatus.Ready, scatter.status)
+        val scatterModel = checkNotNull(scatter.model)
+        assertEquals("Latency (ms)", scatterModel.xAxis.title)
+        assertEquals("Memory (MB)", scatterModel.yAxis.title)
+        assertEquals(listOf(30.0, 10.0, 40.0, 20.0), scatterModel.series.single().points.map { it.x })
+        assertEquals(listOf(200.0, 400.0, 150.0, 300.0), scatterModel.series.single().points.map { it.y })
+
+        // Multi-Y scatter still enforces unit compatibility across Y series.
+        val mixedScatterY = chart.project(
+            TableChartConfig(style = ChartStyle.Scatter, xColumnIndex = 2, yColumnIndices = setOf(3, 4)),
+        )
+        assertEquals(SelectionStatus.Incompatible, mixedScatterY.status)
+
+        // Session LRU cache restores by content digest and evicts beyond 32 tables.
+        val key = table.chartCacheKey()
+        val cfg = TableChartConfig(style = ChartStyle.Scatter, xColumnIndex = 2, yColumnIndices = setOf(3), topN = 3)
+        TableChartSessionCache.put(key, cfg)
+        assertEquals(cfg, TableChartSessionCache.get(key))
+        repeat(40) { i ->
+            TableChartSessionCache.put("extra-$i", TableChartConfig(topN = i + 1))
+        }
+        assertTrue(TableChartSessionCache.size() <= 32)
+        assertEquals(originalSource, table.source)
+    }
 }
