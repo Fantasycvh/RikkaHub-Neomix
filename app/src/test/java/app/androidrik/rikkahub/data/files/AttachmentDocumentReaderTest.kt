@@ -126,6 +126,32 @@ class AttachmentDocumentReaderTest {
     }
 
     @Test
+    fun `text is told from binary by content`() {
+        fun charsetOf(bytes: ByteArray) = detectTextCharset(bytes.inputStream())
+
+        assertEquals(Charsets.UTF_8, charsetOf("time,value\r\n0.1,2.5\r\n".toByteArray()))
+        assertEquals(Charsets.UTF_8, charsetOf("实验数据".repeat(5_000).toByteArray()))
+        assertEquals(Charsets.UTF_8, charsetOf("实验数据".toByteArray(charset("GBK"))))
+        assertEquals(Charsets.UTF_8, charsetOf("\u001B[31mred\u001B[0m log".toByteArray()))
+        assertEquals(Charsets.UTF_8, charsetOf(ByteArray(0)))
+        assertEquals(Charsets.UTF_16, charsetOf("数据".toByteArray(Charsets.UTF_16)))
+
+        org.junit.Assert.assertNull(charsetOf(byteArrayOf(1, 0, 0, 0, 65, 66)))
+        // 没有 0 字节的压缩数据：控制字符占比 >2% 同样拒绝
+        val compressed = kotlin.random.Random(1).nextBytes(8_192).map { if (it == 0.toByte()) 65 else it }.toByteArray()
+        org.junit.Assert.assertNull(charsetOf(compressed))
+    }
+
+    @Test
+    fun `content is detected when the stream returns few bytes at a time`() {
+        val slow = object : java.io.FilterInputStream(("a".repeat(100) + "\u0000").byteInputStream()) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, minOf(len, 7))
+        }
+
+        org.junit.Assert.assertNull(detectTextCharset(slow))
+    }
+
+    @Test
     fun `short id depends on the stored file only`() {
         val a = UIMessagePart.Document(url = "file:///data/upload/a.pdf", fileName = "x.pdf", mime = "application/pdf")
 

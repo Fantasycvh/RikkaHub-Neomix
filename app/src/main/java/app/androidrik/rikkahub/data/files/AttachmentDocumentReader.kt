@@ -68,25 +68,8 @@ class AttachmentDocumentReader(
 
     /** 二进制文件（xlsx、doc、xls 等没有解析器的格式）返回 null，当文本读出来只会是乱码 */
     private fun readPlainText(file: File): String? {
-        val head = file.inputStream().use { input ->
-            val buffer = ByteArray(BINARY_CHECK_BYTES)
-            var size = 0
-            while (size < buffer.size) {
-                val count = input.read(buffer, size, buffer.size - size)
-                if (count < 0) break
-                size += count
-            }
-            buffer.copyOf(size)
-        }
-        // UTF-16 文本里也有大量 0 字节，要先按 BOM 认出来
-        val utf16 = head.size >= 2 &&
-            ((head[0] == 0xFF.toByte() && head[1] == 0xFE.toByte()) ||
-                (head[0] == 0xFE.toByte() && head[1] == 0xFF.toByte()))
-        return when {
-            utf16 -> file.readText(Charsets.UTF_16)
-            head.any { it == 0.toByte() } -> null
-            else -> file.readText()
-        }
+        val charset = file.inputStream().use { detectTextCharset(it) } ?: return null
+        return file.readText(charset)
     }
 
     private fun cached(file: File, format: DocumentFormat): String {
@@ -143,8 +126,38 @@ class AttachmentDocumentReader(
         // 解析逻辑变化时递增，让旧缓存失效
         const val VERSION = 1
         const val MAX_TOTAL_BYTES = 64L * 1024 * 1024
-        const val BINARY_CHECK_BYTES = 8 * 1024
     }
+}
+
+private const val TEXT_CHECK_BYTES = 8 * 1024
+
+/**
+ * 按开头的内容判断文本编码，二进制内容返回 null（吸收上游 `f9b7ba02c`，供读取附件与选择文件共用）。
+ * UTF-16 BOM 优先识别（内含大量 0 字节）；无 BOM 时含 0 字节判二进制，控制字符占比 >2% 判二进制。
+ */
+internal fun detectTextCharset(input: java.io.InputStream): java.nio.charset.Charset? {
+    val head = ByteArray(TEXT_CHECK_BYTES)
+    var size = 0
+    while (size < head.size) {
+        val count = input.read(head, size, head.size - size)
+        if (count < 0) break
+        size += count
+    }
+    // UTF-16 文本里也有大量 0 字节，要先按 BOM 认出来
+    if (size >= 2) {
+        val bom = ((head[0].toInt() and 0xFF) shl 8) or (head[1].toInt() and 0xFF)
+        if (bom == 0xFFFE || bom == 0xFEFF) return Charsets.UTF_16
+    }
+    var controls = 0
+    for (i in 0 until size) {
+        when (head[i].toInt()) {
+            0 -> return null
+            // 除去 \b \t \n \v \f \r 和终端日志里的 ESC
+            in 1..7, in 14..26, in 28..31 -> controls++
+        }
+    }
+    // 文本里偶尔会有控制字符；压缩数据里各种字节均匀分布，控制字符约占 9%
+    return if (controls * 50 > size) null else Charsets.UTF_8
 }
 
 private fun sha256(input: String): String =

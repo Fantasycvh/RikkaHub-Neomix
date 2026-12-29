@@ -497,6 +497,7 @@ fun ChatPage(
                             )
                             filesManager.getFile(saved).toUri().toString()
                         },
+                        isText = { source -> filesManager.isTextContent(source.toUri()) },
                     )
                 }
                 inputState.messageContent = inputState.messageContent + imported.parts

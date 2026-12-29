@@ -35,6 +35,7 @@ internal suspend fun importSharedAttachments(
     sources: List<String>,
     describe: suspend (String) -> SharedFileInfo,
     copy: suspend (String) -> String,
+    isText: (String) -> Boolean = { false },
 ): SharedImportResult {
     val parts = mutableListOf<UIMessagePart>()
     val failures = mutableListOf<SharedFileFailure>()
@@ -44,7 +45,7 @@ internal suspend fun importSharedAttachments(
             val info = describe(source)
             name = info.name
             val media = info.mime.startsWith("image/") || info.mime.startsWith("audio/") || info.mime.startsWith("video/")
-            if (!media && !isAllowedFileType(info.name, info.mime)) {
+            if (!media && !isAllowedFileType(info.mime) { isText(source) }) {
                 failures += SharedFileFailure(name, unsupported = true)
                 continue
             }
