@@ -72,6 +72,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import app.androidrik.rikkahub.data.model.withoutWorkspace
+import app.androidrik.rikkahub.ui.components.ai.completion.WorkspaceCompletionProvider
 import kotlin.uuid.Uuid
 
 class WorkspaceRepository(
@@ -144,7 +145,7 @@ class WorkspaceRepository(
             val plan = runInterruptible(Dispatchers.IO) { manager.isolatedTasks.prepareMerge(taskId).also { prepared = it } }
             withFileAccess(ToolResourceAccess(writes = setOf(fileResourceKey(id, WorkspaceManager.ROOTFS_WORKSPACE_DIR)))) {
                 runInterruptible(Dispatchers.IO) { manager.isolatedTasks.commitMerge(plan) }
-            }
+            }.also { bumpFileMutation(id) }
         } finally { withContext(NonCancellable + Dispatchers.IO) { prepared?.close() } }
     }
 
@@ -154,7 +155,7 @@ class WorkspaceRepository(
         withContext(Dispatchers.IO) { manager.isolatedTasks.withIdleWorkspace(parent.root) {} }
         return withFileAccess(ToolResourceAccess(writes = setOf(fileResourceKey(id, WorkspaceManager.ROOTFS_WORKSPACE_DIR)))) {
             runInterruptible(Dispatchers.IO) { manager.isolatedTasks.recover(taskId) }
-        }
+        }.also { bumpFileMutation(id) }
     }
 
     suspend fun discardIsolatedTask(id: String, taskId: String) {
@@ -240,6 +241,15 @@ class WorkspaceRepository(
 
     /** 工作区 id → 最近一次计算的占用字节；进程内缓存，删除/重装 rootfs 时失效。 */
     private val diskSizeCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    // 进程级文件变更版本号：工作区 @ 文件补全缓存据此按工作区精准失效。
+    private val fileMutationVersions = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+
+    fun fileMutationVersion(id: String): Long = fileMutationVersions[id]?.get() ?: 0L
+
+    internal fun bumpFileMutation(id: String) {
+        fileMutationVersions.computeIfAbsent(id) { java.util.concurrent.atomic.AtomicLong() }.incrementAndGet()
+    }
 
     /**
      * 工作区占用的宿主磁盘大小（递归累加文件长度，Dispatchers.IO）。
@@ -646,7 +656,7 @@ class WorkspaceRepository(
         val key = fileResourceKey(id, absolute)
         return withFileAccess(ToolResourceAccess(writes = setOf(key))) {
             withBackend(id) { it.writeText(path, text, overwrite) }
-        }
+        }.also { bumpFileMutation(id) }
     }
 
     /**
@@ -1043,6 +1053,7 @@ class WorkspaceRepository(
         check(dao.updateStorageMounts(id, JsonInstant.encodeToString(normalized), System.currentTimeMillis()) == 1) {
             "Workspace not found: $id"
         }
+        bumpFileMutation(id)
     }
 
     suspend fun executeCommand(
@@ -1067,8 +1078,12 @@ class WorkspaceRepository(
     ): WorkspaceCommandResult {
         val workspace = getById(id) ?: error("Workspace not found: $id")
         // runInterruptible 让协程取消转化为线程中断，从而打断阻塞的 Process.waitFor 并杀掉进程
-        return runInterruptible(Dispatchers.IO) {
-            backendOf(workspace, fromShellTool).executeCommand(command, cwd, timeoutMillis, stdin)
+        return try {
+            runInterruptible(Dispatchers.IO) {
+                backendOf(workspace, fromShellTool).executeCommand(command, cwd, timeoutMillis, stdin)
+            }
+        } finally {
+            bumpFileMutation(id)
         }
     }
 
@@ -1099,6 +1114,7 @@ class WorkspaceRepository(
                 launcher = sshBackend.backgroundLauncher(),
                 owner = owner,
                 noticeTarget = noticeTarget,
+                onFinished = { bumpFileMutation(id) },
             )
         }
         manager.ensureWorkspace(workspace.root)
@@ -1110,7 +1126,13 @@ class WorkspaceRepository(
                 owner = owner,
                 noticeTarget = noticeTarget,
                 extraMounts = workspace.extraBindMounts(),
-                onFinished = { access.close() },
+                onFinished = {
+                    try {
+                        access.close()
+                    } finally {
+                        bumpFileMutation(id)
+                    }
+                },
             )
         } catch (error: Throwable) {
             access.close()
@@ -1263,7 +1285,7 @@ class WorkspaceRepository(
         }
         return runInterruptible(Dispatchers.IO) {
             backendOf(workspace).writeAbsoluteText(path, text, overwrite)
-        }
+        }.also { bumpFileMutation(id) }
     }
 
     /** 按环境内绝对路径解析宿主机上的文件；没有本地落点时返回 null */
@@ -1487,6 +1509,7 @@ class WorkspaceRepository(
         val layout = layout(id) ?: error("Workspace not found: $id")
         val keys = paths.map { fileResourceKey(id, layout.absolutePath(area, it)) }.toSet()
         return withFileAccess(ToolResourceAccess(writes = keys)) { withBackend(id, block) }
+            .also { bumpFileMutation(id) }
     }
 
     suspend fun delete(id: String, force: Boolean = false): Boolean {
@@ -1499,6 +1522,8 @@ class WorkspaceRepository(
                     remove = { check(dao.deleteByIdBlocking(id) == 1) { "Workspace not found: $id" } },
                 )
             }
+            fileMutationVersions.remove(id)
+            WorkspaceCompletionProvider.evictWorkspace(id)
             cleanupAssistantReferences(id)
             return true
         }
@@ -1512,6 +1537,8 @@ class WorkspaceRepository(
         }
         dao.deleteById(id)
         diskSizeCache.remove(id)
+        fileMutationVersions.remove(id)
+        WorkspaceCompletionProvider.evictWorkspace(id)
         cleanupAssistantReferences(id)
         return true
     }

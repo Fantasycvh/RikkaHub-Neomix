@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.components.ai.completion
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.File02
@@ -9,28 +10,83 @@ import app.androidrik.workspace.WorkspaceFileEntry
 import app.androidrik.workspace.WorkspaceStorageArea
 import kotlin.math.max
 
-class WorkspaceCompletionProvider(
-    private val workspaceId: String?,
+internal data class WorkspaceIndexMeta(
+    val name: String,
+    val startsOnAccess: Boolean,
+    val localFiles: Boolean,
+    val workspaceDir: String?,
+)
+
+internal interface WorkspaceIndexSource {
+    suspend fun getWorkspaceMeta(id: String): WorkspaceIndexMeta?
+    fun fileMutationVersion(id: String): Long
+    suspend fun listFiles(id: String, area: WorkspaceStorageArea, path: String): List<WorkspaceFileEntry>
+    suspend fun readText(id: String, path: String): String
+}
+
+private class RepositoryWorkspaceIndexSource(
     private val repository: WorkspaceRepository,
+) : WorkspaceIndexSource {
+    override suspend fun getWorkspaceMeta(id: String): WorkspaceIndexMeta? {
+        val workspace = repository.getById(id) ?: return null
+        val capabilities = workspace.capabilities()
+        return WorkspaceIndexMeta(
+            name = workspace.name,
+            startsOnAccess = capabilities.startsOnAccess,
+            localFiles = capabilities.localFiles,
+            workspaceDir = repository.layout(id)?.workspaceDir,
+        )
+    }
+
+    override fun fileMutationVersion(id: String): Long = repository.fileMutationVersion(id)
+
+    override suspend fun listFiles(
+        id: String,
+        area: WorkspaceStorageArea,
+        path: String,
+    ): List<WorkspaceFileEntry> = repository.listFiles(id, area, path)
+
+    override suspend fun readText(id: String, path: String): String = repository.readText(id, path)
+}
+
+class WorkspaceCompletionProvider internal constructor(
+    private val workspaceId: String?,
+    private val source: WorkspaceIndexSource,
     private val currentCwd: String? = null,
+    private val workspaceLabel: String? = null,
+    private val showWorkspaceName: Boolean = false,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) : ChatCompletionProvider {
+    constructor(
+        workspaceId: String?,
+        repository: WorkspaceRepository,
+        currentCwd: String? = null,
+        workspaceLabel: String? = null,
+        showWorkspaceName: Boolean = false,
+    ) : this(
+        workspaceId = workspaceId,
+        source = RepositoryWorkspaceIndexSource(repository),
+        currentCwd = currentCwd,
+        workspaceLabel = workspaceLabel,
+        showWorkspaceName = showWorkspaceName,
+    )
+
     override val id: String = "workspace_files"
 
-    // 工作区目录和类型在第一次补全时从仓库读取
+    // 工作区目录、类型和显示标签在第一次补全时从仓库读取
     private var workspaceDir: String? = null
     private var remote = false
     private var relativeCwd = ""
-
-    private var cachedAt: Long = 0L
-    private var cachedEntries: List<WorkspaceFileEntry> = emptyList()
+    private var resolvedLabel: String? = workspaceLabel?.takeIf { it.isNotBlank() }
 
     override suspend fun complete(context: ChatCompletionContext): ChatCompletionList? {
-        if (workspaceId.isNullOrBlank() || context.hasSelection) return null
+        val id = workspaceId?.takeIf { it.isNotBlank() } ?: return null
+        if (context.hasSelection) return null
         val mention = findWorkspaceMention(context) ?: return null
-        if (!loadWorkspace(workspaceId)) return null
+        if (!loadWorkspace(id)) return null
         val query = mention.query.normalizeWorkspaceQuery()
         val absoluteQuery = mention.query.isWorkspaceAbsoluteQuery()
-        val entries = loadEntries()
+        val entries = loadEntries(id)
 
         val items = entries
             .asSequence()
@@ -40,8 +96,10 @@ class WorkspaceCompletionProvider(
                 ChatCompletionItem(
                     label = path,
                     insertText = if (entry.isDirectory) "@$path/" else "@$path ",
+                    detail = resolvedLabel,
                     icon = if (entry.isDirectory) HugeIcons.Folder01 else HugeIcons.File02,
                     sortScore = score,
+                    key = "${this.id}:$id:$path",
                 )
             }
             .sortedWith(
@@ -54,7 +112,7 @@ class WorkspaceCompletionProvider(
 
         if (items.isEmpty()) return null
         return ChatCompletionList(
-            providerId = id,
+            providerId = this.id,
             replacementRange = mention.range,
             items = items,
         )
@@ -62,21 +120,29 @@ class WorkspaceCompletionProvider(
 
     private suspend fun loadWorkspace(id: String): Boolean {
         if (workspaceDir != null) return true
-        val workspace = repository.getById(id) ?: return false
-        if (workspace.capabilities().startsOnAccess) return false
-        workspaceDir = repository.layout(id)?.workspaceDir ?: return false
-        remote = !workspace.capabilities().localFiles
+        val meta = source.getWorkspaceMeta(id) ?: return false
+        if (meta.startsOnAccess) return false
+        workspaceDir = meta.workspaceDir ?: return false
+        remote = !meta.localFiles
         relativeCwd = currentCwd.toWorkspaceRelativePath()
+        if (resolvedLabel == null && showWorkspaceName) {
+            resolvedLabel = meta.name.takeIf { it.isNotBlank() }
+        }
         return true
     }
 
-    private suspend fun loadEntries(): List<WorkspaceFileEntry> {
-        val now = System.currentTimeMillis()
+    private suspend fun loadEntries(id: String): List<WorkspaceFileEntry> {
+        val now = clockMs()
         // 远程工作区每列一个目录都是一次网络往返, 索引范围更小、缓存更久
         val cacheTtl = if (remote) REMOTE_CACHE_TTL_MILLIS else CACHE_TTL_MILLIS
         val maxDirs = if (remote) MAX_REMOTE_INDEXED_DIRS else MAX_INDEXED_DIRS
-        if (cachedAt > 0L && now - cachedAt < cacheTtl) {
-            return cachedEntries
+        val key = IndexCacheKey(id, relativeCwd)
+        val version = source.fileMutationVersion(id)
+        // 全局复用索引缓存，文件发生写入/命令/挂载变更时随版本号立即失效
+        indexCache[key]?.let { cached ->
+            if (cached.version == version && now - cached.cachedAt < cacheTtl) {
+                return cached.entries
+            }
         }
 
         val result = mutableListOf<WorkspaceFileEntry>()
@@ -97,8 +163,8 @@ class WorkspaceCompletionProvider(
             visitedDirs++
             val ignoreMatcher = matcherForDirectory(path, matcherCache)
             val entries = try {
-                repository.listFiles(
-                    id = workspaceId ?: return emptyList(),
+                source.listFiles(
+                    id = id,
                     area = WorkspaceStorageArea.FILES,
                     path = path,
                 )
@@ -119,9 +185,9 @@ class WorkspaceCompletionProvider(
             }
         }
 
-        cachedEntries = result
-        cachedAt = now
-        return result
+        val snapshot = result.toList()
+        indexCache[key] = IndexCacheEntry(snapshot, now, version)
+        return snapshot
     }
 
     private suspend fun matcherForDirectory(
@@ -150,7 +216,7 @@ class WorkspaceCompletionProvider(
         val id = workspaceId ?: return null
         val path = if (directory.isBlank()) ".gitignore" else "$directory/.gitignore"
         return try {
-            repository.readText(id, path)
+            source.readText(id, path)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -266,14 +332,35 @@ class WorkspaceCompletionProvider(
         }
     }
 
+    private data class IndexCacheKey(
+        val workspaceId: String,
+        val cwd: String,
+    )
+
+    private data class IndexCacheEntry(
+        val entries: List<WorkspaceFileEntry>,
+        val cachedAt: Long,
+        val version: Long,
+    )
+
     companion object {
-        private const val MAX_COMPLETION_ITEMS = 8
-        private const val MAX_INDEXED_ENTRIES = 500
-        private const val MAX_INDEXED_DIRS = 80
-        private const val MAX_REMOTE_INDEXED_DIRS = 20
-        private const val CACHE_TTL_MILLIS = 5_000L
-        private const val REMOTE_CACHE_TTL_MILLIS = 60_000L
+        private const val MAX_COMPLETION_ITEMS = 20
+        private const val MAX_INDEXED_ENTRIES = 1200
+        private const val MAX_INDEXED_DIRS = 150
+        private const val MAX_REMOTE_INDEXED_DIRS = 40
+        private const val CACHE_TTL_MILLIS = 120_000L
+        private const val REMOTE_CACHE_TTL_MILLIS = 300_000L
         private const val DIRECTORY_SCORE_BONUS = 25
         private const val CWD_SCORE_BONUS = 1_500
+
+        private val indexCache = ConcurrentHashMap<IndexCacheKey, IndexCacheEntry>()
+
+        internal fun evictWorkspace(workspaceId: String) {
+            indexCache.keys.removeIf { it.workspaceId == workspaceId }
+        }
+
+        internal fun clearCacheForTest() {
+            indexCache.clear()
+        }
     }
 }

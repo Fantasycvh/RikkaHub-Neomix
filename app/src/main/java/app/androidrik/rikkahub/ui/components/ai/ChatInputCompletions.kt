@@ -88,7 +88,7 @@ internal fun mergeCompletionLists(lists: List<ChatCompletionList>): ChatCompleti
                 .thenBy { it.label.lowercase() }
         )
     if (merged.isEmpty()) return null
-    val capped = if (merged.any { it.group != null }) merged else merged.take(8)
+    val capped = if (merged.any { it.group != null }) merged else merged.take(20)
     return primary.copy(items = capped)
 }
 
