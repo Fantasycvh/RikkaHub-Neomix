@@ -2,10 +2,13 @@ package app.androidrik.rikkahub.data.plugin.revision
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.androidrik.rikkahub.ui.components.webview.WebViewProcessTimerBudget
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -32,10 +35,51 @@ private const val LOAD_TIMEOUT_MS = 3_000L
 class WebViewJsSyntaxChecker(private val context: Context) : JsSyntaxChecker {
     private val seq = AtomicInteger()
 
+    override suspend fun compile(source: String): String? {
+        val fn = "__rikka_precheck_${seq.incrementAndGet()}"
+        val script = """
+            (function(){ try {
+                new Function(${JsonPrimitive(source)});
+                window.$fn = 'OK'; return 'OK';
+            } catch (e) { return 'ERR:' + (e && e.message || e); } })()
+        """.trimIndent()
+        return evaluateInSandbox(
+            script = script,
+            loadTimeoutMessage = "预检页面加载超时",
+            evalTimeoutMessage = "语法检查超时",
+            failurePrefix = "语法检查失败",
+        )
+    }
+
+    override suspend fun evaluateTopLevel(source: String): String? {
+        // 顶层求值：只加载函数定义、不调用任何钩子（网络/存储均不可用）；
+        // 原样内嵌源码——它是合法 JS 语句序列，语法错误已在 compile 项先行拦截
+        val fn = "__rikka_smoke_${seq.incrementAndGet()}"
+        val script = """
+            (function(){ try {
+                $source;
+                window.$fn = 'OK'; return 'OK';
+            } catch (e) { return 'ERR:' + (e && e.message || e); } })()
+        """.trimIndent()
+        return evaluateInSandbox(
+            script = script,
+            loadTimeoutMessage = "smoke 页面加载超时",
+            evalTimeoutMessage = "smoke 求值超时",
+            failurePrefix = "smoke 求值失败",
+        )
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    override suspend fun compile(source: String): String? = withContext(Dispatchers.Main) {
+    private suspend fun evaluateInSandbox(
+        script: String,
+        loadTimeoutMessage: String,
+        evalTimeoutMessage: String,
+        failurePrefix: String,
+    ): String? = withContext(Dispatchers.Main) {
         val view = WebView(context)
         val timerOwner = Any()
+        var rendererGone = false
+        var activeEvalCont: CancellableContinuation<String?>? = null
         WebViewProcessTimerBudget.activate(timerOwner, view)
         try {
             view.settings.let { s ->
@@ -62,98 +106,62 @@ class WebViewJsSyntaxChecker(private val context: Context) : JsSyntaxChecker {
 
                 @Deprecated("Deprecated in Java")
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = true
+
+                override fun onRenderProcessGone(
+                    v: WebView?,
+                    detail: RenderProcessGoneDetail?,
+                ): Boolean {
+                    rendererGone = true
+                    WebViewProcessTimerBudget.discard(timerOwner)
+                    if (!pageLoaded.isCompleted) {
+                        pageLoaded.completeExceptionally(IllegalStateException("WebView 渲染进程已退出"))
+                    }
+                    val evalCont = activeEvalCont
+                    activeEvalCont = null
+                    if (evalCont != null && evalCont.isActive) {
+                        evalCont.resume("ERR:WebView 渲染进程已退出")
+                    }
+                    runCatching {
+                        (v?.parent as? ViewGroup)?.removeView(v)
+                        v?.destroy()
+                    }
+                    return true
+                }
             }
             view.loadDataWithBaseURL(null, "<html><body></body></html>", "text/html", "utf-8", null)
             withTimeoutOrNull(LOAD_TIMEOUT_MS) { pageLoaded.await() }
-                ?: return@withContext "预检页面加载超时"
+                ?: return@withContext loadTimeoutMessage
 
-            // 编译不执行；实例级唯一函数名防预检间串扰
-            val fn = "__rikka_precheck_${seq.incrementAndGet()}"
-            val script = """
-                (function(){ try {
-                    new Function(${JsonPrimitive(source)});
-                    window.$fn = 'OK'; return 'OK';
-                } catch (e) { return 'ERR:' + (e && e.message || e); } })()
-            """.trimIndent()
             val result = withTimeoutOrNull(COMPILE_TIMEOUT_MS) {
                 suspendCancellableCoroutine<String?> { cont ->
+                    if (rendererGone) {
+                        cont.resume("ERR:WebView 渲染进程已退出")
+                        return@suspendCancellableCoroutine
+                    }
+                    activeEvalCont = cont
+                    cont.invokeOnCancellation {
+                        if (activeEvalCont === cont) activeEvalCont = null
+                    }
                     view.evaluateJavascript(script) { value ->
-                        cont.resume(value?.trim()?.removeSurrounding("\""))
+                        if (activeEvalCont === cont) activeEvalCont = null
+                        if (cont.isActive) {
+                            cont.resume(value?.trim()?.removeSurrounding("\""))
+                        }
                     }
                 }
-            } ?: return@withContext "语法检查超时"
+            } ?: return@withContext evalTimeoutMessage
             when {
                 result == "OK" -> null
-                result == null -> "语法检查失败"
+                result == null -> failurePrefix
                 else -> result.removePrefix("ERR:")
             }
         } catch (e: Exception) {
-            "语法检查失败: ${e.message}"
+            "$failurePrefix: ${e.message}"
         } finally {
-            WebViewProcessTimerBudget.deactivate(timerOwner)
-            view.destroy()
-        }
-    }
-
-    @SuppressLint("SetJavaScriptEnabled")
-    override suspend fun evaluateTopLevel(source: String): String? = withContext(Dispatchers.Main) {
-        val view = WebView(context)
-        val timerOwner = Any()
-        WebViewProcessTimerBudget.activate(timerOwner, view)
-        try {
-            view.settings.let { s ->
-                s.javaScriptEnabled = true
-                s.allowFileAccess = false
-                s.allowContentAccess = false
-                s.blockNetworkLoads = true
-                s.blockNetworkImage = true
-                s.domStorageEnabled = false
-                s.databaseEnabled = false
-                s.loadsImagesAutomatically = false
-                s.javaScriptCanOpenWindowsAutomatically = false
-                s.setSupportMultipleWindows(false)
-                s.cacheMode = WebSettings.LOAD_NO_CACHE
-                s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (!rendererGone) {
+                WebViewProcessTimerBudget.deactivate(timerOwner)
+                runCatching { view.destroy() }
             }
-            val pageLoaded = CompletableDeferred<Unit>()
-            view.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    pageLoaded.complete(Unit)
-                }
-
-                @Deprecated("Deprecated in Java")
-                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = true
-            }
-            view.loadDataWithBaseURL(null, "<html><body></body></html>", "text/html", "utf-8", null)
-            withTimeoutOrNull(LOAD_TIMEOUT_MS) { pageLoaded.await() }
-                ?: return@withContext "smoke 页面加载超时"
-
-            // 顶层求值：只加载函数定义、不调用任何钩子（网络/存储均不可用）；
-            // 原样内嵌源码——它是合法 JS 语句序列，语法错误已在 compile 项先行拦截
-            val fn = "__rikka_smoke_${seq.incrementAndGet()}"
-            val script = """
-                (function(){ try {
-                    $source;
-                    window.$fn = 'OK'; return 'OK';
-                } catch (e) { return 'ERR:' + (e && e.message || e); } })()
-            """.trimIndent()
-            val result = withTimeoutOrNull(COMPILE_TIMEOUT_MS) {
-                suspendCancellableCoroutine<String?> { cont ->
-                    view.evaluateJavascript(script) { value ->
-                        cont.resume(value?.trim()?.removeSurrounding("\""))
-                    }
-                }
-            } ?: return@withContext "smoke 求值超时"
-            when {
-                result == "OK" -> null
-                result == null -> "smoke 求值失败"
-                else -> result.removePrefix("ERR:")
-            }
-        } catch (e: Exception) {
-            "smoke 求值失败: ${e.message}"
-        } finally {
-            WebViewProcessTimerBudget.deactivate(timerOwner)
-            view.destroy()
         }
     }
 }

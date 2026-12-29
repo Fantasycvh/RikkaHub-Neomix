@@ -504,7 +504,7 @@ internal class CardWebView(
             view.stopLoading()
             view.removeJavascriptInterface("RikkaCardInternal")
             view.webChromeClient = null
-            view.webViewClient = WebViewClient()
+            view.webViewClient = SafeDisposedCardWebViewClient
             (view.parent as? ViewGroup)?.removeView(view)
             view.loadUrl("about:blank")
             view.clearHistory()
@@ -516,6 +516,10 @@ internal class CardWebView(
         onPageLoaded = null
         onCrash = null
     }
+}
+
+private object SafeDisposedCardWebViewClient : WebViewClient() {
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = true
 }
 
 private class RikkaCardInternalBridge(

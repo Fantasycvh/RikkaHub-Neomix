@@ -5,7 +5,9 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -209,6 +211,37 @@ class JsPluginRuntime(
                 view: WebView?,
                 url: String?,
             ): Boolean = true
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?,
+            ): Boolean {
+                Log.w(
+                    TAG,
+                    "[${definition.id}] JS plugin WebView render process gone: didCrash=${detail?.didCrash()} priority=${detail?.rendererPriorityAtExit()}",
+                )
+                if (webView === view) {
+                    webView = null
+                    WebViewProcessTimerBudget.discard(timerOwner)
+                }
+                loaded?.let {
+                    if (!it.isCompleted) it.completeExceptionally(IllegalStateException("JS 插件渲染进程已退出"))
+                }
+                loaded = null
+                val pending = evalPending.values.toList()
+                evalPending.clear()
+                httpPending.clear()
+                pending.forEach { callback ->
+                    callback("""{"ok":false,"error":"JS 插件渲染进程已退出"}""")
+                }
+                runCatching {
+                    view?.stopLoading()
+                    view?.removeJavascriptInterface("RikkaHost")
+                    (view?.parent as? ViewGroup)?.removeView(view)
+                    view?.destroy()
+                }
+                return true
+            }
         }
         addJavascriptInterface(Bridge(this), "RikkaHost")
     }

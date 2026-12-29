@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
@@ -55,7 +56,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -684,11 +687,13 @@ private fun CodeBlockPreview(
     val capDp = (LocalConfiguration.current.screenHeightDp * 0.65f).toInt().coerceIn(48, 800)
     var heightDp by remember(code, language) { mutableIntStateOf(200) }
     var cardRef by remember(code, language, allowExternalResources) { mutableStateOf<CardWebView?>(null) }
+    var crashed by remember(code, language, allowExternalResources) { mutableStateOf(false) }
+    var retryNonce by remember(code, language, allowExternalResources) { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner, cardRef) {
         val card = cardRef
-        if (card == null) {
+        if (card == null || card.isDestroyed) {
             onDispose { }
         } else {
             val observer = LifecycleEventObserver { _, event ->
@@ -705,43 +710,82 @@ private fun CodeBlockPreview(
         }
     }
 
-    AndroidView(
-        modifier = modifier
-            .height(heightDp.coerceIn(48, capDp).dp)
-            .clip(appSkinRoundedShape(4f)),
-        factory = { viewContext ->
-            FrameLayout(viewContext).apply {
-                val card = CardWebView(
-                    context = viewContext,
-                    rawHtml = code,
-                    initialTheme = theme,
-                    allowExternalResources = allowExternalResources,
-                    sourceLanguage = language,
+    if (crashed) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = appSkinRoundedShape(4f),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.webview_render_process_reset),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                card.onResize = { reported ->
-                    heightDp = reported
+                TextButton(
+                    onClick = {
+                        crashed = false
+                        retryNonce++
+                    },
+                ) {
+                    Text(stringResource(R.string.webview_reload_button))
                 }
-                cardRef = card
-                addView(card.view, FrameLayout.LayoutParams(-1, -1))
             }
-        },
-        update = {
-            cardRef?.let { card ->
-                card.heightCapped = heightDp >= capDp
-                card.loadCard(
-                    rawHtml = code,
-                    theme = theme,
-                    allowExternalResources = allowExternalResources,
-                    sourceLanguage = language,
-                )
-            }
-        },
-        onRelease = { view ->
-            (view as? ViewGroup)?.removeAllViews()
-            cardRef?.dispose()
-            cardRef = null
-        },
-    )
+        }
+    } else {
+        key(retryNonce) {
+            AndroidView(
+                modifier = modifier
+                    .height(heightDp.coerceIn(48, capDp).dp)
+                    .clip(appSkinRoundedShape(4f)),
+                factory = { viewContext ->
+                    FrameLayout(viewContext).apply {
+                        val card = CardWebView(
+                            context = viewContext,
+                            rawHtml = code,
+                            initialTheme = theme,
+                            allowExternalResources = allowExternalResources,
+                            sourceLanguage = language,
+                        )
+                        cardRef = card
+                        card.onResize = { reported ->
+                            heightDp = reported
+                        }
+                        card.onCrash = {
+                            if (cardRef === card) cardRef = null
+                            crashed = true
+                        }
+                        if (card.isDestroyed) {
+                            cardRef = null
+                            crashed = true
+                        } else {
+                            addView(card.view, FrameLayout.LayoutParams(-1, -1))
+                        }
+                    }
+                },
+                update = {
+                    cardRef?.takeIf { !it.isDestroyed }?.let { card ->
+                        card.heightCapped = heightDp >= capDp
+                        card.loadCard(
+                            rawHtml = code,
+                            theme = theme,
+                            allowExternalResources = allowExternalResources,
+                            sourceLanguage = language,
+                        )
+                    }
+                },
+                onRelease = { view ->
+                    (view as? ViewGroup)?.removeAllViews()
+                    cardRef?.dispose()
+                    cardRef = null
+                },
+            )
+        }
+    }
 }
 
 private fun codeBlockExportFileName(language: String): String {

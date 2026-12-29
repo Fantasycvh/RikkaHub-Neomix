@@ -8,6 +8,7 @@ import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -130,6 +131,7 @@ private suspend fun renderMermaidSnapshot(
     val loaded = CompletableDeferred<Unit>()
     val sized = CompletableDeferred<Int>()
     val latestHeight = AtomicInteger(0)
+    var rendererGone = false
     val webView = WebView(activity)
     webView.settings.javaScriptEnabled = true
     webView.settings.domStorageEnabled = true
@@ -147,6 +149,19 @@ private suspend fun renderMermaidSnapshot(
 
         override fun onPageFinished(view: WebView, url: String) {
             if (!loaded.isCompleted) loaded.complete(Unit)
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            rendererGone = true
+            val error = IllegalStateException("Renderer unavailable")
+            if (!loaded.isCompleted) loaded.completeExceptionally(error)
+            if (!sized.isCompleted) sized.completeExceptionally(error)
+            runCatching {
+                view.removeJavascriptInterface("AndroidInterface")
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+            }
+            return true
         }
     }
     webView.addJavascriptInterface(
@@ -175,6 +190,7 @@ private suspend fun renderMermaidSnapshot(
         latestHeight = latestHeight,
         onLoad = { webView.loadDataWithBaseURL(WEB_VIEW_BASE_URL, html, "text/html", "UTF-8", null) },
         dispose = {
+            if (rendererGone) return@runOffscreenCapture
             webView.stopLoading()
             webView.removeJavascriptInterface("AndroidInterface")
             webView.destroy()
