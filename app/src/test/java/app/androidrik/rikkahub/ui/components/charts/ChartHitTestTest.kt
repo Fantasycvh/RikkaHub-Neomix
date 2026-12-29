@@ -4,6 +4,7 @@ import app.androidrik.rikkahub.data.charts.ChartAxis
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartPoint
 import app.androidrik.rikkahub.data.charts.ChartSeries
+import app.androidrik.rikkahub.data.charts.ChartSeriesKind
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -117,5 +118,79 @@ class ChartHitTestTest {
         assertEquals("45", crosshair.positiveTotalText)
         assertEquals("-5", crosshair.negativeTotalText)
         assertTrue(crosshair.lineX in bounds.left..bounds.right)
+    }
+
+    @Test
+    fun `hitTestChartTap and crosshair support hbar, pie, donut, stacked_percent_bar, radar and dual-axis combo`() {
+        val hbar = ChartModel(
+            style = ChartStyle.HorizontalBar,
+            xAxis = ChartAxis(data = listOf("Alpha", "Beta", "Gamma")),
+            series = listOf(ChartSeries(name = "Score", values = listOf(20.0, 80.0, 50.0))),
+        )
+        val hHit = hitTestChartTap(hbar, listOf("Score"), bounds, tapX = 240f, tapY = 120f, density = 1f)
+        assertNotNull(hHit)
+        assertEquals(1, hHit!!.categoryIndex)
+        assertEquals("Beta", hHit.categoryLabel)
+        val hCross = hitTestChartCrosshair(hbar, listOf("Score"), bounds, xPx = 200f, yPx = 120f)
+        assertNotNull(hCross)
+        assertEquals("Beta", hCross!!.categoryLabel)
+
+        val donut = ChartModel(
+            style = ChartStyle.Donut,
+            xAxis = ChartAxis(data = listOf("Cloud", "Edge")),
+            series = listOf(ChartSeries(name = "Share", values = listOf(75.0, 25.0))),
+        )
+        // Center hole on donut returns null; ring right quadrant hits slice 0 ("Cloud").
+        val cx = (bounds.left + bounds.right) / 2f
+        val cy = (bounds.top + bounds.bottom) / 2f
+        assertNull(hitTestChartTap(donut, listOf("Share"), bounds, tapX = cx, tapY = cy, density = 1f))
+        val sliceHit = hitTestChartTap(donut, listOf("Share"), bounds, tapX = cx + 65f, tapY = cy, density = 1f)
+        assertNotNull(sliceHit)
+        assertEquals(0, sliceHit!!.categoryIndex)
+        assertTrue(sliceHit.valueText.contains("75.0%"))
+        assertNull(hitTestChartCrosshair(donut, listOf("Share"), bounds, xPx = cx, yPx = cy))
+
+        val pctBar = ChartModel(
+            style = ChartStyle.StackedPercentBar,
+            xAxis = ChartAxis(data = listOf("Q1", "Q2")),
+            series = listOf(
+                ChartSeries(name = "A", values = listOf(30.0, 80.0)),
+                ChartSeries(name = "B", values = listOf(70.0, 20.0)),
+            ),
+        )
+        val pctHit = hitTestChartTap(pctBar, listOf("A", "B"), bounds, tapX = 120f, tapY = 200f, density = 1f)
+        assertNotNull(pctHit)
+        assertTrue(pctHit!!.valueText.contains("%"))
+        assertEquals("100", pctHit.totalText)
+
+        val radar = ChartModel(
+            style = ChartStyle.Radar,
+            xAxis = ChartAxis(data = listOf("Speed", "Cost", "Quality", "Safety")),
+            yAxis = ChartAxis(max = 100.0),
+            series = listOf(ChartSeries(name = "M1", values = listOf(80.0, 60.0, 90.0, 70.0))),
+        )
+        val radarHit = hitTestChartTap(radar, listOf("M1"), bounds, tapX = cx, tapY = cy - 45f, density = 1f)
+        assertNotNull(radarHit)
+        assertEquals(0, radarHit!!.categoryIndex)
+        val radarCross = hitTestChartCrosshair(radar, listOf("M1"), bounds, xPx = cx + 40f, yPx = cy)
+        assertNotNull(radarCross)
+        assertEquals(1, radarCross!!.categoryIndex)
+
+        val combo = ChartModel(
+            style = ChartStyle.Combo,
+            xAxis = ChartAxis(data = listOf("Mon", "Tue", "Wed")),
+            yAxis = ChartAxis(title = "Req"),
+            y2Axis = ChartAxis(title = "ms", format = ".0f"),
+            series = listOf(
+                ChartSeries(name = "Req", kind = ChartSeriesKind.Bar, values = listOf(100.0, 200.0, 150.0)),
+                ChartSeries(name = "P95", kind = ChartSeriesKind.Line, yAxisIndex = 1, values = listOf(20.0, 50.0, 35.0)),
+            ),
+        )
+        val comboTap = hitTestChartTap(combo, listOf("Req", "P95"), bounds, tapX = 200f, tapY = 40f, density = 1f)
+        assertNotNull(comboTap)
+        assertEquals(1, comboTap!!.categoryIndex)
+        val comboCross = hitTestChartCrosshair(combo, listOf("Req", "P95"), bounds, xPx = 200f)
+        assertNotNull(comboCross)
+        assertEquals(listOf("200", "50"), comboCross!!.entries.map { it.valueText })
     }
 }

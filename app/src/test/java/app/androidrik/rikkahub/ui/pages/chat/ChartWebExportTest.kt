@@ -162,4 +162,37 @@ class ChartWebExportTest {
             writeText(gallery)
         }
     }
+
+    @Test
+    fun extendedP1StylesEmitNormalizedPayloadsAndDualAxisComboJson() {
+        val pctSpec = model("""{"style":"stacked_percent_bar","x_axis":{"data":["Q1","Q2"]},"series":[{"name":"A","values":[30,80]},{"name":"B","values":[70,20]}]}""")
+        val pctJson = Json.parseToJsonElement(ChartWebDocument(pctSpec, labels).payload()).jsonObject
+        val firstSeries = pctJson.getValue("series").jsonArray[0].jsonObject.getValue("data").jsonArray
+        assertEquals(30.0, firstSeries[0].jsonPrimitive.content.toDouble(), 0.01)
+        assertEquals(80.0, firstSeries[1].jsonPrimitive.content.toDouble(), 0.01)
+
+        val donutSpec = model("""{"style":"donut","x_axis":{"data":["Win","Mac"]},"series":[{"values":[60,40]}]}""")
+        val donutDoc = ChartWebDocument(donutSpec, labels)
+        val donutPayload = Json.parseToJsonElement(donutDoc.payload()).jsonObject
+        assertEquals(2, donutPayload.getValue("sliceColors").jsonArray.size)
+        assertTrue(donutDoc.body().contains("Win (60%)"))
+
+        val comboSpec = model("""{"style":"combo","x_axis":{"data":["M1","M2"]},"y_axis":{"title":"Req"},"y2_axis":{"title":"ms","min":0,"max":100},"series":[{"name":"Req","kind":"bar","values":[10,20]},{"name":"Lat","kind":"line","y_axis_index":1,"values":[30,40]}]}""")
+        val comboPayload = Json.parseToJsonElement(ChartWebDocument(comboSpec, labels).payload()).jsonObject
+        assertEquals("ms", comboPayload.getValue("y2").jsonObject.getValue("title").jsonPrimitive.content)
+        val comboSeries = comboPayload.getValue("series").jsonArray
+        assertEquals("bar", comboSeries[0].jsonObject.getValue("kind").jsonPrimitive.content)
+        assertEquals("y", comboSeries[0].jsonObject.getValue("yAxisId").jsonPrimitive.content)
+        assertEquals("line", comboSeries[1].jsonObject.getValue("kind").jsonPrimitive.content)
+        assertEquals("y1", comboSeries[1].jsonObject.getValue("yAxisId").jsonPrimitive.content)
+
+        for (raw in listOf(
+            """{"style":"horizontal_bar","x_axis":{"data":["Go","Rust"]},"series":[{"values":[12,34]}]}""",
+            """{"style":"pie","x_axis":{"data":["A","B"]},"series":[{"values":[40,60]}]}""",
+            """{"style":"radar","x_axis":{"data":["S","C","Q"]},"y_axis":{"max":100},"series":[{"values":[80,70,90]}]}""",
+        )) {
+            val rendered = renderChartExport(raw, labels, true) { library }
+            assertTrue("Expected iframe for $raw", rendered.contains("<iframe "))
+        }
+    }
 }

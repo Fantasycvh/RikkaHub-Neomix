@@ -5731,4 +5731,12 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="table_chart_save_success">已保存</string>
   <string name="chart_axis_left">左轴</string>
   <string name="chart_axis_right">右轴</string>
+  <string name="table_chart_horizontal_bar">条形</string>
+  <string name="table_chart_pie">饼图</string>
+  <string name="table_chart_donut">环形</string>
+  <string name="table_chart_stacked_percent_bar">百分比堆叠</string>
+  <string name="table_chart_radar">雷达</string>
+  <string name="table_chart_combo">组合</string>
+  <string name="table_chart_combo_bar_cols">柱状系列（左轴）</string>
+  <string name="table_chart_combo_line_cols">折线系列（右轴）</string>
 </resources>

@@ -1,12 +1,21 @@
 package app.androidrik.rikkahub.ui.components.charts
 
+import app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartScaleType
+import app.androidrik.rikkahub.data.charts.ChartSeriesKind
 import app.androidrik.rikkahub.data.charts.ChartStyle
+import app.androidrik.rikkahub.data.charts.effectiveComboKind
+import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal data class ChartPlotBounds(
     val left: Float,
@@ -86,9 +95,50 @@ internal fun hitTestChartTap(
         tapY < bounds.top - outerPad || tapY > bounds.bottom + outerPad
     ) return null
 
+    if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut) {
+        val values = spec.series.firstOrNull()?.values ?: return null
+        val total = values.sum()
+        if (total <= 0.0) return null
+        val radius = (min(bounds.width, bounds.height) * 0.5f * PIE_RADIUS_FRACTION).coerceAtLeast(16f)
+        val innerR = if (spec.style == ChartStyle.Donut) radius * DONUT_INNER_FRACTION else 0f
+        val cx = bounds.left + bounds.width / 2f
+        val cy = bounds.top + bounds.height / 2f
+        val dx = tapX - cx
+        val dy = tapY - cy
+        val dist = hypot(dx, dy)
+        if (dist > radius + outerPad || dist < innerR * 0.85f) return null
+        val angleFromTop = ((atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI) + 90.0).let {
+            if (it < 0.0) it + 360.0 else it
+        }
+        var acc = 0.0
+        values.forEachIndexed { idx, v ->
+            val sweep = (v / total * 360.0).coerceAtLeast(0.0)
+            if (angleFromTop <= acc + sweep || idx == values.lastIndex) {
+                val pct = String.format(Locale.US, "%.1f%%", v / total * 100.0)
+                val midRad = ((acc + sweep / 2.0) - 90.0) * PI / 180.0
+                val midR = if (innerR > 0f) (innerR + radius) / 2f else radius * 0.62f
+                return ChartSelection.PointSelection(
+                    seriesIndex = 0,
+                    categoryIndex = idx,
+                    categoryLabel = spec.categoryLabel(idx),
+                    seriesName = seriesNames.firstOrNull() ?: spec.series.first().name ?: "Series 1",
+                    valueText = "${formatChartNumber(v, spec.yAxis.format)} ($pct)",
+                    totalText = formatChartNumber(total, spec.yAxis.format),
+                    pointX = cx + (cos(midRad) * midR).toFloat(),
+                    pointY = cy + (sin(midRad) * midR).toFloat(),
+                    colorArgb = CHART_DEFAULT_PALETTE_ARGB[idx % CHART_DEFAULT_PALETTE_ARGB.size],
+                )
+            }
+            acc += sweep
+        }
+        return null
+    }
+
     val geometry = spec.buildGeometry()
     val yScale = geometry.yScale
+    val y2Scale = geometry.y2Scale
     fun yToPx(value: Double): Float = bounds.bottom - yScale.fraction(value) * bounds.height
+    fun rightYToPx(value: Double): Float = bounds.bottom - (y2Scale ?: yScale).fraction(value) * bounds.height
 
     if (spec.style == ChartStyle.Scatter) {
         val xScale = geometry.xScale ?: return null
@@ -128,6 +178,152 @@ internal fun hitTestChartTap(
 
     val count = geometry.categoryCount
     if (count <= 0) return null
+
+    if (spec.style == ChartStyle.HorizontalBar) {
+        val slot = bounds.height / count
+        val catIdx = ((tapY - bounds.top) / slot).toInt().coerceIn(0, count - 1)
+        val baseline = 0.0.coerceIn(yScale.min, yScale.max)
+        fun xToPx(value: Double): Float = bounds.left + yScale.fraction(value) * bounds.width
+        val basePx = xToPx(baseline)
+        val groupHeight = slot * 0.72f
+        val gap = barGap(groupHeight, spec.series.size, 2f * density)
+        val barHeight = min((groupHeight - gap * (spec.series.size - 1)) / spec.series.size, 28f * density)
+        val totalHeight = barHeight * spec.series.size + gap * (spec.series.size - 1)
+        val groupTop = bounds.top + slot * (catIdx + 0.5f) - totalHeight / 2f
+        var best: ChartSelection.PointSelection? = null
+        var bestDist = Float.MAX_VALUE
+        spec.series.forEachIndexed { sIdx, s ->
+            val v = s.values.getOrNull(catIdx) ?: return@forEachIndexed
+            val vx = xToPx(v)
+            val cy = groupTop + sIdx * (barHeight + gap) + barHeight / 2f
+            val left = min(basePx, vx)
+            val right = max(basePx, vx)
+            val dist = if (tapX in left..right && tapY in (cy - barHeight / 2f)..(cy + barHeight / 2f)) {
+                abs(tapY - cy)
+            } else {
+                hypot(tapX - vx, tapY - cy)
+            }
+            if (dist < bestDist) {
+                bestDist = dist
+                best = ChartSelection.PointSelection(
+                    seriesIndex = sIdx,
+                    categoryIndex = catIdx,
+                    categoryLabel = spec.categoryLabel(catIdx),
+                    seriesName = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
+                    valueText = formatChartNumber(v, spec.yAxis.format),
+                    pointX = vx,
+                    pointY = cy,
+                    colorArgb = spec.seriesColorArgb(sIdx),
+                )
+            }
+        }
+        return best
+    }
+
+    if (spec.style == ChartStyle.Radar) {
+        if (count < 3) return null
+        val cx = bounds.left + bounds.width / 2f
+        val cy = bounds.top + bounds.height / 2f
+        val radius = (min(bounds.width, bounds.height) * 0.5f * RADAR_RADIUS_FRACTION).coerceAtLeast(24f)
+        if (hypot(tapX - cx, tapY - cy) > radius + outerPad * 1.5f) return null
+        var best: ChartSelection.PointSelection? = null
+        var bestDist = Float.MAX_VALUE
+        for (idx in 0 until count) {
+            val angle = -PI / 2.0 + 2.0 * PI * idx / count
+            spec.series.forEachIndexed { sIdx, s ->
+                val v = s.values.getOrNull(idx) ?: return@forEachIndexed
+                val frac = yScale.fraction(v).coerceIn(0f, 1f)
+                val px = cx + (cos(angle) * radius * frac).toFloat()
+                val py = cy + (sin(angle) * radius * frac).toFloat()
+                val d = hypot(tapX - px, tapY - py)
+                if (d < bestDist) {
+                    bestDist = d
+                    best = ChartSelection.PointSelection(
+                        seriesIndex = sIdx,
+                        categoryIndex = idx,
+                        categoryLabel = spec.categoryLabel(idx),
+                        seriesName = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
+                        valueText = formatChartNumber(v, spec.yAxis.format),
+                        pointX = px,
+                        pointY = py,
+                        colorArgb = spec.seriesColorArgb(sIdx),
+                    )
+                }
+            }
+        }
+        return if (bestDist <= max(radius, 48f * density)) best else null
+    }
+
+    if (spec.style == ChartStyle.StackedPercentBar) {
+        val slot = bounds.width / count
+        val catIdx = ((tapX - bounds.left) / slot).toInt().coerceIn(0, count - 1)
+        val catSum = spec.series.sumOf { (it.values.getOrNull(catIdx) ?: 0.0).coerceAtLeast(0.0) }
+        if (catSum <= 0.0) return null
+        var accPct = 0.0
+        var best: ChartSelection.PointSelection? = null
+        var bestDist = Float.MAX_VALUE
+        val cx = bounds.left + slot * (catIdx + 0.5f)
+        spec.series.forEachIndexed { sIdx, s ->
+            val v = (s.values.getOrNull(catIdx) ?: return@forEachIndexed).coerceAtLeast(0.0)
+            val pct = v / catSum * 100.0
+            val startY = yToPx(accPct)
+            val endY = yToPx((accPct + pct).coerceAtMost(100.0))
+            accPct = (accPct + pct).coerceAtMost(100.0)
+            val midY = (startY + endY) / 2f
+            val dist = if (tapY in endY..startY) 0f else min(abs(tapY - endY), abs(tapY - startY))
+            if (dist < bestDist) {
+                bestDist = dist
+                best = ChartSelection.PointSelection(
+                    seriesIndex = sIdx,
+                    categoryIndex = catIdx,
+                    categoryLabel = spec.categoryLabel(catIdx),
+                    seriesName = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
+                    valueText = "${formatChartNumber(v, spec.yAxis.format)} (${String.format(Locale.US, "%.1f%%", pct)})",
+                    totalText = formatChartNumber(catSum, spec.yAxis.format),
+                    pointX = cx,
+                    pointY = midY,
+                    colorArgb = spec.seriesColorArgb(sIdx),
+                )
+            }
+        }
+        return best
+    }
+
+    if (spec.style == ChartStyle.Combo) {
+        val slot = bounds.width / count
+        val centerCat = ((tapX - bounds.left) / slot).toInt().coerceIn(0, count - 1)
+        val hasExplicit = spec.series.any { it.kind != null }
+        var best: ChartSelection.PointSelection? = null
+        var bestDist = Float.MAX_VALUE
+        val range = max(0, centerCat - 1)..min(count - 1, centerCat + 1)
+        for (catIdx in range) {
+            val px = bounds.left + slot * (catIdx + 0.5f)
+            spec.series.forEachIndexed { sIdx, s ->
+                val v = s.values.getOrNull(catIdx) ?: return@forEachIndexed
+                val isRight = s.yAxisIndex == 1 && y2Scale != null
+                val py = if (isRight) rightYToPx(v) else yToPx(v)
+                val dist = hypot(tapX - px, tapY - py)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    val fmt = if (isRight) spec.y2Axis?.format else spec.yAxis.format
+                    best = ChartSelection.PointSelection(
+                        seriesIndex = sIdx,
+                        categoryIndex = catIdx,
+                        categoryLabel = spec.categoryLabel(catIdx),
+                        seriesName = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
+                        valueText = formatChartNumber(v, fmt),
+                        pointX = px,
+                        pointY = py,
+                        colorArgb = spec.seriesColorArgb(sIdx),
+                    )
+                }
+            }
+        }
+        return if (bestDist <= max(slot, 48f * density) ||
+            (hasExplicit && best != null && best.categoryIndex == centerCat)
+        ) best else null
+    }
+
     val slot = bounds.width / count
     val baseline = when {
         spec.style == ChartStyle.Line || spec.style == ChartStyle.Step || yScale.log -> yScale.min
@@ -248,6 +444,8 @@ internal fun hitTestChartCrosshair(
     yPx: Float = (bounds.top + bounds.bottom) / 2f,
 ): ChartSelection.CategoryCrosshair? {
     if (bounds.width <= 0f || bounds.height <= 0f || spec.series.isEmpty()) return null
+    if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut) return null
+
     val geometry = spec.buildGeometry()
     val yScale = geometry.yScale
     fun yToPx(value: Double): Float = bounds.bottom - yScale.fraction(value) * bounds.height
@@ -300,8 +498,68 @@ internal fun hitTestChartCrosshair(
         )
     }
 
+    if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut) return null
+
     val count = geometry.categoryCount
     if (count <= 0) return null
+
+    if (spec.style == ChartStyle.HorizontalBar) {
+        val slot = bounds.height / count
+        val clampedY = yPx.coerceIn(bounds.top, bounds.bottom - 0.001f)
+        val catIdx = ((clampedY - bounds.top) / slot).toInt().coerceIn(0, count - 1)
+        val lineY = bounds.top + slot * (catIdx + 0.5f)
+        val entries = buildList {
+            spec.series.forEachIndexed { sIdx, s ->
+                val v = s.values.getOrNull(catIdx) ?: return@forEachIndexed
+                add(
+                    ChartSeriesReadoutEntry(
+                        seriesIndex = sIdx,
+                        name = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
+                        valueText = formatChartNumber(v, spec.yAxis.format),
+                        colorArgb = spec.seriesColorArgb(sIdx),
+                    ),
+                )
+            }
+        }
+        if (entries.isEmpty()) return null
+        return ChartSelection.CategoryCrosshair(
+            categoryIndex = catIdx,
+            categoryLabel = spec.categoryLabel(catIdx),
+            lineX = lineY,
+            entries = entries,
+        )
+    }
+
+    if (spec.style == ChartStyle.Radar) {
+        if (count < 3) return null
+        val cx = bounds.left + bounds.width / 2f
+        val cy = bounds.top + bounds.height / 2f
+        val deg = ((atan2((yPx - cy).toDouble(), (xPx - cx).toDouble()) * 180.0 / PI) + 90.0).let {
+            if (it < 0.0) it + 360.0 else it
+        }
+        val catIdx = (deg / (360.0 / count)).roundToInt() % count
+        val entries = buildList {
+            spec.series.forEachIndexed { sIdx, s ->
+                val v = s.values.getOrNull(catIdx) ?: return@forEachIndexed
+                add(
+                    ChartSeriesReadoutEntry(
+                        seriesIndex = sIdx,
+                        name = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
+                        valueText = formatChartNumber(v, spec.yAxis.format),
+                        colorArgb = spec.seriesColorArgb(sIdx),
+                    ),
+                )
+            }
+        }
+        if (entries.isEmpty()) return null
+        return ChartSelection.CategoryCrosshair(
+            categoryIndex = catIdx,
+            categoryLabel = spec.categoryLabel(catIdx),
+            lineX = cx,
+            entries = entries,
+        )
+    }
+
     val slot = bounds.width / count
     val clampedX = xPx.coerceIn(bounds.left, bounds.right - 0.001f)
     val catIdx = ((clampedX - bounds.left) / slot).toInt().coerceIn(0, count - 1)
@@ -310,6 +568,9 @@ internal fun hitTestChartCrosshair(
     var negSum = 0.0
     var hasPos = false
     var hasNeg = false
+    val catPctSum = if (spec.style == ChartStyle.StackedPercentBar) {
+        spec.series.sumOf { (it.values.getOrNull(catIdx) ?: 0.0).coerceAtLeast(0.0) }
+    } else 0.0
     val entries = buildList {
         spec.series.forEachIndexed { sIdx, s ->
             val v = s.values.getOrNull(catIdx) ?: return@forEachIndexed
@@ -320,11 +581,22 @@ internal fun hitTestChartCrosshair(
                 negSum += v
                 hasNeg = true
             }
+            val fmt = if (spec.style == ChartStyle.Combo && s.yAxisIndex == 1) {
+                spec.y2Axis?.format ?: spec.yAxis.format
+            } else {
+                spec.yAxis.format
+            }
+            val valTxt = if (spec.style == ChartStyle.StackedPercentBar && catPctSum > 0.0) {
+                val pct = v.coerceAtLeast(0.0) / catPctSum * 100.0
+                "${formatChartNumber(v, fmt)} (${String.format(Locale.US, "%.1f%%", pct)})"
+            } else {
+                formatChartNumber(v, fmt)
+            }
             add(
                 ChartSeriesReadoutEntry(
                     seriesIndex = sIdx,
                     name = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
-                    valueText = formatChartNumber(v, spec.yAxis.format),
+                    valueText = valTxt,
                     colorArgb = spec.seriesColorArgb(sIdx),
                 ),
             )

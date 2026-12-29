@@ -4,6 +4,7 @@ import app.androidrik.rikkahub.data.charts.ChartAxis
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartPoint
 import app.androidrik.rikkahub.data.charts.ChartSeries
+import app.androidrik.rikkahub.data.charts.ChartSeriesKind
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import app.androidrik.rikkahub.data.charts.stackedBarBounds
 import me.rerere.bettertext.markdown.MarkdownBlock.Table
@@ -54,6 +55,7 @@ internal data class TableChartConfig(
     val style: ChartStyle = ChartStyle.Bar,
     val xColumnIndex: Int = 0,
     val yColumnIndices: Set<Int> = emptySet(),
+    val comboLineColumnIndices: Set<Int> = emptySet(),
     val sortOrder: TableSortOrder = TableSortOrder.ORIGINAL,
     val sortColumnIndex: Int? = null,
     val topN: Int? = null,
@@ -90,19 +92,69 @@ internal fun evaluateSelection(
     confirmUnknownCombine: Boolean = false,
     confirmPercentStack: Boolean = false,
 ): SelectionStatus {
-    if (selected.size !in 1..ChartModel.MAX_SERIES || style == ChartStyle.Scatter ||
-        style == ChartStyle.StackedBar && selected.size == 1 ||
+    if (selected.size !in 1..ChartModel.MAX_SERIES || style == ChartStyle.Scatter || style == ChartStyle.Combo ||
+        ((style == ChartStyle.StackedBar || style == ChartStyle.StackedPercentBar) && selected.size < 2) ||
+        ((style == ChartStyle.Pie || style == ChartStyle.Donut) && selected.size != 1) ||
+        (style == ChartStyle.Radar && selected.size > ChartModel.MAX_RADAR_SERIES) ||
         selected.any { it.unit != selected.first().unit } ||
         selected.distinctBy { it.index }.size != selected.size
     ) return SelectionStatus.Incompatible
+
+    if (style == ChartStyle.Pie || style == ChartStyle.Donut) {
+        val vals = selected.single().values
+        if (vals.size !in 1..ChartModel.MAX_PIE_SLICES || vals.any { it < 0.0 } || vals.sum() <= 0.0) {
+            return SelectionStatus.Incompatible
+        }
+        return SelectionStatus.Ready
+    }
+
+    if (style == ChartStyle.Radar) {
+        val len = selected.first().values.size
+        if (len !in ChartModel.MIN_RADAR_AXES..ChartModel.MAX_RADAR_AXES ||
+            selected.any { s -> s.values.any { it < 0.0 } }
+        ) {
+            return SelectionStatus.Incompatible
+        }
+    }
+
     if (selected.size > 1 && selected.first().unit == ColumnUnit.Unknown && !confirmUnknownCombine) {
         return SelectionStatus.ConfirmUnits
     }
+
+    if (style == ChartStyle.StackedPercentBar) {
+        if (selected.any { s -> s.values.any { it < 0.0 } }) return SelectionStatus.Incompatible
+        val len = selected.first().values.size
+        for (rowIdx in 0 until len) {
+            if (selected.sumOf { it.values[rowIdx] } <= 0.0) return SelectionStatus.Incompatible
+        }
+        if (selected.first().unit == ColumnUnit.Percent && !confirmPercentStack) {
+            return SelectionStatus.ConfirmPercent
+        }
+        return SelectionStatus.Ready
+    }
+
     if (style == ChartStyle.StackedBar) {
         if (selected.first().unit == ColumnUnit.Percent && !confirmPercentStack) return SelectionStatus.ConfirmPercent
         val bounds = stackedBarBounds(selected.map { ChartSeries(name = it.name, values = it.values) })
         if (bounds.any { abs(it) > ChartModel.MAX_ABS_VALUE }) return SelectionStatus.Overflow
     }
+    return SelectionStatus.Ready
+}
+
+internal fun evaluateComboSelection(
+    barColumns: List<NumericColumn>,
+    lineColumns: List<NumericColumn>,
+    confirmUnknownCombine: Boolean = false,
+): SelectionStatus {
+    if (barColumns.isEmpty() || lineColumns.isEmpty() ||
+        barColumns.size + lineColumns.size > ChartModel.MAX_SERIES ||
+        barColumns.any { it.unit != barColumns.first().unit } ||
+        lineColumns.any { it.unit != lineColumns.first().unit } ||
+        barColumns.any { b -> lineColumns.any { it.index == b.index } }
+    ) return SelectionStatus.Incompatible
+    val barNeedsConfirm = barColumns.size > 1 && barColumns.first().unit == ColumnUnit.Unknown && !confirmUnknownCombine
+    val lineNeedsConfirm = lineColumns.size > 1 && lineColumns.first().unit == ColumnUnit.Unknown && !confirmUnknownCombine
+    if (barNeedsConfirm || lineNeedsConfirm) return SelectionStatus.ConfirmUnits
     return SelectionStatus.Ready
 }
 
@@ -185,6 +237,7 @@ internal data class MarkdownTableChart(
 ) {
     val rowCount: Int get() = rawRows.size.takeIf { it > 0 } ?: maxOf(axis.data.size, columns.firstOrNull()?.values?.size ?: 0)
     val supportsScatter: Boolean get() = allNumericColumns.size >= 2
+    val supportsCombo: Boolean get() = allNumericColumns.size >= 2
 
     fun defaultConfig(): TableChartConfig = TableChartConfig(
         style = ChartStyle.Bar,
@@ -203,22 +256,35 @@ internal data class MarkdownTableChart(
         val availableY = allNumericColumns.filter { it.index != validAxis }
         val chosenY = saved.yColumnIndices.filter { idx -> availableY.any { it.index == idx } }.toSet()
             .ifEmpty { availableY.firstOrNull()?.let { setOf(it.index) } ?: emptySet() }
-        val style = if (saved.style == ChartStyle.Scatter && !supportsScatter) ChartStyle.Bar
-        else if (saved.style == ChartStyle.StackedBar && chosenY.size < 2) ChartStyle.Bar
-        else saved.style
-        val validSortCol = saved.sortColumnIndex?.takeIf { it in chosenY }
+        val cleanComboLines = saved.comboLineColumnIndices
+            .filter { idx -> idx !in chosenY && availableY.any { it.index == idx } }
+            .toSet()
+            .ifEmpty {
+                if (saved.style == ChartStyle.Combo) {
+                    availableY.firstOrNull { it.index !in chosenY }?.let { setOf(it.index) } ?: emptySet()
+                } else emptySet()
+            }
+        val style = when {
+            saved.style == ChartStyle.Scatter && !supportsScatter -> ChartStyle.Bar
+            saved.style == ChartStyle.Combo && cleanComboLines.isEmpty() -> ChartStyle.Bar
+            (saved.style == ChartStyle.StackedBar || saved.style == ChartStyle.StackedPercentBar) && chosenY.size < 2 -> ChartStyle.Bar
+            else -> saved.style
+        }
+        val seriesCount = if (style == ChartStyle.Combo) chosenY.size + cleanComboLines.size else chosenY.size
+        val validSortCol = saved.sortColumnIndex?.takeIf { it in chosenY || it in cleanComboLines }
         val maxRow = rowCount.coerceAtLeast(1)
         val rangeStart = saved.rangeStart.coerceIn(1, maxRow)
         val rangeEnd = saved.rangeEnd?.coerceIn(rangeStart, maxRow)
-        val hidden = saved.hiddenSeries.filter { it in 0 until chosenY.size }.toSet()
+        val hidden = saved.hiddenSeries.filter { it in 0 until seriesCount }.toSet()
         return saved.copy(
             style = style,
             xColumnIndex = validAxis,
             yColumnIndices = chosenY,
+            comboLineColumnIndices = cleanComboLines,
             sortColumnIndex = validSortCol,
             rangeStart = rangeStart,
             rangeEnd = rangeEnd,
-            hiddenSeries = if (hidden.size >= chosenY.size) emptySet() else hidden,
+            hiddenSeries = if (hidden.size >= seriesCount) emptySet() else hidden,
         )
     }
 
@@ -306,6 +372,41 @@ internal data class MarkdownTableChart(
         val xAxisCol = allAxisColumns.firstOrNull { it.index == config.xColumnIndex }
             ?: TableAxisColumn(0, axis.title.orEmpty(), axis.data).takeIf { config.xColumnIndex == 0 }
             ?: return TableChartProjectionResult(SelectionStatus.Incompatible, null, projectedTable, visibleRows.size, total, slicedY)
+
+        if (config.style == ChartStyle.Combo) {
+            val chosenLine = allNumericColumns.filter {
+                it.index in config.comboLineColumnIndices && it.index != config.xColumnIndex && it.index !in config.yColumnIndices
+            }
+            val slicedBar = slicedY
+            val slicedLine = chosenLine.map { col -> col.copy(values = visibleRows.map { r -> col.values[r] }) }
+            val comboStatus = evaluateComboSelection(slicedBar, slicedLine, config.unitsConfirmed)
+            if (comboStatus != SelectionStatus.Ready) {
+                return TableChartProjectionResult(comboStatus, null, projectedTable, visibleRows.size, total, slicedBar + slicedLine)
+            }
+            val barUnit = slicedBar.first().unit
+            val lineUnit = slicedLine.first().unit
+            val singleAxis = barUnit == lineUnit && barUnit != ColumnUnit.Unknown
+            val yLabel = barUnit.axisUnitTitle(if (!singleAxis && slicedBar.size == 1) slicedBar.first().name else null)
+            val y2AxisModel = if (singleAxis) null else {
+                ChartAxis(title = lineUnit.axisUnitTitle(if (slicedLine.size == 1) slicedLine.first().name else null))
+            }
+            val model = ChartModel(
+                style = ChartStyle.Combo,
+                xAxis = ChartAxis(
+                    title = xAxisCol.name.ifEmpty { null },
+                    data = visibleRows.map { r -> xAxisCol.labels[r] },
+                ),
+                yAxis = ChartAxis(title = yLabel),
+                y2Axis = y2AxisModel,
+                series = slicedBar.map {
+                    ChartSeries(name = it.name, values = it.values, kind = ChartSeriesKind.Bar, yAxisIndex = 0)
+                } + slicedLine.map {
+                    ChartSeries(name = it.name, values = it.values, kind = ChartSeriesKind.Line, yAxisIndex = if (singleAxis) 0 else 1)
+                },
+            )
+            return TableChartProjectionResult(SelectionStatus.Ready, model, projectedTable, visibleRows.size, total, slicedBar + slicedLine)
+        }
+
         val status = evaluateSelection(slicedY, config.style, config.unitsConfirmed, config.percentConfirmed)
         if (status != SelectionStatus.Ready) {
             return TableChartProjectionResult(status, null, projectedTable, visibleRows.size, total, slicedY)

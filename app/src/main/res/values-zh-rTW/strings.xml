@@ -5729,4 +5729,12 @@
   <string name="table_chart_save_success">已儲存</string>
   <string name="chart_axis_left">左軸</string>
   <string name="chart_axis_right">右軸</string>
+  <string name="table_chart_horizontal_bar">橫條</string>
+  <string name="table_chart_pie">圓餅</string>
+  <string name="table_chart_donut">環圈</string>
+  <string name="table_chart_stacked_percent_bar">百分比堆疊</string>
+  <string name="table_chart_radar">雷達</string>
+  <string name="table_chart_combo">組合</string>
+  <string name="table_chart_combo_bar_cols">長條數列（左軸）</string>
+  <string name="table_chart_combo_line_cols">折線數列（右軸）</string>
 </resources>

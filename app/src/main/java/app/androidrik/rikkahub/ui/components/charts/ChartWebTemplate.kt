@@ -66,25 +66,85 @@ internal const val CHART_SCRIPT = """
         return config;
       }
       let painted = false;
-      const area = model.type === 'area', step = model.type === 'step', stacked = model.type === 'stacked_bar';
-      const type = area || step ? 'line' : stacked ? 'bar' : model.type;
-      const x = axis(model.x), y = axis(model.y);
-      if (stacked) x.stacked = y.stacked = true;
-      const datasets = model.series.map(s => ({
-        label:s.label, data:s.data, borderColor:s.color, backgroundColor:area ? s.color + '33' : s.color,
-        fill:area ? 'origin' : false, stepped:step ? 'before' : false,
-        borderWidth:type === 'line' ? 2 : 0,
-        pointRadius:s.data.length > 500 ? 2 : 3
-      }));
+      const area = model.type === 'area', step = model.type === 'step';
+      const stacked = model.type === 'stacked_bar' || model.type === 'stacked_percent_bar';
+      const pie = model.type === 'pie' || model.type === 'donut';
+      const radar = model.type === 'radar', hbar = model.type === 'horizontal_bar', combo = model.type === 'combo';
+      const type = area || step ? 'line'
+        : stacked || hbar || combo ? 'bar'
+        : model.type === 'donut' ? 'doughnut'
+        : model.type;
+      let scales = {};
+      if (pie) {
+        scales = {};
+      } else if (radar) {
+        scales = {
+          r: {
+            min: model.y.min,
+            max: model.y.max,
+            ticks: { color: ink, backdropColor: 'transparent', stepSize: model.y.ticks.length > 1 ? model.y.ticks[1].value - model.y.ticks[0].value : undefined },
+            grid: { color: grid },
+            angleLines: { color: grid },
+            pointLabels: { color: ink }
+          }
+        };
+      } else if (hbar) {
+        scales = { x: axis(model.y), y: axis(model.x) };
+      } else {
+        const x = axis(model.x), y = axis(model.y);
+        if (stacked) x.stacked = y.stacked = true;
+        scales = { x, y };
+        if (combo && model.y2) {
+          const y1 = axis(model.y2);
+          y1.position = 'right';
+          y1.grid = { color: grid, drawOnChartArea: false };
+          scales.y1 = y1;
+        }
+      }
+      const surfaceBg = style.getPropertyValue('--md-surface-container-low').trim() || '#fff';
+      const datasets = pie
+        ? [{
+            label: model.series[0].label,
+            data: model.series[0].data,
+            backgroundColor: model.sliceColors || model.series.map(s => s.color),
+            borderColor: surfaceBg,
+            borderWidth: 2
+          }]
+        : model.series.map(s => {
+            const dsType = combo ? (s.kind || 'line') : type;
+            const isLine = dsType === 'line';
+            const fillMode = area ? 'origin' : (radar ? true : false);
+            return {
+              type: combo ? dsType : undefined,
+              yAxisID: combo ? (s.yAxisId || 'y') : undefined,
+              order: combo ? (isLine ? 0 : 1) : undefined,
+              label: s.label,
+              data: s.data,
+              borderColor: s.color,
+              backgroundColor: area || radar ? s.color + '33' : s.color,
+              fill: fillMode,
+              stepped: step ? 'before' : false,
+              borderWidth: isLine ? 2 : 0,
+              pointRadius: s.data.length > 500 ? 2 : 3
+            };
+          });
+      const options = {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        locale: document.body.lang,
+        color: ink,
+        font: { size: parseFloat(style.fontSize) },
+        plugins: { legend: { display: false } },
+        scales
+      };
+      if (hbar) options.indexAxis = 'y';
+      if (model.type === 'donut') options.cutout = '54%';
       chart = new Chart(canvas, {
-        type, data:{labels:model.labels, datasets},
-        options:{
-          responsive:true, maintainAspectRatio:false, animation:false,
-          locale:document.body.lang, color:ink, font:{size:parseFloat(style.fontSize)},
-          plugins:{legend:{display:false}},
-          scales:{x, y}
-        },
-        plugins:[{id:'paint', afterDatasetsDraw:() => { painted = true; }}]
+        type,
+        data: { labels: model.labels, datasets },
+        options,
+        plugins: [{ id: 'paint', afterDatasetsDraw: () => { painted = true; } }]
       });
       if (!painted || !chart.ctx || chart.chartArea.width <= 0 || chart.chartArea.height <= 0 ||
           !datasets.every((s,i) => chart.getDatasetMeta(i).data.length === s.data.length &&

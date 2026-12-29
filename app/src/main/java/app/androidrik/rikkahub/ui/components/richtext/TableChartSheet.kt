@@ -268,10 +268,16 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
 
 private val styleLabels = listOf(
     ChartStyle.Bar to R.string.markdown_chart_bar,
+    ChartStyle.HorizontalBar to R.string.table_chart_horizontal_bar,
     ChartStyle.Line to R.string.markdown_chart_line,
     ChartStyle.Area to R.string.markdown_chart_area,
     ChartStyle.Step to R.string.markdown_chart_step,
     ChartStyle.StackedBar to R.string.markdown_chart_stack,
+    ChartStyle.StackedPercentBar to R.string.table_chart_stacked_percent_bar,
+    ChartStyle.Pie to R.string.table_chart_pie,
+    ChartStyle.Donut to R.string.table_chart_donut,
+    ChartStyle.Radar to R.string.table_chart_radar,
+    ChartStyle.Combo to R.string.table_chart_combo,
     ChartStyle.Scatter to R.string.table_chart_scatter,
 )
 
@@ -373,29 +379,66 @@ private fun ChartOptions(
         for ((option, label) in styleLabels) {
             if (option == ChartStyle.StackedBar && config.yColumnIndices.size < 2) continue
             if (option == ChartStyle.Scatter && !chart.supportsScatter) continue
+            val candidateCount = chart.allNumericColumns.count { it.index != config.xColumnIndex }
+            val styleEnabled = when (option) {
+                ChartStyle.Pie, ChartStyle.Donut -> chart.rowCount in 1..ChartModel.MAX_PIE_SLICES &&
+                    config.yColumnIndices.size == 1 &&
+                    chart.allNumericColumns.firstOrNull { it.index in config.yColumnIndices }?.let { col ->
+                        col.values.all { it >= 0.0 } && col.values.sum() > 0.0
+                    } == true
+                ChartStyle.StackedPercentBar -> config.yColumnIndices.size >= 2 &&
+                    chart.allNumericColumns.filter { it.index in config.yColumnIndices }
+                        .all { col -> col.values.all { it >= 0.0 } }
+                ChartStyle.Radar -> config.yColumnIndices.size in 1..ChartModel.MAX_RADAR_SERIES &&
+                    chart.rowCount in ChartModel.MIN_RADAR_AXES..ChartModel.MAX_RADAR_AXES &&
+                    chart.allNumericColumns.filter { it.index in config.yColumnIndices }
+                        .all { col -> col.values.all { it >= 0.0 } }
+                ChartStyle.Combo -> candidateCount >= 2
+                else -> true
+            }
             FilterChip(
                 selected = config.style == option,
+                enabled = styleEnabled,
                 onClick = {
-                    val nextConfig = if (option == ChartStyle.Scatter && config.style != ChartStyle.Scatter) {
-                        val currentXIsNum = chart.allNumericColumns.any { it.index == config.xColumnIndex }
-                        val xNumIdx = if (currentXIsNum) config.xColumnIndex
-                        else chart.allNumericColumns.firstOrNull { it.index !in config.yColumnIndices }?.index
-                            ?: chart.allNumericColumns.first().index
-                        val yCandidates = chart.allNumericColumns.filter { it.index != xNumIdx }
-                        val keepY = config.yColumnIndices.filter { idx -> idx != xNumIdx && yCandidates.any { it.index == idx } }.toSet()
-                            .ifEmpty { setOf(yCandidates.first().index) }
-                        config.copy(
-                            style = option,
-                            xColumnIndex = xNumIdx,
-                            yColumnIndices = keepY,
-                            hiddenSeries = emptySet(),
-                        )
-                    } else {
-                        config.copy(style = option)
+                    val nextConfig = when {
+                        option == ChartStyle.Scatter && config.style != ChartStyle.Scatter -> {
+                            val currentXIsNum = chart.allNumericColumns.any { it.index == config.xColumnIndex }
+                            val xNumIdx = if (currentXIsNum) config.xColumnIndex
+                            else chart.allNumericColumns.firstOrNull { it.index !in config.yColumnIndices }?.index
+                                ?: chart.allNumericColumns.first().index
+                            val yCandidates = chart.allNumericColumns.filter { it.index != xNumIdx }
+                            val keepY = config.yColumnIndices.filter { idx -> idx != xNumIdx && yCandidates.any { it.index == idx } }.toSet()
+                                .ifEmpty { setOf(yCandidates.first().index) }
+                            config.copy(
+                                style = option,
+                                xColumnIndex = xNumIdx,
+                                yColumnIndices = keepY,
+                                hiddenSeries = emptySet(),
+                            )
+                        }
+                        option == ChartStyle.Combo && config.style != ChartStyle.Combo -> {
+                            val yCandidates = chart.allNumericColumns.filter { it.index != config.xColumnIndex }
+                            val barCols = config.yColumnIndices.filter { idx -> yCandidates.any { it.index == idx } }.toSet()
+                                .ifEmpty { yCandidates.firstOrNull()?.let { setOf(it.index) } ?: emptySet() }
+                            val lineCols = config.comboLineColumnIndices.filter { idx ->
+                                idx !in barCols && yCandidates.any { it.index == idx }
+                            }.toSet().ifEmpty {
+                                yCandidates.firstOrNull { it.index !in barCols }?.let { setOf(it.index) } ?: emptySet()
+                            }
+                            config.copy(
+                                style = option,
+                                yColumnIndices = barCols,
+                                comboLineColumnIndices = lineCols,
+                                hiddenSeries = emptySet(),
+                                unitsConfirmed = false,
+                                percentConfirmed = false,
+                            )
+                        }
+                        else -> config.copy(style = option, hiddenSeries = emptySet())
                     }
                     onConfigChange(nextConfig)
                 },
-                modifier = if (option == ChartStyle.Scatter) Modifier.testTag("table-chart-style-scatter") else Modifier,
+                modifier = Modifier.testTag("table-chart-style-${option.wireName}"),
                 label = { Text(stringResource(label)) },
             )
         }
@@ -517,7 +560,9 @@ private fun ChartOptions(
     }
 
     val candidateYColumns = chart.allNumericColumns.filter { it.index != config.xColumnIndex }
-    if (candidateYColumns.size > 1) {
+    if (config.style == ChartStyle.Combo) {
+        TableChartComboControls(chart, config, onConfigChange)
+    } else if (candidateYColumns.size > 1) {
         Text(stringResource(R.string.markdown_chart_columns), style = MaterialTheme.typography.titleSmall)
         val anchorUnit = candidateYColumns.firstOrNull { it.index in config.yColumnIndices }?.unit
         if (anchorUnit != null && candidateYColumns.any { it.unit != anchorUnit }) {

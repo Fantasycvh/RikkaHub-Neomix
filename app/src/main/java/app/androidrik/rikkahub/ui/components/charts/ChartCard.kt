@@ -11,11 +11,13 @@ import app.androidrik.rikkahub.ui.components.visual.VisualFrame
 import app.androidrik.rikkahub.ui.components.visual.VisualMenu
 import app.androidrik.rikkahub.ui.components.visual.rememberVisualReader
 import app.androidrik.rikkahub.data.charts.asChartArguments
+import app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB
 import app.androidrik.rikkahub.data.charts.ChartAxis
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartPoint
 import app.androidrik.rikkahub.data.charts.ChartSeries
 import app.androidrik.rikkahub.data.charts.ChartStyle
+import java.util.Locale
 
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import androidx.compose.foundation.BorderStroke
@@ -126,12 +128,27 @@ fun ChartCard(
                         )
                     }
                     if (mode == ChartDisplayMode.Chart) {
-                        spec.yAxis.title?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        val rightTitle = visibleSpec.y2Axis?.title?.takeIf {
+                            visibleSpec.style == ChartStyle.Combo && visibleSpec.series.any { s -> s.yAxisIndex == 1 }
+                        }
+                        if (visibleSpec.yAxis.title != null || rightTitle != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = visibleSpec.yAxis.title.orEmpty(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (rightTitle != null) {
+                                    Text(
+                                        text = rightTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -175,7 +192,42 @@ fun ChartCard(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    if (spec.series.size > 1 || spec.series.any { it.name != null }) {
+                    if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut) {
+                        val values = spec.series.firstOrNull()?.values.orEmpty()
+                        val total = values.sum().coerceAtLeast(1e-9)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            values.forEachIndexed { sliceIdx, sliceVal ->
+                                val pctText = String.format(Locale.US, "%.1f%%", sliceVal / total * 100.0)
+                                val sliceColorArgb = CHART_DEFAULT_PALETTE_ARGB[sliceIdx % CHART_DEFAULT_PALETTE_ARGB.size]
+                                val isSelected = (selection as? ChartSelection.PointSelection)?.categoryIndex == sliceIdx
+                                LegendItem(
+                                    color = Color(sliceColorArgb),
+                                    label = "${spec.categoryLabel(sliceIdx)} · $pctText",
+                                    hidden = false,
+                                    enabled = canInteract,
+                                    modifier = Modifier.testTag("chart-legend-$sliceIdx"),
+                                    onClick = if (canInteract) {
+                                        {
+                                            selection = if (isSelected) null else ChartSelection.PointSelection(
+                                                seriesIndex = 0,
+                                                categoryIndex = sliceIdx,
+                                                categoryLabel = spec.categoryLabel(sliceIdx),
+                                                seriesName = visibleSeriesNames.firstOrNull() ?: spec.series.first().name ?: "Series 1",
+                                                valueText = "${formatChartNumber(sliceVal, spec.yAxis.format)} ($pctText)",
+                                                totalText = formatChartNumber(total, spec.yAxis.format),
+                                                pointX = 0f,
+                                                pointY = 0f,
+                                                colorArgb = sliceColorArgb,
+                                            )
+                                        }
+                                    } else null,
+                                )
+                            }
+                        }
+                    } else if (spec.series.size > 1 || spec.series.any { it.name != null }) {
                         val canToggleSeries = canInteract && spec.series.size > 1
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -214,6 +266,12 @@ fun ChartCard(
 
 internal fun chartHeightDp(spec: ChartModel): Int {
     val categories = maxOf(spec.xAxis.data.size, spec.series.maxOfOrNull { maxOf(it.points.size, it.values.size) } ?: 0)
+    if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut || spec.style == ChartStyle.Radar) {
+        return if (categories > 6) 260 else 240
+    }
+    if (spec.style == ChartStyle.HorizontalBar) {
+        return (180 + categories * (18 + spec.series.size * 8)).coerceIn(180, 380)
+    }
     val axisLines = listOf(spec.xAxis, spec.yAxis).sumOf { it.title?.lines()?.size ?: 0 }
     val legendRows = spec.series.sumOf { (it.name?.length ?: 8).coerceAtLeast(8) } / 32
     return (160 + categories.coerceAtMost(24) * 5 + (spec.series.size - 1) * 12 +

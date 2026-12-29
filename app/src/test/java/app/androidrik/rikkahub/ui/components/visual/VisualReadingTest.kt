@@ -49,7 +49,12 @@ class VisualReadingTest {
             )
             assertEquals(ChartParseResult.Success(spec), ChartModel.parse(spec.asChartArguments()))
             assertTrue(chartHeightDp(spec) in 160..240)
-            assertEquals(380, chartHeightDp(spec.copy(series = List(30) { spec.series.first() })))
+            val stretched = chartHeightDp(spec.copy(series = List(30) { spec.series.first() }))
+            if (style == ChartStyle.Pie || style == ChartStyle.Donut || style == ChartStyle.Radar) {
+                assertTrue(stretched in 240..260)
+            } else {
+                assertEquals(380, stretched)
+            }
         }
     }
 }

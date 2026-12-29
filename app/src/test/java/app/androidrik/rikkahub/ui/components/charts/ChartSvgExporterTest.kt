@@ -4,6 +4,7 @@ import app.androidrik.rikkahub.data.charts.ChartAxis
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartPoint
 import app.androidrik.rikkahub.data.charts.ChartSeries
+import app.androidrik.rikkahub.data.charts.ChartSeriesKind
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,5 +57,68 @@ class ChartSvgExporterTest {
         val scatterSvg = exportChartToSvg(scatter, listOf("Runs"))
         assertTrue(scatterSvg.contains("<circle "))
         factory.newDocumentBuilder().parse(ByteArrayInputStream(scatterSvg.toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
+    fun `all six p1 extended chart styles including dual-axis combo export valid XML SVGs`() {
+        val factory = DocumentBuilderFactory.newInstance()
+        val fixtures = listOf(
+            ChartModel(
+                style = ChartStyle.HorizontalBar,
+                title = "Latency <ms>",
+                xAxis = ChartAxis(data = listOf("Model & A", "Model B")),
+                yAxis = ChartAxis(title = "ms"),
+                series = listOf(ChartSeries(name = "P50", values = listOf(12.0, 28.0))),
+            ) to listOf("P50"),
+            ChartModel(
+                style = ChartStyle.Pie,
+                title = "Share",
+                xAxis = ChartAxis(data = listOf("One")),
+                series = listOf(ChartSeries(name = "Part", values = listOf(100.0))),
+            ) to listOf("Part"),
+            ChartModel(
+                style = ChartStyle.Donut,
+                title = "Donut",
+                xAxis = ChartAxis(data = listOf("A", "B", "C")),
+                series = listOf(ChartSeries(name = "Mix", values = listOf(40.0, 35.0, 25.0))),
+            ) to listOf("Mix"),
+            ChartModel(
+                style = ChartStyle.StackedPercentBar,
+                title = "100% Mix",
+                xAxis = ChartAxis(data = listOf("Q1", "Q2")),
+                series = listOf(
+                    ChartSeries(name = "Cloud", values = listOf(30.0, 70.0)),
+                    ChartSeries(name = "Local", values = listOf(70.0, 30.0)),
+                ),
+            ) to listOf("Cloud", "Local"),
+            ChartModel(
+                style = ChartStyle.Radar,
+                title = "Capability",
+                xAxis = ChartAxis(data = listOf("Speed", "Cost", "Code", "Math")),
+                yAxis = ChartAxis(max = 100.0),
+                series = listOf(
+                    ChartSeries(name = "Alpha", values = listOf(80.0, 75.0, 90.0, 85.0)),
+                    ChartSeries(name = "Beta", values = listOf(70.0, 95.0, 75.0, 80.0)),
+                ),
+            ) to listOf("Alpha", "Beta"),
+            ChartModel(
+                style = ChartStyle.Combo,
+                title = "Traffic & Latency",
+                xAxis = ChartAxis(data = listOf("Mon", "Tue", "Wed")),
+                yAxis = ChartAxis(title = "Requests"),
+                y2Axis = ChartAxis(title = "ms"),
+                series = listOf(
+                    ChartSeries(name = "Req", kind = ChartSeriesKind.Bar, values = listOf(120.0, 180.0, 150.0)),
+                    ChartSeries(name = "P95", kind = ChartSeriesKind.Line, yAxisIndex = 1, values = listOf(35.0, 52.0, 41.0)),
+                ),
+            ) to listOf("Req", "P95"),
+        )
+        for ((model, names) in fixtures) {
+            val svg = exportChartToSvg(model, names)
+            assertTrue("${model.style} missing svg header", svg.startsWith("<svg xmlns=\"http://www.w3.org/2000/svg\""))
+            assertFalse("${model.style} must not include scripts", "<script" in svg.lowercase())
+            val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(svg.toByteArray(Charsets.UTF_8)))
+            assertTrue(doc.documentElement.tagName == "svg")
+        }
     }
 }

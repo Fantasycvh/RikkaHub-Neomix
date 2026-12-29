@@ -2,9 +2,12 @@ package app.androidrik.rikkahub.ui.components.charts
 
 import android.content.Context
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB
 import app.androidrik.rikkahub.data.charts.ChartAxis
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartStyle
+import app.androidrik.rikkahub.data.charts.effectiveComboKind
+import java.util.Locale
 import app.androidrik.rikkahub.ui.components.cards.CARD_ASSET_BASE_URL
 import app.androidrik.rikkahub.ui.components.cards.CardDocumentBuilder
 import app.androidrik.rikkahub.ui.components.cards.CardThemeColors
@@ -61,7 +64,7 @@ internal class ChartWebDocument(private val model: ChartModel, private val label
         append("</tbody></table>")
     }
 
-    private fun axis(axis: ChartAxis, scale: ChartAxisScale?) = buildJsonObject {
+    private fun axis(axis: ChartAxis, scale: ChartAxisScale?, percentTicks: Boolean = false) = buildJsonObject {
         put("title", axis.title.orEmpty())
         if (scale == null) {
             put("type", "category")
@@ -73,7 +76,12 @@ internal class ChartWebDocument(private val model: ChartModel, private val label
                 scale.ticks.forEach { tick ->
                     add(buildJsonObject {
                         put("value", tick)
-                        put("text", formatChartNumber(tick, axis.format, scale.tickDecimals))
+                        val text = if (percentTicks) {
+                            "${formatChartNumber(tick, decimals = scale.tickDecimals)}%"
+                        } else {
+                            formatChartNumber(tick, axis.format, scale.tickDecimals)
+                        }
+                        put("text", text)
                     })
                 }
             })
@@ -82,27 +90,61 @@ internal class ChartWebDocument(private val model: ChartModel, private val label
 
     internal fun payload(): String {
         val geometry = model.buildGeometry()
+        val hasExplicitKind = model.series.any { it.kind != null }
+        val pctTotals = if (model.style == ChartStyle.StackedPercentBar) {
+            List(geometry.categoryCount) { catIdx ->
+                model.series.sumOf { (it.values.getOrNull(catIdx) ?: 0.0).coerceAtLeast(0.0) }
+            }
+        } else emptyList()
+
         return buildJsonObject {
             put("type", model.style.wireName)
             put("x", axis(model.xAxis, geometry.xScale))
-            put("y", axis(model.yAxis, geometry.yScale))
+            put("y", axis(model.yAxis, geometry.yScale, percentTicks = model.style == ChartStyle.StackedPercentBar))
+            if (model.style == ChartStyle.Combo && geometry.y2Scale != null && model.y2Axis != null) {
+                put("y2", axis(model.y2Axis, geometry.y2Scale))
+            }
             put("labels", buildJsonArray {
                 repeat(geometry.categoryCount) { add(model.categoryLabel(it)) }
             })
+            if (model.style == ChartStyle.Pie || model.style == ChartStyle.Donut) {
+                val values = model.series.firstOrNull()?.values.orEmpty()
+                val total = values.sum().coerceAtLeast(1e-9)
+                put("sliceColors", buildJsonArray {
+                    values.indices.forEach { idx ->
+                        val hex = "#" + (CHART_DEFAULT_PALETTE_ARGB[idx % CHART_DEFAULT_PALETTE_ARGB.size] and 0xffffffL)
+                            .toString(16).padStart(6, '0')
+                        add(JsonPrimitive(hex))
+                    }
+                })
+                put("percents", buildJsonArray {
+                    values.forEach { v -> add(JsonPrimitive(v / total * 100.0)) }
+                })
+            }
             put("series", buildJsonArray {
                 model.series.forEachIndexed { i, series ->
                     add(buildJsonObject {
                         put("label", names[i])
                         put("color", color(i))
+                        if (model.style == ChartStyle.Combo) {
+                            put("kind", series.effectiveComboKind(i, hasExplicitKind).wireName)
+                            put("yAxisId", if (series.yAxisIndex == 1 && geometry.y2Scale != null) "y1" else "y")
+                        }
                         put("data", buildJsonArray {
-                            if (model.style == ChartStyle.Scatter) {
-                                series.points.forEach { point ->
+                            when (model.style) {
+                                ChartStyle.Scatter -> series.points.forEach { point ->
                                     add(buildJsonObject {
                                         put("x", point.x)
                                         put("y", point.y)
                                     })
                                 }
-                            } else series.values.forEach { add(JsonPrimitive(it)) }
+                                ChartStyle.StackedPercentBar -> series.values.forEachIndexed { idx, v ->
+                                    val sum = pctTotals.getOrElse(idx) { 0.0 }
+                                    val pct = if (sum > 0.0) v.coerceAtLeast(0.0) / sum * 100.0 else 0.0
+                                    add(JsonPrimitive(pct))
+                                }
+                                else -> series.values.forEach { add(JsonPrimitive(it)) }
+                            }
                         })
                     })
                 }
@@ -121,7 +163,19 @@ internal class ChartWebDocument(private val model: ChartModel, private val label
         append("<button id=\"table\" aria-controls=\"values\">").append(labels.table.escapeHtml()).append("</button></div>")
         append("<div id=\"plot\"><div id=\"frame\"><canvas role=\"img\" aria-label=\"")
         append((model.title ?: labels.chart).escapeHtml()).append("\"></canvas></div>")
-        if (names.size > 1 || model.series.single().name != null) {
+        if (model.style == ChartStyle.Pie || model.style == ChartStyle.Donut) {
+            val values = model.series.firstOrNull()?.values.orEmpty()
+            val total = values.sum().coerceAtLeast(1e-9)
+            append("<ul>")
+            values.forEachIndexed { i, v ->
+                val sliceHex = "#" + (CHART_DEFAULT_PALETTE_ARGB[i % CHART_DEFAULT_PALETTE_ARGB.size] and 0xffffffL)
+                    .toString(16).padStart(6, '0')
+                val pct = String.format(Locale.US, "%.0f%%", v / total * 100.0)
+                append("<li><i style=\"background:").append(sliceHex).append("\"></i>")
+                append(model.categoryLabel(i).escapeHtml()).append(" (").append(pct).append(")</li>")
+            }
+            append("</ul>")
+        } else if (names.size > 1 || model.series.single().name != null) {
             append("<ul>")
             names.forEachIndexed { i, name ->
                 append("<li><i style=\"background:").append(color(i)).append("\"></i>")

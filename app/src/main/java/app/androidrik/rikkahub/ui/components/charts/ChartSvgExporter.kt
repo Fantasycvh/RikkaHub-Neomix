@@ -47,13 +47,18 @@ internal fun exportChartToSvg(
     val geometry = spec.buildGeometry()
     val yScale = geometry.yScale
     val xScale = geometry.xScale
-    val yTickLabels = yScale.ticks.map { formatChartNumber(it, spec.yAxis.format, yScale.tickDecimals) }
+    val y2Scale = geometry.y2Scale
+    val yTickLabels = yScale.ticks.map { tick -> formatChartNumber(it = tick, spec = spec, y2 = false, scale = yScale) }
     val maxYLabelChars = yTickLabels.maxOfOrNull { it.length } ?: 2
 
-    val topMargin = 20f + (if (spec.title != null) 28f else 0f) + (if (spec.yAxis.title != null) 18f else 0f)
-    val leftMargin = (maxYLabelChars * 7.5f + 22f).coerceIn(52f, 128f)
-    val rightMargin = 28f
-    val showLegend = spec.series.size > 1 || spec.series.any { it.name != null }
+    val topMargin = 20f + (if (spec.title != null) 28f else 0f) + (if (spec.yAxis.title != null || spec.y2Axis?.title != null) 18f else 0f)
+    val leftMargin = when (spec.style) {
+        ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar -> 28f
+        else -> (maxYLabelChars * 7.5f + 22f).coerceIn(52f, 128f)
+    }
+    val rightMargin = if (y2Scale != null) 60f else 28f
+    val showLegend = spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut ||
+        spec.series.size > 1 || spec.series.any { it.name != null }
     val bottomMargin = 42f + (if (spec.xAxis.title != null) 20f else 0f) + (if (showLegend) 28f else 0f)
 
     val plotLeft = leftMargin
@@ -91,18 +96,43 @@ internal fun exportChartToSvg(
             append(yTitle.escapeXml()).append("</text>\n")
         }
 
-        // Y ticks & horizontal gridlines
-        yScale.ticks.forEachIndexed { idx, tick ->
-            val py = yToPx(tick)
-            append("<line x1=\"").append(plotLeft.svgNum()).append("\" y1=\"").append(py.svgNum())
-            append("\" x2=\"").append(plotRight.svgNum()).append("\" y2=\"").append(py.svgNum())
-            append("\" stroke=\"").append(grid.escapeXml()).append("\" stroke-width=\"1\"/>\n")
-            append("<text x=\"").append((plotLeft - 8f).svgNum()).append("\" y=\"").append((py + 4f).svgNum())
-            append("\" text-anchor=\"end\" font-family=\"sans-serif\" font-size=\"11\" fill=\"").append(muted.escapeXml()).append("\">")
-            append(yTickLabels[idx].escapeXml()).append("</text>\n")
+        // Y ticks & horizontal gridlines (skipped for HorizontalBar, Pie/Donut, Radar which manage their own grid)
+        if (spec.style !in setOf(ChartStyle.HorizontalBar, ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar)) {
+            yScale.ticks.forEachIndexed { idx, tick ->
+                val py = yToPx(tick)
+                val gridRight = if (spec.style == ChartStyle.Combo && y2Scale != null) (plotRight - 36f).coerceAtLeast(plotLeft + 80f) else plotRight
+                append("<line x1=\"").append(plotLeft.svgNum()).append("\" y1=\"").append(py.svgNum())
+                append("\" x2=\"").append(gridRight.svgNum()).append("\" y2=\"").append(py.svgNum())
+                append("\" stroke=\"").append(grid.escapeXml()).append("\" stroke-width=\"1\"/>\n")
+                append("<text x=\"").append((plotLeft - 8f).svgNum()).append("\" y=\"").append((py + 4f).svgNum())
+                append("\" text-anchor=\"end\" font-family=\"sans-serif\" font-size=\"11\" fill=\"").append(muted.escapeXml()).append("\">")
+                append(yTickLabels[idx].escapeXml()).append("</text>\n")
+            }
         }
 
-        if (spec.style == ChartStyle.Scatter && xScale != null) {
+        if (spec.style in setOf(
+                ChartStyle.HorizontalBar, ChartStyle.Pie, ChartStyle.Donut,
+                ChartStyle.StackedPercentBar, ChartStyle.Radar, ChartStyle.Combo,
+            )
+        ) {
+            appendExtendedChartSvgBody(
+                spec = spec,
+                geometry = geometry,
+                seriesNames = seriesNames,
+                seriesHex = seriesHex,
+                bg = bg,
+                w = w,
+                h = h,
+                plotLeft = plotLeft,
+                plotTop = plotTop,
+                plotRight = plotRight,
+                plotBottom = plotBottom,
+                ink = ink,
+                muted = muted,
+                grid = grid,
+                axisColor = axisColor,
+            )
+        } else if (spec.style == ChartStyle.Scatter && xScale != null) {
             fun xToPx(value: Double): Float = plotLeft + xScale.fraction(value) * plotW
             xScale.ticks.forEach { tick ->
                 val px = xToPx(tick)
@@ -232,17 +262,44 @@ internal fun exportChartToSvg(
         if (showLegend) {
             var lx = plotLeft
             val ly = h - 14f
-            spec.series.indices.forEach { sIdx ->
-                val label = seriesNames.getOrElse(sIdx) { spec.series[sIdx].name ?: "Series ${sIdx + 1}" }
-                if (lx > w - 80f) return@forEach
-                append("<rect x=\"").append(lx.svgNum()).append("\" y=\"").append((ly - 10f).svgNum())
-                append("\" width=\"10\" height=\"10\" rx=\"2\" fill=\"").append(seriesHex[sIdx]).append("\"/>\n")
-                append("<text x=\"").append((lx + 15f).svgNum()).append("\" y=\"").append(ly.svgNum())
-                append("\" font-family=\"sans-serif\" font-size=\"12\" fill=\"").append(ink.escapeXml()).append("\">")
-                append(label.escapeXml()).append("</text>\n")
-                lx += 24f + label.length * 7.5f + 12f
+            if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut) {
+                val values = spec.series.firstOrNull()?.values.orEmpty()
+                val total = values.sum().coerceAtLeast(1e-9)
+                values.forEachIndexed { idx, v ->
+                    val pct = String.format(Locale.US, "%.0f%%", v / total * 100.0)
+                    val label = "${spec.categoryLabel(idx)} ($pct)"
+                    if (lx > w - 80f) return@forEachIndexed
+                    val fillHex = app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB[
+                        idx % app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB.size
+                    ].toSvgHex()
+                    append("<rect x=\"").append(lx.svgNum()).append("\" y=\"").append((ly - 10f).svgNum())
+                    append("\" width=\"10\" height=\"10\" rx=\"2\" fill=\"").append(fillHex).append("\"/>\n")
+                    append("<text x=\"").append((lx + 15f).svgNum()).append("\" y=\"").append(ly.svgNum())
+                    append("\" font-family=\"sans-serif\" font-size=\"12\" fill=\"").append(ink.escapeXml()).append("\">")
+                    append(label.escapeXml()).append("</text>\n")
+                    lx += 24f + label.length * 7.2f + 10f
+                }
+            } else {
+                spec.series.indices.forEach { sIdx ->
+                    val label = seriesNames.getOrElse(sIdx) { spec.series[sIdx].name ?: "Series ${sIdx + 1}" }
+                    if (lx > w - 80f) return@forEach
+                    append("<rect x=\"").append(lx.svgNum()).append("\" y=\"").append((ly - 10f).svgNum())
+                    append("\" width=\"10\" height=\"10\" rx=\"2\" fill=\"").append(seriesHex[sIdx]).append("\"/>\n")
+                    append("<text x=\"").append((lx + 15f).svgNum()).append("\" y=\"").append(ly.svgNum())
+                    append("\" font-family=\"sans-serif\" font-size=\"12\" fill=\"").append(ink.escapeXml()).append("\">")
+                    append(label.escapeXml()).append("</text>\n")
+                    lx += 24f + label.length * 7.5f + 12f
+                }
             }
         }
         append("</svg>")
     }
 }
+
+private fun formatChartNumber(it: Double, spec: ChartModel, y2: Boolean, scale: ChartAxisScale): String =
+    if (spec.style == ChartStyle.StackedPercentBar) {
+        "${formatChartNumber(it, decimals = scale.tickDecimals)}%"
+    } else {
+        val fmt = if (y2) spec.y2Axis?.format else spec.yAxis.format
+        formatChartNumber(it, fmt, scale.tickDecimals)
+    }

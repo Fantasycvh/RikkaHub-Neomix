@@ -157,4 +157,57 @@ class MarkdownTableChartTest {
         assertTrue(TableChartSessionCache.size() <= 32)
         assertEquals(originalSource, table.source)
     }
+
+    @Test fun p1NewStylesAndCrossUnitDualAxisComboProjectionWork() {
+        val md = """
+            | Model | Requests | Latency (ms) | Share (%) | Score |
+            | --- | ---: | ---: | ---: | ---: |
+            | Alpha | 1200 | 45 | 40% | 88 |
+            | Beta | 800 | 60 | 35% | 75 |
+            | Gamma | 500 | 30 | 25% | 92 |
+        """.trimIndent()
+        val table = parseMarkdown(md).blocks.single() as Table
+        val chart = checkNotNull(table.toTableChart())
+
+        // Cross-unit Combo unlocks dual-axis with Requests (bar, left) and Latency ms (line, right).
+        val combo = chart.project(
+            TableChartConfig(
+                style = ChartStyle.Combo,
+                xColumnIndex = 0,
+                yColumnIndices = setOf(1),
+                comboLineColumnIndices = setOf(2),
+            ),
+        )
+        assertEquals(SelectionStatus.Ready, combo.status)
+        val comboModel = checkNotNull(combo.model)
+        assertEquals(ChartStyle.Combo, comboModel.style)
+        assertEquals("Requests", comboModel.yAxis.title)
+        assertEquals("Latency (ms)", comboModel.y2Axis?.title)
+        assertEquals(0, comboModel.series[0].yAxisIndex)
+        assertEquals(1, comboModel.series[1].yAxisIndex)
+
+        // Pie / Donut succeed with 1 non-negative column; reject 2+ columns.
+        val donut = chart.project(TableChartConfig(style = ChartStyle.Donut, xColumnIndex = 0, yColumnIndices = setOf(3)))
+        assertEquals(SelectionStatus.Ready, donut.status)
+        val badPie = chart.project(TableChartConfig(style = ChartStyle.Pie, xColumnIndex = 0, yColumnIndices = setOf(1, 4)))
+        assertEquals(SelectionStatus.Incompatible, badPie.status)
+
+        // Radar works with 3..16 rows and non-negative values; HorizontalBar works cleanly.
+        val radar = chart.project(TableChartConfig(style = ChartStyle.Radar, xColumnIndex = 0, yColumnIndices = setOf(4)))
+        assertEquals(SelectionStatus.Ready, radar.status)
+        val hbar = chart.project(TableChartConfig(style = ChartStyle.HorizontalBar, xColumnIndex = 0, yColumnIndices = setOf(2)))
+        assertEquals(SelectionStatus.Ready, hbar.status)
+
+        // StackedPercentBar normalizes non-negative same-unit columns after unknown-unit confirmation.
+        val pctBar = chart.project(
+            TableChartConfig(
+                style = ChartStyle.StackedPercentBar,
+                xColumnIndex = 0,
+                yColumnIndices = setOf(1, 4),
+                unitsConfirmed = true,
+            ),
+        )
+        assertEquals(SelectionStatus.Ready, pctBar.status)
+        assertEquals(2, pctBar.model!!.series.size)
+    }
 }

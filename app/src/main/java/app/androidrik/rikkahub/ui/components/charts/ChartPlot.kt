@@ -2,7 +2,9 @@ package app.androidrik.rikkahub.ui.components.charts
 
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartScaleType
+import app.androidrik.rikkahub.data.charts.ChartSeriesKind
 import app.androidrik.rikkahub.data.charts.ChartStyle
+import app.androidrik.rikkahub.data.charts.effectiveComboKind
 import app.androidrik.rikkahub.data.charts.stackedBarBounds
 
 import androidx.compose.foundation.Canvas
@@ -46,6 +48,7 @@ internal class ChartGeometry(
     val yScale: ChartAxisScale,
     val xScale: ChartAxisScale?, // 仅散点图
     val categoryCount: Int,
+    val y2Scale: ChartAxisScale? = null, // 仅双轴组合图
 )
 
 internal fun ChartModel.buildGeometry(): ChartGeometry = when (style) {
@@ -70,14 +73,83 @@ internal fun ChartModel.buildGeometry(): ChartGeometry = when (style) {
         )
     }
 
+    ChartStyle.StackedPercentBar -> ChartGeometry(
+        yScale = ChartAxisScale(
+            min = 0.0,
+            max = 100.0,
+            ticks = listOf(0.0, 20.0, 40.0, 60.0, 80.0, 100.0),
+            log = false,
+            tickDecimals = 0,
+        ),
+        xScale = null,
+        categoryCount = categoryCount,
+    )
+
+    ChartStyle.Pie, ChartStyle.Donut -> ChartGeometry(
+        yScale = buildAxisScale(
+            values = listOf(0.0, series.firstOrNull()?.values?.sum()?.coerceAtLeast(1.0) ?: 1.0),
+            userMin = 0.0,
+            userMax = null,
+            log = false,
+            includeZero = true,
+        ),
+        xScale = null,
+        categoryCount = categoryCount,
+    )
+
+    ChartStyle.Radar -> ChartGeometry(
+        yScale = buildAxisScale(
+            values = series.flatMap { it.values },
+            userMin = 0.0,
+            userMax = yAxis.max,
+            log = false,
+            includeZero = true,
+            targetTickCount = 5,
+        ),
+        xScale = null,
+        categoryCount = categoryCount,
+    )
+
+    ChartStyle.Combo -> {
+        val hasExplicitKind = series.any { it.kind != null }
+        val leftIndices = series.indices.filter { series[it].yAxisIndex == 0 }
+        val rightIndices = series.indices.filter { series[it].yAxisIndex == 1 }
+        val leftValues = leftIndices.flatMap { series[it].values }.ifEmpty { series.flatMap { it.values } }
+        val leftHasBar = leftIndices.any { idx ->
+            series[idx].effectiveComboKind(idx, hasExplicitKind) == ChartSeriesKind.Bar
+        } || leftIndices.isEmpty()
+        val y2 = if (y2Axis != null && rightIndices.isNotEmpty()) {
+            buildAxisScale(
+                values = rightIndices.flatMap { series[it].values },
+                userMin = y2Axis.min,
+                userMax = y2Axis.max,
+                log = y2Axis.scale == ChartScaleType.Log,
+                includeZero = false,
+            )
+        } else null
+        ChartGeometry(
+            yScale = buildAxisScale(
+                values = leftValues,
+                userMin = if (leftHasBar) null else yAxis.min,
+                userMax = if (leftHasBar) null else yAxis.max,
+                log = !leftHasBar && yAxis.scale == ChartScaleType.Log,
+                includeZero = leftHasBar,
+            ),
+            xScale = null,
+            categoryCount = categoryCount,
+            y2Scale = y2,
+        )
+    }
+
     else -> ChartGeometry(
         yScale = buildAxisScale(
             values = if (style == ChartStyle.StackedBar) stackedBarBounds(series) else series.flatMap { it.values },
             // 柱状图始终从 0 开始, 忽略 min/max
-            userMin = if (style == ChartStyle.Bar) null else yAxis.min,
-            userMax = if (style == ChartStyle.Bar) null else yAxis.max,
+            userMin = if (style == ChartStyle.Bar || style == ChartStyle.HorizontalBar) null else yAxis.min,
+            userMax = if (style == ChartStyle.Bar || style == ChartStyle.HorizontalBar) null else yAxis.max,
             log = yAxis.scale == ChartScaleType.Log,
-            includeZero = style == ChartStyle.Bar || style == ChartStyle.StackedBar || style == ChartStyle.Area,
+            includeZero = style == ChartStyle.Bar || style == ChartStyle.HorizontalBar ||
+                style == ChartStyle.StackedBar || style == ChartStyle.Area,
         ),
         xScale = null,
         categoryCount = categoryCount,
@@ -117,6 +189,7 @@ internal fun ChartPlot(
     val axisColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
     val surfaceColor = MaterialTheme.colorScheme.surface
     val crosshairColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+    val inkColor = MaterialTheme.colorScheme.onSurface
     val dashEffect = remember(densityPx) {
         PathEffect.dashPathEffect(floatArrayOf(4f * densityPx, 3f * densityPx))
     }
@@ -178,13 +251,71 @@ internal fun ChartPlot(
         val labelGap = 8.dp.toPx()
         val yScale = geometry.yScale
         val xScale = geometry.xScale
+        val y2Scale = geometry.y2Scale
+
+        if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut) {
+            val plot = Rect(0f, 0f, size.width, size.height)
+            layoutHolder.bounds = ChartPlotBounds(plot.left, plot.top, plot.right, plot.bottom)
+            val selCat = (selection as? ChartSelection.PointSelection)?.categoryIndex
+            drawPieOrDonutChart(spec, plot, selCat, textMeasurer, labelStyle, surfaceColor, inkColor, scratch)
+            return@Canvas
+        }
+
+        if (spec.style == ChartStyle.Radar) {
+            val plot = Rect(0f, 0f, size.width, size.height)
+            layoutHolder.bounds = ChartPlotBounds(plot.left, plot.top, plot.right, plot.bottom)
+            drawRadarChart(spec, geometry, colors, plot, textMeasurer, labelStyle, gridColor, axisColor, scratch, selection, surfaceColor, crosshairColor)
+            return@Canvas
+        }
+
+        if (spec.style == ChartStyle.HorizontalBar) {
+            val (plot, xTicks, _) = computeHorizontalBarPlot(spec, geometry, textMeasurer, labelStyle, labelGap)
+            if (plot.width <= 0f || plot.height <= 0f) {
+                layoutHolder.bounds = null
+                return@Canvas
+            }
+            layoutHolder.bounds = ChartPlotBounds(plot.left, plot.top, plot.right, plot.bottom)
+            drawHorizontalBarsChart(spec, geometry, colors, plot, xTicks, textMeasurer, labelStyle, gridColor, axisColor, labelGap, scratch)
+            if (interactive) {
+                when (selection) {
+                    is ChartSelection.CategoryCrosshair -> {
+                        val y = selection.lineX.coerceIn(plot.top, plot.bottom)
+                        drawLine(crosshairColor, Offset(plot.left, y), Offset(plot.right, y), 1.5.dp.toPx(), pathEffect = dashEffect)
+                        spec.series.forEachIndexed { sIdx, s ->
+                            val v = s.values.getOrNull(selection.categoryIndex) ?: return@forEachIndexed
+                            val px = (plot.left + yScale.fraction(v) * plot.width).coerceIn(plot.left, plot.right)
+                            val c = Offset(px, y)
+                            drawCircle(surfaceColor, 5.5.dp.toPx(), c)
+                            drawCircle(colors.getOrElse(sIdx) { crosshairColor }, 3.5.dp.toPx(), c)
+                        }
+                    }
+                    is ChartSelection.PointSelection -> {
+                        val c = Offset(selection.pointX.coerceIn(plot.left, plot.right), selection.pointY.coerceIn(plot.top, plot.bottom))
+                        drawCircle(surfaceColor, 7.dp.toPx(), c)
+                        drawCircle(Color(selection.colorArgb), 5.dp.toPx(), c, style = Stroke(2.5.dp.toPx()))
+                        drawCircle(Color(selection.colorArgb), 2.5.dp.toPx(), c)
+                    }
+                    null -> Unit
+                }
+            }
+            return@Canvas
+        }
 
         val yLabels = yScale.ticks.map { tick ->
-            textMeasurer.measure(
-                text = formatChartNumber(tick, spec.yAxis.format, yScale.tickDecimals),
-                style = labelStyle,
-                maxLines = 1,
-            )
+            val txt = if (spec.style == ChartStyle.StackedPercentBar) {
+                "${formatChartNumber(tick, decimals = yScale.tickDecimals)}%"
+            } else {
+                formatChartNumber(tick, spec.yAxis.format, yScale.tickDecimals)
+            }
+            textMeasurer.measure(text = txt, style = labelStyle, maxLines = 1)
+        }
+        val y2RightReserve = if (y2Scale != null && spec.y2Axis != null) {
+            val widestR = y2Scale.ticks.maxOfOrNull { t ->
+                textMeasurer.measure(formatChartNumber(t, spec.y2Axis.format, y2Scale.tickDecimals), labelStyle, maxLines = 1).size.width
+            } ?: 0
+            widestR + labelGap
+        } else {
+            0f
         }
         val xTickLabels = xScale?.ticks?.map { tick ->
             textMeasurer.measure(
@@ -198,7 +329,7 @@ internal fun ChartPlot(
         val plot = Rect(
             left = (yLabels.maxOfOrNull { it.size.width } ?: 0) + labelGap,
             top = lineHeight / 2,
-            right = size.width - (xTickLabels?.lastOrNull()?.size?.width?.div(2f) ?: 0f),
+            right = size.width - max(y2RightReserve, xTickLabels?.lastOrNull()?.size?.width?.div(2f) ?: 0f),
             bottom = size.height - lineHeight - labelGap,
         )
         if (plot.width <= 0f || plot.height <= 0f) {
@@ -276,8 +407,26 @@ internal fun ChartPlot(
                 }
             }
 
-            ChartStyle.HorizontalBar, ChartStyle.Pie, ChartStyle.Donut,
-            ChartStyle.StackedPercentBar, ChartStyle.Radar, ChartStyle.Combo -> Unit
+            ChartStyle.StackedPercentBar -> {
+                val count = geometry.categoryCount
+                if (count == 0) return@Canvas
+                val slot = plot.width / count
+                drawCategoryLabels(spec, textMeasurer, labelStyle, plot, slot, labelGap)
+                drawLine(axisColor, Offset(plot.left, plot.bottom), Offset(plot.right, plot.bottom), 1.dp.toPx())
+                clipRect(plot.left, plot.top, plot.right, plot.bottom) {
+                    drawStackedPercentBarsChart(spec, geometry, colors, plot, slot, scratch, ::yToPx)
+                }
+            }
+
+            ChartStyle.Combo -> {
+                val count = geometry.categoryCount
+                if (count == 0) return@Canvas
+                val slot = plot.width / count
+                drawCategoryLabels(spec, textMeasurer, labelStyle, plot, slot, labelGap)
+                drawComboChart(spec, geometry, colors, plot, slot, labelGap, textMeasurer, labelStyle, axisColor, scratch)
+            }
+
+            ChartStyle.HorizontalBar, ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar -> Unit
         }
 
         if (interactive) {
@@ -295,13 +444,32 @@ internal fun ChartPlot(
                         val catIdx = selection.categoryIndex
                         var posSum = 0.0
                         var negSum = 0.0
+                        val catPctSum = if (spec.style == ChartStyle.StackedPercentBar) {
+                            spec.series.sumOf { (it.values.getOrNull(catIdx) ?: 0.0).coerceAtLeast(0.0) }
+                        } else 0.0
+                        var pctAcc = 0.0
                         spec.series.forEachIndexed { sIdx, s ->
                             val v = s.values.getOrNull(catIdx) ?: return@forEachIndexed
-                            val yVal = if (spec.style == ChartStyle.StackedBar) {
-                                if (v >= 0) { posSum += v; posSum } else { negSum += v; negSum }
-                            } else v
-                            if (yScale.log && yVal <= 0) return@forEachIndexed
-                            val center = Offset(x, yToPx(yVal).coerceIn(plot.top, plot.bottom))
+                            val pxY = when {
+                                spec.style == ChartStyle.StackedBar -> {
+                                    val yVal = if (v >= 0) { posSum += v; posSum } else { negSum += v; negSum }
+                                    if (yScale.log && yVal <= 0) return@forEachIndexed
+                                    yToPx(yVal)
+                                }
+                                spec.style == ChartStyle.StackedPercentBar && catPctSum > 0.0 -> {
+                                    pctAcc = (pctAcc + v.coerceAtLeast(0.0) / catPctSum * 100.0).coerceAtMost(100.0)
+                                    yToPx(pctAcc)
+                                }
+                                spec.style == ChartStyle.Combo && s.yAxisIndex == 1 && y2Scale != null -> {
+                                    if (y2Scale.log && v <= 0) return@forEachIndexed
+                                    plot.bottom - y2Scale.fraction(v) * plot.height
+                                }
+                                else -> {
+                                    if (yScale.log && v <= 0) return@forEachIndexed
+                                    yToPx(v)
+                                }
+                            }
+                            val center = Offset(x, pxY.coerceIn(plot.top, plot.bottom))
                             drawCircle(surfaceColor, 5.5.dp.toPx(), center)
                             drawCircle(colors.getOrElse(sIdx) { crosshairColor }, 3.5.dp.toPx(), center)
                         }
