@@ -341,6 +341,27 @@ class StructuredMarkdownDeviceTest {
     }
 
     @Test
+    fun spoilerRevealDoesNotCarryAcrossContentOrExposeLinkStyles() {
+        val parser = MarkdownStreamParser()
+        var doc by mutableStateOf(parser.parseRenderDocument("||secretword||"))
+        compose.setContent {
+            StructuredTestEnv {
+                Box(Modifier.background(Color.White).padding(12.dp).testTag("mask")) {
+                    MarkdownBlock(doc.document.source, renderDocument = doc)
+                }
+            }
+        }
+        val mask = compose.onNodeWithTag("mask")
+        val initial = mask.captureToImage().asAndroidBitmap()
+        mask.performTouchInput { click(center) }
+        compose.waitForIdle()
+        assertFalse(initial.sameAs(mask.captureToImage().asAndroidBitmap()))
+        compose.runOnIdle { doc = parser.parseRenderDocument("||[secretword](https://example.org)||") }
+        compose.waitForIdle()
+        assertTrue("Same text with a link must be fully masked again", initial.sameAs(mask.captureToImage().asAndroidBitmap()))
+    }
+
+    @Test
     fun spoilerTapRevealAndPngDashedReveal() {
         val secretMd = "||secretword||"
         val secretDoc = MarkdownStreamParser().parseRenderDocument(secretMd)

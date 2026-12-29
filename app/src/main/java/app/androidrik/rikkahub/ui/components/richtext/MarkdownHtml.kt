@@ -43,7 +43,7 @@ kbd { display: inline-block; padding: 0.1em 0.42em; font-family: ui-monospace, S
   font-size: 0.85em; line-height: 1.35; border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   border-bottom-width: 2px; border-radius: 5px; background: color-mix(in srgb, currentColor 7%, transparent); }
 mark { background: rgba(255, 214, 10, 0.36); color: inherit; padding: 0.05em 0.25em; border-radius: 3px; }
-.md-spoiler { background: color-mix(in srgb, currentColor 82%, transparent); color: transparent; border-radius: 4px;
+.md-spoiler { background: rgba(112, 112, 120, 0.82); color: transparent; border-radius: 4px;
   padding: 0 4px; cursor: pointer; transition: color 0.16s ease, background-color 0.16s ease; }
 .md-spoiler:not(:hover):not(:focus):not(:focus-within):not(:active) * { opacity: 0; }
 .md-spoiler:hover, .md-spoiler:focus, .md-spoiler:focus-within, .md-spoiler:active {

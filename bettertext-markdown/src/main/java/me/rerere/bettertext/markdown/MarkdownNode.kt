@@ -219,6 +219,7 @@ internal sealed interface InlineSegment {
     data class Text(val content: List<MarkdownInline>) : InlineSegment
     data class Image(val image: MarkdownInline.Image, val link: String?) : InlineSegment
     data class Math(val formula: String) : InlineSegment
+    data class Spoiler(val content: List<MarkdownInline>) : InlineSegment
 }
 
 internal fun List<MarkdownInline>.toSegments(): List<InlineSegment> {
@@ -256,8 +257,10 @@ internal fun List<MarkdownInline>.toSegments(): List<InlineSegment> {
                 visit(child, link) { wrap(node.copy(children = listOf(it))) }
             }
 
-            node is MarkdownInline.Spoiler && node.hasEmbedded() -> node.children.forEach { child ->
-                visit(child, link) { wrap(node.copy(children = listOf(it))) }
+            node is MarkdownInline.Spoiler && node.hasEmbedded() -> {
+                // Do not lift a hidden image or display formula out of its spoiler.
+                flush()
+                segments += InlineSegment.Spoiler(node.children.map(wrap))
             }
 
             node is MarkdownInline.Link && node.hasEmbedded() -> node.children.forEach { child ->

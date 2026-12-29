@@ -1,6 +1,7 @@
 package me.rerere.bettertext.markdown
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -254,6 +255,7 @@ private fun InlineContent(
             segments.fastForEach { segment ->
                 when (segment) {
                     is InlineSegment.Text -> InlineText(segment.content)
+                    is InlineSegment.Spoiler -> EmbeddedSpoiler(segment.content)
                     is InlineSegment.Image -> ImageSegment(segment.image, segment.link)
                     is InlineSegment.Math -> Box(Modifier.fillMaxWidth()) { MathBlock(segment.formula) }
                 }
@@ -275,6 +277,21 @@ private fun TextAlign.toHorizontalAlignment() = when (this) {
 private fun MathBlock(formula: String) {
     val component = LocalMarkdownContext.current.components.mathBlock
     if (component != null) component(formula) else SourceText(formula)
+}
+
+@Composable
+private fun EmbeddedSpoiler(content: List<MarkdownInline>) {
+    val context = LocalMarkdownContext.current
+    if (context.components.spoilerAlwaysRevealed) {
+        InlineContent(content)
+        return
+    }
+    var shown by rememberSaveable(content) { mutableStateOf(false) }
+    val mask = context.theme.spoilerMaskColor.takeOrElse { textColor(0.88f) }
+    Box(Modifier.clip(RoundedCornerShape(4.dp)).clickable { shown = !shown }) {
+        if (shown) InlineContent(content)
+        else Spacer(Modifier.size(width = 72.dp, height = 24.dp).background(mask))
+    }
 }
 
 /** The registered image component, or the alt text linking to the image. */

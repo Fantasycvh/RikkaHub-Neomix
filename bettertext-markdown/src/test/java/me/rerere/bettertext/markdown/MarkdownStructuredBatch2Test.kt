@@ -19,6 +19,14 @@ import org.junit.Test
 
 class MarkdownStructuredBatch2Test {
     @Test
+    fun `embedded spoiler media stays grouped until revealed`() {
+        val content = listOf(MarkdownInline.Image("image"), MarkdownInline.Math("x", display = true))
+        val segments = listOf(Spoiler(content)).toSegments()
+        assertEquals(InlineSegment.Spoiler(content), segments.single())
+        assertEquals(2, content.toSegments().size)
+    }
+
+    @Test
     fun `structured colon containers parse with scoping and details fold defaults`() {
         val tabs = parseMarkdown(
             """

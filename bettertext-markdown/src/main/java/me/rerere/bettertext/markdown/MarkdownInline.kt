@@ -95,6 +95,7 @@ internal fun InlineText(content: List<MarkdownInline>, modifier: Modifier = Modi
     val contentColor = style.color.takeOrElse { Color.Black }
     val androidContext = LocalContext.current
     var revealedSpoilers by rememberSaveable(
+        content,
         stateSaver = listSaver(
             save = { it.toList() },
             restore = { it.toSet() },
@@ -144,7 +145,6 @@ private class InlineTextBuilder(
     private var pendingQuoteClose: Char? = null
     private var pendingQuoteStart = 0
     private var spoilerCounter = 0
-    private var spoilerHiddenDepth = 0
 
     fun build(content: List<MarkdownInline>): RenderedInlineText {
         append(content)
@@ -207,10 +207,6 @@ private class InlineTextBuilder(
     }
 
     private fun appendLink(link: MarkdownInline.Link) {
-        if (spoilerHiddenDepth > 0) {
-            builder.withStyle(context.theme.link) { append(link.children) }
-            return
-        }
         val inline = context.components.inlineLink?.invoke(scope, link)
         if (inline != null) {
             appendItem(inline, altText = link.children.plainText())
@@ -230,10 +226,6 @@ private class InlineTextBuilder(
     }
 
     private fun appendKbd(text: String) {
-        if (spoilerHiddenDepth > 0) {
-            builder.append(text)
-            return
-        }
         val custom = context.components.inlineKbd?.invoke(scope, text)
         if (custom != null) {
             appendItem(custom, altText = text)
@@ -268,23 +260,16 @@ private class InlineTextBuilder(
                     append(spoiler.children)
                 }
             } else {
-                spoilerHiddenDepth++
-                try {
-                    builder.withStyle(SpanStyle(color = Color.Transparent, background = mask)) {
-                        append(spoiler.children)
-                    }
-                } finally {
-                    spoilerHiddenDepth--
+                // Nested styles and decorations can override transparent text. Keep the
+                // selectable characters but defer every child renderer until reveal.
+                builder.withStyle(SpanStyle(color = Color.Transparent, background = mask)) {
+                    append(spoiler.children.plainText())
                 }
             }
         }
     }
 
     private fun appendFootnoteRef(ref: MarkdownInline.FootnoteRef) {
-        if (spoilerHiddenDepth > 0) {
-            builder.append("[${ref.number}]")
-            return
-        }
         val nav = footnoteNav
         val openFallback = {
             context.components.onOpenFootnote?.invoke(MarkdownBlock.FootnoteItem(ref.id, ref.number, emptyList()))
@@ -332,10 +317,6 @@ private class InlineTextBuilder(
     }
 
     private fun appendMath(math: MarkdownInline.Math) {
-        if (spoilerHiddenDepth > 0) {
-            builder.withStyle(MATH_SOURCE_STYLE) { append(math.formula) }
-            return
-        }
         val inline = context.components.inlineMath?.invoke(scope, math.formula)
         if (inline == null) {
             builder.withStyle(MATH_SOURCE_STYLE) { append(math.formula) }
