@@ -5559,4 +5559,15 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="markdown_footnote_close">关闭</string>
   <string name="markdown_tab_fallback">标签 %1$d</string>
   <string name="markdown_compare_fallback">方案 %1$d</string>
+  <string name="markdown_table_chart">表格转图表</string>
+  <string name="markdown_table_not_numeric">首列用作标签，至少需要一列完整数字。表格上限为 2,000 行、64 列、24,000 个单元格。</string>
+  <string name="markdown_chart_bar">柱状</string>
+  <string name="markdown_chart_line">折线</string>
+  <string name="markdown_chart_area">面积</string>
+  <string name="markdown_chart_step">阶梯</string>
+  <string name="markdown_chart_stack">堆叠柱</string>
+  <string name="markdown_chart_columns">数值列</string>
+  <string name="markdown_chart_all">全部系列</string>
+  <string name="markdown_chart_overflow">堆叠合计超出范围，请切换图形。</string>
+  <string name="markdown_chart_skipped">已跳过 %1$d 列无法绘图的数据。</string>
 </resources>

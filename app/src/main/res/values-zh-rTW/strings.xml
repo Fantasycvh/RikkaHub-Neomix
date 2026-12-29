@@ -5557,4 +5557,15 @@
   <string name="markdown_footnote_close">關閉</string>
   <string name="markdown_tab_fallback">分頁 %1$d</string>
   <string name="markdown_compare_fallback">方案 %1$d</string>
+  <string name="markdown_table_chart">表格轉圖表</string>
+  <string name="markdown_table_not_numeric">首欄用作標籤，至少需要一欄完整數字。表格上限為 2,000 列、64 欄、24,000 個儲存格。</string>
+  <string name="markdown_chart_bar">長條</string>
+  <string name="markdown_chart_line">折線</string>
+  <string name="markdown_chart_area">面積</string>
+  <string name="markdown_chart_step">階梯</string>
+  <string name="markdown_chart_stack">堆疊長條</string>
+  <string name="markdown_chart_columns">數值欄</string>
+  <string name="markdown_chart_all">全部數列</string>
+  <string name="markdown_chart_overflow">堆疊合計超出範圍，請切換圖形。</string>
+  <string name="markdown_chart_skipped">已略過 %1$d 欄無法繪圖的資料。</string>
 </resources>

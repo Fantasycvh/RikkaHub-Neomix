@@ -5557,4 +5557,15 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="markdown_footnote_close">Close</string>
   <string name="markdown_tab_fallback">Tab %1$d</string>
   <string name="markdown_compare_fallback">Option %1$d</string>
+  <string name="markdown_table_chart">Chart from table</string>
+  <string name="markdown_table_not_numeric">Use the first column for labels and a complete numeric column for values. Limit the table to 2,000 rows, 64 columns and 24,000 cells.</string>
+  <string name="markdown_chart_bar">Bar</string>
+  <string name="markdown_chart_line">Line</string>
+  <string name="markdown_chart_area">Area</string>
+  <string name="markdown_chart_step">Step</string>
+  <string name="markdown_chart_stack">Stacked</string>
+  <string name="markdown_chart_columns">Value columns</string>
+  <string name="markdown_chart_all">All series</string>
+  <string name="markdown_chart_overflow">Stacked totals are too large. Choose a different chart.</string>
+  <string name="markdown_chart_skipped">Skipped %1$d columns without usable numeric data.</string>
 </resources>

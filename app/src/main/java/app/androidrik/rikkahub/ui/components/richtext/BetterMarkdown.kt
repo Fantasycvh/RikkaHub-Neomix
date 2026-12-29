@@ -81,6 +81,7 @@ import app.androidrik.rikkahub.tikz.TikzDiagramDetector
 import app.androidrik.rikkahub.ui.components.table.DataTable
 import app.androidrik.rikkahub.ui.components.ui.LocalExportContext
 import app.androidrik.rikkahub.ui.context.LocalSettings
+import com.composables.icons.lucide.ChartColumn
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
 import app.androidrik.rikkahub.ui.context.LocalWorkspaceId
@@ -235,7 +236,7 @@ fun MarkdownBlock(
     val exporting = LocalExportContext.current
     var inspectedFootnote by remember { mutableStateOf<MarkdownBlock.FootnoteItem?>(null) }
     val footnoteLookup = remember { arrayOf<(String) -> MarkdownBlock.FootnoteItem?>({ null }) }
-    val components = remember(enableLatexRendering, exporting) {
+    val components = remember(enableLatexRendering, exporting, streaming) {
         MarkdownComponents(
             callout = { block, title, body -> CalloutBlock(block, title, body) },
             customContainer = { block, title, body -> StructuredContainerBlock(block, title, body) },
@@ -273,7 +274,7 @@ fun MarkdownBlock(
             } else {
                 null
             },
-            table = { table -> TableCard(table) },
+            table = { table -> TableCard(table, streaming) },
             // The default non-interactive renderer emits both summary and children.
             details = if (exporting) null else MarkdownDefaults.components.details,
             footnotes = { block, onBackClick, highlightedId ->
@@ -573,7 +574,7 @@ private fun Details(
 
 /** 表格卡片（工具栏 + 表格），工具栏提供复制 Markdown / 导出 CSV。 */
 @Composable
-private fun TableCard(table: MarkdownBlock.Table) {
+private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
     val columnCount = max(table.header.size, table.rows.maxOfOrNull { it.size } ?: 0)
     if (columnCount == 0) return
     if (LocalExportContext.current) {
@@ -689,6 +690,17 @@ private fun TableCard(table: MarkdownBlock.Table) {
                 val iconSize = 16.dp
                 val iconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
 
+                if (!streaming && columnCount >= 2 && table.rows.isNotEmpty()) {
+                    var showChart by remember(table) { mutableStateOf(false) }
+                    Icon(
+                        imageVector = Lucide.ChartColumn,
+                        contentDescription = androidx.compose.ui.res.stringResource(R.string.markdown_table_chart),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clip(appSkinRoundedShape(4f))
+                            .onClick { showChart = true }.padding(4.dp).size(iconSize),
+                    )
+                    if (showChart) TableChartSheet(table) { showChart = false }
+                }
                 Icon(
                     imageVector = HugeIcons.Copy01,
                     contentDescription = "Copy",
