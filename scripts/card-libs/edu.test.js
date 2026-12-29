@@ -136,6 +136,7 @@ test('normalizers validate stepper, flashcards, quiz, and board specs', () => {
 test('built rikka-edu.min.js exposes only RikkaEdu and avoids unsafe APIs', () => {
   const bundle = readFileSync('../../app/src/main/assets/cards/rikka-edu.min.js', 'utf8')
   assert.ok(!/<\/script|\b(?:fetch|XMLHttpRequest|Worker)\s*\(|\beval\s*\(|\bnew\s+Function\b/i.test(bundle))
+  assert.ok(!/min-width:\s*(?:280|340)px/i.test(bundle))
   const env = {window: {addEventListener() {}}, document: {documentElement: {dataset: {}}}}
   runInNewContext(bundle, env)
   assert.deepEqual(Object.keys(env).sort(), ['RikkaEdu', 'document', 'window'])

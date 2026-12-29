@@ -788,7 +788,7 @@ function gantt(target, spec) {
     card.appendChild(head)
 
     const wrap = el('div', 're-svg-wrap')
-    const svg = svgNode('svg', {viewBox: `0 0 ${model.width} ${model.height}`, style: 'display:block;width:100%;height:auto;min-width:340px'})
+    const svg = svgNode('svg', {viewBox: `0 0 ${model.width} ${model.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
     const defs = svgNode('defs')
     const marker = svgNode('marker', {id: mid, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse'})
     marker.appendChild(svgNode('path', {d: 'M 0 1 L 10 5 L 0 9 z', fill: 'var(--md-on-surface-variant, #64748b)'}))
@@ -957,7 +957,7 @@ function mindmap(target, spec) {
 
     function drawMap() {
       const m = layoutMindmap(spec, collapsed)
-      const svg = svgNode('svg', {viewBox: `0 0 ${m.width} ${m.height}`, style: 'display:block;width:100%;height:auto;min-width:280px'})
+      const svg = svgNode('svg', {viewBox: `0 0 ${m.width} ${m.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
       for (const e of m.edges) {
         svg.appendChild(svgNode('path', {
           d: `M${e.x1} ${e.y1} C${e.cx1} ${e.cy1} ${e.cx2} ${e.cy2} ${e.x2} ${e.y2}`,
@@ -1016,7 +1016,7 @@ function graph(target, spec) {
     card.appendChild(head)
 
     const wrap = el('div', 're-svg-wrap')
-    const svg = svgNode('svg', {viewBox: `0 0 ${model.width} ${model.height}`, style: 'display:block;width:100%;height:auto;min-width:280px'})
+    const svg = svgNode('svg', {viewBox: `0 0 ${model.width} ${model.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
     const defs = svgNode('defs')
     const marker = svgNode('marker', {id: mid, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse'})
     marker.appendChild(svgNode('path', {d: 'M 0 1 L 10 5 L 0 9 z', fill: 'var(--md-on-surface-variant, #64748b)'}))
