@@ -1,6 +1,6 @@
 # 增强型 Markdown 与原生可视化体系 · 第四批实施规划
 
-2026-12-29 · **已确认规划，实施中**。基线 `aa739f6935`。
+2026-12-29 · **已完成验收**（[第四批验收](../verification/markdown-interactive-batch4-2026-12-29.md)）。基线 `aa739f6935`。
 
 基于前三个批次落地的统一容器解析、原生 Markdown 结构化组件及数据图表体系（[第一批规划](plan-enhanced-markdown-batch1-2026-12-29.md)、[第二批验收](../verification/markdown-structured-batch2-2026-12-29.md)、[第三批验收](../verification/markdown-visualization-batch3-2026-12-29.md)），本文档定义**第四批：交互式教学与探索 + 可视化能力库**的架构设计、契约红线与分批验证方案。
 

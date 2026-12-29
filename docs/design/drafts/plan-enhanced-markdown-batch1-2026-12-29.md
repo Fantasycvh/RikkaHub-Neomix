@@ -11,13 +11,13 @@
 | **第一批** | 多语法 Callout（GitHub Alert / Obsidian Callout / VitePress 容器 / MkDocs 标注）、12 种语义类型、4 套主题适配外观、参数微调、流式防闪烁及四路导出兼容 + **统一容器基础层** | **P0** | 已实施 |
 | **第二批** | `::: steps`、`::: timeline`、`::: tabs`、`::: compare`、`::: details`、文件树、`==高亮==`、`\|\|剧透\|\|`、`<kbd>`、脚注回跳 | P1 | [已实施](../verification/markdown-structured-batch2-2026-12-29.md) |
 | **第三批** | 普通 Markdown 表格一键转图表、`chart_display` 图形扩展、轻量指标组件 | P1 | [已实施](../verification/markdown-visualization-batch3-2026-12-29.md) |
-| **第四批** | 可视化能力库与标准化教学/交互卡片 | P2 | 后续规划 |
+| **第四批** | 可视化能力库与标准化教学/交互卡片 | P2 | [已实施](../verification/markdown-interactive-batch4-2026-12-29.md) |
 
 已确认的关键产品与工程决策：
 
 - **模型引导默认档位**：默认 **`OFF`（关闭）**，与现有 `enableVisualCardGuidance` 保持一致（确保老用户系统提示词前缀缓存逐字节不变、`PromptAssemblyTest` 既有断言零破坏）。支持在设置中切换 `OFF` / `MODERATE` / `RICH` 三档。
 - **设置入口落点**：放在 **外观 → 排版与渲染页**（`app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceTypographyPage.kt` 的 `code_display` 卡片组内，紧邻 HTML 卡片与代码块设置），提供 4 套样式选择、`ModalBottomSheet` 参数微调（含实时预览）以及三档引导模式切换。
-- **交付顺序**：规划基线为 `08f2ace6bb`。第一批预留容器解析，第二批接入结构化组件，第三批支持表格绘图和指标。第四批尚待决策。
+- **交付顺序**：规划基线为 `08f2ace6bb`。第一批预留容器解析，第二批接入结构化组件，第三批支持表格绘图和指标，第四批已落盘验收。
 
 ## 二、基线核对与前置风险约束
 
