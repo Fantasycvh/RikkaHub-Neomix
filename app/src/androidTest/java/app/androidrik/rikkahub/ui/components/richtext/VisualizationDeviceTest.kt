@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -32,6 +33,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.allViews
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -46,7 +48,9 @@ import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.ui.components.cards.CardExportSnapshots
+import app.androidrik.rikkahub.ui.components.cards.CardImageExporter
 import app.androidrik.rikkahub.ui.components.cards.CardRenderConfig
+import app.androidrik.rikkahub.ui.components.cards.preheatCardSnapshots
 import app.androidrik.rikkahub.ui.components.charts.CHART_LIBRARY
 import app.androidrik.rikkahub.ui.components.charts.ChartWebDocument
 import app.androidrik.rikkahub.ui.components.charts.ChartWebLabels
@@ -119,6 +123,78 @@ class VisualizationDeviceTest {
     private val metrics = "::: metrics Q1\n|Metric|Value|Change|\n|---|---|---|\n|Revenue|**12,500**|+12%|\n|Refunds|76|−4%|\n:::"
     private fun label(id: Int) = target.getString(id)
     private fun chartAction() = compose.onNodeWithContentDescription(label(R.string.markdown_table_chart))
+
+    private val flow = """
+        flowchart TD
+        A[输入参数] --> B{类型判断}
+        B -->|静态数据| C[标准图表]
+        B -->|需交互| D[自定义卡片]
+        C --> E[输出渲染结果]
+        D --> E
+    """.trimIndent()
+
+    @Test fun mermaidFitsChatWidthAndResizesWhenReused() {
+        var code by mutableStateOf(flow)
+        var width by mutableStateOf(269.dp)
+        compose.setContent { TestEnvironment(dark = true) { Mermaid(code, Modifier.width(width)) } }
+        val root = compose.activity.window.decorView
+        fun browser() = root.allViews.filterIsInstance<WebView>().singleOrNull()
+        fun awaitDiagram(name: String, matches: (WebView) -> Boolean): Bitmap {
+            compose.waitUntil(15_000) {
+                compose.runOnIdle { browser()?.let(matches) == true }
+            }
+            val view = compose.runOnIdle { requireNotNull(browser()) }
+            return runBlocking { CardImageExporter.captureBitmap(view) }.also { capture(name, it) }
+        }
+        fun fitsFlow(view: WebView) = view.height.toFloat() / view.width in 1.1f..1.6f
+        val initial = awaitDiagram("flow", ::fitsFlow)
+        assertFlowBounds(initial)
+        val overflow = AtomicReference<String>()
+        compose.runOnIdle {
+            requireNotNull(browser()).evaluateJavascript(
+                "Math.max(document.documentElement.scrollWidth - innerWidth, " +
+                    "document.documentElement.scrollHeight - innerHeight)",
+            ) { overflow.set(it) }
+        }
+        compose.waitUntil(5000) { overflow.get() != null }
+        assertTrue("Unexpected overflow ${overflow.get()} CSS px", overflow.get().toInt() <= 1)
+        compose.runOnIdle { width = 200.dp }
+        assertFlowBounds(awaitDiagram("narrow") { it.width < initial.width && fitsFlow(it) })
+        compose.runOnIdle { code = "flowchart LR; A[读取] --> B[处理] --> C[输出]" }
+        awaitDiagram("wide") { it.height in 1 until it.width / 2 }
+        compose.runOnIdle { code = "flowchart TD; " + ('A'..'J').joinToString(" --> ") }
+        awaitDiagram("tall") { it.canScrollVertically(1) && it.height > it.width }
+        compose.runOnIdle { requireNotNull(browser()).pageDown(true) }
+        awaitDiagram("bottom") { it.scrollY > 0 && !it.canScrollVertically(1) }
+    }
+
+    // The sample has a node at each extreme. Require a small, nonzero margin on all four sides.
+    private fun assertFlowBounds(image: Bitmap) {
+        val background = image.getPixel(0, 0)
+        val bounds = android.graphics.Rect()
+        for (y in 0 until image.height step 4) {
+            for (x in 0 until image.width step 4) {
+                if (image.getPixel(x, y) != background) bounds.union(x, y, x + 1, y + 1)
+            }
+        }
+        val edges = listOf(bounds.left, bounds.top, image.width - bounds.right, image.height - bounds.bottom)
+        assertTrue("Diagram margins $edges", edges.all { it in 1..image.width / 10 })
+    }
+
+    @Test fun mermaidSnapshotMeasuresDiagramInsteadOfSource() {
+        val activity = compose.activity
+        val request = CardExportSnapshots.mermaidRequest(flow + "\n%% comment".repeat(80))
+        try {
+            val width = with(Density(activity)) { 269.dp.roundToPx() }
+            runBlocking { preheatCardSnapshots(target, activity, listOf(request), width) }
+            val image = requireNotNull(CardExportSnapshots.get(request.key)).asAndroidBitmap()
+            capture("snapshot", image)
+            assertTrue(image.height.toFloat() / image.width in 1.05f..1.65f)
+            assertFlowBounds(image)
+        } finally {
+            CardExportSnapshots.clear()
+        }
+    }
 
     @Test fun tableSwitchesChartsAndRetainsOriginal() {
         val doc = MarkdownStreamParser().parseRenderDocument(table)

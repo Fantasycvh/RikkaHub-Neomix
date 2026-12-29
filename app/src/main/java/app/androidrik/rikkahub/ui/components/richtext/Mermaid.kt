@@ -116,10 +116,11 @@ fun Mermaid(
     val capDp = (LocalConfiguration.current.screenHeightDp * 0.65f).toInt().coerceIn(80, 800)
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val scope = rememberCoroutineScope()
-    var currentWebView by remember(code) { mutableStateOf<android.webkit.WebView?>(null) }
+    var currentWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
     val latestWebView by rememberUpdatedState(currentWebView)
 
-    val jsInterface = remember(mainHandler, scope) {
+    // Each document must report to its own height state, even when the AndroidView is reused.
+    val jsInterface = remember(code, mainHandler, scope) {
         MermaidInterface(
             onExportImage = { base64Image ->
                 scope.launch {
@@ -176,7 +177,7 @@ fun Mermaid(
             },
             onReportHeight = { reportedPx ->
                 if (reportedPx.isFinite() && reportedPx > 0f) {
-                    val next = ceil(reportedPx.toDouble()).toInt().coerceIn(80, 800)
+                    val next = ceil(reportedPx.toDouble()).toInt().coerceIn(48, 800)
                     mainHandler.post { heightDp = next }
                 }
             },
@@ -212,7 +213,7 @@ fun Mermaid(
                 builtInZoomControls = true
                 displayZoomControls = false
                 useWideViewPort = true
-                loadWithOverviewMode = true
+                loadWithOverviewMode = false
             }
         )
     } else {
@@ -227,13 +228,14 @@ fun Mermaid(
                 state = webViewState,
                 modifier = Modifier
                     .clip(appSkinRoundedShape(4f))
-                    .height(heightDp.coerceIn(80, capDp).dp),
+                    .height(heightDp.coerceIn(48, capDp).dp),
                 onCreated = { view ->
                     currentWebView = view
                     attachCardTouchArbiter(
                         webView = view,
                         isHeightCapped = {
-                            heightDp >= capDp ||
+                            view.canScrollVertically(-1) ||
+                                view.canScrollVertically(1) ||
                                 view.canScrollHorizontally(-1) ||
                                 view.canScrollHorizontally(1)
                         },
@@ -343,23 +345,36 @@ internal fun buildMermaidHtml(
         <head>
             $APP_SKIN_HTML_META
             <meta charset="UTF-8">
-            <meta name="viewport" content="width=1024">
+            <!-- The height bridge reports CSS pixels as dp. Keep the initial viewport at 1:1. -->
+            <meta name="viewport" content="width=device-width, initial-scale=1">
             <script src="${WEB_VIEW_ASSET_URL}/html/mermaid.min.js"></script>
             <style>
                 body {
                     margin: 0;
                     padding: 0;
-                    display: flex;
-                    justify-content: center;
                     background-color: var(--rikka-background, ${background});
                 }
-                .mermaid {
-                    padding: 8px;
-                    width: fit-content;
-                    min-width: 100%;
+                pre.mermaid {
+                    margin: 0;
+                    padding: 4px;
+                    overflow-wrap: anywhere;
+                    white-space: pre-wrap;
                 }
-                .mermaid svg {
+                pre.mermaid > svg {
+                    display: block;
+                    margin: 0 auto;
                     background: transparent !important;
+                }
+                pre.mermaid > svg[viewBox] {
+                    width: 100%;
+                    max-width: 100%;
+                    height: auto;
+                }
+                /* The idle tooltip otherwise sits below the diagram and creates a scroll range.
+                   Mermaid sets its own inline coordinates when showing a real tooltip. */
+                body > .mermaidTooltip {
+                    top: 0;
+                    left: 0;
                 }
             </style>
         </head>
@@ -415,11 +430,13 @@ internal fun buildMermaidHtml(
               });
 
               (function() {
+                const container = document.querySelector('pre.mermaid');
                 let lastH = 0;
                 function report() {
                   try {
-                    const container = document.querySelector('.mermaid');
-                    const h = container ? Math.ceil(container.getBoundingClientRect().height + 16) : document.body.scrollHeight;
+                    // Ignore the source text and Mermaid's temporary measurement nodes.
+                    if (!container.querySelector(':scope > svg')) return;
+                    const h = Math.ceil(container.getBoundingClientRect().height);
                     if (h > 0 && h !== lastH && window.AndroidInterface && window.AndroidInterface.reportHeight) {
                       lastH = h;
                       window.AndroidInterface.reportHeight(h);
@@ -428,11 +445,11 @@ internal fun buildMermaidHtml(
                 }
                 window.addEventListener('load', () => setTimeout(report, 60));
                 if (typeof ResizeObserver !== 'undefined') {
-                  new ResizeObserver(() => requestAnimationFrame(report)).observe(document.body);
+                  new ResizeObserver(() => requestAnimationFrame(report)).observe(container);
                 }
                 if (typeof MutationObserver !== 'undefined') {
-                  new MutationObserver(() => requestAnimationFrame(report)).observe(document.body, {
-                    subtree: true, childList: true
+                  new MutationObserver(() => requestAnimationFrame(report)).observe(container, {
+                    childList: true
                   });
                 }
               })();

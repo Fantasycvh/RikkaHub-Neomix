@@ -138,7 +138,7 @@ private suspend fun renderMermaidSnapshot(
     webView.settings.builtInZoomControls = true
     webView.settings.displayZoomControls = false
     webView.settings.useWideViewPort = true
-    webView.settings.loadWithOverviewMode = true
+    webView.settings.loadWithOverviewMode = false
     webView.settings.allowFileAccess = false
     webView.settings.allowContentAccess = false
     webView.webViewClient = object : WebViewClient() {
