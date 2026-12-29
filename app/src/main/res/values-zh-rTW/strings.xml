@@ -5708,4 +5708,5 @@
   <string name="visual_compact">緊湊邊距</string>
   <string name="visual_exit">關閉閱讀檢視</string>
   <string name="visual_file">儲存原始碼</string>
+  <string name="chart_readout_total">合計：%1$s</string>
 </resources>

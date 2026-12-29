@@ -6,9 +6,13 @@ import app.androidrik.rikkahub.data.charts.ChartStyle
 import app.androidrik.rikkahub.data.charts.stackedBarBounds
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -16,11 +20,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -77,25 +84,87 @@ internal fun ChartModel.buildGeometry(): ChartGeometry = when (style) {
     )
 }
 
+private class ChartPlotLayoutHolder {
+    var bounds: ChartPlotBounds? = null
+}
+
 /**
- * 图表绘制区域: 坐标轴刻度、网格线以及数据
+ * 图表绘制区域: 坐标轴刻度、网格线、数据及可选点击/长按交互高亮
  */
 @Composable
 internal fun ChartPlot(
     spec: ChartModel,
     colors: List<Color>,
     modifier: Modifier = Modifier,
+    interactive: Boolean = false,
+    seriesNames: List<String> = emptyList(),
+    selection: ChartSelection? = null,
+    onSelectionChange: ((ChartSelection?) -> Unit)? = null,
 ) {
     val geometry = remember(spec) { spec.buildGeometry() }
     val scratch = remember { Path() }
     val textMeasurer = rememberTextMeasurer()
+    val layoutHolder = remember { ChartPlotLayoutHolder() }
+    val currentSpec by rememberUpdatedState(spec)
+    val currentSeriesNames by rememberUpdatedState(seriesNames)
+    val currentSelection by rememberUpdatedState(selection)
+    val currentCallback by rememberUpdatedState(onSelectionChange)
+    val densityPx = LocalDensity.current.density
     val labelStyle = MaterialTheme.typography.labelSmall.copy(
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     val axisColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val crosshairColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+    val dashEffect = remember(densityPx) {
+        PathEffect.dashPathEffect(floatArrayOf(4f * densityPx, 3f * densityPx))
+    }
 
-    Canvas(modifier = modifier) {
+    val interactiveModifier = if (interactive && onSelectionChange != null) {
+        modifier
+            .pointerInput(layoutHolder) {
+                detectTapGestures(
+                    onTap = { pos ->
+                        val b = layoutHolder.bounds ?: return@detectTapGestures
+                        val hit = hitTestChartTap(
+                            spec = currentSpec,
+                            seriesNames = currentSeriesNames,
+                            bounds = b,
+                            tapX = pos.x,
+                            tapY = pos.y,
+                            density = densityPx,
+                        )
+                        val prev = currentSelection
+                        val next = if (hit != null && prev is ChartSelection.PointSelection &&
+                            prev.seriesIndex == hit.seriesIndex && prev.categoryIndex == hit.categoryIndex
+                        ) null else hit
+                        currentCallback?.invoke(next)
+                    },
+                )
+            }
+            .pointerInput(layoutHolder) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { start ->
+                        val b = layoutHolder.bounds ?: return@detectDragGesturesAfterLongPress
+                        currentCallback?.invoke(
+                            hitTestChartCrosshair(currentSpec, currentSeriesNames, b, start.x, start.y),
+                        )
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val b = layoutHolder.bounds ?: return@detectDragGesturesAfterLongPress
+                        currentCallback?.invoke(
+                            hitTestChartCrosshair(currentSpec, currentSeriesNames, b, change.position.x, change.position.y),
+                        )
+                    },
+                )
+            }
+    } else {
+        modifier
+    }
+
+    Canvas(modifier = interactiveModifier) {
         val labelGap = 8.dp.toPx()
         val yScale = geometry.yScale
         val xScale = geometry.xScale
@@ -122,7 +191,11 @@ internal fun ChartPlot(
             right = size.width - (xTickLabels?.lastOrNull()?.size?.width?.div(2f) ?: 0f),
             bottom = size.height - lineHeight - labelGap,
         )
-        if (plot.width <= 0f || plot.height <= 0f) return@Canvas
+        if (plot.width <= 0f || plot.height <= 0f) {
+            layoutHolder.bounds = null
+            return@Canvas
+        }
+        layoutHolder.bounds = ChartPlotBounds(plot.left, plot.top, plot.right, plot.bottom)
 
         fun yToPx(value: Double) = plot.bottom - yScale.fraction(value) * plot.height
 
@@ -191,6 +264,53 @@ internal fun ChartPlot(
                         }
                     }
                 }
+            }
+        }
+
+        if (interactive) {
+            when (selection) {
+                is ChartSelection.CategoryCrosshair -> {
+                    val x = selection.lineX.coerceIn(plot.left, plot.right)
+                    drawLine(
+                        color = crosshairColor,
+                        start = Offset(x, plot.top),
+                        end = Offset(x, plot.bottom),
+                        strokeWidth = 1.5.dp.toPx(),
+                        pathEffect = dashEffect,
+                    )
+                    if (spec.style != ChartStyle.Scatter) {
+                        val catIdx = selection.categoryIndex
+                        var posSum = 0.0
+                        var negSum = 0.0
+                        spec.series.forEachIndexed { sIdx, s ->
+                            val v = s.values.getOrNull(catIdx) ?: return@forEachIndexed
+                            val yVal = if (spec.style == ChartStyle.StackedBar) {
+                                if (v >= 0) { posSum += v; posSum } else { negSum += v; negSum }
+                            } else v
+                            if (yScale.log && yVal <= 0) return@forEachIndexed
+                            val center = Offset(x, yToPx(yVal).coerceIn(plot.top, plot.bottom))
+                            drawCircle(surfaceColor, 5.5.dp.toPx(), center)
+                            drawCircle(colors.getOrElse(sIdx) { crosshairColor }, 3.5.dp.toPx(), center)
+                        }
+                    }
+                }
+
+                is ChartSelection.PointSelection -> {
+                    val center = Offset(
+                        selection.pointX.coerceIn(plot.left, plot.right),
+                        selection.pointY.coerceIn(plot.top, plot.bottom),
+                    )
+                    drawCircle(surfaceColor, 7.dp.toPx(), center)
+                    drawCircle(
+                        color = Color(selection.colorArgb),
+                        radius = 5.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 2.5.dp.toPx()),
+                    )
+                    drawCircle(Color(selection.colorArgb), 2.5.dp.toPx(), center)
+                }
+
+                null -> Unit
             }
         }
     }

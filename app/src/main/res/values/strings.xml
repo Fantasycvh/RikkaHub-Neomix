@@ -5708,4 +5708,5 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="visual_compact">Compact padding</string>
   <string name="visual_exit">Close reader</string>
   <string name="visual_file">Save source</string>
+  <string name="chart_readout_total">Total: %1$s</string>
 </resources>

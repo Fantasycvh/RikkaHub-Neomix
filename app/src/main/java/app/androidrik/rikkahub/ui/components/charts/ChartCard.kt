@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,14 +45,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.rerere.hugeicons.HugeIcons
@@ -64,7 +68,7 @@ import app.androidrik.rikkahub.R
 enum class ChartDisplayMode { Chart, Table }
 
 /**
- * 图表卡片: 标题、图表/表格切换、绘图区与图例
+ * 图表卡片: 标题、图表/表格切换、图例系列开关、交互取值提示条与绘图区
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -72,12 +76,32 @@ fun ChartCard(
     spec: ChartModel,
     modifier: Modifier = Modifier,
     initialMode: ChartDisplayMode = ChartDisplayMode.Chart,
+    hiddenSeries: Set<Int>? = null,
+    onHiddenSeriesChange: ((Set<Int>) -> Unit)? = null,
+    interactive: Boolean = true,
 ) {
     var mode by rememberSaveable { mutableStateOf(initialMode) }
-    val colors = remember(spec) { spec.seriesColors() }
-    val seriesNames = spec.series.mapIndexed { index, series ->
+    var internalHidden by remember(spec) { mutableStateOf(emptySet<Int>()) }
+    val activeHidden = hiddenSeries ?: internalHidden
+    val setHidden: (Set<Int>) -> Unit = { next ->
+        if (onHiddenSeriesChange != null) onHiddenSeriesChange(next) else internalHidden = next
+    }
+    val (visibleSpec, keptOriginalIndices) = remember(spec, activeHidden) {
+        filterVisibleSeries(spec, activeHidden)
+    }
+    val allColors = remember(spec) { spec.seriesColors() }
+    val allSeriesNames = spec.series.mapIndexed { index, series ->
         series.name ?: stringResource(R.string.chart_series_name, index + 1)
     }
+    val visibleColors = remember(keptOriginalIndices, allColors) {
+        keptOriginalIndices.map { allColors[it] }
+    }
+    val visibleSeriesNames = remember(keptOriginalIndices, allSeriesNames) {
+        keptOriginalIndices.map { allSeriesNames[it] }
+    }
+    val isExport = LocalExportContext.current
+    val canInteract = interactive && !isExport
+    var selection by remember(visibleSpec, mode, canInteract) { mutableStateOf<ChartSelection?>(null) }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -111,24 +135,36 @@ fun ChartCard(
                         }
                     }
                 }
-                if (!LocalExportContext.current) {
+                if (!isExport) {
                     ChartModeToggle(
                         style = spec.style,
                         mode = mode,
                         onModeChange = { mode = it },
                     )
-                    ChartReaderMenu(spec)
+                    ChartReaderMenu(spec = visibleSpec, fullSourceSpec = spec)
                 }
             }
 
             when (mode) {
                 ChartDisplayMode.Chart -> {
+                    if (canInteract) {
+                        selection?.let { active ->
+                            ChartSelectionReadoutBar(
+                                selection = active,
+                                onDismiss = { selection = null },
+                            )
+                        }
+                    }
                     ChartPlot(
-                        spec = spec,
-                        colors = colors,
+                        spec = visibleSpec,
+                        colors = visibleColors,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(chartHeightDp(spec).dp),
+                            .height(chartHeightDp(visibleSpec).dp),
+                        interactive = canInteract,
+                        seriesNames = visibleSeriesNames,
+                        selection = selection,
+                        onSelectionChange = { selection = it },
                     )
                     spec.xAxis.title?.let {
                         Text(
@@ -140,19 +176,34 @@ fun ChartCard(
                         )
                     }
                     if (spec.series.size > 1 || spec.series.any { it.name != null }) {
+                        val canToggleSeries = canInteract && spec.series.size > 1
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             spec.series.indices.forEach { index ->
-                                LegendItem(color = colors[index], label = seriesNames[index])
+                                val isHidden = index in activeHidden
+                                val visibleCount = spec.series.size - activeHidden.size
+                                val canToggleThis = canToggleSeries && (isHidden || visibleCount > 1)
+                                LegendItem(
+                                    color = allColors[index],
+                                    label = allSeriesNames[index],
+                                    hidden = isHidden,
+                                    enabled = canToggleThis,
+                                    modifier = Modifier.testTag("chart-legend-$index"),
+                                    onClick = if (canToggleThis) {
+                                        {
+                                            setHidden(if (isHidden) activeHidden - index else activeHidden + index)
+                                        }
+                                    } else null,
+                                )
                             }
                         }
                     }
                 }
 
                 ChartDisplayMode.Table -> {
-                    ChartTable(spec = spec, colors = colors, seriesNames = seriesNames, modifier = Modifier.fillMaxWidth())
+                    ChartTable(spec = visibleSpec, colors = visibleColors, seriesNames = visibleSeriesNames, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -168,14 +219,16 @@ internal fun chartHeightDp(spec: ChartModel): Int {
 }
 
 @Composable
-private fun ChartReaderMenu(spec: ChartModel) {
+private fun ChartReaderMenu(spec: ChartModel, fullSourceSpec: ChartModel = spec) {
     val activity = LocalActivity.current ?: return
     val scope = rememberCoroutineScope()
     val palette = MaterialTheme.colorScheme
-    val source = remember(spec) { spec.asChartArguments().toString() }
+    val source = remember(fullSourceSpec) { fullSourceSpec.asChartArguments().toString() }
     val read = rememberVisualReader(spec, spec.title ?: "Chart", source) {
         val image = BitmapComposer(scope).composableToBitmap(activity, width = 360.dp, screenDensity = Density(activity)) {
-            MaterialTheme(colorScheme = palette) { ChartCard(spec) }
+            CompositionLocalProvider(LocalExportContext provides true) {
+                MaterialTheme(colorScheme = palette) { ChartCard(spec, interactive = false) }
+            }
         }
         VisualFrame(image)
     }
@@ -186,8 +239,121 @@ private fun ChartReaderMenu(spec: ChartModel) {
 }
 
 @Composable
-private fun LegendItem(color: Color, label: String) {
+private fun ChartSelectionReadoutBar(
+    selection: ChartSelection,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chart-readout")
+            .clip(appSkinRoundedShape(10f))
+            .clickable(onClick = onDismiss),
+        shape = appSkinRoundedShape(10f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            when (selection) {
+                is ChartSelection.PointSelection -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .background(Color(selection.colorArgb), RoundedCornerShape(2.dp)),
+                        )
+                        val summary = buildString {
+                            if (selection.xValueText != null) {
+                                append("${selection.seriesName}: (${selection.xValueText}, ${selection.valueText})")
+                            } else {
+                                append("${selection.categoryLabel} · ${selection.seriesName}: ${selection.valueText}")
+                            }
+                            if (selection.totalText != null) {
+                                append("  (")
+                                append(stringResource(R.string.chart_readout_total, selection.totalText))
+                                append(")")
+                            }
+                        }
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                is ChartSelection.CategoryCrosshair -> {
+                    Text(
+                        text = selection.categoryLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        selection.entries.forEach { entry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(Color(entry.colorArgb), RoundedCornerShape(2.dp)),
+                                )
+                                Text(
+                                    text = "${entry.name}: ${entry.valueText}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    selection.positiveTotalText?.let { posTotal ->
+                        Text(
+                            text = stringResource(R.string.chart_readout_total, posTotal),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    selection.negativeTotalText?.let { negTotal ->
+                        Text(
+                            text = stringResource(R.string.chart_readout_total, negTotal),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendItem(
+    color: Color,
+    label: String,
+    modifier: Modifier = Modifier,
+    hidden: Boolean = false,
+    enabled: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val itemModifier = modifier
+        .clip(appSkinRoundedShape(6f))
+        .let { if (onClick != null) it.clickable(enabled = enabled, onClick = onClick) else it }
+        .padding(horizontal = 4.dp, vertical = 2.dp)
+        .alpha(if (hidden) 0.42f else 1f)
     Row(
+        modifier = itemModifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -199,6 +365,7 @@ private fun LegendItem(color: Color, label: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
+            textDecoration = if (hidden) TextDecoration.LineThrough else TextDecoration.None,
         )
     }
 }
