@@ -73,6 +73,7 @@
 | 18 | Kelivo | Flutter 多端 LLM 客户端（Cuplivo / SoLab 的上游） | 源码 | 2026-11-25 | **本地副本的产品口径**：resume 延迟检查、N 份 + 上周/上月留存、容量上限、整包备份模型；**已落地** `data/sync/localsnapshot/`（Android 侧改为 SAF 目录 + 加密 zip）。此前仅作「SoLab 底座」备注级跟踪，本轮升为正式台账源 | [cuplivo-kelivo.md](references/other%20projects/cuplivo-kelivo.md) |
 | 19 | L3Hub（AndyerNotFound/L3Hub-RikkaHub-Fork-WFadnf） | 同源 RikkaHub fork，对外名 L3Hub，靠独立 applicationId 与原版共存；相对上游 3.3.3 +12.3 万行，本机不编译、Termux 直推 master | 源码（文档全量 + 候选项回 HEAD 源码核实） | 2026-12-05（子代理线另有 11-02 专项） | **同源 fork 里体量最大；真缺口不多但都在点上**：Shell 命令分档免审批（P2）、多态列表逐条宽容解码（P2）、拦截命令规则、SSH 写工具/后台命令、ProviderGuard、轮中引导；权限三档与备份互通是在审设计的对照件；UI 框架两周四换后回滚是负面样本 | [l3hub.md](references/other%20projects/l3hub.md) |
 | 20 | Eta（Mangi-11/Eta） | Android 系统级 AI 助手 / 手机 Agent：Agent Runtime + 设备/个人上下文 + GUI/虚拟屏 + PRoot Linux | 文档+源码抽样 | 2026-12-06 | **产品轴相反、只借运行时纪律**：中断工具批次补桩（P2）、敏感工具身份级瞬态化（P2）、签名工具回合禁止压缩（P2）、AlarmManager 单闹钟（P2/P3）；执行租约/停止队列、Skills 恢复日志、GUI 控制权协调器为设计参照 | [eta.md](references/other%20projects/eta.md) |
+| 21 | Rikkahub-DC（director4168/Rikkahub-DC） | 同源 RikkaHub fork（基底 `1792d746`，落后 `upstream/master` 5 提交），主打「主/审查/子 Agent」规划执行流群聊 | 源码 | 2026-12-29 | **整体借鉴价值偏低**：群聊架构/安全/预算本仓已显著领先，LLM 自动审批与并行共享工作区为负面样本；仅 `@` 补全全局缓存+变更失效、群聊模板/复制、折叠摘要/规划确认 UX 及崩溃元信息头等小件可取 | [rikkahub-dc.md](references/other%20projects/rikkahub-dc.md) |
 
 > **2026-11-03 增量**：14 个应用全部做了一轮新增提交评估（各文件末新增「2026-11-03 增量」节，Miffan 为其首轮增量）；本轮判定吸收 9 / 候选 19 / 已有等价 27 / 补记判据 11；**P1 八项已实现**（2026-11-03），其余未动。
 >
@@ -216,6 +217,7 @@ rikkahub-agent 的终端（`WorkspaceTerminalSession.kt`，336 行）**仍是单
 | —（按 §六 新约定直接入 §一 #16） | OpenHands 上下文管理/净化评估（2026-11-18，双仓基准 `9590adf0a` + `06f643ca4`） | [openhands.md](references/other%20projects/openhands.md) |
 | —（按 §六 新约定直接入 §一 #19） | L3Hub 全量面评估（2026-12-05，HEAD `594e33367`；子代理线见 [design-agent-task-runtime §二](design/in-progress/design-agent-task-runtime.md)） | [l3hub.md](references/other%20projects/l3hub.md) |
 | —（按 §六 新约定直接入 §一 #20） | Eta 运行时纪律评估（2026-12-06，HEAD `33be0314b`） | [eta.md](references/other%20projects/eta.md) |
+| —（按 §六 新约定直接入 §一 #21） | Rikkahub-DC 评估（2026-12-29，HEAD `3a1dfbd9`，基底 `1792d746`） | [rikkahub-dc.md](references/other%20projects/rikkahub-dc.md) |
 | —（独立成文，未纳入本次拆分） | PurrCat 借鉴评估（2026-10-30） | [purrcat-analysis.md](purrcat-analysis.md) |
 
 **编号为什么是乱的**：原文按评估时间追加，`§11.4` 是插进 bigeye 序列里的另一个应用、`§十` 从未存在、`§六`/`§七` 的小节号与 `§6.x`/`§7.x` 混用。拆分时**保留原编号**（便于旧引用与提交历史对账），不做重排。
