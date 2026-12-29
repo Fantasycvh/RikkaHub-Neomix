@@ -23,6 +23,8 @@ import app.androidrik.rikkahub.ui.components.ui.AppOutlinedButton as OutlinedBut
 import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.data.model.*
+import app.androidrik.rikkahub.ui.context.LocalToaster
+import com.dokar.sonner.ToastType
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -31,7 +33,7 @@ import me.rerere.hugeicons.stroke.SlidersHorizontal
 
 @Composable
 internal fun GroupChatControls(
-    group: GroupChatConfig, assistants: List<Assistant>, busy: Boolean,
+    conversation: Conversation, group: GroupChatConfig, assistants: List<Assistant>, busy: Boolean,
     onChange: (GroupChatConfig) -> Unit, onReply: (Uuid) -> Unit, onManage: () -> Unit,
     onParameters: () -> Unit = {},
     onCompress: () -> Unit = {},
@@ -233,7 +235,9 @@ internal fun GroupChatControls(
     }
     if (showGroupConfigSheet) {
         GroupConfigSheet(
+            conversation = conversation,
             group = group,
+            assistants = assistants,
             busy = busy,
             onManage = onManage,
             onParameters = onParameters,
@@ -271,18 +275,28 @@ internal fun GroupChatSheet(
     onDismiss: () -> Unit, onSave: suspend (String, GroupChatConfig) -> Unit,
     initialTitle: String = "",
     onDelete: (suspend () -> Unit)? = null,
+    templates: List<GroupChatTemplate> = emptyList(),
+    onSaveTemplate: (suspend (String, GroupChatConfig) -> Unit)? = null,
+    onRenameTemplate: (suspend (Uuid, String) -> Unit)? = null,
+    onDeleteTemplate: (suspend (Uuid) -> Unit)? = null,
 ) {
     val title = rememberTextFieldState(initialTitle)
     var selected by remember { mutableStateOf(initial?.members?.map { it.assistantId }.orEmpty().filter { id -> assistants.any { it.id == id } }) }
+    var appliedTemplate by remember { mutableStateOf<GroupChatTemplate?>(null) }
+    var showManageTemplates by remember { mutableStateOf(false) }
+    var showSaveTemplate by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val toaster = LocalToaster.current
     val unnamedAssistant = stringResource(R.string.group_sheet_unnamed_assistant)
     val deletedAssistant = stringResource(R.string.group_sheet_deleted_assistant)
     val saveFailedMsg = stringResource(R.string.group_sheet_save_failed)
     val deleteFailedMsg = stringResource(R.string.group_chats_action_failed)
     val unnamedGroup = stringResource(R.string.group_chats_unnamed)
+    val insufficientMembersMsg = stringResource(R.string.group_template_insufficient_members)
+    val templateSavedMsg = stringResource(R.string.group_template_saved_toast)
     if (confirmDelete && onDelete != null) {
         val displayTitle = resolveGroupDeleteConfirmTitle(
             editedTitle = title.text.toString(),
@@ -335,6 +349,20 @@ internal fun GroupChatSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(if (initial == null) R.string.chat_topbar_new_group else R.string.group_sheet_edit_title), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.group_sheet_desc), style = MaterialTheme.typography.bodySmall)
+            if (initial == null) {
+                GroupTemplateStrip(
+                    templates = templates,
+                    enabled = !saving,
+                    appliedTemplateName = appliedTemplate?.name,
+                    onApply = { template ->
+                        val validIds = template.memberIds.distinct().filter { id -> assistants.any { it.id == id } }
+                        selected = validIds
+                        appliedTemplate = template
+                        error = if (validIds.size < 2) insufficientMembersMsg else null
+                    },
+                    onManage = { showManageTemplates = true },
+                )
+            }
             OutlinedTextField(state = title, label = { Text(stringResource(if (initial == null) R.string.group_sheet_name_optional else R.string.group_sheet_name_label)) }, modifier = Modifier.fillMaxWidth().testTag("group_title"))
             selected.forEachIndexed { index, id ->
                 val member = assistants.find { it.id == id }
@@ -363,7 +391,12 @@ internal fun GroupChatSheet(
                             val name = assistants.first { it.id == id }.name.ifBlank { unnamedAssistant }
                             initial?.members?.find { it.assistantId == id }?.copy(name = name) ?: GroupChatMember(id, name)
                         }
-                        onSave(title.text.toString(), initial?.withMembers(members) ?: GroupChatConfig(members))
+                        val nextConfig = when {
+                            initial != null -> initial.withMembers(members)
+                            appliedTemplate != null -> appliedTemplate!!.applyToSelection(assistants, selected, unnamedAssistant)
+                            else -> GroupChatConfig(members)
+                        }
+                        onSave(title.text.toString(), nextConfig)
                         onDismiss()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (failure: Exception) { error = failure.message ?: saveFailedMsg }
@@ -380,6 +413,15 @@ internal fun GroupChatSheet(
                     )
                 )
             }
+            if (initial != null && onSaveTemplate != null) {
+                OutlinedButton(
+                    enabled = !saving && selected.size in 2..8,
+                    onClick = { showSaveTemplate = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.group_template_save_button))
+                }
+            }
             if (initial != null && onDelete != null) {
                 OutlinedButton(
                     enabled = !saving,
@@ -391,6 +433,33 @@ internal fun GroupChatSheet(
                 }
             }
         }
+    }
+    if (showManageTemplates) {
+        ManageGroupTemplatesDialog(
+            templates = templates,
+            onRename = onRenameTemplate,
+            onDelete = if (onDeleteTemplate != null) {
+                { templateId ->
+                    onDeleteTemplate(templateId)
+                    if (appliedTemplate?.id == templateId) appliedTemplate = null
+                }
+            } else null,
+            onDismiss = { showManageTemplates = false },
+        )
+    }
+    if (showSaveTemplate && initial != null && onSaveTemplate != null) {
+        SaveGroupTemplateDialog(
+            initialName = title.text.toString(),
+            onSave = { templateName ->
+                val members = selected.map { id ->
+                    val name = assistants.first { it.id == id }.name.ifBlank { unnamedAssistant }
+                    initial.members.find { it.assistantId == id }?.copy(name = name) ?: GroupChatMember(id, name)
+                }
+                onSaveTemplate(templateName, initial.withMembers(members))
+                toaster.show(templateSavedMsg, type = ToastType.Success)
+            },
+            onDismiss = { showSaveTemplate = false },
+        )
     }
 }
 

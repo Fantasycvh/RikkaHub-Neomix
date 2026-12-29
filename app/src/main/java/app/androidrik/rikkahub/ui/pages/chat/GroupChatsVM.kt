@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.cachedIn
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.datastore.deleteGroupTemplate
+import app.androidrik.rikkahub.data.datastore.renameGroupTemplate
+import app.androidrik.rikkahub.data.datastore.saveGroupTemplate
 import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupChatMember
 import app.androidrik.rikkahub.data.model.groupChat
@@ -47,7 +50,19 @@ class GroupChatsVM(
         saved["scrollIndex"] = index; saved["scrollOffset"] = offset
     }
     suspend fun create(title: String, config: GroupChatConfig): Uuid = appScope.async {
-        chat.createGroupConversation(title, config.members.map { it.assistantId })
+        chat.createGroupConversation(title, config)
+    }.await()
+    suspend fun duplicate(id: Uuid): Uuid = appScope.async {
+        chat.duplicateGroupConversation(id)
+    }.await()
+    suspend fun saveTemplate(name: String, config: GroupChatConfig) = appScope.async {
+        store.saveGroupTemplate(name, config)
+    }.await()
+    suspend fun renameTemplate(templateId: Uuid, newName: String) = appScope.async {
+        store.renameGroupTemplate(templateId, newName)
+    }.await()
+    suspend fun deleteTemplate(templateId: Uuid) = appScope.async {
+        store.deleteGroupTemplate(templateId)
     }.await()
     suspend fun load(id: Uuid) = requireNotNull(repo.getConversationById(id)) { "群聊已删除" }
     suspend fun update(id: Uuid, title: String, config: GroupChatConfig) = appScope.async {

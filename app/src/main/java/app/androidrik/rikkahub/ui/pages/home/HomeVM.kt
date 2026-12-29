@@ -7,6 +7,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import app.androidrik.rikkahub.AppScope
+import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.datastore.deleteGroupTemplate
+import app.androidrik.rikkahub.data.datastore.renameGroupTemplate
+import app.androidrik.rikkahub.data.datastore.saveGroupTemplate
 import app.androidrik.rikkahub.data.db.dao.UsageRecordDAO
 import app.androidrik.rikkahub.data.draft.ChatDraftStore
 import app.androidrik.rikkahub.data.model.Conversation
@@ -53,6 +57,7 @@ class HomeVM(
     private val taskCenter: TaskCenter,
     private val usageRecordDAO: UsageRecordDAO,
     chatDraftStore: ChatDraftStore,
+    private val settingsStore: SettingsStore,
     private val appScope: AppScope,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -142,7 +147,23 @@ class HomeVM(
     }
 
     suspend fun createGroup(title: String, config: GroupChatConfig): Uuid = appScope.async {
-        chatService.createGroupConversation(title, config.members.map { it.assistantId })
+        chatService.createGroupConversation(title, config)
+    }.await()
+
+    suspend fun duplicateGroup(id: Uuid): Uuid = appScope.async {
+        chatService.duplicateGroupConversation(id)
+    }.await()
+
+    suspend fun saveGroupTemplate(name: String, config: GroupChatConfig) = appScope.async {
+        settingsStore.saveGroupTemplate(name, config)
+    }.await()
+
+    suspend fun renameGroupTemplate(templateId: Uuid, newName: String) = appScope.async {
+        settingsStore.renameGroupTemplate(templateId, newName)
+    }.await()
+
+    suspend fun deleteGroupTemplate(templateId: Uuid) = appScope.async {
+        settingsStore.deleteGroupTemplate(templateId)
     }.await()
 
     suspend fun loadConversation(id: Uuid): Conversation? =

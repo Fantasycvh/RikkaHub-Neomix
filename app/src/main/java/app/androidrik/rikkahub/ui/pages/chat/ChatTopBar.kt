@@ -7,6 +7,7 @@ import app.androidrik.rikkahub.data.model.ChromeStyle
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ import app.androidrik.rikkahub.ui.components.haze.TopBarCapsule
 import app.androidrik.rikkahub.ui.components.ui.ExpressivePopup
 import app.androidrik.rikkahub.ui.components.ui.ExpressivePopupAlignment
 import app.androidrik.rikkahub.ui.components.haze.liquidGlassChromeEffect
+import app.androidrik.rikkahub.ui.components.motion.rememberSystemReduceMotion
 import app.androidrik.rikkahub.ui.hooks.EditStateContent
 import app.androidrik.rikkahub.ui.hooks.useEditState
 import app.androidrik.rikkahub.ui.pages.taskcenter.ConversationTasksSheet
@@ -79,6 +81,7 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.CheckList
+import me.rerere.hugeicons.stroke.Copy01
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
 import me.rerere.hugeicons.stroke.LookTop
@@ -160,6 +163,7 @@ internal fun TopBar(
     onOpenIdentitySwitcher: () -> Unit = {},
     onCreateGroup: () -> Unit = {},
     onGroupDetails: () -> Unit = {},
+    onDuplicateGroup: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     showDrawerButton: Boolean = !bigScreen,
     onOpenWorkspaceFiles: (() -> Unit)? = null,
@@ -247,6 +251,16 @@ internal fun TopBar(
                         },
                         leadingIcon = { Icon(HugeIcons.Settings03, null) }
                     )
+                    if (onDuplicateGroup != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_topbar_duplicate_group)) },
+                            onClick = {
+                                showMoreMenu = false
+                                onDuplicateGroup()
+                            },
+                            leadingIcon = { Icon(HugeIcons.Copy01, null) }
+                        )
+                    }
                 } else {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.chat_topbar_new_group)) },
@@ -345,6 +359,7 @@ internal fun TopBar(
     val provider = model?.findProvider(providers = settings.providers, checkOverwrite = false)
     // Capsule paddings also leave too little width for the exact token counts at normal scale.
     val separateUsage = model != null && provider != null && (capsuleMode || LocalDensity.current.fontScale >= 1.3f)
+    val reduceMotion = LocalMotionTokens.current.isReduced || rememberSystemReduceMotion()
     val titleSlotContent: @Composable () -> Unit = {
         val onTitleClick: () -> Unit = {
             if (conversation.groupChat != null) onGroupDetails() else onOpenIdentitySwitcher()
@@ -365,6 +380,7 @@ internal fun TopBar(
                         ChromeStyle.ENGINEERING -> MaterialTheme.typography.labelLarge
                         else -> MaterialTheme.typography.bodyMedium
                     },
+                    modifier = if (reduceMotion) Modifier else Modifier.basicMarquee(),
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (model != null && provider != null) {

@@ -84,6 +84,7 @@ internal fun GroupChatsContent(
     var deleting by remember { mutableStateOf(false) }
     val actionFailedMsg = stringResource(R.string.group_chats_action_failed)
     val deletedMsg = stringResource(R.string.group_chats_deleted_toast)
+    val duplicatedMsg = stringResource(R.string.group_chat_duplicated_toast)
     val unnamedGroup = stringResource(R.string.group_chats_unnamed)
     fun action(block: suspend () -> Unit) { scope.launch {
         try { block() } catch (cancelled: CancellationException) { throw cancelled }
@@ -144,6 +145,14 @@ internal fun GroupChatsContent(
                             ) {
                                 DropdownMenuItem(text = { Text(stringResource(if (conversation.isPinned) R.string.group_chats_action_unpin else R.string.group_chats_action_pin)) }, onClick = { menu = false; action { vm.pin(conversation.id) } })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.group_chats_action_details)) }, onClick = { menu = false; action { detail = vm.load(conversation.id) } })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.group_chats_action_duplicate)) }, onClick = {
+                                    menu = false
+                                    action {
+                                        val duplicatedId = vm.duplicate(conversation.id)
+                                        toaster.show(duplicatedMsg)
+                                        onOpen(duplicatedId)
+                                    }
+                                })
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.chat_page_delete), color = MaterialTheme.colorScheme.error) },
                                     modifier = Modifier.testTag("group_delete_${conversation.id}"),
@@ -153,6 +162,13 @@ internal fun GroupChatsContent(
                         } else Row {
                             TextButton(onClick = { action { vm.pin(conversation.id) } }) { Text(stringResource(if (conversation.isPinned) R.string.group_chats_action_unpin else R.string.group_chats_action_pin)) }
                             TextButton(onClick = { action { detail = vm.load(conversation.id) } }) { Text(stringResource(R.string.group_chats_action_details)) }
+                            TextButton(onClick = {
+                                action {
+                                    val duplicatedId = vm.duplicate(conversation.id)
+                                    toaster.show(duplicatedMsg)
+                                    onOpen(duplicatedId)
+                                }
+                            }) { Text(stringResource(R.string.group_chats_action_duplicate)) }
                             TextButton(
                                 onClick = { deleteTarget = conversation },
                                 modifier = Modifier.testTag("group_delete_${conversation.id}"),
@@ -164,10 +180,19 @@ internal fun GroupChatsContent(
             }
         }
     }
-    if (create) GroupChatSheet(settings.assistants, null, onDismiss = { create = false }, onSave = { title, config ->
-        val id = vm.create(title, config)
-        onOpen(id)
-    })
+    if (create) GroupChatSheet(
+        assistants = settings.assistants,
+        initial = null,
+        onDismiss = { create = false },
+        onSave = { title, config ->
+            val id = vm.create(title, config)
+            onOpen(id)
+        },
+        templates = settings.groupTemplates,
+        onSaveTemplate = vm::saveTemplate,
+        onRenameTemplate = vm::renameTemplate,
+        onDeleteTemplate = vm::deleteTemplate,
+    )
     detail?.let { conversation ->
         GroupChatSheet(
             assistants = settings.assistants,
@@ -181,6 +206,10 @@ internal fun GroupChatsContent(
                 toaster.show(deletedMsg)
                 onDeleted(conversation.id)
             },
+            templates = settings.groupTemplates,
+            onSaveTemplate = vm::saveTemplate,
+            onRenameTemplate = vm::renameTemplate,
+            onDeleteTemplate = vm::deleteTemplate,
         )
     }
     deleteTarget?.let { target ->

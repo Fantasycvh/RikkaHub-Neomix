@@ -326,6 +326,10 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
                 showCreateGroupSheet = false
                 navigateToChatPage(navController, id)
             },
+            templates = settings.groupTemplates,
+            onSaveTemplate = vm::saveGroupTemplate,
+            onRenameTemplate = vm::renameGroupTemplate,
+            onDeleteTemplate = vm::deleteGroupTemplate,
         )
     }
 
@@ -345,6 +349,10 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
                 groupToEdit = null
                 toaster.show(deletedGroupMsg)
             },
+            templates = settings.groupTemplates,
+            onSaveTemplate = vm::saveGroupTemplate,
+            onRenameTemplate = vm::renameGroupTemplate,
+            onDeleteTemplate = vm::deleteGroupTemplate,
         )
     }
 

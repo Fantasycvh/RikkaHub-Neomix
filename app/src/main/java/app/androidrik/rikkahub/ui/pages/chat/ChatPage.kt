@@ -138,6 +138,7 @@ import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.subtreeIdsOf
+import app.androidrik.rikkahub.data.model.workspaceIds
 import app.androidrik.rikkahub.data.repository.ConversationRepository
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.service.ChatError
@@ -150,6 +151,7 @@ import app.androidrik.rikkahub.ui.components.ai.ContextUsage
 import app.androidrik.rikkahub.ui.components.ai.FilesPicker
 import app.androidrik.rikkahub.ui.components.ai.completion.BuiltinSlashCommand
 import app.androidrik.rikkahub.ui.components.ai.completion.ChatCompletionProvider
+import app.androidrik.rikkahub.ui.components.ai.completion.GroupMentionCompletionProvider
 import app.androidrik.rikkahub.ui.components.ai.completion.SendSlashParseResult
 import app.androidrik.rikkahub.ui.components.ai.completion.SkillCompletionProvider
 import app.androidrik.rikkahub.ui.components.ai.completion.SlashCommandAvailability
@@ -842,20 +844,56 @@ private fun ChatPageContent(
             isGroupChat = conversation.groupChat != null,
         )
     }
+    val groupSelectedSpeakerHint = stringResource(R.string.group_mention_selected_speaker_hint)
+    val groupUnnamedMember = stringResource(R.string.group_sheet_unnamed_assistant)
     val completionProviders = remember(
-        assistant.workspaceId, conversation.workspaceCwd, workspaceRepository,
-        effectiveAssistant.enabledSkills, skillManager, isEditing,
-        slashAvailability, inputState.pendingSkills,
+        effectiveAssistant.workspaceId,
+        effectiveAssistant.extraWorkspaceIds,
+        conversation.workspaceCwd,
+        conversation.groupChat,
+        setting.assistants,
+        workspaceRepository,
+        effectiveAssistant.enabledSkills,
+        skillManager,
+        isEditing,
+        slashAvailability,
+        inputState.pendingSkills,
+        groupSelectedSpeakerHint,
+        groupUnnamedMember,
     ) {
         buildList<ChatCompletionProvider> {
-            assistant.workspaceId?.let { workspaceId ->
-                add(
-                    WorkspaceCompletionProvider(
-                        workspaceId = workspaceId.toString(),
-                        repository = workspaceRepository,
-                        currentCwd = conversation.workspaceCwd,
+            val activeGroup = conversation.groupChat
+            if (activeGroup == null) {
+                val workspaceIds = effectiveAssistant.workspaceIds
+                val multiWorkspace = workspaceIds.size > 1
+                workspaceIds.forEachIndexed { index, workspaceId ->
+                    add(
+                        WorkspaceCompletionProvider(
+                            workspaceId = workspaceId.toString(),
+                            repository = workspaceRepository,
+                            currentCwd = if (index == 0) conversation.workspaceCwd else null,
+                            showWorkspaceName = multiWorkspace,
+                        )
                     )
-                )
+                }
+            } else if (!isEditing) {
+                val memberOptions = activeGroup.members.mapNotNull { member ->
+                    val resolvedAssistant = setting.assistants.find { it.id == member.assistantId } ?: return@mapNotNull null
+                    val displayName = resolvedAssistant.name.ifBlank { member.name.ifBlank { groupUnnamedMember } }
+                    val detail = if (member.assistantId == activeGroup.selectedSpeakerId) {
+                        groupSelectedSpeakerHint
+                    } else {
+                        null
+                    }
+                    GroupMentionCompletionProvider.MemberOption(
+                        assistantId = member.assistantId,
+                        name = displayName,
+                        detail = detail,
+                    )
+                }
+                if (memberOptions.isNotEmpty()) {
+                    add(GroupMentionCompletionProvider(memberOptions))
+                }
             }
             if (!isEditing) {
                 add(SlashCommandCompletionProvider(slashAvailability))
@@ -1314,6 +1352,10 @@ private fun ChatPageContent(
                 if (imMode) navController.popBackStack() else navigateToChatPage(navController)
             }
         } else null,
+        templates = setting.groupTemplates,
+        onSaveTemplate = vm::saveGroupTemplate,
+        onRenameTemplate = vm::renameGroupTemplate,
+        onDeleteTemplate = vm::deleteGroupTemplate,
     )
     if (showNewChatAssistantPicker) {
         NewChatAssistantSheet(
@@ -1443,6 +1485,24 @@ private fun ChatPageContent(
                     onOpenIdentitySwitcher = { showIdentitySwitcher = true },
                     onCreateGroup = { editingGroup = false; showGroupSheet = true },
                     onGroupDetails = { editingGroup = true; showGroupSheet = true },
+                    onDuplicateGroup = if (conversation.groupChat != null) {
+                        {
+                            scope.launch {
+                                try {
+                                    val duplicatedId = vm.duplicateCurrentGroup()
+                                    toaster.show(resources.getString(R.string.group_chat_duplicated_toast))
+                                    navigateToChatPage(navController, chatId = duplicatedId)
+                                } catch (failure: Exception) {
+                                    toaster.show(
+                                        failure.message ?: resources.getString(R.string.group_chats_action_failed),
+                                        type = ToastType.Error,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     onOpenRuntimeConsole = { showRuntimeConsole = true },
                 )
             },
@@ -1484,7 +1544,7 @@ private fun ChatPageContent(
                     onDismissGroupDiscussion = { vm.dismissGroupDiscussionState() },
                 )
                 conversation.groupChat?.let { group ->
-                    GroupChatControls(group, setting.assistants, loadingJob != null || messageQueueState.messages.isNotEmpty() || compressionStates.containsKey(conversation.id),
+                    GroupChatControls(conversation, group, setting.assistants, loadingJob != null || messageQueueState.messages.isNotEmpty() || compressionStates.containsKey(conversation.id),
                         onChange = { config -> scope.launch {
                             try { vm.updateGroupReplySelection(config) }
                             catch (failure: Exception) { toaster.show(failure.message ?: resources.getString(R.string.chat_toast_group_update_failed), type = ToastType.Error) }

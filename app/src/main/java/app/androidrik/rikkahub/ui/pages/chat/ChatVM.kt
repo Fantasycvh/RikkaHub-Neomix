@@ -34,7 +34,10 @@ import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.awaitLoaded
 import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.rikkahub.data.datastore.deleteGroupTemplate
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
+import app.androidrik.rikkahub.data.datastore.renameGroupTemplate
+import app.androidrik.rikkahub.data.datastore.saveGroupTemplate
 import app.androidrik.rikkahub.data.draft.ChatDraft
 import app.androidrik.rikkahub.data.draft.ChatDraftStore
 import app.androidrik.rikkahub.data.draft.ConversationDraftEvent
@@ -149,7 +152,21 @@ class ChatVM(
     val draftConversationIds: StateFlow<Set<Uuid>> = chatDraftStore.draftConversationIds
     var chatListInitialized by mutableStateOf(false) // 聊天列表是否已经滚动到底部
 
-    suspend fun createGroup(title: String, config: GroupChatConfig): Uuid = chatService.createGroupConversation(title, config.members.map { it.assistantId })
+    suspend fun createGroup(title: String, config: GroupChatConfig): Uuid = appScope.async {
+        chatService.createGroupConversation(title, config)
+    }.await()
+    suspend fun duplicateCurrentGroup(): Uuid = appScope.async {
+        chatService.duplicateGroupConversation(_conversationId)
+    }.await()
+    suspend fun saveGroupTemplate(name: String, config: GroupChatConfig) = appScope.async {
+        settingsStore.saveGroupTemplate(name, config)
+    }.await()
+    suspend fun renameGroupTemplate(templateId: Uuid, newName: String) = appScope.async {
+        settingsStore.renameGroupTemplate(templateId, newName)
+    }.await()
+    suspend fun deleteGroupTemplate(templateId: Uuid) = appScope.async {
+        settingsStore.deleteGroupTemplate(templateId)
+    }.await()
     suspend fun updateGroup(config: GroupChatConfig, title: String? = null) = chatService.updateGroupChat(_conversationId, config, title)
     fun finalizeDeletedCurrentConversation() {
         skipDraftFlush = true
