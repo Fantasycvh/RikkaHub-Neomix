@@ -346,9 +346,15 @@ fun MarkdownBlock(
                 }
             }
         }
-    }
-    inspectedFootnote?.let { item ->
-        FootnoteDetailSheet(item = item, onDismiss = { inspectedFootnote = null })
+        inspectedFootnote?.let { item ->
+            FootnoteDetailSheet(
+                item = item,
+                style = resolved,
+                theme = theme,
+                components = components,
+                onDismiss = { inspectedFootnote = null },
+            )
+        }
     }
 }
 

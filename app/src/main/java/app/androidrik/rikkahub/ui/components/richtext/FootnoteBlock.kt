@@ -10,22 +10,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
@@ -35,8 +40,12 @@ import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.X
+import me.rerere.bettertext.markdown.Markdown as BetterMarkdown
 import me.rerere.bettertext.markdown.MarkdownBlock
 import me.rerere.bettertext.markdown.MarkdownBlockContent
+import me.rerere.bettertext.markdown.MarkdownComponents
+import me.rerere.bettertext.markdown.MarkdownDocument
+import me.rerere.bettertext.markdown.MarkdownTheme
 
 @Composable
 internal fun FootnotesSection(
@@ -121,12 +130,16 @@ internal fun FootnotesSection(
 @Composable
 internal fun FootnoteDetailSheet(
     item: MarkdownBlock.FootnoteItem,
+    style: TextStyle,
+    theme: MarkdownTheme,
+    components: MarkdownComponents,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -150,7 +163,18 @@ internal fun FootnoteDetailSheet(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             if (item.children.isNotEmpty()) {
-                MarkdownBlockContent(blocks = item.children, spacing = 8.dp)
+                val sheetDoc = remember(item.id, item.children) {
+                    MarkdownDocument(source = "", blocks = item.children)
+                }
+                val sheetTheme = remember(theme) { theme.copy(blockSpacing = 8.dp) }
+                ProvideTextStyle(style) {
+                    BetterMarkdown(
+                        document = sheetDoc,
+                        style = style,
+                        theme = sheetTheme,
+                        components = components,
+                    )
+                }
             }
         }
     }
