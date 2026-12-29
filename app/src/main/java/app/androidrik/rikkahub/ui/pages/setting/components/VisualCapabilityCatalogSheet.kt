@@ -44,13 +44,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.charts.ChartModel
+import app.androidrik.rikkahub.data.charts.ChartParseResult
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
+import app.androidrik.rikkahub.data.visual.VisualCapabilityAvailability
 import app.androidrik.rikkahub.data.visual.VisualCapabilityCatalog
 import app.androidrik.rikkahub.data.visual.VisualCapabilityCategory
+import app.androidrik.rikkahub.data.visual.VisualCapabilityEnvironment
 import app.androidrik.rikkahub.data.visual.VisualCapabilityItem
 import app.androidrik.rikkahub.data.visual.VisualCapabilityRenderKind
 import app.androidrik.rikkahub.ui.components.cards.ChatCardBlock
 import app.androidrik.rikkahub.ui.components.cards.HtmlCardHost
+import app.androidrik.rikkahub.ui.components.charts.ChartCard
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.ui.AppFilledTonalButton
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
@@ -84,6 +89,7 @@ private fun VisualCapabilityCategory?.labelRes(): Int = when (this) {
 @Composable
 internal fun VisualCapabilityCatalogSheet(
     displaySetting: DisplaySetting,
+    chartToolEnabled: Boolean? = null,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberBottomSheetState(
@@ -91,7 +97,10 @@ internal fun VisualCapabilityCatalogSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     val allItems = VisualCapabilityCatalog.items
-    val activeCount = remember(displaySetting) { VisualCapabilityCatalog.availableItems(displaySetting).size }
+    val environment = remember(displaySetting, chartToolEnabled) {
+        VisualCapabilityEnvironment(displaySetting = displaySetting, chartToolEnabled = chartToolEnabled)
+    }
+    val activeCount = remember(environment) { VisualCapabilityCatalog.availableItems(environment).size }
     var selectedCategory by rememberSaveable { mutableStateOf<VisualCapabilityCategory?>(null) }
     var expandedPreviewId by rememberSaveable { mutableStateOf<String?>(null) }
     val filteredItems = remember(selectedCategory) { VisualCapabilityCatalog.byCategory(selectedCategory) }
@@ -182,7 +191,7 @@ internal fun VisualCapabilityCatalogSheet(
                             filteredItems.forEach { item ->
                                 VisualCapabilityRow(
                                     item = item,
-                                    enabled = item.isAvailable(displaySetting),
+                                    availability = VisualCapabilityCatalog.availability(item, environment),
                                     htmlCardsEnabled = displaySetting.enableHtmlCards,
                                     previewExpanded = expandedPreviewId == item.id,
                                     onTogglePreview = {
@@ -212,13 +221,28 @@ internal fun VisualCapabilityCatalogSheet(
 @Composable
 private fun VisualCapabilityRow(
     item: VisualCapabilityItem,
-    enabled: Boolean,
+    availability: VisualCapabilityAvailability,
     htmlCardsEnabled: Boolean,
     previewExpanded: Boolean,
     onTogglePreview: () -> Unit,
     onCopySample: () -> Unit,
 ) {
     val shape = appSkinRoundedShape(12f)
+    val badgeBg = when (availability) {
+        VisualCapabilityAvailability.READY -> MaterialTheme.colorScheme.primaryContainer
+        VisualCapabilityAvailability.NEEDS_ASSISTANT_TOOL -> MaterialTheme.colorScheme.secondaryContainer
+        VisualCapabilityAvailability.DISABLED -> MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val badgeFg = when (availability) {
+        VisualCapabilityAvailability.READY -> MaterialTheme.colorScheme.onPrimaryContainer
+        VisualCapabilityAvailability.NEEDS_ASSISTANT_TOOL -> MaterialTheme.colorScheme.onSecondaryContainer
+        VisualCapabilityAvailability.DISABLED -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val badgeTextRes = when (availability) {
+        VisualCapabilityAvailability.READY -> R.string.visual_catalog_status_ready
+        VisualCapabilityAvailability.NEEDS_ASSISTANT_TOOL -> R.string.visual_catalog_status_needs_tool
+        VisualCapabilityAvailability.DISABLED -> R.string.visual_catalog_status_disabled
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -248,23 +272,13 @@ private fun VisualCapabilityRow(
                 )
                 Surface(
                     shape = appSkinRoundedShape(8f),
-                    color = if (enabled) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
+                    color = badgeBg,
+                    modifier = Modifier.testTag("visual-catalog-status-${item.id}"),
                 ) {
                     Text(
-                        text = stringResource(
-                            if (enabled) R.string.visual_catalog_status_ready
-                            else R.string.visual_catalog_status_disabled,
-                        ),
+                        text = stringResource(badgeTextRes),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (enabled) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        color = badgeFg,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
@@ -352,9 +366,50 @@ private fun VisualCapabilityRow(
                         }
                     }
 
+                    VisualCapabilityRenderKind.CHART_TOOL -> {
+                        var showJson by rememberSaveable(item.id) { mutableStateOf(false) }
+                        val parsed = remember(item.sampleContent) { ChartModel.parse(item.sampleContent) }
+                        if (availability == VisualCapabilityAvailability.NEEDS_ASSISTANT_TOOL) {
+                            Text(
+                                text = stringResource(R.string.visual_catalog_chart_tool_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("visual-catalog-chart-hint-${item.id}"),
+                            )
+                        }
+                        if (parsed is ChartParseResult.Success) {
+                            AppTextButton(
+                                onClick = { showJson = !showJson },
+                                modifier = Modifier.testTag("visual-catalog-chart-toggle-${item.id}"),
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (showJson) R.string.visual_catalog_show_chart
+                                        else R.string.visual_catalog_show_json,
+                                    ),
+                                )
+                            }
+                        }
+                        if (!showJson && parsed is ChartParseResult.Success) {
+                            ChartCard(
+                                spec = parsed.model,
+                                modifier = Modifier.fillMaxWidth().testTag("visual-catalog-chart-${item.id}"),
+                            )
+                        } else {
+                            // This is a tool argument sample, never an importable assistant card.
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(
+                                    text = item.sampleContent,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.fillMaxWidth().testTag("visual-catalog-json-${item.id}"),
+                                )
+                            }
+                        }
+                    }
+
                     VisualCapabilityRenderKind.MARKDOWN,
                     VisualCapabilityRenderKind.MERMAID,
-                    VisualCapabilityRenderKind.CHART_TOOL,
                     -> {
                         MarkdownBlock(
                             content = item.sampleContent,

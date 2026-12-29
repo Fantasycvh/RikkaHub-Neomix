@@ -22,6 +22,17 @@ internal enum class VisualCapabilityRenderKind {
     CHART_TOOL,
 }
 
+internal enum class VisualCapabilityAvailability {
+    READY,
+    DISABLED,
+    NEEDS_ASSISTANT_TOOL,
+}
+
+internal data class VisualCapabilityEnvironment(
+    val displaySetting: DisplaySetting,
+    val chartToolEnabled: Boolean? = null,
+)
+
 internal data class VisualCapabilityItem(
     val id: String,
     val category: VisualCapabilityCategory,
@@ -32,6 +43,13 @@ internal data class VisualCapabilityItem(
     val requiredAssets: List<String> = emptyList(),
     val sampleContent: String,
     val isAvailable: (DisplaySetting) -> Boolean,
+    val evaluateAvailability: (VisualCapabilityEnvironment) -> VisualCapabilityAvailability = { env ->
+        if (isAvailable(env.displaySetting)) {
+            VisualCapabilityAvailability.READY
+        } else {
+            VisualCapabilityAvailability.DISABLED
+        }
+    },
 )
 
 /**
@@ -178,15 +196,24 @@ internal object VisualCapabilityCatalog {
             summaryRes = R.string.visual_cap_chart_display_tool_desc,
             syntaxSummary = "tool: chart_display (line, bar, scatter, area, step, stacked_bar)",
             sampleContent = """
-                ```json
                 {
                   "style": "area",
-                  "categories": ["Mon", "Tue", "Wed", "Thu"],
-                  "series": [{ "name": "Latency ms", "values": [42, 38, 45, 34] }]
+                  "title": "API Latency",
+                  "x_axis": { "data": ["Mon", "Tue", "Wed", "Thu"] },
+                  "y_axis": { "title": "ms" },
+                  "series": [
+                    { "name": "P50", "values": [42, 38, 45, 34] }
+                  ]
                 }
-                ```
             """.trimIndent(),
-            isAvailable = { true },
+            isAvailable = { false },
+            evaluateAvailability = { env ->
+                if (env.chartToolEnabled == true) {
+                    VisualCapabilityAvailability.READY
+                } else {
+                    VisualCapabilityAvailability.NEEDS_ASSISTANT_TOOL
+                }
+            },
         ),
         VisualCapabilityItem(
             id = "mermaid_diagrams",
@@ -603,6 +630,14 @@ internal object VisualCapabilityCatalog {
     fun byCategory(category: VisualCapabilityCategory?): List<VisualCapabilityItem> =
         if (category == null) items else items.filter { it.category == category }
 
+    fun availability(
+        item: VisualCapabilityItem,
+        environment: VisualCapabilityEnvironment,
+    ): VisualCapabilityAvailability = item.evaluateAvailability(environment)
+
+    fun availableItems(environment: VisualCapabilityEnvironment): List<VisualCapabilityItem> =
+        items.filter { availability(it, environment) == VisualCapabilityAvailability.READY }
+
     fun availableItems(settings: DisplaySetting): List<VisualCapabilityItem> =
-        items.filter { it.isAvailable(settings) }
+        availableItems(VisualCapabilityEnvironment(settings, chartToolEnabled = null))
 }

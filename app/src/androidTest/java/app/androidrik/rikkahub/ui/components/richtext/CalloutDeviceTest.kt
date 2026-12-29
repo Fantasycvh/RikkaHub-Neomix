@@ -221,12 +221,12 @@ class CalloutDeviceTest {
     }
 
     @Test fun settingsPreviewAndCommit() {
-        var result: Triple<CalloutStyle, CalloutAppearanceConfig, MarkdownVisualGuidanceMode>? = null
+        var result: Pair<CalloutStyle, CalloutAppearanceConfig>? = null
         val settings = Settings()
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalSettings provides settings) {
-                    CalloutStyleCustomSheet(settings.displaySetting, {}) { style, config, mode -> result = Triple(style, config, mode) }
+                    CalloutStyleCustomSheet(settings.displaySetting, {}) { style, config -> result = style to config }
                 }
             }
         }
@@ -241,7 +241,6 @@ class CalloutDeviceTest {
         sliders[1].performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(.6f) }
         choose(R.string.callout_left_bar)
         choose(R.string.callout_expand)
-        choose(R.string.callout_rich)
         compose.onNodeWithText(target.getString(R.string.common_save)).performClick()
         compose.runOnIdle {
             assertEquals(CalloutStyle.LEFT_BAR, result?.first)
@@ -250,7 +249,6 @@ class CalloutDeviceTest {
             assertEquals(22f, result?.second?.cornerRadiusDp)
             assertEquals(.6f, result?.second?.backgroundIntensity)
             assertEquals(CalloutCollapsePolicy.EXPAND_ALL, result?.second?.collapsePolicy)
-            assertEquals(MarkdownVisualGuidanceMode.RICH, result?.third)
         }
     }
 

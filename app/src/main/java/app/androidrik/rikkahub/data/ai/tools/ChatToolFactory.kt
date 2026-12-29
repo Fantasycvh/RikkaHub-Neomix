@@ -428,7 +428,8 @@ class ChatToolFactory(
                         options = assistant.localTools,
                         phoneUseApproval = assistant.phoneUseApproval,
                         allowPhoneUse = allowPhoneUse,
-                        preferStandardCharts = settings.displaySetting.chartBackend.prefersWeb() &&
+                        preferStandardCharts = settings.displaySetting.visualGuidanceGroups.dataMetrics &&
+                            settings.displaySetting.chartBackend.prefersWeb() &&
                             resolveVisualCardGuidance(settings.displaySetting, assistant),
                     ),
                 )

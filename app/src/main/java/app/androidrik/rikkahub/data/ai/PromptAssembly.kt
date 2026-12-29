@@ -110,6 +110,8 @@ internal fun resolveVisualCardGuidance(
     assistant: Assistant,
 ): Boolean {
     if (assistant.pureRequest) return false
+    val groups = displaySetting.visualGuidanceGroups
+    if (!groups.htmlSvgCards && !groups.interactiveEdu) return false
     if (!isHtmlCardRenderingEnabled(displaySetting, assistant)) return false
     return when (assistant.visualCardGuidanceMode) {
         AssistantVisualGuidanceMode.FOLLOW_GLOBAL -> displaySetting.enableVisualCardGuidance
@@ -293,7 +295,9 @@ internal fun buildSystemBlocks(
     // 继续要求模型输出 $$...\begin{tikzpicture}...$$ 只会得到源码卡片。绘图职责由
     // VISUAL_CARD_HINT（包 3）+ 方案 C 本地可视化库承担；`enableDiagramRendering` 仅作为
     // 旧备份/旧 JSON 的兼容字段保留（见 DisplaySetting）。
-    val visualCardGuidance = resolveVisualCardGuidance(settings.displaySetting, assistant)
+    val display = settings.displaySetting
+    val groups = display.visualGuidanceGroups
+    val visualCardGuidance = resolveVisualCardGuidance(display, assistant)
     // 数学公式提示（启用 LaTeX 渲染时）：引导模型用 \(...\) / $...$ 输出公式并触发 BetterText/KaTeX 公式渲染。
     // 注意：定界符内不能有空格（$ x^2 $ 不会被识别为公式）；括号形式 \(x^2\) 更稳妥。
     // 中文必须用 \text{...} 包住或放在公式外：\ 后直接跟中文会被当成 control symbol
@@ -307,31 +311,45 @@ internal fun buildSystemBlocks(
     // 交互式可视化卡片引导（#2475，包 3）：位置固定在 MATH_HINT 之后（顺序即前缀缓存的稳定性来源）。
     if (visualCardGuidance) {
         val interactionGuidance = resolveCardInteractionGuidance(settings.displaySetting, assistant)
-        val content = if (interactionGuidance) {
-            "$VISUAL_CARD_HINT\n$VISUAL_CARD_INTERACTION_HINT"
-        } else {
-            VISUAL_CARD_HINT
+        val content = buildString {
+            append(when {
+                !groups.htmlSvgCards -> "For interactive exercises use a self-contained ```html-card. " +
+                    VISUAL_LIBRARY_HINT.substringBefore('\n') + "\n" + VISUAL_INTERACTIVE_KIT_HINT + "\nLayout:" +
+                    VISUAL_CARD_HINT.substringAfter("\nLayout:")
+                !groups.interactiveEdu -> VISUAL_CARD_HINT.replace("$VISUAL_INTERACTIVE_KIT_HINT\n", "")
+                    .replace(", interactive teaching widgets", "")
+                else -> VISUAL_CARD_HINT
+            }.let { if (groups.dataMetrics) it else it.replace(" or chart_display", "") })
+            if (interactionGuidance) append("\n$VISUAL_CARD_INTERACTION_HINT")
+            if (groups.dataMetrics && display.chartBackend.prefersWeb() &&
+                ModelAbility.TOOL in model.abilities && tools.any { it.name == "chart_display" }
+            ) append("\n$CHART_ROUTING_HINT")
         }
-        val routeCharts = settings.displaySetting.chartBackend.prefersWeb() &&
-            ModelAbility.TOOL in model.abilities && tools.any { it.name == "chart_display" }
-        blocks += SystemBlock(
-            SystemBlockSource.VISUAL_CARD_HINT,
-            content = if (routeCharts) "$content\n$CHART_ROUTING_HINT" else content,
-        )
+        blocks += SystemBlock(SystemBlockSource.VISUAL_CARD_HINT, content = content)
     }
-    val display = settings.displaySetting
-    if (display.calloutStyle != CalloutStyle.PLAIN && display.markdownVisualGuidanceMode != MarkdownVisualGuidanceMode.OFF) {
-        val basic = "For key advice or risks only, optionally use one or two Markdown callouts per reply. " +
-            "Put > [!TIP], > [!NOTE] or > [!WARNING] on its own line and prefix body lines with >. Skip casual chat."
-        val rich = " Other types: IMPORTANT, CAUTION, SUCCESS, ERROR, QUESTION, EXAMPLE, QUOTE, SUMMARY, BUG. " +
-            "For optional detail use > [!EXAMPLE]- Title or ::: details Title to start folded; keep warnings visible. " +
-            "When structure clarifies multi-step guides, variants, timelines, pros/cons, or folder layouts, optionally use " +
-            "::: steps, ::: tabs (with ::: tab), ::: timeline, ::: compare (with ### headings), or ```tree fences. " +
-            "For a few key figures, wrap a Markdown table (label, value, optional change) between ::: metrics and :::."
-        blocks += SystemBlock(
-            SystemBlockSource.MARKDOWN_VISUAL_HINT,
-            content = if (display.markdownVisualGuidanceMode == MarkdownVisualGuidanceMode.RICH) basic + rich else basic,
-        )
+    val rich = display.markdownVisualGuidanceMode == MarkdownVisualGuidanceMode.RICH
+    if (display.markdownVisualGuidanceMode != MarkdownVisualGuidanceMode.OFF) {
+        val callouts = groups.callouts && display.calloutStyle != CalloutStyle.PLAIN
+        val content = buildList {
+            if (callouts) {
+                add("For key advice or risks only, optionally use one or two Markdown callouts per reply. " +
+                    "Put > [!TIP], > [!NOTE] or > [!WARNING] on its own line and prefix body lines with >. Skip casual chat.")
+                if (rich) {
+                    add("Other types: IMPORTANT, CAUTION, SUCCESS, ERROR, QUESTION, EXAMPLE, QUOTE, SUMMARY, BUG.")
+                    val detail = if (groups.structured) " or ::: details Title" else ""
+                    add("For optional detail use > [!EXAMPLE]- Title$detail to start folded; keep warnings visible.")
+                }
+            }
+            if (rich && groups.structured) {
+                if (!callouts) add("Use ::: details Title for optional explanations.")
+                add("When structure clarifies multi-step guides, variants, timelines, pros/cons, or folder layouts, optionally use " +
+                    "::: steps, ::: tabs (with ::: tab), ::: timeline, ::: compare (with ### headings), or ```tree fences.")
+            }
+            if (rich && groups.dataMetrics) {
+                add("For a few key figures, wrap a Markdown table (label, value, optional change) between ::: metrics and :::.")
+            }
+        }.joinToString(" ")
+        if (content.isNotEmpty()) blocks += SystemBlock(SystemBlockSource.MARKDOWN_VISUAL_HINT, content = content)
     }
     return blocks
 }

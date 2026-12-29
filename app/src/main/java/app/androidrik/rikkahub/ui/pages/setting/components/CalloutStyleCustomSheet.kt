@@ -14,7 +14,6 @@ import app.androidrik.rikkahub.data.datastore.CalloutAppearanceConfig
 import app.androidrik.rikkahub.data.datastore.CalloutCollapsePolicy
 import app.androidrik.rikkahub.data.datastore.CalloutStyle
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
-import app.androidrik.rikkahub.data.datastore.MarkdownVisualGuidanceMode
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.ui.AppSlider
 import app.androidrik.rikkahub.ui.components.ui.AppSwitch
@@ -44,11 +43,10 @@ private fun Toggle(label: Int, checked: Boolean, change: (Boolean) -> Unit) {
 internal fun CalloutStyleCustomSheet(
     initial: DisplaySetting,
     onDismiss: () -> Unit,
-    onSave: (CalloutStyle, CalloutAppearanceConfig, MarkdownVisualGuidanceMode) -> Unit,
+    onSave: (CalloutStyle, CalloutAppearanceConfig) -> Unit,
 ) {
     var style by remember { mutableStateOf(initial.calloutStyle) }
     var config by remember { mutableStateOf(initial.calloutConfig) }
-    var mode by remember { mutableStateOf(initial.markdownVisualGuidanceMode) }
     val sheet = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -60,9 +58,8 @@ internal fun CalloutStyleCustomSheet(
                 TextButton(onClick = {
                     style = CalloutStyle.SOFT_CARD
                     config = CalloutAppearanceConfig()
-                    mode = MarkdownVisualGuidanceMode.OFF
                 }) { Text(stringResource(R.string.callout_reset)) }
-                Button(onClick = { onSave(style, config, mode) }) { Text(stringResource(R.string.common_save)) }
+                Button(onClick = { onSave(style, config) }) { Text(stringResource(R.string.common_save)) }
             }
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
@@ -102,12 +99,6 @@ internal fun CalloutStyleCustomSheet(
                     CalloutCollapsePolicy.EXPAND_ALL to R.string.callout_expand,
                     CalloutCollapsePolicy.COLLAPSE_ALL to R.string.callout_collapse,
                 )) { config = config.copy(collapsePolicy = it) }
-                Choices(R.string.callout_guidance, mode, mapOf(
-                    MarkdownVisualGuidanceMode.OFF to R.string.callout_off,
-                    MarkdownVisualGuidanceMode.MODERATE to R.string.callout_moderate,
-                    MarkdownVisualGuidanceMode.RICH to R.string.callout_rich,
-                )) { mode = it }
-                Text(stringResource(R.string.callout_guide_desc), style = MaterialTheme.typography.bodySmall)
             }
         }
     }

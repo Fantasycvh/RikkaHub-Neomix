@@ -5534,7 +5534,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chat_tool_result">结果处理</string>
   <string name="chat_tool_ms">%1$d 毫秒</string>
   <string name="callout_settings">Markdown 标注块</string>
-  <string name="callout_desc">外观、折叠和模型引导</string>
+  <string name="callout_desc">外观与折叠</string>
   <string name="callout_expanded">已展开</string>
   <string name="callout_collapsed">已收起</string>
   <string name="callout_style">外观</string>
@@ -5555,7 +5555,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="callout_off">关闭</string>
   <string name="callout_moderate">适度</string>
   <string name="callout_rich">丰富</string>
-  <string name="callout_guide_desc">适度引导模型偶尔标注提示与警告。丰富模式还会介绍折叠与更多类型。纯文本和纯净请求下不注入引导。</string>
+  <string name="callout_guide_desc">适度仅引导标注，丰富可加入结构化内容与指标。纯文本样式仅停用标注引导。纯净请求不附加引导。</string>
   <string name="callout_preview">修改前请先保留一份副本。</string>
   <string name="callout_more">为什么要保留副本？</string>
   <string name="callout_detail">需要时可以恢复原文。</string>
@@ -5606,6 +5606,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="visual_catalog_cat_media">图片与对比</string>
   <string name="visual_catalog_status_ready">已启用</string>
   <string name="visual_catalog_status_disabled">需开启对应开关</string>
+  <string name="visual_catalog_status_needs_tool">需在助手工具开启</string>
+  <string name="visual_catalog_chart_tool_hint">当前助手未开启本地「图表展示」工具，对话中不可直接调用；下方仍可预览合法示例图表。</string>
+  <string name="visual_catalog_show_json">查看 JSON</string>
+  <string name="visual_catalog_show_chart">查看图表</string>
   <string name="visual_catalog_preview">预览</string>
   <string name="visual_catalog_collapse">收起预览</string>
   <string name="visual_catalog_copy">复制示例</string>
@@ -5682,4 +5686,12 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chart_only">仅此列</string>
   <string name="chart_unknown">单位未知</string>
   <string name="chart_conflict">不同单位不能合绘。点「仅此列」可切换单位。</string>
+  <string name="visual_guidance_title">可视化引导</string>
+  <string name="visual_guidance_desc">按需引导模型使用 Markdown、图表与交互卡片。</string>
+  <string name="guide_callouts">标注与提醒</string>
+  <string name="guide_structured">步骤、分页、对比与时间线</string>
+  <string name="guide_metrics">指标卡与图表工具偏好</string>
+  <string name="guide_card_note">需要开启 HTML 卡片。助手可覆盖全局卡片引导开关，仍遵循下方分组。图表工具偏好还需启用对应工具并使用 Web 图表。</string>
+  <string name="guide_html">HTML、SVG 与科学绘图</string>
+  <string name="guide_edu">交互教学与探索</string>
 </resources>

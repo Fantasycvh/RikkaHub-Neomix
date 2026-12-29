@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.ai
 
 import app.androidrik.rikkahub.data.datastore.CalloutStyle
+import app.androidrik.rikkahub.data.datastore.VisualGuidanceGroups
 import app.androidrik.rikkahub.data.datastore.MarkdownVisualGuidanceMode
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.Tool
@@ -847,7 +848,10 @@ class PromptAssemblyTest {
         val before = blocksOf(base)
         assertEquals(MarkdownVisualGuidanceMode.OFF, base.displaySetting.markdownVisualGuidanceMode)
         assertEquals(SystemBlockSource.VISUAL_CARD_HINT, before.last().source)
-        assertEquals(before, blocksOf(plain))
+        val plainHint = blocksOf(plain).last().content
+        assertFalse("[!" in plainHint)
+        assertTrue("::: steps" in plainHint && "::: metrics" in plainHint)
+        assertEquals(before, blocksOf(plain).dropLast(1))
         assertEquals(before, blocksOf(moderate).dropLast(1))
         assertEquals(before, blocksOf(rich).dropLast(1))
         assertEquals(SystemBlockSource.MARKDOWN_VISUAL_HINT, blocksOf(rich).last().source)
@@ -866,6 +870,28 @@ class PromptAssemblyTest {
     }
 
     @Test
+    fun guidanceGroupsAreIndependent() {
+        val base = hintSettings(guidance = true)
+        fun hints(groups: VisualGuidanceGroups) = blocksOf(base.copy(displaySetting = base.displaySetting.copy(
+            visualGuidanceGroups = groups, markdownVisualGuidanceMode = MarkdownVisualGuidanceMode.RICH,
+        ))).associate { it.source to it.content }
+        val edu = hints(VisualGuidanceGroups(htmlSvgCards = false, callouts = false))
+        val card = edu.getValue(SystemBlockSource.VISUAL_CARD_HINT)
+        assertTrue("No CDN" in card && "RikkaEdu" in card && "RikkaGeo" !in card)
+        assertFalse("[!" in edu.getValue(SystemBlockSource.MARKDOWN_VISUAL_HINT))
+        val limited = hints(VisualGuidanceGroups(interactiveEdu = false, structured = false, dataMetrics = false))
+        assertFalse("RikkaEdu" in limited.getValue(SystemBlockSource.VISUAL_CARD_HINT))
+        assertFalse(":::" in limited.getValue(SystemBlockSource.MARKDOWN_VISUAL_HINT))
+        val none = hints(VisualGuidanceGroups(false, false, false, false, false))
+        assertFalse(SystemBlockSource.VISUAL_CARD_HINT in none || SystemBlockSource.MARKDOWN_VISUAL_HINT in none)
+        val json = kotlinx.serialization.json.Json
+        val old = json.decodeFromString<app.androidrik.rikkahub.data.datastore.DisplaySetting>("{}")
+        assertEquals(VisualGuidanceGroups(), old.visualGuidanceGroups)
+        val custom = old.copy(visualGuidanceGroups = VisualGuidanceGroups(callouts = false))
+        assertEquals(custom, json.decodeFromString<app.androidrik.rikkahub.data.datastore.DisplaySetting>(json.encodeToString(custom)))
+    }
+
+    @Test
     fun chartRoutingOnlyNamesAnAvailableToolForOptedInCards() {
         fun hint(
             preference: ChartBackendPreference = ChartBackendPreference.WEB,
@@ -873,11 +899,12 @@ class PromptAssemblyTest {
             capable: Boolean = true,
             guidance: Boolean = true,
             cards: Boolean = true,
+            metrics: Boolean = true,
         ): String? {
             val request = hintSettings(guidance = guidance, cards = cards)
             return buildSystemBlocks(
                 assistant = assistant(systemPrompt = "SYS"),
-                settings = request.copy(displaySetting = request.displaySetting.copy(chartBackend = preference)),
+                settings = request.copy(displaySetting = request.displaySetting.copy(chartBackend = preference, visualGuidanceGroups = VisualGuidanceGroups(dataMetrics = metrics))),
                 model = if (capable) model.copy(abilities = listOf(ModelAbility.TOOL)) else model,
                 messages = emptyList(), memories = emptyList(),
                 tools = if (available) listOf(buildChartDisplayTool()) else emptyList(),
@@ -892,6 +919,7 @@ class PromptAssemblyTest {
             hint(ChartBackendPreference.FOLLOW_DEFAULT),
         )
         assertEquals(VISUAL_CARD_HINT, hint(ChartBackendPreference.NATIVE))
+        assertFalse("Prefer chart_display" in hint(metrics = false)!!)
         assertEquals(VISUAL_CARD_HINT, hint(available = false))
         assertEquals(VISUAL_CARD_HINT, hint(capable = false))
         assertEquals(null, hint(cards = false))

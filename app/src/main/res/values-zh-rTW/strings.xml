@@ -5532,7 +5532,7 @@
   <string name="chat_tool_result">結果處理</string>
   <string name="chat_tool_ms">%1$d 毫秒</string>
   <string name="callout_settings">Markdown 標註區塊</string>
-  <string name="callout_desc">外觀、摺疊與模型引導</string>
+  <string name="callout_desc">外觀與摺疊</string>
   <string name="callout_expanded">已展開</string>
   <string name="callout_collapsed">已收合</string>
   <string name="callout_style">外觀</string>
@@ -5553,7 +5553,7 @@
   <string name="callout_off">關閉</string>
   <string name="callout_moderate">適度</string>
   <string name="callout_rich">豐富</string>
-  <string name="callout_guide_desc">適度引導模型偶爾標註提示與警告。豐富模式還會介紹摺疊與更多類型。純文字和純淨請求下不加入引導。</string>
+  <string name="callout_guide_desc">適度僅引導標註，豐富可加入結構化內容與指標。純文字樣式僅停用標註引導。純淨請求不附加引導。</string>
   <string name="callout_preview">修改前請先保留一份副本。</string>
   <string name="callout_more">為什麼要保留副本？</string>
   <string name="callout_detail">需要時可以還原原文。</string>
@@ -5604,6 +5604,10 @@
   <string name="visual_catalog_cat_media">圖片與對比</string>
   <string name="visual_catalog_status_ready">已啟用</string>
   <string name="visual_catalog_status_disabled">需開啟對應開關</string>
+  <string name="visual_catalog_status_needs_tool">需在助手工具開啟</string>
+  <string name="visual_catalog_chart_tool_hint">目前助手未開啟本機「圖表展示」工具，對話中不可直接調用；下方仍可預覽合法範例圖表。</string>
+  <string name="visual_catalog_show_json">檢視 JSON</string>
+  <string name="visual_catalog_show_chart">檢視圖表</string>
   <string name="visual_catalog_preview">預覽</string>
   <string name="visual_catalog_collapse">收起預覽</string>
   <string name="visual_catalog_copy">複製範例</string>
@@ -5680,4 +5684,12 @@
   <string name="chart_only">僅此欄</string>
   <string name="chart_unknown">單位未知</string>
   <string name="chart_conflict">不同單位不能合繪。點「僅此欄」可切換單位。</string>
+  <string name="visual_guidance_title">視覺化引導</string>
+  <string name="visual_guidance_desc">按需引導模型使用 Markdown、圖表與互動卡片。</string>
+  <string name="guide_callouts">標註與提醒</string>
+  <string name="guide_structured">步驟、分頁、比較與時間軸</string>
+  <string name="guide_metrics">指標卡與圖表工具偏好</string>
+  <string name="guide_card_note">需開啟 HTML 卡片。助手可覆寫全域卡片引導開關，仍遵循下方分組。圖表工具偏好另需啟用對應工具並使用 Web 圖表。</string>
+  <string name="guide_html">HTML、SVG 與科學繪圖</string>
+  <string name="guide_edu">互動教學與探索</string>
 </resources>

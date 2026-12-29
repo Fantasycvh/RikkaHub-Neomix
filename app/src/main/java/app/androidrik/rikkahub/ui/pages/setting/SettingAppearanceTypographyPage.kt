@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.datastore.ChatFontFamily
 import app.androidrik.rikkahub.data.datastore.DEFAULT_CODE_FONT_SIZE_SP
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
@@ -78,6 +79,7 @@ import app.androidrik.rikkahub.ui.components.ui.Select
 import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.context.LocalToaster
+import app.androidrik.rikkahub.ui.pages.setting.components.VisualGuidanceSheet
 import app.androidrik.rikkahub.ui.pages.setting.components.CalloutStyleCustomSheet
 import app.androidrik.rikkahub.ui.pages.setting.components.ExportDisplaySchemeSheet
 import app.androidrik.rikkahub.ui.pages.setting.components.VisualCapabilityCatalogSheet
@@ -161,6 +163,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
     }
 
     var showCalloutSheet by rememberSaveable { mutableStateOf(false) }
+    var showGuidance by rememberSaveable { mutableStateOf(false) }
     var showVisualCatalogSheet by rememberSaveable { mutableStateOf(false) }
     var showExportDisplaySheet by remember { mutableStateOf(false) }
     var deletingExportScheme by remember { mutableStateOf<ExportDisplayScheme?>(null) }
@@ -534,6 +537,11 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             onClick = { showCalloutSheet = true },
                         )
                         item(
+                            headlineContent = { Text(stringResource(R.string.visual_guidance_title)) },
+                            supportingContent = { Text(stringResource(R.string.visual_guidance_desc)) },
+                            onClick = { showGuidance = true },
+                        )
+                        item(
                             headlineContent = { Text(stringResource(R.string.visual_catalog_title)) },
                             supportingContent = { Text(stringResource(R.string.visual_catalog_desc)) },
                             onClick = { showVisualCatalogSheet = true },
@@ -625,21 +633,6 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                                     onCheckedChange = {
                                         updateDisplaySetting { current ->
                                             current.copy(allowHtmlCardExternalResources = it)
-                                        }
-                                    },
-                                )
-                            },
-                        )
-                        item(
-                            headlineContent = { Text(stringResource(R.string.setting_display_page_enable_visual_card_guidance_title)) },
-                            supportingContent = { Text(stringResource(R.string.setting_display_page_enable_visual_card_guidance_desc)) },
-                            trailingContent = {
-                                Switch(
-                                    checked = displaySetting.enableVisualCardGuidance,
-                                    enabled = displaySetting.enableHtmlCards,
-                                    onCheckedChange = {
-                                        updateDisplaySetting { current ->
-                                            current.copy(enableVisualCardGuidance = it)
                                         }
                                     },
                                 )
@@ -803,14 +796,26 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
     }
 
     if (showCalloutSheet) {
-        CalloutStyleCustomSheet(displaySetting, onDismiss = { showCalloutSheet = false }) { style, config, mode ->
-            updateDisplaySetting { it.copy(calloutStyle = style, calloutConfig = config, markdownVisualGuidanceMode = mode) }
+        CalloutStyleCustomSheet(displaySetting, onDismiss = { showCalloutSheet = false }) { style, config ->
+            updateDisplaySetting { it.copy(calloutStyle = style, calloutConfig = config) }
             showCalloutSheet = false
         }
     }
+    if (showGuidance) {
+        VisualGuidanceSheet(displaySetting, { showGuidance = false }) { mode, cards, groups ->
+            updateDisplaySetting {
+                it.copy(markdownVisualGuidanceMode = mode, enableVisualCardGuidance = cards, visualGuidanceGroups = groups)
+            }
+            showGuidance = false
+        }
+    }
     if (showVisualCatalogSheet) {
+        val currentAssistant = remember(settings.assistants, settings.assistantId) {
+            settings.assistants.find { it.id == settings.assistantId }
+        }
         VisualCapabilityCatalogSheet(
             displaySetting = displaySetting,
+            chartToolEnabled = currentAssistant?.let { LocalToolOption.ChartDisplay in it.localTools },
             onDismiss = { showVisualCatalogSheet = false },
         )
     }

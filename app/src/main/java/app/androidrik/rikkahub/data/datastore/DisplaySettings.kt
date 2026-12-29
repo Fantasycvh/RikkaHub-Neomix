@@ -312,6 +312,15 @@ enum class CalloutCollapsePolicy { FOLLOW_MARKDOWN, EXPAND_ALL, COLLAPSE_ALL }
 enum class MarkdownVisualGuidanceMode { OFF, MODERATE, RICH }
 
 @Serializable
+data class VisualGuidanceGroups(
+    val callouts: Boolean = true,
+    val structured: Boolean = true,
+    val dataMetrics: Boolean = true,
+    val interactiveEdu: Boolean = true,
+    val htmlSvgCards: Boolean = true,
+)
+
+@Serializable
 data class CalloutAppearanceConfig(
     val cornerRadiusDp: Float? = null,
     val showBorder: Boolean = true,
@@ -415,6 +424,7 @@ data class DisplaySetting(
      * `PromptAssemblyTest` 的既有断言零改动。
      */
     val enableVisualCardGuidance: Boolean = false,
+    val visualGuidanceGroups: VisualGuidanceGroups = VisualGuidanceGroups(),
     val calloutStyle: CalloutStyle = CalloutStyle.SOFT_CARD,
     val calloutConfig: CalloutAppearanceConfig = CalloutAppearanceConfig(),
     val markdownVisualGuidanceMode: MarkdownVisualGuidanceMode = MarkdownVisualGuidanceMode.OFF,

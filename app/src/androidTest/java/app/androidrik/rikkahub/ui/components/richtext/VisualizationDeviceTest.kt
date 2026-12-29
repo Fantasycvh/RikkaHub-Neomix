@@ -18,7 +18,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
+import app.androidrik.rikkahub.data.datastore.CalloutStyle
+import app.androidrik.rikkahub.data.datastore.MarkdownVisualGuidanceMode
+import app.androidrik.rikkahub.ui.pages.setting.components.VisualGuidanceSheet
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -204,6 +209,9 @@ class VisualizationDeviceTest {
         compose.runOnIdle { streaming = false }
         chartAction().assertIsDisplayed().performTouchInput { click() }
         compose.waitUntil(8000) { compose.onAllNodesWithTag("table-chart-bar").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("chart-column-2").performScrollTo().performClick()
+        compose.onNodeWithTag("table-chart-bar").assertDoesNotExist()
+        compose.onNodeWithTag("chart-confirm").performScrollTo().performClick()
         fun select(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
         for ((name, id) in listOf(
             "bar" to R.string.markdown_chart_bar, "line" to R.string.markdown_chart_line,
@@ -214,7 +222,7 @@ class VisualizationDeviceTest {
             val chart = compose.onNodeWithTag("table-chart-$name").performScrollTo().assertIsDisplayed()
             capture(name, chart.captureToImage().asAndroidBitmap())
         }
-        select("2 · Sales")
+        compose.onNodeWithTag("chart-only-1").performScrollTo().performClick()
         compose.onNodeWithTag("table-chart-bar").assertExists()
         compose.onNodeWithText(label(R.string.markdown_chart_stack)).assertDoesNotExist()
         compose.onNodeWithText(label(R.string.common_close)).performClick()
@@ -223,13 +231,55 @@ class VisualizationDeviceTest {
         assertEquals(table, doc.document.source)
     }
 
+    @Test fun unitConflictsAndPercentStackAreExplicit() {
+        val text = "|model|A (ms)|B MB|C token/s|D|E|\n|-|-|-|-|-|-|\n|x|2|3|4|60%|52%|"
+        val doc = MarkdownStreamParser().parseRenderDocument(text)
+        compose.setContent { TestEnvironment { MarkdownBlock(text, renderDocument = doc) } }
+        chartAction().performTouchInput { click() }
+        compose.waitUntil(8000) { compose.onAllNodesWithTag("chart-column-2").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("chart-column-2").assertIsNotEnabled()
+        compose.onNodeWithTag("chart-column-3").assertIsNotEnabled()
+        compose.onNodeWithTag("chart-only-4").performScrollTo().performClick()
+        compose.onNodeWithTag("chart-column-5").performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.markdown_chart_stack)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.chart_bad_composition)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("table-chart-stacked_bar").assertDoesNotExist()
+        compose.onNodeWithTag("chart-confirm").performScrollTo().performClick()
+        val chart = compose.onNodeWithTag("table-chart-stacked_bar").performScrollTo().assertIsDisplayed()
+        capture("confirmed", chart.captureToImage().asAndroidBitmap())
+        compose.onNodeWithTag("chart-only-1").performScrollTo().performClick()
+        compose.onNodeWithTag("table-chart-bar").assertExists()
+    }
+
+    @Test fun guidanceSettingsStayIndependentOfAppearance() {
+        val initial = Settings().displaySetting.copy(calloutStyle = CalloutStyle.PLAIN)
+        var result = initial
+        compose.setContent {
+            TestEnvironment {
+                VisualGuidanceSheet(initial, {}) { mode, cards, groups ->
+                    result = initial.copy(markdownVisualGuidanceMode = mode, enableVisualCardGuidance = cards,
+                        visualGuidanceGroups = groups)
+                }
+            }
+        }
+        compose.onNodeWithText(label(R.string.callout_rich)).performScrollTo().performClick()
+        compose.onNodeWithTag("guidance-${R.string.guide_callouts}").assertIsNotEnabled()
+        compose.onNodeWithTag("guidance-${R.string.guide_metrics}").performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.common_save)).performClick()
+        compose.runOnIdle {
+            assertEquals(MarkdownVisualGuidanceMode.RICH, result.markdownVisualGuidanceMode)
+            assertEquals(false, result.visualGuidanceGroups.dataMetrics)
+            assertTrue(result.visualGuidanceGroups.structured)
+        }
+    }
+
     @Test fun nonNumericTableExplainsFallback() {
         val text = "|key|value|\n|---|---|\n|one|unknown|"
         val doc = MarkdownStreamParser().parseRenderDocument(text)
         compose.setContent { TestEnvironment { MarkdownBlock(text, renderDocument = doc) } }
         chartAction().performTouchInput { click() }
         val explanation = label(R.string.markdown_table_not_numeric)
-        compose.waitUntil(5000) { compose.onAllNodesWithText(explanation).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onNodeWithText(explanation).isDisplayed() }
         compose.onNodeWithText(explanation).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.common_close)).performClick()
     }
