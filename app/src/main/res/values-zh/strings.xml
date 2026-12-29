@@ -4248,6 +4248,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="group_member_usage_empty">当前分支暂无成员用量记录</string>
   <string name="group_member_usage_summary">%1$d 次 · %2$s</string>
   <string name="group_member_usage_breakdown">输入 %1$s · 输出 %2$s · 缓存 %3$s</string>
+  <string name="search_page_group_speaker_badge">群聊 · %1$s</string>
+  <string name="search_page_group_badge">群聊</string>
   <string name="group_compress_title">压缩群公开历史</string>
   <string name="group_compress_desc">只压缩公开正文并保留发言者身份，原消息和分支保留。检查点可撤回；生成或有待发消息时不可操作。</string>
   <string name="group_compress_target_tokens">摘要目标 token（256–16000）</string>

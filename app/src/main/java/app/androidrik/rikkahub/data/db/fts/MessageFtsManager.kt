@@ -9,8 +9,11 @@ import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.db.AppDatabase
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.GROUP_CONVERSATION_KIND
 import app.androidrik.rikkahub.utils.replaceLoneSurrogates
 import java.time.Instant
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 data class MessageSearchResult(
     val nodeId: String,
@@ -19,6 +22,9 @@ data class MessageSearchResult(
     val title: String,
     val updateAt: Instant,
     val snippet: String,
+    val isGroupChat: Boolean = false,
+    val groupSpeakerId: String? = null,
+    val groupSpeakerName: String? = null,
 )
 
 enum class MessageSearchSort(val orderBy: String) {
@@ -228,9 +234,12 @@ class MessageFtsManager(private val database: AppDatabase) {
             """
             SELECT message_fts.node_id, message_fts.message_id, message_fts.conversation_id,
                    conversation.title, conversation.update_at,
-                   simple_snippet(message_fts, 0, '[', ']', '...', 30) AS snippet
+                   simple_snippet(message_fts, 0, '[', ']', '...', 30) AS snippet,
+                   conversation.conversation_kind,
+                   CASE WHEN conversation.conversation_kind = '$GROUP_CONVERSATION_KIND' THEN node.messages ELSE NULL END
             FROM message_fts
             JOIN conversationentity AS conversation ON conversation.id = message_fts.conversation_id
+            LEFT JOIN message_node AS node ON node.id = message_fts.node_id
             WHERE message_fts.text MATCH ?
             $assistantFilter
             ORDER BY ${sort.orderBy}
@@ -241,14 +250,24 @@ class MessageFtsManager(private val database: AppDatabase) {
         Log.i(TAG, "search: $keyword")
         cursor.use {
             while (it.moveToNext()) {
+                val messageId = it.getString(1)
+                val isGroup = it.getString(6) == GROUP_CONVERSATION_KIND
+                val (speakerId, speakerName) = if (isGroup) {
+                    extractGroupMessageSpeaker(it.getString(7), messageId)
+                } else {
+                    null to null
+                }
                 results.add(
                     MessageSearchResult(
                         nodeId = it.getString(0),
-                        messageId = it.getString(1),
+                        messageId = messageId,
                         conversationId = it.getString(2),
                         title = it.getString(3),
                         updateAt = Instant.ofEpochMilli(it.getLong(4)),
                         snippet = it.getString(5),
+                        isGroupChat = isGroup,
+                        groupSpeakerId = speakerId,
+                        groupSpeakerName = speakerName,
                     )
                 )
             }
@@ -299,3 +318,28 @@ private fun UIMessage.extractFtsText(): String =
         .take(10_000)
         // 落单的代理字符会被 SQLite 和下一个字符拼在一起，存进去的内容和这里算出来的永远对不上
         .replaceLoneSurrogates()
+
+@Serializable
+private data class MessageSpeakerProjection(
+    val id: String? = null,
+    val role: String? = null,
+    val groupSpeakerId: String? = null,
+    val groupSpeakerName: String? = null,
+)
+
+private val lenientSpeakerJson = Json { ignoreUnknownKeys = true }
+
+internal fun extractGroupMessageSpeaker(
+    nodeMessagesJson: String?,
+    messageId: String,
+): Pair<String?, String?> {
+    if (nodeMessagesJson.isNullOrBlank()) return null to null
+    val candidates = runCatching {
+        lenientSpeakerJson.decodeFromString<List<MessageSpeakerProjection>>(nodeMessagesJson)
+    }.getOrNull() ?: return null to null
+    val matched = candidates.firstOrNull { it.id == messageId } ?: return null to null
+    val speakerId = matched.groupSpeakerId?.takeIf { it.isNotBlank() }
+    val speakerName = matched.groupSpeakerName?.takeIf { it.isNotBlank() }
+    if (speakerId == null && speakerName == null) return null to null
+    return speakerId to speakerName
+}

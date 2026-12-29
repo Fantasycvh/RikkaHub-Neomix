@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -47,6 +48,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -273,8 +275,20 @@ private fun SearchResultItem(
     result: MessageSearchResult,
     onClick: () -> Unit,
 ) {
+    val settings = LocalSettings.current
     val highlightColor = MaterialTheme.colorScheme.tertiaryContainer
     val untitled = stringResource(R.string.search_page_untitled)
+    val groupBadge = remember(result.isGroupChat, result.groupSpeakerId, result.groupSpeakerName, settings.assistants) {
+        if (!result.isGroupChat) {
+            null
+        } else {
+            val parsedSpeakerId = result.groupSpeakerId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+            val resolvedName = parsedSpeakerId?.let { id ->
+                settings.assistants.find { it.id == id }?.name?.takeIf { it.isNotBlank() }
+            } ?: result.groupSpeakerName?.takeIf { it.isNotBlank() }
+            resolvedName
+        }
+    }
     val snippetText = buildAnnotatedString {
         val snippet = result.snippet
         var index = 0
@@ -314,11 +328,33 @@ private fun SearchResultItem(
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                text = result.title.ifBlank { untitled },
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = result.title.ifBlank { untitled },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (result.isGroupChat) {
+                    Text(
+                        text = if (groupBadge != null) {
+                            stringResource(R.string.search_page_group_speaker_badge, groupBadge)
+                        } else {
+                            stringResource(R.string.search_page_group_badge)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Text(
                 text = snippetText,
                 style = MaterialTheme.typography.bodySmall,

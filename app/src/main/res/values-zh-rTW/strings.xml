@@ -4234,6 +4234,8 @@
   <string name="group_member_usage_empty">目前分支暫無成員用量紀錄</string>
   <string name="group_member_usage_summary">%1$d 次 · %2$s</string>
   <string name="group_member_usage_breakdown">輸入 %1$s · 輸出 %2$s · 快取 %3$s</string>
+  <string name="search_page_group_speaker_badge">群聊 · %1$s</string>
+  <string name="search_page_group_badge">群聊</string>
   <string name="group_compress_title">壓縮群公開歷史</string>
   <string name="group_compress_desc">只壓縮公開正文並保留發言者身分，原訊息與分支保留。檢查點可撤回；生成或有待發訊息時不可操作。</string>
   <string name="group_compress_target_tokens">摘要目標 token（256–16000）</string>

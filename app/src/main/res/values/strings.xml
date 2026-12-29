@@ -4250,6 +4250,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="group_member_usage_empty">No assistant usage recorded in this branch yet</string>
   <string name="group_member_usage_summary">%1$d replies · %2$s</string>
   <string name="group_member_usage_breakdown">In %1$s · Out %2$s · Cached %3$s</string>
+  <string name="search_page_group_speaker_badge">Group · %1$s</string>
+  <string name="search_page_group_badge">Group</string>
   <string name="group_compress_title">Compress group public history</string>
   <string name="group_compress_desc">Compresses only public text while preserving speaker attribution; original messages and branches stay intact. Checkpoints can be undone; unavailable while generating or with queued messages.</string>
   <string name="group_compress_target_tokens">Target summary tokens (256–16000)</string>
