@@ -123,6 +123,9 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
     }
     // 该类别的最后一个提供商被删掉后回到全部
     val activeCategory = selectedCategory?.takeIf { it in availableCategories }
+    LaunchedEffect(settings.init, selectedCategory, activeCategory) {
+        if (!settings.init && activeCategory == null && selectedCategory != null) selectedCategory = null
+    }
     val filteredProviders = remember(settings.providers, searchQuery, activeCategory) {
         settings.providers.filter { provider ->
             (activeCategory == null || provider.category == activeCategory) &&
@@ -134,11 +137,12 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
 
     // 设置是异步写入的：等新提供商真正出现在列表里再滚过去；新建会跳详情页，所以状态要能跨页面保存
     var pendingScrollId by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(pendingScrollId, filteredProviders) {
+    LaunchedEffect(pendingScrollId, filteredProviders, canReorder) {
         val id = pendingScrollId ?: return@LaunchedEffect
         val index = filteredProviders.indexOfFirst { it.id.toString() == id }
         if (index >= 0) {
-            lazyListState.animateScrollToItem(index)
+            // The default-model shortcut occupies the first slot in the unfiltered list.
+            lazyListState.animateScrollToItem(if (canReorder) index + 1 else index)
             pendingScrollId = null
         }
     }
