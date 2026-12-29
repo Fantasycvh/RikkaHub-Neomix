@@ -8,7 +8,15 @@ class MarkdownParagraphsTest {
         val open = "::: tip\nfirst\n\nsecond"
         assertEquals(listOf(open), splitMarkdownParagraphs(open, streaming = true))
         assertEquals(listOf("::: tip\nfirst", "second"), splitMarkdownParagraphs(open))
-        for (sample in listOf("::: warning\nfirst\n\nsecond\n:::", "??? note\n    first\n\n    second", "> [!TIP]\n> a\n>\n> b")) {
+        for (sample in listOf(
+            "::: warning\nfirst\n\nsecond\n:::",
+            "::: tabs Setup\n::: tab A\nfirst\n\nsecond\n:::\n:::",
+            "::: steps Plan\n1. One\n\n2. Two\n:::",
+            "::: compare\n### Left\nA\n\n### Right\nB\n:::",
+            "[^1]: Footnote line 1\n\n    Footnote para 2",
+            "??? note\n    first\n\n    second",
+            "> [!TIP]\n> a\n>\n> b",
+        )) {
             val msg = "intro\n\n$sample\n\nend"
             assertEquals(listOf("intro", sample, "end"), splitMarkdownParagraphs(msg.replace("\n", "\r\n")))
         }

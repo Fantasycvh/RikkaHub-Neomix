@@ -17,11 +17,18 @@ import org.junit.Test
 import kotlin.uuid.Uuid
 
 class ChatRenderIndexTest {
-    @Test fun largeCalloutPreviewKeepsReadableMarkerAndOriginalDocument() {
-        val source = "::: warning\n" + "text ".repeat(6000) + "\n:::"
-        val doc = me.rerere.bettertext.markdown.MarkdownStreamParser().parseRenderDocument(source)
-        assertTrue(atomicBlockPreview(doc, doc.units.single())!!.startsWith("> [!warning]"))
-        assertEquals(source, doc.document.source)
+    @Test fun largeContainerPreviewKeepsReadableMarkerAndOriginalDocument() {
+        val calloutSource = "::: warning\n" + "text ".repeat(6000) + "\n:::"
+        val calloutDoc = me.rerere.bettertext.markdown.MarkdownStreamParser().parseRenderDocument(calloutSource)
+        assertTrue(atomicBlockPreview(calloutDoc, calloutDoc.units.single())!!.startsWith("> [!warning]"))
+        assertEquals(calloutSource, calloutDoc.document.source)
+
+        val tabsSource = "::: tabs\n::: tab Main\n" + "step ".repeat(5500) + "\n:::\n:::"
+        val tabsDoc = me.rerere.bettertext.markdown.MarkdownStreamParser().parseRenderDocument(tabsSource)
+        val preview = atomicBlockPreview(tabsDoc, tabsDoc.units.single())!!
+        assertTrue(preview.startsWith("> [!tabs]"))
+        assertFalse("\\!" in preview)
+        assertEquals(tabsSource, tabsDoc.document.source)
     }
 
     @Test fun `pacing changes only the active parser prefix and finalizes the entire source`() = runBlocking {

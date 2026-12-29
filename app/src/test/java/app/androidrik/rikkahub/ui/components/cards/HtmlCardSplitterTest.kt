@@ -7,9 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HtmlCardSplitterTest {
-    @Test fun nestedCardsStayInsideCallouts() {
-        val sample = "::: tip\n```html-card\n<div>Hi</div>\n```\n:::"
-        assertEquals(listOf(MessagePiece.Markdown(sample)), HtmlCardSplitter.split(sample, true, true))
+    @Test fun nestedCardsStayInsideCalloutsAndStructuredContainers() {
+        val callout = "::: tip\n```html-card\n<div>Hi</div>\n```\n:::"
+        assertEquals(listOf(MessagePiece.Markdown(callout)), HtmlCardSplitter.split(callout, true, true))
+        val tabs = "::: tabs\n::: tab Demo\n```html-card\n<div>Tab</div>\n```\n:::\n:::"
+        assertEquals(listOf(MessagePiece.Markdown(tabs)), HtmlCardSplitter.split(tabs, true, true))
     }
 
     @Test

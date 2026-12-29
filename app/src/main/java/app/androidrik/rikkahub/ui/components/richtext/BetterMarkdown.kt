@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -86,6 +87,7 @@ import app.androidrik.rikkahub.ui.context.LocalWorkspaceId
 import app.androidrik.rikkahub.ui.modifier.onClick
 import app.androidrik.rikkahub.ui.theme.JetbrainsMono
 import app.androidrik.rikkahub.ui.theme.LocalChatTextGradient
+import app.androidrik.rikkahub.ui.theme.LocalDarkMode
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
 import app.androidrik.rikkahub.ui.theme.toBrush
 import app.androidrik.rikkahub.data.model.AppearanceGradient
@@ -217,7 +219,8 @@ fun MarkdownBlock(
     }
 
     val colorScheme = MaterialTheme.colorScheme
-    val defaultTheme = remember(fontSize, colorScheme) { markdownTheme(fontSize, colorScheme) }
+    val isDark = LocalDarkMode.current
+    val defaultTheme = remember(fontSize, colorScheme, isDark) { markdownTheme(fontSize, colorScheme, isDark) }
     val theme = remember(defaultTheme, fontSize, density) {
         defaultTheme.copy(
             inlineCode = defaultTheme.inlineCode.copy(
@@ -230,16 +233,29 @@ fun MarkdownBlock(
     }
 
     val exporting = LocalExportContext.current
+    var inspectedFootnote by remember { mutableStateOf<MarkdownBlock.FootnoteItem?>(null) }
+    val footnoteLookup = remember { arrayOf<(String) -> MarkdownBlock.FootnoteItem?>({ null }) }
     val components = remember(enableLatexRendering, exporting) {
         MarkdownComponents(
             callout = { block, title, body -> CalloutBlock(block, title, body) },
+            customContainer = { block, title, body -> StructuredContainerBlock(block, title, body) },
             codeBlock = { block ->
-                HighlightCodeBlock(
-                    code = block.code,
-                    language = block.language ?: "plaintext",
-                    modifier = Modifier.fillMaxWidth(),
-                    completeCodeBlock = block.closed,
-                )
+                val lang = block.language?.lowercase()
+                if (lang in TREE_FENCE_LANGUAGES) {
+                    FileTreeBlock(
+                        code = block.code,
+                        language = block.language ?: "tree",
+                        completeCodeBlock = block.closed,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    HighlightCodeBlock(
+                        code = block.code,
+                        language = block.language ?: "plaintext",
+                        modifier = Modifier.fillMaxWidth(),
+                        completeCodeBlock = block.closed,
+                    )
+                }
             },
             image = { image, _ ->
                 ZoomableAsyncImage(
@@ -260,6 +276,13 @@ fun MarkdownBlock(
             table = { table -> TableCard(table) },
             // The default non-interactive renderer emits both summary and children.
             details = if (exporting) null else MarkdownDefaults.components.details,
+            footnotes = { block, onBackClick, highlightedId ->
+                FootnotesSection(block = block, onBackClick = onBackClick, highlightedId = highlightedId)
+            },
+            onOpenFootnote = { stub ->
+                inspectedFootnote = footnoteLookup[0](stub.id) ?: stub
+            },
+            spoilerAlwaysRevealed = exporting,
             inlineMath = if (enableLatexRendering) {
                 { formula -> LatexInline.cached(formula, context) }
             } else {
@@ -279,9 +302,22 @@ fun MarkdownBlock(
     CompositionLocalProvider(LocalUriHandler provides sandboxUriHandler) {
         ProvideTextStyle(resolved) {
             key(documentKey) {
-                if (renderUnit != null) BetterMarkdown(unit = renderUnit, modifier = modifier.padding(horizontal = 4.dp),
-                    style = resolved, theme = theme, components = components)
-                else {
+                if (renderUnit != null) {
+                    val unitDoc = renderDocument
+                    footnoteLookup[0] = { id ->
+                        unitDoc?.document?.blocks
+                            ?.filterIsInstance<MarkdownBlock.Footnotes>()
+                            ?.flatMap { it.items }
+                            ?.find { it.id == id }
+                    }
+                    BetterMarkdown(
+                        unit = renderUnit,
+                        modifier = modifier.padding(horizontal = 4.dp),
+                        style = resolved,
+                        theme = theme,
+                        components = components,
+                    )
+                } else {
                     // 渲染前两步归一化（顺序敏感：LatexEnvironments → normalizeDisplayMath）与视觉正则一同迁到后台解析线程执行
                     val document = renderDocument ?: rememberMarkdownRenderDocument(
                         content = content,
@@ -292,14 +328,31 @@ fun MarkdownBlock(
                             normalizeMarkdownForDisplay(transformed)
                         },
                     )
-                    BetterMarkdown(document = document.document, modifier = modifier.padding(horizontal = 4.dp),
-                        style = resolved, theme = theme, components = components, blockFadeIn = blockFadeIn,
-                        blockFadeInDurationMillis = blockFadeInDurationMs)
+                    footnoteLookup[0] = { id ->
+                        document.document.blocks
+                            .filterIsInstance<MarkdownBlock.Footnotes>()
+                            .flatMap { it.items }
+                            .find { it.id == id }
+                    }
+                    BetterMarkdown(
+                        document = document.document,
+                        modifier = modifier.padding(horizontal = 4.dp),
+                        style = resolved,
+                        theme = theme,
+                        components = components,
+                        blockFadeIn = blockFadeIn,
+                        blockFadeInDurationMillis = blockFadeInDurationMs,
+                    )
                 }
             }
         }
     }
+    inspectedFootnote?.let { item ->
+        FootnoteDetailSheet(item = item, onDismiss = { inspectedFootnote = null })
+    }
 }
+
+private val TREE_FENCE_LANGUAGES = setOf("tree", "filetree", "file-tree")
 
 internal fun normalizeMarkdownForDisplay(content: String) = normalizeDisplayMath(LatexEnvironments.normalize(content))
 
@@ -428,6 +481,7 @@ private fun citationWidget(link: MarkdownInline.Link, onClick: (String) -> Unit)
 private fun markdownTheme(
     fontSize: androidx.compose.ui.unit.TextUnit,
     colorScheme: androidx.compose.material3.ColorScheme,
+    isDark: Boolean = false,
 ): MarkdownTheme {
     val headingFontSize = if (fontSize.isSp) fontSize else 16.sp
     return MarkdownTheme(
@@ -448,6 +502,14 @@ private fun markdownTheme(
         markerColor = colorScheme.primary,
         quoteColor = colorScheme.tertiary,
         dividerColor = colorScheme.outlineVariant,
+        highlight = SpanStyle(
+            background = if (isDark) Color(0x47FFD54F) else Color(0x5CEFE055),
+            color = colorScheme.onSurface,
+        ),
+        kbdBackground = colorScheme.surfaceContainerHighest,
+        kbdBorder = colorScheme.outline.copy(alpha = if (isDark) 0.55f else 0.45f),
+        spoilerMaskColor = colorScheme.onSurface.copy(alpha = if (isDark) 0.85f else 0.82f),
+        spoilerRevealedBackground = colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.45f),
     )
 }
 
@@ -470,7 +532,7 @@ private fun Details(
     // 流式输出中 open 属性可能后到；只在它变化时重新初始化状态。
     var expanded by rememberSaveable(block.open) { mutableStateOf(block.open) }
     val rotation by animateFloatAsState(if (expanded) 90f else 0f)
-    Column(modifier) {
+    Column(modifier.testTag("markdown-details")) {
         Row(
             modifier = Modifier
                 .clip(MaterialTheme.shapes.small)
@@ -485,7 +547,14 @@ private fun Details(
                 modifier = Modifier.size(18.dp).rotate(rotation),
             )
             Column(Modifier.weight(1f, fill = false)) {
-                summary()
+                if (block.summary.isEmpty()) {
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(R.string.markdown_details_default),
+                        fontWeight = FontWeight.Medium,
+                    )
+                } else {
+                    summary()
+                }
             }
         }
         AnimatedVisibility(visible = expanded) {

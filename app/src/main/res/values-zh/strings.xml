@@ -5548,4 +5548,15 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="callout_quote">引用</string>
   <string name="callout_summary">摘要</string>
   <string name="callout_bug">缺陷</string>
+  <string name="markdown_details_default">详细信息</string>
+  <string name="markdown_file_tree_title">目录结构</string>
+  <string name="markdown_file_tree_expand_all">全部展开</string>
+  <string name="markdown_file_tree_collapse_all">全部收起</string>
+  <string name="markdown_file_tree_view_tree">树形视图</string>
+  <string name="markdown_file_tree_view_source">源码</string>
+  <string name="markdown_footnotes_title">脚注</string>
+  <string name="markdown_footnote_back">返回引用位置</string>
+  <string name="markdown_footnote_close">关闭</string>
+  <string name="markdown_tab_fallback">标签 %1$d</string>
+  <string name="markdown_compare_fallback">方案 %1$d</string>
 </resources>

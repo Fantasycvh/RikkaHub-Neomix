@@ -5546,4 +5546,15 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="callout_quote">Quote</string>
   <string name="callout_summary">Summary</string>
   <string name="callout_bug">Bug</string>
+  <string name="markdown_details_default">Details</string>
+  <string name="markdown_file_tree_title">File tree</string>
+  <string name="markdown_file_tree_expand_all">Expand all</string>
+  <string name="markdown_file_tree_collapse_all">Collapse all</string>
+  <string name="markdown_file_tree_view_tree">Tree view</string>
+  <string name="markdown_file_tree_view_source">Source</string>
+  <string name="markdown_footnotes_title">Footnotes</string>
+  <string name="markdown_footnote_back">Back to reference</string>
+  <string name="markdown_footnote_close">Close</string>
+  <string name="markdown_tab_fallback">Tab %1$d</string>
+  <string name="markdown_compare_fallback">Option %1$d</string>
 </resources>

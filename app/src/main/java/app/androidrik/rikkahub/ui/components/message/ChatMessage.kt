@@ -640,7 +640,11 @@ private fun MessageTextContent(
     val paragraphs = remember(content, splitByParagraph, preprocessKey, loading) {
         if (splitByParagraph) {
             val preparedText = preprocess?.invoke(content) ?: content
-            splitMarkdownParagraphs(preparedText, streaming = loading).ifEmpty { listOf(preparedText) }
+            if (me.rerere.bettertext.markdown.MarkdownFootnotes.hasDefinitions(preparedText)) {
+                listOf(preparedText)
+            } else {
+                splitMarkdownParagraphs(preparedText, streaming = loading).ifEmpty { listOf(preparedText) }
+            }
         } else listOf(content)
     }
     SelectableContent(group = markdownSlice?.group ?: selectionGroup) {
