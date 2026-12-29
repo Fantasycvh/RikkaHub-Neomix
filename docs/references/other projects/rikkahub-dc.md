@@ -66,4 +66,15 @@
 
 ## 六、落地记录
 
-（无。本轮**只评不施**，未修改任何代码。）
+- **2026-12-29**：用户确认实施其中 7 项候选改进（已完成单测、Debug 构建、PJX110 真机验收并分批本地提交）：
+  1. 工作区 `@` 文件补全全局缓存 + `fileMutationVersion` 变更失效（覆盖文件增删改/重命名/移动/合并恢复/挂载/命令及后台命令完成，支持单聊多工作区并区分来源；群聊不挂载个人助手工作区补全）。
+  2. `CrashHandler` 崩溃文件新增 `===== environment =====` 元信息头（Brand/Model/Device/Android/API/ABI/Package/Version，空安全兼容 JVM 单测）。
+  3. 群聊模板（保存/重命名/删除/套用）与复制群聊（空白历史），均强制剥离公开记忆、工具、MCP/Skill、工作区及 Linux 授权。
+  4. 群聊 `@成员` 前导点名补全与路由（覆盖本条入队轮次且不改写群配置，支持多点名与含空格名称）。
+  5. 群聊统一配置面板新增成员 Token 用量汇总（当前活跃分支口径）。
+  6. 全局搜索结果新增群聊发言者轻投影标注（`message_node` 单节点按需解码，零 N+1，无 DB 迁移）。
+  7. 聊天顶栏长标题接入 `basicMarquee()`，遵守 `LocalMotionTokens` / `rememberSystemReduceMotion()`。
+  - **验收记录**：
+    - 单元测试与构建：24 个目标单测套件共 169 项全部通过（0 失败 / 0 跳过）；`:app:assembleDebug` 构建通过；`audit_ime_trap.py`（`A=0, A'=0`，新增与修改文件无告警）及 `audit_docs_status.py`（`L=0, N=0`）通过。
+    - 真机验收（`PJX110` / `app.androidrik.rikkahub.debug`，`app-arm64-v8a-debug.apk`）：`logcat` 全程零崩溃与零 `SQLiteException`，测试数据已清理。实测通过顶栏长标题 `basicMarquee()` 动画与布局、群聊模板保存/套用/重命名/删除与 IME 协同、顶栏及群聊列表复制群聊（空白历史与敏感授权未继承提示）、群聊前导 `@成员` 补全与插入（`当前选中` 标注，且未混入所绑工作区）、成员 Token 用量空态面板、以及 `SearchPage` 真实 SQLite FTS 查询。因设备无预存带消息群聊且既有工作区 `rikkahub_plus_ziyong` 的 `FILES` 根目录为空，单聊工作区文件补全弹层、非空成员 Token 用量累计、入队路由及搜索群聊发言者徽标渲染由前述单元测试与 `:app:assembleDebug` 覆盖验证。
+  - 未做项：软件内离线许可查看页、规划确认流、LLM 自动审批、并行共享工作区。
