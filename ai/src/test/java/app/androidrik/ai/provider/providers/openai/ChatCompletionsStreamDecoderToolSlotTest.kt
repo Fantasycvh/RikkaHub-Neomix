@@ -52,6 +52,41 @@ class ChatCompletionsStreamDecoderToolSlotTest {
     }
 
     @Test
+    fun `consecutive anonymous calls and vendor ids resembling local ids stay distinct`() {
+        val calls = decodeToToolCalls(feed(ChatCompletionsStreamDecoder(), listOf(
+            """{"index":0,"function":{"name":"first","arguments":"{}"}}""",
+            """{"index":0,"function":{"name":"second","arguments":"{}"}}""",
+            """{"index":1,"id":"resp1:tool-0","function":{"name":"third","arguments":"{}"}}""",
+        )))
+        assertEquals(3, calls.size)
+        assertEquals(listOf("first", "second", "third"), calls.values.flatMap { it.names })
+        assertTrue(calls.values.all { it.arguments == "{}" })
+    }
+
+    @Test
+    fun `complete anonymous call followed by a named call gets a fresh slot`() {
+        val calls = decodeToToolCalls(feed(ChatCompletionsStreamDecoder(), listOf(
+            """{"index":0,"function":{"name":"first","arguments":"{}"}}""",
+            """{"index":0,"id":"next","function":{"name":"second","arguments":"{}"}}""",
+        )))
+        assertEquals(listOf("first", "second"), calls.values.flatMap { it.names })
+        assertEquals(listOf("{}", "{}"), calls.values.map { it.arguments })
+    }
+
+    @Test
+    fun `rotating vendor aliases stay bound even when index is reused`() {
+        val calls = decodeToToolCalls(feed(ChatCompletionsStreamDecoder(), listOf(
+            """{"index":0,"id":"a","function":{"name":"first","arguments":"{"}}""",
+            """{"index":0,"id":"b","function":{"arguments":"\"x\":"}}""",
+            """{"index":0,"id":"c","function":{"arguments":"1"}}""",
+            """{"index":0,"id":"d","function":{"name":"second","arguments":"{}"}}""",
+            """{"index":0,"id":"b","function":{"arguments":"}"}}""",
+        )))
+        assertEquals("""{"x":1}""", calls.getValue("a").arguments)
+        assertEquals("{}", calls.getValue("d").arguments)
+    }
+
+    @Test
     fun `parallel tool calls sharing wire index keep separate argument streams`() {
         val decoder = ChatCompletionsStreamDecoder()
         val chunks = feed(

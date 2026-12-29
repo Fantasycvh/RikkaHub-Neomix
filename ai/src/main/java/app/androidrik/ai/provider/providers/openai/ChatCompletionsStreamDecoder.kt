@@ -81,8 +81,9 @@ internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
                                 wireIndex = wireIndex,
                                 vendorId = vendorId,
                                 hasName = toolName.isNotEmpty(),
-                                hasArgs = arguments.isNotEmpty(),
+                                arguments = arguments,
                             )
+                            if (toolName.isNotEmpty()) slot.hasName = true
                             slot.arguments.append(arguments)
                             addAll(
                                 streamState.append(
@@ -127,55 +128,45 @@ internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
         wireIndex: Int,
         vendorId: String,
         hasName: Boolean,
-        hasArgs: Boolean,
+        arguments: String,
     ): ToolSlot {
         val active = activeToolSlotByWireIndex[wireIndex]
-        if (active != null && (vendorId.isEmpty() || vendorId == active.vendorId)) return active
-
-        var slot = vendorId.takeIf(String::isNotEmpty)?.let { toolSlotByVendorId[it] }
+        var slot = toolSlotByVendorId[vendorId]
         if (slot == null && active != null) {
-            if (active.firstVendorId == null ||
-                (!hasName && (hasArgs || !active.hasCompleteArguments()))
-            ) {
-                slot = active
+            // A delayed name or id may still identify a finished anonymous call.
+            // A second named object at the same index needs a new public ID.
+            val lateHeader = !active.hasVendorId && arguments.isEmpty() && (!hasName || !active.hasName)
+            val continuation = when {
+                vendorId.isEmpty() -> !hasName || !active.hasName || !active.hasCompleteArguments()
+                hasName && active.hasVendorId -> false
+                else -> lateHeader || !active.hasCompleteArguments()
             }
+            if (continuation) slot = active
         }
         if (slot == null) {
-            val callId = vendorId.ifEmpty {
-                val base = "${responseId ?: "response"}:tool-$wireIndex"
-                var candidate = base
-                var suffix = 1
-                while (!allocatedToolCallIds.add(candidate)) {
-                    candidate = "$base-${++suffix}"
-                }
-                candidate
-            }
-            allocatedToolCallIds.add(callId)
-            slot = ToolSlot(toolCallId = callId, vendorId = null)
+            val base = vendorId.ifEmpty { "${responseId ?: "response"}:tool-$wireIndex" }
+            var callId = base
+            var suffix = 1
+            while (!allocatedToolCallIds.add(callId)) callId = "$base-${++suffix}"
+            slot = ToolSlot(toolCallId = callId)
         }
         activeToolSlotByWireIndex[wireIndex] = slot
-        if (vendorId.isNotEmpty() && slot.vendorId != vendorId) {
-            val previous = slot.vendorId
-            if (previous != null && previous != slot.firstVendorId) {
-                toolSlotByVendorId.remove(previous)
-            }
-            if (slot.firstVendorId == null) slot.firstVendorId = vendorId
-            slot.vendorId = vendorId
+        if (vendorId.isNotEmpty()) {
+            // Keep all aliases until this response ends. Delayed deltas may reuse any of them.
+            slot.hasVendorId = true
+            toolSlotByVendorId[vendorId] = slot
         }
-        if (vendorId.isNotEmpty()) toolSlotByVendorId[vendorId] = slot
         return slot
     }
 
-    private class ToolSlot(
-        val toolCallId: String,
-        var vendorId: String?,
-    ) {
-        var firstVendorId: String? = null
+    private class ToolSlot(val toolCallId: String) {
+        var hasVendorId = false
+        var hasName = false
         val arguments = StringBuilder()
 
         fun hasCompleteArguments(): Boolean {
-            val raw = arguments.toString().trimEnd()
-            if (!raw.endsWith("}")) return false
+            if (arguments.lastOrNull { !it.isWhitespace() } != '}') return false
+            val raw = arguments.toString()
             return runCatching { json.parseToJsonElement(raw) is JsonObject }.getOrDefault(false)
         }
     }
