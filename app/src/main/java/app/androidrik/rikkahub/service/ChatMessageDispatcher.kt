@@ -12,9 +12,13 @@ import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.model.Conversation
 import app.androidrik.rikkahub.data.model.GroupChatConfig
+import app.androidrik.rikkahub.data.model.GroupDiscussionConfig
+import app.androidrik.rikkahub.data.model.GroupReplyMode
 import app.androidrik.rikkahub.data.model.GroupTurnParameters
+import app.androidrik.rikkahub.data.model.captureParameters
 import app.androidrik.rikkahub.data.model.capturePlan
 import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.model.resolveDirectGroupMentions
 import app.androidrik.rikkahub.data.model.localFileUrls
 import app.androidrik.rikkahub.data.model.mergeGenerationMessages
 import app.androidrik.rikkahub.data.model.pathNodes
@@ -93,8 +97,35 @@ internal class ChatMessageDispatcher(
     private val steeringDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val logWarn: (String, Throwable) -> Unit = { _, _ -> },
 ) {
-    private fun captureGroupParameters(session: ConversationSession): List<GroupTurnParameters> =
-        session.state.value.groupChat?.capturePlan(currentSettings()).orEmpty()
+    private data class GroupEnqueuePlan(
+        val speakers: List<Uuid> = emptyList(),
+        val parameters: List<GroupTurnParameters> = emptyList(),
+        val replyMode: GroupReplyMode? = null,
+        val discussion: GroupDiscussionConfig? = null,
+    )
+
+    private fun resolveGroupEnqueuePlan(
+        session: ConversationSession,
+        content: List<UIMessagePart>,
+    ): GroupEnqueuePlan {
+        val group = session.state.value.groupChat ?: return GroupEnqueuePlan()
+        val settings = currentSettings()
+        val mentioned = resolveDirectGroupMentions(content, group.members, settings.assistants)
+        if (mentioned.isNotEmpty()) {
+            return GroupEnqueuePlan(
+                speakers = mentioned,
+                parameters = if (settings.init) emptyList() else mentioned.map { group.captureParameters(settings, it) },
+                replyMode = if (mentioned.size == 1) GroupReplyMode.SELECTED else GroupReplyMode.CUSTOM,
+                discussion = group.discussion,
+            )
+        }
+        return GroupEnqueuePlan(
+            speakers = group.replyPlan(),
+            parameters = group.capturePlan(settings),
+            replyMode = group.replyMode,
+            discussion = group.discussion,
+        )
+    }
 
     // Waiting on the mutex can outlive the session that originally accepted the input.
     private fun canSend(session: ConversationSession): Boolean =
@@ -124,15 +155,16 @@ internal class ChatMessageDispatcher(
                     synchronized(session) {
                         if (!canSend(session)) return@synchronized
                         if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
+                        val groupPlan = resolveGroupEnqueuePlan(session, content)
                         session.messageQueue.enqueue(
                             content,
                             answer,
                             annotations = annotations,
                             allowPhoneUse = allowPhoneUse,
-                            groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                            groupParameters = captureGroupParameters(session),
-                            groupReplyMode = session.state.value.groupChat?.replyMode,
-                            groupDiscussion = session.state.value.groupChat?.discussion,
+                            groupSpeakers = groupPlan.speakers,
+                            groupParameters = groupPlan.parameters,
+                            groupReplyMode = groupPlan.replyMode,
+                            groupDiscussion = groupPlan.discussion,
                         )
                         dispatchNextQueuedMessage(conversationId)
                     }
@@ -159,15 +191,16 @@ internal class ChatMessageDispatcher(
                     try {
                         val enqueued = synchronized(session) {
                             if (session.deleting) return@synchronized false
+                            val groupPlan = resolveGroupEnqueuePlan(session, content)
                             session.messageQueue.enqueueFirst(
                                 content,
                                 answer,
                                 annotations,
                                 allowPhoneUse = allowPhoneUse,
-                                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                                groupParameters = captureGroupParameters(session),
-                                groupReplyMode = session.state.value.groupChat?.replyMode,
-                                groupDiscussion = session.state.value.groupChat?.discussion,
+                                groupSpeakers = groupPlan.speakers,
+                                groupParameters = groupPlan.parameters,
+                                groupReplyMode = groupPlan.replyMode,
+                                groupDiscussion = groupPlan.discussion,
                             )
                             true
                         }
@@ -214,6 +247,7 @@ internal class ChatMessageDispatcher(
         synchronized(session) {
             if (session.deleting) return
             if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
+            val groupPlan = resolveGroupEnqueuePlan(session, content)
             session.messageQueue.enqueue(
                 content,
                 answer,
@@ -221,10 +255,10 @@ internal class ChatMessageDispatcher(
                 loopGate = loopGate,
                 turnOwner = turnOwner,
                 allowPhoneUse = allowPhoneUse,
-                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                groupParameters = captureGroupParameters(session),
-                groupReplyMode = session.state.value.groupChat?.replyMode,
-                groupDiscussion = session.state.value.groupChat?.discussion,
+                groupSpeakers = groupPlan.speakers,
+                groupParameters = groupPlan.parameters,
+                groupReplyMode = groupPlan.replyMode,
+                groupDiscussion = groupPlan.discussion,
             )
             dispatchNextQueuedMessage(conversationId)
         }
@@ -241,15 +275,16 @@ internal class ChatMessageDispatcher(
         synchronized(session) {
             if (session.deleting) return
             if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
+            val groupPlan = resolveGroupEnqueuePlan(session, content)
             session.messageQueue.enqueue(
                 parts = content,
                 answer = true,
                 annotations = annotations,
                 allowPhoneUse = allowPhoneUse,
-                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                groupParameters = captureGroupParameters(session),
-                groupReplyMode = session.state.value.groupChat?.replyMode,
-                groupDiscussion = session.state.value.groupChat?.discussion,
+                groupSpeakers = groupPlan.speakers,
+                groupParameters = groupPlan.parameters,
+                groupReplyMode = groupPlan.replyMode,
+                groupDiscussion = groupPlan.discussion,
                 steer = true,
             )
             dispatchNextQueuedMessage(conversationId)
@@ -349,13 +384,15 @@ internal class ChatMessageDispatcher(
                 message.parts.any { it is UIMessagePart.Tool && it.isPending }
             }) { strings.voiceToolsBeforeResume }
             if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
+            val voiceParts = listOf(UIMessagePart.Text(text))
+            val groupPlan = resolveGroupEnqueuePlan(session, voiceParts)
             session.messageQueue.enqueue(
-                listOf(UIMessagePart.Text(text)),
+                voiceParts,
                 reply = reply,
-                groupSpeakers = session.state.value.groupChat?.replyPlan().orEmpty(),
-                groupParameters = captureGroupParameters(session),
-                groupReplyMode = session.state.value.groupChat?.replyMode,
-                groupDiscussion = session.state.value.groupChat?.discussion,
+                groupSpeakers = groupPlan.speakers,
+                groupParameters = groupPlan.parameters,
+                groupReplyMode = groupPlan.replyMode,
+                groupDiscussion = groupPlan.discussion,
             )
             dispatchNextQueuedMessage(conversationId)
         }

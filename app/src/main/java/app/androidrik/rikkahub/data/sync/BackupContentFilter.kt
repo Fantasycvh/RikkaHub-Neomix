@@ -33,6 +33,7 @@ internal object BackupContentFilter {
         "lorebooks",
         // 聊天辅助资产，与提示词预设/世界书同域（v4 起从 ABOUT 移入）
         "quickMessages",
+        "groupTemplates",
     )
 
     private val PROVIDER_KEYS = setOf(

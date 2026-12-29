@@ -323,6 +323,7 @@ class SettingsStore(
         val ASSISTANTS = stringPreferencesKey("assistants")
         val ASSISTANT_TAGS = stringPreferencesKey("assistant_tags")
         val FAVORITE_TAGS = stringPreferencesKey("favorite_tags")
+        val GROUP_TEMPLATES = stringPreferencesKey("group_templates")
 
         // 搜索
         val SEARCH_SERVICES = stringPreferencesKey("search_services")

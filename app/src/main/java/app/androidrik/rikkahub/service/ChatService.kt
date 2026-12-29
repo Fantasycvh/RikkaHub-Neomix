@@ -527,6 +527,12 @@ class ChatService internal constructor(
     suspend fun createGroupConversation(title: String, memberIds: List<Uuid>): Uuid =
         groupChatManager.createGroupConversation(title, memberIds)
 
+    suspend fun createGroupConversation(title: String, config: GroupChatConfig): Uuid =
+        groupChatManager.createGroupConversation(title, config)
+
+    suspend fun duplicateGroupConversation(sourceId: Uuid): Uuid =
+        groupChatManager.duplicateGroupConversation(sourceId)
+
     suspend fun updateGroupChat(conversationId: Uuid, config: GroupChatConfig, title: String? = null) =
         groupChatManager.updateGroupChat(conversationId, config, title)
 

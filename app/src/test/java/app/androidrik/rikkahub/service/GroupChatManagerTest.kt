@@ -13,9 +13,14 @@ import app.androidrik.rikkahub.data.model.GroupChatConfig
 import app.androidrik.rikkahub.data.model.GroupChatContext
 import app.androidrik.rikkahub.data.model.GroupChatMember
 import app.androidrik.rikkahub.data.model.GroupFloatOverride
+import app.androidrik.rikkahub.data.model.GroupMcpGrant
 import app.androidrik.rikkahub.data.model.GroupMemberOverrides
+import app.androidrik.rikkahub.data.model.GroupMemoryBank
+import app.androidrik.rikkahub.data.model.GroupMemoryEntry
 import app.androidrik.rikkahub.data.model.GroupReplyMode
+import app.androidrik.rikkahub.data.model.GroupSkillGrant
 import app.androidrik.rikkahub.data.model.GroupToolCapability
+import app.androidrik.rikkahub.data.model.GroupWorkspacePermission
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.groupPublicSources
@@ -446,5 +451,74 @@ class GroupChatManagerTest {
         assertNull(harness.db[convId])
         assertNull(harness.sessions[convId])
         assertTrue(session.state.value.messageNodes.isEmpty())
+    }
+
+    @Test
+    fun `createGroupConversation with config and duplicateGroupConversation strip grants and history`() = runBlocking {
+        val harness = Harness(testSettings(), temp.newFolder("w5"))
+        val digest = "b".repeat(64)
+        val rawConfig = GroupChatConfig(
+            members = listOf(
+                GroupChatMember(
+                    assistantId = memberA,
+                    name = "OldA",
+                    overrides = GroupMemberOverrides(temperature = GroupFloatOverride(0.6f)),
+                    allowedTools = setOf(GroupToolCapability.MEMORY_WRITE),
+                    mcpGrants = setOf(GroupMcpGrant(Uuid.random(), "tool", digest)),
+                    skillGrants = setOf(GroupSkillGrant("skill", digest)),
+                    workspacePermissions = setOf(GroupWorkspacePermission.READ),
+                ),
+                GroupChatMember(assistantId = memberB, name = "OldB"),
+            ),
+            replyMode = GroupReplyMode.IN_ORDER,
+            memory = GroupMemoryBank(
+                enabled = true,
+                revision = 1L,
+                entries = listOf(GroupMemoryEntry(content = "private", revision = 1L, updatedAt = 1L)),
+            ),
+            allowedTools = setOf(GroupToolCapability.TIME),
+            mcpGrants = setOf(GroupMcpGrant(Uuid.random(), "srv", digest)),
+            skillGrants = setOf(GroupSkillGrant("sk", digest)),
+            workspaceEnabled = true,
+            workspacePermissions = setOf(GroupWorkspacePermission.READ),
+            linuxImageId = digest,
+        )
+
+        val createdId = harness.manager.createGroupConversation("From Template", rawConfig)
+        val created = harness.db.getValue(createdId)
+        val createdGroup = created.groupChat!!
+        assertTrue(created.memoryDisabled)
+        assertEquals(GroupReplyMode.IN_ORDER, createdGroup.replyMode)
+        assertEquals(0.6f, createdGroup.members[0].overrides.temperature?.value)
+        assertFalse(createdGroup.memory.enabled)
+        assertTrue(createdGroup.allowedTools.isEmpty())
+        assertTrue(createdGroup.mcpGrants.isEmpty())
+        assertTrue(createdGroup.skillGrants.isEmpty())
+        assertFalse(createdGroup.workspaceEnabled)
+        assertNull(createdGroup.linuxImageId)
+
+        // 模拟已有历史和授权后复制群聊：不带历史消息、不带敏感授权
+        val userNode = UIMessage.user("history line").toMessageNode()
+        harness.db[createdId] = created.copy(
+            messageNodes = listOf(userNode),
+            activeLeafNodeId = userNode.id,
+            upstreamConfig = UpstreamConversationConfig(groupChat = rawConfig),
+            memoryDisabled = false,
+        )
+        val duplicatedId = harness.manager.duplicateGroupConversation(createdId)
+        val duplicated = harness.db.getValue(duplicatedId)
+        val duplicatedGroup = duplicated.groupChat!!
+        assertEquals("From Template（副本）", duplicated.title)
+        assertTrue(duplicated.messageNodes.isEmpty())
+        assertTrue(duplicated.memoryDisabled)
+        assertEquals(GroupReplyMode.IN_ORDER, duplicatedGroup.replyMode)
+        assertEquals(0.6f, duplicatedGroup.members[0].overrides.temperature?.value)
+        assertFalse(duplicatedGroup.memory.enabled)
+        assertTrue(duplicatedGroup.allowedTools.isEmpty())
+        assertTrue(duplicatedGroup.mcpGrants.isEmpty())
+        assertTrue(duplicatedGroup.skillGrants.isEmpty())
+        assertFalse(duplicatedGroup.workspaceEnabled)
+        assertTrue(duplicatedGroup.workspacePermissions.isEmpty())
+        assertNull(duplicatedGroup.linuxImageId)
     }
 }

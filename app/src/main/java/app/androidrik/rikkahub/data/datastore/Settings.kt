@@ -25,6 +25,7 @@ import app.androidrik.rikkahub.data.export.ExportDisplayScheme
 import app.androidrik.rikkahub.data.files.DEFAULT_EXPORT_RETENTION_DAYS
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.DEFAULT_SUBAGENT_PRESETS
+import app.androidrik.rikkahub.data.model.GroupChatTemplate
 import app.androidrik.rikkahub.data.model.ImportSourceRecord
 import app.androidrik.rikkahub.data.model.Lorebook
 import app.androidrik.rikkahub.data.model.PromptInjection
@@ -245,6 +246,7 @@ data class Settings(
     val promptPresets: List<PromptPreset> = listOf(DEFAULT_MODE_INJECTIONS.asSinglePreset()),
     val lorebooks: List<Lorebook> = emptyList(),
     val quickMessages: List<QuickMessage> = emptyList(),
+    val groupTemplates: List<GroupChatTemplate> = emptyList(),
     val webServerEnabled: Boolean = false,
     val webServerPort: Int = 8080,
     /** 安全策略：Web 鉴权恒开（不提供不鉴权模式）。读路径同样强制为 true。 */

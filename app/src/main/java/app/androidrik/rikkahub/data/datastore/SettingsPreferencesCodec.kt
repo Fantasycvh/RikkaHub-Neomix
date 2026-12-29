@@ -114,6 +114,7 @@ internal fun SettingsStore.Companion.encodeSettingsFields(
     preferences[SELECT_ASSISTANT] = corrected.assistantId.toString()
     preferences[ASSISTANT_TAGS] = JsonInstant.encodeToString(settings.assistantTags)
     preferences[FAVORITE_TAGS] = JsonInstant.encodeToString(settings.favoriteTags)
+    preferences[GROUP_TEMPLATES] = JsonInstant.encodeToString(corrected.groupTemplates)
 
     preferences[SEARCH_SERVICES] = JsonInstant.encodeToString(settings.searchServices)
     preferences[SEARCH_COMMON] = JsonInstant.encodeToString(settings.searchCommonOptions)
@@ -311,6 +312,11 @@ internal fun SettingsStore.Companion.decodePreferenceFields(preferences: Prefere
         retrySetting = preferences[RETRY_SETTING]?.let { JsonInstant.decodeFromString(it) }
             ?: RetrySetting(),
         assistants = JsonInstant.decodeFromString(preferences[ASSISTANTS] ?: "[]"),
+        groupTemplates = preferences[GROUP_TEMPLATES]?.let { raw ->
+            runCatching {
+                JsonInstant.decodeFromString<List<app.androidrik.rikkahub.data.model.GroupChatTemplate>>(raw)
+            }.getOrDefault(emptyList())
+        } ?: emptyList(),
         dynamicColor = preferences[DYNAMIC_COLOR] != false,
         dynamicColorSeedColor = preferences[DYNAMIC_COLOR_SEED]?.takeIf { it.isNotBlank() }?.toLongOrNull(),
         themeId = preferences[THEME_ID] ?: DEFAULT_THEME_ID,

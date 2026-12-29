@@ -20,6 +20,7 @@ import app.androidrik.rikkahub.data.model.GroupToolCapability
 import app.androidrik.rikkahub.data.model.GroupWorkspacePermission
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.model.availableGroupMcpTools
+import app.androidrik.rikkahub.data.model.duplicateSanitized
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.groupPublicSources
 import app.androidrik.rikkahub.data.model.resolveGroupMember
@@ -83,11 +84,37 @@ internal class GroupChatManager(
             val member = requireNotNull(settings.getAssistantById(id)) { "群成员已删除，请重新选择" }
             GroupChatMember(id, member.name.ifBlank { "未命名助手" })
         }
-        val group = GroupChatConfig(members)
-        val conversation = Conversation.ofId(Uuid.random(), members.first().assistantId, newConversation = true).copy(
-            title = title.trim().ifBlank { "群聊 · ${members.joinToString("、") { it.name }}" },
+        return createGroupConversation(title, GroupChatConfig(members))
+    }
+
+    suspend fun createGroupConversation(title: String, config: GroupChatConfig): Uuid {
+        val settings = awaitSettings()
+        val sanitized = config.duplicateSanitized(settings.assistants)
+        val conversation = Conversation.ofId(Uuid.random(), sanitized.members.first().assistantId, newConversation = true).copy(
+            title = title.trim().ifBlank { "群聊 · ${sanitized.members.joinToString("、") { it.name }}" },
             memoryDisabled = true,
-            upstreamConfig = UpstreamConversationConfig(groupChat = group),
+            upstreamConfig = UpstreamConversationConfig(groupChat = sanitized),
+        )
+        persistence.insertConversation(conversation)
+        conversations.putConversation(conversation.id, conversation)
+        return conversation.id
+    }
+
+    /** 复制群聊（空白历史 + 剥离所有敏感授权，仅保留有效成员与安全参数覆盖）。 */
+    suspend fun duplicateGroupConversation(sourceId: Uuid): Uuid {
+        val settings = awaitSettings()
+        val source = conversations.sessionOrNull(sourceId)?.state?.value
+            ?: persistence.getConversationById(sourceId)
+            ?: throw IllegalArgumentException("群聊已删除或不存在")
+        val sourceGroup = requireNotNull(source.groupChat) { "仅支持复制群聊会话" }
+        val sanitized = sourceGroup.duplicateSanitized(settings.assistants)
+        val baseTitle = source.title.trim().ifBlank {
+            "群聊 · ${sanitized.members.joinToString("、") { it.name }}"
+        }
+        val conversation = Conversation.ofId(Uuid.random(), sanitized.members.first().assistantId, newConversation = true).copy(
+            title = "$baseTitle（副本）",
+            memoryDisabled = true,
+            upstreamConfig = UpstreamConversationConfig(groupChat = sanitized),
         )
         persistence.insertConversation(conversation)
         conversations.putConversation(conversation.id, conversation)

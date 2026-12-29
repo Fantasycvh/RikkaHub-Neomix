@@ -21,6 +21,7 @@ import app.androidrik.rikkahub.data.model.GroupReplyMode
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
 import app.androidrik.rikkahub.data.model.captureParameters
 import app.androidrik.rikkahub.data.model.groupChat
+import app.androidrik.rikkahub.data.model.resolveDirectGroupMentions
 import app.androidrik.rikkahub.data.model.toMessageNode
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
@@ -375,5 +376,70 @@ class GroupDiscussionCoordinatorTest {
         )
         coordinator.dismissGroupDiscussionState(conv.id)
         assertNull(stateFlow.value)
+    }
+
+    @Test
+    fun `queued direct mention overrides round-robin or moderated mode without mutating group config`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val settings = testSettings()
+        val discussionConfig = GroupChatConfig(
+            members = listOf(
+                GroupChatMember(speakerA, "Alice"),
+                GroupChatMember(speakerB, "Bob"),
+            ),
+            selectedSpeakerId = speakerA,
+            replyMode = GroupReplyMode.ROUND_ROBIN,
+            discussion = GroupDiscussionConfig(roundRobinCycles = 2),
+        )
+        val userNode = UIMessage.user("@Bob 请直接回答").toMessageNode()
+        val conv = Conversation.ofId(Uuid.random(), speakerA).copy(
+            messageNodes = listOf(userNode),
+            activeLeafNodeId = userNode.id,
+            upstreamConfig = UpstreamConversationConfig(groupChat = discussionConfig),
+        )
+        val session = ConversationSession(conv.id, conv, scope, {})
+        val spokenIds = mutableListOf<Uuid?>()
+
+        val coordinator = GroupDiscussionCoordinator(
+            appScope = scope,
+            awaitSettings = { settings },
+            currentSettings = { settings },
+            sessions = FakeChatSessionStore(sessions = linkedMapOf(conv.id to session), sessionScope = scope),
+            compressForGroupRound = GroupRoundCompressor { _, _, _, _, _, _ -> error("unused") },
+            completeModerator = GroupModeratorCompleter { _, _, _, _, _, _, _ -> error("unused that round-robin/moderated ran") },
+            completeMemberTurn = GroupMemberTurnExecutor { _, speakerId, _, _, _, _, _, _ ->
+                spokenIds += speakerId
+                val cur = session.state.value
+                val replyNode = UIMessage.assistant("Direct reply")
+                    .copy(groupSpeakerId = speakerId, groupSpeakerName = "Bob")
+                    .toMessageNode()
+                    .copy(parentId = cur.activeLeafNodeId)
+                session.state.value = cur.copy(
+                    messageNodes = cur.messageNodes + replyNode,
+                    activeLeafNodeId = replyNode.id,
+                )
+            },
+            manualCompressRegistry = ManualCompressionRegistry(),
+            errorReporter = ChatErrorReporter(),
+            onGenerationDone = {},
+        )
+
+        val mentioned = resolveDirectGroupMentions(
+            userNode.currentMessage.parts,
+            discussionConfig.members,
+            settings.assistants,
+        )
+        assertEquals(listOf(speakerB), mentioned)
+        val queued = QueuedMessage(
+            parts = userNode.currentMessage.parts,
+            groupSpeakers = mentioned,
+            groupParameters = mentioned.map { discussionConfig.captureParameters(settings, it) },
+            groupReplyMode = GroupReplyMode.SELECTED,
+            groupDiscussion = discussionConfig.discussion,
+        )
+        coordinator.executeQueuedGroupReply(conv.id, settings, discussionConfig, queued)
+
+        assertEquals(listOf(speakerB), spokenIds)
+        assertEquals(GroupReplyMode.ROUND_ROBIN, session.state.value.groupChat?.replyMode)
     }
 }
