@@ -1,14 +1,14 @@
 # 增强型 Markdown 与原生可视化体系 · 第一批实施规划
 
-2026-12-29 · **第一批及统一容器解析预留已获授权，待定时实施**。基线 `7654dfa6c0`。
+2026-12-29 · **第一批和统一容器解析预留已实施**。基线 `7654dfa6c0`。
 
-本文档聚焦**增强型 Markdown 与原生可视化体系**的第一批（语义标注与强调 Callout）实施规划，同时为第二批（Steps、Timeline、Tabs、Compare、Details 等结构化组件）预留统一的容器解析、流式分组与导出基础层。当前阶段仅落盘规划，暂不开始编码；不恢复 TeX 编译，不修改历史消息数据库与旧版序列化数据兼容语义。
+本文档聚焦**增强型 Markdown 与原生可视化体系**的第一批（语义标注与强调 Callout）实施规划，同时为第二批（Steps、Timeline、Tabs、Compare、Details 等结构化组件）预留统一的容器解析、流式分组与导出基础层。[验收记录](../verification/markdown-callouts-2026-12-29.md)列出了测试范围和未覆盖项。不恢复 TeX 编译，不修改历史消息数据库与旧版序列化数据兼容语义。
 
 ## 一、路线定位与已确认决策
 
 | 批次 | 定位与内容 | 优先级 | 状态 |
 |---|---|---|---|
-| **第一批** | 多语法 Callout（GitHub Alert / Obsidian Callout / VitePress 容器 / MkDocs 标注）、12 种语义类型、4 套主题适配外观、参数微调、流式防闪烁及四路导出兼容 + **统一容器基础层** | **P0** | 本规划范围（暂未实施） |
+| **第一批** | 多语法 Callout（GitHub Alert / Obsidian Callout / VitePress 容器 / MkDocs 标注）、12 种语义类型、4 套主题适配外观、参数微调、流式防闪烁及四路导出兼容 + **统一容器基础层** | **P0** | 已实施 |
 | **第二批** | `::: steps`、`::: timeline`、`::: tabs`、`::: compare`、`::: details`、文件树、`==高亮==`、`\|\|剧透\|\|`、`<kbd>`、脚注回跳 | P1 | 仅在第一批预留统一容器骨架 |
 | **第三批** | 普通 Markdown 表格一键转图表、`chart_display` 图形扩展、轻量指标组件 | P1 | 后续规划 |
 | **第四批** | 可视化能力库与标准化教学/交互卡片 | P2 | 后续规划 |
@@ -17,7 +17,7 @@
 
 - **模型引导默认档位**：默认 **`OFF`（关闭）**，与现有 `enableVisualCardGuidance` 保持一致（确保老用户系统提示词前缀缓存逐字节不变、`PromptAssemblyTest` 既有断言零破坏）。支持在设置中切换 `OFF` / `MODERATE` / `RICH` 三档。
 - **设置入口落点**：放在 **外观 → 排版与渲染页**（`app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceTypographyPage.kt` 的 `code_display` 卡片组内，紧邻 HTML 卡片与代码块设置），提供 4 套样式选择、`ModalBottomSheet` 参数微调（含实时预览）以及三档引导模式切换。
-- **交付顺序**：先单独提交规划。定时任务启动后实施第一批，预留第二批统一容器解析能力，完成真机验收与问题修复后按功能分批本地提交。第二批具体组件及第三、四批留待后续决策。本次不推送。
+- **交付顺序**：规划基线为 `08f2ace6bb`。第一批按功能分批本地提交，第二批只预留容器解析。第二批具体组件及第三、四批留待后续决策。本次不推送。
 
 ## 二、基线核对与前置风险约束
 
@@ -25,12 +25,12 @@
 
 | 位置 | 已核对事实与风险 | 实施约束 |
 |---|---|---|
-| `bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownParser.kt` | `DomConverter` 在 `softBreakAsLineBreak = false` 时，`normalizeText()` 会把换行折成空格；若先转 inline 再匹配 `> [!WARNING]\n> 正文`，正文首句会被误并入标题。 | 在 `DomConverter` 的 `"blockquote"` 分支中，**先按首个 `<p data-md>` 子节点的首次 `\n` 或 `<br>` 切分首行与正文**，再分别调用 `inlines()`，确保任意 `softBreakAsLineBreak` 设置下都能保留标题内加粗、行内代码与公式渲染。 |
-| `bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownStreamParser.kt` | `group()` 仅在 HTML 标签深度 `depth > 0` 时合组，`REPARSED_CHUNKS = 2`；未闭合的 `:::` 容器若在流式阶段产生 3 段以上内容，首段会被提前冻结进 `kept`，闭合时无法整块归拢。 | 新增统一预处理器 `MarkdownContainerPreprocessor`（新），在代码与公式外将已识别的容器包装为内部块级标签 `<bt-container>`（配 `<bt-container-title>`），复用 `group()` 深度计数将整块锁定在单一 `Chunk` 与单一 `MarkdownRenderUnit` 内，保证 `id` 稳定；流式结束后若仍未闭合，回退并保留原文。 |
-| `bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/StreamingEnd.kt` | 流式吐字遇到 `> [!`、`> [!WARN`、`::: warn` 或开放容器末尾半截 `:` / `::` 闭合行时，未完整语法会先闪烁成源码或普通引用块再跳变成卡片。 | 扩展尾部截断/隐藏逻辑：隐藏未收口的首行标记（`> [!` 至未换行且未成整标记前、`::: type` 未换行前、`!!!` / `???` 未换行前）以及开放 `:::` 容器末尾的半截 `:` / `::` 闭合行，避免反复重排与折叠态跳变。 |
-| `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatRenderIndex.kt` | `atomicBlockPreview()` 对超过 `LARGE_ATOMIC_BLOCK_CHARS`（`24,000`）的原子块直接截取 `MarkdownRenderDocument.renderSource` 展示。 | 若 `renderSource` 切片含 `<bt-container>` 或 `<bt-container-title>` 内部标记，必须在 `atomicBlockPreview()` 过滤剥离，防止超大块降级预览泄露内部标签。 |
+| `bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownParser.kt` | `DomConverter` 在 `softBreakAsLineBreak = false` 时，`normalizeText()` 会把换行折成空格；若先转 inline 再匹配 `> [!WARNING]\n> 正文`，正文首句会被误并入标题。 | `MarkdownContainers` 在软换行处理前把标题与正文分成两个引用段落。`DomConverter` 先取标题节点，再按常规 Markdown 解析正文。 |
+| `bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownStreamParser.kt` | `group()` 仅在 HTML 标签深度 `depth > 0` 时合组，`REPARSED_CHUNKS = 2`；未闭合的 `:::` 容器若在流式阶段产生 3 段以上内容，首段会被提前冻结进 `kept`，闭合时无法整块归拢。 | 先投影为同一个 GFM 引用节点，复用现有分组。暂未闭合时 `closed=false`，结束后仍未闭合则保留原文。 |
+| `bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/StreamingEnd.kt` | 流式吐字遇到 `> [!`、`> [!WARN`、`::: warn` 或开放容器末尾半截 `:` / `::` 闭合行时，未完整语法会先闪烁成源码或普通引用块再跳变成卡片。 | `MarkdownContainers.project` 在调用既有流式补全逻辑前隐藏末尾未完成的标记、标题行和半截闭合行。 |
+| `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatRenderIndex.kt` | `atomicBlockPreview()` 对超过 `LARGE_ATOMIC_BLOCK_CHARS`（`24,000`）的原子块直接截取 `MarkdownRenderDocument.renderSource` 展示。 | 超大块降级预览使用 `MarkdownContainers.readablePreview` 显示可读标记，原始文档仍保留用户输入。 |
 | `app/src/main/java/app/androidrik/rikkahub/ui/components/message/MarkdownParagraphs.kt` 与 `app/src/main/java/app/androidrik/rikkahub/ui/components/cards/HtmlCardSplitter.kt` | 多气泡分段（`splitMarkdownParagraphs`）仅保护代码围栏与 `$$` / `\[` 公式块；`HtmlCardSplitter.split` 也仅识别代码围栏与 HTML 标签。两者都会把含空行的 `:::` / `!!!` 容器从中间撕裂。 | 两处同步接入容器边界识别（追踪 `:::` 嵌套栈与 `!!!` / `???` 缩进续行），保证容器块不会被跨气泡拆断，也不会因内部包含代码块而被中途截成碎片。 |
-| `app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/MarkdownHtml.kt`、`app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ExportHtml.kt`、`app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/MarkdownWeb.kt` 与 `app/src/main/assets/html/mark.html` | HTML 导出与单消息 WebView 预览走 `generateMarkdownHtml()`，经过白名单与选择器净化（Jsoup）。若直接输出未接管的内部标签或依赖 JS，导出页会丢失样式甚至被净化吞掉。 | 复用 `MarkdownContainerPreprocessor`，在 `MarkdownHtml.kt` 的 Jsoup 阶段将 `<bt-container>` 与 `[!TYPE]` 引用统一转换为语义 `<div class="callout ...">` 或 `<details class="callout ...">`（含标题与图标占位类），确保无 `<bt-container>` 残留与零 JS 依赖；并在 `EXPORT_BASE_CSS` 与 `mark.html` 补齐浅/深色及打印 CSS。 |
+| `app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/MarkdownHtml.kt`、`app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ExportHtml.kt`、`app/src/main/java/app/androidrik/rikkahub/ui/components/richtext/MarkdownWeb.kt` 与 `app/src/main/assets/html/mark.html` | HTML 导出与单消息 WebView 预览走 `generateMarkdownHtml()`，经过白名单与选择器净化（Jsoup）。若直接输出未接管的内部标签或依赖 JS，导出页会丢失样式甚至被净化吞掉。 | 投影后交给原有 HTML 生成和净化逻辑，再把标注的引用节点转换为 `div` 或 `details`，导出与预览共用 `CALLOUT_CSS`。 |
 
 ## 三、技术设计与架构（第一批 + 第二批统一预留）
 
@@ -70,10 +70,10 @@
 5. **AST 扩展与第二批预留（`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownNode.kt`）**：
    - 新增 `MarkdownBlock.Callout(kind: CalloutKind, title: List<MarkdownInline>?, children: List<MarkdownBlock>, collapsible: Boolean = false, defaultExpanded: Boolean = true, closed: Boolean = true)`。
    - 预留通用容器节点 `MarkdownBlock.CustomContainer(kind: String, title: List<MarkdownInline>, params: String = "", children: List<MarkdownBlock>, closed: Boolean = true)`，供第二批直接承接 `steps`、`timeline`、`tabs`、`compare`、`details` 等容器块。
-   - `MarkdownContainerPreprocessor`（新）内部维护统一的 `ContainerRegistry`：第一批仅注册 12 类 Callout 名称；第二批只需在注册表追加节点映射与对应 Compose 渲染器，无需重写流式分组、多气泡保护或导出分流逻辑。
+   - `MarkdownContainers.Default` 仅识别第一批标注。`MarkdownStreamParser` 可注入带额外名称的注册表，配合 `CustomContainer` 与 `customContainer` 插槽验证新容器。新增正式类型时仍需定义参数、渲染与导出规则。
 6. **注入与代码/公式防误触保护**：
    - 预处理器先按行识别 ```` ``` ```` / `~~~` 代码围栏、`$$` 块公式与行内代码，禁止将围栏或公式内部文本包装成容器。
-   - 对用户正文里手写的字面量 `<bt-container` / `</bt-container` / `<bt-container-title` 先执行安全转义再进入容器包装，杜绝 HTML 注入篡改块结构或属性。
+   - 投影不生成内部 HTML 标签，也不把标题或正文拼接到标签属性里。HTML 导出仍经过原有的标签及属性过滤。
 
 ### 3. 原生 Compose 渲染、外观切换与配置契约
 
@@ -91,7 +91,7 @@
 - **交互、导出与 `AGENTS.md` 合规约束**：
   - 图标统一使用 `Lucide.XXX`（`com.composables.icons.lucide.*`）。
   - 当 `LocalExportContext.current == true`（PNG 长图导出）时强制展开且禁用折叠动画与点击状态，确保长图完整输出。
-  - 标题与正文全部经 `BetterMarkdown` / BetterText 原生排版，保证文本划选、长按复制与划选引用完整可用，不引入任何 WebView。
+  - 标题与正文文本经 `BetterMarkdown` / BetterText 原生排版，保证文本划选、长按复制与划选引用完整可用，不引入任何 WebView。
   - 设置页（`SettingAppearanceTypographyPage.kt`）严格遵守 `AGENTS.md` 规范：`CardGroup` 中多块 `supportingContent` 必须用 `Column` 包裹，禁止直接平铺条件控件；参数微调放入 `ModalBottomSheet`（`CalloutStyleCustomSheet`，新），不将多表单控件内联进 `LazyColumn`。
 
 ### 4. 模型引导策略（`PromptAssembly.kt`）
@@ -110,18 +110,18 @@
 - **聊天内排版**：通过 BetterText 原生组件渲染，`MarkdownRenderUnit` 保持整块同一稳定 key，不因增量流式吐字销毁重建节点。
 - **PNG 长图导出**：经 `LocalExportContext` 强制静态展开绘制。
 - **HTML 对话导出与单消息预览**（`ExportHtml.kt`、`MarkdownHtml.kt`、`MarkdownWeb.kt`、`mark.html`）：
-  - 在 `MarkdownHtml.kt` 接入同一容器预处理器并输出 `<div class="callout callout-<kind>">`（非折叠）或 `<details class="callout callout-<kind>" open?>`（可折叠），仅包含语义标题 `<div class="callout-title">` 与正文 `<div class="callout-body">`。
+  - `MarkdownHtml.kt` 将净化后的引用节点转换为 `div.callout` 或 `details.callout`。标题使用 `div.callout-title` 或 `summary.callout-title`，保留原有正文子节点。
   - 在 `EXPORT_BASE_CSS` 与 `mark.html` 写入对应 CSS 变量与 12 类配色（适配浅/深色及 `@media print`），离线单文件直接打开即可正确渲染，不增加任何脚本标签；同时走现有 Jsoup 白名单属性过滤。
 - **Markdown 原文导出 & 复制/划选引用**：`ExportMarkdown` 与消息原始数据库始终保持原始 Markdown 文本不被改写。
 
 ## 四、分批交付顺序
 
-下列「（新）」标注为拟新建文件，其余均为本仓既有文件：
+下列清单按最终文件归组。
 
 1. **子批 1A · `bettertext-markdown` 统一容器层与流式解析**
-   - 修改：`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownNode.kt`、`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownParser.kt`、`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownStreamParser.kt`、`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/StreamingEnd.kt`、`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownDefaults.kt`、`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownBlocks.kt`。
-   - 新增：`CalloutKind.kt`（新）、`MarkdownContainerPreprocessor.kt`（新，位于 `bettertext-markdown` 同包）。
-   - 测试：新增 `MarkdownCalloutParserTest.kt`（新）、`MarkdownContainerPreprocessorTest.kt`（新），并扩展 `bettertext-markdown/src/test/java/me/rerere/bettertext/markdown/MarkdownStreamParserTest.kt`、`bettertext-markdown/src/test/java/me/rerere/bettertext/markdown/StreamingEndTest.kt`、`bettertext-markdown/src/test/java/me/rerere/bettertext/markdown/MarkdownRenderDocumentTest.kt`。
+   - 修改：`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownNode.kt`、`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownParser.kt`、`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownStreamParser.kt`、`MarkdownRenderDocument.kt`、`MarkdownInline.kt`、`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownDefaults.kt`、`bettertext-markdown/src/main/java/me/rerere/bettertext/markdown/MarkdownBlocks.kt`。
+   - 新增 `MarkdownContainers.kt`，包含语义映射、扫描器、源码范围和标题读取。
+   - `MarkdownCalloutTest.kt` 覆盖解析、闭合、流式分组和注册扩展。
 2. **子批 1B · 多气泡、长消息降级与卡片切分边界保护**
    - 修改：`app/src/main/java/app/androidrik/rikkahub/ui/components/message/MarkdownParagraphs.kt`、`app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatRenderIndex.kt`、`app/src/main/java/app/androidrik/rikkahub/ui/components/cards/HtmlCardSplitter.kt`。
    - 测试：扩展 `app/src/test/java/app/androidrik/rikkahub/ui/components/message/MarkdownParagraphsTest.kt`、`app/src/test/java/app/androidrik/rikkahub/ui/components/cards/HtmlCardSplitterTest.kt` 与 `atomicBlockPreview()` 边界用例。
