@@ -65,6 +65,7 @@ internal fun SettingsStore.Companion.encodeSettingsFields(
     settings.fastModelId?.let {
         preferences[FAST_MODEL] = it.toString()
     } ?: preferences.remove(FAST_MODEL)
+    preferences[SettingsStore.TOOL_AUTO_APPROVAL] = settings.enableToolAutoApproval
     preferences[MEMORY_EXTRACTION] = JsonInstant.encodeToString(settings.memoryExtraction)
     settings.memoryConsolidationModelId?.let {
         preferences[MEMORY_CONSOLIDATION_MODEL] = it.toString()
@@ -246,6 +247,7 @@ internal fun SettingsStore.Companion.decodePreferenceFields(preferences: Prefere
         fastModelId = preferences[FAST_MODEL]?.let { Uuid.parse(it) }
             // 旧版本「未配置」会落成 AUTO 哨兵（无清除入口时代的默认值），视为未配置
             ?.takeIf { it != DEFAULT_AUTO_MODEL_ID },
+        enableToolAutoApproval = preferences[SettingsStore.TOOL_AUTO_APPROVAL] ?: false,
         memoryExtraction = preferences[MEMORY_EXTRACTION]?.let {
             runCatching { JsonInstant.decodeFromString<app.androidrik.rikkahub.data.ai.MemoryExtractionConfig>(it) }.getOrNull()
         } ?: app.androidrik.rikkahub.data.ai.MemoryExtractionConfig(),

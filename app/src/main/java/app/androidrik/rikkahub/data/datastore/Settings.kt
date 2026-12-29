@@ -110,6 +110,8 @@ data class Settings(
     val chatModelId: Uuid = Uuid.random(),
     val fallbackChatModelId: Uuid? = null, // 主模型整轮失败后切换的备用模型（助手未配 fallback 时生效）
     val fastModelId: Uuid? = null, // 快速模型（标题/建议等后台任务的兜底）；null = 未配置
+    /** 自动审批：用快速模型审核需要审批的工具调用（默认关闭，避免静默外发参数/摘要与注入风险；开启后仅明确 ALLOW 执行） */
+    val enableToolAutoApproval: Boolean = false,
     /** 做梦（记忆整理）专用模型；未配置时依次回落到快速模型、助手聊天模型。 */
     val memoryConsolidationModelId: Uuid? = null,
     val memoryExtraction: app.androidrik.rikkahub.data.ai.MemoryExtractionConfig = app.androidrik.rikkahub.data.ai.MemoryExtractionConfig(),

@@ -167,7 +167,7 @@ internal class GenerationToolExecutor(
             val parts = last.parts.mapIndexed { index, part ->
                 if (part !is UIMessagePart.Tool || part.isExecuted || part.isPending) part
                 else running[index] ?: when (part.approvalState) {
-                    ToolApprovalState.Auto, ToolApprovalState.Approved -> part.copy(queued = true)
+                    ToolApprovalState.Auto, ToolApprovalState.Approved, is ToolApprovalState.AutoApproved -> part.copy(queued = true)
                     else -> part
                 }
             }

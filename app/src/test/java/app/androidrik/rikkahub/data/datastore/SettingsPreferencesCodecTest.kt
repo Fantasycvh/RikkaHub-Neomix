@@ -36,6 +36,8 @@ class SettingsPreferencesCodecTest {
         writeSettingsToPreferences(preferences, Json.decodeFromString<Settings>(Json.encodeToString(settings)))
         val stored = flowOf(preferences).decodeSettings().first()
         assertFalse(stored.enableAutoTitle)
+        assertFalse(stored.enableToolAutoApproval)
+        assertFalse(defaults.enableToolAutoApproval)
         assertFalse(stored.enableSuggestion)
         assertEquals(settings.titleModelId, stored.titleModelId)
         assertEquals(settings.suggestionModelId, stored.suggestionModelId)
@@ -58,5 +60,13 @@ class SettingsPreferencesCodecTest {
         val preferences = emptyPreferences().toMutablePreferences()
         writeSettingsToPreferences(preferences, original, corrected)
         assertEquals(corrected.removedAssistantIds, flowOf(preferences).decodeSettings().first().removedAssistantIds)
+    }
+
+    @Test
+    fun toolAutoApprovalSettingRoundTripsThroughPreferences() = runBlocking {
+        val preferences = emptyPreferences().toMutablePreferences()
+        val enabled = Settings(fastModelId = Uuid.random(), enableToolAutoApproval = true)
+        writeSettingsToPreferences(preferences, enabled)
+        assertEquals(true, flowOf(preferences).decodeSettings().first().enableToolAutoApproval)
     }
 }

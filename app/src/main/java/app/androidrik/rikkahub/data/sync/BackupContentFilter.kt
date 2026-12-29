@@ -44,6 +44,7 @@ internal object BackupContentFilter {
         "chatModelId",
         "fallbackChatModelId",
         "fastModelId",
+        "enableToolAutoApproval",
         "titleModelId",
         "suggestionModelId",
         "ocrModelId",

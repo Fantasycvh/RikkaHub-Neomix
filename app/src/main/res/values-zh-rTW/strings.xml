@@ -5667,4 +5667,9 @@
   <string name="setting_provider_page_category_aggregator">聚合</string>
   <string name="setting_provider_page_category_third_party">第三方</string>
   <string name="setting_provider_page_category_custom">自訂</string>
+  <string name="setting_model_page_tool_auto_approval_title">自動審批工具調用</string>
+  <string name="setting_model_page_tool_auto_approval_desc">需設定快速模型且工作階段權限為「受控」檔生效：先由快速模型審核需手動確認的工具調用。工具參數與近期對話摘要（不含工具輸出）會傳送給快速模型服務商，模型審核仍可能被誤導或誤判。僅明確判為安全（ALLOW）的調用會立即執行；破壞性 shell 指令、提問（ask_user）與手機操控（phone_use）始終需你本人確認，未放行項保留待批並顯示理由。</string>
+  <string name="stats_page_source_tool_approval">工具審批</string>
+  <string name="chat_message_tool_auto_approved">自動審批放行</string>
+  <string name="chat_message_tool_auto_approval_note">快速模型未自動放行：%1$s</string>
 </resources>

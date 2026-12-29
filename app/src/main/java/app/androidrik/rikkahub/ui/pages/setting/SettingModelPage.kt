@@ -234,6 +234,21 @@ private fun ModelSettingsPage(
             onSelect = { vm.updateSettings(settings.copy(fastModelId = it.id)) },
             onClear = { vm.updateSettings(settings.copy(fastModelId = null)) },
         )
+        // 自动审批工具调用（上游 4da52bd79；默认关闭，附明确隐私/注入风险说明，需配快速模型且仅在 GUARDED 档生效）
+        CardGroup(title = { Text(stringResource(R.string.setting_model_page_tool_auto_approval_title)) }) {
+            item(
+                headlineContent = { Text(stringResource(R.string.setting_model_page_tool_auto_approval_title)) },
+                supportingContent = { Text(stringResource(R.string.setting_model_page_tool_auto_approval_desc)) },
+                trailingContent = {
+                    Switch(
+                        checked = settings.enableToolAutoApproval,
+                        onCheckedChange = { enabled ->
+                            vm.updateSettings(settings.copy(enableToolAutoApproval = enabled))
+                        },
+                    )
+                },
+            )
+        }
         Column {
             CardGroup(title = { Text(stringResource(R.string.setting_memory_inject_budget_title)) }) {
                 formItem {

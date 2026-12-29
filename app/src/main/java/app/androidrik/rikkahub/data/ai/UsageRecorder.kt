@@ -54,6 +54,9 @@ enum class UsageSource {
 
     /** 媒体生成（生图/生视频；手动创作、聊天工具与定时模板三分支共用一个来源标签） */
     MEDIA,
+
+    /** 快速模型自动审批工具调用（上游 4da52bd79） */
+    TOOL_APPROVAL,
 }
 
 /**

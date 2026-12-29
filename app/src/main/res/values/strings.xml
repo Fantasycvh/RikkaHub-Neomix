@@ -5667,4 +5667,9 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_provider_page_category_aggregator">Aggregator</string>
   <string name="setting_provider_page_category_third_party">Third-party</string>
   <string name="setting_provider_page_category_custom">Custom</string>
+  <string name="setting_model_page_tool_auto_approval_title">Auto-approve tool calls</string>
+  <string name="setting_model_page_tool_auto_approval_desc">Only when a fast model is configured and permission is Guarded: review calls that need approval. Arguments and recent messages (excluding tool outputs) are sent to your fast-model provider, and AI review can be tricked. Only an explicit ALLOW runs immediately; destructive shell commands, ask_user and phone_use always require you. Unapproved calls remain pending with a reason.</string>
+  <string name="stats_page_source_tool_approval">Tool approval</string>
+  <string name="chat_message_tool_auto_approved">Auto-approved</string>
+  <string name="chat_message_tool_auto_approval_note">Fast model did not auto-approve: %1$s</string>
 </resources>

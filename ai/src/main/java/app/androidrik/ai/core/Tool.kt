@@ -64,6 +64,8 @@ data class Tool(
     val deferLoading: Boolean = false,
     /** 是否为延迟加载目录检索元工具（Responses 序列化为 `type="tool_search", execution="client"`）。 */
     val isDeferredToolSearch: Boolean = false,
+    /** 审批其实是在等用户本人作答（如 ask_user），只能用户处理，不交给快速模型自动审核（上游 4da52bd79） */
+    val requiresUserInput: Boolean = false,
     val execute: suspend (JsonElement) -> List<UIMessagePart>
 )
 

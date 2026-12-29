@@ -74,6 +74,7 @@ internal fun buildAskUserTool(): Tool = Tool(
         )
     },
     needsApproval = { true },
+    requiresUserInput = true,
     execute = {
         error("ask_user tool should be handled by HITL flow")
     }

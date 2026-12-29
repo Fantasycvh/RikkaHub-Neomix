@@ -43,6 +43,11 @@ sealed class ToolApprovalState {
     @SerialName("approved")
     data object Approved : ToolApprovalState()
 
+    /** 自动审核放行，没有经过用户手动点击（上游 4da52bd79） */
+    @Serializable
+    @SerialName("auto_approved")
+    data class AutoApproved(val reason: String = "") : ToolApprovalState()
+
     @Serializable
     @SerialName("denied")
     data class Denied(val reason: String = "") : ToolApprovalState()
@@ -55,6 +60,7 @@ sealed class ToolApprovalState {
 fun ToolApprovalState.canResumeToolExecution(): Boolean {
     return when (this) {
         ToolApprovalState.Approved -> true
+        is ToolApprovalState.AutoApproved -> true
         is ToolApprovalState.Denied -> true
         is ToolApprovalState.Answered -> true
         ToolApprovalState.Auto,

@@ -40,6 +40,7 @@ internal class ChatGenerationRunner(
     private val appEventBus: AppEventBus,
     private val errorReporter: ChatErrorReporter,
     private val checkpointGeneratingNode: suspend (Conversation, Uuid) -> Unit,
+    private val toolApprovalReviewer: app.androidrik.rikkahub.data.ai.ToolApprovalReviewer? = null,
 ) {
     suspend fun run(
         session: ConversationSession,
@@ -181,6 +182,7 @@ internal class ChatGenerationRunner(
             // GenerationHandler logs the actual shared plan; no second selection/tokenization for logs.
             memories = prepared.loadedMemories + prepared.sharedMemory?.entries.orEmpty(),
             sharedMemory = prepared.sharedMemory,
+            toolApprovalReviewer = toolApprovalReviewer,
             inputTransformers = prepared.transformerChains.inputTransformers,
             outputTransformers = prepared.transformerChains.outputTransformers,
             // 工具已在请求工厂按原顺序装配并计时。

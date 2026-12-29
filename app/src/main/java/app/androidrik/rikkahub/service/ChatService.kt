@@ -106,6 +106,7 @@ class ChatService internal constructor(
     private val auxiliaryGenerator: ChatAuxiliaryGenerator,
     private val promptInspection: PromptInspectionController,
     private val coordinators: ChatCoordinatorFactories,
+    private val toolApprovalReviewer: app.androidrik.rikkahub.data.ai.ToolApprovalReviewer? = null,
 ) {
     private val sessionLifecycle = ChatSessionLifecycle(
         appScope = appScope,
@@ -1144,6 +1145,7 @@ class ChatService internal constructor(
 
     private val generationRunner by lazy {
         ChatGenerationRunner(
+            toolApprovalReviewer = toolApprovalReviewer,
             sessionStore = sessionStore,
             generationHandler = generationHandler,
             generationRequestFactory = generationRequestFactory,

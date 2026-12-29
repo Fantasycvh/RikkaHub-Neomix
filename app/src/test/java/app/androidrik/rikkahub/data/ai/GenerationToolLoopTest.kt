@@ -928,6 +928,161 @@ class GenerationToolLoopTest {
         assertTrue("审批闸门要能认出它仍在等", dangerPart.isPending)
     }
 
+    // ---- 快速模型自动审批（上游 4da52bd79 本仓适配）循环级集成 ----
+
+    private fun autoApprovalReviewer(reply: String, callsCounter: AtomicInteger? = null) = ToolApprovalReviewer { _, _, _, _, _ ->
+        callsCounter?.incrementAndGet()
+        reply
+    }
+
+    @Test
+    fun `auto approval allow executes guarded tool in same batch and continues turn`() = runBlocking {
+        val executions = AtomicInteger(0)
+        val reviewCalls = AtomicInteger(0)
+        val guarded = tool("guarded_tool", needsApproval = true) {
+            executions.incrementAndGet()
+            listOf(UIMessagePart.Text("ran-ok"))
+        }
+        val provider = ScriptedProvider { step, _ ->
+            if (step == 0) toolCallStep(toolCall("c-auto-1", "guarded_tool")) else textStep("all done")
+        }
+        val snapshots = mutableListOf<List<UIMessage>>()
+        handler(provider).generateText(
+            settings = Settings(
+                providers = listOf(providerSetting),
+                chatModelId = model.id,
+                fastModelId = model.id,
+                enableToolAutoApproval = true,
+            ),
+            model = model,
+            assistant = Assistant(chatModelId = model.id),
+            messages = listOf(UIMessage.user("run it")),
+            tools = listOf(guarded),
+            toolApprovalReviewer = autoApprovalReviewer("Safe operation\nALLOW", reviewCalls),
+        ).collect { chunk -> if (chunk is GenerationChunk.Messages) snapshots += chunk.messages }
+
+        assertEquals(1, executions.get())
+        assertEquals(1, reviewCalls.get())
+        assertEquals(2, provider.calls.get())
+        val finalTool = snapshots.last().last().getTools().single()
+        assertTrue(finalTool.isExecuted)
+        assertTrue(finalTool.approvalState is ToolApprovalState.AutoApproved)
+        assertEquals("ran-ok", finalTool.output.filterIsInstance<UIMessagePart.Text>().single().text)
+    }
+
+    @Test
+    fun `auto approval ask keeps guarded tool pending and stops for user`() = runBlocking {
+        val executions = AtomicInteger(0)
+        val guarded = tool("guarded_tool", needsApproval = true) {
+            executions.incrementAndGet()
+            listOf(UIMessagePart.Text("ran-ok"))
+        }
+        val provider = ScriptedProvider { _, _ -> toolCallStep(toolCall("c-ask-1", "guarded_tool")) }
+        val snapshots = mutableListOf<List<UIMessage>>()
+        handler(provider).generateText(
+            settings = Settings(
+                providers = listOf(providerSetting),
+                chatModelId = model.id,
+                fastModelId = model.id,
+                enableToolAutoApproval = true,
+            ),
+            model = model,
+            assistant = Assistant(chatModelId = model.id),
+            messages = listOf(UIMessage.user("run it")),
+            tools = listOf(guarded),
+            toolApprovalReviewer = autoApprovalReviewer("Touches sensitive config\nASK"),
+        ).collect { chunk -> if (chunk is GenerationChunk.Messages) snapshots += chunk.messages }
+
+        assertEquals(0, executions.get())
+        assertEquals(1, provider.calls.get())
+        val finalTool = snapshots.last().last().getTools().single()
+        assertTrue(finalTool.isPending)
+        assertEquals(ToolApprovalState.Pending, finalTool.approvalState)
+        val note = (finalTool.metadata?.get(AUTO_APPROVAL_REASON_METADATA_KEY) as kotlinx.serialization.json.JsonPrimitive).content
+        assertEquals("Touches sensitive config", note)
+    }
+
+    @Test
+    fun `auto approval switch off never invokes reviewer and keeps tool pending`() = runBlocking {
+        val executions = AtomicInteger(0)
+        val reviewCalls = AtomicInteger(0)
+        val guarded = tool("guarded_tool", needsApproval = true) {
+            executions.incrementAndGet()
+            listOf(UIMessagePart.Text("ran-ok"))
+        }
+        val provider = ScriptedProvider { _, _ -> toolCallStep(toolCall("c-off-1", "guarded_tool")) }
+        val snapshots = mutableListOf<List<UIMessage>>()
+        handler(provider).generateText(
+            settings = Settings(
+                providers = listOf(providerSetting),
+                chatModelId = model.id,
+                fastModelId = model.id,
+                enableToolAutoApproval = false,
+            ),
+            model = model,
+            assistant = Assistant(chatModelId = model.id),
+            messages = listOf(UIMessage.user("run it")),
+            tools = listOf(guarded),
+            toolApprovalReviewer = autoApprovalReviewer("Safe\nALLOW", reviewCalls),
+        ).collect { chunk -> if (chunk is GenerationChunk.Messages) snapshots += chunk.messages }
+
+        assertEquals(0, reviewCalls.get())
+        assertEquals(0, executions.get())
+        assertEquals(ToolApprovalState.Pending, snapshots.last().last().getTools().single().approvalState)
+    }
+
+    @Test
+    fun `resume with switch off reverts stale auto approved tools before executing batch`() = runBlocking {
+        val approvedExecutions = AtomicInteger(0)
+        val staleExecutions = AtomicInteger(0)
+        val reviewCalls = AtomicInteger(0)
+        val tApproved = tool("t_approved", needsApproval = true) {
+            approvedExecutions.incrementAndGet()
+            listOf(UIMessagePart.Text("approved-ok"))
+        }
+        val tStale = tool("t_stale", needsApproval = true) {
+            staleExecutions.incrementAndGet()
+            listOf(UIMessagePart.Text("stale-ok"))
+        }
+        val provider = ScriptedProvider { _, _ -> error("resuming with approved tool must not call model") }
+        // 会话恢复：上一轮 t_approved 已被用户批准，t_stale 曾被自动审批放行但尚未执行就中断
+        val initial = listOf(
+            UIMessage.user("continue"),
+            UIMessage(
+                role = MessageRole.ASSISTANT,
+                parts = listOf(
+                    toolCall("c-app", "t_approved").copy(approvalState = ToolApprovalState.Approved),
+                    toolCall("c-stale", "t_stale").copy(approvalState = ToolApprovalState.AutoApproved("old grant")),
+                ),
+            ),
+        )
+        val snapshots = mutableListOf<List<UIMessage>>()
+        handler(provider).generateText(
+            settings = Settings(
+                providers = listOf(providerSetting),
+                chatModelId = model.id,
+                fastModelId = model.id,
+                enableToolAutoApproval = false,
+            ),
+            model = model,
+            assistant = Assistant(chatModelId = model.id),
+            messages = initial,
+            tools = listOf(tApproved, tStale),
+            toolApprovalReviewer = autoApprovalReviewer("Safe\nALLOW", reviewCalls),
+        ).collect { chunk -> if (chunk is GenerationChunk.Messages) snapshots += chunk.messages }
+
+        assertEquals(1, approvedExecutions.get())
+        assertEquals("开关关闭后，遗留的 AutoApproved 不得绕过撤回直接执行", 0, staleExecutions.get())
+        assertEquals(0, reviewCalls.get())
+        assertEquals(0, provider.calls.get())
+        val finalTools = snapshots.last().last().getTools().associateBy { it.toolCallId }
+        assertTrue(finalTools.getValue("c-app").isExecuted)
+        val stale = finalTools.getValue("c-stale")
+        assertTrue(stale.isPending)
+        assertEquals(ToolApprovalState.Pending, stale.approvalState)
+    }
+
+
     // ---- Bug 2：停止生成时已执行完的工具结果丢失 ----
 
     @Test

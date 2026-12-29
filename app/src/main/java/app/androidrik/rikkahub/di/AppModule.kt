@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.di
 
+import app.androidrik.rikkahub.data.datastore.findProvider
 import kotlinx.serialization.json.Json
 import android.content.Context
 import android.os.PowerManager
@@ -325,6 +326,7 @@ val appModule = module {
             auxiliaryGenerator = get(),
             promptInspection = get(),
             coordinators = get(),
+            toolApprovalReviewer = get(),
         )
     }
 
@@ -339,6 +341,27 @@ val appModule = module {
             workspaceRepository = get(),
             taskHandoffs = get(),
         )
+    }
+
+    // 快速模型自动审批器：用量独立记为 TOOL_APPROVAL（上游 4da52bd79）
+    single {
+        app.androidrik.rikkahub.data.ai.ToolApprovalReviewer { settings, model, systemPrompt, userPrompt, tag ->
+            val providerSetting = model.findProvider(settings.providers)
+                ?: error("Fast model provider not found")
+            val provider = get<app.androidrik.rikkahub.data.ai.UsageRecorder>().wrap(
+                get<app.androidrik.ai.provider.ProviderManager>().getProviderByType(providerSetting),
+                tag,
+            )
+            val params = app.androidrik.rikkahub.service.backgroundTextGenerationParams(model)
+            provider.generateText(
+                providerSetting = providerSetting,
+                messages = listOf(
+                    app.androidrik.ai.ui.UIMessage.system(systemPrompt),
+                    app.androidrik.ai.ui.UIMessage.user(userPrompt),
+                ),
+                params = params,
+            ).message.toText()
+        }
     }
 
     // 定时任务执行层：只做「注入 + 等结束 + 报结果」，生成本体走 ChatService 老管线。

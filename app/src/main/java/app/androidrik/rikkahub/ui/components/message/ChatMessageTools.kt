@@ -437,6 +437,28 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
+                        if (tool.approvalState is ToolApprovalState.AutoApproved) {
+                            val autoReason = (tool.approvalState as ToolApprovalState.AutoApproved).reason
+                            Text(
+                                text = stringResource(R.string.chat_message_tool_auto_approved) +
+                                    if (autoReason.isNotBlank()) ": $autoReason" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (isPending) {
+                            val autoNote = (
+                                tool.metadata?.get(app.androidrik.rikkahub.data.ai.AUTO_APPROVAL_REASON_METADATA_KEY)
+                                    as? kotlinx.serialization.json.JsonPrimitive
+                                )?.content
+                            if (!autoNote.isNullOrBlank()) {
+                                Text(
+                                    text = stringResource(R.string.chat_message_tool_auto_approval_note, autoNote),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }

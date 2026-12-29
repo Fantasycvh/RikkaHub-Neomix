@@ -5669,4 +5669,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_provider_page_category_aggregator">聚合</string>
   <string name="setting_provider_page_category_third_party">第三方</string>
   <string name="setting_provider_page_category_custom">自定义</string>
+  <string name="setting_model_page_tool_auto_approval_title">自动审批工具调用</string>
+  <string name="setting_model_page_tool_auto_approval_desc">需配置快速模型且会话权限为「受控」档生效：先由快速模型审核需手动确认的工具调用。工具参数与近期对话摘要（不含工具输出）会发送给快速模型服务商，模型审核仍可能被误导或误判。仅明确判为安全（ALLOW）的调用会立即执行；破坏性 shell 命令、提问（ask_user）与手机操控（phone_use）始终需你本人确认，未放行项保留待批并显示理由。</string>
+  <string name="stats_page_source_tool_approval">工具审批</string>
+  <string name="chat_message_tool_auto_approved">自动审批放行</string>
+  <string name="chat_message_tool_auto_approval_note">快速模型未自动放行：%1$s</string>
 </resources>

@@ -497,6 +497,8 @@ class GenerationHandler(
         requestObserver: ProviderRequestObserver? = null,
         worldBookTimingSession: WorldBookTimingSession? = null,
         sharedMemory: SharedMemorySession? = null,
+        /** 快速模型自动审批器（null 或设置未开启/非 GUARDED 档时不触发，零行为变化；上游 4da52bd79） */
+        toolApprovalReviewer: ToolApprovalReviewer? = null,
     ): Flow<GenerationChunk> = flow {
         val phoneUseDisplay = if (tools.any { it.name == PHONE_USE_TOOL_NAME }) {
             phoneUseBudget.pinDisplay(settings.displaySetting.phoneUseTargetMode)
@@ -576,6 +578,7 @@ class GenerationHandler(
             emitIncrementalUpdates = emitIncrementalUpdates,
             worldBookTimingSession = worldBookTimingSession,
             sharedMemory = sharedMemory,
+            toolApprovalReviewer = toolApprovalReviewer,
             phoneUseDisplay = phoneUseDisplay,
             fallbackModel = fallbackModel,
         )
@@ -667,6 +670,7 @@ class GenerationHandler(
         val emitIncrementalUpdates: Boolean,
         val worldBookTimingSession: WorldBookTimingSession?,
         val sharedMemory: SharedMemorySession?,
+        val toolApprovalReviewer: ToolApprovalReviewer?,
         val phoneUseDisplay: PhoneUseDisplayTarget?,
         val fallbackModel: Model?,
     )
@@ -785,6 +789,9 @@ class GenerationHandler(
             val ruleEngine = config.ruleEngine
             val workspaceBudget = config.workspaceBudget
             for (stepIndex in 0 until maxSteps) {
+                // 续跑分支（else）不经过 resolveApprovalsAndExecutableTools，关闭开关/切档后遗留的
+                // AutoApproved 必须先在这里撤回 Pending，否则会被当作已放行工具直接执行。
+                revertStaleAutoApprovalsIfNeeded()
                 Log.i(TAG, "streamText: start step #$stepIndex (${targetModel.id})")
 
                 val toolsInternal = buildList {
@@ -1565,6 +1572,29 @@ class GenerationHandler(
             return false
         }
 
+        private fun isAutoApprovalActive(): Boolean =
+            config.toolApprovalReviewer != null &&
+                config.settings.enableToolAutoApproval &&
+                config.permissionMode == SessionPermissionMode.GUARDED &&
+                !config.autoDenyApproval &&
+                config.assistant.groupChatContext == null
+
+        /** 非自动审批环境下，把最后一条助手消息里尚未执行的 AutoApproved 撤回为 Pending（安全兜底）。 */
+        private suspend fun revertStaleAutoApprovalsIfNeeded() {
+            if (isAutoApprovalActive()) return
+            val lastMessage = messages.lastOrNull() ?: return
+            if (lastMessage.parts.none { it is UIMessagePart.Tool && !it.isExecuted && it.approvalState is ToolApprovalState.AutoApproved }) return
+            val updatedParts = lastMessage.parts.map { part ->
+                if (part is UIMessagePart.Tool && !part.isExecuted && part.approvalState is ToolApprovalState.AutoApproved) {
+                    part.copy(approvalState = ToolApprovalState.Pending)
+                } else {
+                    part
+                }
+            }
+            messages = messages.dropLast(1) + lastMessage.copy(parts = updatedParts)
+            collector.emit(GenerationChunk.Messages(messages))
+        }
+
         private suspend fun resolveApprovalsAndExecutableTools(
             unexecutedTools: List<UIMessagePart.Tool>,
             toolsInternal: List<Tool>,
@@ -1572,7 +1602,7 @@ class GenerationHandler(
             // Check for tools that need approval
             // 审批判定留一条永远开着的诊断行：审批类问题（"该问却没问" / "不该问却问了"）
             // 只看结果无从判断，而这一行同时给出"工具定义在不在、要不要批、当前策略"
-            val updatedTools = markPendingApprovals(
+            var updatedTools = markPendingApprovals(
                 tools = unexecutedTools,
                 requiresApproval = { tool ->
                     val toolDef = toolsInternal.find { it.name == tool.toolName }
@@ -1596,6 +1626,57 @@ class GenerationHandler(
                 },
                 autoDeny = config.autoDenyApproval,
             )
+
+            // 自动审批（上游 4da52bd79 本仓适配）：仅在开启开关且 GUARDED 档、非无头 autoDeny、非群聊时运行。
+            // 开关或档位移出自动审批范围时，把尚未执行的 AutoApproved 恢复为 Pending 交给用户。
+            val autoApprovalActive = isAutoApprovalActive()
+            if (!autoApprovalActive) {
+                updatedTools = updatedTools.map { part ->
+                    if (part.approvalState is ToolApprovalState.AutoApproved) {
+                        part.copy(approvalState = ToolApprovalState.Pending)
+                    } else part
+                }
+            } else {
+                val newlyPending = updatedTools.zip(unexecutedTools).mapNotNull { (after, before) ->
+                    after.takeIf {
+                        it.approvalState is ToolApprovalState.Pending &&
+                            before.approvalState !is ToolApprovalState.Pending
+                    }
+                }
+                if (newlyPending.isNotEmpty()) {
+                    val reviewer = config.toolApprovalReviewer!!
+                    val previousStatus = config.processingStatus.value
+                    try {
+                        config.processingStatus.value = "Auto-approving tool calls…"
+                        val results = try {
+                            reviewer.review(
+                                messages = messages,
+                                tools = config.tools,
+                                calls = newlyPending,
+                                settings = config.settings,
+                                workspaceCwd = config.workspaceCwd,
+                                assistantId = config.assistant.id,
+                                conversationId = runCatching { Uuid.parse(config.sessionId.orEmpty()) }.getOrNull(),
+                            )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Throwable) {
+                            Log.w(TAG, "tool auto-approval review failed, falling back to manual approval", error)
+                            null
+                        }
+                        updatedTools = if (results != null) {
+                            applyAutoApprovalResults(updatedTools, results)
+                        } else {
+                            applyAutoApprovalResults(
+                                updatedTools,
+                                newlyPending.associate { it.toolCallId to ToolApprovalReview(false, "Auto-approval review failed; please confirm manually") },
+                            )
+                        }
+                    } finally {
+                        config.processingStatus.value = previousStatus
+                    }
+                }
+            }
 
             // Phone Use 审批超时：只对新出现的 Pending 起计时，续跑时不重复起
             config.onPhoneUseApprovalPending?.let { notify ->

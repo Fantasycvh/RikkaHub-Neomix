@@ -269,6 +269,7 @@ class SettingsStore(
         val SELECT_MODEL = stringPreferencesKey("chat_model")
         val FALLBACK_CHAT_MODEL = stringPreferencesKey("fallback_chat_model")
         val FAST_MODEL = stringPreferencesKey("fast_model")
+        val TOOL_AUTO_APPROVAL = booleanPreferencesKey("tool_auto_approval")
         val MEMORY_EXTRACTION = stringPreferencesKey("memory_extraction")
         val MEMORY_CONSOLIDATION_MODEL = stringPreferencesKey("memory_consolidation_model")
         val MEMORY_CONSOLIDATION_REASONING = stringPreferencesKey("memory_consolidation_reasoning")
