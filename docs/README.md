@@ -1,6 +1,6 @@
 # docs —— 文档索引
 
-分两层：**设计类文档**在 [`design/`](design/)（按 `completed/` 已落地 → `in-progress/` 进行中 → `drafts/` 评估/规划/未归档三档存放），**规划/记录/调研类文档**在本目录。
+分为三类：**功能与使用文档**在 [`features/`](features/README.md)、[`guides/`](guides/README.md)、[`acknowledgements/`](acknowledgements/README.md)、[`troubleshooting/`](troubleshooting/README.md)；**设计类文档**在 [`design/`](design/)（按 `completed/` 已落地 → `in-progress/` 进行中 → `drafts/` 评估/规划/未归档三档存放）；**规划/记录/调研类文档**在本目录。
 
 ## ⚠️ 阅读约定
 
@@ -14,9 +14,18 @@
 - 形如 `<work>` / `<device>` / `<tmp>` 的尖括号串是路径与设备信息的占位符。
 - 引用**上游**的内容（issue/PR 编号、上游 commit 哈希）可直接在 [`rikkahub/rikkahub`](https://github.com/rikkahub/rikkahub) 查看。
 - 涉及**发布**的段落（`v1.0.x` / `Latest` / tag / versionCode 递增 / `gh release` 流程）属**私有开发仓时期的历史记录**；
-  本仓现行发布约定见 [`README`](../README.md) 顶部：**自 `1.0.28-beta.7` 起随 release 提供 arm64-v8a APK 资产**（tag 触发的
+  本仓现行发布约定见 [`guides/download-install.md`](guides/download-install.md)（根 README 只保留简短版本指引）：**自 `1.0.28-beta.7` 起随 release 提供 arm64-v8a APK 资产**（tag 触发的
   CI 发版流水线自 `beta.14` 起启用），签名为自签测试密钥、换密钥需卸载重装；
   各版发布说明原文存档在 [`releases/`](releases/)。
+
+## 功能、指南与致谢
+
+| 目录 | 内容 |
+|---|---|
+| [`features/`](features/README.md) | 功能与上游差异：定制功能明细、继承上游清单、与上游的关系、未在设备上验证 |
+| [`guides/`](guides/README.md) | 版本状态与下载安装、构建指南、原生库说明 |
+| [`acknowledgements/`](acknowledgements/README.md) | 致谢与借鉴明细（根 README 仅列项目与链接） |
+| [`troubleshooting/`](troubleshooting/README.md) | 排查 Q/A：每个已知问题独立成篇 |
 
 ## samples/ —— 可运行示例
 

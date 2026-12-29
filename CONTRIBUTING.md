@@ -1,8 +1,8 @@
 # 贡献指南 | Contributing
 
 > 本仓是 [rikkahub/rikkahub](https://github.com/rikkahub/rikkahub) 的**非官方 fork**（应用显示名 **Neomix**，
-> 包名 `app.androidrik.rikkahub`），由个人维护。开始之前请先读 [README](README.md) 的
-> 「与上游的关系」与「反馈渠道」两节。
+> 包名 `app.androidrik.rikkahub`），由个人维护。开始之前请先读 [README](README.md) 的概览，以及
+> [与上游的关系与差异](docs/features/upstream-differences.md)（含「反馈渠道」）。
 
 ## 一、先走 Discussions，不要直接开 PR
 
