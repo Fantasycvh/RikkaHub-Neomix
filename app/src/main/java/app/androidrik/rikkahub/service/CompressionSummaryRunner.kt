@@ -87,14 +87,22 @@ internal suspend fun Flow<StreamChunk>.collectCompressionReply(
             onReceiving()
         }
         if (chunk is StreamChunk.Finish) {
-            chunk.finishReason?.takeIf { it.isNotBlank() && it != "unknown" }?.let { finishReason = it }
+            val reason = chunk.finishReason?.trim()?.lowercase()
+            if (!reason.isNullOrBlank()) {
+                // Reject explicit truncation even if a gateway later emits a synthetic stop.
+                if (reason !in setOf("stop", "end_turn", "stop_sequence", "completed")) {
+                    throw IOException("The summary did not complete normally")
+                }
+                finishReason = reason
+            }
         }
         reply = handler.handle(listOf(reply), chunk).last()
     }
     if (finishReason == null) throw IOException("The response ended before the summary was complete")
     // 摘要只取正文 Text parts，避免 reasoning part 混入摘要文本或被 toText() 拼出前导换行
     val textParts = reply.parts.filterIsInstance<UIMessagePart.Text>()
-    return if (textParts.isNotEmpty()) reply.copy(parts = textParts) else reply
+    if (textParts.none { it.text.isNotBlank() }) throw IOException("The response contained no summary text")
+    return reply.copy(parts = textParts)
 }
 
 internal fun interface CompressionHandlerFactory {

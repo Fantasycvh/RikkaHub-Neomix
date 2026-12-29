@@ -26,6 +26,22 @@ class CompressionStreamSummaryTest {
     private val provider = ProviderSetting.OpenAI(models = listOf(model), apiKey = "sk-test")
 
     @Test
+    fun `only complete text can become a checkpoint`() = runTest {
+        for (reason in listOf("length", "MAX_TOKENS", "incomplete:max_output_tokens", "SAFETY", "content_filter", "failed", "UNKNOWN", "tool_calls")) {
+            val result = runCatching {
+                flowOf(StreamChunk.TextDelta("t", "partial"), StreamChunk.Finish(finishReason = reason))
+                    .collectCompressionReply(model)
+            }
+            assertTrue(reason, result.exceptionOrNull() is IOException)
+        }
+        val reasoningOnly = runCatching {
+            flowOf(StreamChunk.ReasoningDelta("r", "planning"), StreamChunk.Finish(finishReason = "end_turn"))
+                .collectCompressionReply(model)
+        }
+        assertTrue(reasoningOnly.exceptionOrNull() is IOException)
+    }
+
+    @Test
     fun `streamed reply is merged into summary and receiving callback fires once`() = runTest {
         var received = 0
         val reply = flowOf(
