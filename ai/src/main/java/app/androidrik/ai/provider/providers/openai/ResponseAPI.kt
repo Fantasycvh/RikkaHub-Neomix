@@ -75,6 +75,7 @@ import app.androidrik.ai.util.configureReferHeaders
 import app.androidrik.ai.util.configureSessionHeaders
 import app.androidrik.ai.util.encodeBase64
 import app.androidrik.ai.util.json
+import app.androidrik.ai.util.toJsonRequestBody
 import app.androidrik.common.http.mergeCustomBody
 import app.androidrik.ai.util.generationHttpError
 import app.androidrik.ai.util.sseFailure
@@ -85,10 +86,8 @@ import app.androidrik.common.http.jsonObjectOrNull
 import app.androidrik.common.http.jsonPrimitiveOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
@@ -187,7 +186,7 @@ class ResponseAPI(
         )
         val requestBuilder = Request.Builder()
             .url(endpoint.url)
-            .post(json.encodeToString(requestBody).toRequestBody("application/json".toMediaType()))
+            .post(requestBody.toJsonRequestBody())
             .addHeader("Content-Type", "application/json")
         endpoint.configureRequest.invoke(requestBuilder)
         val request = requestBuilder.build()
@@ -221,7 +220,7 @@ class ResponseAPI(
         )
         val requestBuilder = Request.Builder()
             .url(endpoint.url)
-            .post(json.encodeToString(requestBody).toRequestBody("application/json".toMediaType()))
+            .post(requestBody.toJsonRequestBody())
         // 鉴权可能要先刷新 token（挂起），因此在构建器上单独调用
         endpoint.configureRequest.invoke(requestBuilder)
         val request = requestBuilder.build()

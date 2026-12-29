@@ -329,18 +329,27 @@ internal class ConversationNodeStore(
         conversationId: String,
         nodes: List<MessageNode>,
         deletedNodeIds: Collection<Uuid> = emptyList(),
-    ) {
-        val plan = computeNodeDiff(
-            conversationId = conversationId,
-            existing = messageNodeDAO.getNodeDiffRows(conversationId),
-            chain = nodes.healMissingParents(),
-            deletedNodeIds = deletedNodeIds,
-        )
-        if (plan.removedIds.isNotEmpty()) {
-            messageNodeDAO.deleteByIds(conversationId, plan.removedIds)
+    ): Unit = transactionRunner.run {
+        val existing = messageNodeDAO.getNodeDiffRows(conversationId)
+        val existingById = existing.associateBy { it.id }
+        val chain = nodes.healMissingParents()
+        val incomingIds = chain.mapTo(HashSet()) { it.id.toString() }
+        val removedIds = deletedNodeIds
+            .map { it.toString() }
+            .distinct()
+            .filter { it !in incomingIds }
+        removedIds.chunked(SQLITE_VARIABLE_LIMIT).forEach { ids ->
+            messageNodeDAO.deleteByIds(conversationId, ids)
         }
-        if (plan.toWrite.isNotEmpty()) {
-            messageNodeDAO.insertAll(plan.toWrite)
+        // 分批序列化并写入、同一事务（吸收上游 7b028a40c，并适配本仓 id 键增量 diff）：
+        // 不积累全量 toWrite Entity，每 32 条序列化后即落库释放。
+        var nextIndex = (existing.maxOfOrNull { it.nodeIndex } ?: -1) + 1
+        chain.chunked(SAVE_NODES_BATCH_SIZE).forEach { batch ->
+            val (entities, next) = computeNodeBatch(conversationId, existingById, batch, nextIndex)
+            nextIndex = next
+            if (entities.isNotEmpty()) {
+                messageNodeDAO.insertAll(entities)
+            }
         }
     }
 }
@@ -373,9 +382,21 @@ internal fun computeNodeDiff(
         .map { it.toString() }
         .distinct()
         .filter { it !in incomingIds }
-    var nextIndex = (existing.maxOfOrNull { it.nodeIndex } ?: -1) + 1
-    val toWrite = ArrayList<MessageNodeEntity>()
-    chain.forEach { node ->
+    val startNextIndex = (existing.maxOfOrNull { it.nodeIndex } ?: -1) + 1
+    val (toWrite, _) = computeNodeBatch(conversationId, existingById, chain, startNextIndex)
+    return NodeDiffPlan(toWrite = toWrite, removedIds = removedIds)
+}
+
+/** 计算一批节点的 diff 行并推进 `nextIndex`（与 [computeNodeDiff] 共享同一规则，供分批写入流式调用）。 */
+private fun computeNodeBatch(
+    conversationId: String,
+    existingById: Map<String, MessageNodeDiffRow>,
+    batch: List<MessageNode>,
+    startNextIndex: Int,
+): Pair<List<MessageNodeEntity>, Int> {
+    var nextIndex = startNextIndex
+    val toWrite = ArrayList<MessageNodeEntity>(batch.size)
+    batch.forEach { node ->
         val id = node.id.toString()
         val messagesJson = encodeSqliteJson(node.messages)
         val signature = node.selectIndex.toString() + SEP + messagesJson
@@ -391,8 +412,11 @@ internal fun computeNodeDiff(
             selectedMessageId = node.selectedMessageIdOrNull,
         )
     }
-    return NodeDiffPlan(toWrite = toWrite, removedIds = removedIds)
+    return toWrite to nextIndex
 }
+
+/** 单次序列化并写入的节点批大小（上游 7b028a40c）。 */
+private const val SAVE_NODES_BATCH_SIZE = 32
 
 /** SQLite `IN (...)` 的保守分批上限（老版本变量上限 999）。 */
 private const val SQLITE_VARIABLE_LIMIT = 500

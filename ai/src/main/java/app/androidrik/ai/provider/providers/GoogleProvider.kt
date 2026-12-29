@@ -78,6 +78,7 @@ import app.androidrik.ai.util.configureReferHeaders
 import app.androidrik.ai.util.configureSessionHeaders
 import app.androidrik.ai.util.encodeBase64
 import app.androidrik.ai.util.json
+import app.androidrik.ai.util.toJsonRequestBody
 import app.androidrik.common.http.mergeCustomBody
 import app.androidrik.ai.util.googleFunctionSchema
 import app.androidrik.ai.util.generationHttpError
@@ -88,10 +89,8 @@ import app.androidrik.common.http.await
 import app.androidrik.common.http.jsonPrimitiveOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import app.androidrik.common.http.sse.newEventSource
 import okhttp3.sse.EventSource
@@ -203,9 +202,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             providerSetting = providerSetting,
             request = Request.Builder()
                 .url(url)
-                    .post(
-                    json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
-                )
+                    .post(requestBody.toJsonRequestBody())
                 .configureSessionHeaders(url.toString(), params.sessionId)
                 .configureReferHeaders(providerSetting.baseUrl)
                 .applyCustomHeaders(providerSetting, params.customHeaders)
@@ -274,9 +271,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             providerSetting = providerSetting,
             request = Request.Builder()
                 .url(url)
-                    .post(
-                    json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
-                )
+                    .post(requestBody.toJsonRequestBody())
                 .configureSessionHeaders(url.toString(), params.sessionId)
                 .configureReferHeaders(providerSetting.baseUrl)
                 .applyCustomHeaders(providerSetting, params.customHeaders)

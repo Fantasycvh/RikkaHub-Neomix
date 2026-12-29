@@ -60,6 +60,7 @@ import app.androidrik.ai.util.encodeBase64
 import app.androidrik.ai.util.googleInteractionSchema
 import app.androidrik.ai.util.HttpException
 import app.androidrik.ai.util.json
+import app.androidrik.ai.util.toJsonRequestBody
 import app.androidrik.common.http.mergeCustomBody
 import app.androidrik.ai.util.generationHttpError
 import app.androidrik.ai.util.parseErrorDetail
@@ -207,7 +208,7 @@ internal class InteractionsAPI(
         val url = providerSetting.interactionsUrl()
         val request = Request.Builder()
             .url(url)
-            .post(json.encodeToString(requestBody).toRequestBody("application/json".toMediaType()))
+            .post(requestBody.toJsonRequestBody())
             .configureSessionHeaders(url.toString(), params.sessionId)
             .build()
         return authorize(providerSetting, request).newBuilder()

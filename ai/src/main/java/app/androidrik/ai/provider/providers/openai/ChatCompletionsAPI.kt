@@ -62,6 +62,7 @@ import app.androidrik.ai.util.configureReferHeaders
 import app.androidrik.ai.util.configureSessionHeaders
 import app.androidrik.ai.util.encodeBase64
 import app.androidrik.ai.util.json
+import app.androidrik.ai.util.toJsonRequestBody
 import app.androidrik.common.http.mergeCustomBody
 import app.androidrik.ai.util.HttpException
 import app.androidrik.ai.util.generationHttpError
@@ -73,10 +74,8 @@ import app.androidrik.common.http.jsonArrayOrNull
 import app.androidrik.common.http.jsonObjectOrNull
 import app.androidrik.common.http.jsonPrimitiveOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import app.androidrik.common.http.sse.newEventSource
 import okhttp3.sse.EventSource
@@ -117,7 +116,7 @@ class ChatCompletionsAPI(
 
         val request = Request.Builder()
             .url(apiEndpoint(providerSetting.baseUrl, providerSetting.chatCompletionsPath))
-            .post(json.encodeToString(requestBody).toRequestBody("application/json".toMediaType()))
+            .post(requestBody.toJsonRequestBody())
             .apply { authenticator.authenticateApiKey(this, providerSetting) }
             .configureSessionHeaders(providerSetting.baseUrl, params.sessionId)
             .configureReferHeaders(providerSetting.baseUrl)
@@ -196,7 +195,6 @@ class ChatCompletionsAPI(
          * `json.encodeToString(request.body)` 会抛 `Serializer for class 'RequestBody' is not found`。
          * 真机事故（2026-10-13）：这条日志写在成功路径上，导致**每次流式请求都失败**。
          */
-        var lastRequestBodyJson: String? = null
 
         fun buildRequest(): Request {
             // ⚠️ `JsonObject` 必须先落到**显式类型的局部变量**再 encodeToString。
@@ -209,11 +207,9 @@ class ChatCompletionsAPI(
                 providerSetting = providerSetting,
                 stream = true,
             )
-            val bodyJson = json.encodeToString(requestBody)
-            lastRequestBodyJson = bodyJson
             return Request.Builder()
                 .url(apiEndpoint(providerSetting.baseUrl, providerSetting.chatCompletionsPath))
-                .post(bodyJson.toRequestBody("application/json".toMediaType()))
+                .post(requestBody.toJsonRequestBody())
                 .apply { authenticator.authenticateApiKey(this, providerSetting) }
                 .addHeader("Content-Type", "application/json")
                 .configureSessionHeaders(providerSetting.baseUrl, params.sessionId)
@@ -331,9 +327,9 @@ class ChatCompletionsAPI(
         // ⚠️ **不要**写 `json.encodeToString(request.body)`：`request.body` 的类型是
         // `okhttp3.RequestBody`，`encodeToString` 会去给它找序列化器并抛
         // `Serializer for class 'RequestBody' is not found` —— 而这是**成功路径上的日志**，
-        // 于是每一次流式请求都会当场失败。要打请求体就在构建处把字符串带出来（见 buildRequest 的
-        // lastRequestBodyJson）。
-        Log.i(TAG, "streamText: ${lastRequestBodyJson?.let { "chars=${it.length}" } ?: "<unavailable>"}")
+        // 于是每一次流式请求都会当场失败。这里直接读取 RequestBody 已知字节长度，无需再生成字符串（
+        // 改用 request.body.contentLength() 打字节数）。
+        Log.i(TAG, "streamText: bytes=${request.body?.contentLength() ?: -1}")
 
         // ⚠️ 整段「建连 + awaitClose」必须包在 try/finally 里：如果建连（或同步回调）在
         // `awaitClose` 之前抛错，旧写法不会执行 awaitClose 里的清理 ⇒ 若 tracker 已经通过

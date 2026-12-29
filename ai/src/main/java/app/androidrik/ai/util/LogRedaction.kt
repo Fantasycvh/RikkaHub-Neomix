@@ -4,19 +4,27 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToStream
 
 /**
  * 日志脱敏辅助（Yuihub 3.0.0 同域吸收，批次4）：provider 日志不再打请求体/SSE 全文
  * ——它们包含用户消息与 API key 关联的完整对话内容，进 logcat 等于明文外泄。
- * 只保留形状元数据（chars/messages/tools），诊断裸断流所需的**结束事件名**保留。
+ * 只保留形状元数据（bytes/messages/tools），诊断裸断流所需的**结束事件名**保留。
+ * 用 `encodeToStream` 计数 UTF-8 字节数，不再为打日志全量生成请求 JSON 字符串。
  */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 fun summarizeRequestBody(json: Json, body: JsonElement): String {
-    val encoded = json.encodeToString(body)
+    val counter = object : java.io.OutputStream() {
+        var count = 0L
+        override fun write(b: Int) { count++ }
+        override fun write(b: ByteArray, off: Int, len: Int) { count += len }
+    }
+    json.encodeToStream(JsonElement.serializer(), body, counter)
     val obj = body as? JsonObject
     val messageCount = messageArraySize(obj)
     val toolCount = (obj?.get("tools") as? JsonArray)?.size
     return buildString {
-        append("chars=${encoded.length}")
+        append("bytes=${counter.count}")
         messageCount?.let { append(", messages=$it") }
         toolCount?.let { append(", tools=$it") }
     }
