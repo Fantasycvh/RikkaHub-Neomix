@@ -18,6 +18,7 @@ The lockfile pins package integrity. The build checks the original SmilesDrawer,
 | `rikka-diag.min.js` | [schematic-symbols 0.0.252](https://github.com/tscircuit/schematic-symbols) (MIT), [@microsoft/quantum-viz.js 1.0.5](https://github.com/microsoft/quantum-viz.js) (MIT), `extract-symbols.mjs`, `circuit-core.js`, `cd-core.js`, `quantum-core.js` and `diag.js` |
 | `smiles-drawer.min.js` | [SmilesDrawer 2.4.2](https://github.com/reymond-group/smilesDrawer) (MIT), [chroma-js 2.4.2](https://github.com/gka/chroma.js) (BSD-3-Clause with Apache-2.0 color data). [Apache license text](https://www.apache.org/licenses/LICENSE-2.0.txt) |
 | `rikka-chem.min.js` | `chem.js`, loaded after SmilesDrawer |
+| `rikka-edu.min.js` | Self-authored offline interactive learning & visualization widgets (`edu-core.js` + `edu.js`) |
 
 ## Card API
 

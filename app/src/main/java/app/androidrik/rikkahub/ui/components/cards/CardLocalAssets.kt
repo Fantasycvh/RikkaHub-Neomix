@@ -27,6 +27,7 @@ internal object CardLocalAssets {
         "smiles-drawer.min.js",
         "rikka-chem.min.js",
         "rikka-diag.min.js",
+        "rikka-edu.min.js",
         "fonts/KaTeX_AMS-Regular.woff2",
         "fonts/KaTeX_Caligraphic-Bold.woff2",
         "fonts/KaTeX_Caligraphic-Regular.woff2",

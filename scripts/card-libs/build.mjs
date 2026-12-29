@@ -70,3 +70,4 @@ emit('rikka-diag.min.js', await bundle('diag.js', [symbolsPlugin]), [
   notice('schematic-symbols', 'LICENSE', 'MIT'),
   notice('@microsoft/quantum-viz.js', 'LICENSE.txt'),
 ])
+emit('rikka-edu.min.js', await bundle('edu.js'))

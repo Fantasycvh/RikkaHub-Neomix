@@ -184,16 +184,37 @@ class ExportHtmlTest {
     fun bundledGeometryAndChemistrySurviveOfflineInliningWithNotices() {
         val root = listOf(java.io.File("src/main/assets/cards"), java.io.File("app/src/main/assets/cards"))
             .first { it.isDirectory }
-        val files = listOf("rikka-geo.min.js", "smiles-drawer.min.js", "rikka-chem.min.js", "rikka-diag.min.js")
+        val files = listOf("rikka-geo.min.js", "smiles-drawer.min.js", "rikka-chem.min.js", "rikka-diag.min.js", "rikka-edu.min.js")
         val doc = files.joinToString("") { """<script src="$CARD_ASSET_BASE_URL$it"></script>""" }
         val result = inlineCardLocalAssets(doc) { root.resolve(it).readBytes() }
         assertFalse(CARD_ASSET_BASE_URL in result)
-        assertTrue("RikkaGeo" in result && "RikkaChem" in result && "RikkaDiag" in result)
+        assertTrue("RikkaGeo" in result && "RikkaChem" in result && "RikkaDiag" in result && "RikkaEdu" in result)
         assertTrue("alexbol99" in result && "Reymond Research Group" in result && "Gregor Aisch" in result)
         assertTrue("tscircuit" in result && "Microsoft Corporation" in result)
         assertTrue("END OF TERMS AND CONDITIONS" in result)
         assertTrue(Regex("</script", RegexOption.IGNORE_CASE).findAll(result).count() == files.size)
         assertTrue(result == files.joinToString("") { "<script>" + root.resolve(it).readText() + "</script>" })
+    }
+
+    @Test
+    fun interactiveEduCardAssetsInlineCompletelyForOfflineHtmlExport() {
+        val root = listOf(java.io.File("src/main/assets/cards"), java.io.File("app/src/main/assets/cards"))
+            .first { it.isDirectory }
+        val html = """
+            <div id="gantt"></div><div id="quiz"></div>
+            <script src="${CARD_ASSET_BASE_URL}rikka-edu.min.js"></script>
+            <script>
+            RikkaEdu.gantt('#gantt', { tasks: [{ id: 'a', label: 'Plan', start: 0, end: 2 }] });
+            RikkaEdu.quiz('#quiz', { questions: [{ prompt: '1+1?', options: ['1', '2'], answer: 1 }] });
+            </script>
+        """.trimIndent()
+        val doc = CardDocumentBuilder.buildDocument(html, CardExportSnapshots.defaultTheme(), allowExternalResources = false)
+        val inlined = inlineCardLocalAssets(doc) { path -> root.resolve(path).takeIf { it.isFile }?.readBytes() }
+        assertFalse(Regex("""(?:src|href)\s*=\s*["']https://cards\.rikkahub\.invalid""").containsMatchIn(inlined))
+        assertTrue("RikkaEdu" in inlined)
+        val iframe = buildCardExportIframe(inlined, "Interactive Edu")
+        assertTrue(iframe.startsWith("<iframe sandbox=\"allow-scripts\""))
+        assertTrue("RikkaEdu.gantt" in iframe)
     }
 
     @Test
