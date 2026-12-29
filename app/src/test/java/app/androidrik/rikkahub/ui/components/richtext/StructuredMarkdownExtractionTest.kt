@@ -8,6 +8,27 @@ import org.junit.Test
 
 class StructuredMarkdownExtractionTest {
     @Test
+    fun `heading introduction precedes every section and mixed panels keep source order`() {
+        for (name in listOf("steps", "timeline", "tabs", "compare")) {
+            val source = "::: $name\nIntroduction\n\n### Alpha\nOne\n\n### Beta\nTwo\n:::"
+            val children = (parseMarkdown(source).blocks.single() as MarkdownBlock.CustomContainer).children
+            assertEquals(listOf(children.first()), sectionIntroduction(children))
+            val html = org.jsoup.Jsoup.parse(generateMarkdownHtml(source)).text()
+            assertTrue(html, html.indexOf("Introduction") in 0 until html.indexOf("Alpha"))
+            assertEquals(html.indexOf("Introduction"), html.lastIndexOf("Introduction"))
+        }
+        for ((name, child) in listOf("tabs" to "tab", "compare" to "item")) {
+            val source = "::: $name\nBefore\n\n::: $child Alpha\nInside\n:::\n\nAfter\n:::"
+            val children = (parseMarkdown(source).blocks.single() as MarkdownBlock.CustomContainer).children
+            assertTrue(children.any { it is MarkdownBlock.CustomContainer })
+            assertTrue((if (name == "tabs") extractTabItems(children) else extractCompareItems(children)).isEmpty())
+            val html = org.jsoup.Jsoup.parse(generateMarkdownHtml(source)).text()
+            assertTrue(html, html.indexOf("Before") in 0 until html.indexOf("Inside"))
+            assertTrue(html, html.indexOf("Inside") < html.indexOf("After"))
+        }
+    }
+
+    @Test
     fun `extractStepItems handles list and heading layouts`() {
         val listSteps = parseMarkdown("::: steps\n1. One\n   detail\n2. Two\n:::").blocks.single() as MarkdownBlock.CustomContainer
         val items1 = extractStepItems(listSteps.children)

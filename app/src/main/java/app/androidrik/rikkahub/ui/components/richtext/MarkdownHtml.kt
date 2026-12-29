@@ -478,10 +478,10 @@ private fun transformContainerBlockquote(
 
         "tabs" -> {
             val childTabs = bodyEls.filter { it.hasClass("md-tab-panel") }
+            val split = if (childTabs.isEmpty()) splitHtmlByLeadingHeading(bodyEls) else null
             val panels: List<Element>? = when {
                 childTabs.isNotEmpty() && childTabs.size == bodyEls.size -> childTabs
-                bodyEls.any { it.normalName() in HTML_HEADING_TAGS } -> {
-                    val split = splitHtmlByLeadingHeading(bodyEls)
+                split != null && split.items.isNotEmpty() -> {
                     split.items.map { sec ->
                         doc.createElement("div").addClass("md-tab-panel").apply {
                             val t = doc.createElement("div").addClass("md-tab-title")
@@ -493,24 +493,14 @@ private fun transformContainerBlockquote(
                         }
                     }
                 }
-                childTabs.isNotEmpty() -> childTabs
                 else -> null
             }
             if (panels != null) {
                 quote.tagName("div").addClass("md-tabs")
                 appendOuterTitle(quote)
+                split?.prefix?.forEach { quote.appendChild(it) }
                 val container = doc.createElement("div").addClass("md-tabs-panels")
                 panels.forEach { container.appendChild(it) }
-                if (childTabs.isNotEmpty() && childTabs.size < bodyEls.size) {
-                    val extras = bodyEls.filterNot { it.hasClass("md-tab-panel") }
-                    if (extras.isNotEmpty()) {
-                        val extraPanel = doc.createElement("div").addClass("md-tab-panel")
-                        val extraBody = doc.createElement("div").addClass("md-tab-body")
-                        extras.forEach { extraBody.appendChild(it) }
-                        extraPanel.appendChild(extraBody)
-                        container.appendChild(extraPanel)
-                    }
-                }
                 quote.appendChild(container)
                 return
             }
@@ -518,16 +508,15 @@ private fun transformContainerBlockquote(
 
         "compare" -> {
             val childItems = bodyEls.filter { it.hasClass("md-compare-item") }
-            if (childItems.isNotEmpty()) {
+            if (childItems.isNotEmpty() && childItems.size == bodyEls.size) {
                 quote.tagName("div").addClass("md-compare")
                 appendOuterTitle(quote)
                 val grid = doc.createElement("div").addClass("md-compare-grid")
                 childItems.forEach { grid.appendChild(it) }
                 quote.appendChild(grid)
-                bodyEls.filterNot { it.hasClass("md-compare-item") }.forEach { quote.appendChild(it) }
                 return
             }
-            if (bodyEls.any { it.normalName() in HTML_HEADING_TAGS }) {
+            if (childItems.isEmpty() && bodyEls.any { it.normalName() in HTML_HEADING_TAGS }) {
                 val split = splitHtmlByLeadingHeading(bodyEls)
                 quote.tagName("div").addClass("md-compare")
                 appendOuterTitle(quote)

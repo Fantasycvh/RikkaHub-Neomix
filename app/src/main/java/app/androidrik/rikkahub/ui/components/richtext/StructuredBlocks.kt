@@ -107,14 +107,12 @@ internal fun extractTimelineItems(blocks: List<MarkdownBlock>): List<TimelineEnt
 internal fun extractTabItems(blocks: List<MarkdownBlock>): List<StructuredItem> {
     if (blocks.isEmpty()) return emptyList()
     val childTabs = blocks.filterIsInstance<CustomContainer>().filter { it.name == "tab" }
-    if (childTabs.isNotEmpty() && childTabs.size == blocks.size) {
+    if (childTabs.isNotEmpty()) {
+        if (childTabs.size != blocks.size) return emptyList()
         return childTabs.map { StructuredItem(it.title, it.children) }
     }
     if (blocks.any { it is Heading }) {
         return splitByLeadingHeadingLevel(blocks)
-    }
-    if (childTabs.isNotEmpty()) {
-        return childTabs.map { StructuredItem(it.title, it.children) }
     }
     return emptyList()
 }
@@ -123,6 +121,7 @@ internal fun extractCompareItems(blocks: List<MarkdownBlock>): List<StructuredIt
     if (blocks.isEmpty()) return emptyList()
     val compareChildren = blocks.filterIsInstance<CustomContainer>().filter { it.name in COMPARE_CHILD_NAMES }
     if (compareChildren.isNotEmpty()) {
+        if (compareChildren.size != blocks.size) return emptyList()
         return compareChildren.map { StructuredItem(it.title, it.children) }
     }
     if (blocks.any { it is Heading }) {
@@ -134,6 +133,20 @@ internal fun extractCompareItems(blocks: List<MarkdownBlock>): List<StructuredIt
 private val COMPARE_CHILD_NAMES = setOf("item", "col", "side", "option")
 private val TIMELINE_BRACKET_TAG = Regex("""^\[([^\]]{1,24})]\s*(.*)$""")
 private val TIMELINE_SEPARATORS = listOf(" · ", " | ", " — ", " - ")
+
+// Heading-based sections do not own the introduction. Render it once above every panel.
+internal fun sectionIntroduction(blocks: List<MarkdownBlock>): List<MarkdownBlock> {
+    val first = blocks.indexOfFirst { it is Heading }
+    return if (first > 0) blocks.take(first) else emptyList()
+}
+
+@Composable
+private fun SectionIntroduction(block: CustomContainer, modifier: Modifier = Modifier) {
+    val intro = remember(block.children) { sectionIntroduction(block.children) }
+    if (intro.isNotEmpty()) {
+        Box(modifier) { MarkdownBlockContent(blocks = intro, spacing = 8.dp) }
+    }
+}
 
 internal fun splitByLeadingHeadingLevel(blocks: List<MarkdownBlock>): List<StructuredItem> {
     val splitLevel = blocks.firstOrNull { it is Heading }?.let { (it as Heading).level } ?: return emptyList()
@@ -238,6 +251,7 @@ private fun StepsBlock(
                 title()
             }
         }
+        SectionIntroduction(block)
         Column {
             items.fastForEachIndexed { index, item ->
                 val isLast = index == items.lastIndex
@@ -335,6 +349,7 @@ private fun TimelineBlock(
                 title()
             }
         }
+        SectionIntroduction(block)
         Column {
             entries.fastForEachIndexed { index, entry ->
                 val isLast = index == entries.lastIndex
@@ -432,6 +447,7 @@ private fun TabsBlock(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
+        SectionIntroduction(block, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         if (exporting) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -556,6 +572,7 @@ private fun CompareBlock(
                 title()
             }
         }
+        SectionIntroduction(block)
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val sideBySide = (items.size == 2 && maxWidth >= 520.dp) ||
                 (items.size == 3 && maxWidth >= 720.dp)
