@@ -193,6 +193,11 @@ internal fun StructuredContainerBlock(
     body: @Composable () -> Unit,
 ) {
     when (block.name.lowercase()) {
+        "metrics" -> {
+            val metrics = remember(block) { block.metricTable() }
+            if (metrics == null) FallbackContainerBlock(block, title, body)
+            else MetricCards(metrics, if (block.title.isEmpty()) null else title)
+        }
         "steps" -> StepsBlock(block, title, body)
         "timeline" -> TimelineBlock(block, title, body)
         "tabs" -> TabsBlock(block, title, body)

@@ -322,7 +322,8 @@ internal fun buildSystemBlocks(
         val rich = " Other types: IMPORTANT, CAUTION, SUCCESS, ERROR, QUESTION, EXAMPLE, QUOTE, SUMMARY, BUG. " +
             "For optional detail use > [!EXAMPLE]- Title or ::: details Title to start folded; keep warnings visible. " +
             "When structure clarifies multi-step guides, variants, timelines, pros/cons, or folder layouts, optionally use " +
-            "::: steps, ::: tabs (with ::: tab), ::: timeline, ::: compare (with ### headings), or ```tree fences."
+            "::: steps, ::: tabs (with ::: tab), ::: timeline, ::: compare (with ### headings), or ```tree fences. " +
+            "For a few key figures, wrap a Markdown table (label, value, optional change) between ::: metrics and :::."
         blocks += SystemBlock(
             SystemBlockSource.MARKDOWN_VISUAL_HINT,
             content = if (display.markdownVisualGuidanceMode == MarkdownVisualGuidanceMode.RICH) basic + rich else basic,

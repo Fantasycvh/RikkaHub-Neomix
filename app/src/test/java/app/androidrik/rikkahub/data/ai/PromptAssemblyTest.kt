@@ -851,6 +851,8 @@ class PromptAssemblyTest {
         assertEquals(before, blocksOf(moderate).dropLast(1))
         assertEquals(before, blocksOf(rich).dropLast(1))
         assertEquals(SystemBlockSource.MARKDOWN_VISUAL_HINT, blocksOf(rich).last().source)
+        assertTrue("::: metrics" in blocksOf(rich).last().content)
+        assertFalse("::: metrics" in blocksOf(moderate).last().content)
         assertTrue("[!EXAMPLE]-" in blocksOf(rich).last().content)
         assertTrue("::: steps" in blocksOf(rich).last().content)
         assertTrue("::: tabs" in blocksOf(rich).last().content)

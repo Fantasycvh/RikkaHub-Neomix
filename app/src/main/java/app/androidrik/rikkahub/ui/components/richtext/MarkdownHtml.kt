@@ -60,6 +60,14 @@ mark { background: rgba(255, 214, 10, 0.36); color: inherit; padding: 0.05em 0.2
 .md-container, .md-steps, .md-timeline, .md-tabs, .md-compare, .md-details, .md-file-tree {
   margin: 1em 0; padding: 0.8em 1em; border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
   border-radius: 12px; background: color-mix(in srgb, currentColor 3%, transparent); }
+.md-metrics table { display: block; border: none; width: 100%; }
+.md-metrics thead tr { display: flex; flex-wrap: wrap; gap: .75em; }
+.md-metrics tbody { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9em),1fr)); gap: .65em; }
+.md-metrics tbody tr { display: block; padding: .8em; border-radius: .85em; break-inside: avoid;
+  background: color-mix(in srgb, currentColor 7%, transparent); }
+.md-metrics table :is(td,th) { display: block; border: none; background: transparent; padding: .15em;
+  text-align: start; white-space: normal; overflow-wrap: anywhere; font-size: .9em; }
+.md-metrics tbody td:nth-child(2) { font-size: 1.35em; font-weight: 700; font-variant-numeric: tabular-nums; }
 .md-container-title { font-weight: 650; margin-bottom: 0.65em; }
 .md-details { padding: 0.65em 1em; }
 .md-details > .md-details-summary { cursor: pointer; font-weight: 650; color: inherit; }
@@ -388,6 +396,15 @@ private fun transformContainerBlockquote(
     }
 
     when (name) {
+        "metrics" -> {
+            val table = bodyEls.singleOrNull()?.takeIf { it.normalName() == "table" }
+            if (table != null && header.closed && isMetricTable(table)) {
+                quote.tagName("div").addClass("md-metrics")
+                appendOuterTitle(quote)
+                quote.appendChild(table)
+                return
+            }
+        }
         "steps" -> {
             val sections = extractHtmlSectionsOrListItems(bodyEls)
             if (sections != null) {
@@ -537,6 +554,14 @@ private fun transformContainerBlockquote(
     quote.tagName("div").addClass("md-container").addClass("md-container-$name")
     appendOuterTitle(quote)
     bodyEls.forEach { quote.appendChild(it) }
+}
+
+private fun isMetricTable(table: Element): Boolean {
+    val columns = table.select("thead th").size
+    val rows = table.select("tbody tr")
+    return columns in 2..3 && rows.size in 1..MAX_METRICS && rows.all {
+        it.childrenSize() == columns && it.child(0).text().isNotBlank() && it.child(1).text().isNotBlank()
+    }
 }
 
 private data class HtmlStructuredItem(
