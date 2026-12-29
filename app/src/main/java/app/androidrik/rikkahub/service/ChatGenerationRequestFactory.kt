@@ -8,6 +8,7 @@ import app.androidrik.ai.provider.ModelAbility
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.canResumeToolExecution
+import app.androidrik.rikkahub.data.ai.tools.attachedDocuments
 import app.androidrik.ai.ui.semanticRole
 import app.androidrik.rikkahub.data.ai.ContextBudgetGuard
 import app.androidrik.rikkahub.data.ai.GoalRunController
@@ -97,6 +98,8 @@ internal data class ToolAssemblyRequest(
     val onPluginToolsRejected: PluginToolsRejectedListener,
     val groupAccess: GroupToolAccess?,
     val permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
+    /** 本轮可见历史里的附件（未按压缩检查点裁剪）：read_document 只能读到这些附件 */
+    val documents: List<app.androidrik.ai.ui.UIMessagePart.Document> = emptyList(),
 )
 
 internal class PreparedChatGeneration(
@@ -427,6 +430,7 @@ internal class ChatGenerationRequestFactory(
                     )
                 },
                 permissionMode = base.permissionMode,
+                documents = promptMessages.attachedDocuments(),
             )
         )
         logInfo(

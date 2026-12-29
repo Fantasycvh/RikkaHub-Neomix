@@ -178,7 +178,13 @@ val repositoryModule = module {
     }
 
     single {
-        FilesManager(get(), get(), get(), get())
+        FilesManager(get(), get(), get(), get(), get())
+    }
+
+    single {
+        app.androidrik.rikkahub.data.files.AttachmentDocumentReader(
+            cacheDir = get<android.content.Context>().cacheDir,
+        )
     }
 
     single {

@@ -40,6 +40,7 @@ class FilesManager(
     private val repository: FilesRepository,
     private val appScope: AppScope,
     private val settingsStore: SettingsStore,
+    private val attachmentDocumentReader: AttachmentDocumentReader = AttachmentDocumentReader(context.cacheDir),
 ) {
     companion object {
         private const val TAG = "FilesManager"
@@ -472,13 +473,14 @@ class FilesManager(
 
     fun deleteChatFiles(uris: List<Uri>) {
         val relativePaths = mutableSetOf<String>()
-        uris.filter { it.toString().startsWith("file:") }.forEach { uri ->
-            val file = uri.toFile()
+        val files = uris.filter { it.toString().startsWith("file:") }.map { it.toFile() }
+        files.forEach { file ->
             getRelativePathInFilesDir(file)?.let { relativePaths.add(it) }
             if (file.exists()) {
                 file.delete()
             }
         }
+        attachmentDocumentReader.forget(files)
         if (relativePaths.isNotEmpty()) {
             appScope.launch(Dispatchers.IO) {
                 relativePaths.forEach { path ->
@@ -767,6 +769,7 @@ class FilesManager(
         if (deleteFromDisk) {
             val file = getFile(entity)
             if (file.exists() && !file.delete()) throw IOException("无法删除文件：${entity.displayName}")
+            attachmentDocumentReader.forget(listOf(file))
         }
         repository.deleteById(id) > 0
     }
@@ -810,6 +813,7 @@ class FilesManager(
                 allDeletedFromDisk = false
             }
         }
+        attachmentDocumentReader.forget(entries.orEmpty().filter { it.isFile })
 
         if (allDeletedFromDisk) {
             repository.deleteByFolder(folder)

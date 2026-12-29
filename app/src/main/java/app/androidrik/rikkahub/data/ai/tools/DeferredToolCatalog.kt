@@ -61,6 +61,7 @@ internal val CORE_EAGER_LOCAL_TOOL_NAMES: Set<String> = setOf(
     "todo_write",
     "view_image",
     "await_background_tasks",
+    READ_DOCUMENT_TOOL,
 )
 
 private const val DEFAULT_SEARCH_LIMIT = 5

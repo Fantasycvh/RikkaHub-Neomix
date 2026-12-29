@@ -152,6 +152,7 @@ object ToolUIRegistry {
         ConversationSearchToolUI,
         EditFileToolUI,
         ReadFileToolUI,
+        ReadDocumentToolUI,
         WriteFileToolUI,
         PresentFileToolUI,
         ShellToolUI,

@@ -298,6 +298,55 @@ object ReadFileToolUI : ToolUIRenderer {
     }
 }
 
+/** 读取对话附件 read_document：标题显示文件名与搜索词，摘要与详情展示返回文本 */
+object ReadDocumentToolUI : ToolUIRenderer {
+    override val toolName: String = app.androidrik.rikkahub.data.ai.tools.READ_DOCUMENT_TOOL
+
+    override fun icon(context: ToolUIContext): ImageVector = HugeIcons.FileView
+
+    private fun nameOf(context: ToolUIContext): String? =
+        context.tool.output.firstOrNull()
+            ?.metadataAs<app.androidrik.ai.ui.DocumentMetadata>()?.documentName
+
+    private fun textOf(context: ToolUIContext): String? =
+        (context.tool.output.firstOrNull() as? app.androidrik.ai.ui.UIMessagePart.Text)?.text
+
+    @Composable
+    override fun title(context: ToolUIContext): String {
+        val target = listOfNotNull(
+            nameOf(context),
+            context.arguments.getStringContent("query")?.takeIf { it.isNotBlank() },
+        )
+        return if (target.isEmpty()) {
+            stringResource(R.string.tool_ui_read_file_default)
+        } else {
+            stringResource(R.string.tool_ui_read_file, target.joinToString(" · "))
+        }
+    }
+
+    override fun hasSummary(context: ToolUIContext): Boolean = textOf(context) != null
+
+    @Composable
+    override fun Summary(context: ToolUIContext) {
+        val text = remember(context) { textOf(context) } ?: return
+        FileContentSummary(
+            text = text,
+            path = nameOf(context),
+            loading = context.loading,
+        )
+    }
+
+    @Composable
+    override fun Preview(context: ToolUIContext, onDismissRequest: () -> Unit) {
+        val text = remember(context) { textOf(context) }
+        if (text == null) {
+            DefaultToolPreview(context = context)
+            return
+        }
+        FileContentPreview(path = nameOf(context), code = text)
+    }
+}
+
 /**
  * 工作空间写入文件: 内容取自入参 (未执行也可预览), 摘要为内容首部, 详情为完整内容
  *

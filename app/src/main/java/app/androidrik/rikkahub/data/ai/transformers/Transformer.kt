@@ -24,6 +24,8 @@ class TransformerContext(
     val tavernMacroVars: MutableMap<String, String> = mutableMapOf(),
     /** Request-local worldbook timing state; null keeps the legacy stateless path. */
     val worldBookTimingSession: WorldBookTimingSession? = null,
+    /** 这次请求带了 read_document 读取附件工具，长附件可以只附开头一段 */
+    val canReadDocuments: Boolean = false,
 )
 
 interface MessageTransformer {
@@ -105,6 +107,7 @@ suspend fun List<UIMessage>.transforms(
     workspaceCwd: String? = null,
     onTransformerTiming: ((index: Int, name: String, nanos: Long) -> Unit)? = null,
     worldBookTimingSession: WorldBookTimingSession? = null,
+    canReadDocuments: Boolean = false,
 ): List<UIMessage> {
     val ctx = TransformerContext(
         context = context,
@@ -116,6 +119,7 @@ suspend fun List<UIMessage>.transforms(
         processingStatus = processingStatus,
         workspaceCwd = workspaceCwd,
         worldBookTimingSession = worldBookTimingSession,
+        canReadDocuments = canReadDocuments,
     )
     return transformsCollectingVolatileSpans(
         ctx = ctx,
@@ -144,6 +148,7 @@ suspend fun List<UIMessage>.transformsCollectingVolatileSpans(
     workspaceCwd: String? = null,
     onTransformerTiming: ((index: Int, name: String, nanos: Long) -> Unit)? = null,
     worldBookTimingSession: WorldBookTimingSession? = null,
+    canReadDocuments: Boolean = false,
 ): TransformedMessages = transformsCollectingVolatileSpans(
     ctx = TransformerContext(
         context = context,
@@ -155,6 +160,7 @@ suspend fun List<UIMessage>.transformsCollectingVolatileSpans(
         processingStatus = processingStatus,
         workspaceCwd = workspaceCwd,
         worldBookTimingSession = worldBookTimingSession,
+        canReadDocuments = canReadDocuments,
     ),
     transformers = transformers,
     onTransformerTiming = onTransformerTiming,

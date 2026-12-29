@@ -165,6 +165,8 @@ class ChatToolFactory(
     private val groupWorkspaceManager: GroupWorkspaceManager,
     internal val groupLinuxExecutor: app.androidrik.rikkahub.service.GroupLinuxExecutor? = null,
     private val searchImageExecutor: app.androidrik.rikkahub.data.search.SearchImageExecutor? = null,
+    /** 附件解析与磁盘缓存（生产由 DI 注入；为 null 时不装配 read_document，兼容测试直接构造） */
+    private val attachmentDocumentReader: app.androidrik.rikkahub.data.files.AttachmentDocumentReader? = null,
 ) {
 
     /**
@@ -214,6 +216,7 @@ class ChatToolFactory(
         sharedMemory: SharedMemorySession? = null,
         permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
         skillMessages: List<app.androidrik.ai.ui.UIMessage> = imageMessages,
+        documents: List<app.androidrik.ai.ui.UIMessagePart.Document> = emptyList(),
     ): List<Tool> = createToolSegments(
         sharedMemory = sharedMemory,
         settings = settings,
@@ -233,6 +236,7 @@ class ChatToolFactory(
         onGoalPersist = onGoalPersist,
         groupAccess = groupAccess,
         permissionMode = permissionMode,
+        documents = documents,
     )
         .flatMap { it.tools }
 
@@ -287,6 +291,7 @@ class ChatToolFactory(
         sharedMemory: SharedMemorySession? = null,
         permissionMode: SessionPermissionMode = SessionPermissionMode.GUARDED,
         skillMessages: List<app.androidrik.ai.ui.UIMessage> = imageMessages,
+        documents: List<app.androidrik.ai.ui.UIMessagePart.Document> = emptyList(),
     ): List<ToolSegment> {
         if (assistant.pureRequest) {
             return applyPermissionModeToSegments(pureToolSegments(settings, assistant, model), permissionMode)
@@ -489,6 +494,18 @@ class ChatToolFactory(
 
         if (assistant.enableRecentChatsReference) {
             segments += ToolSegment(ToolSource.Conversation, createConversationTools(conversationRepository, assistant.id))
+        }
+
+        // 长附件按需读取：仅本轮可见历史里确有长附件且模型支持工具时提供（上游 194e83f1b）。
+        // 已加入 CORE_EAGER_LOCAL_TOOL_NAMES，避免被 OPTIONAL_LOCAL 折叠成 search_tools 后模型找不到。
+        val documentReader = attachmentDocumentReader
+        if (documentReader != null && documents.isNotEmpty() &&
+            app.androidrik.ai.provider.ModelAbility.TOOL in model.abilities
+        ) {
+            val documentTools = createDocumentTools(documents) { document -> documentReader.read(document) }
+            if (documentTools.isNotEmpty()) {
+                segments += ToolSegment(ToolSource.Local, documentTools)
+            }
         }
 
         val workspaces = workspaceRepository.readyWorkspacesOf(assistant, workspaceCwd, workspaceOverrideId)

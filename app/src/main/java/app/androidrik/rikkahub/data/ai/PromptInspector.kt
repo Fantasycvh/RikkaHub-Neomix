@@ -380,6 +380,9 @@ suspend fun inspectPrompt(
         onTransformerTiming = timing?.let { recorder ->
             { index, name, nanos -> recorder.record("transformer_${index}_$name", nanos) }
         },
+        canReadDocuments = tools.any {
+            it.name == app.androidrik.rikkahub.data.ai.tools.READ_DOCUMENT_TOOL
+        },
     )
     val transformed = transformResult.messages
     val annotations = mutableMapOf<String, List<IntRange>>()

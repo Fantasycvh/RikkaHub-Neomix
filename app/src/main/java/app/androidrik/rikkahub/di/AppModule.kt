@@ -293,6 +293,7 @@ val appModule = module {
             groupWorkspaceManager = get(),
             groupLinuxExecutor = get<app.androidrik.rikkahub.service.GroupLinuxRuntime>().let { runtime -> { request -> runtime.execute(request) } },
             searchImageExecutor = get(),
+            attachmentDocumentReader = get(),
         )
     }
 

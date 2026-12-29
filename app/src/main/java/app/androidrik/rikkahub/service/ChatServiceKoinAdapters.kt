@@ -421,6 +421,7 @@ internal class DefaultGenerationToolGateway(
             onPluginToolsRejected = request.onPluginToolsRejected,
             groupAccess = request.groupAccess,
             permissionMode = request.permissionMode,
+            documents = request.documents,
         )
 
     override suspend fun collectAwaitableBackgroundTasks(

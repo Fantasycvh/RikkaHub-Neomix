@@ -1920,6 +1920,9 @@ class GenerationHandler(
             processingStatus = processingStatus,
             workspaceCwd = workspaceCwd,
             worldBookTimingSession = worldBookTimingSession,
+            canReadDocuments = requestTools.any {
+                it.name == app.androidrik.rikkahub.data.ai.tools.READ_DOCUMENT_TOOL
+            },
         ).balancedForRequest()
         // 前缀分叉诊断：缓存**实际发送**的消息列表（即处理链之后的那份，单次请求差分才有意义）
         debugKey?.let { PromptDebugState.recordRequest(it, requestMessages) }

@@ -319,6 +319,9 @@ internal class PromptInspectionController(
                 conversationId = conversation.id.toString(),
                 memoryDisabled = conversation.memoryDisabled,
                 permissionMode = permissionMode,
+                documents = conversation.currentMessages.let { msgs ->
+                    msgs.flatMap { it.parts.filterIsInstance<app.androidrik.ai.ui.UIMessagePart.Document>() }
+                },
             )
 
             timing.mark("tools")
