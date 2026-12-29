@@ -124,6 +124,21 @@ private fun MarkdownBlockNode(block: MarkdownBlock, first: Boolean) {
         is MarkdownBlock.Heading -> HeadingBlock(block, first)
         is MarkdownBlock.CodeBlock -> components.codeBlock?.invoke(block) ?: SourceText(block.code)
         is MarkdownBlock.Quote -> QuoteBlock(block)
+        is MarkdownBlock.Callout -> {
+            val title: @Composable () -> Unit = {
+                if (block.title == null) SourceText(block.kind.name)
+                else if (block.title.isNotEmpty()) InlineText(block.title)
+            }
+            val content: @Composable () -> Unit = { MarkdownBlocks(block.children) }
+            val render = components.callout
+            if (render == null) Column { title(); content() } else render(block, title, content)
+        }
+        is MarkdownBlock.CustomContainer -> {
+            val title: @Composable () -> Unit = { InlineText(block.title) }
+            val content: @Composable () -> Unit = { MarkdownBlocks(block.children) }
+            val render = components.customContainer
+            if (render == null) Column { title(); content() } else render(block, title, content)
+        }
         is MarkdownBlock.ListBlock -> ListBlock(block)
         is MarkdownBlock.Table -> components.table?.invoke(block) ?: SourceText(block.source ?: block.plainText())
         is MarkdownBlock.Divider -> Divider()

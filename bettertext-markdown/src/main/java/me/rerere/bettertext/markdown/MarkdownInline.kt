@@ -51,7 +51,7 @@ val LocalMarkdownTextStyle: CompositionLocal<TextStyle> = ProvidableMarkdownText
 
 /** Merges [style] onto the current text style for [content]; an em font size is relative to the current one. */
 @Composable
-internal fun ProvideMarkdownTextStyle(style: TextStyle, content: @Composable () -> Unit) {
+fun ProvideMarkdownTextStyle(style: TextStyle, content: @Composable () -> Unit) {
     val current = LocalMarkdownTextStyle.current
     val resolved = if (style.fontSize.isEm) style.copy(fontSize = current.fontSize * style.fontSize.value) else style
     CompositionLocalProvider(ProvidableMarkdownTextStyle provides current.merge(resolved), content)

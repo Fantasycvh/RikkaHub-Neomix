@@ -96,6 +96,12 @@ class MarkdownComponents(
      * Called for each run of plain text; offsets are in that run.
      */
     val textDecorations: (MarkdownInlineScope.(text: String) -> List<InlineDecoration>)? = null,
+    val callout: (
+        @Composable (MarkdownBlock.Callout, @Composable () -> Unit, @Composable () -> Unit) -> Unit
+    )? = null,
+    val customContainer: (
+        @Composable (MarkdownBlock.CustomContainer, @Composable () -> Unit, @Composable () -> Unit) -> Unit
+    )? = null,
 )
 
 object MarkdownDefaults {

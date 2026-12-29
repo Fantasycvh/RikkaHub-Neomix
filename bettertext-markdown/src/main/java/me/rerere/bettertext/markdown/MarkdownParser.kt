@@ -45,7 +45,7 @@ private val markdownParser = MarkdownParser(flavour)
  * or closed, so it doesn't show as raw text first.
  */
 fun parseMarkdown(content: String, softBreakAsLineBreak: Boolean = true, streaming: Boolean = false): MarkdownDocument {
-    val source = normalizeLineEndings(content)
+    val source = MarkdownContainers.Default.project(normalizeLineEndings(content), streaming).markdown
     var text = source
     if (hasLatexDelimiters(source)) {
         val sourceTree = parseTree(source)
@@ -117,6 +117,7 @@ internal fun convertNodes(
     nodes: List<ASTNode>,
     linkMap: LinkMap,
     softBreakAsLineBreak: Boolean,
+    containers: MarkdownContainers = MarkdownContainers.Default,
 ): List<MarkdownBlock> {
     val providers = flavour.createHtmlGeneratingProviders(linkMap, null) + mapOf(
         MarkdownTokenTypes.HTML_TAG to InlineHtmlTagProvider,
@@ -126,7 +127,7 @@ internal fun convertNodes(
     val root = if (nodes === tree.children) tree else CompositeASTNode(MarkdownElementTypes.MARKDOWN_FILE, nodes)
     val html = HtmlGenerator(text, root, providers, false).generateHtml(tagRenderer)
     val body = Jsoup.parse(html).body()
-    return DomConverter(text, softBreakAsLineBreak).flow(body.childNodes(), markdown = false)
+    return DomConverter(text, softBreakAsLineBreak, containers).flow(body.childNodes(), markdown = false)
 }
 
 // ---- Preprocessing ----
@@ -308,6 +309,7 @@ private val SOFT_BREAK_REGEX = Regex("""[ \t]*\r?\n[ \t]*""")
 private class DomConverter(
     private val source: String,
     private val softBreakAsLineBreak: Boolean,
+    private val containers: MarkdownContainers,
 ) {
     /**
      * Converts a mixed list of child nodes. Each block element becomes its own block, and each run of
@@ -360,8 +362,23 @@ private class DomConverter(
             "details" -> out += details(element)
 
             "blockquote" -> {
-                val children = flow(element.childNodes(), markdown = false)
-                if (children.isNotEmpty()) out += MarkdownBlock.Quote(children)
+                val header = if (element.firstElementChild()?.hasAttr(MARKDOWN_ATTR) == true)
+                    containers.takeHeader(element) else null
+                if (header == null) {
+                    val children = flow(element.childNodes(), markdown = false)
+                    if (children.isNotEmpty()) out += MarkdownBlock.Quote(children)
+                } else {
+                    val paragraph = element.child(0)
+                    val title = inlines(paragraph.childNodes(), markdown = true).trimmed()
+                    paragraph.remove()
+                    val children = flow(element.childNodes(), markdown = false)
+                    val kind = header.kind
+                    out += if (kind != null) MarkdownBlock.Callout(
+                        kind, title.takeIf { header.hideTitle || it.isNotEmpty() }, children,
+                        collapsible = header.fold != null, defaultExpanded = header.fold != '-',
+                        closed = header.closed,
+                    ) else MarkdownBlock.CustomContainer(header.name, title, children, closed = header.closed)
+                }
             }
 
             else -> {

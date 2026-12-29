@@ -48,6 +48,25 @@ sealed interface MarkdownBlock {
     @Immutable
     data class Quote(val children: List<MarkdownBlock>) : MarkdownBlock
 
+    @Immutable
+    data class Callout(
+        val kind: CalloutKind,
+        val title: List<MarkdownInline>?,
+        val children: List<MarkdownBlock>,
+        val collapsible: Boolean = false,
+        val defaultExpanded: Boolean = true,
+        val closed: Boolean = true,
+    ) : MarkdownBlock
+
+    @Immutable
+    data class CustomContainer(
+        val name: String,
+        val title: List<MarkdownInline>,
+        val children: List<MarkdownBlock>,
+        val closed: Boolean = true,
+        val params: String = "",
+    ) : MarkdownBlock
+
     /** [tight] is true when there are no blank lines between items. It is rendered with tighter spacing. */
     @Immutable
     data class ListBlock(

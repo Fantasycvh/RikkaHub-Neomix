@@ -28,7 +28,7 @@ data class MarkdownRenderUnit(
 
 /**
  * Display-only projection; [document] preserves the original parser API and complete input source.
- * [renderSource] is after CRLF/math delimiter normalization and optional streaming completion.
+ * [renderSource] is after container projection, CRLF/math delimiter normalization and optional streaming completion.
  * Its ranges must not be used to edit [MarkdownDocument.source] or the original message.
  *
  * Units partition all of [renderSource], including whitespace/definitions. Their flattened nodes

@@ -20,7 +20,10 @@ import org.intellij.markdown.parser.LinkMap
  *
  * Not thread-safe: call [parse] from one thread at a time.
  */
-class MarkdownStreamParser(private val softBreakAsLineBreak: Boolean = true) {
+class MarkdownStreamParser(
+    private val softBreakAsLineBreak: Boolean = true,
+    private val containers: MarkdownContainers = MarkdownContainers.Default,
+) {
     /** A run of top-level blocks covering `[start, end)` of the normalized text, with the link definitions in it. */
     private class Chunk(
         val start: Int,
@@ -52,7 +55,7 @@ class MarkdownStreamParser(private val softBreakAsLineBreak: Boolean = true) {
     /** Parses [content]; [streaming] is as in [parseMarkdown]. */
     fun parse(content: String, streaming: Boolean = false): MarkdownDocument {
         val appendOnly = document?.source?.let(content::startsWith) ?: true
-        val lines = normalizeLineEndings(content)
+        val lines = containers.project(normalizeLineEndings(content), streaming).markdown
         val normalized = if (hasLatexDelimiters(lines)) normalizeLatexDelimiters(lines, sourceCodeRanges(lines, streaming)) else lines
         document?.let {
             if (normalized == lastInput && streaming == lastStreaming) {
@@ -104,7 +107,7 @@ class MarkdownStreamParser(private val softBreakAsLineBreak: Boolean = true) {
             Chunk(
                 start = tailStart + nodes.first().startOffset,
                 end = tailStart + nodes.last().endOffset,
-                blocks = convertNodes(tail, tree, nodes, linkMap, softBreakAsLineBreak),
+                blocks = convertNodes(tail, tree, nodes, linkMap, softBreakAsLineBreak, containers),
                 definitions = groupDefinitions[i].ifEmpty { emptyMap() },
             )
         }
