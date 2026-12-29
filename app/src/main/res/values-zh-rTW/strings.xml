@@ -5662,4 +5662,9 @@
   <string name="visual_cap_edu_annotate_desc">百分比定位序號錨點與可點選圖例說明。</string>
   <string name="visual_cap_edu_gallery_title">多圖畫廊</string>
   <string name="visual_cap_edu_gallery_desc">支援上一張/下一張、頁碼導覽與圖註的多媒體畫廊。</string>
+  <string name="setting_provider_page_category_all">全部</string>
+  <string name="setting_provider_page_category_official">官方</string>
+  <string name="setting_provider_page_category_aggregator">聚合</string>
+  <string name="setting_provider_page_category_third_party">第三方</string>
+  <string name="setting_provider_page_category_custom">自訂</string>
 </resources>

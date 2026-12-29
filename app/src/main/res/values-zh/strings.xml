@@ -5664,4 +5664,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="visual_cap_edu_annotate_desc">百分比定位序号锚点与可点击图例说明。</string>
   <string name="visual_cap_edu_gallery_title">多图画廊</string>
   <string name="visual_cap_edu_gallery_desc">支持上一张/下一张、页码导航与图注的多媒体画廊。</string>
+  <string name="setting_provider_page_category_all">全部</string>
+  <string name="setting_provider_page_category_official">官方</string>
+  <string name="setting_provider_page_category_aggregator">聚合</string>
+  <string name="setting_provider_page_category_third_party">第三方</string>
+  <string name="setting_provider_page_category_custom">自定义</string>
 </resources>

@@ -5662,4 +5662,9 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="visual_cap_edu_annotate_desc">Interactive numbered pins with detail cards and legend.</string>
   <string name="visual_cap_edu_gallery_title">Multi-Slide Gallery</string>
   <string name="visual_cap_edu_gallery_desc">Interactive media carousel with slide switcher and captions.</string>
+  <string name="setting_provider_page_category_all">All</string>
+  <string name="setting_provider_page_category_official">Official</string>
+  <string name="setting_provider_page_category_aggregator">Aggregator</string>
+  <string name="setting_provider_page_category_third_party">Third-party</string>
+  <string name="setting_provider_page_category_custom">Custom</string>
 </resources>

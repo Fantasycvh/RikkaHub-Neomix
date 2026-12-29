@@ -7,6 +7,7 @@ import me.rerere.hugeicons.stroke.DragDropHorizontal
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Search01
 import me.rerere.hugeicons.stroke.Cancel01
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -20,10 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItemDefaults
@@ -63,6 +66,8 @@ import androidx.compose.ui.util.fastForEachIndexed
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.datastore.ProviderCategory
+import app.androidrik.rikkahub.data.datastore.category
 import app.androidrik.rikkahub.ui.components.ai.CatalogAutoRefreshEffect
 import app.androidrik.rikkahub.ui.components.ai.CatalogBatchControls
 import app.androidrik.rikkahub.ui.components.ai.CatalogProviderStatus
@@ -91,12 +96,14 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
     val navController = LocalNavController.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var searchQuery by remember { mutableStateOf("") }
+    // 类别筛选：null 表示全部，只存内存状态不落设置；进详情页再返回时保留筛选（上游 db68fa6d4）
+    var selectedCategory by rememberSaveable { mutableStateOf<ProviderCategory?>(null) }
     val lazyListState = rememberLazyListState()
     // 拖动只改本地顺序、松手才落盘：设置异步回流会把每帧移动改回去（抽搐，同 ModelList dc2a43003）
     val providerDragOrder = remember { DragOrderState<ProviderSetting>() }
-    LaunchedEffect(searchQuery) {
-        // 搜索时拖拽与过滤显示脱钩，丢弃本地顺序
-        if (searchQuery.isNotBlank()) providerDragOrder.reset()
+    LaunchedEffect(searchQuery, selectedCategory) {
+        // 搜索或类别筛选时拖拽与过滤显示脱钩，丢弃本地顺序
+        if (searchQuery.isNotBlank() || selectedCategory != null) providerDragOrder.reset()
     }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         providerDragOrder.onMove(settings.providers) { it.reorderForDragByKey(from.key, to.key) { provider -> provider.id } }
@@ -110,15 +117,20 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
         }
     }
 
-    val filteredProviders = remember(settings.providers, searchQuery) {
-        if (searchQuery.isBlank()) {
-            settings.providers
-        } else {
-            settings.providers.filter { provider ->
-                provider.name.contains(searchQuery, ignoreCase = true)
-            }
+    val availableCategories = remember(settings.providers) {
+        val present = settings.providers.map { it.category }.toSet()
+        ProviderCategory.entries.filter { it in present }
+    }
+    // 该类别的最后一个提供商被删掉后回到全部
+    val activeCategory = selectedCategory?.takeIf { it in availableCategories }
+    val filteredProviders = remember(settings.providers, searchQuery, activeCategory) {
+        settings.providers.filter { provider ->
+            (activeCategory == null || provider.category == activeCategory) &&
+                (searchQuery.isBlank() || provider.name.contains(searchQuery, ignoreCase = true))
         }
     }
+    // 拖动按完整列表的下标写回，列表被过滤时下标对不上，因此筛选态禁用拖动排序
+    val canReorder = searchQuery.isBlank() && activeCategory == null
 
     // 设置是异步写入的：等新提供商真正出现在列表里再滚过去；新建会跳详情页，所以状态要能跨页面保存
     var pendingScrollId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -132,8 +144,9 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
     }
 
     fun addProvider(provider: ProviderSetting) {
-        // 搜索词可能把新提供商过滤掉，用户会以为「没加上」
+        // 搜索词或类别可能把新提供商过滤掉，用户会以为「没加上」
         searchQuery = ""
+        selectedCategory = null
         pendingScrollId = provider.id.toString()
         vm.updateSettings { latest ->
             latest.copy(providers = listOf(provider) + latest.providers)
@@ -193,6 +206,12 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
 
             CatalogBatchControls(settings.providers, showAutoSwitch = true, modifier = Modifier.padding(horizontal = 16.dp))
 
+            ProviderCategoryFilter(
+                categories = availableCategories,
+                selected = activeCategory,
+                onSelect = { selectedCategory = it },
+            )
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -205,7 +224,7 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
             ) {
                 // 反向链接（原提案 P0-3）：查找模型→提供商后可直接回到「默认对话模型与提示词」，
                 // 搜索态下隐藏，避免把过滤结果挤出首屏。
-                if (searchQuery.isBlank()) {
+                if (canReorder) {
                     item(key = "default_chat_model_shortcut") {
                         DefaultChatModelShortcut(
                             modelName = defaultChatModelName,
@@ -214,7 +233,7 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                     }
                 }
                 items(
-                    if (searchQuery.isBlank()) providerDragOrder.pendingOrder ?: filteredProviders else filteredProviders,
+                    if (canReorder) providerDragOrder.pendingOrder ?: filteredProviders else filteredProviders,
                     key = { it.id },
                 ) { provider ->
                     ReorderableItem(
@@ -232,16 +251,18 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                                 IconButton(
                                     onClick = {},
                                     modifier = Modifier
-                                        .longPressDraggableHandle(
-                                            onDragStarted = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                            },
-                                            onDragStopped = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                                                providerDragOrder.onDragStopped { order ->
-                                                    vm.updateSettings(settings.copy(providers = order))
+                                        .then(
+                                            if (canReorder) Modifier.longPressDraggableHandle(
+                                                onDragStarted = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                                },
+                                                onDragStopped = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                                    providerDragOrder.onDragStopped { order ->
+                                                        vm.updateSettings(settings.copy(providers = order))
+                                                    }
                                                 }
-                                            }
+                                            ) else Modifier
                                         )
                                 ) {
                                     Icon(
@@ -469,3 +490,39 @@ private fun DefaultChatModelShortcut(
         }
     }
 }
+
+
+@Composable
+private fun ProviderCategoryFilter(
+    categories: List<ProviderCategory>,
+    selected: ProviderCategory?,
+    onSelect: (ProviderCategory?) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        (listOf(null) + categories).forEach { category ->
+            FilterChip(
+                selected = category == selected,
+                onClick = { onSelect(category) },
+                label = { Text(category.label()) },
+                shape = CircleShape,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderCategory?.label(): String = stringResource(
+    when (this) {
+        null -> R.string.setting_provider_page_category_all
+        ProviderCategory.OFFICIAL -> R.string.setting_provider_page_category_official
+        ProviderCategory.AGGREGATOR -> R.string.setting_provider_page_category_aggregator
+        ProviderCategory.THIRD_PARTY -> R.string.setting_provider_page_category_third_party
+        ProviderCategory.CUSTOM -> R.string.setting_provider_page_category_custom
+    }
+)
