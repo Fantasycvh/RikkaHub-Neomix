@@ -18,6 +18,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CodeBlockPreviewSettingsTest {
+    @Test fun calloutsKeepLegacyDefaultsAndPersistAppearance() = runBlocking {
+        val legacy = Json.decodeFromString<DisplaySetting>("{}")
+        assertEquals(CalloutStyle.SOFT_CARD, legacy.calloutStyle)
+        assertEquals(CalloutAppearanceConfig(), legacy.calloutConfig)
+        assertEquals(MarkdownVisualGuidanceMode.OFF, legacy.markdownVisualGuidanceMode)
+        val custom = legacy.copy(
+            calloutStyle = CalloutStyle.COMPACT_INLINE,
+            calloutConfig = CalloutAppearanceConfig(
+                cornerRadiusDp = 9f, showBorder = false, backgroundIntensity = .7f, showHeaderIcon = false,
+                collapsePolicy = CalloutCollapsePolicy.EXPAND_ALL,
+            ),
+            markdownVisualGuidanceMode = MarkdownVisualGuidanceMode.MODERATE,
+        )
+        val preferences = emptyPreferences().toMutablePreferences()
+        writeSettingsToPreferences(preferences, Settings(displaySetting = custom))
+        val decoded = flowOf(preferences).decodeSettings().first().displaySetting
+        assertEquals(custom.calloutConfig, decoded.calloutConfig)
+        assertEquals(custom.calloutStyle, decoded.calloutStyle)
+        assertEquals(custom.markdownVisualGuidanceMode, decoded.markdownVisualGuidanceMode)
+        assertEquals(custom, Json.decodeFromString<DisplaySetting>(Json.encodeToString(custom)))
+    }
+
     @Test
     fun `legacy settings preserve automatic preview and html card defaults`() = runBlocking {
         val decoded = Json.decodeFromString<DisplaySetting>("{}")

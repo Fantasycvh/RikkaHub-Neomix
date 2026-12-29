@@ -303,6 +303,24 @@ enum class ChartBackendPreference {
 }
 
 @Serializable
+enum class CalloutStyle { SOFT_CARD, LEFT_BAR, COMPACT_INLINE, PLAIN }
+
+@Serializable
+enum class CalloutCollapsePolicy { FOLLOW_MARKDOWN, EXPAND_ALL, COLLAPSE_ALL }
+
+@Serializable
+enum class MarkdownVisualGuidanceMode { OFF, MODERATE, RICH }
+
+@Serializable
+data class CalloutAppearanceConfig(
+    val cornerRadiusDp: Float? = null,
+    val showBorder: Boolean = true,
+    val backgroundIntensity: Float = 1f,
+    val showHeaderIcon: Boolean = true,
+    val collapsePolicy: CalloutCollapsePolicy = CalloutCollapsePolicy.FOLLOW_MARKDOWN,
+)
+
+@Serializable
 data class DisplaySetting(
     val chatAppearanceDetails: ChatAppearanceDetails = ChatAppearanceDetails(),
     /** 解绑后的独立聊天方案槽；绑定态下被 [builtinSkinChatLink] 的皮肤推荐遮蔽。 */
@@ -397,6 +415,9 @@ data class DisplaySetting(
      * `PromptAssemblyTest` 的既有断言零改动。
      */
     val enableVisualCardGuidance: Boolean = false,
+    val calloutStyle: CalloutStyle = CalloutStyle.SOFT_CARD,
+    val calloutConfig: CalloutAppearanceConfig = CalloutAppearanceConfig(),
+    val markdownVisualGuidanceMode: MarkdownVisualGuidanceMode = MarkdownVisualGuidanceMode.OFF,
     /**
      * 卡片双向交互桥（包 4 §7.2）：向卡片注入 `window.RikkaCard`，允许读取/写入卡片状态、
      * 弹 toast、展开、填入输入框与「请求发送」。副作用方法强制要求真实点击授权 + 发送确认框。

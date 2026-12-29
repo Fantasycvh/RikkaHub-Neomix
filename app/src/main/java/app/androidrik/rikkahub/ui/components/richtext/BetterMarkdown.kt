@@ -232,6 +232,7 @@ fun MarkdownBlock(
     val exporting = LocalExportContext.current
     val components = remember(enableLatexRendering, exporting) {
         MarkdownComponents(
+            callout = { block, title, body -> CalloutBlock(block, title, body) },
             codeBlock = { block ->
                 HighlightCodeBlock(
                     code = block.code,

@@ -78,6 +78,7 @@ import app.androidrik.rikkahub.ui.components.ui.Select
 import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.context.LocalToaster
+import app.androidrik.rikkahub.ui.pages.setting.components.CalloutStyleCustomSheet
 import app.androidrik.rikkahub.ui.pages.setting.components.ExportDisplaySchemeSheet
 import app.androidrik.rikkahub.ui.pages.setting.components.label
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
@@ -158,6 +159,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
         }
     }
 
+    var showCalloutSheet by rememberSaveable { mutableStateOf(false) }
     var showExportDisplaySheet by remember { mutableStateOf(false) }
     var deletingExportScheme by remember { mutableStateOf<ExportDisplayScheme?>(null) }
 
@@ -525,6 +527,11 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                         highlighted = codeAdvancedHighlighted,
                     ) {
                         item(
+                            headlineContent = { Text(stringResource(R.string.callout_settings)) },
+                            supportingContent = { Text(stringResource(R.string.callout_desc)) },
+                            onClick = { showCalloutSheet = true },
+                        )
+                        item(
                             headlineContent = { Text(stringResource(R.string.setting_display_page_enable_html_cards_title)) },
                             supportingContent = { Text(stringResource(R.string.setting_display_page_enable_html_cards_desc)) },
                             trailingContent = {
@@ -788,6 +795,12 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
         }
     }
 
+    if (showCalloutSheet) {
+        CalloutStyleCustomSheet(displaySetting, onDismiss = { showCalloutSheet = false }) { style, config, mode ->
+            updateDisplaySetting { it.copy(calloutStyle = style, calloutConfig = config, markdownVisualGuidanceMode = mode) }
+            showCalloutSheet = false
+        }
+    }
     if (showExportDisplaySheet) {
         ExportDisplaySchemeSheet(
             config = settings.exportDisplayConfig,
