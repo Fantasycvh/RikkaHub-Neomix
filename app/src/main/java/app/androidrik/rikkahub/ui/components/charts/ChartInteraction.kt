@@ -79,6 +79,7 @@ internal fun filterVisibleSeries(
     val keptSeries = keptIndices.map { origIndex ->
         val s = spec.series[origIndex]
         s.copy(
+            name = if (spec.style == ChartStyle.Boxplot) s.name ?: "#${origIndex + 1}" else s.name,
             colorArgb = spec.seriesColorArgb(origIndex),
             kind = if (combo) s.effectiveComboKind(origIndex, explicitKinds) else s.kind,
         )

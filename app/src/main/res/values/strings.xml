@@ -5752,6 +5752,11 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="table_chart_first_row">First row · %1$d</string>
   <string name="table_chart_last_row">Last row · %1$d</string>
   <string name="table_chart_heatmap">Heatmap</string>
+  <string name="table_chart_boxplot">Box plot</string>
+  <string name="visual_cap_boxplot_desc">Compare sample distributions and inspect outliers.</string>
+  <string name="chart_box_method">n = %1$d · Linear quartiles · 1.5 × IQR whiskers</string>
+  <string name="chart_box_small">n = 1 · Insufficient data to compare spread</string>
+  <string name="table_chart_export_stats">Export statistics CSV</string>
   <string name="table_chart_histogram">Histogram</string>
   <string name="table_chart_sample">Sample column</string>
   <string name="table_chart_row_label">Row labels</string>

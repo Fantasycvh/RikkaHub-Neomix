@@ -14,6 +14,8 @@ internal data class StatRect(
     val x: Float, val y: Float, val width: Float, val height: Float, val rgb: Int,
     val readout: String? = null,
     val fillHeight: Float = height,
+    val circle: Boolean = false,
+    val hitPadding: Float = 0f,
 )
 
 internal data class StatLabel(
@@ -24,8 +26,18 @@ internal class StatisticalScene(val width: Float, val height: Float) {
     val rects = mutableListOf<StatRect>()
     val labels = mutableListOf<StatLabel>()
 
-    fun hit(x: Float, y: Float) = rects.firstOrNull {
-        it.readout != null && x >= it.x && x < it.x + it.width && y >= it.y && y < it.y + it.height
+    fun hit(x: Float, y: Float, previous: StatRect? = null): StatRect? {
+        val hits = rects.asReversed().filter {
+            if (it.readout == null) false
+            else if (it.circle) {
+                val dx = x - (it.x + it.width / 2)
+                val dy = y - (it.y + it.height / 2)
+                val radius = max(7f, it.width / 2)
+                dx * dx + dy * dy <= radius * radius
+            } else x >= it.x - it.hitPadding && x < it.x + it.width + it.hitPadding &&
+                y >= it.y - it.hitPadding && y < it.y + it.height + it.hitPadding
+        }
+        return hits.getOrNull(hits.indexOf(previous) + 1)
     }
 
     // Keep the text centered on the actual tick, clamping only where it would leave the image.
@@ -74,7 +86,12 @@ internal class HeatScale(val low: Double, val high: Double) {
 
 internal fun ChartModel.statisticalScene(width: Float, height: Float): StatisticalScene {
     val scene = StatisticalScene(width, height)
-    if (style == ChartStyle.Histogram) scene.histogram(this) else scene.heatmap(this)
+    when (style) {
+        ChartStyle.Boxplot -> scene.boxes(this)
+        ChartStyle.Histogram -> scene.histogram(this)
+        ChartStyle.Heatmap -> scene.heatmap(this)
+        else -> error("Not a statistical chart")
+    }
     return scene
 }
 

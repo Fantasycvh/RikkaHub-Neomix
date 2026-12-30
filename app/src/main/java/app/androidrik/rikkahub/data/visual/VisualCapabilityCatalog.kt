@@ -291,6 +291,13 @@ internal object VisualCapabilityCatalog {
             """,
         ),
         chartSample(
+            "chart_boxplot", R.string.table_chart_boxplot, R.string.visual_cap_boxplot_desc,
+            "chart_display · boxplot · series[].values",
+            """
+                {"style":"boxplot","y_axis":{"title":"ms"},"series":[{"name":"A","values":[1,2,3,4,10]},{"name":"B","values":[2,4,5,7]}]}
+            """,
+        ),
+        chartSample(
             "chart_histogram", R.string.table_chart_histogram, R.string.visual_cap_histogram_desc,
             "chart_display · histogram · series[0].values + bin_edges",
             """

@@ -309,7 +309,11 @@ private fun formatChartNumber(it: Double, spec: ChartModel, y2: Boolean, scale: 
 private fun statisticalSvg(spec: ChartModel, w: Float, h: Float, bg: String, ink: String): String = buildString {
     // Render at the same logical size as a tablet preview, independent of bitmap density.
     val scale = w / 500f
-    val height = max(h / scale, if (spec.style == ChartStyle.Heatmap) 120f + spec.series.size * 27f else 240f)
+    val height = max(h / scale, when (spec.style) {
+        ChartStyle.Boxplot -> 114f + spec.series.size * 36f
+        ChartStyle.Heatmap -> 120f + spec.series.size * 27f
+        else -> 240f
+    })
     val scene = spec.statisticalScene(460f, height - 82f)
     fun String.xml() = filter { it >= ' ' || it == '\n' || it == '\t' }.escapeXml()
     fun label(text: String, x: Float, y: Float, space: Float, fill: String) {
@@ -321,11 +325,20 @@ private fun statisticalSvg(spec: ChartModel, w: Float, h: Float, bg: String, ink
     append("<rect width=\"100%\" height=\"100%\" fill=\"${bg.xml()}\"/>")
     val summary = if (spec.style == ChartStyle.Histogram) {
         "n=${spec.series.single().values.size} · k=${spec.histogramBins().size}"
+    } else if (spec.style == ChartStyle.Boxplot) {
+        "Q1–Q3 · 1.5 × IQR · n=${spec.series.joinToString { it.values.size.toString() }}"
     } else "${spec.series.size} × ${spec.xAxis.data.size}"
     label(listOfNotNull(spec.title, spec.yAxis.title, summary).joinToString(" · "), 250f, 23f, 465f, ink)
     append("<g transform=\"translate(20 37)\">")
     for (rect in scene.rects) {
-        val gap = if (rect.readout != null && rect.width > 5f) 1f else 0f
+        if (rect.circle) {
+            append("<circle cx=\"${rect.x + rect.width / 2}\" cy=\"${rect.y + rect.height / 2}\" r=\"${rect.width / 2}\" ")
+            append("fill=\"${rect.rgb.toLong().toSvgHex()}\" fill-opacity=\"0.75\">")
+            rect.readout?.let { append("<title>").append(it.xml()).append("</title>") }
+            append("</circle>")
+            continue
+        }
+        val gap = if (spec.style != ChartStyle.Boxplot && rect.readout != null && rect.width > 5f) 1f else 0f
         val rh = if (spec.style == ChartStyle.Heatmap) rect.fillHeight - gap else rect.fillHeight
         append("<rect x=\"${rect.x}\" y=\"${rect.y + rect.height - rect.fillHeight}\" width=\"${rect.width - gap}\" ")
         append("height=\"$rh\" fill=\"${rect.rgb.toLong().toSvgHex()}\">")

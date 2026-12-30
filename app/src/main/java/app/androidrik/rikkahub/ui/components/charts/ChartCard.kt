@@ -165,7 +165,7 @@ fun ChartCard(
             }
 
             when {
-                mode == ChartDisplayMode.Chart && spec.style.isStatistical -> StatisticalPlot(spec, canInteract)
+                mode == ChartDisplayMode.Chart && spec.style.isStatistical -> StatisticalPlot(visibleSpec, canInteract)
                 mode == ChartDisplayMode.Chart -> {
                     if (canInteract) {
                         selection?.let { active ->
@@ -230,39 +230,44 @@ fun ChartCard(
                                 )
                             }
                         }
-                    } else if (spec.series.size > 1 || spec.series.any { it.name != null }) {
-                        val canToggleSeries = canInteract && spec.series.size > 1
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            spec.series.indices.forEach { index ->
-                                val isHidden = index in activeHidden
-                                val visibleCount = spec.series.size - activeHidden.size
-                                val canToggleThis = canToggleSeries && (isHidden || visibleCount > 1)
-                                LegendItem(
-                                    color = allColors[index],
-                                    label = allSeriesNames[index],
-                                    hidden = isHidden,
-                                    enabled = canToggleThis,
-                                    modifier = Modifier.testTag("chart-legend-$index"),
-                                    onClick = if (canToggleSeries) {
-                                        {
-                                            if (canToggleThis) {
-                                                setHidden(if (isHidden) activeHidden - index else activeHidden + index)
-                                            }
-                                        }
-                                    } else null,
-                                )
-                            }
-                        }
                     }
                 }
-
                 else -> ChartTable(
                     spec = visibleSpec, colors = visibleColors, seriesNames = visibleSeriesNames,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            val showLegend = when (spec.style) {
+                ChartStyle.Pie, ChartStyle.Donut -> false
+                ChartStyle.Boxplot -> spec.series.size > 1
+                else -> !spec.style.isStatistical && (spec.series.size > 1 || spec.series.any { it.name != null })
+            }
+            if (mode == ChartDisplayMode.Chart && showLegend) {
+                val canToggleSeries = canInteract && spec.series.size > 1
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    spec.series.indices.forEach { index ->
+                        val isHidden = index in activeHidden
+                        val visibleCount = spec.series.size - activeHidden.size
+                        val canToggleThis = canToggleSeries && (isHidden || visibleCount > 1)
+                        LegendItem(
+                            color = allColors[index],
+                            label = allSeriesNames[index],
+                            hidden = isHidden,
+                            enabled = canToggleThis,
+                            modifier = Modifier.testTag("chart-legend-$index"),
+                            onClick = if (canToggleSeries) {
+                                {
+                                    if (canToggleThis) {
+                                        setHidden(if (isHidden) activeHidden - index else activeHidden + index)
+                                    }
+                                }
+                            } else null,
+                        )
+                    }
+                }
             }
         }
     }
@@ -452,7 +457,7 @@ private fun ChartModeToggle(
                 icon = when (style) {
                     ChartStyle.Line, ChartStyle.Step, ChartStyle.Area, ChartStyle.Radar -> HugeIcons.ChartLineData01
                     ChartStyle.Bar, ChartStyle.StackedBar, ChartStyle.HorizontalBar,
-                    ChartStyle.StackedPercentBar, ChartStyle.Combo, ChartStyle.Histogram -> HugeIcons.ChartColumn
+                    ChartStyle.StackedPercentBar, ChartStyle.Combo, ChartStyle.Boxplot, ChartStyle.Histogram -> HugeIcons.ChartColumn
                     ChartStyle.Heatmap -> HugeIcons.GridTable
                     ChartStyle.Scatter, ChartStyle.Pie, ChartStyle.Donut -> HugeIcons.ChartScatter
                 },

@@ -258,6 +258,18 @@ internal data class MarkdownTableChart(
     )
 
     fun sanitizeConfig(saved: TableChartConfig): TableChartConfig {
+        if (saved.style == ChartStyle.Boxplot) {
+            val chosen = allNumericColumns.filter { it.index in saved.yColumnIndices }.map { it.index }.toSet()
+                .ifEmpty { setOf(columns.first().index) }
+            val start = saved.rangeStart.coerceIn(1, rowCount)
+            val hidden = saved.hiddenSeries.filter { it in 0 until chosen.size }.toSet()
+            return saved.copy(
+                xColumnIndex = -1, yColumnIndices = chosen, comboLineColumnIndices = emptySet(),
+                binEdges = emptyList(), sortColumnIndex = saved.sortColumnIndex?.takeIf { it in chosen },
+                rangeStart = start, rangeEnd = saved.rangeEnd?.coerceIn(start, rowCount),
+                hiddenSeries = if (hidden.size == chosen.size) emptySet() else hidden,
+            )
+        }
         if (samplesOnly || saved.style == ChartStyle.Histogram) {
             val sample = allNumericColumns.firstOrNull { it.index in saved.yColumnIndices } ?: columns.first()
             val axis = allAxisColumns.firstOrNull { it.index == saved.xColumnIndex && it.index != sample.index }
@@ -381,7 +393,7 @@ internal data class MarkdownTableChart(
             val status = evaluateSelection(slicedY, config.style, config.unitsConfirmed)
             val labels = allAxisColumns.firstOrNull { it.index == config.xColumnIndex }?.labels
             val model = if (status == SelectionStatus.Ready) {
-                statisticalModel(config.style, visibleRows.map { labels?.get(it).orEmpty() }, slicedY, config.binEdges)
+                statisticalModel(config.style, visibleRows.map { labels?.get(it).orEmpty() }, slicedY, config.binEdges, visibleRows.map { it + 1 })
             } else null
             return TableChartProjectionResult(
                 if (model == null && status == SelectionStatus.Ready) SelectionStatus.Incompatible else status,
@@ -480,9 +492,15 @@ private fun statisticalModel(
     labels: List<String>,
     fields: List<NumericColumn>,
     edges: List<Double> = emptyList(),
+    sourceRows: List<Int> = emptyList(),
 ): ChartModel? {
     val first = fields.first()
-    val model = if (style == ChartStyle.Histogram) {
+    val model = if (style == ChartStyle.Boxplot) {
+        ChartModel(
+            style, yAxis = ChartAxis(title = first.unit.axisUnitTitle()),
+            series = fields.map { ChartSeries(it.name, values = it.values, sourceRows = sourceRows) },
+        )
+    } else if (style == ChartStyle.Histogram) {
         ChartModel(
             style = style, xAxis = ChartAxis(title = first.unit.axisUnitTitle(first.name)),
             series = listOf(ChartSeries(name = first.name, values = first.values)),

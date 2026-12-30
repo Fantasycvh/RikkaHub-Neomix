@@ -28,6 +28,7 @@ class ChartTablePageTest {
             val all = model.buildTableData(colors, names, "Series").rows
             assertEquals(when (style) {
                 ChartStyle.Scatter -> 146
+                ChartStyle.Boxplot -> 2
                 ChartStyle.Histogram -> 9
                 else -> 73
             }, model.tableRowCount)

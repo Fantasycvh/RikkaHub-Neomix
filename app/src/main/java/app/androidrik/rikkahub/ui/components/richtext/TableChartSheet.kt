@@ -22,6 +22,8 @@ import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import app.androidrik.rikkahub.data.charts.asChartArguments
 import app.androidrik.rikkahub.data.charts.histogramBins
+import app.androidrik.rikkahub.ui.components.charts.buildTableData
+import app.androidrik.rikkahub.ui.components.charts.seriesColors
 import app.androidrik.rikkahub.ui.components.cards.CardImageExporter
 import app.androidrik.rikkahub.ui.components.cards.rememberCurrentCardTheme
 import app.androidrik.rikkahub.ui.components.charts.ChartCard
@@ -245,6 +247,14 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
                                 saveTextLauncher.launch("histogram_${System.currentTimeMillis()}.csv")
                             }
                         }
+                        if (saveTextLauncher != null && visibleSpec?.style == ChartStyle.Boxplot) {
+                            VisualAction(R.string.table_chart_export_stats, close) {
+                                val names = visibleSpec.series.mapIndexed { index, s -> s.name ?: "#${index + 1}" }
+                                val stats = visibleSpec.buildTableData(visibleSpec.seriesColors(), names, "Series")
+                                pendingTextExport = buildTableCsv(stats.columns.map { it.title }, stats.rows)
+                                saveTextLauncher.launch("${visibleSpec.style.wireName}_${System.currentTimeMillis()}.csv")
+                            }
+                        }
                         val projTable = projection?.projectedTable
                         if (saveTextLauncher != null && projTable != null) {
                             VisualAction(R.string.table_chart_export_csv, close) {
@@ -329,6 +339,7 @@ private val styleLabels = listOf(
     ChartStyle.Combo to R.string.table_chart_combo,
     ChartStyle.Scatter to R.string.table_chart_scatter,
     ChartStyle.Heatmap to R.string.table_chart_heatmap,
+    ChartStyle.Boxplot to R.string.table_chart_boxplot,
     ChartStyle.Histogram to R.string.table_chart_histogram,
 )
 
@@ -434,7 +445,7 @@ private fun ChartOptions(
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((option, label) in styleLabels) {
-            if (chart.samplesOnly && option != ChartStyle.Histogram) continue
+            if (chart.samplesOnly && option != ChartStyle.Histogram && option != ChartStyle.Boxplot) continue
             if (option == ChartStyle.StackedBar && config.yColumnIndices.size < 2) continue
             if (option == ChartStyle.Scatter && !chart.supportsScatter) continue
             val candidateCount = chart.allNumericColumns.count { it.index != config.xColumnIndex }
@@ -505,7 +516,7 @@ private fun ChartOptions(
         activeY.singleOrNull()?.let { sample ->
             HistogramControls(sample, config.binEdges) { onConfigChange(config.copy(binEdges = it)) }
         }
-    } else if (axisCandidates.size > 1) {
+    } else if (config.style != ChartStyle.Boxplot && axisCandidates.size > 1) {
         val axisLabel = if (config.style == ChartStyle.Heatmap) R.string.table_chart_row_label else R.string.table_chart_x_axis
         Text(stringResource(axisLabel), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

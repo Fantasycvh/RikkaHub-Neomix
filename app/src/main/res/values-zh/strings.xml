@@ -5754,6 +5754,11 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="table_chart_first_row">起始行 · %1$d</string>
   <string name="table_chart_last_row">结束行 · %1$d</string>
   <string name="table_chart_heatmap">热力图</string>
+  <string name="table_chart_boxplot">箱线图</string>
+  <string name="visual_cap_boxplot_desc">比较样本分布并查看离群点。</string>
+  <string name="chart_box_method">%1$d 个样本 · 线性插值四分位数 · 1.5 倍四分位距须线</string>
+  <string name="chart_box_small">n = 1 · 样本不足，无法比较离散程度</string>
+  <string name="table_chart_export_stats">导出统计 CSV</string>
   <string name="table_chart_histogram">直方图</string>
   <string name="table_chart_sample">样本列</string>
   <string name="table_chart_row_label">行标签</string>

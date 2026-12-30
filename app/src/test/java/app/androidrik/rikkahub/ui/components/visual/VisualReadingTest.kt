@@ -44,7 +44,7 @@ class VisualReadingTest {
             val spec = ChartModel(
                 style = style,
                 title = "test",
-                xAxis = if (scatter || style == ChartStyle.Histogram) ChartAxis() else ChartAxis(data = labels),
+                xAxis = if (scatter || style == ChartStyle.Boxplot || style == ChartStyle.Histogram) ChartAxis() else ChartAxis(data = labels),
                 series = series,
             )
             assertEquals(ChartParseResult.Success(spec), ChartModel.parse(spec.asChartArguments()))

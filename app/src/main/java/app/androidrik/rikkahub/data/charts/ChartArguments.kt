@@ -25,6 +25,7 @@ internal fun ChartModel.asChartArguments(): JsonObject = buildJsonObject {
     putJsonArray("series") {
         series.forEach { series ->
             addJsonObject {
+                if (series.sourceRows.isNotEmpty()) putJsonArray("source_rows") { series.sourceRows.forEach { add(it) } }
                 series.name?.let { put("name", it) }
                 series.colorArgb?.let { put("color", "#" + (it and 0xffffffL).toString(16).padStart(6, '0')) }
                 if (style == ChartStyle.Combo) {

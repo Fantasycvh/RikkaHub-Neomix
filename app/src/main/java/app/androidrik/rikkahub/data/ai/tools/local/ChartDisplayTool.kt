@@ -12,19 +12,20 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartParseResult
 
-internal const val CHART_ROUTING_HINT = "Prefer chart_display for standard line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo, heatmap and histogram charts. " +
+internal const val CHART_ROUTING_HINT = "Prefer chart_display for standard line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo, heatmap, boxplot and histogram charts. " +
     "Use html-card for custom interaction or unsupported charts. For a requested card fence or in-place TikZ replacement, return the requested fence instead of calling the tool. Never duplicate the same chart."
 
 internal fun buildChartDisplayTool(preferStandardCharts: Boolean = false): Tool = Tool(
     name = "chart_display",
     description = """
-        Display a line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo, heatmap or histogram chart to the user inside the chat.
+        Display a line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo, heatmap, boxplot or histogram chart to the user inside the chat.
         For non-scatter charts, every series must use 'values' (numbers aligned by position with x_axis.data when present)
         and must not use 'points'. For scatter charts, every series must use 'points' ({x, y} numbers)
         and must not use 'values'.
         Heatmap requires x_axis.data column labels and 1-12 named series as rows, equal-length values in a common unit, at most 4096 cells. Give the unit in y_axis.title.
         Histogram requires one raw sample series, no x_axis.data. Set x_axis.title to the sample unit. Optional bin_edges must cover all samples and strictly increase (2-41 boundaries). Bins are left-inclusive, final bin includes both ends. Default: equal widths, ceil(sqrt(n)), at most 40 bins.
-        Both statistical styles require automatic linear axes and row and axis labels up to 256 characters.
+        Boxplot takes raw samples per series (lengths may differ), same unit in y_axis.title, no x_axis.data. Optional series[].source_rows gives distinct positive integer row numbers aligned to samples.
+        All statistical styles require automatic linear axes and row and axis labels up to 256 characters.
         Area fills to zero. Step holds each value until the next category. Stacked_bar stacks equal-length series by sign.
         Stacked_percent_bar requires 2+ non-negative equal-length series with positive category totals and normalizes each category to 100%.
         Pie and donut require 1 non-negative series (1-${ChartModel.MAX_PIE_SLICES} slices) with positive total.
@@ -32,9 +33,9 @@ internal fun buildChartDisplayTool(preferStandardCharts: Boolean = false): Tool 
         Combo requires 2+ equal-length series mixing bar and line ('kind': 'bar'|'line', default index 0 bar and others line); use optional y2_axis and y_axis_index=1 (line-only) only when two units or scales differ.
         Area, stacked_bar, stacked_percent_bar, pie, donut and horizontal_bar require linear y_axis without min/max.
         Bar charts always start from 0, so axis 'min'/'max' are not allowed for bar charts.
-        For charts other than scatter and histogram the X axis is categorical: x_axis only supports 'title' and 'data',
+        For charts other than scatter, boxplot and histogram the X axis is categorical: x_axis only supports 'title' and 'data',
         so x_axis 'min'/'max' and log scale are not allowed; use y_axis for range and log scale.
-        Axis 'data' labels are only allowed on x_axis except for scatter and histogram.
+        Axis 'data' labels are only allowed on x_axis except for scatter, boxplot and histogram.
         At most ${ChartModel.MAX_SERIES} series, and at most ${ChartModel.MAX_SERIES_POINTS} values/points per series.
         Numeric fields must be finite JSON numbers within ±${ChartModel.MAX_ABS_VALUE}; unknown fields are rejected.
         The chart is rendered for the user directly; you don't need to repeat the raw data in your reply.
@@ -82,6 +83,11 @@ internal fun buildChartDisplayTool(preferStandardCharts: Boolean = false): Tool 
                                 put("type", "integer")
                                 put("enum", buildJsonArray { add(0); add(1) })
                                 put("description", "Optional axis index for combo charts only: 0 = left y_axis (default), 1 = right y2_axis (line series only).")
+                            })
+                            put("source_rows", buildJsonObject {
+                                put("type", "array")
+                                put("items", buildJsonObject { put("type", "integer") })
+                                put("description", "Boxplot only. Optional distinct positive row numbers in observation order.")
                             })
                             put("values", buildJsonObject {
                                 put("type", "array")
@@ -142,7 +148,7 @@ private fun buildAxisSchema(allowData: Boolean, extraDescription: String? = null
                 put("type", "array")
                 put("items", buildJsonObject { put("type", "string") })
                 put("description", "Category labels (e.g. months) for non-scatter charts, aligned with series values. " +
-                    "Only allowed on x_axis, except for scatter and histogram.")
+                    "Only allowed on x_axis, except for scatter, boxplot and histogram.")
             })
         }
         put("min", buildJsonObject {

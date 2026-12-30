@@ -8,7 +8,7 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 
 internal val ChartStyle.isStatistical: Boolean
-    get() = this == ChartStyle.Heatmap || this == ChartStyle.Histogram
+    get() = this == ChartStyle.Boxplot || this == ChartStyle.Heatmap || this == ChartStyle.Histogram
 
 /** Common checks for table projections and the tool. No missing observations are imputed. */
 internal fun ChartModel.statisticsError(): String? {
@@ -21,6 +21,10 @@ internal fun ChartModel.statisticsError(): String? {
     if (series.any { (it.name?.length ?: 0) > 256 } || xAxis.data.any { it.length > 256 } ||
         (xAxis.title?.length ?: 0) > 256 || (yAxis.title?.length ?: 0) > 256
     ) return "Statistical row and axis labels must not exceed 256 characters"
+    if (series.any { it.sourceRows.isNotEmpty() &&
+            (it.sourceRows.size != it.values.size || it.sourceRows.distinct().size != it.sourceRows.size || it.sourceRows.any { row -> row <= 0 })
+        }) return "source_rows must contain one unique positive row per observation"
+    if (style == ChartStyle.Boxplot) return if (xAxis.data.isEmpty()) null else "boxplot does not accept x_axis.data"
     if (style == ChartStyle.Heatmap) {
         return when {
             xAxis.data.isEmpty() || xAxis.data.any(String::isBlank) -> "heatmap requires x_axis.data column labels"

@@ -31,6 +31,7 @@ enum class ChartStyle(val wireName: String) {
     Combo("combo"),
     Heatmap("heatmap"),
     Histogram("histogram"),
+    Boxplot("boxplot"),
 }
 
 enum class ChartSeriesKind(val wireName: String) {
@@ -60,6 +61,7 @@ data class ChartSeries(
     val points: List<ChartPoint> = emptyList(),
     val kind: ChartSeriesKind? = null,
     val yAxisIndex: Int = 0,
+    val sourceRows: List<Int> = emptyList(),
 )
 
 internal fun ChartSeries.effectiveComboKind(index: Int, hasExplicitKind: Boolean = false): ChartSeriesKind =
@@ -149,7 +151,7 @@ private fun invalid(message: String): Nothing = throw InvalidChart(message)
 
 private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "y2_axis", "series", "bin_edges")
 private val AXIS_FIELDS = setOf("title", "data", "min", "max", "scale", "format")
-private val SERIES_FIELDS = setOf("name", "color", "values", "points", "kind", "y_axis_index")
+private val SERIES_FIELDS = setOf("name", "color", "values", "points", "kind", "y_axis_index", "source_rows")
 private val POINT_FIELDS = setOf("x", "y")
 private val HEX_COLOR_REGEX = Regex("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -461,6 +463,14 @@ private fun parseSeries(
             }
             parsedIdx
         } else 0
+        val sourceRows = item["source_rows"]?.let { rows ->
+            if (style != ChartStyle.Boxplot) invalid("$path.source_rows is unsupported for ${style.wireName}")
+            if (rows !is JsonArray || rows.size !in 1..ChartModel.MAX_SERIES_POINTS) invalid("Invalid $path.source_rows")
+            rows.map {
+                if (it !is JsonPrimitive || it.isString) invalid("Expected integer source row")
+                it.content.toIntOrNull()?.takeIf { row -> row > 0 } ?: invalid("Expected positive source row")
+            }
+        }.orEmpty()
         val name = item.optionalString("name", "$path.name")
         val colorArgb = parseColor(item["color"], "$path.color")
         if (style == ChartStyle.Scatter) {
@@ -506,6 +516,7 @@ private fun parseSeries(
                 values = parsedValues,
                 kind = kind,
                 yAxisIndex = yAxisIndex,
+                sourceRows = sourceRows,
             )
         }
     }

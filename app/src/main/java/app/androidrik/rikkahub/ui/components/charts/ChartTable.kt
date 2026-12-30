@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.charts.exactChartValue
 import app.androidrik.rikkahub.data.charts.histogramBins
+import app.androidrik.rikkahub.data.charts.boxSummary
+import app.androidrik.rikkahub.data.charts.sourceRow
 import app.androidrik.rikkahub.ui.components.table.DataTable
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 
@@ -52,6 +54,7 @@ private const val TABLE_PAGE_ROWS = 50
 internal val ChartModel.tableRowCount: Int
     get() = when (style) {
         ChartStyle.Scatter -> series.sumOf { it.points.size }
+        ChartStyle.Boxplot -> series.size
         ChartStyle.Histogram -> histogramBins().size
         else -> categoryCount
     }
@@ -70,6 +73,18 @@ internal fun ChartModel.buildTableData(
         if (total > 0.0) String.format(Locale.US, "%.1f%%", value / total * 100.0) else "0.0%"
 
     return when (style) {
+        ChartStyle.Boxplot -> ChartTableData(
+            columns = listOf(
+                ChartTableColumn(listOfNotNull(seriesHeader, yAxis.title).joinToString(" · "), false),
+            ) + listOf("n", "Low", "Q1", "Q2", "Q3", "High").map { ChartTableColumn(it, true) } +
+                ChartTableColumn("Outliers (#)", false),
+            rows = series.indices.drop(offset).take(limit).map { index ->
+                val s = series[index]
+                val box = s.boxSummary()
+                val outliers = box.outliers.joinToString { "#${s.sourceRow(it.index)}: ${exactChartValue(it.value)}" }
+                listOf(seriesNames[index], s.values.size.toString()) + box.fields() + outliers.ifEmpty { "—" }
+            },
+        )
         ChartStyle.Histogram -> ChartTableData(
             columns = listOf(
                 ChartTableColumn(xAxis.title ?: seriesNames.first(), numeric = false),

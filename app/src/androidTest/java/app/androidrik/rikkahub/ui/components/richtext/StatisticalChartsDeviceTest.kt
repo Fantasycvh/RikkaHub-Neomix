@@ -30,6 +30,7 @@ import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -188,5 +189,39 @@ class StatisticalChartsDeviceTest {
         compose.runOnIdle { exporting = true }
         compose.onNodeWithTag("stat-readout").assertDoesNotExist()
         savePng("narrow", compose.onNodeWithTag("matrix-card").captureToImage().asAndroidBitmap())
+    }
+
+    @Test
+    fun boxplotOutlierSurvivesSortAndFullscreen() {
+        val table = parseMarkdown("| Time (ms) |\n|---|\n|1|\n|2|\n|3|\n|4|\n|100|").blocks.single() as Table
+        compose.setContent { TestEnv { TableChartSheet(table) {} } }
+        compose.onNodeWithTag("table-chart-style-boxplot").performScrollTo().performClick()
+        compose.onNodeWithTag("table-chart-sort-desc").performScrollTo().performClick()
+        compose.onNodeWithTag("stat-boxplot").performScrollTo().performTouchInput {
+            click(Offset(width - 10.dp.toPx(), height * .33f))
+        }
+        compose.onNodeWithTag("stat-readout").assertTextContains("#5 · 100", substring = true)
+        savePng("box", compose.onNodeWithTag("table-chart-boxplot").captureToImage().asAndroidBitmap())
+        compose.onNodeWithTag("table-chart-fullscreen").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("visual-reader").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("visual-canvas").assertIsDisplayed()
+        compose.onNodeWithContentDescription(target.getString(R.string.visual_exit)).performClick()
+        compose.onNodeWithContentDescription(target.getString(R.string.chart_mode_table)).performScrollTo().performClick()
+        compose.onNodeWithText("#5: 100").assertExists()
+    }
+
+    @Test
+    fun narrowDarkBoxWithSingletonAndExtremeValues() {
+        val raw = """{"style":"boxplot","series":[{"name":"Single","values":[2]},{"name":"Spread","values":[-1e300,0,1e300]}]}"""
+        val model = (ChartModel.parse(raw) as ChartParseResult.Success).model
+        compose.setContent {
+            TestEnv(dark = true) {
+                CompositionLocalProvider(LocalExportContext provides true) {
+                    ChartCard(model, Modifier.width(240.dp).testTag("box-export"))
+                }
+            }
+        }
+        compose.onNodeWithText(target.getString(R.string.chart_box_small), substring = true).assertExists()
+        savePng("box-export", compose.onNodeWithTag("box-export").captureToImage().asAndroidBitmap())
     }
 }

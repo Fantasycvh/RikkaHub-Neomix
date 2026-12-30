@@ -36,8 +36,12 @@ import app.androidrik.rikkahub.data.charts.histogramBins
 internal fun StatisticalPlot(spec: ChartModel, interactive: Boolean) {
     val ink = MaterialTheme.colorScheme.onSurface
     val heat = spec.style == ChartStyle.Heatmap
-    val height = if (heat) (68 + spec.series.size * 32).coerceIn(132, 452) else 210
-    val description = if (heat) {
+    val box = spec.style == ChartStyle.Boxplot
+    val height = if (box) 32 + spec.series.size * 40 else if (heat) (68 + spec.series.size * 32).coerceIn(132, 452) else 210
+    val description = if (box) {
+        val method = stringResource(R.string.chart_box_method, spec.series.sumOf { it.values.size })
+        if (spec.series.any { it.values.size == 1 }) "$method · ${stringResource(R.string.chart_box_small)}" else method
+    } else if (heat) {
         stringResource(R.string.chart_matrix_summary, spec.series.size, spec.xAxis.data.size)
     } else {
         val bins = remember(spec) { spec.histogramBins().size }
@@ -51,8 +55,8 @@ internal fun StatisticalPlot(spec: ChartModel, interactive: Boolean) {
         val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
         val tap = if (interactive) Modifier.pointerInput(scene) {
             detectTapGestures { pos ->
-                val hit = scene.hit(pos.x * scene.width / size.width, pos.y * scene.height / size.height)
-                selected = if (selected == hit) null else hit
+                val hit = scene.hit(pos.x * scene.width / size.width, pos.y * scene.height / size.height, selected)
+                selected = hit
             }
         } else Modifier
         androidx.compose.foundation.layout.Column {
@@ -62,7 +66,14 @@ internal fun StatisticalPlot(spec: ChartModel, interactive: Boolean) {
             ) {
                 scale(size.width / scene.width, size.height / scene.height, Offset.Zero) {
                     for (rect in scene.rects) {
-                        val gap = if (rect.readout != null && rect.width > 5f) 1f else 0f
+                        if (rect.circle) {
+                            drawCircle(
+                                Color(rect.rgb or 0xFF000000.toInt()), rect.width / 2,
+                                Offset(rect.x + rect.width / 2, rect.y + rect.height / 2), alpha = .75f,
+                            )
+                            continue
+                        }
+                        val gap = if (rect.readout != null && !box && rect.width > 5f) 1f else 0f
                         drawRect(
                             Color(rect.rgb or 0xFF000000.toInt()),
                             Offset(rect.x, rect.y + rect.height - rect.fillHeight),
@@ -79,6 +90,13 @@ internal fun StatisticalPlot(spec: ChartModel, interactive: Boolean) {
                         )
                     }
                     selected?.let {
+                        if (it.circle) {
+                            val center = Offset(it.x + it.width / 2, it.y + it.height / 2)
+                            val radius = it.width / 2 + 1.5f
+                            drawCircle(Color.White, radius, center, style = Stroke(3f))
+                            drawCircle(Color.Black, radius, center, style = Stroke(1.5f))
+                            return@let
+                        }
                         val h = it.fillHeight.coerceAtLeast(2f)
                         val pos = Offset(it.x, it.y + it.height - h)
                         val bounds = Size(it.width, h)
@@ -90,6 +108,6 @@ internal fun StatisticalPlot(spec: ChartModel, interactive: Boolean) {
             selected?.readout?.let { Text(it, Modifier.testTag("stat-readout"), style = MaterialTheme.typography.bodyMedium) }
         }
     }
-    val axis = if (heat || spec.title != null) spec.xAxis.title else null
+    val axis = if (spec.style != ChartStyle.Histogram || spec.title != null) spec.xAxis.title else null
     if (axis != null) Text(axis, style = MaterialTheme.typography.labelMedium)
 }
