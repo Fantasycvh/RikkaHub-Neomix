@@ -3630,7 +3630,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="stats_page_media_video_seconds">%1$s 秒视频</string>
   <string name="stats_page_ocr_pages">OCR 页数（估算）</string>
   <string name="setting_provider_page_deepseek_safety_check">加强内容审核（DeepSeek）</string>
-  <string name="setting_provider_page_deepseek_safety_check_desc">默认已审核输入和输出（low）。开启后使用更严格的审核（high）。拒答会撤回本次输出，已消耗的输出 token 仍计费。</string>
+  <string name="setting_provider_page_deepseek_safety_check_desc">默认已审核输入和输出（low）。开启后使用更严格的审核（high）。拒答前已消耗的输出 token 仍计费。</string>
+  <string name="setting_provider_page_deepseek_withdraw_stream_refusal">流式拒答时撤回已发内容</string>
+  <string name="setting_provider_page_deepseek_withdraw_stream_refusal_desc">默认关闭，流式拒答时保留已输出的内容并显示拦截提示；开启后撤回本次请求已发出的内容。</string>
   <string name="message_output_with_safety_tokens">%1$s 输出 token（含审核 %2$s）</string>
   <string name="setting_model_page_ocr_deepseek_provider">OCR 密钥提供商</string>
   <string name="setting_model_page_ocr_deepseek_provider_desc">选择为 OCR 提供 API Key 的提供商。默认使用内置 DeepSeek 提供商（共享 Key）。</string>

@@ -182,7 +182,7 @@ DeepSeek 出厂走 Chat Completions（`DefaultProviders.kt:111-122`），而该�
 ### 5.5 明确不做（首版）
 
 - Files API 文件输入：与本地 `DocumentAsPromptTransformer` 重复解析、双份 token/页费；且 `file_id` 生命周期与备份/多端同步复杂。等有明确需求另立设计。
-- 官方端点默认使用 `low`，提供商设置可切换到 `high`。旧设置沿用，所有级别均处理输入拒绝和输出撤回。
+- 官方端点默认使用 `low`，提供商设置可切换到 `high`；流式拒答撤回本次已发内容作为独立可选开关，默认关闭（保留已流式内容并提示拦截），所有级别均处理输入拒绝与终态拒答。
 - 内置工具与 WSS/图片搜索的完整块形态（`image_search`/`deep_image_search`）：先只做文本搜索 + 读链接。
 
 ## 6. 横向：计费、隐私、合规、i18n

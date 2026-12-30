@@ -13,11 +13,16 @@ import kotlin.uuid.Uuid
 
 class ProviderConfigureConvertToTest {
     @Test
-    fun `deepseek high moderation preference survives protocol changes`() {
-        val source = ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1", deepseekSafetyCheck = true)
+    fun `deepseek high moderation and stream withdrawal preferences survive protocol changes`() {
+        val defaults = ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1")
+        assertTrue(!defaults.deepseekWithdrawStreamRefusal)
+        val source = defaults.copy(deepseekSafetyCheck = true, deepseekWithdrawStreamRefusal = true)
         val messages = source.convertTo(ProviderSetting.Claude::class) as ProviderSetting.Claude
         assertTrue(messages.deepseekSafetyCheck)
-        assertTrue((messages.convertTo(ProviderSetting.OpenAI::class) as ProviderSetting.OpenAI).deepseekSafetyCheck)
+        assertTrue(messages.deepseekWithdrawStreamRefusal)
+        val restored = messages.convertTo(ProviderSetting.OpenAI::class) as ProviderSetting.OpenAI
+        assertTrue(restored.deepseekSafetyCheck)
+        assertTrue(restored.deepseekWithdrawStreamRefusal)
     }
 
     @Test

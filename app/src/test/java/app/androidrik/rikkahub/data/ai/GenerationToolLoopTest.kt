@@ -690,8 +690,53 @@ class GenerationToolLoopTest {
     }
 
     private val deepSeekSetting get() = providerSetting.copy(baseUrl = "https://api.deepseek.com/v1")
+    private val deepSeekWithdrawSetting get() = deepSeekSetting.copy(deepseekWithdrawStreamRefusal = true)
 
-    @Test fun `DeepSeek withdraws a tool step before approval while retaining earlier results and late usage`() = runBlocking {
+    @Test fun `DeepSeek preserves streamed output on refusal by default while stopping tools and keeping late usage`() = runBlocking {
+        assertFalse(deepSeekSetting.deepseekWithdrawStreamRefusal)
+        val executed = AtomicInteger()
+        val localTool = tool("local") {
+            executed.incrementAndGet()
+            listOf(UIMessagePart.Text("approved result"))
+        }
+        val provider = ScriptedProvider { index, _ ->
+            when (index) {
+                0 -> listOf(StreamChunk.Usage(TokenUsage(completionTokens = 4))) + toolCallStep(toolCall("old", "local"))
+                1 -> listOf(
+                    StreamChunk.ReasoningStart("thought"),
+                    StreamChunk.ReasoningDelta("thought", "kept reasoning"),
+                    StreamChunk.ReasoningEnd("thought"),
+                ) + textStep("kept text").dropLast(1) + toolCallStep(toolCall("new", "local")).dropLast(1) + listOf(
+                    StreamChunk.Finish("content_filter"),
+                    StreamChunk.Usage(TokenUsage(completionTokens = 8, safetyTokens = 2)),
+                    StreamChunk.TextDelta("text", "late text"),
+                    StreamChunk.Finish("stop"),
+                )
+                else -> error("refusals must end the turn")
+            }
+        }
+        val snapshots = mutableListOf<UIMessage>()
+        handler(provider).generateText(
+            settings = Settings(providers = listOf(deepSeekSetting), chatModelId = model.id),
+            model = model, messages = listOf(UIMessage.user("hi")), assistant = Assistant(chatModelId = model.id),
+            tools = listOf(localTool), emitIncrementalUpdates = true,
+        ).collect { if (it is GenerationChunk.Messages) snapshots += it.messages.last() }
+        assertEquals(2, provider.calls.get())
+        assertEquals(1, executed.get())
+        val final = snapshots.last()
+        assertEquals("content_filter", final.finishReason)
+        assertFalse(final.finishIncomplete)
+        assertEquals(listOf("kept text"), final.parts.filterIsInstance<UIMessagePart.Text>().map { it.text })
+        assertEquals("kept reasoning", final.reasoningText())
+        assertFalse(final.toText().contains("late text"))
+        assertEquals(12, final.usage?.completionTokens)
+        assertEquals(8, final.lastUsage?.completionTokens)
+        assertEquals(2, final.usage?.safetyTokens)
+        assertTrue(final.parts.any { it is UIMessagePart.Tool && it.toolCallId == "old" && it.isExecuted })
+        assertTrue(final.parts.none { it is UIMessagePart.Tool && it.toolCallId == "new" && it.isExecuted })
+    }
+
+    @Test fun `DeepSeek withdraws a tool step before approval when withdrawal switch is enabled`() = runBlocking {
         val executed = AtomicInteger()
         val localTool = tool("local") {
             executed.incrementAndGet()
@@ -715,7 +760,7 @@ class GenerationToolLoopTest {
         }
         val snapshots = mutableListOf<UIMessage>()
         handler(provider).generateText(
-            settings = Settings(providers = listOf(deepSeekSetting), chatModelId = model.id),
+            settings = Settings(providers = listOf(deepSeekWithdrawSetting), chatModelId = model.id),
             model = model, messages = listOf(UIMessage.user("hi")), assistant = Assistant(chatModelId = model.id),
             tools = listOf(localTool), emitIncrementalUpdates = true,
         ).collect { if (it is GenerationChunk.Messages) snapshots += it.messages.last() }
@@ -744,12 +789,12 @@ class GenerationToolLoopTest {
         assertEquals(1, provider.calls.get())
         assertEquals(MessageRole.ASSISTANT, final?.role)
         assertTrue(final!!.parts.isEmpty())
-        assertEquals("content_filter", final?.finishReason)
+        assertEquals("content_filter", final.finishReason)
         assertFalse(HttpException("bad request", statusCode = 400).isDeepSeekInputRejection())
         assertFalse(HttpException("Content Exists Risk", statusCode = 500).isDeepSeekInputRejection())
     }
 
-    @Test fun `DeepSeek refusal rolls back both streaming and nonstreaming continuations only`() = runBlocking {
+    @Test fun `DeepSeek streaming continuation keeps streamed text by default and rolls back when withdrawal is enabled`() = runBlocking {
         val provider = object : Provider<ProviderSetting.OpenAI> {
             override suspend fun listModels(providerSetting: ProviderSetting.OpenAI) = listOf(model)
             override suspend fun generateText(providerSetting: ProviderSetting.OpenAI, messages: List<UIMessage>,
@@ -761,7 +806,7 @@ class GenerationToolLoopTest {
             override suspend fun streamText(providerSetting: ProviderSetting.OpenAI, messages: List<UIMessage>,
                 params: TextGenerationParams): Flow<StreamChunk> = flow {
                 emit(StreamChunk.TextStart("t"))
-                emit(StreamChunk.TextDelta("t", "discard"))
+                emit(StreamChunk.TextDelta("t", "extra"))
                 emit(StreamChunk.Usage(TokenUsage(completionTokens = 5)))
                 emit(StreamChunk.Finish("refusal"))
                 throw java.io.IOException("closed after refusal")
@@ -769,75 +814,101 @@ class GenerationToolLoopTest {
         }
         val original = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text("original")),
             usage = TokenUsage(completionTokens = 6))
-        for (stream in listOf(true, false)) {
-            var final: UIMessage? = null
-            handler(provider).generateText(
-                settings = Settings(providers = listOf(deepSeekSetting), chatModelId = model.id),
-                model = model, messages = listOf(UIMessage.user("hi"), original),
-                assistant = Assistant(chatModelId = model.id, streamOutput = stream),
-            ).collect { if (it is GenerationChunk.Messages) final = it.messages.last() }
-            assertEquals(original.id, final?.id)
-            assertEquals(original.parts, final?.parts)
-            assertEquals(11, final?.usage?.completionTokens)
-            assertEquals(if (stream) "refusal" else "incomplete:content_filter", final?.finishReason)
+        for (withdraw in listOf(false, true)) {
+            val activeSetting = if (withdraw) deepSeekWithdrawSetting else deepSeekSetting
+            for (stream in listOf(true, false)) {
+                var final: UIMessage? = null
+                handler(provider).generateText(
+                    settings = Settings(providers = listOf(activeSetting), chatModelId = model.id),
+                    model = model, messages = listOf(UIMessage.user("hi"), original),
+                    assistant = Assistant(chatModelId = model.id, streamOutput = stream),
+                ).collect { if (it is GenerationChunk.Messages) final = it.messages.last() }
+                assertEquals(original.id, final?.id)
+                if (stream && !withdraw) {
+                    assertEquals(listOf("original", "extra"), final?.parts?.filterIsInstance<UIMessagePart.Text>()?.map { it.text })
+                } else {
+                    assertEquals(original.parts, final?.parts)
+                }
+                assertEquals(11, final?.usage?.completionTokens)
+                assertEquals(if (stream) "refusal" else "incomplete:content_filter", final?.finishReason)
+            }
         }
     }
 
-    @Test fun `a refusal stays withdrawn on cancellation and is omitted from later model requests`() = runBlocking {
-        val prefixDisplayed = CompletableDeferred<UIMessage>()
-        val withdrawn = CompletableDeferred<UIMessage>()
-        val interrupted = AtomicReference<List<UIMessage>?>()
-        val provider = object : Provider<ProviderSetting.OpenAI> by ScriptedProvider({ _, _ -> emptyList() }) {
-            override suspend fun streamText(
-                providerSetting: ProviderSetting.OpenAI,
-                messages: List<UIMessage>,
-                params: TextGenerationParams,
-            ): Flow<StreamChunk> = flow {
-                emit(StreamChunk.TextStart("t"))
-                emit(StreamChunk.TextDelta("t", "discard"))
-                prefixDisplayed.await()
-                emit(StreamChunk.Finish("content_filter"))
-                awaitCancellation()
-            }
-        }
-        val settings = Settings(providers = listOf(deepSeekSetting), chatModelId = model.id)
-        val user = UIMessage.user("hi")
-        val job = launch {
-            handler(provider).generateText(
-                settings = settings, model = model, messages = listOf(user),
-                assistant = Assistant(chatModelId = model.id),
-                onStreamInterrupted = { interrupted.set(it) },
-            ).collect { chunk ->
-                if (chunk is GenerationChunk.Messages) {
-                    val tail = chunk.messages.last()
-                    if (tail.toText() == "discard") prefixDisplayed.complete(tail)
-                    if (tail.finishReason == "content_filter") withdrawn.complete(tail)
+    @Test fun `refusal cancellation preserves streamed text by default and stays withdrawn when enabled`() = runBlocking {
+        for (withdraw in listOf(false, true)) {
+            val prefixDisplayed = CompletableDeferred<UIMessage>()
+            val refusedSignal = CompletableDeferred<UIMessage>()
+            val interrupted = AtomicReference<List<UIMessage>?>()
+            val provider = object : Provider<ProviderSetting.OpenAI> by ScriptedProvider({ _, _ -> emptyList() }) {
+                override suspend fun streamText(
+                    providerSetting: ProviderSetting.OpenAI,
+                    messages: List<UIMessage>,
+                    params: TextGenerationParams,
+                ): Flow<StreamChunk> = flow {
+                    emit(StreamChunk.TextStart("t"))
+                    emit(StreamChunk.TextDelta("t", "discard"))
+                    prefixDisplayed.await()
+                    emit(StreamChunk.Finish("content_filter"))
+                    awaitCancellation()
                 }
             }
-        }
-        val denied = withTimeout(5_000) { withdrawn.await() }
-        job.cancel()
-        job.join()
-        assertEquals(prefixDisplayed.await().id, denied.id)
-        assertTrue(denied.parts.isEmpty())
-        val saved = checkNotNull(interrupted.get()).last()
-        assertEquals(denied.id, saved.id)
-        assertEquals("content_filter", saved.finishReason)
-        assertTrue(saved.parts.isEmpty())
-
-        for (pure in listOf(false, true)) {
-            val followUp = ScriptedProvider { _, request ->
-                assertFalse(request.any { it.id == saved.id })
-                assertTrue(request.any { it.id == user.id })
-                textStep("ok")
+            val activeSetting = if (withdraw) deepSeekWithdrawSetting else deepSeekSetting
+            val settings = Settings(providers = listOf(activeSetting), chatModelId = model.id)
+            val user = UIMessage.user("hi")
+            val job = launch {
+                handler(provider).generateText(
+                    settings = settings, model = model, messages = listOf(user),
+                    assistant = Assistant(chatModelId = model.id),
+                    onStreamInterrupted = { interrupted.set(it) },
+                ).collect { chunk ->
+                    if (chunk is GenerationChunk.Messages) {
+                        val tail = chunk.messages.last()
+                        if (tail.toText() == "discard") prefixDisplayed.complete(tail)
+                        if (tail.finishReason == "content_filter") refusedSignal.complete(tail)
+                    }
+                }
             }
-            handler(followUp).generateText(
-                settings = settings, model = model,
-                messages = listOf(user, saved, UIMessage.user("next")),
-                assistant = Assistant(chatModelId = model.id, pureRequest = pure),
-            ).collect {}
-            assertEquals(1, followUp.calls.get())
+            val denied = withTimeout(5_000) { refusedSignal.await() }
+            job.cancel()
+            job.join()
+            assertEquals(prefixDisplayed.await().id, denied.id)
+            val saved = checkNotNull(interrupted.get()).last()
+            assertEquals(denied.id, saved.id)
+            assertEquals("content_filter", saved.finishReason)
+            if (withdraw) {
+                assertTrue(denied.parts.isEmpty())
+                assertTrue(saved.parts.isEmpty())
+                for (pure in listOf(false, true)) {
+                    val followUp = ScriptedProvider { _, request ->
+                        assertFalse(request.any { it.id == saved.id })
+                        assertTrue(request.any { it.id == user.id })
+                        textStep("ok")
+                    }
+                    handler(followUp).generateText(
+                        settings = settings, model = model,
+                        messages = listOf(user, saved, UIMessage.user("next")),
+                        assistant = Assistant(chatModelId = model.id, pureRequest = pure),
+                    ).collect {}
+                    assertEquals(1, followUp.calls.get())
+                }
+            } else {
+                assertEquals("discard", denied.toText())
+                assertEquals("discard", saved.toText())
+            }
         }
+    }
+
+    @Test fun `DeepSeek zero-output streaming refusal still records an empty refusal when withdrawal is off`() = runBlocking {
+        val provider = ScriptedProvider { _, _ -> listOf(StreamChunk.Finish("content_filter")) }
+        var final: UIMessage? = null
+        handler(provider).generateText(
+            settings = Settings(providers = listOf(deepSeekSetting), chatModelId = model.id),
+            model = model, messages = listOf(UIMessage.user("hi")), assistant = Assistant(chatModelId = model.id),
+        ).collect { if (it is GenerationChunk.Messages) final = it.messages.last() }
+        assertEquals(MessageRole.ASSISTANT, final?.role)
+        assertTrue(final!!.parts.isEmpty())
+        assertEquals("content_filter", final.finishReason)
     }
 
     @Test fun `other compatible endpoints preserve filtered text`() {

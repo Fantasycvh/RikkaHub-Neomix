@@ -248,6 +248,8 @@ sealed class ProviderSetting : Enableable {
         var responsesPath: String = "/responses",
         /** DeepSeek 加强审核。false 保留服务端默认 low，旧配置沿用原有布尔值。 */
         var deepseekSafetyCheck: Boolean = false,
+        /** DeepSeek 流式拒答时撤回本次请求已发出的内容（默认关：保留已流式内容并展示拦截提示）。 */
+        var deepseekWithdrawStreamRefusal: Boolean = false,
     ) : ApiKey() {
         override fun copyQuotaQuery(quotaQuery: QuotaQuery): ApiKey {
             return copy(quotaQuery = quotaQuery)
@@ -425,6 +427,7 @@ sealed class ProviderSetting : Enableable {
         var promptCaching: Boolean = false,
         var promptCacheTtl: ClaudePromptCacheTtl = ClaudePromptCacheTtl.FIVE_MINUTES,
         var deepseekSafetyCheck: Boolean = false,
+        var deepseekWithdrawStreamRefusal: Boolean = false,
     ) : ApiKey() {
         override fun copyQuotaQuery(quotaQuery: QuotaQuery): ApiKey {
             return copy(quotaQuery = quotaQuery)

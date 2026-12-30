@@ -6,6 +6,7 @@ import app.androidrik.ai.core.merge
 import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
+import app.androidrik.ai.provider.withdrawDeepSeekStreamRefusal
 import app.androidrik.ai.provider.providers.ClaudeProvider
 import app.androidrik.ai.provider.providers.claude.ClaudeStreamDecoder
 import app.androidrik.ai.provider.stream.SseEvent
@@ -124,5 +125,34 @@ class DeepSeekSafetyTest {
         val round = step.accumulateRound(step)
         assertEquals(4, round.safetyTokens)
         assertEquals(20, round.totalTokens)
+    }
+
+    @Test fun streamRefusalWithdrawalDefaultsOffAndAppliesOnlyToOfficialEndpoint() {
+        val defaultOpenAI = ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1")
+        val defaultClaude = ProviderSetting.Claude(baseUrl = "https://api.deepseek.com/anthropic/v1")
+        assertFalse(defaultOpenAI.deepseekWithdrawStreamRefusal)
+        assertFalse(defaultClaude.deepseekWithdrawStreamRefusal)
+        assertFalse(defaultOpenAI.withdrawDeepSeekStreamRefusal)
+        assertFalse(defaultClaude.withdrawDeepSeekStreamRefusal)
+
+        val decodedOpenAI = Json.decodeFromString<ProviderSetting.OpenAI>("""{"baseUrl":"https://api.deepseek.com/v1"}""")
+        val decodedClaude = Json.decodeFromString<ProviderSetting.Claude>("""{"baseUrl":"https://api.deepseek.com/anthropic/v1"}""")
+        assertFalse(decodedOpenAI.withdrawDeepSeekStreamRefusal)
+        assertFalse(decodedClaude.withdrawDeepSeekStreamRefusal)
+
+        assertTrue(defaultOpenAI.copy(deepseekWithdrawStreamRefusal = true).withdrawDeepSeekStreamRefusal)
+        assertTrue(defaultClaude.copy(deepseekWithdrawStreamRefusal = true).withdrawDeepSeekStreamRefusal)
+        assertFalse(
+            ProviderSetting.OpenAI(
+                baseUrl = "https://api.deepseek.com.example.org/v1",
+                deepseekWithdrawStreamRefusal = true,
+            ).withdrawDeepSeekStreamRefusal,
+        )
+        assertFalse(
+            ProviderSetting.Claude(
+                baseUrl = "https://api.deepseek.com.example.org/anthropic/v1",
+                deepseekWithdrawStreamRefusal = true,
+            ).withdrawDeepSeekStreamRefusal,
+        )
     }
 }

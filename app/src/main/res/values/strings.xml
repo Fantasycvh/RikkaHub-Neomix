@@ -3624,7 +3624,9 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="stats_page_media_video_seconds">%1$s s video</string>
   <string name="stats_page_ocr_pages">OCR Pages</string>
   <string name="setting_provider_page_deepseek_safety_check">Stricter moderation (DeepSeek)</string>
-  <string name="setting_provider_page_deepseek_safety_check_desc">DeepSeek checks input and output by default (low). Turn on high for stricter checks. A refusal withdraws the current response. Output tokens already used still count.</string>
+  <string name="setting_provider_page_deepseek_safety_check_desc">DeepSeek checks input and output by default (low). Turn on high for stricter checks. Output tokens already used still count on refusal.</string>
+  <string name="setting_provider_page_deepseek_withdraw_stream_refusal">Withdraw streamed output on refusal</string>
+  <string name="setting_provider_page_deepseek_withdraw_stream_refusal_desc">Off by default: keep already streamed content and show a filter notice. When enabled, roll back the current request\'s streamed output on content-policy refusal.</string>
   <string name="message_output_with_safety_tokens">%1$s output tokens (including %2$s for moderation)</string>
   <string name="setting_model_page_ocr_deepseek_provider">OCR Key Provider</string>
   <string name="setting_model_page_ocr_deepseek_provider_desc">Which provider supplies the OCR API key. Default: the built-in DeepSeek provider.</string>

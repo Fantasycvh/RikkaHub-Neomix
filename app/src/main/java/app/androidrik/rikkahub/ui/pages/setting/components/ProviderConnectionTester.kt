@@ -44,6 +44,7 @@ import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.provider.isDeepSeekEndpoint
+import app.androidrik.ai.provider.withdrawDeepSeekStreamRefusal
 import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.ai.ui.StreamChunk
 import app.androidrik.ai.ui.UIMessagePart
@@ -149,9 +150,10 @@ fun ProviderConnectionTester(
                         val providerSetting = testModel.findProvider(listOf(internalProvider)) ?: internalProvider
                         val provider = providerManager.getProviderByType(providerSetting)
                         val deepSeek = providerSetting.isDeepSeekEndpoint
+                        val withdrawStreamRefusal = providerSetting.withdrawDeepSeekStreamRefusal
                         fun checkResponse(reason: String?, streaming: Boolean = false) {
                             if (deepSeek && isContentFilterTruncation(reason)) {
-                                if (streaming) streamingText = ""
+                                if (streaming && withdrawStreamRefusal) streamingText = ""
                                 error(resources.getString(R.string.message_content_refused))
                             }
                         }

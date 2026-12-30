@@ -192,6 +192,11 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
         is ProviderSetting.Claude -> apiKeySetting.deepseekSafetyCheck
         else -> false
     }
+    val withdrawStreamRefusal = when (apiKeySetting) {
+        is ProviderSetting.OpenAI -> apiKeySetting.deepseekWithdrawStreamRefusal
+        is ProviderSetting.Claude -> apiKeySetting.deepseekWithdrawStreamRefusal
+        else -> false
+    }
     val quotaQuery = apiKeySetting.quotaQuery
     val targetDefaultBaseUrl = when (type) {
         ProviderSetting.OpenAI::class -> ProviderSetting.OpenAI().baseUrl
@@ -204,6 +209,7 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
     return when (type) {
         ProviderSetting.OpenAI::class -> ProviderSetting.OpenAI(
             deepseekSafetyCheck = highSafety,
+            deepseekWithdrawStreamRefusal = withdrawStreamRefusal,
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
             proxy = this.proxy, customHeaders = this.customHeaders,
             builtIn = this.builtIn, description = this.description, shortDescription = this.shortDescription,
@@ -219,6 +225,7 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
         )
         ProviderSetting.Claude::class -> ProviderSetting.Claude(
             deepseekSafetyCheck = highSafety,
+            deepseekWithdrawStreamRefusal = withdrawStreamRefusal,
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
             proxy = this.proxy, customHeaders = this.customHeaders,
             builtIn = this.builtIn, description = this.description, shortDescription = this.shortDescription,
@@ -376,7 +383,12 @@ private fun ProviderConfigureOpenAI(
     }
 
     if (provider.isDeepSeekEndpoint) {
-        DeepSeekSafetySetting(provider.deepseekSafetyCheck) { onEdit(provider.copy(deepseekSafetyCheck = it)) }
+        DeepSeekSafetySetting(
+            high = provider.deepseekSafetyCheck,
+            onHighChange = { onEdit(provider.copy(deepseekSafetyCheck = it)) },
+            withdrawStreamRefusal = provider.deepseekWithdrawStreamRefusal,
+            onWithdrawStreamRefusalChange = { onEdit(provider.copy(deepseekWithdrawStreamRefusal = it)) },
+        )
     }
 
     Row(
@@ -405,24 +417,52 @@ private fun ProviderConfigureOpenAI(
 }
 
 @Composable
-private fun DeepSeekSafetySetting(high: Boolean, onChange: (Boolean) -> Unit) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(stringResource(R.string.setting_provider_page_deepseek_safety_check), Modifier.weight(1f))
-            Switch(
-                checked = high,
-                onCheckedChange = onChange
+private fun DeepSeekSafetySetting(
+    high: Boolean,
+    onHighChange: (Boolean) -> Unit,
+    withdrawStreamRefusal: Boolean,
+    onWithdrawStreamRefusalChange: (Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(stringResource(R.string.setting_provider_page_deepseek_safety_check), Modifier.weight(1f))
+                Switch(
+                    checked = high,
+                    onCheckedChange = onHighChange
+                )
+            }
+            Text(
+                text = stringResource(R.string.setting_provider_page_deepseek_safety_check_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(
-            text = stringResource(R.string.setting_provider_page_deepseek_safety_check_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.setting_provider_page_deepseek_withdraw_stream_refusal),
+                    Modifier.weight(1f),
+                )
+                Switch(
+                    checked = withdrawStreamRefusal,
+                    onCheckedChange = onWithdrawStreamRefusalChange
+                )
+            }
+            Text(
+                text = stringResource(R.string.setting_provider_page_deepseek_withdraw_stream_refusal_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -457,7 +497,12 @@ private fun ProviderConfigureClaude(
     )
 
     if (provider.isDeepSeekEndpoint) {
-        DeepSeekSafetySetting(provider.deepseekSafetyCheck) { onEdit(provider.copy(deepseekSafetyCheck = it)) }
+        DeepSeekSafetySetting(
+            high = provider.deepseekSafetyCheck,
+            onHighChange = { onEdit(provider.copy(deepseekSafetyCheck = it)) },
+            withdrawStreamRefusal = provider.deepseekWithdrawStreamRefusal,
+            onWithdrawStreamRefusalChange = { onEdit(provider.copy(deepseekWithdrawStreamRefusal = it)) },
+        )
     }
 
     Row(

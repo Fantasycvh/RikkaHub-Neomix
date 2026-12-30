@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.ai
 
 import app.androidrik.ai.provider.isDeepSeekEndpoint
+import app.androidrik.ai.provider.withdrawDeepSeekStreamRefusal
 import app.androidrik.ai.ui.StreamChunk
 import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.rikkahub.R
@@ -77,6 +78,7 @@ internal class TranslationGenerator(
                 // 重试会从头重放，处理器必须按尝试重建（保留跨尝试状态会让 open part 错位）
                 val chunkHandler = StreamChunkHandler(model = model)
                 val deepSeek = provider.isDeepSeekEndpoint
+                val withdrawStreamRefusal = provider.withdrawDeepSeekStreamRefusal
                 var refused = false
                 suspend fun withdraw() {
                     refused = true
@@ -96,7 +98,11 @@ internal class TranslationGenerator(
                     ).collect { chunk ->
                         if (refused) return@collect
                         if (deepSeek && chunk is StreamChunk.Finish && isContentFilterTruncation(chunk.finishReason)) {
-                            withdraw()
+                            if (withdrawStreamRefusal || translatedText.isBlank()) {
+                                withdraw()
+                            } else {
+                                refused = true
+                            }
                             return@collect
                         }
                         messages = chunkHandler.handle(messages, chunk)

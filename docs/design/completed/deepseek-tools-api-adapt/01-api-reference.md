@@ -304,7 +304,7 @@
 
 - 输入拒绝可能返回 HTTP 400 和 `Content Exists Risk`。其他 400 仍按原错误处理。
 - 输出拒绝分别由 Messages 的 `stop_reason=refusal`、Responses 的 `status=incomplete` 与 `incomplete_details.reason=content_filter`、Chat Completions 的 `finish_reason=content_filter` 表示。
-- 流式拒答后撤回本次请求的思考、正文和工具调用，保留续写前的正文与已完成步骤。空拒答保留提示，不送入下一轮模型上下文。
+- 流式拒答时默认保留本次请求已流式输出的内容并显示拦截提示（同时停止工具执行与自动续写）；可在提供商设置中开启「流式拒答时撤回已发内容」以撤回本次请求的思考、正文和工具调用（保留续写前的正文与已完成步骤）。空拒答保留提示，不送入下一轮模型上下文。
 - 拒答前用量照常计算。审核明细已包含在输出用量内，可能缺失或为零。Chat Completions 读取 `usage.completion_tokens_details.safety_tokens`，其余两种协议读取 `usage.output_tokens_details.safety_tokens`。
 
 ### 文件输入（Files API，另一条线）
