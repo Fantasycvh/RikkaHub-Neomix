@@ -25,6 +25,8 @@ import app.androidrik.rikkahub.ui.components.ui.AppOutlinedButton
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeBadge
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeKind
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 
 @Composable
@@ -158,6 +160,7 @@ internal fun SessionPermissionModeCard(
             supportingContent = {
                 // CardGroup/ListItem supportingContent 只渲染首个直接子节点，多块内容必包 Column。
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingScopeBadge(kind = SettingScopeKind.SESSION_LOCAL)
                     SegmentedPill(
                         options = SessionPermissionMode.entries,
                         selectedOption = mode,

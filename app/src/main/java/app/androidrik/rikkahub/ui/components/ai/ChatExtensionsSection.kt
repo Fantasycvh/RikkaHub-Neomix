@@ -107,6 +107,7 @@ internal fun ChatExtensionsContent(
     onUpdateConversationInjections: (Set<Uuid>, Set<Uuid>) -> Unit,
     onDismissHost: () -> Unit,
     modifier: Modifier = Modifier,
+    scopeBanner: (@Composable (ExtensionTab) -> Unit)? = null,
 ) {
     val navController = LocalNavController.current
     ExtensionSelector(
@@ -119,6 +120,7 @@ internal fun ChatExtensionsContent(
         },
         modifier = modifier,
         navigation = navigation,
+        scopeBanner = scopeBanner,
         onNavigateToQuickMessages = {
             onDismissHost()
             navController.navigate(Screen.QuickMessages)

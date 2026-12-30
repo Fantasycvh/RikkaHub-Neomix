@@ -57,6 +57,8 @@ import app.androidrik.rikkahub.data.datastore.findModelById
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.ui.components.ui.AutoAIIcon
 import app.androidrik.rikkahub.ui.components.ui.ToggleSurface
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeBadge
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeKind
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.Navigator
 import app.androidrik.rikkahub.ui.pages.setting.SearchAbilityTagLine
@@ -264,6 +266,18 @@ private fun AppSearchSettings(
     settings: Settings,
     onUpdateSearchService: (Int) -> Unit
 ) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SettingScopeBadge(kind = SettingScopeKind.SESSION_LOCAL)
+        Text(
+            text = stringResource(R.string.search_picker_session_switch_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     Card {
         Row(
             modifier = Modifier
@@ -310,6 +324,25 @@ private fun AppSearchSettings(
     // 列表的索引、不是 id），故用 enabledServicesWithIndex 而不是裸 withIndex。
     val visibleServices = remember(settings.searchServices) {
         settings.searchServices.enabledServicesWithIndex()
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SettingScopeBadge(kind = SettingScopeKind.GLOBAL)
+            Text(
+                text = stringResource(R.string.search_picker_default_service_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Text(
+            text = stringResource(R.string.search_picker_default_service_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 
     LazyVerticalGrid(
@@ -389,6 +422,10 @@ private fun AppSearchSettings(
     }
 }
 
+/** SPEC IA-RoundA §4.1：内置搜索 Switch 按写入通道标作用域（订阅=会话 upstreamConfig，非订阅=全局 Model.tools）。 */
+internal fun builtInSearchScopeKind(hasSessionCallback: Boolean): SettingScopeKind =
+    if (hasSessionCallback) SettingScopeKind.SESSION_LOCAL else SettingScopeKind.MODEL_BUILTIN_GLOBAL
+
 @Composable
 private fun BuiltInSearchSetting(
     model: Model,
@@ -417,6 +454,14 @@ private fun BuiltInSearchSetting(
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalContentColor.current.copy(alpha = 0.8f)
                 )
+                SettingScopeBadge(kind = builtInSearchScopeKind(onUpdateBuiltInSearch != null))
+                if (onUpdateBuiltInSearch == null) {
+                    Text(
+                        text = stringResource(R.string.search_builtin_model_global_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             BuiltInSearchSwitch(model, searchTool, onUpdateBuiltInSearch)

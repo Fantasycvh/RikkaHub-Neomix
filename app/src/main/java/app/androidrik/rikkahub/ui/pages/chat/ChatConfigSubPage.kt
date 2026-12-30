@@ -30,6 +30,12 @@ import app.androidrik.ai.provider.Model
 import app.androidrik.rikkahub.data.db.entity.WorkspaceEntity
 import app.androidrik.rikkahub.data.model.Assistant
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.ConfigValueSource
+import app.androidrik.rikkahub.ui.components.ai.ExtensionTab
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeBadge
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeKind
+import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
+import androidx.compose.material3.Surface
 import app.androidrik.rikkahub.ui.components.ai.ChatExtensionsContent
 import app.androidrik.rikkahub.ui.components.ai.ExtensionPickerNavigation
 import app.androidrik.rikkahub.ui.components.ai.McpPickerContent
@@ -94,6 +100,57 @@ internal fun ChatConfigSubPageHeader(
     }
 }
 
+/** SPEC IA-RoundA §4.1：Extensions 子页按当前 Tab 计算徽标；null 表示模式注入在会话注入开启时走混合说明文案。 */
+internal fun resolveExtensionTabScopeBadge(
+    tab: ExtensionTab,
+    allowConversationInjection: Boolean,
+    enabledSkillsSource: ConfigValueSource,
+): SettingScopeKind? = when (tab) {
+    ExtensionTab.QUICK_MESSAGES -> SettingScopeKind.ASSISTANT
+    ExtensionTab.MODE_INJECTIONS -> if (allowConversationInjection) null else SettingScopeKind.ASSISTANT
+    ExtensionTab.LOREBOOKS -> if (allowConversationInjection) SettingScopeKind.SESSION_LOCAL else SettingScopeKind.ASSISTANT
+    ExtensionTab.SKILLS -> if (enabledSkillsSource == ConfigValueSource.OVERRIDE) {
+        SettingScopeKind.SESSION_OVERRIDE
+    } else {
+        SettingScopeKind.INHERITED
+    }
+}
+
+@Composable
+private fun SubPageScopeBanner(kind: SettingScopeKind?, noteText: String? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (kind != null) SettingScopeBadge(kind = kind)
+        if (noteText != null) {
+            Text(
+                text = noteText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubPageNoteCard(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = appSkinRoundedShape(10f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
 @Composable
 internal fun ChatConfigSubPageBody(
     subPage: ChatConfigSubPage,
@@ -102,6 +159,7 @@ internal fun ChatConfigSubPageBody(
     settings: Settings,
     model: Model?,
     workspaces: List<WorkspaceEntity>,
+    enabledSkillsSource: ConfigValueSource,
     vm: ChatVM,
     enableSearch: Boolean,
     extNavigation: ExtensionPickerNavigation,
@@ -161,6 +219,7 @@ internal fun ChatConfigSubPageBody(
                     title = stringResource(R.string.mcp_picker_title),
                     onBack = onBack,
                 )
+                SubPageNoteCard(text = stringResource(R.string.chat_config_mcp_session_override_note))
                 McpPickerContent(
                     assistant = assistant,
                     servers = settings.mcpServers,
@@ -211,6 +270,21 @@ internal fun ChatConfigSubPageBody(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
+                    scopeBanner = { tab ->
+                        val badgeKind = resolveExtensionTabScopeBadge(
+                            tab = tab,
+                            allowConversationInjection = assistant.allowConversationPromptInjection,
+                            enabledSkillsSource = enabledSkillsSource,
+                        )
+                        if (badgeKind != null) {
+                            SubPageScopeBanner(kind = badgeKind)
+                        } else {
+                            SubPageScopeBanner(
+                                kind = null,
+                                noteText = stringResource(R.string.chat_config_ext_injection_mixed_scope),
+                            )
+                        }
+                    },
                 )
             }
         }
@@ -227,6 +301,8 @@ internal fun ChatConfigSubPageBody(
                     title = stringResource(R.string.workspace_select),
                     onBack = onBack,
                 )
+                SubPageScopeBanner(kind = SettingScopeKind.ASSISTANT)
+                SubPageNoteCard(text = stringResource(R.string.chat_config_workspace_change_warning))
                 WorkspaceSelectContent(
                     assistant = assistant,
                     workspaces = workspaces,
@@ -265,6 +341,7 @@ internal fun ChatConfigSubPageBody(
                     title = stringResource(R.string.workspace_cwd_select_directory),
                     onBack = onBack,
                 )
+                SubPageScopeBanner(kind = SettingScopeKind.SESSION_LOCAL)
                 WorkspaceCwdPickerContent(
                     workspaceId = boundWorkspace.id,
                     workspaceDir = boundWorkspace.workspaceDir(),

@@ -124,8 +124,9 @@ internal fun ChatWorkspaceTile(
         spec = ConfigTileSpec(
             icon = HugeIcons.Codesandbox,
             label = stringResource(R.string.assistant_page_workspace),
-            supporting = assistant.boundWorkspaces(workspaces).joinToString { it.name }.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.assistant_page_workspace_unbound),
+            supporting = (assistant.boundWorkspaces(workspaces).joinToString { it.name }.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.assistant_page_workspace_unbound)) +
+                " · " + stringResource(R.string.chat_config_sheet_scope_assistant),
             onClick = {
                 if (onClick != null) {
                     onClick()

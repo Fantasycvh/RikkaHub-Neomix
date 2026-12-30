@@ -46,6 +46,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.tools.local.LocalToolOption
 import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.boundWorkspaces
 import app.androidrik.rikkahub.data.model.ConfigValueSource
 import app.androidrik.rikkahub.data.datastore.findProvider
 import app.androidrik.rikkahub.data.model.Conversation
@@ -55,12 +56,16 @@ import app.androidrik.rikkahub.ui.components.ai.ConfigTile
 import app.androidrik.rikkahub.ui.components.ai.ConfigTileGrid
 import app.androidrik.rikkahub.ui.components.ai.ConfigTileSpec
 import app.androidrik.rikkahub.ui.components.ai.ChatExtensionsTile
+import app.androidrik.rikkahub.ui.components.ai.chatExtensionsActiveCount
+import app.androidrik.rikkahub.ui.components.ai.builtInSearchScopeKind
 import app.androidrik.rikkahub.ui.components.ai.ExtensionPickerNavigation
 import app.androidrik.rikkahub.ui.components.ai.McpTile
 import app.androidrik.rikkahub.ui.components.ai.ReasoningInlinePicker
 import app.androidrik.rikkahub.ui.components.ui.AppModalBottomSheet
 import app.androidrik.rikkahub.ui.components.ui.AutoAIIcon
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeBadge
+import app.androidrik.rikkahub.ui.components.ui.SettingScopeKind
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.ai.provider.Model
@@ -68,6 +73,8 @@ import app.androidrik.ai.provider.BuiltInTools
 import app.androidrik.rikkahub.ui.components.ai.BuiltInSearchSwitch
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.LocalMotionTokens
+import app.androidrik.rikkahub.ui.pages.setting.search.buildFoldHint
+import androidx.compose.ui.text.style.TextOverflow
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowUp01
@@ -84,8 +91,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * 会话配置盒（design-chat-config-consolidation.md）。
  *
- * 只在 `DisplaySetting.chatInputConfigBox = true` 时渲染：盒的呈现就是本开关的一半语义，
- * 关掉即**整个盒不存在**（入口一起消失），各能力回到输入栏与「+」面板的经典位置。
+ * 宿主呈现条件为 `chatInputConfigBox || HUB_RING`：标准输入模式下随 `DisplaySetting.chatInputConfigBox` 开关
+ * （关盒回到输入栏与「+」面板经典位置）；圆环输入模式下走 `ChatHubRingBar` 入口，不受该开关隐藏（SPEC IA-RoundA §2.2 / §4.2）。
  *
  * 分组：生成 / 会话 / 环境（默认收起）/ 工具（默认收起）。环境与工具折起来是因为它们低频
  * 且行多——全展开会立刻顶到高度上限。
@@ -212,6 +219,7 @@ fun ChatConfigSheet(
                 conversation = conversation,
                 settings = settings,
                 workspaces = workspaces,
+                enabledSkillsSource = effectiveConfig.enabledSkillsSource,
                 vm = vm,
                 enableSearch = effectiveSearchOn,
                 extNavigation = extNavigation,
@@ -308,19 +316,25 @@ fun ChatConfigSheet(
                         Text(stringResource(if (builtInSearchOn) R.string.built_in_search_title else R.string.use_web_search))
                     },
                     supportingContent = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = searchSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            ScopeLabel(
-                                when {
-                                    conversation.upstreamConfig != null -> stringResource(R.string.chat_config_sheet_scope_conversation)
-                                    builtInSearchOn -> stringResource(R.string.setting_model_page_chat_model)
-                                    effectiveConfig.webSearchSource == ConfigValueSource.OVERRIDE -> sourceOverrideLabel
-                                    else -> sourceInheritedLabel
-                                }
+                            if (builtInSearchOn && onUpdateBuiltInSearch == null) {
+                                Text(
+                                    text = stringResource(R.string.search_builtin_model_global_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            SettingScopeBadge(
+                                kind = resolveSheetSearchScopeKind(
+                                    builtInSearchOn = builtInSearchOn,
+                                    hasSessionBuiltInCallback = onUpdateBuiltInSearch != null,
+                                    webSearchSource = effectiveConfig.webSearchSource,
+                                ),
                             )
                         }
                     },
@@ -365,12 +379,8 @@ fun ChatConfigSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            ScopeLabel(
-                                if (effectiveConfig.reasoningSource == ConfigValueSource.OVERRIDE) {
-                                    sourceOverrideLabel
-                                } else {
-                                    sourceInheritedLabel
-                                }
+                            SettingScopeBadge(
+                                kind = SettingScopeKind.fromConfigSource(effectiveConfig.reasoningSource),
                             )
                         }
                     },
@@ -389,7 +399,14 @@ fun ChatConfigSheet(
                     item(
                         headlineContent = { Text(stringResource(R.string.chat_memory_disabled_toggle)) },
                         supportingContent = {
-                            ScopeLabel(stringResource(R.string.chat_config_sheet_scope_conversation))
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SettingScopeBadge(kind = SettingScopeKind.SESSION_LOCAL)
+                                Text(
+                                    text = stringResource(R.string.chat_memory_session_only_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         },
                         trailingContent = {
                             Switch(
@@ -410,36 +427,6 @@ fun ChatConfigSheet(
             // 动作类条目并排（两列 tile）；开关类（记忆）留整行——Switch + 长标签挤进半屏会点错
             ConfigTileGrid(
                 listOfNotNull(
-                    if (assistant.enableMemory) ConfigTileSpec(
-                        icon = HugeIcons.Brain02,
-                        label = freezeLabel,
-                        onClick = onFreezeMemory,
-                    ) else null,
-                    ConfigTileSpec(
-                        icon = HugeIcons.Package01,
-                        label = compressLabel,
-                        supporting = compressSupporting,
-                        onClick = {
-                            onDismiss()
-                            onRequestCompress()
-                        },
-                    ),
-                    ConfigTileSpec(
-                        icon = HugeIcons.Search01,
-                        label = inspectLabel,
-                        onClick = {
-                            onDismiss()
-                            navController.navigate(Screen.PromptInspect(conversation.id.toString()))
-                        },
-                    ),
-                    ConfigTileSpec(
-                        icon = HugeIcons.Time02,
-                        label = scheduledLabel,
-                        onClick = {
-                            onDismiss()
-                            onCreateScheduledTask()
-                        },
-                    ),
                     if (assistant.allowConversationSystemPrompt) ConfigTileSpec(
                         icon = HugeIcons.Setting07,
                         label = systemPromptLabel,
@@ -452,13 +439,60 @@ fun ChatConfigSheet(
                         supporting = conversation.goal?.takeIf { it.isNotBlank() }?.let { configuredLabel },
                         onClick = { subPage = ChatConfigSubPage.Goal },
                     ),
+                    ConfigTileSpec(
+                        icon = HugeIcons.Time02,
+                        label = scheduledLabel,
+                        onClick = {
+                            onDismiss()
+                            onCreateScheduledTask()
+                        },
+                    ),
+                    ConfigTileSpec(
+                        icon = HugeIcons.Package01,
+                        label = compressLabel,
+                        supporting = compressSupporting,
+                        onClick = {
+                            onDismiss()
+                            onRequestCompress()
+                        },
+                    ),
+                    if (assistant.enableMemory) ConfigTileSpec(
+                        icon = HugeIcons.Brain02,
+                        label = freezeLabel,
+                        onClick = onFreezeMemory,
+                    ) else null,
+                    ConfigTileSpec(
+                        icon = HugeIcons.Search01,
+                        label = inspectLabel,
+                        onClick = {
+                            onDismiss()
+                            navController.navigate(Screen.PromptInspect(conversation.id.toString()))
+                        },
+                    ),
                 )
             )
 
             // ── 环境（默认收起）────────────────────────────────────────────────
+            val envWorkspaceToken = stringResource(
+                R.string.assistant_detail_workspace_inline,
+                assistant.boundWorkspaces(workspaces).joinToString { it.name }
+                    .ifBlank { stringResource(R.string.assistant_page_workspace_unbound) },
+            )
+            val envMcpToken = stringResource(R.string.chat_config_env_mcp_token, effectiveAssistant.mcpServers.size)
+            val envExtToken = stringResource(
+                R.string.chat_config_env_ext_token,
+                chatExtensionsActiveCount(effectiveAssistant, conversation),
+            )
+            val envOverriddenToken = if (
+                effectiveConfig.mcpServersSource == ConfigValueSource.OVERRIDE ||
+                effectiveConfig.enabledSkillsSource == ConfigValueSource.OVERRIDE
+            ) {
+                stringResource(R.string.chat_config_overridden_short)
+            } else ""
             CollapsibleHeader(
                 title = stringResource(R.string.chat_config_sheet_group_environment),
                 expanded = environmentExpanded,
+                hint = buildFoldHint(listOf(envWorkspaceToken, envMcpToken, envExtToken, envOverriddenToken)),
                 onToggle = { environmentExpanded = !environmentExpanded },
             )
             // 折叠用 AnimatedVisibility 而不是 if：展开时高度渐变，内容不会「蹦」一下；
@@ -637,15 +671,6 @@ private fun SectionHeader(title: String) {
     )
 }
 
-@Composable
-private fun ScopeLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
 /** 可折叠分组头：整行可点，箭头随状态翻转。 */
 @Composable
 private fun CollapsibleHeader(
@@ -657,6 +682,7 @@ private fun CollapsibleHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onToggle)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -672,6 +698,8 @@ private fun CollapsibleHeader(
                 text = hint,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Icon(
@@ -681,6 +709,16 @@ private fun CollapsibleHeader(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/** SPEC §4.1：生成组搜索行作用域徽标（按真实写入通道而非模型标签）。 */
+internal fun resolveSheetSearchScopeKind(
+    builtInSearchOn: Boolean,
+    hasSessionBuiltInCallback: Boolean,
+    webSearchSource: ConfigValueSource,
+): SettingScopeKind = when {
+    builtInSearchOn -> builtInSearchScopeKind(hasSessionBuiltInCallback)
+    else -> SettingScopeKind.fromConfigSource(webSearchSource)
 }
 
 /** 会话配置盒内容视口上限：窗口高 60%（折叠段展开只推高内容，不把 sheet 顶到全屏）。 */
