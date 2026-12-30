@@ -32,6 +32,7 @@ import app.androidrik.rikkahub.data.repository.FilesRepository
 import app.androidrik.rikkahub.utils.getActivity
 import app.androidrik.rikkahub.utils.tryExportImage
 import app.androidrik.rikkahub.utils.tryExportImageFile
+import app.androidrik.workspace.deleteRecursivelyNoFollow
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -809,7 +810,7 @@ class FilesManager(
 
         var allDeletedFromDisk = true
         entries.orEmpty().forEach { entry ->
-            if (!runCatching { entry.deleteRecursively() }.getOrDefault(false)) {
+            if (!runCatching { entry.deleteRecursivelyNoFollow() }.getOrDefault(false)) {
                 allDeletedFromDisk = false
             }
         }

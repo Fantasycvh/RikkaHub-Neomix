@@ -6,6 +6,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.androidrik.rikkahub.data.datastore.SettingsStore
+import app.androidrik.workspace.deleteRecursivelyNoFollow
 
 class SkillManager(
     private val context: Context,
@@ -81,7 +82,7 @@ class SkillManager(
             val dir = SkillPaths.resolveSkillDir(getSkillsDir(), dirName) ?: return@synchronized false
             if (!dir.isDirectory) return@synchronized false
             if (parseSkillDir(dir, builtin = false).isSuccess) return@synchronized false
-            dir.deleteRecursively()
+            dir.deleteRecursivelyNoFollow()
         }
     }
 
@@ -237,7 +238,7 @@ class SkillManager(
                 return false
             }
 
-            backupDir?.deleteRecursively()
+            backupDir?.deleteRecursivelyNoFollow()
             return true
         } catch (e: Exception) {
             Log.w(TAG, "saveSkillFilesAtomically: Failed to save $skillName", e)
@@ -247,10 +248,10 @@ class SkillManager(
             return false
         } finally {
             if (stagingDir.exists()) {
-                stagingDir.deleteRecursively()
+                stagingDir.deleteRecursivelyNoFollow()
             }
             if (backupDir?.exists() == true && targetDir.exists()) {
-                backupDir.deleteRecursively()
+                backupDir.deleteRecursivelyNoFollow()
             }
         }
     }

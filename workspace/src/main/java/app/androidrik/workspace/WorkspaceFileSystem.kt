@@ -269,7 +269,7 @@ class WorkspaceFileSystem(
         if (targetFile.exists()) {
             require(overwrite) { "Target already exists: $target" }
             if (targetFile.isDirectory) {
-                targetFile.deleteRecursively()
+                targetFile.deleteRecursivelyNoFollow()
             } else {
                 targetFile.delete()
             }

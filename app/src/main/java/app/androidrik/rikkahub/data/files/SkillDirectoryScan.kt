@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.data.files
 
 import android.util.Log
+import app.androidrik.workspace.deleteRecursivelyNoFollow
 import java.io.File
 
 private const val TAG = "SkillDirectoryScan"
@@ -108,7 +109,7 @@ internal fun deleteSkillDir(root: File, skill: SkillMetadata): Boolean {
     // 内置技能随 APK 解压，只读
     if (skill.builtin) return false
     val dir = SkillPaths.resolveSkillDir(root, skill.skillDir.name) ?: return false
-    // 目录不存在时 deleteRecursively 也返回 true，需提前拦截，避免调用方误清启用状态
+    // 目录不存在时 deleteRecursivelyNoFollow 也返回 true，需提前拦截，避免调用方误清启用状态
     if (!dir.isDirectory) return false
-    return dir.deleteRecursively()
+    return dir.deleteRecursivelyNoFollow()
 }

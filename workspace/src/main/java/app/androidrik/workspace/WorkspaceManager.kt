@@ -5,6 +5,8 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -131,7 +133,7 @@ class WorkspaceManager(
                 killBackgroundTasks(task.id)
                 isolatedTasks.discard(task.id)
             }
-            workspaceDir(root).deleteRecursively()
+            workspaceDir(root).deleteRecursivelyNoFollow()
         }
     }
 
@@ -594,10 +596,21 @@ class WorkspaceManager(
     fun startupTempDirs(): List<File> = buildList {
         for (dir in baseDir.listFiles().orEmpty()) {
             val root = dir.name
-            if (!root.matches(ROOT_NAME_REGEX) || !dir.isDirectory) continue
+            if (!root.matches(ROOT_NAME_REGEX) || !Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
             val linux = linuxDir(root)
-            for (temp in listOf(tempDir(root), File(linux, "tmp"), File(linux, "var/tmp"))) {
-                if (temp.isDirectory && temp.canonicalFile == File(baseDir.canonicalFile, temp.relativeTo(baseDir).path)) {
+            val candidates = buildList {
+                add(tempDir(root))
+                if (!Files.isSymbolicLink(linux.toPath())) {
+                    add(File(linux, "tmp"))
+                    if (!Files.isSymbolicLink(File(linux, "var").toPath())) {
+                        add(File(linux, "var/tmp"))
+                    }
+                }
+            }
+            for (temp in candidates) {
+                if (Files.isDirectory(temp.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                    temp.canonicalFile == File(baseDir.canonicalFile, temp.relativeTo(baseDir).path)
+                ) {
                     add(temp)
                 }
             }

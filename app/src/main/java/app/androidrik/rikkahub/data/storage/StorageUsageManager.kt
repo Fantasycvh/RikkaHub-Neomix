@@ -3,6 +3,7 @@ package app.androidrik.rikkahub.data.storage
 import android.content.Context
 import app.androidrik.common.android.Logging
 import app.androidrik.rikkahub.data.files.FileFolders
+import app.androidrik.workspace.deleteRecursivelyNoFollow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -194,21 +195,7 @@ class StorageUsageManager internal constructor(
         return children.filterNot(::deleteTree).map { it.name }
     }
 
-    private fun deleteTree(file: File): Boolean {
-        if (!file.exists()) return true
-        if (isSymlink(file)) {
-            return runCatching { file.delete() }.getOrDefault(false) || !file.exists()
-        }
-        if (file.isDirectory) {
-            val children = file.listFiles() ?: return false
-            var allDeleted = true
-            for (child in children) {
-                if (!deleteTree(child)) allDeleted = false
-            }
-            if (!allDeleted) return false
-        }
-        return runCatching { file.delete() }.getOrDefault(false) || !file.exists()
-    }
+    private fun deleteTree(file: File): Boolean = file.deleteRecursivelyNoFollow()
 
     private data class DirStats(val bytes: Long, val files: Int, val readable: Boolean)
 

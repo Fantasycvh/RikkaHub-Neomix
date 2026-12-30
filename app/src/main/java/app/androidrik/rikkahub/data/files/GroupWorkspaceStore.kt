@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.data.files
 
 import app.androidrik.rikkahub.data.model.GroupFileEntry
 import app.androidrik.rikkahub.data.model.GroupFileSnapshot
+import app.androidrik.workspace.deleteRecursivelyNoFollow
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -139,7 +140,7 @@ internal class GroupWorkspaceStore(private val base: File) {
     suspend fun delete(id: Uuid, stillDeleted: suspend () -> Boolean) = locked(id, {}) {
         if (stillDeleted()) {
             val files = root(id)
-            if (files.exists()) { entries(id); check(files.deleteRecursively()) }
+            if (files.exists()) { entries(id); check(files.deleteRecursivelyNoFollow()) }
             files.parentFile?.takeIf { it.listFiles()?.isEmpty() == true }?.delete()
         }
     }

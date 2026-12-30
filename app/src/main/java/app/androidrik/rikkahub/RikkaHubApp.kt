@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import app.androidrik.rikkahub.data.files.FileFolders
+import app.androidrik.workspace.deleteRecursivelyNoFollow
 import app.androidrik.common.android.Logging
 import java.io.File
 import kotlinx.coroutines.SupervisorJob
@@ -878,7 +879,7 @@ class RikkaHubApp : Application(), app.androidrik.common.i18n.LocalizedResources
             runCatching {
                 val dir = File(filesDir, FileFolders.TOOL_OUTPUTS)
                 if (dir.exists()) {
-                    dir.deleteRecursively()
+                    dir.deleteRecursivelyNoFollow()
                 }
             }
         }
