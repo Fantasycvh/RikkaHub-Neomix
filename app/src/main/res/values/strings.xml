@@ -1580,7 +1580,7 @@
   <string name="setting_page_preferences">Preferences</string>
   <string name="setting_page_preferences_app_identity">App Name &amp; Icon</string>
   <string name="setting_page_preferences_app_identity_desc">In-app display name, recents title, home screen presets and shortcut</string>
-  <string name="setting_page_preferences_desc">Theme, notifications, UI and general settings</string>
+  <string name="setting_page_preferences_desc">Notifications, general, app identity, language &amp; network</string>
   <string name="setting_page_preferences_theme">Theme</string>
   <string name="setting_page_preferences_theme_desc">Dynamic color, theme, AMOLED dark mode</string>
   <string name="setting_page_preferences_notification">Notifications</string>
