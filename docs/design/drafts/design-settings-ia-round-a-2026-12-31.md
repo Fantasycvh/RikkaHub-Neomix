@@ -1,7 +1,7 @@
 # 设置分级与适度整合（第一轮）：呈现层减负、全设置面统一与搜索索引清债规划
 
 > **日期**：2026-12-31
-> **状态**：**草案已定稿（逐节对话确认完成），尚未实施**。实施、本地 git commit、push 与文档外部提交均须另行取得用户明确授权。
+> **状态**：**已实施并通过验收（2026-12-31，本地 commit，未 push）**。用户已明确授权按批次实施与本地分批 git commit；`git push` 与任何文档外部提交/发布均未执行。验收记录见文末 §13。
 > **本轮边界**：只做**呈现层重排、分级、适度归拢与全局设置搜索清债**；不改字段、默认值、持久化结构、写回目标与继承优先级，不撤底层开关能力，不删旧执行分支。
 > **相关文档**：[AGENTS.md](../../../AGENTS.md) · [设置搜索原设计](../completed/design-settings-search.md) · [会话配置盒方案](design-chat-config-consolidation.md) · [UI 第五轮方案](design-ui-round5-yuihub-minechat-synthesis.md) · [第三轮 IA 历史快照](../verification/ia-inventory-round3.md)
 
@@ -13,7 +13,7 @@
 
 本仓前几轮“设置 IA 减负”主要减少了**页面长度与入口撕裂**（外观中枢、摘要 chip、巨石页拆分），没有减少**用户要做的决定数**。同时，内部护栏/预算旋钮、形态回滚开关、跨作用域混合写入和手工维护的搜索索引不断叠加，造成“普通用户面对一屏开关无所适从，开发者自己也理不清”。
 
-典型代码实证（行号仅作撰写时参考，后续以符号与结构定位）：
+典型代码实证（行号仅作撰写时参考，后续以符号与结构定位；下列 928 行 / 27 Switch / 133 字段 / 4 处 `advancedGroup` 等数字均为 **2026-12-31 定稿前基线实测值**，实施后现值与结构见文末 §13）：
 
 - [SettingPreferencesGeneralPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt) 达 928 行、含 **27 处 `Switch` 调用**，把输入、滚动、动画、裁剪、长文本、音量键与重试、纯净请求、生成行为、Phone Use 速度、工具预算、应用锁、保活、护栏、后台任务混在“常规”一页。护栏代码注释直接写明“把此前写死的护栏/预算常量暴露为设置项”。
 - **同一个 `RetrySetting` 被拆成两处、中间隔着“纯净请求”**：重试总开关/延迟/半截草稿在一个组，`GenerationBehaviorSettings`（首段等待、流中等待、每轮自动续写上限）改的也是 `settings.retrySetting`，却被放到后面的“生成行为”卡。
@@ -648,3 +648,81 @@ python scripts/audit_longfile.py --format json
 3. **回滚/形态开关退役**：在一种形态稳定验收后，评估退役 `chatInputConfigBox`（关态旧面板分支）、`taskCenterEnabled` 等入口回滚开关，以及 `IM` 模式与经典模式的长期产品关系（属于产品形态决策，不在本轮）。
 4. **持久化残骸清理**：未接消费者的 `developerMode` 字段及死索引遗留键的无损迁移清理（参照 V4 迁移“先映射、后删旧字段”模式）。
 5. **基础设施小修**：`audit_longfile.py --fail-on-new` 名称与“全仓零 pending”实现不一致的问题，以及 `--strict` 覆盖范围、硬编码中文门禁目录覆盖范围的完善（单独立项，不混入设置 UI 改动）。
+
+---
+
+## 13. 实施与本地验收记录（2026-12-31，本地 commit，未 push）
+
+> 授权依据：用户在规划定稿后明确指令「提交后按批次开始实施，实施的进展可以分批提交但暂不推送」。据此，全部成果只执行本地 `git commit`，**未执行 `git push`，未做任何文档外部提交或发布**。本轮未改任何业务字段、默认值、Room Schema、备份编解码结构或既有继承/写回优先级（仅按 F 纪律移动既有字段的设置 UI 归属与新增唯一全局页路由 `Screen.SettingMemory`），未修改任何审计脚本。
+
+### 13.1 提交链（规划提交 + 23 个实施/修复/测试提交 + 本收口提交，全部本地）
+
+规划提交（本批实施起点）：
+
+| 批次 | Commit | 说明 |
+|---|---|---|
+| 规划定稿 | `b9c99b12b3` | docs(settings): 制定设置分级整合第一轮规划草案 |
+
+实施与修复提交（按时间先后；哈希为完整哈希前 10 位，可用 git log 查看完整值）：
+
+| 批次 | Commit | 类型 | 说明 |
+|---|---|---|---|
+| B0 | `3dd9c8ffe6` | test | 增加第一轮 IA 整治表征测试与 `SettingOwnershipLedger` 所有权基线台账 |
+| B1-1A | `cd459dcbea` | P 纯抽取 | 原位纯抽取常规与模型设置分区（常规页/模型页分区函数拆出，行为不变） |
+| B1-1B | `5956b82c49` | P 纯抽取 | 原位纯抽取助手详情各设置块 |
+| B1-1C | `516bb3b0d4` | P 纯抽取 | 原位纯抽取经典面板配置行 `ClassicPanelConfigRows` |
+| B2 | `38769bcc17` | 底座 | 强类型 `SettingDestination`、token `StateFlow` 定位总线（`SettingSearchReveal`）与锚点高亮底座，5 个旧 reveal 消费宿主一次切换，无双总线并存 |
+| B3-3C | `db5a24369a` | F 改挂 | 新增「记忆与整理」页（唯一新全局路由 `Screen.SettingMemory`）并迁入全局记忆设置 |
+| B3-3B-2 | `ee48e264d1` | F 改挂 | 工具自动审批开关迁入「工具与自动化」 |
+| B3-3B-1 | `a24fd40903` | F 改挂 | 「模型与生成」改单页手风琴，合入重试与纯净请求、卡片尺寸迁移落点 |
+| B3-3D | `3514600b25` | F 改挂 | 「工具与自动化」页收纳加载/预算/护栏/审批与后台运行 |
+| B3-3E | `a9a8d8cea6` | F 改挂 | 「应用与系统」实体化（复用 `Screen.SettingPreferences` 宿主），收敛网络/关于入口，设置首页改 4 组 17 行 |
+| 测试守护修复 | `43117a9e8e` | test | 同步 B1 与 B3 前序搬家后遗留的 3 处源码守护测试路径断言（不改业务代码） |
+| B3-3A | `3ec93f6384` | F 改挂 | 「常规」正名「聊天与输入」，迁入输入交互模式（`chat.input_interaction_mode`）、配置盒开关主卡落点（`chat.config_box`）与生成动效落点，消除 `IM_MODE_PREFERENCE` 双 Switch 重复挂载 |
+| B4 fix（独立 B） | `f6131b5fe5` | B 展示修复 | 配置盒入口小圆点只按会话真实偏离点亮（`hasSessionConfigDeviations`），不再混入继承生效值 |
+| B4 fix（独立 B） | `a42b04e795` | B 行为修复 | 群聊下经典面板配置行保持原样：`pureAttachmentsOnly` 增加 `groupChatContext == null` 条件，不因 HUB_RING/盒开关整体隐藏群聊面板配置行（圆环在群聊槽位缺口 0） |
+| B4-4A | `8135382033` | F 改挂 | 助手详情撤高级折叠改 3 组 × 3 = 九可见入口并正名 5 个入口标题；助手各子页做分组折叠与作用域标注 |
+| B4-4B | `a9782a2900` | F/展示原语 | 配置盒统一 `SettingScopeBadge` 作用域徽标与四类存储图例，重排两列磁贴；`SearchPicker`/`ExtensionSelector`/工作区子页标明真实写回作用域 |
+| B4-4C | `61e9a7290e` | F/文案消歧 | 经典面板配置行分两组重排；群聊两弹窗正名「群聊发言与规则」「群聊能力与扩展」并互注 |
+| B5 前 fix | `cfff959ecf` | fix(settings) | 真机定位验证发现的高亮 bug 修复：`complete(token)` 清空 `pending` 会重启 `LaunchedEffect(pending?.token)` 导致高亮协程自我取消、高亮永不消退；拆出独立 `LaunchedEffect(highlightTimerToken)` 计时并新增 `SettingRevealHighlightTimerTest` |
+| B5 | `d046eb792e` | 搜索切流收尾 | 搜索目录切流至 20 个 `PageSpec` 纯聚合（`SettingSearchCatalog.kt` 88 行），keywords 零丢失迁移（198 条旧记录 = 193 条映射至 168 个目标项〔15 组 `mergeWhitelist` 合并白名单〕+ 5 条退役记录，退役项 keywords 经 `retiredKeywordSink` 汇入承接真行），删除 1359 行旧手抄索引（`SettingSearchIndex.kt` 已删；考古恢复：`git show 61e9a7290e` 下原路径），新增 `LegacySearchMigrationMap` / `SettingSearchMigrationGateTest` 与真机测试 `SettingSearchRevealDeviceTest`（6 用例），`hardcoded_zh_exceptions.json` 豁免仅剩 `SettingSearchKeywordData.kt` |
+| B6 表征测试先行 | `8b6811b78c` | test | 按重构纪律在纯抽取前先提交 `SpeechAsrExtractionContractTest`（2 用例，在抽取前基线实测通过），钉住语音 `innerTabState`、ASR 头插与补默认选中、停用/删除当前选中回退、拖动落盘顺序、稳定 key 与 `media.asr_add_provider` 锚点 |
+| B6 P 纯抽取 | `36747a7adf` | P 纯抽取 | 将 `ASRProviderList`、`AddASRProviderButton`、`ASRProviderItem` 逐字平移至同包伴生 `SpeechAsrProviders.kt`（仅 `private`→`internal` 与清理未用 import），`SettingSpeechPage.kt` 由 1068 降至 **704 行**（较本轮基线 1062 净减 358 行）、新文件 **427 行**，均 <800 脱离超标清单，满足 §9.1「触碰文件行数不增」棘轮 |
+| B6 文档与台账收口 | 本文件所在提交（以 `git log -1` 为准，提交内不含源码改动） | docs/台账 | 新增 3 条 `split` 裁决、重写/校准 4 份活文档与 1 份历史快照标注、写入本 §13 验收记录 |
+
+注：上表 commit 哈希均为本地完整哈希的前 10 位，可用 `git log --oneline b9c99b12b3~1..HEAD` 查看完整 10 位短哈希与拓扑。
+
+### 13.2 关键交付摘要
+
+- **全局 IA**：设置首页内联实时搜索 + 4 组 17 行入口；「常规」→「聊天与输入」、「偏好设置」实体化为「应用与系统」、「工具与自动化」承载护栏/预算/审批/后台与扩展目录；新增「记忆与整理」（`Screen.SettingMemory`）；「模型与生成」改单页手风琴。所有旧 `Screen` 路由保留并直接渲染目标分区（详见 §5 与 `AppNavHost`）。
+- **助手子树**：详情页 3 组 9 可见入口（撤高级折叠）+ 头部头像/名称直改 + 摘要 chip + 作用域说明；子页任务化分组折叠；`AssistantLocalToolPage` 先按作用域分出「设备级共享」Phone Use 折叠。
+- **聊天面板与群聊**：盒/子页统一 `SettingScopeBadge` 与四类存储图例；圆点只认会话偏离；经典面板分两组；群聊两弹窗消歧且面板配置行恒保留。
+- **搜索清债**：`canonicalSettingPageSpecs` = **20 个 `SettingPageSpec`**（20 条唯一 canonical 路由，0 legacy 路由）→ `SettingSearchCatalog` 纯聚合 **245 条** `SettingSearchEntry`；旧 **198** 条手抄记录中 **193 条映射到 168 个目标 `SettingItemSpec`**（**15 组**多源合并经 `mergeWhitelist` 白名单校验 `backingFields` 一致）+ **5 条显式退役**（3 个零引用幽灵标题 + 2 个参数化详情边界项），**全部 198 条的 keywords 零丢失**（含退役 5 条经 `retiredKeywordSink` 汇入承接真行，由 `SettingSearchMigrationGateTest` 逐词断言）；全部条目使用强类型 `SettingDestination`（canonical route + 显式 `SettingTabTarget` + `foldId` + `anchorId` + `fallbackAnchorId`）与 `visibleWhen` 纯谓词（父开关关闭落 `fallbackAnchorId`、记 `parent_disabled`、绝不自动开 Switch）。兼容入口 `SettingSearchEntry` 旧构造、`request(route, section)`、`legacyEntryDestination`、`coveredLegacyTitles` 均已删除。
+
+### 13.3 自动化测试与构建门禁结果（2026-12-31 本地实测）
+
+| 门禁 | 命令 / 范围 | 实测结果 |
+|---|---|---|
+| 全量 JVM 单测 | `:app:cleanTestDebugUnitTest :app:testDebugUnitTest`（JDK 21，清理旧结果后全量重跑） | **通过 5623 项，跳过 2 项，失败 0**（746 个测试类 XML 汇总 `tests=5625 / skipped=2 / failures=0 / errors=0`；含 `SettingSearchMigrationGateTest`、`SettingSearchIndexIntegrityTest`、`SettingSearchRevealTest`、`SettingRevealHighlightTimerTest`、`SettingsOwnershipSliceTest` 与新增 `SpeechAsrExtractionContractTest`） |
+| 默认 APK 构建 | `:app:assembleDebug`（无隔离 init-script） | **BUILD SUCCESSFUL**；`app/build/outputs/apk/debug/output-metadata.json` 实测 `applicationId = "app.androidrik.rikkahub.debug"`，默认 debug 包名与签名配置未改动 |
+| IME 宿主门禁 | `python scripts/audit_ime_trap.py` | exit 0：**A=0 A'=0**（阻断项为 0）；存量告警 B=1 C=22 D=0 E=29 F=0 G=1（与本轮棘轮基线一致，无新增） |
+| 硬编码中文门禁 | `python scripts/audit_hardcoded_zh.py --strict` | exit 0：`ui/pages/setting` 新增硬编码中文为 0；`hardcoded_zh_exceptions.json` 中本目录豁免仅剩 `SettingSearchKeywordData.kt` 1 个文件（未新增豁免） |
+| 文档一致性门禁 | `python scripts/audit_docs_status.py --strict --format json` | **L=0 P=0 N=0**（B5 已顺手修掉 3 处引用已删索引文件的死链；B6 重写活文档后复核仍为零） |
+| 长文件门禁 | `python scripts/audit_longfile.py --format json` + 基线对比 | 新建主源 `.kt` 文件全部 <800（最大为 `AssistantPromptContentSection.kt` 718 行，另有 `SpeechAsrProviders.kt` 427 行）；仍 ≥800 的 3 个触碰文件行数均较基线净减（`ChatInput.kt` 899→896、`SettingAppearanceTypographyPage.kt` 860→851、`SettingMcpPage.kt` 1517→1472），`SettingSpeechPage.kt` 经纯抽取由基线 1062 降至 704 脱离清单；全仓 ≥800 命中 59 个（`pending=44`、`kept=15`），`pending` 集合 ⊆ 基线 53 且 `pc - pb = ∅`（零新增 pending） |
+
+### 13.4 真机验证（隔离包，未触碰用户常规包）
+
+- **隔离环境**：使用仓库 `scripts/verification/build_workspace_isolation_host.py` 的 `--init-script` 同包隔离方案构建测试宿主，包名为 `app.androidrik.rikkahub.nativeverification.debug`（与正式/常规 debug 包名隔离；测试设备 serial `b311c10e1a7d`，MIUI + Thanox 环境）。
+- **运行方式**：因该 ROM 拦截 `ActivityScenario` 从后台拉起 Activity，设备测试内通过 `createEmptyComposeRule` + `uiAutomation` 执行 shell `am start -W` 显式拉起被测 Activity（测试源码作为正常 `androidTest` 提交在 `app/src/androidTest/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchRevealDeviceTest.kt`）。
+- **结果**：`SettingSearchRevealDeviceTest` **6/6 全部通过**（`OK (6 tests)`，耗时 15.618s），覆盖折叠自动展开、Tab 切换、条件子项父开关关闭降级（验证 `Switch` 未被自动修改且落到 `fallbackAnchorId`）、同源路由不重复压栈、1200ms 高亮出现并按时消退（由此发现并修复了 `cfff959ecf`）、同项连点重新高亮。测试 `finally` 块完整恢复生产 `SettingsStore` 原快照，未留测试写入。
+- **用户常规包保护**：设备上用户常规包 `app.androidrik.rikkahub`、`app.androidrik.rikkahub.debug`、`me.rerere.rikkahub` 全程未安装、未覆盖、未启动或清除数据。
+
+### 13.5 长文件治理与活文档收口（B6）
+
+1. **本轮触碰后仍 ≥800 行且原 `verdict=pending` 的文件共 3 个**，已在 `scripts/longfile_decisions.json` 登记 `verdict = "split"`（`decided = "2026-12-31"`，理由含当前职责、拆分顺序、目标伴生文件与顺序/IME 契约，无无依据 `keep`）：
+   - `SettingMcpPage.kt`（1472 行，基线 1517）：拆公共参数大表单与 JSON 导入 → 服务器编辑弹窗与工具/技能区；
+   - `ChatInput.kt`（896 行，基线 899）：拆输入上方预览组合与 `TextInputRow`，`TextFieldState` 常驻宿主不动；
+   - `SettingAppearanceTypographyPage.kt`（851 行，基线 860）：按 §9 要求登记 `split`，拆字体缩放区与导出方案区，保留全部 `anchorId`。
+   第 4 个原触碰 pending 文件 `SettingSpeechPage.kt` 因 B5 锚点接入曾从基线 1062 增至 1068（+6 行），为严守 SPEC §9.1「触碰文件行数不增」棘轮，B6 按「表征测试先行（`8b6811b78c`）→ 纯搬运独立提交（`36747a7adf`）」将 ASR 三个私有 Composable 原样抽至 `SpeechAsrProviders.kt`，宿主降至 **704 行**脱离超标清单，故不再为它登记 `split`。
+2. **其余本轮主战场文件均已 <800 或删除**（实测）：`SettingPreferencesGeneralPage.kt` 177 行、`SettingModelPage.kt` 463 行、`SettingThemePage.kt` 417 行、`SettingPreferencesUIPage.kt` 14 行（薄壳）、`AssistantDetailPage.kt` 500 行、`FilesPicker.kt` 527 行、`SettingSpeechPage.kt` 704 行，旧 `SettingSearchIndex.kt` 已删除。台账收口后全仓 `pending` 为 **44**（裁决前 48 → 3 个 `split` + 1 个抽离达标 = 44；⊆ 基线 53，新增 pending 为 0；`hit=59`、`kept=15` = 原有 12 条裁决 + 新增 3 条 `split`），其余未触碰的无关 pending 与原有 12 条 `keep`/`split` 裁决一律未动，审计脚本未改。
+3. **活文档结论重写**：`docs/design/completed/design-settings-search.md` 已整体重写为现行 `PageSpec` 聚合 + 强类型 Reveal 架构（v1 仅留历史注记与恢复命令）；`design-chat-config-consolidation.md` 增加 2026-12-31 现行 IA 校准并就近修正冲突结论；`design-ui-round5-yuihub-minechat-synthesis.md` §4 按现行代码校准（输入模式归属「聊天与输入」、「应用与系统」实体页、20 PageSpec 目录、助手三组九可见入口与实测行数）；`docs/design/verification/ia-inventory-round3.md` L4 已标注为 2026-11-15 历史时点快照。

@@ -1,97 +1,165 @@
 # 设置页全局搜索设计
 
-## 1. 问题
+> **现行版本**：2026-12-31（IA-RoundA B5 切流后）。现行方案为「**同文件 `SettingPageSpec` 同源聚合 + 强类型 `SettingDestination` + token `StateFlow` 定位总线 + 行级锚点高亮**」，支持落到具体行并展开折叠、切换 Tab、短暂高亮；不再是 v1 的「手抄索引 + 只跳到页面」。
+> **历史注记（v1）**：早期手抄索引文件 `SettingSearchIndex.kt`（删除前 1359 行、约 198 条手抄记录）已于 IA-RoundA B5（commit `d046eb792e`）删除，不存在第二套手工维护的索引。旧 198 条手抄记录中，193 条映射到 168 个目标 `SettingItemSpec`（15 组多源合并走显式 `mergeWhitelist` 白名单并校验 `backingFields` 一致），另 5 条（3 个零引用幽灵标题 + 2 个参数化详情边界项）按显式理由退役原条目、不再单独成行；**全部 198 条的搜索别名（keywords）零丢失**（含退役 5 条的 keywords 也经 `retiredKeywordSink` 汇入承接真行，`SettingSearchMigrationGateTest` 逐词断言）。考古恢复命令（仅只读查看历史，禁止恢复进源码）：
 
-设置项分散在 20 多个页面里（`ui/pages/setting/` 23 个 `*Page.kt`，外加助手、扩展、备份等页面），
-用户经常「知道有这功能，但不知道藏在哪一页」。设置根页只能逐层点进去，长页面（常规 39 项、界面 19 项）
-还要滚很久。
+```bash
+git show 61e9a7290e:app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchIndex.kt
+```
 
-目标：**在设置页任意位置一次搜索，直接定位到具体设置项**，而不是只搜页面名。
+## 1. 问题与目标
 
-## 2. 方案取舍
+设置项分散在 20 多个页面与助手、扩展、任务中心里，用户常「知道有这功能，但不知道藏在哪一页」。目标：
+
+1. 在设置首页或全局搜索页一次搜索，命中具体设置项；
+2. 点击后直达 **canonical 目标页**，按需切换 Tab、展开所在折叠、滚动到具体行并做 1200ms 短时高亮；
+3. 当目标因父开关关闭或条件渲染不可见时，**降级落到父开关行（或兜底锚点 / 页首）并给出提示，绝不自动替用户打开 Switch**；
+4. 索引数据与页面 UI 同源（PageSpec），不再靠人工在另一份大列表里同步维护，防止幽灵条目、错 Tab、页面改名漂移。
+
+## 2. 方案取舍与现行结构
 
 | 方案 | 评价 |
 |---|---|
-| A. 只搜页面标题（20 条） | 成本最低，但「深色模式」「代理端口」这类具体项搜不到，价值有限 |
-| B. 静态索引「页面 + 分组 + 条目」三元组（✅ 采用） | 覆盖具体设置项；新增项要手动补一条，可接受 |
-| C. 运行时反射/遍历 Compose 树建索引 | 设置页大量条件渲染与动态列表，抓不全，且会把不可见项也索引进来，反而更迷惑 |
-| D. 每个设置页内各自带搜索框 | 用户得先猜页面，与本需求相反 |
+| A. 只搜页面标题 | 成本最低，但「回车发送」「玻璃模糊」这类具体项搜不到，价值有限 |
+| B. 独立手抄「页面 + 条目」索引（v1 原方案） | 能搜具体项，但与页面真实挂载长期漂移（幽灵条目、旧路由、错折叠），且只能跳到页面顶部；**已于 B5 淘汰** |
+| B+. **同文件 PageSpec 聚合 + 强类型落点 + 行锚点 Reveal**（✅ 现行） | 搜索条目与页面锚点/折叠/Tab 在同一 spec 声明，由纯校验器和单测对账；落点可展开折叠、切 Tab、滚动高亮 |
+| C. 运行时反射 / 遍历 Compose 语义树建索引 | 设置页大量条件渲染与懒组合，抓不全且抓到当前未组合节点；落点不可静态验证，不采用 |
+| D. 每个设置页内各自带搜索框 | 用户得先猜页面，与全局搜索需求相反，不采用 |
 
-选 B：索引是**静态数据**（`SettingSearchIndex.entries`），匹配是**纯函数**（`SettingSearchMatcher`），
-UI 只负责输入与跳转。三者解耦，匹配逻辑可以单测、索引可以脚本生成。
+核心解耦：目录数据（`canonicalSettingPageSpecs`）→ 纯聚合（`SettingSearchCatalog`）→ 预解析与纯匹配（`SettingSearchPreparer` / `SettingSearchMatcher`）→ 统一打开与 token 通道（`openSettingSearchResult` / `SettingSearchReveal`）→ 页面执行器（`rememberSettingRevealHost`）。匹配与解析均为纯函数，可在 JVM 单测。
 
-## 3. 结构
+## 3. 目录与核心数据结构
 
-```
-ui/pages/setting/search/
-├── SettingSearchMatcher.kt   纯匹配逻辑（可单测，不碰 Compose/资源）
-├── SettingSearchIndex.kt     索引数据：页面/分组/标题/描述/别名/目标路由（151 条）
-└── SettingGlobalSearchPage.kt 搜索页：输入框 + 结果列表 + 空态
-```
+代码位置：`ui/pages/setting/` 下各页面的 `*PageSpec.kt`，以及 `ui/pages/setting/search/` 包：
 
-- 路由：`Screen.SettingGlobalSearch`；
-- 入口：设置根页与「偏好设置」页**正文第一行**的搜索框（大标题之下、第一组设置之上）。
-  不放顶栏：顶栏图标与返回键平级，扫视时容易被当成返回的一部分；正文整行搜索框的可见性
-  与「这是一个输入框」的暗示都强得多。
-- 索引条目字段：`title` / `description` / `pageTitle` / `section`（都是 **string 资源 id**，按当前语言匹配与展示）+ `route` + `keywords`（额外别名）。
-
-## 4. 匹配规则
-
-- 查询按空白切成 token，**全部 token 命中**才算命中（AND）；
-- 每个 token 在「标题 > 别名 > 描述」中取最高分：
-  - 标题完全相同 120 > 标题前缀 90 > 标题包含 70 > 别名相同 65 > 别名包含 55 > 描述包含 30；
-- 大小写不敏感；中文天然子串匹配；
-- 不做模糊纠错（拼错/拼音缩写）：宁可搜不到，也不给一堆似是而非的结果；
-- 结果按分数降序、同分保持索引顺序（即页面顺序），最多 80 条。
-
-别名（`keywords`）是召回率的关键：例如「theme / zhuti / 皮肤」都能命「主题」，「proxy / 翻墙 / 代理端口」
-都能命网络代理，「tts / 语音识别 / 听写」能命语音页。
-
-## 5. 结果与跳转
-
-- 结果行显示「条目标题 + 页面 › 分组」面包屑；页面名与标题重复时省略面包屑（避免「主题 / 主题」）；
-- 点击 → `navigate(entry.route)` 到对应设置页；
-- 未输入时给「常去页面」快捷入口（7 个），键盘弹起时用 `FlowRow` + 可滚动，保证入口点得到；
-- 无结果时提示换更短关键词。
-
-## 6. 已知限制（v1 刻意不做）
-
-1. **只跳到页面，不滚动/高亮到具体条目**。设置页的 `LazyColumn` 没有稳定锚点，逐页接入锚点是
-   20 多个文件的改动，收益不抵成本。用户到页后靠面包屑里的「分组」名自己找（同页通常 1~2 屏）。
-2. **条件渲染的条目可能落地后不可见**：代理的主机/端口/账号/密码只在「全局代理 ≠ 无」时渲染；
-   主题预设/自定义列表只在「动态颜色关闭」时渲染；「实时更新通知」只在生成通知开启时出现。
-   索引里仍保留这些条目（用户搜「代理密码」说明他就是要改它），但落地后需要先满足前置条件。
-3. **动态列表不索引**：提供商、搜索服务、知识库、媒体提供商、自定义主题、文件卡片等列表项由用户
-   数据决定，静态索引无意义；这些以「页面」为落点。
-4. **不做拼音全拼/首字母检索**：需要拼音字典与多音字处理，收益待验证；当前用别名覆盖常见口语说法。
-5. 未命中项会「搜不到」——索引是人工维护的，新加设置项必须补索引（见 §7）。
-
-## 7. 维护方式
-
-新增/改名设置项时，在 `SettingSearchIndex.kt` 的 `entries` 里补一条：
-
-```kotlin
-entry(
-    title = R.string.setting_xxx,              // 条目标题
-    route = Screen.SettingPreferencesGeneral,  // 点结果跳到哪
-    pageTitle = R.string.setting_page_preferences_general,
-    section = R.string.section_xxx,            // 可选：分组标题
-    description = R.string.setting_xxx_desc,   // 可选：只在命中描述时展示
-    keywords = listOf("别名", "alias", "pinyin"),
-)
+```text
+ui/pages/setting/
+├── ChatInputPageSpec.kt / SettingInteractionPageSpec.kt / ...   20 个 SettingPageSpec 声明
+├── SettingPage.kt                                             设置首页（内联实时搜索 + 4 组入口）
+└── search/
+    ├── SettingDestination.kt        SettingDestination / SettingItemSpec / SettingPageSpec / SettingTabTarget / 校验与纯解析
+    ├── SettingSearchCatalog.kt      canonicalSettingPageSpecs（20 项）+ SettingSearchCatalog 纯聚合（88 行）
+    ├── SettingSearchMatcher.kt      SettingSearchEntry / SettingSearchMatcher 纯打分匹配
+    ├── SettingSearchPreparer.kt     SettingSearchPreparer 预解析缓存
+    ├── SettingSearchKeywordData.kt  迁移后保留的关键词/别名数据（硬编码中文门禁唯一豁免文件）
+    ├── SettingSearchReveal.kt       SettingSearchRevealChannel / SettingSearchReveal 单例 / 高亮时长常量
+    ├── SettingSearchNavigator.kt    openSettingSearchResult 与 formatSettingSearchBreadcrumb
+    ├── LegacyRevealRouteMap.kt      旧代理路由与旧折叠意图到 canonical 落点的兼容映射
+    ├── SettingAnchorRegistry.kt     SettingAnchorRegistry / Modifier.settingAnchor / settingAnchorColors
+    ├── SettingRevealHost.kt         rememberSettingRevealHost 页面执行器
+    ├── SettingFoldSummary.kt        buildFoldHint 与折叠摘要
+    ├── SettingSearchBar.kt          搜索输入框组件
+    └── SettingGlobalSearchPage.kt   独立全局搜索页（Screen.SettingGlobalSearch）
 ```
 
-索引生成于 `build/gen_index.py`（扫源码里的 `CardGroup { item(...) }` 自动提取 + 人工盘点补充），
-生成结果已入库为普通 Kotlin 文件；**改索引直接改 Kotlin 文件即可**，脚本只是当初的一次性工具。
+关键源码链接（相对本文件）：
 
-## 8. 验证
+- [SettingDestination.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingDestination.kt)：`SettingDestination` / `SettingItemSpec` / `SettingPageSpec` / `SettingTabTarget` / `MediaTab` / `StorageTab` / `legacyAliasRoutes` / `validateSettingCatalogSpecs` / `resolveSettingRevealTarget`；
+- [SettingSearchCatalog.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchCatalog.kt)：`canonicalSettingPageSpecs`、`buildSettingSearchCatalogEntries`、`SettingSearchCatalog`；
+- [ChatInputPageSpec.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/ChatInputPageSpec.kt) 与 [SettingInteractionPageSpec.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingInteractionPageSpec.kt)：页面 spec 实例（「聊天与输入」与「玻璃与交互」）；
+- [SettingSearchMatcher.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchMatcher.kt) 与 [SettingSearchPreparer.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchPreparer.kt)：条目模型、匹配打分与预解析缓存；
+- [SettingSearchReveal.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchReveal.kt)、[SettingSearchNavigator.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchNavigator.kt)、[SettingRevealHost.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingRevealHost.kt)、[SettingAnchorRegistry.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingAnchorRegistry.kt)：通道、跳转与页面定位高亮。
 
-- 单测 `SettingSearchMatcherTest`（11 项）：空白查询、中英文、大小写、别名、描述降权、AND 语义、
-  精确/前缀/包含优先级、无结果、带空格、结果上限；
-- 真机（1080×2340 / API 35 / ColorOS）：搜 `theme` 4 条、搜 `proxy` 6 条、点「主机地址」正确跳到网络页；
-- 全量单测 1970 项、lint 0 error。
+### 3.1 `SettingPageSpec` 与 `SettingItemSpec`
+
+- `SettingPageSpec`：`route`（canonical `Screen`）、`pageTitleRes`、`supportedTabs: Set<SettingTabTarget>`、`folds: Set<String>`、`anchorIds: Set<String>`、`items: List<SettingItemSpec>`、`ownershipKeys: Set<String>`、`pageTopAnchorId`（默认 `pageTopAnchorFor(route)`，即 `"<RouteSimpleName>.top"`，如 `SettingPreferencesGeneral.top`）。
+- `SettingItemSpec`：`id`（全局唯一稳定字符串，非内容 hash）、`title` / `description`（字符串资源 id）、`keywords: List<String>`、`target: SettingDestination`、`backingFields: Set<String>`（如 `DisplaySetting.chatInputConfigBox`，用于防重复挂载对账）、`visibleWhen: (Settings) -> Boolean`（纯谓词，默认恒 true）、`parentSwitchTitle: Int?`（父开关标题资源 id，供降级时说明）、`ownershipKey: String?`（与测试台账 `SettingOwnershipLedger` 的所有权键对齐；纯导航入口可为 null）。
+- 现行共 **20 个 `SettingPageSpec`**（原 7 个加 IA-RoundA 新增/接管的 13 个），聚合出 **245 条** `SettingSearchEntry`（`SettingSearchIndexIntegrityTest` 断言 PageSpec 数与路由数均为 20）。
+
+### 3.2 `SettingDestination` 与 `SettingSearchEntry`
+
+- `SettingDestination(route, tab, foldId, anchorId, fallbackAnchorId)`：
+  - `route` 必须是 canonical 路由，**禁止**落入 `legacyAliasRoutes`（含 `Screen.SettingSpeech`、`Screen.SettingStorage`、`Screen.SettingPreferencesUI`、`Screen.SettingPreferencesNotification`、`Screen.SettingMemoryTrigger`、`Screen.SettingPreferencesTheme`）；
+  - `tab` 实现 `SettingTabTarget`（显式声明 `index`，禁止依赖 enum ordinal）：如 `MediaTab`（PROVIDERS=0 / ASSET_STORAGE=1 / SPEECH=2）、`StorageTab`（FILES=0 / CACHE=1）；
+  - `foldId` 必须在所属 `SettingPageSpec.folds` 中声明；`anchorId` 与 `fallbackAnchorId` 必须在 `anchorIds` 中或等于 `pageTopAnchorId`。
+- `SettingSearchEntry(id, title, description, pageTitle, section, target, keywords)`：由内部扩展 `SettingItemSpec.toSearchEntry(pageTitle)` 生成，其中 `section` 现行聚合为 `null`（不再手填分组字符串），面包屑只显示页面名（与标题相同则省略）。`buildSettingSearchCatalogEntries(canonicalSpecs, taskCenterEnabled)` 是纯函数；`SettingSearchCatalog.entriesFor(taskCenterEnabled)` 在 `taskCenterEnabled == false` 时过滤掉 `route == Screen.TaskCenter` 的条目。`entries` 用同步 `lazy` 缓存保证同进程内列表实例稳定，命中预解析缓存。
+
+## 4. 匹配规则与预解析缓存（沿用并保留）
+
+- 查询按空白切 token，**全部 token 命中**才算命中（AND）；
+- 每个 token 在「标题 > 别名（keywords）> 描述」中取最高分：
+  - 标题完全相同 **120** > 标题前缀 **90** > 标题包含 **70** > 别名相同 **65** > 别名包含 **55** > 描述包含 **30**；
+- 大小写不敏感（英文），中文天然子串匹配；不做模糊纠错（拼错/拼音首字母缩写不做字典纠错，宁可搜不到也不给似是而非的结果）；
+- 结果按分数降序、同分保持目录顺序（即 `canonicalSettingPageSpecs` 列表顺序），默认上限 **80 条**（`SettingSearchMatcher.DEFAULT_LIMIT`）；
+- `title` / `description` / `pageTitle` 都是字符串资源 id，匹配与展示都按当前语言包解析；
+- `SettingSearchPreparer` 以 `(cacheKey, entries)` 为键缓存 `PreparedSettingSearchEntry`（预 lowercase、预解析标题/描述/别名）：语言包 cacheKey 与目录实例不变时，击键只跑 `searchPrepared`，不重复调 `titleOf`/`descriptionOf`。
+
+## 5. 入口、统一跳转与 Reveal 管线
+
+### 5.1 两处 UI 入口与旧路由兼容
+
+- **设置首页内联实时搜索**（[SettingPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPage.kt)）：顶部搜索框输入即原地展示结果，使用 `rememberTextFieldState` 持有编辑态（不在 IME 会话中回写覆盖）；清空或返回恢复原 4 组入口（对话与个性化 4 行 / 模型与生成 4 行 / 记忆与能力 4 行 / 系统与数据 5 行，共 17 行）。
+- **独立全局搜索页**（[SettingGlobalSearchPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingGlobalSearchPage.kt)）：路由 `Screen.SettingGlobalSearch` 保留（在 [AppNavHost.kt](../../../app/src/main/java/app/androidrik/rikkahub/AppNavHost.kt) 注册），向后兼容外部深链与旧入口。
+- 两处消费同一份数据 `SettingSearchCatalog.entriesFor(settings.taskCenterEnabled)`，共用 `SettingSearchBar` / 匹配与打开逻辑。
+- **旧代理路由直接渲染目标分区**（`AppNavHost` 实测），不做二次跳转动画套娃：
+  - `Screen.SettingPreferencesTheme` → 直渲 `SettingThemePage()`；
+  - `Screen.SettingPreferencesNotification` → 直传 `initialFoldId = "system.notification_keepalive"` 与 `initialAnchorId` 渲染 `SettingPreferencesPage`，页内本地滚动定位（不重新 `navigate`）；
+  - `Screen.SettingPreferencesUI` → 渲染 14 行薄壳 `SettingPreferencesUIPage`，内部直接调用 `SettingAppearancePage`；旧折叠意图由 `LegacyRevealRouteMap` 在请求源头归一，不靠兼容页 `peekRoute` 猜测；
+  - `Screen.SettingSpeech` → 直渲 `SettingMediaPage(initialTab = 2)`；`Screen.SettingStorage` → 直渲 `SettingStorageHubPage(initialTab = 1)`。
+
+### 5.2 统一打开与 token 通道
+
+- `openSettingSearchResult(navController, currentRoute, target/entry, clearInlineQuery, channel = SettingSearchReveal)`（[SettingSearchNavigator.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchNavigator.kt)）顺序：
+  1. `LegacyRevealRouteMap.resolveEntryTarget(target)` 把旧代理路由归一为 canonical `SettingDestination`；
+  2. `channel.request(resolved)` 写入总线；
+  3. 仅当 `resolved.route != currentRoute` 时调用 `navController.navigate(resolved.route)`——**同路由内点搜索结果不重复压栈**；
+  4. 调用 `clearInlineQuery()` 收起首页内联结果列表。
+- `SettingSearchRevealChannel`（`SettingSearchReveal` 单例）：内部是单调递增 `AtomicLong` + `MutableStateFlow<SettingRevealRequest?>`。`request(target)` 每次分配新 token 覆盖旧请求（连点同一项也产生新 token，可重新触发定位与高亮）；`complete(token)` 只清除 token 相等的 pending（旧协程迟到完成不会误清新请求）；`clear()` 清空。通道**不持久化**，进程被杀重建后不会误展开或误定位。
+
+### 5.3 页面执行器顺序红线（`rememberSettingRevealHost`）
+
+接入页通过 `rememberSettingRevealHost(spec, settings, onSelectTab, onExpandFold, pageTopAnchorId, registry, currentTab, channel)` 提供真实 `onSelectTab` / `onExpandFold` setter 与可选 `currentTab` 查询，拿到 `SettingRevealHostHandle(registry, highlightedAnchor, lastResolutionError)`，并用 `CompositionLocalProvider(LocalSettingAnchorRegistry provides ..., LocalActiveSettingAnchorHighlight provides ...)` 下发给子树。
+
+执行顺序严格固定（顺序断言由 `SettingSearchRevealTest` / `SettingsOwnershipSliceTest` 等守护）：
+
+1. **纯解析** `resolveSettingRevealTarget(settings, spec, target, pageTopAnchorId)`：无副作用、绝不修改 `Settings`。
+   - `target.route != spec.route` → `SettingRevealDecision.Ignore`，忽略且不消费 token；
+   - `tab` / `foldId` 不在 spec 声明内 → 落兜底锚点，`fallbackReason = "unsupported_tab_or_fold"`；
+   - `visibleWhen(settings)` 为真 → 主锚点直达；
+   - 条件不可见 / 父开关关闭 → 展开父项所在 `foldId`（若在 `folds` 内）并落 `fallbackAnchorId`，带上 `item.parentSwitchTitle`，`fallbackReason = "parent_disabled"`（无父开关标题则为 `"condition_not_visible"`）；**绝不自动打开 Switch**；
+   - 未声明在 `items` 中的裸锚点直达：若在 `anchorIds`/`pageTopAnchorId` 中则直接用，否则落兜底（`undeclared_anchor`）。
+2. **真实切 Tab**：有 `toSelectTab` 时先调 `onSelectTab(tab)`；若 `currentTab` 非 null，用 `snapshotFlow` 等待切到 `tab.index`，超时 1500ms 记 `tab_switch_timeout` 但继续后续定位。
+3. **展开折叠**：有 `toExpandFold` 时调 `onExpandFold(foldId)`（接入页实现为同级手风琴单开 `activeFold = fold`）。
+4. **等锚点注册**：主锚点 `snapshotFlow { registry.get(id) }` 最多等 1500ms；未到则先试已注册的 `fallbackAnchorId` 或再等 500ms；仍无则找 `pageTopAnchorId`（已注册或再等 500ms）。
+5. **布局与滚动**：等 2 帧（`withFrameNanos`）后调 `BringIntoViewRequester.bringIntoView()`（`CancellationException` 原样重抛，其余异常捕获并记 `bring_into_view_failed`）。
+6. **高亮与清 token**：设置 `highlightedAnchor` 与 `highlightTimerToken = request.token`，然后 `channel.complete(request.token)`。连主/兜底/页首都拿不到时记 `anchor_not_registered` 并立即 `complete(token)` 清脏请求，不弹技术 Toast。
+- **高亮计时独立协程**（commit `cfff959ecf` 修复 + `SettingRevealHighlightTimerTest` 守护）：`LaunchedEffect(highlightTimerToken)` 单独 `delay(1200L)` 后清空 `highlightedAnchor`（仅当 token 未变），因此步骤 6 的 `complete(token)` 清空 `pending` 导致定位协程重启时，**不会取消正在进行的 1200ms 高亮**；同项再点产生新 token 会重启计时。
+- **行锚点与高亮绘制**（[SettingAnchorRegistry.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingAnchorRegistry.kt)）：`Modifier.settingAnchor(anchorId)` 在 `DisposableEffect` 里向 `LocalSettingAnchorRegistry` 注册/注销 `BringIntoViewRequester`（底层是 Compose `mutableStateMapOf`，`snapshotFlow` 可直接观察；未提供 registry 时安全降级为原 modifier；不写 `testTag`、不改读屏文本）。`CardGroup.item` / 折叠头通过原生 `ListItem.colors` 或 `settingAnchorColors` 消费 `LocalActiveSettingAnchorHighlight`（命中时给 `primaryContainer` 35% 透明度的容器色），不使用自绘 overlay（避免圆角错位）。
+
+## 6. 已知边界（现行仍刻意不做）
+
+1. **动态业务实例不逐条建静态索引**：提供商、搜索服务实例、MCP 服务器实例、知识库文档、自定义主题列表等由用户数据动态决定，只索引到承载它们的页面 / Tab / 管理入口，不枚举每条实例。
+2. **会话专属与助手实例私有项不进全局设置搜索**：如某条对话的权限档位、单助手 prompt 内容等归会话内配置盒或助手详情页；全局搜索只覆盖全局设置树与跨助手共享能力目录。
+3. **父开关关闭的条件子项不代开开关**：搜索能命中并带你到父开关行（`parentSwitchTitle` 供 UI/诊断说明原因），需要用户确认后自行开启。
+4. **不做拼音全拼/首字母字典**：靠 `keywords` 别名覆盖常见中英文口语、缩写与拼音说法。
+5. **卡片/列表之外的新 UI 结构需同步声明**：新增或挪动设置项时若不更新对应 PageSpec 的 `items` / `anchorIds` / `folds` / `supportedTabs`，`validateSettingCatalogSpecs` 或守护测试会失败——这是有意的强约束，不再允许绕过 PageSpec 私加索引。
+
+## 7. 维护规范与验证
+
+### 7.1 新增 / 移动 / 改名设置项步骤
+
+1. 在目标页面的 `*PageSpec.kt` 的 `SettingPageSpec` 中同步声明 `folds` / `supportedTabs` / `anchorIds` 与 `SettingItemSpec`（填齐 `target.anchorId`、`target.fallbackAnchorId`、必要时 `foldId`/`tab`/`visibleWhen`/`parentSwitchTitle`/`backingFields`/`ownershipKey`）。
+2. 在实体页面对应行挂 `Modifier.settingAnchor(anchorId)` 与 `settingAnchorColors(anchorId)`；折叠头用 `settingAdvancedGroup`（必填 `foldId`/`expanded`/`onToggle`/`hint` 与 `highlighted`），折叠可见性由页面本地 `activeFold` 手风琴状态驱动。
+3. 在接入页挂 `rememberSettingRevealHost`（`SettingPreferencesPage` 这类同时承接兼容路由参数页的页面，对 `initialAnchorId` 只做本地滚动、不二次 `navigate`）。
+4. 若新增了整个 canonical 页面，把它的 `PageSpec` 加进 `canonicalSettingPageSpecs`；不要把代理/旧别名路由加进 `canonicalSettingPageSpecs` 或任何 `item.target.route`（`legacyAliasRoutes` 禁入）。
+5. 别名统一放对应 `SettingItemSpec.keywords` 或 [SettingSearchKeywordData.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchKeywordData.kt) 的常量（该文件是 `audit_hardcoded_zh.py --strict` 在本目录唯一保留的豁免文件，不要新增豁免文件）。
+
+### 7.2 静态校验器 `validateSettingCatalogSpecs`
+
+返回错误列表（空列表为通过），检查：`PageSpec.route` 与 `item.target.route` 非 `legacyAliasRoutes`；`item.target.route == spec.route`（同页落点）；`tab ∈ supportedTabs`；`foldId ∈ folds`；主/兜底锚点已声明（或为 `pageTopAnchorId`）；`item.id` 跨全目录唯一；非空 `backingFields` 不跨条目重复（同一持久字段只能有一个主条目，防重复挂载）；`ownershipKeys` 跨页不重复归属。
+
+### 7.3 测试与门禁清单
+
+- 纯匹配与预算：[SettingSearchMatcherTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchMatcherTest.kt)（空白、中英文、大小写、别名、描述降权、AND、优先级、80 上限等）；
+- 目录完整性与 canonical 约束：[SettingSearchIndexIntegrityTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchIndexIntegrityTest.kt)（断言 20 个 PageSpec / 20 条唯一路由、`validateSettingCatalogSpecs` 零错误、无 legacy 路由等）；
+- keywords 无损迁移门禁：[SettingSearchMigrationGateTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchMigrationGateTest.kt) 与测试集台账 [LegacySearchMigrationMap.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/LegacySearchMigrationMap.kt)（198 条旧记录精确划分为 193 条映射〔落到 168 个目标项，15 组 `mergeWhitelist` 合并白名单〕+ 5 条退役记录，并逐词断言全部 keywords 存在于目标/承接行 keywords 中，防召回静默丢失）；
+- 解析与通道/落点：[SettingSearchRevealTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchRevealTest.kt)、[SettingSearchRoundB2Test.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchRoundB2Test.kt)；
+- 高亮计时不自我取消：[SettingRevealHighlightTimerTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingRevealHighlightTimerTest.kt)；
+- 所有权与覆盖台账：[SettingOwnershipLedgerTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/SettingOwnershipLedgerTest.kt)、[SettingsOwnershipSliceTest.kt](../../../app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/SettingsOwnershipSliceTest.kt)（对账 `SettingOwnershipLedger` 与 `canonicalSettingPageSpecs` 的 `ownershipKey` / `backingFields`）；
+- 真机 Compose 定位与高亮：[SettingSearchRevealDeviceTest.kt](../../../app/src/androidTest/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchRevealDeviceTest.kt)（6 用例，覆盖折叠自动展开、条件子项父开关关闭降级且不改 Switch、同源不重复压栈、1200ms 高亮消退、连点同项重新高亮等；在隔离包 `app.androidrik.rikkahub.nativeverification.debug` 实测 `OK (6 tests)`，测试在 `finally` 恢复原生产 `SettingsStore` 快照）。
 
 ## 关联
 
-[design-ui-yuihub-inspired.md](design-ui-yuihub-inspired.md)（设置页与抽屉入口）· `ui/pages/setting/SettingPage.kt`（根页入口）·
-`ui/pages/setting/SettingPreferencesPage.kt`（偏好页入口）
+- [design-ui-yuihub-inspired.md](design-ui-yuihub-inspired.md)（设置首页内联搜索与抽屉入口的原始来源）
+- [design-settings-ia-round-a-2026-12-31.md](../drafts/design-settings-ia-round-a-2026-12-31.md)（IA-RoundA 搜索清债规格 §6、提交路线与实施验收记录）
+- [design-chat-config-consolidation.md](../drafts/design-chat-config-consolidation.md)（会话配置盒与「聊天与输入」开关归属）

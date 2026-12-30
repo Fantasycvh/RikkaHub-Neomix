@@ -196,41 +196,63 @@
 
 ## 4. 设置与助手详情 IA 减负（Yuihub 3.0 归拢 + 超长文件拆解）
 
-### 4.1 统一「外观中枢页」`SettingAppearancePage`（消除外观撕裂 3 页）
+### 4.1 统一「外观中枢页」`SettingAppearancePage`（消除外观撕裂 3 页）——已实施并经 IA-RoundA 校准
 
-新建 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearancePage.kt`（新）并新增路由 `Screen.SettingAppearance`，置于 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPage.kt`「通用设置」首位（取代裸挂的颜色模式行，设置首页 **16 → 15 行**）：
+> 本节已按 **2026-12-31 当前代码** 重写（原 2026-12-25 规划数值与页名见 git 历史）。
 
-- **顶部主卡**：颜色模式 `SegmentedPill`（跟随系统 / 浅色 / 深色）+ 实时迷你外观预览条（即时反映当前皮肤、主题色、气泡与缩放）。
-- **4 个正交子页**（兼完成两个超标巨石页拆解，单文件目标 ≤550 行）：
-  1. **主题与配色**（`Screen.SettingTheme`）：保留动态色/AMOLED/自定义主题/角色覆写；将 `RoleOverridesSection`、`CustomThemeEditSheet`、`ColorPickerRow` 拆入伴生文件，`app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingThemePage.kt` 从 1263 行压降至 <550 行。
-  2. **皮肤与消息外观**（`Screen.SettingAppearanceMessage`（新））：承接 `AppSkin` 皮肤、聊天外观预设、消息显示、头像框/思考链方案、用量显示。
-  3. **字体、缩放与代码**（`Screen.SettingAppearanceTypography`（新））：承接自定义字体（**预留 MineChat CJK / Latin 字体分设槽位**）、`uiScale`、代码高亮与导出展示。
-  4. **玻璃与交互形态**（`Screen.SettingAppearanceInteraction`（新））：承接 `SettingUiGlassSection` 玻璃/模糊、浮动胶囊、**输入交互模式（`STANDARD / HUB_RING`）**、**主壳模式（经典抽屉 / IM 工作台）**。
-- **偏好页瘦身与旧路由兼容**：`app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesPage.kt` 由 7 行瘦身为 **5 行**（通知 / 常规 / 应用图标 / 语言 / 网络）；旧路由 `Screen.SettingPreferencesTheme` / `Screen.SettingPreferencesUI` 均保留兼容映射重定向，外部引用与历史索引不断链。
+外观中枢页 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearancePage.kt` 与路由 `Screen.SettingAppearance` 已落地。在现行设置首页 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPage.kt` 中，它作为「对话与个性化」组第 1 行（锚点 `home.appearance`）进入；设置首页现行结构为 **4 组 17 行**（对话与个性化 4 行 / 模型与生成 4 行 / 记忆与能力 4 行 / 系统与数据 5 行），顶部为内联实时搜索。
 
-### 4.2 设置首页内联实时搜索与入口去重
+- **顶部主卡**：颜色模式 `SegmentedPill`（跟随系统 / 浅色 / 深色，`appearance_hub.color_mode`）+ 实时迷你外观预览条（皮肤名、气泡不透明度/显隐、`uiScale` 百分比）。
+- **4 个正交子页**（均为 canonical 路由，`legacyAliasRoutes` 不含它们）：
+  1. **主题与配色**（`Screen.SettingTheme` → `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingThemePage.kt`）：保留动态色/AMOLED/自定义主题/角色覆写；巨石页已拆解，`SettingThemePage.kt` 现 **417 行**（原 1263 行，<550 目标达成）。
+  2. **皮肤与消息外观**（`Screen.SettingAppearanceMessage` → `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceMessagePage.kt`）：承接 `AppSkin` 皮肤、聊天外观预设、消息显示、头像框/思考链方案、用量显示；现 **680 行**（<800）。
+  3. **字体、缩放与代码**（`Screen.SettingAppearanceTypography` → `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceTypographyPage.kt`）：承接自定义字体与 CJK / Latin 字体分设、`uiScale`、代码/终端字号、HTML/代码渲染与导出方案；现 **851 行**，已在 `scripts/longfile_decisions.json` 登记 `split` 裁决（IA-RoundA B6）。
+  4. **玻璃、模糊与主壳模式**（`Screen.SettingAppearanceInteraction` → `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceInteractionPage.kt`）：**只保留** `SettingUiGlassSection`（玻璃/模糊、浮动胶囊 `interaction.chat_input_pill` 及 `ui_glass` 高级折叠内的图标淡出、玻璃主题、顶栏模糊、页面玻璃主题）与「主壳模式」卡（`interaction.shell_mode`，经典抽屉 / IM 工作台 `SegmentedPill`）。**输入交互模式（`STANDARD / HUB_RING`）已不在本页**——IA-RoundA B3-3A 将其迁入「聊天与输入」（`Screen.SettingPreferencesGeneral`，标题资源 `setting_chat_input_title`）的 `chat.input_mode_shell` 折叠（条目 `chat.input_interaction_mode`，同折叠内还有条件出现的 `chat.hub_ring_double_tap` 与带主壳模式 chip 的跳转行 `chat.im_mode_link` 反向跳到本页）。因此 `IM_MODE_PREFERENCE` 不再以 Switch 在两页重复挂载，本页只保留 `SegmentedPill` 主壳入口；搜索「输入交互模式」由 `ChatInputPageSpec` 直接展开 `chat.input_mode_shell` 定位到 `chat.input_interaction_mode`（本页 `interactionPageSpec` 也只声明玻璃与 `interaction.shell_mode` 条目）。
+- **「偏好设置」索引页已实体化为「应用与系统」，不再是 5 行/7 行索引**（IA-RoundA B3-3E）：`app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesPage.kt`（281 行）保留宿主路由 `Screen.SettingPreferences` 不变，页标题改为「应用与系统」（`setting_system_page_title`），内容为：
+  - 未折叠「隐私与安全」：应用锁组（`AppLockSettingGroup`）与导出脱敏开关 `system.export_redact`；
+  - 同级折叠「通知与后台保活」（`system.notification_keepalive`）：合并原通知设置与后台保活，折叠头带通知/保活状态摘要；
+  - 「语言与应用标识」组：`system.language_link`（跳 `Screen.SettingPreferencesLanguage` 并带语言包名 chip）与跳 `Screen.SettingPreferencesAppIdentity` 的入口行。
+  网络与「聊天与输入」不再经该中间页绕行：设置首页「系统与数据」组直挂「网络」（`home.network` → `Screen.SettingPreferencesNetwork`），「聊天与输入」直挂 `home.chat_input`。
+- **旧路由兼容全部保留**（`app/src/main/java/app/androidrik/rikkahub/AppNavHost.kt` 实测）：`Screen.SettingPreferencesTheme` 直接渲染 `SettingThemePage()`；`Screen.SettingPreferencesUI` 渲染薄壳 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt`（14 行，直接调用 `SettingAppearancePage(vm)`，旧折叠意图由 `LegacyRevealRouteMap` 在源头解析，不在兼容页 `peekRoute`）；`Screen.SettingPreferencesNotification` 直接渲染 `SettingPreferencesPage` 并传 `initialFoldId` / `initialAnchorId` 在页内本地滚动定位，不做二次跳转；`Screen.SettingPreferencesLanguage` / `Screen.SettingPreferencesAppIdentity` / `Screen.SettingPreferencesNetwork` 独立子页路由也均保留。
 
-- **内联实时搜索**（对齐 Yuihub `SettingPage`）：将 `SettingPage.kt` 顶部跳页假搜索框升级为内联 `rememberTextFieldState` 实时搜索（严守 IME 宿主与单向状态流规范）；输入即原地展示 **顶层页面 + `SettingSearchIndex` 具体项** 双类结果，点击直达目标并高亮锚定，清空或返回即恢复原分组。保留 `Screen.SettingGlobalSearch` 路由向后兼容。
-- **扩展页与任务中心边界清晰化**：`SettingPage.kt` 保留「任务中心」唯一主入口；`app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/ExtensionsPage.kt` 在 `taskCenterEnabled == true` 时收敛为 6 项纯扩展能力目录（快捷消息 / 提示词与世界书 / 技能 / 工作区 / 子代理预设 / 插件），避免重复挂载。
-- 同步更新 `SettingSearchIndex` 与 `SettingSearchIndexIntegrityTest`，覆盖新增的外观中枢 4 子页、输入交互模式与会话权限说明。
+### 4.2 设置首页内联实时搜索与入口去重（搜索部分已于 IA-RoundA B5 切流）
 
-### 4.3 助手详情页轻量化与状态透明化
+- **内联实时搜索**：`app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPage.kt` 顶部为 `rememberTextFieldState` 实时搜索（严守 IME 宿主与单向状态流），输入即原地展示顶层页面与具体设置项结果，点击直达强类型落点、按需切 Tab/展开折叠并滚动高亮具体行（1200ms），清空或返回即恢复原 4 组入口。独立路由 `Screen.SettingGlobalSearch` 保留向后兼容，页面在 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingGlobalSearchPage.kt`。
+- **唯一目录 `SettingSearchCatalog`，不再有第二套手抄索引**：早期手抄 `SettingSearchIndex`（`SettingSearchIndex.kt`）已于 IA-RoundA B5（commit `d046eb792e`）删除。现行唯一目录 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchCatalog.kt` 的 `canonicalSettingPageSpecs` 汇总 **20 个 `SettingPageSpec`**（覆盖外观中枢 4 子页、聊天与输入、模型与生成、记忆与整理、应用与系统、工具与自动化等），经 `buildSettingSearchCatalogEntries` 纯聚合出 245 条 `SettingSearchEntry`（`section` 为 null，面包屑只显页面名），并按 `settings.taskCenterEnabled` 过滤任务中心条目；两处搜索 UI（首页内联 + 独立搜索页）共用 `SettingSearchCatalog.entriesFor(...)`。每个条目的落点是强类型 `SettingDestination(route, tab, foldId, anchorId, fallbackAnchorId)`（定义在 `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingDestination.kt`），配合 token `StateFlow` 总线 `SettingSearchReveal` 与页面执行器 `rememberSettingRevealHost` 完成切 Tab、展开手风琴折叠、`bringIntoView` 滚动与原生 `ListItem.colors` 高亮（详见 [设置搜索现行设计](../completed/design-settings-search.md)）。
+- **旧代理路由禁入索引**：`legacyAliasRoutes`（`SettingSpeech` / `SettingStorage` / `SettingPreferencesUI` / `SettingPreferencesNotification` / `SettingMemoryTrigger` / `SettingPreferencesTheme`）严禁出现在 `PageSpec.route` 或任何 `item.target.route` 中，兼容跳转与旧折叠意图统一经 `LegacyRevealRouteMap` 归一。
+- **完整性守护测试**：`app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchIndexIntegrityTest.kt` 断言 20 个 PageSpec、20 条唯一路由、`validateSettingCatalogSpecs` 零错误且不含 legacy 路由；`app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchMigrationGateTest.kt` 配合 `app/src/test/java/app/androidrik/rikkahub/ui/pages/setting/search/LegacySearchMigrationMap.kt` 核验旧手抄 198 条记录精确划分为 193 条映射（落到 168 个目标项、15 组 `mergeWhitelist` 合并白名单）与 5 条退役记录，且全部 198 条的 keywords（含退役 5 条经 `retiredKeywordSink` 汇入承接真行的别名）零丢失，保证输入交互模式、会话权限说明及所有迁移项搜索召回不回退。
+- **扩展页与任务中心边界**：`SettingPage.kt` 在「记忆与能力」组保留任务中心/定时任务入口（`home.task_or_schedule`，按 `taskCenterEnabled` 跳 `Screen.TaskCenter` 或 `Screen.SettingScheduledTasks`）；`app/src/main/java/app/androidrik/rikkahub/ui/pages/extensions/ExtensionsPage.kt` 标题已正名为「工具与自动化」，承载工具自动化与扩展目录能力。
 
-优化 `app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantDetailPage.kt`（保留全部 9 条子页路由与三组折叠结构）：
+### 4.3 助手详情页轻量化与状态透明化（B4-4A 已撤高级折叠，改三组九可见入口）
 
-- **头部直改**：点击头像直接更换、点击名称直接弹出单行改名框（`rememberTextFieldState` + `AppScope` 字段级提交），不再为改名/换头像专程跳入「基础信息」子页。
-- **不点进即可读的摘要**：为 9 项入口补齐 `CardGroupValueChip` 实时配置摘要（如模型名、工作区名、已开 MCP/工具计数、记忆模式）及随 `AppSkin` 自适应的轻彩色图标底托，减少盲点试错。
-- **作用域互链提示**：页底增加一行说明——「此处定义助手默认模板；单条对话的临时覆写请在聊天配置盒中调整」，与 §1 形成完整心智闭环。
+`app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantDetailPage.kt` 现行结构（IA-RoundA B4-4A，commit `8135382033`）：**保留全部 9 条子页路由，撤除原 `advancedGroup` 高级折叠**，改为 **3 个普通 `CardGroup`（全部默认展开、恒可见，非折叠）× 每组 3 个入口 = 3×3 九可见入口**：
 
-### 4.4 超长文件治理表与重构四原则
+- **人设与生成**（`assistant_detail_group_persona_gen`）：
+  - **基础与模型**（`assistant_detail_entry_basic_title` → `Screen.AssistantBasic`）：chip 显示自定义模型名（缺省「跟随全局」并弱化强调），副文案在工作区非空时附工作区名；
+  - **提示词与模板**（`assistant_detail_entry_prompt_title` → `Screen.AssistantPrompt`）：chip 显示提示词字数；
+  - **自定义请求**（`assistant_page_tab_request` → `Screen.AssistantRequest`）：chip 显示请求覆写项计数。
+- **记忆与上下文**（`assistant_detail_group_memory_context`）：
+  - **记忆**（`assistant_page_tab_memory` → `Screen.AssistantMemory`）：chip 显示「共享/独立」记忆模式或「已关闭」；
+  - **注入与扩展**（`assistant_detail_entry_injections_title` → `Screen.AssistantInjections`）：chip 显示扩展绑定计数；
+  - **知识库**（`assistant_page_tab_knowledge_base` → `Screen.AssistantKnowledgeBase`）：chip 显示绑定知识库数。
+- **工具与权限**（`assistant_detail_group_tools_perm`）：
+  - **本地工具与审批**（`assistant_detail_entry_local_tool_title` → `Screen.AssistantLocalTool`）：chip 显示本地工具「已开 n 项」；
+  - **MCP**（`assistant_page_tab_mcp` → `Screen.AssistantMcp`）：chip 显示已选 MCP 数；
+  - **生图工具**（`assistant_detail_entry_image_title` → `Screen.AssistantImage`）：chip 显示单次上限/超时参数，开启审批时显示「需审批」并强调。
 
-| 文件 | 现行行数 | 治理目标 | 约束纪律 |
+- **头部直改**：`AssistantHeader` 中点击 `UIAvatar` 直接更换头像（`vm.updateAvatar`），点击名称弹出 `AssistantRenameDialog` 单行改名框（`rememberTextFieldState` 本地持有编辑态，`AppOutlinedTextField(state = ...)`，确认时一次性 `vm.updateName` 写回，不在输入过程中回写），无需为改名/换头像跳入子页。
+- **不点进即可读的摘要**：9 个入口全部带 `CardGroupValueChip` 实时摘要与随 `AppSkin` 色调（`AssistantIconTone`）自适应的轻彩色图标，不存在收起高级组后只显示「共 N 项」而藏住记忆/扩展入口的问题。
+- **作用域互链提示**：页底显示说明（`assistant_detail_scope_note`）：「此处设置该助手的默认模板；已在单条对话中覆写的项目保持会话自己的值。」与配置盒会话覆写形成闭环。
+
+### 4.4 超长文件治理表与重构四原则（行数为 2026-12-31 实测）
+
+| 文件 | 现行行数 | 治理状态与目标 | 约束纪律 |
 |---|---:|---|---|
-| `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatPage.kt` | 1944 | 仅薄接线转发，不净增 | 新 Sheet/控制台逻辑一律落独立伴生文件 |
-| `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatDrawer.kt` | 1179 | 净减 | 顶卡/底栏收口进 `DrawerChrome.kt` 或伴生文件 |
-| `app/src/main/java/app/androidrik/rikkahub/ui/components/ai/ChatInput.kt` | 898 | 不净增 | `HUB_RING` 独立 `ChatHubRingBar.kt`（新） |
-| `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingThemePage.kt` | 1263 | **<550（脱离超标清单）** | characterization test 先行 → 纯搬运独立提交 |
-| `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt` | 1338 | **拆解归入 4 子页（脱离超标清单）** | characterization test 先行 → 纯搬运 → IA 调整 |
+| `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatPage.kt` | 2404 | 仍超标；本轮 B4/B5 新增能力均落伴生文件，本页仅薄接线 | 新 Sheet/控制台逻辑一律落独立伴生文件 |
+| `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatDrawer.kt` | 1110 | 仍超标（<1179 原基线）；继续向抽屉伴生组件收口 | 顶卡/底栏收口进伴生文件 |
+| `app/src/main/java/app/androidrik/rikkahub/ui/components/ai/ChatInput.kt` | 896 | 已从 1073 降至 896，仍 ≥800，B6 台账登记 `split` | `HUB_RING` 独立 `app/src/main/java/app/androidrik/rikkahub/ui/components/ai/ChatHubRingBar.kt`；`TextFieldState` 常驻宿主不动 |
+| `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingThemePage.kt` | 417 | **已达标（<550，脱离超标清单）** | characterization test 先行 → 纯搬运独立提交 |
+| `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt` | 14 | **已达标（14 行薄兼容壳，原 1338 行巨石已拆解归入 4 子页）** | 纯搬运 → IA 调整，兼容壳不做路由猜测 |
 
 ---
 

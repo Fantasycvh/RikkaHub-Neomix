@@ -1,17 +1,30 @@
 # 会话配置盒模式开关：盒呈现 + 附件面板/输入栏合并 · 立项方案
 
-> **状态**：**已拍板**（2026-12-06 第二版 + 七项裁决）。P1 已落地为 `chatInputConfigBox`（默认开、
-> 开关与盒呈现同源），P0/P2–P4 按 §十三 继续。老路径（3 件薄盒）在开关关闭时不再渲染。
+> **状态**：**已实施**（2026-12-06 第二版 + 七项裁决，P0–P4 均已落地；状态行与冲突结论已于 2026-12-31 IA-RoundA 校准）。本文件保留 2026-12-06 立项与真机验收现场，**现行开关位置、群聊面板规则、弹窗命名与作用域图例以紧随其后的「现行 IA 校准（2026-12-31 IA-RoundA）」及当前代码为准**。
 
 > **七项裁决**（2026-12-06，用户拍板，见 §十四）：模型不进盒 / 默认开 / 不加上下文读数 /
-> 开态面板不留压缩与预览 / 开关放「常规」页 / 盒标题「会话配置盒」 / 关态形状 = pre-box（不补工具入口）。
+> 开态面板不留压缩与预览 / 开关原裁决放「常规」页（现正名为「聊天与输入」，见顶部校准） / 盒标题「会话配置盒」 / 关态形状 = pre-box（不补工具入口）。
 > **一句话**：一个显示开关决定「会话配置盒模式」——**开 = 盒呈现**，并把散在「+」附件面板与输入栏里的
 > **配置类**入口收进盒；**关 = 盒完全不呈现（连入口一起消失）**，所有入口回到无盒的经典形态。
 >
 > **与第一版的关键差异（2026-12-06 追加约束）**：盒的**呈现**也归这个开关管。因此「关」不再等于
 > 「今天的 3 件薄盒」，而是回到**薄盒上线之前**（`ba5cd61a0a` 前）的经典形态。3 件薄盒不再是可达状态。
 
+> ---
+>
+> ### 现行 IA 校准（2026-12-31 IA-RoundA）
+>
+> 以下为**当前代码事实**，正文 §一～§十五 中与之冲突的 2026-12-06 原始表述仅作立项历史留档（原文处已就近加注）：
+>
+> 1. **开关位置与所在页正名**：开关 `chatInputConfigBox`（标题资源 `setting_display_page_chat_config_box_title`）现位于 **设置首页 → 聊天与输入**（原「常规」；页标题资源改为 `setting_chat_input_title`「聊天与输入」，宿主路由 `Screen.SettingPreferencesGeneral` 不变，宿主文件 [SettingPreferencesGeneralPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt)）的**未折叠主卡第 2 行**（锚点 `chat.config_box`，紧随「回车发送」`chat.send_on_enter` 之后，见 [GeneralPageSections.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/GeneralPageSections.kt) 的 `chatInputMainItems` 与 [ChatInputPageSpec.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/ChatInputPageSpec.kt)）。「常规」「general」等旧叫法保留在搜索别名 `KW_CHAT_INPUT_PAGE` 中，搜索可直接定位 `chat.config_box` 并高亮。开关写回目标不变，仍是 `DisplaySetting.chatInputConfigBox`。
+> 2. **群聊与面板瘦身规则修正（B4 独立 fix `a42b04e795`）**：盒本身仍按 `configBoxOwnsConfig(configBox, groupChat) = configBox && !groupChat` 判定——**群聊不渲染会话配置盒、输入栏不出盒入口**（这条未变，见 [ChatInputSlotPolicy.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/ai/ChatInputSlotPolicy.kt)）。变化的是 **`+` 附件面板纯附件化条件**：现行为 `(chatInputInteractionMode == HUB_RING || chatInputConfigBox) && assistant.groupChatContext == null`（`pureAttachmentsOnly`，见 [FilesPicker.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/ai/FilesPicker.kt)）。即 **单聊**在开配置盒或圆环模式下只留 6 个附件来源按钮；**群聊**下 `pureAttachmentsOnly` 恒为 `false`，经典面板配置行完整保留，不再因圆环模式或盒开关被整体隐藏（消除了群聊圆环/面板组合下的入口缺口）。
+> 3. **群聊两个弹窗正名与互注（B4-4C `61e9a7290e`）**：`group_config_sheet_title` 改为「**群聊发言与规则**」（`GroupConfigSheet`，成员发言与群规则），`grp_cap_title` 改为「**群聊能力与扩展**」（`GroupCapabilitiesSheet`，能力/工具/扩展配置；圆环在群聊下的配置扇区无障碍标签 `ChatHubRingBar` 也使用该标题）。两处文案互相注明对方入口，消除原先两个同名/近似「群聊配置」弹窗的心智混淆。
+> 4. **作用域徽标与四类存储图例（B4-4B `a9782a2900`）**：配置盒及搜索/思考/权限/记忆/工作区/扩展子页统一使用非点击徽标 `SettingScopeBadge`（[SettingScopeBadge.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/ui/SettingScopeBadge.kt)，非 `FilterChip`，避免读屏误报为可切换控件）：`INHERITED`（继承助手默认）、`SESSION_OVERRIDE`（本会话已覆写）、`SESSION_LOCAL`（仅本会话）、`ASSISTANT`（助手级）、`GLOBAL`（全局）、`MODEL_BUILTIN_GLOBAL`（全局（模型内置））。内置搜索按真实写回通道区分：订阅/支持会话回调的内置搜索标「仅本会话」，非订阅写全局 `Model.tools` 的内置搜索标「全局（模型内置）」并附提示「会修改此模型在所有会话中的内置搜索工具」，**不再用「聊天模型」冒充作用域**。页底图例（`session_control_scope_note`）明确四类存储：**会话覆写**（仅搜索、思考、本地工具、MCP、技能 5 类，顶部「恢复助手默认」也只重置这 5 类）· **仅本会话**（权限模式、记忆开关、CWD 目录等，不受「恢复助手默认」影响）· **助手级**（默认模板与工作区绑定，换绑工作区会清空本会话 CWD）· **全局**（模型内置搜索与默认搜索服务）。`SearchPicker` 顶部标明「选择默认搜索服务（全局生效）」，`ExtensionSelector` 顶部横幅按 Tab 动态标注作用域。
+> 5. **配置盒小圆点只按会话偏离点亮（B4 独立 fix `f6131b5fe5`）**：入口小圆点谓词收敛为 `hasSessionConfigDeviations`（`hasSessionOverrides || memoryDisabled || permissionModeDeviated`），只反映「本会话偏离助手默认」，不再混入继承生效的搜索开/思考档位/内置搜索挂载状态（修复了默认即非纯自动时圆点恒亮的问题）。
+
 ## 一、问题（三条症状，均有代码证据）
+
+> 时点说明：本节表格与下文行号引用均为 **2026-12-06 立项时点**的代码快照（行号未随后续重构回改），用于追溯立项依据；现行槽位条件以 `ChatInputSlotPolicy` 与 `FilesPicker` 的 `pureAttachmentsOnly` 为准。
 
 | # | 症状 | 证据 |
 |---|---|---|
@@ -37,7 +50,7 @@
   （经典 / 薄盒 / 合并），届时另立方案。
 - 不动：模型选择器、上下文占用圆环、`+` 按钮、ASR、发送/停止、待发引用、消息队列、附件预览行、`/` 快捷消息。
 - 不新增会话级覆盖语义：写回沿用现有通道（助手 / 会话 / 全局），不引入第二套优先级。
-- 不改群聊形态（`GroupChatControls` 有自己的入口组，见 D7）。
+- 不改群聊形态（`GroupChatControls` 有自己的入口组，见 D7；**2026-12-06 立项原约束**，群聊入口命名与面板规则现行口径见顶部校准第 2–3 条）。
 - 不做盒内搜索与盒内文本输入（后者会踩 AGENTS IME 规则，且无需求）。
 - 不合并「附件预览 / 队列 / 引用」进盒——它们是「下一条消息的内容」，不是配置。
 
@@ -51,7 +64,7 @@
 | **D4** | **盒只有一个形态**（全量四组）；关态走**经典装配**，不是「窄盒」 | 若保留 3 件薄盒作关态，等于同一个开关要表达三种形态，状态与验收都翻倍。D4 的代价写在 R9：关态下工具快捷入口消失，只能在助手设置页改 |
 | **D5** | **宿主上提**：sheet 从 `ChatInput` 内部提到 `ChatPage` 渲染（与 `ChatFilesPickerSheet` 同级）。`ChatInput` 只收 `configBox: Boolean` 与 `onOpenConfigSheet: () -> Unit` | 盒扩容后需要 workspace/MCP/扩展/定时/导航等一堆回调；若继续走 `ChatInput` 参数，等于再给一个 60 参函数加 10 个参 |
 | **D6** | **二级面板叠加上限 1 层**：盒内某行若要开二级 sheet，先关盒再开；模型因此不进盒（D2） | 现状已有 2 层先例（面板 → 扩展 sheet），3 层（盒 → 模型列表 → 提供商）返回手势与 scrim 归属都会含糊 |
-| **D7** | **群聊回退**：`configBox && groupChat == null` 才渲染盒；群聊两态都无盒，面板保留配置行 | 群聊配置入口在 `GroupChatControls`；若面板也瘦身，群聊配置会一个入口都不剩 |
+| **D7** | **群聊回退**（原裁决 + 现行校准）：盒仍按 `configBox && !groupChat`（`configBoxOwnsConfig`）不渲染；面板是否瘦身**现行看** `pureAttachmentsOnly`——在「HUB_RING 或开配置盒」且 `groupChatContext == null` 时为 true，**群聊恒保留完整面板** | 原裁决担心「群聊无盒，面板再瘦身则配置入口一个不剩」；B4 修复 `a42b04e795` 正是落实这一兜底，补上 `HUB_RING` 下群聊面板被误瘦身的缺口；弹窗命名见校准第 3 条 |
 | **D8** | **视觉语言**：动作行复用 `CompactPickerListItem`（44dp，`surfaceContainer` + large 圆角）；开关行用 `CardGroup`；组标题 `titleSmall` + 折叠箭头 | 全用 `CardGroup` 的话 11 个动作行 + 7 个开关 ≈ 900dp，面板要长滚；混排形成层级：动作 = 列表，开关 = 卡片组 |
 
 ## 四、槽位总表（三列对照）
@@ -175,8 +188,8 @@
 
 ## 九、开关本体
 
-- 位置：**设置 → 偏好设置 → 常规（General，`SettingPreferencesGeneralPage`）** 首个 CardGroup，
-  放在「启动时新建会话」「回车发送」之间——它改的是入口位置而不只是外观，所以不进外观高级折叠段。
+- 位置（2026-12-31 现行）：**设置首页 → 聊天与输入（原「常规」，宿主路由 `Screen.SettingPreferencesGeneral`）** 未折叠首个 `CardGroup` 第 2 行（锚点 `chat.config_box`），不进折叠段；同页 `chat.input_mode_shell` 折叠内另有 `chat.im_mode_link` 跳主壳模式设置。
+- 原 2026-12-06 历史落点（存档）：原「设置 → 偏好设置 → 常规（General）」首个 `CardGroup`「启动时新建会话」与「回车发送」之间；后随 IA-RoundA「聊天与输入」重组，`createNewConversationOnStart` 已移入同页 `chat.reading_details` 折叠，本开关前移为紧随「回车发送」的第 2 行。
 - 键名：`setting_display_page_chat_config_box_title` / `_desc`
   - 标题：`会话配置盒模式`
   - 描述：`在输入栏显示会话配置盒，并把“+”面板与输入栏里的配置（工作区、MCP、扩展、压缩、搜索、思考、记忆）收进盒。
@@ -188,7 +201,7 @@
 | 开 + pill 开 + iconFade 开 | 仅模型图标淡出；盒入口常驻 |
 | 开 + pill 关 | 两组恒显 |
 | 关（任意 pill/iconFade 组合） | 无盒、无盒入口；输入栏按经典装配，`iconFade` 语义与今天一致（低频组=模型/搜索/思考） |
-| 群聊（任意开关值） | 无盒；面板保留配置行；配置走 `GroupChatControls` |
+| 群聊（任意开关值） | 无会话配置盒（`configBoxOwnsConfig` 恒 false）；`+` 面板恒保留完整配置行（`pureAttachmentsOnly` 群聊恒 false）；配置走「群聊发言与规则」「群聊能力与扩展」 |
 
 - 首次呈现（升级后首次进入聊天页）：一条一次性 toast「会话配置已并入配置盒；点输入栏滑块图标查看，
   可在设置→显示里关闭」。不做引导层，不做持久标记（用现有 `settings` 里的一次性提示位若无则不加）。
@@ -211,7 +224,7 @@
 | R2 | **回归基准移动**：关态不是「今天」，是 pre-box | 验收以 `ba5cd61a0a^` 的形状为对照；文档里删除「回滚=关开关即今天」的说法，改写为「关 = 无盒经典形态；要回到今天的 3 件薄盒只能 git revert」 |
 | R3 | **二级 sheet 叠加与返回手势** | 上限 1 层（D6）：盒内开二级面板前先关盒；真机验返回键顺序与遮罩归属 |
 | R4 | **状态不同步**（盒开着时生成/压缩改变状态） | 盒内不持本地副本，全投影 Flow |
-| R5 | **群聊死路** | D7：群聊两态都无盒，面板保留配置行 |
+| R5 | **群聊死路** | 现行：盒对群聊不渲染，且 `pureAttachmentsOnly` 在群聊恒 `false`（B4 修复 `a42b04e795`），面板配置行完整保留；两个群聊弹窗正名「群聊发言与规则」「群聊能力与扩展」并互注（原 D7「两态都无盒」一刀切中的面板部分已按此修正） |
 | R6 | **编辑态 / 语音态 / 生成中** | 盒与这些态正交（无输入框、无发送按钮）；生成中开盒只读+改配置不打断生成（现状即可改） |
 | R7 | **长文件门禁** | 拆 `ChatInput.kt`（§七） |
 | R8 | **备份/导入兼容** | 新字段有默认值；旧备份解码为默认 `true`（`def2c143d1` 宽松多态解码），无 DB 迁移 |
@@ -219,6 +232,8 @@
 | R10 | **升级即变样**（默认开） | 首次提示 + 设置项可一键回经典；release note 写明 |
 
 ## 十二、验收
+
+> 以下为 **2026-12-06 立项验收清单**（其中第 7 条群聊表述与部分输入栏图标断言已被 HUB_RING 引入及 IA-RoundA B4 修正演进，现行口径见顶部校准；本节保留作历史验收依据）。
 
 **单测（纯函数）**：`resolveChatInputSlots` 矩阵
 `configBox × groupChat × reasoningSupported × hasMemory × hasContextUsage` 共 32 组。断言：
@@ -259,17 +274,19 @@
 | 2 | 默认值 | **开（`true`）** | `DisplaySettings.chatInputConfigBox`、P1 已落 |
 | 3 | 盒内是否加上下文占用读数 | **不加**（常驻圆环已是唯一读数） | §五 未含该行 |
 | 4 | 开态面板是否留「压缩 / 提示词预览」快捷 | **不留**（关态必须留，那时是唯一入口） | §四 行 7/8、P2 |
-| 5 | 开关归属页 | **偏好设置 → 常规（General）**，主组内，不进外观高级折叠 | §九 |
+| 5 | 开关归属页 | 原裁决：**偏好设置 → 常规（General）**，主组内，不进外观高级折叠；**现行（IA-RoundA B3-3A）**：设置首页 → **聊天与输入**（`Screen.SettingPreferencesGeneral`）未折叠主卡第 2 行 `chat.config_box` | §九 |
 | 6 | 盒标题 | **「会话配置盒」**（三语同步：Session config box / 會話配置盒） | `chat_config_sheet_title` 改值 |
 | 7 | 关态工具入口 | **不补**：保持关态形状 = pre-box，工具只在助手设置页 | R9 按「接受」处理 |
 | 8 | 是否要三态（经典 / 3 件薄盒 / 合并） | **不做** | §二「不做」 |
 
 ## 十五、实施进度
 
+> 本节表格为 **2026-12-06 各分期落地当日的进度记录**（行数、文件列表与「常规页」页名为当时时点）；后续 HUB_RING 与 IA-RoundA 的调整见顶部「现行 IA 校准」与 `ChatInputSlotPolicy` 现状。
+
 | 期 | 状态 | 落点 |
 |---|---|---|
 | P0 | **已落（2026-12-06）** | `ui/pages/chat/ChatWorkspaceSection.kt`（`ChatWorkspaceRow` / `ChatWorkspaceCwdRow`，自 `FilesPicker` 平移 67+35 行，`private → internal`，副标题补 CWD 仍留给 P2）；`ui/components/ai/ChatInputSlotPolicy.kt` + `ChatInputSlotPolicyTest`（5 用例含 32 组矩阵，钉住改动前语义）；`ChatInput` 装配改用 `slots`，行为不变。`FilesPicker.kt` 641 → 542 行，`ChatInput.kt` 1057 → 1067 行（策略块引入，P3 拆 `ChatInputIconRow` 时回收） |
-| P1 | **已落（2026-12-06）** | `DisplaySettings.chatInputConfigBox = true`；常规页开关（三语）；`ChatInput` 按开关决定盒入口（挪常驻组）与盒渲染；`chat_config_sheet_title` 改为「会话配置盒」 |
+| P1 | **已落（2026-12-06）** | `DisplaySettings.chatInputConfigBox = true`；常规页开关（三语）；`ChatInput` 按开关决定盒入口（挪常驻组）与盒渲染；`chat_config_sheet_title` 改为「会话配置盒」（2026-12-06 时点记录：当时写「常规页开关」，该页现名「聊天与输入」，开关行锚点 `chat.config_box`） |
 | P2 | **已落（2026-12-06，`90ef474338`）** | 盒四组齐；会话组动作块两列、环境组工作区+目录 / MCP+扩展两列（`ChatConfigTile` / `McpTile` / `ChatExtensionsTile` / `ChatWorkspace*Tile`）；面板 `if (!configBox)` 包住原 7 行，开态只剩 6 个附件按钮；`showInjectionSheet` 参数链移除，扩展改 `ChatExtensionsRow` |
 | P3 | **已落（2026-12-06，`e02c930270` + `f97b599b9d`）** | 槽位表翻转（开盒时 search/reasoning/memory 全归盒）；盒·生成组补「网络搜索」整行（状态图标 + 服务名 + Switch + 点开服务面板 `SearchPickerSheet`）；盒入口 7dp 小圆点（`hasConfigOverrides`）；单测 8 用例 |
 | P4 | **已落（2026-12-06，`e02c930270`）** | 环境/工具折叠 `AnimatedVisibility`（时长走 `LocalMotionTokens`）；首次提示 `chatInputConfigBoxHintShown` + toast（群聊不弹）；验收记录见 §十六 |
