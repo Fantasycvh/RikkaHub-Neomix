@@ -47,6 +47,7 @@ import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,9 +114,12 @@ import app.androidrik.rikkahub.ui.components.ui.UserProfileEditSheet
 import app.androidrik.rikkahub.ui.components.ui.UserProfileLeadingAvatar
 import app.androidrik.rikkahub.ui.components.ui.compactModelChipLabel
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
-import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchIndex
+import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchCatalog
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchMatcher
+import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchPreparer
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
+import app.androidrik.rikkahub.ui.pages.setting.search.formatSettingSearchBreadcrumb
+import app.androidrik.rikkahub.ui.pages.setting.search.openSettingSearchResult
 import app.androidrik.rikkahub.ui.components.ui.Select
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.Navigator
@@ -158,9 +162,11 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
     val configuration = LocalConfiguration.current
     val searchState = rememberTextFieldState()
     val query = searchState.text.toString()
-    val preparedEntries = remember(configuration, resources, settings.taskCenterEnabled) {
-        SettingSearchMatcher.prepare(
-            entries = SettingSearchIndex.entries.filter { settings.taskCenterEnabled || it.route != Screen.TaskCenter },
+    val searchPreparer = remember { SettingSearchPreparer() }
+    val preparedEntries = remember(configuration, resources, settings.taskCenterEnabled, settings.activeLanguagePackId, searchPreparer) {
+        searchPreparer.prepare(
+            cacheKey = "${settings.activeLanguagePackId}|${settings.taskCenterEnabled}|${configuration.hashCode()}",
+            entries = SettingSearchCatalog.entriesFor(settings.taskCenterEnabled),
             titleOf = { resources.getString(it) },
             descriptionOf = { resources.getString(it) },
         )
@@ -171,11 +177,13 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
     }
     BackHandler(enabled = query.isNotBlank()) { searchState.clearText() }
     var showUserProfileSheet by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) {
-        if (SettingSearchReveal.consumeRoute(Screen.Setting) == SettingAdvancedSection.USER_PROFILE) {
+    val pendingReveal by SettingSearchReveal.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingReveal?.token) {
+        val req = pendingReveal ?: return@LaunchedEffect
+        if (req.target.route == Screen.Setting && req.target.foldId == SettingAdvancedSection.USER_PROFILE) {
             showUserProfileSheet = true
+            SettingSearchReveal.complete(req.token)
         }
-        onPauseOrDispose {}
     }
 
     GlassTopBarScaffold(
@@ -256,28 +264,19 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             CardGroup(modifier = Modifier.fillMaxWidth()) {
                                 item(
                                     onClick = {
-                                        if (hit.entry.route == Screen.Setting &&
-                                            hit.entry.advancedSection == SettingAdvancedSection.USER_PROFILE
-                                        ) {
-                                            searchState.clearText()
-                                            showUserProfileSheet = true
-                                        } else {
-                                            SettingSearchReveal.request(hit.entry.route, hit.entry.advancedSection)
-                                            navController.navigate(hit.entry.route)
-                                        }
+                                        openSettingSearchResult(
+                                            navController = navController,
+                                            currentRoute = Screen.Setting,
+                                            entry = hit.entry,
+                                            clearInlineQuery = { searchState.clearText() },
+                                        )
                                     },
                                     headlineContent = { Text(stringResource(hit.entry.title)) },
                                     supportingContent = {
                                         val titleText = stringResource(hit.entry.title)
                                         val pageText = stringResource(hit.entry.pageTitle)
                                         val sectionText = hit.entry.section?.let { stringResource(it) }
-                                        val breadcrumb = buildString {
-                                            if (pageText != titleText) append(pageText)
-                                            if (sectionText != null) {
-                                                if (isNotEmpty()) append(" › ")
-                                                append(sectionText)
-                                            }
-                                        }
+                                        val breadcrumb = formatSettingSearchBreadcrumb(pageText, titleText, sectionText)
                                         if (breadcrumb.isNotEmpty() || hit.matchedInDescription) {
                                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 if (breadcrumb.isNotEmpty()) {

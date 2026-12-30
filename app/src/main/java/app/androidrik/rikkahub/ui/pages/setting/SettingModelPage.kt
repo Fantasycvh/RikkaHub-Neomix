@@ -97,7 +97,7 @@ import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
-import app.androidrik.rikkahub.ui.pages.setting.search.rememberAdvancedRevealHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberRevealTokenHighlight
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
 import app.androidrik.rikkahub.ui.context.LocalNavController
@@ -115,7 +115,25 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val pagerState = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
-    val revealSection = remember { SettingSearchReveal.consumeRoute(Screen.SettingModels) }
+    val pendingReveal by SettingSearchReveal.pending.collectAsStateWithLifecycle()
+    val initialReveal = remember { SettingSearchReveal.pending.value }
+    val validModelFold = setOf(
+        SettingAdvancedSection.MODEL_OCR_BACKEND,
+        SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE,
+    )
+    val initialSection = initialReveal?.target?.foldId?.takeIf {
+        initialReveal.target.route == Screen.SettingModels && it in validModelFold
+    }
+    var revealSection by remember { mutableStateOf<String?>(initialSection) }
+    var revealToken by remember { mutableStateOf<Long?>(if (initialSection != null) initialReveal?.token else null) }
+    LaunchedEffect(pendingReveal?.token) {
+        val req = pendingReveal ?: return@LaunchedEffect
+        val fold = req.target.foldId
+        if (req.target.route == Screen.SettingModels && fold in validModelFold) {
+            revealSection = fold
+            revealToken = req.token
+        }
+    }
 
     GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
         containerColor = CustomColors.topBarColors.containerColor,
@@ -157,6 +175,7 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
                     vm = vm,
                     contentPadding = contentPadding,
                     revealSection = revealSection,
+                    revealToken = revealToken,
                 )
                 1 -> PromptSettingsPage(settings = settings, vm = vm, contentPadding = contentPadding)
             }
@@ -170,34 +189,37 @@ private fun ModelSettingsPage(
     vm: SettingVM,
     contentPadding: PaddingValues,
     revealSection: String? = null,
+    revealToken: Long? = null,
 ) {
     val navController = LocalNavController.current
     val scrollState = rememberScrollState()
-    var ocrExpanded by rememberSaveable {
+    var ocrExpanded by rememberSaveable(revealSection) {
         mutableStateOf(revealSection == SettingAdvancedSection.MODEL_OCR_BACKEND)
     }
-    var overrideExpanded by rememberSaveable {
+    var overrideExpanded by rememberSaveable(revealSection) {
         mutableStateOf(revealSection == SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE)
     }
-    val ocrHighlighted = rememberAdvancedRevealHighlight(
-        revealSection == SettingAdvancedSection.MODEL_OCR_BACKEND,
+    val ocrHighlighted = rememberRevealTokenHighlight(
+        revealToken?.takeIf { revealSection == SettingAdvancedSection.MODEL_OCR_BACKEND },
     )
-    val overrideHighlighted = rememberAdvancedRevealHighlight(
-        revealSection == SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE,
+    val overrideHighlighted = rememberRevealTokenHighlight(
+        revealToken?.takeIf { revealSection == SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE },
     )
     var ocrSectionY by remember { mutableIntStateOf(-1) }
     var overrideSectionY by remember { mutableIntStateOf(-1) }
-    var revealScrolled by rememberSaveable(revealSection) { mutableStateOf(false) }
-    LaunchedEffect(revealSection, ocrSectionY, overrideSectionY, revealScrolled) {
-        if (revealScrolled) return@LaunchedEffect
+    var lastScrolledToken by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(revealSection, revealToken, ocrSectionY, overrideSectionY) {
+        val token = revealToken ?: return@LaunchedEffect
+        if (lastScrolledToken == token) return@LaunchedEffect
         val targetY = when (revealSection) {
             SettingAdvancedSection.MODEL_OCR_BACKEND -> ocrSectionY
             SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE -> overrideSectionY
             else -> -1
         }
         if (targetY >= 0) {
-            revealScrolled = true
+            lastScrolledToken = token
             scrollState.animateScrollTo(targetY)
+            SettingSearchReveal.complete(token)
         }
     }
     // 非 Lazy 常驻 Column + imePadding 在 verticalScroll 之前（AGENTS TextField Host Rules）：

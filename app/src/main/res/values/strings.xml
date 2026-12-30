@@ -5868,4 +5868,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="visual_cap_edu_treemap_desc">Area-proportional hierarchy with drill-down breadcrumbs, path caption, and grouped colors.</string>
   <string name="visual_cap_edu_relation_network_title">Concept Network</string>
   <string name="visual_cap_edu_relation_network_desc">Undirected or directed graphs with search, group filters, adjacency list, and clean SVG export.</string>
+  <string name="setting_scope_session_local">Session only</string>
+  <string name="setting_scope_global">Global</string>
+  <string name="setting_scope_model_builtin_global">Global (model built-in)</string>
 </resources>

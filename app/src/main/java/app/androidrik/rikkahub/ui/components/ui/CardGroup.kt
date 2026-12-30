@@ -58,6 +58,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -151,6 +153,7 @@ interface CardGroupScope {
         expanded: Boolean,
         onToggle: (Boolean) -> Unit,
         highlighted: Boolean = false,
+        headModifier: Modifier = Modifier,
         content: CardGroupScope.() -> Unit,
     )
 }
@@ -213,6 +216,7 @@ private class CardGroupScopeImpl : CardGroupScope {
         expanded: Boolean,
         onToggle: (Boolean) -> Unit,
         highlighted: Boolean,
+        headModifier: Modifier,
         content: CardGroupScope.() -> Unit,
     ) {
         val nested = CardGroupScopeImpl()
@@ -221,7 +225,7 @@ private class CardGroupScopeImpl : CardGroupScope {
         items.add(
             CardGroupItem(
                 onClick = { onToggle(!expanded) },
-                modifier = Modifier,
+                modifier = headModifier,
                 overlineContent = null,
                 headlineContent = null,
                 supportingContent = null,
@@ -420,20 +424,17 @@ private fun CardGroupListItem(
     } else {
         baseColors
     }
+    val headStateDescription = head?.let {
+        stringResource(if (it.expanded) R.string.code_block_collapse else R.string.code_block_expand)
+    }
     ListItem(
         headlineContent = if (head != null) {
             { Text(head.title) }
         } else item.headlineContent ?: {},
         modifier = item.modifier
             .fillMaxWidth()
-            .clip(
-                RoundedCornerShape(
-                    topStart = topCorner,
-                    topEnd = topCorner,
-                    bottomStart = bottomCorner,
-                    bottomEnd = bottomCorner,
-                )
-            )
+            .clip(RoundedCornerShape(topStart = topCorner, topEnd = topCorner, bottomStart = bottomCorner, bottomEnd = bottomCorner))
+            .then(if (headStateDescription != null) Modifier.semantics { stateDescription = headStateDescription } else Modifier)
             .then(
                 if (item.onClick != null) {
                     Modifier.clickable(
@@ -445,7 +446,7 @@ private fun CardGroupListItem(
             ),
         overlineContent = item.overlineContent,
         supportingContent = if (head != null) {
-            { Text(head.hint ?: stringResource(R.string.card_group_advanced_item_count, head.memberCount)) }
+            { Text(head.hint ?: stringResource(R.string.card_group_advanced_item_count, head.memberCount), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         } else item.supportingContent,
         leadingContent = item.leadingContent,
         trailingContent = trailing,

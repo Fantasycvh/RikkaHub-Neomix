@@ -5870,4 +5870,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="visual_cap_edu_treemap_desc">面积严格对应比例，支持层级下钻、面包屑返回、路径总量标注与顶层分组配色。</string>
   <string name="visual_cap_edu_relation_network_title">概念关系网络</string>
   <string name="visual_cap_edu_relation_network_desc">支持有向/无向、搜索、分组筛选、邻接表与干净 SVG 导出的关系图。</string>
+  <string name="setting_scope_session_local">仅本会话</string>
+  <string name="setting_scope_global">全局</string>
+  <string name="setting_scope_model_builtin_global">全局（模型内置）</string>
 </resources>

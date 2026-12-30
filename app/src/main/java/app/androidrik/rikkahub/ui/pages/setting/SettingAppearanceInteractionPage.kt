@@ -37,7 +37,7 @@ import app.androidrik.rikkahub.ui.hooks.rememberSharedPreferenceBoolean
 import app.androidrik.rikkahub.ui.pages.setting.components.SettingUiGlassSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
-import app.androidrik.rikkahub.ui.pages.setting.search.rememberAdvancedRevealHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberRevealTokenHighlight
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.LocalAppSkin
 import app.androidrik.rikkahub.utils.plus
@@ -60,19 +60,30 @@ fun SettingAppearanceInteractionPage(vm: SettingVM = koinViewModel()) {
     }
 
     val listState = rememberLazyListState()
-    val revealSection = remember {
-        SettingSearchReveal.consumeRoute(Screen.SettingAppearanceInteraction)
-            ?: SettingSearchReveal.consumeRoute(Screen.SettingPreferencesUI)
+    val pendingReveal by SettingSearchReveal.pending.collectAsStateWithLifecycle()
+    val initialReveal = remember { SettingSearchReveal.pending.value }
+    val initialToken = if (
+        initialReveal?.target?.route == Screen.SettingAppearanceInteraction &&
+        initialReveal.target.foldId == SettingAdvancedSection.UI_GLASS
+    ) {
+        initialReveal.token
+    } else {
+        null
     }
+    var glassRevealToken by remember { mutableStateOf<Long?>(initialToken) }
     var glassAdvancedExpanded by rememberSaveable {
-        mutableStateOf(revealSection == SettingAdvancedSection.UI_GLASS)
+        mutableStateOf(initialToken != null)
     }
-    val glassAdvancedHighlighted = rememberAdvancedRevealHighlight(
-        revealSection == SettingAdvancedSection.UI_GLASS,
-    )
-    LaunchedEffect(revealSection) {
-        if (revealSection == SettingAdvancedSection.UI_GLASS) {
+    val glassAdvancedHighlighted = rememberRevealTokenHighlight(glassRevealToken)
+    LaunchedEffect(pendingReveal?.token) {
+        val req = pendingReveal ?: return@LaunchedEffect
+        if (req.target.route == Screen.SettingAppearanceInteraction &&
+            req.target.foldId == SettingAdvancedSection.UI_GLASS
+        ) {
+            glassRevealToken = req.token
+            glassAdvancedExpanded = true
             listState.animateScrollToItem(0)
+            SettingSearchReveal.complete(req.token)
         }
     }
 

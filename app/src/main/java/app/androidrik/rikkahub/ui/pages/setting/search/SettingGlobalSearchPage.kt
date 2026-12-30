@@ -74,9 +74,12 @@ fun SettingGlobalSearchPage() {
 
     // 索引与本地化文本按语言/开关预解析一次，输入 query 时直接匹配缓存快照
     val taskCenterEnabled = LocalSettings.current.taskCenterEnabled
-    val preparedEntries = remember(configuration, resources, taskCenterEnabled) {
-        SettingSearchMatcher.prepare(
-            entries = SettingSearchIndex.entries.filter { taskCenterEnabled || it.route != Screen.TaskCenter },
+    val activeLanguagePackId = LocalSettings.current.activeLanguagePackId
+    val searchPreparer = remember { SettingSearchPreparer() }
+    val preparedEntries = remember(configuration, resources, taskCenterEnabled, activeLanguagePackId, searchPreparer) {
+        searchPreparer.prepare(
+            cacheKey = "$activeLanguagePackId|$taskCenterEnabled|${configuration.hashCode()}",
+            entries = SettingSearchCatalog.entriesFor(taskCenterEnabled),
             titleOf = { resources.getString(it) },
             descriptionOf = { resources.getString(it) },
         )
@@ -180,8 +183,11 @@ fun SettingGlobalSearchPage() {
                     ) {
                         item(
                             onClick = {
-                                SettingSearchReveal.request(hit.entry.route, hit.entry.advancedSection)
-                                navController.navigate(hit.entry.route)
+                                openSettingSearchResult(
+                                    navController = navController,
+                                    currentRoute = Screen.SettingGlobalSearch,
+                                    entry = hit.entry,
+                                )
                             },
                             headlineContent = {
                                 Text(stringResource(hit.entry.title))
@@ -191,13 +197,7 @@ fun SettingGlobalSearchPage() {
                                 val pageText = stringResource(hit.entry.pageTitle)
                                 val sectionText = hit.entry.section?.let { stringResource(it) }
                                 // 「主题 / 主题」这种页面名等于条目名的面包屑是噪声，直接省掉
-                                val breadcrumb = buildString {
-                                    if (pageText != titleText) append(pageText)
-                                    if (sectionText != null) {
-                                        if (isNotEmpty()) append(" › ")
-                                        append(sectionText)
-                                    }
-                                }
+                                val breadcrumb = formatSettingSearchBreadcrumb(pageText, titleText, sectionText)
                                 if (breadcrumb.isNotEmpty() || hit.matchedInDescription) {
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         if (breadcrumb.isNotEmpty()) {

@@ -5868,4 +5868,7 @@
   <string name="visual_cap_edu_treemap_desc">面積嚴格對應比例，支援層級下鑽、麵包屑返回、路徑總量標註與頂層分組配色。</string>
   <string name="visual_cap_edu_relation_network_title">概念關係網路</string>
   <string name="visual_cap_edu_relation_network_desc">支援有向/無向、搜尋、分組篩選、鄰接表與乾淨 SVG 匯出的關係圖。</string>
+  <string name="setting_scope_session_local">僅本會話</string>
+  <string name="setting_scope_global">全域</string>
+  <string name="setting_scope_model_builtin_global">全域（模型內建）</string>
 </resources>

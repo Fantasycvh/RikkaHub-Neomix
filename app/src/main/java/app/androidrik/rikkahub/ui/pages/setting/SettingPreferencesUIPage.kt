@@ -1,23 +1,14 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import app.androidrik.rikkahub.Screen
-import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
-import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
 import org.koin.androidx.compose.koinViewModel
 
 /**
- * Legacy route compatibility delegate for `Screen.SettingPreferencesUI`.
- * Splits live inside [SettingAppearancePage], [SettingAppearanceMessagePage],
- * [SettingAppearanceTypographyPage], and [SettingAppearanceInteractionPage].
+ * Legacy route compatibility for `Screen.SettingPreferencesUI`：普通进入直接渲染 `SettingAppearance` 中枢。
+ * 旧折叠意图（`UI_GLASS` / `UI_CODE_DISPLAY`）在搜索请求源头由 `LegacyRevealRouteMap` 解析成 canonical 目标路由，
+ * 不再依赖 `peekRoute` 在兼容页猜测目标。
  */
 @Composable
 fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
-    val targetSection = remember { SettingSearchReveal.peekRoute(Screen.SettingPreferencesUI) }
-    when (targetSection) {
-        SettingAdvancedSection.UI_GLASS -> SettingAppearanceInteractionPage(vm = vm)
-        SettingAdvancedSection.UI_CODE_DISPLAY -> SettingAppearanceTypographyPage(vm = vm)
-        else -> SettingAppearancePage(vm = vm)
-    }
+    SettingAppearancePage(vm = vm)
 }

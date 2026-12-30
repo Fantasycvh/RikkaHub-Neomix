@@ -86,7 +86,7 @@ import app.androidrik.rikkahub.ui.pages.setting.components.VisualCapabilityCatal
 import app.androidrik.rikkahub.ui.pages.setting.components.label
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
-import app.androidrik.rikkahub.ui.pages.setting.search.rememberAdvancedRevealHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberRevealTokenHighlight
 import app.androidrik.rikkahub.ui.theme.ChatAppearanceRegistry
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.JetbrainsMono
@@ -169,19 +169,30 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
     var deletingExportScheme by remember { mutableStateOf<ExportDisplayScheme?>(null) }
 
     val listState = rememberLazyListState()
-    val revealSection = remember {
-        SettingSearchReveal.consumeRoute(Screen.SettingAppearanceTypography)
-            ?: SettingSearchReveal.consumeRoute(Screen.SettingPreferencesUI)
+    val pendingReveal by SettingSearchReveal.pending.collectAsStateWithLifecycle()
+    val initialReveal = remember { SettingSearchReveal.pending.value }
+    val initialToken = if (
+        initialReveal?.target?.route == Screen.SettingAppearanceTypography &&
+        initialReveal.target.foldId == SettingAdvancedSection.UI_CODE_DISPLAY
+    ) {
+        initialReveal.token
+    } else {
+        null
     }
+    var codeRevealToken by remember { mutableStateOf<Long?>(initialToken) }
     var codeAdvancedExpanded by rememberSaveable {
-        mutableStateOf(revealSection == SettingAdvancedSection.UI_CODE_DISPLAY)
+        mutableStateOf(initialToken != null)
     }
-    val codeAdvancedHighlighted = rememberAdvancedRevealHighlight(
-        revealSection == SettingAdvancedSection.UI_CODE_DISPLAY,
-    )
-    LaunchedEffect(revealSection) {
-        if (revealSection == SettingAdvancedSection.UI_CODE_DISPLAY) {
+    val codeAdvancedHighlighted = rememberRevealTokenHighlight(codeRevealToken)
+    LaunchedEffect(pendingReveal?.token) {
+        val req = pendingReveal ?: return@LaunchedEffect
+        if (req.target.route == Screen.SettingAppearanceTypography &&
+            req.target.foldId == SettingAdvancedSection.UI_CODE_DISPLAY
+        ) {
+            codeRevealToken = req.token
+            codeAdvancedExpanded = true
             listState.animateScrollToItem(2)
+            SettingSearchReveal.complete(req.token)
         }
     }
 
