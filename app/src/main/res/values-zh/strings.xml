@@ -5584,7 +5584,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="markdown_tab_fallback">标签 %1$d</string>
   <string name="markdown_compare_fallback">方案 %1$d</string>
   <string name="markdown_table_chart">表格转图表</string>
-  <string name="markdown_table_not_numeric">首列用作标签，至少需要一列完整数字。表格上限为 2,000 行、64 列、24,000 个单元格。</string>
+  <string name="markdown_table_not_numeric">需要一列完整标签和另一列完整数字。表格上限为 2,000 行、64 列、24,000 个单元格。</string>
   <string name="markdown_chart_bar">柱状</string>
   <string name="markdown_chart_line">折线</string>
   <string name="markdown_chart_area">面积</string>
@@ -5746,4 +5746,11 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="visual_cap_markdown_sparkline_title">迷你趋势图卡片</string>
   <string name="visual_cap_markdown_sparkline_desc">内置极值点标注与离线 SVG 导出的紧凑趋势图网格。</string>
     <string name="markdown_table_data_view">数据视图</string>
+  <string name="table_chart_swap">交换柱线系列</string>
+  <string name="table_chart_limits">请使用非负数。饼图和环形图限单列、最多 24 行且总和为正。雷达图需 3–16 行、最多 6 列。百分比堆叠至少两列且每行合计为正。</string>
+  <string name="table_chart_why_disabled">为何部分图形不可用？</string>
+  <string name="table_chart_sort_by">排序依据</string>
+  <string name="table_chart_combo_shared_line">折线系列（共用左轴）</string>
+  <string name="table_chart_first_row">起始行 · %1$d</string>
+  <string name="table_chart_last_row">结束行 · %1$d</string>
 </resources>

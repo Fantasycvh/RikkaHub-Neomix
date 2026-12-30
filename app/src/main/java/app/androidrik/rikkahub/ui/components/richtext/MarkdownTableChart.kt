@@ -105,6 +105,7 @@ internal fun evaluateSelection(
         if (vals.size !in 1..ChartModel.MAX_PIE_SLICES || vals.any { it < 0.0 } || vals.sum() <= 0.0) {
             return SelectionStatus.Incompatible
         }
+        if (vals.sum() > ChartModel.MAX_ABS_VALUE) return SelectionStatus.Overflow
         return SelectionStatus.Ready
     }
 
@@ -125,7 +126,9 @@ internal fun evaluateSelection(
         if (selected.any { s -> s.values.any { it < 0.0 } }) return SelectionStatus.Incompatible
         val len = selected.first().values.size
         for (rowIdx in 0 until len) {
-            if (selected.sumOf { it.values[rowIdx] } <= 0.0) return SelectionStatus.Incompatible
+            val sum = selected.sumOf { it.values[rowIdx] }
+            if (sum <= 0.0) return SelectionStatus.Incompatible
+            if (sum > ChartModel.MAX_ABS_VALUE) return SelectionStatus.Overflow
         }
         if (selected.first().unit == ColumnUnit.Percent && !confirmPercentStack) {
             return SelectionStatus.ConfirmPercent
@@ -271,7 +274,9 @@ internal data class MarkdownTableChart(
             else -> saved.style
         }
         val seriesCount = if (style == ChartStyle.Combo) chosenY.size + cleanComboLines.size else chosenY.size
-        val validSortCol = saved.sortColumnIndex?.takeIf { it in chosenY || it in cleanComboLines }
+        val validSortCol = saved.sortColumnIndex?.takeIf { it in chosenY || style == ChartStyle.Combo && it in cleanComboLines }
+        val sameSelection = validAxis == saved.xColumnIndex && chosenY == saved.yColumnIndices &&
+            (style != ChartStyle.Combo || cleanComboLines == saved.comboLineColumnIndices)
         val maxRow = rowCount.coerceAtLeast(1)
         val rangeStart = saved.rangeStart.coerceIn(1, maxRow)
         val rangeEnd = saved.rangeEnd?.coerceIn(rangeStart, maxRow)
@@ -280,11 +285,13 @@ internal data class MarkdownTableChart(
             style = style,
             xColumnIndex = validAxis,
             yColumnIndices = chosenY,
-            comboLineColumnIndices = cleanComboLines,
+            comboLineColumnIndices = if (style == ChartStyle.Combo) cleanComboLines else emptySet(),
+            unitsConfirmed = sameSelection && saved.unitsConfirmed,
+            percentConfirmed = sameSelection && saved.percentConfirmed,
             sortColumnIndex = validSortCol,
             rangeStart = rangeStart,
             rangeEnd = rangeEnd,
-            hiddenSeries = if (hidden.size >= seriesCount) emptySet() else hidden,
+            hiddenSeries = if (!sameSelection || hidden.size >= seriesCount) emptySet() else hidden,
         )
     }
 
@@ -315,7 +322,10 @@ internal data class MarkdownTableChart(
             return TableChartProjectionResult(SelectionStatus.Incompatible, null, null, 0, total)
         }
         val rowIndices = (0 until total).toList()
-        val sortCol = config.sortColumnIndex?.let { idx -> chosenY.find { it.index == idx } } ?: chosenY.first()
+        val sortCol = allNumericColumns.firstOrNull { col ->
+            col.index == config.sortColumnIndex && col.index != config.xColumnIndex &&
+                (col.index in config.yColumnIndices || config.style == ChartStyle.Combo && col.index in config.comboLineColumnIndices)
+        } ?: chosenY.first()
         val sorted = when (config.sortOrder) {
             TableSortOrder.ORIGINAL -> rowIndices
             TableSortOrder.DESCENDING -> rowIndices.sortedWith { a, b -> sortCol.values[b].compareTo(sortCol.values[a]) }
@@ -430,18 +440,18 @@ internal data class MarkdownTableChart(
 }
 
 // Never derive a visible label or value from a spoiler, image alt text, formula or footnote.
-private fun readable(nodes: List<MarkdownInline>): Boolean = nodes.all {
+internal fun readableChartContent(nodes: List<MarkdownInline>): Boolean = nodes.all {
     when (it) {
         is MarkdownInline.Text, is MarkdownInline.Code -> true
-        is MarkdownInline.Link -> readable(it.children)
-        is MarkdownInline.Highlight -> readable(it.children)
-        is MarkdownInline.Styled -> readable(it.children)
+        is MarkdownInline.Link -> readableChartContent(it.children)
+        is MarkdownInline.Highlight -> readableChartContent(it.children)
+        is MarkdownInline.Styled -> readableChartContent(it.children)
         else -> false
     }
 }
 
 private fun TableCell.chartText(): String? {
-    if (!readable(content)) return null
+    if (!readableChartContent(content)) return null
     return content.plainText().trim().takeIf { it.length <= MAX_LABEL_LENGTH }
 }
 
@@ -476,10 +486,12 @@ internal fun Table.toTableChart(): MarkdownTableChart? {
     if (header.size !in 2..MAX_TABLE_COLUMNS || rows.size !in 1..ChartModel.MAX_SERIES_POINTS ||
         rows.size * header.size > MAX_CHART_CELLS || rows.any { it.size != header.size }
     ) return null
-    val primaryAxis = axisColumn(0) ?: return null
+    // Never substitute a protected cell as a chart label or inferred numeric value.
+    if (!readableChartContent(header.first().content) || rows.any { !readableChartContent(it.first().content) }) return null
     val axisColumns = header.indices.mapNotNull { axisColumn(it) }
     val numericColumns = header.indices.mapNotNull { numericColumn(it) }
     if (numericColumns.isEmpty()) return null
+    val primaryAxis = axisColumns.firstOrNull { axis -> numericColumns.any { it.index != axis.index } } ?: return null
     val yColumns = numericColumns.filter { it.index != primaryAxis.index }
     if (yColumns.isEmpty()) return null
     val rawHeaders = header.map { it.content.plainText().trim() }

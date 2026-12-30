@@ -210,4 +210,40 @@ class MarkdownTableChartTest {
         assertEquals(SelectionStatus.Ready, pctBar.status)
         assertEquals(2, pctBar.model!!.series.size)
     }
+
+    @Test fun useFirstNumericColumnWhenOnlyOtherColumnIsText() {
+        val source = parseMarkdown("|Time (ms)|Name|\n|-|-|\n|2|B|\n|1|A|").blocks.single() as Table
+        val chart = checkNotNull(source.toTableChart())
+        assertEquals(1, chart.defaultConfig().xColumnIndex)
+        val result = chart.project(chart.defaultConfig())
+        assertEquals(listOf("B", "A"), result.model!!.xAxis.data)
+        assertEquals(listOf(2.0, 1.0), result.model!!.series.single().values)
+        assertNotNull(source.computeTableDataViewStats()?.cellAt(1, 0))
+    }
+
+    @Test fun filteredSelectionAndComboUseTheProjectedRowsAndAxes() {
+        val source = parseMarkdown("|ID|A (ms)|B (ms)|\n|-|-|-|\n|x|-1|6|\n|y|1|9|\n|z|2|3|").blocks.single() as Table
+        val chart = checkNotNull(source.toTableChart())
+        val base = chart.defaultConfig()
+        val filtered = chart.project(base.copy(sortOrder = TableSortOrder.DESCENDING, topN = 2))
+        assertEquals(SelectionStatus.Ready, evaluateSelection(filtered.activeColumns, ChartStyle.Pie))
+        val combo = chart.startCombo(base.copy(yColumnIndices = setOf(1, 2)))
+        assertEquals(setOf(1), combo.yColumnIndices)
+        assertEquals(setOf(2), combo.comboLineColumnIndices)
+        val sorted = chart.project(combo.copy(sortOrder = TableSortOrder.ASCENDING, sortColumnIndex = 2))
+        assertEquals(listOf("z","x","y"), sorted.model!!.xAxis.data)
+        assertEquals(listOf("z","x","y"), sorted.projectedTable!!.rows.map { it.first() })
+        val clean = chart.sanitizeConfig(combo.copy(xColumnIndex = 1, unitsConfirmed = true, percentConfirmed = true))
+        assertFalse(clean.unitsConfirmed || clean.percentConfirmed)
+    }
+
+    @Test fun pieAndStackedPercentTotalsRespectToolBounds() {
+        val col = NumericColumn(1, "A", ColumnUnit.Unknown, listOf(1e300, 1e300))
+        assertEquals(SelectionStatus.Overflow, evaluateSelection(listOf(col), ChartStyle.Pie))
+        assertEquals(SelectionStatus.Overflow,
+            evaluateSelection(listOf(col, col.copy(index = 2)), ChartStyle.StackedPercentBar, true))
+        val zero = col.copy(values = listOf(0.0))
+        assertEquals(SelectionStatus.Incompatible,
+            evaluateSelection(listOf(zero, zero.copy(index = 2)), ChartStyle.StackedPercentBar, true))
+    }
 }

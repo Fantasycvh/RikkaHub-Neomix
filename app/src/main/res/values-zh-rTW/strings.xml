@@ -5582,7 +5582,7 @@
   <string name="markdown_tab_fallback">分頁 %1$d</string>
   <string name="markdown_compare_fallback">方案 %1$d</string>
   <string name="markdown_table_chart">表格轉圖表</string>
-  <string name="markdown_table_not_numeric">首欄用作標籤，至少需要一欄完整數字。表格上限為 2,000 列、64 欄、24,000 個儲存格。</string>
+  <string name="markdown_table_not_numeric">需要一欄完整標籤和另一欄完整數字。表格上限為 2,000 列、64 欄、24,000 個儲存格。</string>
   <string name="markdown_chart_bar">長條</string>
   <string name="markdown_chart_line">折線</string>
   <string name="markdown_chart_area">面積</string>
@@ -5744,4 +5744,11 @@
   <string name="visual_cap_markdown_sparkline_title">迷你趨勢圖卡片</string>
   <string name="visual_cap_markdown_sparkline_desc">內建極值點標註與離線 SVG 匯出的緊湊趨勢圖網格。</string>
     <string name="markdown_table_data_view">資料檢視</string>
+  <string name="table_chart_swap">交換柱線系列</string>
+  <string name="table_chart_limits">請使用非負數。圓餅圖和環形圖限單欄、最多 24 列且總和為正。雷達圖需 3–16 列、最多 6 欄。百分比堆疊至少兩欄且每列合計為正。</string>
+  <string name="table_chart_why_disabled">為何部分圖形無法使用？</string>
+  <string name="table_chart_sort_by">排序依據</string>
+  <string name="table_chart_combo_shared_line">折線數列（共用左軸）</string>
+  <string name="table_chart_first_row">起始列 · %1$d</string>
+  <string name="table_chart_last_row">結束列 · %1$d</string>
 </resources>

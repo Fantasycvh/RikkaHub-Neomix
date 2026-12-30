@@ -34,6 +34,8 @@ import app.androidrik.rikkahub.ui.components.visual.VisualMenu
 import app.androidrik.rikkahub.ui.components.visual.rememberVisualReader
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.utils.tryExportImage
+import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
 import com.dokar.sonner.ToastType
@@ -42,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.bettertext.markdown.MarkdownBlock.Table
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,7 +68,7 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
             if (uri == null || payload == null) return@rememberLauncherForActivityResult
             scope.launch(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { out ->
                         out.write(payload.toByteArray(Charsets.UTF_8))
                     }
                 }.onSuccess {
@@ -119,7 +122,7 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
         val defaultSeriesLabel = stringResource(R.string.chart_series_name, 1)
         val titleText = stringResource(R.string.markdown_table_chart)
         val visibleSpec = visibleModelPair?.first
-        val sourceJson = remember(visibleSpec) { visibleSpec?.asChartArguments()?.toString() }
+        val sourceJson = remember(projection?.model) { projection?.model?.asChartArguments()?.toString() }
         val openReader = if (visibleSpec != null) {
             rememberVisualReader(visibleSpec, visibleSpec.title ?: titleText, sourceJson) {
                 val act = activity ?: return@rememberVisualReader null
@@ -258,7 +261,15 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
                 (projection.shownRows != projection.totalRows || config.sortOrder != TableSortOrder.ORIGINAL)
             ) {
                 Text(
-                    text = stringResource(R.string.table_chart_projection_summary, projection.shownRows, projection.totalRows),
+                    text = listOfNotNull(
+                        when (config.sortOrder) {
+                            TableSortOrder.ORIGINAL -> null
+                            TableSortOrder.DESCENDING -> stringResource(R.string.table_chart_sort_desc)
+                            TableSortOrder.ASCENDING -> stringResource(R.string.table_chart_sort_asc)
+                        },
+                        config.topN?.let { "Top $it" },
+                        stringResource(R.string.table_chart_projection_summary, projection.shownRows, projection.totalRows),
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("table-chart-projection-summary"),
@@ -277,7 +288,13 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
                         config = config,
                         projection = projection,
                         onConfigChange = { next ->
-                            val clean = chart.sanitizeConfig(next)
+                            val selectionChanged = config.yColumnIndices != next.yColumnIndices ||
+                                config.comboLineColumnIndices != next.comboLineColumnIndices ||
+                                config.xColumnIndex != next.xColumnIndex
+                            val clean = chart.sanitizeConfig(
+                                if (selectionChanged) next.copy(unitsConfirmed = false, percentConfirmed = false, hiddenSeries = emptySet())
+                                else next
+                            )
                             TableChartSessionCache.put(cacheKey, clean)
                             configState = clean
                         },
@@ -320,7 +337,7 @@ private fun ChartOptions(
             ) {
                 Text(stringResource(R.string.chart_bad_composition), color = MaterialTheme.colorScheme.error)
             }
-            key(config.style, config.xColumnIndex, config.yColumnIndices, config.comboLineColumnIndices, config.sortOrder, config.topN, config.rangeStart, config.rangeEnd) {
+            key(config.style, config.xColumnIndex, config.yColumnIndices, config.comboLineColumnIndices, config.sortOrder, config.sortColumnIndex, config.topN, config.rangeStart, config.rangeEnd) {
                 ChartCard(
                     spec = model,
                     modifier = Modifier.testTag("table-chart-${config.style.wireName}"),
@@ -369,8 +386,12 @@ private fun ChartOptions(
                         val firstY = activeY.firstOrNull()?.index ?: chart.columns.first().index
                         onConfigChange(
                             config.copy(
-                                style = if (config.style == ChartStyle.StackedBar) ChartStyle.Bar else config.style,
+                                style = when (config.style) {
+                                    ChartStyle.StackedBar, ChartStyle.StackedPercentBar, ChartStyle.Combo -> ChartStyle.Bar
+                                    else -> config.style
+                                },
                                 yColumnIndices = setOf(firstY),
+                                comboLineColumnIndices = emptySet(),
                                 hiddenSeries = emptySet(),
                                 unitsConfirmed = false,
                                 percentConfirmed = false,
@@ -384,29 +405,26 @@ private fun ChartOptions(
         }
 
         SelectionStatus.Incompatible -> {
-            Text(stringResource(R.string.chart_conflict), color = MaterialTheme.colorScheme.error)
+            Text(stringResource(when (config.style) {
+                ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar, ChartStyle.StackedPercentBar -> R.string.table_chart_limits
+                else -> R.string.chart_conflict
+            }), color = MaterialTheme.colorScheme.error)
         }
     }
 
-    val effectiveRows = projection.shownRows.takeIf { it > 0 } ?: chart.rowCount
+    // Eligibility and drawing must use the exact same sorted, sliced rows.
+    val selected = projection.activeColumns.filter { it.index in config.yColumnIndices }
+    val allowed = remember(selected) {
+        listOf(ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar, ChartStyle.StackedPercentBar)
+            .associateWith { evaluateSelection(selected, it, true, true) == SelectionStatus.Ready }
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((option, label) in styleLabels) {
             if (option == ChartStyle.StackedBar && config.yColumnIndices.size < 2) continue
             if (option == ChartStyle.Scatter && !chart.supportsScatter) continue
             val candidateCount = chart.allNumericColumns.count { it.index != config.xColumnIndex }
             val styleEnabled = when (option) {
-                ChartStyle.Pie, ChartStyle.Donut -> effectiveRows in 1..ChartModel.MAX_PIE_SLICES &&
-                    config.yColumnIndices.size == 1 &&
-                    chart.allNumericColumns.firstOrNull { it.index in config.yColumnIndices }?.let { col ->
-                        col.values.all { it >= 0.0 } && col.values.sum() > 0.0
-                    } == true
-                ChartStyle.StackedPercentBar -> config.yColumnIndices.size >= 2 &&
-                    chart.allNumericColumns.filter { it.index in config.yColumnIndices }
-                        .all { col -> col.values.all { it >= 0.0 } }
-                ChartStyle.Radar -> config.yColumnIndices.size in 1..ChartModel.MAX_RADAR_SERIES &&
-                    effectiveRows in ChartModel.MIN_RADAR_AXES..ChartModel.MAX_RADAR_AXES &&
-                    chart.allNumericColumns.filter { it.index in config.yColumnIndices }
-                        .all { col -> col.values.all { it >= 0.0 } }
+                ChartStyle.Pie, ChartStyle.Donut, ChartStyle.StackedPercentBar, ChartStyle.Radar -> allowed[option] == true
                 ChartStyle.Combo -> candidateCount >= 2
                 else -> true
             }
@@ -416,13 +434,9 @@ private fun ChartOptions(
                 onClick = {
                     val nextConfig = when {
                         option == ChartStyle.Scatter && config.style != ChartStyle.Scatter -> {
-                            val currentXIsNum = chart.allNumericColumns.any { it.index == config.xColumnIndex }
-                            val xNumIdx = if (currentXIsNum) config.xColumnIndex
-                            else chart.allNumericColumns.firstOrNull { it.index !in config.yColumnIndices }?.index
+                            val xNumIdx = chart.allNumericColumns.firstOrNull { it.index == config.xColumnIndex }?.index
                                 ?: chart.allNumericColumns.first().index
-                            val yCandidates = chart.allNumericColumns.filter { it.index != xNumIdx }
-                            val keepY = config.yColumnIndices.filter { idx -> idx != xNumIdx && yCandidates.any { it.index == idx } }.toSet()
-                                .ifEmpty { setOf(yCandidates.first().index) }
+                            val keepY = setOf(chart.allNumericColumns.first { it.index != xNumIdx }.index)
                             config.copy(
                                 style = option,
                                 xColumnIndex = xNumIdx,
@@ -431,22 +445,7 @@ private fun ChartOptions(
                             )
                         }
                         option == ChartStyle.Combo && config.style != ChartStyle.Combo -> {
-                            val yCandidates = chart.allNumericColumns.filter { it.index != config.xColumnIndex }
-                            val barCols = config.yColumnIndices.filter { idx -> yCandidates.any { it.index == idx } }.toSet()
-                                .ifEmpty { yCandidates.firstOrNull()?.let { setOf(it.index) } ?: emptySet() }
-                            val lineCols = config.comboLineColumnIndices.filter { idx ->
-                                idx !in barCols && yCandidates.any { it.index == idx }
-                            }.toSet().ifEmpty {
-                                yCandidates.firstOrNull { it.index !in barCols }?.let { setOf(it.index) } ?: emptySet()
-                            }
-                            config.copy(
-                                style = option,
-                                yColumnIndices = barCols,
-                                comboLineColumnIndices = lineCols,
-                                hiddenSeries = emptySet(),
-                                unitsConfirmed = false,
-                                percentConfirmed = false,
-                            )
+                            chart.startCombo(config)
                         }
                         else -> config.copy(style = option, hiddenSeries = emptySet())
                     }
@@ -459,6 +458,11 @@ private fun ChartOptions(
     }
 
     // Horizontal axis column picker
+    if (allowed.values.any { !it } && projection.status != SelectionStatus.Incompatible) {
+        var explain by remember { mutableStateOf(false) }
+        TextButton(onClick = { explain = !explain }) { Text(stringResource(R.string.table_chart_why_disabled)) }
+        if (explain) Text(stringResource(R.string.table_chart_limits), style = MaterialTheme.typography.bodySmall)
+    }
     val axisCandidates = if (config.style == ChartStyle.Scatter) {
         chart.allNumericColumns.map { it.index to it.name }
     } else {
@@ -470,6 +474,7 @@ private fun ChartOptions(
             axisCandidates.forEach { (colIdx, colName) ->
                 FilterChip(
                     selected = config.xColumnIndex == colIdx,
+                    enabled = chart.allNumericColumns.any { it.index != colIdx },
                     onClick = {
                         val remainingY = chart.allNumericColumns.filter { it.index != colIdx }
                         val nextY = config.yColumnIndices.filter { it != colIdx }.toSet()
@@ -511,6 +516,21 @@ private fun ChartOptions(
             }
         }
 
+        if (config.sortOrder != TableSortOrder.ORIGINAL && activeY.size > 1) {
+            val sortBy = config.sortColumnIndex ?: activeY.first().index
+            Text(stringResource(R.string.table_chart_sort_by), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                activeY.forEach { column ->
+                    FilterChip(
+                        selected = sortBy == column.index,
+                        onClick = { onConfigChange(config.copy(sortColumnIndex = column.index)) },
+                        modifier = Modifier.testTag("table-chart-sort-by-${column.index}"),
+                        label = { Text(column.name) },
+                    )
+                }
+            }
+        }
+
         if (chart.rowCount > 4) {
             Text(stringResource(R.string.table_chart_filter_top), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -531,46 +551,8 @@ private fun ChartOptions(
                     }
                 }
             }
-            val effectiveMax = (config.topN ?: chart.rowCount).coerceAtLeast(1)
-            val curEnd = (config.rangeEnd ?: effectiveMax).coerceIn(config.rangeStart, effectiveMax)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.table_chart_range_rows, config.rangeStart, curEnd, effectiveMax),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(
-                    onClick = { onConfigChange(config.copy(rangeStart = (config.rangeStart - 1).coerceAtLeast(1))) },
-                    enabled = config.rangeStart > 1,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("table-chart-range-start-minus"),
-                ) { Text("S-") }
-                OutlinedButton(
-                    onClick = { onConfigChange(config.copy(rangeStart = (config.rangeStart + 1).coerceAtMost(curEnd))) },
-                    enabled = config.rangeStart < curEnd,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("table-chart-range-start-plus"),
-                ) { Text("S+") }
-                OutlinedButton(
-                    onClick = { onConfigChange(config.copy(rangeEnd = (curEnd - 1).coerceAtLeast(config.rangeStart))) },
-                    enabled = curEnd > config.rangeStart,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("table-chart-range-end-minus"),
-                ) { Text("E-") }
-                OutlinedButton(
-                    onClick = {
-                        val nextEnd = (curEnd + 1).coerceAtMost(effectiveMax)
-                        onConfigChange(config.copy(rangeEnd = if (nextEnd >= effectiveMax) null else nextEnd))
-                    },
-                    enabled = curEnd < effectiveMax,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("table-chart-range-end-plus"),
-                ) { Text("E+") }
-            }
         }
+        TableRowRange(chart.rowCount, config, onConfigChange)
     }
 
     val candidateYColumns = chart.allNumericColumns.filter { it.index != config.xColumnIndex }
@@ -633,5 +615,65 @@ private fun ChartOptions(
     }
     if (chart.skipped > 0) {
         Text(stringResource(R.string.markdown_chart_skipped, chart.skipped), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TableRowRange(rowCount: Int, config: TableChartConfig, onConfigChange: (TableChartConfig) -> Unit) {
+    val limit = (config.topN ?: rowCount).coerceIn(1, rowCount)
+    if (limit < 2) return
+    val start = config.rangeStart.coerceIn(1, limit)
+    val end = (config.rangeEnd ?: limit).coerceIn(start, limit)
+    var expanded by remember { mutableStateOf(false) }
+    val range = remember(start, end, limit) {
+        RangeSliderState(start.toFloat(), end.toFloat(), 0, 1f..limit.toFloat())
+    }
+
+    fun applyRange(first: Int, last: Int) {
+        range.startValue = first.toFloat()
+        range.endValue = last.toFloat()
+        onConfigChange(config.copy(rangeStart = first, rangeEnd = last.takeIf { it < limit }))
+    }
+
+    TextButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.testTag("table-chart-range-toggle"),
+    ) {
+        Text(stringResource(R.string.table_chart_range_rows, range.startValue.roundToInt(), range.endValue.roundToInt(), limit))
+        Icon(if (expanded) Lucide.ChevronUp else Lucide.ChevronDown, contentDescription = null)
+    }
+    if (!expanded) return
+    // Preview the row numbers while dragging. Project and cache the table only on release.
+    RangeSlider(
+        state = range,
+        onValueChange = {
+            range.startValue = it.start
+            range.endValue = it.endInclusive
+        },
+        onValueChangeFinished = { applyRange(range.startValue.roundToInt(), range.endValue.roundToInt()) },
+        modifier = Modifier.testTag("table-chart-range-slider"),
+    )
+    RowRangeStep(R.string.table_chart_first_row, "start", start, 1, end) { applyRange(it, end) }
+    RowRangeStep(R.string.table_chart_last_row, "end", end, start, limit) { applyRange(start, it) }
+}
+
+@Composable
+private fun RowRangeStep(label: Int, tag: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(label, value), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(
+            onClick = { onChange(value - 1) },
+            enabled = value > min,
+            modifier = Modifier.testTag("table-chart-range-$tag-minus"),
+        ) { Text("−") }
+        OutlinedButton(
+            onClick = { onChange(value + 1) },
+            enabled = value < max,
+            modifier = Modifier.testTag("table-chart-range-$tag-plus"),
+        ) { Text("+") }
     }
 }
