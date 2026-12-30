@@ -85,6 +85,7 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.dokar.sonner.ToastType
 import com.dokar.sonner.TextToastAction
+import app.androidrik.rikkahub.data.model.canForkFromCheckpoint
 import app.androidrik.rikkahub.data.model.followingCount
 import app.androidrik.rikkahub.data.model.followingMessages
 import app.androidrik.rikkahub.service.ChatService
@@ -823,6 +824,14 @@ private fun ChatPageContent(
     var exportThenRegenerateFor by remember { mutableStateOf<UIMessage?>(null) }
     // 剪枝确认：删除整节点 = 剪掉其子树（含全部下游，不可恢复），有下游时先确认（树形分支 P1）
     var deleteConfirmFor by remember { mutableStateOf<UIMessage?>(null) }
+    // 分支确认：分支点之前压缩过上下文时，选择从上次压缩处开始或带全量历史
+    var forkingMessage by remember { mutableStateOf<UIMessage?>(null) }
+    val forkAt: (UIMessage, Boolean) -> Unit = { target, fromLastCheckpoint ->
+        scope.launch {
+            val fork = vm.forkMessage(message = target, fromLastCheckpoint = fromLastCheckpoint)
+            navigateToChatPage(navController, chatId = fork.id)
+        }
+    }
     // 编辑「保留后续」开关（§四.4）：随 ChatInputState 持久化，开 = 候选追加（下游共享，默认）；关 = 纯分支（下游归旧版本）
     val showEditKeepFollowing = inputState.isEditing() &&
         (inputState.editingMessage?.let { conversation.followingCount(it) } ?: 0) > 0
@@ -1047,9 +1056,10 @@ private fun ChatPageContent(
                     toaster.show(resources.getString(R.string.chat_toast_no_fork_target), type = ToastType.Info)
                 } else {
                     inputState.clearInput()
-                    scope.launch {
-                        val fork = vm.forkMessage(message = target)
-                        navigateToChatPage(navController, chatId = fork.id)
+                    if (conversation.canForkFromCheckpoint(target.id)) {
+                        forkingMessage = target
+                    } else {
+                        forkAt(target, false)
                     }
                 }
             }
@@ -1952,9 +1962,10 @@ private fun ChatPageContent(
                     }
                 },
                 onForkMessage = {
-                    scope.launch {
-                        val fork = vm.forkMessage(message = it)
-                        navigateToChatPage(navController, chatId = fork.id)
+                    if (conversation.canForkFromCheckpoint(it.id)) {
+                        forkingMessage = it
+                    } else {
+                        forkAt(it, false)
                     }
                 },
                 onForkBranch = {
@@ -2299,6 +2310,16 @@ private fun ChatPageContent(
                 onConfirm = {
                     deleteConfirmFor = null
                     vm.deleteMessage(message)
+                },
+            )
+        }
+
+        forkingMessage?.let { target ->
+            ForkConversationDialog(
+                onDismiss = { forkingMessage = null },
+                onFork = { fromLastCheckpoint ->
+                    forkingMessage = null
+                    forkAt(target, fromLastCheckpoint)
                 },
             )
         }

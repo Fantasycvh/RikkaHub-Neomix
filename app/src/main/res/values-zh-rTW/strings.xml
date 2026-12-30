@@ -5768,4 +5768,8 @@
   <string name="chat_message_link_opening">正在開啟檔案…</string>
   <string name="chat_message_link_open_failed">無法開啟連結：%1$s</string>
   <string name="chat_message_link_no_workspace">目前對話未綁定工作區，無法開啟該檔案</string>
+  <string name="chat_page_fork_from_checkpoint">從上次壓縮處開始</string>
+  <string name="chat_page_fork_from_checkpoint_desc">僅包含最新的摘要及其後的訊息</string>
+  <string name="chat_page_fork_full">完整對話</string>
+  <string name="chat_page_fork_full_desc">包含壓縮前的訊息；這些訊息不會傳送給模型</string>
 </resources>

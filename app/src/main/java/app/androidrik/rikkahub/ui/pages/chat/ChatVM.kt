@@ -884,8 +884,8 @@ class ChatVM(
         labels = buildPromptInspectionLabels(context),
     )
 
-    suspend fun forkMessage(message: UIMessage): Conversation {
-        return chatService.forkConversationAtMessage(_conversationId, message.id)
+    suspend fun forkMessage(message: UIMessage, fromLastCheckpoint: Boolean = false): Conversation {
+        return chatService.forkConversationAtMessage(_conversationId, message.id, fromLastCheckpoint)
     }
 
     fun deleteMessage(message: UIMessage) {

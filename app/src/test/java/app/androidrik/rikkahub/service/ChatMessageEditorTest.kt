@@ -20,6 +20,7 @@ import app.androidrik.rikkahub.data.model.GroupChatMember
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.NodeSummary
 import app.androidrik.rikkahub.data.model.UpstreamConversationConfig
+import app.androidrik.rikkahub.data.model.canForkFromCheckpoint
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.data.model.taskAnchorSuffix
 import app.androidrik.rikkahub.data.model.toMessageNode
@@ -557,5 +558,247 @@ class ChatMessageEditorTest {
         groupHarness.editor.updateMessageReasoning(convId, msg.id, t0, "raw group thought")
         val groupPart = groupHarness.db.getValue(convId).pathNodes().single().currentMessage.parts[0] as UIMessagePart.Reasoning
         assertEquals("raw group thought", groupPart.reasoning)
+    }
+
+    @Test
+    fun `canForkFromCheckpoint handles native summaries, multiple compressions, invalidated fingerprints, and sparse mode`() {
+        val convId = Uuid.random()
+        val u1 = UIMessage.user("u1").toMessageNode()
+        val a1 = UIMessage.assistant("a1").toMessageNode().copy(parentId = u1.id)
+        val u2 = UIMessage.user("u2").toMessageNode().copy(parentId = a1.id)
+        val a2 = UIMessage.assistant("a2").toMessageNode().copy(parentId = u2.id)
+        val u3 = UIMessage.user("u3").toMessageNode().copy(parentId = a2.id)
+        val a3 = UIMessage.assistant("a3").toMessageNode().copy(parentId = u3.id)
+        val nodes = listOf(u1, a1, u2, a2, u3, a3)
+        val base = Conversation(
+            id = convId,
+            assistantId = assistantId,
+            messageNodes = nodes,
+            activeLeafNodeId = a3.id,
+        )
+        val sum1 = CompressionSummary(
+            id = 1L,
+            conversationId = convId,
+            content = "summary 1",
+            messageCount = 2,
+            boundaryNodeId = a1.id.toString(),
+            createdAt = Instant.now(),
+            areaFingerprint = base.areaFingerprintFor(1),
+        )
+        val sum2 = CompressionSummary(
+            id = 2L,
+            conversationId = convId,
+            content = "summary 2",
+            messageCount = 4,
+            boundaryNodeId = a2.id.toString(),
+            createdAt = Instant.now(),
+            areaFingerprint = base.areaFingerprintFor(3),
+        )
+        val conv = base.copy(compressionSummaries = listOf(sum1, sum2))
+
+        // At/before first boundary -> false; after sum1 (u2, a2) -> true via sum1; after sum2 -> true via sum2
+        assertFalse(conv.canForkFromCheckpoint(u1.currentMessage.id))
+        assertFalse(conv.canForkFromCheckpoint(a1.currentMessage.id))
+        assertTrue(conv.canForkFromCheckpoint(u2.currentMessage.id))
+        assertTrue(conv.canForkFromCheckpoint(a2.currentMessage.id))
+        assertTrue(conv.canForkFromCheckpoint(u3.currentMessage.id))
+        assertFalse(conv.canForkFromCheckpoint(Uuid.random()))
+
+        // Invalidated fingerprint disables stale summary; valid earlier sum1 still works after sum2 invalidates
+        val invalidatedAll = conv.copy(
+            compressionSummaries = listOf(
+                sum1.copy(areaFingerprint = "v3:stale"),
+                sum2.copy(areaFingerprint = "v3:stale"),
+            )
+        )
+        assertFalse(invalidatedAll.canForkFromCheckpoint(u3.currentMessage.id))
+
+        // Sparse conversation with tail [u3, a3] still detects sum2 from summaries
+        val sparse = conv.copy(
+            messageNodes = listOf(u3, a3),
+            nodeSummaries = listOf(
+                NodeSummary(u1.id, null, 0, 0, u1.currentMessage.id.toString(), 1L),
+                NodeSummary(a1.id, u1.id, 1, 0, a1.currentMessage.id.toString(), 1L),
+                NodeSummary(u2.id, a1.id, 2, 0, u2.currentMessage.id.toString(), 1L),
+                NodeSummary(a2.id, u2.id, 3, 0, a2.currentMessage.id.toString(), 1L),
+                NodeSummary(u3.id, a2.id, 4, 0, u3.currentMessage.id.toString(), 1L),
+                NodeSummary(a3.id, u3.id, 5, 0, a3.currentMessage.id.toString(), 1L),
+            ),
+        )
+        assertTrue(sparse.canForkFromCheckpoint(u3.currentMessage.id))
+        assertTrue(sparse.canForkFromCheckpoint(a3.currentMessage.id))
+    }
+
+    @Test
+    fun `canForkFromCheckpoint handles imported and root checkpoint nodes`() {
+        fun checkpoint(summary: String) = UIMessage.user(summary).copy(isContextCheckpoint = true)
+        val q1 = UIMessage.user("q1").toMessageNode()
+        val c1 = checkpoint("s1").toMessageNode().copy(parentId = q1.id)
+        val q2 = UIMessage.user("q2").toMessageNode().copy(parentId = c1.id)
+        val c2 = checkpoint("s2").toMessageNode().copy(parentId = q2.id)
+        val q3 = UIMessage.user("q3").toMessageNode().copy(parentId = c2.id)
+        val source = Conversation(
+            id = Uuid.random(),
+            assistantId = assistantId,
+            messageNodes = listOf(q1, c1, q2, c2, q3),
+            activeLeafNodeId = q3.id,
+        )
+
+        assertFalse(source.canForkFromCheckpoint(q1.currentMessage.id))
+        assertTrue(source.canForkFromCheckpoint(c1.currentMessage.id))
+        assertTrue(source.canForkFromCheckpoint(q2.currentMessage.id))
+        assertTrue(source.canForkFromCheckpoint(q3.currentMessage.id))
+
+        // Root checkpoint conversation (already starts at checkpoint) offers false everywhere
+        val rootConvId = Uuid.random()
+        val rootNode = checkpoint("s1").toMessageNode()
+        val afterRoot = UIMessage.user("q2").toMessageNode().copy(parentId = rootNode.id)
+        val rootStarted = Conversation(
+            id = rootConvId,
+            assistantId = assistantId,
+            messageNodes = listOf(rootNode, afterRoot),
+            activeLeafNodeId = afterRoot.id,
+            compressionSummaries = listOf(
+                CompressionSummary(
+                    id = 9L,
+                    conversationId = rootConvId,
+                    content = "s1",
+                    messageCount = 1,
+                    boundaryNodeId = rootNode.id.toString(),
+                    createdAt = Instant.now(),
+                    areaFingerprint = null,
+                )
+            ),
+        )
+        assertFalse(rootStarted.canForkFromCheckpoint(rootNode.currentMessage.id))
+        assertFalse(rootStarted.canForkFromCheckpoint(afterRoot.currentMessage.id))
+    }
+
+    @Test
+    fun `forkConversationAtMessage fromLastCheckpoint slices native compression at latest boundary before target`() = runBlocking {
+        val convId = Uuid.random()
+        val u1 = UIMessage.user("early").toMessageNode()
+        val a1 = UIMessage.assistant("early reply").toMessageNode().copy(parentId = u1.id)
+        val u2 = UIMessage.user("mid goal").toMessageNode().copy(parentId = a1.id)
+        val a2 = UIMessage.assistant("mid reply").toMessageNode().copy(parentId = u2.id)
+        val u3 = UIMessage.user("after target").toMessageNode().copy(parentId = a2.id)
+        val base = Conversation(
+            id = convId,
+            assistantId = assistantId,
+            title = "Native",
+            messageNodes = listOf(u1, a1, u2, a2, u3),
+            activeLeafNodeId = u3.id,
+        )
+        val sum = CompressionSummary(
+            id = 5L,
+            conversationId = convId,
+            content = "compressed earlier turns",
+            messageCount = 2,
+            boundaryNodeId = a1.id.toString(),
+            createdAt = Instant.now(),
+            areaFingerprint = base.areaFingerprintFor(1),
+        )
+        val harness = Harness(initial = base.copy(compressionSummaries = listOf(sum)))
+
+        val forked = harness.editor.forkConversationAtMessage(
+            convId,
+            a2.currentMessage.id,
+            fromLastCheckpoint = true,
+        )
+        assertEquals(3, forked.messageNodes.size)
+        val root = forked.messageNodes[0]
+        assertTrue(root.currentMessage.isContextCheckpoint)
+        assertTrue(root.currentMessage.isSynthetic)
+        assertEquals(
+            buildCompactionCheckpointText("compressed earlier turns") +
+                taskAnchorSuffix(listOf(u2.currentMessage, a2.currentMessage)),
+            root.currentMessage.toText(),
+        )
+        assertEquals(listOf("mid goal", "mid reply"), forked.currentMessages.drop(1).map { it.toText() })
+        assertEquals(2, forked.compressionSummaries.single().messageCount)
+        assertEquals(forked.areaFingerprintFor(0), forked.compressionSummaries.single().areaFingerprint)
+        assertFalse(forked.canForkFromCheckpoint(a2.currentMessage.id))
+    }
+
+    @Test
+    fun `forkConversationAtMessage fromLastCheckpoint slices imported checkpoint nodes and excludes post-target`() = runBlocking {
+        fun checkpoint(summary: String) = UIMessage.user(summary).copy(isContextCheckpoint = true)
+        val convId = Uuid.random()
+        val q1 = UIMessage.user("q1").toMessageNode()
+        val s1 = checkpoint("s1").toMessageNode().copy(parentId = q1.id)
+        val q2 = UIMessage.user("q2").toMessageNode().copy(parentId = s1.id)
+        val s2 = checkpoint("s2").toMessageNode().copy(parentId = q2.id)
+        val q3 = UIMessage.user("q3").toMessageNode().copy(parentId = s2.id)
+        val q4 = UIMessage.user("q4").toMessageNode().copy(parentId = q3.id)
+        val source = Conversation(
+            id = convId,
+            assistantId = assistantId,
+            title = "Imported",
+            messageNodes = listOf(q1, s1, q2, s2, q3, q4),
+            activeLeafNodeId = q4.id,
+        )
+        val harness = Harness(source)
+
+        val forkFromS2 = harness.editor.forkConversationAtMessage(convId, q3.currentMessage.id, fromLastCheckpoint = true)
+        assertEquals(listOf("s2", "q3"), forkFromS2.currentMessages.map { it.toText() })
+        assertTrue(forkFromS2.messageNodes[0].currentMessage.isContextCheckpoint)
+        assertEquals(2, forkFromS2.compressionSummaries.single().messageCount)
+        assertFalse(forkFromS2.canForkFromCheckpoint(q3.currentMessage.id))
+
+        val forkFromS1 = harness.editor.forkConversationAtMessage(convId, q2.currentMessage.id, fromLastCheckpoint = true)
+        assertEquals(listOf("s1", "q2"), forkFromS1.currentMessages.map { it.toText() })
+        assertEquals(1, forkFromS1.compressionSummaries.single().messageCount)
+    }
+
+    @Test
+    fun `forkConversationAtMessage with fromLastCheckpoint false preserves valid compression summary`() = runBlocking {
+        val convId = Uuid.random()
+        val u1 = UIMessage.user("u1").toMessageNode()
+        val a1 = UIMessage.assistant("a1").toMessageNode().copy(parentId = u1.id)
+        val u2 = UIMessage.user("u2").toMessageNode().copy(parentId = a1.id)
+        val a2 = UIMessage.assistant("a2").toMessageNode().copy(parentId = u2.id)
+        val base = Conversation(
+            id = convId,
+            assistantId = assistantId,
+            title = "Full",
+            messageNodes = listOf(u1, a1, u2, a2),
+            activeLeafNodeId = a2.id,
+        )
+        val sum = CompressionSummary(
+            id = 8L,
+            conversationId = convId,
+            content = "summary before u2",
+            messageCount = 2,
+            boundaryNodeId = a1.id.toString(),
+            createdAt = Instant.now(),
+            areaFingerprint = base.areaFingerprintFor(1),
+        )
+        val harness = Harness(base.copy(compressionSummaries = listOf(sum)))
+
+        val fullFork = harness.editor.forkConversationAtMessage(convId, u2.currentMessage.id, fromLastCheckpoint = false)
+        assertEquals(listOf("u1", "a1", "u2"), fullFork.currentMessages.map { it.toText() })
+        val rebound = fullFork.compressionSummaries.single()
+        assertEquals(fullFork.messageNodes[1].id.toString(), rebound.boundaryNodeId)
+        assertEquals(fullFork.areaFingerprintFor(1), rebound.areaFingerprint)
+        assertEquals(listOf("u2"), fullFork.windowNodes().map { it.currentMessage.toText() })
+    }
+
+    @Test
+    fun `forkConversationAtMessage with fromLastCheckpoint true falls back to full prefix when no checkpoint precedes target`() = runBlocking {
+        val convId = Uuid.random()
+        val u1 = UIMessage.user("u1").toMessageNode()
+        val a1 = UIMessage.assistant("a1").toMessageNode().copy(parentId = u1.id)
+        val source = Conversation(
+            id = convId,
+            assistantId = assistantId,
+            title = "Plain",
+            messageNodes = listOf(u1, a1),
+            activeLeafNodeId = a1.id,
+        )
+        val harness = Harness(source)
+
+        val forked = harness.editor.forkConversationAtMessage(convId, a1.currentMessage.id, fromLastCheckpoint = true)
+        assertEquals(listOf("u1", "a1"), forked.currentMessages.map { it.toText() })
+        assertTrue(forked.compressionSummaries.isEmpty())
     }
 }

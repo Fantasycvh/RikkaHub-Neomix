@@ -5768,4 +5768,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chat_message_link_opening">Opening file…</string>
   <string name="chat_message_link_open_failed">Couldn’t open link: %1$s</string>
   <string name="chat_message_link_no_workspace">This conversation has no workspace, so the file cannot be opened</string>
+  <string name="chat_page_fork_from_checkpoint">Start from the last compression</string>
+  <string name="chat_page_fork_from_checkpoint_desc">Only include the latest summary and the messages after it</string>
+  <string name="chat_page_fork_full">Full conversation</string>
+  <string name="chat_page_fork_full_desc">Include messages from before the compression; they are not sent to the model</string>
 </resources>

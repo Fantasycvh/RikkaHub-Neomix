@@ -1693,10 +1693,12 @@ class ChatService internal constructor(
         keepFollowing: Boolean = true,
     ) = messageEditor.editMessage(conversationId, messageId, parts, keepFollowing)
 
+    /** [fromLastCheckpoint] 为 true 时不带最近一次压缩之前的消息 */
     suspend fun forkConversationAtMessage(
         conversationId: Uuid,
-        messageId: Uuid
-    ): Conversation = messageEditor.forkConversationAtMessage(conversationId, messageId)
+        messageId: Uuid,
+        fromLastCheckpoint: Boolean = false,
+    ): Conversation = messageEditor.forkConversationAtMessage(conversationId, messageId, fromLastCheckpoint)
 
     /**
      * 「压缩后在新会话继续」（过渡措施）：把当前压缩窗口（摘要 + 边界之后的原文）整体复制成

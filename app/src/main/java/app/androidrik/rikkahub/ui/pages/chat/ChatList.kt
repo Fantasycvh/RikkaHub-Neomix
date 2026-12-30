@@ -475,12 +475,13 @@ private fun ChatListNormal(
     var showSummarySheet by remember(conversation.id) { mutableStateOf(false) }
     // 撤回压缩分界线确认弹窗（从折叠行直接点删线时弹出；sheet 内部自带同款确认弹窗）
     var showUndoCheckpointDialog by remember(conversation.id) { mutableStateOf(false) }
-    // 物理清理检测：若边界前的路径节点数小于检查点记录的累计压缩条数，说明此前 pruneCompressedPrefix 删过旧节点
+    // 物理清理检测：若边界前的路径节点数小于检查点记录的累计压缩条数，或首节点本身就是检查点，说明没有完整早先原文可还原
     val checkpointPrefixPruned = remember(activeCheckpoint, conversation.nodeSummaries, conversation.messageNodes) {
         val boundaryId = activeCheckpoint?.boundaryNodeId ?: return@remember false
         val pathIds = conversation.summaryPathNodeIds()
         val boundaryIdx = pathIds.indexOfFirst { it.toString() == boundaryId }
-        boundaryIdx >= 0 && (boundaryIdx + 1) < activeCheckpoint.messageCount
+        (boundaryIdx >= 0 && (boundaryIdx + 1) < activeCheckpoint.messageCount) ||
+            (boundaryIdx == 0 && conversation.pathNodes().firstOrNull()?.currentMessage?.isContextCheckpoint == true)
     }
     val visibleNodes = if (activeCheckpoint != null && !showCompressedHistory) {
         conversation.windowNodes()

@@ -299,29 +299,31 @@ data class Conversation(
      * boundaryNodeId 指向的节点不存在（被剪枝）时该条失效。boundaryNodeId 为空视为永不失效。
      */
     fun activeCompression(): CompressionSummary? {
+        val pathIds = summaryPathNodeIds()
         return compressionSummaries.lastOrNull { checkpoint ->
-            val boundaryId = checkpoint.boundaryNodeId ?: return@lastOrNull true
-            // 稀疏模式：边界在摘要路径上判定（边界正文按设计被排除在窗口外）。
-            val boundaryIndex = summaryPathNodeIds().indexOfFirst { it.toString() == boundaryId }
-            if (boundaryIndex < 0) return@lastOrNull false
-            // 区域指纹校验：区域内节点或其选中消息被改动（编辑/删除/重新生成/切换分支）时，
-            // 摘要已过时 -> 失效回退全量发送（避免 AI 上下文与用户所见不一致）。
-            // 指纹为 null（旧数据/未记录）时退化为仅边界存在性校验。
-            val fingerprint = checkpoint.areaFingerprint ?: return@lastOrNull true
-            // 阶段 11 起落库的是 v3（id + 选中消息 id）：正文未加载也能校验，
-            // 且覆盖「原地替换选中候选、index 不变」。
-            if (fingerprint.startsWith(FINGERPRINT_V3_PREFIX)) {
-                return@lastOrNull computeSummaryAreaFingerprint(boundaryIndex) == fingerprint
-            }
-            // 阶段 5 的 v2（id + selectIndex）：存量检查点只做校验兼容，重新压缩即升级 v3。
-            if (fingerprint.startsWith(FINGERPRINT_V2_PREFIX)) {
-                return@lastOrNull computeV2SummaryAreaFingerprint(boundaryIndex) == fingerprint
-            }
-            // 旧指纹（id + 选中消息 id）：稀疏窗口没有消息 id，无法校验，信任落库值
-            // （DB = 最后一次保存状态）；重新压缩后即升级为 v3 指纹。
-            if (isSparse) return@lastOrNull true
-            computeAreaFingerprint(boundaryIndex) == fingerprint
+            checkpoint.boundaryNodeId == null || validCompressionBoundaryIndex(checkpoint, pathIds) != null
         }
+    }
+
+    /**
+     * 校验 [checkpoint] 在 [pathIds] 上是否有效（边界节点存在且区域指纹匹配）。
+     * 与 [activeCompression] 共用同一校验口径。
+     */
+    internal fun validCompressionBoundaryIndex(
+        checkpoint: CompressionSummary,
+        pathIds: List<Uuid> = summaryPathNodeIds(),
+    ): Int? {
+        val boundaryId = checkpoint.boundaryNodeId ?: return null
+        val boundaryIndex = pathIds.indexOfFirst { it.toString() == boundaryId }
+        if (boundaryIndex < 0) return null
+        val fingerprint = checkpoint.areaFingerprint ?: return boundaryIndex
+        val valid = when {
+            fingerprint.startsWith(FINGERPRINT_V3_PREFIX) -> computeSummaryAreaFingerprint(boundaryIndex) == fingerprint
+            fingerprint.startsWith(FINGERPRINT_V2_PREFIX) -> computeV2SummaryAreaFingerprint(boundaryIndex) == fingerprint
+            isSparse -> true
+            else -> computeAreaFingerprint(boundaryIndex) == fingerprint
+        }
+        return boundaryIndex.takeIf { valid }
     }
 
     /**
@@ -569,6 +571,70 @@ data class Conversation(
             newConversation = newConversation,
         )
     }
+}
+
+internal sealed interface ForkCheckpointTarget {
+    data class ImportedNode(val checkpointIndex: Int) : ForkCheckpointTarget
+    data class NativeSummary(val summary: CompressionSummary, val boundaryIndex: Int) : ForkCheckpointTarget
+}
+
+/**
+ * 到 [targetNodeIndex]（含）为止可用于「从上次压缩处开始创建分支」的有效检查点。
+ * 兼顾原生 [Conversation.compressionSummaries] 与持久化 [UIMessage.isContextCheckpoint] 节点，
+ * 优先级同 [Conversation.compressionWindow]。
+ */
+internal fun Conversation.resolveForkCheckpoint(targetNodeIndex: Int): ForkCheckpointTarget? {
+    if (isSparse) return null
+    val path = pathNodes()
+    if (targetNodeIndex !in path.indices) return null
+    val pathIds = path.map { it.id }
+    val importedIndex = path.take(targetNodeIndex + 1).indexOfLast { it.currentMessage.isContextCheckpoint }
+    val nativeCandidate = compressionSummaries
+        .asReversed()
+        .firstNotNullOfOrNull { summary ->
+            val boundaryIndex = validCompressionBoundaryIndex(summary, pathIds)
+                ?.takeIf { it in 0 until targetNodeIndex }
+                ?: return@firstNotNullOfOrNull null
+            // 已从检查点创建的分支根检查点（无更早普通消息）不作为可裁剪前缀提供
+            if (path.take(boundaryIndex + 1).none { !it.currentMessage.isContextCheckpoint }) {
+                return@firstNotNullOfOrNull null
+            }
+            ForkCheckpointTarget.NativeSummary(summary, boundaryIndex)
+        }
+    return when {
+        nativeCandidate != null && nativeCandidate.boundaryIndex > importedIndex -> nativeCandidate
+        importedIndex > 0 -> ForkCheckpointTarget.ImportedNode(importedIndex)
+        else -> null
+    }
+}
+
+/** 在 [messageId] 处创建分支时，最近的压缩检查点之前还有没有可略去的历史消息。 */
+internal fun Conversation.canForkFromCheckpoint(messageId: Uuid): Boolean {
+    val loaded = pathNodes()
+    val loadedTargetIndex = loaded.indexOfFirst { node -> node.messages.any { it.id == messageId } }
+    if (loadedTargetIndex < 0) return false
+    if (!isSparse) return resolveForkCheckpoint(loadedTargetIndex) != null
+
+    val summaryPath = summaryPathNodeIds()
+    val targetSummaryIndex = summaryPath.indexOf(loaded[loadedTargetIndex].id)
+    if (targetSummaryIndex < 0) return false
+
+    val loadedCheckpoint = loaded.take(loadedTargetIndex + 1).lastOrNull { it.currentMessage.isContextCheckpoint }
+    val importedSummaryIndex = loadedCheckpoint?.let { summaryPath.indexOf(it.id) } ?: -1
+    val firstSummaryId = summaryPath.firstOrNull()
+    val firstIsCheckpoint = firstSummaryId != null &&
+        loaded.firstOrNull()?.id == firstSummaryId &&
+        loaded.firstOrNull()?.currentMessage?.isContextCheckpoint == true
+
+    val nativeBoundaryIndex = compressionSummaries
+        .asReversed()
+        .firstNotNullOfOrNull { summary ->
+            validCompressionBoundaryIndex(summary, summaryPath)?.takeIf { boundary ->
+                boundary in 0 until targetSummaryIndex && !(boundary == 0 && firstIsCheckpoint)
+            }
+        } ?: -1
+
+    return (nativeBoundaryIndex > importedSummaryIndex) || importedSummaryIndex > 0
 }
 
 @Serializable

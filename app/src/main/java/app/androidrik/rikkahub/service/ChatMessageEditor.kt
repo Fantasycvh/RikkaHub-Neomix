@@ -12,12 +12,14 @@ import app.androidrik.rikkahub.data.datastore.getAssistantById
 import app.androidrik.rikkahub.data.datastore.getCurrentAssistant
 import app.androidrik.rikkahub.data.model.CompressionSummary
 import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.ForkCheckpointTarget
 import app.androidrik.rikkahub.data.model.MessageNode
 import app.androidrik.rikkahub.data.model.groupChat
 import app.androidrik.rikkahub.data.model.latestLeafIdOfSubtree
 import app.androidrik.rikkahub.data.model.nodeIndexOfMessage
 import app.androidrik.rikkahub.data.model.pathNodes
 import app.androidrik.rikkahub.data.model.pruneSubtree
+import app.androidrik.rikkahub.data.model.resolveForkCheckpoint
 import app.androidrik.rikkahub.data.model.taskAnchorSuffix
 import app.androidrik.rikkahub.data.model.withBranchForkAt
 import app.androidrik.rikkahub.web.BadRequestException
@@ -148,9 +150,16 @@ internal class ChatMessageEditor(
         conversations.saveConversation(conversationId, currentConversation.copy(messageNodes = updatedNodes))
     }
 
+    /**
+     * 从开头或最近压缩检查点（[fromLastCheckpoint]）复制到 [messageId] 所在节点（含），得到一个新会话。
+     *
+     * 为 false 或路径前无有效检查点时保留 `0..target` 全量历史，并迁移落在前缀内的有效原生压缩检查点
+     * （确保用户选择「完整对话」后压缩之前的历史仍不发给模型）；为 true 时只带最近有效检查点及之后的节点。
+     */
     suspend fun forkConversationAtMessage(
         conversationId: Uuid,
         messageId: Uuid,
+        fromLastCheckpoint: Boolean = false,
     ): Conversation {
         // 分叉复制的是激活路径前缀：稀疏窗口只有尾巴，必须全量补齐，否则新会话丢历史。
         if (conversations.currentConversation(conversationId).isSparse) {
@@ -165,6 +174,64 @@ internal class ChatMessageEditor(
         }
         if (targetNodeIndex == -1) {
             throw NotFoundException("Message not found")
+        }
+
+        if (fromLastCheckpoint) {
+            when (val target = currentConversation.resolveForkCheckpoint(targetNodeIndex)) {
+                is ForkCheckpointTarget.NativeSummary -> {
+                    val tail = path.subList(target.boundaryIndex + 1, targetNodeIndex + 1)
+                    val tailMessages = tail.map { it.currentMessage }
+                    val summaryBody = compactionCheckpointBody(target.summary.content)
+                    val checkpointMessage = UIMessage(
+                        role = MessageRole.USER,
+                        parts = listOf(
+                            UIMessagePart.Text(
+                                buildCompactionCheckpointText(summaryBody) +
+                                    taskAnchorSuffix(tailMessages)
+                            )
+                        ),
+                        isSynthetic = true,
+                        isContextCheckpoint = true,
+                    )
+                    val checkpointNode = MessageNode(messages = listOf(checkpointMessage))
+                    val copiedTail = copyLinearChain(tail, initialParentId = checkpointNode.id)
+                    val carriedCount = target.summary.messageCount.takeIf { it > 0 }
+                        ?: path.take(target.boundaryIndex + 1).count { !it.currentMessage.isContextCheckpoint }
+                    return saveCheckpointFork(
+                        source = currentConversation,
+                        checkpointNode = checkpointNode,
+                        copiedTail = copiedTail,
+                        tailMessages = tailMessages,
+                        summaryBody = summaryBody,
+                        carriedCount = carriedCount,
+                        persistSummary = true,
+                    )
+                }
+
+                is ForkCheckpointTarget.ImportedNode -> {
+                    val slice = path.subList(target.checkpointIndex, targetNodeIndex + 1)
+                    val copiedSlice = copyLinearChain(slice, initialParentId = null)
+                    val rootCheckpointNode = copiedSlice.first()
+                    val copiedTail = copiedSlice.drop(1)
+                    val tailMessages = slice.drop(1).map { it.currentMessage }
+                    val origId = path[target.checkpointIndex].id.toString()
+                    val origSummary = currentConversation.compressionSummaries
+                        .lastOrNull { it.boundaryNodeId == origId }
+                    val carriedCount = origSummary?.messageCount?.takeIf { it > 0 }
+                        ?: path.take(target.checkpointIndex).count { !it.currentMessage.isContextCheckpoint }
+                    return saveCheckpointFork(
+                        source = currentConversation,
+                        checkpointNode = rootCheckpointNode,
+                        copiedTail = copiedTail,
+                        tailMessages = tailMessages,
+                        summaryBody = compactionCheckpointBody(rootCheckpointNode.currentMessage.toText()),
+                        carriedCount = carriedCount,
+                        persistSummary = carriedCount > 0,
+                    )
+                }
+
+                null -> Unit
+            }
         }
 
         val copiedNodes = path
@@ -192,6 +259,40 @@ internal class ChatMessageEditor(
         val forkConversation = createForkConversation(currentConversation, copiedNodes, existingTitles)
 
         conversations.saveConversation(forkConversation.id, forkConversation)
+
+        val pathIds = path.map { it.id }
+        val importedIndex = path.take(targetNodeIndex + 1).indexOfLast { it.currentMessage.isContextCheckpoint }
+        val preserved = currentConversation.compressionSummaries
+            .asReversed()
+            .firstNotNullOfOrNull { summary ->
+                val boundaryIdx = currentConversation.validCompressionBoundaryIndex(summary, pathIds)
+                    ?.takeIf { it in 0..targetNodeIndex }
+                    ?: return@firstNotNullOfOrNull null
+                if (boundaryIdx > importedIndex ||
+                    (boundaryIdx == importedIndex && path[boundaryIdx].currentMessage.isContextCheckpoint)
+                ) {
+                    summary to boundaryIdx
+                } else {
+                    null
+                }
+            }
+        if (preserved != null) {
+            val (summary, boundaryIdx) = preserved
+            val checkpoint = CompressionSummary(
+                conversationId = forkConversation.id,
+                content = summary.content,
+                messageCount = summary.messageCount,
+                boundaryNodeId = copiedNodes[boundaryIdx].id.toString(),
+                createdAt = Instant.now(),
+                areaFingerprint = forkConversation.areaFingerprintFor(boundaryIdx),
+                seq = summary.seq,
+                batchCount = summary.batchCount,
+            )
+            val saved = persistence.addCompressionCheckpoint(checkpoint)
+            val updated = forkConversation.copy(compressionSummaries = listOf(saved))
+            conversations.putConversation(updated.id, updated)
+            return updated
+        }
         return forkConversation
     }
 
@@ -209,11 +310,12 @@ internal class ChatMessageEditor(
         if (tail.isEmpty()) return null
 
         val tailMessages = tail.map { it.currentMessage }
+        val summaryBody = compactionCheckpointBody(summary.content)
         val checkpointMessage = UIMessage(
             role = MessageRole.USER,
             parts = listOf(
                 UIMessagePart.Text(
-                    buildCompactionCheckpointText(compactionCheckpointBody(summary.content)) +
+                    buildCompactionCheckpointText(summaryBody) +
                         taskAnchorSuffix(tailMessages)
                 )
             ),
@@ -221,10 +323,27 @@ internal class ChatMessageEditor(
             isContextCheckpoint = true,
         )
         val checkpointNode = MessageNode(messages = listOf(checkpointMessage))
+        val copiedTail = copyLinearChain(tail, initialParentId = checkpointNode.id)
+        val carriedCount = summary.messageCount.takeIf { it > 0 }
+            ?: path.take(window.boundaryIndex).count { !it.currentMessage.isContextCheckpoint }
+        return saveCheckpointFork(
+            source = source,
+            checkpointNode = checkpointNode,
+            copiedTail = copiedTail,
+            tailMessages = tailMessages,
+            summaryBody = summaryBody,
+            carriedCount = carriedCount,
+            persistSummary = true,
+        )
+    }
 
-        val copiedTail = mutableListOf<MessageNode>()
-        var parentId = checkpointNode.id
-        tail.forEach { node ->
+    private fun copyLinearChain(
+        nodes: List<MessageNode>,
+        initialParentId: Uuid?,
+    ): List<MessageNode> {
+        val copiedNodes = ArrayList<MessageNode>(nodes.size)
+        var parentId = initialParentId
+        nodes.forEach { node ->
             val copied = node.copy(
                 id = Uuid.random(),
                 parentId = parentId,
@@ -232,14 +351,26 @@ internal class ChatMessageEditor(
                     message.copy(parts = message.parts.map { it.copyWithForkedFileUrl() })
                 },
             )
-            copiedTail += copied
+            copiedNodes += copied
             parentId = copied.id
         }
+        return copiedNodes
+    }
 
+    private suspend fun saveCheckpointFork(
+        source: Conversation,
+        checkpointNode: MessageNode,
+        copiedTail: List<MessageNode>,
+        tailMessages: List<UIMessage>,
+        summaryBody: String,
+        carriedCount: Int,
+        persistSummary: Boolean,
+    ): Conversation {
+        val nodes = listOf(checkpointNode) + copiedTail
         val existingTitles = persistence.getTitlesOfAssistant(source.assistantId)
-        val base = createForkConversation(source, listOf(checkpointNode) + copiedTail, existingTitles)
+        val base = createForkConversation(source, nodes, existingTitles)
             .copy(
-                activeLeafNodeId = copiedTail.last().id,
+                activeLeafNodeId = nodes.last().id,
                 upstreamConfig = source.upstreamConfig,
                 customSystemPrompt = source.customSystemPrompt,
                 modeInjectionIds = source.modeInjectionIds,
@@ -254,7 +385,7 @@ internal class ChatMessageEditor(
                 exportDisplayOverrides = source.exportDisplayOverrides.filterKeys { key ->
                     copiedTail.any { node -> node.messages.any { it.id.toString() == key } }
                 },
-                lastMessageAt = tailMessages.lastOrNull()?.let {
+                lastMessageAt = (tailMessages.lastOrNull() ?: checkpointNode.currentMessage).let {
                     Instant.ofEpochMilli(
                         it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
                     )
@@ -262,14 +393,13 @@ internal class ChatMessageEditor(
             )
 
         conversations.saveConversation(base.id, base)
+        if (!persistSummary) return base
 
         // 摘要随检查点节点迁移：boundary 指向根检查点节点并重算区域指纹，
         // 折叠行才能继续显示原累计条数（见 Conversation.displayCompression）。
-        val carriedCount = summary.messageCount.takeIf { it > 0 }
-            ?: path.take(window.boundaryIndex).count { !it.currentMessage.isContextCheckpoint }
         val checkpoint = CompressionSummary(
             conversationId = base.id,
-            content = compactionCheckpointBody(summary.content),
+            content = summaryBody,
             messageCount = carriedCount,
             boundaryNodeId = checkpointNode.id.toString(),
             createdAt = Instant.now(),
