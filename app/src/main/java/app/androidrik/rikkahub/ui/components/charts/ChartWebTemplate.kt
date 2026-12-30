@@ -138,6 +138,14 @@ internal const val CHART_SCRIPT = """
         plugins: { legend: { display: false } },
         scales
       };
+      if (pie || model.type === 'stacked_percent_bar') {
+        options.plugins.tooltip = { callbacks: { label: item => {
+          const i = item.dataIndex, s = model.series[item.datasetIndex];
+          const raw = pie ? s.data[i] : s.rawData[i];
+          const pct = pie ? model.percents[i] : s.data[i];
+          return (pie ? model.labels[i] : s.label) + ' · ' + raw + ' (' + pct.toFixed(1) + '%)';
+        } } };
+      }
       if (hbar) options.indexAxis = 'y';
       if (model.type === 'donut') options.cutout = '54%';
       chart = new Chart(canvas, {

@@ -59,6 +59,24 @@ internal fun exportChartToSvg(
     val rightMargin = if (y2Scale != null) 60f else 28f
     val showLegend = spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut ||
         spec.series.size > 1 || spec.series.any { it.name != null }
+    val legend = if (!showLegend) emptyList() else if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut) {
+        val values = spec.series.single().values
+        val total = values.sum().takeIf { it > 0.0 } ?: 1.0
+        val palette = app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB
+        values.mapIndexed { idx, v ->
+            val pct = String.format(Locale.US, "%.0f%%", v / total * 100.0)
+            "${spec.categoryLabel(idx)} ($pct)" to palette[idx % palette.size].toSvgHex()
+        }
+    } else spec.series.indices.map { i ->
+        val label = seriesNames.getOrElse(i) { spec.series[i].name ?: "Series ${i + 1}" }
+        label to spec.seriesColorArgb(i).toSvgHex()
+    }
+    // Retain every series, including 24-slice pies. Reserve extra rows below the plot.
+    val legendWidth = w - 40f
+    val cellWidth = ((legend.maxOfOrNull { it.first.length } ?: 0) * 12f + 32f).coerceIn(100f, legendWidth)
+    val perRow = (legendWidth / cellWidth).toInt().coerceAtLeast(1)
+    val extraHeight = (legend.lastIndex.coerceAtLeast(0) / perRow) * 22
+    val outputHeight = height.coerceAtLeast(240) + extraHeight
     val bottomMargin = 42f + (if (spec.xAxis.title != null) 20f else 0f) + (if (showLegend) 28f else 0f)
 
     val plotLeft = leftMargin
@@ -74,9 +92,9 @@ internal fun exportChartToSvg(
 
     return buildString {
         append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ")
-        append(width.coerceAtLeast(320)).append(' ').append(height.coerceAtLeast(240))
+        append(width.coerceAtLeast(320)).append(' ').append(outputHeight)
         append("\" width=\"").append(width.coerceAtLeast(320))
-        append("\" height=\"").append(height.coerceAtLeast(240)).append("\">\n")
+        append("\" height=\"").append(outputHeight).append("\">\n")
         append("<rect x=\"0\" y=\"0\" width=\"100%\" height=\"100%\" fill=\"").append(bg.escapeXml()).append("\"/>\n")
         append("<defs><clipPath id=\"plotClip\"><rect x=\"").append(plotLeft.svgNum())
         append("\" y=\"").append((plotTop - 6f).svgNum())
@@ -97,7 +115,9 @@ internal fun exportChartToSvg(
         }
 
         // Y ticks & horizontal gridlines (skipped for HorizontalBar, Pie/Donut, Radar which manage their own grid)
-        if (spec.style !in setOf(ChartStyle.HorizontalBar, ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar)) {
+        if (spec.style !in setOf(ChartStyle.HorizontalBar, ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar) &&
+            (spec.style != ChartStyle.Combo || spec.series.any { it.yAxisIndex == 0 })
+        ) {
             yScale.ticks.forEachIndexed { idx, tick ->
                 val py = yToPx(tick)
                 val gridRight = if (spec.style == ChartStyle.Combo && y2Scale != null) (plotRight - 36f).coerceAtLeast(plotLeft + 80f) else plotRight
@@ -259,38 +279,17 @@ internal fun exportChartToSvg(
             append(xTitle.escapeXml()).append("</text>\n")
         }
 
-        if (showLegend) {
-            var lx = plotLeft
-            val ly = h - 14f
-            if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut) {
-                val values = spec.series.firstOrNull()?.values.orEmpty()
-                val total = values.sum().coerceAtLeast(1e-9)
-                values.forEachIndexed { idx, v ->
-                    val pct = String.format(Locale.US, "%.0f%%", v / total * 100.0)
-                    val label = "${spec.categoryLabel(idx)} ($pct)"
-                    if (lx > w - 80f) return@forEachIndexed
-                    val fillHex = app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB[
-                        idx % app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB.size
-                    ].toSvgHex()
-                    append("<rect x=\"").append(lx.svgNum()).append("\" y=\"").append((ly - 10f).svgNum())
-                    append("\" width=\"10\" height=\"10\" rx=\"2\" fill=\"").append(fillHex).append("\"/>\n")
-                    append("<text x=\"").append((lx + 15f).svgNum()).append("\" y=\"").append(ly.svgNum())
-                    append("\" font-family=\"sans-serif\" font-size=\"12\" fill=\"").append(ink.escapeXml()).append("\">")
-                    append(label.escapeXml()).append("</text>\n")
-                    lx += 24f + label.length * 7.2f + 10f
-                }
-            } else {
-                spec.series.indices.forEach { sIdx ->
-                    val label = seriesNames.getOrElse(sIdx) { spec.series[sIdx].name ?: "Series ${sIdx + 1}" }
-                    if (lx > w - 80f) return@forEach
-                    append("<rect x=\"").append(lx.svgNum()).append("\" y=\"").append((ly - 10f).svgNum())
-                    append("\" width=\"10\" height=\"10\" rx=\"2\" fill=\"").append(seriesHex[sIdx]).append("\"/>\n")
-                    append("<text x=\"").append((lx + 15f).svgNum()).append("\" y=\"").append(ly.svgNum())
-                    append("\" font-family=\"sans-serif\" font-size=\"12\" fill=\"").append(ink.escapeXml()).append("\">")
-                    append(label.escapeXml()).append("</text>\n")
-                    lx += 24f + label.length * 7.5f + 12f
-                }
+        legend.forEachIndexed { index, (label, fill) ->
+            val lx = 20f + (index % perRow) * cellWidth
+            val ly = h - 14f + (index / perRow) * 22f
+            append("<rect x=\"").append(lx.svgNum()).append("\" y=\"").append((ly - 10f).svgNum())
+            append("\" width=\"10\" height=\"10\" rx=\"2\" fill=\"").append(fill).append("\"/>\n")
+            append("<text x=\"").append((lx + 15f).svgNum()).append("\" y=\"").append(ly.svgNum())
+            if (label.length * 12f > cellWidth - 24f) {
+                append("\" textLength=\"").append((cellWidth - 24f).svgNum()).append("\" lengthAdjust=\"spacingAndGlyphs")
             }
+            append("\" font-family=\"sans-serif\" font-size=\"12\" fill=\"").append(ink.escapeXml()).append("\">")
+            append(label.escapeXml()).append("</text>\n")
         }
         append("</svg>")
     }

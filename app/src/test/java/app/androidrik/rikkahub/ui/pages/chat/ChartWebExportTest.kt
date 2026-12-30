@@ -195,4 +195,14 @@ class ChartWebExportTest {
             assertTrue("Expected iframe for $raw", rendered.contains("<iframe "))
         }
     }
+
+    @Test fun tinyDonutAndPercentStackKeepOriginalMagnitude() {
+        val donut = model("""{"style":"donut","x_axis":{"data":["A","B"]},"series":[{"values":[1e-15,3e-15]}]}""")
+        assertTrue(ChartWebDocument(donut, labels).body().contains("A (25%)"))
+        val pct = model("""{"style":"stacked_percent_bar","series":[{"values":[2]},{"values":[8]}]}""")
+        val payload = Json.parseToJsonElement(ChartWebDocument(pct, labels).payload()).jsonObject
+        val first = payload.getValue("series").jsonArray[0].jsonObject
+        assertEquals("2.0", first.getValue("rawData").jsonArray[0].toString())
+        assertEquals("20.0", first.getValue("data").jsonArray[0].toString())
+    }
 }

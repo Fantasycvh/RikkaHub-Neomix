@@ -109,7 +109,7 @@ internal class ChartWebDocument(private val model: ChartModel, private val label
             })
             if (model.style == ChartStyle.Pie || model.style == ChartStyle.Donut) {
                 val values = model.series.firstOrNull()?.values.orEmpty()
-                val total = values.sum().coerceAtLeast(1e-9)
+                val total = values.sum().takeIf { it > 0.0 } ?: 1.0
                 put("sliceColors", buildJsonArray {
                     values.indices.forEach { idx ->
                         val hex = "#" + (CHART_DEFAULT_PALETTE_ARGB[idx % CHART_DEFAULT_PALETTE_ARGB.size] and 0xffffffL)
@@ -129,6 +129,9 @@ internal class ChartWebDocument(private val model: ChartModel, private val label
                         if (model.style == ChartStyle.Combo) {
                             put("kind", series.effectiveComboKind(i, hasExplicitKind).wireName)
                             put("yAxisId", if (series.yAxisIndex == 1 && geometry.y2Scale != null) "y1" else "y")
+                        }
+                        if (model.style == ChartStyle.StackedPercentBar) {
+                            put("rawData", buildJsonArray { series.values.forEach { add(it) } })
                         }
                         put("data", buildJsonArray {
                             when (model.style) {
@@ -165,7 +168,7 @@ internal class ChartWebDocument(private val model: ChartModel, private val label
         append((model.title ?: labels.chart).escapeHtml()).append("\"></canvas></div>")
         if (model.style == ChartStyle.Pie || model.style == ChartStyle.Donut) {
             val values = model.series.firstOrNull()?.values.orEmpty()
-            val total = values.sum().coerceAtLeast(1e-9)
+            val total = values.sum().takeIf { it > 0.0 } ?: 1.0
             append("<ul>")
             values.forEachIndexed { i, v ->
                 val sliceHex = "#" + (CHART_DEFAULT_PALETTE_ARGB[i % CHART_DEFAULT_PALETTE_ARGB.size] and 0xffffffL)

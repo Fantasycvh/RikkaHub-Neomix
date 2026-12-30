@@ -121,4 +121,13 @@ class ChartSvgExporterTest {
             assertTrue(doc.documentElement.tagName == "svg")
         }
     }
+
+    @Test fun allSlicesAndSmallMagnitudesSurviveExport() {
+        val model = ChartModel(ChartStyle.Pie, xAxis = ChartAxis(data = List(24) { "Very long label $it" }),
+            series = listOf(ChartSeries(values = List(24) { 1e-15 })))
+        val svg = exportChartToSvg(model, width = 320)
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(svg.byteInputStream())
+        assertTrue(doc.documentElement.textContent.contains("Very long label 23 (4%)"))
+        assertTrue(doc.documentElement.getAttribute("height").toInt() > 440)
+    }
 }
