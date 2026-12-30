@@ -10,6 +10,8 @@
 
 > **本仓说明**：本文写于私有开发仓的开发过程中，恢复时已按本仓实际改写——提交短哈希已重映射到本仓历史中的对应提交（映射不上的说明该提交未随本仓发布）；`<work>` / `<device>` / `<tmp>` 等尖括号串是路径与设备信息的占位符。本仓基线 = 上游 `2c980642`（RikkaHub `2.4.5`），此后对上游修复/功能按需**人工评估吸收**（不做 ff-only 同步、改动不回推上游）；包名 `app.androidrik.rikkahub`、显示名 **Neomix**、发布分支 `master`、**已发首个正式版 `v1.0.27`**（当前源码 `1.0.28-beta.27 (331)`（预发布）；**自 `beta.7` 起随 release 提供 arm64-v8a APK 资产**，更早版本仅 tag、无资产；tag 触发的 CI 发版流水线自 `beta.14` 起启用）。
 
+> **同步点（2026-12-30 更新）**：已评估并分批吸收至上游 **`d5ff9163d`**（`versionName` `3.5.1`），补记前批 `4da52bd79..fa19282c3`（3 提交）与本批 `fa19282c3..d5ff9163d`（8 提交）。前批已吸收 `a676fe05c`（`214b313844`）与 `e9ced3b54` + `fa19282c3`（`ce8c690734`）；本批按 **P0 → P2 → P3** 分批落地 **4 条**：**P0** `5b0ce0008`（`287145bab6` 软链安全递归删除 + 本地 `SkillDirectoryScan`/`GroupWorkspaceStore`/`StorageUsageManager.deleteTree` 悬空软链补漏）、**P2** `94a1c7f2e`（`58eb8cf6f4` 工作区文件链接与图片三后端打开 + `WorkspaceFilePathTest`）、**P2/P3** `7c4d608b1`（`3daa192038` 云沙箱交互式终端，`AGENTS.md` 与 `LeasedTerminalTransport` / `SandboxSessions` 既有加固融合）、**P3** `c8a5486ce`（`b9dd2d68a6` 创建分支可选从上次压缩处开始，双轨检查点与稀疏/完整路径迁移适配）。**不跟/免疫/不适用 4 条**：`090f23017`（本地结构化引用与 `BetterText` 原生菜单选区已领先）、`1b76bd44d`（本地 `WorkspaceDetailVM.init` 已无条件 `loadWorkspace()` 免疫 `#2510`）、`f7f429f41` / `d5ff9163d`（版本号 `3.5.0` / `3.5.1` bump）。见「2026-12-30 同步与分批吸收」。
+
 > **同步点（2026-12-29 更新）**：已评估到上游 **`4da52bd79`**（2026-12-29 17:05 +0800，`versionName` 仍 `3.4.1`），`ad431bc5b` 之后新增 **14 提交**（逐条见「2026-12-29 同步」）；issue 扫描新增 **#2496–#2505**。本轮**新候选 6**（**P2×4**：压缩流式化与失败错误卡常驻 `179cf36be`+`26c320077`、请求体流式 JSON 编码与节点分批写 `7b028a40c`、上传文件按内容嗅探 `f9b7ba02c`（回应 `#2469/#2492`）、长附件按需读取 `194e83f1b`；**P3×2**：Google 工具 schema 白名单 `559c1dafc`、提供商列表类别筛选 `db68fa6d4`）+ **需拍板 2**（云沙箱工作区 `439e2fd5e`+`a8857476b`、快速模型自动审批 `4da52bd79`）+ **不跟 1**（新希望商业推荐位 `051cadede`）+ **已有等价 1**（skill-creator 远端规避 `4768fe365`）。本轮**只评不施**；peer 侧复检见 [peer-verdicts §十九](peer-verdicts-2026-11-08.md)。
 
 > **同步点（2026-12-27 更新）**：已评估到上游 **`ad431bc5b`**（2026-12-27 17:47 +0800，`versionName` 仍 `3.4.1`），`3a6ee1224` 之后新增 **20 提交**（逐条见「2026-12-27 同步」）；issue 扫描覆盖 **#2485–#2495**（#2485 已在 12-24 记，新增 #2486–#2495 十件）。本轮**新候选 5**（**P2×3**：`ded60289b` DiffView 超长行崩溃截断（#2491）、`#2494` Web 公式内 `<` 被 remend 截断（本仓实测复现，`remend@1.5.3` 实测已修）、`0fd273067` 子集「MCP 改 URL 丢弃 OAuth 并取消进行中授权」；**P3×2**：`b9d502933` 残件 Temperature/TopP 接受逗号小数点、`9c2afcaa0` AnySearch 搜索源）+ **需拍板 4**（ChatGPT SIWC 三包 `52073b7f1`+`d02925f23`+`ee8079944` 更新 12-12 旧挂账、`ad431bc5b` 同时绑定多工作区、`abf370ac8` MCP 技能 SEP-2640、`#2488` 工作区终端 API Key 保险库）；`#2469` 白名单拍板项获 `#2492`（`.eml`）旁证强化。本轮**只评不施**。
@@ -3063,6 +3065,29 @@ issue 的两个场景都能在本仓代码里找到对应逻辑：
 - **OpenHands** 的 `origin` 仍为 `ghfast.top` 镜像，沿用临时 `remote set-url` 官方 URL + `--filter=blob:none` fetch 后立即恢复；**SillyTavern** 无 `upstream` remote，按官方 URL 直取 `staging`。其余 21 个 peer 就地 `fetch origin` 一次通过。
 - **Cuplivo 锚点再次失效**（旧锚点 `de1499c214be` 非祖先，`merge-base` 为 `04979dbd`，12-29 发布 6.6.0 并再次重写基线），按新链 `59b564124b96` 重建锚点（详见 peer-verdicts 19.4）。
 - **评估时本仓工作树含并行会话未提交改动**（涉及 `WorkspaceRepository`、`PreferencesStore`、`ChatService`、`ChatVM`、`ChatPage`、`CrashHandler` 等 29 个文件）；本轮仅追加评估文档与 memory，未触碰这些文件、未提交。
+
+## 2026-12-30 同步与分批吸收（上游 `4da52bd79..d5ff9163d`）
+
+> 范围：补记前批 `4da52bd79..fa19282c3`（3 提交）与本批 `fa19282c3..d5ff9163d`（8 提交，上游版本号升至 `3.5.0` / `3.5.1`）。本轮均已在本地分批验证并提交（未推送远端）。
+
+### 1. 前批吸收补记（`4da52bd79..fa19282c3`）
+
+| 上游提交 | 内容 | 判决与本仓提交 |
+|---|---|---|
+| `a676fe05c` | WebView 渲染进程崩溃回收与离屏页防护 | 已吸收并全仓补漏：`214b313844` |
+| `e9ced3b54` + `fa19282c3` | Markdown 划选防持续重组 & 块级公式接入 BetterText 选区 | 已吸收：`ce8c690734` |
+
+### 2. 本批逐条判决与吸收记录（`fa19282c3..d5ff9163d`）
+
+| 上游提交 | 优先级 / 内容 | 判决与本地提交 | 本仓适配与补强要点 |
+|---|---|---|---|
+| `5b0ce0008` | **P0** · `fix(workspace)`：清理和删除目录不跟随软链，避免误删共享存储（`#2513`） | **已吸收**：`287145bab6` | 新增 `FileDeletion.kt`（`deleteRecursivelyNoFollow()`）并替换 `:workspace` / `:app` 全部可写目录删除；额外补齐本地独有 `SkillDirectoryScan.kt`、`GroupWorkspaceStore.kt`，加固 `WorkspaceManager.startupTempDirs()`，并将 `StorageUsageManager.deleteTree` 改走 `deleteRecursivelyNoFollow()` 修复悬空软链漏删 |
+| `94a1c7f2e` | **P2** · `feat(chat)`：支持打开消息里的工作区文件链接与 `sandbox:` 图片（`#2334`、`#2434`） | **已吸收**：`58eb8cf6f4` | 新增纯 Kotlin `workspaceFilePath`（零 Android `Uri` 依赖）、`Context.openFile` 与 `WorkspaceUriHandler`（经 `exportRootfsFile` 打通 Local / SSH / Cloud Sandbox 三后端、按路径哈希分目录保留文件名防 `#2126` 碰撞、接入 Sonner 无限时长进度 toast 精确取消），移除 `BetterMarkdown.kt` 旧本地专属 `sandboxUriHandler` 避免遮蔽，扩展 `WorkspaceReminderTransformer` 主/从工作区与图片能力引导，补全三语（含 `zh-rTW`）与 `WorkspaceFilePathTest` |
+| `7c4d608b1` | **P2/P3** · 云沙箱交互式终端 + 断线按键重连 + 空闲续期与重置关终端 | **已吸收**：`3daa192038` | 引入 `RemoteShell` / `SandboxShell` 与 `E2bEnvd` PTY RPC，将 `SshTerminalTransport` 升级为 `RemoteTerminalTransport`（同步更新 `AGENTS.md`）；保留 `SandboxSessions` 既有 `replaySafe` / `shorten` / `QWEN` 守卫、`E2bEnvd` token 脱敏与 `pid <= 0` 校验、`WorkspaceTerminalSessionManager` 的 `LeasedTerminalTransport` 包装，并在 `SandboxShell.reconnect()` 启用 `replaySafe = true`（不唤醒则自动唤醒重连）；三语同步更新 `workspace_sandbox_status_none` |
+| `c8a5486ce` | **P3** · 创建分支可选从上次压缩检查点开始 & 无更早历史时不显示可还原说明 | **已吸收**：`b9dd2d68a6` | 针对本仓「原生 `CompressionSummary` + 导入/根 `isContextCheckpoint` + 稀疏路径」双轨结构重实现 `canForkFromCheckpoint` / `resolveForkCheckpoint`；`fromLastCheckpoint = true` 时按原生/导入检查点裁切并迁移 `CompressionSummary` 计数与 v3 指纹，`false`（选「完整对话」）时将落在前缀内的有效 `CompressionSummary` 重绑迁移到新会话保持折叠，同时在 `ChatList.kt` 为根检查点补齐 `checkpointPrefixPruned` 兜底，接入 `onForkMessage` 与 `/fork` |
+| `090f23017` | 选择文字引用回复（ActionMode 拦截 `LocalClipboard` + 输入框上方 quoted block） | **不跟（本仓领先）** | 本仓已有结构化 `UIMessageAnnotation.QuotedMessage`、`BetterText` 原生 `BetterSelectionTextToolbar` 划选引用、引用角标跳转与独立测试 |
+| `1b76bd44d` | 终端一直显示加载中（`#2510`，在 `WorkspaceDetailVM.init` 无条件调用 `loadWorkspace()`） | **不同构免疫** | 本仓 `WorkspaceDetailVM.init` 本就无条件调用 `loadWorkspace()`，不存在该回归 |
+| `f7f429f41` / `d5ff9163d` | `chore: bump version to 3.5.0` / `3.5.1` | **不适用** | 版本号独立维护 |
 
 ## 关联
 
