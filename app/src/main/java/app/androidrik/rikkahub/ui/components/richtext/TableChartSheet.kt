@@ -79,17 +79,29 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         val cacheKey = remember(table) { table.chartCacheKey() }
-        var data by remember(table) { mutableStateOf<MarkdownTableChart?>(null) }
-        var loading by remember(table) { mutableStateOf(true) }
+        val parseAsync = table.rows.size > 200
+        val initialData = remember(table) { if (parseAsync) null else table.toTableChart() }
+        var data by remember(table) { mutableStateOf(initialData) }
+        var loading by remember(table) { mutableStateOf(parseAsync) }
         LaunchedEffect(table) {
-            data = withContext(Dispatchers.Default) { table.toTableChart() }
-            loading = false
+            if (parseAsync) {
+                data = withContext(Dispatchers.Default) { table.toTableChart() }
+                loading = false
+            }
         }
-        var configState by remember(table) { mutableStateOf<TableChartConfig?>(null) }
+        var configState by remember(table) {
+            mutableStateOf(
+                initialData?.let { loaded ->
+                    TableChartSessionCache.get(cacheKey)?.let { loaded.sanitizeConfig(it) } ?: loaded.defaultConfig()
+                },
+            )
+        }
         LaunchedEffect(data) {
             val loaded = data ?: return@LaunchedEffect
-            val cached = TableChartSessionCache.get(cacheKey)?.let { loaded.sanitizeConfig(it) }
-            configState = cached ?: loaded.defaultConfig()
+            if (configState == null) {
+                val cached = TableChartSessionCache.get(cacheKey)?.let { loaded.sanitizeConfig(it) }
+                configState = cached ?: loaded.defaultConfig()
+            }
         }
         val chart = data
         val config = configState
@@ -242,6 +254,16 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
                 }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
             }
+            if (config != null && projection != null &&
+                (projection.shownRows != projection.totalRows || config.sortOrder != TableSortOrder.ORIGINAL)
+            ) {
+                Text(
+                    text = stringResource(R.string.table_chart_projection_summary, projection.shownRows, projection.totalRows),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("table-chart-projection-summary"),
+                )
+            }
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -289,15 +311,6 @@ private fun ChartOptions(
     onConfigChange: (TableChartConfig) -> Unit,
 ) {
     val activeY = projection.activeColumns
-    val isFilteredOrSorted = projection.shownRows != projection.totalRows || config.sortOrder != TableSortOrder.ORIGINAL
-    if (isFilteredOrSorted) {
-        Text(
-            text = stringResource(R.string.table_chart_projection_summary, projection.shownRows, projection.totalRows),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.testTag("table-chart-projection-summary"),
-        )
-    }
 
     when (projection.status) {
         SelectionStatus.Ready -> {
@@ -307,7 +320,7 @@ private fun ChartOptions(
             ) {
                 Text(stringResource(R.string.chart_bad_composition), color = MaterialTheme.colorScheme.error)
             }
-            key(config.style, config.xColumnIndex, config.yColumnIndices, config.sortOrder, config.topN, config.rangeStart, config.rangeEnd) {
+            key(config.style, config.xColumnIndex, config.yColumnIndices, config.comboLineColumnIndices, config.sortOrder, config.topN, config.rangeStart, config.rangeEnd) {
                 ChartCard(
                     spec = model,
                     modifier = Modifier.testTag("table-chart-${config.style.wireName}"),
@@ -375,13 +388,14 @@ private fun ChartOptions(
         }
     }
 
+    val effectiveRows = projection.shownRows.takeIf { it > 0 } ?: chart.rowCount
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((option, label) in styleLabels) {
             if (option == ChartStyle.StackedBar && config.yColumnIndices.size < 2) continue
             if (option == ChartStyle.Scatter && !chart.supportsScatter) continue
             val candidateCount = chart.allNumericColumns.count { it.index != config.xColumnIndex }
             val styleEnabled = when (option) {
-                ChartStyle.Pie, ChartStyle.Donut -> chart.rowCount in 1..ChartModel.MAX_PIE_SLICES &&
+                ChartStyle.Pie, ChartStyle.Donut -> effectiveRows in 1..ChartModel.MAX_PIE_SLICES &&
                     config.yColumnIndices.size == 1 &&
                     chart.allNumericColumns.firstOrNull { it.index in config.yColumnIndices }?.let { col ->
                         col.values.all { it >= 0.0 } && col.values.sum() > 0.0
@@ -390,7 +404,7 @@ private fun ChartOptions(
                     chart.allNumericColumns.filter { it.index in config.yColumnIndices }
                         .all { col -> col.values.all { it >= 0.0 } }
                 ChartStyle.Radar -> config.yColumnIndices.size in 1..ChartModel.MAX_RADAR_SERIES &&
-                    chart.rowCount in ChartModel.MIN_RADAR_AXES..ChartModel.MAX_RADAR_AXES &&
+                    effectiveRows in ChartModel.MIN_RADAR_AXES..ChartModel.MAX_RADAR_AXES &&
                     chart.allNumericColumns.filter { it.index in config.yColumnIndices }
                         .all { col -> col.values.all { it >= 0.0 } }
                 ChartStyle.Combo -> candidateCount >= 2

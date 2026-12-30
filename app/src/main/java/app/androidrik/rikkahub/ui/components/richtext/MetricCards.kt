@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.ui.components.richtext
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,6 +13,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.theme.LocalDarkMode
@@ -91,9 +93,16 @@ internal fun metricToneColor(tone: MetricChangeTone): Color {
 }
 
 @Composable
+internal fun metricCaptionStyle(): TextStyle {
+    val base = LocalTextStyle.current.fontSize
+    val size = if (base.isSp) base * 0.86f else 12.sp
+    return TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = size)
+}
+
+@Composable
 internal fun MetricCards(table: Table, title: (@Composable () -> Unit)?) {
     val colors = MaterialTheme.colorScheme
-    val caption = TextStyle(color = colors.onSurfaceVariant, fontSize = .88.em)
+    val caption = metricCaptionStyle()
     val shape = appSkinRoundedShape(14f)
     Column(Modifier.fillMaxWidth().testTag("markdown-metrics"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) ProvideMarkdownTextStyle(TextStyle(fontWeight = FontWeight.SemiBold), title)

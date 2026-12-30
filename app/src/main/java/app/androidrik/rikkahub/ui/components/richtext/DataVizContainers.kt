@@ -21,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import java.util.Locale
@@ -229,7 +228,7 @@ internal fun CompactSparklineCanvas(
 @Composable
 internal fun ProgressCards(spec: ProgressSpec, title: (@Composable () -> Unit)?) {
     val colors = MaterialTheme.colorScheme
-    val caption = TextStyle(color = colors.onSurfaceVariant, fontSize = .86.em)
+    val caption = metricCaptionStyle()
     val shape = appSkinRoundedShape(14f)
     Column(
         modifier = Modifier
@@ -289,7 +288,7 @@ internal fun ProgressCards(spec: ProgressSpec, title: (@Composable () -> Unit)?)
 @Composable
 internal fun RankingCards(spec: RankingSpec, title: (@Composable () -> Unit)?) {
     val colors = MaterialTheme.colorScheme
-    val caption = TextStyle(color = colors.onSurfaceVariant, fontSize = .86.em)
+    val caption = metricCaptionStyle()
     val shape = appSkinRoundedShape(14f)
     Column(
         modifier = Modifier
@@ -359,7 +358,7 @@ internal fun RankingCards(spec: RankingSpec, title: (@Composable () -> Unit)?) {
 @Composable
 internal fun SparklineCards(spec: SparklineSpec, title: (@Composable () -> Unit)?) {
     val colors = MaterialTheme.colorScheme
-    val caption = TextStyle(color = colors.onSurfaceVariant, fontSize = .86.em)
+    val caption = metricCaptionStyle()
     val shape = appSkinRoundedShape(14f)
     Column(
         modifier = Modifier.fillMaxWidth().testTag("markdown-sparkline"),
