@@ -8,12 +8,21 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 
 internal val ChartStyle.isStatistical: Boolean
-    get() = this == ChartStyle.Boxplot || this == ChartStyle.Heatmap || this == ChartStyle.Histogram
+    get() = this == ChartStyle.Boxplot || this == ChartStyle.Bubble || this == ChartStyle.Heatmap || this == ChartStyle.Histogram
 
 /** Common checks for table projections and the tool. No missing observations are imputed. */
 internal fun ChartModel.statisticsError(): String? {
     if (!style.isStatistical) return null
-    if (series.size !in 1..ChartModel.MAX_SERIES || series.any { row ->
+    if (series.size !in 1..ChartModel.MAX_SERIES) return "Invalid statistical series count"
+    if (style == ChartStyle.Bubble) {
+        if (xAxis.data.isNotEmpty() || (sizeTitle?.length ?: 0) > 256) return "Invalid bubble axis"
+        if (series.any { s ->
+                s.points.size !in 1..ChartModel.MAX_SERIES_POINTS || s.points.any {
+                    it.size == null || it.size !in 0.0..ChartModel.MAX_ABS_VALUE ||
+                        abs(it.x) !in 0.0..ChartModel.MAX_ABS_VALUE || abs(it.y) !in 0.0..ChartModel.MAX_ABS_VALUE
+                }
+            }) return "bubble requires numeric x, y and nonnegative size"
+    } else if (series.any { row ->
             row.values.size !in 1..ChartModel.MAX_SERIES_POINTS ||
                 row.values.any { !it.isFinite() || abs(it) > ChartModel.MAX_ABS_VALUE }
         }) return "Invalid statistical series"
@@ -22,8 +31,9 @@ internal fun ChartModel.statisticsError(): String? {
         (xAxis.title?.length ?: 0) > 256 || (yAxis.title?.length ?: 0) > 256
     ) return "Statistical row and axis labels must not exceed 256 characters"
     if (series.any { it.sourceRows.isNotEmpty() &&
-            (it.sourceRows.size != it.values.size || it.sourceRows.distinct().size != it.sourceRows.size || it.sourceRows.any { row -> row <= 0 })
+            (it.sourceRows.size != maxOf(it.values.size, it.points.size) || it.sourceRows.distinct().size != it.sourceRows.size || it.sourceRows.any { row -> row <= 0 })
         }) return "source_rows must contain one unique positive row per observation"
+    if (style == ChartStyle.Bubble) return null
     if (style == ChartStyle.Boxplot) return if (xAxis.data.isEmpty()) null else "boxplot does not accept x_axis.data"
     if (style == ChartStyle.Heatmap) {
         return when {

@@ -5757,6 +5757,11 @@
   <string name="chart_box_method">%1$d 個樣本 · 線性內插四分位數 · 1.5 倍四分位距鬚線</string>
   <string name="chart_box_small">n = 1 · 樣本不足，無法比較離散程度</string>
   <string name="table_chart_export_stats">匯出統計 CSV</string>
+  <string name="table_chart_bubble">氣泡圖</string>
+  <string name="visual_cap_bubble_desc">用氣泡面積呈現第三個量，比較 X 和 Y。</string>
+  <string name="chart_size">面積</string>
+  <string name="chart_bubble_method">面積正比於%1$s · %2$d 個點 · 重複點按查看重疊項，零值僅列入數值表。</string>
+  <string name="chart_bubble_error">請選擇三個不同的數值欄，大小不能為負。</string>
   <string name="table_chart_histogram">直方圖</string>
   <string name="table_chart_sample">樣本欄</string>
   <string name="table_chart_row_label">列標籤</string>

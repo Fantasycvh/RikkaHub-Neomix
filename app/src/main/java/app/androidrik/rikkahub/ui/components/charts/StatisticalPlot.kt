@@ -38,7 +38,9 @@ internal fun StatisticalPlot(spec: ChartModel, interactive: Boolean) {
     val heat = spec.style == ChartStyle.Heatmap
     val box = spec.style == ChartStyle.Boxplot
     val height = if (box) 32 + spec.series.size * 40 else if (heat) (68 + spec.series.size * 32).coerceIn(132, 452) else 210
-    val description = if (box) {
+    val description = if (spec.style == ChartStyle.Bubble) {
+        stringResource(R.string.chart_bubble_method, spec.sizeTitle ?: stringResource(R.string.chart_size), spec.series.sumOf { it.points.size })
+    } else if (box) {
         val method = stringResource(R.string.chart_box_method, spec.series.sumOf { it.values.size })
         if (spec.series.any { it.values.size == 1 }) "$method · ${stringResource(R.string.chart_box_small)}" else method
     } else if (heat) {

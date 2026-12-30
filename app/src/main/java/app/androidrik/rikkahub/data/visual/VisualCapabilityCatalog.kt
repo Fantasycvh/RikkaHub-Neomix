@@ -298,6 +298,13 @@ internal object VisualCapabilityCatalog {
             """,
         ),
         chartSample(
+            "chart_bubble", R.string.table_chart_bubble, R.string.visual_cap_bubble_desc,
+            "chart_display · bubble · points[].{x,y,size}",
+            """
+                {"style":"bubble","x_axis":{"title":"ms"},"y_axis":{"title":"%"},"size_title":"Requests","series":[{"name":"API","points":[{"x":1,"y":72,"size":1},{"x":2,"y":80,"size":4},{"x":5,"y":64,"size":2}]}]}
+            """,
+        ),
+        chartSample(
             "chart_histogram", R.string.table_chart_histogram, R.string.visual_cap_histogram_desc,
             "chart_display · histogram · series[0].values + bin_edges",
             """

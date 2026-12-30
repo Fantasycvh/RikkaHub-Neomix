@@ -67,6 +67,7 @@ internal data class TableChartConfig(
     val unitsConfirmed: Boolean = false,
     val percentConfirmed: Boolean = false,
     val binEdges: List<Double> = emptyList(),
+    val sizeColumnIndex: Int? = null,
 )
 
 internal data class ProjectedTableData(
@@ -97,7 +98,7 @@ internal fun evaluateSelection(
     confirmUnknownCombine: Boolean = false,
     confirmPercentStack: Boolean = false,
 ): SelectionStatus {
-    if (selected.size !in 1..ChartModel.MAX_SERIES || style == ChartStyle.Scatter || style == ChartStyle.Combo ||
+    if (selected.size !in 1..ChartModel.MAX_SERIES || style == ChartStyle.Scatter || style == ChartStyle.Bubble || style == ChartStyle.Combo ||
         ((style == ChartStyle.StackedBar || style == ChartStyle.StackedPercentBar) && selected.size < 2) ||
         ((style == ChartStyle.Pie || style == ChartStyle.Donut) && selected.size != 1) ||
         (style == ChartStyle.Histogram && selected.size != 1) ||
@@ -258,6 +259,18 @@ internal data class MarkdownTableChart(
     )
 
     fun sanitizeConfig(saved: TableChartConfig): TableChartConfig {
+        if (saved.style == ChartStyle.Bubble && allNumericColumns.size >= 3) {
+            val indices = allNumericColumns.map { it.index }
+            val x = saved.xColumnIndex.takeIf { it in indices } ?: indices.first()
+            val y = indices.firstOrNull { it != x && it in saved.yColumnIndices } ?: indices.first { it != x }
+            val sizes = indices.filter { it != x && it != y }
+            val start = saved.rangeStart.coerceIn(1, rowCount)
+            return saved.copy(
+                xColumnIndex = x, yColumnIndices = setOf(y), sizeColumnIndex = saved.sizeColumnIndex?.takeIf { it in sizes } ?: sizes.first(),
+                comboLineColumnIndices = emptySet(), hiddenSeries = emptySet(), binEdges = emptyList(),
+                sortColumnIndex = y, rangeStart = start, rangeEnd = saved.rangeEnd?.coerceIn(start, rowCount),
+            )
+        }
         if (saved.style == ChartStyle.Boxplot) {
             val chosen = allNumericColumns.filter { it.index in saved.yColumnIndices }.map { it.index }.toSet()
                 .ifEmpty { setOf(columns.first().index) }
@@ -302,6 +315,7 @@ internal data class MarkdownTableChart(
                 } else emptySet()
             }
         val style = when {
+            saved.style == ChartStyle.Bubble -> ChartStyle.Bar
             saved.style == ChartStyle.Scatter && !supportsScatter -> ChartStyle.Bar
             saved.style == ChartStyle.Combo && cleanComboLines.isEmpty() -> ChartStyle.Bar
             (saved.style == ChartStyle.StackedBar || saved.style == ChartStyle.StackedPercentBar) && chosenY.size < 2 -> ChartStyle.Bar
@@ -389,7 +403,7 @@ internal data class MarkdownTableChart(
             return TableChartProjectionResult(SelectionStatus.EmptyFilter, null, projectedTable, 0, total)
         }
         val slicedY = chosenY.map { col -> col.copy(values = visibleRows.map { r -> col.values[r] }) }
-        if (config.style.isStatistical) {
+        if (config.style.isStatistical && config.style != ChartStyle.Bubble) {
             val status = evaluateSelection(slicedY, config.style, config.unitsConfirmed)
             val labels = allAxisColumns.firstOrNull { it.index == config.xColumnIndex }?.labels
             val model = if (status == SelectionStatus.Ready) {
@@ -400,7 +414,12 @@ internal data class MarkdownTableChart(
                 model, projectedTable, visibleRows.size, total, slicedY,
             )
         }
-        if (config.style == ChartStyle.Scatter) {
+        if (config.style == ChartStyle.Scatter || config.style == ChartStyle.Bubble) {
+            val bubble = config.style == ChartStyle.Bubble
+            val size = if (bubble) allNumericColumns.firstOrNull {
+                it.index == config.sizeColumnIndex && it.index != config.xColumnIndex && it.index !in config.yColumnIndices
+            } ?: return TableChartProjectionResult(SelectionStatus.Incompatible, null, projectedTable, visibleRows.size, total, slicedY)
+            else null
             val xCol = allNumericColumns.firstOrNull { it.index == config.xColumnIndex }
                 ?: return TableChartProjectionResult(SelectionStatus.Incompatible, null, projectedTable, visibleRows.size, total, slicedY)
             val slicedX = xCol.copy(values = visibleRows.map { r -> xCol.values[r] })
@@ -414,16 +433,23 @@ internal data class MarkdownTableChart(
                 slicedY.first().unit.axisUnitTitle(null)
             }
             val model = ChartModel(
-                style = ChartStyle.Scatter,
+                style = config.style,
+                sizeTitle = size?.unit?.axisUnitTitle(size.name),
                 xAxis = ChartAxis(title = slicedX.unit.axisUnitTitle(slicedX.name)),
                 yAxis = ChartAxis(title = yTitle),
                 series = slicedY.map { yCol ->
                     ChartSeries(
                         name = yCol.name,
-                        points = visibleRows.indices.map { i -> ChartPoint(slicedX.values[i], yCol.values[i]) },
+                        points = visibleRows.indices.map { i ->
+                            ChartPoint(slicedX.values[i], yCol.values[i], size?.values?.get(visibleRows[i]))
+                        },
+                        sourceRows = if (bubble) visibleRows.map { it + 1 } else emptyList(),
                     )
                 },
             )
+            if (model.statisticsError() != null) {
+                return TableChartProjectionResult(SelectionStatus.Incompatible, null, projectedTable, visibleRows.size, total, slicedY)
+            }
             return TableChartProjectionResult(SelectionStatus.Ready, model, projectedTable, visibleRows.size, total, slicedY)
         }
 

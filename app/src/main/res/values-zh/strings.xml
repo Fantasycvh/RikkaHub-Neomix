@@ -5759,6 +5759,11 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chart_box_method">%1$d 个样本 · 线性插值四分位数 · 1.5 倍四分位距须线</string>
   <string name="chart_box_small">n = 1 · 样本不足，无法比较离散程度</string>
   <string name="table_chart_export_stats">导出统计 CSV</string>
+  <string name="table_chart_bubble">气泡图</string>
+  <string name="visual_cap_bubble_desc">用气泡面积展示第三个量，比较 X 和 Y。</string>
+  <string name="chart_size">面积</string>
+  <string name="chart_bubble_method">面积正比于%1$s · %2$d 个点 · 重复点按查看重叠项，零值仅列入数值表。</string>
+  <string name="chart_bubble_error">请选择三个不同的数值列，大小不能为负。</string>
   <string name="table_chart_histogram">直方图</string>
   <string name="table_chart_sample">样本列</string>
   <string name="table_chart_row_label">行标签</string>

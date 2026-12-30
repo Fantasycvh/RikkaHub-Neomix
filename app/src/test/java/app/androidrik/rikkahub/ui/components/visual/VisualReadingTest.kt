@@ -34,6 +34,7 @@ class VisualReadingTest {
             val labels = if (style == ChartStyle.Radar) listOf("a", "b", "c") else listOf("a", "b")
             val values = if (style == ChartStyle.Radar) listOf(1.0, 2.0, 3.0) else listOf(1.0, 2.0)
             val series = when {
+                style == ChartStyle.Bubble -> listOf(ChartSeries(points = listOf(ChartPoint(1.0, 2.0, 0.0))))
                 scatter -> listOf(ChartSeries(points = listOf(ChartPoint(1.0, 2.0), ChartPoint(2.0, 4.0))))
                 style == ChartStyle.Combo || style == ChartStyle.StackedPercentBar -> listOf(
                     ChartSeries(name = "s1", values = values, colorArgb = 0xff13aafeL),
@@ -44,7 +45,7 @@ class VisualReadingTest {
             val spec = ChartModel(
                 style = style,
                 title = "test",
-                xAxis = if (scatter || style == ChartStyle.Boxplot || style == ChartStyle.Histogram) ChartAxis() else ChartAxis(data = labels),
+                xAxis = if (scatter || style == ChartStyle.Bubble || style == ChartStyle.Boxplot || style == ChartStyle.Histogram) ChartAxis() else ChartAxis(data = labels),
                 series = series,
             )
             assertEquals(ChartParseResult.Success(spec), ChartModel.parse(spec.asChartArguments()))

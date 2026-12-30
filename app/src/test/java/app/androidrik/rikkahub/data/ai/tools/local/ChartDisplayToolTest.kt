@@ -40,6 +40,7 @@ class ChartDisplayToolTest {
     }
 
     @Test fun statisticalChartsValidateBeforeSuccess() = runBlocking {
+        assertEquals("true", executeOutput("""{"style":"bubble","series":[{"points":[{"x":1,"y":2,"size":4}]}]}""")["success"].toString())
         assertEquals("true", executeOutput("""{"style":"boxplot","series":[{"values":[1,2,3,4,100]}]}""")["success"].toString())
         assertEquals("true", executeOutput("""{"style":"histogram","bin_edges":[0,1,3],"series":[{"values":[1,2]}]}""")["success"].toString())
         assertEquals("true", executeOutput("""{"style":"heatmap","x_axis":{"data":["A"]},"series":[{"name":"r","values":[0]}]}""")["success"].toString())

@@ -340,6 +340,7 @@ private val styleLabels = listOf(
     ChartStyle.Scatter to R.string.table_chart_scatter,
     ChartStyle.Heatmap to R.string.table_chart_heatmap,
     ChartStyle.Boxplot to R.string.table_chart_boxplot,
+    ChartStyle.Bubble to R.string.table_chart_bubble,
     ChartStyle.Histogram to R.string.table_chart_histogram,
 )
 
@@ -430,6 +431,7 @@ private fun ChartOptions(
         SelectionStatus.Incompatible -> {
             Text(stringResource(when (config.style) {
                 ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar, ChartStyle.StackedPercentBar -> R.string.table_chart_limits
+                ChartStyle.Bubble -> R.string.chart_bubble_error
                 ChartStyle.Heatmap -> R.string.table_chart_heat_limit
                 ChartStyle.Histogram -> R.string.chart_bin_edges_error
                 else -> R.string.chart_conflict
@@ -447,6 +449,7 @@ private fun ChartOptions(
         for ((option, label) in styleLabels) {
             if (chart.samplesOnly && option != ChartStyle.Histogram && option != ChartStyle.Boxplot) continue
             if (option == ChartStyle.StackedBar && config.yColumnIndices.size < 2) continue
+            if (option == ChartStyle.Bubble && chart.allNumericColumns.size < 3) continue
             if (option == ChartStyle.Scatter && !chart.supportsScatter) continue
             val candidateCount = chart.allNumericColumns.count { it.index != config.xColumnIndex }
             val styleEnabled = when (option) {
@@ -497,7 +500,9 @@ private fun ChartOptions(
     } else {
         chart.allAxisColumns.map { it.index to it.name }
     }
-    if (config.style == ChartStyle.Histogram) {
+    if (config.style == ChartStyle.Bubble) {
+        BubbleColumns(chart, config, onConfigChange)
+    } else if (config.style == ChartStyle.Histogram) {
         Text(stringResource(R.string.table_chart_sample), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             chart.allNumericColumns.forEach { col ->
@@ -607,7 +612,7 @@ private fun ChartOptions(
     val candidateYColumns = chart.allNumericColumns.filter { it.index != config.xColumnIndex }
     if (config.style == ChartStyle.Combo) {
         TableChartComboControls(chart, config, onConfigChange)
-    } else if (config.style != ChartStyle.Histogram && candidateYColumns.size > 1) {
+    } else if (config.style != ChartStyle.Histogram && config.style != ChartStyle.Bubble && candidateYColumns.size > 1) {
         Text(stringResource(R.string.markdown_chart_columns), style = MaterialTheme.typography.titleSmall)
         val anchorUnit = candidateYColumns.firstOrNull { it.index in config.yColumnIndices }?.unit
         if (anchorUnit != null && candidateYColumns.any { it.unit != anchorUnit }) {

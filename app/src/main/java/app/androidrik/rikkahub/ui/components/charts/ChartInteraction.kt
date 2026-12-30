@@ -79,7 +79,7 @@ internal fun filterVisibleSeries(
     val keptSeries = keptIndices.map { origIndex ->
         val s = spec.series[origIndex]
         s.copy(
-            name = if (spec.style == ChartStyle.Boxplot) s.name ?: "#${origIndex + 1}" else s.name,
+            name = if (spec.style == ChartStyle.Boxplot || spec.style == ChartStyle.Bubble) s.name ?: "#${origIndex + 1}" else s.name,
             colorArgb = spec.seriesColorArgb(origIndex),
             kind = if (combo) s.effectiveComboKind(origIndex, explicitKinds) else s.kind,
         )
@@ -87,6 +87,9 @@ internal fun filterVisibleSeries(
     // Keep the original side when only right-axis lines remain, without an empty left axis.
     val left = if (combo && keptSeries.none { it.yAxisIndex == 0 }) spec.yAxis.copy(title = null) else spec.yAxis
     val right = spec.y2Axis?.takeIf { keptSeries.any { it.yAxisIndex == 1 } }
+    if (spec.style == ChartStyle.Bubble) {
+        return spec.copy(series = keptSeries, bubbleMaximum = spec.maxBubbleSize()) to keptIndices
+    }
     return spec.copy(series = keptSeries, yAxis = left, y2Axis = right) to keptIndices
 }
 

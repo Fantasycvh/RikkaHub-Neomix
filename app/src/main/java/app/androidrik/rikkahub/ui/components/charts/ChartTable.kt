@@ -53,7 +53,7 @@ private const val TABLE_PAGE_ROWS = 50
 
 internal val ChartModel.tableRowCount: Int
     get() = when (style) {
-        ChartStyle.Scatter -> series.sumOf { it.points.size }
+        ChartStyle.Scatter, ChartStyle.Bubble -> series.sumOf { it.points.size }
         ChartStyle.Boxplot -> series.size
         ChartStyle.Histogram -> histogramBins().size
         else -> categoryCount
@@ -101,6 +101,16 @@ internal fun ChartModel.buildTableData(
             rows = xAxis.data.indices.drop(offset).take(limit).map { col ->
                 listOf(categoryLabel(col)) + series.map { exactChartValue(it.values[col]) }
             },
+        )
+        ChartStyle.Bubble -> ChartTableData(
+            columns = listOf(ChartTableColumn(seriesHeader, false)) +
+                listOf("#", xAxis.title ?: "X", yAxis.title ?: "Y", sizeTitle ?: "Size").map { ChartTableColumn(it, true) },
+            rows = series.asSequence().flatMapIndexed { index, s ->
+                s.points.asSequence().mapIndexed { row, point ->
+                    listOf(seriesNames[index], s.sourceRow(row).toString(), exactChartValue(point.x),
+                        exactChartValue(point.y), exactChartValue(requireNotNull(point.size)))
+                }
+            }.drop(offset).take(limit).toList(),
         )
         ChartStyle.Scatter -> ChartTableData(
             columns = listOf(

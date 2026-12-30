@@ -31,6 +31,7 @@ enum class ChartStyle(val wireName: String) {
     Combo("combo"),
     Heatmap("heatmap"),
     Histogram("histogram"),
+    Bubble("bubble"),
     Boxplot("boxplot"),
 }
 
@@ -51,7 +52,7 @@ data class ChartAxis(
     val format: String? = null,
 )
 
-data class ChartPoint(val x: Double, val y: Double)
+data class ChartPoint(val x: Double, val y: Double, val size: Double? = null)
 
 data class ChartSeries(
     val name: String? = null,
@@ -75,6 +76,9 @@ data class ChartModel(
     val series: List<ChartSeries>,
     val y2Axis: ChartAxis? = null,
     val binEdges: List<Double> = emptyList(),
+    val sizeTitle: String? = null,
+    /** Preserve the area scale when hiding another series. Not a tool parameter. */
+    internal val bubbleMaximum: Double? = null,
 ) {
     /** 类目数量，取 x_axis.data 与最长系列的较大值。 */
     val categoryCount: Int
@@ -149,10 +153,11 @@ private class InvalidChart(message: String) : RuntimeException(message)
 
 private fun invalid(message: String): Nothing = throw InvalidChart(message)
 
-private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "y2_axis", "series", "bin_edges")
+private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "y2_axis", "series", "bin_edges", "size_title")
 private val AXIS_FIELDS = setOf("title", "data", "min", "max", "scale", "format")
 private val SERIES_FIELDS = setOf("name", "color", "values", "points", "kind", "y_axis_index", "source_rows")
 private val POINT_FIELDS = setOf("x", "y")
+private val BUBBLE_FIELDS = POINT_FIELDS + "size"
 private val HEX_COLOR_REGEX = Regex("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
 private fun rejectUnknownFields(obj: JsonObject, allowed: Set<String>, path: String) {
@@ -322,7 +327,8 @@ private fun parseChartModel(element: JsonElement): ChartModel {
         }
         else -> checkRange("y_axis", yAxis, series.asSequence().flatMap { it.values })
     }
-    val model = ChartModel(style, title, xAxis, yAxis, series, y2Axis, edges)
+    if ("size_title" in obj && style != ChartStyle.Bubble) invalid("size_title is only supported for bubble")
+    val model = ChartModel(style, title, xAxis, yAxis, series, y2Axis, edges, obj.optionalString("size_title", "size_title"))
     model.statisticsError()?.let { invalid(it) }
     return model
 }
@@ -464,7 +470,7 @@ private fun parseSeries(
             parsedIdx
         } else 0
         val sourceRows = item["source_rows"]?.let { rows ->
-            if (style != ChartStyle.Boxplot) invalid("$path.source_rows is unsupported for ${style.wireName}")
+            if (style != ChartStyle.Boxplot && style != ChartStyle.Bubble) invalid("$path.source_rows is unsupported for ${style.wireName}")
             if (rows !is JsonArray || rows.size !in 1..ChartModel.MAX_SERIES_POINTS) invalid("Invalid $path.source_rows")
             rows.map {
                 if (it !is JsonPrimitive || it.isString) invalid("Expected integer source row")
@@ -473,10 +479,10 @@ private fun parseSeries(
         }.orEmpty()
         val name = item.optionalString("name", "$path.name")
         val colorArgb = parseColor(item["color"], "$path.color")
-        if (style == ChartStyle.Scatter) {
-            if ("values" in item) invalid("$path must not use 'values' for scatter charts; use 'points'")
-            val rawPoints = item["points"] ?: invalid("$path.points is required for scatter charts")
-            val points = rawPoints as? JsonArray ?: invalid("$path.points is required for scatter charts")
+        if (style == ChartStyle.Scatter || style == ChartStyle.Bubble) {
+            if ("values" in item) invalid("$path must not use 'values' for ${style.wireName} charts; use 'points'")
+            val rawPoints = item["points"] ?: invalid("$path.points is required for ${style.wireName} charts")
+            val points = rawPoints as? JsonArray ?: invalid("$path.points is required for ${style.wireName} charts")
             if (points.isEmpty()) invalid("$path.points must contain at least one point")
             if (points.size > ChartModel.MAX_SERIES_POINTS) {
                 invalid("$path.points can contain at most ${ChartModel.MAX_SERIES_POINTS} items")
@@ -484,14 +490,14 @@ private fun parseSeries(
             val parsedPoints = points.mapIndexed { pointIndex, rawPoint ->
                 val pointPath = "$path.points[$pointIndex]"
                 val point = rawPoint as? JsonObject ?: invalid("$pointPath must be an object with numeric x and y")
-                rejectUnknownFields(point, POINT_FIELDS, pointPath)
+                rejectUnknownFields(point, if (style == ChartStyle.Bubble) BUBBLE_FIELDS else POINT_FIELDS, pointPath)
                 val x = finiteNumber(point["x"], "$pointPath.x", "$pointPath must have numeric x and y")
                 val y = finiteNumber(point["y"], "$pointPath.y", "$pointPath must have numeric x and y")
                 if (xLog && x <= 0) invalid("$path.points[$pointIndex].x must be > 0 on a log x_axis")
                 if (yLog && y <= 0) invalid("$path.points[$pointIndex].y must be > 0 on a log y_axis")
-                ChartPoint(x, y)
+                ChartPoint(x, y, if (style == ChartStyle.Bubble) finiteNumber(point["size"], "$pointPath.size") else null)
             }
-            ChartSeries(name = name, colorArgb = colorArgb, points = parsedPoints)
+            ChartSeries(name = name, colorArgb = colorArgb, points = parsedPoints, sourceRows = sourceRows)
         } else {
             if ("points" in item) invalid("$path must not use 'points' for ${style.wireName} charts; use 'values'")
             val rawValues = item["values"] ?: invalid("$path.values is required for ${style.wireName} charts")

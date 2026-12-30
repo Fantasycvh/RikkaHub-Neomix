@@ -240,6 +240,8 @@ fun ChartCard(
             val showLegend = when (spec.style) {
                 ChartStyle.Pie, ChartStyle.Donut -> false
                 ChartStyle.Boxplot -> spec.series.size > 1
+                ChartStyle.Bubble -> spec.series.size > 1 ||
+                    spec.series.single().name?.let { it != spec.yAxis.title } == true
                 else -> !spec.style.isStatistical && (spec.series.size > 1 || spec.series.any { it.name != null })
             }
             if (mode == ChartDisplayMode.Chart && showLegend) {
@@ -459,7 +461,7 @@ private fun ChartModeToggle(
                     ChartStyle.Bar, ChartStyle.StackedBar, ChartStyle.HorizontalBar,
                     ChartStyle.StackedPercentBar, ChartStyle.Combo, ChartStyle.Boxplot, ChartStyle.Histogram -> HugeIcons.ChartColumn
                     ChartStyle.Heatmap -> HugeIcons.GridTable
-                    ChartStyle.Scatter, ChartStyle.Pie, ChartStyle.Donut -> HugeIcons.ChartScatter
+                    ChartStyle.Scatter, ChartStyle.Bubble, ChartStyle.Pie, ChartStyle.Donut -> HugeIcons.ChartScatter
                 },
                 contentDescription = stringResource(R.string.chart_mode_chart),
                 selected = mode == ChartDisplayMode.Chart,

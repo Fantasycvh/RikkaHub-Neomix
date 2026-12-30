@@ -8,6 +8,7 @@ internal fun ChartModel.asChartArguments(): JsonObject = buildJsonObject {
     if (style == ChartStyle.Histogram && binEdges.isNotEmpty()) {
         putJsonArray("bin_edges") { binEdges.forEach { add(it) } }
     }
+    sizeTitle?.let { put("size_title", it) }
     title?.let { put("title", it) }
     fun axis(value: ChartAxis) = buildJsonObject {
         value.title?.let { put("title", it) }
@@ -32,9 +33,15 @@ internal fun ChartModel.asChartArguments(): JsonObject = buildJsonObject {
                     series.kind?.let { put("kind", it.wireName) }
                     if (series.yAxisIndex != 0) put("y_axis_index", series.yAxisIndex)
                 }
-                if (style == ChartStyle.Scatter) {
+                if (style == ChartStyle.Scatter || style == ChartStyle.Bubble) {
                     putJsonArray("points") {
-                        series.points.forEach { point -> addJsonObject { put("x", point.x); put("y", point.y) } }
+                        series.points.forEach { point ->
+                            addJsonObject {
+                                put("x", point.x)
+                                put("y", point.y)
+                                point.size?.let { put("size", it) }
+                            }
+                        }
                     }
                 } else putJsonArray("values") { series.values.forEach { add(it) } }
             }

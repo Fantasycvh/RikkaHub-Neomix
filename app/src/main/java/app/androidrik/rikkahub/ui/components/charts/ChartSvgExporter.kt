@@ -325,6 +325,8 @@ private fun statisticalSvg(spec: ChartModel, w: Float, h: Float, bg: String, ink
     append("<rect width=\"100%\" height=\"100%\" fill=\"${bg.xml()}\"/>")
     val summary = if (spec.style == ChartStyle.Histogram) {
         "n=${spec.series.single().values.size} · k=${spec.histogramBins().size}"
+    } else if (spec.style == ChartStyle.Bubble) {
+        "n=${spec.series.sumOf { it.points.size }} · Area ∝ ${spec.sizeTitle ?: "size"}"
     } else if (spec.style == ChartStyle.Boxplot) {
         "Q1–Q3 · 1.5 × IQR · n=${spec.series.joinToString { it.values.size.toString() }}"
     } else "${spec.series.size} × ${spec.xAxis.data.size}"

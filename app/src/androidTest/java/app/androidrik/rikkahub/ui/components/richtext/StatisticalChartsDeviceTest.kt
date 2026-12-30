@@ -224,4 +224,22 @@ class StatisticalChartsDeviceTest {
         compose.onNodeWithText(target.getString(R.string.chart_box_small), substring = true).assertExists()
         savePng("box-export", compose.onNodeWithTag("box-export").captureToImage().asAndroidBitmap())
     }
+
+    @Test
+    fun darkBubbleSwapsColumnsCyclesOverlapsAndRetainsZero() {
+        val table = parseMarkdown("| ms | % | kg |\n|---|---|---|\n|2|70|1|\n|2|70|4|\n|2|70|0|").blocks.single() as Table
+        compose.setContent { TestEnv(dark = true) { TableChartSheet(table) {} } }
+        compose.onNodeWithTag("table-chart-style-bubble").performScrollTo().performClick()
+        compose.onNodeWithTag("bubble-2-1").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("bubble-2-2").performScrollTo().performClick().assertIsSelected()
+        val plot = compose.onNodeWithTag("stat-bubble").performScrollTo()
+        for (size in listOf(1, 4)) {
+            plot.performTouchInput { click(Offset(center.x + 26.dp.toPx(), 80.dp.toPx())) }
+            compose.onNodeWithTag("stat-readout").assertTextContains("kg=$size", substring = true)
+        }
+        compose.onNodeWithTag("table-chart-bubble").performScrollTo()
+        savePng("bubble", compose.onNodeWithTag("table-chart-bubble").captureToImage().asAndroidBitmap())
+        compose.onNodeWithContentDescription(target.getString(R.string.chart_mode_table)).performScrollTo().performClick()
+        compose.onNodeWithText("0").assertExists()
+    }
 }

@@ -16,7 +16,8 @@ class ChartTablePageTest {
             val seriesCount = if (style == ChartStyle.Pie || style == ChartStyle.Donut || style == ChartStyle.Histogram) 1 else 2
             val series = List(seriesCount) { i ->
                 val values = List(73) { (i * 73 + it + 1).toDouble() }
-                if (style == ChartStyle.Scatter) ChartSeries(points = values.map { ChartPoint(it, it) })
+                if (style == ChartStyle.Bubble) ChartSeries(points = values.map { ChartPoint(it, it, it) })
+                else if (style == ChartStyle.Scatter) ChartSeries(points = values.map { ChartPoint(it, it) })
                 else ChartSeries(values = values)
             }
             val model = if (style == ChartStyle.Heatmap) ChartModel(
@@ -27,7 +28,7 @@ class ChartTablePageTest {
             val names = List(seriesCount) { if (it == 0) "A" else "B" }
             val all = model.buildTableData(colors, names, "Series").rows
             assertEquals(when (style) {
-                ChartStyle.Scatter -> 146
+                ChartStyle.Scatter, ChartStyle.Bubble -> 146
                 ChartStyle.Boxplot -> 2
                 ChartStyle.Histogram -> 9
                 else -> 73

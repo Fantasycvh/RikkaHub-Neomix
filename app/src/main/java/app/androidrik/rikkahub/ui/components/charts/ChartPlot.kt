@@ -429,7 +429,7 @@ internal fun ChartPlot(
                 drawComboChart(spec, geometry, colors, plot, slot, labelGap, textMeasurer, labelStyle, axisColor, scratch)
             }
 
-            ChartStyle.Heatmap, ChartStyle.Histogram, ChartStyle.Boxplot,
+            ChartStyle.Heatmap, ChartStyle.Histogram, ChartStyle.Bubble, ChartStyle.Boxplot,
             ChartStyle.HorizontalBar, ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar -> Unit
         }
 

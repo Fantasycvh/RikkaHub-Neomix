@@ -87,6 +87,7 @@ internal class HeatScale(val low: Double, val high: Double) {
 internal fun ChartModel.statisticalScene(width: Float, height: Float): StatisticalScene {
     val scene = StatisticalScene(width, height)
     when (style) {
+        ChartStyle.Bubble -> scene.bubbles(this)
         ChartStyle.Boxplot -> scene.boxes(this)
         ChartStyle.Histogram -> scene.histogram(this)
         ChartStyle.Heatmap -> scene.heatmap(this)
