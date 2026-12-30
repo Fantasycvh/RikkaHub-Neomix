@@ -73,6 +73,11 @@ import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.plus
 import app.androidrik.rikkahub.web.WebServerManager
 import org.koin.compose.koinInject
+import androidx.compose.runtime.CompositionLocalProvider
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 /** 端口 / 口令的本地输入去抖（提交设置时用；避免逐键 DataStore 写入与回写竞态）。 */
 private const val PORT_SAVE_DEBOUNCE_MS = 400L
@@ -239,251 +244,255 @@ fun SettingWebPage() {
         toaster.show(copiedText)
     }
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.setting_page_web_server)) },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    if (serverState.isLoading) return@ExtendedFloatingActionButton
-                    if (!serverState.isRunning) {
-                        requestServerStart()
-                    } else {
-                        val intent = Intent(context, WebServerService::class.java).apply {
-                            action = WebServerService.ACTION_STOP
-                        }
-                        context.startService(intent)
-                        scope.launch {
-                            settingsStore.update { it.copy(webServerEnabled = false) }
-                        }
-                    }
-                },
-                icon = {
-                    if (serverState.isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            strokeWidth = 3.dp,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (serverState.isRunning) HugeIcons.Stop else HugeIcons.Play,
-                            contentDescription = null,
-                        )
-                    }
-                },
-                text = {
-                    Text(
-                        if (serverState.isRunning) {
-                            stringResource(R.string.setting_page_web_server_stop)
+    val handle = rememberSettingRevealHost(spec = webPageSpec, settings = settings, onSelectTab = { }, onExpandFold = { }, pageTopAnchorId = webPageSpec.pageTopAnchorId)
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = { Text(stringResource(R.string.setting_page_web_server)) },
+                    navigationIcon = { BackButton() },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors),
+                )
+            },
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        if (serverState.isLoading) return@ExtendedFloatingActionButton
+                        if (!serverState.isRunning) {
+                            requestServerStart()
                         } else {
-                            stringResource(R.string.setting_page_web_server_start)
+                            val intent = Intent(context, WebServerService::class.java).apply {
+                                action = WebServerService.ACTION_STOP
+                            }
+                            context.startService(intent)
+                            scope.launch {
+                                settingsStore.update { it.copy(webServerEnabled = false) }
+                            }
                         }
-                    )
-                },
-                containerColor = if (serverState.isRunning) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                },
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(innerPadding + PaddingValues(8.dp)),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            CardGroup(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
-            ) {
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_page_web_server_port)) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_web_server_port_desc)) },
-                        trailingContent = {
-                            TextField(
-                                value = portText,
-                                // 只更新本地态；落盘交给上面的去抖 LaunchedEffect（避免逐键写 + 回写竞态）。
-                                onValueChange = { value ->
-                                    portText = value.filter { it.isDigit() }
-                                    portDirty = true
-                                },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                isError = portText.toIntOrNull()?.let { it !in 1024..65535 } ?: true,
-                                modifier = Modifier.width(100.dp),
-                                // 未加载完成 / 运行中都不允许编辑（dummy Settings 的默认值不可信）。
-                                enabled = !serverState.isRunning && !settings.init,
-                                shape = CircleShape,
-                                colors = TextFieldDefaults.colors(
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                    errorIndicatorColor = Color.Transparent,
-                                    disabledIndicatorColor = Color.Transparent
-                                )
+                    },
+                    icon = {
+                        if (serverState.isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 3.dp,
                             )
-                        },
-                    )
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_page_web_server_localhost_only)) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_web_server_localhost_only_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.webServerLocalhostOnly,
-                                onCheckedChange = { checked ->
-                                    scope.launch {
-                                        settingsStore.update {
-                                            it.copy(webServerLocalhostOnly = checked)
-                                        }
-                                    }
-                                },
-                                // 运行中不允许切换 需重启服务生效；加载完成前也不允许写 dummy 设置。
-                                enabled = !serverState.isRunning && !settings.init,
+                        } else {
+                            Icon(
+                                imageVector = if (serverState.isRunning) HugeIcons.Stop else HugeIcons.Play,
+                                contentDescription = null,
                             )
-                        },
-                    )
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_page_web_server_jwt_enable)) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_web_server_jwt_enable_desc)) },
-                        trailingContent = {
-                            // 安全策略：**不再提供「不鉴权」模式**。该开关恒为开且不可操作；
-                            // 存量设置里的 false 由 PreferencesStore 读路径强制纠正，
-                            // WebServerManager 启动前还会再校验一次口令与鉴权开关。
-                            Switch(
-                                checked = true,
-                                onCheckedChange = {},
-                                enabled = false,
-                            )
-                        },
-                    )
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_page_web_server_password)) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_web_server_password_desc)) },
-                        trailingContent = {
-                            TextField(
-                                value = accessPasswordText,
-                                // 只更新本地态；去抖后单独提交口令。**不再**连带写
-                                // webServerJwtEnabled（清空口令不关闭鉴权；空口令由 Manager 拒绝启动）。
-                                onValueChange = { value ->
-                                    accessPasswordText = value
-                                    passwordDirty = true
-                                },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                visualTransformation = if (passwordVisible) {
-                                    VisualTransformation.None
-                                } else {
-                                    PasswordVisualTransformation()
-                                },
-                                trailingIcon = {
-                                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                        Icon(
-                                            imageVector = if (passwordVisible) HugeIcons.ViewOff else HugeIcons.View,
-                                            contentDescription = null
-                                        )
-                                    }
-                                },
-                                singleLine = true,
-                                // 口令是强制的：为空即标错（启动按钮/Manager 也会拒绝）。
-                                isError = accessPasswordText.isBlank(),
-                                enabled = !settings.init,
-                                modifier = Modifier.width(180.dp),
-                                shape = CircleShape,
-                                colors = TextFieldDefaults.colors(
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                    errorIndicatorColor = Color.Transparent,
-                                    disabledIndicatorColor = Color.Transparent
-                                )
-                            )
-                        },
-                    )
-                    if (serverState.isRunning) {
-                        val port = serverState.port
-                        if (!serverState.localhostOnly) {
-                            // 取不到 WiFi IP（如移动数据下）时不显示可点击的假地址——那时
-                            // address 为 null，旧写法会 `?: "localhost"` 把「本机地址」冒充成
-                            // 「局域网地址」，误导用户复制到一个外部设备打不开的 URL。
-                            val address = serverState.address
-                            if (address != null) {
-                                val lanUrl = "http://$address:$port"
-                                item(
-                                    onClick = { copyUrl(lanUrl) },
-                                    headlineContent = { Text(stringResource(R.string.setting_page_web_server_lan_address)) },
-                                    supportingContent = { Text(lanUrl) },
-                                )
+                        }
+                    },
+                    text = {
+                        Text(
+                            if (serverState.isRunning) {
+                                stringResource(R.string.setting_page_web_server_stop)
                             } else {
-                                item(
-                                    headlineContent = { Text(stringResource(R.string.setting_page_web_server_lan_address)) },
-                                    supportingContent = {
-                                        Text(
-                                            text = stringResource(R.string.setting_page_web_server_lan_unavailable),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    },
-                                )
+                                stringResource(R.string.setting_page_web_server_start)
                             }
-
-                            if (serverState.hostname != null) {
-                                val mdnsUrl = "http://${serverState.hostname}:$port"
-                                item(
-                                    onClick = { copyUrl(mdnsUrl) },
-                                    headlineContent = { Text(stringResource(R.string.setting_page_web_server_mdns_address)) },
-                                    supportingContent = { Text(mdnsUrl) },
-                                )
-                            }
-                        }
-
-                        val localUrl = "http://localhost:$port"
-                        item(
-                            onClick = { copyUrl(localUrl) },
-                            headlineContent = { Text(stringResource(R.string.setting_page_web_server_local_address)) },
-                            supportingContent = { Text(localUrl) },
                         )
-                    }
-                    item(
-                        headlineContent = {
-                            Text(
-                                text = stringResource(R.string.setting_page_web_server_address_note),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                    },
+                    containerColor = if (serverState.isRunning) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor,
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(innerPadding + PaddingValues(8.dp))
+                    .settingAnchor("SettingWeb.top"),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                CardGroup(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                ) {
+                        item(anchorId = "web.port", 
+                            headlineContent = { Text(stringResource(R.string.setting_page_web_server_port)) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_web_server_port_desc)) },
+                            trailingContent = {
+                                TextField(
+                                    value = portText,
+                                    // 只更新本地态；落盘交给上面的去抖 LaunchedEffect（避免逐键写 + 回写竞态）。
+                                    onValueChange = { value ->
+                                        portText = value.filter { it.isDigit() }
+                                        portDirty = true
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    isError = portText.toIntOrNull()?.let { it !in 1024..65535 } ?: true,
+                                    modifier = Modifier.width(100.dp),
+                                    // 未加载完成 / 运行中都不允许编辑（dummy Settings 的默认值不可信）。
+                                    enabled = !serverState.isRunning && !settings.init,
+                                    shape = CircleShape,
+                                    colors = TextFieldDefaults.colors(
+                                        focusedIndicatorColor = Color.Transparent,
+                                        unfocusedIndicatorColor = Color.Transparent,
+                                        errorIndicatorColor = Color.Transparent,
+                                        disabledIndicatorColor = Color.Transparent
+                                    )
+                                )
+                            },
+                        )
+                        item(anchorId = "web.localhost_only", 
+                            headlineContent = { Text(stringResource(R.string.setting_page_web_server_localhost_only)) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_web_server_localhost_only_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = settings.webServerLocalhostOnly,
+                                    onCheckedChange = { checked ->
+                                        scope.launch {
+                                            settingsStore.update {
+                                                it.copy(webServerLocalhostOnly = checked)
+                                            }
+                                        }
+                                    },
+                                    // 运行中不允许切换 需重启服务生效；加载完成前也不允许写 dummy 设置。
+                                    enabled = !serverState.isRunning && !settings.init,
+                                )
+                            },
+                        )
+                        item(anchorId = "web.jwt_enable", 
+                            headlineContent = { Text(stringResource(R.string.setting_page_web_server_jwt_enable)) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_web_server_jwt_enable_desc)) },
+                            trailingContent = {
+                                // 安全策略：**不再提供「不鉴权」模式**。该开关恒为开且不可操作；
+                                // 存量设置里的 false 由 PreferencesStore 读路径强制纠正，
+                                // WebServerManager 启动前还会再校验一次口令与鉴权开关。
+                                Switch(
+                                    checked = true,
+                                    onCheckedChange = {},
+                                    enabled = false,
+                                )
+                            },
+                        )
+                        item(anchorId = "web.password", 
+                            headlineContent = { Text(stringResource(R.string.setting_page_web_server_password)) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_web_server_password_desc)) },
+                            trailingContent = {
+                                TextField(
+                                    value = accessPasswordText,
+                                    // 只更新本地态；去抖后单独提交口令。**不再**连带写
+                                    // webServerJwtEnabled（清空口令不关闭鉴权；空口令由 Manager 拒绝启动）。
+                                    onValueChange = { value ->
+                                        accessPasswordText = value
+                                        passwordDirty = true
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    visualTransformation = if (passwordVisible) {
+                                        VisualTransformation.None
+                                    } else {
+                                        PasswordVisualTransformation()
+                                    },
+                                    trailingIcon = {
+                                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                            Icon(
+                                                imageVector = if (passwordVisible) HugeIcons.ViewOff else HugeIcons.View,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    },
+                                    singleLine = true,
+                                    // 口令是强制的：为空即标错（启动按钮/Manager 也会拒绝）。
+                                    isError = accessPasswordText.isBlank(),
+                                    enabled = !settings.init,
+                                    modifier = Modifier.width(180.dp),
+                                    shape = CircleShape,
+                                    colors = TextFieldDefaults.colors(
+                                        focusedIndicatorColor = Color.Transparent,
+                                        unfocusedIndicatorColor = Color.Transparent,
+                                        errorIndicatorColor = Color.Transparent,
+                                        disabledIndicatorColor = Color.Transparent
+                                    )
+                                )
+                            },
+                        )
+                        if (serverState.isRunning) {
+                            val port = serverState.port
+                            if (!serverState.localhostOnly) {
+                                // 取不到 WiFi IP（如移动数据下）时不显示可点击的假地址——那时
+                                // address 为 null，旧写法会 `?: "localhost"` 把「本机地址」冒充成
+                                // 「局域网地址」，误导用户复制到一个外部设备打不开的 URL。
+                                val address = serverState.address
+                                if (address != null) {
+                                    val lanUrl = "http://$address:$port"
+                                    item(
+                                        onClick = { copyUrl(lanUrl) },
+                                        headlineContent = { Text(stringResource(R.string.setting_page_web_server_lan_address)) },
+                                        supportingContent = { Text(lanUrl) },
+                                    )
+                                } else {
+                                    item(
+                                        headlineContent = { Text(stringResource(R.string.setting_page_web_server_lan_address)) },
+                                        supportingContent = {
+                                            Text(
+                                                text = stringResource(R.string.setting_page_web_server_lan_unavailable),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        },
+                                    )
+                                }
+
+                                if (serverState.hostname != null) {
+                                    val mdnsUrl = "http://${serverState.hostname}:$port"
+                                    item(
+                                        onClick = { copyUrl(mdnsUrl) },
+                                        headlineContent = { Text(stringResource(R.string.setting_page_web_server_mdns_address)) },
+                                        supportingContent = { Text(mdnsUrl) },
+                                    )
+                                }
+                            }
+
+                            val localUrl = "http://localhost:$port"
+                            item(
+                                onClick = { copyUrl(localUrl) },
+                                headlineContent = { Text(stringResource(R.string.setting_page_web_server_local_address)) },
+                                supportingContent = { Text(localUrl) },
                             )
-                        },
-                        supportingContent = {
-                            Text(
-                                text = stringResource(R.string.setting_page_web_server_address_note_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                    )
-                    if (serverState.error != null) {
+                        }
                         item(
                             headlineContent = {
                                 Text(
-                                    text = stringResource(R.string.setting_page_web_server_error),
-                                    color = MaterialTheme.colorScheme.error
+                                    text = stringResource(R.string.setting_page_web_server_address_note),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             },
                             supportingContent = {
                                 Text(
-                                    text = serverState.error ?: "",
-                                    color = MaterialTheme.colorScheme.error
+                                    text = stringResource(R.string.setting_page_web_server_address_note_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             },
                         )
-                    }
+                        if (serverState.error != null) {
+                            item(
+                                headlineContent = {
+                                    Text(
+                                        text = stringResource(R.string.setting_page_web_server_error),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = serverState.error ?: "",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                            )
+                        }
+                }
             }
         }
     }

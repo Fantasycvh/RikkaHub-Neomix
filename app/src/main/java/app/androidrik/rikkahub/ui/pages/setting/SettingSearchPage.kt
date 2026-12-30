@@ -73,6 +73,11 @@ import app.androidrik.search.withEnabled
 import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 @Composable
 fun SettingSearchPage(vm: SettingVM = koinViewModel()) {
@@ -83,119 +88,123 @@ fun SettingSearchPage(vm: SettingVM = koinViewModel()) {
     val nav = LocalNavController.current
     var showAddDialog by remember { mutableStateOf(false) }
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(stringResource(R.string.setting_page_search_title))
-                },
-                navigationIcon = {
-                    BackButton()
-                },
-                actions = {
-                    IconButton(
-                        onClick = { showAddDialog = true }
-                    ) {
-                        Icon(
-                            imageVector = HugeIcons.Add01,
-                            contentDescription = stringResource(R.string.setting_page_search_add_provider)
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors)
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor
-    ) {
-        // 拖动只改本地顺序、松手才落盘：设置异步回流会把每帧移动改回去（抽搐，同 ModelList dc2a43003）
-        val serviceDragOrder = remember { DragOrderState<SearchServiceOptions>() }
-        val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-            val fromIndex = from.index
-            val toIndex = to.index
+    val handle = rememberSettingRevealHost(spec = searchPageSpec, settings = settings, onSelectTab = { }, onExpandFold = { }, pageTopAnchorId = searchPageSpec.pageTopAnchorId)
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = {
+                        Text(stringResource(R.string.setting_page_search_title))
+                    },
+                    navigationIcon = {
+                        BackButton()
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = { showAddDialog = true },
+                            modifier = Modifier.settingAnchor("search.add_provider"),
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.Add01,
+                                contentDescription = stringResource(R.string.setting_page_search_add_provider)
+                            )
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors)
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor
+        ) {
+            // 拖动只改本地顺序、松手才落盘：设置异步回流会把每帧移动改回去（抽搐，同 ModelList dc2a43003）
+            val serviceDragOrder = remember { DragOrderState<SearchServiceOptions>() }
+            val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
+                val fromIndex = from.index
+                val toIndex = to.index
 
-            if (fromIndex >= 0 && toIndex >= 0 && fromIndex < settings.searchServices.size && toIndex < settings.searchServices.size) {
-                serviceDragOrder.onMove(settings.searchServices) { services ->
-                    services.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+                if (fromIndex >= 0 && toIndex >= 0 && fromIndex < settings.searchServices.size && toIndex < settings.searchServices.size) {
+                    serviceDragOrder.onMove(settings.searchServices) { services ->
+                        services.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+                    }
                 }
             }
-        }
-        LaunchedEffect(settings.searchServices) { serviceDragOrder.syncFromSource(settings.searchServices) }
-        val haptic = LocalHapticFeedback.current
+            LaunchedEffect(settings.searchServices) { serviceDragOrder.syncFromSource(settings.searchServices) }
+            val haptic = LocalHapticFeedback.current
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding(),
-            contentPadding = it + PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            state = lazyListState
-        ) {
-            items(serviceDragOrder.pendingOrder ?: settings.searchServices, key = { it.id }) { service ->
-                ReorderableItem(
-                    state = reorderableState,
-                    key = service.id
-                ) { isDragging ->
-                    SearchProviderCard(
-                        service = service,
-                        onEdit = {
-                            nav.navigate(Screen.SettingSearchDetail(service.id.toString()))
-                        },
-                        onDelete = {
-                            if (settings.searchServices.size > 1) {
-                                val index = settings.searchServices.indexOf(service)
-                                val newServices = settings.searchServices.toMutableList()
-                                newServices.removeAt(index)
-                                vm.updateSettings(
-                                    settings.copy(searchServices = newServices)
-                                )
-                            }
-                        },
-                        // 停用当前选中项时自动切到第一个启用的服务，避免「选中项不可用」的死状态；
-                        // 全部停用时保持索引（此时搜索工具不注册，联网搜索整体降级，见 SearchTools）
-                        onToggleEnabled = { enabled ->
-                            val newServices = settings.searchServices.map {
-                                if (it.id == service.id) it.withEnabled(enabled) else it
-                            }
-                            val newSelected = if (!enabled && settings.searchServiceSelected == settings.searchServices.indexOf(service)) {
-                                newServices.withIndex().firstOrNull { it.value.enabled }?.index
-                                    ?: settings.searchServiceSelected
-                            } else {
-                                settings.searchServiceSelected
-                            }
-                            vm.updateSettings(
-                                settings.copy(searchServices = newServices, searchServiceSelected = newSelected)
-                            )
-                        },
-                        canDelete = settings.searchServices.size > 1,
-                        modifier = Modifier
-                            .scale(if (isDragging) 0.95f else 1f)
-                            .animateItem()
-                            .longPressDraggableHandle(
-                                onDragStarted = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                },
-                                onDragStopped = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                                    serviceDragOrder.onDragStopped { order ->
-                                        vm.updateSettings(settings.copy(searchServices = order))
-                                    }
+            LazyColumn(
+                modifier = (Modifier
+                    .fillMaxSize()
+                    .imePadding()).settingAnchor("SettingSearch.top"),
+                contentPadding = it + PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                state = lazyListState
+            ) {
+                items(serviceDragOrder.pendingOrder ?: settings.searchServices, key = { it.id }) { service ->
+                    ReorderableItem(
+                        state = reorderableState,
+                        key = service.id
+                    ) { isDragging ->
+                        SearchProviderCard(
+                            service = service,
+                            onEdit = {
+                                nav.navigate(Screen.SettingSearchDetail(service.id.toString()))
+                            },
+                            onDelete = {
+                                if (settings.searchServices.size > 1) {
+                                    val index = settings.searchServices.indexOf(service)
+                                    val newServices = settings.searchServices.toMutableList()
+                                    newServices.removeAt(index)
+                                    vm.updateSettings(
+                                        settings.copy(searchServices = newServices)
+                                    )
                                 }
+                            },
+                            // 停用当前选中项时自动切到第一个启用的服务，避免「选中项不可用」的死状态；
+                            // 全部停用时保持索引（此时搜索工具不注册，联网搜索整体降级，见 SearchTools）
+                            onToggleEnabled = { enabled ->
+                                val newServices = settings.searchServices.map {
+                                    if (it.id == service.id) it.withEnabled(enabled) else it
+                                }
+                                val newSelected = if (!enabled && settings.searchServiceSelected == settings.searchServices.indexOf(service)) {
+                                    newServices.withIndex().firstOrNull { it.value.enabled }?.index
+                                        ?: settings.searchServiceSelected
+                                } else {
+                                    settings.searchServiceSelected
+                                }
+                                vm.updateSettings(
+                                    settings.copy(searchServices = newServices, searchServiceSelected = newSelected)
+                                )
+                            },
+                            canDelete = settings.searchServices.size > 1,
+                            modifier = Modifier
+                                .scale(if (isDragging) 0.95f else 1f)
+                                .animateItem()
+                                .longPressDraggableHandle(
+                                    onDragStarted = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                    },
+                                    onDragStopped = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                        serviceDragOrder.onDragStopped { order ->
+                                            vm.updateSettings(settings.copy(searchServices = order))
+                                        }
+                                    }
+                                )
+                        )
+                    }
+                }
+
+                item("common_options") {
+                    CommonOptions(
+                        settings = settings,
+                        onUpdate = { options ->
+                            vm.updateSettings(
+                                settings.copy(searchCommonOptions = options)
                             )
+                        }
                     )
                 }
-            }
-
-            item("common_options") {
-                CommonOptions(
-                    settings = settings,
-                    onUpdate = { options ->
-                        vm.updateSettings(
-                            settings.copy(searchCommonOptions = options)
-                        )
-                    }
-                )
             }
         }
     }
@@ -470,6 +479,7 @@ private fun CommonOptions(
             )
 
             FormItem(
+                modifier = Modifier.settingAnchor("search.result_size"),
                 label = {
                     Text(stringResource(R.string.setting_page_search_result_size))
                 }

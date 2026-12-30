@@ -113,7 +113,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchCatalog
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchMatcher
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchPreparer
-import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
 import app.androidrik.rikkahub.ui.pages.setting.search.formatSettingSearchBreadcrumb
 import app.androidrik.rikkahub.ui.pages.setting.search.openSettingSearchResult
 import app.androidrik.rikkahub.ui.components.ui.Select
@@ -131,6 +130,11 @@ import app.androidrik.rikkahub.web.WebServerManager
 import org.koin.androidx.compose.koinViewModel
 
 import org.koin.compose.koinInject
+import androidx.compose.runtime.CompositionLocalProvider
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 @Composable
 fun SettingPage(vm: SettingVM = koinViewModel()) {
@@ -174,479 +178,474 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
     }
     BackHandler(enabled = query.isNotBlank()) { searchState.clearText() }
     var showUserProfileSheet by remember { mutableStateOf(false) }
-    val pendingReveal by SettingSearchReveal.pending.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingReveal?.token) {
-        val req = pendingReveal ?: return@LaunchedEffect
-        if (req.target.route == Screen.Setting && req.target.foldId == SettingAdvancedSection.USER_PROFILE) {
-            showUserProfileSheet = true
-            SettingSearchReveal.complete(req.token)
-        }
-    }
+    val handle = rememberSettingRevealHost(homePageSpec, settings, onSelectTab = { }, onExpandFold = { fold -> if (fold == SettingAdvancedSection.USER_PROFILE) showUserProfileSheet = true })
 
-    GlassTopBarScaffold(
-        displaySetting = settings.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(text = stringResource(R.string.settings))
-                },
-                navigationIcon = {
-                    BackButton()
-                },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors)
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    start = innerPadding.calculateStartPadding(layoutDirection),
-                    end = innerPadding.calculateEndPadding(layoutDirection),
-                    top = innerPadding.calculateTopPadding(),
-                ),
-        ) {
-            InlineSettingSearchField(
-                state = searchState,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            if (query.isNotBlank()) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .imePadding(),
-                    contentPadding = PaddingValues(
-                        start = 8.dp,
-                        end = 8.dp,
-                        top = 4.dp,
-                        bottom = innerPadding.calculateBottomPadding() + 16.dp,
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(
+            displaySetting = settings.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = {
+                        Text(text = stringResource(R.string.settings))
+                    },
+                    navigationIcon = {
+                        BackButton()
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors)
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = innerPadding.calculateStartPadding(layoutDirection),
+                        end = innerPadding.calculateEndPadding(layoutDirection),
+                        top = innerPadding.calculateTopPadding(),
                     ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (searchHits.isEmpty()) {
-                        item("noResult") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+            ) {
+                InlineSettingSearchField(
+                    state = searchState,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).settingAnchor("Setting.top"),
+                )
+                if (query.isNotBlank()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .imePadding(),
+                        contentPadding = PaddingValues(
+                            start = 8.dp,
+                            end = 8.dp,
+                            top = 4.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 16.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (searchHits.isEmpty()) {
+                            item("noResult") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.setting_global_search_no_result, query),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.setting_global_search_no_result_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            item("resultCount") {
                                 Text(
-                                    text = stringResource(R.string.setting_global_search_no_result, query),
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = stringResource(R.string.setting_global_search_result_count, searchHits.size),
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = stringResource(R.string.setting_global_search_no_result_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                 )
                             }
-                        }
-                    } else {
-                        item("resultCount") {
-                            Text(
-                                text = stringResource(R.string.setting_global_search_result_count, searchHits.size),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            )
-                        }
-                        items(searchHits, key = { it.entry.id }) { hit ->
-                            CardGroup(modifier = Modifier.fillMaxWidth()) {
-                                item(
-                                    onClick = {
-                                        openSettingSearchResult(
-                                            navController = navController,
-                                            currentRoute = Screen.Setting,
-                                            entry = hit.entry,
-                                            clearInlineQuery = { searchState.clearText() },
-                                        )
-                                    },
-                                    headlineContent = { Text(stringResource(hit.entry.title)) },
-                                    supportingContent = {
-                                        val titleText = stringResource(hit.entry.title)
-                                        val pageText = stringResource(hit.entry.pageTitle)
-                                        val sectionText = hit.entry.section?.let { stringResource(it) }
-                                        val breadcrumb = formatSettingSearchBreadcrumb(pageText, titleText, sectionText)
-                                        if (breadcrumb.isNotEmpty() || hit.matchedInDescription) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                if (breadcrumb.isNotEmpty()) {
-                                                    Text(
-                                                        breadcrumb,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                                if (hit.matchedInDescription) {
-                                                    hit.entry.description?.let { desc ->
+                            items(searchHits, key = { it.entry.id }) { hit ->
+                                CardGroup(modifier = Modifier.fillMaxWidth()) {
+                                    item(
+                                        onClick = {
+                                            openSettingSearchResult(
+                                                navController = navController,
+                                                currentRoute = Screen.Setting,
+                                                entry = hit.entry,
+                                                clearInlineQuery = { searchState.clearText() },
+                                            )
+                                        },
+                                        headlineContent = { Text(stringResource(hit.entry.title)) },
+                                        supportingContent = {
+                                            val titleText = stringResource(hit.entry.title)
+                                            val pageText = stringResource(hit.entry.pageTitle)
+                                            val sectionText = hit.entry.section?.let { stringResource(it) }
+                                            val breadcrumb = formatSettingSearchBreadcrumb(pageText, titleText, sectionText)
+                                            if (breadcrumb.isNotEmpty() || hit.matchedInDescription) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    if (breadcrumb.isNotEmpty()) {
                                                         Text(
-                                                            stringResource(desc),
+                                                            breadcrumb,
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            maxLines = 2,
-                                                            overflow = TextOverflow.Ellipsis,
                                                         )
+                                                    }
+                                                    if (hit.matchedInDescription) {
+                                                        hit.entry.description?.let { desc ->
+                                                            Text(
+                                                                stringResource(desc),
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
-                                    },
-                                    trailingContent = {
-                                        Icon(
-                                            HugeIcons.ArrowRight01,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    },
-                                )
+                                        },
+                                        trailingContent = {
+                                            Icon(
+                                                HugeIcons.ArrowRight01,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding()) + appSkinPagePadding(),
+                        verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
+                    ) {
+                        if (showFeatureShortcut) {
+                    item("featureShortcut") {
+                        SettingFeatureShortcut(
+                            taskCenterEnabled = settings.taskCenterEnabled,
+                            onNavigate = { navController.navigate(it) },
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
+                }
+
+                if (settings.isNotConfigured()) {
+                    item {
+                        ProviderConfigWarningCard(navController)
+                    }
+                }
+
+                val missingLocalNetwork = localNetworkPermission?.allRequiredPermissionsGranted == false
+                val missingNotification = notificationPermission?.allRequiredPermissionsGranted == false
+                if (missingLocalNetwork || missingNotification) {
+                    item("permissionReminder") {
+                        val missingNames = buildList {
+                            if (missingLocalNetwork) add(stringResource(R.string.permission_local_network))
+                            if (missingNotification) add(stringResource(R.string.permission_notification))
+                        }
+                        val permTitle = stringResource(R.string.setting_home_permission_reminder_title)
+                        val permHint = buildFoldHint(missingNames)
+                        var permissionFoldOpen by rememberSaveable { mutableStateOf(false) }
+                        CardGroup(modifier = Modifier.padding(horizontal = 8.dp)) {
+                            settingAdvancedGroup(
+                                title = permTitle,
+                                hint = permHint,
+                                foldId = "setting.permission_reminder",
+                                expanded = permissionFoldOpen,
+                                onToggle = { open -> permissionFoldOpen = open },
+                                highlighted = false,
+                            ) {
+                                localNetworkPermission?.let { permission ->
+                                    if (missingLocalNetwork) {
+                                        formItem { LocalNetworkPermissionCard(permissionState = permission) }
+                                    }
+                                }
+                                notificationPermission?.let { permission ->
+                                    if (missingNotification) {
+                                        formItem { NotificationPermissionCard(permissionState = permission) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding()) + appSkinPagePadding(),
-                    verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
-                ) {
-                    if (showFeatureShortcut) {
-                item("featureShortcut") {
-                    SettingFeatureShortcut(
-                        taskCenterEnabled = settings.taskCenterEnabled,
-                        onNavigate = { navController.navigate(it) },
+                // 1. 对话与个性化（4 行）
+                item("groupChatPersonal") {
+                    val displayUserNickname = summaries.userNickname ?: stringResource(R.string.user_default_name)
+                    CardGroup(
                         modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                }
-            }
-
-            if (settings.isNotConfigured()) {
-                item {
-                    ProviderConfigWarningCard(navController)
-                }
-            }
-
-            val missingLocalNetwork = localNetworkPermission?.allRequiredPermissionsGranted == false
-            val missingNotification = notificationPermission?.allRequiredPermissionsGranted == false
-            if (missingLocalNetwork || missingNotification) {
-                item("permissionReminder") {
-                    val missingNames = buildList {
-                        if (missingLocalNetwork) add(stringResource(R.string.permission_local_network))
-                        if (missingNotification) add(stringResource(R.string.permission_notification))
-                    }
-                    val permTitle = stringResource(R.string.setting_home_permission_reminder_title)
-                    val permHint = buildFoldHint(missingNames)
-                    var permissionFoldOpen by rememberSaveable { mutableStateOf(false) }
-                    CardGroup(modifier = Modifier.padding(horizontal = 8.dp)) {
-                        settingAdvancedGroup(
-                            title = permTitle,
-                            hint = permHint,
-                            foldId = "setting.permission_reminder",
-                            expanded = permissionFoldOpen,
-                            onToggle = { open -> permissionFoldOpen = open },
-                            highlighted = false,
-                        ) {
-                            localNetworkPermission?.let { permission ->
-                                if (missingLocalNetwork) {
-                                    formItem { LocalNetworkPermissionCard(permissionState = permission) }
-                                }
-                            }
-                            notificationPermission?.let { permission ->
-                                if (missingNotification) {
-                                    formItem { NotificationPermissionCard(permissionState = permission) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // 1. 对话与个性化（4 行）
-            item("groupChatPersonal") {
-                val displayUserNickname = summaries.userNickname ?: stringResource(R.string.user_default_name)
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_home_group_chat_personal)) },
-                ) {
-                    item(
-                        onClick = { navController.navigate(Screen.SettingAppearance) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.PaintBoard, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_entry_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_title)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                summaries.skinName ?: stringResource(R.string.setting_page_summary_default_skin),
-                            )
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingPreferencesGeneral) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },
-                        headlineContent = { Text(stringResource(R.string.setting_chat_input_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_general_desc)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                stringResource(
-                                    if (settings.displaySetting.sendOnEnter) {
-                                        R.string.setting_preferences_chip_enter_to_send
-                                    } else {
-                                        R.string.setting_preferences_chip_enter_newline
-                                    }
+                        title = { Text(stringResource(R.string.setting_home_group_chat_personal)) },
+                    ) {
+                        item(anchorId = "home.appearance", 
+                            onClick = { navController.navigate(Screen.SettingAppearance) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.PaintBoard, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_appearance_entry_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_appearance_title)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    summaries.skinName ?: stringResource(R.string.setting_page_summary_default_skin),
                                 )
-                            )
-                        },
-                    )
-                    item(
-                        onClick = { showUserProfileSheet = true },
-                        leadingContent = {
-                            UserProfileLeadingAvatar(
-                                name = displayUserNickname,
-                                avatar = settings.displaySetting.userAvatar,
-                                onClick = { showUserProfileSheet = true },
-                            )
-                        },
-                        supportingContent = { Text(stringResource(R.string.setting_page_user_profile_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_user_profile)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                text = displayUserNickname,
-                                emphasized = summaries.userNickname != null,
-                            )
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.Assistant) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.LookTop, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                stringResource(R.string.setting_page_summary_count, summaries.assistantCount),
-                            )
-                        },
-                    )
-                }
-            }
-            // 2. 模型与生成（4 行）
-            item("groupModels") {
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_home_group_models)) },
-                ) {
-                    item(
-                        onClick = { navController.navigate(Screen.SettingModels) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.AiMagic, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_default_model_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_model_page_title)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                text = summaries.defaultModelName?.let(::compactModelChipLabel)
-                                    ?: stringResource(R.string.setting_page_summary_unset),
-                                emphasized = summaries.defaultModelName != null,
-                            )
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingProvider) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Brain02, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_providers_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_providers)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                text = if (summaries.enabledProviderCount > 0) {
-                                    stringResource(R.string.setting_page_summary_enabled_count, summaries.enabledProviderCount)
-                                } else {
-                                    stringResource(R.string.setting_page_summary_none)
-                                },
-                                emphasized = summaries.enabledProviderCount > 0,
-                            )
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingSearch) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.GlobalSearch, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_search_service_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_search_service)) },
-                        trailingValue = summaries.selectedSearchServiceName?.let { serviceName ->
-                            { CardGroupValueChip(serviceName) }
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingMedia) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Image02, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_media_and_speech_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_media_and_speech)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                text = if (summaries.mediaSpeechProviderCount > 0) {
-                                    stringResource(R.string.setting_page_summary_count, summaries.mediaSpeechProviderCount)
-                                } else {
-                                    stringResource(R.string.setting_page_summary_none)
-                                },
-                            )
-                        },
-                    )
-                }
-            }
-            // 3. 记忆与能力（4 行）
-            item("groupMemoryCapability") {
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_home_group_memory_capability)) },
-                ) {
-                    item(
-                        onClick = { navController.navigate(Screen.SettingMemory) },
-                        leadingContent = { AppSkinListItemIcon(Lucide.Share2, null) },
-                        headlineContent = { Text(stringResource(R.string.setting_memory_page_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_home_memory_consolidation_desc)) },
-                        trailingValue = {
-                            CardGroupValueChip(stringResource(settings.memoryTriggerConfig.mode.titleRes()))
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingKnowledgeBase) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Book02, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_kb_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_kb)) },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.Extensions) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Package, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_home_tools_automation_desc)) },
-                        headlineContent = { Text(stringResource(R.string.extensions_page_title)) },
-                        trailingValue = {
-                            CardGroupValueChip("MCP ${summaries.enabledMcpCount}")
-                        },
-                    )
-                    item(
-                        onClick = {
-                            navController.navigate(
-                                if (settings.taskCenterEnabled) Screen.TaskCenter else Screen.SettingScheduledTasks
-                            )
-                        },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Time02, null) },
-                        supportingContent = {
-                            Text(
-                                stringResource(
-                                    if (settings.taskCenterEnabled) R.string.task_center_desc else R.string.setting_page_scheduled_tasks_desc
-                                )
-                            )
-                        },
-                        headlineContent = {
-                            Text(
-                                stringResource(
-                                    if (settings.taskCenterEnabled) R.string.task_center_title else R.string.setting_page_scheduled_tasks
-                                )
-                            )
-                        },
-                        trailingValue = if (settings.taskCenterEnabled) {
-                            { CardGroupValueChip(stringResource(R.string.setting_preferences_chip_enabled)) }
-                        } else {
-                            null
-                        },
-                    )
-                }
-            }
-            // 4. 系统与数据（5 行）
-            item("groupSystemData") {
-                val scope = rememberCoroutineScope()
-                var storageState by remember { mutableStateOf(-1 to 0L) }
-                LifecycleResumeEffect(filesManager) {
-                    scope.launch { storageState = filesManager.countChatFiles() }
-                    onPauseOrDispose { }
-                }
-                val appLockChip = stringResource(
-                    if (settings.appLock.enabled) R.string.setting_preferences_chip_enabled else R.string.setting_preferences_chip_disabled
-                )
-                val notifChip = stringResource(
-                    if (settings.displaySetting.enableNotificationOnMessageGeneration) {
-                        R.string.setting_preferences_chip_enabled
-                    } else {
-                        R.string.setting_preferences_chip_disabled
-                    }
-                )
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_home_group_system_data)) },
-                ) {
-                    item(
-                        onClick = { navController.navigate(Screen.SettingPreferencesNetwork) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.GlobalSearch, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_network_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_preferences_network)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                stringResource(
-                                    if (settings.globalProxy.isConfigured) {
-                                        R.string.setting_preferences_chip_configured
-                                    } else {
-                                        R.string.setting_preferences_chip_direct
-                                    }
-                                ),
-                                emphasized = settings.globalProxy.isConfigured,
-                            )
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingPreferences) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_system_privacy_security_title)) },
-                        headlineContent = { Text(stringResource(R.string.setting_system_page_title)) },
-                        trailingValue = {
-                            CardGroupValueChip("$appLockChip · $notifChip")
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.Backup) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Database02, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_data_backup_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_data_backup)) },
-                        trailingValue = {
-                            val (labelRes, active) = when (summaries.backupMode) {
-                                SettingBackupSummaryMode.AUTO_SNAPSHOT ->
-                                    R.string.setting_page_summary_backup_auto_snapshot to true
-                                SettingBackupSummaryMode.REMINDER ->
-                                    R.string.setting_page_summary_backup_reminder to true
-                                SettingBackupSummaryMode.MANUAL ->
-                                    R.string.setting_page_summary_backup_manual to false
-                            }
-                            CardGroupValueChip(stringResource(labelRes), emphasized = active)
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingFiles) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Folder01, null) },
-                        supportingContent = {
-                            if (storageState.first == -1) {
-                                Text(stringResource(R.string.calculating))
-                            } else {
-                                Text(
+                            },
+                        )
+                        item(anchorId = "home.chat_input", 
+                            onClick = { navController.navigate(Screen.SettingPreferencesGeneral) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },
+                            headlineContent = { Text(stringResource(R.string.setting_chat_input_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_preferences_general_desc)) },
+                            trailingValue = {
+                                CardGroupValueChip(
                                     stringResource(
-                                        R.string.setting_page_chat_storage_desc,
-                                        storageState.first,
-                                        storageState.second / 1024 / 1024.0
+                                        if (settings.displaySetting.sendOnEnter) {
+                                            R.string.setting_preferences_chip_enter_to_send
+                                        } else {
+                                            R.string.setting_preferences_chip_enter_newline
+                                        }
                                     )
                                 )
-                            }
-                        },
-                        headlineContent = { Text(stringResource(R.string.setting_page_storage_hub)) },
+                            },
+                        )
+                        item(anchorId = "home.user_profile", 
+                            onClick = { showUserProfileSheet = true },
+                            leadingContent = {
+                                UserProfileLeadingAvatar(
+                                    name = displayUserNickname,
+                                    avatar = settings.displaySetting.userAvatar,
+                                    onClick = { showUserProfileSheet = true },
+                                )
+                            },
+                            supportingContent = { Text(stringResource(R.string.setting_page_user_profile_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_user_profile)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    text = displayUserNickname,
+                                    emphasized = summaries.userNickname != null,
+                                )
+                            },
+                        )
+                        item(anchorId = "home.assistant", 
+                            onClick = { navController.navigate(Screen.Assistant) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.LookTop, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    stringResource(R.string.setting_page_summary_count, summaries.assistantCount),
+                                )
+                            },
+                        )
+                    }
+                }
+                // 2. 模型与生成（4 行）
+                item("groupModels") {
+                    CardGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        title = { Text(stringResource(R.string.setting_home_group_models)) },
+                    ) {
+                        item(anchorId = "home.models", 
+                            onClick = { navController.navigate(Screen.SettingModels) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.AiMagic, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_default_model_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_model_page_title)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    text = summaries.defaultModelName?.let(::compactModelChipLabel)
+                                        ?: stringResource(R.string.setting_page_summary_unset),
+                                    emphasized = summaries.defaultModelName != null,
+                                )
+                            },
+                        )
+                        item(anchorId = "home.providers", 
+                            onClick = { navController.navigate(Screen.SettingProvider) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Brain02, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_providers_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_providers)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    text = if (summaries.enabledProviderCount > 0) {
+                                        stringResource(R.string.setting_page_summary_enabled_count, summaries.enabledProviderCount)
+                                    } else {
+                                        stringResource(R.string.setting_page_summary_none)
+                                    },
+                                    emphasized = summaries.enabledProviderCount > 0,
+                                )
+                            },
+                        )
+                        item(anchorId = "home.search_service", 
+                            onClick = { navController.navigate(Screen.SettingSearch) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.GlobalSearch, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_search_service_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_search_service)) },
+                            trailingValue = summaries.selectedSearchServiceName?.let { serviceName ->
+                                { CardGroupValueChip(serviceName) }
+                            },
+                        )
+                        item(anchorId = "home.media_speech", 
+                            onClick = { navController.navigate(Screen.SettingMedia) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Image02, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_media_and_speech_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_media_and_speech)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    text = if (summaries.mediaSpeechProviderCount > 0) {
+                                        stringResource(R.string.setting_page_summary_count, summaries.mediaSpeechProviderCount)
+                                    } else {
+                                        stringResource(R.string.setting_page_summary_none)
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+                // 3. 记忆与能力（4 行）
+                item("groupMemoryCapability") {
+                    CardGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        title = { Text(stringResource(R.string.setting_home_group_memory_capability)) },
+                    ) {
+                        item(anchorId = "home.memory", 
+                            onClick = { navController.navigate(Screen.SettingMemory) },
+                            leadingContent = { AppSkinListItemIcon(Lucide.Share2, null) },
+                            headlineContent = { Text(stringResource(R.string.setting_memory_page_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_home_memory_consolidation_desc)) },
+                            trailingValue = {
+                                CardGroupValueChip(stringResource(settings.memoryTriggerConfig.mode.titleRes()))
+                            },
+                        )
+                        item(anchorId = "home.kb", 
+                            onClick = { navController.navigate(Screen.SettingKnowledgeBase) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Book02, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_kb_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_kb)) },
+                        )
+                        item(anchorId = "home.extensions", 
+                            onClick = { navController.navigate(Screen.Extensions) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Package, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_home_tools_automation_desc)) },
+                            headlineContent = { Text(stringResource(R.string.extensions_page_title)) },
+                            trailingValue = {
+                                CardGroupValueChip("MCP ${summaries.enabledMcpCount}")
+                            },
+                        )
+                        item(anchorId = "home.task_or_schedule", 
+                            onClick = {
+                                navController.navigate(
+                                    if (settings.taskCenterEnabled) Screen.TaskCenter else Screen.SettingScheduledTasks
+                                )
+                            },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Time02, null) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(
+                                        if (settings.taskCenterEnabled) R.string.task_center_desc else R.string.setting_page_scheduled_tasks_desc
+                                    )
+                                )
+                            },
+                            headlineContent = {
+                                Text(
+                                    stringResource(
+                                        if (settings.taskCenterEnabled) R.string.task_center_title else R.string.setting_page_scheduled_tasks
+                                    )
+                                )
+                            },
+                            trailingValue = if (settings.taskCenterEnabled) {
+                                { CardGroupValueChip(stringResource(R.string.setting_preferences_chip_enabled)) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+                // 4. 系统与数据（5 行）
+                item("groupSystemData") {
+                    val scope = rememberCoroutineScope()
+                    var storageState by remember { mutableStateOf(-1 to 0L) }
+                    LifecycleResumeEffect(filesManager) {
+                        scope.launch { storageState = filesManager.countChatFiles() }
+                        onPauseOrDispose { }
+                    }
+                    val appLockChip = stringResource(
+                        if (settings.appLock.enabled) R.string.setting_preferences_chip_enabled else R.string.setting_preferences_chip_disabled
                     )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingAbout) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Clapping01, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_about_desc)) },
-                        headlineContent = { Text(stringResource(R.string.about_page_title)) },
-                        trailingValue = { CardGroupValueChip(BuildConfig.VERSION_NAME) },
+                    val notifChip = stringResource(
+                        if (settings.displaySetting.enableNotificationOnMessageGeneration) {
+                            R.string.setting_preferences_chip_enabled
+                        } else {
+                            R.string.setting_preferences_chip_disabled
+                        }
                     )
+                    CardGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        title = { Text(stringResource(R.string.setting_home_group_system_data)) },
+                    ) {
+                        item(anchorId = "home.network", 
+                            onClick = { navController.navigate(Screen.SettingPreferencesNetwork) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.GlobalSearch, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_preferences_network_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_preferences_network)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    stringResource(
+                                        if (settings.globalProxy.isConfigured) {
+                                            R.string.setting_preferences_chip_configured
+                                        } else {
+                                            R.string.setting_preferences_chip_direct
+                                        }
+                                    ),
+                                    emphasized = settings.globalProxy.isConfigured,
+                                )
+                            },
+                        )
+                        item(anchorId = "home.system", 
+                            onClick = { navController.navigate(Screen.SettingPreferences) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_system_privacy_security_title)) },
+                            headlineContent = { Text(stringResource(R.string.setting_system_page_title)) },
+                            trailingValue = {
+                                CardGroupValueChip("$appLockChip · $notifChip")
+                            },
+                        )
+                        item(anchorId = "home.backup", 
+                            onClick = { navController.navigate(Screen.Backup) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Database02, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_data_backup_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_data_backup)) },
+                            trailingValue = {
+                                val (labelRes, active) = when (summaries.backupMode) {
+                                    SettingBackupSummaryMode.AUTO_SNAPSHOT ->
+                                        R.string.setting_page_summary_backup_auto_snapshot to true
+                                    SettingBackupSummaryMode.REMINDER ->
+                                        R.string.setting_page_summary_backup_reminder to true
+                                    SettingBackupSummaryMode.MANUAL ->
+                                        R.string.setting_page_summary_backup_manual to false
+                                }
+                                CardGroupValueChip(stringResource(labelRes), emphasized = active)
+                            },
+                        )
+                        item(anchorId = "home.storage", 
+                            onClick = { navController.navigate(Screen.SettingFiles) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Folder01, null) },
+                            supportingContent = {
+                                if (storageState.first == -1) {
+                                    Text(stringResource(R.string.calculating))
+                                } else {
+                                    Text(
+                                        stringResource(
+                                            R.string.setting_page_chat_storage_desc,
+                                            storageState.first,
+                                            storageState.second / 1024 / 1024.0
+                                        )
+                                    )
+                                }
+                            },
+                            headlineContent = { Text(stringResource(R.string.setting_page_storage_hub)) },
+                        )
+                        item(anchorId = "home.about", 
+                            onClick = { navController.navigate(Screen.SettingAbout) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Clapping01, null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_about_desc)) },
+                            headlineContent = { Text(stringResource(R.string.about_page_title)) },
+                            trailingValue = { CardGroupValueChip(BuildConfig.VERSION_NAME) },
+                        )
+                    }
                 }
             }
-        }
+                }
             }
         }
     }

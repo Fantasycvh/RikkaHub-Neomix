@@ -33,25 +33,6 @@ class LegacySearchKeywordsBaselineTest {
         )
     }
 
-    /**
-     * B0 基线钉死：未开始迁移前 `SettingSearchIndex.entries` 与冻结快照逐字段一致。
-     * 注意：B2/B3 开始增量切流、B5 删除旧手抄列表时，本方法按规划替换为 B5 迁移完整性门禁
-     * （非退役旧条目 keywords 全部并入目标 SettingItemSpec），其余 baseline 自检测试保留到 B5 后仍可校验快照本身。
-     */
-    @Test
-    fun `current legacy SettingSearchIndex matches frozen B0 baseline before migration`() {
-        // 逐字段元组比较（stableKey 是独立常量键，不参与 route.toString() 派生）
-        data class Fields7(
-            val title: Int, val route: Any, val pageTitle: Int,
-            val description: Int?, val section: Int?,
-            val keywords: List<String>, val advancedSection: String?,
-        )
-        val current = SettingSearchIndex.entries.map {
-            Fields7(it.title, it.route, it.pageTitle, it.description, it.section, it.keywords, it.advancedSection)
-        }
-        val frozen = LegacySearchKeywordsBaseline.entries.map {
-            Fields7(it.title, it.route, it.pageTitle, it.description, it.section, it.keywords, it.advancedSection)
-        }
-        assertEquals(frozen, current)
-    }
+    // B5 起旧手抄 SettingSearchIndex 已删除；旧 198 条 → canonical 迁移门禁见 SettingSearchMigrationGateTest。
+
 }

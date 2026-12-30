@@ -61,6 +61,11 @@ import me.rerere.hugeicons.stroke.MoreVertical
 import me.rerere.hugeicons.stroke.PencilEdit01
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.component.KoinComponent
+import androidx.compose.runtime.CompositionLocalProvider
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 @Composable
 fun SettingKnowledgeBasePage(vm: KnowledgeBasesVM = koinViewModel()) {
@@ -71,75 +76,78 @@ fun SettingKnowledgeBasePage(vm: KnowledgeBasesVM = koinViewModel()) {
     val nav = LocalNavController.current
     var showAddDialog by remember { mutableStateOf(false) }
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(stringResource(R.string.setting_page_kb_title))
-                },
-                navigationIcon = {
-                    BackButton()
-                },
-                actions = {
-                    IconButton(onClick = { showAddDialog = true }) {
-                        Icon(
-                            imageVector = HugeIcons.Add01,
-                            contentDescription = stringResource(R.string.setting_page_kb_add),
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding(),
-            contentPadding = it + PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (bases.isEmpty()) {
-                item("empty") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = CustomColors.listItemColors.containerColor,
-                        ),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
+    val handle = rememberSettingRevealHost(spec = knowledgeBasePageSpec, settings = LocalSettings.current, onSelectTab = { }, onExpandFold = { }, pageTopAnchorId = knowledgeBasePageSpec.pageTopAnchorId)
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = {
+                        Text(stringResource(R.string.setting_page_kb_title))
+                    },
+                    navigationIcon = {
+                        BackButton()
+                    },
+                    actions = {
+                        IconButton(onClick = { showAddDialog = true }, modifier = Modifier.settingAnchor("kb.add")) {
                             Icon(
-                                imageVector = HugeIcons.Book02,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                imageVector = HugeIcons.Add01,
+                                contentDescription = stringResource(R.string.setting_page_kb_add),
                             )
-                            Text(
-                                text = stringResource(R.string.setting_page_kb_empty_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors),
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor,
+        ) {
+            LazyColumn(
+                modifier = (Modifier
+                    .fillMaxSize()
+                    .imePadding()).settingAnchor("SettingKnowledgeBase.top"),
+                contentPadding = it + PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (bases.isEmpty()) {
+                    item("empty") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = CustomColors.listItemColors.containerColor,
+                            ),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Icon(
+                                    imageVector = HugeIcons.Book02,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(R.string.setting_page_kb_empty_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
-            }
-            items(bases, key = { it.id }) { kb ->
-                KnowledgeBaseCard(
-                    kb = kb,
-                    documentCount = docCounts[kb.id] ?: 0,
-                    modelName = modelNames[kb.id],
-                    onClick = {
-                        nav.navigate(Screen.SettingKnowledgeBaseDetail(kb.id))
-                    },
-                    onDelete = { vm.delete(kb.id) },
-                )
+                items(bases, key = { it.id }) { kb ->
+                    KnowledgeBaseCard(
+                        kb = kb,
+                        documentCount = docCounts[kb.id] ?: 0,
+                        modelName = modelNames[kb.id],
+                        onClick = {
+                            nav.navigate(Screen.SettingKnowledgeBaseDetail(kb.id))
+                        },
+                        onDelete = { vm.delete(kb.id) },
+                    )
+                }
             }
         }
     }

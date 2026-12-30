@@ -5,6 +5,7 @@ import app.androidrik.rikkahub.data.ai.MemoryTriggerConfig
 import app.androidrik.rikkahub.data.ai.MemoryTriggerMode
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.ui.pages.setting.search.LegacySearchKeywordsBaseline
+import app.androidrik.rikkahub.ui.pages.setting.search.LegacySearchMigrationMap
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchCatalog
 import app.androidrik.rikkahub.ui.pages.setting.search.canonicalSettingPageSpecs
 import app.androidrik.rikkahub.ui.pages.setting.search.validateSettingCatalogSpecs
@@ -67,6 +68,7 @@ class SettingsOwnershipSliceTest {
                     "app/androidrik/rikkahub/ui/pages/setting/ModelOcrFoldSection.kt",
                     "app/androidrik/rikkahub/ui/pages/setting/ModelCompressFoldSection.kt",
                     "app/androidrik/rikkahub/ui/pages/setting/ModelRetryFoldSection.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/SettingModelPageSpec.kt",
                 ),
                 0,
             ),
@@ -84,6 +86,7 @@ class SettingsOwnershipSliceTest {
                 listOf(
                     "app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceTypographyPage.kt",
                     "app/androidrik/rikkahub/ui/pages/setting/ModelCardScaleFoldSection.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/SettingTypographyPageSpec.kt",
                 ),
                 0,
             ),
@@ -170,40 +173,40 @@ class SettingsOwnershipSliceTest {
     }
 
     @Test
-    fun `SPEC 6-5 all non-covered legacy entries still keep all legacy keywords`() {
-        val covered = canonicalSettingPageSpecs
-            .flatMap { it.coveredLegacyTitles + it.items.map { item -> item.title } }
-            .toSet()
-        val catalogByTitle = SettingSearchCatalog.entries.groupBy { it.title }
-        val remainingLegacyBaseline = LegacySearchKeywordsBaseline.entries.filter { it.title !in covered }
-        for (legacy in remainingLegacyBaseline) {
-            val matches = catalogByTitle[legacy.title].orEmpty().filter { it.route == legacy.route || it.target.route == legacy.route }
-            val hit = matches.firstOrNull { entry -> legacy.keywords.all { it in entry.keywords } }
-            assertNotNull(
-                "Unmigrated legacy entry ${legacy.stableKey} lost or keywords changed prematurely",
-                hit,
-            )
+    fun `SPEC 6-5 every mapped legacy baseline entry keeps all keywords in canonical target`() {
+        val baselineByKey = LegacySearchKeywordsBaseline.entries.associateBy { it.stableKey }
+        val itemsById = canonicalSettingPageSpecs.flatMap { it.items }.associateBy { it.id }
+        assertEquals(baselineByKey.size, LegacySearchMigrationMap.mapping.size + LegacySearchMigrationMap.retiredWithReasons.size)
+        for ((sk, targetId) in LegacySearchMigrationMap.mapping) {
+            val legacy = baselineByKey.getValue(sk)
+            val item = itemsById[targetId]
+            assertNotNull("Mapped target item missing: $targetId for $sk", item)
+            item!!
+            for (kw in legacy.keywords) {
+                assertTrue("Keyword '$kw' of $sk missing from target $targetId", kw in item.keywords)
+            }
+            assertEquals(1, SettingSearchCatalog.entries.count { it.id == targetId })
         }
     }
 
     @Test
-    fun `SPEC 6-5 model slice covered legacy titles are retired from duplicate results and keywords migrate losslessly`() {
-        val coveredTitles = (settingModelPageSpec.coveredLegacyTitles + settingModelPageSpec.items.map { it.title }).toSet()
-        for (legacy in LegacySearchKeywordsBaseline.entries.filter { it.title in coveredTitles }) {
+    fun `SPEC 6-5 model slice legacy entries map to canonical model items and ghosts are absent`() {
+        val modelItemIds = settingModelPageSpec.items.map { it.id }.toSet()
+        val modelTargets = LegacySearchMigrationMap.mapping.filterValues { it in modelItemIds }
+        assertTrue(modelTargets.isNotEmpty())
+        val itemsById = settingModelPageSpec.items.associateBy { it.id }
+        val baselineByKey = LegacySearchKeywordsBaseline.entries.associateBy { it.stableKey }
+        for ((sk, targetId) in modelTargets) {
+            val legacy = baselineByKey.getValue(sk)
+            val item = itemsById.getValue(targetId)
             for (kw in legacy.keywords) {
-                assertTrue(
-                    "Keyword '$kw' of covered legacy ${legacy.stableKey} missing from settingModelPageSpec keywords",
-                    settingModelPageSpec.items.any { item -> kw in item.keywords },
-                )
+                assertTrue("Keyword '$kw' of $sk missing from $targetId", kw in item.keywords)
             }
-            // 非显式覆盖旧标题（子行标题承接者）在目录里由 canonical SettingModels 条目接替且不重复
-            if (legacy.title !in settingModelPageSpec.coveredLegacyTitles) {
-                val byTitle = SettingSearchCatalog.entries.filter { it.title == legacy.title }
-                assertTrue("Covered legacy title missing in catalog: ${legacy.stableKey}", byTitle.isNotEmpty())
-                assertTrue(byTitle.all { it.target.route == app.androidrik.rikkahub.Screen.SettingModels })
-            }
+            val hits = SettingSearchCatalog.entries.filter { it.id == targetId }
+            assertEquals(1, hits.size)
+            assertTrue(hits.single().target.route == app.androidrik.rikkahub.Screen.SettingModels)
         }
-        // 幽灵「撞输出上限时自动续写」旧错路由记录退出结果，关键词由真实 Switch 行承接
+        // 幽灵「撞输出上限时自动续写」与旧分组标题「生成行为」不作为旧标题残留，关键词由真实行承接
         assertTrue(SettingSearchCatalog.entries.none { it.title == R.string.setting_retry_auto_continue_title })
         assertTrue(SettingSearchCatalog.entries.none { it.title == R.string.setting_generation_behavior_title })
     }
@@ -270,21 +273,23 @@ class SettingsOwnershipSliceTest {
     }
 
     @Test
-    fun `SPEC 2-4 and 6-6 legacy model advancedSection and UI_CODE_DISPLAY entries resolve to real folds and anchors`() {
+    fun `SPEC 2-4 and 6-6 legacy model fold aliases and UI_CODE_DISPLAY resolve to real folds and anchors`() {
         val channel = app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchRevealChannel()
         val stack = mutableListOf<androidx.navigation3.runtime.NavKey>(app.androidrik.rikkahub.Screen.Setting)
         val nav = app.androidrik.rikkahub.ui.context.Navigator(stack)
 
-        val legacyModelTagged = app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchIndex.entries.filter {
-            it.advancedSection == app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.MODEL_OCR_BACKEND ||
-                it.advancedSection == app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE
-        }
-        assertEquals(2, legacyModelTagged.size)
-        for (legacy in legacyModelTagged) {
+        val legacySections = listOf(
+            app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.MODEL_OCR_BACKEND,
+            app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE,
+        )
+        for (section in legacySections) {
+            val legacyTarget = app.androidrik.rikkahub.ui.pages.setting.search.LegacyRevealRouteMap.resolve(
+                app.androidrik.rikkahub.Screen.SettingModels, section,
+            )
             app.androidrik.rikkahub.ui.pages.setting.search.openSettingSearchResult(
                 navController = nav,
                 currentRoute = app.androidrik.rikkahub.Screen.Setting,
-                target = legacy.target,
+                target = legacyTarget,
                 channel = channel,
             )
             val requested = channel.pending.value!!.target
@@ -294,7 +299,7 @@ class SettingsOwnershipSliceTest {
                 Settings(), settingModelPageSpec, requested,
             ) as app.androidrik.rikkahub.ui.pages.setting.search.SettingRevealDecision.Execute
             assertNull(decision.fallbackReason)
-            when (legacy.advancedSection) {
+            when (section) {
                 app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.MODEL_OCR_BACKEND -> {
                     assertEquals("model.ocr", decision.toExpandFold)
                     assertEquals("model.ocr.backend", decision.primaryAnchorId)
@@ -304,33 +309,30 @@ class SettingsOwnershipSliceTest {
                     assertEquals("model.context_length_override", decision.primaryAnchorId)
                 }
             }
-            // 幂等：二次归一结果不变
             assertEquals(
                 requested,
                 app.androidrik.rikkahub.ui.pages.setting.search.LegacyRevealRouteMap.resolveEntryTarget(requested),
             )
         }
 
-        // 字体页未迁移的代码显示折叠 legacy 条目仍能展开并命中折叠头锚点（不被部分 PageSpec 截断到页首）
-        val codeLegacy = app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchIndex.entries.filter {
-            it.route == app.androidrik.rikkahub.Screen.SettingAppearanceTypography &&
-                it.advancedSection == app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.UI_CODE_DISPLAY
-        }
-        assertTrue(codeLegacy.isNotEmpty())
-        for (legacy in codeLegacy) {
-            val decision = app.androidrik.rikkahub.ui.pages.setting.search.resolveSettingRevealTarget(
-                Settings(), typographyPageSpec, legacy.target,
-            ) as app.androidrik.rikkahub.ui.pages.setting.search.SettingRevealDecision.Execute
-            assertEquals(
-                app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.UI_CODE_DISPLAY,
-                decision.toExpandFold,
-            )
-            assertEquals(
-                app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.UI_CODE_DISPLAY,
-                decision.primaryAnchorId,
-            )
-            assertNull(decision.fallbackReason)
-        }
+        // 字体页代码显示折叠 legacy 别名仍能展开并命中折叠头锚点
+        val codeTarget = app.androidrik.rikkahub.ui.pages.setting.search.LegacyRevealRouteMap.resolve(
+            app.androidrik.rikkahub.Screen.SettingPreferencesUI,
+            app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.UI_CODE_DISPLAY,
+        )
+        assertEquals(app.androidrik.rikkahub.Screen.SettingAppearanceTypography, codeTarget.route)
+        val codeDecision = app.androidrik.rikkahub.ui.pages.setting.search.resolveSettingRevealTarget(
+            Settings(), typographyPageSpec, codeTarget,
+        ) as app.androidrik.rikkahub.ui.pages.setting.search.SettingRevealDecision.Execute
+        assertEquals(
+            app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.UI_CODE_DISPLAY,
+            codeDecision.toExpandFold,
+        )
+        assertEquals(
+            app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection.UI_CODE_DISPLAY,
+            codeDecision.primaryAnchorId,
+        )
+        assertNull(codeDecision.fallbackReason)
     }
 
     @Test
@@ -503,20 +505,12 @@ class SettingsOwnershipSliceTest {
             assertEquals(app.androidrik.rikkahub.Screen.SettingAppearanceMessage, hits.single().target.route)
             assertEquals("appearance.generation_motion", hits.single().target.foldId)
         }
-        // 常规页被覆盖/迁出的条目均不再以 SettingPreferencesGeneral 路由残留（唯一允许的 legacy 剩余项另有来源者不在此列）
-        val remainingGeneralLegacyTitles = LegacySearchKeywordsBaseline.entries
-            .filter { it.route == app.androidrik.rikkahub.Screen.SettingPreferencesGeneral }
-            .map { it.title }
+        // 常规页路由的目录结果严格等于 chatInputPageSpec 的 canonical items（无 legacy 残留或翻倍）
+        val generalCatalogIds = SettingSearchCatalog.entries
+            .filter { it.target.route == app.androidrik.rikkahub.Screen.SettingPreferencesGeneral }
+            .map { it.id }
             .toSet()
-        val coveredByCanonical = canonicalSettingPageSpecs
-            .flatMap { it.coveredLegacyTitles + it.items.map { item -> item.title } }
-            .toSet()
-        val leftoverOnGeneral = SettingSearchCatalog.entries.filter {
-            it.pageTitle == R.string.setting_page_preferences_general &&
-                it.title in remainingGeneralLegacyTitles &&
-                it.title in coveredByCanonical
-        }
-        assertTrue("Covered General legacy titles must be replaced by canonical targets: $leftoverOnGeneral", leftoverOnGeneral.isEmpty())
+        assertEquals(chatInputPageSpec.items.map { it.id }.toSet(), generalCatalogIds)
 
         // 4) 旧「常规」页面标题退役，「聊天与输入」页级条目承接 通用/general，保活/护栏关键词仍可在全局目录搜到
         assertTrue(SettingSearchCatalog.entries.none { it.title == R.string.setting_page_preferences_general })

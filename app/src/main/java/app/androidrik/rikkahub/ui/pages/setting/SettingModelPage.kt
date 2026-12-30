@@ -185,7 +185,7 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
             ) {
                 CardGroup(
-                    modifier = Modifier.settingAnchor(settingModelPageSpec.pageTopAnchorId),
+                    modifier = Modifier.settingAnchor("SettingModels.top"),
                     title = { Text(stringResource(R.string.setting_model_core_models_title)) },
                 ) {
                     compactModelRow("model.chat_model", R.string.setting_model_page_chat_model, chatModelState)

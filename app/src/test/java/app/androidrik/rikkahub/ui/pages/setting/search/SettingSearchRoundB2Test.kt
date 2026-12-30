@@ -61,11 +61,12 @@ class SettingSearchRoundB2Test {
             assertEquals(t, LegacyRevealRouteMap.resolveEntryTarget(t))
         }
 
-        // 全部旧 198 条索引 entry target 非空且 anchor 非空
-        for (entry in SettingSearchIndex.entries) {
+        // canonical 目录全部条目 target anchor 非空且落在已纳入 canonical spec 的路由
+        for (entry in SettingSearchCatalog.entries) {
             assertTrue(entry.target.anchorId.isNotBlank())
             assertTrue(entry.target.fallbackAnchorId.isNotBlank())
-            assertEquals(entry.route, entry.target.route)
+            assertFalse(entry.target.route in legacyAliasRoutes)
+            assertTrue(canonicalSettingPageSpecs.any { it.route == entry.target.route })
         }
     }
 
@@ -266,13 +267,7 @@ class SettingSearchRoundB2Test {
     // ------------------------------------------------------------------
 
     @Test
-    fun `SPEC 6-9 incremental catalog formula filters legacy items per migrated route without duplicates`() {
-        val legacy = listOf(
-            SettingSearchEntry(id = "1", title = 101, pageTitle = 1, route = Screen.SettingModels, keywords = listOf("k1")),
-            SettingSearchEntry(id = "2", title = 102, pageTitle = 1, route = Screen.SettingModels, keywords = listOf("k2")),
-            SettingSearchEntry(id = "3", title = 103, pageTitle = 2, route = Screen.SettingAbout, keywords = listOf("k3")),
-            SettingSearchEntry(id = "4", title = 104, pageTitle = 3, route = Screen.TaskCenter),
-        )
+    fun `SPEC 6-9 catalog is pure aggregation of canonical specs and honors taskCenterEnabled`() {
         val memorySpec = SettingPageSpec(
             route = Screen.SettingMemory,
             pageTitleRes = R.string.setting_memory_page_title,
@@ -282,30 +277,53 @@ class SettingSearchRoundB2Test {
                     target = SettingDestination(Screen.SettingMemory, anchorId = "a", fallbackAnchorId = "top"),
                     keywords = listOf("k1", "k1-extra"),
                 ),
+                SettingItemSpec(
+                    id = "memory.second", title = 102,
+                    target = SettingDestination(Screen.SettingMemory, anchorId = "b", fallbackAnchorId = "top"),
+                ),
             ),
-            coveredLegacyTitles = setOf(102),
+            anchorIds = setOf("a", "b", "top"),
+            pageTopAnchorId = "top",
         )
-        val merged = buildSettingSearchCatalogEntries(listOf(memorySpec), legacy, taskCenterEnabled = true)
-        assertEquals(listOf("memory.moved", "3", "4"), merged.map { it.id })
-        assertEquals(0, merged.count { it.route == Screen.SettingModels })
+        val taskSpec = SettingPageSpec(
+            route = Screen.TaskCenter,
+            pageTitleRes = 902,
+            items = listOf(
+                SettingItemSpec(
+                    id = "task.open", title = 104,
+                    target = SettingDestination(Screen.TaskCenter, anchorId = "task.top", fallbackAnchorId = "task.top"),
+                ),
+            ),
+            anchorIds = setOf("task.top"),
+        )
+
+        val merged = buildSettingSearchCatalogEntries(listOf(memorySpec, taskSpec), taskCenterEnabled = true)
+        assertEquals(listOf("memory.moved", "memory.second", "task.open"), merged.map { it.id })
         assertEquals(listOf("k1", "k1-extra"), merged.first().keywords)
+        assertEquals(R.string.setting_memory_page_title, merged.first().pageTitle)
+        assertEquals(memorySpec.items.first().target, merged.first().target)
 
-        val withoutTaskCenter = buildSettingSearchCatalogEntries(emptyList(), legacy, taskCenterEnabled = false)
-        assertTrue(withoutTaskCenter.none { it.route == Screen.TaskCenter })
-        assertEquals(3, withoutTaskCenter.size)
+        val withoutTaskCenter = buildSettingSearchCatalogEntries(listOf(memorySpec, taskSpec), taskCenterEnabled = false)
+        assertTrue(withoutTaskCenter.none { it.target.route == Screen.TaskCenter })
+        assertEquals(listOf("memory.moved", "memory.second"), withoutTaskCenter.map { it.id })
 
-        // B2 实际全局目录符合公式（当前 canonicalSettingPageSpecs 为空时等于全部 legacy）
         assertEquals(
-            buildSettingSearchCatalogEntries(canonicalSettingPageSpecs, SettingSearchIndex.entries, taskCenterEnabled = true),
+            buildSettingSearchCatalogEntries(canonicalSettingPageSpecs, taskCenterEnabled = true),
             SettingSearchCatalog.entries,
         )
+        assertEquals(SettingSearchCatalog.entries, SettingSearchCatalog.entriesFor(true))
+        assertEquals(
+            SettingSearchCatalog.entries.filter { it.target.route != Screen.TaskCenter },
+            SettingSearchCatalog.entriesFor(false),
+        )
+        assertEquals(canonicalSettingPageSpecs.map { it.route }.toSet(), SettingSearchCatalog.migratedRoutes)
         val catalogIds = SettingSearchCatalog.entries.map { it.id }
         assertEquals(catalogIds.size, catalogIds.toSet().size)
     }
 
     @Test
     fun `SPEC 6-8 SettingSearchPreparer resolves strings once per cache key across 50 searches`() {
-        val entries = SettingSearchIndex.entries
+        val entries = SettingSearchCatalog.entries
         val preparer = SettingSearchPreparer()
         var titleCalls = 0
         var descCalls = 0

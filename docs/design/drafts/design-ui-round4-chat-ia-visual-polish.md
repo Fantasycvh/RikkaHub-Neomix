@@ -54,7 +54,7 @@
 | 1189 | `app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatDrawer.kt` | A.1 / A.3 / C2 | C2 删独立排序/定位两行后行数**净减** |
 | 1129 | `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt` | A.1 / C1 | C1 迁出玻璃/视觉与 TTS 规则组后大幅**净减** |
 | 1122 | `app/src/main/java/app/androidrik/rikkahub/ui/components/message/ChatMessage.kt` | B3 | 仅清理硬编码文案与微调，**不净增行数** |
-| 1118 | `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchIndex.kt` | A.4 / C1 / D2 | 按域可拆子表（如扩展/外观/通用分段伴生文件）或控制纯索引增量 |
+| 1118 | `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchIndex.kt`（已于 IA-RoundA B5 删除） | A.4 / C1 / D2 | 按域可拆子表（如扩展/外观/通用分段伴生文件）或控制纯索引增量 |
 | 1108 | `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingSpeechPage.kt` | A.4 / C1 | A.4 清理独立 Scaffold 分支、C1 迁入的 TTS 朗读规则落伴生段，净行数受控 |
 | 1073 | `app/src/main/java/app/androidrik/rikkahub/ui/components/ai/ChatInput.kt` | B2 / B3 | B2 抽出 `ChatInputActionRow.kt`（新），推动本文件**净减并逼近/回落 800 线** |
 | 907 | `app/src/main/java/app/androidrik/rikkahub/ui/pages/imggen/ImgGenPage.kt` | D1 / §7.1 | 仅补底色与后续退役公告，达标后按 §7.1 整文件移除 |

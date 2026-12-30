@@ -59,7 +59,7 @@
 | [web-ui/app/routes/conversations.tsx](../../../web-ui/app/routes/conversations.tsx) | 1228 | 0 | 0 | split 建议 | 分离编辑草稿转换与节点事件合并，路由继续负责订阅和清理。 |
 | [ui/pages/stats/StatsPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/stats/StatsPage.kt) | 1226 | 0 | 1 | split 建议 | 热图、趋势和排行榜可独立展示，共享筛选和日期范围。 |
 | [ai/provider/providers/openai/ChatCompletionsAPI.kt](../../../ai/src/main/java/app/androidrik/ai/provider/providers/openai/ChatCompletionsAPI.kt) | 1202 | +4 | 1 | keep 已登记 | 重发和连接跟踪共享流式闭包，历史修复依赖其顺序。 |
-| [ui/pages/setting/search/SettingSearchIndex.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchIndex.kt) | 1201 | +83 | 6 | split 建议 | 按页面连续区段拆索引，聚合清单显式保持同分顺序与条目 ID。 |
+| `ui/pages/setting/search/SettingSearchIndex.kt` | 1201 | +83 | 6 | split 建议（历史快照） | 按页面连续区段拆索引；本文件已于 IA-RoundA B5 整体删除并由 PageSpec 聚合替代，恢复见 `git show 61e9a7290e:app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/search/SettingSearchIndex.kt`。 |
 | [ui/components/message/ChatMessage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/components/message/ChatMessage.kt) | 1185 | +63 | 4 | split 建议 | 分离正文、失败提示与内容分派，保持推理和工具穿插顺序及导出语义。 |
 | [ui/pages/chat/ChatDrawer.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/chat/ChatDrawer.kt) | 1179 | -10 | 4 | split 建议 | 先抽批量选择和删除目标计算，保留抽屉分页、定位与视口恢复。 |
 | [RikkaHubApp.kt](../../../app/src/main/java/app/androidrik/rikkahub/RikkaHubApp.kt) | 1125 | 0 | 0 | keep 已登记 | 启动哨兵、同步步骤及原始设置流的先后关系集中可见。 |

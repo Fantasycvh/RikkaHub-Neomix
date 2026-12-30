@@ -65,6 +65,7 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import java.io.File as JavaFile
 import java.time.Instant
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 internal fun openConversationFromFiles(navigator: Navigator, conversationId: String): Boolean {
     val parsed = runCatching { Uuid.parse(conversationId) }.getOrNull() ?: return false
@@ -208,10 +209,10 @@ fun SettingFilesPage(
 
     // 页面内容只装配一次，独立壳（旧路由）与「存储与缓存」内嵌 Tab 共用，零复制
     val filesBody: @Composable (Modifier) -> Unit = { outerModifier ->
-        Column(outerModifier) {
+        Column(modifier = outerModifier.settingAnchor("storage.files_content")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 folders.forEach { folder ->
-                    FilterChip(selected = folder == selectedFolder, enabled = enabled,
+                    FilterChip(selected = folder == selectedFolder, enabled = enabled, modifier = Modifier.settingAnchor(if (folder == FileFolders.UPLOAD) "storage.folder_upload" else "storage.folder_exports"),
                         onClick = { if (selectedFolder != folder) { clearSelection(); selectedFolder = folder } },
                         label = { Text(if (folder == FileFolders.UPLOAD) stringResource(R.string.setting_files_page_folder_upload) else stringResource(R.string.setting_files_page_folder_exports)) })
                 }
@@ -365,7 +366,7 @@ private fun FilesEmbeddedToolbar(
             }
         } else {
             Spacer(Modifier.weight(1f))
-            IconButton(enabled = enabled, onClick = onRetention) {
+            IconButton(enabled = enabled, onClick = onRetention, modifier = Modifier.settingAnchor("storage.export_retention")) {
                 Icon(Lucide.Timer, stringResource(R.string.setting_files_page_export_retention_content_description))
             }
             IconButton(enabled = enabled && hasFiles, onClick = onEnterSelection) {

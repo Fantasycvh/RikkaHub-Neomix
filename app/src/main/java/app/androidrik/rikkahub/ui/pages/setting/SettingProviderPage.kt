@@ -88,6 +88,10 @@ import kotlin.uuid.Uuid
 import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 @Composable
 fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
@@ -158,128 +162,132 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
         }
     }
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(text = stringResource(R.string.setting_provider_page_title))
-                },
-                navigationIcon = {
-                    BackButton()
-                },
-                actions = {
-                    AddButton { provider ->
-                        addProvider(provider)
-                        navController.navigate(
-                            Screen.SettingProviderDetail(providerId = provider.id.toString())
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors)
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding())
-        ) {
-            // Search bar
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
+    val handle = rememberSettingRevealHost(spec = providerPageSpec, settings = settings, onSelectTab = { }, onExpandFold = { }, pageTopAnchorId = providerPageSpec.pageTopAnchorId)
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = {
+                        Text(text = stringResource(R.string.setting_provider_page_title))
+                    },
+                    navigationIcon = {
+                        BackButton()
+                    },
+                    actions = {
+                        AddButton { provider ->
+                            addProvider(provider)
+                            navController.navigate(
+                                Screen.SettingProviderDetail(providerId = provider.id.toString())
+                            )
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors)
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor,
+        ) { innerPadding ->
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text(stringResource(R.string.setting_provider_page_search_providers)) },
-                leadingIcon = {
-                    Icon(HugeIcons.Search01, contentDescription = null)
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(HugeIcons.Cancel01, contentDescription = "Clear")
+                    .fillMaxSize()
+                    .padding(top = innerPadding.calculateTopPadding())
+                    .settingAnchor("SettingProvider.top")
+            ) {
+                // Search bar
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    placeholder = { Text(stringResource(R.string.setting_provider_page_search_providers)) },
+                    leadingIcon = {
+                        Icon(HugeIcons.Search01, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(HugeIcons.Cancel01, contentDescription = "Clear")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = CircleShape,
+                )
+
+                CatalogBatchControls(settings.providers, showAutoSwitch = true, modifier = Modifier.padding(horizontal = 16.dp))
+
+                ProviderCategoryFilter(
+                    categories = availableCategories,
+                    selected = activeCategory,
+                    onSelect = { selectedCategory = it },
+                )
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .imePadding(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp) +
+                        PaddingValues(bottom = innerPadding.calculateBottomPadding()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    state = lazyListState,
+                ) {
+                    // 反向链接（原提案 P0-3）：查找模型→提供商后可直接回到「默认对话模型与提示词」，
+                    // 搜索态下隐藏，避免把过滤结果挤出首屏。
+                    if (canReorder) {
+                        item(key = "default_chat_model_shortcut") {
+                            DefaultChatModelShortcut(
+                                modelName = defaultChatModelName,
+                                onClick = { navController.navigate(Screen.SettingModels) },
+                            )
                         }
                     }
-                },
-                singleLine = true,
-                shape = CircleShape,
-            )
-
-            CatalogBatchControls(settings.providers, showAutoSwitch = true, modifier = Modifier.padding(horizontal = 16.dp))
-
-            ProviderCategoryFilter(
-                categories = availableCategories,
-                selected = activeCategory,
-                onSelect = { selectedCategory = it },
-            )
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .imePadding(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp) +
-                    PaddingValues(bottom = innerPadding.calculateBottomPadding()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                state = lazyListState,
-            ) {
-                // 反向链接（原提案 P0-3）：查找模型→提供商后可直接回到「默认对话模型与提示词」，
-                // 搜索态下隐藏，避免把过滤结果挤出首屏。
-                if (canReorder) {
-                    item(key = "default_chat_model_shortcut") {
-                        DefaultChatModelShortcut(
-                            modelName = defaultChatModelName,
-                            onClick = { navController.navigate(Screen.SettingModels) },
-                        )
-                    }
-                }
-                items(
-                    if (canReorder) providerDragOrder.pendingOrder ?: filteredProviders else filteredProviders,
-                    key = { it.id },
-                ) { provider ->
-                    ReorderableItem(
-                        state = reorderableState,
-                        key = provider.id
-                    ) { isDragging ->
-                        ProviderItem(
-                            modifier = Modifier
-                                .scale(if (isDragging) 0.95f else 1f)
-                                .fillMaxWidth(),
-                            cardScale = providerCardScale,
-                            provider = provider,
-                            dragHandle = {
-                                val haptic = LocalHapticFeedback.current
-                                IconButton(
-                                    onClick = {},
-                                    modifier = Modifier
-                                        .then(
-                                            if (canReorder) Modifier.longPressDraggableHandle(
-                                                onDragStarted = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                                },
-                                                onDragStopped = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                                                    providerDragOrder.onDragStopped { order ->
-                                                        vm.updateSettings(settings.copy(providers = order))
+                    items(
+                        if (canReorder) providerDragOrder.pendingOrder ?: filteredProviders else filteredProviders,
+                        key = { it.id },
+                    ) { provider ->
+                        ReorderableItem(
+                            state = reorderableState,
+                            key = provider.id
+                        ) { isDragging ->
+                            ProviderItem(
+                                modifier = Modifier
+                                    .scale(if (isDragging) 0.95f else 1f)
+                                    .fillMaxWidth(),
+                                cardScale = providerCardScale,
+                                provider = provider,
+                                dragHandle = {
+                                    val haptic = LocalHapticFeedback.current
+                                    IconButton(
+                                        onClick = {},
+                                        modifier = Modifier
+                                            .then(
+                                                if (canReorder) Modifier.longPressDraggableHandle(
+                                                    onDragStarted = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                                    },
+                                                    onDragStopped = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                                        providerDragOrder.onDragStopped { order ->
+                                                            vm.updateSettings(settings.copy(providers = order))
+                                                        }
                                                     }
-                                                }
-                                            ) else Modifier
+                                                ) else Modifier
+                                            )
+                                    ) {
+                                        Icon(
+                                            imageVector = HugeIcons.DragDropHorizontal,
+                                            contentDescription = null
                                         )
-                                ) {
-                                    Icon(
-                                        imageVector = HugeIcons.DragDropHorizontal,
-                                        contentDescription = null
-                                    )
+                                    }
+                                },
+                                onClick = {
+                                    navController.navigate(Screen.SettingProviderDetail(providerId = provider.id.toString()))
                                 }
-                            },
-                            onClick = {
-                                navController.navigate(Screen.SettingProviderDetail(providerId = provider.id.toString()))
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
@@ -304,7 +312,8 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
     }
 
     IconButton(
-        onClick = { showSheet = true }
+        onClick = { showSheet = true },
+        modifier = Modifier.settingAnchor("provider.add_provider"),
     ) {
         Icon(HugeIcons.Add01, "Add")
     }

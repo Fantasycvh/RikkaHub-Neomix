@@ -1,7 +1,10 @@
 package app.androidrik.rikkahub.ui.pages.setting.search
 
+import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.data.datastore.Settings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -30,51 +33,61 @@ class SettingSearchRevealTest {
     }
 
     @Test
-    fun `legacy request overload maps SettingPreferencesUI to canonical route on single bus`() {
+    fun `channel request target resolves legacy aliases to canonical destinations on single bus`() {
         val channel = SettingSearchRevealChannel()
-        channel.request(Screen.SettingPreferencesUI, SettingAdvancedSection.UI_GLASS)
+        channel.request(LegacyRevealRouteMap.resolve(Screen.SettingPreferencesUI, SettingAdvancedSection.UI_GLASS))
         assertEquals(Screen.SettingAppearanceInteraction, channel.pending.value?.target?.route)
 
-        channel.request(Screen.SettingModels, null)
+        channel.clear()
         assertNull(channel.pending.value)
 
-        channel.request(Screen.SettingModels, SettingAdvancedSection.MODEL_OCR_BACKEND)
+        channel.request(LegacyRevealRouteMap.resolve(Screen.SettingModels, SettingAdvancedSection.MODEL_OCR_BACKEND))
         val t1 = channel.pending.value!!.token
-        channel.request(Screen.SettingModels, "   ")
+        channel.request(LegacyRevealRouteMap.resolve(Screen.SettingModels, SettingAdvancedSection.MODEL_OCR_BACKEND))
+        val t2 = channel.pending.value!!.token
+        assertNotEquals(t1, t2)
+        assertEquals(Screen.SettingModels, channel.pending.value?.target?.route)
+        channel.clear()
         assertNull(channel.pending.value)
-        assertTrue(channel.pending.value == null || t1 >= 0)
     }
 
     @Test
-    fun `search index entries have unique ids and valid advanced section mappings`() {
-        val entries = SettingSearchIndex.entries
-        assertEquals(
-            "Duplicate entry IDs in SettingSearchIndex",
-            entries.size,
-            entries.map { it.id }.toSet().size,
+    fun `legacy fold aliases resolve to canonical specs and declared anchors without mutating Settings`() {
+        val specsByRoute = canonicalSettingPageSpecs.associateBy { it.route }
+        val s = Settings()
+        val cases = listOf(
+            Triple(Screen.Setting, SettingAdvancedSection.USER_PROFILE, Screen.Setting),
+            Triple(Screen.SettingPreferencesUI, SettingAdvancedSection.UI_GLASS, Screen.SettingAppearanceInteraction),
+            Triple(Screen.SettingPreferencesUI, SettingAdvancedSection.UI_CODE_DISPLAY, Screen.SettingAppearanceTypography),
+            Triple(Screen.SettingModels, SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE, Screen.SettingModels),
+            Triple(Screen.SettingModels, SettingAdvancedSection.MODEL_OCR_BACKEND, Screen.SettingModels),
         )
-
-        val expectedRouteBySection = mapOf(
-            SettingAdvancedSection.USER_PROFILE to Screen.Setting,
-            SettingAdvancedSection.UI_GLASS to Screen.SettingAppearanceInteraction,
-            SettingAdvancedSection.UI_CODE_DISPLAY to Screen.SettingAppearanceTypography,
-            SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE to Screen.SettingModels,
-            SettingAdvancedSection.MODEL_OCR_BACKEND to Screen.SettingModels,
-        )
-
-        val tagged = entries.filter { it.advancedSection != null }
-        assertTrue(tagged.isNotEmpty())
-        tagged.forEach { entry ->
-            val expectedRoute = expectedRouteBySection[entry.advancedSection]
-            assertEquals(
-                "Unexpected route for advancedSection=${entry.advancedSection}",
-                expectedRoute,
-                entry.route,
-            )
+        for ((legacyRoute, section, expectedCanonicalRoute) in cases) {
+            val target = LegacyRevealRouteMap.resolve(legacyRoute, section)
+            assertEquals(expectedCanonicalRoute, target.route)
+            assertTrue(target.route !in legacyAliasRoutes)
+            val spec = specsByRoute.getValue(expectedCanonicalRoute)
+            val before = s
+            val decision = resolveSettingRevealTarget(s, spec, target) as SettingRevealDecision.Execute
+            assertEquals(before, s)
+            if (section == SettingAdvancedSection.USER_PROFILE) {
+                // 旧别名锚点为 user_profile，解析器展开 user_profile fold（宿主打开用户资料 Sheet）
+                assertEquals(SettingAdvancedSection.USER_PROFILE, decision.toExpandFold)
+            } else {
+                assertNull(decision.fallbackReason)
+                assertTrue(spec.anchorIds.contains(decision.primaryAnchorId) || decision.primaryAnchorId == spec.pageTopAnchorId)
+            }
         }
-        assertEquals(
-            expectedRouteBySection.keys,
-            tagged.mapNotNull { it.advancedSection }.toSet(),
-        )
+
+        // 目录条目均有唯一 id，且用户资料条目落 fold 与行锚点
+        val entries = SettingSearchCatalog.entries
+        assertEquals(entries.size, entries.map { it.id }.toSet().size)
+        val profile = entries.single { it.title == R.string.setting_page_user_profile }
+        assertEquals(SettingAdvancedSection.USER_PROFILE, profile.target.foldId)
+        val profileSpec = app.androidrik.rikkahub.ui.pages.setting.homePageSpec
+        val profileDecision = resolveSettingRevealTarget(s, profileSpec, profile.target) as SettingRevealDecision.Execute
+        assertNull(profileDecision.fallbackReason)
+        assertEquals(SettingAdvancedSection.USER_PROFILE, profileDecision.toExpandFold)
+        assertEquals("home.user_profile", profileDecision.primaryAnchorId)
     }
 }

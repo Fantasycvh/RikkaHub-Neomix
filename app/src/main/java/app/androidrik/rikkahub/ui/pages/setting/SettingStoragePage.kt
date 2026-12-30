@@ -72,6 +72,7 @@ import me.rerere.hugeicons.stroke.Icon1stBracket
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.Refresh
 import org.koin.androidx.compose.koinViewModel
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -270,7 +271,7 @@ fun SettingStoragePage(
 
     val storageBody: @Composable (Modifier) -> Unit = { outerModifier ->
         LazyColumn(
-            modifier = outerModifier,
+            modifier = outerModifier.settingAnchor("storage.clean_cache"),
             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -324,7 +325,7 @@ fun SettingStoragePage(
 
     if (embedded) {
         // 内嵌（「存储与缓存」Tab 1）：外壳由 SettingStorageHubPage 提供，这里只补刷新动作
-        Column(Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().settingAnchor("storage.cache_content")) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

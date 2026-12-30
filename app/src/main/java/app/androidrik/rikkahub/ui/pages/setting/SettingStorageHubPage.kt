@@ -26,6 +26,11 @@ import app.androidrik.rikkahub.ui.theme.CustomColors
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.Package
+import androidx.compose.runtime.CompositionLocalProvider
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 /**
  * 「存储与缓存」双 Tab 页（设计稿 §5.3 C3-3）。
@@ -44,58 +49,62 @@ fun SettingStorageHubPage(initialTab: Int = 0) {
     val tabStateHolder = rememberSaveableStateHolder()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.setting_page_storage_hub)) },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
-        },
-        // 页签放底部：与「设置 → 媒体与语音」一致，长列表里切换不必回到顶部
-        bottomBar = {
-            BottomAppBar(
-                containerColor = CustomColors.cardColorsOnSurfaceContainer.containerColor,
+    val handle = rememberSettingRevealHost(spec = storageHubPageSpec, settings = LocalSettings.current, onSelectTab = { tab -> selectedTab.intValue = tab.index }, onExpandFold = { }, pageTopAnchorId = storageHubPageSpec.pageTopAnchorId, currentTab = { selectedTab.intValue })
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = { Text(stringResource(R.string.setting_page_storage_hub)) },
+                    navigationIcon = { BackButton() },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors),
+                )
+            },
+            // 页签放底部：与「设置 → 媒体与语音」一致，长列表里切换不必回到顶部
+            bottomBar = {
+                BottomAppBar(
+                    containerColor = CustomColors.cardColorsOnSurfaceContainer.containerColor,
+                ) {
+                    NavigationBarItem(
+                        selected = selectedTab.intValue == 0,
+                        onClick = { selectedTab.intValue = 0 },
+                        icon = { Icon(HugeIcons.Folder01, contentDescription = null) },
+                        label = {
+                            Text(
+                                stringResource(R.string.setting_storage_hub_tab_files),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab.intValue == 1,
+                        onClick = { selectedTab.intValue = 1 },
+                        icon = { Icon(HugeIcons.Package, contentDescription = null) },
+                        label = {
+                            Text(
+                                stringResource(R.string.setting_storage_hub_tab_cache),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor,
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .settingAnchor("SettingFiles.top"),
             ) {
-                NavigationBarItem(
-                    selected = selectedTab.intValue == 0,
-                    onClick = { selectedTab.intValue = 0 },
-                    icon = { Icon(HugeIcons.Folder01, contentDescription = null) },
-                    label = {
-                        Text(
-                            stringResource(R.string.setting_storage_hub_tab_files),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-                NavigationBarItem(
-                    selected = selectedTab.intValue == 1,
-                    onClick = { selectedTab.intValue = 1 },
-                    icon = { Icon(HugeIcons.Package, contentDescription = null) },
-                    label = {
-                        Text(
-                            stringResource(R.string.setting_storage_hub_tab_cache),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-            }
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            tabStateHolder.SaveableStateProvider(selectedTab.intValue) {
-                when (selectedTab.intValue) {
-                    0 -> SettingFilesPage(embedded = true)
-                    else -> SettingStoragePage(embedded = true)
+                tabStateHolder.SaveableStateProvider(selectedTab.intValue) {
+                    when (selectedTab.intValue) {
+                        0 -> SettingFilesPage(embedded = true)
+                        else -> SettingStoragePage(embedded = true)
+                    }
                 }
             }
         }

@@ -90,13 +90,16 @@ import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.roundToInt
+import androidx.compose.runtime.MutableIntState
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 @Composable
-fun SettingSpeechPage(vm: SettingVM = koinViewModel()) {
+fun SettingSpeechPage(vm: SettingVM = koinViewModel(), innerTabState: MutableIntState? = null) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var editingTTSProvider by remember { mutableStateOf<TTSProviderSetting?>(null) }
     var editingASRProvider by remember { mutableStateOf<ASRProviderSetting?>(null) }
-    var selectedPage by rememberSaveable { mutableIntStateOf(0) }
+    val fallbackInnerTab = rememberSaveable { mutableIntStateOf(0) }
+    var selectedPage by (innerTabState ?: fallbackInnerTab)
 
     val addProvider: @Composable () -> Unit = {
         if (selectedPage == 0) {
@@ -122,10 +125,12 @@ fun SettingSpeechPage(vm: SettingVM = koinViewModel()) {
                 onEdit = { editingTTSProvider = it },
                 modifier = modifier,
                 controls = {
-                    TTSPlaybackSpeedSetting(
-                        speed = settings.defaultTTSPlaybackSpeed,
-                        onSpeedChange = { speed -> vm.updateSettings { it.copy(defaultTTSPlaybackSpeed = speed) } },
-                    )
+                    Column(modifier = Modifier.settingAnchor("media.tts_playback_speed")) {
+                        TTSPlaybackSpeedSetting(
+                            speed = settings.defaultTTSPlaybackSpeed,
+                            onSpeedChange = { speed -> vm.updateSettings { it.copy(defaultTTSPlaybackSpeed = speed) } },
+                        )
+                    }
                     SettingSpeechTtsRulesSection(
                         displaySetting = settings.displaySetting,
                         onUpdateDisplaySetting = { transform ->
@@ -155,7 +160,7 @@ fun SettingSpeechPage(vm: SettingVM = koinViewModel()) {
                 modifier = Modifier.weight(1f),
                 containerColor = CustomColors.topBarColors.containerColor,
             ) {
-                Tab(
+                Tab(modifier = Modifier.settingAnchor("media.speech_tts_tab"), 
                     selected = selectedPage == 0,
                     onClick = { selectedPage = 0 },
                     text = { Text(stringResource(R.string.speech_tab_tts)) },
@@ -575,6 +580,7 @@ private fun AddTTSProviderButton(onAdd: (TTSProviderSetting) -> Unit) {
     var currentProvider: TTSProviderSetting by remember { mutableStateOf(TTSProviderSetting.SystemTTS()) }
 
     IconButton(
+        modifier = Modifier.settingAnchor("media.tts_add_provider"),
         onClick = {
             currentProvider = TTSProviderSetting.SystemTTS()
             showBottomSheet = true
@@ -648,7 +654,7 @@ private fun AddASRProviderButton(onAdd: (ASRProviderSetting) -> Unit) {
     var showTypeMenu by remember { mutableStateOf(false) }
     var currentProvider: ASRProviderSetting by remember { mutableStateOf(ASRProviderSetting.OpenAIRealtime()) }
     Box {
-        IconButton(onClick = { showTypeMenu = true }) {
+        IconButton(onClick = { showTypeMenu = true }, modifier = Modifier.settingAnchor("media.asr_add_provider")) {
             Icon(HugeIcons.Add01, stringResource(R.string.setting_asr_page_add_provider))
         }
         ExpressivePopup(

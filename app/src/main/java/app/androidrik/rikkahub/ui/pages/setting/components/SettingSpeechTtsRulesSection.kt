@@ -24,7 +24,7 @@ internal fun SettingSpeechTtsRulesSection(
         modifier = modifier.padding(horizontal = 8.dp),
         title = { Text(stringResource(R.string.setting_page_tts_settings)) },
     ) {
-        item(
+        item(anchorId = "media.tts_only_quoted", 
             headlineContent = { Text(stringResource(R.string.setting_display_page_tts_only_read_quoted_title)) },
             supportingContent = { Text(stringResource(R.string.setting_display_page_tts_only_read_quoted_desc)) },
             trailingContent = {
@@ -36,7 +36,7 @@ internal fun SettingSpeechTtsRulesSection(
                 )
             },
         )
-        item(
+        item(anchorId = "media.tts_outside_brackets", 
             headlineContent = { Text(stringResource(R.string.setting_display_page_tts_read_outside_brackets_title)) },
             supportingContent = { Text(stringResource(R.string.setting_display_page_tts_read_outside_brackets_desc)) },
             trailingContent = {
@@ -48,7 +48,7 @@ internal fun SettingSpeechTtsRulesSection(
                 )
             },
         )
-        item(
+        item(anchorId = "media.tts_auto_play", 
             headlineContent = { Text(stringResource(R.string.setting_display_page_auto_play_tts_title)) },
             supportingContent = { Text(stringResource(R.string.setting_display_page_auto_play_tts_desc)) },
             trailingContent = {

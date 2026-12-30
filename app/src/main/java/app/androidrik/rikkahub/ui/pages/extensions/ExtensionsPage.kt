@@ -109,10 +109,10 @@ fun ExtensionsPage() {
                 verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
             ) {
                 CardGroup(
-                    modifier = Modifier.settingAnchor(extensionsPageSpec.pageTopAnchorId).padding(horizontal = 8.dp),
+                    modifier = Modifier.settingAnchor("Extensions.top").padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.extensions_page_catalog_title)) },
                 ) {
-                    item(
+                    item(anchorId = "tools.catalog.mcp", 
                         onClick = { navController.navigate(Screen.SettingMcp) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.ServerStack01, null) },
                         headlineContent = { Text(stringResource(R.string.extensions_page_mcp_servers_title)) },
@@ -126,43 +126,43 @@ fun ExtensionsPage() {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "tools.catalog.skills", 
                         onClick = { navController.navigate(Screen.Skills) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Puzzle, null) },
                         headlineContent = { Text(stringResource(R.string.extensions_page_agent_skills)) },
                         supportingContent = { Text(stringResource(R.string.extensions_page_agent_skills_desc)) },
                     )
-                    item(
+                    item(anchorId = "tools.catalog.workspace", 
                         onClick = { navController.navigate(Screen.Workspaces) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Folder01, null) },
                         headlineContent = { Text(stringResource(R.string.extensions_page_workspace)) },
                         supportingContent = { Text(stringResource(R.string.extensions_page_workspace_desc)) },
                     )
-                    item(
+                    item(anchorId = "tools.catalog.prompts", 
                         onClick = { navController.navigate(Screen.Prompts) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Book03, null) },
                         headlineContent = { Text(stringResource(R.string.extensions_page_prompts)) },
                         supportingContent = { Text(stringResource(R.string.extensions_page_prompts_desc)) },
                     )
-                    item(
+                    item(anchorId = "tools.catalog.lorebooks", 
                         onClick = { navController.navigate(Screen.Worldbooks) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Layers01, null) },
                         headlineContent = { Text(stringResource(R.string.extension_selector_tab_lorebooks)) },
                         supportingContent = { Text(stringResource(R.string.extensions_page_worldbooks_desc)) },
                     )
-                    item(
+                    item(anchorId = "tools.catalog.quick_messages", 
                         onClick = { navController.navigate(Screen.QuickMessages) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Zap, null) },
                         headlineContent = { Text(stringResource(R.string.assistant_page_quick_messages)) },
                         supportingContent = { Text(stringResource(R.string.extensions_page_quick_messages_desc)) },
                     )
-                    item(
+                    item(anchorId = "tools.catalog.subagent_presets", 
                         onClick = { navController.navigate(Screen.SubagentPresets) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Robot01, null) },
                         headlineContent = { Text(stringResource(R.string.subagent_page_title)) },
                         supportingContent = { Text(stringResource(R.string.subagent_page_desc)) },
                     )
-                    item(
+                    item(anchorId = "tools.catalog.plugins", 
                         onClick = { navController.navigate(Screen.Plugins) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Package, null) },
                         headlineContent = { Text(stringResource(R.string.extensions_page_plugins)) },

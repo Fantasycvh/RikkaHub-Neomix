@@ -108,6 +108,11 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 /**
  * 媒体生成设置。
@@ -146,120 +151,133 @@ fun SettingMediaPage(
         "APIMart" to { MediaGenerationProviderSetting.ApiMart() },
     ).filter { (_, factory) -> MediaGenerationManager.supportsProvider(factory()) }
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.setting_page_media_and_speech)) },
-                navigationIcon = { BackButton() },
-                actions = {
-                    if (selectedTab == 0) {
-                        Box {
-                            IconButton(onClick = { showAddMenu = true }) {
-                                Icon(
-                                    imageVector = HugeIcons.Add01,
-                                    contentDescription = stringResource(R.string.setting_media_page_add_provider),
-                                )
-                            }
-                            ExpressivePopup(
-                                expanded = showAddMenu,
-                                onDismissRequest = { showAddMenu = false },
-                                alignment = ExpressivePopupAlignment.End,
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.setting_media_page_import_from_chat)) },
-                                    onClick = {
-                                        showAddMenu = false
-                                        showChatImport = true
-                                    },
-                                )
-                                providerFactories.forEach { (label, factory) ->
+    val speechInnerTab = rememberSaveable { mutableIntStateOf(0) }
+    val handle = rememberSettingRevealHost(
+        spec = mediaPageSpec, settings = settings,
+        onSelectTab = { tab -> selectedTab = tab.index },
+        onExpandFold = { fold ->
+            if (fold == "media.speech_inner_asr") speechInnerTab.intValue = 1
+            if (fold == "media.speech_inner_tts") speechInnerTab.intValue = 0
+        },
+        pageTopAnchorId = mediaPageSpec.pageTopAnchorId,
+        currentTab = { selectedTab },
+    )
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = { Text(stringResource(R.string.setting_page_media_and_speech)) },
+                    navigationIcon = { BackButton() },
+                    actions = {
+                        if (selectedTab == 0) {
+                            Box {
+                                IconButton(onClick = { showAddMenu = true }, modifier = Modifier.settingAnchor("media.add_provider")) {
+                                    Icon(
+                                        imageVector = HugeIcons.Add01,
+                                        contentDescription = stringResource(R.string.setting_media_page_add_provider),
+                                    )
+                                }
+                                ExpressivePopup(
+                                    expanded = showAddMenu,
+                                    onDismissRequest = { showAddMenu = false },
+                                    alignment = ExpressivePopupAlignment.End,
+                                ) {
                                     DropdownMenuItem(
-                                        text = { Text(label) },
+                                        text = { Text(stringResource(R.string.setting_media_page_import_from_chat)) },
                                         onClick = {
                                             showAddMenu = false
-                                            newProvider = factory()
+                                            showChatImport = true
                                         },
                                     )
+                                    providerFactories.forEach { (label, factory) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                showAddMenu = false
+                                                newProvider = factory()
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
-        },
-        // 内部三个页签放底部：与「设置 → 模型」一致（那边也是 BottomAppBar + NavigationBarItem），
-        // 长列表里切换不用回到顶部；页签本身不滚动，始终可点。
-        bottomBar = {
-            BottomAppBar(
-                containerColor = CustomColors.cardColorsOnSurfaceContainer.containerColor,
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors),
+                )
+            },
+            // 内部三个页签放底部：与「设置 → 模型」一致（那边也是 BottomAppBar + NavigationBarItem），
+            // 长列表里切换不用回到顶部；页签本身不滚动，始终可点。
+            bottomBar = {
+                BottomAppBar(
+                    containerColor = CustomColors.cardColorsOnSurfaceContainer.containerColor,
+                ) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(HugeIcons.ServerStack01, contentDescription = null) },
+                        label = {
+                            Text(
+                                stringResource(R.string.setting_media_page_providers),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(HugeIcons.Folder01, contentDescription = null) },
+                        label = {
+                            Text(
+                                stringResource(R.string.setting_media_page_asset_storage),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Icon(HugeIcons.Mic01, contentDescription = null) },
+                        label = {
+                            Text(
+                                stringResource(R.string.speech_page_title),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor,
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding).settingAnchor("SettingMedia.top"),
             ) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(HugeIcons.ServerStack01, contentDescription = null) },
-                    label = {
-                        Text(
-                            stringResource(R.string.setting_media_page_providers),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(HugeIcons.Folder01, contentDescription = null) },
-                    label = {
-                        Text(
-                            stringResource(R.string.setting_media_page_asset_storage),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(HugeIcons.Mic01, contentDescription = null) },
-                    label = {
-                        Text(
-                            stringResource(R.string.speech_page_title),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-            }
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            tabStateHolder.SaveableStateProvider(selectedTab) {
-                when (selectedTab) {
-                    0 -> Column(Modifier.fillMaxSize()) {
-                        DefaultChatImageModelSetting(settings, vm::updateSettings)
-                        MediaProviderList(
+                tabStateHolder.SaveableStateProvider(selectedTab) {
+                    when (selectedTab) {
+                        0 -> Column(Modifier.fillMaxSize().settingAnchor("media.providers_list")) {
+                            DefaultChatImageModelSetting(settings, vm::updateSettings)
+                            MediaProviderList(
+                                settings = settings,
+                                onUpdateSettings = vm::updateSettings,
+                                onEdit = { editingProvider = it },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        1 -> MediaUploadStorageTab(
                             settings = settings,
                             onUpdateSettings = vm::updateSettings,
-                            onEdit = { editingProvider = it },
                             modifier = Modifier.fillMaxSize(),
                         )
+
+                        2 -> SettingSpeechPage(vm = vm, innerTabState = speechInnerTab)
                     }
-
-                    1 -> MediaUploadStorageTab(
-                        settings = settings,
-                        onUpdateSettings = vm::updateSettings,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    2 -> SettingSpeechPage(vm = vm)
                 }
             }
         }
@@ -629,7 +647,7 @@ private fun MediaUploadStorageTab(
         )
 
         CardGroup {
-            item(
+            item(anchorId = "media.s3.endpoint", 
                 headlineContent = { Text(stringResource(R.string.backup_page_s3_endpoint)) },
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -651,7 +669,7 @@ private fun MediaUploadStorageTab(
                     }
                 },
             )
-            item(
+            item(anchorId = "media.s3.access_key_id", 
                 headlineContent = { Text(stringResource(R.string.backup_page_s3_access_key_id)) },
                 supportingContent = {
                     OutlinedTextField(
@@ -662,7 +680,7 @@ private fun MediaUploadStorageTab(
                     )
                 },
             )
-            item(
+            item(anchorId = "media.s3.secret_access_key", 
                 headlineContent = { Text(stringResource(R.string.backup_page_s3_secret_access_key)) },
                 supportingContent = {
                     var passwordVisible by remember { mutableStateOf(false) }
@@ -687,7 +705,7 @@ private fun MediaUploadStorageTab(
                     )
                 },
             )
-            item(
+            item(anchorId = "media.s3.bucket", 
                 headlineContent = { Text(stringResource(R.string.backup_page_s3_bucket)) },
                 supportingContent = {
                     OutlinedTextField(
@@ -699,7 +717,7 @@ private fun MediaUploadStorageTab(
                     )
                 },
             )
-            item(
+            item(anchorId = "media.s3.path_style", 
                 headlineContent = { Text(stringResource(R.string.backup_page_s3_path_style)) },
                 supportingContent = { Text(stringResource(R.string.backup_page_s3_path_style_desc)) },
                 trailingContent = {
@@ -709,7 +727,7 @@ private fun MediaUploadStorageTab(
                     )
                 },
             )
-            item(
+            item(anchorId = "media.s3.region", 
                 headlineContent = { Text(stringResource(R.string.backup_page_s3_region)) },
                 supportingContent = {
                     OutlinedTextField(
@@ -724,7 +742,7 @@ private fun MediaUploadStorageTab(
         }
 
         CardGroup {
-            item(
+            item(anchorId = "media.s3.test_connection", 
                 onClick = if (!testing) {
                     {
                         scope.launch {

@@ -222,10 +222,10 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
             var draftTermSp by remember(effectiveTermSp) { mutableStateOf(effectiveTermSp) }
             val terminalPreviewColors = terminalSkin.resolveColors(MaterialTheme.colorScheme)
             CardGroup(
-                modifier = Modifier.settingAnchor(typographyPageSpec.pageTopAnchorId).padding(horizontal = 8.dp),
+                modifier = Modifier.settingAnchor("SettingAppearanceTypography.top").padding(horizontal = 8.dp),
                 title = { Text(stringResource(R.string.setting_appearance_typography_section)) },
             ) {
-                item(
+                item(anchorId = "typography.chat_font_family", 
                     headlineContent = { Text(stringResource(R.string.setting_display_page_chat_font_family_title)) },
                     trailingValue = { CardGroupValueChip(appearance.typography.family.labelUI()) },
                     supportingContent = {
@@ -249,7 +249,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                         )
                     },
                 )
-                item(
+                item(anchorId = "typography.custom_font", 
                     headlineContent = { Text(stringResource(R.string.setting_display_page_custom_font_title)) },
                     supportingContent = {
                         Text(
@@ -289,17 +289,17 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                         }
                     },
                 )
-                item(
+                item(anchorId = "typography.font_split_cjk", 
                     headlineContent = { Text(stringResource(R.string.setting_font_split_cjk_title)) },
                     supportingContent = { Text(stringResource(R.string.setting_font_split_slot_desc)) },
                     trailingValue = { CardGroupValueChip(stringResource(R.string.setting_font_split_reserved_chip)) },
                 )
-                item(
+                item(anchorId = "typography.font_split_latin", 
                     headlineContent = { Text(stringResource(R.string.setting_font_split_latin_title)) },
                     supportingContent = { Text(stringResource(R.string.setting_font_split_slot_desc)) },
                     trailingValue = { CardGroupValueChip(stringResource(R.string.setting_font_split_reserved_chip)) },
                 )
-                item(
+                item(anchorId = "typography.font_size", 
                     headlineContent = { Text(stringResource(R.string.setting_display_page_font_size_title)) },
                     supportingContent = {
                         Column {
@@ -330,7 +330,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                         }
                     },
                 )
-                item(
+                item(anchorId = "typography.code_font_size", 
                     headlineContent = { Text(stringResource(R.string.setting_display_page_code_font_size_title)) },
                     trailingValue = { CardGroupValueChip("${draftCodeSp.roundToInt()} sp") },
                     supportingContent = {
@@ -387,7 +387,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                         }
                     },
                 )
-                item(
+                item(anchorId = "typography.terminal_font_size", 
                     headlineContent = { Text(stringResource(R.string.setting_display_page_terminal_font_size_title)) },
                     trailingValue = {
                         CardGroupValueChip(
@@ -462,7 +462,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
             var draftScale by remember(persistedScale) { mutableStateOf(persistedScale) }
             val uiScalePresets = listOf(0.85f, 1.0f, 1.15f, 1.25f)
             CardGroup(
-                modifier = Modifier.padding(horizontal = 8.dp),
+                modifier = Modifier.padding(horizontal = 8.dp).settingAnchor("typography.ui_scale"),
                 title = { Text(stringResource(R.string.setting_ui_scale_title)) },
             ) {
                 item(
@@ -535,7 +535,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                         supportingContent = { Text(stringResource(R.string.callout_desc)) },
                         onClick = { showCalloutSheet = true },
                     )
-                    item(
+                    item(anchorId = "typography.visual_guidance", 
                         headlineContent = { Text(stringResource(R.string.visual_guidance_title)) },
                         supportingContent = { Text(stringResource(R.string.visual_guidance_desc)) },
                         onClick = { showGuidance = true },
@@ -545,7 +545,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                         supportingContent = { Text(stringResource(R.string.visual_catalog_desc)) },
                         onClick = { showVisualCatalogSheet = true },
                     )
-                    item(
+                    item(anchorId = "typography.html_cards", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_enable_html_cards_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_enable_html_cards_desc)) },
                         trailingContent = {
@@ -555,7 +555,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "typography.code_auto_preview", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_preview_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_preview_desc)) },
                         trailingContent = {
@@ -566,7 +566,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "typography.chart_backend", 
                         headlineContent = { Text(stringResource(R.string.setting_chart_backend)) },
                         supportingContent = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -598,7 +598,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             }
                         },
                     )
-                    item(
+                    item(anchorId = "typography.max_active_html_cards", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_max_active_html_cards_title)) },
                         supportingContent = {
                             val currentLimit = displaySetting.maxActiveHtmlCards
@@ -622,7 +622,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             }
                         },
                     )
-                    item(
+                    item(anchorId = "typography.allow_external_resources", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_allow_card_external_resources_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_allow_card_external_resources_desc)) },
                         trailingContent = {
@@ -637,7 +637,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "typography.card_interaction", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_enable_card_interaction_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_enable_card_interaction_desc)) },
                         trailingContent = {
@@ -652,7 +652,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "typography.card_community_compat", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_enable_card_community_compat_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_enable_card_community_compat_desc)) },
                         trailingContent = {
@@ -668,7 +668,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "typography.code_auto_wrap", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_desc)) },
                         trailingContent = {
@@ -678,7 +678,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "typography.code_auto_collapse", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_collapse_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_collapse_desc)) },
                         trailingContent = {
@@ -688,7 +688,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "typography.show_line_numbers", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_line_numbers_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_line_numbers_desc)) },
                         trailingContent = {
@@ -708,7 +708,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                 }
             }
             CardGroup(
-                modifier = Modifier.padding(horizontal = 8.dp),
+                modifier = Modifier.padding(horizontal = 8.dp).settingAnchor("typography.export_model"),
                 title = { Text(stringResource(R.string.setting_display_page_export_model_title)) },
             ) {
                 item(

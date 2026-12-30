@@ -121,7 +121,7 @@ fun SettingPreferencesGeneralPage(
             LocalSettingAnchorRegistry provides handle.registry,
             LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value,
         ) {
-            val topAnchorModifier = Modifier.settingAnchor(chatInputPageSpec.pageTopAnchorId)
+            val topAnchorModifier = Modifier.settingAnchor("SettingPreferencesGeneral.top")
             Column(
                 modifier = Modifier
                     .fillMaxSize()

@@ -187,7 +187,7 @@ fun SettingPreferencesPage(
                 verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
             ) {
                 Column(
-                    modifier = Modifier.settingAnchor(appSystemPageSpec.pageTopAnchorId),
+                    modifier = Modifier.settingAnchor("SettingPreferences.top"),
                     verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
                 ) {
                     Text(
@@ -259,7 +259,7 @@ fun SettingPreferencesPage(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(langIdentityTitle) },
                 ) {
-                    item(
+                    item(anchorId = "system.language_link", 
                         onClick = { navController.navigate(Screen.SettingPreferencesLanguage) },
                         leadingContent = { AppSkinListItemIcon(Lucide.Languages, null) },
                         headlineContent = { Text(stringResource(R.string.setting_page_preferences_language)) },

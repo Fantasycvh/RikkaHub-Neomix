@@ -68,6 +68,11 @@ import app.androidrik.rikkahub.utils.LauncherAlias
 import app.androidrik.rikkahub.utils.plus
 import com.dokar.sonner.ToastType
 import org.koin.androidx.compose.koinViewModel
+import androidx.compose.runtime.CompositionLocalProvider
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 /** 固定 id：重复创建时更新同一个已 pin 的快捷方式，而不是往桌面堆图标 */
 private const val TAG = "AppIdentity"
@@ -101,95 +106,98 @@ fun SettingPreferencesAppIdentityPage(vm: SettingVM = koinViewModel()) {
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(stringResource(R.string.setting_page_preferences_app_identity))
-                },
-                navigationIcon = {
-                    BackButton()
-                },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors)
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor
-    ) { contentPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding + PaddingValues(8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item {
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                ) {
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_page_app_identity_display_name)) },
-                        supportingContent = {
-                            Text(
-                                displaySetting.customAppName.ifBlank {
-                                    stringResource(R.string.setting_page_app_identity_display_name_desc)
-                                }
-                            )
-                        },
-                        trailingContent = { Text(stringResource(R.string.setting_page_app_identity_edit)) },
-                        onClick = { showNameDialog = true },
-                    )
-                }
-            }
-
-            item {
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_page_app_identity_launcher)) },
-                ) {
-                    LauncherAlias.variants.forEach { variant ->
-                        item(
-                            headlineContent = { Text(stringResource(variant.labelRes)) },
+    val handle = rememberSettingRevealHost(spec = appIdentityPageSpec, settings = settings, onSelectTab = { }, onExpandFold = { }, pageTopAnchorId = appIdentityPageSpec.pageTopAnchorId)
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = {
+                        Text(stringResource(R.string.setting_page_preferences_app_identity))
+                    },
+                    navigationIcon = {
+                        BackButton()
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors)
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor
+        ) { contentPadding ->
+            LazyColumn(
+                modifier = (Modifier.fillMaxSize()).settingAnchor("SettingPreferencesAppIdentity.top"),
+                contentPadding = contentPadding + PaddingValues(8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item {
+                    CardGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        item(anchorId = "app_identity.display_name", 
+                            headlineContent = { Text(stringResource(R.string.setting_page_app_identity_display_name)) },
                             supportingContent = {
-                                if (variant.id == LauncherAlias.DEFAULT_ID) {
-                                    Text(stringResource(R.string.setting_page_app_identity_launcher_default))
-                                }
-                            },
-                            leadingContent = { VariantPreviewIcon(variant) },
-                            trailingContent = {
-                                RadioButton(
-                                    selected = displaySetting.launcherAliasId == variant.id,
-                                    onClick = null,
+                                Text(
+                                    displaySetting.customAppName.ifBlank {
+                                        stringResource(R.string.setting_page_app_identity_display_name_desc)
+                                    }
                                 )
                             },
-                            onClick = {
-                                if (displaySetting.launcherAliasId != variant.id) {
-                                    // 前台直接切换（legado-with-MD3 同款做法，真实 Activity
-                                    // 不会被 ROM 的组件开关 hook 拦）；RouteActivity 在
-                                    // ON_STOP 还有一次幂等同步兜底，失败也会自愈
-                                    runCatching { LauncherAlias.apply(context, variant.id) }
-                                        .onFailure { Log.e(TAG, "apply variant failed", it) }
-                                    updateDisplaySetting(displaySetting.copy(launcherAliasId = variant.id))
-                                    toaster.show(message = context.getString(R.string.setting_page_app_identity_launcher_applied))
-                                }
-                            },
+                            trailingContent = { Text(stringResource(R.string.setting_page_app_identity_edit)) },
+                            onClick = { showNameDialog = true },
                         )
                     }
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_page_app_identity_launcher_note)) },
-                    )
                 }
-            }
 
-            item {
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_page_app_identity_shortcut)) },
-                ) {
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_page_app_identity_shortcut)) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_app_identity_shortcut_desc)) },
-                        onClick = { showShortcutDialog = true },
-                    )
+                item {
+                    CardGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp).settingAnchor("app_identity.launcher"),
+                        title = { Text(stringResource(R.string.setting_page_app_identity_launcher)) },
+                    ) {
+                        LauncherAlias.variants.forEach { variant ->
+                            item(
+                                headlineContent = { Text(stringResource(variant.labelRes)) },
+                                supportingContent = {
+                                    if (variant.id == LauncherAlias.DEFAULT_ID) {
+                                        Text(stringResource(R.string.setting_page_app_identity_launcher_default))
+                                    }
+                                },
+                                leadingContent = { VariantPreviewIcon(variant) },
+                                trailingContent = {
+                                    RadioButton(
+                                        selected = displaySetting.launcherAliasId == variant.id,
+                                        onClick = null,
+                                    )
+                                },
+                                onClick = {
+                                    if (displaySetting.launcherAliasId != variant.id) {
+                                        // 前台直接切换（legado-with-MD3 同款做法，真实 Activity
+                                        // 不会被 ROM 的组件开关 hook 拦）；RouteActivity 在
+                                        // ON_STOP 还有一次幂等同步兜底，失败也会自愈
+                                        runCatching { LauncherAlias.apply(context, variant.id) }
+                                            .onFailure { Log.e(TAG, "apply variant failed", it) }
+                                        updateDisplaySetting(displaySetting.copy(launcherAliasId = variant.id))
+                                        toaster.show(message = context.getString(R.string.setting_page_app_identity_launcher_applied))
+                                    }
+                                },
+                            )
+                        }
+                        item(
+                            headlineContent = { Text(stringResource(R.string.setting_page_app_identity_launcher_note)) },
+                        )
+                    }
+                }
+
+                item {
+                    CardGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        title = { Text(stringResource(R.string.setting_page_app_identity_shortcut)) },
+                    ) {
+                        item(anchorId = "app_identity.shortcut", 
+                            headlineContent = { Text(stringResource(R.string.setting_page_app_identity_shortcut)) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_app_identity_shortcut_desc)) },
+                            onClick = { showShortcutDialog = true },
+                        )
+                    }
                 }
             }
         }

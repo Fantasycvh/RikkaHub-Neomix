@@ -23,6 +23,8 @@ import app.androidrik.rikkahub.ui.theme.chatInputFloatingPill
 import app.androidrik.rikkahub.ui.theme.topBarMode
 import app.androidrik.rikkahub.ui.theme.withChatInputFloatingPill
 import app.androidrik.rikkahub.ui.theme.withTopBarMode
+import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 /**
  * 模糊、液态玻璃、输入栏浮动胶囊与顶栏样式等纯视觉开关组（宿主 `SettingAppearanceInteractionPage`）。
@@ -40,12 +42,13 @@ internal fun SettingUiGlassSection(
 ) {
     val glassAdvancedTitle = stringResource(R.string.setting_general_input_glass_advanced_title)
     val glassAdvancedHint = stringResource(R.string.setting_general_input_glass_advanced_hint)
+    val glassFoldHeadMod = Modifier.settingAnchor(SettingAdvancedSection.UI_GLASS)
 
     CardGroup(
         modifier = modifier.padding(horizontal = 8.dp),
         title = { Text(stringResource(R.string.setting_ui_glass_section_title)) },
     ) {
-        item(
+        item(anchorId = "interaction.blur_effect", 
             headlineContent = { Text(stringResource(R.string.setting_display_page_enable_blur_effect_title)) },
             supportingContent = { Text(stringResource(R.string.setting_display_page_enable_blur_effect_desc)) },
             trailingContent = {
@@ -69,13 +72,14 @@ internal fun SettingUiGlassSection(
         }
         advancedGroup(
             title = glassAdvancedTitle,
+            headModifier = glassFoldHeadMod,
             hint = glassAdvancedHint,
             expanded = advancedExpanded,
             onToggle = onAdvancedExpandedChange,
             highlighted = advancedHighlighted,
         ) {
             val floatingPillActive = skin.chatInputFloatingPill(displaySetting)
-            item(
+            item(anchorId = "interaction.chat_input_pill", 
                 headlineContent = { Text(stringResource(R.string.setting_display_page_chat_input_pill_title)) },
                 supportingContent = { Text(stringResource(R.string.setting_display_page_chat_input_pill_desc)) },
                 trailingContent = {
@@ -88,7 +92,7 @@ internal fun SettingUiGlassSection(
                 },
             )
             if (floatingPillActive) {
-                item(
+                item(anchorId = "interaction.chat_input_icon_fade", 
                     headlineContent = { Text(stringResource(R.string.setting_display_page_chat_input_icon_fade_title)) },
                     supportingContent = { Text(stringResource(R.string.setting_display_page_chat_input_icon_fade_desc)) },
                     trailingContent = {
@@ -101,7 +105,7 @@ internal fun SettingUiGlassSection(
                     },
                 )
             }
-            item(
+            item(anchorId = "interaction.glass_theme", 
                 headlineContent = { Text(stringResource(R.string.setting_display_page_enable_glass_theme_title)) },
                 supportingContent = { Text(stringResource(R.string.setting_display_page_enable_glass_theme_desc)) },
                 trailingContent = {
@@ -123,7 +127,7 @@ internal fun SettingUiGlassSection(
                     )
                 }
             }
-            item(
+            item(anchorId = "interaction.top_bar_blur", 
                 headlineContent = { Text(stringResource(R.string.setting_display_page_enable_top_bar_blur_title)) },
                 supportingContent = { Text(stringResource(R.string.setting_display_page_enable_top_bar_blur_desc)) },
                 trailingContent = {
@@ -145,7 +149,7 @@ internal fun SettingUiGlassSection(
                     )
                 }
             }
-            item(
+            item(anchorId = "interaction.page_glass_theme", 
                 headlineContent = { Text(stringResource(R.string.setting_display_page_enable_page_glass_theme_title)) },
                 supportingContent = { Text(stringResource(R.string.setting_display_page_enable_page_glass_theme_desc)) },
                 trailingContent = {

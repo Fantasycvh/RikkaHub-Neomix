@@ -184,7 +184,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
             LocalSettingAnchorRegistry provides handle.registry,
             LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value,
         ) {
-            val topAnchorModifier = Modifier.settingAnchor(appearanceMessagePageSpec.pageTopAnchorId)
+            val topAnchorModifier = Modifier.settingAnchor("SettingAppearanceMessage.top")
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -194,55 +194,59 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
             ) {
                 Column(modifier = topAnchorModifier) {
-                    AppSkinSettings(
-                        displaySetting,
-                        settings = settings,
-                        onApply = { target, preview ->
-                            val before = displaySetting
-                            scope.launch {
-                                try {
-                                    SkinTrialController.shared.applyDirect(before, target, preview, update = { transform ->
-                                        store.update { it.copy(displaySetting = transform(it.displaySetting)) }
-                                    })
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (failure: Exception) {
-                                    toaster.show(failure.message.orEmpty(), type = ToastType.Error)
+                    Column(modifier = Modifier.settingAnchor("appearance.skin_section")) {
+                        AppSkinSettings(
+                            displaySetting,
+                            settings = settings,
+                            onApply = { target, preview ->
+                                val before = displaySetting
+                                scope.launch {
+                                    try {
+                                        SkinTrialController.shared.applyDirect(before, target, preview, update = { transform ->
+                                            store.update { it.copy(displaySetting = transform(it.displaySetting)) }
+                                        })
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        toaster.show(failure.message.orEmpty(), type = ToastType.Error)
+                                    }
                                 }
-                            }
-                        },
-                        onEdit = { before, after ->
-                            updateDisplaySetting { current ->
-                                SkinSelection.from(current).withEdits(before, after).applyTo(current)
-                            }
-                        },
-                        onUpdateDisplay = ::updateDisplaySetting,
-                    )
+                            },
+                            onEdit = { before, after ->
+                                updateDisplaySetting { current ->
+                                    SkinSelection.from(current).withEdits(before, after).applyTo(current)
+                                }
+                            },
+                            onUpdateDisplay = ::updateDisplaySetting,
+                        )
+                    }
                 }
 
-                ChatAppearanceSettings(
-                    display = displaySetting,
-                    appearance = appearance,
-                    onSelectPreset = { id ->
-                        displaySetting = displaySetting.copy(chatAppearancePresetId = id, chatAppearanceDetached = true)
-                        vm.updateSettings { current ->
-                            current.copy(displaySetting = current.displaySetting.copy(chatAppearancePresetId = id, chatAppearanceDetached = true))
-                        }
-                    },
-                    onDetachFromSkin = { linkId ->
-                        updateDisplaySetting { current ->
-                            current.copy(chatAppearanceDetached = true, chatAppearancePresetId = linkId ?: current.chatAppearancePresetId)
-                        }
-                    },
-                    onFollowSkin = { updateDisplaySetting { it.copy(chatAppearanceDetached = false) } },
-                    onChange = ::updateAppearance,
-                )
+                Column(modifier = Modifier.settingAnchor("appearance.chat_appearance_section")) {
+                    ChatAppearanceSettings(
+                        display = displaySetting,
+                        appearance = appearance,
+                        onSelectPreset = { id ->
+                            displaySetting = displaySetting.copy(chatAppearancePresetId = id, chatAppearanceDetached = true)
+                            vm.updateSettings { current ->
+                                current.copy(displaySetting = current.displaySetting.copy(chatAppearancePresetId = id, chatAppearanceDetached = true))
+                            }
+                        },
+                        onDetachFromSkin = { linkId ->
+                            updateDisplaySetting { current ->
+                                current.copy(chatAppearanceDetached = true, chatAppearancePresetId = linkId ?: current.chatAppearancePresetId)
+                            }
+                        },
+                        onFollowSkin = { updateDisplaySetting { it.copy(chatAppearanceDetached = false) } },
+                        onChange = ::updateAppearance,
+                    )
+                }
 
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.setting_page_message_display_settings)) },
                 ) {
-                    item(
+                    item(anchorId = "appearance.show_user_avatar", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_desc)) },
                         trailingContent = {
@@ -252,7 +256,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.show_assistant_bubble", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_desc)) },
                         trailingContent = {
@@ -274,7 +278,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             },
                         )
                     }
-                    item(
+                    item(anchorId = "appearance.bubble_opacity", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_bubble_opacity_title)) },
                         supportingContent = {
                             Row(
@@ -300,7 +304,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             }
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.model_icon", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_chat_list_model_icon_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_chat_list_model_icon_desc)) },
                         trailingContent = {
@@ -310,7 +314,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.model_name", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_model_name_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_model_name_desc)) },
                         trailingContent = {
@@ -320,7 +324,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.generation_source", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_generation_source_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_generation_source_desc)) },
                         trailingContent = {
@@ -330,7 +334,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.datetime_in_message", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_datetime_in_message_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_datetime_in_message_desc)) },
                         trailingContent = {
@@ -340,7 +344,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.token_usage", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_token_usage_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_token_usage_desc)) },
                         trailingContent = {
@@ -350,7 +354,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.thinking_content", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_thinking_content_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_thinking_content_desc)) },
                         trailingContent = {
@@ -360,7 +364,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.whole_turn_folding", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_whole_turn_folding_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_whole_turn_folding_desc)) },
                         trailingContent = {
@@ -370,7 +374,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.auto_collapse_thinking", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_auto_collapse_thinking_title)) },
                         supportingContent = {
                             Text(
@@ -389,7 +393,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
+                    item(anchorId = "appearance.latex_rendering", 
                         headlineContent = { Text(stringResource(R.string.setting_display_page_enable_latex_rendering_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_enable_latex_rendering_desc)) },
                         trailingContent = {

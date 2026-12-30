@@ -18,7 +18,7 @@ class SettingSearchMatcherTest {
         description = description?.hashCode(),
         pageTitle = "page".hashCode(),
         section = null,
-        route = Screen.Setting,
+        target = SettingDestination(route = Screen.Setting, anchorId = "a", fallbackAnchorId = "top"),
         keywords = keywords,
     )
 

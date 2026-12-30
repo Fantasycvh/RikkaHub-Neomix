@@ -82,6 +82,11 @@ import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.hugeicons.stroke.PlusSign
 import org.koin.androidx.compose.koinViewModel
 import kotlin.uuid.Uuid
+import androidx.compose.runtime.CompositionLocalProvider
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 internal val themeJson = Json {
     ignoreUnknownKeys = true
@@ -137,151 +142,75 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
         }
     }
 
-    GlassTopBarScaffold(
-        displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.setting_page_theme_setting)) },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors)
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding(),
-            contentPadding = innerPadding + appSkinPagePadding(),
-            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
-        ) {
-            item(key = "skin_palette_banner") {
-                SkinPaletteOverrideBanner(
-                    settings = settings,
-                    onDisableSkinPalette = {
-                        vm.updateSettings { current ->
-                            current.copy(
-                                displaySetting = current.displaySetting.copy(
-                                    appSkinOverrides = current.displaySetting.appSkinOverrides.copy(
-                                        ignoreSkinPalette = true,
+    val handle = rememberSettingRevealHost(spec = themePageSpec, settings = settings, onSelectTab = { }, onExpandFold = { }, pageTopAnchorId = themePageSpec.pageTopAnchorId)
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(
+            displaySetting = LocalSettings.current.displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = { Text(stringResource(R.string.setting_page_theme_setting)) },
+                    navigationIcon = { BackButton() },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors)
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .settingAnchor("SettingTheme.top"),
+                contentPadding = innerPadding + appSkinPagePadding(),
+                verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
+            ) {
+                item(key = "skin_palette_banner") {
+                    SkinPaletteOverrideBanner(
+                        settings = settings,
+                        onDisableSkinPalette = {
+                            vm.updateSettings { current ->
+                                current.copy(
+                                    displaySetting = current.displaySetting.copy(
+                                        appSkinOverrides = current.displaySetting.appSkinOverrides.copy(
+                                            ignoreSkinPalette = true,
+                                        )
                                     )
                                 )
-                            )
-                        }
-                    },
-                    onRestoreSkinPalette = {
-                        vm.updateSettings { current ->
-                            current.copy(
-                                displaySetting = current.displaySetting.copy(
-                                    appSkinOverrides = current.displaySetting.appSkinOverrides.copy(
-                                        ignoreSkinPalette = false,
+                            }
+                        },
+                        onRestoreSkinPalette = {
+                            vm.updateSettings { current ->
+                                current.copy(
+                                    displaySetting = current.displaySetting.copy(
+                                        appSkinOverrides = current.displaySetting.appSkinOverrides.copy(
+                                            ignoreSkinPalette = false,
+                                        )
                                     )
                                 )
-                            )
-                        }
-                    },
-                )
-            }
-            item(key = "theme_preferences") {
-                ThemePreferencesCardGroup(
-                    settings = settings,
-                    skinPaletteOverriding = skinPaletteOverriding,
-                    onUpdateSettings = { transform -> vm.updateSettings(transform) },
-                )
-            }
-            item(key = "theme_texture_archive") {
-                TextButton(enabled = !archiveBusy, onClick = { openThemeArchive.launch(arrayOf("application/zip", "application/octet-stream")) }) {
-                    Text(
-                        stringResource(
-                            if (archiveBusy) R.string.setting_theme_archive_importing
-                            else R.string.setting_theme_archive_import_button
-                        )
+                            }
+                        },
                     )
                 }
-            }
-            if (settings.dynamicColor) {
-                item("dynamicColorHint") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.setting_theme_page_dynamic_color_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                item(key = "theme_preferences") {
+                    ThemePreferencesCardGroup(
+                        settings = settings,
+                        skinPaletteOverriding = skinPaletteOverriding,
+                        onUpdateSettings = { transform -> vm.updateSettings(transform) },
+                    )
                 }
-            }
-
-            if (!settings.dynamicColor) {
-                item("presetThemes") {
-                    Column(
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .alpha(if (skinPaletteOverriding) 0.55f else 1f),
-                    ) {
+                item(key = "theme_texture_archive") {
+                    TextButton(enabled = !archiveBusy, onClick = { openThemeArchive.launch(arrayOf("application/zip", "application/octet-stream")) }) {
                         Text(
-                            text = stringResource(R.string.setting_theme_page_preset_themes),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(appSkinRoundedShape(20f))
-                                .background(MaterialTheme.colorScheme.surfaceBright)
-                        ) {
-                            PresetThemeButtonGroup(
-                                themeId = settings.themeId,
-                                modifier = Modifier.fillMaxWidth(),
-                                onChangeTheme = {
-                                    vm.updateSettings(settings.copy(themeId = it))
-                                }
+                            stringResource(
+                                if (archiveBusy) R.string.setting_theme_archive_importing
+                                else R.string.setting_theme_archive_import_button
                             )
-                        }
-                    }
-                }
-
-                item("customThemesHeader") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.setting_theme_page_custom_themes),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { showImportDialog = true }) {
-                                Icon(HugeIcons.FileImport, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.setting_theme_page_import_theme))
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    editingTheme = null
-                                    showEditSheet = true
-                                }
-                            ) {
-                                Icon(HugeIcons.PlusSign, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.setting_theme_page_add_theme))
-                            }
-                        }
                     }
                 }
-
-                if (settings.customThemes.isEmpty()) {
-                    item("emptyCustomThemes") {
+                if (settings.dynamicColor) {
+                    item("dynamicColorHint") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -289,7 +218,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = stringResource(R.string.setting_theme_page_no_custom_themes),
+                                text = stringResource(R.string.setting_theme_page_dynamic_color_hint),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -297,52 +226,134 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                     }
                 }
 
-                items(settings.customThemes, key = { it.id }) { theme ->
-                    CustomThemeItem(
-                        theme = theme,
-                        isSelected = settings.themeId == theme.id,
-                        onSelect = { vm.updateSettings(settings.copy(themeId = theme.id)) },
-                        onExport = export@{
-                            if (archiveBusy || pendingThemeArchive != null) return@export
-                            archiveBusy = true
-                            val snapshot = ThemeSnapshot(theme = theme, appearance = settings.displaySetting.toAppearanceSnapshot())
-                            scope.launch {
-                                try {
-                                    if (snapshot.textureIds().isNotEmpty()) {
-                                        pendingThemeArchive = withContext(Dispatchers.IO) { textureStore.exportTheme(snapshot) }
-                                        saveThemeArchive.launch("theme.neomix.zip")
-                                    } else {
-                                        val json = themeJson.encodeToString(ThemeSnapshot.serializer(), snapshot)
-                                        clipboardManager.setClipEntry(ClipEntry(ClipData.newPlainText("theme", json)))
-                                        toaster.show(exportSuccessMsg, type = ToastType.Success)
+                if (!settings.dynamicColor) {
+                    item("presetThemes") {
+                        Column(
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp)
+                                .alpha(if (skinPaletteOverriding) 0.55f else 1f)
+                                .settingAnchor("theme.preset_list"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.setting_theme_page_preset_themes),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(appSkinRoundedShape(20f))
+                                    .background(MaterialTheme.colorScheme.surfaceBright)
+                            ) {
+                                PresetThemeButtonGroup(
+                                    themeId = settings.themeId,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onChangeTheme = {
+                                        vm.updateSettings(settings.copy(themeId = it))
                                     }
-                                } catch (cancelled: CancellationException) { throw cancelled }
-                                catch (failure: Exception) { pendingThemeArchive = null; toaster.show(context.getString(R.string.setting_theme_archive_export_failed, failure.message.orEmpty())) }
-                                finally { archiveBusy = false }
+                                )
+                            }
+                        }
+                    }
+
+                    item("customThemesHeader") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.setting_theme_page_custom_themes),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilledTonalButton(onClick = { showImportDialog = true }, modifier = Modifier.settingAnchor("theme.import_theme")) {
+                                    Icon(HugeIcons.FileImport, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(R.string.setting_theme_page_import_theme))
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        editingTheme = null
+                                        showEditSheet = true
+                                    },
+                                    modifier = Modifier.settingAnchor("theme.add_theme"),
+                                ) {
+                                    Icon(HugeIcons.PlusSign, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(R.string.setting_theme_page_add_theme))
+                                }
+                            }
+                        }
+                    }
+
+                    if (settings.customThemes.isEmpty()) {
+                        item("emptyCustomThemes") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.setting_theme_page_no_custom_themes),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    items(settings.customThemes, key = { it.id }) { theme ->
+                        CustomThemeItem(
+                            theme = theme,
+                            isSelected = settings.themeId == theme.id,
+                            onSelect = { vm.updateSettings(settings.copy(themeId = theme.id)) },
+                            onExport = export@{
+                                if (archiveBusy || pendingThemeArchive != null) return@export
+                                archiveBusy = true
+                                val snapshot = ThemeSnapshot(theme = theme, appearance = settings.displaySetting.toAppearanceSnapshot())
+                                scope.launch {
+                                    try {
+                                        if (snapshot.textureIds().isNotEmpty()) {
+                                            pendingThemeArchive = withContext(Dispatchers.IO) { textureStore.exportTheme(snapshot) }
+                                            saveThemeArchive.launch("theme.neomix.zip")
+                                        } else {
+                                            val json = themeJson.encodeToString(ThemeSnapshot.serializer(), snapshot)
+                                            clipboardManager.setClipEntry(ClipEntry(ClipData.newPlainText("theme", json)))
+                                            toaster.show(exportSuccessMsg, type = ToastType.Success)
+                                        }
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (failure: Exception) { pendingThemeArchive = null; toaster.show(context.getString(R.string.setting_theme_archive_export_failed, failure.message.orEmpty())) }
+                                    finally { archiveBusy = false }
+                                }
+                            },
+                            onEdit = {
+                                editingTheme = theme
+                                showEditSheet = true
+                            },
+                            onDelete = { deletingTheme = theme }
+                        )
+                    }
+                }
+
+                item("roleOverrides") {
+                    RoleOverridesSection(
+                        overrides = settings.displaySetting.themeRoleOverrides,
+                        onChange = { transform ->
+                            vm.updateSettings { s ->
+                                s.copy(
+                                    displaySetting = s.displaySetting.copy(
+                                        themeRoleOverrides = transform(s.displaySetting.themeRoleOverrides)
+                                    )
+                                )
                             }
                         },
-                        onEdit = {
-                            editingTheme = theme
-                            showEditSheet = true
-                        },
-                        onDelete = { deletingTheme = theme }
                     )
                 }
-            }
-
-            item("roleOverrides") {
-                RoleOverridesSection(
-                    overrides = settings.displaySetting.themeRoleOverrides,
-                    onChange = { transform ->
-                        vm.updateSettings { s ->
-                            s.copy(
-                                displaySetting = s.displaySetting.copy(
-                                    themeRoleOverrides = transform(s.displaySetting.themeRoleOverrides)
-                                )
-                            )
-                        }
-                    },
-                )
             }
         }
     }

@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import app.androidrik.rikkahub.Screen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,15 +48,6 @@ open class SettingSearchRevealChannel {
 
     fun clear() {
         _pending.value = null
-    }
-
-    /** 迁移期旧签名重载（B5 清尾删除）；经 `LegacyRevealRouteMap` 转 canonical 目标，请求源头不落旧代理路由。 */
-    fun request(route: Screen, advancedSection: String?) {
-        if (advancedSection.isNullOrBlank()) {
-            clear()
-        } else {
-            request(LegacyRevealRouteMap.resolve(route, advancedSection))
-        }
     }
 }
 

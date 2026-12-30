@@ -1,6 +1,5 @@
 package app.androidrik.rikkahub.ui.pages.setting.search
 
-import app.androidrik.rikkahub.Screen
 
 /**
  * 一条可被全局搜索命中的设置项。
@@ -11,7 +10,6 @@ import app.androidrik.rikkahub.Screen
  *
  * [target] 是强类型落点（canonical 路由 + 可选 Tab/fold + 主/兜底锚点），配合 token reveal 总线与
  * `rememberSettingRevealHost` 切 Tab、展开折叠并滚动高亮到具体行；匹配打分仍由 [SettingSearchMatcher] 预解析执行。
- * [route] / [advancedSection] 仅为迁移期从 `target` 派生的只读兼容访问器（B5 清尾删除旧手抄索引后机械清理）。
  */
 data class SettingSearchEntry(
     val id: String,
@@ -22,30 +20,7 @@ data class SettingSearchEntry(
     val target: SettingDestination,
     /** 额外别名：中英文口语说法、缩写、拼音（如「主题」→ theme、zhuti） */
     val keywords: List<String> = emptyList(),
-) {
-    val route: Screen get() = target.route
-    val advancedSection: String? get() = target.foldId
-
-    /** 迁移期构造适配器：旧 `route + advancedSection` 自动包成 `SettingDestination`（B5 删除）。 */
-    constructor(
-        id: String,
-        title: Int,
-        description: Int? = null,
-        pageTitle: Int,
-        section: Int? = null,
-        route: Screen,
-        keywords: List<String> = emptyList(),
-        advancedSection: String? = null,
-    ) : this(
-        id = id,
-        title = title,
-        description = description,
-        pageTitle = pageTitle,
-        section = section,
-        target = legacyEntryDestination(route, advancedSection),
-        keywords = keywords,
-    )
-}
+)
 
 /** 一条命中结果。 */
 data class SettingSearchHit(

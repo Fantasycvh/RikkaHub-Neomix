@@ -49,7 +49,7 @@ internal fun ThemePreferencesCardGroup(
     CardGroup(
         modifier = modifier.padding(horizontal = 8.dp),
     ) {
-        item(
+        item(anchorId = "theme.dynamic_color", 
             headlineContent = {
                 Text(
                     text = stringResource(R.string.setting_page_dynamic_color),
@@ -104,7 +104,7 @@ internal fun ThemePreferencesCardGroup(
                 },
             )
         }
-        item(
+        item(anchorId = "theme.amoled_dark", 
             headlineContent = { Text(stringResource(R.string.setting_display_page_amoled_dark_mode_title)) },
             supportingContent = { Text(stringResource(R.string.setting_display_page_amoled_dark_mode_desc)) },
             trailingContent = {

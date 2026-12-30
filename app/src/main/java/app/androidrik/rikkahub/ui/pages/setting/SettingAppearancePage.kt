@@ -55,6 +55,11 @@ import me.rerere.hugeicons.stroke.Sun01
 import me.rerere.hugeicons.stroke.TextFont
 import org.koin.androidx.compose.koinViewModel
 import kotlin.math.roundToInt
+import androidx.compose.runtime.CompositionLocalProvider
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 
 /**
  * Unified Appearance Hub (Round 5 §4.1):
@@ -75,101 +80,104 @@ fun SettingAppearancePage(vm: SettingVM = koinViewModel()) {
     var colorMode by rememberColorMode()
     val imMode by rememberSharedPreferenceBoolean(IM_MODE_PREFERENCE, false)
 
-    GlassTopBarScaffold(
-        displaySetting = displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.setting_appearance_title)) },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { contentPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding + appSkinPagePadding(),
-            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
-        ) {
-            item(key = "appearance_hero") {
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_page_color_mode)) },
-                ) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SegmentedPill(
-                                options = ColorMode.entries,
-                                selectedOption = colorMode,
-                                onOptionSelected = { colorMode = it },
-                                optionToString = { mode ->
-                                    when (mode) {
-                                        ColorMode.SYSTEM -> stringResource(R.string.setting_page_color_mode_system)
-                                        ColorMode.LIGHT -> stringResource(R.string.setting_page_color_mode_light)
-                                        ColorMode.DARK -> stringResource(R.string.setting_page_color_mode_dark)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            AppearanceMiniPreview(
-                                skinName = skinName,
-                                bubbleOpacity = appearance.userBubble.opacity,
-                                assistantBubbleVisible = appearance.assistantBubble.visible,
-                                uiScalePercent = uiScalePercent,
-                            )
+    val handle = rememberSettingRevealHost(spec = appearanceHubPageSpec, settings = settings, onSelectTab = { }, onExpandFold = { }, pageTopAnchorId = appearanceHubPageSpec.pageTopAnchorId)
+    CompositionLocalProvider(LocalSettingAnchorRegistry provides handle.registry, LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value) {
+        GlassTopBarScaffold(
+            displaySetting = displaySetting,
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    title = { Text(stringResource(R.string.setting_appearance_title)) },
+                    navigationIcon = { BackButton() },
+                    scrollBehavior = scrollBehavior,
+                    colors = pageGlassTopBarColors(CustomColors.topBarColors),
+                )
+            },
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = CustomColors.topBarColors.containerColor,
+        ) { contentPadding ->
+            LazyColumn(
+                modifier = (Modifier.fillMaxSize()).settingAnchor("SettingAppearance.top"),
+                contentPadding = contentPadding + appSkinPagePadding(),
+                verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
+            ) {
+                item(key = "appearance_hero") {
+                    CardGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        title = { Text(stringResource(R.string.setting_page_color_mode)) },
+                    ) {
+                        item {
+                            Column(modifier = Modifier.settingAnchor("appearance_hub.color_mode"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SegmentedPill(
+                                    options = ColorMode.entries,
+                                    selectedOption = colorMode,
+                                    onOptionSelected = { colorMode = it },
+                                    optionToString = { mode ->
+                                        when (mode) {
+                                            ColorMode.SYSTEM -> stringResource(R.string.setting_page_color_mode_system)
+                                            ColorMode.LIGHT -> stringResource(R.string.setting_page_color_mode_light)
+                                            ColorMode.DARK -> stringResource(R.string.setting_page_color_mode_dark)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                AppearanceMiniPreview(
+                                    skinName = skinName,
+                                    bubbleOpacity = appearance.userBubble.opacity,
+                                    assistantBubbleVisible = appearance.assistantBubble.visible,
+                                    uiScalePercent = uiScalePercent,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            item(key = "appearance_subpages") {
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_appearance_section_customize)) },
-                ) {
-                    item(
-                        onClick = { navController.navigate(Screen.SettingTheme) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Sun01, null) },
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_theme_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_theme_desc)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                stringResource(
-                                    if (settings.dynamicColor) R.string.setting_preferences_chip_dynamic_color
-                                    else R.string.setting_preferences_chip_fixed_theme
-                                ),
-                            )
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingAppearanceMessage) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.PaintBoard, null) },
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_message_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_message_desc)) },
-                        trailingValue = { CardGroupValueChip(skinName) },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingAppearanceTypography) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.TextFont, null) },
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_typography_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_typography_desc)) },
-                        trailingValue = { CardGroupValueChip("$fontLabel · $uiScalePercent%") },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingAppearanceInteraction) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Layers01, null) },
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_interaction_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_interaction_desc)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                stringResource(
-                                    if (imMode) R.string.setting_appearance_shell_im else R.string.setting_appearance_shell_classic
-                                ),
-                            )
-                        },
-                    )
+                item(key = "appearance_subpages") {
+                    CardGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        title = { Text(stringResource(R.string.setting_appearance_section_customize)) },
+                    ) {
+                        item(
+                            onClick = { navController.navigate(Screen.SettingTheme) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Sun01, null) },
+                            headlineContent = { Text(stringResource(R.string.setting_appearance_theme_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_preferences_theme_desc)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    stringResource(
+                                        if (settings.dynamicColor) R.string.setting_preferences_chip_dynamic_color
+                                        else R.string.setting_preferences_chip_fixed_theme
+                                    ),
+                                )
+                            },
+                        )
+                        item(
+                            onClick = { navController.navigate(Screen.SettingAppearanceMessage) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.PaintBoard, null) },
+                            headlineContent = { Text(stringResource(R.string.setting_appearance_message_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_appearance_message_desc)) },
+                            trailingValue = { CardGroupValueChip(skinName) },
+                        )
+                        item(
+                            onClick = { navController.navigate(Screen.SettingAppearanceTypography) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.TextFont, null) },
+                            headlineContent = { Text(stringResource(R.string.setting_appearance_typography_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_appearance_typography_desc)) },
+                            trailingValue = { CardGroupValueChip("$fontLabel · $uiScalePercent%") },
+                        )
+                        item(
+                            onClick = { navController.navigate(Screen.SettingAppearanceInteraction) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Layers01, null) },
+                            headlineContent = { Text(stringResource(R.string.setting_appearance_interaction_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_appearance_interaction_desc)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    stringResource(
+                                        if (imMode) R.string.setting_appearance_shell_im else R.string.setting_appearance_shell_classic
+                                    ),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
