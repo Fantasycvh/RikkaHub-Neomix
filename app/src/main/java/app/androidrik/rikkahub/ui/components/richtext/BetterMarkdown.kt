@@ -3,9 +3,6 @@ package app.androidrik.rikkahub.ui.components.richtext
 import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
 import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
-import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -58,8 +55,6 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -72,9 +67,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.core.net.toUri
-import androidx.core.content.FileProvider
-import java.io.File
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
 import app.androidrik.rikkahub.tikz.TikzDiagramDetector
@@ -85,6 +77,7 @@ import com.composables.icons.lucide.ChartColumn
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
 import app.androidrik.rikkahub.ui.context.LocalWorkspaceId
+import app.androidrik.rikkahub.ui.context.workspaceFilePath
 import app.androidrik.rikkahub.ui.modifier.onClick
 import app.androidrik.rikkahub.ui.theme.JetbrainsMono
 import app.androidrik.rikkahub.ui.theme.LocalChatTextGradient
@@ -156,70 +149,6 @@ fun MarkdownBlock(
     val density = LocalDensity.current
     val context = LocalContext.current
     val currentOnClickCitation by rememberUpdatedState(onClickCitation)
-    val workspaceId = LocalWorkspaceId.current
-    // 只在消息确实绑定了工作区时才取仓库，避免无 Koin 的预览环境在组合期抛异常
-    val workspaceRepository: WorkspaceRepository? = if (workspaceId != null) koinInject() else null
-    val baseUriHandler = LocalUriHandler.current
-    val scope = rememberCoroutineScope()
-    // `sandbox:/workspace/...` 是模型输出里指向工作区文件的链接；Web/未绑定工作区时回退为复制路径，
-    // 其余链接保持 BetterText 的默认打开行为。
-    val sandboxUriHandler = remember(workspaceId, workspaceRepository, baseUriHandler, context) {
-        object : UriHandler {
-            override fun openUri(uri: String) {
-                val parsed = runCatching { uri.toUri() }.getOrNull()
-                if (parsed?.scheme?.equals("sandbox", ignoreCase = true) != true) {
-                    baseUriHandler.openUri(uri)
-                    return
-                }
-                val path = parsed.path?.takeIf { it.isNotBlank() } ?: return
-
-                fun copyPath(message: String) {
-                    runCatching {
-                        context.getSystemService(ClipboardManager::class.java)
-                            ?.setPrimaryClip(ClipData.newPlainText("workspace-path", path))
-                    }
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                }
-
-                if (workspaceId == null || workspaceRepository == null) {
-                    copyPath("未绑定工作区，已复制文件路径")
-                    return
-                }
-                val repository = workspaceRepository
-                scope.launch {
-                    val file = repository.resolveAbsoluteFile(workspaceId, path)
-                    if (file == null) {
-                        copyPath("工作区中未找到该文件，已复制路径")
-                        return@launch
-                    }
-                    val opened = runCatching {
-                        // file_paths.xml 只暴露 cache 等白名单目录，工作区文件先复制到缓存再交给外部应用
-                        val cacheFile = withContext(Dispatchers.IO) {
-                            File(context.cacheDir, "workspace-links")
-                                .apply { mkdirs() }
-                                .resolve("${file.absolutePath.hashCode()}-${file.name}")
-                                .also { file.copyTo(it, overwrite = true) }
-                        }
-                        val uri = FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            cacheFile,
-                        )
-                        val mime = MimeTypeMap.getSingleton()
-                            .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, mime)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(intent, null))
-                    }
-                    if (opened.isFailure) {
-                        Toast.makeText(context, "无法打开该文件", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        }
-    }
 
     val colorScheme = MaterialTheme.colorScheme
     val isDark = LocalDarkMode.current
@@ -302,62 +231,60 @@ fun MarkdownBlock(
     // 插槽里的组件（代码块、表格工具栏等）用 Material 的 Text，让它们也拿到正文样式
     // 块淡入时长跟随皮肤 motion token（库内不引 app token，由这里传标准档）
     val blockFadeInDurationMs = LocalMotionTokens.current.standardMs
-    CompositionLocalProvider(LocalUriHandler provides sandboxUriHandler) {
-        ProvideTextStyle(resolved) {
-            key(documentKey) {
-                if (renderUnit != null) {
-                    val unitDoc = renderDocument
-                    footnoteLookup[0] = { id ->
-                        unitDoc?.document?.blocks
-                            ?.filterIsInstance<MarkdownBlock.Footnotes>()
-                            ?.flatMap { it.items }
-                            ?.find { it.id == id }
-                    }
-                    BetterMarkdown(
-                        unit = renderUnit,
-                        modifier = modifier.padding(horizontal = 4.dp),
-                        style = resolved,
-                        theme = theme,
-                        components = components,
-                    )
-                } else {
-                    // 渲染前两步归一化（顺序敏感：LatexEnvironments → normalizeDisplayMath）与视觉正则一同迁到后台解析线程执行
-                    val document = renderDocument ?: rememberMarkdownRenderDocument(
-                        content = content,
-                        streaming = streaming,
-                        preprocessKey = preprocessKey,
-                        preprocess = { raw ->
-                            val transformed = preprocess?.invoke(raw) ?: raw
-                            normalizeMarkdownForDisplay(transformed)
-                        },
-                    )
-                    footnoteLookup[0] = { id ->
-                        document.document.blocks
-                            .filterIsInstance<MarkdownBlock.Footnotes>()
-                            .flatMap { it.items }
-                            .find { it.id == id }
-                    }
-                    BetterMarkdown(
-                        document = document.document,
-                        modifier = modifier.padding(horizontal = 4.dp),
-                        style = resolved,
-                        theme = theme,
-                        components = components,
-                        blockFadeIn = blockFadeIn,
-                        blockFadeInDurationMillis = blockFadeInDurationMs,
-                    )
+    ProvideTextStyle(resolved) {
+        key(documentKey) {
+            if (renderUnit != null) {
+                val unitDoc = renderDocument
+                footnoteLookup[0] = { id ->
+                    unitDoc?.document?.blocks
+                        ?.filterIsInstance<MarkdownBlock.Footnotes>()
+                        ?.flatMap { it.items }
+                        ?.find { it.id == id }
                 }
+                BetterMarkdown(
+                    unit = renderUnit,
+                    modifier = modifier.padding(horizontal = 4.dp),
+                    style = resolved,
+                    theme = theme,
+                    components = components,
+                )
+            } else {
+                // 渲染前两步归一化（顺序敏感：LatexEnvironments → normalizeDisplayMath）与视觉正则一同迁到后台解析线程执行
+                val document = renderDocument ?: rememberMarkdownRenderDocument(
+                    content = content,
+                    streaming = streaming,
+                    preprocessKey = preprocessKey,
+                    preprocess = { raw ->
+                        val transformed = preprocess?.invoke(raw) ?: raw
+                        normalizeMarkdownForDisplay(transformed)
+                    },
+                )
+                footnoteLookup[0] = { id ->
+                    document.document.blocks
+                        .filterIsInstance<MarkdownBlock.Footnotes>()
+                        .flatMap { it.items }
+                        .find { it.id == id }
+                }
+                BetterMarkdown(
+                    document = document.document,
+                    modifier = modifier.padding(horizontal = 4.dp),
+                    style = resolved,
+                    theme = theme,
+                    components = components,
+                    blockFadeIn = blockFadeIn,
+                    blockFadeInDurationMillis = blockFadeInDurationMs,
+                )
             }
         }
-        inspectedFootnote?.let { item ->
-            FootnoteDetailSheet(
-                item = item,
-                style = resolved,
-                theme = theme,
-                components = components,
-                onDismiss = { inspectedFootnote = null },
-            )
-        }
+    }
+    inspectedFootnote?.let { item ->
+        FootnoteDetailSheet(
+            item = item,
+            style = resolved,
+            theme = theme,
+            components = components,
+            onDismiss = { inspectedFootnote = null },
+        )
     }
 }
 
@@ -423,16 +350,13 @@ private fun stripFormulaWrappers(latex: String): String =
     TikzDiagramDetector.stripMathWrappers(latex)
 
 /**
- * 绑定了工作区时, 把 Rootfs 绝对路径 (如 /workspace/out.png) 解析成宿主机上的文件路径;
- * 解析期间返回 null 显示占位图, 找不到文件时原样返回交给 Coil。
- *
- * Markdown 解析器会对 src 做百分号编码 (空格、中文等), 需取解码后的 path 并丢掉 query/fragment
+ * 绑定了工作区时，把 Rootfs 绝对路径（如 /workspace/out.png 或 sandbox:/workspace/out.png）解析成宿主机上的文件路径；
+ * 解析期间返回 null 显示占位图，找不到文件时原样返回交给 Coil。
  */
 @Composable
 private fun rememberBetterWorkspaceImageUrl(url: String): String? {
-    val workspaceId = LocalWorkspaceId.current
-    if (workspaceId == null || !url.startsWith("/") || url.startsWith("//")) return url
-    val path = remember(url) { url.toUri().path } ?: return url
+    val workspaceId = LocalWorkspaceId.current ?: return url
+    val path = remember(url) { workspaceFilePath(url, hasWorkspace = true) } ?: return url
     val workspaceRepository: WorkspaceRepository = koinInject()
     val resolved by produceState<String?>(initialValue = null, workspaceId, path) {
         value = workspaceRepository.resolveAbsoluteFile(workspaceId, path)?.absolutePath ?: url

@@ -5765,4 +5765,7 @@
   <string name="visual_cap_histogram_desc">將原始樣本依區間分箱，查看頻數和占比。</string>
   <string name="chart_bin_edges">設定分箱邊界</string>
   <string name="chart_bin_edges_error">用逗號分隔 2–41 個遞增數值，範圍須涵蓋所有樣本。</string>
+  <string name="chat_message_link_opening">正在開啟檔案…</string>
+  <string name="chat_message_link_open_failed">無法開啟連結：%1$s</string>
+  <string name="chat_message_link_no_workspace">目前對話未綁定工作區，無法開啟該檔案</string>
 </resources>

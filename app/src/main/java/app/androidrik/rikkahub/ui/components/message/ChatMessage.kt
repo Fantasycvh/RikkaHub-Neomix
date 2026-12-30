@@ -50,6 +50,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.res.painterResource
@@ -274,9 +275,13 @@ fun ChatMessage(
             true
         }
     }
-    CompositionLocalProvider(LocalWorkspaceId provides messageAssistant?.workspaceId?.toString(),
+    val workspaceId = messageAssistant?.workspaceId?.toString()
+    CompositionLocalProvider(
+        LocalWorkspaceId provides workspaceId,
+        LocalUriHandler provides rememberWorkspaceUriHandler(workspaceId),
         app.androidrik.rikkahub.ui.components.richtext.LocalTikzInlineSolidifyAction provides inlineTikzSolidify,
-        LocalChatTextGradient provides appearance.typography.gradient) {
+        LocalChatTextGradient provides appearance.typography.gradient,
+    ) {
     ChatMessageLayoutHost(
         layout = appearance.layout,
         isUser = message.role == MessageRole.USER,

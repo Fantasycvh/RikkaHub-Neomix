@@ -5767,4 +5767,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="visual_cap_histogram_desc">将原始样本按区间分箱，查看频数和占比。</string>
   <string name="chart_bin_edges">设置分箱边界</string>
   <string name="chart_bin_edges_error">用逗号分隔 2–41 个递增数值，范围须覆盖全部样本。</string>
+  <string name="chat_message_link_opening">正在打开文件…</string>
+  <string name="chat_message_link_open_failed">无法打开链接：%1$s</string>
+  <string name="chat_message_link_no_workspace">当前会话没有绑定工作区，无法打开该文件</string>
 </resources>

@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.content.Intent
 import android.os.Build
-import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,6 +68,7 @@ import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.fileSizeToString
+import app.androidrik.rikkahub.utils.openFile
 import app.androidrik.rikkahub.utils.openTruncatingOutputStream
 import app.androidrik.rikkahub.utils.writeClipboardText
 import app.androidrik.workspace.RootfsCatalog
@@ -508,21 +508,7 @@ fun WorkspaceDetailPage(id: String) {
                                 }
 
                                 WorkspaceFileType.OTHER -> vm.exportToCacheFile(entry, context.cacheDir) { file ->
-                                    val uri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        file,
-                                    )
-                                    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(
-                                        file.extension.lowercase()
-                                    ) ?: "*/*"
-                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, mime)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    runCatching {
-                                        context.startActivity(Intent.createChooser(intent, null))
-                                    }
+                                    runCatching { context.openFile(file) }
                                 }
                             }
                         }

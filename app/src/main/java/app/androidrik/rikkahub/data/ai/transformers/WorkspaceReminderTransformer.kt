@@ -41,7 +41,11 @@ class WorkspaceReminderTransformer(
     ): List<UIMessage> {
         val workspaces = workspaceRepository.readyWorkspacesOf(ctx.assistant, ctx.workspaceCwd)
         if (workspaces.isEmpty()) return messages
-        if (workspaces.size == 1) return messages.withPrompt(promptFor(workspaces.single()))
+        val primaryId = ctx.assistant.workspaceId?.toString()
+        if (workspaces.size == 1) {
+            val single = workspaces.single()
+            return messages.withPrompt(promptFor(single, primary = single.id == primaryId))
+        }
         val local = workspaces.firstOrNull { !it.entity.isRemote() }
         val annotated = if (local == null) messages else messages.map { message ->
             if (message.parts.none { it is UIMessagePart.Tool }) return@map message
@@ -53,8 +57,9 @@ class WorkspaceReminderTransformer(
             })
         }
         // Probe independent SSH hosts concurrently, but keep the binding order in the prompt.
+        // 界面只在主工作区里找链接指向的文件
         val prompts = coroutineScope {
-            workspaces.map { bound -> async { promptFor(bound) } }.awaitAll()
+            workspaces.map { bound -> async { promptFor(bound, primary = bound.id == primaryId) } }.awaitAll()
         }
         return annotated.withPrompt(buildString {
             appendLine("Multiple workspaces are available. Every workspace_* call requires the exact workspace label from the tool enum.")
@@ -73,10 +78,10 @@ class WorkspaceReminderTransformer(
         })
     }
 
-    private suspend fun promptFor(bound: BoundWorkspace): String {
+    private suspend fun promptFor(bound: BoundWorkspace, primary: Boolean): String {
         val (workspace, layout, cwd) = bound
         val workspaceId = bound.id
-        if (workspace.isSandbox()) return buildSandboxWorkspacePrompt(bound, workspace.name)
+        if (workspace.isSandbox()) return buildSandboxWorkspacePrompt(bound, workspace.name, primary)
         return if (workspace.isSsh()) {
             val masker = workspaceRepository.pathMasker(workspace, layout)
             val environment = remoteEnvironments.get(workspaceId, workspace.sshConfig) {
@@ -89,11 +94,12 @@ class WorkspaceReminderTransformer(
                 Log.w("WorkspaceReminder", "Workspace unreachable: $workspaceId", e)
                 return buildUnreachablePrompt(workspace, layout, masker, e)
             }
-            buildSshWorkspacePrompt(workspace, layout, masker, environment.shell, environment.distro, cwd)
+            buildSshWorkspacePrompt(workspace, layout, masker, environment.shell, environment.distro, cwd, primary)
         } else {
             val masker = workspaceRepository.pathMasker(workspace, layout)
             buildWorkspacePrompt(
                 workspace = workspace,
+                primary = primary,
                 shell = workspaceRepository.rootfsShell(workspaceId),
                 distro = readDistroName(workspaceId),
                 cwd = cwd?.let(masker::maskPath),
@@ -262,6 +268,7 @@ internal fun parseOsReleaseName(content: String): String? {
 
 private fun buildWorkspacePrompt(
     workspace: WorkspaceEntity,
+    primary: Boolean,
     shell: String,
     distro: String?,
     cwd: String? = null,
@@ -283,6 +290,7 @@ private fun buildWorkspacePrompt(
     appendLine("  - `workspace_write_file` / `workspace_edit_file`: create files, or make precise edits to existing files.")
     appendLine("  - `workspace_shell`: run shell commands (the files area is mounted at /workspace).")
     appendLine("- Prefer `workspace_shell` for tasks that standard Unix tools handle well, and prefer `workspace_edit_file` for targeted edits over rewriting whole files.")
+    appendLine(fileLinksLine("/workspace", canOpen = primary, showsImages = true))
     appendLine("- The skills directory is mounted at `/skills`. Each skill is a subdirectory `/skills/<skill-name>/` containing a `SKILL.md` (with `name` and `description` frontmatter) plus any supporting files. Read a skill's `SKILL.md` before using it, and follow its instructions.")
     appendLine("- Built-in skills shipped with the app are mounted at `/builtin_skills/<skill-name>/` with the same layout. Treat `/builtin_skills` as READ-ONLY: you may read files and run scripts there, but never modify, overwrite, or delete anything. A skill in `/skills` with the same name overrides the built-in one.")
     appendLine("- Files the user uploaded are mounted at `/upload`. Treat `/upload` as READ-ONLY: read uploaded files from `/upload/<file-name>`, but never modify, overwrite, or delete anything there. If you need to change an uploaded file, copy it into `/workspace` first and edit the copy.")
@@ -313,6 +321,7 @@ internal fun buildSshWorkspacePrompt(
     shell: String,
     distro: String?,
     cwd: String?,
+    primary: Boolean = true,
 ): String = buildString {
     val address = workspace.sshSettings()?.let { "${it.username}@${it.host}" } ?: "the remote host"
     val displayWorkspaceDir = masker.maskPath(layout.workspaceDir)
@@ -334,13 +343,14 @@ internal fun buildSshWorkspacePrompt(
     appendLine("  - `workspace_shell`: run shell commands on the remote machine (defaults to the workspace directory).")
     appendLine("  - `workspace_run_background` / `workspace_task_status` / `workspace_kill_task`: run long-running commands in the background on the remote machine, inspect their stdout/stderr tail, or stop them.")
     appendLine("- Prefer `workspace_edit_file` for targeted edits over rewriting whole files, and use `workspace_run_background` for long builds, downloads, or scripts that should not block this turn.")
+    appendLine(fileLinksLine(displayWorkspaceDir, canOpen = primary, showsImages = false))
     if (!displayCwd.isNullOrBlank()) {
         appendLine("- Current working directory: `$displayCwd`. Use this as the default context for file operations and shell commands.")
     }
     append("</workspace>")
 }
 
-private fun buildSandboxWorkspacePrompt(workspace: BoundWorkspace, name: String): String = buildString {
+private fun buildSandboxWorkspacePrompt(workspace: BoundWorkspace, name: String, primary: Boolean): String = buildString {
     val dir = workspace.layout.workspaceDir
     val keepsFiles = workspace.entity.sandboxSettings()?.autoPause ?: true
     appendLine("<workspace>")
@@ -375,6 +385,7 @@ private fun buildSandboxWorkspacePrompt(workspace: BoundWorkspace, name: String)
         "- To keep a long-running process alive, redirect its output and detach it (`nohup cmd > out.log 2>&1 &`); without the redirection the call waits until it times out."
     )
     appendLine("- Local app directories including /skills, /builtin_skills and /tool_outputs are not mounted here. File cards and background task management are unavailable.")
+    appendLine(fileLinksLine(dir, canOpen = primary, showsImages = false))
     workspace.entity.sandboxSettings()?.let { appendLine(sandboxPortsLine(it)) }
     val cwd = workspace.cwd
     if (!cwd.isNullOrBlank()) {
@@ -383,6 +394,26 @@ private fun buildSandboxWorkspacePrompt(workspace: BoundWorkspace, name: String)
         )
     }
     append("</workspace>")
+}
+
+/**
+ * 告诉模型怎么在回复里引用工作区文件，要和界面实际支持的写法一致。
+ *
+ * @param canOpen 界面能否打开这个工作区里的文件，目前只有主工作区可以
+ * @param showsImages 图片从宿主机文件加载，远程工作区没有本地文件，只能给链接
+ */
+internal fun fileLinksLine(dir: String, canOpen: Boolean, showsImages: Boolean): String {
+    if (!canOpen) {
+        return "- The user cannot open links to files in this workspace, so do not write any. Mention the file path as plain text instead."
+    }
+    val images = if (showsImages) {
+        "Show images inline with `![description]($dir/chart.png)`."
+    } else {
+        "Images in this workspace cannot be shown inline, so link to them as well."
+    }
+    return "- To hand a file to the user, link to it in your reply with its absolute path, for example `[report.html]($dir/report.html)`. " +
+        "The user can tap the link to open the file. " +
+        "Put paths that contain spaces in angle brackets: `[my report](<$dir/my report.html>)`. $images"
 }
 
 internal fun sandboxPortsLine(settings: SandboxWorkspaceSettings): String = if (settings.publicAccess) {

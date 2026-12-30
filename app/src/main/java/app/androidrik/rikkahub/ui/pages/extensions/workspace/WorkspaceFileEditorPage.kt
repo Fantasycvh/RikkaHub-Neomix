@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,7 @@ import com.dokar.sonner.ToastType
 import kotlinx.coroutines.launch
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.repository.WorkspaceRepository
+import app.androidrik.rikkahub.ui.components.message.rememberWorkspaceUriHandler
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.richtext.MarkdownBlock
 import app.androidrik.rikkahub.ui.components.webview.WebView
@@ -216,7 +218,10 @@ private fun WorkspaceMarkdownPreview(
 ) {
     // Markdown 里的工作区绝对路径图片（如 /images/a.png）靠 LocalWorkspaceId 解析；
     // 该 CompositionLocal 目前只在聊天页提供，工作区页面需自行补上
-    CompositionLocalProvider(LocalWorkspaceId provides workspaceId) {
+    CompositionLocalProvider(
+        LocalWorkspaceId provides workspaceId,
+        LocalUriHandler provides rememberWorkspaceUriHandler(workspaceId),
+    ) {
         Box(modifier) {
             Column(
                 modifier = Modifier

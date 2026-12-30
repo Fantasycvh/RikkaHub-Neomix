@@ -5765,4 +5765,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="visual_cap_histogram_desc">Group raw observations into bins and inspect counts and percentages.</string>
   <string name="chart_bin_edges">Set bin edges</string>
   <string name="chart_bin_edges_error">Enter 2–41 increasing numbers separated by commas. Include the minimum and maximum samples in the range.</string>
+  <string name="chat_message_link_opening">Opening file…</string>
+  <string name="chat_message_link_open_failed">Couldn’t open link: %1$s</string>
+  <string name="chat_message_link_no_workspace">This conversation has no workspace, so the file cannot be opened</string>
 </resources>
