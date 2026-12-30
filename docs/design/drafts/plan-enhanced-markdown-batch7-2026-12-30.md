@@ -2,6 +2,8 @@
 
 2026-12-30 · **已完成验收**（[第七批验收](../verification/markdown-second-round-batch7-2026-12-30.md)）。基线 `2c0b8462be`。
 
+原验收记录保留当时的测试范围。后续发现的差距、修正与待验项见[第七、八批复核](../verification/markdown-batch7-8-review-2026-12-30.md)。
+
 承接第二轮已验收的[第五批验收](../verification/markdown-second-round-batch5-2026-12-30.md)与[第六批验收](../verification/markdown-second-round-batch6-2026-12-30.md)，本文档定义第二轮第三期工程——**第七批：表格绘图 2.0（本地轻量数据分析面板 + 原生图表交互取值 + 独立矢量/位图/表格导出）**，并为[第八批规划](plan-enhanced-markdown-batch8-2026-12-30.md)中的 6 种 P1 新图形与组合图预留统一的交互取值与 SVG 导出基座。
 
 ---
