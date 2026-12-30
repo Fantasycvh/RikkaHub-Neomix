@@ -14,6 +14,7 @@ import org.koin.core.component.get
 const val MIN_ACTIVE_HTML_CARDS = 1
 const val MAX_ACTIVE_HTML_CARDS = 4
 const val DEFAULT_MAX_ACTIVE_HTML_CARDS = 2
+const val DEFAULT_MODEL_CARD_SCALE = 0.81f
 
 // —— UI/外观与配置类型群（批次 4 拆出）：@Serializable 形状逐字保留 ——
 
@@ -371,14 +372,14 @@ data class DisplaySetting(
     val showMessageJumper: Boolean = true,
     val messageJumperOnLeft: Boolean = false,
     /**
-     * 模型卡片连续缩放（见 docs/design/design-model-card-scale.md）：1.0 = 现状。
-     * 渲染端在卡片子树覆写 LocalDensity 实现 dp+sp 等比缩放，三处卡片独立取值。
+     * 模型卡片连续缩放（见 docs/design/completed/design-model-card-scale.md）：默认 0.81（81%）。
+     * 渲染端在卡片子树覆写 LocalDensity 实现 dp+sp 等比缩放，四处卡片独立取值。
      */
-    val modelPickerCardScale: Float = 1.0f,
-    val modelManageCardScale: Float = 1.0f,
-    val modelAddCardScale: Float = 1.0f,
-    /** 提供商列表卡片缩放（0.75–1.5），作用于 ProviderItem 整卡。 */
-    val providerCardScale: Float = 1.0f,
+    val modelPickerCardScale: Float = DEFAULT_MODEL_CARD_SCALE,
+    val modelManageCardScale: Float = DEFAULT_MODEL_CARD_SCALE,
+    val modelAddCardScale: Float = DEFAULT_MODEL_CARD_SCALE,
+    /** 提供商列表卡片缩放（0.75–1.5），作用于 ProviderItem 整卡，默认 0.81（81%）。 */
+    val providerCardScale: Float = DEFAULT_MODEL_CARD_SCALE,
     /** 全局界面缩放（0.85–1.25），在根部覆写 LocalDensity 实现整应用 dp 密度等比缩放。 */
     val uiScale: Float = 1.0f,
     val fontSizeRatio: Float = 1.0f,

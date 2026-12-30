@@ -451,8 +451,8 @@ private fun ModelSettingsPage(
 }
 
 /**
- * 模型卡片大小（design-model-card-scale.md）：三处模型卡片独立连续缩放，
- * 存储为 Float 比例，滑块用整数百分比换算（75%–150%）；拖动即时预览、松手落库。
+ * 模型卡片大小（design-model-card-scale.md）：四处模型/提供商卡片独立连续缩放，
+ * 存储为 Float 比例（默认 81%），滑块用整数百分比换算（75%–150%）；拖动即时预览、松手落库。
  */
 private val MODEL_CARD_SCALE_PERCENT_RANGE = 75..150
 

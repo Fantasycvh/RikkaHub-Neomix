@@ -66,6 +66,7 @@ import androidx.compose.ui.util.fastForEachIndexed
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.datastore.DEFAULT_MODEL_CARD_SCALE
 import app.androidrik.rikkahub.data.datastore.ProviderCategory
 import app.androidrik.rikkahub.data.datastore.category
 import app.androidrik.rikkahub.ui.components.ai.CatalogAutoRefreshEffect
@@ -371,7 +372,7 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
 private fun ProviderItem(
     provider: ProviderSetting,
     modifier: Modifier = Modifier,
-    cardScale: Float = 1.0f,
+    cardScale: Float = DEFAULT_MODEL_CARD_SCALE,
     dragHandle: @Composable () -> Unit,
     onClick: () -> Unit
 ) {

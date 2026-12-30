@@ -13,7 +13,7 @@
 
 - **连续缩放**（非档位开关），类似聊天字号 `fontSizeRatio` 的思路；
 - **四处卡片（模型选择弹窗 / 管理页 / 添加模型弹窗 / 提供商列表）共用同一机制，但各自独立取值**（ModelPicker 与提供商列表卡片为实施时并入）；
-- 范围 **75% – 150%**，默认 100%（= 现状，零回归）。滑块沿用 `SliderSettingField`，最小步进 1%（比原计划的 5% 更细，实现直接复用现成控件）。
+- 范围 **75% – 150%**，默认 **81%（`0.81f`）**。滑块沿用 `SliderSettingField`，最小步进 1%（比原计划的 5% 更细，实现直接复用现成控件）。
 
 ## 方案
 
@@ -23,17 +23,17 @@
 
 ```kotlin
 /** 模型选择弹窗卡片缩放（0.75–1.5），作用于 ModelItem 整卡。 */
-val modelPickerCardScale: Float = 1.0f,
+val modelPickerCardScale: Float = DEFAULT_MODEL_CARD_SCALE, // 0.81f
 /** Provider 管理页卡片缩放（0.75–1.5），作用于 ModelCard 整卡。 */
-val modelManageCardScale: Float = 1.0f,
+val modelManageCardScale: Float = DEFAULT_MODEL_CARD_SCALE, // 0.81f
 /** 添加模型弹窗卡片缩放（0.75–1.5），作用于 ModelPicker 的候选卡片。 */
-val modelAddCardScale: Float = 1.0f,
+val modelAddCardScale: Float = DEFAULT_MODEL_CARD_SCALE, // 0.81f
 /** 提供商列表卡片缩放（0.75–1.5），作用于 ProviderItem 整卡。 */
-val providerCardScale: Float = 1.0f,
+val providerCardScale: Float = DEFAULT_MODEL_CARD_SCALE, // 0.81f
 ```
 
 - 复用 `display_setting` 单 JSON key，**不加新存储键**（本仓惯例）；
-- 旧配置缺字段 → 默认 1.0f，行为完全不变。
+- 旧配置缺字段 → 默认 0.81f（81%）。
 
 ### 2. 渲染机制 — 子树覆写 `LocalDensity`
 
@@ -57,7 +57,7 @@ CompositionLocalProvider(
 - 选择弹窗内的 stickyHeader（收藏/供应商分组标题）、搜索框、底部供应商 Badge 行**不在卡片子树内**，不随缩放，保持导航骨架稳定；
 - LazyColumn item 高度随缩放自然变化，无额外处理；拖拽排序的 `Modifier.scale(0.95f)` 与本机制互不干扰。
 
-两个 composable 各加一个参数 `cardScale: Float = 1.0f`（带默认值，调用方不传即现状），由调用处从 `settingsStore.settingsFlow` 读对应字段传入：
+两个 composable 各加一个参数 `cardScale: Float = DEFAULT_MODEL_CARD_SCALE`（带默认值 0.81f），由调用处从 `settingsStore.settingsFlow` 读对应字段传入：
 
 - `ModelItem` 的调用点全在 `ModelList` 内部（`ModelList.kt` 已注入 `SettingsStore`，L351），直接取 `modelPickerCardScale` 传下去；
 - `ModelCard` 调用点在 `ModelListPage.kt` 的 `ModelList`（L147 起），同样读 `modelManageCardScale`。
@@ -73,7 +73,7 @@ CompositionLocalProvider(
 - 「添加模型弹窗卡片」→ 写 `modelAddCardScale`
 - 「提供商列表卡片」→ 写 `providerCardScale`
 
-滑块 valueRange `0.75f..1.5f`，滑块/数值框以整数百分比换算（Float 比例 × 100），显示 `100%`。拖动即时预览、松手落库（`SliderSettingField` 自带缓冲），实时生效（三处卡片均直接消费 settingsFlow，无需重启）。
+滑块 valueRange `0.75f..1.5f`，滑块/数值框以整数百分比换算（Float 比例 × 100），默认显示 `81%`。拖动即时预览、松手落库（`SliderSettingField` 自带缓冲），实时生效（四处卡片均直接消费 settingsFlow，无需重启）。
 
 ### 4. 文案
 

@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import app.androidrik.ai.provider.Model
+import app.androidrik.rikkahub.data.datastore.DEFAULT_MODEL_CARD_SCALE
 import app.androidrik.rikkahub.data.datastore.SettingsStore
 import app.androidrik.rikkahub.data.ai.catalog.ProviderModelCatalogRepository
 import app.androidrik.rikkahub.data.ai.catalog.catalogCandidateModels
@@ -719,7 +720,7 @@ internal fun ModelPicker(
 internal fun ModelCard(
     model: Model,
     modifier: Modifier = Modifier,
-    cardScale: Float = 1.0f,
+    cardScale: Float = DEFAULT_MODEL_CARD_SCALE,
     onDelete: () -> Unit,
     onEdit: (Model) -> Unit,
     /** 停用/启用该模型（只影响它是否出现在模型选择器里，见 [Model.enabled]） */
