@@ -28,7 +28,9 @@ data class SettingRevealHostHandle(
  * SPEC IA-RoundA §6.7 页面执行器与六步管线。
  *
  * 顺序红线：纯解析（无副作用） → 真实 `onSelectTab`（必要时等 currentTab 更新） → `onExpandFold`
- * → 等锚点注册 + 2 帧布局 → `bringIntoView`（重抛 CancellationException）+ 1200ms 高亮 → 按 token `complete`。
+ * → 等锚点注册 + 2 帧布局 → `bringIntoView`（重抛 CancellationException）+ 启动 1200ms 高亮 → 按 token `complete`。
+ * 高亮计时挂在独立 `highlightTimerToken` 协程上：`complete` 清空 `pending` 只取消定位协程，不打断本次 1200ms 高亮；
+ * 同项再次点击产生新 token 会重启计时。
  * 失败降级：主锚点超时先看兜底锚点 → 再试 `pageTopAnchorId` → 仍无则立即 `complete(token)` 清脏请求并记录
  * `lastResolutionError`（不弹技术 Toast、绝不修改任何 Switch）。
  */
@@ -51,6 +53,7 @@ fun rememberSettingRevealHost(
     val latestCurrentTab by rememberUpdatedState(currentTab)
 
     var highlightedAnchor by remember { mutableStateOf<String?>(null) }
+    var highlightTimerToken by remember { mutableStateOf<Long?>(null) }
     var lastResolutionError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(pending?.token, spec.route) {
@@ -123,14 +126,21 @@ fun rememberSettingRevealHost(
                 lastResolutionError = "bring_into_view_failed"
             }
             highlightedAnchor = landedAnchor
+            highlightTimerToken = request.token
             channel.complete(request.token)
-            delay(REVEAL_HIGHLIGHT_DURATION_MS)
-            if (highlightedAnchor == landedAnchor) highlightedAnchor = null
         } else {
             lastResolutionError = "anchor_not_registered"
             highlightedAnchor = null
+            highlightTimerToken = null
             channel.complete(request.token)
         }
+    }
+
+    // 高亮计时独立于 pending：避免 complete(token) 清空 pending 触发 LaunchedEffect(pending?.token) 自我取消
+    LaunchedEffect(highlightTimerToken) {
+        val timerToken = highlightTimerToken ?: return@LaunchedEffect
+        delay(REVEAL_HIGHLIGHT_DURATION_MS)
+        if (highlightTimerToken == timerToken) highlightedAnchor = null
     }
 
     val highlightedState = remember { androidx.compose.runtime.derivedStateOf { highlightedAnchor } }
