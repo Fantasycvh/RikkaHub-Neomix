@@ -43,7 +43,7 @@ Built with Jetpack Compose, Kotlin, and follows Material Design 3 principles.
 - **workspace**: Sandboxed per-workspace file system and shell execution environment exposed to the AI as tools.
 - **terminal**: Terminal emulator core taken from termux-app's `terminal-emulator` (package `com.termux.terminal`, kept
   binary compatible with the `terminal-view` aar). `TerminalSession` runs over a `TerminalTransport`: local PRoot
-  terminals use `LocalPtyTransport`, SSH workspaces use the app's `SshTerminalTransport`. Origin and local changes are
+  terminals use `LocalPtyTransport`, SSH and cloud sandbox workspaces use the app's `RemoteTerminalTransport`. Origin and local changes are
   listed in terminal/README.md.
 - **plugin-api**: Plugin contract (`RikkaPlugin`, capability manifest) that third-party plugin packages compile against.
 - **plugin-manager**: Plugin discovery, load/unload lifecycle, state and resource resolution.

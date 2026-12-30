@@ -64,7 +64,7 @@ import app.androidrik.workspace.ssh.SshConnectionConfig
 import app.androidrik.workspace.ssh.SshJumpConfig
 import app.androidrik.workspace.ssh.SshConnectionPool
 import app.androidrik.workspace.ssh.SshProbeResult
-import app.androidrik.workspace.ssh.SshShell
+import app.androidrik.workspace.RemoteShell
 import app.androidrik.workspace.ssh.SshWorkspaceBackend
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -1306,12 +1306,13 @@ class WorkspaceRepository(
             ?.takeIf { it.isFile }
     }
 
-    /** 打开 SSH 工作区的交互式 shell，阻塞到连接和 shell 都建立好，不能在主线程调用 */
-    fun openSshShell(workspace: WorkspaceEntity, columns: Int, rows: Int): SshShell {
-        val backend = backendOf(workspace) as? SshWorkspaceBackend
-            ?: error("Not an SSH workspace: ${workspace.id}")
-        return backend.openShell(columns, rows)
-    }
+    /** 打开远程工作区的交互式 shell，阻塞到连接和 shell 都建立好，不能在主线程调用 */
+    fun openRemoteShell(workspace: WorkspaceEntity, columns: Int, rows: Int): RemoteShell =
+        when (val backend = backendOf(workspace)) {
+            is SshWorkspaceBackend -> backend.openShell(columns, rows)
+            is SandboxWorkspaceBackend -> backend.openShell(columns, rows)
+            else -> error("Not a remote workspace: ${workspace.id}")
+        }
 
     private fun backendOf(workspace: WorkspaceEntity, fromShellTool: Boolean = false): WorkspaceBackend =
         when {

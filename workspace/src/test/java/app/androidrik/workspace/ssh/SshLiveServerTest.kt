@@ -7,6 +7,7 @@ import java.io.File
 import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -135,7 +136,7 @@ class SshLiveServerTest {
                 shell.outputStream.flush()
                 val output = readUntil(shell, "pty-ok", timeoutMillis = 10_000)
                 assertTrue("pty output was: $output", output.contains("pty-ok"))
-                assertFalse(shell.connectionLost)
+                assertNull(shell.lostReason)
             } finally {
                 runCatching { shell.outputStream.write("exit\n".toByteArray()) }
                 shell.close()

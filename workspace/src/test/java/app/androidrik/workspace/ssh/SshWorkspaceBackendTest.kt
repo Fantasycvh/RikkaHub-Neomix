@@ -27,6 +27,7 @@ import org.junit.Assume
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -683,7 +684,7 @@ class SshWorkspaceBackendTest {
         val output = shell.inputStream.bufferedReader().readLines()
         assertEquals(listOf(remoteDir.path, "100 30 xterm-256color"), output)
         assertEquals(3, shell.waitFor())
-        assertFalse(shell.connectionLost)
+        assertNull(shell.lostReason)
         shell.close()
     }
 
@@ -719,7 +720,7 @@ class SshWorkspaceBackendTest {
         waiter.join(10_000)
         assertFalse(waiter.isAlive)
         assertEquals(null, exitCode.get())
-        assertTrue(shell.connectionLost)
+        assertEquals("Connection lost", shell.lostReason)
         shell.close()
     }
 
