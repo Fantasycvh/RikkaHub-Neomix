@@ -232,7 +232,7 @@ internal fun LazyListScope.memorySettingsItem(
             // 摘要显示当前模式；具体参数在触发页里配。
             if (assistant.enableMemory) {
                 item(
-                    onClick = { navController.navigate(Screen.SettingMemoryTrigger) },
+                    onClick = { navController.navigate(Screen.SettingMemory) },
                     headlineContent = { Text(stringResource(R.string.memory_trigger_page_title)) },
                     // 显式标注「全局」：本行只是快捷跳转，配置对全部助手生效（C3.2）
                     supportingContent = {

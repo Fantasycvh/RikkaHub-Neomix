@@ -58,7 +58,6 @@ class SettingsPExtractionOrderTest {
             listOf(
                 "ModelCoreSelectionSection(settings = settings, vm = vm)",
                 "ModelToolAutoApprovalSection(settings = settings, vm = vm)",
-                "ModelMemorySection(settings = settings, vm = vm)",
                 "ModelTitleGenerationSection(settings = settings, vm = vm)",
                 "SuggestionModelSettingItem(",
                 "setting_model_page_translate_model",

@@ -83,13 +83,13 @@ import kotlin.uuid.Uuid
  * TextField 宿主规范：本页输入全部放在 **CardGroup（Column 实现）** 里，不在 Lazy item
  * 内联长表单——遵循 AGENTS.md 的 IME 宿主规则。
  */
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingMemoryTriggerPage() {
+internal fun MemoryTriggerSettingsSection() {
     val settingsStore: SettingsStore = koinInject()
     val appScope: AppScope = koinInject()
     val settings = LocalSettings.current
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val config = settings.memoryTriggerConfig
 
     fun update(transform: (MemoryTriggerConfig) -> MemoryTriggerConfig) {
@@ -138,33 +138,16 @@ fun SettingMemoryTriggerPage() {
 
     var showScopePicker by remember { mutableStateOf(false) }
     var showOnceDatePicker by remember { mutableStateOf(false) }
-
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.memory_trigger_page_title)) },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = pageGlassTopBarColors(CustomColors.topBarColors),
-            )
-        },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(innerPadding + PaddingValues(8.dp)),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
             CardGroup(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp),
             ) {
-                item {
+                item(anchorId = "memory.trigger_mode") {
                     Column {
                         MemoryTriggerMode.entries.forEach { mode ->
                             TriggerModeRow(
@@ -329,6 +312,7 @@ fun SettingMemoryTriggerPage() {
                     .padding(horizontal = 8.dp),
             ) {
                 item(
+                    anchorId = "memory.trigger_scope_assistants",
                     onClick = { showScopePicker = true },
                     headlineContent = { Text(stringResource(R.string.memory_trigger_scope)) },
                     supportingContent = {
@@ -354,7 +338,6 @@ fun SettingMemoryTriggerPage() {
                     },
                 )
             }
-        }
     }
 
     if (showScopePicker) {
@@ -474,8 +457,16 @@ private fun CardGroupScope.numberParamItem(
     range: IntRange,
     onChange: (Int) -> Unit,
     resetKey: Any? = Unit,
+    anchorId: String? = when (headlineRes) {
+        R.string.memory_trigger_param_idle_delay -> "memory.trigger_idle_delay"
+        R.string.memory_trigger_param_every_n -> "memory.trigger_every_n_turns"
+        R.string.memory_trigger_param_turn_n -> "memory.trigger_turn"
+        R.string.memory_trigger_param_interval -> "memory.trigger_schedule"
+        else -> null
+    },
 ) {
     item(
+        anchorId = anchorId,
         headlineContent = { Text(stringResource(headlineRes)) },
         supportingContent = { Text(stringResource(supportingRes)) },
         trailingContent = {
@@ -514,8 +505,9 @@ private fun CardGroupScope.timeOfDayItem(
     onHour: (Int) -> Unit,
     onMinute: (Int) -> Unit,
     resetKey: Any? = Unit,
+    anchorId: String? = "memory.trigger_schedule",
 ) {
-    formItem(headlineContent = { Text(stringResource(headlineRes)) }) {
+    formItem(anchorId = anchorId, headlineContent = { Text(stringResource(headlineRes)) }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumberField(
                 value = hour,
@@ -548,6 +540,7 @@ private fun CardGroupScope.cronExpressionItem(
     resetKey: Any? = Unit,
 ) {
     formItem(
+        anchorId = "memory.trigger_cron",
         headlineContent = { Text(stringResource(R.string.memory_trigger_param_cron)) },
         supportingContent = { Text(stringResource(R.string.memory_trigger_param_cron_desc)) },
     ) {

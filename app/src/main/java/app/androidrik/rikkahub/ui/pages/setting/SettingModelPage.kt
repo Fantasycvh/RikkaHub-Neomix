@@ -71,7 +71,6 @@ import me.rerere.hugeicons.stroke.Clock02
 import me.rerere.hugeicons.stroke.Cancel01
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
-import app.androidrik.rikkahub.ui.pages.setting.components.MemoryConsolidationBudgetSettingsCard
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.OcrBackend
 import app.androidrik.rikkahub.data.datastore.OcrDeepSeekPurpose
@@ -234,7 +233,6 @@ private fun ModelSettingsPage(
     ) {
         ModelCoreSelectionSection(settings = settings, vm = vm)
         ModelToolAutoApprovalSection(settings = settings, vm = vm)
-        ModelMemorySection(settings = settings, vm = vm)
         ModelTitleGenerationSection(settings = settings, vm = vm)
         SuggestionModelSettingItem(
             settings = settings,

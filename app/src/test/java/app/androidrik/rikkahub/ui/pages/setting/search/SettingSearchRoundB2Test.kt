@@ -273,20 +273,22 @@ class SettingSearchRoundB2Test {
             SettingSearchEntry(id = "3", title = 103, pageTitle = 2, route = Screen.SettingAbout, keywords = listOf("k3")),
             SettingSearchEntry(id = "4", title = 104, pageTitle = 3, route = Screen.TaskCenter),
         )
-        val modelSpec = SettingPageSpec(
-            route = Screen.SettingModels,
-            pageTitleRes = R.string.setting_model_page_title,
+        val memorySpec = SettingPageSpec(
+            route = Screen.SettingMemory,
+            pageTitleRes = R.string.setting_memory_page_title,
             items = listOf(
                 SettingItemSpec(
-                    id = "model.chat", title = 101,
-                    target = SettingDestination(Screen.SettingModels, anchorId = "a", fallbackAnchorId = "top"),
-                    keywords = listOf("k1", "k2-new"),
+                    id = "memory.moved", title = 101,
+                    target = SettingDestination(Screen.SettingMemory, anchorId = "a", fallbackAnchorId = "top"),
+                    keywords = listOf("k1", "k1-extra"),
                 ),
             ),
+            coveredLegacyTitles = setOf(102),
         )
-        val merged = buildSettingSearchCatalogEntries(listOf(modelSpec), legacy, taskCenterEnabled = true)
-        assertEquals(listOf("model.chat", "3", "4"), merged.map { it.id })
-        assertEquals(1, merged.count { it.route == Screen.SettingModels })
+        val merged = buildSettingSearchCatalogEntries(listOf(memorySpec), legacy, taskCenterEnabled = true)
+        assertEquals(listOf("memory.moved", "3", "4"), merged.map { it.id })
+        assertEquals(0, merged.count { it.route == Screen.SettingModels })
+        assertEquals(listOf("k1", "k1-extra"), merged.first().keywords)
 
         val withoutTaskCenter = buildSettingSearchCatalogEntries(emptyList(), legacy, taskCenterEnabled = false)
         assertTrue(withoutTaskCenter.none { it.route == Screen.TaskCenter })
@@ -297,7 +299,8 @@ class SettingSearchRoundB2Test {
             buildSettingSearchCatalogEntries(canonicalSettingPageSpecs, SettingSearchIndex.entries, taskCenterEnabled = true),
             SettingSearchCatalog.entries,
         )
-        assertEquals(SettingSearchIndex.entries.size, SettingSearchCatalog.entries.size)
+        val catalogIds = SettingSearchCatalog.entries.map { it.id }
+        assertEquals(catalogIds.size, catalogIds.toSet().size)
     }
 
     @Test

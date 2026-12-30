@@ -60,6 +60,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchorColors
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -104,6 +106,8 @@ private data class CardGroupItem(
     val trailingValue: (@Composable () -> Unit)? = null,
     /** 折叠段内成员；折叠时整段隐藏 */
     val advanced: Boolean = false,
+    /** 搜索 reveal 锚点标识：在 Composable 渲染层绑定 bringIntoView 与原生行高亮 */
+    val anchorId: String? = null,
     /** 不为空时是折叠段标题行（纯数据标记，渲染在 composable 上下文构建） */
     val advancedHead: AdvancedHead? = null,
 )
@@ -130,6 +134,7 @@ interface CardGroupScope {
         trailingContent: (@Composable () -> Unit)? = null,
         colors: ListItemColors? = null,
         trailingValue: (@Composable () -> Unit)? = null,
+        anchorId: String? = null,
         headlineContent: @Composable () -> Unit,
     )
 
@@ -140,6 +145,7 @@ interface CardGroupScope {
         supportingContent: (@Composable () -> Unit)? = null,
         leadingContent: (@Composable () -> Unit)? = null,
         trailingContent: (@Composable () -> Unit)? = null,
+        anchorId: String? = null,
         content: @Composable ColumnScope.() -> Unit,
     )
 
@@ -170,6 +176,7 @@ private class CardGroupScopeImpl : CardGroupScope {
         trailingContent: (@Composable () -> Unit)?,
         colors: ListItemColors?,
         trailingValue: (@Composable () -> Unit)?,
+        anchorId: String?,
         headlineContent: @Composable () -> Unit,
     ) {
         items.add(
@@ -183,6 +190,7 @@ private class CardGroupScopeImpl : CardGroupScope {
                 trailingContent = trailingContent,
                 colors = colors,
                 trailingValue = trailingValue,
+                anchorId = anchorId,
             )
         )
     }
@@ -193,6 +201,7 @@ private class CardGroupScopeImpl : CardGroupScope {
         supportingContent: (@Composable () -> Unit)?,
         leadingContent: (@Composable () -> Unit)?,
         trailingContent: (@Composable () -> Unit)?,
+        anchorId: String?,
         content: @Composable ColumnScope.() -> Unit,
     ) {
         items.add(
@@ -205,6 +214,7 @@ private class CardGroupScopeImpl : CardGroupScope {
                 leadingContent = leadingContent,
                 trailingContent = trailingContent,
                 colors = null,
+                anchorId = anchorId,
                 formContent = content,
             )
         )
@@ -317,7 +327,7 @@ private fun CardGroupFormItem(
 ) {
     val spacing = LocalAppSkin.current.skin.spacing
     Surface(
-        modifier = item.modifier.fillMaxWidth(),
+        modifier = (if (item.anchorId != null) item.modifier.settingAnchor(item.anchorId) else item.modifier).fillMaxWidth(),
         shape = if (flat) cardGroupItemShape(index, count) else RoundedCornerShape(0.dp),
         color = if (flat) groupRowColor() else Color.Transparent,
     ) {
@@ -401,7 +411,8 @@ private fun CardGroupListItem(
         // 值 chip 与操作/箭头并排：值在前（受响应式宽度预算约束）、操作靠右
         else -> MergedTrailing(requireNotNull(item.trailingValue), item.trailingContent ?: requireNotNull(iosDisclosure))
     }
-    val baseColors = item.colors ?: ListItemDefaults.colors(
+    val anchorColors = if (item.anchorId != null) settingAnchorColors(item.anchorId) else null
+    val baseColors = anchorColors ?: item.colors ?: ListItemDefaults.colors(
         containerColor = if (flat) groupRowColor() else Color.Transparent,
         leadingIconColor = if (chromeStyle == ChromeStyle.IOS) MaterialTheme.colorScheme.primary else Color.Unspecified,
     )
@@ -431,7 +442,7 @@ private fun CardGroupListItem(
         headlineContent = if (head != null) {
             { Text(head.title) }
         } else item.headlineContent ?: {},
-        modifier = item.modifier
+        modifier = (if (item.anchorId != null) item.modifier.settingAnchor(item.anchorId) else item.modifier)
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = topCorner, topEnd = topCorner, bottomStart = bottomCorner, bottomEnd = bottomCorner))
             .then(if (headStateDescription != null) Modifier.semantics { stateDescription = headStateDescription } else Modifier)

@@ -5871,4 +5871,7 @@
   <string name="setting_scope_session_local">僅本會話</string>
   <string name="setting_scope_global">全域</string>
   <string name="setting_scope_model_builtin_global">全域（模型內建）</string>
+  <string name="setting_memory_page_title">記憶與整理</string>
+  <string name="setting_prompt_chip_default">預設</string>
+  <string name="setting_prompt_chip_modified">已修改</string>
 </resources>

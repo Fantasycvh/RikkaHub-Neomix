@@ -5873,4 +5873,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_scope_session_local">仅本会话</string>
   <string name="setting_scope_global">全局</string>
   <string name="setting_scope_model_builtin_global">全局（模型内置）</string>
+  <string name="setting_memory_page_title">记忆与整理</string>
+  <string name="setting_prompt_chip_default">默认</string>
+  <string name="setting_prompt_chip_modified">已修改</string>
 </resources>

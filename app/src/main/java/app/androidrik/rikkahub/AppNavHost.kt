@@ -91,7 +91,7 @@ import app.androidrik.rikkahub.ui.pages.setting.SettingProviderDetailPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingProviderPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingSearchDetailPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingSearchPage
-import app.androidrik.rikkahub.ui.pages.setting.SettingMemoryTriggerPage
+import app.androidrik.rikkahub.ui.pages.setting.SettingMemoryPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingThemePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingWebPage
 import app.androidrik.rikkahub.ui.pages.setting.scheduled.ScheduledTaskCreatePage
@@ -209,8 +209,12 @@ internal fun appEntryProvider(
     AssistantMemoryPage(key.id, key.memoryId, key.storeId)
                     }
 
+                    entry<Screen.SettingMemory> {
+    SettingMemoryPage()
+                    }
+
                     entry<Screen.SettingMemoryTrigger> {
-    SettingMemoryTriggerPage()
+    SettingMemoryPage(initialFoldId = "memory.trigger")
                     }
 
                     entry<Screen.AssistantRequest> { key ->

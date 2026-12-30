@@ -137,7 +137,7 @@ internal fun AssistantFileMemoryContent(
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.memory_trigger_page_title)) },
                     supportingContent = { Text(stringResource(triggerModeTitle)) },
-                    modifier = Modifier.clickable { navController.navigate(Screen.SettingMemoryTrigger) },
+                    modifier = Modifier.clickable { navController.navigate(Screen.SettingMemory) },
                 )
             }
             FileMemorySwitch(

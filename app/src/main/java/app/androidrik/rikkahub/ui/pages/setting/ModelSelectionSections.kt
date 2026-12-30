@@ -71,7 +71,6 @@ import me.rerere.hugeicons.stroke.Clock02
 import me.rerere.hugeicons.stroke.Cancel01
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
-import app.androidrik.rikkahub.ui.pages.setting.components.MemoryConsolidationBudgetSettingsCard
 import app.androidrik.rikkahub.data.datastore.Settings
 import app.androidrik.rikkahub.data.datastore.OcrBackend
 import app.androidrik.rikkahub.data.datastore.OcrDeepSeekPurpose
@@ -153,105 +152,6 @@ internal fun ModelToolAutoApprovalSection(settings: Settings, vm: SettingVM) {
                     )
                 },
             )
-        }
-}
-
-@Composable
-internal fun ModelMemorySection(settings: Settings, vm: SettingVM) {
-    val navController = LocalNavController.current
-        Column {
-            CardGroup(title = { Text(stringResource(R.string.setting_memory_inject_budget_title)) }) {
-                formItem {
-                    PersistedIntSetting(
-                        label = stringResource(R.string.setting_model_memory_inject_budget_label),
-                        value = settings.memoryInjectBudgetTokens,
-                        range = 0..262144,
-                        resetKey = settings.init,
-                        onCommit = { value -> vm.updateSettings { it.copy(memoryInjectBudgetTokens = value) } },
-                        description = stringResource(R.string.setting_model_memory_inject_budget_desc),
-                    )
-                }
-            }
-            MemoryConsolidationBudgetSettingsCard(settings, vm)
-            CardGroup(title = { Text(stringResource(R.string.setting_model_memory_extraction_title)) }) {
-                item(
-                    headlineContent = { Text(stringResource(R.string.setting_model_memory_extraction_idle_title)) },
-                    supportingContent = { Text(stringResource(R.string.setting_model_memory_extraction_idle_desc)) },
-                    trailingContent = {
-                        Switch(settings.memoryExtraction.enabled, { enabled ->
-                            vm.updateSettings { current -> current.copy(memoryExtraction = current.memoryExtraction.copy(enabled = enabled)) }
-                        })
-                    },
-                )
-                if (settings.memoryExtraction.enabled) {
-                    item {
-                        ModelSettingItem(
-                            title = stringResource(R.string.setting_model_memory_extraction_model_title),
-                            description = stringResource(R.string.setting_model_memory_extraction_model_desc),
-                            modelId = settings.memoryExtraction.modelId,
-                            providers = settings.providers,
-                            emptyText = stringResource(R.string.setting_model_memory_extraction_model_empty),
-                            onSelect = { model -> vm.updateSettings { current -> current.copy(memoryExtraction = current.memoryExtraction.copy(modelId = model.id)) } },
-                            onClear = { vm.updateSettings { current -> current.copy(memoryExtraction = current.memoryExtraction.copy(modelId = null)) } },
-                        )
-                    }
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_model_memory_extraction_cache_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_model_memory_extraction_cache_desc)) },
-                        trailingContent = {
-                            Switch(settings.memoryExtraction.reusePromptCache, { enabled ->
-                                vm.updateSettings { current -> current.copy(memoryExtraction = current.memoryExtraction.copy(reusePromptCache = enabled)) }
-                            })
-                        },
-                    )
-                }
-            }
-            ModelSettingItem(
-                title = stringResource(R.string.setting_model_page_memory_consolidation_model),
-                description = stringResource(R.string.setting_model_page_memory_consolidation_model_desc),
-                modelId = settings.memoryConsolidationModelId,
-                providers = settings.providers,
-                onSelect = { vm.updateSettings(settings.copy(memoryConsolidationModelId = it.id)) },
-                onClear = { vm.updateSettings(settings.copy(memoryConsolidationModelId = null)) },
-                emptyText = stringResource(R.string.setting_model_page_memory_consolidation_empty),
-            )
-            // 整理任务的推理强度（上游 72d419171 增量移植）：仅配置了做梦模型时展示，
-            // 对整理实际用上的模型生效；选「自动」= 原行为
-            if (settings.memoryConsolidationModelId != null) {
-                FormItem(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    label = { Text(stringResource(R.string.setting_model_page_memory_consolidation_reasoning)) },
-                    description = { Text(stringResource(R.string.setting_model_page_memory_consolidation_reasoning_desc)) },
-                ) {
-                    ReasoningButton(
-                        reasoningLevel = settings.memoryConsolidationReasoningLevel
-                            ?: ReasoningLevel.AUTO,
-                        onUpdateReasoningLevel = { level ->
-                            vm.updateSettings(
-                                settings.copy(memoryConsolidationReasoningLevel = level)
-                            )
-                        }
-                    )
-                }
-            }
-            // 全局整理触发（设计稿 C3.2）：原先只能从助手记忆页深处进入（5 跳），这里补一条直达入口
-            // 并显式标注「全局」与当前触发方式；助手页 `AssistantMemoryPage` 的原入口保留作快捷跳转。
-            CardGroup {
-                item(
-                    onClick = { navController.navigate(Screen.SettingMemoryTrigger) },
-                    leadingContent = { AppSkinListItemIcon(HugeIcons.Clock02, null) },
-                    headlineContent = { Text(stringResource(R.string.memory_trigger_page_title)) },
-                    supportingContent = {
-                        Text(
-                            stringResource(
-                                R.string.setting_model_page_memory_trigger_desc,
-                                stringResource(settings.memoryTriggerConfig.mode.titleRes()),
-                            )
-                        )
-                    },
-                    trailingContent = { Icon(HugeIcons.ArrowRight01, null) },
-                )
-            }
         }
 }
 
@@ -447,6 +347,7 @@ internal fun ModelSettingItem(
     onClear: (() -> Unit)? = null,
     /** 未选模型时的右侧文案（默认「请选择模型」；压缩项传「跟随对话模型」） */
     emptyText: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     val state = rememberModelListState(
         modelId = modelId,
@@ -454,7 +355,7 @@ internal fun ModelSettingItem(
         type = ModelType.CHAT,
     )
 
-    Column {
+    Column(modifier = modifier) {
         CardGroup(title = { Text(title) }) {
             item(
                 onClick = { state.open() },

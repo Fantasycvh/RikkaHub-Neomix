@@ -92,18 +92,6 @@ internal fun PromptSettingsPage(settings: Settings, vm: SettingVM, contentPaddin
         }
         item {
             PromptSettingItem(
-                title = stringResource(R.string.setting_model_page_prompt_memory_consolidation),
-                promptDescription = stringResource(R.string.setting_model_page_prompt_memory_consolidation_desc),
-                promptValue = settings.memoryConsolidationPrompt,
-                defaultPrompt = MEMORY_CONSOLIDATION_SYSTEM_PROMPT,
-                onPromptChange = { text -> vm.updateSettings { s -> s.copy(memoryConsolidationPrompt = text) } },
-                onResetPrompt = {
-                    vm.updateSettings { s -> s.copy(memoryConsolidationPrompt = MEMORY_CONSOLIDATION_SYSTEM_PROMPT) }
-                },
-            )
-        }
-        item {
-            PromptSettingItem(
                 title = stringResource(R.string.setting_model_page_prompt_compress),
                 promptDescription = stringResource(R.string.setting_model_page_compress_prompt_vars),
                 promptValue = settings.compressPrompt,

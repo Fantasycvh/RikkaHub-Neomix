@@ -9,7 +9,9 @@ import app.androidrik.rikkahub.Screen
  * 随 B3 各切片迁移，页面把 `SettingPageSpec` 加入 [canonicalSettingPageSpecs]，该页旧手抄条目自动退出结果，
  * 绝不出现中间提交结果翻倍；B5 旧剩余列表清空后删除手抄列表与临时适配器。
  */
-val canonicalSettingPageSpecs: List<SettingPageSpec> = emptyList()
+val canonicalSettingPageSpecs: List<SettingPageSpec> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    listOf(app.androidrik.rikkahub.ui.pages.setting.settingMemoryPageSpec)
+}
 
 internal fun SettingItemSpec.toSearchEntry(pageTitle: Int): SettingSearchEntry = SettingSearchEntry(
     id = id,
@@ -21,17 +23,24 @@ internal fun SettingItemSpec.toSearchEntry(pageTitle: Int): SettingSearchEntry =
     keywords = keywords,
 )
 
-/** 纯函数：给定 canonical specs 与剩余 legacy 条目，按已迁移路由去重聚合目录（返回稳定顺序）。 */
+/**
+ * 纯函数：给定 canonical specs 与剩余 legacy 条目聚合目录。
+ * 去重按 `coveredLegacyTitles + items.title` 旧标题资源集合（而非按源路由整页剔除）：
+ * 跨页搬家（如 General→Models、Models→Memory）或同页部分迁移时，已迁移行立即由 canonical spec 接替，
+ * 尚未迁移的旧行即使与已迁行同页也继续保留 legacy 结果，杜绝结果翻倍与中间批次丢搜索项。
+ */
 fun buildSettingSearchCatalogEntries(
     canonicalSpecs: List<SettingPageSpec>,
     legacyEntries: List<SettingSearchEntry>,
     taskCenterEnabled: Boolean = true,
 ): List<SettingSearchEntry> {
-    val migratedRoutes: Set<Screen> = canonicalSpecs.map { it.route }.toSet()
+    val coveredTitles: Set<Int> = canonicalSpecs
+        .flatMap { spec -> spec.coveredLegacyTitles + spec.items.map { it.title } }
+        .toSet()
     val fromSpecs = canonicalSpecs.flatMap { spec ->
         spec.items.map { item -> item.toSearchEntry(pageTitle = spec.pageTitleRes) }
     }
-    val remainingLegacy = legacyEntries.filter { legacy -> legacy.target.route !in migratedRoutes }
+    val remainingLegacy = legacyEntries.filter { legacy -> legacy.title !in coveredTitles }
     return (fromSpecs + remainingLegacy).filter { it.route != Screen.TaskCenter || taskCenterEnabled }
 }
 

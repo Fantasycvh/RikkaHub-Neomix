@@ -50,6 +50,8 @@ data class SettingPageSpec(
     val items: List<SettingItemSpec> = emptyList(),
     val ownershipKeys: Set<String> = emptySet(),
     val pageTopAnchorId: String = pageTopAnchorFor(route),
+    /** 除 items.title 外，本页 spec 已承接并应从剩余 legacy 结果中移除的旧条目标题资源（跨页搬家旧标题不同步改名时用）。 */
+    val coveredLegacyTitles: Set<Int> = emptySet(),
 )
 
 /** 页首恒存在兜底锚点 ID（纯字符串派生，不依赖 kotlin-reflect）。 */
