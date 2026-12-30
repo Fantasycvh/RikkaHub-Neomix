@@ -5810,7 +5810,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="table_relation_treemap_mode_flat">ID / Parent ID columns</string>
   <string name="table_relation_treemap_mode_levels">Ordered level columns</string>
   <string name="table_relation_treemap_flat_weight_hint">Leaves use weight for area. Parent rows may leave weight blank or provide a declared total for cross-check only (never added twice).</string>
-  <string name="table_relation_levels_hint">Tap columns in top-to-bottom level order (up to 4); tap a selected level again to remove it.</string>
+  <string name="table_relation_levels_hint">Tap columns in top-to-bottom level order (up to %1$d); tap a selected level again to remove it.</string>
   <string name="table_relation_levels_clear">Clear levels</string>
   <string name="table_relation_directed">Directed edges</string>
   <string name="table_relation_directed_off_note">Off: treated as undirected links; no causal direction is inferred.</string>

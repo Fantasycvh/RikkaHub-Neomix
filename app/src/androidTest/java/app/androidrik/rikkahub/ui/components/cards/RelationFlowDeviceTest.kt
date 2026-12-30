@@ -789,7 +789,7 @@ class RelationFlowDeviceTest {
     @Test
     fun tableEntryRequiresExplicitRolesAndConvertsSankeyAndCycle() {
         val md = "| 来源 | 去向 | 权重 |\n|---|---|---|\n|A|B|6|\n|A|C|2|\n|B|D|5|\n|A|B|2|" +
-            "\n\n| 环源 | 环去向 | 环权重 |\n|---|---|---|\n|P|Q|1|\n|Q|P|1|"
+            "\n\n| 环源 | 环去向 | 环权重 (kg) |\n|---|---|---|\n|P|Q|1|\n|Q|P|1|"
         assertEquals(2, parseMarkdown(md).blocks.filterIsInstance<Table>().size)
 
         setTestContent {
@@ -857,7 +857,7 @@ class RelationFlowDeviceTest {
         )
         assertEquals(5, buildMarkdownTableCsv(sankeyTable).trim().lines().size)
 
-        val cycleTable: Table = parseMarkdown("| 环源 | 环去向 | 环权重 |\n|---|---|---|\n|P|Q|1|\n|Q|P|1|")
+        val cycleTable: Table = parseMarkdown("| 环源 | 环去向 | 环权重 (kg) |\n|---|---|---|\n|P|Q|1|\n|Q|P|1|")
             .blocks.filterIsInstance<Table>().single()
         previewWv = null
         setTestContent {
@@ -884,6 +884,7 @@ class RelationFlowDeviceTest {
                 runCatching { eval(wv, "!!document.querySelector('.re-card[data-kind=\"graph\"] svg')") }.getOrNull()
             } == "true"
         }
+        assertEquals("true", eval(previewWv!!, "document.querySelector('svg').textContent.includes('1 kg')"))
     }
 
     @Test

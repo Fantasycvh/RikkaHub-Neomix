@@ -26,6 +26,45 @@ class TableRelationMappingTest {
         rows = rows.map { r -> (0 until headers.size).map { c -> cell(r.getOrNull(c).orEmpty()) } },
     )
 
+    @Test
+    fun `flow units agree with headers and cycles mark only participating rows`() {
+        val cfg = TableRelationConfig(TableRelationKind.Sankey, sourceCol = 0, targetCol = 1, weightCol = 2)
+        val headers = listOf("Source", "Target", "Weight (kg)", "Unit")
+        val conflict = makeTable(headers, listOf(listOf("A", "B", "5%", "s")))
+        assertEquals("mixed_unit", mapTableToRelation(conflict, cfg, labels).rows.single().reasonCode)
+        val seconds = makeTable(headers, listOf(listOf("A", "B", "5", "s")))
+        assertEquals("mixed_unit", mapTableToRelation(seconds, cfg.copy(unitCol = 3), labels).rows.single().reasonCode)
+        val table = makeTable(headers, listOf(
+            listOf("A", "B", "2"), listOf("B", "A", "3"), listOf("B", "C", "4"), listOf("D", "D", "1"),
+        ))
+        val cycle = mapTableToRelation(table, cfg, labels)
+        assertEquals(listOf("cycle", "cycle", "ok", "cycle"), cycle.rows.map { it.reasonCode })
+        val network = TableRelationConfig(TableRelationKind.Network, sourceCol = 0, targetCol = 1,
+            edgeLabelCol = 2, edgeLabelUnit = cycle.unit, directed = true)
+        val edge = mapTableToRelation(table, network, labels).spec!!["edges"]!!.jsonArray.first().jsonObject
+        assertEquals("2 kg", edge["label"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `levels respect depth and total budgets without repeating all source rows per row`() {
+        val levels = (0 until RELATION_MAX_DEPTH).toList()
+        val cfg = TableRelationConfig(TableRelationKind.Treemap, treemapMode = TreemapMappingMode.LEVELS,
+            levelCols = levels, weightCol = levels.size)
+        val headers = levels.map { "Level $it" } + "Weight"
+        val table = makeTable(headers, List(200) { levels.map { "Group $it" } + "1" })
+        val mapped = mapTableToRelation(table, cfg, labels)
+        assertEquals(RelationMapStatus.Ready, mapped.status)
+        assertTrue(mapped.rows.all { it.reasonDetail.length < 100 })
+        assertEquals(200, mapped.spec!!["nodes"]!!.jsonArray.last().jsonObject["sourceRows"]!!.jsonArray.size)
+        val tooLarge = makeTable(listOf("Name", "Weight", "Parent"), listOf(listOf("a", "1e150"), listOf("b", "1e150")))
+        for (mode in TreemapMappingMode.entries) {
+            val config = cfg.copy(treemapMode = mode, levelCols = listOf(0), weightCol = 1, idCol = 0, parentIdCol = 2)
+            val result = mapTableToRelation(tooLarge, config, labels)
+            assertEquals(RelationMapStatus.InvalidRows, result.status)
+            assertEquals("invalid_weight", result.rows.last().reasonCode)
+        }
+    }
+
     private val sankeySample = makeTable(
         listOf("Source", "Target", "Flow (kg)"),
         listOf(listOf("A", "B", "6"), listOf("A", "C", "4"), listOf("B", "D", "5")),

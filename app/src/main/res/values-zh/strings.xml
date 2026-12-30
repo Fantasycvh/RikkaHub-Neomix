@@ -5812,7 +5812,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="table_relation_treemap_mode_flat">ID / 父 ID 列</string>
   <string name="table_relation_treemap_mode_levels">有序层级列</string>
   <string name="table_relation_treemap_flat_weight_hint">叶子权重决定面积。父行权重可留空，也可填写标注总计用于核对（仅核对，绝不重复累加）。</string>
-  <string name="table_relation_levels_hint">按从上到下顺序点选层级列（最多 4 列）；再次点击已选列可移除。</string>
+  <string name="table_relation_levels_hint">按从上到下顺序点选层级列（最多 %1$d 列）；再次点击已选列可移除。</string>
   <string name="table_relation_levels_clear">清空层级</string>
   <string name="table_relation_directed">有向边（箭头方向）</string>
   <string name="table_relation_directed_off_note">关闭时按无向关系处理，不推断因果方向。</string>

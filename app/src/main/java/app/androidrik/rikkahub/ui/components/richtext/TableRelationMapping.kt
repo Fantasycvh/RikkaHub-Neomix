@@ -41,6 +41,7 @@ internal data class TableRelationConfig(
     val groupCol: Int? = null,
     val directed: Boolean = false,
     val layout: String = "auto",
+    val edgeLabelUnit: String = "",
 )
 
 internal data class RelationSpecLabels(
@@ -136,7 +137,7 @@ private fun relationRoleError(config: TableRelationConfig, columnCount: Int): St
             }
         } else {
             when {
-                config.levelCols.isEmpty() || config.levelCols.size > 4 || config.weightCol == null -> "incomplete_roles"
+                config.levelCols.isEmpty() || config.levelCols.size > RELATION_MAX_DEPTH || config.weightCol == null -> "incomplete_roles"
                 config.levelCols.any { it !in 0 until columnCount } || config.weightCol !in 0 until columnCount -> "role_conflict"
                 config.levelCols.distinct().size != config.levelCols.size || config.weightCol in config.levelCols -> "role_conflict"
                 else -> null
@@ -233,11 +234,18 @@ private fun mapSankeyRows(
         if (to.isEmpty()) { n.reason = "empty_target"; return@forEachIndexed }
         val (w, wErr, hasPct) = parseRelationWeight(n.cells[weightCol])
         if (wErr != null || w == null) { n.reason = wErr ?: "invalid_weight"; return@forEachIndexed }
-        val unit = if (unitCol != null) n.cells[unitCol].trim() else if (hasPct) "%" else headerUnitSymbol
+        val unit = if (unitCol != null) {
+            val raw = n.cells[unitCol].trim()
+            when (val known = headerUnit("($raw)")) {
+                is ColumnUnit.Known -> known.symbol
+                ColumnUnit.Percent -> "%"
+                ColumnUnit.Unknown -> raw
+            }
+        } else if (hasPct) "%" else headerUnitSymbol
         if (unitCol != null && unit.isEmpty()) { n.reason = "missing_unit"; return@forEachIndexed }
-        if (hasPct && unit != "%") {
+        if ((hasPct && unit != "%") || (headerUnitSymbol.isNotEmpty() && headerUnitSymbol != unit)) {
             n.reason = "mixed_unit"
-            n.detail = "%, $unit"
+            n.detail = listOfNotNull(headerUnitSymbol.takeIf { it.isNotEmpty() }, unit, "%".takeIf { hasPct }).distinct().joinToString(", ")
             return@forEachIndexed
         }
         weights[i] = w
@@ -301,33 +309,28 @@ private fun mapSankeyRows(
         put("edges", edgesJson)
     }
 
-    // DAG check including zero-weight links (matches layoutSankey topology rules).
-    val adjacency = LinkedHashMap<String, MutableList<String>>()
-    validEndpointIds.forEach { adjacency[it] = mutableListOf() }
-    val indeg = mutableMapOf<String, Int>().apply { validEndpointIds.forEach { put(it, 0) } }
-    var selfLoop = false
-    for (n in notes) {
-        val f = n.cells[sourceCol]
-        val t = n.cells[targetCol]
-        if (f == t) selfLoop = true
-        adjacency[f]!!.add(t)
-        indeg[t] = indeg[t]!! + 1
-    }
-    val queue = ArrayDeque<String>()
-    indeg.forEach { (k, v) -> if (v == 0) queue.addLast(k) }
-    var visited = 0
-    while (queue.isNotEmpty()) {
-        val u = queue.removeFirst()
-        visited++
-        for (v in adjacency[u].orEmpty()) {
-            indeg[v] = indeg[v]!! - 1
-            if (indeg[v] == 0) queue.addLast(v)
+    // Within the 100-node / 200-edge budget, check each edge for a return path.
+    // Topological leftovers alone would also flag rows downstream of the cycle.
+    val adjacency = notes.groupBy({ it.cells[sourceCol] }, { it.cells[targetCol] })
+    fun onCycle(from: String, to: String): Boolean {
+        val pending = ArrayDeque<String>()
+        val seen = mutableSetOf<String>()
+        pending.addLast(to)
+        while (pending.isNotEmpty()) {
+            val id = pending.removeLast()
+            if (id == from) return true
+            if (seen.add(id)) pending.addAll(adjacency[id].orEmpty())
         }
+        return false
     }
-    if (visited < validEndpointIds.size) {
-        val cycleCode = if (selfLoop) "self_loop" else "cycle"
+    val annotated = reports.map { row ->
+        if (!onCycle(row.cells[sourceCol], row.cells[targetCol])) row
+        else row.copy(status = RelationRowStatus.Invalid, reasonCode = "cycle")
+    }
+    if (annotated.any { it.reasonCode == "cycle" }) {
+        val cycleCode = if (notes.any { it.cells[sourceCol] == it.cells[targetCol] }) "self_loop" else "cycle"
         return TableRelationResult(
-            config, RelationMapStatus.Cycle, emptyList(), reports, spec,
+            config, RelationMapStatus.Cycle, emptyList(), annotated, spec,
             unit = unit, nodeCount = validEndpointIds.size, edgeCount = notes.size, messageCode = cycleCode,
         )
     }
@@ -458,6 +461,9 @@ private fun mapTreemapFlat(
         if (d > RELATION_MAX_DEPTH && notes[r].reason == null) notes[r].reason = "depth"
     }
 
+    checkLeafTotal(notes) { i ->
+        if ((childCounts[idsPerRow[i]] ?: 0) == 0) weights[i] ?: 0.0 else 0.0
+    }
     val reports = notes.mapIndexed { i, n ->
         when {
             n.reason != null -> RelationRowReport(i + 1, n.cells, RelationRowStatus.Invalid, n.reason!!, n.detail)
@@ -509,7 +515,7 @@ private fun mapTreemapFlat(
             if (isNonLeaf && weights[i] != null) {
                 val decl = weights[i]!!
                 val comp = computedMemo[id] ?: 0.0
-                if (kotlin.math.abs(decl - comp) > 1e-9 * maxOf(1.0, comp)) mismatchCount++
+                if (kotlin.math.abs(decl - comp) > 1e-9 * maxOf(decl, comp)) mismatchCount++
             }
             add(buildJsonObject {
                 put("id", id)
@@ -530,6 +536,15 @@ private fun mapTreemapFlat(
         config, RelationMapStatus.Ready, emptyList(), reports, spec,
         unit = unit, nodeCount = allIds.size, edgeCount = allIds.size, totalMismatchCount = mismatchCount,
     )
+}
+
+private inline fun checkLeafTotal(notes: List<MutableRowNote>, weightAt: (Int) -> Double) {
+    var total = 0.0
+    notes.forEachIndexed { index, note ->
+        if (note.reason != null) return@forEachIndexed
+        total += weightAt(index)
+        if (total > MAX_RELATION_WEIGHT) note.reason = "invalid_weight"
+    }
 }
 
 private fun mapTreemapLevels(
@@ -574,14 +589,7 @@ private fun mapTreemapLevels(
         notes.forEach { n -> if (n.reason == null) { n.reason = "mixed_unit"; n.detail = detail } }
     }
 
-    val runningLeafSums = HashMap<List<String>, Double>()
-    notes.forEachIndexed { i, n ->
-        if (n.reason != null) return@forEachIndexed
-        val segs = paths[i]
-        val next = (runningLeafSums[segs] ?: 0.0) + weights[i]
-        if (!next.isFinite() || next > MAX_RELATION_WEIGHT) n.reason = "invalid_weight"
-        else runningLeafSums[segs] = next
-    }
+    checkLeafTotal(notes) { weights[it] }
 
     val prefixParents = LinkedHashMap<List<String>, List<String>?>()
     val leafWeights = LinkedHashMap<List<String>, Double>()
@@ -601,7 +609,7 @@ private fun mapTreemapLevels(
     for (leaf in leafWeights.keys) {
         val rList = leafRows[leaf].orEmpty()
         if (rList.size > 1) {
-            val msg = rList.joinToString(", ")
+            val msg = rList.joinToString(", ", limit = 12, truncated = "…")
             rList.forEach { rn -> notes[rn - 1].detail = "merged_rows:$msg" }
         }
     }
@@ -639,8 +647,9 @@ private fun mapTreemapLevels(
                 val leafSum = leafWeights[path]
                 if (leafSum != null) {
                     put("weight", leafSum)
-                    val firstRow = leafRows[path]?.minOrNull() ?: 1
-                    put("sourceRow", firstRow)
+                    val sources = leafRows.getValue(path)
+                    put("sourceRow", sources.first())
+                    putJsonArray("sourceRows") { sources.forEach { add(it) } }
                 }
             })
         }
@@ -726,7 +735,10 @@ private fun mapNetworkRows(
                     put("from", n.cells[sourceCol])
                     put("to", n.cells[targetCol])
                     val lbl = edgeLabelCol?.let { n.cells[it] }.orEmpty()
-                    if (lbl.isNotEmpty()) put("label", lbl)
+                    if (lbl.isNotEmpty()) {
+                        val suffix = config.edgeLabelUnit.takeUnless { lbl.endsWith('%') || lbl.endsWith('％') }
+                        put("label", if (suffix.isNullOrEmpty()) lbl else "$lbl $suffix")
+                    }
                     if (groupCol != null) {
                         val g = n.cells[groupCol].trim()
                         if (g.isNotEmpty()) put("group", g)

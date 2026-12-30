@@ -90,7 +90,6 @@ internal fun TableRelationSheet(
 
     var config by remember(table) { mutableStateOf(TableRelationConfig(kind = TableRelationKind.Sankey)) }
     var result by remember(table) { mutableStateOf<TableRelationResult?>(null) }
-    var webView by remember(table) { mutableStateOf<WebView?>(null) }
 
     fun updateConfig(next: TableRelationConfig) {
         config = next
@@ -134,6 +133,7 @@ internal fun TableRelationSheet(
         }
     }
 
+    var webView by remember(fragmentHtml) { mutableStateOf<WebView?>(null) }
     val savedMsg = stringResource(R.string.table_chart_save_success)
     val failedMsg = stringResource(R.string.table_relation_export_failed)
 
@@ -421,7 +421,7 @@ internal fun TableRelationSheet(
                         tag = "table-relation-edge-label-col",
                         allowNone = true,
                         excluded = setOfNotNull(config.sourceCol, config.targetCol, config.groupCol),
-                        onSelect = { updateConfig(config.copy(edgeLabelCol = it)) },
+                        onSelect = { updateConfig(config.copy(edgeLabelCol = it, edgeLabelUnit = "")) },
                     )
                     RoleDropdown(
                         label = stringResource(R.string.table_relation_role_group),
@@ -527,7 +527,7 @@ internal fun TableRelationSheet(
                         )
                     } else {
                         Text(
-                            stringResource(R.string.table_relation_levels_hint),
+                            stringResource(R.string.table_relation_levels_hint, RELATION_MAX_DEPTH),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -542,7 +542,7 @@ internal fun TableRelationSheet(
                                     onClick = {
                                         val next = if (orderIdx >= 0) {
                                             config.levelCols - idx
-                                        } else if (config.levelCols.size < 4) {
+                                        } else if (config.levelCols.size < RELATION_MAX_DEPTH) {
                                             config.levelCols + idx
                                         } else {
                                             config.levelCols
@@ -608,6 +608,8 @@ internal fun TableRelationSheet(
                             kind = TableRelationKind.Network,
                             sourceCol = config.sourceCol,
                             targetCol = config.targetCol,
+                            edgeLabelCol = config.weightCol,
+                            edgeLabelUnit = res.unit,
                             directed = true,
                             layout = "auto",
                         )
@@ -630,10 +632,8 @@ internal fun TableRelationSheet(
                             allowExternalResources = false,
                             maxActiveCards = 2,
                             onWebViewChanged = { wv ->
-                                if (wv != null) {
-                                    webView = wv
-                                    onPreviewWebViewChanged?.invoke(wv)
-                                }
+                                webView = wv
+                                onPreviewWebViewChanged?.invoke(wv)
                             },
                         )
                     }

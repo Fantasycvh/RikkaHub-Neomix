@@ -5810,7 +5810,7 @@
   <string name="table_relation_treemap_mode_flat">ID / 父 ID 欄</string>
   <string name="table_relation_treemap_mode_levels">有序層級欄</string>
   <string name="table_relation_treemap_flat_weight_hint">葉子權重決定面積。父列權重可留空，也可填寫標註總計用於核對（僅核對，絕不重複累加）。</string>
-  <string name="table_relation_levels_hint">按從上到下順序點選層級欄（最多 4 欄）；再次點擊已選欄可移除。</string>
+  <string name="table_relation_levels_hint">按從上到下順序點選層級欄（最多 %1$d 欄）；再次點擊已選欄可移除。</string>
   <string name="table_relation_levels_clear">清空層級</string>
   <string name="table_relation_directed">有向邊（箭頭方向）</string>
   <string name="table_relation_directed_off_note">關閉時按無向關係處理，不推斷因果方向。</string>
