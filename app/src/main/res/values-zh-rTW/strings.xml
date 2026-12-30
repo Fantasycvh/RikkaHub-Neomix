@@ -3,7 +3,7 @@
   <string name="about_page_github">Github</string>
   <string name="about_page_license">授權條款</string>
   <string name="about_page_system">系統</string>
-  <string name="about_page_title">關於</string>
+  <string name="about_page_title">關於與診斷</string>
   <string name="about_page_version">版本</string>
   <string name="add">添加</string>
   <string name="app_name">Neomix</string>
@@ -2014,7 +2014,7 @@
   <string name="setting_page_preferences_general_desc">互動行為、捲動、輸入設定</string>
   <string name="setting_page_preferences_ui">UI 偏好設定</string>
   <string name="setting_page_preferences_ui_desc">訊息顯示、字型、程式碼區塊</string>
-  <string name="setting_page_preferences_network">網路</string>
+  <string name="setting_page_preferences_network">網路與遠端存取</string>
   <string name="setting_page_preferences_network_desc">為「跟隨全域」的供應商設定全域代理</string>
   <string name="setting_network_proxy_title">全域代理</string>
   <string name="setting_network_proxy_desc">代理類型僅對共用連線的鏈路（搜尋、語音辨識）生效；TTS、MCP、S3 與 WebDAV 使用各自的連線。</string>
@@ -5898,4 +5898,21 @@
     <string name="setting_tools_approval_fold_title">工具審批</string>
     <string name="setting_tools_background_automation_title">後台任務與自動化執行</string>
     <string name="setting_tools_loading_policy_summary">動態分層：%1$s · 延遲載入：%2$s</string>
+    <string name="setting_system_page_title">應用與系統</string>
+    <string name="setting_system_privacy_security_title">隱私與安全</string>
+    <string name="setting_system_notification_keepalive_title">通知與後台保活</string>
+    <string name="setting_system_language_identity_title">語言與應用標識</string>
+    <string name="setting_chat_input_title">聊天與輸入</string>
+    <string name="setting_home_group_chat_personal">對話與個性化</string>
+    <string name="setting_home_group_models">模型與生成</string>
+    <string name="setting_home_group_memory_capability">記憶與能力</string>
+    <string name="setting_home_group_system_data">系統與資料</string>
+    <string name="setting_home_permission_reminder_title">系統權限提醒</string>
+    <string name="setting_home_memory_consolidation_desc">全域記憶注入、提取與整理策略</string>
+    <string name="setting_home_tools_automation_desc">MCP、技能、插件與後台任務</string>
+    <string name="setting_about_diagnostics_group_title">診斷與日誌</string>
+    <string name="setting_about_debug_tools_desc">高級調試與內部診斷工具</string>
+    <string name="setting_network_web_remote_title">遠端存取（Web 服務）</string>
+    <string name="setting_network_lan_permission_desc">查看區域網權限狀態並授權</string>
+    <string name="setting_about_debug_tools_title">調試工具</string>
 </resources>

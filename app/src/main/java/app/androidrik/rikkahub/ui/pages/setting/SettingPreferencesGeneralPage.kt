@@ -58,7 +58,6 @@ import app.androidrik.rikkahub.data.datastore.ChatListScrollMode
 import app.androidrik.rikkahub.data.datastore.DisplaySetting
 import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
 import androidx.compose.foundation.layout.FlowRow
-import app.androidrik.rikkahub.ui.pages.setting.components.AppLockSettingGroup
 import app.androidrik.rikkahub.ui.pages.setting.components.GenerationBehaviorSettings
 import app.androidrik.rikkahub.service.KeepAliveService
 import app.androidrik.rikkahub.ui.components.nav.BackButton
@@ -113,11 +112,7 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                 updateDisplaySetting = { setting -> updateDisplaySetting(setting) },
             )
 
-            AppLockSettingGroup(
-                appLock = settings.appLock,
-                onUpdate = { transform -> vm.updateSettings { it.copy(appLock = transform(it.appLock)) } },
-            )
-            KeepAliveSettingGroup()
+
 
         }
     }

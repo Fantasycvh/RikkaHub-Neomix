@@ -83,7 +83,7 @@
 - **首批接入清单（9 处）**：
   1. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPage.kt:142-143`
   2. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesPage.kt:73-74`
-  3. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt:123-124`
+  3. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt`
   4. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesThemePage.kt`（已随 C1 并入 `SettingThemePage`，仅保留兼容薄入口）
   5. `app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingModelPage.kt:205`
   6. `app/src/main/java/app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantDetailPage.kt:90-91`

@@ -3,7 +3,7 @@
   <string name="about_page_github">Github</string>
   <string name="about_page_license">License</string>
   <string name="about_page_system">系统</string>
-  <string name="about_page_title">关于</string>
+  <string name="about_page_title">关于与诊断</string>
   <string name="about_page_version">版本</string>
   <string name="add">添加</string>
   <string name="app_name">Neomix</string>
@@ -2053,7 +2053,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_page_preferences_general_desc">交互行为、滚动、输入设置</string>
   <string name="setting_page_preferences_ui">界面偏好设置</string>
   <string name="setting_page_preferences_ui_desc">消息显示、字体、代码块</string>
-  <string name="setting_page_preferences_network">网络</string>
+  <string name="setting_page_preferences_network">网络与远程访问</string>
   <string name="setting_page_preferences_network_desc">为「跟随全局」的提供商配置全局代理</string>
   <string name="setting_network_proxy_title">全局代理</string>
   <string name="setting_network_proxy_desc">代理类型仅对走共享连接的链路（搜索、语音识别）生效；TTS、MCP、S3 与 WebDAV 使用各自的连接。</string>
@@ -5900,4 +5900,21 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
     <string name="setting_tools_approval_fold_title">工具审批</string>
     <string name="setting_tools_background_automation_title">后台任务与自动化运行</string>
     <string name="setting_tools_loading_policy_summary">动态分层：%1$s · 延迟加载：%2$s</string>
+    <string name="setting_system_page_title">应用与系统</string>
+    <string name="setting_system_privacy_security_title">隐私与安全</string>
+    <string name="setting_system_notification_keepalive_title">通知与后台保活</string>
+    <string name="setting_system_language_identity_title">语言与应用标识</string>
+    <string name="setting_chat_input_title">聊天与输入</string>
+    <string name="setting_home_group_chat_personal">对话与个性化</string>
+    <string name="setting_home_group_models">模型与生成</string>
+    <string name="setting_home_group_memory_capability">记忆与能力</string>
+    <string name="setting_home_group_system_data">系统与数据</string>
+    <string name="setting_home_permission_reminder_title">系统权限提醒</string>
+    <string name="setting_home_memory_consolidation_desc">全局记忆注入、提取与整理策略</string>
+    <string name="setting_home_tools_automation_desc">MCP、技能、插件与后台任务</string>
+    <string name="setting_about_diagnostics_group_title">诊断与日志</string>
+    <string name="setting_about_debug_tools_desc">高级调试与内部诊断工具</string>
+    <string name="setting_network_web_remote_title">远程访问（Web 服务）</string>
+    <string name="setting_network_lan_permission_desc">查看局域网权限状态并授权</string>
+    <string name="setting_about_debug_tools_title">调试工具</string>
 </resources>

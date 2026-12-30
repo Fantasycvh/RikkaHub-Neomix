@@ -15,6 +15,7 @@ val canonicalSettingPageSpecs: List<SettingPageSpec> by lazy(LazyThreadSafetyMod
         app.androidrik.rikkahub.ui.pages.setting.settingModelPageSpec,
         app.androidrik.rikkahub.ui.pages.setting.typographyPageSpec,
         app.androidrik.rikkahub.ui.pages.extensions.extensionsPageSpec,
+        app.androidrik.rikkahub.ui.pages.setting.appSystemPageSpec,
     )
 }
 

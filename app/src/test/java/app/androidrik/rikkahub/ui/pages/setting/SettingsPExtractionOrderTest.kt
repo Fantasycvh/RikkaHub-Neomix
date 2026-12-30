@@ -30,24 +30,56 @@ class SettingsPExtractionOrderTest {
     }
 
     @Test
-    fun `SPEC IA-RoundA §8-1 GeneralPage remaining sections keep order after model and tool domains move out`() {
+    fun `SPEC IA-RoundA §2-2 and 3E GeneralPage only keeps chat input sections after all non-chat items move out`() {
         val host = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt")
+        assertEquals(1, Regex("\\bGeneralInputDisplaySection\\(").findAll(host).count())
+        // 3B-1、3D、3E 移出项均不得在常规页残留双挂
+        for (removed in listOf(
+            "GeneralRetrySection(", "PureRequestGeneralSection(", "GenerationBehaviorGeneralSection(",
+            "PhoneUseSpeedGeneralSection(", "ToolContextBudgetSettingsCard(", "GuardrailsSettingGroup(",
+            "AppLockSettingGroup(", "KeepAliveSettingGroup(",
+        )) {
+            assertFalse("Should have moved out of General: $removed", host.contains(removed))
+        }
+    }
+
+    @Test
+    fun `SPEC IA-RoundA §2-3 §2-7 and §2-1 system app home about network structure is consistent`() {
+        val navHost = readMain("app/androidrik/rikkahub/AppNavHost.kt")
+        val sysPage = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesPage.kt")
+        assertTrue(navHost.contains("initialFoldId = \"system.notification_keepalive\""))
+        assertTrue(sysPage.contains("initialFoldId: String? = null"))
+        assertTrue(sysPage.contains("AppLockSettingGroup("))
+        assertTrue(sysPage.contains("foldId = \"system.notification_keepalive\""))
+        assertTrue(sysPage.contains("\"system.export_redact\""))
+
+        val typo = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceTypographyPage.kt")
+        assertFalse(typo.contains("settings.exportRedactEnabled"))
+
+        val home = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingPage.kt")
         assertOrder(
-            host,
+            home,
             listOf(
-                "GeneralInputDisplaySection(",
-                "AppLockSettingGroup(",
-                "KeepAliveSettingGroup()",
+                "item(\"groupChatPersonal\")",
+                "item(\"groupModels\")",
+                "item(\"groupMemoryCapability\")",
+                "item(\"groupSystemData\")",
             ),
         )
-        assertEquals(1, Regex("\\bGeneralInputDisplaySection\\(").findAll(host).count())
-        // 3B-1 与 3D 移出项均不得在常规页残留双挂
-        assertFalse(host.contains("GeneralRetrySection("))
-        assertFalse(host.contains("PureRequestGeneralSection("))
-        assertFalse(host.contains("GenerationBehaviorGeneralSection("))
-        assertFalse(host.contains("PhoneUseSpeedGeneralSection("))
-        assertFalse(host.contains("ToolContextBudgetSettingsCard("))
-        assertFalse(host.contains("GuardrailsSettingGroup("))
+        assertTrue(home.contains("foldId = \"setting.permission_reminder\""))
+        assertTrue(home.contains("Screen.SettingMemory"))
+        assertFalse(home.contains("navController.navigate(Screen.Log)"))
+        assertFalse(home.contains("navController.navigate(Screen.SettingWeb)"))
+        assertFalse(home.contains("navController.navigate(Screen.SettingMcp)"))
+
+        val about = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingAboutPage.kt")
+        assertTrue(about.contains("item(key = \"diagnostics\")"))
+        assertTrue(about.contains("navController.navigate(Screen.Log)"))
+        assertTrue(about.contains("onLongClick = { navController.navigate(Screen.Debug) }"))
+
+        val network = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesNetworkPage.kt")
+        assertTrue(network.contains("R.string.setting_network_web_remote_title"))
+        assertTrue(network.contains("navController.navigate(Screen.SettingWeb)"))
     }
 
     @Test

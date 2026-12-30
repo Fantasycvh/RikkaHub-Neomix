@@ -75,9 +75,6 @@ import me.rerere.hugeicons.stroke.Book02
 import me.rerere.hugeicons.stroke.AiMagic
 import me.rerere.hugeicons.stroke.Alert01
 import me.rerere.hugeicons.stroke.ArrowRight01
-import me.rerere.hugeicons.stroke.Book01
-import me.rerere.hugeicons.stroke.Book03
-import me.rerere.hugeicons.stroke.Bookshelf01
 import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Clapping01
@@ -86,13 +83,9 @@ import me.rerere.hugeicons.stroke.GlobalSearch
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.LookTop
-import me.rerere.hugeicons.stroke.McpServer
-import me.rerere.hugeicons.stroke.Megaphone01
 import me.rerere.hugeicons.stroke.Package
 import me.rerere.hugeicons.stroke.PaintBoard
-import me.rerere.hugeicons.stroke.Rocket01
 import me.rerere.hugeicons.stroke.Search01
-import me.rerere.hugeicons.stroke.ServerStack01
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.Time02
 import app.androidrik.rikkahub.BuildConfig
@@ -114,6 +107,9 @@ import app.androidrik.rikkahub.ui.components.ui.UserProfileEditSheet
 import app.androidrik.rikkahub.ui.components.ui.UserProfileLeadingAvatar
 import app.androidrik.rikkahub.ui.components.ui.compactModelChipLabel
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
+import app.androidrik.rikkahub.ui.pages.setting.search.buildFoldHint
+import app.androidrik.rikkahub.ui.components.ui.settingAdvancedGroup
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchCatalog
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchMatcher
 import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchPreparer
@@ -133,6 +129,7 @@ import app.androidrik.rikkahub.utils.openUrl
 import app.androidrik.rikkahub.utils.plus
 import app.androidrik.rikkahub.web.WebServerManager
 import org.koin.androidx.compose.koinViewModel
+
 import org.koin.compose.koinInject
 
 @Composable
@@ -336,29 +333,46 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
-            if (localNetworkPermission?.allRequiredPermissionsGranted == false) {
-                item("localNetworkPermission") {
-                    LocalNetworkPermissionCard(
-                        permissionState = localNetworkPermission,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
+            val missingLocalNetwork = localNetworkPermission?.allRequiredPermissionsGranted == false
+            val missingNotification = notificationPermission?.allRequiredPermissionsGranted == false
+            if (missingLocalNetwork || missingNotification) {
+                item("permissionReminder") {
+                    val missingNames = buildList {
+                        if (missingLocalNetwork) add(stringResource(R.string.permission_local_network))
+                        if (missingNotification) add(stringResource(R.string.permission_notification))
+                    }
+                    val permTitle = stringResource(R.string.setting_home_permission_reminder_title)
+                    val permHint = buildFoldHint(missingNames)
+                    var permissionFoldOpen by rememberSaveable { mutableStateOf(false) }
+                    CardGroup(modifier = Modifier.padding(horizontal = 8.dp)) {
+                        settingAdvancedGroup(
+                            title = permTitle,
+                            hint = permHint,
+                            foldId = "setting.permission_reminder",
+                            expanded = permissionFoldOpen,
+                            onToggle = { open -> permissionFoldOpen = open },
+                            highlighted = false,
+                        ) {
+                            localNetworkPermission?.let { permission ->
+                                if (missingLocalNetwork) {
+                                    formItem { LocalNetworkPermissionCard(permissionState = permission) }
+                                }
+                            }
+                            notificationPermission?.let { permission ->
+                                if (missingNotification) {
+                                    formItem { NotificationPermissionCard(permissionState = permission) }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-
-            if (notificationPermission?.allRequiredPermissionsGranted == false) {
-                item("notificationPermission") {
-                    NotificationPermissionCard(
-                        permissionState = notificationPermission,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                }
-            }
-
-            item("generalSettings") {
+            // 1. 对话与个性化（4 行）
+            item("groupChatPersonal") {
                 val displayUserNickname = summaries.userNickname ?: stringResource(R.string.user_default_name)
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_page_general_settings)) },
+                    title = { Text(stringResource(R.string.setting_home_group_chat_personal)) },
                 ) {
                     item(
                         onClick = { navController.navigate(Screen.SettingAppearance) },
@@ -372,10 +386,21 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         },
                     )
                     item(
-                        onClick = { navController.navigate(Screen.SettingPreferences) },
+                        onClick = { navController.navigate(Screen.SettingPreferencesGeneral) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_preferences)) },
+                        headlineContent = { Text(stringResource(R.string.setting_chat_input_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_general_desc)) },
+                        trailingValue = {
+                            CardGroupValueChip(
+                                stringResource(
+                                    if (settings.displaySetting.sendOnEnter) {
+                                        R.string.setting_preferences_chip_enter_to_send
+                                    } else {
+                                        R.string.setting_preferences_chip_enter_newline
+                                    }
+                                )
+                            )
+                        },
                     )
                     item(
                         onClick = { showUserProfileSheet = true },
@@ -406,25 +431,19 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
-                        onClick = { navController.navigate(Screen.Extensions) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Package, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_extensions_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_extensions)) },
-                    )
                 }
             }
-
-            item("aiAndGeneration") {
+            // 2. 模型与生成（4 行）
+            item("groupModels") {
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_page_ai_and_generation)) },
+                    title = { Text(stringResource(R.string.setting_home_group_models)) },
                 ) {
                     item(
                         onClick = { navController.navigate(Screen.SettingModels) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.AiMagic, null) },
                         supportingContent = { Text(stringResource(R.string.setting_page_default_model_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_default_model)) },
+                        headlineContent = { Text(stringResource(R.string.setting_model_page_title)) },
                         trailingValue = {
                             CardGroupValueChip(
                                 text = summaries.defaultModelName?.let(::compactModelChipLabel)
@@ -441,32 +460,11 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         trailingValue = {
                             CardGroupValueChip(
                                 text = if (summaries.enabledProviderCount > 0) {
-                                    stringResource(
-                                        R.string.setting_page_summary_enabled_count,
-                                        summaries.enabledProviderCount,
-                                    )
+                                    stringResource(R.string.setting_page_summary_enabled_count, summaries.enabledProviderCount)
                                 } else {
                                     stringResource(R.string.setting_page_summary_none)
                                 },
                                 emphasized = summaries.enabledProviderCount > 0,
-                            )
-                        },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.SettingMedia) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Image02, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_media_and_speech_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_media_and_speech)) },
-                        trailingValue = {
-                            CardGroupValueChip(
-                                text = if (summaries.mediaSpeechProviderCount > 0) {
-                                    stringResource(
-                                        R.string.setting_page_summary_count,
-                                        summaries.mediaSpeechProviderCount,
-                                    )
-                                } else {
-                                    stringResource(R.string.setting_page_summary_none)
-                                },
                             )
                         },
                     )
@@ -480,86 +478,128 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         },
                     )
                     item(
+                        onClick = { navController.navigate(Screen.SettingMedia) },
+                        leadingContent = { AppSkinListItemIcon(HugeIcons.Image02, null) },
+                        supportingContent = { Text(stringResource(R.string.setting_page_media_and_speech_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_page_media_and_speech)) },
+                        trailingValue = {
+                            CardGroupValueChip(
+                                text = if (summaries.mediaSpeechProviderCount > 0) {
+                                    stringResource(R.string.setting_page_summary_count, summaries.mediaSpeechProviderCount)
+                                } else {
+                                    stringResource(R.string.setting_page_summary_none)
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+            // 3. 记忆与能力（4 行）
+            item("groupMemoryCapability") {
+                CardGroup(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    title = { Text(stringResource(R.string.setting_home_group_memory_capability)) },
+                ) {
+                    item(
+                        onClick = { navController.navigate(Screen.SettingMemory) },
+                        leadingContent = { AppSkinListItemIcon(Lucide.Share2, null) },
+                        headlineContent = { Text(stringResource(R.string.setting_memory_page_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_home_memory_consolidation_desc)) },
+                        trailingValue = {
+                            CardGroupValueChip(stringResource(settings.memoryTriggerConfig.mode.titleRes()))
+                        },
+                    )
+                    item(
                         onClick = { navController.navigate(Screen.SettingKnowledgeBase) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Book02, null) },
                         supportingContent = { Text(stringResource(R.string.setting_page_kb_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_page_kb)) },
                     )
                     item(
-                        onClick = { navController.navigate(Screen.SharedMemories()) },
-                        leadingContent = { AppSkinListItemIcon(Lucide.Share2, null) },
-                        supportingContent = { Text(stringResource(R.string.shared_memory_subtitle)) },
-                        headlineContent = { Text(stringResource(R.string.shared_memory_title)) },
+                        onClick = { navController.navigate(Screen.Extensions) },
+                        leadingContent = { AppSkinListItemIcon(HugeIcons.Package, null) },
+                        supportingContent = { Text(stringResource(R.string.setting_home_tools_automation_desc)) },
+                        headlineContent = { Text(stringResource(R.string.extensions_page_title)) },
+                        trailingValue = {
+                            CardGroupValueChip("MCP ${summaries.enabledMcpCount}")
+                        },
                     )
-                    // 当顶部没有皮肤 Hero 卡时在设置首页提供唯一入口；有 Hero 卡的皮肤由 Hero 卡承载，避免重复
-                    if (!showFeatureShortcut) {
-                        if (settings.taskCenterEnabled) {
-                            item(
-                                onClick = { navController.navigate(Screen.TaskCenter) },
-                                leadingContent = { AppSkinListItemIcon(HugeIcons.Rocket01, null) },
-                                supportingContent = { Text(stringResource(R.string.task_center_desc)) },
-                                headlineContent = { Text(stringResource(R.string.task_center_title)) },
+                    item(
+                        onClick = {
+                            navController.navigate(
+                                if (settings.taskCenterEnabled) Screen.TaskCenter else Screen.SettingScheduledTasks
                             )
+                        },
+                        leadingContent = { AppSkinListItemIcon(HugeIcons.Time02, null) },
+                        supportingContent = {
+                            Text(
+                                stringResource(
+                                    if (settings.taskCenterEnabled) R.string.task_center_desc else R.string.setting_page_scheduled_tasks_desc
+                                )
+                            )
+                        },
+                        headlineContent = {
+                            Text(
+                                stringResource(
+                                    if (settings.taskCenterEnabled) R.string.task_center_title else R.string.setting_page_scheduled_tasks
+                                )
+                            )
+                        },
+                        trailingValue = if (settings.taskCenterEnabled) {
+                            { CardGroupValueChip(stringResource(R.string.setting_preferences_chip_enabled)) }
                         } else {
-                            item(
-                                onClick = { navController.navigate(Screen.SettingScheduledTasks) },
-                                leadingContent = { AppSkinListItemIcon(HugeIcons.Time02, null) },
-                                supportingContent = { Text(stringResource(R.string.setting_page_scheduled_tasks_desc)) },
-                                headlineContent = { Text(stringResource(R.string.setting_page_scheduled_tasks)) },
-                            )
-                        }
-                    }
+                            null
+                        },
+                    )
                 }
             }
-
-            item("connectionAndData") {
+            // 4. 系统与数据（5 行）
+            item("groupSystemData") {
                 val scope = rememberCoroutineScope()
                 var storageState by remember { mutableStateOf(-1 to 0L) }
-                // 每次回到设置页重算：从文件管理/缓存管理返回后数字不会停留在旧值
                 LifecycleResumeEffect(filesManager) {
                     scope.launch { storageState = filesManager.countChatFiles() }
                     onPauseOrDispose { }
                 }
+                val appLockChip = stringResource(
+                    if (settings.appLock.enabled) R.string.setting_preferences_chip_enabled else R.string.setting_preferences_chip_disabled
+                )
+                val notifChip = stringResource(
+                    if (settings.displaySetting.enableNotificationOnMessageGeneration) {
+                        R.string.setting_preferences_chip_enabled
+                    } else {
+                        R.string.setting_preferences_chip_disabled
+                    }
+                )
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_page_connection_and_data)) },
+                    title = { Text(stringResource(R.string.setting_home_group_system_data)) },
                 ) {
                     item(
-                        onClick = { navController.navigate(Screen.SettingMcp) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.McpServer, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_mcp_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_mcp)) },
+                        onClick = { navController.navigate(Screen.SettingPreferencesNetwork) },
+                        leadingContent = { AppSkinListItemIcon(HugeIcons.GlobalSearch, null) },
+                        supportingContent = { Text(stringResource(R.string.setting_page_preferences_network_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_page_preferences_network)) },
                         trailingValue = {
                             CardGroupValueChip(
-                                text = if (summaries.enabledMcpCount > 0) {
-                                    stringResource(
-                                        R.string.setting_page_summary_enabled_count,
-                                        summaries.enabledMcpCount,
-                                    )
-                                } else {
-                                    stringResource(R.string.setting_page_summary_none)
-                                },
-                                emphasized = summaries.enabledMcpCount > 0,
+                                stringResource(
+                                    if (settings.globalProxy.isConfigured) {
+                                        R.string.setting_preferences_chip_configured
+                                    } else {
+                                        R.string.setting_preferences_chip_direct
+                                    }
+                                ),
+                                emphasized = settings.globalProxy.isConfigured,
                             )
                         },
                     )
                     item(
-                        onClick = { navController.navigate(Screen.SettingWeb) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.ServerStack01, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_web_server_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_web_server)) },
+                        onClick = { navController.navigate(Screen.SettingPreferences) },
+                        leadingContent = { AppSkinListItemIcon(HugeIcons.Settings03, null) },
+                        supportingContent = { Text(stringResource(R.string.setting_system_privacy_security_title)) },
+                        headlineContent = { Text(stringResource(R.string.setting_system_page_title)) },
                         trailingValue = {
-                            CardGroupValueChip(
-                                text = if (summaries.webServerRunning) {
-                                    stringResource(
-                                        R.string.setting_page_summary_web_running,
-                                        summaries.webServerPort,
-                                    )
-                                } else {
-                                    stringResource(R.string.setting_page_summary_web_stopped)
-                                },
-                                emphasized = summaries.webServerRunning,
-                            )
+                            CardGroupValueChip("$appLockChip · $notifChip")
                         },
                     )
                     item(
@@ -579,8 +619,6 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             CardGroupValueChip(stringResource(labelRes), emphasized = active)
                         },
                     )
-                    // 合并「聊天文件」+「缓存管理」为单一入口（设计稿 C3.3）：跳「存储与缓存」双 Tab 页，
-                    // 副标题保留文件数/体积摘要；与 A.3 新增的「任务中心」常驻行相抵，首页维持 16 行。
                     item(
                         onClick = { navController.navigate(Screen.SettingFiles) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Folder01, null) },
@@ -599,27 +637,12 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         },
                         headlineContent = { Text(stringResource(R.string.setting_page_storage_hub)) },
                     )
-                }
-            }
-
-            item("aboutSettings") {
-                val context = LocalContext.current
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_page_about)) },
-                ) {
                     item(
                         onClick = { navController.navigate(Screen.SettingAbout) },
                         leadingContent = { AppSkinListItemIcon(HugeIcons.Clapping01, null) },
                         supportingContent = { Text(stringResource(R.string.setting_page_about_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_about)) },
+                        headlineContent = { Text(stringResource(R.string.about_page_title)) },
                         trailingValue = { CardGroupValueChip(BuildConfig.VERSION_NAME) },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.Log) },
-                        leadingContent = { AppSkinListItemIcon(HugeIcons.Bookshelf01, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_request_logs_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_request_logs)) },
                     )
                 }
             }

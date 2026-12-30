@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Bookshelf01
 import me.rerere.hugeicons.stroke.Code
 import me.rerere.hugeicons.stroke.File02
 import me.rerere.hugeicons.stroke.Github
@@ -43,6 +44,9 @@ import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.easteregg.EmojiBurstHost
 import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
+import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.koin.androidx.compose.koinViewModel
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.context.LocalSettings
 import app.androidrik.rikkahub.ui.theme.CustomColors
@@ -52,10 +56,11 @@ import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
 
 @Composable
-fun SettingAboutPage() {
+fun SettingAboutPage(vm: SettingVM = koinViewModel()) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
     val navController = LocalNavController.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val emojiOptions = remember {
         listOf(
             "🎉", "✨", "🌟", "💫", "🎊", "🥳", "🎈", "🎆", "🎇", "🧨",
@@ -172,6 +177,37 @@ fun SettingAboutPage() {
                         )
                     }
                 }
+
+                item(key = "diagnostics") {
+                    val logRecordingActive = settings.logToFileEnabled || settings.recordRequestsEnabled
+                    CardGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        title = { Text(stringResource(R.string.setting_about_diagnostics_group_title)) },
+                    ) {
+                        item(
+                            onClick = { navController.navigate(Screen.Log) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Bookshelf01, null) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_request_logs)) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_request_logs_desc)) },
+                            trailingValue = {
+                                CardGroupValueChip(
+                                    text = stringResource(
+                                        if (logRecordingActive) R.string.setting_preferences_chip_enabled
+                                        else R.string.setting_preferences_chip_disabled
+                                    ),
+                                    emphasized = logRecordingActive,
+                                )
+                            },
+                        )
+                        item(
+                            onClick = { navController.navigate(Screen.Debug) },
+                            leadingContent = { AppSkinListItemIcon(HugeIcons.Code, null) },
+                            headlineContent = { Text(stringResource(R.string.setting_about_debug_tools_title)) },
+                            supportingContent = { Text(stringResource(R.string.setting_about_debug_tools_desc)) },
+                        )
+                    }
+                }
+
             }
         }
     }

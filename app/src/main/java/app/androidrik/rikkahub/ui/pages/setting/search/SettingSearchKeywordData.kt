@@ -102,4 +102,12 @@ object SettingSearchKeywordData {
     val KW_TOOLS_SCHEDULED_HEADLESS_ENABLED: List<String> = listOf("定时任务无头", "无头执行", "headless", "定时无头")
     val KW_TOOLS_PHONE_USE_SPEED: List<String> = listOf("手机操控", "快速", "慢速", "phone use", "speed", "手机操控速度")
     val KW_TOOLS_PHONE_USE_TURN_MAX_STEPS: List<String> = listOf("手机操控步数", "单轮步数上限", "phone use steps", "操控步数")
+    val KW_SYSTEM_APP_LOCK_ENABLED: List<String> = listOf("应用锁", "PIN", "解锁", "隐私锁", "app lock", "lock")
+    val KW_SYSTEM_APP_LOCK_TIMEOUT: List<String> = listOf("应用锁超时", "锁定延迟", "app lock timeout", "自动锁定")
+    val KW_SYSTEM_APP_LOCK_CREDENTIAL: List<String> = listOf("设备凭据", "指纹解锁", "系统锁屏", "device credential")
+    val KW_SYSTEM_EXPORT_REDACT: List<String> = listOf("脱敏", "导出脱敏", "redact", "隐私", "凭据脱敏")
+    val KW_SYSTEM_NOTIFICATION_MESSAGE_GENERATED: List<String> = listOf("通知", "notification", "推送", "tongzhi", "生成通知")
+    val KW_SYSTEM_LIVE_UPDATE_NOTIFICATION: List<String> = listOf("实时通知", "实况通知", "live update", "进度通知")
+    val KW_SYSTEM_FLOATING_CHAT_WINDOW: List<String> = listOf("悬浮窗", "悬浮聊天", "floating", "浮窗")
+    val KW_SYSTEM_KEEP_ALIVE: List<String> = listOf("保活", "后台保活", "keep alive", "电池优化", "keepalive")
 }

@@ -44,6 +44,14 @@ import app.androidrik.rikkahub.data.network.isValidUserAgent
 import app.androidrik.rikkahub.di.FORCE_HTTP1_PREFERENCE
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.AppSwitch
+import app.androidrik.rikkahub.ui.components.ui.CardGroup
+import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
+import app.androidrik.rikkahub.ui.components.ui.permission.PermissionManager
+import app.androidrik.rikkahub.ui.components.ui.permission.rememberLocalNetworkPermissionState
+import app.androidrik.rikkahub.Screen
+import app.androidrik.rikkahub.ui.context.LocalNavController
+import app.androidrik.rikkahub.web.WebServerManager
+import org.koin.compose.koinInject
 import app.androidrik.rikkahub.ui.hooks.HiddenTextTransformation
 import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
 import app.androidrik.rikkahub.ui.hooks.rememberSharedPreferenceBoolean
@@ -59,6 +67,11 @@ fun SettingPreferencesNetworkPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var proxy by remember(settings) { mutableStateOf(settings.globalProxy) }
     var forceHttp1 by rememberSharedPreferenceBoolean(FORCE_HTTP1_PREFERENCE, false)
+    val navController = LocalNavController.current
+    val webServerManager: WebServerManager = koinInject()
+    val webServerState by webServerManager.state.collectAsStateWithLifecycle()
+    val localNetworkPermission = rememberLocalNetworkPermissionState()
+    localNetworkPermission?.let { PermissionManager(it) }
 
     // 非文本控件：本地镜像先反馈，落盘走字段级 transform（不读 settings 快照）。
     fun update(transform: (GlobalProxySetting) -> GlobalProxySetting) {
@@ -248,6 +261,39 @@ fun SettingPreferencesNetworkPage(vm: SettingVM = koinViewModel()) {
                         }
                     }
                 }
+            CardGroup {
+                item(
+                    onClick = { navController.navigate(Screen.SettingWeb) },
+                    headlineContent = { Text(stringResource(R.string.setting_network_web_remote_title)) },
+                    supportingContent = { Text(stringResource(R.string.setting_page_web_server_desc)) },
+                    trailingValue = {
+                        CardGroupValueChip(
+                            text = if (webServerState.isRunning) {
+                                stringResource(R.string.setting_page_summary_web_running, webServerState.port)
+                            } else {
+                                stringResource(R.string.setting_page_summary_web_stopped)
+                            },
+                            emphasized = webServerState.isRunning,
+                        )
+                    },
+                )
+                localNetworkPermission?.let { lanPermission ->
+                    val granted = lanPermission.allRequiredPermissionsGranted
+                    item(
+                        onClick = { if (!granted) lanPermission.requestPermissions() },
+                        headlineContent = { Text(stringResource(R.string.permission_local_network)) },
+                        supportingContent = { Text(stringResource(R.string.setting_network_lan_permission_desc)) },
+                        trailingValue = {
+                            CardGroupValueChip(
+                                text = stringResource(
+                                    if (granted) R.string.setting_preferences_chip_enabled else R.string.setting_preferences_chip_disabled
+                                ),
+                                emphasized = granted,
+                            )
+                        },
+                    )
+                }
+            }
         }
     }
 }

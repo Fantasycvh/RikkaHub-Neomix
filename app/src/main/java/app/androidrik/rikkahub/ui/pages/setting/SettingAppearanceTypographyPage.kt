@@ -754,17 +754,8 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                         }
                     },
                 )
-                item(
-                    headlineContent = { Text(stringResource(R.string.setting_export_redact_title)) },
-                    supportingContent = { Text(stringResource(R.string.setting_export_redact_desc)) },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.exportRedactEnabled,
-                            onCheckedChange = { enabled -> vm.updateSettings { current -> current.copy(exportRedactEnabled = enabled) } },
-                        )
-                    },
-                )
             }
+
             if (settings.exportDisplaySchemes.isNotEmpty()) {
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -791,7 +782,7 @@ fun SettingAppearanceTypographyPage(vm: SettingVM = koinViewModel()) {
                     }
                 }
             }
-                }
+        }
         }
     }
 

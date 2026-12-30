@@ -62,6 +62,7 @@ fun AppLockSettingGroup(
         title = { Text(stringResource(R.string.app_lock_title)) },
     ) {
         item(
+            anchorId = "system.app_lock_enabled",
             headlineContent = { Text(stringResource(R.string.app_lock_enable)) },
             supportingContent = {
                 Text(
@@ -96,6 +97,7 @@ fun AppLockSettingGroup(
 
         if (appLock.isActive) {
             item(
+                anchorId = "system.app_lock_timeout",
                 headlineContent = { Text(stringResource(R.string.app_lock_timeout_title)) },
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -113,6 +115,7 @@ fun AppLockSettingGroup(
                 },
             )
             item(
+                anchorId = "system.app_lock_device_credential",
                 headlineContent = { Text(stringResource(R.string.app_lock_device_credential)) },
                 supportingContent = {
                     Text(stringResource(R.string.app_lock_device_credential_desc))

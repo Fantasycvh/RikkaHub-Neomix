@@ -70,6 +70,15 @@ class SettingsOwnershipSliceTest {
                 ),
                 0,
             ),
+            appSystemPageSpec to Triple(
+                SettingOwnershipLedger.entries.filter { it.canonicalRoute == "SettingPreferences" }.map { it.ownershipKey }.toSet(),
+                listOf(
+                    "app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesPage.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/SystemNotificationKeepaliveSection.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/components/AppLockSettingGroup.kt",
+                ),
+                0,
+            ),
             typographyPageSpec to Triple(
                 SettingOwnershipLedger.entries.filter { it.canonicalRoute == "SettingAppearanceTypography" }.map { it.ownershipKey }.toSet(),
                 listOf(
@@ -373,6 +382,49 @@ class SettingsOwnershipSliceTest {
                 if (item.visibleWhen(s)) {
                     assertEquals(item.target.anchorId, decision.primaryAnchorId)
                     assertEquals(item.target.foldId, decision.toExpandFold)
+                } else {
+                    assertEquals(item.target.fallbackAnchorId, decision.primaryAnchorId)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `SPEC 2-3 app system slice retires legacy notification alias results and preserves keywords and reveal`() {
+        // 旧 SettingPreferencesNotification 代理路由不再出现在目录结果 target 中（原通知页 3 条目 + 组标题均被承接）
+        assertFalse(SettingSearchCatalog.entries.any { it.target.route == app.androidrik.rikkahub.Screen.SettingPreferencesNotification })
+        // 应用锁从常规页迁入应用与系统：旧 app_lock_title 不残留在 SettingPreferencesGeneral
+        assertTrue(SettingSearchCatalog.entries.none { it.title == R.string.app_lock_title })
+
+        val legacyAppLock = LegacySearchKeywordsBaseline.entries.first { it.title == R.string.app_lock_title }
+        for (kw in legacyAppLock.keywords) {
+            assertTrue(appSystemPageSpec.items.any { kw in it.keywords })
+        }
+        val legacyNotifGroup = LegacySearchKeywordsBaseline.entries.first { it.title == R.string.setting_page_preferences_notification }
+        for (kw in legacyNotifGroup.keywords) {
+            assertTrue(appSystemPageSpec.items.any { kw in it.keywords })
+        }
+
+        val activeLock = app.androidrik.rikkahub.security.AppLockSetting(enabled = true, pinHash = "hash", pinSalt = "salt")
+        val sOn = Settings(
+            appLock = activeLock,
+            displaySetting = Settings().displaySetting.copy(enableNotificationOnMessageGeneration = true),
+        )
+        val sOff = Settings()
+        val byId = appSystemPageSpec.items.associateBy { it.id }
+        assertFalse(byId.getValue("system.app_lock_timeout").visibleWhen(sOff))
+        assertTrue(byId.getValue("system.app_lock_timeout").visibleWhen(sOn))
+        assertFalse(byId.getValue("system.live_update_notification").visibleWhen(sOff))
+        assertTrue(byId.getValue("system.live_update_notification").visibleWhen(sOn))
+
+        for (s in listOf(sOff, sOn)) {
+            for (item in appSystemPageSpec.items) {
+                val before = s
+                val decision = app.androidrik.rikkahub.ui.pages.setting.search.resolveSettingRevealTarget(s, appSystemPageSpec, item.target)
+                    as app.androidrik.rikkahub.ui.pages.setting.search.SettingRevealDecision.Execute
+                assertEquals(before, s)
+                if (item.visibleWhen(s)) {
+                    assertEquals(item.target.anchorId, decision.primaryAnchorId)
                 } else {
                     assertEquals(item.target.fallbackAnchorId, decision.primaryAnchorId)
                 }

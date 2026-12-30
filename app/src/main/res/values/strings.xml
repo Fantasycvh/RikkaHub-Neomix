@@ -3,7 +3,7 @@
   <string name="about_page_github">Github</string>
   <string name="about_page_license">License</string>
   <string name="about_page_system">System</string>
-  <string name="about_page_title">About</string>
+  <string name="about_page_title">About &amp; Diagnostics</string>
   <string name="about_page_version">Version</string>
   <string name="add">Add</string>
   <string name="app_name">Neomix</string>
@@ -1589,7 +1589,7 @@
   <string name="setting_page_preferences_general_desc">Interaction behavior, scrolling, input settings</string>
   <string name="setting_page_preferences_ui">UI Preferences</string>
   <string name="setting_page_preferences_ui_desc">Message display, fonts, code blocks</string>
-  <string name="setting_page_preferences_network">Network</string>
+  <string name="setting_page_preferences_network">Network &amp; Remote Access</string>
   <string name="setting_page_preferences_network_desc">Configure global proxy for providers set to follow global</string>
   <string name="setting_network_proxy_title">Global proxy</string>
   <string name="setting_network_user_agent_desc">Leave blank to use the app default. Applies to shared network requests (chat, search, ASR, and media generation). Request-specific User-Agent headers take priority.</string>
@@ -5898,4 +5898,21 @@ Not counted here: the encoded size of images/documents (their count is shown ins
     <string name="setting_tools_approval_fold_title">Tool approval</string>
     <string name="setting_tools_background_automation_title">Background tasks &amp; automation</string>
     <string name="setting_tools_loading_policy_summary">Dynamic schema: %1$s · Deferred loading: %2$s</string>
+    <string name="setting_system_page_title">App &amp; System</string>
+    <string name="setting_system_privacy_security_title">Privacy &amp; security</string>
+    <string name="setting_system_notification_keepalive_title">Notifications &amp; keep-alive</string>
+    <string name="setting_system_language_identity_title">Language &amp; app identity</string>
+    <string name="setting_chat_input_title">Chat &amp; input</string>
+    <string name="setting_home_group_chat_personal">Chat &amp; personalization</string>
+    <string name="setting_home_group_models">Model &amp; generation</string>
+    <string name="setting_home_group_memory_capability">Memory &amp; capabilities</string>
+    <string name="setting_home_group_system_data">System &amp; data</string>
+    <string name="setting_home_permission_reminder_title">System permission reminders</string>
+    <string name="setting_home_memory_consolidation_desc">Global memory injection, extraction &amp; consolidation</string>
+    <string name="setting_home_tools_automation_desc">MCP servers, skills, plugins &amp; background tasks</string>
+    <string name="setting_about_diagnostics_group_title">Diagnostics &amp; logs</string>
+    <string name="setting_about_debug_tools_desc">Advanced debugging &amp; internal tools</string>
+    <string name="setting_network_web_remote_title">Remote access (Web service)</string>
+    <string name="setting_network_lan_permission_desc">Check local network permission status and grant access</string>
+    <string name="setting_about_debug_tools_title">Debug tools</string>
 </resources>

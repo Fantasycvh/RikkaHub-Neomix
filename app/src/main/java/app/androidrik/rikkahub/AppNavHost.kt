@@ -83,7 +83,6 @@ import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesAppIdentityPag
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesGeneralPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesLanguagePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesNetworkPage
-import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesNotificationPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesThemePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesUIPage
@@ -330,7 +329,10 @@ internal fun appEntryProvider(
                     }
 
                     entry<Screen.SettingPreferencesNotification> {
-    SettingPreferencesNotificationPage()
+    SettingPreferencesPage(
+        initialFoldId = "system.notification_keepalive",
+        initialAnchorId = "system.notification_message_generated",
+    )
                     }
 
                     entry<Screen.SettingPreferencesGeneral> {

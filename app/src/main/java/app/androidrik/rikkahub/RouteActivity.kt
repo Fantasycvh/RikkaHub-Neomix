@@ -173,7 +173,6 @@ import app.androidrik.rikkahub.ui.pages.setting.SettingPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesAppIdentityPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesGeneralPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesNetworkPage
-import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesNotificationPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesPage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesThemePage
 import app.androidrik.rikkahub.ui.pages.setting.SettingPreferencesUIPage

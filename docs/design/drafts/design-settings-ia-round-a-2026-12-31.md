@@ -138,7 +138,7 @@
 [SettingPreferencesPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesPage.kt) 目前只是 5 条跳转链接加搜索按钮的中转页。改造为单一实体页“应用与系统”（旧 `Screen.SettingPreferences` 路由不变）：
 
 - **未折叠主区**：「隐私与安全」组放应用锁组，以及从字体页迁入的 `exportRedactEnabled`（导出与 Web 凭据脱敏开关，原逻辑在 [SettingAppearanceTypographyPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceTypographyPage.kt)，安全语义不应混在字体/模型名显示里）。
-- **同级折叠「通知与后台保活」**：原 [SettingPreferencesNotificationPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesNotificationPage.kt) 的通知开关、悬浮窗与权限提示行 + 从常规页迁入的后台保活组。
+- **同级折叠「通知与后台保活」**：原通知页（`SettingPreferencesNotificationPage.kt`，实施时已并入本页并删除独立页面文件）的通知开关、悬浮窗与权限提示行 + 从常规页迁入的后台保活组（均承载于 [SettingPreferencesPage.kt](../../../app/src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesPage.kt)）。
 - **未折叠摘要链接小组「语言与应用标识」**：语言行（chip 当前语言包名 → 原 `SettingPreferencesLanguage` 页）与应用标识行（→ 原 `SettingPreferencesAppIdentity` 页）。语言包导入/导出等复杂表单保留在原页，不内嵌。
 - 旧 `Screen.SettingPreferencesNotification` 路由在 `AppNavHost` 中保留，直接渲染“应用与系统”页并传入初始展开折叠 `通知与后台保活` 与滚动锚点，不做 `LaunchedEffect` 二次跳转。
 - 字体页「导出显示」组移除 `exportRedactEnabled` 后只保留提供商/模型名等纯排版项（移出与移入同提交）。
