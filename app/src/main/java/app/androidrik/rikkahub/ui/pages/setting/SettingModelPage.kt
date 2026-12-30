@@ -232,7 +232,6 @@ private fun ModelSettingsPage(
         verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
     ) {
         ModelCoreSelectionSection(settings = settings, vm = vm)
-        ModelToolAutoApprovalSection(settings = settings, vm = vm)
         ModelTitleGenerationSection(settings = settings, vm = vm)
         SuggestionModelSettingItem(
             settings = settings,

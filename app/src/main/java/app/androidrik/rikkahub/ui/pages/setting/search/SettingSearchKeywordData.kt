@@ -32,4 +32,5 @@ object SettingSearchKeywordData {
     val KW_MEMORY_BUDGET_FILE_MAX_PROPOSALS: List<String> = listOf("记忆整理预算", "做梦步数", "记忆限流", "consolidation budget")
 
     val KW_MEMORY_TRIGGER_MODE: List<String> = listOf("记忆", "记忆整理", "触发", "做梦", "整理", "memory", "trigger", "consolidation", "zhenli", "jiyi")
+    val KW_TOOLS_ENABLE_AUTO_APPROVAL: List<String> = listOf("自动审批", "工具审批", "免审批", "权限", "审批", "tool auto approval", "auto approve", "yonghu", "shenpi")
 }

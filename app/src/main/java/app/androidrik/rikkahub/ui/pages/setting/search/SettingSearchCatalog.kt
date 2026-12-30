@@ -10,7 +10,10 @@ import app.androidrik.rikkahub.Screen
  * 绝不出现中间提交结果翻倍；B5 旧剩余列表清空后删除手抄列表与临时适配器。
  */
 val canonicalSettingPageSpecs: List<SettingPageSpec> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-    listOf(app.androidrik.rikkahub.ui.pages.setting.settingMemoryPageSpec)
+    listOf(
+        app.androidrik.rikkahub.ui.pages.setting.settingMemoryPageSpec,
+        app.androidrik.rikkahub.ui.pages.extensions.extensionsPageSpec,
+    )
 }
 
 internal fun SettingItemSpec.toSearchEntry(pageTitle: Int): SettingSearchEntry = SettingSearchEntry(

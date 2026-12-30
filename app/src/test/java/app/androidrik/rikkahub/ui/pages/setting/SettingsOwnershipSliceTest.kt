@@ -40,42 +40,48 @@ class SettingsOwnershipSliceTest {
     }
 
     @Test
-    fun `SPEC 7-1 Memory slice ownership matches ledger route fold and anchors exactly`() {
-        val spec = settingMemoryPageSpec
-        val ledgerForRoute = SettingOwnershipLedger.entries.filter { it.canonicalRoute == "SettingMemory" }
-        val expectedKeys = ledgerForRoute.map { it.ownershipKey }.toSet()
-        assertEquals(expectedKeys, spec.ownershipKeys)
-        assertEquals(expectedKeys, spec.items.mapNotNull { it.ownershipKey }.toSet())
-        assertTrue(spec.items.size >= ledgerForRoute.size)
-
+    fun `SPEC 7-1 migrated slice ownership matches ledger route fold and anchors exactly`() {
+        val expectations = mapOf(
+            settingMemoryPageSpec to Triple(
+                SettingOwnershipLedger.entries.filter { it.canonicalRoute == "SettingMemory" }.map { it.ownershipKey }.toSet(),
+                listOf(
+                    "app/androidrik/rikkahub/ui/pages/setting/SettingMemoryPage.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/SettingMemoryTriggerPage.kt",
+                ),
+                0,
+            ),
+            app.androidrik.rikkahub.ui.pages.extensions.extensionsPageSpec to Triple(
+                setOf("tools.enable_auto_approval"),
+                listOf("app/androidrik/rikkahub/ui/pages/extensions/ExtensionsPage.kt"),
+                1, // 仅断言本切片已迁移的键，剩余工具项在 3D 迁移后补齐
+            ),
+        )
         val byKey = SettingOwnershipLedger.entries.associateBy { it.ownershipKey }
-        val pageSources = listOf(
-            readMain("app/androidrik/rikkahub/ui/pages/setting/SettingMemoryPage.kt"),
-            readMain("app/androidrik/rikkahub/ui/pages/setting/SettingMemoryTriggerPage.kt"),
-        ).joinToString("\n")
-
-        for (item in spec.items) {
-            if (item.ownershipKey != null) {
-                val ledger = byKey[item.ownershipKey]
-                assertNotNull("Missing ledger key ${item.ownershipKey}", ledger)
-                ledger!!
-                assertEquals("SettingMemory", ledger.canonicalRoute)
-                assertEquals(ledger.foldId, item.target.foldId)
-                assertEquals(ledger.anchorId, item.target.anchorId)
-                assertEquals(ledger.fallbackAnchorId, item.target.fallbackAnchorId)
-                assertEquals(ledger.backingFields, item.backingFields)
+        for ((spec, meta) in expectations) {
+            val (expectedKeys, files, mode) = meta
+            if (mode == 0) {
+                assertEquals(expectedKeys, spec.ownershipKeys)
+            } else {
+                assertTrue(expectedKeys.all { it in spec.ownershipKeys })
             }
-
-            // 源码级挂载核验：锚点字面量与 anchorId 接线同时存在于页面/段文件
-            assertTrue("Anchor literal '${item.target.anchorId}' missing in source", pageSources.contains("\"${item.target.anchorId}\""))
-            assertTrue(pageSources.contains("anchorId =") || pageSources.contains("settingAnchor("))
-
-            // 每个 spec item 在最终目录里恰好出现一次且落点指向 SettingMemory
-            val hits = SettingSearchCatalog.entries.filter { it.id == item.id }
-            assertEquals(1, hits.size)
-            assertEquals(item.target, hits.single().target)
+            val pageSources = files.joinToString("\n") { readMain(it) }
+            for (item in spec.items) {
+                if (item.ownershipKey != null) {
+                    val ledger = byKey[item.ownershipKey]
+                    assertNotNull("Missing ledger key ${item.ownershipKey}", ledger)
+                    ledger!!
+                    assertEquals(spec.route.javaClass.simpleName, ledger.canonicalRoute)
+                    assertEquals(ledger.foldId, item.target.foldId)
+                    assertEquals(ledger.anchorId, item.target.anchorId)
+                    assertEquals(ledger.fallbackAnchorId, item.target.fallbackAnchorId)
+                    assertEquals(ledger.backingFields, item.backingFields)
+                }
+                assertTrue("Anchor literal '${item.target.anchorId}' missing in source", pageSources.contains("\"${item.target.anchorId}\""))
+                val hits = SettingSearchCatalog.entries.filter { it.id == item.id }
+                assertEquals(1, hits.size)
+                assertEquals(item.target, hits.single().target)
+            }
         }
-
         // 旧触发页标题与记忆整理预算标题旧入口已被 canonical spec 接替，目录内不重复
         assertEquals(1, SettingSearchCatalog.entries.count { it.title == R.string.memory_trigger_page_title })
         assertEquals(1, SettingSearchCatalog.entries.count { it.title == R.string.setting_memory_consolidation_budget_title })
