@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,10 +30,18 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import app.androidrik.rikkahub.R
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -301,6 +310,21 @@ class Batch8DataVizDeviceTest {
             compose.onAllNodesWithTag("table-chart-combo").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("table-chart-combo").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("chart-combo-swap").performScrollTo().performClick()
+        compose.onNodeWithTag("chart-combo-bar-2").assertIsSelected()
+        compose.onNodeWithTag("chart-combo-line-1").assertIsSelected()
+        compose.onNodeWithTag("table-chart-sort-desc").performScrollTo().performClick()
+        compose.onNodeWithTag("table-chart-sort-by-1").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("table-chart-range-toggle").performScrollTo().performClick()
+        compose.onNodeWithTag("table-chart-range-slider").performScrollTo().assertIsDisplayed().performTouchInput {
+            swipe(Offset(width * 0.05f, center.y), center, durationMillis = 400)
+        }
+        compose.onNodeWithText(target.getString(R.string.table_chart_range_rows, 2, 3, 3)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("table-chart-range-start-minus").performScrollTo().performClick()
+        compose.onNodeWithText(target.getString(R.string.table_chart_range_rows, 1, 3, 3)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("table-chart-range-toggle").performClick()
+        compose.onNodeWithTag("table-chart-range-slider").assertDoesNotExist()
+        compose.onNodeWithTag("table-chart-combo").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -490,6 +514,14 @@ class Batch8DataVizDeviceTest {
         assertEquals(2, compose.onAllNodesWithTag("markdown-table-extrema-max", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(2, compose.onAllNodesWithTag("markdown-table-extrema-min", useUnmergedTree = true).fetchSemanticsNodes().size)
         savePng("table-dataview", compose.onNodeWithTag("batch8-table-root").captureToImage().asAndroidBitmap())
+        compose.onNodeWithContentDescription(target.getString(R.string.markdown_table_fullscreen)).performClick()
+        val inReader = hasAnyAncestor(isDialog())
+        compose.onNode(hasTestTag("markdown-table-data-view-toggle") and inReader).performClick()
+        compose.onNodeWithContentDescription(target.getString(R.string.close)).performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("markdown-table-data-bar", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("markdown-table-data-view-toggle").performClick()
 
         // Second click turns OFF cleanly.
         compose.onNodeWithTag("markdown-table-data-view-toggle").performClick()

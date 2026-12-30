@@ -735,7 +735,8 @@ private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
     if (showFullscreenReader) {
         TableFullscreenReaderDialog(
             table = latestTable,
-            initialDataView = showDataView,
+            showDataView = showDataView,
+            onDataViewChange = { showDataView = it },
             onExportCsv = createDocumentLauncher?.let { launcher ->
                 {
                     launcher.launch(

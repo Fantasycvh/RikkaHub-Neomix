@@ -42,7 +42,8 @@ import kotlin.math.roundToInt
 @Composable
 internal fun TableFullscreenReaderDialog(
     table: MarkdownBlock.Table,
-    initialDataView: Boolean = false,
+    showDataView: Boolean,
+    onDataViewChange: (Boolean) -> Unit,
     onExportCsv: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -69,7 +70,6 @@ internal fun TableFullscreenReaderDialog(
     val dataViewStats = remember(table, columnCount) {
         if (columnCount < 2 || table.rows.isEmpty()) null else table.computeTableDataViewStats()
     }
-    var showDataView by remember(table, initialDataView) { mutableStateOf(initialDataView) }
 
     val headers = rememberTableHeaderCells(table)
     val rows = rememberTableRowCells(table, columnCount, dataViewStats, showDataView)
@@ -120,7 +120,7 @@ internal fun TableFullscreenReaderDialog(
                         TableDataViewToggleButton(
                             active = showDataView,
                             iconSize = 18.dp,
-                            onToggle = { showDataView = !showDataView },
+                            onToggle = { onDataViewChange(!showDataView) },
                         )
                     }
                 },
