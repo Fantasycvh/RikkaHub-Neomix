@@ -290,7 +290,11 @@ class SettingsRoundACharacterizationTest {
 
     @Test
     fun `SPEC IA-RoundA §3-2 PhoneUse assistant tools write Assistant while device target intent write DisplaySetting`() {
-        val localToolPage = compact(readSource("app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt"))
+        // B1-1B 纯抽取后正文位于伴生文件 AssistantLocalToolSections.kt；合并读取两文件保持源码守护对移动透明
+        val localToolPage = compact(
+            readSource("app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt") +
+                readSource("app/androidrik/rikkahub/ui/pages/assistant/detail/AssistantLocalToolSections.kt"),
+        )
         assertTrue(localToolPage.contains("onUpdate(assistant.copy(localTools = newLocalTools))"))
         assertTrue(localToolPage.contains("settingsStore.update { current -> current.copy( displaySetting = current.displaySetting.copy( phoneUseTargetMode = target, ) ) }"))
         assertTrue(localToolPage.contains("phoneUseIntentEnabled = enabled,"))

@@ -1,0 +1,713 @@
+package app.androidrik.rikkahub.ui.pages.assistant.detail
+
+import app.androidrik.rikkahub.ui.components.ui.appSkinTextSize
+import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
+import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
+import app.androidrik.rikkahub.ui.context.LocalSettings
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.ArrowDown01
+import me.rerere.hugeicons.stroke.ArrowUp01
+import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.Cancel01
+import me.rerere.hugeicons.stroke.Refresh03
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
+import app.androidrik.rikkahub.ui.components.ui.AppButton as Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
+import androidx.compose.material3.Text
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import sh.calvin.reorderable.ReorderableColumn
+import sh.calvin.reorderable.ReorderableItem
+import me.rerere.hugeicons.stroke.DragDropVertical
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.fastForEach
+import androidx.compose.ui.util.fastForEachIndexed
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.androidrik.ai.core.MessageRole
+import app.androidrik.ai.provider.Model
+import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.UIMessagePart
+import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.ai.transformers.DefaultPlaceholderProvider
+import app.androidrik.rikkahub.data.ai.transformers.TemplateTransformer
+import app.androidrik.rikkahub.data.ai.transformers.TransformerContext
+import app.androidrik.rikkahub.data.datastore.Settings
+import app.androidrik.rikkahub.data.model.Assistant
+import app.androidrik.rikkahub.data.model.CardSlot
+import app.androidrik.rikkahub.data.model.cardPartsDivergeFromSystemPrompt
+import app.androidrik.rikkahub.data.model.effectiveCardSlotOrder
+import app.androidrik.rikkahub.data.model.hasCardParts
+import app.androidrik.rikkahub.data.model.moveCardSlot
+import app.androidrik.rikkahub.data.model.rebuildSystemPromptFromCardParts
+import app.androidrik.rikkahub.data.ai.regex.RegexPlacement
+import app.androidrik.rikkahub.data.model.AssistantRegex
+import app.androidrik.rikkahub.data.model.Conversation
+import app.androidrik.rikkahub.data.model.toMessageNode
+import app.androidrik.rikkahub.ui.components.message.ChatMessage
+import app.androidrik.rikkahub.ui.components.nav.BackButton
+import app.androidrik.rikkahub.ui.components.ui.FormItem
+import app.androidrik.rikkahub.ui.components.ui.Select
+import app.androidrik.rikkahub.ui.components.ui.Tag
+import app.androidrik.rikkahub.ui.components.ui.TextArea
+import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
+import app.androidrik.rikkahub.ui.theme.ChatFontProvider
+import app.androidrik.rikkahub.ui.theme.CustomColors
+import app.androidrik.rikkahub.ui.theme.JetbrainsMono
+import app.androidrik.rikkahub.utils.UiState
+import app.androidrik.rikkahub.utils.insertAtCursor
+import app.androidrik.rikkahub.utils.onError
+import app.androidrik.rikkahub.utils.onSuccess
+import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
+import org.koin.core.parameter.parametersOf
+import kotlin.uuid.Uuid
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Upload
+
+@Composable
+internal fun AssistantPromptContent(
+    innerPadding: PaddingValues,
+    assistant: Assistant,
+    settings: Settings,
+    onUpdate: (Assistant) -> Unit,
+    onSystemPromptChange: (String) -> Unit,
+    onMessageTemplateChange: (String) -> Unit,
+    onSystemMessageTemplateChange: (String) -> Unit,
+    onPresetMessageTextChange: (Uuid, String) -> Unit,
+    onCardSlotTextChange: (CardSlot, String) -> Unit,
+    onRegexNameChange: (Uuid, String) -> Unit,
+    onRegexFindRegexChange: (Uuid, String) -> Unit,
+    onRegexReplaceStringChange: (Uuid, String) -> Unit,
+    onRegexTrimStringsChange: (Uuid, String) -> Unit,
+    onRegexMinDepthChange: (Uuid, String) -> Unit,
+    onRegexMaxDepthChange: (Uuid, String) -> Unit,
+    onRegexTransform: (Uuid, (AssistantRegex) -> AssistantRegex) -> Unit,
+    onAddRegex: () -> Unit,
+    onDeleteRegex: (Uuid) -> Unit,
+    onMoveRegex: (Int, Int) -> Unit,
+    regexFileActions: RegexFileActions,
+) {
+    // Providers read local TextFieldState on click, so exporting inside the debounce window is lossless.
+    val regexExportDrafts = remember(assistant.id) { mutableMapOf<Uuid, () -> AssistantRegex>() }
+    val context = LocalContext.current
+    val templateTransformer = koinInject<TemplateTransformer>()
+
+    // 系统提示词：本地权威编辑态 + 去抖单向写出（字段级 transform）。旧写法用
+    // `snapshotFlow` 逐键 `onUpdate(assistant.copy(systemPrompt = ...))` —— 每键重写整份
+    // Settings，且带「整对象写丢更新」的读-改-写竞态。提到最外层是为了让下面角色卡的
+    // 「回到卡片原文」按钮能同步本地编辑态（程序化回填只发生在用户点击时，允许）。
+    val systemPromptValue = rememberPersistedTextFieldState(
+        externalValue = assistant.systemPrompt,
+        resetKey = assistant.id,
+        onCommit = onSystemPromptChange,
+        saveable = false,
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            // imePadding 在 verticalScroll 之前（视口侧）：键盘弹起先收缩视口，
+            // 内容不再随 IME insets 逐帧改高度（否则"滚动到光标"每帧改落点 ⇒ 整页抖动）。
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+            .padding(innerPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            colors = CustomColors.cardColorsOnSurfaceContainer
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextArea(
+                    state = systemPromptValue,
+                    label = stringResource(R.string.assistant_page_system_prompt),
+                    minLines = 5,
+                    maxLines = 10
+                )
+
+                Column {
+                    Text(
+                        text = stringResource(R.string.assistant_page_available_variables),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        DefaultPlaceholderProvider.placeholders.forEach { (k, info) ->
+                            Tag(
+                                onClick = {
+                                    systemPromptValue.insertAtCursor("{{$k}}")
+                                }
+                            ) {
+                                info.displayName()
+                                Text(": {{$k}}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 角色卡分区：导入时保留的原始字段（此前被压成一条不可分的 systemPrompt 而永久丢失）。
+        // 仅作查看/单独编辑的「零件」；实际发送的仍是上面的 System Prompt。
+        if (assistant.hasCardParts) {
+            CardPartsCard(
+                assistant = assistant,
+                onUpdate = onUpdate,
+                onCardSlotTextChange = onCardSlotTextChange,
+                onRebuildPrompt = {
+                    // 显式用户动作，允许回填活跃编辑框（AGENTS 第 4 条：先比较再回填）。
+                    // rebuild 只改 systemPrompt（见 Assistant.rebuildSystemPromptFromCardParts），
+                    // 所以不再整对象 onUpdate 写，走字段级 transform。
+                    val rebuilt = assistant.rebuildSystemPromptFromCardParts()
+                    if (rebuilt.systemPrompt != systemPromptValue.text.toString()) {
+                        systemPromptValue.setTextAndPlaceCursorAtEnd(rebuilt.systemPrompt)
+                    }
+                    onSystemPromptChange(rebuilt.systemPrompt)
+                },
+            )
+        }
+
+        Card(
+            colors = CustomColors.cardColorsOnSurfaceContainer
+        ) {
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = {
+                    Text(stringResource(R.string.assistant_page_allow_conversation_system_prompt))
+                },
+                description = {
+                    Text(stringResource(R.string.assistant_page_allow_conversation_system_prompt_desc))
+                },
+                tail = {
+                    Switch(
+                        checked = assistant.allowConversationSystemPrompt,
+                        onCheckedChange = {
+                            onUpdate(
+                                assistant.copy(
+                                    allowConversationSystemPrompt = it
+                                )
+                            )
+                        }
+                    )
+                }
+            )
+        }
+
+        Card(
+            colors = CustomColors.cardColorsOnSurfaceContainer
+        ) {
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = {
+                    Text(stringResource(R.string.assistant_page_allow_conversation_prompt_injection))
+                },
+                description = {
+                    Text(stringResource(R.string.assistant_page_allow_conversation_prompt_injection_desc))
+                },
+                tail = {
+                    Switch(
+                        checked = assistant.allowConversationPromptInjection,
+                        onCheckedChange = {
+                            onUpdate(
+                                assistant.copy(
+                                    allowConversationPromptInjection = it
+                                )
+                            )
+                        }
+                    )
+                }
+            )
+        }
+
+        Card(
+            colors = CustomColors.cardColorsOnSurfaceContainer
+        ) {
+            // 本地权威编辑态 + 去抖单向写出（AGENTS「TextField Host Rules」第 4 条）：
+            // 旧写法 `value = assistant.messageTemplate` 是持久态投影，落盘后旧值回灌活跃
+            // 编辑框 ⇒ Compose 重置内部编辑态（中文 IME 组合被打断 / 光标回跳）。
+            val messageTemplateState = rememberPersistedTextFieldState(
+                externalValue = assistant.messageTemplate,
+                resetKey = assistant.id,
+                onCommit = onMessageTemplateChange,
+                saveable = false,
+            )
+            val messageTemplateText = messageTemplateState.text
+            val missingMessage = "{{ message }}" !in messageTemplateText
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.assistant_page_message_template))
+                        Spacer(Modifier.weight(1f))
+                        IconButton(
+                            onClick = {
+                                // 程序化回填只发生在用户点「重置」时（不是持久态回灌）：
+                                // 直接改本地编辑态，写出仍交给 hook 的去抖/离页补写。
+                                messageTemplateState.setTextAndPlaceCursorAtEnd("{{ message }}")
+                            },
+                            enabled = messageTemplateText.toString() != "{{ message }}",
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.Refresh03,
+                                contentDescription = null,
+                            )
+                        }
+                    }
+                },
+                content = {
+                    OutlinedTextField(
+                        state = messageTemplateState,
+                        modifier = Modifier.fillMaxWidth(),
+                        lineLimits = TextFieldLineLimits.MultiLine(
+                            minHeightInLines = 5,
+                            maxHeightInLines = 15,
+                        ),
+                        isError = missingMessage,
+                        supportingText = if (missingMessage) {
+                            { Text(stringResource(R.string.assistant_page_message_template_missing_message)) }
+                        } else null,
+                        textStyle = LocalTextStyle.current.copy(
+                            fontSize = appSkinTextSize(12.sp),
+                            fontFamily = JetbrainsMono,
+                            lineHeight = appSkinTextSize(16.sp)
+                        )
+                    )
+                },
+                description = {
+                    Text(stringResource(R.string.assistant_page_message_template_desc))
+                    Text(buildAnnotatedString {
+                        append(stringResource(R.string.assistant_page_template_variables_label))
+                        append(" ")
+                        append(stringResource(R.string.assistant_page_template_variable_role))
+                        append(": ")
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                            append("{{ role }}")
+                        }
+                        append(", ")
+                        append(stringResource(R.string.assistant_page_template_variable_message))
+                        append(": ")
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                            append("{{ message }}")
+                        }
+                        append(", ")
+                        append(stringResource(R.string.assistant_page_template_variable_time))
+                        append(": ")
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                            append("{{ time }}")
+                        }
+                        append(", ")
+                        append(stringResource(R.string.assistant_page_template_variable_date))
+                        append(": ")
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                            append("{{ date }}")
+                        }
+                    })
+                }
+            )
+            // 同 messageTemplate：本地权威 + 去抖单向写出，重置按钮只改本地编辑态。
+            val systemMessageTemplateState = rememberPersistedTextFieldState(
+                externalValue = assistant.systemMessageTemplate,
+                resetKey = assistant.id,
+                onCommit = onSystemMessageTemplateChange,
+                saveable = false,
+            )
+            val systemMessageTemplateText = systemMessageTemplateState.text
+            val systemMessageMissingMessage =
+                systemMessageTemplateText.isNotBlank() && "{{ message }}" !in systemMessageTemplateText
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.assistant_page_system_message_template))
+                        Spacer(Modifier.weight(1f))
+                        IconButton(
+                            onClick = {
+                                systemMessageTemplateState.setTextAndPlaceCursorAtEnd("")
+                            },
+                            enabled = systemMessageTemplateText.isNotEmpty(),
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.Refresh03,
+                                contentDescription = null,
+                            )
+                        }
+                    }
+                },
+                content = {
+                    OutlinedTextField(
+                        state = systemMessageTemplateState,
+                        modifier = Modifier.fillMaxWidth(),
+                        lineLimits = TextFieldLineLimits.MultiLine(
+                            minHeightInLines = 3,
+                            maxHeightInLines = 10,
+                        ),
+                        isError = systemMessageMissingMessage,
+                        supportingText = if (systemMessageMissingMessage) {
+                            { Text(stringResource(R.string.assistant_page_system_message_template_missing_message)) }
+                        } else null,
+                        placeholder = {
+                            Text("<|{{ role }}|>\n{{ message }}")
+                        },
+                        textStyle = LocalTextStyle.current.copy(
+                            fontSize = appSkinTextSize(12.sp),
+                            fontFamily = JetbrainsMono,
+                            lineHeight = appSkinTextSize(16.sp)
+                        )
+                    )
+                },
+                description = {
+                    Text(stringResource(R.string.assistant_page_system_message_template_desc))
+                    Text(stringResource(R.string.assistant_page_system_message_template_variables))
+                }
+            )
+            Column(
+                modifier = Modifier
+                    .padding(8.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(8.dp)
+                    .fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.assistant_page_template_preview),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                val rawMessages = buildList {
+                    add(UIMessage.user(stringResource(R.string.assistant_prompt_preview_sample_user)))
+                    add(UIMessage.assistant(stringResource(R.string.assistant_prompt_preview_sample_assistant)))
+                    // 设了「系统内容模板」时把**合成**样本也放进预览：否则用户看不到该模板的效果，
+                    // 也无从发现「system 与注入默认不走任何模板」这件事（预览盲区）。
+                    if (assistant.systemMessageTemplate.isNotBlank()) {
+                        add(UIMessage.system(stringResource(R.string.assistant_prompt_preview_sample_system)).copy(isSynthetic = true))
+                    }
+                }
+                val preview by produceState<UiState<List<UIMessage>>>(
+                    UiState.Success(rawMessages),
+                    assistant
+                ) {
+                    value = runCatching {
+                        UiState.Success(
+                            templateTransformer.transform(
+                                ctx = TransformerContext(
+                                    context = context,
+                                    model = Model(modelId = "gpt-4o", displayName = "GPT-4o"),
+                                    assistant = assistant,
+                                    settings = settings
+                                ),
+                                messages = rawMessages
+                            )
+                        )
+                    }.getOrElse {
+                        UiState.Error(it)
+                    }
+                }
+                preview.onError {
+                    Text(
+                        text = it.message ?: it.javaClass.name,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                preview.onSuccess {
+                    ChatFontProvider(displaySetting = settings.displaySetting) {
+                        it.fastForEach { message ->
+                            ChatMessage(
+                                node = message.toMessageNode(),
+                                onFork = {},
+                                onRegenerate = {},
+                                onEdit = {},
+                                onShare = {},
+                                onDelete = {},
+                                onUpdate = {},
+                                lastMessage = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(
+            colors = CustomColors.cardColorsOnSurfaceContainer
+        ) {
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = {
+                    Text(stringResource(R.string.assistant_page_preset_messages))
+                },
+                description = {
+                    Text(stringResource(R.string.assistant_page_preset_messages_desc))
+                }
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.padding(16.dp)
+            ) {
+                if (assistant.alternateGreetings.isNotEmpty()) {
+                    var showGreetingPicker by remember { mutableStateOf(false) }
+                    TextButton(onClick = { showGreetingPicker = true }) {
+                        Text(stringResource(R.string.assistant_page_replace_from_alternate_greetings))
+                    }
+                    if (showGreetingPicker) {
+                        GreetingPickerDialog(
+                            greetings = assistant.alternateGreetings,
+                            onDismiss = { showGreetingPicker = false },
+                            onPick = { index ->
+                                showGreetingPicker = false
+                                val chosen = assistant.alternateGreetings[index]
+                                // 单向替换：原首条并入备用池尾部（不丢条目），选中项成为 presetMessages[0]
+                                val originalFirst = assistant.presetMessages.firstOrNull()
+                                    ?.parts?.filterIsInstance<UIMessagePart.Text>()?.firstOrNull()?.text
+                                onUpdate(
+                                    assistant.copy(
+                                        presetMessages = listOf(UIMessage.assistant(chosen)) +
+                                            assistant.presetMessages.drop(1),
+                                        alternateGreetings = assistant.alternateGreetings
+                                            .filterIndexed { i, _ -> i != index } +
+                                            listOfNotNull(originalFirst),
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+                assistant.presetMessages.fastForEachIndexed { index, presetMessage ->
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Select(
+                                options = listOf(MessageRole.USER, MessageRole.ASSISTANT),
+                                selectedOption = presetMessage.role,
+                                onOptionSelected = { role ->
+                                    onUpdate(
+                                        assistant.copy(
+                                            presetMessages = assistant.presetMessages.mapIndexed { i, msg ->
+                                                if (i == index) {
+                                                    msg.copy(role = role)
+                                                } else {
+                                                    msg
+                                                }
+                                            }
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.width(160.dp)
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            IconButton(
+                                onClick = {
+                                    onUpdate(
+                                        assistant.copy(
+                                            presetMessages = assistant.presetMessages.filterIndexed { i, _ ->
+                                                i != index
+                                            }
+                                        )
+                                    )
+                                }
+                            ) {
+                                Icon(HugeIcons.Cancel01, null)
+                            }
+                        }
+                        // 预设消息正文同样是持久态投影（`presetMessage.toText()`）：本地权威 +
+                        // 去抖写出；resetKey 用消息 id（列表增删/换序时下标会漂移）。
+                        val presetMessageState = rememberPersistedTextFieldState(
+                            externalValue = presetMessage.toText(),
+                            resetKey = presetMessage.id,
+                            onCommit = { text -> onPresetMessageTextChange(presetMessage.id, text) },
+                            saveable = false,
+                        )
+                        OutlinedTextField(
+                            state = presetMessageState,
+                            modifier = Modifier.fillMaxWidth(),
+                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        val lastRole = assistant.presetMessages.lastOrNull()?.role ?: MessageRole.ASSISTANT
+                        val nextRole = when (lastRole) {
+                            MessageRole.USER -> MessageRole.ASSISTANT
+                            MessageRole.ASSISTANT -> MessageRole.USER
+                            else -> MessageRole.USER
+                        }
+                        onUpdate(
+                            assistant.copy(
+                                presetMessages = assistant.presetMessages + UIMessage(
+                                    role = nextRole,
+                                    parts = listOf(UIMessagePart.Text(""))
+                                )
+                            )
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(HugeIcons.Add01, null)
+                }
+            }
+        }
+
+        Card(
+            colors = CustomColors.cardColorsOnSurfaceContainer
+        ) {
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = {
+                    Text(stringResource(R.string.assistant_page_regex_title))
+                },
+                description = {
+                    Text(stringResource(R.string.assistant_page_regex_desc))
+                }
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = regexFileActions::importFromFile,
+                        enabled = !regexFileActions.busy,
+                    ) {
+                        Icon(Lucide.Upload, contentDescription = null)
+                        Text("导入 JSON", modifier = Modifier.padding(start = 4.dp))
+                    }
+                    TextButton(
+                        onClick = {
+                            regexFileActions.exportAll(assistant.regexes.map { regex ->
+                                regexExportDrafts[regex.id]?.invoke() ?: regex
+                            })
+                        },
+                        enabled = !regexFileActions.busy && assistant.regexes.isNotEmpty(),
+                    ) {
+                        Icon(Lucide.Download, contentDescription = null)
+                        Text("导出全部 JSON", modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
+                Text(
+                    text = "支持 SillyTavern 单条脚本或数组；导入追加并去重，导出仅包含当前助手的规则。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val haptic = LocalHapticFeedback.current
+                ReorderableColumn(
+                    list = assistant.regexes,
+                    onSettle = { fromIndex, toIndex ->
+                        onMoveRegex(fromIndex, toIndex)
+                    },
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) { _, regex, isDragging ->
+                    key(regex.id) {
+                        ReorderableItem(
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            AssistantRegexCard(
+                                regex = regex,
+                                onDeleteRegex = onDeleteRegex,
+                                onExportRegex = regexFileActions::exportSingle,
+                                exportEnabled = !regexFileActions.busy,
+                                onRegisterExportDraft = { regexId, provider ->
+                                    if (provider == null) regexExportDrafts.remove(regexId)
+                                    else regexExportDrafts[regexId] = provider
+                                },
+                                onRegexNameChange = onRegexNameChange,
+                                onRegexFindRegexChange = onRegexFindRegexChange,
+                                onRegexReplaceStringChange = onRegexReplaceStringChange,
+                                onRegexTrimStringsChange = onRegexTrimStringsChange,
+                                onRegexMinDepthChange = onRegexMinDepthChange,
+                                onRegexMaxDepthChange = onRegexMaxDepthChange,
+                                onRegexTransform = onRegexTransform,
+                                modifier = Modifier.scale(if (isDragging) 0.95f else 1f),
+                                dragHandleModifier = Modifier
+                                    .size(48.dp)
+                                    .longPressDraggableHandle(
+                                        enabled = assistant.regexes.size > 1,
+                                        onDragStarted = {
+                                            haptic.performHapticFeedback(
+                                                HapticFeedbackType.GestureThresholdActivate
+                                            )
+                                        },
+                                        onDragStopped = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                        }
+                                    )
+                            )
+                        }
+                    }
+                }
+                Button(
+                    onClick = onAddRegex,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(HugeIcons.Add01, null)
+                }
+            }
+        }
+    }
+}
