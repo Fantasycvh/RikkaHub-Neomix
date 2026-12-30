@@ -76,6 +76,7 @@ import app.androidrik.rikkahub.ui.context.LocalSettings
 import com.composables.icons.lucide.ChartColumn
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
+import com.composables.icons.lucide.Network
 import app.androidrik.rikkahub.ui.context.LocalWorkspaceId
 import app.androidrik.rikkahub.ui.context.workspaceFilePath
 import app.androidrik.rikkahub.ui.modifier.onClick
@@ -592,6 +593,18 @@ private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
                             .onClick { showChart = true }.padding(4.dp).size(iconSize),
                     )
                     if (showChart) TableChartSheet(table) { showChart = false }
+                    if (columnCount >= 2) {
+                        var showRelation by remember(table) { mutableStateOf(false) }
+                        Icon(
+                            imageVector = Lucide.Network,
+                            contentDescription = androidx.compose.ui.res.stringResource(R.string.table_relation_entry),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("table-relation-entry")
+                                .clip(appSkinRoundedShape(4f))
+                                .onClick { showRelation = true }.padding(4.dp).size(iconSize),
+                        )
+                        if (showRelation) TableRelationSheet(table) { showRelation = false }
+                    }
                 }
                 Icon(
                     imageVector = HugeIcons.Copy01,

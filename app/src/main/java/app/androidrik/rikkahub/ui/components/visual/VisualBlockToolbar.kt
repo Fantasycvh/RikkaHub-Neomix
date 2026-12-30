@@ -1,7 +1,11 @@
 package app.androidrik.rikkahub.ui.components.visual
 
 import android.content.ClipData
+import android.net.Uri
 import android.webkit.WebView
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -9,14 +13,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.ui.components.cards.CardImageExporter
 import app.androidrik.rikkahub.ui.components.ui.LocalExportContext
+import app.androidrik.rikkahub.ui.context.LocalToaster
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
+import com.dokar.sonner.ToastType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Code
 import me.rerere.hugeicons.stroke.MoreVertical
@@ -81,7 +95,9 @@ internal fun VisualBlockToolbar(
 @Composable
 internal fun VisualCardActions(view: WebView, vector: Boolean, read: () -> Unit, close: () -> Unit) {
     VisualAction(R.string.visual_reader, close, read)
-    if (!vector) VisualAction(R.string.visual_compact, close) {
+    if (!vector) {
+        VisualSvgExportActions(view, close)
+        VisualAction(R.string.visual_compact, close) {
         // Apply only to this document. Removing the style restores author CSS exactly.
         view.evaluateJavascript("""
             (() => {
@@ -93,5 +109,85 @@ internal fun VisualCardActions(view: WebView, vector: Boolean, read: () -> Unit,
               document.head.appendChild(style)
             })()
         """.trimIndent(), null)
+        }
+    }
+}
+
+@Composable
+private fun VisualSvgExportActions(view: WebView, close: () -> Unit) {
+    var hasSvg by remember(view) { mutableStateOf(false) }
+    LaunchedEffect(view) {
+        hasSvg = withTimeoutOrNull(1500L) {
+            withContext(Dispatchers.Main.immediate) {
+                suspendCancellableCoroutine { cont ->
+                    runCatching {
+                        view.evaluateJavascript("!!document.querySelector('svg')") { r ->
+                            if (cont.isActive) cont.resume(r == "true")
+                        }
+                    }.onFailure { if (cont.isActive) cont.resume(false) }
+                }
+            }
+        } ?: false
+    }
+    if (!hasSvg) return
+
+    val context = LocalContext.current
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+    val savedMsg = stringResource(R.string.table_chart_save_success)
+    val failedMsg = stringResource(R.string.card_export_failed)
+    var pendingSvg by remember { mutableStateOf<String?>(null) }
+    val saveLauncher = if (LocalActivityResultRegistryOwner.current != null) {
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/svg+xml")) { uri: Uri? ->
+            val payload = pendingSvg
+            pendingSvg = null
+            if (uri == null || payload == null) return@rememberLauncherForActivityResult
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                    }
+                }.onSuccess {
+                    withContext(Dispatchers.Main) { toaster.show(savedMsg, type = ToastType.Success) }
+                }.onFailure {
+                    withContext(Dispatchers.Main) { toaster.show(failedMsg, type = ToastType.Error) }
+                }
+            }
+        }
+    } else null
+
+    suspend fun readSvg(): String? = CardImageExporter.exportCleanSvg(view)
+
+    if (saveLauncher != null) {
+        VisualAction(R.string.table_chart_export_svg, close) {
+            scope.launch {
+                try {
+                    val svg = readSvg()
+                    if (svg == null) {
+                        toaster.show(failedMsg, type = ToastType.Error)
+                    } else {
+                        pendingSvg = svg
+                        saveLauncher.launch("card_${System.currentTimeMillis()}.svg")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    toaster.show(failedMsg, type = ToastType.Error)
+                }
+            }
+        }
+    }
+    VisualAction(R.string.table_chart_share_svg, close) {
+        scope.launch {
+            try {
+                val svg = readSvg()
+                if (svg == null) toaster.show(failedMsg, type = ToastType.Error)
+                else CardImageExporter.shareTextFile(context, svg, "card", "svg", "image/svg+xml")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                toaster.show(failedMsg, type = ToastType.Error)
+            }
+        }
     }
 }

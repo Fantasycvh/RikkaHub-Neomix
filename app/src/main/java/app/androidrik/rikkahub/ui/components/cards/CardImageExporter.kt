@@ -10,6 +10,8 @@ import android.graphics.Color
 import android.webkit.WebView
 import androidx.core.content.FileProvider
 import app.androidrik.rikkahub.utils.tryExportImage
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -26,6 +28,39 @@ private const val MAX_PIXELS = 6_000_000L
 private const val MAX_OUTPUT_EDGE = 8192
 private const val MAX_FULL_CAPTURE_PIXELS = 8_000_000L
 private const val IMAGE_RETENTION_MILLIS = 24 * 60 * 60 * 1000L
+
+private const val CLEAN_CAPTURE_STYLE = """
+(function(){
+  var old = document.head.querySelector('style[data-rikka-capture-clean]');
+  if (old) old.remove();
+  var s = document.createElement('style');
+  s.setAttribute('data-rikka-capture-clean', '1');
+  s.textContent = '.re-no-print,input[type="search"],.re-crosshair,[data-rikka-crosshair],g[style*="pointer-events:none"],g[style*="pointer-events: none"]{display:none!important}[data-rikka-node]{opacity:1!important}[data-rikka-from]{opacity:1!important}.re-sankey-link{opacity:0.85!important}';
+  document.head.appendChild(s);
+  return '1';
+})();
+"""
+
+private const val CLEAN_CAPTURE_UNSTYLE = """
+(function(){
+  var old = document.head.querySelector('style[data-rikka-capture-clean]');
+  if (old) old.remove();
+  return '1';
+})();
+"""
+
+private const val EXPORT_SVG_SCRIPT = """
+(function(){
+  try {
+    if (window.RikkaEdu && typeof window.RikkaEdu.exportSvg === 'function') {
+      return window.RikkaEdu.exportSvg(document.body);
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+})();
+"""
 
 /** Limit output memory and scroll work separately. Never crop the source to the bitmap limit. */
 internal fun fullCardCaptureScale(width: Int, viewportHeight: Int, contentHeight: Int): Double {
@@ -44,7 +79,11 @@ internal fun fullCardCaptureScale(width: Int, viewportHeight: Int, contentHeight
  * Captures an inline card WebView into a PNG image for saving to gallery or sharing.
  */
 internal object CardImageExporter {
-    suspend fun captureBitmap(webView: WebView): Bitmap = try {
+    suspend fun captureBitmap(webView: WebView): Bitmap = withCleanCapture(webView) {
+        captureBitmapInner(webView)
+    }
+
+    private suspend fun captureBitmapInner(webView: WebView): Bitmap = try {
         withContext(Dispatchers.Main.immediate) {
             val width = webView.width
             val height = webView.height
@@ -76,8 +115,13 @@ internal object CardImageExporter {
     /**
      * Captures the full scrollable height of [webView] by stitching viewport-sized bands when
      * content exceeds the visible viewport, avoiding truncation of tall scrollable cards.
+     * Tool buttons, search inputs and crosshairs are temporarily hidden during capture only.
      */
-    suspend fun captureFullBitmap(webView: WebView): Bitmap = try {
+    suspend fun captureFullBitmap(webView: WebView): Bitmap = withCleanCapture(webView) {
+        captureFullBitmapInner(webView)
+    }
+
+    private suspend fun captureFullBitmapInner(webView: WebView): Bitmap = try {
         withContext(Dispatchers.Main.immediate) {
             val width = webView.width
             val viewportHeight = webView.height
@@ -87,7 +131,7 @@ internal object CardImageExporter {
             val targetHeight = measureContentHeightPx(webView)
                 .coerceAtLeast(viewportHeight)
             if (targetHeight <= viewportHeight + 2) {
-                return@withContext captureBitmap(webView)
+                return@withContext captureBitmapInner(webView)
             }
             val scale = fullCardCaptureScale(width, viewportHeight, targetHeight)
             val bitmap = Bitmap.createBitmap(
@@ -130,6 +174,60 @@ internal object CardImageExporter {
         }
     } catch (error: OutOfMemoryError) {
         throw IOException("Unable to allocate full card image", error)
+    }
+
+    private suspend fun <T> withCleanCapture(webView: WebView, block: suspend () -> T): T {
+        withContext(Dispatchers.Main.immediate) {
+            runCatching { applyCleanStyle(webView, true) }
+            // Without a frame wait, single-viewport captureBitmapInner draws the pre-clean compositor frame.
+            runCatching {
+                webView.evaluateJavascript(
+                    "(function(){void document.documentElement.offsetHeight;return '1';})()",
+                    null,
+                )
+            }
+            webView.invalidate()
+            delay(120L)
+        }
+        return try {
+            block()
+        } finally {
+            withContext(Dispatchers.Main.immediate) {
+                runCatching { applyCleanStyle(webView, false) }
+                webView.invalidate()
+            }
+        }
+    }
+
+    private suspend fun applyCleanStyle(webView: WebView, enabled: Boolean) {
+        withTimeoutOrNull(800L) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                runCatching {
+                    webView.evaluateJavascript(if (enabled) CLEAN_CAPTURE_STYLE else CLEAN_CAPTURE_UNSTYLE) {
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                }.onFailure { if (cont.isActive) cont.resume(Unit) }
+            }
+        }
+    }
+
+    /** Serializes the currently rendered diagram SVG without tool buttons, search boxes or crosshairs. */
+    suspend fun exportCleanSvg(webView: WebView): String? {
+        val raw = withContext(Dispatchers.Main.immediate) {
+            withTimeoutOrNull(2000L) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    runCatching {
+                        webView.evaluateJavascript(EXPORT_SVG_SCRIPT) { result ->
+                            if (cont.isActive) cont.resume(result)
+                        }
+                    }.onFailure { if (cont.isActive) cont.resume(null) }
+                }
+            }
+        } ?: return null
+        if (raw == "null") return null
+        val decoded = runCatching { Json.parseToJsonElement(raw).jsonPrimitive.content }.getOrNull() ?: return null
+        if (!decoded.contains("<svg") || decoded.contains("<script", ignoreCase = true)) return null
+        return decoded
     }
 
     @Suppress("DEPRECATION")
@@ -196,7 +294,7 @@ internal object CardImageExporter {
             check(directory.isDirectory || directory.mkdirs() || directory.isDirectory)
             val cutoff = System.currentTimeMillis() - IMAGE_RETENTION_MILLIS
             directory.listFiles()?.forEach { entry ->
-                if (entry.isFile && entry.extension in setOf("png", "svg", "csv") && entry.lastModified() < cutoff) {
+                if (entry.isFile && entry.extension in setOf("png", "svg", "csv", "html") && entry.lastModified() < cutoff) {
                     entry.delete()
                 }
             }
