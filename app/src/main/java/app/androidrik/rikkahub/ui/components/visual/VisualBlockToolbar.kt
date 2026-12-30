@@ -93,10 +93,10 @@ internal fun VisualBlockToolbar(
 }
 
 @Composable
-internal fun VisualCardActions(view: WebView, vector: Boolean, read: () -> Unit, close: () -> Unit) {
+internal fun VisualCardActions(view: WebView, vector: Boolean, read: () -> Unit, export: VisualSvgExport, close: () -> Unit) {
     VisualAction(R.string.visual_reader, close, read)
     if (!vector) {
-        VisualSvgExportActions(view, close)
+        VisualSvgExportActions(view, export, close)
         VisualAction(R.string.visual_compact, close) {
         // Apply only to this document. Removing the style restores author CSS exactly.
         view.evaluateJavascript("""
@@ -114,14 +114,14 @@ internal fun VisualCardActions(view: WebView, vector: Boolean, read: () -> Unit,
 }
 
 @Composable
-private fun VisualSvgExportActions(view: WebView, close: () -> Unit) {
+private fun VisualSvgExportActions(view: WebView, export: VisualSvgExport, close: () -> Unit) {
     var hasSvg by remember(view) { mutableStateOf(false) }
     LaunchedEffect(view) {
         hasSvg = withTimeoutOrNull(1500L) {
             withContext(Dispatchers.Main.immediate) {
                 suspendCancellableCoroutine { cont ->
                     runCatching {
-                        view.evaluateJavascript("!!document.querySelector('svg')") { r ->
+                        view.evaluateJavascript("typeof window.RikkaEdu?.exportSvg === 'function' && !!document.querySelector('svg[data-rikka-bounds]')") { r ->
                             if (cont.isActive) cont.resume(r == "true")
                         }
                     }.onFailure { if (cont.isActive) cont.resume(false) }
@@ -130,6 +130,15 @@ private fun VisualSvgExportActions(view: WebView, close: () -> Unit) {
         } ?: false
     }
     if (!hasSvg) return
+    export.save?.let { save -> VisualAction(R.string.table_chart_export_svg, close) { save(view) } }
+    VisualAction(R.string.table_chart_share_svg, close) { export.share(view) }
+}
+
+internal class VisualSvgExport(val save: ((WebView) -> Unit)?, val share: (WebView) -> Unit)
+
+// The card owns the launcher and pending bytes. The menu is gone when the picker returns.
+@Composable
+internal fun rememberVisualSvgExport(): VisualSvgExport {
 
     val context = LocalContext.current
     val toaster = LocalToaster.current
@@ -156,38 +165,28 @@ private fun VisualSvgExportActions(view: WebView, close: () -> Unit) {
         }
     } else null
 
-    suspend fun readSvg(): String? = CardImageExporter.exportCleanSvg(view)
-
-    if (saveLauncher != null) {
-        VisualAction(R.string.table_chart_export_svg, close) {
-            scope.launch {
-                try {
-                    val svg = readSvg()
-                    if (svg == null) {
-                        toaster.show(failedMsg, type = ToastType.Error)
-                    } else {
-                        pendingSvg = svg
-                        saveLauncher.launch("card_${System.currentTimeMillis()}.svg")
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    toaster.show(failedMsg, type = ToastType.Error)
-                }
-            }
-        }
-    }
-    VisualAction(R.string.table_chart_share_svg, close) {
+    fun export(view: WebView, save: Boolean) {
         scope.launch {
             try {
-                val svg = readSvg()
-                if (svg == null) toaster.show(failedMsg, type = ToastType.Error)
-                else CardImageExporter.shareTextFile(context, svg, "card", "svg", "image/svg+xml")
+                val svg = CardImageExporter.exportCleanSvg(view)
+                if (svg == null) {
+                    toaster.show(failedMsg, type = ToastType.Error)
+                } else if (save && saveLauncher != null) {
+                    pendingSvg = svg
+                    saveLauncher.launch("card_${System.currentTimeMillis()}.svg")
+                } else {
+                    CardImageExporter.shareTextFile(context, svg, "card", "svg", "image/svg+xml")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                if (save) pendingSvg = null
                 toaster.show(failedMsg, type = ToastType.Error)
             }
         }
     }
+    return VisualSvgExport(
+        save = if (saveLauncher == null) null else { view -> export(view, true) },
+        share = { view -> export(view, false) },
+    )
 }

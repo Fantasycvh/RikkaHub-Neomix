@@ -13,6 +13,10 @@ import app.androidrik.rikkahub.utils.tryExportImage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.WeakHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -35,8 +39,9 @@ private const val CLEAN_CAPTURE_STYLE = """
   if (old) old.remove();
   var s = document.createElement('style');
   s.setAttribute('data-rikka-capture-clean', '1');
-  s.textContent = '.re-no-print,input[type="search"],.re-crosshair,[data-rikka-crosshair],g[style*="pointer-events:none"],g[style*="pointer-events: none"]{display:none!important}[data-rikka-node]{opacity:1!important}[data-rikka-from]{opacity:1!important}.re-sankey-link{opacity:0.85!important}';
+  s.textContent = '.re-no-print,input[type="search"],.re-crosshair,[data-rikka-crosshair]{display:none!important}[data-rikka-node]{opacity:1!important}[data-rikka-from]{opacity:1!important}.re-sankey-link{opacity:0.85!important}';
   document.head.appendChild(s);
+  void document.documentElement.offsetHeight;
   return '1';
 })();
 """
@@ -176,28 +181,26 @@ internal object CardImageExporter {
         throw IOException("Unable to allocate full card image", error)
     }
 
-    private suspend fun <T> withCleanCapture(webView: WebView, block: suspend () -> T): T {
+    // WebViews are pooled. Serialize captures of the same document, including style removal.
+    private val captureLocks = WeakHashMap<WebView, Mutex>()
+
+    private suspend fun <T> withCleanCapture(webView: WebView, block: suspend () -> T): T =
         withContext(Dispatchers.Main.immediate) {
-            runCatching { applyCleanStyle(webView, true) }
-            // Without a frame wait, single-viewport captureBitmapInner draws the pre-clean compositor frame.
-            runCatching {
-                webView.evaluateJavascript(
-                    "(function(){void document.documentElement.offsetHeight;return '1';})()",
-                    null,
-                )
-            }
-            webView.invalidate()
-            delay(120L)
-        }
-        return try {
-            block()
-        } finally {
-            withContext(Dispatchers.Main.immediate) {
-                runCatching { applyCleanStyle(webView, false) }
-                webView.invalidate()
+            captureLocks.getOrPut(webView) { Mutex() }.withLock {
+                try {
+                    applyCleanStyle(webView, true)
+                    webView.invalidate()
+                    // Wait for a frame with the capture style applied before drawing.
+                    delay(120L)
+                    block()
+                } finally {
+                    withContext(NonCancellable) {
+                        applyCleanStyle(webView, false)
+                        webView.invalidate()
+                    }
+                }
             }
         }
-    }
 
     private suspend fun applyCleanStyle(webView: WebView, enabled: Boolean) {
         withTimeoutOrNull(800L) {
@@ -225,9 +228,10 @@ internal object CardImageExporter {
             }
         } ?: return null
         if (raw == "null") return null
-        val decoded = runCatching { Json.parseToJsonElement(raw).jsonPrimitive.content }.getOrNull() ?: return null
-        if (!decoded.contains("<svg") || decoded.contains("<script", ignoreCase = true)) return null
-        return decoded
+        return withContext(Dispatchers.Default) {
+            val decoded = runCatching { Json.parseToJsonElement(raw).jsonPrimitive.content }.getOrNull()
+            decoded?.takeIf(::isStaticDiagramSvg)
+        }
     }
 
     @Suppress("DEPRECATION")

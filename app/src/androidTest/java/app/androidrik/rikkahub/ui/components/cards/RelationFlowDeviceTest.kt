@@ -11,6 +11,21 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
+import androidx.compose.ui.test.onNodeWithText
+import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.ui.components.visual.VisualCardActions
+import app.androidrik.rikkahub.ui.components.visual.rememberVisualSvgExport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredSize
@@ -255,6 +270,7 @@ class RelationFlowDeviceTest {
         heightDp: Int = 900,
         dark: Boolean = false,
         blockNetwork: Boolean = true,
+        actions: @Composable () -> Unit = {},
     ): WebView {
         val loaded = CountDownLatch(1)
         val holder = AtomicReference<WebView>()
@@ -300,10 +316,59 @@ class RelationFlowDeviceTest {
                     },
                     onRelease = { wv -> wv.destroy() },
                 )
+                actions()
             }
         }
         assertTrue("WebView page load timed out", loaded.await(15, TimeUnit.SECONDS))
         return holder.get()!!
+    }
+
+    @Test
+    fun svgPickerResultOutlivesMenuAndCancelledCaptureRestoresControls() {
+        val request = AtomicReference<Int?>(null)
+        val registry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?,
+            ) {
+                request.set(requestCode)
+            }
+        }
+        val owner = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        var menuView by mutableStateOf<WebView?>(null)
+        val wv = mountHtml("""
+            <div id="root"></div>
+            <script>RikkaEdu.graph('#root', {nodes:[{id:'a'},{id:'b'}],edges:[{from:'a',to:'b'}]});</script>
+        """.trimIndent(), heightDp = 350) {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+                val export = rememberVisualSvgExport()
+                menuView?.let { view ->
+                    Column { VisualCardActions(view, false, {}, export) { menuView = null } }
+                }
+            }
+        }
+        compose.runOnUiThread { menuView = wv }
+        val label = target.getString(R.string.table_chart_export_svg)
+        compose.waitUntil(5000) { runCatching { compose.onNodeWithText(label).fetchSemanticsNode() }.isSuccess }
+        compose.onNodeWithText(label).performClick()
+        compose.waitUntil(5000) { request.get() != null && menuView == null }
+        compose.onNodeWithText(label).assertDoesNotExist()
+        val output = File.createTempFile("batch10-save-", ".svg", target.cacheDir)
+        compose.runOnUiThread { registry.dispatchResult(request.get()!!, Uri.fromFile(output)) }
+        compose.waitUntil(5000) { output.readText().contains("</svg>") }
+        val saved = output.readText()
+        assertTrue(saved.contains("marker-end="))
+        assertFalse(isStaticDiagramSvg(saved.replaceFirst("<svg ", "<svg onload='bad' ")))
+        assertFalse(isStaticDiagramSvg(saved.replaceFirst("url(#", "url(https://example.invalid/#")))
+
+        val styled = "!!document.querySelector('style[data-rikka-capture-clean]')"
+        runBlocking {
+            val capture = launch(Dispatchers.Main) { CardImageExporter.captureFullBitmap(wv).recycle() }
+            withTimeout(5000) { while (eval(wv, styled) != "true") delay(5) }
+            capture.cancelAndJoin()
+            assertTrue(capture.isCancelled)
+        }
+        assertEquals("false", eval(wv, styled))
+        assertEquals("true", eval(wv, "document.querySelector('.re-search').getBoundingClientRect().width > 0"))
     }
 
     @Test
@@ -885,6 +950,10 @@ class RelationFlowDeviceTest {
             } == "true"
         }
         assertEquals("true", eval(previewWv!!, "document.querySelector('svg').textContent.includes('1 kg')"))
+        compose.onNodeWithTag("table-relation-export-menu").performScrollTo().performClick()
+        compose.onNodeWithText(target.getString(R.string.table_chart_share_svg)).assertExists()
+        // Dispose the sheet and its popup together. Espresso targets the unfocused activity below them.
+        setTestContent {}
     }
 
     @Test

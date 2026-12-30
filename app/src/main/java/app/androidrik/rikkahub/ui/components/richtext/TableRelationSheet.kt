@@ -133,7 +133,9 @@ internal fun TableRelationSheet(
         }
     }
 
-    var webView by remember(fragmentHtml) { mutableStateOf<WebView?>(null) }
+    // CardPreview reloads the same WebView when opening a cycle as a network.
+    // Its callback follows mount/release, not each document update.
+    var webView by remember(table) { mutableStateOf<WebView?>(null) }
     val savedMsg = stringResource(R.string.table_chart_save_success)
     val failedMsg = stringResource(R.string.table_relation_export_failed)
 

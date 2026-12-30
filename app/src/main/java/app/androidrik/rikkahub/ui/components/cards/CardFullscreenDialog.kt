@@ -1,6 +1,7 @@
 package app.androidrik.rikkahub.ui.components.cards
 
 import app.androidrik.rikkahub.ui.components.visual.VisualCardActions
+import app.androidrik.rikkahub.ui.components.visual.rememberVisualSvgExport
 import app.androidrik.rikkahub.ui.components.visual.captureVisualFrame
 import app.androidrik.rikkahub.ui.components.visual.rememberVisualReader
 import android.webkit.WebView
@@ -89,6 +90,7 @@ internal fun CardFullscreenDialog(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var exporting by remember { mutableStateOf(false) }
     val vector = sourceLanguage.equals("svg", ignoreCase = true)
+    val svgExport = rememberVisualSvgExport()
     val readSnapshot = rememberVisualReader(html, title, html) {
         captureVisualFrame(checkNotNull(webView), vector)
     }
@@ -185,7 +187,7 @@ internal fun CardFullscreenDialog(
                                 alignment = ExpressivePopupAlignment.End,
                             ) {
                                 if (!source) webView?.let { view ->
-                                    VisualCardActions(view, vector, readSnapshot) { menuExpanded = false }
+                                    VisualCardActions(view, vector, readSnapshot, svgExport) { menuExpanded = false }
                                 }
                                 if (!source) {
                                     if (activity != null) {
