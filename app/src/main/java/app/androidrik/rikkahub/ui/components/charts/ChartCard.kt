@@ -459,7 +459,7 @@ private fun ChartModeToggle(
                 icon = when (style) {
                     ChartStyle.Line, ChartStyle.Step, ChartStyle.Area, ChartStyle.Radar -> HugeIcons.ChartLineData01
                     ChartStyle.Bar, ChartStyle.StackedBar, ChartStyle.HorizontalBar,
-                    ChartStyle.StackedPercentBar, ChartStyle.Combo, ChartStyle.Boxplot, ChartStyle.Histogram -> HugeIcons.ChartColumn
+                    ChartStyle.StackedPercentBar, ChartStyle.Combo, ChartStyle.Boxplot, ChartStyle.Waterfall, ChartStyle.Histogram -> HugeIcons.ChartColumn
                     ChartStyle.Heatmap -> HugeIcons.GridTable
                     ChartStyle.Scatter, ChartStyle.Bubble, ChartStyle.Pie, ChartStyle.Donut -> HugeIcons.ChartScatter
                 },

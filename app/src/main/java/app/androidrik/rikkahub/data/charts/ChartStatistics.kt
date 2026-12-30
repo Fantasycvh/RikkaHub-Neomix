@@ -8,7 +8,7 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 
 internal val ChartStyle.isStatistical: Boolean
-    get() = this == ChartStyle.Boxplot || this == ChartStyle.Bubble || this == ChartStyle.Heatmap || this == ChartStyle.Histogram
+    get() = this == ChartStyle.Boxplot || this == ChartStyle.Bubble || this == ChartStyle.Waterfall || this == ChartStyle.Heatmap || this == ChartStyle.Histogram
 
 /** Common checks for table projections and the tool. No missing observations are imputed. */
 internal fun ChartModel.statisticsError(): String? {
@@ -33,6 +33,13 @@ internal fun ChartModel.statisticsError(): String? {
     if (series.any { it.sourceRows.isNotEmpty() &&
             (it.sourceRows.size != maxOf(it.values.size, it.points.size) || it.sourceRows.distinct().size != it.sourceRows.size || it.sourceRows.any { row -> row <= 0 })
         }) return "source_rows must contain one unique positive row per observation"
+    if (style == ChartStyle.Waterfall) {
+        if (series.size != 1 || xAxis.data.isNotEmpty() && xAxis.data.size != series.single().values.size) {
+            return "waterfall requires one series with aligned labels"
+        }
+        if (waterfallSteps() == null) return "Invalid waterfall balance or roles"
+        return null
+    }
     if (style == ChartStyle.Bubble) return null
     if (style == ChartStyle.Boxplot) return if (xAxis.data.isEmpty()) null else "boxplot does not accept x_axis.data"
     if (style == ChartStyle.Heatmap) {

@@ -305,6 +305,13 @@ internal object VisualCapabilityCatalog {
             """,
         ),
         chartSample(
+            "chart_waterfall", R.string.table_chart_waterfall, R.string.visual_cap_waterfall_desc,
+            "chart_display · waterfall · values + roles",
+            """
+                {"style":"waterfall","x_axis":{"data":["Sales","Cost","Other","Net"]},"y_axis":{"title":"USD"},"roles":["delta","delta","delta","total"],"series":[{"values":[100,-30,20,90]}]}
+            """,
+        ),
+        chartSample(
             "chart_histogram", R.string.table_chart_histogram, R.string.visual_cap_histogram_desc,
             "chart_display · histogram · series[0].values + bin_edges",
             """

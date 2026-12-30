@@ -8,6 +8,10 @@ internal fun ChartModel.asChartArguments(): JsonObject = buildJsonObject {
     if (style == ChartStyle.Histogram && binEdges.isNotEmpty()) {
         putJsonArray("bin_edges") { binEdges.forEach { add(it) } }
     }
+    if (style == ChartStyle.Waterfall) {
+        if (opening != 0.0) put("opening", opening)
+        if (roles.isNotEmpty()) putJsonArray("roles") { roles.forEach { add(it.wireName) } }
+    }
     sizeTitle?.let { put("size_title", it) }
     title?.let { put("title", it) }
     fun axis(value: ChartAxis) = buildJsonObject {

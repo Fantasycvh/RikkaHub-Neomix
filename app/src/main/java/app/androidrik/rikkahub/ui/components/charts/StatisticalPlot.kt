@@ -31,6 +31,8 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import app.androidrik.rikkahub.data.charts.histogramBins
+import app.androidrik.rikkahub.data.charts.waterfallSteps
+import app.androidrik.rikkahub.data.charts.exactChartValue
 
 @Composable
 internal fun StatisticalPlot(spec: ChartModel, interactive: Boolean) {
@@ -38,7 +40,10 @@ internal fun StatisticalPlot(spec: ChartModel, interactive: Boolean) {
     val heat = spec.style == ChartStyle.Heatmap
     val box = spec.style == ChartStyle.Boxplot
     val height = if (box) 32 + spec.series.size * 40 else if (heat) (68 + spec.series.size * 32).coerceIn(132, 452) else 210
-    val description = if (spec.style == ChartStyle.Bubble) {
+    val description = if (spec.style == ChartStyle.Waterfall) {
+        val steps = remember(spec) { requireNotNull(spec.waterfallSteps()) }
+        stringResource(R.string.chart_waterfall_summary, exactChartValue(spec.opening), exactChartValue(steps.last().after), steps.size)
+    } else if (spec.style == ChartStyle.Bubble) {
         stringResource(R.string.chart_bubble_method, spec.sizeTitle ?: stringResource(R.string.chart_size), spec.series.sumOf { it.points.size })
     } else if (box) {
         val method = stringResource(R.string.chart_box_method, spec.series.sumOf { it.values.size })

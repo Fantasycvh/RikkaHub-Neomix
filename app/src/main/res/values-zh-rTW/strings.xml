@@ -5762,6 +5762,12 @@
   <string name="chart_size">面積</string>
   <string name="chart_bubble_method">面積正比於%1$s · %2$d 個點 · 重複點按查看重疊項，零值僅列入數值表。</string>
   <string name="chart_bubble_error">請選擇三個不同的數值欄，大小不能為負。</string>
+  <string name="table_chart_waterfall">瀑布圖</string>
+  <string name="visual_cap_waterfall_desc">依序累計，明確標示小計和總計。</string>
+  <string name="chart_waterfall_summary">期初 %1$s → 期末 %2$s · %3$d 列</string>
+  <string name="chart_waterfall_order">排序和前 N 項會改變累計結果，已停用。可指定角色欄（delta、subtotal、total）。</string>
+  <string name="chart_delta">全部按增減額</string>
+  <string name="chart_waterfall_error">請檢查累計範圍和列角色。小計和總計必須等於目前餘額。</string>
   <string name="table_chart_histogram">直方圖</string>
   <string name="table_chart_sample">樣本欄</string>
   <string name="table_chart_row_label">列標籤</string>

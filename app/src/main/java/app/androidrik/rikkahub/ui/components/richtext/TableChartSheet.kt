@@ -247,7 +247,8 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
                                 saveTextLauncher.launch("histogram_${System.currentTimeMillis()}.csv")
                             }
                         }
-                        if (saveTextLauncher != null && visibleSpec?.style == ChartStyle.Boxplot) {
+                        if (saveTextLauncher != null && visibleSpec != null &&
+                            (visibleSpec.style == ChartStyle.Boxplot || visibleSpec.style == ChartStyle.Waterfall)) {
                             VisualAction(R.string.table_chart_export_stats, close) {
                                 val names = visibleSpec.series.mapIndexed { index, s -> s.name ?: "#${index + 1}" }
                                 val stats = visibleSpec.buildTableData(visibleSpec.seriesColors(), names, "Series")
@@ -341,6 +342,7 @@ private val styleLabels = listOf(
     ChartStyle.Heatmap to R.string.table_chart_heatmap,
     ChartStyle.Boxplot to R.string.table_chart_boxplot,
     ChartStyle.Bubble to R.string.table_chart_bubble,
+    ChartStyle.Waterfall to R.string.table_chart_waterfall,
     ChartStyle.Histogram to R.string.table_chart_histogram,
 )
 
@@ -431,6 +433,7 @@ private fun ChartOptions(
         SelectionStatus.Incompatible -> {
             Text(stringResource(when (config.style) {
                 ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar, ChartStyle.StackedPercentBar -> R.string.table_chart_limits
+                ChartStyle.Waterfall -> R.string.chart_waterfall_error
                 ChartStyle.Bubble -> R.string.chart_bubble_error
                 ChartStyle.Heatmap -> R.string.table_chart_heat_limit
                 ChartStyle.Histogram -> R.string.chart_bin_edges_error
@@ -447,7 +450,7 @@ private fun ChartOptions(
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((option, label) in styleLabels) {
-            if (chart.samplesOnly && option != ChartStyle.Histogram && option != ChartStyle.Boxplot) continue
+            if (chart.samplesOnly && option != ChartStyle.Histogram && option != ChartStyle.Boxplot && option != ChartStyle.Waterfall) continue
             if (option == ChartStyle.StackedBar && config.yColumnIndices.size < 2) continue
             if (option == ChartStyle.Bubble && chart.allNumericColumns.size < 3) continue
             if (option == ChartStyle.Scatter && !chart.supportsScatter) continue
@@ -462,6 +465,7 @@ private fun ChartOptions(
                 enabled = styleEnabled,
                 onClick = {
                     val nextConfig = when {
+                        option == ChartStyle.Waterfall -> config.copy(style = option, roleColumnIndex = null)
                         option == ChartStyle.Histogram -> config.copy(
                             style = option, yColumnIndices = setOf(config.sortColumnIndex ?: config.yColumnIndices.first()),
                         )
@@ -500,7 +504,9 @@ private fun ChartOptions(
     } else {
         chart.allAxisColumns.map { it.index to it.name }
     }
-    if (config.style == ChartStyle.Bubble) {
+    if (config.style == ChartStyle.Waterfall) {
+        WaterfallColumns(chart, config, onConfigChange)
+    } else if (config.style == ChartStyle.Bubble) {
         BubbleColumns(chart, config, onConfigChange)
     } else if (config.style == ChartStyle.Histogram) {
         Text(stringResource(R.string.table_chart_sample), style = MaterialTheme.typography.titleSmall)
@@ -553,7 +559,7 @@ private fun ChartOptions(
     }
 
     // Sort and row-slice controls
-    if (chart.rowCount > 1) {
+    if (chart.rowCount > 1 && config.style != ChartStyle.Waterfall) {
         Text(stringResource(R.string.table_chart_sort), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
@@ -606,13 +612,13 @@ private fun ChartOptions(
                 }
             }
         }
-        TableRowRange(chart.rowCount, config, onConfigChange)
     }
+    if (chart.rowCount > 1) TableRowRange(chart.rowCount, config, onConfigChange)
 
     val candidateYColumns = chart.allNumericColumns.filter { it.index != config.xColumnIndex }
     if (config.style == ChartStyle.Combo) {
         TableChartComboControls(chart, config, onConfigChange)
-    } else if (config.style != ChartStyle.Histogram && config.style != ChartStyle.Bubble && candidateYColumns.size > 1) {
+    } else if (config.style != ChartStyle.Histogram && config.style != ChartStyle.Bubble && config.style != ChartStyle.Waterfall && candidateYColumns.size > 1) {
         Text(stringResource(R.string.markdown_chart_columns), style = MaterialTheme.typography.titleSmall)
         val anchorUnit = candidateYColumns.firstOrNull { it.index in config.yColumnIndices }?.unit
         if (anchorUnit != null && candidateYColumns.any { it.unit != anchorUnit }) {

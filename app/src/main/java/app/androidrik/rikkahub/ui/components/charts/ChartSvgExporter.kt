@@ -3,6 +3,8 @@ package app.androidrik.rikkahub.ui.components.charts
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.isStatistical
 import app.androidrik.rikkahub.data.charts.histogramBins
+import app.androidrik.rikkahub.data.charts.waterfallSteps
+import app.androidrik.rikkahub.data.charts.exactChartValue
 import app.androidrik.rikkahub.data.charts.ChartScaleType
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import app.androidrik.rikkahub.ui.components.cards.CardExportSnapshots
@@ -325,6 +327,8 @@ private fun statisticalSvg(spec: ChartModel, w: Float, h: Float, bg: String, ink
     append("<rect width=\"100%\" height=\"100%\" fill=\"${bg.xml()}\"/>")
     val summary = if (spec.style == ChartStyle.Histogram) {
         "n=${spec.series.single().values.size} · k=${spec.histogramBins().size}"
+    } else if (spec.style == ChartStyle.Waterfall) {
+        "${exactChartValue(spec.opening)} → ${exactChartValue(requireNotNull(spec.waterfallSteps()).last().after)}"
     } else if (spec.style == ChartStyle.Bubble) {
         "n=${spec.series.sumOf { it.points.size }} · Area ∝ ${spec.sizeTitle ?: "size"}"
     } else if (spec.style == ChartStyle.Boxplot) {

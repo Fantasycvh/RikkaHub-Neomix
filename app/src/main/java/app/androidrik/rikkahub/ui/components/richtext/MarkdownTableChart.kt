@@ -7,6 +7,8 @@ import app.androidrik.rikkahub.data.charts.ChartSeries
 import app.androidrik.rikkahub.data.charts.ChartSeriesKind
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import app.androidrik.rikkahub.data.charts.isStatistical
+import app.androidrik.rikkahub.data.charts.WaterfallRole
+import app.androidrik.rikkahub.data.charts.waterfallSteps
 import app.androidrik.rikkahub.data.charts.statisticsError
 import app.androidrik.rikkahub.data.charts.stackedBarBounds
 import me.rerere.bettertext.markdown.MarkdownBlock.Table
@@ -68,6 +70,7 @@ internal data class TableChartConfig(
     val percentConfirmed: Boolean = false,
     val binEdges: List<Double> = emptyList(),
     val sizeColumnIndex: Int? = null,
+    val roleColumnIndex: Int? = null,
 )
 
 internal data class ProjectedTableData(
@@ -101,7 +104,7 @@ internal fun evaluateSelection(
     if (selected.size !in 1..ChartModel.MAX_SERIES || style == ChartStyle.Scatter || style == ChartStyle.Bubble || style == ChartStyle.Combo ||
         ((style == ChartStyle.StackedBar || style == ChartStyle.StackedPercentBar) && selected.size < 2) ||
         ((style == ChartStyle.Pie || style == ChartStyle.Donut) && selected.size != 1) ||
-        (style == ChartStyle.Histogram && selected.size != 1) ||
+        ((style == ChartStyle.Histogram || style == ChartStyle.Waterfall) && selected.size != 1) ||
         (style == ChartStyle.Heatmap && selected.first().values.size !in 1..ChartModel.MAX_SERIES) ||
         (style == ChartStyle.Radar && selected.size > ChartModel.MAX_RADAR_SERIES) ||
         selected.any { it.unit != selected.first().unit } ||
@@ -259,6 +262,19 @@ internal data class MarkdownTableChart(
     )
 
     fun sanitizeConfig(saved: TableChartConfig): TableChartConfig {
+        if (saved.style == ChartStyle.Waterfall) {
+            val sample = allNumericColumns.firstOrNull { it.index in saved.yColumnIndices } ?: columns.first()
+            val role = saved.roleColumnIndex?.takeIf { it != sample.index && it != saved.xColumnIndex }
+            val axes = allAxisColumns.filter { it.index != sample.index && it.index != role }
+            val axis = axes.firstOrNull { it.index == saved.xColumnIndex } ?: axes.firstOrNull()
+            val start = saved.rangeStart.coerceIn(1, rowCount)
+            return saved.copy(
+                xColumnIndex = axis?.index ?: -1, yColumnIndices = setOf(sample.index), roleColumnIndex = role,
+                comboLineColumnIndices = emptySet(), hiddenSeries = emptySet(), binEdges = emptyList(),
+                sortOrder = TableSortOrder.ORIGINAL, topN = null, sortColumnIndex = null,
+                rangeStart = start, rangeEnd = saved.rangeEnd?.coerceIn(start, rowCount),
+            )
+        }
         if (saved.style == ChartStyle.Bubble && allNumericColumns.size >= 3) {
             val indices = allNumericColumns.map { it.index }
             val x = saved.xColumnIndex.takeIf { it in indices } ?: indices.first()
@@ -366,6 +382,9 @@ internal data class MarkdownTableChart(
     }
 
     fun project(config: TableChartConfig): TableChartProjectionResult {
+        if (config.style == ChartStyle.Waterfall && (config.sortOrder != TableSortOrder.ORIGINAL || config.topN != null)) {
+            return project(config.copy(sortOrder = TableSortOrder.ORIGINAL, topN = null))
+        }
         val total = rowCount
         val chosenY = allNumericColumns.filter { it.index in config.yColumnIndices && it.index != config.xColumnIndex }
         if (chosenY.isEmpty() || total == 0) {
@@ -406,7 +425,9 @@ internal data class MarkdownTableChart(
         if (config.style.isStatistical && config.style != ChartStyle.Bubble) {
             val status = evaluateSelection(slicedY, config.style, config.unitsConfirmed)
             val labels = allAxisColumns.firstOrNull { it.index == config.xColumnIndex }?.labels
-            val model = if (status == SelectionStatus.Ready) {
+            val model = if (status == SelectionStatus.Ready && config.style == ChartStyle.Waterfall) {
+                waterfallProjection(config, chosenY.single(), visibleRows)
+            } else if (status == SelectionStatus.Ready) {
                 statisticalModel(config.style, visibleRows.map { labels?.get(it).orEmpty() }, slicedY, config.binEdges, visibleRows.map { it + 1 })
             } else null
             return TableChartProjectionResult(
@@ -513,6 +534,33 @@ internal data class MarkdownTableChart(
     }
 }
 
+private fun MarkdownTableChart.waterfallProjection(
+    config: TableChartConfig,
+    column: NumericColumn,
+    rows: List<Int>,
+): ChartModel? {
+    val labels = allAxisColumns.firstOrNull { it.index == config.xColumnIndex }
+    val roles = config.roleColumnIndex?.let { index ->
+        val role = allAxisColumns.firstOrNull { it.index == index } ?: return null
+        role.labels.map { WaterfallRole.parse(it) ?: return null }
+    }.orEmpty()
+    val full = ChartModel(
+        style = ChartStyle.Waterfall,
+        yAxis = ChartAxis(title = column.unit.axisUnitTitle(column.name)),
+        series = listOf(ChartSeries(column.name, values = column.values)), roles = roles,
+    )
+    val steps = full.waterfallSteps() ?: return null
+    val sliced = full.copy(
+        opening = steps[rows.first()].before,
+        xAxis = ChartAxis(labels?.name, rows.map { labels?.labels?.get(it) ?: (it + 1).toString() }),
+        series = listOf(ChartSeries(column.name, values = rows.map { column.values[it] }, sourceRows = rows.map { it + 1 })),
+        roles = if (roles.isEmpty()) emptyList() else rows.map { roles[it] },
+    )
+    // Decline a slice if rounding its opening balance would change any subsequent balance.
+    val replay = sliced.waterfallSteps() ?: return null
+    return sliced.takeIf { rows.indices.all { replay[it].after == steps[rows[it]].after } && it.statisticsError() == null }
+}
+
 private fun statisticalModel(
     style: ChartStyle,
     labels: List<String>,
@@ -521,7 +569,10 @@ private fun statisticalModel(
     sourceRows: List<Int> = emptyList(),
 ): ChartModel? {
     val first = fields.first()
-    val model = if (style == ChartStyle.Boxplot) {
+    val model = if (style == ChartStyle.Waterfall) {
+        ChartModel(style, xAxis = ChartAxis(data = labels), yAxis = ChartAxis(title = first.unit.axisUnitTitle(first.name)),
+            series = listOf(ChartSeries(first.name, values = first.values)))
+    } else if (style == ChartStyle.Boxplot) {
         ChartModel(
             style, yAxis = ChartAxis(title = first.unit.axisUnitTitle()),
             series = fields.map { ChartSeries(it.name, values = it.values, sourceRows = sourceRows) },

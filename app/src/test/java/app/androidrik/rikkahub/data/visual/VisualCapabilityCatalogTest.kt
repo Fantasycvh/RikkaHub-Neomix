@@ -25,7 +25,7 @@ class VisualCapabilityCatalogTest {
     @Test
     fun `catalog has unique ids, covers every category, and references only allowed local assets`() {
         val items = VisualCapabilityCatalog.items
-        assertEquals(33, items.size)
+        assertEquals(34, items.size)
         assertEquals(items.size, items.map { it.id }.toSet().size)
         assertEquals(VisualCapabilityCategory.entries.toSet(), items.map { it.category }.toSet())
 
@@ -114,6 +114,7 @@ class VisualCapabilityCatalogTest {
                         "chart_heatmap" -> assertEquals(ChartStyle.Heatmap, model.style)
                         "chart_boxplot" -> assertEquals(ChartStyle.Boxplot, model.style)
                         "chart_bubble" -> assertEquals(ChartStyle.Bubble, model.style)
+                        "chart_waterfall" -> assertEquals(ChartStyle.Waterfall, model.style)
                         "chart_histogram" -> assertEquals(ChartStyle.Histogram, model.style)
                         "chart_display_tool" -> {
                             assertEquals(ChartStyle.Area, model.style)
@@ -162,7 +163,7 @@ class VisualCapabilityCatalogTest {
             VisualCapabilityAvailability.READY,
             VisualCapabilityCatalog.availability(chartToolItem, VisualCapabilityEnvironment(fullOn, chartToolEnabled = true)),
         )
-        assertEquals(VisualCapabilityCatalog.items.size - 5, VisualCapabilityCatalog.availableItems(fullOn).size)
+        assertEquals(VisualCapabilityCatalog.items.size - 6, VisualCapabilityCatalog.availableItems(fullOn).size)
         assertEquals(
             VisualCapabilityCatalog.items.size,
             VisualCapabilityCatalog.availableItems(VisualCapabilityEnvironment(fullOn, chartToolEnabled = true)).size,

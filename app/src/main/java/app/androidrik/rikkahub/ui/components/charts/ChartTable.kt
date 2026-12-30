@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.charts.exactChartValue
 import app.androidrik.rikkahub.data.charts.histogramBins
+import app.androidrik.rikkahub.data.charts.waterfallSteps
 import app.androidrik.rikkahub.data.charts.boxSummary
 import app.androidrik.rikkahub.data.charts.sourceRow
 import app.androidrik.rikkahub.ui.components.table.DataTable
@@ -73,6 +74,15 @@ internal fun ChartModel.buildTableData(
         if (total > 0.0) String.format(Locale.US, "%.1f%%", value / total * 100.0) else "0.0%"
 
     return when (style) {
+        ChartStyle.Waterfall -> ChartTableData(
+            columns = listOf(ChartTableColumn("#", true), ChartTableColumn(xAxis.title ?: seriesHeader, false),
+                ChartTableColumn("Role", false), ChartTableColumn(yAxis.title ?: "Value", true),
+                ChartTableColumn("Before", true), ChartTableColumn("After", true)),
+            rows = requireNotNull(waterfallSteps()).asSequence().withIndex().drop(offset).take(limit).map { (i, step) ->
+                listOf(series.single().sourceRow(i).toString(), categoryLabel(i), step.role.wireName,
+                    exactChartValue(step.value), exactChartValue(step.before), exactChartValue(step.after))
+            }.toList(),
+        )
         ChartStyle.Boxplot -> ChartTableData(
             columns = listOf(
                 ChartTableColumn(listOfNotNull(seriesHeader, yAxis.title).joinToString(" · "), false),

@@ -13,7 +13,7 @@ import org.junit.Test
 class ChartTablePageTest {
     @Test fun pagesMatchFullExportAcrossSeriesBoundaries() {
         for (style in ChartStyle.entries) {
-            val seriesCount = if (style == ChartStyle.Pie || style == ChartStyle.Donut || style == ChartStyle.Histogram) 1 else 2
+            val seriesCount = if (style == ChartStyle.Pie || style == ChartStyle.Donut || style == ChartStyle.Waterfall || style == ChartStyle.Histogram) 1 else 2
             val series = List(seriesCount) { i ->
                 val values = List(73) { (i * 73 + it + 1).toDouble() }
                 if (style == ChartStyle.Bubble) ChartSeries(points = values.map { ChartPoint(it, it, it) })

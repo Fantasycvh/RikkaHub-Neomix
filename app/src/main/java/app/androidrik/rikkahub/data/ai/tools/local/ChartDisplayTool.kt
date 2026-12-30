@@ -12,19 +12,20 @@ import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartParseResult
 
-internal const val CHART_ROUTING_HINT = "Prefer chart_display for standard line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo, heatmap, boxplot, bubble and histogram charts. " +
+internal const val CHART_ROUTING_HINT = "Prefer chart_display for standard line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo, heatmap, boxplot, bubble, waterfall and histogram charts. " +
     "Use html-card for custom interaction or unsupported charts. For a requested card fence or in-place TikZ replacement, return the requested fence instead of calling the tool. Never duplicate the same chart."
 
 internal fun buildChartDisplayTool(preferStandardCharts: Boolean = false): Tool = Tool(
     name = "chart_display",
     description = """
-        Display a line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo, heatmap, boxplot, bubble or histogram chart to the user inside the chat.
+        Display a line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo, heatmap, boxplot, bubble, waterfall or histogram chart to the user inside the chat.
         Except for scatter and bubble charts, every series must use 'values' (numbers aligned by position with x_axis.data when present)
         and must not use 'points'. For scatter and bubble charts, every series must use 'points' ({x, y} numbers)
         and must not use 'values'.
         Bubble adds required nonnegative size to each {x,y} point. Area is proportional to size. Use x_axis.title, y_axis.title and size_title for the three independent units.
         Heatmap requires x_axis.data column labels and 1-12 named series as rows, equal-length values in a common unit, at most 4096 cells. Give the unit in y_axis.title.
         Histogram requires one raw sample series, no x_axis.data. Set x_axis.title to the sample unit. Optional bin_edges must cover all samples and strictly increase (2-41 boundaries). Bins are left-inclusive, final bin includes both ends. Default: equal widths, ceil(sqrt(n)), at most 40 bins.
+        Waterfall uses one ordered series of signed changes, optional opening balance and optional roles aligned with values: delta adds to the balance, subtotal and total must equal the current balance and do not add to it.
         Boxplot takes raw samples per series (lengths may differ), same unit in y_axis.title, no x_axis.data. Optional series[].source_rows gives distinct positive integer row numbers aligned to samples.
         All statistical styles require automatic linear axes and row and axis labels up to 256 characters.
         Area fills to zero. Step holds each value until the next category. Stacked_bar stacks equal-length series by sign.
@@ -52,6 +53,18 @@ internal fun buildChartDisplayTool(preferStandardCharts: Boolean = false): Tool 
                 put("title", buildJsonObject {
                     put("type", "string")
                     put("description", "Chart title, shown at the top.")
+                })
+                put("opening", buildJsonObject {
+                    put("type", "number")
+                    put("description", "Waterfall only. Opening balance, default 0.")
+                })
+                put("roles", buildJsonObject {
+                    put("type", "array")
+                    put("description", "Waterfall only. One role per value, default all delta.")
+                    put("items", buildJsonObject {
+                        put("type", "string")
+                        put("enum", buildJsonArray { add("delta"); add("subtotal"); add("total") })
+                    })
                 })
                 put("size_title", buildJsonObject {
                     put("type", "string")
@@ -92,7 +105,7 @@ internal fun buildChartDisplayTool(preferStandardCharts: Boolean = false): Tool 
                             put("source_rows", buildJsonObject {
                                 put("type", "array")
                                 put("items", buildJsonObject { put("type", "integer") })
-                                put("description", "Boxplot or bubble only. Optional distinct positive row numbers in observation order.")
+                                put("description", "Boxplot, bubble or waterfall only. Optional distinct positive row numbers in observation order.")
                             })
                             put("values", buildJsonObject {
                                 put("type", "array")

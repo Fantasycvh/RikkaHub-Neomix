@@ -242,4 +242,42 @@ class StatisticalChartsDeviceTest {
         compose.onNodeWithContentDescription(target.getString(R.string.chart_mode_table)).performScrollTo().performClick()
         compose.onNodeWithText("0").assertExists()
     }
+
+    @Test
+    fun waterfallLocksOrderAndCarriesOpening() {
+        val table = parseMarkdown("|Stage|USD|Role|\n|---|---|---|\n|Sales|100|delta|\n|Cost|-30|delta|\n|Net|70|subtotal|\n|Other|20|delta|\n|End|90|total|")
+            .blocks.single() as Table
+        compose.setContent { TestEnv { TableChartSheet(table) {} } }
+        compose.onNodeWithTag("table-chart-sort-desc").performScrollTo().performClick()
+        compose.onNodeWithTag("table-chart-style-waterfall").performScrollTo().performClick()
+        compose.onNodeWithTag("waterfall-role-2").performScrollTo().performClick()
+        compose.onNodeWithTag("table-chart-sort-desc").assertDoesNotExist()
+        compose.onNodeWithTag("table-chart-top-5").assertDoesNotExist()
+        compose.onNodeWithTag("table-chart-range-toggle").performScrollTo().performClick()
+        compose.onNodeWithTag("table-chart-range-start-plus").performScrollTo().performClick()
+        compose.onNodeWithText(target.getString(R.string.chart_waterfall_summary, "100", "90", 4)).assertExists()
+        compose.onNodeWithTag("stat-waterfall").performScrollTo().performTouchInput {
+            click(Offset(53.dp.toPx() + (width - 53.dp.toPx()) / 8f, 35.dp.toPx()))
+        }
+        compose.onNodeWithTag("stat-readout").assertTextContains("100 → 70", substring = true)
+        compose.onNodeWithTag("table-chart-waterfall").performScrollTo()
+        savePng("water", compose.onNodeWithTag("table-chart-waterfall").captureToImage().asAndroidBitmap())
+    }
+
+    @Test
+    fun landscapeCrossZeroWaterfallExport() {
+        compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        compose.waitUntil(8000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        val raw = """{"style":"waterfall","x_axis":{"data":["A very long category label for a narrow plot","B","C","D"]},"roles":["delta","delta","delta","total"],"series":[{"values":[40,-60,10,-10]}]}"""
+        val model = (ChartModel.parse(raw) as ChartParseResult.Success).model
+        compose.setContent {
+            TestEnv(dark = true) {
+                CompositionLocalProvider(LocalExportContext provides true) {
+                    ChartCard(model, Modifier.testTag("water-export"))
+                }
+            }
+        }
+        compose.onNodeWithTag("stat-waterfall").assertIsDisplayed()
+        savePng("water-export", compose.onNodeWithTag("water-export").captureToImage().asAndroidBitmap())
+    }
 }

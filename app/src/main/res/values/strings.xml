@@ -5762,6 +5762,12 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chart_size">Area</string>
   <string name="chart_bubble_method">Area ∝ %1$s · n = %2$d · Tap again to cycle overlapping points. Zero sizes appear in the table only.</string>
   <string name="chart_bubble_error">Choose three distinct numeric columns. Size must be nonnegative.</string>
+  <string name="table_chart_waterfall">Waterfall</string>
+  <string name="visual_cap_waterfall_desc">Track running balances with explicit checkpoints.</string>
+  <string name="chart_waterfall_summary">Opening %1$s → closing %2$s · %3$d rows</string>
+  <string name="chart_waterfall_order">Sorting and Top N would change the balance. Choose an optional role column (delta, subtotal, total).</string>
+  <string name="chart_delta">All changes</string>
+  <string name="chart_waterfall_error">Check the running balance and roles. Subtotals and totals must equal the balance.</string>
   <string name="table_chart_histogram">Histogram</string>
   <string name="table_chart_sample">Sample column</string>
   <string name="table_chart_row_label">Row labels</string>

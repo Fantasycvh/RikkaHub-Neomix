@@ -5764,6 +5764,12 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chart_size">面积</string>
   <string name="chart_bubble_method">面积正比于%1$s · %2$d 个点 · 重复点按查看重叠项，零值仅列入数值表。</string>
   <string name="chart_bubble_error">请选择三个不同的数值列，大小不能为负。</string>
+  <string name="table_chart_waterfall">瀑布图</string>
+  <string name="visual_cap_waterfall_desc">按顺序累计，显式标记小计和总计。</string>
+  <string name="chart_waterfall_summary">期初 %1$s → 期末 %2$s · %3$d 行</string>
+  <string name="chart_waterfall_order">排序和前 N 项会改变累计结果，已禁用。可指定角色列（delta、subtotal、total）。</string>
+  <string name="chart_delta">全部按增减额</string>
+  <string name="chart_waterfall_error">请检查累计范围和行角色。小计和总计必须等于当前余额。</string>
   <string name="table_chart_histogram">直方图</string>
   <string name="table_chart_sample">样本列</string>
   <string name="table_chart_row_label">行标签</string>

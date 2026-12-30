@@ -31,6 +31,7 @@ enum class ChartStyle(val wireName: String) {
     Combo("combo"),
     Heatmap("heatmap"),
     Histogram("histogram"),
+    Waterfall("waterfall"),
     Bubble("bubble"),
     Boxplot("boxplot"),
 }
@@ -79,6 +80,8 @@ data class ChartModel(
     val sizeTitle: String? = null,
     /** Preserve the area scale when hiding another series. Not a tool parameter. */
     internal val bubbleMaximum: Double? = null,
+    val opening: Double = 0.0,
+    val roles: List<WaterfallRole> = emptyList(),
 ) {
     /** 类目数量，取 x_axis.data 与最长系列的较大值。 */
     val categoryCount: Int
@@ -153,7 +156,7 @@ private class InvalidChart(message: String) : RuntimeException(message)
 
 private fun invalid(message: String): Nothing = throw InvalidChart(message)
 
-private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "y2_axis", "series", "bin_edges", "size_title")
+private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "y2_axis", "series", "bin_edges", "size_title", "opening", "roles")
 private val AXIS_FIELDS = setOf("title", "data", "min", "max", "scale", "format")
 private val SERIES_FIELDS = setOf("name", "color", "values", "points", "kind", "y_axis_index", "source_rows")
 private val POINT_FIELDS = setOf("x", "y")
@@ -328,7 +331,20 @@ private fun parseChartModel(element: JsonElement): ChartModel {
         else -> checkRange("y_axis", yAxis, series.asSequence().flatMap { it.values })
     }
     if ("size_title" in obj && style != ChartStyle.Bubble) invalid("size_title is only supported for bubble")
-    val model = ChartModel(style, title, xAxis, yAxis, series, y2Axis, edges, obj.optionalString("size_title", "size_title"))
+    if (style != ChartStyle.Waterfall && ("opening" in obj || "roles" in obj)) {
+        invalid("opening and roles are only supported for waterfall")
+    }
+    val roles = obj["roles"]?.let { raw ->
+        if (raw !is JsonArray || raw.size !in 1..ChartModel.MAX_SERIES_POINTS) invalid("Invalid roles array")
+        raw.map { role ->
+            if (role !is JsonPrimitive || !role.isString) invalid("Expected a waterfall role string")
+            WaterfallRole.parse(role.content) ?: invalid("Unknown waterfall role")
+        }
+    }.orEmpty()
+    val model = ChartModel(
+        style, title, xAxis, yAxis, series, y2Axis, edges, obj.optionalString("size_title", "size_title"),
+        opening = obj["opening"]?.let { finiteNumber(it, "opening") } ?: 0.0, roles = roles,
+    )
     model.statisticsError()?.let { invalid(it) }
     return model
 }
@@ -470,7 +486,7 @@ private fun parseSeries(
             parsedIdx
         } else 0
         val sourceRows = item["source_rows"]?.let { rows ->
-            if (style != ChartStyle.Boxplot && style != ChartStyle.Bubble) invalid("$path.source_rows is unsupported for ${style.wireName}")
+            if (style != ChartStyle.Boxplot && style != ChartStyle.Bubble && style != ChartStyle.Waterfall) invalid("$path.source_rows is unsupported for ${style.wireName}")
             if (rows !is JsonArray || rows.size !in 1..ChartModel.MAX_SERIES_POINTS) invalid("Invalid $path.source_rows")
             rows.map {
                 if (it !is JsonPrimitive || it.isString) invalid("Expected integer source row")
