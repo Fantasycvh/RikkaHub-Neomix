@@ -899,7 +899,7 @@
   <string name="extensions_page_prompts_desc">管理和使用自定义提示词</string>
   <string name="extensions_page_quick_messages_desc">管理共享的快速消息模板</string>
   <string name="extensions_page_section_extensions">扩展</string>
-  <string name="extensions_page_title">扩展管理</string>
+  <string name="extensions_page_title">工具与自动化</string>
   <string name="favorite_page_no_favorites">暂无收藏</string>
   <string name="favorite_page_removed">收藏已移除</string>
   <string name="favorite_page_sort">排序</string>
@@ -5890,4 +5890,14 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
     <string name="setting_typography_card_density_title">列表与卡片密度</string>
     <string name="setting_model_core_models_title">核心模型</string>
     <string name="setting_model_context_compress_title">上下文与压缩</string>
+    <string name="extensions_page_catalog_title">能力目录</string>
+    <string name="extensions_page_mcp_servers_title">MCP 服务器</string>
+    <string name="extensions_page_mcp_servers_desc">管理全局 MCP 服务器连接与可用工具</string>
+    <string name="extensions_page_worldbooks_desc">管理世界书与设定条目</string>
+    <string name="setting_tools_loading_schema_title">工具加载与 Schema 策略</string>
+    <string name="setting_tools_deferred_scopes_title">延迟加载范围</string>
+    <string name="setting_tools_budget_guardrails_title">工具预算与护栏</string>
+    <string name="setting_tools_approval_fold_title">工具审批</string>
+    <string name="setting_tools_background_automation_title">后台任务与自动化运行</string>
+    <string name="setting_tools_loading_policy_summary">动态分层：%1$s · 延迟加载：%2$s</string>
 </resources>

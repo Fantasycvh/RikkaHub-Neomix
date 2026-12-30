@@ -30,25 +30,24 @@ class SettingsPExtractionOrderTest {
     }
 
     @Test
-    fun `SPEC IA-RoundA §8-1 GeneralPage remaining sections keep order after retry and pure request move out`() {
+    fun `SPEC IA-RoundA §8-1 GeneralPage remaining sections keep order after model and tool domains move out`() {
         val host = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt")
         assertOrder(
             host,
             listOf(
                 "GeneralInputDisplaySection(",
-                "PhoneUseSpeedGeneralSection(settings = settings, vm = vm)",
-                "ToolContextBudgetSettingsCard(settings, vm)",
                 "AppLockSettingGroup(",
                 "KeepAliveSettingGroup()",
-                "GuardrailsSettingGroup()",
             ),
         )
         assertEquals(1, Regex("\\bGeneralInputDisplaySection\\(").findAll(host).count())
-        assertEquals(1, Regex("\\bGuardrailsSettingGroup\\(").findAll(host).count())
-        // 同一提交从常规页移出：失败重试、纯净请求、生成行为三段不得在常规页残留双挂
+        // 3B-1 与 3D 移出项均不得在常规页残留双挂
         assertFalse(host.contains("GeneralRetrySection("))
         assertFalse(host.contains("PureRequestGeneralSection("))
         assertFalse(host.contains("GenerationBehaviorGeneralSection("))
+        assertFalse(host.contains("PhoneUseSpeedGeneralSection("))
+        assertFalse(host.contains("ToolContextBudgetSettingsCard("))
+        assertFalse(host.contains("GuardrailsSettingGroup("))
     }
 
     @Test

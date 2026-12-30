@@ -52,9 +52,12 @@ class SettingsOwnershipSliceTest {
                 0,
             ),
             app.androidrik.rikkahub.ui.pages.extensions.extensionsPageSpec to Triple(
-                setOf("tools.enable_auto_approval"),
-                listOf("app/androidrik/rikkahub/ui/pages/extensions/ExtensionsPage.kt"),
-                1, // 仅断言本切片已迁移的键，剩余工具项在 3D 迁移后补齐
+                SettingOwnershipLedger.entries.filter { it.canonicalRoute == "Extensions" }.map { it.ownershipKey }.toSet(),
+                listOf(
+                    "app/androidrik/rikkahub/ui/pages/extensions/ExtensionsPage.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/ToolAutomationFoldSections.kt",
+                ),
+                0,
             ),
             settingModelPageSpec to Triple(
                 SettingOwnershipLedger.entries.filter { it.canonicalRoute == "SettingModels" }.map { it.ownershipKey }.toSet(),
@@ -300,6 +303,80 @@ class SettingsOwnershipSliceTest {
                 decision.primaryAnchorId,
             )
             assertNull(decision.fallbackReason)
+        }
+    }
+
+    @Test
+    fun `SPEC 2-6 and 6-5 tool automation slice moves legacy titles to Extensions without losing keywords`() {
+        val spec = app.androidrik.rikkahub.ui.pages.extensions.extensionsPageSpec
+        val movedLegacyTitles = setOf(
+            R.string.setting_mcp_page_dynamic_schema_title,
+            R.string.setting_tool_context_budget_title,
+            R.string.setting_phone_use_speed_title,
+            R.string.setting_page_guardrails_loop_guard,
+            R.string.setting_page_guardrails_rule_reminder,
+            R.string.setting_page_guardrails_rule_reminder_level,
+            R.string.setting_page_guardrails_turn_budget_chars,
+            R.string.setting_page_guardrails_turn_budget_steps,
+            R.string.setting_page_guardrails_phone_use_steps,
+            R.string.setting_page_guardrails_subagent_concurrency,
+            R.string.setting_page_guardrails_task_duration,
+        )
+        for (legacy in LegacySearchKeywordsBaseline.entries.filter { it.title in movedLegacyTitles }) {
+            val entries = SettingSearchCatalog.entries.filter { it.title == legacy.title }
+            assertTrue("Moved legacy title missing in catalog: ${legacy.stableKey}", entries.isNotEmpty())
+            assertTrue(
+                "Moved legacy title still points to old route: ${legacy.stableKey}",
+                entries.all { it.target.route == app.androidrik.rikkahub.Screen.Extensions },
+            )
+            for (kw in legacy.keywords) {
+                assertTrue(
+                    "Keyword '$kw' of ${legacy.stableKey} missing from extensionsPageSpec",
+                    spec.items.any { it.keywords.contains(kw) },
+                )
+            }
+        }
+
+        // MCP 页只留非 Switch 摘要跳转行，原 2 个全局加载 Switch 不在 MCP 页挂载
+        val mcpSrc = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingMcpPage.kt")
+        assertTrue(mcpSrc.contains("item(key = \"tool_loading_policy_link\")"))
+        assertFalse(mcpSrc.contains("mcp-dynamic-toggle"))
+        assertFalse(mcpSrc.contains("native-deferred-tools-toggle"))
+        assertFalse(mcpSrc.contains("checked = settings.mcpDynamicSchemaLoading"))
+        assertFalse(mcpSrc.contains("checked = settings.nativeDeferredToolLoading"))
+    }
+
+    @Test
+    fun `SPEC 6-3 tool spec visibleWhen matches conditions and reveal never mutates Settings`() {
+        val spec = app.androidrik.rikkahub.ui.pages.extensions.extensionsPageSpec
+        val byId = spec.items.associateBy { it.id }
+        for (deferred in listOf(false, true)) {
+            val s = Settings(nativeDeferredToolLoading = deferred)
+            assertEquals(deferred, byId.getValue("tools.deferred_scopes").visibleWhen(s))
+        }
+        for (loop in listOf(false, true)) {
+            val s = Settings(loopGuardEnabled = loop)
+            assertEquals(loop, byId.getValue("tools.loop_guard_repeat_limit").visibleWhen(s))
+            assertEquals(loop, byId.getValue("tools.loop_guard_failure_limit").visibleWhen(s))
+            assertTrue(byId.getValue("tools.loop_guard_sensitivity").visibleWhen(s))
+        }
+        val states = listOf(
+            Settings(),
+            Settings(nativeDeferredToolLoading = true, loopGuardEnabled = true),
+        )
+        for (s in states) {
+            for (item in spec.items) {
+                val before = s
+                val decision = app.androidrik.rikkahub.ui.pages.setting.search.resolveSettingRevealTarget(s, spec, item.target)
+                    as app.androidrik.rikkahub.ui.pages.setting.search.SettingRevealDecision.Execute
+                assertEquals(before, s)
+                if (item.visibleWhen(s)) {
+                    assertEquals(item.target.anchorId, decision.primaryAnchorId)
+                    assertEquals(item.target.foldId, decision.toExpandFold)
+                } else {
+                    assertEquals(item.target.fallbackAnchorId, decision.primaryAnchorId)
+                }
+            }
         }
     }
 

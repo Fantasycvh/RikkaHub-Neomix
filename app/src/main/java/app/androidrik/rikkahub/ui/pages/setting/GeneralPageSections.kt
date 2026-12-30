@@ -61,7 +61,6 @@ import app.androidrik.rikkahub.data.datastore.PhoneUseSpeed
 import androidx.compose.foundation.layout.FlowRow
 import app.androidrik.rikkahub.ui.pages.setting.components.AppLockSettingGroup
 import app.androidrik.rikkahub.ui.pages.setting.components.GenerationBehaviorSettings
-import app.androidrik.rikkahub.ui.pages.setting.components.ToolContextBudgetSettingsCard
 import app.androidrik.rikkahub.service.KeepAliveService
 import app.androidrik.rikkahub.ui.components.nav.BackButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
@@ -329,44 +328,3 @@ internal fun GeneralInputDisplaySection(
             }
 }
 
-@Composable
-internal fun PhoneUseSpeedGeneralSection(settings: Settings, vm: SettingVM) {
-            if (PhoneUseManager.isSupported) {
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_phone_use_speed_title)) },
-                ) {
-                    formItem {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.setting_phone_use_speed_desc))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PhoneUseSpeed.entries.forEach { speed ->
-                                    FilterChip(
-                                        selected = settings.phoneUseSpeed == speed,
-                                        onClick = { vm.updateSettings { it.copy(phoneUseSpeed = speed) } },
-                                        label = {
-                                            Text(
-                                                stringResource(
-                                                    when (speed) {
-                                                        PhoneUseSpeed.FAST -> R.string.setting_phone_use_speed_fast
-                                                        PhoneUseSpeed.STANDARD -> R.string.setting_phone_use_speed_standard
-                                                        PhoneUseSpeed.SLOW -> R.string.setting_phone_use_speed_slow
-                                                    }
-                                                )
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                            Text(
-                                stringResource(
-                                    R.string.setting_phone_use_speed_timing,
-                                    settings.phoneUseSpeed.settleMillis,
-                                    settings.phoneUseSpeed.openAppMillis,
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-}

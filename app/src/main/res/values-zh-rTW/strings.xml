@@ -896,7 +896,7 @@
   <string name="extensions_page_prompts_desc">管理及使用自訂提示</string>
   <string name="extensions_page_quick_messages_desc">管理共用的快速訊息範本</string>
   <string name="extensions_page_section_extensions">擴充功能</string>
-  <string name="extensions_page_title">擴充功能</string>
+  <string name="extensions_page_title">工具與自動化</string>
   <string name="favorite_page_no_favorites">尚無收藏</string>
   <string name="favorite_page_removed">已移除最愛</string>
   <string name="favorite_page_sort">排序</string>
@@ -5888,4 +5888,14 @@
     <string name="setting_typography_card_density_title">列表與卡片密度</string>
     <string name="setting_model_core_models_title">核心模型</string>
     <string name="setting_model_context_compress_title">上下文與壓縮</string>
+    <string name="extensions_page_catalog_title">能力目錄</string>
+    <string name="extensions_page_mcp_servers_title">MCP 伺服器</string>
+    <string name="extensions_page_mcp_servers_desc">管理全域 MCP 伺服器連線與可用工具</string>
+    <string name="extensions_page_worldbooks_desc">管理世界書與設定條目</string>
+    <string name="setting_tools_loading_schema_title">工具載入與 Schema 策略</string>
+    <string name="setting_tools_deferred_scopes_title">延遲載入範圍</string>
+    <string name="setting_tools_budget_guardrails_title">工具預算與護欄</string>
+    <string name="setting_tools_approval_fold_title">工具審批</string>
+    <string name="setting_tools_background_automation_title">後台任務與自動化執行</string>
+    <string name="setting_tools_loading_policy_summary">動態分層：%1$s · 延遲載入：%2$s</string>
 </resources>

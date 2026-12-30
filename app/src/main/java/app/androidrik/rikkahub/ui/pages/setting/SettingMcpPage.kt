@@ -101,6 +101,11 @@ import me.rerere.hugeicons.stroke.View
 import me.rerere.hugeicons.stroke.ViewOff
 import me.rerere.hugeicons.stroke.Settings03
 import app.androidrik.rikkahub.R
+import me.rerere.hugeicons.stroke.ArrowRight01
+import app.androidrik.rikkahub.ui.pages.setting.search.openSettingSearchResult
+import app.androidrik.rikkahub.ui.pages.setting.search.SettingDestination
+import app.androidrik.rikkahub.ui.context.LocalNavController
+import app.androidrik.rikkahub.Screen
 import app.androidrik.rikkahub.data.ai.tools.DeferredToolScope
 import app.androidrik.rikkahub.data.ai.mcp.McpCommonOptions
 import app.androidrik.rikkahub.data.ai.mcp.McpManager
@@ -129,6 +134,7 @@ import org.koin.compose.koinInject
 @Composable
 fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val navController = LocalNavController.current
     val mcpConfigs = settings.mcpServers
     val creationState = useEditState<McpServerConfig> { created ->
         vm.updateSettings { current -> current.copy(mcpServers = current.mcpServers + created) }
@@ -209,86 +215,35 @@ fun SettingMcpPage(vm: SettingVM = koinViewModel()) {
                     bottom = innerPadding.calculateBottomPadding() + 16.dp,
                 )
             ) {
-                // 动态分层加载总开关（peer⑤③ 缩水版）：重型 MCP schema 折叠为元工具
-                item(key = "mcp-dynamic-toggle") {
+                item(key = "tool_loading_policy_link") {
+                    val enabledTxt = stringResource(R.string.setting_preferences_chip_enabled)
+                    val disabledTxt = stringResource(R.string.setting_preferences_chip_disabled)
                     CardGroup {
                         item(
-                            headlineContent = {
-                                Text(stringResource(R.string.setting_mcp_page_dynamic_schema_title))
-                            },
-                            supportingContent = {
-                                Text(stringResource(R.string.setting_mcp_page_dynamic_schema_desc))
-                            },
-                            trailingContent = {
-                                Switch(
-                                    checked = settings.mcpDynamicSchemaLoading,
-                                    onCheckedChange = { checked ->
-                                        vm.updateSettings { it.copy(mcpDynamicSchemaLoading = checked) }
-                                    }
+                            onClick = {
+                                openSettingSearchResult(
+                                    navController = navController,
+                                    currentRoute = Screen.SettingMcp,
+                                    target = SettingDestination(
+                                        route = Screen.Extensions,
+                                        foldId = "tools.loading_schema",
+                                        anchorId = "tools.dynamic_schema_loading",
+                                        fallbackAnchorId = "Extensions.top",
+                                    ),
                                 )
                             },
-                        )
-                    }
-                }
-                // 原生延迟工具加载（DeepSeek deepseek-flash Responses/Anthropic & Claude 4.5+/5）
-                item(key = "native-deferred-tools-toggle") {
-                    CardGroup {
-                        item(
-                            headlineContent = {
-                                Text(stringResource(R.string.setting_mcp_page_native_deferred_title))
-                            },
+                            headlineContent = { Text(stringResource(R.string.setting_tools_loading_schema_title)) },
                             supportingContent = {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(stringResource(R.string.setting_mcp_page_native_deferred_desc))
-                                    if (settings.nativeDeferredToolLoading) {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            DeferredToolScope.entries.forEach { scopeOption ->
-                                                val label = when (scopeOption) {
-                                                    DeferredToolScope.MCP_ALL ->
-                                                        stringResource(R.string.setting_mcp_page_deferred_scope_mcp_all)
-                                                    DeferredToolScope.MCP_HEAVY ->
-                                                        stringResource(R.string.setting_mcp_page_deferred_scope_mcp_heavy)
-                                                    DeferredToolScope.PLUGINS ->
-                                                        stringResource(R.string.setting_mcp_page_deferred_scope_plugins)
-                                                    DeferredToolScope.SKILLS ->
-                                                        stringResource(R.string.setting_mcp_page_deferred_scope_skills)
-                                                    DeferredToolScope.OPTIONAL_LOCAL ->
-                                                        stringResource(R.string.setting_mcp_page_deferred_scope_optional_local)
-                                                }
-                                                val selected = scopeOption in settings.deferredToolScopes
-                                                FilterChip(
-                                                    selected = selected,
-                                                    onClick = {
-                                                        vm.updateSettings { current ->
-                                                            val next = current.deferredToolScopes.toMutableSet()
-                                                            if (!next.remove(scopeOption)) {
-                                                                next += scopeOption
-                                                                if (scopeOption == DeferredToolScope.MCP_ALL) {
-                                                                    next -= DeferredToolScope.MCP_HEAVY
-                                                                } else if (scopeOption == DeferredToolScope.MCP_HEAVY) {
-                                                                    next -= DeferredToolScope.MCP_ALL
-                                                                }
-                                                            }
-                                                            current.copy(deferredToolScopes = next)
-                                                        }
-                                                    },
-                                                    label = { Text(label) },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                Text(
+                                    stringResource(
+                                        R.string.setting_tools_loading_policy_summary,
+                                        if (settings.mcpDynamicSchemaLoading) enabledTxt else disabledTxt,
+                                        if (settings.nativeDeferredToolLoading) enabledTxt else disabledTxt,
+                                    )
+                                )
                             },
                             trailingContent = {
-                                Switch(
-                                    checked = settings.nativeDeferredToolLoading,
-                                    onCheckedChange = { checked ->
-                                        vm.updateSettings { it.copy(nativeDeferredToolLoading = checked) }
-                                    }
-                                )
+                                Icon(HugeIcons.ArrowRight01, contentDescription = null, modifier = Modifier.size(18.dp))
                             },
                         )
                     }

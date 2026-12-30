@@ -860,7 +860,7 @@
   <string name="extensions_page_prompts_desc">Manage and use custom prompts</string>
   <string name="extensions_page_quick_messages_desc">Manage shared quick message templates</string>
   <string name="extensions_page_section_extensions">Extensions</string>
-  <string name="extensions_page_title">Extensions</string>
+  <string name="extensions_page_title">Tools &amp; Automation</string>
   <string name="favorite_page_no_favorites">No favorites yet</string>
   <string name="favorite_page_removed">Favorite removed</string>
   <string name="favorite_page_sort">Sort</string>
@@ -5888,4 +5888,14 @@ Not counted here: the encoded size of images/documents (their count is shown ins
     <string name="setting_typography_card_density_title">List &amp; card density</string>
     <string name="setting_model_core_models_title">Core models</string>
     <string name="setting_model_context_compress_title">Context &amp; auto-compression</string>
+    <string name="extensions_page_catalog_title">Capability catalog</string>
+    <string name="extensions_page_mcp_servers_title">MCP servers</string>
+    <string name="extensions_page_mcp_servers_desc">Manage global MCP server connections and tools</string>
+    <string name="extensions_page_worldbooks_desc">Manage world books and lore entries</string>
+    <string name="setting_tools_loading_schema_title">Tool loading &amp; Schema policy</string>
+    <string name="setting_tools_deferred_scopes_title">Deferred loading scopes</string>
+    <string name="setting_tools_budget_guardrails_title">Tool budget &amp; guardrails</string>
+    <string name="setting_tools_approval_fold_title">Tool approval</string>
+    <string name="setting_tools_background_automation_title">Background tasks &amp; automation</string>
+    <string name="setting_tools_loading_policy_summary">Dynamic schema: %1$s · Deferred loading: %2$s</string>
 </resources>
