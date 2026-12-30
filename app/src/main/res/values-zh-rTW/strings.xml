@@ -4213,7 +4213,11 @@
   <string name="group_controls_scope_global_default">全域預設</string>
   <string name="group_controls_scope_group_only">僅本群</string>
   <string name="group_controls_summary_line">模型：%1$s · 思考：%2$s</string>
-  <string name="group_config_sheet_title">群聊設定</string>
+  <string name="group_config_sheet_other_entry_note">本面板管理成員與發言順序、單成員參數、工作區、壓縮與用量；群記憶開關與工具、MCP、技能授權請用圓環配置按鈕開啟的「群聊能力與擴充」。</string>
+  <string name="group_capabilities_other_entry_note">本面板管理群記憶開關、聯網/時間/寫入記憶授權與成員 MCP、技能授權；發言順序、單成員參數與工作區請用滑桿按鈕開啟的「群聊發言與規則」。</string>
+  <string name="files_picker_group_session_env">會話與環境</string>
+  <string name="files_picker_group_dialog_actions">對話與動作</string>
+  <string name="group_config_sheet_title">群聊發言與規則</string>
   <string name="group_controls_reply_custom">多成員點名</string>
   <string name="group_controls_reply_round_robin">有界輪詢</string>
   <string name="group_controls_reply_moderated">主持人</string>
@@ -5192,7 +5196,7 @@
   <string name="grp_cap_cap_time">時間與時區</string>
   <string name="grp_cap_cap_memory_write">群記憶寫入（逐次審批）</string>
   <string name="grp_cap_save_failed">儲存失敗</string>
-  <string name="grp_cap_title">群記憶與工具權限</string>
+  <string name="grp_cap_title">群聊能力與擴充</string>
   <string name="grp_cap_intro">群記憶面向本群所有目前及後來加入的成員，歷史與來源一併公開。退出成員不刪除記錄；刪除群會一併刪除。不會讀取或複製任何私聊記憶。</string>
   <string name="grp_cap_enable_memory">啟用本群公開記憶</string>
   <string name="grp_cap_memory_note">群記憶開啟後，各成員可讀取本群記錄。自動擷取不在背景執行；可手動摘錄，或讓獲授權成員引用公開來源申請寫入。</string>

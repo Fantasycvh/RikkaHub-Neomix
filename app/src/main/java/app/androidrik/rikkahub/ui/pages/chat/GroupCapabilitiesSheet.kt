@@ -94,6 +94,10 @@ internal fun GroupCapabilitiesSheet(
             TextButton(enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("group_skills_open"), onClick = { save(onOpenSkills) }) {
                 Text(stringResource(R.string.grp_cap_save_and_skills))
             }
+            Text(
+                text = stringResource(R.string.group_capabilities_other_entry_note),
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

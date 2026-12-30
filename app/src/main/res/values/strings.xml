@@ -4229,7 +4229,11 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="group_controls_scope_global_default">Global default</string>
   <string name="group_controls_scope_group_only">Group only</string>
   <string name="group_controls_summary_line">Model: %1$s · Reasoning: %2$s</string>
-  <string name="group_config_sheet_title">Group settings</string>
+  <string name="group_config_sheet_other_entry_note">This panel manages members, speaking order, per-member parameters, workspace, compression, and usage. For memory toggle and tool / MCP / skill grants, use Group capabilities &amp; extensions from the ring config button.</string>
+  <string name="group_capabilities_other_entry_note">This panel manages the group memory toggle, web/time/memory-write grants, and member MCP / skill grants. For speaking order, per-member parameters, and workspace, use Group speaking &amp; rules from the sliders button.</string>
+  <string name="files_picker_group_session_env">Session &amp; environment</string>
+  <string name="files_picker_group_dialog_actions">Conversation &amp; actions</string>
+  <string name="group_config_sheet_title">Group speaking &amp; rules</string>
   <string name="group_controls_reply_custom">Custom order</string>
   <string name="group_controls_reply_round_robin">Round-robin</string>
   <string name="group_controls_reply_moderated">Moderated</string>
@@ -5208,7 +5212,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="grp_cap_cap_time">Time &amp; time zone</string>
   <string name="grp_cap_cap_memory_write">Group memory write (per-call approval)</string>
   <string name="grp_cap_save_failed">Save failed</string>
-  <string name="grp_cap_title">Group memory &amp; tool grants</string>
+  <string name="grp_cap_title">Group capabilities &amp; extensions</string>
   <string name="grp_cap_intro">Group memory is visible to every current and future member, history and sources included. Leaving members do not delete records; deleting the group does. No private-chat memory is read or copied.</string>
   <string name="grp_cap_enable_memory">Enable group public memory</string>
   <string name="grp_cap_memory_note">With group memory on, members can read the group records. Automatic extraction does not run in the background; excerpt manually or let a granted member request a write citing public sources.</string>

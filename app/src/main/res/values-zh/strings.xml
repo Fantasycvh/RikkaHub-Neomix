@@ -4227,7 +4227,11 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="group_controls_scope_global_default">全局默认</string>
   <string name="group_controls_scope_group_only">仅本群</string>
   <string name="group_controls_summary_line">模型：%1$s · 思考：%2$s</string>
-  <string name="group_config_sheet_title">群聊配置</string>
+  <string name="group_config_sheet_other_entry_note">本面板管理成员与发言顺序、单成员参数、工作区、压缩与用量；群记忆开关与工具、MCP、技能授权请用圆环配置按钮打开的「群聊能力与扩展」。</string>
+  <string name="group_capabilities_other_entry_note">本面板管理群记忆开关、联网/时间/写入记忆授权与成员 MCP、技能授权；发言顺序、单成员参数与工作区请用滑杆按钮打开的「群聊发言与规则」。</string>
+  <string name="files_picker_group_session_env">会话与环境</string>
+  <string name="files_picker_group_dialog_actions">对话与动作</string>
+  <string name="group_config_sheet_title">群聊发言与规则</string>
   <string name="group_controls_reply_custom">多成员点名</string>
   <string name="group_controls_reply_round_robin">有界轮询</string>
   <string name="group_controls_reply_moderated">主持人</string>
@@ -5206,7 +5210,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="grp_cap_cap_time">时间与时区</string>
   <string name="grp_cap_cap_memory_write">群记忆写入（逐次审批）</string>
   <string name="grp_cap_save_failed">保存失败</string>
-  <string name="grp_cap_title">群记忆与工具权限</string>
+  <string name="grp_cap_title">群聊能力与扩展</string>
   <string name="grp_cap_intro">群记忆面向本群所有当前及后来加入的成员，历史与来源一并公开。退出成员不删除记录；删除群会一并删除。不会读取或复制任何私聊记忆。</string>
   <string name="grp_cap_enable_memory">启用本群公开记忆</string>
   <string name="grp_cap_memory_note">群记忆开启后，各成员可读取本群记录。自动提取不在后台运行；可手动摘录，或让获授权成员引用公开来源申请写入。</string>

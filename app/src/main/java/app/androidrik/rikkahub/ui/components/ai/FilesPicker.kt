@@ -182,8 +182,8 @@ internal fun FilesPicker(
             FilePickButton(onClick = onPickFile)
         }
 
-        // 会话配置盒模式开时，配置类入口已全部迁入盒（§四 行 2-8），面板只留上面 6 个按钮。
-        // 关盒 / 群聊时保持原有 7 行，形状与薄盒上线前一致。
+        // 配置盒接管时面板只留顶部 6 个附件按钮；群聊或未接管（STANDARD 关盒）保持配置行，
+        // 圆环单聊由 ChatHubRingBar 与 configBox || HUB_RING 接管配置入口（SPEC IA-RoundA §4.2）。
         if (!pureAttachmentsOnly) {
             ClassicPanelConfigRows(
                 conversation = conversation,
@@ -203,7 +203,7 @@ internal fun FilesPicker(
     }
 }
 
-/** SPEC IA-RoundA §4.2 / §8.1：B1-1C 纯抽取的经典面板配置行；B4-4C 再在同一份列表内分组排序。 */
+/** SPEC IA-RoundA §4.2 / §8.1：经典面板配置行分「会话与环境」「对话与动作」两组小标题；所有回调与原条件不变。 */
 @Composable
 internal fun ClassicPanelConfigRows(
     conversation: Conversation,
@@ -221,123 +221,130 @@ internal fun ClassicPanelConfigRows(
 ) {
     val settings = LocalSettings.current
     val navController = LocalNavController.current
-            HorizontalDivider(
-                modifier = Modifier.fillMaxWidth()
-            )
 
-            if (workspaces.isNotEmpty()) {
-                ChatWorkspaceRow(
-                    assistant = assistant,
-                    conversation = conversation,
-                    workspaces = workspaces,
-                    onUpdateAssistant = onUpdateAssistant,
-                    onUpdateConversation = onUpdateConversation,
-                    onNavigateToDetail = { id ->
-                        onDismiss()
-                        navController.navigate(Screen.WorkspaceDetail(id))
-                    },
-                    onNavigateToTerminal = { id ->
-                        onDismiss()
-                        navController.navigate(Screen.WorkspaceTerminal(id))
-                    },
-                    onNavigateToManage = {
-                        onDismiss()
-                        navController.navigate(Screen.Workspaces)
-                    },
-                )
-            }
+    // ── 会话与环境 ──
+    Text(
+        text = stringResource(R.string.files_picker_group_session_env),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+    )
+    if (workspaces.isNotEmpty()) {
+        ChatWorkspaceRow(
+            assistant = assistant,
+            conversation = conversation,
+            workspaces = workspaces,
+            onUpdateAssistant = onUpdateAssistant,
+            onUpdateConversation = onUpdateConversation,
+            onNavigateToDetail = { id ->
+                onDismiss()
+                navController.navigate(Screen.WorkspaceDetail(id))
+            },
+            onNavigateToTerminal = { id ->
+                onDismiss()
+                navController.navigate(Screen.WorkspaceTerminal(id))
+            },
+            onNavigateToManage = {
+                onDismiss()
+                navController.navigate(Screen.Workspaces)
+            },
+        )
+    }
 
-            // 会话级动作行：MCP 与「为此会话创建定时任务」并排一行（窄行省高度）；
-            // 定时任务与压缩/提示词预览一样是「对这条会话发起的动作」，不是聊天内容的一部分
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (settings.mcpServers.isNotEmpty()) {
-                    McpPickerListItem(
-                        assistant = assistant,
-                        servers = settings.mcpServers,
-                        mcpManager = mcpManager,
-                        modifier = Modifier.weight(1f),
-                        onUpdateAssistant = onUpdateAssistant,
-                    )
-                }
-                CompactPickerListItem(
-                    icon = HugeIcons.Time02,
-                    text = stringResource(R.string.scheduled_task_create_for_conversation),
-                    onClick = {
-                        onDismiss()
-                        onCreateScheduledTask()
-                    },
-                    modifier = if (settings.mcpServers.isNotEmpty()) Modifier.weight(1.5f) else Modifier,
-                )
-            }
+    // Workspace CWD：紧邻工作区下方（未绑定/未就绪时自身不渲染）
+    ChatWorkspaceCwdRow(
+        assistant = assistant,
+        conversation = conversation,
+        workspaces = workspaces,
+        onUpdateConversation = onUpdateConversation,
+    )
 
-            ChatExtensionsRow(
+    // 原 MCP + 定时任务双格 Row 不拆权重（1f / 1.5f 原样保留）
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (settings.mcpServers.isNotEmpty()) {
+            McpPickerListItem(
                 assistant = assistant,
-                conversation = conversation,
-                settings = settings,
+                servers = settings.mcpServers,
+                mcpManager = mcpManager,
+                modifier = Modifier.weight(1f),
                 onUpdateAssistant = onUpdateAssistant,
-                onUpdateConversationInjections = onUpdateConversationInjections,
-                onDismissHost = onDismiss,
             )
+        }
+        CompactPickerListItem(
+            icon = HugeIcons.Time02,
+            text = stringResource(R.string.scheduled_task_create_for_conversation),
+            onClick = {
+                onDismiss()
+                onCreateScheduledTask()
+            },
+            modifier = if (settings.mcpServers.isNotEmpty()) Modifier.weight(1.5f) else Modifier,
+        )
+    }
 
-            // Compress History Button
-            CompactPickerListItem(
-                icon = HugeIcons.Package01,
-                text = stringResource(R.string.chat_page_compress_context),
-                onClick = { onRequestCompress() },
-            ) {
-                if (conversation.messageNodes.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.chat_page_message_count, conversation.messageNodes.size),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 4.dp),
-                    )
-                }
-            }
+    ChatExtensionsRow(
+        assistant = assistant,
+        conversation = conversation,
+        settings = settings,
+        onUpdateAssistant = onUpdateAssistant,
+        onUpdateConversationInjections = onUpdateConversationInjections,
+        onDismissHost = onDismiss,
+    )
 
-            // 拼装后提示词预览（只读）：显示这次请求实际会发什么、按来源分段。
-            // 与真实请求共用同一条组装与 transformer 链，故不会漂移。
-            CompactPickerListItem(
-                icon = HugeIcons.Search01,
-                text = stringResource(R.string.prompt_inspect_title),
-                onClick = {
-                    navController.navigate(Screen.PromptInspect(conversation.id.toString()))
-                    onDismiss()
-                },
+    // ── 对话与动作 ──
+    Text(
+        text = stringResource(R.string.files_picker_group_dialog_actions),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+    )
+    if (assistant.allowConversationSystemPrompt && onEditSystemPrompt != null) {
+        CompactPickerListItem(
+            icon = HugeIcons.Setting07,
+            text = stringResource(R.string.chat_page_conversation_system_prompt),
+            onClick = {
+                onDismiss()
+                onEditSystemPrompt()
+            },
+        )
+    }
+
+    if (onEditGoal != null) {
+        CompactPickerListItem(
+            icon = HugeIcons.CheckList,
+            text = stringResource(R.string.chat_page_conversation_goal),
+            onClick = {
+                onDismiss()
+                onEditGoal()
+            },
+        )
+    }
+
+    CompactPickerListItem(
+        icon = HugeIcons.Package01,
+        text = stringResource(R.string.chat_page_compress_context),
+        onClick = { onRequestCompress() },
+    ) {
+        if (conversation.messageNodes.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.chat_page_message_count, conversation.messageNodes.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 4.dp),
             )
+        }
+    }
 
-            // Workspace CWD（未绑定/未就绪时自身不渲染）
-            ChatWorkspaceCwdRow(
-                assistant = assistant,
-                conversation = conversation,
-                workspaces = workspaces,
-                onUpdateConversation = onUpdateConversation,
-            )
-
-            if (assistant.allowConversationSystemPrompt && onEditSystemPrompt != null) {
-                CompactPickerListItem(
-                    icon = HugeIcons.Setting07,
-                    text = stringResource(R.string.chat_page_conversation_system_prompt),
-                    onClick = {
-                        onDismiss()
-                        onEditSystemPrompt()
-                    },
-                )
-            }
-
-            if (onEditGoal != null) {
-                CompactPickerListItem(
-                    icon = HugeIcons.CheckList,
-                    text = stringResource(R.string.chat_page_conversation_goal),
-                    onClick = {
-                        onDismiss()
-                        onEditGoal()
-                    },
-                )
-            }
+    CompactPickerListItem(
+        icon = HugeIcons.Search01,
+        text = stringResource(R.string.prompt_inspect_title),
+        onClick = {
+            navController.navigate(Screen.PromptInspect(conversation.id.toString()))
+            onDismiss()
+        },
+    )
 }
 
 

@@ -32,16 +32,17 @@ class FilesPickerPExtractionTest {
         assertTrue(rowsStart > callPos)
         val rowsBody = src.substring(rowsStart)
         val expectedOrder = listOf(
-            "HorizontalDivider(",
+            "files_picker_group_session_env",
             "ChatWorkspaceRow(",
+            "ChatWorkspaceCwdRow(",
             "McpPickerListItem(",
             "scheduled_task_create_for_conversation",
             "ChatExtensionsRow(",
-            "chat_page_compress_context",
-            "prompt_inspect_title",
-            "ChatWorkspaceCwdRow(",
+            "files_picker_group_dialog_actions",
             "chat_page_conversation_system_prompt",
             "chat_page_conversation_goal",
+            "chat_page_compress_context",
+            "prompt_inspect_title",
         )
         var cursor = -1
         for (token in expectedOrder) {
@@ -54,5 +55,7 @@ class FilesPickerPExtractionTest {
         assertTrue(rowsBody.contains("if (assistant.allowConversationSystemPrompt && onEditSystemPrompt != null)"))
         assertTrue(rowsBody.contains("if (onEditGoal != null)"))
         assertEquals(1, Regex("(?m)^\\s+ClassicPanelConfigRows\\(").findAll(src).count())
+        assertTrue(rowsBody.contains("Modifier.weight(1f)"))
+        assertTrue(rowsBody.contains("Modifier.weight(1.5f)"))
     }
 }

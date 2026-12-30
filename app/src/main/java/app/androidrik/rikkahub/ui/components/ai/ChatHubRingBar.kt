@@ -422,7 +422,7 @@ internal fun ChatHubRing(
         if (bindings.isReturnToHome) R.string.hub_ring_a11y_return_home
         else R.string.hub_ring_a11y_open_drawer,
     )
-    val a11yConfig = stringResource(R.string.hub_ring_a11y_config)
+    val a11yConfig = stringResource(if (bindings.groupChat) R.string.grp_cap_title else R.string.hub_ring_a11y_config)
     val a11yVoice = stringResource(R.string.hub_ring_a11y_voice)
     val a11yRuntime = stringResource(R.string.hub_ring_a11y_runtime)
 
