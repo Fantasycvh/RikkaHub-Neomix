@@ -355,12 +355,9 @@ fun ChatInput(
     val builtInSearchEnabled = menuChatModel?.let {
         it.hasBuiltInSearch(it.findProvider(settings.providers))
     } == true
-    val showConfigDot = slots.boxEntry && hasConfigOverrides(
-        enableWebSearch = enableSearch || builtInSearchEnabled,
-        reasoningLevel = assistant.reasoningLevel,
-        reasoningPresetId = assistant.reasoningPresetId,
-        memoryDisabled = memoryDisabled,
+    val showConfigDot = slots.boxEntry && hasSessionConfigDeviations(
         hasSessionOverrides = hasSessionOverrides,
+        memoryDisabled = memoryDisabled,
         permissionModeDeviated = permissionModeDeviated,
     )
     val context = LocalContext.current

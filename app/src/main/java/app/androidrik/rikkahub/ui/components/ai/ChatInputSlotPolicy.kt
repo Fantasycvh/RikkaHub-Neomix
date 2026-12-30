@@ -60,21 +60,17 @@ internal fun resolveChatInputSlots(
 }
 
 /**
- * 盒入口是否要画「有非默认配置」的小圆点。
+ * SPEC IA-RoundA §4.3：盒入口「有非默认配置」小圆点谓词。
  *
- * 只认**会话级 / 显式改过**的三项：联网搜索开、思考档位非 AUTO 或绑了预设、本会话记忆被禁用。
- * 本地工具刻意排除：它是助手级长期能力，多数用户本就开着几件，画上去等于恒亮，反而淹没前两项。
+ * 只认**本会话是否偏离助手默认**：会话覆写（`effectiveSessionConfig.hasAnyOverride`）、
+ * 本会话记忆停用（`conversation.memoryDisabled`）、权限模式偏离（`permissionModeDeviated`）。
+ * 不再拼入继承的搜索开关、思考档位或模型内置搜索挂载状态（那些属于 `ChatConfigSummary` 当前生效读数）。
  */
-internal fun hasConfigOverrides(
-    enableWebSearch: Boolean,
-    reasoningLevel: ReasoningLevel,
-    reasoningPresetId: String?,
+internal fun hasSessionConfigDeviations(
+    hasSessionOverrides: Boolean,
     memoryDisabled: Boolean,
-    hasSessionOverrides: Boolean = false,
-    permissionModeDeviated: Boolean = false,
-): Boolean = enableWebSearch || reasoningPresetId != null ||
-    reasoningLevel != ReasoningLevel.AUTO || memoryDisabled ||
-    hasSessionOverrides || permissionModeDeviated
+    permissionModeDeviated: Boolean,
+): Boolean = hasSessionOverrides || memoryDisabled || permissionModeDeviated
 
 internal data class ChatConfigSummary(
     val visibleTokens: List<String>,

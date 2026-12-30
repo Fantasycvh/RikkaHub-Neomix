@@ -1,6 +1,5 @@
 package app.androidrik.rikkahub.ui.components.ai
 
-import app.androidrik.ai.core.ReasoningLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -108,43 +107,27 @@ class ChatInputSlotPolicyTest {
         assertTrue(slots.boxEntry)
     }
 
-    // ── 入口小圆点（非默认配置）──────────────────────────────────────────────
+    // ── 入口小圆点（本会话偏离助手默认，SPEC IA-RoundA §4.3）────────────────────
 
     @Test
-    fun `全默认时不画圆点`() {
-        assertFalse(
-            hasConfigOverrides(
-                enableWebSearch = false,
-                reasoningLevel = ReasoningLevel.AUTO,
-                reasoningPresetId = null,
-                memoryDisabled = false,
-            )
-        )
-    }
-
-    @Test
-    fun `三项任意一项非默认就画圆点`() {
-        assertTrue(
-            "开了联网搜索",
-            hasConfigOverrides(
-                enableWebSearch = true,
-                reasoningLevel = ReasoningLevel.AUTO,
-                reasoningPresetId = null,
-                memoryDisabled = false,
-            )
-        )
-        assertTrue(
-            hasConfigOverrides(
-                enableWebSearch = false,
-                reasoningLevel = ReasoningLevel.HIGH,
-                reasoningPresetId = null,
-                memoryDisabled = false,
-            )
-        )
-        assertTrue("绑了预设（档位可能仍是 AUTO）必画", hasConfigOverrides(false, ReasoningLevel.AUTO, "p1", false))
-        assertTrue("本会话隐身", hasConfigOverrides(false, ReasoningLevel.AUTO, null, true))
-        assertTrue("有会话级覆写", hasConfigOverrides(false, ReasoningLevel.AUTO, null, false, hasSessionOverrides = true))
-        assertTrue("权限档偏离默认", hasConfigOverrides(false, ReasoningLevel.AUTO, null, false, permissionModeDeviated = true))
+    fun `SPEC 4-3 dot truth table only lights on session deviations`() {
+        for (hasSessionOverrides in listOf(false, true)) {
+            for (memoryDisabled in listOf(false, true)) {
+                for (permissionModeDeviated in listOf(false, true)) {
+                    val expected = hasSessionOverrides || memoryDisabled || permissionModeDeviated
+                    assertEquals(
+                        "overrides=$hasSessionOverrides memoryDisabled=$memoryDisabled permDeviated=$permissionModeDeviated",
+                        expected,
+                        hasSessionConfigDeviations(
+                            hasSessionOverrides = hasSessionOverrides,
+                            memoryDisabled = memoryDisabled,
+                            permissionModeDeviated = permissionModeDeviated,
+                        ),
+                    )
+                }
+            }
+        }
+        assertFalse(hasSessionConfigDeviations(false, false, false))
     }
 
     @Test

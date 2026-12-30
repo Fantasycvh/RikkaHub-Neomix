@@ -590,16 +590,27 @@ class SettingsRoundACharacterizationTest {
     }
 
     @Test
-    fun `SPEC IA-RoundA §4-3 ChatInput receives effective assistant and current dot predicate pins baseline`() {
+    fun `SPEC IA-RoundA §4-3 dot uses hasSessionConfigDeviations from session override memory and permission sources`() {
         val chatInput = compact(readSource("app/androidrik/rikkahub/ui/components/ai/ChatInput.kt"))
         assertTrue("ChatInput must read assistant from effectiveSettings projection", chatInput.contains("settings.getCurrentAssistant()"))
-        assertTrue(chatInput.contains("val showConfigDot = slots.boxEntry && hasConfigOverrides("))
+        assertTrue(chatInput.contains("val showConfigDot = slots.boxEntry && hasSessionConfigDeviations("))
+        assertTrue(chatInput.contains("hasSessionOverrides = hasSessionOverrides,"))
+        assertTrue(chatInput.contains("memoryDisabled = memoryDisabled,"))
+        assertTrue(chatInput.contains("permissionModeDeviated = permissionModeDeviated,"))
+        assertFalse(chatInput.contains("hasConfigOverrides("))
 
-        // 现状真值表（独立 B 提交改 hasSessionConfigDeviations 时同步重写本段与 ChatInputSlotPolicyTest）
+        val chatPage = compact(readSource("app/androidrik/rikkahub/ui/pages/chat/ChatPage.kt"))
+        assertTrue(chatPage.contains("hasSessionOverrides = effectiveSessionConfig.hasAnyOverride"))
+        assertTrue(chatPage.contains("memoryDisabled = conversation.memoryDisabled"))
+
         val dotSource = compact(readSource("app/androidrik/rikkahub/ui/components/ai/ChatInputSlotPolicy.kt"))
-        assertTrue(dotSource.contains("internal fun hasConfigOverrides("))
-        assertTrue(dotSource.contains("hasSessionOverrides: Boolean = false"))
-        assertNotNull(dotSource)
+        assertTrue(dotSource.contains("internal fun hasSessionConfigDeviations("))
+        assertTrue(
+            Regex(
+                """hasSessionConfigDeviations\(\s*hasSessionOverrides:\s*Boolean,\s*memoryDisabled:\s*Boolean,\s*permissionModeDeviated:\s*Boolean,?\s*\)\s*:\s*Boolean\s*=\s*hasSessionOverrides\s*\|\|\s*memoryDisabled\s*\|\|\s*permissionModeDeviated"""
+            ).containsMatchIn(dotSource)
+        )
+        assertFalse(dotSource.contains("hasConfigOverrides("))
     }
 
     private fun richAssistant() = Assistant(
