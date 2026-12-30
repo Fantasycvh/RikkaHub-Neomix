@@ -5768,6 +5768,8 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chart_waterfall_order">Sorting and Top N would change the balance. Choose an optional role column (delta, subtotal, total).</string>
   <string name="chart_delta">All changes</string>
   <string name="chart_waterfall_error">Check the running balance and roles. Subtotals and totals must equal the balance.</string>
+  <string name="visual_cap_markdown_rating_title">Ratings</string>
+  <string name="visual_cap_markdown_rating_desc">Show scores with explicit maxima in the original order.</string>
   <string name="table_chart_histogram">Histogram</string>
   <string name="table_chart_sample">Sample column</string>
   <string name="table_chart_row_label">Row labels</string>

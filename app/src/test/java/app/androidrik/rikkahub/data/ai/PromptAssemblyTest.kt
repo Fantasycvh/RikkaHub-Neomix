@@ -856,6 +856,9 @@ class PromptAssemblyTest {
         assertEquals(before, blocksOf(rich).dropLast(1))
         assertEquals(SystemBlockSource.MARKDOWN_VISUAL_HINT, blocksOf(rich).last().source)
         assertTrue("::: metrics" in blocksOf(rich).last().content)
+        assertFalse(before.any { "::: rating" in it.content })
+        assertFalse("::: rating" in blocksOf(moderate).last().content)
+        assertTrue("::: rating" in blocksOf(rich).last().content)
         assertTrue("::: progress" in blocksOf(rich).last().content)
         assertTrue("::: ranking" in blocksOf(rich).last().content)
         assertTrue("::: sparkline" in blocksOf(rich).last().content)
@@ -886,6 +889,7 @@ class PromptAssemblyTest {
         val limited = hints(VisualGuidanceGroups(interactiveEdu = false, structured = false, dataMetrics = false))
         assertFalse("RikkaEdu" in limited.getValue(SystemBlockSource.VISUAL_CARD_HINT))
         assertFalse(":::" in limited.getValue(SystemBlockSource.MARKDOWN_VISUAL_HINT))
+        assertFalse("::: rating" in hints(VisualGuidanceGroups(dataMetrics = false)).getValue(SystemBlockSource.MARKDOWN_VISUAL_HINT))
         val none = hints(VisualGuidanceGroups(false, false, false, false, false))
         assertFalse(SystemBlockSource.VISUAL_CARD_HINT in none || SystemBlockSource.MARKDOWN_VISUAL_HINT in none)
         val json = kotlinx.serialization.json.Json

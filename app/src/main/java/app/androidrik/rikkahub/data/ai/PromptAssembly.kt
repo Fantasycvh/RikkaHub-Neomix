@@ -347,7 +347,8 @@ internal fun buildSystemBlocks(
             }
             if (rich && groups.dataMetrics) {
                 add("For compact data blocks, wrap a Markdown table inside ::: metrics (label, value, optional change with [good]/[bad], optional 4th-column comma numbers or target), " +
-                    "::: progress (item, % or num/den, optional note), ::: ranking (name, value, optional note; keeps order), or ::: sparkline (label, value, comma numbers, optional change).")
+                    "::: progress (item, % or num/den, optional note), ::: rating (name, score, positive maximum, optional note, up to 20 rows, no inferred scales), " +
+                    "::: ranking (name, value, optional note; keeps order), or ::: sparkline (label, value, comma numbers, optional change).")
             }
         }.joinToString(" ")
         if (content.isNotEmpty()) blocks += SystemBlock(SystemBlockSource.MARKDOWN_VISUAL_HINT, content = content)

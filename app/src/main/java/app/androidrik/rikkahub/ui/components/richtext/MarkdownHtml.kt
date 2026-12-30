@@ -407,6 +407,7 @@ private fun transformContainerBlockquote(
             }
         }
         "progress" -> if (header.closed && tryConvertProgressHtml(doc, quote, bodyEls, ::appendOuterTitle)) return
+        "rating" -> if (header.closed && tryConvertRatingHtml(doc, quote, bodyEls, ::appendOuterTitle)) return
         "ranking" -> if (header.closed && tryConvertRankingHtml(doc, quote, bodyEls, ::appendOuterTitle)) return
         "sparkline" -> if (header.closed && tryConvertSparklineHtml(doc, quote, bodyEls, ::appendOuterTitle)) return
         "steps" -> {

@@ -227,6 +227,23 @@ internal object VisualCapabilityCatalog {
             isAvailable = { true },
         ),
         VisualCapabilityItem(
+            id = "markdown_rating",
+            category = VisualCapabilityCategory.DATA_CHARTS,
+            renderKind = VisualCapabilityRenderKind.MARKDOWN,
+            titleRes = R.string.visual_cap_markdown_rating_title,
+            summaryRes = R.string.visual_cap_markdown_rating_desc,
+            syntaxSummary = "::: rating [Title] + name, score, maximum, optional note",
+            sampleContent = """
+                ::: rating Review
+                | Item | Score | Maximum | Note |
+                | --- | ---: | ---: | --- |
+                | Readability | 8.5 | 10 | Manual review |
+                | Coverage | 92 | 100 | Suite A |
+                :::
+            """.trimIndent(),
+            isAvailable = { true },
+        ),
+        VisualCapabilityItem(
             id = "markdown_ranking",
             category = VisualCapabilityCategory.DATA_CHARTS,
             renderKind = VisualCapabilityRenderKind.MARKDOWN,

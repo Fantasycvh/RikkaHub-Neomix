@@ -5768,6 +5768,8 @@
   <string name="chart_waterfall_order">排序和前 N 項會改變累計結果，已停用。可指定角色欄（delta、subtotal、total）。</string>
   <string name="chart_delta">全部按增減額</string>
   <string name="chart_waterfall_error">請檢查累計範圍和列角色。小計和總計必須等於目前餘額。</string>
+  <string name="visual_cap_markdown_rating_title">評分</string>
+  <string name="visual_cap_markdown_rating_desc">依原順序顯示分數、滿分和備註。</string>
   <string name="table_chart_histogram">直方圖</string>
   <string name="table_chart_sample">樣本欄</string>
   <string name="table_chart_row_label">列標籤</string>

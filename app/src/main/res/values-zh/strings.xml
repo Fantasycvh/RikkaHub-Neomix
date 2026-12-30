@@ -5770,6 +5770,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chart_waterfall_order">排序和前 N 项会改变累计结果，已禁用。可指定角色列（delta、subtotal、total）。</string>
   <string name="chart_delta">全部按增减额</string>
   <string name="chart_waterfall_error">请检查累计范围和行角色。小计和总计必须等于当前余额。</string>
+  <string name="visual_cap_markdown_rating_title">评分</string>
+  <string name="visual_cap_markdown_rating_desc">按原顺序显示分值、满分和备注。</string>
   <string name="table_chart_histogram">直方图</string>
   <string name="table_chart_sample">样本列</string>
   <string name="table_chart_row_label">行标签</string>

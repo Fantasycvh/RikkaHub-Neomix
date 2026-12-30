@@ -9,6 +9,7 @@ import app.androidrik.rikkahub.ui.components.cards.CARD_ASSET_BASE_URL
 import app.androidrik.rikkahub.ui.components.cards.CardLocalAssets
 import app.androidrik.rikkahub.ui.components.richtext.metricTable
 import app.androidrik.rikkahub.ui.components.richtext.progressSpec
+import app.androidrik.rikkahub.ui.components.richtext.ratingSpec
 import app.androidrik.rikkahub.ui.components.richtext.rankingSpec
 import app.androidrik.rikkahub.ui.components.richtext.sparklineSpec
 import app.androidrik.rikkahub.ui.components.richtext.toTableChart
@@ -25,7 +26,7 @@ class VisualCapabilityCatalogTest {
     @Test
     fun `catalog has unique ids, covers every category, and references only allowed local assets`() {
         val items = VisualCapabilityCatalog.items
-        assertEquals(34, items.size)
+        assertEquals(35, items.size)
         assertEquals(items.size, items.map { it.id }.toSet().size)
         assertEquals(VisualCapabilityCategory.entries.toSet(), items.map { it.category }.toSet())
 
@@ -86,6 +87,10 @@ class VisualCapabilityCatalogTest {
                         "markdown_progress" -> {
                             val c = doc.blocks.filterIsInstance<MarkdownBlock.CustomContainer>().single { it.name == "progress" }
                             assertNotNull(c.progressSpec())
+                        }
+                        "markdown_rating" -> {
+                            val c = doc.blocks.single() as MarkdownBlock.CustomContainer
+                            assertEquals(2, c.ratingSpec()?.size)
                         }
                         "markdown_ranking" -> {
                             val c = doc.blocks.filterIsInstance<MarkdownBlock.CustomContainer>().single { it.name == "ranking" }

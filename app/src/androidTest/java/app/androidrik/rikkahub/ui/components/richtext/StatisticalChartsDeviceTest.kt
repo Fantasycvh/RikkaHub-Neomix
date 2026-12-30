@@ -280,4 +280,30 @@ class StatisticalChartsDeviceTest {
         compose.onNodeWithTag("stat-waterfall").assertIsDisplayed()
         savePng("water-export", compose.onNodeWithTag("water-export").captureToImage().asAndroidBitmap())
     }
+
+    @Test
+    fun ratingWaitsForClosureAndKeepsMissingMaximumAsTable() {
+        val prefix = "::: rating Review\n|Task|Score|Max|Note|\n|---|---|---|---|\n|Z|0|5|Pending|\n"
+        var md by mutableStateOf(prefix + "|A|8.50|10|Manual|\n")
+        var streaming by mutableStateOf(true)
+        compose.setContent {
+            TestEnv {
+                androidx.compose.foundation.layout.Column(Modifier.width(240.dp)) {
+                    MarkdownBlock(content = md, streaming = streaming)
+                }
+            }
+        }
+        compose.onNodeWithTag("markdown-rating").assertDoesNotExist()
+        // Markdown reparses on Dispatchers.Default. Compose idleness alone can still show the last document.
+        compose.runOnIdle { md += ":::"; streaming = false }
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("markdown-rating").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("markdown-rating").assertIsDisplayed()
+        compose.onNodeWithText("8.50 / 10").assertExists()
+        savePng("rating", compose.onNodeWithTag("markdown-rating").captureToImage().asAndroidBitmap())
+        compose.runOnIdle { md = prefix + "|A|8.50||Manual|\n:::" }
+        val chartAction = target.getString(R.string.markdown_table_chart)
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription(chartAction).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("markdown-rating").assertDoesNotExist()
+        compose.onNodeWithContentDescription(chartAction).assertExists()
+    }
 }

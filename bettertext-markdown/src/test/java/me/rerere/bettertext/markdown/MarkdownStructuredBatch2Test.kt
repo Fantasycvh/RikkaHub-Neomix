@@ -249,7 +249,7 @@ class MarkdownStructuredBatch2Test {
 
     @Test
     fun `lightweight data containers progress ranking sparkline parse when closed and stay literal in code`() {
-        for (kind in listOf("progress", "ranking", "sparkline")) {
+        for (kind in listOf("progress", "rating", "ranking", "sparkline")) {
             val md = ":::\n|A|B|\n|---|---|\n|One|50%|\n:::".replaceFirst(":::", "::: $kind Title")
             val container = parseMarkdown(md).blocks.single() as CustomContainer
             assertEquals(kind, container.name)

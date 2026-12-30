@@ -76,7 +76,7 @@ internal data class SparklineSpec(
     val rows: List<SparklineRowSpec>,
 )
 
-private val progressNumberPattern = Regex("""[+]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?""")
+internal val progressNumberPattern = Regex("""[+]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?""")
 
 private fun progressNumber(text: String): Double? {
     val digits = text.trim()

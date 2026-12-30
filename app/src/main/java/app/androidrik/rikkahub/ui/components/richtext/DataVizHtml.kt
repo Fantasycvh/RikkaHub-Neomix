@@ -211,8 +211,8 @@ internal fun tryConvertSparklineHtml(
     return true
 }
 
-private fun buildProgressSvgBar(doc: Document, ratio: Double, tone: MetricChangeTone): Element {
-    val fillWidth = (ratio.coerceIn(0.02, 1.0) * 100.0)
+internal fun buildProgressSvgBar(doc: Document, ratio: Double, tone: MetricChangeTone, minimum: Double = 0.02): Element {
+    val fillWidth = (ratio.coerceIn(minimum, 1.0) * 100.0)
     val fillHex = when (tone) {
         MetricChangeTone.GOOD -> "#1b8a5a"
         MetricChangeTone.BAD -> "#c62828"

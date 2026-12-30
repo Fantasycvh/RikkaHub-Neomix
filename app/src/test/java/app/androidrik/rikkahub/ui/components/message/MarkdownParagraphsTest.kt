@@ -14,6 +14,7 @@ class MarkdownParagraphsTest {
             "::: steps Plan\n1. One\n\n2. Two\n:::",
             "::: compare\n### Left\nA\n\n### Right\nB\n:::",
             "::: progress Check\n|Item|Done|\n|---|---|\n|A|80%|\n\n|B|20%|\n:::",
+            "::: rating Scores\n\n|Item|Score|Max|\n|---|---|---|\n|A|9|10|\n\n:::",
             "::: ranking Ranks\n|Item|Score|\n|---|---|\n|A|10|\n:::",
             "::: sparkline Trends\n|Metric|Series|\n|---|---|\n|QPS|1,2,3|\n:::",
             "[^1]: Footnote line 1\n\n    Footnote para 2",

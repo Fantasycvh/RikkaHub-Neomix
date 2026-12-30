@@ -216,6 +216,11 @@ internal fun StructuredContainerBlock(
             if (spec == null) FallbackContainerBlock(block, title, body)
             else ProgressCards(spec, if (block.title.isEmpty()) null else title)
         }
+        "rating" -> {
+            val spec = remember(block) { block.ratingSpec() }
+            if (spec == null) FallbackContainerBlock(block, title, body)
+            else RatingCards(spec, if (block.title.isEmpty()) null else title)
+        }
         "ranking" -> {
             val spec = remember(block) { block.rankingSpec() }
             if (spec == null) FallbackContainerBlock(block, title, body)
