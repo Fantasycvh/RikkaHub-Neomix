@@ -1289,7 +1289,7 @@
   <string name="setting_display_page_live_update_notification">Live Update Notification</string>
   <string name="setting_display_page_live_update_notification_desc">Show real-time notification updates during message generation (Android 15+)</string>
   <string name="setting_display_page_message_jumper_position_desc">Move  Message Jumper to left side</string>
-  <string name="setting_display_page_message_jumper_position_title">Message Jumper Position</string>
+  <string name="setting_display_page_message_jumper_position_title">Show message jumper on the left</string>
   <string name="setting_display_page_notification_message_generated">Enable notification after message generated</string>
   <string name="setting_display_page_notification_message_generated_desc">Show a notification when a message is generated if the app is not in the foreground</string>
   <string name="setting_display_page_paste_long_text_as_file_desc">When pasting text exceeds the threshold, automatically save it as a file attachment</string>
@@ -5903,6 +5903,10 @@ Not counted here: the encoded size of images/documents (their count is shown ins
     <string name="setting_system_notification_keepalive_title">Notifications &amp; keep-alive</string>
     <string name="setting_system_language_identity_title">Language &amp; app identity</string>
     <string name="setting_chat_input_title">Chat &amp; input</string>
+    <string name="setting_chat_reading_details_title">Reading, attachments &amp; browsing</string>
+    <string name="setting_chat_input_mode_shell_title">Input mode &amp; shell</string>
+    <string name="setting_display_page_chat_config_box_hub_ring_hint">Hub Ring mode always shows the config panel. This switch takes effect after switching back to Standard input.</string>
+    <string name="setting_appearance_generation_motion_title">Generation motion &amp; feedback</string>
     <string name="setting_home_group_chat_personal">Chat &amp; personalization</string>
     <string name="setting_home_group_models">Model &amp; generation</string>
     <string name="setting_home_group_memory_capability">Memory &amp; capabilities</string>

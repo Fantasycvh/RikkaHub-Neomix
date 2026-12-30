@@ -10,7 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +58,7 @@ import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.CardGroupValueChip
 import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
+import app.androidrik.rikkahub.ui.components.ui.settingAdvancedGroup
 import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.context.LocalToaster
@@ -61,6 +66,11 @@ import app.androidrik.rikkahub.ui.pages.setting.components.AppSkinSettings
 import app.androidrik.rikkahub.ui.pages.setting.components.AvatarFrameParamsSheet
 import app.androidrik.rikkahub.ui.pages.setting.components.ChainOfThoughtCustomSheet
 import app.androidrik.rikkahub.ui.pages.setting.components.ChatAppearanceSettings
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.buildFoldHint
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 import app.androidrik.rikkahub.ui.theme.ChatAppearanceRegistry
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.ui.theme.SkinSelection
@@ -136,6 +146,25 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
     var deletingFrameScheme by remember { mutableStateOf<AvatarFrameScheme?>(null) }
     var deletingCotScheme by remember { mutableStateOf<ChainOfThoughtScheme?>(null) }
     val schemeSavedMsg = stringResource(R.string.setting_personalization_scheme_saved)
+    var activeFold by rememberSaveable { mutableStateOf<String?>(null) }
+    val generationMotionFoldTitle = stringResource(R.string.setting_appearance_generation_motion_title)
+    val genEnabledChip = stringResource(R.string.setting_preferences_chip_enabled)
+    val genDisabledChip = stringResource(R.string.setting_preferences_chip_disabled)
+    val generationMotionFoldHint = buildFoldHint(
+        listOf(
+            if (displaySetting.enableGenerationSizeAnimation) genEnabledChip else genDisabledChip,
+            if (displaySetting.useAppIconStyleLoadingIndicator) genEnabledChip else genDisabledChip,
+            if (displaySetting.enableMessageGenerationHapticEffect) genEnabledChip else genDisabledChip,
+        ),
+        fallback = generationMotionFoldTitle,
+    )
+    val handle = rememberSettingRevealHost(
+        spec = appearanceMessagePageSpec,
+        settings = settings,
+        onSelectTab = { },
+        onExpandFold = { fold -> activeFold = fold },
+        pageTopAnchorId = appearanceMessagePageSpec.pageTopAnchorId,
+    )
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     GlassTopBarScaffold(
@@ -151,39 +180,46 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = CustomColors.topBarColors.containerColor,
     ) { contentPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding + appSkinPagePadding(),
-            verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
+        CompositionLocalProvider(
+            LocalSettingAnchorRegistry provides handle.registry,
+            LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value,
         ) {
-            item(key = "app_skin") {
-                AppSkinSettings(
-                    displaySetting,
-                    settings = settings,
-                    onApply = { target, preview ->
-                        val before = displaySetting
-                        scope.launch {
-                            try {
-                                SkinTrialController.shared.applyDirect(before, target, preview, update = { transform ->
-                                    store.update { it.copy(displaySetting = transform(it.displaySetting)) }
-                                })
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                toaster.show(failure.message.orEmpty(), type = ToastType.Error)
+            val topAnchorModifier = Modifier.settingAnchor(appearanceMessagePageSpec.pageTopAnchorId)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(contentPadding + appSkinPagePadding()),
+                verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
+            ) {
+                Column(modifier = topAnchorModifier) {
+                    AppSkinSettings(
+                        displaySetting,
+                        settings = settings,
+                        onApply = { target, preview ->
+                            val before = displaySetting
+                            scope.launch {
+                                try {
+                                    SkinTrialController.shared.applyDirect(before, target, preview, update = { transform ->
+                                        store.update { it.copy(displaySetting = transform(it.displaySetting)) }
+                                    })
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    toaster.show(failure.message.orEmpty(), type = ToastType.Error)
+                                }
                             }
-                        }
-                    },
-                    onEdit = { before, after ->
-                        updateDisplaySetting { current ->
-                            SkinSelection.from(current).withEdits(before, after).applyTo(current)
-                        }
-                    },
-                    onUpdateDisplay = ::updateDisplaySetting,
-                )
-            }
+                        },
+                        onEdit = { before, after ->
+                            updateDisplaySetting { current ->
+                                SkinSelection.from(current).withEdits(before, after).applyTo(current)
+                            }
+                        },
+                        onUpdateDisplay = ::updateDisplaySetting,
+                    )
+                }
 
-            item(key = "chat_appearance") {
                 ChatAppearanceSettings(
                     display = displaySetting,
                     appearance = appearance,
@@ -201,9 +237,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                     onFollowSkin = { updateDisplaySetting { it.copy(chatAppearanceDetached = false) } },
                     onChange = ::updateAppearance,
                 )
-            }
 
-            item(key = "message_display") {
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.setting_page_message_display_settings)) },
@@ -366,9 +400,25 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                         },
                     )
                 }
-            }
 
-            item(key = "personalization") {
+                CardGroup(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) {
+                    settingAdvancedGroup(
+                        title = generationMotionFoldTitle,
+                        hint = generationMotionFoldHint,
+                        foldId = "appearance.generation_motion",
+                        expanded = activeFold == "appearance.generation_motion",
+                        onToggle = { open -> activeFold = if (open) "appearance.generation_motion" else null },
+                        highlighted = handle.highlightedAnchor.value == "appearance.generation_motion",
+                    ) {
+                        appearanceGenerationMotionFoldItems(
+                            displaySetting = displaySetting,
+                            onUpdateDisplaySetting = ::updateDisplaySetting,
+                        )
+                    }
+                }
+
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.setting_display_page_personalization_title)) },
@@ -478,10 +528,8 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                         },
                     )
                 }
-            }
 
-            if (settings.avatarFrameSchemes.isNotEmpty()) {
-                item(key = "avatar_frame_schemes") {
+                if (settings.avatarFrameSchemes.isNotEmpty()) {
                     CardGroup(
                         modifier = Modifier.padding(horizontal = 8.dp),
                         title = { Text(stringResource(R.string.setting_display_page_avatar_frame_schemes_title)) },
@@ -504,10 +552,8 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                         }
                     }
                 }
-            }
 
-            if (settings.cotStyleSchemes.isNotEmpty()) {
-                item(key = "cot_schemes") {
+                if (settings.cotStyleSchemes.isNotEmpty()) {
                     CardGroup(
                         modifier = Modifier.padding(horizontal = 8.dp),
                         title = { Text(stringResource(R.string.setting_display_page_cot_schemes_title)) },
@@ -530,9 +576,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                         }
                     }
                 }
-            }
 
-            item(key = "usage_display") {
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.setting_page_usage_display_settings)) },
@@ -570,7 +614,7 @@ fun SettingAppearanceMessagePage(vm: SettingVM = koinViewModel()) {
                         },
                     )
                 }
-            }
+        }
         }
     }
 

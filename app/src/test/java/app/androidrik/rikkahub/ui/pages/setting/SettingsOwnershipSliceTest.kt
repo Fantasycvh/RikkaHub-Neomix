@@ -87,6 +87,24 @@ class SettingsOwnershipSliceTest {
                 ),
                 0,
             ),
+            chatInputPageSpec to Triple(
+                SettingOwnershipLedger.entries.filter { it.canonicalRoute == "SettingPreferencesGeneral" }.map { it.ownershipKey }.toSet(),
+                listOf(
+                    "app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/GeneralPageSections.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/ChatInputPageSpec.kt",
+                ),
+                0,
+            ),
+            appearanceMessagePageSpec to Triple(
+                setOf("appearance.generation_size_animation", "appearance.app_icon_loading_indicator", "appearance.generation_haptic_effect"),
+                listOf(
+                    "app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceMessagePage.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/AppearanceGenerationMotionFoldSection.kt",
+                    "app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceMessagePageSpec.kt",
+                ),
+                0,
+            ),
         )
         val byKey = SettingOwnershipLedger.entries.associateBy { it.ownershipKey }
         for ((spec, meta) in expectations) {
@@ -427,6 +445,134 @@ class SettingsOwnershipSliceTest {
                     assertEquals(item.target.anchorId, decision.primaryAnchorId)
                 } else {
                     assertEquals(item.target.fallbackAnchorId, decision.primaryAnchorId)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `SPEC 2-2 chat input and generation motion slices preserve keywords visibility and pure reveal`() {
+        // 1) chatInputPageSpec ownershipKeys 覆盖台账 15 键；items 仅含 searchableInGlobal=true 的 14 键
+        val generalLedger = SettingOwnershipLedger.entries.filter { it.canonicalRoute == "SettingPreferencesGeneral" }
+        assertEquals(15, generalLedger.size)
+        assertEquals(generalLedger.map { it.ownershipKey }.toSet(), chatInputPageSpec.ownershipKeys)
+        val searchableLedgerKeys = generalLedger.filter { it.searchableInGlobal }.map { it.ownershipKey }.toSet()
+        assertEquals(searchableLedgerKeys, chatInputPageSpec.items.mapNotNull { it.ownershipKey }.toSet())
+        assertFalse(searchableLedgerKeys.contains("chat.im_mode_link"))
+        assertTrue("chat.im_mode_link" in chatInputPageSpec.anchorIds)
+        // im_mode_link 锚点若被直接定位仍可展开 chat.input_mode_shell 并落链接行（不修改 Settings）
+        val linkDecision = app.androidrik.rikkahub.ui.pages.setting.search.resolveSettingRevealTarget(
+            Settings(),
+            chatInputPageSpec,
+            app.androidrik.rikkahub.ui.pages.setting.search.SettingDestination(
+                route = app.androidrik.rikkahub.Screen.SettingPreferencesGeneral,
+                foldId = "chat.input_mode_shell",
+                anchorId = "chat.im_mode_link",
+                fallbackAnchorId = "SettingPreferencesGeneral.top",
+            ),
+        ) as app.androidrik.rikkahub.ui.pages.setting.search.SettingRevealDecision.Execute
+        assertEquals("chat.im_mode_link", linkDecision.primaryAnchorId)
+        assertEquals("chat.input_mode_shell", linkDecision.toExpandFold)
+
+        // 2) 从 SettingAppearanceInteraction 迁入的圆环交互/双击旧标题，目录接替为聊天与输入折叠且不丢关键词
+        for (legacyTitle in listOf(
+            R.string.setting_display_page_chat_input_interaction_mode_title,
+            R.string.setting_display_page_hub_ring_double_tap_title,
+        )) {
+            val legacy = LegacySearchKeywordsBaseline.entries.first { it.title == legacyTitle }
+            for (kw in legacy.keywords) {
+                assertTrue("Missing keyword $kw from $legacyTitle", chatInputPageSpec.items.any { kw in it.keywords })
+            }
+            val hits = SettingSearchCatalog.entries.filter { it.title == legacyTitle }
+            assertEquals(1, hits.size)
+            assertEquals(app.androidrik.rikkahub.Screen.SettingPreferencesGeneral, hits.single().target.route)
+            assertEquals("chat.input_mode_shell", hits.single().target.foldId)
+        }
+
+        // 3) 生成动效 3 项中已有 legacy 条目的两项由消息外观页接替；常规页不再残留它们的路由
+        for (legacyTitle in listOf(
+            R.string.setting_display_page_use_app_icon_style_loading_indicator_title,
+            R.string.setting_display_page_enable_message_generation_haptic_effect_title,
+        )) {
+            val legacy = LegacySearchKeywordsBaseline.entries.first { it.title == legacyTitle }
+            for (kw in legacy.keywords) {
+                assertTrue("Missing keyword $kw", appearanceMessagePageSpec.items.any { kw in it.keywords })
+            }
+            val hits = SettingSearchCatalog.entries.filter { it.title == legacyTitle }
+            assertEquals(1, hits.size)
+            assertEquals(app.androidrik.rikkahub.Screen.SettingAppearanceMessage, hits.single().target.route)
+            assertEquals("appearance.generation_motion", hits.single().target.foldId)
+        }
+        // 常规页被覆盖/迁出的条目均不再以 SettingPreferencesGeneral 路由残留（唯一允许的 legacy 剩余项另有来源者不在此列）
+        val remainingGeneralLegacyTitles = LegacySearchKeywordsBaseline.entries
+            .filter { it.route == app.androidrik.rikkahub.Screen.SettingPreferencesGeneral }
+            .map { it.title }
+            .toSet()
+        val coveredByCanonical = canonicalSettingPageSpecs
+            .flatMap { it.coveredLegacyTitles + it.items.map { item -> item.title } }
+            .toSet()
+        val leftoverOnGeneral = SettingSearchCatalog.entries.filter {
+            it.pageTitle == R.string.setting_page_preferences_general &&
+                it.title in remainingGeneralLegacyTitles &&
+                it.title in coveredByCanonical
+        }
+        assertTrue("Covered General legacy titles must be replaced by canonical targets: $leftoverOnGeneral", leftoverOnGeneral.isEmpty())
+
+        // 4) 旧「常规」页面标题退役，「聊天与输入」页级条目承接 通用/general，保活/护栏关键词仍可在全局目录搜到
+        assertTrue(SettingSearchCatalog.entries.none { it.title == R.string.setting_page_preferences_general })
+        val overviewHits = SettingSearchCatalog.entries.filter { it.title == R.string.setting_chat_input_title }
+        assertEquals(1, overviewHits.size)
+        assertEquals(app.androidrik.rikkahub.Screen.SettingPreferencesGeneral, overviewHits.single().target.route)
+        val allCanonicalKeywords = canonicalSettingPageSpecs.flatMap { spec -> spec.items.flatMap { it.keywords } }.toSet()
+        assertTrue("通用" in allCanonicalKeywords)
+        assertTrue("general" in allCanonicalKeywords)
+        assertTrue("保活" in allCanonicalKeywords)
+        assertTrue("护栏" in allCanonicalKeywords)
+
+        // 5) visibleWhen 与实际条件分支一致 + 两种 Settings 夹具下 reveal 纯函数（不改 Settings、落点正确）
+        val byId = chatInputPageSpec.items.associateBy { it.id }
+        for (flag in listOf(false, true)) {
+            val s1 = Settings(displaySetting = Settings().displaySetting.copy(showMessageJumper = flag))
+            assertEquals(flag, byId.getValue("chat.message_jumper_on_left").visibleWhen(s1))
+            val s2 = Settings(displaySetting = Settings().displaySetting.copy(pasteLongTextAsFile = flag))
+            assertEquals(flag, byId.getValue("chat.paste_long_text_threshold").visibleWhen(s2))
+            val s3 = Settings(displaySetting = Settings().displaySetting.copy(enableVolumeKeyScroll = flag))
+            assertEquals(flag, byId.getValue("chat.volume_key_scroll_ratio").visibleWhen(s3))
+            val s4 = Settings(
+                displaySetting = Settings().displaySetting.copy(
+                    chatInputInteractionMode = if (flag) app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode.HUB_RING
+                    else app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode.STANDARD,
+                )
+            )
+            assertEquals(flag, byId.getValue("chat.hub_ring_double_tap").visibleWhen(s4))
+        }
+
+        val states = listOf(
+            Settings(),
+            Settings(
+                displaySetting = Settings().displaySetting.copy(
+                    showMessageJumper = true,
+                    pasteLongTextAsFile = true,
+                    enableVolumeKeyScroll = true,
+                    chatInputInteractionMode = app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode.HUB_RING,
+                ),
+            ),
+        )
+        for (spec in listOf(chatInputPageSpec, appearanceMessagePageSpec)) {
+            for (s in states) {
+                for (item in spec.items) {
+                    val before = s
+                    val decision = app.androidrik.rikkahub.ui.pages.setting.search.resolveSettingRevealTarget(s, spec, item.target)
+                        as app.androidrik.rikkahub.ui.pages.setting.search.SettingRevealDecision.Execute
+                    assertEquals(before, s)
+                    if (item.visibleWhen(s)) {
+                        assertEquals(item.target.anchorId, decision.primaryAnchorId)
+                        assertEquals(item.target.foldId, decision.toExpandFold)
+                        assertNull(decision.fallbackReason)
+                    } else {
+                        assertEquals(item.target.fallbackAnchorId, decision.primaryAnchorId)
+                        assertNotNull(decision.fallbackReason)
+                    }
                 }
             }
         }

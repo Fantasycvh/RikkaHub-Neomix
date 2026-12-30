@@ -1331,7 +1331,7 @@
   <string name="setting_display_page_live_update_notification">实时更新通知</string>
   <string name="setting_display_page_live_update_notification_desc">在生成消息时显示实时通知更新（Android 15+）</string>
   <string name="setting_display_page_message_jumper_position_desc">将消息导航移到左侧</string>
-  <string name="setting_display_page_message_jumper_position_title">消息导航按钮位置</string>
+  <string name="setting_display_page_message_jumper_position_title">消息跳转器靠左显示</string>
   <string name="setting_display_page_notification_message_generated">生成消息后启用通知</string>
   <string name="setting_display_page_notification_message_generated_desc">当应用不在前台时，若生成消息则显示通知</string>
   <string name="setting_display_page_paste_long_text_as_file_desc">当粘贴的文本超过阈值时，自动将其保存为文件附件</string>
@@ -5905,6 +5905,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
     <string name="setting_system_notification_keepalive_title">通知与后台保活</string>
     <string name="setting_system_language_identity_title">语言与应用标识</string>
     <string name="setting_chat_input_title">聊天与输入</string>
+    <string name="setting_chat_reading_details_title">阅读、附件与浏览细节</string>
+    <string name="setting_chat_input_mode_shell_title">输入模式与外壳</string>
+    <string name="setting_display_page_chat_config_box_hub_ring_hint">中心圆环模式始终启用配置面板，切回标准输入后按此开关生效</string>
+    <string name="setting_appearance_generation_motion_title">生成动效与反馈</string>
     <string name="setting_home_group_chat_personal">对话与个性化</string>
     <string name="setting_home_group_models">模型与生成</string>
     <string name="setting_home_group_memory_capability">记忆与能力</string>

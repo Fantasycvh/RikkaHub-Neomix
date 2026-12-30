@@ -44,8 +44,8 @@ import app.androidrik.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 
 /**
- * Appearance Hub subpage: glass/blur effects, floating capsule, input interaction mode (`STANDARD`/`HUB_RING`),
- * and main shell mode (Classic Drawer / IM Hub).
+ * Appearance Hub subpage: glass/blur effects, floating capsule, and main shell mode (Classic Drawer / IM Hub).
+ * Input interaction mode (`STANDARD`/`HUB_RING`) now lives in 聊天与输入 (`Screen.SettingPreferencesGeneral`).
  */
 @Composable
 fun SettingAppearanceInteractionPage(vm: SettingVM = koinViewModel()) {

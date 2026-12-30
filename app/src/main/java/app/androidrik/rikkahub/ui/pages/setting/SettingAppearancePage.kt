@@ -26,9 +26,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.androidrik.rikkahub.IM_MODE_PREFERENCE
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.Screen
-import app.androidrik.rikkahub.data.datastore.ChatInputInteractionMode
 import app.androidrik.rikkahub.data.datastore.coerceUiScale
 import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
 import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
@@ -42,6 +42,7 @@ import app.androidrik.rikkahub.ui.components.ui.appSkinRoundedShape
 import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
 import app.androidrik.rikkahub.ui.context.LocalNavController
 import app.androidrik.rikkahub.ui.hooks.rememberColorMode
+import app.androidrik.rikkahub.ui.hooks.rememberSharedPreferenceBoolean
 import app.androidrik.rikkahub.ui.theme.AppSkinRegistry
 import app.androidrik.rikkahub.ui.theme.ColorMode
 import app.androidrik.rikkahub.ui.theme.CustomColors
@@ -72,6 +73,7 @@ fun SettingAppearancePage(vm: SettingVM = koinViewModel()) {
     val uiScalePercent = (coerceUiScale(displaySetting.uiScale) * 100f).roundToInt()
     val fontLabel = appearance.typography.family.labelUI()
     var colorMode by rememberColorMode()
+    val imMode by rememberSharedPreferenceBoolean(IM_MODE_PREFERENCE, false)
 
     GlassTopBarScaffold(
         displaySetting = displaySetting,
@@ -163,11 +165,7 @@ fun SettingAppearancePage(vm: SettingVM = koinViewModel()) {
                         trailingValue = {
                             CardGroupValueChip(
                                 stringResource(
-                                    if (displaySetting.chatInputInteractionMode == ChatInputInteractionMode.HUB_RING) {
-                                        R.string.setting_display_page_chat_input_mode_hub_ring
-                                    } else {
-                                        R.string.setting_display_page_chat_input_mode_standard
-                                    }
+                                    if (imMode) R.string.setting_appearance_shell_im else R.string.setting_appearance_shell_classic
                                 ),
                             )
                         },

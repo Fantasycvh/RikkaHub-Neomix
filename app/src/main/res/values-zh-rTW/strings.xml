@@ -1300,7 +1300,7 @@
   <string name="setting_display_page_live_update_notification">即時更新通知</string>
   <string name="setting_display_page_live_update_notification_desc">在訊息產生期間顯示即時通知更新（Android 15+）</string>
   <string name="setting_display_page_message_jumper_position_desc">將訊息跳轉按鈕移至左側</string>
-  <string name="setting_display_page_message_jumper_position_title">訊息跳轉位置</string>
+  <string name="setting_display_page_message_jumper_position_title">訊息跳轉器靠左顯示</string>
   <string name="setting_display_page_notification_message_generated">在訊息產生後啟用通知</string>
   <string name="setting_display_page_notification_message_generated_desc">當應用程式不在前景時，若產生新訊息則顯示通知</string>
   <string name="setting_display_page_paste_long_text_as_file_desc">貼上文字超過上限時，自動儲存為檔案附件</string>
@@ -5903,6 +5903,10 @@
     <string name="setting_system_notification_keepalive_title">通知與後台保活</string>
     <string name="setting_system_language_identity_title">語言與應用標識</string>
     <string name="setting_chat_input_title">聊天與輸入</string>
+    <string name="setting_chat_reading_details_title">閱讀、附件與瀏覽細節</string>
+    <string name="setting_chat_input_mode_shell_title">輸入模式與外殼</string>
+    <string name="setting_display_page_chat_config_box_hub_ring_hint">中心圓環模式始終啟用配置面板，切回標準輸入後按此開關生效</string>
+    <string name="setting_appearance_generation_motion_title">生成動效與回饋</string>
     <string name="setting_home_group_chat_personal">對話與個性化</string>
     <string name="setting_home_group_models">模型與生成</string>
     <string name="setting_home_group_memory_capability">記憶與能力</string>

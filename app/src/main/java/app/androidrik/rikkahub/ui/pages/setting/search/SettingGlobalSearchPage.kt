@@ -244,7 +244,7 @@ private fun EmptySearchHint(
     onQuickLink: (Screen) -> Unit,
 ) {
     val quickLinks = listOf(
-        R.string.setting_page_preferences_general to Screen.SettingPreferencesGeneral,
+        R.string.setting_chat_input_title to Screen.SettingPreferencesGeneral,
         R.string.setting_appearance_title to Screen.SettingAppearance,
         R.string.setting_page_preferences_theme to Screen.SettingTheme,
         R.string.setting_page_providers to Screen.SettingProvider,

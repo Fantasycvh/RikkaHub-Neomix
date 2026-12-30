@@ -30,14 +30,55 @@ class SettingsPExtractionOrderTest {
     }
 
     @Test
-    fun `SPEC IA-RoundA §2-2 and 3E GeneralPage only keeps chat input sections after all non-chat items move out`() {
+    fun `SPEC IA-RoundA §2-2 Chat and Input page has five main units two sibling folds and no duplicate IM switch`() {
         val host = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt")
-        assertEquals(1, Regex("\\bGeneralInputDisplaySection\\(").findAll(host).count())
+        val sections = readMain("app/androidrik/rikkahub/ui/pages/setting/GeneralPageSections.kt")
+        assertOrder(
+            host,
+            listOf(
+                "chatInputMainItems(",
+                "chatInputReadingDetailsFoldItems(",
+                "chatInputModeShellFoldItems(",
+            ),
+        )
+        assertTrue(host.contains("R.string.setting_chat_input_title"))
+        assertTrue(host.contains("foldId = \"chat.reading_details\""))
+        assertTrue(host.contains("foldId = \"chat.input_mode_shell\""))
+        assertEquals(2, Regex("\\bsettingAdvancedGroup\\(").findAll(host).count())
+        assertTrue(host.contains(".imePadding()"))
+        assertFalse(host.contains("LazyColumn"))
+
+        // IM 主 Switch 唯一保留在 SettingAppearanceInteraction；常规页不挂载 Switch 也不写回 imMode
+        assertFalse(host.contains("applyImMode"))
+        assertFalse(sections.contains("applyImMode"))
+        assertFalse(sections.contains("IM_MODE_PREFERENCE"))
+        val imLinkBlock = sections.substring(sections.indexOf("anchorId = \"chat.im_mode_link\""))
+        assertFalse("IM link row must not mount a Switch", imLinkBlock.contains("Switch("))
+        assertTrue(imLinkBlock.contains("onClick = onOpenInteractionShellSettings"))
+
+        // 输入交互模式与双击从玻璃组同提交移出，不双挂
+        val glass = readMain("app/androidrik/rikkahub/ui/pages/setting/components/SettingUiGlassSection.kt")
+        assertFalse(glass.contains("chatInputInteractionMode"))
+        assertFalse(glass.contains("hubRingDoubleTapEnabled"))
+        assertTrue(sections.contains("chatInputInteractionMode = mode"))
+        assertTrue(sections.contains("hubRingDoubleTapEnabled = enabled"))
+        assertTrue(sections.contains("setting_display_page_chat_config_box_hub_ring_hint"))
+
+        // 生成动效 3 项同提交移入消息外观页 appearance.generation_motion
+        val motion = readMain("app/androidrik/rikkahub/ui/pages/setting/AppearanceGenerationMotionFoldSection.kt")
+        val msgPage = readMain("app/androidrik/rikkahub/ui/pages/setting/SettingAppearanceMessagePage.kt")
+        for (field in listOf("enableGenerationSizeAnimation", "useAppIconStyleLoadingIndicator", "enableMessageGenerationHapticEffect")) {
+            assertFalse("Should have moved out of General: $field", sections.contains(field))
+            assertTrue("Should exist in generation motion fold: $field", motion.contains(field))
+        }
+        assertTrue(msgPage.contains("foldId = \"appearance.generation_motion\""))
+        assertTrue(msgPage.contains("appearanceGenerationMotionFoldItems("))
+
         // 3B-1、3D、3E 移出项均不得在常规页残留双挂
         for (removed in listOf(
             "GeneralRetrySection(", "PureRequestGeneralSection(", "GenerationBehaviorGeneralSection(",
             "PhoneUseSpeedGeneralSection(", "ToolContextBudgetSettingsCard(", "GuardrailsSettingGroup(",
-            "AppLockSettingGroup(", "KeepAliveSettingGroup(",
+            "AppLockSettingGroup(", "KeepAliveSettingGroup(", "GeneralInputDisplaySection(",
         )) {
             assertFalse("Should have moved out of General: $removed", host.contains(removed))
         }
