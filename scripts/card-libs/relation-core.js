@@ -145,19 +145,18 @@ function bezierPoint(x1, y1, cx1, cy1, cx2, cy2, x2, y2, t) {
   }
 }
 
-function routeRelationEdge(e, nodeMap, direction, layoutMode, orderIndex) {
+function routeRelationEdge(e, nodeMap, direction, layoutMode) {
   const u = nodeMap.get(e.from)
   const v = nodeMap.get(e.to)
   if (e.from === e.to) {
-    const left = e.from > e.to ? 1 : -1
     const x1 = u.x + u.w * 0.2
     const y1 = u.y - u.h / 2
     const x2 = u.x - u.w * 0.2
     const y2 = u.y - u.h / 2
-    const loopH = 38 + (orderIndex % 3) * 12
-    const cx1 = u.x + u.w * 0.6 + left * 6
+    const loopH = 38 + e.parallelIndex * 22
+    const cx1 = u.x + u.w * 0.6 - 6
     const cy1 = y1 - loopH
-    const cx2 = u.x - u.w * 0.6 - left * 6
+    const cx2 = u.x - u.w * 0.6 + 6
     const cy2 = y2 - loopH
     const mid = bezierPoint(x1, y1, cx1, cy1, cx2, cy2, x2, y2, 0.5)
     return {
@@ -165,6 +164,8 @@ function routeRelationEdge(e, nodeMap, direction, layoutMode, orderIndex) {
       labelX: round2(mid.x), labelY: round2(mid.y - 5),
     }
   }
+  // Reversing endpoints also reverses the path normal. Keep lane offsets in a fixed frame.
+  const lane = (e.parallelIndex - (e.parallelCount - 1) / 2) * (e.from < e.to ? 1 : -1)
   let x1, y1, x2, y2, cx1, cy1, cx2, cy2
   if (layoutMode === 'tiered') {
     const forward = direction === 'LR' ? v.x >= u.x : v.y >= u.y
@@ -183,7 +184,7 @@ function routeRelationEdge(e, nodeMap, direction, layoutMode, orderIndex) {
     const dy = y2 - y1
     const len = Math.hypot(dx, dy) || 1
     const bend = e.parallelCount > 1
-      ? (e.parallelIndex - (e.parallelCount - 1) / 2) * 36
+      ? lane * 44
       : forward ? 0 : 42
     const nx = (-dy / len) * bend
     const ny = (dx / len) * bend
@@ -200,7 +201,7 @@ function routeRelationEdge(e, nodeMap, direction, layoutMode, orderIndex) {
     const dx = x2 - x1
     const dy = y2 - y1
     const len = Math.hypot(dx, dy) || 1
-    const bend = (e.parallelIndex - (e.parallelCount - 1) / 2) * 44 + (e.parallelCount === 1 ? 18 : 0)
+    const bend = lane * 44 + (e.parallelCount === 1 ? 18 : 0)
     const nx = (-dy / len) * bend
     const ny = (dx / len) * bend
     cx1 = round2(x1 + dx * 0.33 + nx)
@@ -240,16 +241,26 @@ function computeGroupBoxes(nodes, spec, onlyNonEmpty = true) {
   return groupBoxes
 }
 
-function finalizeBounds(nodes, groupBoxes, pad = 28) {
+function finalizeBounds(nodes, groupBoxes, edges, pad) {
   if (!nodes.length) return { width: 260, height: 160, bounds: [0, 0, 260, 160] }
-  const minX = Math.min(...nodes.map(n => n.x - n.w / 2), ...groupBoxes.map(g => g.x)) - pad
-  const minY = Math.min(...nodes.map(n => n.y - n.h / 2), ...groupBoxes.map(g => g.y - 8)) - pad
-  const maxX = Math.max(...nodes.map(n => n.x + n.w / 2), ...groupBoxes.map(g => g.x + g.w)) + pad
-  const maxY = Math.max(...nodes.map(n => n.y + n.h / 2), ...groupBoxes.map(g => g.y + g.h)) + pad + 16
+  // A cubic lies inside the convex hull of its control points.
+  const ex = edges.flatMap(e => {
+    const half = e.label ? approxLabelWidth(truncateLabel(e.label, 24)) / 2 : 0
+    return [e.cx1, e.cx2, e.labelX - half, e.labelX + half]
+  })
+  const ey = edges.flatMap(e => [e.cy1, e.cy2, e.labelY])
+  const minX = Math.min(...ex, ...nodes.map(n => n.x - n.w / 2), ...groupBoxes.map(g => g.x)) - pad
+  const minY = Math.min(...ey, ...nodes.map(n => n.y - n.h / 2), ...groupBoxes.map(g => g.y - 8)) - pad
+  const maxX = Math.max(...ex, ...nodes.map(n => n.x + n.w / 2), ...groupBoxes.map(g => g.x + g.w)) + pad
+  const maxY = Math.max(...ey, ...nodes.map(n => n.y + n.h / 2), ...groupBoxes.map(g => g.y + g.h)) + pad + 16
   const dx = -Math.min(0, minX)
   const dy = -Math.min(0, minY)
   if (dx !== 0 || dy !== 0) {
     for (const n of nodes) { n.x = round2(n.x + dx); n.y = round2(n.y + dy) }
+    for (const e of edges) {
+      for (const k of ['x1', 'x2', 'cx1', 'cx2', 'labelX']) e[k] = round2(e[k] + dx)
+      for (const k of ['y1', 'y2', 'cy1', 'cy2', 'labelY']) e[k] = round2(e[k] + dy)
+    }
     for (const gb of groupBoxes) { gb.x = round2(gb.x + dx); gb.y = round2(gb.y + dy) }
   }
   const width = Math.max(260, Math.ceil(maxX + dx))
@@ -328,15 +339,13 @@ export function layoutGraph(spec) {
   // Parallel indexing uses unordered endpoint pairs so reciprocal edges never overlap and never merge.
   const pairCounts = new Map()
   for (const e of parsedEdges) {
-    if (e.from === e.to) continue
-    const key = e.from < e.to ? `${e.from}\u0000${e.to}` : `${e.to}\u0000${e.from}`
+    const key = JSON.stringify([e.from, e.to].sort())
     pairCounts.set(key, (pairCounts.get(key) || 0) + 1)
   }
   const pairSeen = new Map()
   parsedEdges.forEach((e, idx) => {
     e.index = idx
-    if (e.from === e.to) { e.parallelIndex = 0; e.parallelCount = 1; return }
-    const key = e.from < e.to ? `${e.from}\u0000${e.to}` : `${e.to}\u0000${e.from}`
+    const key = JSON.stringify([e.from, e.to].sort())
     const seen = pairSeen.get(key) || 0
     e.parallelIndex = seen
     e.parallelCount = pairCounts.get(key) || 1
@@ -487,11 +496,10 @@ export function layoutGraph(spec) {
     height = Math.max(160, Math.ceil(cyAcc - 50 + pad))
   }
 
-  const routedEdges = parsedEdges.map((e, idx) => routeRelationEdge(e, nodeMap, direction, layoutMode, idx))
-  if (layoutMode === 'circular') {
-    const b = finalizeBounds(nodes, groupBoxes, pad)
-    width = b.width; height = b.height
-  }
+  const routedEdges = parsedEdges.map(e => routeRelationEdge(e, nodeMap, direction, layoutMode))
+  const b = finalizeBounds(nodes, groupBoxes, routedEdges, pad)
+  width = Math.max(width, b.width)
+  height = Math.max(height, b.height)
   return {
     width, height, bounds: [0, 0, width, height], direction, directed, layoutMode,
     hasCycle: cycles.hasCycle,

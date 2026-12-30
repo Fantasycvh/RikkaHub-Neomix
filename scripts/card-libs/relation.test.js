@@ -344,3 +344,23 @@ test('10A mindmap pre-layout budget, depth and id checks run before geometry', (
   assert.equal(ok.nodes.length, 3)
   assert.ok(ok.nodes.every(n => n.id.length > 0))
 })
+
+test('10D reciprocal lanes, repeated self loops and labels remain distinct and inside the canvas', () => {
+  for (const layout of ['circular', 'group', 'tiered']) {
+    const m = layoutGraph({
+      layout, directed: false,
+      nodes: [{id: 'a', label: 'A'}, {id: 'b', label: 'B'}],
+      edges: [
+        {from: 'a', to: 'b', directed: true}, {from: 'b', to: 'a', directed: true, bidirectional: true},
+        ...Array.from({length: 8}, () => ({from: 'a', to: 'a', label: 'loop'})),
+      ],
+    })
+    assert.ok(m.edges[0].directed && m.edges[1].directed)
+    assert.equal(new Set(m.edges.map(e => `${e.labelX}:${e.labelY}`)).size, m.edges.length)
+    for (const e of m.edges) {
+      assert.ok([e.cx1, e.cx2, e.labelX].every(x => x >= 0 && x <= m.width))
+      assert.ok([e.cy1, e.cy2, e.labelY].every(y => y >= 0 && y <= m.height))
+    }
+    assert.equal(m.edges[2].y1, m.nodes[0].y - m.nodes[0].h / 2)
+  }
+})

@@ -3,14 +3,13 @@
 import { layoutGraph, truncateLabel } from './relation-core.js'
 
 function groupKeyOf(n) {
-  return n.group || '__ungrouped__'
+  return n.group || ''
 }
 
 export function graphEdgeRows(spec, model) {
   if (Array.isArray(spec?.edges)) {
     return spec.edges.map((e, i) => {
-      const mode = e?.directed != null ? (e.directed ? (e.bidirectional ? 'bidirectional' : 'directed') : 'undirected')
-        : (spec.directed === false ? 'undirected' : (e?.bidirectional ? 'bidirectional' : 'directed'))
+      const mode = !(e?.directed ?? spec.directed ?? true) ? 'undirected' : e?.bidirectional ? 'bidirectional' : 'directed'
       return [
         Number.isInteger(e?.sourceRow) ? e.sourceRow : i + 1,
         e?.from != null ? String(e.from) : '',
@@ -20,7 +19,16 @@ export function graphEdgeRows(spec, model) {
       ]
     })
   }
-  return model.edges.map((e, i) => [e.sourceRow || i + 1, e.from, e.to, e.label, model.directed ? 'directed' : 'undirected'])
+  return model.edges.map((e, i) => [e.sourceRow || i + 1, e.from, e.to, e.label, !e.directed ? 'undirected' : e.bidirectional ? 'bidirectional' : 'directed'])
+}
+
+function appendNodeTable(ctx, spec, tableSec) {
+  if (!Array.isArray(spec?.nodes) || Array.isArray(spec.table?.rows)) return
+  const table = document.createElement('table')
+  table.className = 're-data-table re-node-table'
+  ctx.fillTable(table, ['#', 'ID', 'Name', 'Group', 'Detail'], spec.nodes.map((n, i) =>
+    [n?.sourceRow ?? i + 1, n?.id, n?.label, n?.group, n?.sub]))
+  tableSec.tableWrap.appendChild(table)
 }
 
 export function renderGraph(target, spec, ctx) {
@@ -58,6 +66,7 @@ export function renderGraph(target, spec, ctx) {
           const next = layoutGraph({...spec, layout: mode})
           model = next
           selectedId = null
+          info.style.display = 'none'
           layoutChoice = mode
           layoutButtons.forEach(btn => {
             const active = btn.dataset.layout === mode
@@ -76,7 +85,7 @@ export function renderGraph(target, spec, ctx) {
     }
     toolbar.appendChild(layoutBar)
 
-    const groupBar = el('div', 're-group-filters')
+    const groupBar = el('div', 're-group-filters re-no-print')
     const stage = el('div', 're-svg-wrap')
     const svg = ctx.makeSvg(model)
     stage.appendChild(svg)
@@ -99,6 +108,7 @@ export function renderGraph(target, spec, ctx) {
 
     const fallbackHeaders = ['#', 'From', 'To', 'Label', 'Relation']
     const tableSec = ctx.buildTableSection(spec, fallbackHeaders, () => graphEdgeRows(spec, model))
+    appendNodeTable(ctx, spec, tableSec)
     toolbar.appendChild(tableSec.tableBtn)
     tableSec.tableBtn.addEventListener('click', () => {
       const next = !tableSec.isVisible()
@@ -125,10 +135,14 @@ export function renderGraph(target, spec, ctx) {
     }
 
     function selectNode(id) {
-      const n = model.nodes.find(x => x.id === id)
-      if (!n) return
       selectedId = selectedId === id ? null : id
-      if (selectedId) {
+      refreshInfo()
+      drawAll()
+    }
+
+    function refreshInfo() {
+      const n = model.nodes.find(x => x.id === selectedId)
+      if (n) {
         const {vEdges} = visibleData()
         const names = []
         for (const e of vEdges) {
@@ -143,10 +157,11 @@ export function renderGraph(target, spec, ctx) {
         info.style.display = 'none'
         info.textContent = ''
       }
-      drawAll()
     }
 
     function drawGraph() {
+      svg.setAttribute('viewBox', model.bounds.join(' '))
+      svg.setAttribute('data-rikka-bounds', model.bounds.join(' '))
       const {vNodes, vEdges} = visibleData()
       card.dataset.layout = model.layoutMode
       card.dataset.directed = String(model.directed)
@@ -207,11 +222,11 @@ export function renderGraph(target, spec, ctx) {
           style: 'cursor:pointer',
         }
         if (e.directed !== false) attrs['marker-end'] = `url(#${mid})`
-        if (e.bidirectional) attrs['marker-start'] = `url(#${mid})`
+        if (e.directed && e.bidirectional) attrs['marker-start'] = `url(#${mid})`
         const path = svgNode('path', attrs)
         const showEdgeInfo = () => {
           info.style.display = 'block'
-          const arrow = e.bidirectional || e.directed === false ? ' ↔ ' : ' → '
+          const arrow = !e.directed ? ' — ' : e.bidirectional ? ' ↔ ' : ' → '
           info.textContent = `${model.nodes.find(n => n.id === e.from)?.label || e.from}${arrow}${model.nodes.find(n => n.id === e.to)?.label || e.to}${e.label ? ` — ${e.label}` : ''}`
         }
         path.addEventListener('click', ev => { ev.stopPropagation(); showEdgeInfo() })
@@ -265,13 +280,17 @@ export function renderGraph(target, spec, ctx) {
       const labels = new Map(model.nodes.map(n => [n.id, n.label]))
       ctx.fillTable(
         adjTable,
-        ['Node', 'Label', model.directed ? 'Neighbors (→ out, ← in)' : 'Neighbors'],
+        ['Node', 'Label', vEdges.some(e => e.directed) ? 'Neighbors (→ out, ← in)' : 'Neighbors'],
         vNodes.map(n => {
           const items = []
           for (const e of vEdges) {
             if (e.from === n.id && e.to === n.id) items.push('self')
-            else if (e.from === n.id) items.push(model.directed && !e.bidirectional ? `→ ${labels.get(e.to) || e.to}` : (labels.get(e.to) || e.to))
-            else if (e.to === n.id) items.push(model.directed && !e.bidirectional ? `← ${labels.get(e.from) || e.from}` : (labels.get(e.from) || e.from))
+            else if (e.from === n.id || e.to === n.id) {
+              const outgoing = e.from === n.id
+              const other = outgoing ? e.to : e.from
+              const arrow = !e.directed ? '' : e.bidirectional ? '↔ ' : outgoing ? '→ ' : '← '
+              items.push(arrow + (labels.get(other) || other))
+            }
           }
           return [n.id, n.label, items.length ? items.join(', ') : '—']
         }),
@@ -293,7 +312,7 @@ export function renderGraph(target, spec, ctx) {
       }
       for (const n of model.nodes) {
         const k = groupKeyOf(n)
-        if (!seen.has(k) && (n.group || keys.length > 0)) { seen.add(k); keys.push(k) }
+        if (!seen.has(k) && (n.group || keys.length > 0 || model.nodes.some(node => node.group))) { seen.add(k); keys.push(k) }
       }
       if (keys.length === 0) {
         groupBar.style.display = 'none'
@@ -302,7 +321,7 @@ export function renderGraph(target, spec, ctx) {
       groupBar.style.display = ''
       for (const gid of keys) {
         const shown = !hiddenGroups.has(gid)
-        const label = gid === '__ungrouped__' ? (spec.ungroupedLabel || 'Ungrouped') : (groupLabels.get(gid) || gid)
+        const label = !gid ? (spec.ungroupedLabel || 'Ungrouped') : (groupLabels.get(gid) || gid)
         const b = el('button', 're-btn re-group-filter', label)
         b.type = 'button'
         b.dataset.group = gid
@@ -314,7 +333,8 @@ export function renderGraph(target, spec, ctx) {
           b.dataset.active = !hiddenGroups.has(gid) ? '1' : '0'
           b.setAttribute('aria-pressed', !hiddenGroups.has(gid) ? 'true' : 'false')
           const {vIds} = visibleData()
-          if (selectedId && !vIds.has(selectedId)) { selectedId = null; info.style.display = 'none' }
+          if (selectedId && !vIds.has(selectedId)) selectedId = null
+          refreshInfo()
           drawAll()
         })
         groupBar.appendChild(b)
@@ -343,7 +363,7 @@ export function renderGraph(target, spec, ctx) {
   } catch (err) {
     const {card, tableSec} = ctx.renderErrorShell(host, title, err, spec, ['#', 'From', 'To', 'Label', 'Relation'], () => graphEdgeRows(spec, {edges: []}))
     card.dataset.kind = 'graph'
-    void tableSec
+    appendNodeTable(ctx, spec, tableSec)
     return null
   }
 }

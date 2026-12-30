@@ -585,7 +585,7 @@ class RelationFlowDeviceTest {
             RikkaEdu.graph('#g2', {
               title: 'G2', directed: false, layout: 'auto',
               nodes: [{id:'x', label:'X'},{id:'y', label:'Y'}],
-              edges: [{from:'x', to:'y'}]
+              edges: [{from:'x', to:'y'}, {from:'y', to:'x', directed:true}]
             });
             RikkaEdu.mindmap('#mm', {
               layout: 'right',
@@ -610,6 +610,15 @@ class RelationFlowDeviceTest {
               if (r1.dataset.directed !== 'true' || r2.dataset.directed !== 'false') return 'directed-meta';
               const e2 = r2.querySelector('path[data-rikka-from="x"]');
               if (!e2 || e2.hasAttribute('marker-end')) return 'g2-undirected-arrow';
+              if (!r2.querySelector('.re-adj-table').textContent.includes('→ X')) return 'mixed-direction';
+              const exported = new DOMParser().parseFromString(RikkaEdu.exportSvg('#g1'), 'image/svg+xml');
+              const markerId = exported.querySelector('marker')?.id;
+              if (!markerId || exported.querySelector('[marker-end]')?.getAttribute('marker-end') !== 'url(#' + markerId + ')') return 'lost-marker';
+              const initial = r1.querySelector('svg').getAttribute('viewBox');
+              r1.querySelector('[data-layout="circular"]').click();
+              const bounds = r1.querySelector('svg').getAttribute('data-rikka-bounds');
+              if (bounds === initial || bounds !== r1.querySelector('svg').getAttribute('viewBox')) return 'stale-bounds';
+              r1.querySelector('[data-layout="auto"]').click();
               const abPaths = r1.querySelectorAll('path[data-rikka-from="a"][data-rikka-to="b"]');
               if (abPaths.length !== 2 || abPaths[0].getAttribute('d') === abPaths[1].getAttribute('d')) return 'parallel';
               const selfPath = r1.querySelector('path[data-rikka-from="d"][data-rikka-to="d"]');
@@ -658,6 +667,7 @@ class RelationFlowDeviceTest {
               const nodes = Array.from({length: 101}, (_, i) => ({id: 'n' + i}));
               RikkaEdu.graph(div, { nodes, edges: [] });
               const card = div.querySelector('.re-card');
+              if (card.querySelectorAll('.re-node-table tbody tr').length !== nodes.length) return 'lost-nodes';
               return card.dataset.status + ':' + card.dataset.reason;
             })()
         """.trimIndent()))

@@ -6,7 +6,7 @@ export const RELATION_CSS = `
 .re-group-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .re-table-wrap{width:100%;overflow:auto;max-height:360px;border:1px solid var(--md-outline-variant,#cbd5e1);border-radius:10px;margin-top:8px;background:var(--md-surface-container-lowest,#fff)}
 .re-data-table{border-collapse:collapse;width:100%;font-size:12px;line-height:1.4;color:var(--md-on-surface,#1f2328)}
-.re-data-table th,.re-data-table td{border-bottom:1px solid var(--md-outline-variant,#e2e8f0);padding:5px 8px;text-align:left;vertical-align:top;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.re-data-table th,.re-data-table td{border-bottom:1px solid var(--md-outline-variant,#e2e8f0);padding:5px 8px;text-align:left;vertical-align:top;white-space:pre-wrap;max-width:260px;overflow-wrap:anywhere}
 .re-data-table th{position:sticky;top:0;background:var(--md-surface-container,#f1f5f9);font-weight:700;z-index:1}
 .re-adj-details{margin-top:8px;border:1px solid var(--md-outline-variant,#cbd5e1);border-radius:10px;padding:6px 8px;background:var(--md-surface-container,#f8fafc)}
 .re-adj-details summary{font-size:12px;font-weight:700;cursor:pointer}
@@ -166,31 +166,30 @@ export function createShared(ui) {
     'd', 'points', 'transform', 'dx', 'dy', 'refX', 'refY', 'markerWidth', 'markerHeight', 'orient',
     'markerUnits', 'offset', 'gradientUnits', 'gradientTransform', 'patternUnits', 'preserveAspectRatio',
   ]
-  const LOCAL_REF_ATTRS = ['marker-end', 'marker-start', 'clip-path', 'mask', 'href']
+  const LOCAL_REF_ATTRS = ['marker-end', 'marker-start', 'clip-path', 'mask']
+  const SVG_TAGS = new Set('svg g defs marker path rect circle ellipse line polyline polygon text tspan title desc clipPath mask'.split(' '))
 
   function cloneCleanNode(orig) {
     if (orig.nodeType === 3) return document.createTextNode(orig.nodeValue)
     if (orig.nodeType !== 1) return null
-    const tag = orig.tagName.toLowerCase()
-    if (tag === 'script' || tag === 'foreignobject' || tag === 'style' || tag === 'input' || tag === 'button') return null
+    if (!SVG_TAGS.has(orig.tagName)) return null
     if (orig.classList.contains('re-no-print')) return null
     const cs = getComputedStyle(orig)
-    if (cs.display === 'none' || cs.visibility === 'hidden') return null
-    if (tag === 'g' && /pointer-events\s*:\s*none/i.test(orig.getAttribute('style') || '') && tag !== 'defs') return null
-
+    if (!orig.closest('defs') && (cs.display === 'none' || cs.visibility === 'hidden')) return null
     const copy = document.createElementNS('http://www.w3.org/2000/svg', orig.tagName)
+    if (orig.closest('defs') && /^[\w-]+$/.test(orig.id)) copy.setAttribute('id', orig.id)
     for (const a of GEOM_ATTRS) {
       if (orig.hasAttribute(a)) copy.setAttribute(a, orig.getAttribute(a))
     }
     for (const a of LOCAL_REF_ATTRS) {
       if (orig.hasAttribute(a)) {
         const v = orig.getAttribute(a)
-        if (!v || !/url\(\s*['"]?https?:/i.test(v)) copy.setAttribute(a, v)
+        if (/^url\(#[\w-]+\)$/.test(v)) copy.setAttribute(a, v)
       }
     }
     for (const p of PRESENTATION) {
       const v = cs.getPropertyValue(p)
-      if (v && !/url\(\s*['"]?https?:/i.test(v)) copy.setAttribute(p, v)
+      if (v && !/url\s*\(/i.test(v)) copy.setAttribute(p, v)
     }
     // Exported files omit filter/search UI, so transient search/selection dimming is normalized away.
     if (orig.hasAttribute('data-rikka-node')) copy.setAttribute('opacity', '1')
