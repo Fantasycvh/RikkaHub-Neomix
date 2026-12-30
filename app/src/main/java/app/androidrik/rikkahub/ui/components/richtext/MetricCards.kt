@@ -76,7 +76,8 @@ internal fun CustomContainer.metricTable(): Table? {
     if (table.header.size !in 2..4 || table.rows.size !in 1..MAX_METRICS) return null
     return table.takeIf {
         it.rows.all { row ->
-            row.size == table.header.size && row[0].content.plainText().isNotBlank() &&
+            row.size == table.header.size && row.all { cell -> readableChartContent(cell.content) } &&
+                row[0].content.plainText().isNotBlank() &&
                 row[1].content.plainText().isNotBlank()
         }
     }

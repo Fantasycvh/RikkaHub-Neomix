@@ -100,4 +100,18 @@ class DataVizContainersTest {
         assertEquals(2, html.select(".md-sparkline svg.md-inline-spark").size)
         assertFalse(html.select(".md-sparkline-change.md-metric-good").isEmpty())
     }
+
+    @Test fun malformedRatiosAndHiddenValuesFallBackToOrdinaryMarkdown() {
+        assertNull(parseProgressRatio("1,2%"))
+        assertNull(parseProgressRatio("1e300/1e-300"))
+        assertNull(parseProgressRatio("1///2"))
+        assertEquals(.86, parseProgressRatio("860/1,000")!!, 1e-9)
+        val raw = "::: progress\n|Name|Value|\n|-|-|\n|X|42%|\n:::"
+        val container = parseMarkdown(raw).blocks.single() as CustomContainer
+        val tab = container.children.single() as me.rerere.bettertext.markdown.MarkdownBlock.Table
+        val hidden = me.rerere.bettertext.markdown.TableCell(listOf(
+            me.rerere.bettertext.markdown.MarkdownInline.Spoiler(listOf(me.rerere.bettertext.markdown.MarkdownInline.Text("42%")))))
+        val modified = container.copy(children = listOf(tab.copy(rows = listOf(listOf(tab.rows[0][0], hidden)))))
+        assertNull(modified.progressSpec())
+    }
 }

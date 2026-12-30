@@ -76,24 +76,27 @@ internal data class SparklineSpec(
     val rows: List<SparklineRowSpec>,
 )
 
+private val progressNumberPattern = Regex("""[+]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?""")
+
+private fun progressNumber(text: String): Double? {
+    val digits = text.trim()
+    if (digits.length > 100 || !progressNumberPattern.matches(digits)) return null
+    return digits.replace(",", "").toDoubleOrNull()?.takeIf { it in 0.0..ChartModel.MAX_ABS_VALUE }
+}
+
 internal fun parseProgressRatio(raw: String): Double? {
     val text = raw.trim().replace('−', '-')
-    if (text.isEmpty()) return null
     if (text.endsWith('%') || text.endsWith('％')) {
-        val num = text.dropLast(1).trim().replace(",", "").toDoubleOrNull() ?: return null
-        if (!num.isFinite() || num < 0.0 || abs(num) > ChartModel.MAX_ABS_VALUE) return null
-        return num / 100.0
+        return (progressNumber(text.dropLast(1)) ?: return null) / 100.0
     }
     if ('/' in text) {
-        val parts = text.split('/')
-        if (parts.size != 2) return null
-        val num = parts[0].trim().replace(",", "").toDoubleOrNull() ?: return null
-        val den = parts[1].trim().replace(",", "").toDoubleOrNull() ?: return null
-        if (!num.isFinite() || !den.isFinite() || num < 0.0 || den <= 0.0) return null
-        return num / den
+        val num = progressNumber(text.substringBefore('/')) ?: return null
+        val den = progressNumber(text.substringAfter('/')) ?: return null
+        if (den == 0.0) return null
+        return (num / den).takeIf { it.isFinite() }
     }
-    val bare = text.replace(",", "").toDoubleOrNull() ?: return null
-    if (!bare.isFinite() || bare < 0.0 || bare > 100.0) return null
+    val bare = progressNumber(text) ?: return null
+    if (bare > 100.0) return null
     return if (bare <= 1.0) bare else bare / 100.0
 }
 
@@ -111,7 +114,7 @@ internal fun CustomContainer.progressSpec(): ProgressSpec? {
     if (table.header.size !in 2..3 || table.rows.size !in 1..MAX_PROGRESS_ROWS) return null
     val parsed = ArrayList<ProgressRowSpec>(table.rows.size)
     for (row in table.rows) {
-        if (row.size != table.header.size) return null
+        if (row.size != table.header.size || row.any { !readableChartContent(it.content) }) return null
         if (row[0].content.plainText().isBlank()) return null
         val rawVal = row[1].content.plainText().trim()
         val ratio = parseProgressRatio(rawVal) ?: return null
@@ -128,7 +131,7 @@ internal fun CustomContainer.rankingSpec(): RankingSpec? {
     val parsed = ArrayList<RankingRowSpec>(table.rows.size)
     var maxVal = 0.0
     for (row in table.rows) {
-        if (row.size != table.header.size) return null
+        if (row.size != table.header.size || row.any { !readableChartContent(it.content) }) return null
         if (row[0].content.plainText().isBlank()) return null
         val rawVal = row[1].content.plainText().trim()
         val score = parseRankingScore(rawVal) ?: return null
@@ -146,7 +149,7 @@ internal fun CustomContainer.sparklineSpec(): SparklineSpec? {
     if (table.header.size !in 2..4 || table.rows.size !in 1..MAX_SPARKLINE_ROWS) return null
     val parsed = ArrayList<SparklineRowSpec>(table.rows.size)
     for (row in table.rows) {
-        if (row.size != table.header.size) return null
+        if (row.size != table.header.size || row.any { !readableChartContent(it.content) }) return null
         if (row[0].content.plainText().isBlank()) return null
         if (table.header.size == 2) {
             val series = parseSparklineValues(row[1].content.plainText(), minCount = 3, maxCount = MAX_SPARKLINE_POINTS)
