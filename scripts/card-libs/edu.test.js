@@ -89,7 +89,7 @@ test('layoutMindmap handles right and balanced layouts and collapses subtrees', 
   assert.equal(c1.totalChildren, 2)
 })
 
-test('layoutGraph layers DAGs, handles cycles without hanging, and builds group boxes', () => {
+test('layoutGraph layers acyclic DAGs, routes cycles deterministically, and enforces strict budgets', () => {
   const dag = layoutGraph({
     direction: 'LR',
     groups: [{id: 'core', label: 'Core Layer'}],
@@ -101,19 +101,36 @@ test('layoutGraph layers DAGs, handles cycles without hanging, and builds group 
     edges: [
       {from: 'ui', to: 'vm', label: 'events'},
       {from: 'vm', to: 'repo', label: 'state'},
-      {from: 'repo', to: 'ui', dashed: true}, // explicit cycle
-      {from: 'ui', to: 'missing'},
     ],
   })
+  assert.equal(dag.layoutMode, 'tiered')
   assert.equal(dag.nodes.length, 3)
-  assert.equal(dag.edges.length, 3)
+  assert.equal(dag.edges.length, 2)
   assert.equal(dag.groupBoxes.length, 1)
   const ui = dag.nodes.find(n => n.id === 'ui')
   const vm = dag.nodes.find(n => n.id === 'vm')
   const repo = dag.nodes.find(n => n.id === 'repo')
   assert.ok(ui.x < vm.x && vm.x < repo.x)
+
+  const cyclic = layoutGraph({
+    direction: 'LR',
+    nodes: [
+      {id: 'ui', label: 'Compose UI'},
+      {id: 'vm', label: 'ViewModel', group: 'core'},
+      {id: 'repo', label: 'Repository', group: 'core'},
+    ],
+    edges: [
+      {from: 'ui', to: 'vm', label: 'events'},
+      {from: 'vm', to: 'repo', label: 'state'},
+      {from: 'repo', to: 'ui', dashed: true},
+    ],
+  })
+  assert.equal(cyclic.hasCycle, true)
+  assert.equal(cyclic.layoutMode, 'group')
+  assert.equal(cyclic.edges.length, 3)
   assert.throws(() => layoutGraph({nodes: []}))
   assert.throws(() => layoutGraph({nodes: [{id: 'dup'}, {id: 'dup'}]}))
+  assert.throws(() => layoutGraph({nodes: [{id: 'a'}], edges: [{from: 'a', to: 'missing'}]}), err => err.code === 'missing-endpoint')
 })
 
 test('normalizers validate stepper, flashcards, quiz, and board specs', () => {
@@ -142,6 +159,9 @@ test('built rikka-edu.min.js exposes only RikkaEdu and avoids unsafe APIs', () =
   assert.deepEqual(Object.keys(env).sort(), ['RikkaEdu', 'document', 'window'])
   assert.deepEqual(
     Object.keys(env.RikkaEdu).sort(),
-    ['annotate', 'board', 'compare', 'destroy', 'flashcards', 'gallery', 'gantt', 'graph', 'lab', 'mindmap', 'quiz', 'stepper'],
+    [
+      'annotate', 'board', 'compare', 'destroy', 'exportSvg', 'flashcards', 'gallery', 'gantt',
+      'graph', 'lab', 'mindmap', 'quiz', 'sankey', 'stepper', 'treemap',
+    ],
   )
 })

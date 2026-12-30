@@ -11,6 +11,10 @@ import {
   normalizeStepper,
   safeColor,
 } from './edu-core.js'
+import { RELATION_CSS, createShared } from './ui-shared.js'
+import { renderSankey } from './sankey-ui.js'
+import { renderTreemap } from './treemap-ui.js'
+import { renderGraph } from './graph-ui.js'
 
 const NS = 'http://www.w3.org/2000/svg'
 const instances = new Map()
@@ -87,7 +91,7 @@ const EDU_CSS = `
 .re-fallback{padding:10px;border-radius:10px;border:1px solid var(--md-error,#dc2626);color:var(--md-on-surface,#1f2328);font-size:12px}
 .re-print-only{display:none}
 @media print{.re-no-print{display:none!important}.re-print-only{display:block!important}.re-board{flex-wrap:wrap}.re-col{flex:1 1 200px}}
-`
+` + RELATION_CSS
 
 function ensureStyles() {
   if (typeof document === 'undefined' || !document.head) return
@@ -1003,116 +1007,30 @@ function mindmap(target, spec) {
   }
 }
 
+const relationCtx = {
+  el,
+  svgNode,
+  ensureStyles,
+  resolveHost,
+  registerInstance,
+  nextMarkerId: () => ++markerPrefixSeq,
+  ...createShared({ el, svgNode, ensureStyles, resolveHost, registerInstance }),
+}
+
+function sankey(target, spec) {
+  return renderSankey(target, spec || {}, relationCtx)
+}
+
+function treemap(target, spec) {
+  return renderTreemap(target, spec || {}, relationCtx)
+}
+
 function graph(target, spec) {
-  const host = resolveHost(target)
-  ensureStyles()
-  try {
-    const model = layoutGraph(spec)
-    const mid = `re_graph_arrow_${++markerPrefixSeq}`
-    let selectedId = null
+  return renderGraph(target, spec || {}, relationCtx)
+}
 
-    const card = el('div', 're-card')
-    const head = el('div', 're-head')
-    head.appendChild(el('div', 're-title', spec.title || 'Architecture Graph'))
-    head.appendChild(el('span', 're-pill', `${model.nodes.length} nodes`))
-    card.appendChild(head)
-
-    const wrap = el('div', 're-svg-wrap')
-    const svg = svgNode('svg', {'data-rikka-bounds': model.bounds.join(' '), viewBox: `0 0 ${model.width} ${model.height}`, style: 'display:block;width:100%;height:auto;max-width:100%'})
-    const defs = svgNode('defs')
-    const marker = svgNode('marker', {id: mid, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse'})
-    marker.appendChild(svgNode('path', {d: 'M 0 1 L 10 5 L 0 9 z', fill: 'var(--md-on-surface-variant, #64748b)'}))
-    defs.appendChild(marker)
-    svg.appendChild(defs)
-
-    const info = el('div', 're-note')
-    info.style.display = 'none'
-
-    function renderGraphSvg() {
-      const children = [defs]
-      for (const gb of model.groupBoxes) {
-        children.push(svgNode('rect', {x: gb.x, y: gb.y, width: gb.w, height: gb.h, rx: 10, fill: 'var(--md-surface-container, #f8fafc)', stroke: 'var(--md-outline-variant, #cbd5e1)', 'stroke-dasharray': '5 4'}))
-        const gl = svgNode('text', {x: gb.x + 10, y: gb.y + 15, 'font-size': 11, 'font-weight': '600', fill: 'var(--md-on-surface-variant, #64748b)'})
-        gl.textContent = gb.label
-        children.push(gl)
-      }
-
-      const activeNeighbors = new Set()
-      if (selectedId) {
-        activeNeighbors.add(selectedId)
-        for (const e of model.edges) {
-          if (e.from === selectedId) activeNeighbors.add(e.to)
-          if (e.to === selectedId) activeNeighbors.add(e.from)
-        }
-      }
-
-      for (const e of model.edges) {
-        const active = !selectedId || e.from === selectedId || e.to === selectedId
-        const attrs = {
-          'data-rikka-from': e.from, 'data-rikka-to': e.to,
-          d: `M${e.x1} ${e.y1} C${e.cx1} ${e.cy1} ${e.cx2} ${e.cy2} ${e.x2} ${e.y2}`,
-          fill: 'none',
-          stroke: active && selectedId ? 'var(--md-primary, #3b82f6)' : 'var(--md-on-surface-variant, #64748b)',
-          'stroke-width': active && selectedId ? 2 : 1.4,
-          'stroke-dasharray': e.dashed ? '5 4' : null,
-          opacity: active ? '1' : '0.22',
-          'marker-end': `url(#${mid})`,
-        }
-        if (e.bidirectional) attrs['marker-start'] = `url(#${mid})`
-        children.push(svgNode('path', attrs))
-        if (e.label) {
-          const elbl = svgNode('text', {x: e.labelX, y: e.labelY, 'text-anchor': 'middle', 'font-size': 10, fill: 'var(--md-on-surface-variant, #64748b)', opacity: active ? '1' : '0.25'})
-          elbl.textContent = e.label
-          children.push(elbl)
-        }
-      }
-
-      for (const n of model.nodes) {
-        const active = !selectedId || activeNeighbors.has(n.id)
-        const g = svgNode('g', {'data-rikka-node': n.id, style: 'cursor:pointer', opacity: active ? '1' : '0.35'})
-        g.appendChild(svgNode('rect', {
-          x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: 10,
-          fill: selectedId === n.id ? 'var(--md-primary-container, #dbeafe)' : 'var(--md-surface-container-low, #fff)',
-          stroke: selectedId === n.id ? 'var(--md-primary, #3b82f6)' : 'var(--md-outline-variant, #94a3b8)',
-          'stroke-width': selectedId === n.id ? 2 : 1.3,
-        }))
-        const t = svgNode('text', {x: n.x, y: n.sub ? n.y - 3 : n.y + 4, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': '600', fill: 'var(--md-on-surface, #1f2328)'})
-        t.textContent = n.label
-        g.appendChild(t)
-        if (n.sub) {
-          const s = svgNode('text', {x: n.x, y: n.y + 13, 'text-anchor': 'middle', 'font-size': 10.5, fill: 'var(--md-on-surface-variant, #64748b)'})
-          s.textContent = n.sub
-          g.appendChild(s)
-        }
-        g.addEventListener('click', ev => {
-          ev.stopPropagation()
-          selectedId = selectedId === n.id ? null : n.id
-          if (selectedId) {
-            info.style.display = 'block'
-            info.textContent = `${n.label}${n.sub ? ` (${n.sub})` : ''}`
-          } else {
-            info.style.display = 'none'
-          }
-          renderGraphSvg()
-        })
-        children.push(g)
-      }
-      svg.replaceChildren(...children)
-    }
-
-    svg.addEventListener('click', () => {
-      if (selectedId) { selectedId = null; info.style.display = 'none'; renderGraphSvg() }
-    })
-    renderGraphSvg()
-    wrap.appendChild(svg)
-    card.append(wrap, info)
-    host.replaceChildren(card)
-    registerInstance(host, () => {})
-    return card
-  } catch (err) {
-    renderFallback(host, 'RikkaEdu.graph', err)
-    return null
-  }
+function exportSvg(target) {
+  return relationCtx.exportCleanSvg(target)
 }
 
 function compare(target, spec) {
@@ -1315,6 +1233,9 @@ globalThis.RikkaEdu = {
   board,
   mindmap,
   graph,
+  sankey,
+  treemap,
+  exportSvg,
   compare,
   annotate,
   gallery,

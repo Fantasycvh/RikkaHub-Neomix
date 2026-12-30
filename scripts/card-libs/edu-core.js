@@ -1,5 +1,10 @@
 // Pure validation, layout, and sanitization helpers for RikkaEdu (DOM-free for Node testing).
 
+import { approxLabelWidth, MAX_GRAPH_NODES, MAX_TREE_DEPTH } from './relation-core.js'
+
+export { layoutGraph, layoutSankey, RelationValidationError, analyzeGraphCycles, truncateLabel } from './relation-core.js'
+export { layoutTreemap, treemapLevel, TREEMAP_PALETTE, OVERVIEW_NODE_ID } from './treemap-core.js'
+
 export const SAFE_SVG_TAGS = new Set([
   'svg', 'g', 'defs', 'symbol', 'use', 'title', 'desc', 'path', 'rect', 'circle', 'ellipse',
   'line', 'polygon', 'polyline', 'text', 'tspan', 'marker', 'clippath', 'mask',
@@ -80,14 +85,6 @@ function formatDayNumber(day) {
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v))
-}
-
-function approxLabelWidth(text, minW = 84, maxW = 210, pxPerUnit = 7.6, pad = 26) {
-  let units = 0
-  for (const ch of String(text ?? '')) {
-    units += ch.charCodeAt(0) > 0x2e00 ? 1.85 : 1.0
-  }
-  return Math.round(clamp(units * pxPerUnit + pad, minW, maxW))
 }
 
 export function layoutGantt(spec) {
@@ -201,6 +198,26 @@ export function layoutMindmap(spec, collapsedIds = new Set()) {
     throw new Error('RikkaEdu.mindmap requires a root object with label')
   }
   const mode = spec.layout === 'balanced' ? 'balanced' : 'right'
+  // Pre-layout budget, depth, and explicit id preflight (iterative so deep trees cannot overflow stack).
+  {
+    const explicitIds = new Set()
+    const stack = [{ node: spec.root, depth: 0 }]
+    let total = 0
+    while (stack.length) {
+      const { node, depth } = stack.pop()
+      total += 1
+      if (total > MAX_GRAPH_NODES) throw new Error(`RikkaEdu.mindmap supports at most ${MAX_GRAPH_NODES} nodes`)
+      if (depth > MAX_TREE_DEPTH) throw new Error(`RikkaEdu.mindmap supports tree depth at most ${MAX_TREE_DEPTH}`)
+      if (node?.id !== undefined && node?.id !== null) {
+        const eid = String(node.id)
+        if (!eid.trim()) throw new Error('RikkaEdu.mindmap node id must not be empty')
+        if (explicitIds.has(eid)) throw new Error(`Duplicate mindmap node id: "${eid}"`)
+        explicitIds.add(eid)
+      }
+      const children = Array.isArray(node?.children) ? node.children : []
+      for (const ch of children) stack.push({ node: ch, depth: depth + 1 })
+    }
+  }
   const palette = [
     'var(--md-primary, #3b82f6)',
     'var(--md-tertiary, #8b5cf6)',
@@ -314,6 +331,11 @@ export function layoutMindmap(spec, collapsedIds = new Set()) {
     }
   }
   collect(root)
+  const seenIds = new Set()
+  for (const n of nodes) {
+    if (!n.id || seenIds.has(n.id)) throw new Error(`Duplicate or empty mindmap node id: "${n.id}"`)
+    seenIds.add(n.id)
+  }
 
   const padX = 20
   const padY = 20
@@ -340,167 +362,6 @@ export function layoutMindmap(spec, collapsedIds = new Set()) {
     edges,
     mode,
   }
-}
-
-export function layoutGraph(spec) {
-  if (!spec || !Array.isArray(spec.nodes) || spec.nodes.length === 0) {
-    throw new Error('RikkaEdu.graph requires a non-empty nodes array')
-  }
-  if (spec.nodes.length > 150) throw new Error('RikkaEdu.graph supports at most 150 nodes')
-  const direction = String(spec.direction ?? 'TB').toUpperCase() === 'LR' ? 'LR' : 'TB'
-
-  const nodeMap = new Map()
-  const nodes = spec.nodes.map((raw, idx) => {
-    const id = String(raw?.id ?? `n${idx + 1}`).trim()
-    if (!id || nodeMap.has(id)) throw new Error(`Duplicate or empty graph node id: "${id}"`)
-    const label = String(raw?.label ?? id).trim() || id
-    const sub = raw?.sub != null ? String(raw.sub).trim() : ''
-    const group = raw?.group != null ? String(raw.group).trim() : ''
-    const tier = typeof raw?.tier === 'number' && Number.isFinite(raw.tier) ? Math.max(0, Math.round(raw.tier)) : null
-    const kind = String(raw?.kind ?? 'default').trim()
-    const w = Math.max(approxLabelWidth(label, 96, 200, 7.6, 28), sub ? approxLabelWidth(sub, 96, 200, 6.2, 24) : 0)
-    const h = sub ? 52 : 36
-    const n = { id, label, sub, group, tier, kind, w, h, rank: tier ?? 0, x: 0, y: 0 }
-    nodeMap.set(id, n)
-    return n
-  })
-
-  const rawEdges = Array.isArray(spec.edges) ? spec.edges.slice(0, 400) : []
-  const edges = []
-  const outgoing = new Map(nodes.map(n => [n.id, []]))
-  const indegree = new Map(nodes.map(n => [n.id, 0]))
-  for (const e of rawEdges) {
-    const from = String(e?.from ?? '').trim()
-    const to = String(e?.to ?? '').trim()
-    if (!from || !to || from === to || !nodeMap.has(from) || !nodeMap.has(to)) continue
-    edges.push({
-      from,
-      to,
-      label: e?.label != null ? String(e.label).trim() : '',
-      dashed: Boolean(e?.dashed),
-      bidirectional: Boolean(e?.bidirectional),
-    })
-    outgoing.get(from).push(to)
-    indegree.set(to, indegree.get(to) + 1)
-  }
-
-  // Cycle-safe Kahn rank assignment capped strictly by node count.
-  const remaining = new Set(nodes.map(n => n.id))
-  const indeg = new Map(indegree)
-  const topoOrder = []
-  while (remaining.size > 0) {
-    const ready = [...remaining].filter(id => indeg.get(id) === 0)
-    const picked = ready.length > 0 ? ready[0] : [...remaining].sort((a, b) => indeg.get(a) - indeg.get(b))[0]
-    remaining.delete(picked)
-    topoOrder.push(picked)
-    for (const next of outgoing.get(picked)) {
-      if (remaining.has(next)) indeg.set(next, Math.max(0, indeg.get(next) - 1))
-    }
-  }
-  const posInTopo = new Map(topoOrder.map((id, i) => [id, i]))
-  for (const id of topoOrder) {
-    const u = nodeMap.get(id)
-    for (const vId of outgoing.get(id)) {
-      // Only propagate forward DAG edges so cycles converge deterministically.
-      if (posInTopo.get(vId) > posInTopo.get(id)) {
-        const v = nodeMap.get(vId)
-        if (v.tier == null) v.rank = Math.max(v.rank, u.rank + 1)
-      }
-    }
-  }
-
-  const layersMap = new Map()
-  for (const n of nodes) {
-    if (!layersMap.has(n.rank)) layersMap.set(n.rank, [])
-    layersMap.get(n.rank).push(n)
-  }
-  const sortedRanks = [...layersMap.keys()].sort((a, b) => a - b)
-  const layerGap = direction === 'LR' ? 62 : 52
-  const itemGap = 20
-  const pad = 28
-
-  const layerMetrics = sortedRanks.map(rank => {
-    const items = layersMap.get(rank)
-    items.sort((a, b) => a.group.localeCompare(b.group))
-    const totalCross = direction === 'LR'
-      ? items.reduce((s, n) => s + n.h, 0) + itemGap * Math.max(0, items.length - 1)
-      : items.reduce((s, n) => s + n.w, 0) + itemGap * Math.max(0, items.length - 1)
-    const maxMain = direction === 'LR'
-      ? Math.max(...items.map(n => n.w))
-      : Math.max(...items.map(n => n.h))
-    return { rank, items, totalCross, maxMain }
-  })
-
-  const maxCross = Math.max(...layerMetrics.map(l => l.totalCross), 180)
-  let mainCursor = pad
-  for (const layer of layerMetrics) {
-    let crossCursor = pad + (maxCross - layer.totalCross) / 2
-    for (const n of layer.items) {
-      if (direction === 'LR') {
-        n.x = mainCursor + layer.maxMain / 2
-        n.y = crossCursor + n.h / 2
-        crossCursor += n.h + itemGap
-      } else {
-        n.x = crossCursor + n.w / 2
-        n.y = mainCursor + layer.maxMain / 2
-        crossCursor += n.w + itemGap
-      }
-    }
-    mainCursor += layer.maxMain + layerGap
-  }
-
-  const groupLabels = new Map(
-    (Array.isArray(spec.groups) ? spec.groups : []).map(g => [String(g?.id ?? ''), String(g?.label ?? g?.id ?? '')]),
-  )
-  const groupBuckets = new Map()
-  for (const n of nodes) {
-    if (!n.group) continue
-    if (!groupBuckets.has(n.group)) groupBuckets.set(n.group, [])
-    groupBuckets.get(n.group).push(n)
-  }
-  const groupBoxes = []
-  for (const [gid, members] of groupBuckets) {
-    const gx1 = Math.min(...members.map(m => m.x - m.w / 2)) - 12
-    const gy1 = Math.min(...members.map(m => m.y - m.h / 2)) - 22
-    const gx2 = Math.max(...members.map(m => m.x + m.w / 2)) + 12
-    const gy2 = Math.max(...members.map(m => m.y + m.h / 2)) + 12
-    groupBoxes.push({ id: gid, label: groupLabels.get(gid) || gid, x: gx1, y: gy1, w: gx2 - gx1, h: gy2 - gy1 })
-  }
-
-  const routedEdges = edges.map(e => {
-    const u = nodeMap.get(e.from)
-    const v = nodeMap.get(e.to)
-    let x1, y1, x2, y2, cx1, cy1, cx2, cy2
-    if (direction === 'LR') {
-      const forward = v.x >= u.x
-      x1 = forward ? u.x + u.w / 2 : u.x - u.w / 2
-      y1 = u.y
-      x2 = forward ? v.x - v.w / 2 : v.x + v.w / 2
-      y2 = v.y
-      const mx = forward ? (x1 + x2) / 2 : x1 - 36
-      cx1 = mx; cy1 = y1; cx2 = mx; cy2 = y2
-    } else {
-      const forward = v.y >= u.y
-      x1 = u.x
-      y1 = forward ? u.y + u.h / 2 : u.y - u.h / 2
-      x2 = v.x
-      y2 = forward ? v.y - v.h / 2 : v.y + v.h / 2
-      const my = forward ? (y1 + y2) / 2 : y1 - 32
-      cx1 = x1; cy1 = my; cx2 = x2; cy2 = my
-    }
-    return {
-      ...e,
-      x1, y1, x2, y2, cx1, cy1, cx2, cy2,
-      labelX: (x1 + 2 * cx1 + 2 * cx2 + x2) / 6,
-      labelY: (y1 + 2 * cy1 + 2 * cy2 + y2) / 6 - 4,
-    }
-  })
-
-  const totalMain = mainCursor - layerGap + pad
-  const totalCross = maxCross + pad * 2
-  const width = Math.max(260, Math.ceil(direction === 'LR' ? totalMain : totalCross))
-  const height = Math.max(160, Math.ceil(direction === 'LR' ? totalCross : totalMain))
-  return { width, height, bounds: [0, 0, width, height], direction, nodes, edges: routedEdges, groupBoxes }
 }
 
 export function normalizeStepper(spec) {
