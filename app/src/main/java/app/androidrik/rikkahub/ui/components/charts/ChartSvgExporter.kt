@@ -1,6 +1,8 @@
 package app.androidrik.rikkahub.ui.components.charts
 
 import app.androidrik.rikkahub.data.charts.ChartModel
+import app.androidrik.rikkahub.data.charts.isStatistical
+import app.androidrik.rikkahub.data.charts.histogramBins
 import app.androidrik.rikkahub.data.charts.ChartScaleType
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import app.androidrik.rikkahub.ui.components.cards.CardExportSnapshots
@@ -44,6 +46,7 @@ internal fun exportChartToSvg(
     val grid = theme.colors["--md-outline-variant"] ?: "#C7C5D0"
     val axisColor = theme.colors["--md-outline"] ?: "#777680"
 
+    if (spec.style.isStatistical) return statisticalSvg(spec, w, h, bg, ink)
     val geometry = spec.buildGeometry()
     val yScale = geometry.yScale
     val xScale = geometry.xScale
@@ -302,3 +305,36 @@ private fun formatChartNumber(it: Double, spec: ChartModel, y2: Boolean, scale: 
         val fmt = if (y2) spec.y2Axis?.format else spec.yAxis.format
         formatChartNumber(it, fmt, scale.tickDecimals)
     }
+
+private fun statisticalSvg(spec: ChartModel, w: Float, h: Float, bg: String, ink: String): String = buildString {
+    // Render at the same logical size as a tablet preview, independent of bitmap density.
+    val scale = w / 500f
+    val height = max(h / scale, if (spec.style == ChartStyle.Heatmap) 120f + spec.series.size * 27f else 240f)
+    val scene = spec.statisticalScene(460f, height - 82f)
+    fun String.xml() = filter { it >= ' ' || it == '\n' || it == '\t' }.escapeXml()
+    fun label(text: String, x: Float, y: Float, space: Float, fill: String) {
+        append("<text x=\"$x\" y=\"$y\" fill=\"${fill.xml()}\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"11\"")
+        if (text.length * 10f > space) append(" textLength=\"$space\" lengthAdjust=\"spacingAndGlyphs\"")
+        append(">").append(text.xml()).append("</text>\n")
+    }
+    append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 500 $height\" width=\"$w\" height=\"${height * scale}\">")
+    append("<rect width=\"100%\" height=\"100%\" fill=\"${bg.xml()}\"/>")
+    val summary = if (spec.style == ChartStyle.Histogram) {
+        "n=${spec.series.single().values.size} · k=${spec.histogramBins().size}"
+    } else "${spec.series.size} × ${spec.xAxis.data.size}"
+    label(listOfNotNull(spec.title, spec.yAxis.title, summary).joinToString(" · "), 250f, 23f, 465f, ink)
+    append("<g transform=\"translate(20 37)\">")
+    for (rect in scene.rects) {
+        val gap = if (rect.readout != null && rect.width > 5f) 1f else 0f
+        val rh = if (spec.style == ChartStyle.Heatmap) rect.fillHeight - gap else rect.fillHeight
+        append("<rect x=\"${rect.x}\" y=\"${rect.y + rect.height - rect.fillHeight}\" width=\"${rect.width - gap}\" ")
+        append("height=\"$rh\" fill=\"${rect.rgb.toLong().toSvgHex()}\">")
+        rect.readout?.let { append("<title>").append(it.xml()).append("</title>") }
+        append("</rect>\n")
+    }
+    scene.labels.forEach { label(it.text, it.x, it.y + 4, it.width, it.rgb?.toLong()?.toSvgHex() ?: ink) }
+    append("</g>")
+    val axis = spec.xAxis.title ?: if (spec.style == ChartStyle.Histogram) spec.series.single().name else null
+    axis?.let { label(it, 250f, height - 15, 465f, ink) }
+    append("</svg>")
+}

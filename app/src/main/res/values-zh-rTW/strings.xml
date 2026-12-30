@@ -2438,7 +2438,7 @@
   <string name="workspace_delete_selection_done">已刪除 %1$d 項</string>
   <string name="workspace_delete_selection_partial">已刪除 %1$d 項，%2$d 項失敗</string>
   <string name="assistant_page_local_tools_chart_display_title">圖表顯示</string>
-  <string name="assistant_page_local_tools_chart_display_desc">讓 AI 繪製折線圖、長條圖、散佈圖、面積圖、階梯圖和堆疊長條圖</string>
+  <string name="assistant_page_local_tools_chart_display_desc">允許 AI 繪製折線圖、長條圖、熱力圖和直方圖等圖表</string>
   <string name="chat_message_tool_chart_display">顯示圖表</string>
   <string name="chat_message_tool_chart_display_with_title">顯示圖表：%1$s</string>
   <string name="chart_mode_chart">圖表</string>
@@ -5582,7 +5582,7 @@
   <string name="markdown_tab_fallback">分頁 %1$d</string>
   <string name="markdown_compare_fallback">方案 %1$d</string>
   <string name="markdown_table_chart">表格轉圖表</string>
-  <string name="markdown_table_not_numeric">需要一欄完整標籤和另一欄完整數字。表格上限為 2,000 列、64 欄、24,000 個儲存格。</string>
+  <string name="markdown_table_not_numeric">直方圖需要一欄完整數字，其他圖形還需要標籤。上限為 2,000 列、64 欄、24,000 個儲存格。</string>
   <string name="markdown_chart_bar">長條</string>
   <string name="markdown_chart_line">折線</string>
   <string name="markdown_chart_area">面積</string>
@@ -5629,7 +5629,7 @@
   <string name="visual_cap_kpi_metrics_title">輕量指標卡</string>
   <string name="visual_cap_kpi_metrics_desc">從緊湊的兩欄或三欄表格產生自適應指標網格。</string>
   <string name="visual_cap_chart_display_tool_title">結構化 chart_display 工具</string>
-  <string name="visual_cap_chart_display_tool_desc">支援 12 種圖形與雙軸組合圖的原生 Canvas 與離線 Chart.js 契約。</string>
+  <string name="visual_cap_chart_display_tool_desc">支援雙軸組合圖、熱力圖、直方圖等 14 種圖形。</string>
   <string name="visual_cap_mermaid_diagrams_title">Mermaid 流程圖</string>
   <string name="visual_cap_mermaid_diagrams_desc">離線繪製流程圖、循序圖與狀態圖。</string>
   <string name="visual_cap_latex_math_title">LaTeX 數學公式</string>
@@ -5751,4 +5751,18 @@
   <string name="table_chart_combo_shared_line">折線數列（共用左軸）</string>
   <string name="table_chart_first_row">起始列 · %1$d</string>
   <string name="table_chart_last_row">結束列 · %1$d</string>
+  <string name="table_chart_heatmap">熱力圖</string>
+  <string name="table_chart_histogram">直方圖</string>
+  <string name="table_chart_sample">樣本欄</string>
+  <string name="table_chart_row_label">列標籤</string>
+  <string name="table_chart_export_bins">儲存分箱統計 CSV</string>
+  <string name="table_chart_heat_limit">請選用同單位數值欄及 1–12 個有標籤的列。可縮小範圍或選擇前 10 列。</string>
+  <string name="chart_matrix_summary">熱力圖 · %1$d 列 × %2$d 欄</string>
+  <string name="chart_bins_auto">自動等寬</string>
+  <string name="chart_bins_manual">指定邊界</string>
+  <string name="chart_histogram_summary">頻數 · %1$d 個樣本 · %2$d 箱 · %3$s。左閉右開，末箱含右端點。</string>
+  <string name="visual_cap_heatmap_desc">比較相同單位的多組資料，點選色塊查看列、欄與數值。</string>
+  <string name="visual_cap_histogram_desc">將原始樣本依區間分箱，查看頻數和占比。</string>
+  <string name="chart_bin_edges">設定分箱邊界</string>
+  <string name="chart_bin_edges_error">用逗號分隔 2–41 個遞增數值，範圍須涵蓋所有樣本。</string>
 </resources>

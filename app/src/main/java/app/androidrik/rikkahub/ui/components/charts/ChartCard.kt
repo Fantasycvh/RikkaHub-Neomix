@@ -66,6 +66,7 @@ import me.rerere.hugeicons.stroke.ChartLineData01
 import me.rerere.hugeicons.stroke.ChartScatter
 import me.rerere.hugeicons.stroke.GridTable
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.charts.isStatistical
 
 enum class ChartDisplayMode { Chart, Table }
 
@@ -120,7 +121,8 @@ fun ChartCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    spec.title?.let {
+                    val sampleTitle = if (spec.style == ChartStyle.Histogram) spec.xAxis.title ?: spec.series.first().name else null
+                    (spec.title ?: sampleTitle)?.let {
                         Text(
                             text = it,
                             style = MaterialTheme.typography.titleMedium,
@@ -162,8 +164,9 @@ fun ChartCard(
                 }
             }
 
-            when (mode) {
-                ChartDisplayMode.Chart -> {
+            when {
+                mode == ChartDisplayMode.Chart && spec.style.isStatistical -> StatisticalPlot(spec, canInteract)
+                mode == ChartDisplayMode.Chart -> {
                     if (canInteract) {
                         selection?.let { active ->
                             ChartSelectionReadoutBar(
@@ -256,9 +259,10 @@ fun ChartCard(
                     }
                 }
 
-                ChartDisplayMode.Table -> {
-                    ChartTable(spec = visibleSpec, colors = visibleColors, seriesNames = visibleSeriesNames, modifier = Modifier.fillMaxWidth())
-                }
+                else -> ChartTable(
+                    spec = visibleSpec, colors = visibleColors, seriesNames = visibleSeriesNames,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -285,7 +289,7 @@ private fun ChartReaderMenu(spec: ChartModel, fullSourceSpec: ChartModel = spec)
     val palette = MaterialTheme.colorScheme
     val source = remember(fullSourceSpec) { fullSourceSpec.asChartArguments().toString() }
     val read = rememberVisualReader(spec, spec.title ?: "Chart", source) {
-        val image = BitmapComposer(scope).composableToBitmap(activity, width = 360.dp, screenDensity = Density(activity)) {
+        val image = BitmapComposer(scope).composableToBitmap(activity, width = if (spec.style.isStatistical) 640.dp else 360.dp, screenDensity = Density(activity)) {
             CompositionLocalProvider(LocalExportContext provides true) {
                 MaterialTheme(colorScheme = palette) { ChartCard(spec, interactive = false) }
             }
@@ -448,7 +452,8 @@ private fun ChartModeToggle(
                 icon = when (style) {
                     ChartStyle.Line, ChartStyle.Step, ChartStyle.Area, ChartStyle.Radar -> HugeIcons.ChartLineData01
                     ChartStyle.Bar, ChartStyle.StackedBar, ChartStyle.HorizontalBar,
-                    ChartStyle.StackedPercentBar, ChartStyle.Combo -> HugeIcons.ChartColumn
+                    ChartStyle.StackedPercentBar, ChartStyle.Combo, ChartStyle.Histogram -> HugeIcons.ChartColumn
+                    ChartStyle.Heatmap -> HugeIcons.GridTable
                     ChartStyle.Scatter, ChartStyle.Pie, ChartStyle.Donut -> HugeIcons.ChartScatter
                 },
                 contentDescription = stringResource(R.string.chart_mode_chart),

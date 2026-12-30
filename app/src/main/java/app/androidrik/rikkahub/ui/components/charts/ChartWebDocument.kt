@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.components.charts
 
+import app.androidrik.rikkahub.data.charts.isStatistical
 import android.content.Context
 import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.charts.CHART_DEFAULT_PALETTE_ARGB
@@ -158,6 +159,10 @@ internal class ChartWebDocument(private val model: ChartModel, private val label
 
     /** Pass this body to CardWebView. Never enable external assets or RPC. */
     fun body(): String = buildString {
+        if (model.style.isStatistical) {
+            append(exportChartToSvg(model)).append(tableHtml())
+            return@buildString
+        }
         append("<body lang=\"").append(labels.language.escapeHtml()).append("\"><style>")
         append(CHART_STYLE).append("</style><main>")
         model.title?.let { append("<h2>").append(it.escapeHtml()).append("</h2>") }

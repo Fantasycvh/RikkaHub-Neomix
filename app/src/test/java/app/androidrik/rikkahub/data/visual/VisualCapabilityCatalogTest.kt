@@ -25,7 +25,7 @@ class VisualCapabilityCatalogTest {
     @Test
     fun `catalog has unique ids, covers every category, and references only allowed local assets`() {
         val items = VisualCapabilityCatalog.items
-        assertEquals(29, items.size)
+        assertEquals(31, items.size)
         assertEquals(items.size, items.map { it.id }.toSet().size)
         assertEquals(VisualCapabilityCategory.entries.toSet(), items.map { it.category }.toSet())
 
@@ -44,7 +44,7 @@ class VisualCapabilityCatalogTest {
     }
 
     @Test
-    fun `all 26 catalog samples pass real parsers and schema validators`() {
+    fun `all catalog samples pass real parsers and schema validators`() {
         for (item in VisualCapabilityCatalog.items) {
             when (item.renderKind) {
                 VisualCapabilityRenderKind.MARKDOWN -> {
@@ -110,9 +110,16 @@ class VisualCapabilityCatalogTest {
                         result is ChartParseResult.Success,
                     )
                     val model = (result as ChartParseResult.Success).model
-                    assertEquals(ChartStyle.Area, model.style)
-                    assertEquals(listOf("Mon", "Tue", "Wed", "Thu"), model.xAxis.data)
-                    assertEquals("ms", model.yAxis.title)
+                    when (item.id) {
+                        "chart_heatmap" -> assertEquals(ChartStyle.Heatmap, model.style)
+                        "chart_histogram" -> assertEquals(ChartStyle.Histogram, model.style)
+                        "chart_display_tool" -> {
+                            assertEquals(ChartStyle.Area, model.style)
+                            assertEquals(listOf("Mon", "Tue", "Wed", "Thu"), model.xAxis.data)
+                            assertEquals("ms", model.yAxis.title)
+                        }
+                        else -> error(item.id)
+                    }
                 }
 
                 VisualCapabilityRenderKind.MERMAID -> {
@@ -153,7 +160,7 @@ class VisualCapabilityCatalogTest {
             VisualCapabilityAvailability.READY,
             VisualCapabilityCatalog.availability(chartToolItem, VisualCapabilityEnvironment(fullOn, chartToolEnabled = true)),
         )
-        assertEquals(VisualCapabilityCatalog.items.size - 1, VisualCapabilityCatalog.availableItems(fullOn).size)
+        assertEquals(VisualCapabilityCatalog.items.size - 3, VisualCapabilityCatalog.availableItems(fullOn).size)
         assertEquals(
             VisualCapabilityCatalog.items.size,
             VisualCapabilityCatalog.availableItems(VisualCapabilityEnvironment(fullOn, chartToolEnabled = true)).size,

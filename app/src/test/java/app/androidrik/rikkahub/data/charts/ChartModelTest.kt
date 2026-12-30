@@ -87,7 +87,7 @@ class ChartModelTest {
         assertEquals(
             listOf(
                 "line", "bar", "scatter", "area", "step", "stacked_bar",
-                "horizontal_bar", "pie", "donut", "stacked_percent_bar", "radar", "combo",
+                "horizontal_bar", "pie", "donut", "stacked_percent_bar", "radar", "combo", "heatmap", "histogram",
             ),
             ChartModel.supportedStyles,
         )

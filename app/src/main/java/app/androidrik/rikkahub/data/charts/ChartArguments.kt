@@ -5,6 +5,9 @@ import kotlinx.serialization.json.*
 /** Reconstruct chart_display arguments, never expose internal Web renderer fields. */
 internal fun ChartModel.asChartArguments(): JsonObject = buildJsonObject {
     put("style", style.wireName)
+    if (style == ChartStyle.Histogram && binEdges.isNotEmpty()) {
+        putJsonArray("bin_edges") { binEdges.forEach { add(it) } }
+    }
     title?.let { put("title", it) }
     fun axis(value: ChartAxis) = buildJsonObject {
         value.title?.let { put("title", it) }

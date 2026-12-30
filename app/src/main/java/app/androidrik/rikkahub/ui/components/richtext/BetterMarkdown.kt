@@ -651,7 +651,7 @@ private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
                 val iconSize = 16.dp
                 val iconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
 
-                if (!streaming && columnCount >= 2 && table.rows.isNotEmpty()) {
+                if (!streaming && columnCount >= 1 && table.rows.isNotEmpty()) {
                     var showChart by remember(table) { mutableStateOf(false) }
                     if (dataViewStats != null) {
                         TableDataViewToggleButton(

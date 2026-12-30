@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.components.charts
 
+import app.androidrik.rikkahub.data.charts.isStatistical
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,8 @@ internal fun prepareChart(
 ): PreparedChart {
     val digest = CardExportSnapshots.key(raw, CHART_RENDERER)
     val model = (ChartModel.parse(raw) as? ChartParseResult.Success)?.model
+    // Statistical plots stay native even when the user enables Chart.js.
+    if (model?.style?.isStatistical == true) return PreparedChart(digest, model, null, null)
     if (model != null) onValidated?.invoke()
     val body = try {
         model?.let { ChartWebDocument(it, labels).body() }
@@ -84,7 +87,7 @@ internal fun HostedChartBlock(
                     prepareChart(rawArguments, labels, slot) { startChartEngine(application) }
                 }
                 if (result.model == null) ChartDiagnostics.record(ChartEvent.INVALID, result.digest, null)
-                else if (result.body == null) ChartDiagnostics.record(ChartEvent.HOST, result.digest, result.model)
+                else if (!result.model.style.isStatistical && result.body == null) ChartDiagnostics.record(ChartEvent.HOST, result.digest, result.model)
                 value = result
             }
         }
@@ -94,6 +97,7 @@ internal fun HostedChartBlock(
                 CircularProgressIndicator()
             }
             doc.model == null -> ChartBlockContent(rawArguments)
+            doc.model.style.isStatistical -> ChartCard(spec = doc.model)
             else -> {
                 var failed by remember(doc, retry) { mutableStateOf(ChartDiagnostics.failed(doc.digest)) }
                 if (failed || doc.body == null) {

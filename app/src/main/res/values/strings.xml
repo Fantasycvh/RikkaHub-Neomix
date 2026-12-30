@@ -2401,7 +2401,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="workspace_delete_selection_done">Deleted %1$d items</string>
   <string name="workspace_delete_selection_partial">Deleted %1$d, %2$d failed</string>
   <string name="assistant_page_local_tools_chart_display_title">Chart Display</string>
-  <string name="assistant_page_local_tools_chart_display_desc">Let the AI draw line, bar, scatter, area, step and stacked bar charts</string>
+  <string name="assistant_page_local_tools_chart_display_desc">Let the AI draw charts including lines, bars, heatmaps and histograms</string>
   <string name="chat_message_tool_chart_display">Display chart</string>
   <string name="chat_message_tool_chart_display_with_title">Display chart: %1$s</string>
   <string name="chart_mode_chart">Chart</string>
@@ -5582,7 +5582,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="markdown_tab_fallback">Tab %1$d</string>
   <string name="markdown_compare_fallback">Option %1$d</string>
   <string name="markdown_table_chart">Chart from table</string>
-  <string name="markdown_table_not_numeric">Choose a complete label column and a separate numeric column. Limit the table to 2,000 rows, 64 columns and 24,000 cells.</string>
+  <string name="markdown_table_not_numeric">Use a complete numeric column for a histogram. Other charts also need labels. Limits are 2,000 rows, 64 columns and 24,000 cells.</string>
   <string name="markdown_chart_bar">Bar</string>
   <string name="markdown_chart_line">Line</string>
   <string name="markdown_chart_area">Area</string>
@@ -5629,7 +5629,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="visual_cap_kpi_metrics_title">KPI Metric Cards</string>
   <string name="visual_cap_kpi_metrics_desc">Structured metric grid parsed from compact 2- or 3-column tables.</string>
   <string name="visual_cap_chart_display_tool_title">Structured chart_display Tool</string>
-  <string name="visual_cap_chart_display_tool_desc">Native Canvas and offline Chart.js tool supporting 12 chart styles including dual-axis combo.</string>
+  <string name="visual_cap_chart_display_tool_desc">14 chart types, including dual-axis combinations, heatmaps and histograms.</string>
   <string name="visual_cap_mermaid_diagrams_title">Mermaid Diagrams</string>
   <string name="visual_cap_mermaid_diagrams_desc">Flowcharts, sequence diagrams and state machines in bundled WebView.</string>
   <string name="visual_cap_latex_math_title">LaTeX Formulas</string>
@@ -5751,4 +5751,18 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="table_chart_combo_shared_line">Line series (shared left axis)</string>
   <string name="table_chart_first_row">First row · %1$d</string>
   <string name="table_chart_last_row">Last row · %1$d</string>
+  <string name="table_chart_heatmap">Heatmap</string>
+  <string name="table_chart_histogram">Histogram</string>
+  <string name="table_chart_sample">Sample column</string>
+  <string name="table_chart_row_label">Row labels</string>
+  <string name="table_chart_export_bins">Save bin counts as CSV</string>
+  <string name="table_chart_heat_limit">Use 1–12 labeled rows with a shared unit. Narrow the range or choose Top 10.</string>
+  <string name="chart_matrix_summary">Heatmap · %1$d rows × %2$d columns</string>
+  <string name="chart_bins_auto">Auto, equal width</string>
+  <string name="chart_bins_manual">Custom edges</string>
+  <string name="chart_histogram_summary">Frequency · %1$d samples · %2$d bins · %3$s. Left inclusive, final bin includes both ends.</string>
+  <string name="visual_cap_heatmap_desc">Compare a matrix of values in one unit. Tap a cell to read its value.</string>
+  <string name="visual_cap_histogram_desc">Group raw observations into bins and inspect counts and percentages.</string>
+  <string name="chart_bin_edges">Set bin edges</string>
+  <string name="chart_bin_edges_error">Enter 2–41 increasing numbers separated by commas. Include the minimum and maximum samples in the range.</string>
 </resources>

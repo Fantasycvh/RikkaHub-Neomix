@@ -21,6 +21,7 @@ import app.androidrik.rikkahub.R
 import app.androidrik.rikkahub.data.charts.ChartModel
 import app.androidrik.rikkahub.data.charts.ChartStyle
 import app.androidrik.rikkahub.data.charts.asChartArguments
+import app.androidrik.rikkahub.data.charts.histogramBins
 import app.androidrik.rikkahub.ui.components.cards.CardImageExporter
 import app.androidrik.rikkahub.ui.components.cards.rememberCurrentCardTheme
 import app.androidrik.rikkahub.ui.components.charts.ChartCard
@@ -235,6 +236,15 @@ internal fun TableChartSheet(table: Table, onDismiss: () -> Unit) {
                                 }
                             }
                         }
+                        if (saveTextLauncher != null && visibleSpec?.style == ChartStyle.Histogram) {
+                            VisualAction(R.string.table_chart_export_bins, close) {
+                                pendingTextExport = buildTableCsv(
+                                    listOf(visibleSpec.xAxis.title ?: "Interval", "Count", "%"),
+                                    visibleSpec.histogramBins().map { listOf(it.label, it.count.toString(), it.percent) },
+                                )
+                                saveTextLauncher.launch("histogram_${System.currentTimeMillis()}.csv")
+                            }
+                        }
                         val projTable = projection?.projectedTable
                         if (saveTextLauncher != null && projTable != null) {
                             VisualAction(R.string.table_chart_export_csv, close) {
@@ -318,6 +328,8 @@ private val styleLabels = listOf(
     ChartStyle.Radar to R.string.table_chart_radar,
     ChartStyle.Combo to R.string.table_chart_combo,
     ChartStyle.Scatter to R.string.table_chart_scatter,
+    ChartStyle.Heatmap to R.string.table_chart_heatmap,
+    ChartStyle.Histogram to R.string.table_chart_histogram,
 )
 
 @Composable
@@ -407,6 +419,8 @@ private fun ChartOptions(
         SelectionStatus.Incompatible -> {
             Text(stringResource(when (config.style) {
                 ChartStyle.Pie, ChartStyle.Donut, ChartStyle.Radar, ChartStyle.StackedPercentBar -> R.string.table_chart_limits
+                ChartStyle.Heatmap -> R.string.table_chart_heat_limit
+                ChartStyle.Histogram -> R.string.chart_bin_edges_error
                 else -> R.string.chart_conflict
             }), color = MaterialTheme.colorScheme.error)
         }
@@ -420,6 +434,7 @@ private fun ChartOptions(
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((option, label) in styleLabels) {
+            if (chart.samplesOnly && option != ChartStyle.Histogram) continue
             if (option == ChartStyle.StackedBar && config.yColumnIndices.size < 2) continue
             if (option == ChartStyle.Scatter && !chart.supportsScatter) continue
             val candidateCount = chart.allNumericColumns.count { it.index != config.xColumnIndex }
@@ -433,6 +448,9 @@ private fun ChartOptions(
                 enabled = styleEnabled,
                 onClick = {
                     val nextConfig = when {
+                        option == ChartStyle.Histogram -> config.copy(
+                            style = option, yColumnIndices = setOf(config.sortColumnIndex ?: config.yColumnIndices.first()),
+                        )
                         option == ChartStyle.Scatter && config.style != ChartStyle.Scatter -> {
                             val xNumIdx = chart.allNumericColumns.firstOrNull { it.index == config.xColumnIndex }?.index
                                 ?: chart.allNumericColumns.first().index
@@ -458,7 +476,7 @@ private fun ChartOptions(
     }
 
     // Horizontal axis column picker
-    if (allowed.values.any { !it } && projection.status != SelectionStatus.Incompatible) {
+    if (!chart.samplesOnly && allowed.values.any { !it } && projection.status != SelectionStatus.Incompatible) {
         var explain by remember { mutableStateOf(false) }
         TextButton(onClick = { explain = !explain }) { Text(stringResource(R.string.table_chart_why_disabled)) }
         if (explain) Text(stringResource(R.string.table_chart_limits), style = MaterialTheme.typography.bodySmall)
@@ -468,8 +486,28 @@ private fun ChartOptions(
     } else {
         chart.allAxisColumns.map { it.index to it.name }
     }
-    if (axisCandidates.size > 1) {
-        Text(stringResource(R.string.table_chart_x_axis), style = MaterialTheme.typography.titleSmall)
+    if (config.style == ChartStyle.Histogram) {
+        Text(stringResource(R.string.table_chart_sample), style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            chart.allNumericColumns.forEach { col ->
+                FilterChip(
+                    selected = col.index in config.yColumnIndices,
+                    onClick = {
+                        if (col.index !in config.yColumnIndices) {
+                            onConfigChange(config.copy(yColumnIndices = setOf(col.index), binEdges = emptyList()))
+                        }
+                    },
+                    modifier = Modifier.testTag("histogram-sample-${col.index}"),
+                    label = { Text(col.name) },
+                )
+            }
+        }
+        activeY.singleOrNull()?.let { sample ->
+            HistogramControls(sample, config.binEdges) { onConfigChange(config.copy(binEdges = it)) }
+        }
+    } else if (axisCandidates.size > 1) {
+        val axisLabel = if (config.style == ChartStyle.Heatmap) R.string.table_chart_row_label else R.string.table_chart_x_axis
+        Text(stringResource(axisLabel), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             axisCandidates.forEach { (colIdx, colName) ->
                 FilterChip(
@@ -558,7 +596,7 @@ private fun ChartOptions(
     val candidateYColumns = chart.allNumericColumns.filter { it.index != config.xColumnIndex }
     if (config.style == ChartStyle.Combo) {
         TableChartComboControls(chart, config, onConfigChange)
-    } else if (candidateYColumns.size > 1) {
+    } else if (config.style != ChartStyle.Histogram && candidateYColumns.size > 1) {
         Text(stringResource(R.string.markdown_chart_columns), style = MaterialTheme.typography.titleSmall)
         val anchorUnit = candidateYColumns.firstOrNull { it.index in config.yColumnIndices }?.unit
         if (anchorUnit != null && candidateYColumns.any { it.unit != anchorUnit }) {

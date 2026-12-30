@@ -29,6 +29,8 @@ enum class ChartStyle(val wireName: String) {
     StackedPercentBar("stacked_percent_bar"),
     Radar("radar"),
     Combo("combo"),
+    Heatmap("heatmap"),
+    Histogram("histogram"),
 }
 
 enum class ChartSeriesKind(val wireName: String) {
@@ -70,6 +72,7 @@ data class ChartModel(
     val yAxis: ChartAxis = ChartAxis(),
     val series: List<ChartSeries>,
     val y2Axis: ChartAxis? = null,
+    val binEdges: List<Double> = emptyList(),
 ) {
     /** 类目数量，取 x_axis.data 与最长系列的较大值。 */
     val categoryCount: Int
@@ -82,6 +85,8 @@ data class ChartModel(
 
     companion object {
         const val CONTRACT_VERSION: Int = 1
+        const val MAX_HEAT_CELLS = 4096
+        const val MAX_BINS = 40
         const val MAX_SERIES: Int = 12
         const val MAX_SERIES_POINTS: Int = 2000
         const val MAX_PIE_SLICES: Int = 24
@@ -142,7 +147,7 @@ private class InvalidChart(message: String) : RuntimeException(message)
 
 private fun invalid(message: String): Nothing = throw InvalidChart(message)
 
-private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "y2_axis", "series")
+private val TOP_LEVEL_FIELDS = setOf("style", "title", "x_axis", "y_axis", "y2_axis", "series", "bin_edges")
 private val AXIS_FIELDS = setOf("title", "data", "min", "max", "scale", "format")
 private val SERIES_FIELDS = setOf("name", "color", "values", "points", "kind", "y_axis_index")
 private val POINT_FIELDS = setOf("x", "y")
@@ -195,6 +200,12 @@ private fun parseChartModel(element: JsonElement): ChartModel {
     val obj = element as? JsonObject ?: invalid("chart arguments must be a JSON object")
     rejectUnknownFields(obj, TOP_LEVEL_FIELDS, "")
     val style = parseStyle(obj["style"])
+    val edges = obj["bin_edges"]?.let { raw ->
+        if (style != ChartStyle.Histogram) invalid("bin_edges is only supported for histogram")
+        val array = raw as? JsonArray ?: invalid("bin_edges must be an array")
+        if (array.size !in 2..ChartModel.MAX_BINS + 1) invalid("bin_edges must contain 2 to 41 boundaries")
+        array.mapIndexed { index, value -> finiteNumber(value, "bin_edges[$index]") }
+    }.orEmpty()
     val title = obj.optionalString("title", "title")
     if ("y2_axis" in obj && style != ChartStyle.Combo) {
         invalid("y2_axis is only supported for combo charts")
@@ -309,7 +320,9 @@ private fun parseChartModel(element: JsonElement): ChartModel {
         }
         else -> checkRange("y_axis", yAxis, series.asSequence().flatMap { it.values })
     }
-    return ChartModel(style = style, title = title, xAxis = xAxis, yAxis = yAxis, series = series, y2Axis = y2Axis)
+    val model = ChartModel(style, title, xAxis, yAxis, series, y2Axis, edges)
+    model.statisticsError()?.let { invalid(it) }
+    return model
 }
 
 /** Each category grows away from zero in both directions. Opposite signs never cancel. */
@@ -368,6 +381,9 @@ private fun parseAxis(axisName: String, element: JsonElement, style: ChartStyle)
         ChartScaleType.Linear
     }
 
+    if (style.isStatistical && (hasMin || hasMax || scale == ChartScaleType.Log)) {
+        invalid("Statistical charts require linear axes with automatic bounds")
+    }
     if (categorical && (hasMin || hasMax || scale == ChartScaleType.Log)) {
         invalid("x_axis.min/max and log scale are not supported for ${style.wireName} charts (the X axis is categorical); use y_axis for range and log scale")
     }

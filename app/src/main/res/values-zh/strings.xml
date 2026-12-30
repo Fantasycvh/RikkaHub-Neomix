@@ -2452,7 +2452,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="workspace_delete_selection_done">已删除 %1$d 项</string>
   <string name="workspace_delete_selection_partial">已删除 %1$d 项，%2$d 项失败</string>
   <string name="assistant_page_local_tools_chart_display_title">图表显示</string>
-  <string name="assistant_page_local_tools_chart_display_desc">让 AI 绘制折线图、柱状图、散点图、面积图、阶梯图和堆叠柱状图</string>
+  <string name="assistant_page_local_tools_chart_display_desc">允许 AI 绘制折线图、柱状图、热力图和直方图等图表</string>
   <string name="chat_message_tool_chart_display">显示图表</string>
   <string name="chat_message_tool_chart_display_with_title">显示图表：%1$s</string>
   <string name="chart_mode_chart">图表</string>
@@ -5584,7 +5584,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="markdown_tab_fallback">标签 %1$d</string>
   <string name="markdown_compare_fallback">方案 %1$d</string>
   <string name="markdown_table_chart">表格转图表</string>
-  <string name="markdown_table_not_numeric">需要一列完整标签和另一列完整数字。表格上限为 2,000 行、64 列、24,000 个单元格。</string>
+  <string name="markdown_table_not_numeric">直方图需要一列完整数字，其他图形还需要标签。上限为 2,000 行、64 列、24,000 个单元格。</string>
   <string name="markdown_chart_bar">柱状</string>
   <string name="markdown_chart_line">折线</string>
   <string name="markdown_chart_area">面积</string>
@@ -5631,7 +5631,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="visual_cap_kpi_metrics_title">轻量指标卡</string>
   <string name="visual_cap_kpi_metrics_desc">从紧凑的两列或三列表格生成自适应指标网格。</string>
   <string name="visual_cap_chart_display_tool_title">结构化 chart_display 工具</string>
-  <string name="visual_cap_chart_display_tool_desc">支持 12 种图形与双轴组合图的原生 Canvas 与离线 Chart.js 契约。</string>
+  <string name="visual_cap_chart_display_tool_desc">支持双轴组合图、热力图、直方图等 14 种图形。</string>
   <string name="visual_cap_mermaid_diagrams_title">Mermaid 流程图</string>
   <string name="visual_cap_mermaid_diagrams_desc">离线绘制流程图、时序图与状态图。</string>
   <string name="visual_cap_latex_math_title">LaTeX 数学公式</string>
@@ -5753,4 +5753,18 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="table_chart_combo_shared_line">折线系列（共用左轴）</string>
   <string name="table_chart_first_row">起始行 · %1$d</string>
   <string name="table_chart_last_row">结束行 · %1$d</string>
+  <string name="table_chart_heatmap">热力图</string>
+  <string name="table_chart_histogram">直方图</string>
+  <string name="table_chart_sample">样本列</string>
+  <string name="table_chart_row_label">行标签</string>
+  <string name="table_chart_export_bins">保存分箱统计 CSV</string>
+  <string name="table_chart_heat_limit">请选用同单位数值列及 1–12 个有标签的行。可缩小范围或选择前 10 行。</string>
+  <string name="chart_matrix_summary">热力图 · %1$d 行 × %2$d 列</string>
+  <string name="chart_bins_auto">自动等宽</string>
+  <string name="chart_bins_manual">指定边界</string>
+  <string name="chart_histogram_summary">频数 · %1$d 个样本 · %2$d 箱 · %3$s。左闭右开，末箱含右端点。</string>
+  <string name="visual_cap_heatmap_desc">对比同一单位下的多组数据，点按色块查看行列与数值。</string>
+  <string name="visual_cap_histogram_desc">将原始样本按区间分箱，查看频数和占比。</string>
+  <string name="chart_bin_edges">设置分箱边界</string>
+  <string name="chart_bin_edges_error">用逗号分隔 2–41 个递增数值，范围须覆盖全部样本。</string>
 </resources>

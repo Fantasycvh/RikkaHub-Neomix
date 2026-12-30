@@ -56,6 +56,27 @@ internal data class VisualCapabilityItem(
  * Single source of truth for all client-side Markdown, chart, diagram, and interactive card capabilities.
  */
 internal object VisualCapabilityCatalog {
+    private fun chartSample(
+        id: String,
+        @StringRes title: Int,
+        @StringRes description: Int,
+        syntax: String,
+        json: String,
+    ) = VisualCapabilityItem(
+        id = id,
+        category = VisualCapabilityCategory.DATA_CHARTS,
+        renderKind = VisualCapabilityRenderKind.CHART_TOOL,
+        titleRes = title,
+        summaryRes = description,
+        syntaxSummary = syntax,
+        sampleContent = json.trimIndent(),
+        isAvailable = { false },
+        evaluateAvailability = { env ->
+            if (env.chartToolEnabled == true) VisualCapabilityAvailability.READY
+            else VisualCapabilityAvailability.NEEDS_ASSISTANT_TOOL
+        },
+    )
+
     val items: List<VisualCapabilityItem> = listOf(
         VisualCapabilityItem(
             id = "markdown_callout",
@@ -240,14 +261,10 @@ internal object VisualCapabilityCatalog {
             """.trimIndent(),
             isAvailable = { true },
         ),
-        VisualCapabilityItem(
-            id = "chart_display_tool",
-            category = VisualCapabilityCategory.DATA_CHARTS,
-            renderKind = VisualCapabilityRenderKind.CHART_TOOL,
-            titleRes = R.string.visual_cap_chart_display_tool_title,
-            summaryRes = R.string.visual_cap_chart_display_tool_desc,
-            syntaxSummary = "tool: chart_display (12 styles: line, bar, horizontal_bar, scatter, area, step, stacked_bar, stacked_percent_bar, pie, donut, radar, combo)",
-            sampleContent = """
+        chartSample(
+            "chart_display_tool", R.string.visual_cap_chart_display_tool_title, R.string.visual_cap_chart_display_tool_desc,
+            "tool: chart_display (${app.androidrik.rikkahub.data.charts.ChartModel.supportedStyles.joinToString()})",
+            json = """
                 {
                   "style": "area",
                   "title": "API Latency",
@@ -257,15 +274,32 @@ internal object VisualCapabilityCatalog {
                     { "name": "P50", "values": [42, 38, 45, 34] }
                   ]
                 }
-            """.trimIndent(),
-            isAvailable = { false },
-            evaluateAvailability = { env ->
-                if (env.chartToolEnabled == true) {
-                    VisualCapabilityAvailability.READY
-                } else {
-                    VisualCapabilityAvailability.NEEDS_ASSISTANT_TOOL
+            """,
+        ),
+        chartSample(
+            "chart_heatmap", R.string.table_chart_heatmap, R.string.visual_cap_heatmap_desc,
+            "chart_display · heatmap · x_axis.data + series[].name + values",
+            """
+                {
+                  "style": "heatmap", "title": "Temperature change",
+                  "x_axis": {"data": ["Mon", "Tue", "Wed"]}, "y_axis": {"title": "°C"},
+                  "series": [
+                    {"name": "Taipei", "values": [-2, 0, 3]},
+                    {"name": "Tokyo", "values": [1, -1, 2]}
+                  ]
                 }
-            },
+            """,
+        ),
+        chartSample(
+            "chart_histogram", R.string.table_chart_histogram, R.string.visual_cap_histogram_desc,
+            "chart_display · histogram · series[0].values + bin_edges",
+            """
+                {
+                  "style": "histogram", "title": "Request latency", "x_axis": {"title": "ms"},
+                  "series": [{"name":"Latency", "values":[10,12,15,18,19,19,24,25,30]}],
+                  "bin_edges": [10,15,20,25,30]
+                }
+            """,
         ),
         VisualCapabilityItem(
             id = "mermaid_diagrams",

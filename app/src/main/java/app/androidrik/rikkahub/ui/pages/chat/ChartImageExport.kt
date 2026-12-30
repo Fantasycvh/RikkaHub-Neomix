@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.chat
 
+import app.androidrik.rikkahub.data.charts.isStatistical
 import android.app.Activity
 import android.os.SystemClock
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -53,6 +54,7 @@ internal suspend fun chartSnapshots(
             val doc = prepareChart(raw, labels)
             doc to doc.body?.let { CardExportSnapshots.request(it, CHART_LANGUAGE, false) }
         }
+        if (doc.model?.style?.isStatistical == true) continue // Long images use the native ChartBlockContent.
         val bitmap = request?.let {
             renderCardSnapshot(
                 activity, it, widthPx,

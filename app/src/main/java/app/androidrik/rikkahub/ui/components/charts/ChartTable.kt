@@ -31,6 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.androidrik.rikkahub.R
+import app.androidrik.rikkahub.data.charts.exactChartValue
+import app.androidrik.rikkahub.data.charts.histogramBins
 import app.androidrik.rikkahub.ui.components.table.DataTable
 import app.androidrik.rikkahub.ui.components.ui.AppTextButton
 
@@ -48,7 +50,11 @@ internal class ChartTableData(
 private const val TABLE_PAGE_ROWS = 50
 
 internal val ChartModel.tableRowCount: Int
-    get() = if (style == ChartStyle.Scatter) series.sumOf { it.points.size } else categoryCount
+    get() = when (style) {
+        ChartStyle.Scatter -> series.sumOf { it.points.size }
+        ChartStyle.Histogram -> histogramBins().size
+        else -> categoryCount
+    }
 
 // Offline HTML needs the entire table. Native preview formats only the selected page.
 internal fun ChartModel.buildTableData(
@@ -64,6 +70,23 @@ internal fun ChartModel.buildTableData(
         if (total > 0.0) String.format(Locale.US, "%.1f%%", value / total * 100.0) else "0.0%"
 
     return when (style) {
+        ChartStyle.Histogram -> ChartTableData(
+            columns = listOf(
+                ChartTableColumn(xAxis.title ?: seriesNames.first(), numeric = false),
+                ChartTableColumn(yAxis.title ?: "n", numeric = true),
+                ChartTableColumn("%", numeric = true),
+            ),
+            rows = histogramBins().drop(offset).take(limit).map { listOf(it.label, it.count.toString(), it.percent) },
+        )
+        // Transpose the matrix so even a 2,000-column heatmap stays paginated.
+        ChartStyle.Heatmap -> ChartTableData(
+            columns = listOf(ChartTableColumn(xAxis.title ?: seriesHeader, false)) + seriesNames.map {
+                ChartTableColumn(listOfNotNull(it, yAxis.title).joinToString(" · "), true)
+            },
+            rows = xAxis.data.indices.drop(offset).take(limit).map { col ->
+                listOf(categoryLabel(col)) + series.map { exactChartValue(it.values[col]) }
+            },
+        )
         ChartStyle.Scatter -> ChartTableData(
             columns = listOf(
                 ChartTableColumn(seriesHeader, numeric = false),

@@ -6,6 +6,8 @@ import app.androidrik.rikkahub.data.charts.ChartPoint
 import app.androidrik.rikkahub.data.charts.ChartSeries
 import app.androidrik.rikkahub.data.charts.ChartSeriesKind
 import app.androidrik.rikkahub.data.charts.ChartStyle
+import app.androidrik.rikkahub.data.charts.isStatistical
+import app.androidrik.rikkahub.data.charts.statisticsError
 import app.androidrik.rikkahub.data.charts.stackedBarBounds
 import me.rerere.bettertext.markdown.MarkdownBlock.Table
 import me.rerere.bettertext.markdown.MarkdownInline
@@ -64,12 +66,15 @@ internal data class TableChartConfig(
     val hiddenSeries: Set<Int> = emptySet(),
     val unitsConfirmed: Boolean = false,
     val percentConfirmed: Boolean = false,
+    val binEdges: List<Double> = emptyList(),
 )
 
 internal data class ProjectedTableData(
     val headers: List<String>,
     val rows: List<List<String>>,
     val totalRows: Int,
+    /** One-based source rows, before sorting or slicing. Histogram indices refer to this list. */
+    val sourceRows: List<Int> = emptyList(),
 )
 
 internal data class TableChartProjectionResult(
@@ -95,6 +100,8 @@ internal fun evaluateSelection(
     if (selected.size !in 1..ChartModel.MAX_SERIES || style == ChartStyle.Scatter || style == ChartStyle.Combo ||
         ((style == ChartStyle.StackedBar || style == ChartStyle.StackedPercentBar) && selected.size < 2) ||
         ((style == ChartStyle.Pie || style == ChartStyle.Donut) && selected.size != 1) ||
+        (style == ChartStyle.Histogram && selected.size != 1) ||
+        (style == ChartStyle.Heatmap && selected.first().values.size !in 1..ChartModel.MAX_SERIES) ||
         (style == ChartStyle.Radar && selected.size > ChartModel.MAX_RADAR_SERIES) ||
         selected.any { it.unit != selected.first().unit } ||
         selected.distinctBy { it.index }.size != selected.size
@@ -242,13 +249,28 @@ internal data class MarkdownTableChart(
     val supportsScatter: Boolean get() = allNumericColumns.size >= 2
     val supportsCombo: Boolean get() = allNumericColumns.size >= 2
 
+    val samplesOnly: Boolean get() = defaultAxisIndex < 0
+
     fun defaultConfig(): TableChartConfig = TableChartConfig(
-        style = ChartStyle.Bar,
+        style = if (samplesOnly) ChartStyle.Histogram else ChartStyle.Bar,
         xColumnIndex = defaultAxisIndex,
         yColumnIndices = columns.firstOrNull()?.let { setOf(it.index) } ?: emptySet(),
     )
 
     fun sanitizeConfig(saved: TableChartConfig): TableChartConfig {
+        if (samplesOnly || saved.style == ChartStyle.Histogram) {
+            val sample = allNumericColumns.firstOrNull { it.index in saved.yColumnIndices } ?: columns.first()
+            val axis = allAxisColumns.firstOrNull { it.index == saved.xColumnIndex && it.index != sample.index }
+                ?: allAxisColumns.firstOrNull { it.index != sample.index }
+            return saved.copy(
+                style = ChartStyle.Histogram, xColumnIndex = axis?.index ?: -1,
+                yColumnIndices = setOf(sample.index), comboLineColumnIndices = emptySet(),
+                hiddenSeries = emptySet(), unitsConfirmed = false, percentConfirmed = false,
+                sortColumnIndex = saved.sortColumnIndex?.takeIf { it == sample.index },
+                rangeStart = saved.rangeStart.coerceIn(1, rowCount),
+                rangeEnd = saved.rangeEnd?.coerceIn(saved.rangeStart.coerceIn(1, rowCount), rowCount),
+            )
+        }
         val validAxis = if (saved.style == ChartStyle.Scatter) {
             allNumericColumns.firstOrNull { it.index == saved.xColumnIndex }?.index
                 ?: allNumericColumns.firstOrNull()?.index
@@ -283,6 +305,7 @@ internal data class MarkdownTableChart(
         val hidden = saved.hiddenSeries.filter { it in 0 until seriesCount }.toSet()
         return saved.copy(
             style = style,
+            binEdges = emptyList(),
             xColumnIndex = validAxis,
             yColumnIndices = chosenY,
             comboLineColumnIndices = if (style == ChartStyle.Combo) cleanComboLines else emptySet(),
@@ -302,6 +325,7 @@ internal data class MarkdownTableChart(
         percentConfirmed: Boolean = false,
     ): ChartModel? {
         if (evaluateSelection(fields, style, unitsConfirmed, percentConfirmed) != SelectionStatus.Ready) return null
+        if (style.isStatistical) return statisticalModel(style, axis.data, fields)
         val label = when (val unit = fields.first().unit) {
             ColumnUnit.Unknown -> null
             ColumnUnit.Percent -> "%"
@@ -343,6 +367,7 @@ internal data class MarkdownTableChart(
             ProjectedTableData(
                 headers = rawHeaders,
                 rows = visibleRows.map { rawRows[it] },
+                sourceRows = visibleRows.map { it + 1 },
                 totalRows = total,
             )
         } else {
@@ -352,6 +377,17 @@ internal data class MarkdownTableChart(
             return TableChartProjectionResult(SelectionStatus.EmptyFilter, null, projectedTable, 0, total)
         }
         val slicedY = chosenY.map { col -> col.copy(values = visibleRows.map { r -> col.values[r] }) }
+        if (config.style.isStatistical) {
+            val status = evaluateSelection(slicedY, config.style, config.unitsConfirmed)
+            val labels = allAxisColumns.firstOrNull { it.index == config.xColumnIndex }?.labels
+            val model = if (status == SelectionStatus.Ready) {
+                statisticalModel(config.style, visibleRows.map { labels?.get(it).orEmpty() }, slicedY, config.binEdges)
+            } else null
+            return TableChartProjectionResult(
+                if (model == null && status == SelectionStatus.Ready) SelectionStatus.Incompatible else status,
+                model, projectedTable, visibleRows.size, total, slicedY,
+            )
+        }
         if (config.style == ChartStyle.Scatter) {
             val xCol = allNumericColumns.firstOrNull { it.index == config.xColumnIndex }
                 ?: return TableChartProjectionResult(SelectionStatus.Incompatible, null, projectedTable, visibleRows.size, total, slicedY)
@@ -439,6 +475,30 @@ internal data class MarkdownTableChart(
     }
 }
 
+private fun statisticalModel(
+    style: ChartStyle,
+    labels: List<String>,
+    fields: List<NumericColumn>,
+    edges: List<Double> = emptyList(),
+): ChartModel? {
+    val first = fields.first()
+    val model = if (style == ChartStyle.Histogram) {
+        ChartModel(
+            style = style, xAxis = ChartAxis(title = first.unit.axisUnitTitle(first.name)),
+            series = listOf(ChartSeries(name = first.name, values = first.values)),
+            binEdges = edges,
+        )
+    } else {
+        if (fields.any { it.values.size != labels.size }) return null
+        ChartModel(
+            style = style, xAxis = ChartAxis(data = fields.map { it.name }),
+            yAxis = ChartAxis(title = first.unit.axisUnitTitle()),
+            series = labels.mapIndexed { row, name -> ChartSeries(name, values = fields.map { it.values[row] }) },
+        )
+    }
+    return model.takeIf { it.statisticsError() == null }
+}
+
 // Never derive a visible label or value from a spoiler, image alt text, formula or footnote.
 internal fun readableChartContent(nodes: List<MarkdownInline>): Boolean = nodes.all {
     when (it) {
@@ -483,7 +543,7 @@ private fun Table.numericColumn(index: Int): NumericColumn? {
 }
 
 internal fun Table.toTableChart(): MarkdownTableChart? {
-    if (header.size !in 2..MAX_TABLE_COLUMNS || rows.size !in 1..ChartModel.MAX_SERIES_POINTS ||
+    if (header.size !in 1..MAX_TABLE_COLUMNS || rows.size !in 1..ChartModel.MAX_SERIES_POINTS ||
         rows.size * header.size > MAX_CHART_CELLS || rows.any { it.size != header.size }
     ) return null
     // Never substitute a protected cell as a chart label or inferred numeric value.
@@ -491,7 +551,8 @@ internal fun Table.toTableChart(): MarkdownTableChart? {
     val axisColumns = header.indices.mapNotNull { axisColumn(it) }
     val numericColumns = header.indices.mapNotNull { numericColumn(it) }
     if (numericColumns.isEmpty()) return null
-    val primaryAxis = axisColumns.firstOrNull { axis -> numericColumns.any { it.index != axis.index } } ?: return null
+    val primaryAxis = axisColumns.firstOrNull { axis -> numericColumns.any { it.index != axis.index } }
+        ?: TableAxisColumn(-1, "", emptyList())
     val yColumns = numericColumns.filter { it.index != primaryAxis.index }
     if (yColumns.isEmpty()) return null
     val rawHeaders = header.map { it.content.plainText().trim() }
@@ -499,7 +560,7 @@ internal fun Table.toTableChart(): MarkdownTableChart? {
     return MarkdownTableChart(
         axis = ChartAxis(title = primaryAxis.name.ifEmpty { null }, data = primaryAxis.labels),
         columns = yColumns,
-        skipped = header.size - yColumns.size - 1,
+        skipped = header.size - yColumns.size - (if (primaryAxis.index < 0) 0 else 1),
         defaultAxisIndex = primaryAxis.index,
         allAxisColumns = axisColumns,
         allNumericColumns = numericColumns,

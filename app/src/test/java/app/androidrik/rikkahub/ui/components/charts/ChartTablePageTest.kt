@@ -13,17 +13,24 @@ import org.junit.Test
 class ChartTablePageTest {
     @Test fun pagesMatchFullExportAcrossSeriesBoundaries() {
         for (style in ChartStyle.entries) {
-            val seriesCount = if (style == ChartStyle.Pie || style == ChartStyle.Donut) 1 else 2
+            val seriesCount = if (style == ChartStyle.Pie || style == ChartStyle.Donut || style == ChartStyle.Histogram) 1 else 2
             val series = List(seriesCount) { i ->
                 val values = List(73) { (i * 73 + it + 1).toDouble() }
                 if (style == ChartStyle.Scatter) ChartSeries(points = values.map { ChartPoint(it, it) })
                 else ChartSeries(values = values)
             }
-            val model = ChartModel(style, series = series)
+            val model = if (style == ChartStyle.Heatmap) ChartModel(
+                style, xAxis = ChartAxis(data = List(73) { "x$it" }),
+                series = series.mapIndexed { i, s -> s.copy(name = "row $i") },
+            ) else ChartModel(style, series = series)
             val colors = model.seriesColors()
             val names = List(seriesCount) { if (it == 0) "A" else "B" }
             val all = model.buildTableData(colors, names, "Series").rows
-            assertEquals(if (style == ChartStyle.Scatter) 146 else 73, model.tableRowCount)
+            assertEquals(when (style) {
+                ChartStyle.Scatter -> 146
+                ChartStyle.Histogram -> 9
+                else -> 73
+            }, model.tableRowCount)
             assertEquals(model.tableRowCount, all.size)
             val pages = (0 until model.tableRowCount step 50).flatMap {
                 model.buildTableData(colors, names, "Series", it, 50).rows
