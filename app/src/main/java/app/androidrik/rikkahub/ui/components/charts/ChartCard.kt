@@ -194,7 +194,7 @@ fun ChartCard(
                     }
                     if (spec.style == ChartStyle.Pie || spec.style == ChartStyle.Donut) {
                         val values = spec.series.firstOrNull()?.values.orEmpty()
-                        val total = values.sum().coerceAtLeast(1e-9)
+                        val total = values.sum().takeIf { it > 0.0 } ?: 1.0
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),

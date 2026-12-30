@@ -74,11 +74,19 @@ internal fun filterVisibleSeries(
     if (keptIndices.isEmpty()) {
         return spec to spec.series.indices.toList()
     }
+    val combo = spec.style == ChartStyle.Combo
+    val explicitKinds = spec.series.any { it.kind != null }
     val keptSeries = keptIndices.map { origIndex ->
         val s = spec.series[origIndex]
-        s.copy(colorArgb = s.colorArgb ?: spec.seriesColorArgb(origIndex))
+        s.copy(
+            colorArgb = spec.seriesColorArgb(origIndex),
+            kind = if (combo) s.effectiveComboKind(origIndex, explicitKinds) else s.kind,
+        )
     }
-    return spec.copy(series = keptSeries) to keptIndices
+    // Keep the original side when only right-axis lines remain, without an empty left axis.
+    val left = if (combo && keptSeries.none { it.yAxisIndex == 0 }) spec.yAxis.copy(title = null) else spec.yAxis
+    val right = spec.y2Axis?.takeIf { keptSeries.any { it.yAxisIndex == 1 } }
+    return spec.copy(series = keptSeries, yAxis = left, y2Axis = right) to keptIndices
 }
 
 internal fun hitTestChartTap(
@@ -113,6 +121,7 @@ internal fun hitTestChartTap(
         var acc = 0.0
         values.forEachIndexed { idx, v ->
             val sweep = (v / total * 360.0).coerceAtLeast(0.0)
+            if (v <= 0.0) return@forEachIndexed
             if (angleFromTop <= acc + sweep || idx == values.lastIndex) {
                 val pct = String.format(Locale.US, "%.1f%%", v / total * 100.0)
                 val midRad = ((acc + sweep / 2.0) - 90.0) * PI / 180.0
@@ -217,7 +226,7 @@ internal fun hitTestChartTap(
                 )
             }
         }
-        return best
+        return best?.takeIf { bestDist <= 24f * density }
     }
 
     if (spec.style == ChartStyle.Radar) {
@@ -257,14 +266,17 @@ internal fun hitTestChartTap(
     if (spec.style == ChartStyle.StackedPercentBar) {
         val slot = bounds.width / count
         val catIdx = ((tapX - bounds.left) / slot).toInt().coerceIn(0, count - 1)
+        val cx = bounds.left + slot * (catIdx + 0.5f)
+        val barWidth = min(slot * 0.72f, 44f * density)
+        if (abs(tapX - cx) > barWidth / 2f + 6f * density) return null
         val catSum = spec.series.sumOf { (it.values.getOrNull(catIdx) ?: 0.0).coerceAtLeast(0.0) }
         if (catSum <= 0.0) return null
         var accPct = 0.0
         var best: ChartSelection.PointSelection? = null
         var bestDist = Float.MAX_VALUE
-        val cx = bounds.left + slot * (catIdx + 0.5f)
         spec.series.forEachIndexed { sIdx, s ->
             val v = (s.values.getOrNull(catIdx) ?: return@forEachIndexed).coerceAtLeast(0.0)
+            if (v == 0.0) return@forEachIndexed
             val pct = v / catSum * 100.0
             val startY = yToPx(accPct)
             val endY = yToPx((accPct + pct).coerceAtMost(100.0))
@@ -293,6 +305,12 @@ internal fun hitTestChartTap(
         val slot = bounds.width / count
         val centerCat = ((tapX - bounds.left) / slot).toInt().coerceIn(0, count - 1)
         val hasExplicit = spec.series.any { it.kind != null }
+        val bars = spec.series.indices.filter { spec.series[it].effectiveComboKind(it, hasExplicit) == ChartSeriesKind.Bar }
+        val groupWidth = slot * 0.68f
+        val gap = barGap(groupWidth, bars.size.coerceAtLeast(1), 2f * density)
+        val width = min((groupWidth - gap * (bars.size - 1)) / bars.size.coerceAtLeast(1), 36f * density)
+        val total = width * bars.size + gap * (bars.size - 1)
+        val baseline = yToPx(0.0)
         var best: ChartSelection.PointSelection? = null
         var bestDist = Float.MAX_VALUE
         val range = max(0, centerCat - 1)..min(count - 1, centerCat + 1)
@@ -302,7 +320,17 @@ internal fun hitTestChartTap(
                 val v = s.values.getOrNull(catIdx) ?: return@forEachIndexed
                 val isRight = s.yAxisIndex == 1 && y2Scale != null
                 val py = if (isRight) rightYToPx(v) else yToPx(v)
-                val dist = hypot(tapX - px, tapY - py)
+                val bar = bars.indexOf(sIdx)
+                val center = if (bar < 0) px else px - total / 2 + bar * (width + gap) + width / 2
+                val dx = abs(tapX - center)
+                val inside = bar >= 0 && dx <= width / 2 && tapY in min(baseline, py)..max(baseline, py)
+                val distance = hypot(dx, tapY - py)
+                // Lines are painted last. Prefer an actual marker hit over its underlying bar.
+                val dist = when {
+                    bar < 0 && distance <= 8f * density -> -2f
+                    inside -> -1f
+                    else -> distance
+                }
                 if (dist < bestDist) {
                     bestDist = dist
                     val fmt = if (isRight) spec.y2Axis?.format else spec.yAxis.format
@@ -312,16 +340,14 @@ internal fun hitTestChartTap(
                         categoryLabel = spec.categoryLabel(catIdx),
                         seriesName = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
                         valueText = formatChartNumber(v, fmt),
-                        pointX = px,
+                        pointX = center,
                         pointY = py,
                         colorArgb = spec.seriesColorArgb(sIdx),
                     )
                 }
             }
         }
-        return if (bestDist <= max(slot, 48f * density) ||
-            (hasExplicit && best != null && best.categoryIndex == centerCat)
-        ) best else null
+        return best?.takeIf { bestDist <= 24f * density }
     }
 
     val slot = bounds.width / count
@@ -401,7 +427,7 @@ internal fun hitTestChartTap(
                 bestFallback = candidate
             }
         }
-        return bestContained ?: bestFallback
+        return bestContained ?: bestFallback?.takeIf { bestFallbackDist <= 24f * density }
     }
 
     // Line / Area / Step
@@ -461,8 +487,7 @@ internal fun hitTestChartCrosshair(
             s.points.forEachIndexed { idx, pt ->
                 if (xScale.log && pt.x <= 0 || yScale.log && pt.y <= 0) return@forEachIndexed
                 val px = xToPx(pt.x)
-                val py = yToPx(pt.y)
-                val dist = hypot(xPx - px, yPx - py)
+                val dist = abs(xPx - px)
                 if (dist < bestDist) {
                     bestDist = dist
                     nearestX = pt.x
@@ -475,18 +500,28 @@ internal fun hitTestChartCrosshair(
         val xLabel = formatChartNumber(targetX, spec.xAxis.format)
         val entries = buildList {
             spec.series.forEachIndexed { sIdx, s ->
-                val match = s.points.minByOrNull { abs(it.x - targetX) }
-                if (match != null && abs(xToPx(match.x) - nearestPx) <= 2f) {
-                    add(
-                        ChartSeriesReadoutEntry(
-                            seriesIndex = sIdx,
-                            name = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
-                            valueText = formatChartNumber(match.y, spec.yAxis.format),
-                            xValueText = formatChartNumber(match.x, spec.xAxis.format),
-                            colorArgb = spec.seriesColorArgb(sIdx),
-                        ),
-                    )
+                // Keep the readout bounded to one entry per series even for thousands of equal X values.
+                var countAtX = 0
+                var low = Double.POSITIVE_INFINITY
+                var high = Double.NEGATIVE_INFINITY
+                for (point in s.points) {
+                    if (point.x != targetX) continue
+                    countAtX++
+                    low = min(low, point.y)
+                    high = max(high, point.y)
                 }
+                if (countAtX == 0) return@forEachIndexed
+                val first = formatChartNumber(low, spec.yAxis.format)
+                val range = if (low == high) first else "$first … ${formatChartNumber(high, spec.yAxis.format)}"
+                add(
+                    ChartSeriesReadoutEntry(
+                        seriesIndex = sIdx,
+                        name = seriesNames.getOrElse(sIdx) { s.name ?: "Series ${sIdx + 1}" },
+                        valueText = if (countAtX == 1) first else "$range (n=$countAtX)",
+                        xValueText = xLabel,
+                        colorArgb = spec.seriesColorArgb(sIdx),
+                    ),
+                )
             }
         }
         if (entries.isEmpty()) return null

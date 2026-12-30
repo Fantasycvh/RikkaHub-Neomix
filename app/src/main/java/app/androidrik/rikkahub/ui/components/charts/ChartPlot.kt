@@ -301,7 +301,10 @@ internal fun ChartPlot(
             return@Canvas
         }
 
-        val yLabels = yScale.ticks.map { tick ->
+        val leftTicks = if (spec.style == ChartStyle.Combo && spec.series.none { it.yAxisIndex == 0 }) {
+            emptyList()
+        } else yScale.ticks
+        val yLabels = leftTicks.map { tick ->
             val txt = if (spec.style == ChartStyle.StackedPercentBar) {
                 "${formatChartNumber(tick, decimals = yScale.tickDecimals)}%"
             } else {
@@ -341,7 +344,7 @@ internal fun ChartPlot(
         fun yToPx(value: Double) = plot.bottom - yScale.fraction(value) * plot.height
 
         // 水平网格线与 Y 轴刻度
-        yScale.ticks.forEachIndexed { index, tick ->
+        leftTicks.forEachIndexed { index, tick ->
             val y = yToPx(tick)
             drawLine(gridColor, Offset(plot.left, y), Offset(plot.right, y), strokeWidth = 1.dp.toPx())
             val label = yLabels[index]

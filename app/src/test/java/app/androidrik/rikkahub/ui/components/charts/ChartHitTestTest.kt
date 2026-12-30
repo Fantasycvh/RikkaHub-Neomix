@@ -55,6 +55,7 @@ class ChartHitTestTest {
         assertNotNull(barHit)
         assertEquals(1, barHit!!.categoryIndex)
         assertEquals("Tue", barHit.categoryLabel)
+        assertNull(hitTestChartTap(bar, names, bounds, 340f, 22f, 1f))
 
         // StackedBar positive and negative segments include stack total
         val stacked = bar.copy(
@@ -131,6 +132,7 @@ class ChartHitTestTest {
         assertNotNull(hHit)
         assertEquals(1, hHit!!.categoryIndex)
         assertEquals("Beta", hHit.categoryLabel)
+        assertNull(hitTestChartTap(hbar, listOf("Score"), bounds, 344f, 52f, 1f))
         val hCross = hitTestChartCrosshair(hbar, listOf("Score"), bounds, xPx = 200f, yPx = 120f)
         assertNotNull(hCross)
         assertEquals("Beta", hCross!!.categoryLabel)
@@ -162,6 +164,7 @@ class ChartHitTestTest {
         assertNotNull(pctHit)
         assertTrue(pctHit!!.valueText.contains("%"))
         assertEquals("100", pctHit.totalText)
+        assertNull(hitTestChartTap(pctBar, listOf("A", "B"), bounds, 194f, 120f, 1f))
 
         val radar = ChartModel(
             style = ChartStyle.Radar,
@@ -192,5 +195,35 @@ class ChartHitTestTest {
         val comboCross = hitTestChartCrosshair(combo, listOf("Req", "P95"), bounds, xPx = 200f)
         assertNotNull(comboCross)
         assertEquals(listOf("200", "50"), comboCross!!.entries.map { it.valueText })
+    }
+
+    @Test fun hiddenImplicitComboNeverReassignsTheFirstRemainingLineToBars() {
+        val combo = ChartModel(ChartStyle.Combo, yAxis = ChartAxis(title = "Requests"),
+            y2Axis = ChartAxis(title = "Latency"),
+            series = listOf(ChartSeries(values = listOf(4.0)), ChartSeries(values = listOf(90.0), yAxisIndex = 1)))
+        val rightOnly = filterVisibleSeries(combo, setOf(0)).first
+        assertEquals(ChartSeriesKind.Line, rightOnly.series.single().kind)
+        assertNull(rightOnly.yAxis.title)
+        assertTrue("Requests" !in exportChartToSvg(rightOnly))
+        assertNull(filterVisibleSeries(combo, setOf(1)).first.y2Axis)
+    }
+
+    @Test fun scatterCrosshairUsesNearestXAndDoesNotMergeNearbyDistinctValues() {
+        val model = ChartModel(ChartStyle.Scatter, xAxis = ChartAxis(min = 0.0, max = 100.0),
+            yAxis = ChartAxis(min = 0.0, max = 100.0), series = listOf(
+                ChartSeries(points = listOf(ChartPoint(20.0, 95.0), ChartPoint(20.0, 80.0), ChartPoint(40.0, 0.0))),
+                ChartSeries(points = listOf(ChartPoint(20.01, 1.0)))))
+        val hit = checkNotNull(hitTestChartCrosshair(model, listOf("A","B"), bounds, 110f, 220f))
+        assertEquals("A", hit.entries.single().name)
+        assertEquals("80 … 95 (n=2)", hit.entries.single().valueText)
+    }
+
+    @Test fun pieTapSkipsZeroAndComboTapRecognizesBarInterior() {
+        val pie = ChartModel(ChartStyle.Pie, series = listOf(ChartSeries(values = listOf(0.0, 1.0))))
+        assertEquals(1, hitTestChartTap(pie, listOf("P"), bounds, 200f, 70f)?.categoryIndex)
+        val combo = ChartModel(ChartStyle.Combo, series = listOf(
+            ChartSeries(values = listOf(100.0)), ChartSeries(values = listOf(20.0))))
+        assertEquals(0, hitTestChartTap(combo, listOf("A","B"), bounds, 200f, 201f, 1f)?.seriesIndex)
+        assertNull(hitTestChartTap(combo, listOf("A","B"), bounds, 70f, 151f, 1f))
     }
 }
