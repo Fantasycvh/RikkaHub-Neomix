@@ -114,12 +114,6 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                 updateDisplaySetting = { setting -> updateDisplaySetting(setting) },
             )
 
-            GeneralRetrySection(settings = settings, vm = vm)
-
-            PureRequestGeneralSection(settings = settings, vm = vm)
-
-            GenerationBehaviorGeneralSection(settings = settings, vm = vm)
-
             PhoneUseSpeedGeneralSection(settings = settings, vm = vm)
 
             ToolContextBudgetSettingsCard(settings, vm)

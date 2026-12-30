@@ -1,140 +1,166 @@
 package app.androidrik.rikkahub.ui.pages.setting
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.RadioButton
-import app.androidrik.rikkahub.ui.components.ui.AppOutlinedTextField as OutlinedTextField
-import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
-import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
-import app.androidrik.rikkahub.ui.context.LocalSettings
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import app.androidrik.rikkahub.ui.components.ui.AppSlider as Slider
-import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
-import kotlin.math.roundToInt
 import androidx.compose.material3.Text
-import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
-import app.androidrik.ai.core.ReasoningLevel
-import app.androidrik.ai.provider.Model
 import app.androidrik.ai.provider.ModelType
 import app.androidrik.ai.provider.ProviderSetting
-import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.AiBrain01
-import me.rerere.hugeicons.stroke.AiEditing
-import me.rerere.hugeicons.stroke.ArrowRight01
-import me.rerere.hugeicons.stroke.Clock02
-import me.rerere.hugeicons.stroke.Cancel01
 import app.androidrik.rikkahub.R
-import app.androidrik.rikkahub.ui.components.ui.PersistedIntSetting
-import app.androidrik.rikkahub.data.datastore.Settings
-import app.androidrik.rikkahub.data.datastore.OcrBackend
-import app.androidrik.rikkahub.data.datastore.OcrDeepSeekPurpose
+import app.androidrik.rikkahub.data.ai.compression.clamped
+import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_COMPRESS_PROMPT
+import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_OCR_PROMPT
+import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_SUGGESTION_PROMPT
+import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_TITLE_PROMPT
+import app.androidrik.rikkahub.data.ai.prompts.DEFAULT_TRANSLATION_PROMPT
 import app.androidrik.rikkahub.data.datastore.DEFAULT_OCR_DEEPSEEK_BASE_URL
 import app.androidrik.rikkahub.data.datastore.OCR_DEEPSEEK_MAX_PAGES_LIMIT
+import app.androidrik.rikkahub.data.datastore.OcrBackend
+import app.androidrik.rikkahub.ui.components.ai.CompressPresetManageDialog
 import app.androidrik.rikkahub.ui.components.ai.ModelListSheet
-import app.androidrik.rikkahub.ui.components.ai.ReasoningButton
+import app.androidrik.rikkahub.ui.components.ai.builtInCompressPresetNames
 import app.androidrik.rikkahub.ui.components.ai.rememberModelListState
-import app.androidrik.rikkahub.ui.components.ui.FormItem
+import app.androidrik.rikkahub.ui.components.haze.GlassTopBarScaffold
+import app.androidrik.rikkahub.ui.components.haze.pageGlassTopBarColors
+import app.androidrik.rikkahub.ui.components.nav.BackButton
+import app.androidrik.rikkahub.ui.components.ui.CardGroup
 import app.androidrik.rikkahub.ui.components.ui.appSkinPagePadding
 import app.androidrik.rikkahub.ui.components.ui.appSkinSectionSpacing
-import app.androidrik.rikkahub.ui.hooks.rememberPersistedTextFieldState
-import app.androidrik.rikkahub.ui.hooks.rememberSyncedPersistedTextFieldState
-import app.androidrik.rikkahub.data.ai.compression.AUTO_COMPRESS_RETAIN_PERCENT_RANGE
-import app.androidrik.rikkahub.data.ai.compression.AUTO_COMPRESS_THRESHOLD_PERCENT_RANGE
-import app.androidrik.rikkahub.data.ai.compression.COMPRESS_TARGET_TOKENS_RANGE
-import app.androidrik.rikkahub.data.datastore.CONTEXT_IMAGE_LIMIT_RANGE
-import app.androidrik.rikkahub.data.ai.compression.clamped
-import app.androidrik.rikkahub.ui.components.ai.CompressPresetManageDialog
-import app.androidrik.rikkahub.ui.components.ai.CompressPresetSelector
-import app.androidrik.rikkahub.ui.components.ai.builtInCompressPresetNames
-import app.androidrik.rikkahub.ui.components.nav.BackButton
-import app.androidrik.rikkahub.Screen
-import app.androidrik.rikkahub.ui.pages.setting.search.SettingAdvancedSection
-import app.androidrik.rikkahub.ui.pages.setting.search.SettingSearchReveal
-import app.androidrik.rikkahub.ui.pages.setting.search.rememberRevealTokenHighlight
-import app.androidrik.rikkahub.ui.components.ui.CardGroup
-import app.androidrik.rikkahub.ui.components.ui.AppSkinListItemIcon
-import app.androidrik.rikkahub.ui.context.LocalNavController
-import app.androidrik.rikkahub.ui.components.ui.SegmentedPill
-import app.androidrik.rikkahub.utils.formatContextLength
-import app.androidrik.rikkahub.utils.parseContextLengthInput
+import app.androidrik.rikkahub.ui.components.ui.settingAdvancedGroup
+import app.androidrik.rikkahub.ui.components.ui.AppSwitch as Switch
+import app.androidrik.rikkahub.ui.components.ui.AppTextButton as TextButton
+import app.androidrik.rikkahub.ui.context.LocalSettings
+import app.androidrik.rikkahub.ui.pages.setting.components.TaskPromptEditorSheet
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalActiveSettingAnchorHighlight
+import app.androidrik.rikkahub.ui.pages.setting.search.LocalSettingAnchorRegistry
+import app.androidrik.rikkahub.ui.pages.setting.search.buildFoldHint
+import app.androidrik.rikkahub.ui.pages.setting.search.rememberSettingRevealHost
+import app.androidrik.rikkahub.ui.pages.setting.search.settingAnchor
 import app.androidrik.rikkahub.ui.theme.CustomColors
 import app.androidrik.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
-import kotlin.uuid.Uuid
 
+private const val PROMPT_EDITOR_TITLE = "title"
+private const val PROMPT_EDITOR_SUGGESTION = "suggestion"
+private const val PROMPT_EDITOR_TRANSLATE = "translate"
+private const val PROMPT_EDITOR_OCR = "ocr"
+private const val PROMPT_EDITOR_COMPRESS = "compress"
+
+/**
+ * SPEC IA-RoundA §2.4：「模型与生成」单页手风琴。
+ * 去掉底部双 Tab `HorizontalPager`，改常驻 `Column + imePadding + verticalScroll`（非 Lazy）；
+ * 6 个同级 `settingAdvancedGroup` 折叠由页内 `activeFold` 单开手风琴控制，模型、提示词与专属参数就近合并。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingModelPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val pagerState = rememberPagerState { 2 }
-    val scope = rememberCoroutineScope()
-    val pendingReveal by SettingSearchReveal.pending.collectAsStateWithLifecycle()
-    val initialReveal = remember { SettingSearchReveal.pending.value }
-    val validModelFold = setOf(
-        SettingAdvancedSection.MODEL_OCR_BACKEND,
-        SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE,
-    )
-    val initialSection = initialReveal?.target?.foldId?.takeIf {
-        initialReveal.target.route == Screen.SettingModels && it in validModelFold
-    }
-    var revealSection by remember { mutableStateOf<String?>(initialSection) }
-    var revealToken by remember { mutableStateOf<Long?>(if (initialSection != null) initialReveal?.token else null) }
-    LaunchedEffect(pendingReveal?.token) {
-        val req = pendingReveal ?: return@LaunchedEffect
-        val fold = req.target.foldId
-        if (req.target.route == Screen.SettingModels && fold in validModelFold) {
-            revealSection = fold
-            revealToken = req.token
-        }
-    }
+    var activeFold by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingPrompt by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPresetManager by rememberSaveable { mutableStateOf(false) }
+    var showPruneConfirm by rememberSaveable { mutableStateOf(false) }
+    var showOcrProviderPicker by rememberSaveable { mutableStateOf(false) }
+    var showOcrBaseUrlEditor by rememberSaveable { mutableStateOf(false) }
+    var showOcrMaxPagesEditor by rememberSaveable { mutableStateOf(false) }
 
-    GlassTopBarScaffold(displaySetting = LocalSettings.current.displaySetting,
+    val chatModelState = rememberModelListState(settings.chatModelId, settings.providers, ModelType.CHAT)
+    val fallbackModelState = rememberModelListState(settings.fallbackChatModelId, settings.providers, ModelType.CHAT)
+    val fastModelState = rememberModelListState(settings.fastModelId, settings.providers, ModelType.CHAT)
+    val titleModelState = rememberModelListState(settings.titleModelId, settings.providers, ModelType.CHAT)
+    val suggestionModelState = rememberModelListState(settings.suggestionModelId, settings.providers, ModelType.CHAT)
+    val translateModelState = rememberModelListState(settings.translateModeId, settings.providers, ModelType.CHAT)
+    val ocrModelState = rememberModelListState(settings.ocrModelId, settings.providers, ModelType.CHAT)
+    val compressModelState = rememberModelListState(settings.compressModelId, settings.providers, ModelType.CHAT)
+
+    val handle = rememberSettingRevealHost(
+        spec = settingModelPageSpec,
+        settings = settings,
+        onSelectTab = { },
+        onExpandFold = { fold -> activeFold = fold },
+        pageTopAnchorId = settingModelPageSpec.pageTopAnchorId,
+    )
+
+    val defaultChip = stringResource(R.string.setting_prompt_chip_default)
+    val modifiedChip = stringResource(R.string.setting_prompt_chip_modified)
+    val enabledChip = stringResource(R.string.setting_preferences_chip_enabled)
+    val disabledChip = stringResource(R.string.setting_preferences_chip_disabled)
+    val selectModelText = stringResource(R.string.model_list_select_model)
+    val followModelText = stringResource(R.string.setting_model_page_compress_model_follow)
+
+    val titleFoldTitle = stringResource(R.string.setting_model_fold_title_title)
+    val titleFoldHint = buildFoldHint(
+        listOf(
+            if (settings.enableAutoTitle) enabledChip else disabledChip,
+            titleModelState.currentModel?.displayName ?: selectModelText,
+            if (settings.titlePrompt == DEFAULT_TITLE_PROMPT) defaultChip else modifiedChip,
+        )
+    )
+    val suggestionFoldTitle = stringResource(R.string.setting_model_fold_title_suggestion)
+    val suggestionFoldHint = buildFoldHint(
+        listOf(
+            if (settings.enableSuggestion) enabledChip else disabledChip,
+            suggestionModelState.currentModel?.displayName ?: selectModelText,
+            if (settings.suggestionPrompt == DEFAULT_SUGGESTION_PROMPT) defaultChip else modifiedChip,
+        )
+    )
+    val translateFoldTitle = stringResource(R.string.setting_model_fold_title_translate)
+    val translateFoldHint = buildFoldHint(
+        listOf(
+            translateModelState.currentModel?.displayName ?: selectModelText,
+            if (settings.translatePrompt == DEFAULT_TRANSLATION_PROMPT) defaultChip else modifiedChip,
+        )
+    )
+    val ocrFoldTitle = stringResource(R.string.setting_model_fold_title_ocr)
+    val ocrBackendLabel = when (settings.ocrBackend) {
+        OcrBackend.MODEL -> stringResource(R.string.setting_model_page_ocr_backend_model)
+        OcrBackend.DEEPSEEK -> stringResource(R.string.setting_model_page_ocr_backend_deepseek)
+    }
+    val ocrFoldHint = buildFoldHint(
+        listOf(
+            ocrBackendLabel,
+            ocrModelState.currentModel?.displayName ?: selectModelText,
+            if (settings.ocrPrompt == DEFAULT_OCR_PROMPT) defaultChip else modifiedChip,
+        )
+    )
+    val compressFoldTitle = stringResource(R.string.setting_model_fold_title_compress)
+    val compressFoldHint = buildFoldHint(
+        listOf(
+            compressModelState.currentModel?.displayName ?: followModelText,
+            "${settings.autoCompressThresholdPercent}%",
+            if (settings.compressPrompt == DEFAULT_COMPRESS_PROMPT) defaultChip else modifiedChip,
+        )
+    )
+    val retryFoldTitle = stringResource(R.string.setting_model_fold_title_retry)
+    val retryFoldHint = buildFoldHint(
+        listOf(
+            if (settings.retrySetting.enabled) enabledChip else disabledChip,
+            if (settings.pureRequestEnabled) stringResource(R.string.setting_pure_request) else disabledChip,
+        )
+    )
+    val builtInNames = builtInCompressPresetNames()
+
+    GlassTopBarScaffold(
+        displaySetting = LocalSettings.current.displaySetting,
         containerColor = CustomColors.topBarColors.containerColor,
         topBar = {
             LargeFlexibleTopAppBar(
@@ -144,167 +170,294 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
                 colors = pageGlassTopBarColors(CustomColors.topBarColors),
             )
         },
-        bottomBar = {
-            BottomAppBar(
-                containerColor = CustomColors.cardColorsOnSurfaceContainer.containerColor
-            ) {
-                NavigationBarItem(
-                    selected = pagerState.currentPage == 0,
-                    onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
-                    icon = { Icon(HugeIcons.AiBrain01, null) },
-                    label = { Text(stringResource(R.string.setting_model_page_tab_model)) }
-                )
-                NavigationBarItem(
-                    selected = pagerState.currentPage == 1,
-                    onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                    icon = { Icon(HugeIcons.AiEditing, null) },
-                    label = { Text(stringResource(R.string.setting_model_page_tab_prompt)) }
-                )
-            }
-        },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     ) { contentPadding ->
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            when (page) {
-                0 -> ModelSettingsPage(
-                    settings = settings,
-                    vm = vm,
-                    contentPadding = contentPadding,
-                    revealSection = revealSection,
-                    revealToken = revealToken,
-                )
-                1 -> PromptSettingsPage(settings = settings, vm = vm, contentPadding = contentPadding)
+        CompositionLocalProvider(
+            LocalSettingAnchorRegistry provides handle.registry,
+            LocalActiveSettingAnchorHighlight provides handle.highlightedAnchor.value,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(contentPadding + appSkinPagePadding(extraHorizontal = 8.dp)),
+                verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
+            ) {
+                CardGroup(
+                    modifier = Modifier.settingAnchor(settingModelPageSpec.pageTopAnchorId),
+                    title = { Text(stringResource(R.string.setting_model_core_models_title)) },
+                ) {
+                    compactModelRow("model.chat_model", R.string.setting_model_page_chat_model, chatModelState)
+                    compactModelRow(
+                        anchorId = "model.fallback_chat_model",
+                        titleRes = R.string.setting_model_page_fallback_model,
+                        state = fallbackModelState,
+                        onClear = { vm.updateSettings(settings.copy(fallbackChatModelId = null)) },
+                    )
+                    compactModelRow(
+                        anchorId = "model.fast_model",
+                        titleRes = R.string.setting_model_page_fast_model,
+                        state = fastModelState,
+                        onClear = { vm.updateSettings(settings.copy(fastModelId = null)) },
+                    )
+                }
+
+                CardGroup(title = { Text(stringResource(R.string.setting_model_context_compress_title)) }) {
+                    item(
+                        anchorId = "model.auto_compress_enabled",
+                        headlineContent = { Text(stringResource(R.string.setting_model_page_auto_compress_enable)) },
+                        supportingContent = { Text(stringResource(R.string.setting_model_page_auto_compress_enable_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.autoCompressEnabled,
+                                onCheckedChange = { enabled ->
+                                    vm.updateSettings { it.copy(autoCompressEnabled = enabled) }
+                                },
+                            )
+                        },
+                    )
+                }
+
+                CardGroup {
+                    settingAdvancedGroup(
+                        title = titleFoldTitle,
+                        hint = titleFoldHint,
+                        foldId = "model.title_generation",
+                        expanded = activeFold == "model.title_generation",
+                        onToggle = { open -> activeFold = if (open) "model.title_generation" else null },
+                        highlighted = handle.highlightedAnchor.value == "model.title_generation",
+                    ) {
+                        titleGenerationFoldItems(settings, vm, titleModelState) {
+                            editingPrompt = PROMPT_EDITOR_TITLE
+                        }
+                    }
+                }
+
+                CardGroup {
+                    settingAdvancedGroup(
+                        title = suggestionFoldTitle,
+                        hint = suggestionFoldHint,
+                        foldId = "model.chat_suggestions",
+                        expanded = activeFold == "model.chat_suggestions",
+                        onToggle = { open -> activeFold = if (open) "model.chat_suggestions" else null },
+                        highlighted = handle.highlightedAnchor.value == "model.chat_suggestions",
+                    ) {
+                        suggestionFoldItems(settings, vm, suggestionModelState) {
+                            editingPrompt = PROMPT_EDITOR_SUGGESTION
+                        }
+                    }
+                }
+
+                CardGroup {
+                    settingAdvancedGroup(
+                        title = translateFoldTitle,
+                        hint = translateFoldHint,
+                        foldId = "model.translate",
+                        expanded = activeFold == "model.translate",
+                        onToggle = { open -> activeFold = if (open) "model.translate" else null },
+                        highlighted = handle.highlightedAnchor.value == "model.translate",
+                    ) {
+                        translateFoldItems(settings, vm, translateModelState) {
+                            editingPrompt = PROMPT_EDITOR_TRANSLATE
+                        }
+                    }
+                }
+
+                CardGroup {
+                    settingAdvancedGroup(
+                        title = ocrFoldTitle,
+                        hint = ocrFoldHint,
+                        foldId = "model.ocr",
+                        expanded = activeFold == "model.ocr",
+                        onToggle = { open -> activeFold = if (open) "model.ocr" else null },
+                        highlighted = handle.highlightedAnchor.value == "model.ocr",
+                    ) {
+                        ocrFoldItems(
+                            settings = settings,
+                            vm = vm,
+                            ocrModelState = ocrModelState,
+                            onShowProviderPicker = { showOcrProviderPicker = true },
+                            onShowBaseUrlEditor = { showOcrBaseUrlEditor = true },
+                            onShowMaxPagesEditor = { showOcrMaxPagesEditor = true },
+                            onEditPrompt = { editingPrompt = PROMPT_EDITOR_OCR },
+                        )
+                    }
+                }
+
+                CardGroup {
+                    settingAdvancedGroup(
+                        title = compressFoldTitle,
+                        hint = compressFoldHint,
+                        foldId = "model.compress_context",
+                        expanded = activeFold == "model.compress_context",
+                        onToggle = { open -> activeFold = if (open) "model.compress_context" else null },
+                        highlighted = handle.highlightedAnchor.value == "model.compress_context",
+                    ) {
+                        compressContextFoldItems(
+                            settings = settings,
+                            vm = vm,
+                            compressModelState = compressModelState,
+                            onManagePresets = { showPresetManager = true },
+                            onRequestPrune = { showPruneConfirm = true },
+                            onEditPrompt = { editingPrompt = PROMPT_EDITOR_COMPRESS },
+                        )
+                    }
+                }
+
+                CardGroup {
+                    settingAdvancedGroup(
+                        title = retryFoldTitle,
+                        hint = retryFoldHint,
+                        foldId = "model.retry_request_compat",
+                        expanded = activeFold == "model.retry_request_compat",
+                        onToggle = { open -> activeFold = if (open) "model.retry_request_compat" else null },
+                        highlighted = handle.highlightedAnchor.value == "model.retry_request_compat",
+                    ) {
+                        retryRequestCompatFoldItems(settings, vm)
+                    }
+                }
             }
         }
-    }
-}
 
-@Composable
-private fun ModelSettingsPage(
-    settings: Settings,
-    vm: SettingVM,
-    contentPadding: PaddingValues,
-    revealSection: String? = null,
-    revealToken: Long? = null,
-) {
-    val navController = LocalNavController.current
-    val scrollState = rememberScrollState()
-    var ocrExpanded by rememberSaveable(revealSection) {
-        mutableStateOf(revealSection == SettingAdvancedSection.MODEL_OCR_BACKEND)
-    }
-    var overrideExpanded by rememberSaveable(revealSection) {
-        mutableStateOf(revealSection == SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE)
-    }
-    val ocrHighlighted = rememberRevealTokenHighlight(
-        revealToken?.takeIf { revealSection == SettingAdvancedSection.MODEL_OCR_BACKEND },
-    )
-    val overrideHighlighted = rememberRevealTokenHighlight(
-        revealToken?.takeIf { revealSection == SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE },
-    )
-    var ocrSectionY by remember { mutableIntStateOf(-1) }
-    var overrideSectionY by remember { mutableIntStateOf(-1) }
-    var lastScrolledToken by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(revealSection, revealToken, ocrSectionY, overrideSectionY) {
-        val token = revealToken ?: return@LaunchedEffect
-        if (lastScrolledToken == token) return@LaunchedEffect
-        val targetY = when (revealSection) {
-            SettingAdvancedSection.MODEL_OCR_BACKEND -> ocrSectionY
-            SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE -> overrideSectionY
-            else -> -1
-        }
-        if (targetY >= 0) {
-            lastScrolledToken = token
-            scrollState.animateScrollTo(targetY)
-            SettingSearchReveal.complete(token)
-        }
-    }
-    // 非 Lazy 常驻 Column + imePadding 在 verticalScroll 之前（AGENTS TextField Host Rules）：
-    // 本页全是静态配置项且含多处数字/上下文窗口输入框，不再使用 LazyColumn 以免键盘收缩视口裁出 item。
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(scrollState)
-            .padding(contentPadding + appSkinPagePadding(extraHorizontal = 8.dp)),
-        verticalArrangement = Arrangement.spacedBy(appSkinSectionSpacing()),
-    ) {
-        ModelCoreSelectionSection(settings = settings, vm = vm)
-        ModelTitleGenerationSection(settings = settings, vm = vm)
-        SuggestionModelSettingItem(
-            settings = settings,
-            vm = vm,
-        )
-        ModelSettingItem(
-            title = stringResource(R.string.setting_model_page_translate_model),
-            description = stringResource(R.string.setting_model_page_translate_model_desc),
-            modelId = settings.translateModeId,
-            providers = settings.providers,
-            onSelect = { vm.updateSettings(settings.copy(translateModeId = it.id)) },
-        )
-        ModelSettingItem(
-            title = stringResource(R.string.setting_model_page_ocr_model),
-            description = stringResource(R.string.setting_model_page_ocr_model_desc),
-            modelId = settings.ocrModelId,
-            providers = settings.providers,
-            onSelect = { vm.updateSettings(settings.copy(ocrModelId = it.id)) },
-        )
-        Column(
-            modifier = Modifier.onGloballyPositioned {
-                ocrSectionY = it.positionInParent().y.toInt()
-            },
-        ) {
-            OcrBackendSettingItem(
-                settings = settings,
-                vm = vm,
-                expanded = ocrExpanded,
-                onExpandedChange = { ocrExpanded = it },
-                highlighted = ocrHighlighted,
+        // 选择器与编辑器 Sheet 统一挂在 Column 之外（页面 Composable 上下文），回调与原实现完全一致
+        ModelListSheet(state = chatModelState, onSelect = { vm.updateSettings(settings.copy(chatModelId = it.id)) })
+        ModelListSheet(state = fallbackModelState, onSelect = { vm.updateSettings(settings.copy(fallbackChatModelId = it.id)) })
+        ModelListSheet(state = fastModelState, onSelect = { vm.updateSettings(settings.copy(fastModelId = it.id)) })
+        ModelListSheet(state = titleModelState, onSelect = { vm.updateSettings(settings.copy(titleModelId = it.id)) })
+        ModelListSheet(state = suggestionModelState, onSelect = { vm.updateSettings(settings.copy(suggestionModelId = it.id)) })
+        ModelListSheet(state = translateModelState, onSelect = { vm.updateSettings(settings.copy(translateModeId = it.id)) })
+        ModelListSheet(state = ocrModelState, onSelect = { vm.updateSettings(settings.copy(ocrModelId = it.id)) })
+        ModelListSheet(state = compressModelState, onSelect = { vm.updateSettings(settings.copy(compressModelId = it.id)) })
+
+        when (editingPrompt) {
+            PROMPT_EDITOR_TITLE -> TaskPromptEditorSheet(
+                title = stringResource(R.string.setting_prompt_row_title),
+                promptDescription = stringResource(R.string.setting_model_page_suggestion_prompt_vars),
+                promptValue = settings.titlePrompt,
+                defaultPrompt = DEFAULT_TITLE_PROMPT,
+                onPromptChange = { text -> vm.updateSettings { s -> s.copy(titlePrompt = text) } },
+                onResetPrompt = { vm.updateSettings { s -> s.copy(titlePrompt = DEFAULT_TITLE_PROMPT) } },
+                onDismiss = { editingPrompt = null },
+            )
+            PROMPT_EDITOR_SUGGESTION -> TaskPromptEditorSheet(
+                title = stringResource(R.string.setting_prompt_row_suggestion),
+                promptDescription = stringResource(R.string.setting_model_page_suggestion_prompt_vars),
+                promptValue = settings.suggestionPrompt,
+                defaultPrompt = DEFAULT_SUGGESTION_PROMPT,
+                onPromptChange = { text -> vm.updateSettings { s -> s.copy(suggestionPrompt = text) } },
+                onResetPrompt = { vm.updateSettings { s -> s.copy(suggestionPrompt = DEFAULT_SUGGESTION_PROMPT) } },
+                onDismiss = { editingPrompt = null },
+            )
+            PROMPT_EDITOR_TRANSLATE -> TaskPromptEditorSheet(
+                title = stringResource(R.string.setting_prompt_row_translate),
+                promptDescription = stringResource(R.string.setting_model_page_translate_prompt_vars),
+                promptValue = settings.translatePrompt,
+                defaultPrompt = DEFAULT_TRANSLATION_PROMPT,
+                onPromptChange = { text -> vm.updateSettings { s -> s.copy(translatePrompt = text) } },
+                onResetPrompt = { vm.updateSettings { s -> s.copy(translatePrompt = DEFAULT_TRANSLATION_PROMPT) } },
+                onDismiss = { editingPrompt = null },
+            )
+            PROMPT_EDITOR_OCR -> TaskPromptEditorSheet(
+                title = stringResource(R.string.setting_prompt_row_ocr),
+                promptDescription = stringResource(R.string.setting_model_page_ocr_prompt_vars),
+                promptValue = settings.ocrPrompt,
+                defaultPrompt = DEFAULT_OCR_PROMPT,
+                onPromptChange = { text -> vm.updateSettings { s -> s.copy(ocrPrompt = text) } },
+                onResetPrompt = { vm.updateSettings { s -> s.copy(ocrPrompt = DEFAULT_OCR_PROMPT) } },
+                onDismiss = { editingPrompt = null },
+            )
+            PROMPT_EDITOR_COMPRESS -> TaskPromptEditorSheet(
+                title = stringResource(R.string.setting_prompt_row_compress),
+                promptDescription = stringResource(R.string.setting_model_page_compress_prompt_vars),
+                promptValue = settings.compressPrompt,
+                defaultPrompt = DEFAULT_COMPRESS_PROMPT,
+                onPromptChange = { text -> vm.updateSettings { s -> s.copy(compressPrompt = text) } },
+                onResetPrompt = { vm.updateSettings { s -> s.copy(compressPrompt = DEFAULT_COMPRESS_PROMPT) } },
+                onDismiss = { editingPrompt = null },
             )
         }
-        ModelSettingItem(
-            title = stringResource(R.string.setting_model_page_compress_model),
-            description = if (settings.compressModelId == null) {
-                // 已选「跟随当前对话模型」
-                stringResource(R.string.setting_model_page_compress_model_follow)
-            } else {
-                // 预设为固定模型；提示清除后可改为跟随对话
-                stringResource(R.string.setting_model_page_compress_model_desc) + "\n" +
-                    stringResource(R.string.setting_model_page_compress_model_clear_hint)
-            },
-            modelId = settings.compressModelId,
-            providers = settings.providers,
-            onSelect = { vm.updateSettings(settings.copy(compressModelId = it.id)) },
-            onClear = { vm.updateSettings(settings.copy(compressModelId = null)) },
-            emptyText = stringResource(R.string.setting_model_page_compress_model_follow),
-        )
-        Column(
-            modifier = Modifier.onGloballyPositioned {
-                overrideSectionY = it.positionInParent().y.toInt()
-            },
-        ) {
-            ContextLengthOverrideSetting(
-                settings = settings,
-                vm = vm,
-                expanded = overrideExpanded,
-                onExpandedChange = { overrideExpanded = it },
-                highlighted = overrideHighlighted,
+
+        if (showPresetManager) {
+            CompressPresetManageDialog(
+                customPresets = settings.compressPresets,
+                builtInNames = builtInNames,
+                onDismiss = { showPresetManager = false },
+                onSavePreset = { index, preset ->
+                    val clamped = preset.clamped()
+                    val updated = if (index == null) {
+                        settings.compressPresets + clamped
+                    } else {
+                        settings.compressPresets.toMutableList().also { it[index] = clamped }
+                    }
+                    vm.updateSettings(settings.copy(compressPresets = updated))
+                },
+                onDeletePreset = { index ->
+                    vm.updateSettings(
+                        settings.copy(
+                            compressPresets = settings.compressPresets.filterIndexed { i, _ -> i != index },
+                        )
+                    )
+                },
             )
         }
-        AutoCompressSetting(
-            settings = settings,
-            vm = vm,
-        )
-        ContextImageLimitSetting(
-            settings = settings,
-            vm = vm,
-        )
-        ModelCardScaleSetting(
-            settings = settings,
-            vm = vm,
-        )
+
+        if (showPruneConfirm) {
+            AlertDialog(
+                onDismissRequest = { showPruneConfirm = false },
+                title = { Text(stringResource(R.string.setting_model_page_prune_compressed_prefix_confirm_title)) },
+                text = { Text(stringResource(R.string.setting_model_page_prune_compressed_prefix_confirm_message)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            vm.updateSettings(settings.copy(pruneCompressedPrefix = true))
+                            showPruneConfirm = false
+                        }
+                    ) { Text(stringResource(R.string.common_confirm)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showPruneConfirm = false }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                },
+            )
+        }
+
+        if (showOcrProviderPicker) {
+            OcrDeepSeekProviderPickerSheet(
+                providers = settings.providers.filterIsInstance<ProviderSetting.OpenAI>(),
+                selectedId = settings.ocrDeepSeekProviderId,
+                onSelect = { id -> vm.updateSettings { it.copy(ocrDeepSeekProviderId = id) } },
+                onDismiss = { showOcrProviderPicker = false },
+            )
+        }
+        if (showOcrBaseUrlEditor) {
+            OcrDeepSeekTextEditSheet(
+                title = stringResource(R.string.setting_model_page_ocr_deepseek_base_url),
+                description = stringResource(R.string.setting_model_page_ocr_deepseek_base_url_desc),
+                current = settings.ocrDeepSeekBaseUrl,
+                onCommit = { text ->
+                    val normalized = text.trim().ifBlank { DEFAULT_OCR_DEEPSEEK_BASE_URL }
+                    vm.updateSettings { it.copy(ocrDeepSeekBaseUrl = normalized) }
+                },
+                onDismiss = { showOcrBaseUrlEditor = false },
+            )
+        }
+        if (showOcrMaxPagesEditor) {
+            OcrDeepSeekTextEditSheet(
+                title = stringResource(R.string.setting_model_page_ocr_deepseek_max_pages),
+                description = stringResource(R.string.setting_model_page_ocr_deepseek_max_pages_desc),
+                current = "${settings.ocrDeepSeekMaxPages}",
+                numberOnly = true,
+                onCommit = { text ->
+                    text.toIntOrNull()?.let { pages ->
+                        vm.updateSettings {
+                            it.copy(ocrDeepSeekMaxPages = pages.coerceIn(1, OCR_DEEPSEEK_MAX_PAGES_LIMIT))
+                        }
+                    }
+                },
+                onDismiss = { showOcrMaxPagesEditor = false },
+            )
+        }
     }
 }
-

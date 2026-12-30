@@ -5,8 +5,9 @@ import app.androidrik.rikkahub.Screen
 /**
  * SPEC IA-RoundA §6.6：迁移期旧 `(route, advancedSection)` → canonical `SettingDestination` 纯映射。
  *
- * 非递归无环实现；`SettingPreferencesUI` 的旧折叠意图在请求源头就解析到真实宿主路由，
- * 兼容路由普通进入不再靠 `peekRoute` 猜目标页。B5 清尾删除旧适配重载时保留本映射的别名表职责。
+ * 非递归无环实现；`SettingPreferencesUI` 与模型页旧折叠 ID（`MODEL_OCR_BACKEND`、
+ * `MODEL_CONTEXT_LENGTH_OVERRIDE`）的旧折叠意图在请求源头就解析到 canonical foldId 与真实行锚点。
+ * B5 清尾删除旧适配重载时保留本映射的别名表职责。
  */
 object LegacyRevealRouteMap {
 
@@ -34,6 +35,16 @@ object LegacyRevealRouteMap {
                 )
             }
         }
+        if (route == Screen.SettingModels) {
+            modelFoldAlias(section)?.let { (foldId, anchorId) ->
+                return SettingDestination(
+                    route = Screen.SettingModels,
+                    foldId = foldId,
+                    anchorId = anchorId,
+                    fallbackAnchorId = pageTopAnchorFor(Screen.SettingModels),
+                )
+            }
+        }
         return if (section != null) {
             SettingDestination(
                 route = route,
@@ -52,11 +63,27 @@ object LegacyRevealRouteMap {
 
     /** 对已经是 `target` 的迁移期请求做源头别名归一（幂等）。 */
     fun resolveEntryTarget(target: SettingDestination): SettingDestination {
-        return if (target.route == Screen.SettingPreferencesUI) {
-            resolve(Screen.SettingPreferencesUI, target.foldId ?: target.advancedSectionAlias())
-        } else {
-            target
+        if (target.route == Screen.SettingPreferencesUI) {
+            return resolve(Screen.SettingPreferencesUI, target.foldId ?: target.advancedSectionAlias())
         }
+        if (target.route == Screen.SettingModels) {
+            val aliasKey = when (target.foldId) {
+                SettingAdvancedSection.MODEL_OCR_BACKEND, SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE -> target.foldId
+                else -> target.anchorId.takeIf {
+                    it == SettingAdvancedSection.MODEL_OCR_BACKEND || it == SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE
+                }
+            }
+            if (aliasKey != null) {
+                return resolve(Screen.SettingModels, aliasKey)
+            }
+        }
+        return target
+    }
+
+    private fun modelFoldAlias(section: String?): Pair<String, String>? = when (section) {
+        SettingAdvancedSection.MODEL_OCR_BACKEND -> "model.ocr" to "model.ocr.backend"
+        SettingAdvancedSection.MODEL_CONTEXT_LENGTH_OVERRIDE -> "model.compress_context" to "model.context_length_override"
+        else -> null
     }
 
     private fun SettingDestination.advancedSectionAlias(): String? =

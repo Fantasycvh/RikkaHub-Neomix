@@ -1566,7 +1566,7 @@
   <string name="setting_model_page_suggestion_model">聊天建议模型</string>
   <string name="setting_model_page_suggestion_model_desc">用于生成聊天建议的模型。未设置时使用快速模型</string>
   <string name="setting_model_page_suggestion_prompt_vars">变量: 对话内容: {content}, 语言: {locale}</string>
-  <string name="setting_model_page_title">模型设置</string>
+  <string name="setting_model_page_title">模型与生成</string>
   <string name="setting_model_page_title_model">标题总结模型</string>
   <string name="setting_model_page_title_model_desc">用于总结对话标题的模型。未设置时使用快速模型</string>
   <string name="setting_model_page_enable_auto_title">自动生成标题</string>
@@ -1616,7 +1616,7 @@
   <string name="setting_page_data_backup">数据备份</string>
   <string name="setting_page_data_backup_desc">备份和恢复应用数据</string>
   <string name="setting_page_data_settings">数据设置</string>
-  <string name="setting_page_default_model">默认对话模型与提示词</string>
+  <string name="setting_page_default_model">模型与生成</string>
   <string name="setting_page_default_model_desc">设置各个功能的默认模型</string>
   <string name="setting_page_display_setting">显示设置</string>
   <string name="setting_page_display_setting_desc">管理显示设置</string>
@@ -5876,4 +5876,18 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_memory_page_title">记忆与整理</string>
   <string name="setting_prompt_chip_default">默认</string>
   <string name="setting_prompt_chip_modified">已修改</string>
+    <string name="setting_model_fold_title_title">标题生成</string>
+    <string name="setting_model_fold_title_suggestion">聊天建议</string>
+    <string name="setting_model_fold_title_translate">翻译</string>
+    <string name="setting_model_fold_title_ocr">OCR 识别</string>
+    <string name="setting_model_fold_title_compress">压缩与上下文窗口细节</string>
+    <string name="setting_model_fold_title_retry">重试、超时与请求兼容</string>
+    <string name="setting_prompt_row_title">标题提示词</string>
+    <string name="setting_prompt_row_suggestion">建议提示词</string>
+    <string name="setting_prompt_row_translate">翻译提示词</string>
+    <string name="setting_prompt_row_ocr">OCR 提示词</string>
+    <string name="setting_prompt_row_compress">压缩提示词</string>
+    <string name="setting_typography_card_density_title">列表与卡片密度</string>
+    <string name="setting_model_core_models_title">核心模型</string>
+    <string name="setting_model_context_compress_title">上下文与压缩</string>
 </resources>

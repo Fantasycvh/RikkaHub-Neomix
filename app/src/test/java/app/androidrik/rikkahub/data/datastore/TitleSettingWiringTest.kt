@@ -40,7 +40,8 @@ class TitleSettingWiringTest {
 
     @Test
     fun `the setting page exposes the switch and writes it`() {
-        val page = read("app/androidrik/rikkahub/ui/pages/setting/SettingModelPage.kt")
+        // IA-RoundA 3B-1：标题生成组迁入模型与生成单页手风琴的「标题生成」折叠（ModelTaskFoldSections.kt）
+        val page = read("app/androidrik/rikkahub/ui/pages/setting/ModelTaskFoldSections.kt")
 
         assertTrue(
             "设置页没有把这个开关接上 updateSettings",

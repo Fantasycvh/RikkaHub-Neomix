@@ -330,51 +330,6 @@ internal fun GeneralInputDisplaySection(
 }
 
 @Composable
-internal fun PureRequestGeneralSection(settings: Settings, vm: SettingVM) {
-            CardGroup(
-                modifier = Modifier.padding(horizontal = 8.dp),
-                title = { Text(stringResource(R.string.setting_request_compatibility)) },
-            ) {
-                item(
-                    headlineContent = { Text(stringResource(R.string.setting_pure_request)) },
-                    supportingContent = { Text(stringResource(R.string.setting_pure_request_desc)) },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.pureRequestEnabled,
-                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(pureRequestEnabled = enabled) } },
-                        )
-                    },
-                )
-                if (settings.pureRequestEnabled) {
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_pure_request_keep_tools)) },
-                        supportingContent = { Text(stringResource(R.string.setting_pure_request_keep_tools_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.pureRequestKeepTools,
-                                onCheckedChange = { keep -> vm.updateSettings { it.copy(pureRequestKeepTools = keep) } },
-                            )
-                        },
-                    )
-                }
-            }
-}
-
-@Composable
-internal fun GenerationBehaviorGeneralSection(settings: Settings, vm: SettingVM) {
-            CardGroup(
-                modifier = Modifier.padding(horizontal = 8.dp),
-                title = { Text(stringResource(R.string.setting_generation_behavior_title)) },
-            ) {
-                formItem {
-                    GenerationBehaviorSettings(settings.retrySetting, settings.init) { transform ->
-                        vm.updateSettings { it.copy(retrySetting = transform(it.retrySetting)) }
-                    }
-                }
-            }
-}
-
-@Composable
 internal fun PhoneUseSpeedGeneralSection(settings: Settings, vm: SettingVM) {
             if (PhoneUseManager.isSupported) {
                 CardGroup(

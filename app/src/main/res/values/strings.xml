@@ -1527,7 +1527,7 @@
   <string name="setting_model_page_suggestion_model">Chat Suggestion Model</string>
   <string name="setting_model_page_suggestion_model_desc">Model used to generate conversation suggestions. If not set, uses the fast model</string>
   <string name="setting_model_page_suggestion_prompt_vars">Variables: Conversation content: {content}, Language: {locale}</string>
-  <string name="setting_model_page_title">Model Settings</string>
+  <string name="setting_model_page_title">Model &amp; Generation</string>
   <string name="setting_model_page_title_model">Title Summary Model</string>
   <string name="setting_model_page_title_model_desc">Model used to summarize conversation titles. If not set, uses the fast model</string>
   <string name="setting_model_page_enable_auto_title">Generate titles automatically</string>
@@ -1573,7 +1573,7 @@
   <string name="setting_page_data_backup">Data Backup</string>
   <string name="setting_page_data_backup_desc">Backup and restore app data</string>
   <string name="setting_page_data_settings">Data Settings</string>
-  <string name="setting_page_default_model">Default Chat Models &amp; Prompts</string>
+  <string name="setting_page_default_model">Model &amp; Generation</string>
   <string name="setting_page_default_model_desc">Set default models for each feature</string>
   <string name="setting_page_display_setting">Display Settings</string>
   <string name="setting_page_display_setting_desc">Manage display settings</string>
@@ -5874,4 +5874,18 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="setting_memory_page_title">Memory &amp; Consolidation</string>
   <string name="setting_prompt_chip_default">Default</string>
   <string name="setting_prompt_chip_modified">Modified</string>
+    <string name="setting_model_fold_title_title">Title generation</string>
+    <string name="setting_model_fold_title_suggestion">Chat suggestions</string>
+    <string name="setting_model_fold_title_translate">Translation</string>
+    <string name="setting_model_fold_title_ocr">OCR recognition</string>
+    <string name="setting_model_fold_title_compress">Compression &amp; context window</string>
+    <string name="setting_model_fold_title_retry">Retry, timeouts &amp; request compatibility</string>
+    <string name="setting_prompt_row_title">Title prompt</string>
+    <string name="setting_prompt_row_suggestion">Suggestion prompt</string>
+    <string name="setting_prompt_row_translate">Translation prompt</string>
+    <string name="setting_prompt_row_ocr">OCR prompt</string>
+    <string name="setting_prompt_row_compress">Compression prompt</string>
+    <string name="setting_typography_card_density_title">List &amp; card density</string>
+    <string name="setting_model_core_models_title">Core models</string>
+    <string name="setting_model_context_compress_title">Context &amp; auto-compression</string>
 </resources>

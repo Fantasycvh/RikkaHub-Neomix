@@ -12,6 +12,8 @@ import app.androidrik.rikkahub.Screen
 val canonicalSettingPageSpecs: List<SettingPageSpec> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
     listOf(
         app.androidrik.rikkahub.ui.pages.setting.settingMemoryPageSpec,
+        app.androidrik.rikkahub.ui.pages.setting.settingModelPageSpec,
+        app.androidrik.rikkahub.ui.pages.setting.typographyPageSpec,
         app.androidrik.rikkahub.ui.pages.extensions.extensionsPageSpec,
     )
 }
