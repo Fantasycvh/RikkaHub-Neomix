@@ -141,7 +141,12 @@ class WorkspaceToolConcurrencyTest {
         val tools = createWorkspaceTools(hosts, repository, null, null, emptyList()).associateBy { it.name }
         assertEquals(setOf("workspace_read_file", "workspace_write_file", "workspace_edit_file", "workspace_shell"), tools.keys)
         assertFalse(tools.values.any { "SSH" in it.description || "SFTP" in it.description })
-        assertFalse(entity.capabilities().terminal)
+        val caps = entity.capabilities()
+        assertTrue(caps.terminal)
+        assertTrue(entity.supportsTerminal())
+        assertFalse(caps.rootfs)
+        assertFalse(caps.localFiles)
+        assertFalse(caps.backgroundTasks)
         assertEquals(setOf("sandbox/$id"), repository.workspaceAccess(id.toString()).writes)
         entity = entity.copy(sandboxConfig = JsonInstant.encodeToString(settings.copy(encryptedApiKey = null)))
         assertTrue(repository.readyWorkspacesOf(assistant, null).isEmpty())
