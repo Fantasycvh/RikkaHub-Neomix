@@ -1,40 +1,27 @@
 // RikkaEdu.treemap renderer (10C): area-proportional blocks, drill-down, breadcrumbs and outside list.
 
 import { formatFlowNumber, truncateLabel } from './relation-core.js'
-import { layoutTreemap, treemapLevel } from './treemap-core.js'
+import { layoutTreemap, treemapLevel, nestedTreeRows } from './treemap-core.js'
 
-const TOP_CAPTION_H = 38
+const TOP_CAPTION_H = 52
 
 function rawTreemapRows(spec, model) {
   const computed = new Map((model?.dataNodes || []).map(n => [n.id, n]))
-  if (Array.isArray(spec?.nodes) && spec.nodes.length > 0) {
-    return spec.nodes.map((raw, i) => {
-      const id = raw?.id != null ? String(raw.id) : ''
-      const cn = computed.get(id)
-      const notes = []
-      if (cn?.zero || (cn && cn.weight === 0)) notes.push('Zero weight (kept in table)')
-      if (cn?.totalMismatch) notes.push(`Declared total ${String(cn.declaredTotal ?? raw.weight ?? '')} differs from computed ${cn.weight}`)
-      return [
-        Number.isInteger(raw?.sourceRow) && raw.sourceRow >= 1 ? raw.sourceRow : i + 1,
-        id,
-        raw?.parentId != null ? String(raw.parentId) : '',
-        raw?.label != null ? String(raw.label) : id,
-        raw?.weight != null ? String(raw.weight) : (raw?.value != null ? String(raw.value) : ''),
-        cn ? String(cn.weight) : '',
-        notes.join('; '),
-      ]
-    })
-  }
+  const flat = Array.isArray(spec?.nodes) && spec.nodes.length > 0
+  const entries = flat ? spec.nodes.map(raw => ({raw, id: raw?.id, parentId: raw?.parentId}))
+    : spec?.root ? nestedTreeRows(spec.root) : []
   const rows = []
-  if (spec?.root && typeof spec.root === 'object') {
-    const stack = [{node: spec.root, depth: 0}]
-    while (stack.length) {
-      const {node, depth} = stack.pop()
-      const label = String(node?.label ?? '')
-      rows.push([rows.length + 1, node?.id != null ? String(node.id) : '', label, node?.weight ?? node?.value ?? '', depth])
-      const children = Array.isArray(node?.children) ? node.children : []
-      for (let i = children.length - 1; i >= 0; i--) stack.push({node: children[i], depth: depth + 1})
-    }
+  for (const {raw, id, parentId, repeated} of entries) {
+    const cn = computed.get(id)
+    const notes = []
+    if (repeated) notes.push('Repeated node')
+    if (cn?.weight === 0) notes.push('Zero weight (kept in table)')
+    if (cn?.totalMismatch) notes.push(`Declared total ${cn.declaredTotal} differs from computed ${cn.weight}`)
+    rows.push([
+      Number.isInteger(raw?.sourceRow) && raw.sourceRow >= 1 ? raw.sourceRow : rows.length + 1,
+      id, parentId, raw?.label ?? cn?.label ?? id, raw?.weight ?? raw?.value, cn?.weight,
+      raw?.unit || spec?.unit || '', notes.join('; '),
+    ])
   }
   return rows
 }
@@ -44,20 +31,20 @@ export function renderTreemap(target, spec, ctx) {
   const host = resolveHost(target)
   ensureStyles()
   const title = (spec && spec.title) || 'Treemap'
-  const unit = spec?.unit != null ? String(spec.unit) : ''
   let model
   try {
     model = layoutTreemap(spec)
   } catch (err) {
     const {card} = ctx.renderErrorShell(
       host, title, err, spec,
-      ['#', 'ID', 'Parent ID', 'Name', 'Weight', 'Computed', 'Note'],
+      ['#', 'ID', 'Parent ID', 'Name', 'Weight', 'Computed', 'Unit', 'Note'],
       rawTreemapRows(spec, null),
     )
     card.dataset.kind = 'treemap'
     return card
   }
 
+  const unit = model.unit
   let pathIds = Array.isArray(spec.initialPath) ? spec.initialPath.map(String) : []
   try {
     treemapLevel(model, pathIds)
@@ -96,7 +83,7 @@ export function renderTreemap(target, spec, ctx) {
   const outsideLabel = el('div', 're-sub', 'Small or zero-weight items in current view:')
   outsideWrap.appendChild(outsideLabel)
 
-  const tableSec = ctx.buildTableSection(spec, ['#', 'ID', 'Parent ID', 'Name', 'Weight', 'Computed', 'Note'], () => rawTreemapRows(spec, model))
+  const tableSec = ctx.buildTableSection(spec, ['#', 'ID', 'Parent ID', 'Name', 'Weight', 'Computed', 'Unit', 'Note'], () => rawTreemapRows(spec, model))
   toolbar.append(searchInput, resetBtn, tableSec.tableBtn)
   tableSec.tableBtn.addEventListener('click', () => {
     const next = !tableSec.isVisible()
@@ -166,10 +153,14 @@ export function renderTreemap(target, spec, ctx) {
 
     const q = query.trim().toLowerCase()
     const children = []
-    const caption = svgNode('text', {
-      class: 're-path-caption', x: 8, y: 24, 'font-size': 14, 'font-weight': '700', fill: 'var(--md-on-surface, #1f2328)',
-    })
-    caption.textContent = truncateLabel(`${view.pathLabel} · Total: ${formatFlowNumber(view.total)}${unit ? ` ${unit}` : ''}`, 96)
+    const caption = svgNode('g', {class: 're-path-caption', fill: 'var(--md-on-surface, #1f2328)'})
+    const fullPath = svgNode('title')
+    fullPath.textContent = view.pathLabel
+    const path = svgNode('text', {x: 8, y: 18, 'font-size': 13})
+    path.textContent = truncateLabel(view.pathLabel, 48)
+    const total = svgNode('text', {x: 8, y: 39, 'font-size': 14, 'font-weight': '700'})
+    total.textContent = `Total: ${formatFlowNumber(view.total)}${unit ? ` ${truncateLabel(unit, 24)}` : ''}`
+    caption.append(fullPath, path, total)
     children.push(caption)
 
     for (const it of view.items) {

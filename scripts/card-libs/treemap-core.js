@@ -5,6 +5,8 @@ import {
   MAX_TREE_DEPTH,
   RelationValidationError,
   approxUnits,
+  nonNegativeWeight,
+  cleanUnit,
 } from './relation-core.js'
 
 export const OVERVIEW_NODE_ID = '__rikka_overview__'
@@ -26,27 +28,30 @@ function fail(code, message, details) {
 
 function readLeafWeight(raw, label) {
   const v = raw.weight !== undefined ? raw.weight : raw.value
-  if (v == null || (typeof v === 'string' && v.trim() === '') || typeof v === 'boolean') {
-    fail('invalid-weight', `Leaf "${label}" is missing a weight`)
-  }
-  const n = Number(v)
-  if (!Number.isFinite(n) || n < 0 || Math.abs(n) > 1e150) {
-    fail('invalid-weight', `Leaf "${label}" weight must be a finite non-negative number, got ${String(v)}`)
-  }
-  return n
+  return nonNegativeWeight(v, label)
 }
 
-function readDeclaredTotal(raw) {
-  const v = raw.weight !== undefined ? raw.weight : raw.value
-  if (v == null || v === '') return { declaredTotal: null, declaredInvalid: false }
-  const n = Number(v)
-  if (typeof v === 'boolean' || !Number.isFinite(n) || n < 0) return { declaredTotal: null, declaredInvalid: true }
-  return { declaredTotal: n, declaredInvalid: false }
+// The same traversal feeds the table on failure. Never revisit an object through a cyclic children list.
+export function* nestedTreeRows(root) {
+  const seen = new WeakSet()
+  const stack = [{ raw: root, parentId: null, path: 'root', depth: 0 }]
+  while (stack.length) {
+    const {raw, parentId, path, depth} = stack.pop()
+    const id = raw?.id ?? `t_${path}`
+    const repeated = raw && typeof raw === 'object' && seen.has(raw)
+    yield {raw, id, parentId, repeated, depth}
+    if (repeated || !Array.isArray(raw?.children)) continue
+    seen.add(raw)
+    for (let i = raw.children.length - 1; i >= 0; i--) {
+      stack.push({raw: raw.children[i], parentId: id, path: depth < MAX_TREE_DEPTH ? `${path}_${i}` : '', depth: depth + 1})
+    }
+  }
 }
 
 // Normalize a nested `root` tree or flat `nodes` list into a flat record list without mutating input.
 function normalizeFlatNodes(spec) {
   if (Array.isArray(spec.nodes) && spec.nodes.length > 0) {
+    if (spec.nodes.length > MAX_GRAPH_NODES) fail('budget', `Treemap supports at most ${MAX_GRAPH_NODES} nodes`)
     return spec.nodes.map((raw, idx) => {
       const id = typeof raw?.id === 'string' ? raw.id : ''
       if (!id.trim()) fail('empty-id', `Treemap node id at index ${idx} must be a non-empty string`)
@@ -59,17 +64,13 @@ function normalizeFlatNodes(spec) {
   }
   if (spec.root && typeof spec.root === 'object') {
     const out = []
-    const stack = [{ raw: spec.root, parentId: null, path: 'root' }]
-    while (stack.length) {
-      const cur = stack.pop()
-      const label = String(cur.raw?.label ?? '').trim() || `Node ${out.length + 1}`
-      const id = cur.raw?.id != null ? String(cur.raw.id) : `t_${cur.path}`
-      if (!id.trim()) fail('empty-id', 'Treemap node id must be non-empty')
-      out.push({ raw: cur.raw, id, parentId: cur.parentId, label, sourceRow: Number.isInteger(cur.raw?.sourceRow) ? cur.raw.sourceRow : out.length + 1, order: out.length })
-      const children = Array.isArray(cur.raw?.children) ? cur.raw.children : []
-      for (let i = children.length - 1; i >= 0; i--) {
-        stack.push({ raw: children[i], parentId: id, path: `${cur.path}_${i}` })
-      }
+    for (const {raw, id, parentId, repeated, depth} of nestedTreeRows(spec.root)) {
+      if (repeated) fail('cycle', 'Repeated treemap node reference')
+      if (out.length >= MAX_GRAPH_NODES) fail('budget', `Treemap supports at most ${MAX_GRAPH_NODES} nodes`)
+      if (depth > MAX_TREE_DEPTH) fail('depth', `Treemap depth exceeds maximum ${MAX_TREE_DEPTH}`)
+      if (!raw || typeof id !== 'string' || !id.trim()) fail('empty-id', 'Treemap node id must be a non-empty string')
+      const label = String(raw.label ?? '').trim() || `Node ${out.length + 1}`
+      out.push({raw, id, parentId, label, sourceRow: Number.isInteger(raw.sourceRow) ? raw.sourceRow : out.length + 1, order: out.length})
     }
     return out
   }
@@ -78,11 +79,8 @@ function normalizeFlatNodes(spec) {
 
 export function layoutTreemap(spec) {
   const flat = normalizeFlatNodes(spec)
-  const realCount = flat.length
-  if (realCount > MAX_GRAPH_NODES) {
-    fail('budget', `Treemap supports at most ${MAX_GRAPH_NODES} nodes (got ${realCount})`)
-  }
-
+  const unit = cleanUnit(spec.unit)
+  const units = new Set(unit ? [unit] : [])
   const byId = new Map()
   for (const f of flat) {
     if (byId.has(f.id)) fail('duplicate-id', `Duplicate treemap node id: "${f.id}"`, { nodeId: f.id })
@@ -143,6 +141,10 @@ export function layoutTreemap(spec) {
   const dataNodes = []
   const mismatches = []
   function computeWeights(node) {
+    const rawWeight = node.raw.weight !== undefined ? node.raw.weight : node.raw.value
+    const nodeUnit = cleanUnit(node.raw.unit)
+    if (nodeUnit || !node.children.length || (rawWeight != null && rawWeight !== '')) units.add(nodeUnit || unit)
+    if (units.size > 1) fail('mixed-unit', 'Cannot combine treemap weights with different units')
     if (node.children.length === 0) {
       node.totalWeight = readLeafWeight(node.raw, node.label)
       node.isLeaf = true
@@ -155,10 +157,10 @@ export function layoutTreemap(spec) {
       if (!Number.isFinite(sum) || sum > 1e150) fail('invalid-weight', `Treemap total overflow at "${node.label}"`)
       node.totalWeight = sum
       node.isLeaf = false
-      const decl = readDeclaredTotal(node.raw)
-      node.declaredTotal = decl.declaredTotal
-      node.declaredInvalid = decl.declaredInvalid
-      node.totalMismatch = decl.declaredInvalid || (decl.declaredTotal != null && Math.abs(decl.declaredTotal - sum) > 1e-9 * Math.max(1, sum))
+      const declared = rawWeight == null || rawWeight === '' ? null : nonNegativeWeight(rawWeight, node.label)
+      node.declaredTotal = declared
+      node.declaredInvalid = false
+      node.totalMismatch = declared != null && Math.abs(declared - sum) > 1e-9 * Math.max(declared, sum)
       if (node.totalMismatch) mismatches.push(node)
     }
     // Stable descending weight sort; ties broken by original input order.
@@ -171,6 +173,7 @@ export function layoutTreemap(spec) {
   const virtualRoot = roots.length !== 1
   if (virtualRoot) {
     const total = roots.reduce((s, r) => s + r.totalWeight, 0)
+    if (total > 1e150) fail('invalid-weight', 'Treemap overview total overflow')
     root = {
       id: OVERVIEW_NODE_ID,
       label: typeof spec.overviewLabel === 'string' && spec.overviewLabel.trim() ? spec.overviewLabel.trim() : 'Overview',
@@ -226,6 +229,7 @@ export function layoutTreemap(spec) {
 
   return {
     root,
+    unit: [...units][0] || '',
     virtualRoot,
     total: root.totalWeight,
     maxDepth,
@@ -251,8 +255,7 @@ function worstRatio(row, side) {
 function squarify(items, x, y, w, h, totalWeight) {
   const out = []
   const totalArea = w * h
-  const scale = totalWeight > 0 ? totalArea / totalWeight : 0
-  const rest = items.filter(it => it.weight > 0).map(it => ({ item: it, area: it.weight * scale }))
+  const rest = items.filter(it => it.weight > 0).map(it => ({ item: it, area: (it.weight / totalWeight) * totalArea })).filter(p => p.area > 0)
   let rx = x
   let ry = y
   let rw = w
@@ -321,8 +324,9 @@ export function treemapLevel(model, pathIds = []) {
   const viewW = 480
   const viewH = 300
   const total = current.totalWeight
+  const visible = current.isLeaf ? [current] : current.children
   const placed = squarify(
-    current.children.map(ch => ({
+    visible.map(ch => ({
       id: ch.id,
       label: ch.label,
       fullLabel: ch.label,
@@ -342,7 +346,7 @@ export function treemapLevel(model, pathIds = []) {
   )
 
   const placedMap = new Map(placed.map(p => [p.id, p]))
-  const allItems = current.children.map(ch => {
+  const allItems = visible.map(ch => {
     const p = placedMap.get(ch.id)
     if (p) {
       const share = total > 0 ? ch.totalWeight / total : 0

@@ -49,7 +49,7 @@ export function renderSankey(target, spec, ctx) {
       const openBtn = el('button', 're-btn re-open-relation', 'Open as relation graph')
       openBtn.type = 'button'
       openBtn.addEventListener('click', () => {
-        const unit = String(spec?.unit ?? '')
+        const unit = String(spec.unit || spec.edges[0]?.unit || '').trim()
         renderGraph(host, {
           title: `${title} (relation view)`,
           directed: true,
@@ -60,6 +60,7 @@ export function renderSankey(target, spec, ctx) {
             from: String(e?.from ?? ''),
             to: String(e?.to ?? ''),
             label: `${String(e?.weight ?? '')}${unit ? ` ${unit}` : ''}`,
+            sourceRow: e?.sourceRow,
             dashed: Number(e?.weight) === 0,
           })),
         }, ctx)

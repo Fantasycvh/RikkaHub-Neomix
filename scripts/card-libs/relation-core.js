@@ -47,7 +47,7 @@ export function truncateLabel(text, maxUnits = 22) {
 export function formatFlowNumber(value) {
   const n = Number(value)
   if (!Number.isFinite(n)) return String(n)
-  if (n !== 0 && (Math.abs(n) >= 1e9 || Math.abs(n) < 1e-4)) return n.toExponential(2)
+  if (n !== 0 && (Math.abs(n) >= 1e9 || Math.abs(n) < 1e-3)) return n.toExponential(2)
   return String(Number(n.toFixed(3)))
 }
 
@@ -69,24 +69,24 @@ function nonEmptyString(value, code, message) {
 }
 
 function finiteWeight(value, allowMissing = false) {
-  if (value == null || (typeof value === 'string' && value.trim() === '') || typeof value === 'boolean') {
+  if (value == null || (typeof value === 'string' && value.trim() === '') || !['number', 'string'].includes(typeof value)) {
     if (allowMissing && (value == null || value === '')) return null
     fail('invalid-weight', `Invalid weight: ${String(value)}`)
   }
   const n = Number(value)
-  if (!Number.isFinite(n) || Math.abs(n) > 1e150) {
+  if (!Number.isFinite(n) || Math.abs(n) > 1e150 || (n === 0 && /[1-9]/.test(String(value).split(/[eE]/)[0]))) {
     fail('invalid-weight', `Weight must be a finite number, got ${String(value)}`)
   }
   return n
 }
 
-function nonNegativeWeight(value, label) {
+export function nonNegativeWeight(value, label) {
   const n = finiteWeight(value)
   if (n < 0) fail('invalid-weight', `Weight for ${label} must be non-negative, got ${n}`)
   return n
 }
 
-function cleanUnit(value) {
+export function cleanUnit(value) {
   if (value == null) return ''
   return String(value).trim()
 }
@@ -543,7 +543,7 @@ export function layoutSankey(spec) {
     if (u) explicitUnits.add(u)
     return u
   })
-  const effectiveUnits = new Set()
+  const effectiveUnits = new Set(specUnit ? [specUnit] : [])
   edgeUnits.forEach(u => effectiveUnits.add(u || specUnit))
   if (explicitUnits.size > 1 || (explicitUnits.size === 1 && effectiveUnits.size > 1) || (specUnit && effectiveUnits.size > 1)) {
     fail('mixed-unit', `Cannot combine weights with different units: ${[...new Set([...explicitUnits, ...effectiveUnits].filter(Boolean))].join(', ')}`)
@@ -569,7 +569,7 @@ export function layoutSankey(spec) {
       label: raw.label != null ? String(raw.label) : '',
       unit: edgeUnits[idx] || unit,
     }
-    const key = `${from}\u0000${to}`
+    const key = JSON.stringify([from, to])
     let merged = mergedMap.get(key)
     if (!merged) {
       merged = {
@@ -651,6 +651,7 @@ export function layoutSankey(spec) {
   const maxSum = Math.max(...layers.map(l => l.reduce((s, n) => s + n.value, 0)), 0)
   const gapsMax = Math.max(...layers.map(l => Math.max(0, l.length - 1) * minGap), 0)
   const scale = maxSum > 0 ? Math.max(basePlotH - gapsMax, 40) / maxSum : 1
+  if (!Number.isFinite(scale)) fail('invalid-weight', 'Sankey weights are too small to scale')
   const stepGap = minGap + 0.1
   let plotH = 180
   for (const layer of layers) {
@@ -665,7 +666,7 @@ export function layoutSankey(spec) {
     for (const n of layer) {
       n.x = round2(padX + d * (nodeW + colGap))
       n.w = nodeW
-      n.h = round2(n.value * scale)
+      n.h = n.value * scale
       n.y = round2(cursorY)
       n.cy = round2(n.y + n.h / 2)
       cursorY += n.value * scale + stepGap

@@ -1,3 +1,5 @@
+import {formatFlowNumber} from './relation-core.js'
+import {nestedTreeRows} from './treemap-core.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {layoutGraph, layoutMindmap, layoutSankey, layoutTreemap, treemapLevel, truncateLabel, TREEMAP_PALETTE} from './edu-core.js'
@@ -363,4 +365,31 @@ test('10D reciprocal lanes, repeated self loops and labels remain distinct and i
     }
     assert.equal(m.edges[2].y1, m.nodes[0].y - m.nodes[0].h / 2)
   }
+})
+
+test('10B weights reject implicit object coercion, underflow and conflicting default units', () => {
+  const flow = weight => ({nodes: [{id: 'a'}, {id: 'b'}], edges: [{from: 'a', to: 'b', weight, unit: 'kg'}]})
+  assert.throws(() => layoutSankey({...flow(5), unit: 's'}), codeIs('mixed-unit'))
+  for (const v of [[], [3], '1e-500', 1e-320]) assert.throws(() => layoutSankey(flow(v)), codeIs('invalid-weight'))
+  assert.notEqual(formatFlowNumber(0.0001), '0')
+  const nodes = ['a', 'b\0c', 'a\0b', 'c'].map(id => ({id}))
+  const edges = [{from: 'a', to: 'b\0c', weight: 1}, {from: 'a\0b', to: 'c', weight: 2}]
+  assert.equal(layoutSankey({nodes, edges}).links.length, 2)
+})
+
+test('10C nested fallback terminates and a single positive root occupies the whole plot', () => {
+  const root = {id: 'x', children: []}
+  root.children.push(root)
+  assert.throws(() => layoutTreemap({root}), codeIs('cycle'))
+  assert.equal([...nestedTreeRows(root)].length, 2)
+  const model = layoutTreemap({root: {id: 'a', weight: 1e-320, unit: 'kg'}})
+  assert.equal(model.unit, 'kg')
+  assert.equal(treemapLevel(model, []).items[0].areaRatio, 1)
+  assert.throws(() => layoutTreemap({nodes: [{id: 'a', weight: 1e150}, {id: 'b', weight: 1e150}]}), codeIs('invalid-weight'))
+  for (const weight of [Infinity, [], '2e-600', -1]) {
+    assert.throws(() => layoutTreemap({root: {weight, children: [{weight: 1}]}}), codeIs('invalid-weight'))
+  }
+  assert.throws(() => layoutTreemap({unit: 'ms', root: {weight: 2, unit: 's'}}), codeIs('mixed-unit'))
+  assert.throws(() => layoutTreemap({root: {children: [{unit: 'kg', weight: 1}, {unit: 'g', weight: 2}]}}), codeIs('mixed-unit'))
+  assert.equal(layoutTreemap({root: {weight: 2e-15, children: [{weight: 1e-15}]}}).mismatches.length, 1)
 })
