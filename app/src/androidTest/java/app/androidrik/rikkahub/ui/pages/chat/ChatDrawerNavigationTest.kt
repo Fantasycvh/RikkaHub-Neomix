@@ -24,6 +24,7 @@ import app.androidrik.rikkahub.ui.context.LocalToaster
 import app.androidrik.rikkahub.ui.context.Navigator
 import com.dokar.sonner.rememberToasterState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,7 +86,7 @@ class ChatDrawerNavigationTest {
     @Test
     fun trailingSearchNavigatesOnlyToMessageSearch() {
         showTopActions()
-        // The nested search action must not also activate the containing History Surface.
+        // Dedicated search button on the right navigates directly to MessageSearch.
         rule.onNodeWithContentDescription(rule.activity.getString(R.string.chat_page_search_chats))
             .clickAndAssertDestination(Screen.MessageSearch)
     }
@@ -95,6 +96,19 @@ class ChatDrawerNavigationTest {
         showTopActions()
         rule.onNodeWithContentDescription(rule.activity.getString(R.string.chat_page_menu_ai_translator))
             .clickAndAssertDestination(Screen.Translator)
+    }
+
+    @Test
+    fun topActionsPlaceHistoryAndTranslatorSideBySideWithSearchOnRight() {
+        showTopActions()
+        val historyBounds = rule.onNodeWithText(rule.activity.getString(R.string.chat_page_history))
+            .fetchSemanticsNode().boundsInRoot
+        val translatorBounds = rule.onNodeWithContentDescription(rule.activity.getString(R.string.chat_page_menu_ai_translator))
+            .fetchSemanticsNode().boundsInRoot
+        val searchBounds = rule.onNodeWithContentDescription(rule.activity.getString(R.string.chat_page_search_chats))
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(historyBounds.right <= translatorBounds.left)
+        assertTrue(translatorBounds.right <= searchBounds.left)
     }
 
     @Test

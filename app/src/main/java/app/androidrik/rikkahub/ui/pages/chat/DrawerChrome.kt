@@ -7,10 +7,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -286,26 +291,38 @@ private fun DrawerActionBarSlot(
 
 @Composable
 internal fun DrawerActions(navController: Navigator) {
-    // 2 行 -> 1 行：聊天历史（含尾搜索热区）与紧凑 AI 翻译并排，释放垂直空间给会话列表。
+    // 聊天历史与 AI 翻译等宽并排，搜索聊天按钮独立放在最右侧，释放垂直空间给会话列表。
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DrawerEntry(
+        DrawerCompactEntry(
             icon = HugeIcons.TransactionHistory,
-            text = stringResource(R.string.chat_page_history),
+            label = stringResource(R.string.chat_page_history),
+            description = null,
             onClick = { navController.navigate(Screen.History) },
-            trailingIcon = HugeIcons.Search01,
-            trailingDescription = stringResource(R.string.chat_page_search_chats),
-            onTrailingClick = { navController.navigate(Screen.MessageSearch) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
         )
         DrawerCompactEntry(
             icon = HugeIcons.LanguageCircle,
             label = stringResource(R.string.chat_drawer_translator_short),
             description = stringResource(R.string.chat_page_menu_ai_translator),
             onClick = { navController.navigate(Screen.Translator) },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        )
+        DrawerIconEntry(
+            icon = HugeIcons.Search01,
+            description = stringResource(R.string.chat_page_search_chats),
+            onClick = { navController.navigate(Screen.MessageSearch) },
+            modifier = Modifier.fillMaxHeight(),
         )
     }
 }
@@ -314,7 +331,7 @@ internal fun DrawerActions(navController: Navigator) {
 private fun DrawerCompactEntry(
     icon: ImageVector,
     label: String,
-    description: String,
+    description: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -323,16 +340,20 @@ private fun DrawerCompactEntry(
         panel = panel,
         onClick = onClick,
         modifier = modifier
-            .padding(end = 4.dp)
-            .semantics { contentDescription = description },
+            .heightIn(min = 44.dp)
+            .then(
+                if (description != null) Modifier.semantics { contentDescription = description }
+                else Modifier
+            ),
         defaultShape = defaultShape,
         defaultColor = defaultColor,
     ) {
         Row(
             modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
             Icon(
                 imageVector = icon,
@@ -347,6 +368,41 @@ private fun DrawerCompactEntry(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerIconEntry(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val (panel, defaultShape, defaultColor) = drawerItemSurfaceStyle()
+    AppSkinPanelSurface(
+        panel = panel,
+        onClick = onClick,
+        modifier = modifier
+            .widthIn(min = 44.dp)
+            .heightIn(min = 44.dp),
+        defaultShape = defaultShape,
+        defaultColor = defaultColor,
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                modifier = Modifier.size(18.dp),
+                tint = if (panel.background != null || panel.contentColorHex != null) {
+                    LocalContentColor.current.copy(alpha = 0.85f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
         }
     }
