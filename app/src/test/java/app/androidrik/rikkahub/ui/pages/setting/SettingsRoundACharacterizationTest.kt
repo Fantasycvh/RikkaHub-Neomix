@@ -411,7 +411,7 @@ class SettingsRoundACharacterizationTest {
 
     /**
      * 当前生产代码的纯模型（由下方源码守护断言钉住对应真实分支）：
-     * - `pureAttachmentsOnly = HUB_RING || (chatInputConfigBox && groupChatContext == null)`（FilesPicker.kt）
+     * - `pureAttachmentsOnly = (HUB_RING || chatInputConfigBox) && groupChatContext == null`（FilesPicker.kt）
      * - 圆环 `onOpenConfig`：群聊开 GroupCapabilitiesSheet，单聊开 ChatConfigSheet（ChatPage.kt）
      * - `GroupChatControls` 对一切群聊恒组合，滑杆按钮开 `GroupConfigSheet`（ChatPage.kt / GroupChatControls.kt）
      * - `GroupConfigSheet` 6 格：成员 / 参数 / 记忆 / 能力 / 群工作区 / 压缩
@@ -445,7 +445,7 @@ class SettingsRoundACharacterizationTest {
         // ChatConfigSheet 仅单聊由 boxEntry 或 HUB_RING onOpenConfig 打开
         val chatConfigSheetOpened = !groupChat && (slots.boxEntry || hubRing)
         // pureAttachmentsOnly（FilesPicker 真实公式）
-        val pureAttachmentsOnly = hubRing || (configBox && !groupChat)
+        val pureAttachmentsOnly = (hubRing || configBox) && !groupChat
 
         when (entry) {
             ConfigEntry.SEARCH -> if (chatConfigSheetOpened) out.add(Container.CHAT_CONFIG_SHEET)
@@ -497,7 +497,7 @@ class SettingsRoundACharacterizationTest {
     }
 
     @Test
-    fun `SPEC IA-RoundA §4-2 reachability matrix pins slot behavior and identifies group hub ring gap for B-fix`() {
+    fun `SPEC IA-RoundA §4-2 reachability matrix pins slot behavior and post-fix full applicable entry reachability`() {
         var combinations = 0
         var groupRingGapCombos = 0
         for (mode in ChatInputInteractionMode.entries) {
@@ -508,7 +508,7 @@ class SettingsRoundACharacterizationTest {
                             for (hasWorkspace in listOf(false, true)) {
                                 for (allowSystemPrompt in listOf(false, true)) {
                                     combinations++
-                                    // 1) 槽位纯函数行为快照不变量
+                                    // 1) 槽位纯函数行为快照不变量（SPEC §4.2 不改槽位计算）
                                     val slots = resolveChatInputSlots(configBox, groupChat, reasoningSupported, hasMemory, false)
                                     assertTrue(slots.model)
                                     assertEquals(configBox && !groupChat, slots.boxEntry)
@@ -524,34 +524,37 @@ class SettingsRoundACharacterizationTest {
                                         ).isNotEmpty()
                                     }
                                     val hubRingGroup = groupChat && mode == ChatInputInteractionMode.HUB_RING
+                                    // 2) B 修复后：群聊下 Plus 面板保持原样（pureAttachmentsOnly=false），
+                                    //    原先群聊+圆环下丢失的 CREATE_SCHEDULED_TASK / SESSION_SYSTEM_PROMPT / CWD 全部恢复可达
                                     if (hubRingGroup) {
-                                        // 矩阵证实：群聊 + 圆环下 Plus 面板配置行全灭，ChatConfigSheet 不开
-                                        assertFalse(reachable[ConfigEntry.CREATE_SCHEDULED_TASK]!!)
-                                        assertFalse(reachable[ConfigEntry.SESSION_SYSTEM_PROMPT]!!)
-                                        if (hasWorkspace) assertFalse(reachable[ConfigEntry.WORKSPACE_CWD]!!)
+                                        assertTrue(reachable[ConfigEntry.CREATE_SCHEDULED_TASK]!!)
+                                        assertTrue(reachable[ConfigEntry.PROMPT_PREVIEW]!!)
                                         assertTrue(reachable[ConfigEntry.COMPRESS]!!)
                                         assertTrue(reachable[ConfigEntry.GOAL]!!)
-                                        assertTrue(reachable[ConfigEntry.PROMPT_PREVIEW]!!)
-                                        groupRingGapCombos++
-                                    } else {
-                                        // 其余 7 种 (mode × box × single/group) 组合下适用的普通入口完整可达
-                                        val applicableAllReachable = ConfigEntry.entries
-                                            .filter { e ->
-                                                when (e) {
-                                                    ConfigEntry.SESSION_SYSTEM_PROMPT -> allowSystemPrompt
-                                                    ConfigEntry.WORKSPACE, ConfigEntry.WORKSPACE_CWD -> hasWorkspace
-                                                    ConfigEntry.SEARCH -> !groupChat
-                                                    ConfigEntry.REASONING -> !groupChat && reasoningSupported
-                                                    ConfigEntry.MEMORY -> !groupChat && hasMemory
-                                                    else -> true
-                                                }
-                                            }
-                                            .all { reachable[it] == true }
-                                        assertTrue(
-                                            "Unreachable applicable entry in mode=$mode box=$configBox group=$groupChat ws=$hasWorkspace allowSys=$allowSystemPrompt",
-                                            applicableAllReachable,
-                                        )
+                                        if (allowSystemPrompt) assertTrue(reachable[ConfigEntry.SESSION_SYSTEM_PROMPT]!!)
+                                        if (hasWorkspace) assertTrue(reachable[ConfigEntry.WORKSPACE_CWD]!!)
                                     }
+                                    if (!reachable.getValue(ConfigEntry.CREATE_SCHEDULED_TASK) ||
+                                        !reachable.getValue(ConfigEntry.PROMPT_PREVIEW)
+                                    ) {
+                                        if (hubRingGroup) groupRingGapCombos++
+                                    }
+                                    val applicableAllReachable = ConfigEntry.entries
+                                        .filter { e ->
+                                            when (e) {
+                                                ConfigEntry.SESSION_SYSTEM_PROMPT -> allowSystemPrompt
+                                                ConfigEntry.WORKSPACE, ConfigEntry.WORKSPACE_CWD -> hasWorkspace
+                                                ConfigEntry.SEARCH -> !groupChat
+                                                ConfigEntry.REASONING -> !groupChat && reasoningSupported
+                                                ConfigEntry.MEMORY -> !groupChat && hasMemory
+                                                else -> true
+                                            }
+                                        }
+                                        .all { reachable[it] == true }
+                                    assertTrue(
+                                        "Unreachable applicable entry in mode=$mode box=$configBox group=$groupChat ws=$hasWorkspace allowSys=$allowSystemPrompt",
+                                        applicableAllReachable,
+                                    )
                                 }
                             }
                         }
@@ -560,14 +563,16 @@ class SettingsRoundACharacterizationTest {
             }
         }
         assertEquals(128, combinations)
-        assertEquals(32, groupRingGapCombos) // HUB_RING × groupChat 固定后剩余 5 个布尔维度 2^5 = 32
+        assertEquals(0, groupRingGapCombos)
     }
 
     @Test
     fun `SPEC IA-RoundA §4-2 source guards pin matrix assumptions to real FilesPicker ChatPage GroupConfigSheet branches`() {
         val filesPicker = compact(readSource("app/androidrik/rikkahub/ui/components/ai/FilesPicker.kt"))
         assertTrue(
-            filesPicker.contains("val pureAttachmentsOnly = settings.displaySetting.chatInputInteractionMode == ChatInputInteractionMode.HUB_RING || (settings.displaySetting.chatInputConfigBox && assistant.groupChatContext == null)"),
+            Regex(
+                """val\s+pureAttachmentsOnly\s*=\s*\(\s*settings\.displaySetting\.chatInputInteractionMode\s*==\s*ChatInputInteractionMode\.HUB_RING\s*\|\|\s*settings\.displaySetting\.chatInputConfigBox\s*\)\s*&&\s*assistant\.groupChatContext\s*==\s*null"""
+            ).containsMatchIn(filesPicker),
         )
         assertTrue(filesPicker.contains("if (!pureAttachmentsOnly) {"))
 
