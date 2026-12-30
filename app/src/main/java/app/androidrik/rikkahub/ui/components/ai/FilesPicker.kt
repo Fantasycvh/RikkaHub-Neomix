@@ -185,6 +185,42 @@ internal fun FilesPicker(
         // 会话配置盒模式开时，配置类入口已全部迁入盒（§四 行 2-8），面板只留上面 6 个按钮。
         // 关盒 / 群聊时保持原有 7 行，形状与薄盒上线前一致。
         if (!pureAttachmentsOnly) {
+            ClassicPanelConfigRows(
+                conversation = conversation,
+                assistant = assistant,
+                mcpManager = mcpManager,
+                workspaces = workspaces,
+                onRequestCompress = onRequestCompress,
+                onUpdateAssistant = onUpdateAssistant,
+                onUpdateConversation = onUpdateConversation,
+                onUpdateConversationInjections = onUpdateConversationInjections,
+                onDismiss = onDismiss,
+                onCreateScheduledTask = onCreateScheduledTask,
+                onEditSystemPrompt = onEditSystemPrompt,
+                onEditGoal = onEditGoal,
+            )
+        }
+    }
+}
+
+/** SPEC IA-RoundA §4.2 / §8.1：B1-1C 纯抽取的经典面板配置行；B4-4C 再在同一份列表内分组排序。 */
+@Composable
+internal fun ClassicPanelConfigRows(
+    conversation: Conversation,
+    assistant: Assistant,
+    mcpManager: McpManager,
+    workspaces: List<app.androidrik.rikkahub.data.db.entity.WorkspaceEntity>,
+    onRequestCompress: () -> Unit,
+    onUpdateAssistant: (Assistant) -> Unit,
+    onUpdateConversation: (Conversation) -> Unit,
+    onUpdateConversationInjections: (Set<Uuid>, Set<Uuid>) -> Unit,
+    onDismiss: () -> Unit,
+    onCreateScheduledTask: () -> Unit,
+    onEditSystemPrompt: (() -> Unit)? = null,
+    onEditGoal: (() -> Unit)? = null,
+) {
+    val settings = LocalSettings.current
+    val navController = LocalNavController.current
             HorizontalDivider(
                 modifier = Modifier.fillMaxWidth()
             )
@@ -302,9 +338,8 @@ internal fun FilesPicker(
                     },
                 )
             }
-        }
-    }
 }
+
 
 @Composable
 private fun ImagePickButton(onClick: () -> Unit = {}) {
