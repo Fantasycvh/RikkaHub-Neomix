@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +130,7 @@ fun DataTable(
     stretchToFillWidth: Boolean = true,
     enableVerticalScroll: Boolean = false,
     stickyHeader: Boolean = false,
+    drawCellBackground: (DrawScope.(row: Int, column: Int, topLeft: Offset, size: Size) -> Unit)? = null,
 ) {
     val hScroll = rememberScrollState()
     val vScroll = if (enableVerticalScroll) rememberScrollState() else null
@@ -179,6 +181,29 @@ fun DataTable(
                                     topLeft = Offset(0f, y),
                                     size = Size(tableWidth.toFloat(), rh),
                                 )
+                            }
+                            y += rh
+                        }
+                    }
+
+                    if (drawCellBackground != null) {
+                        var y = headerHeight.toFloat()
+                        for (r in rowHeights.indices) {
+                            val rh = rowHeights[r].toFloat()
+                            if (rh > 0f) {
+                                var x = 0f
+                                for (c in colWidths.indices) {
+                                    val cw = colWidths[c].toFloat()
+                                    if (cw > 0f) {
+                                        val drawX = if (layoutDirection == LayoutDirection.Rtl) {
+                                            tableWidth.toFloat() - x - cw
+                                        } else {
+                                            x
+                                        }
+                                        drawCellBackground(r, c, Offset(drawX, y), Size(cw, rh))
+                                    }
+                                    x += cw
+                                }
                             }
                             y += rh
                         }

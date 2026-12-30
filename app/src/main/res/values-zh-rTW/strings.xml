@@ -5743,4 +5743,5 @@
   <string name="visual_cap_markdown_ranking_desc">保留原列序的序號榜單與相對最大值比例條。</string>
   <string name="visual_cap_markdown_sparkline_title">迷你趨勢圖卡片</string>
   <string name="visual_cap_markdown_sparkline_desc">內建極值點標註與離線 SVG 匯出的緊湊趨勢圖網格。</string>
+    <string name="markdown_table_data_view">資料檢視</string>
 </resources>

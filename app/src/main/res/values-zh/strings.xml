@@ -5745,4 +5745,5 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="visual_cap_markdown_ranking_desc">保留原行序的序号榜单与相对最大值比例条。</string>
   <string name="visual_cap_markdown_sparkline_title">迷你趋势图卡片</string>
   <string name="visual_cap_markdown_sparkline_desc">内置极值点标注与离线 SVG 导出的紧凑趋势图网格。</string>
+    <string name="markdown_table_data_view">数据视图</string>
 </resources>

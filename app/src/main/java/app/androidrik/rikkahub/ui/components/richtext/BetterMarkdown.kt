@@ -571,42 +571,14 @@ private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
         return
     }
 
-    val headers: List<@Composable () -> Unit> = remember(table) {
-        table.header.mapIndexed { index, cell ->
-            @Composable {
-                TableCellContent(
-                    cell = cell,
-                    columnAlign = table.alignments.getOrNull(index),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
+    val columnAlignments = rememberTableColumnAlignments(table, columnCount)
+    val dataViewStats = remember(table, streaming, columnCount) {
+        if (streaming || columnCount < 2 || table.rows.isEmpty()) null else table.computeTableDataViewStats()
     }
-    val rows: List<List<@Composable () -> Unit>> = remember(table, columnCount) {
-        table.rows.map { row ->
-            List(columnCount) { index ->
-                @Composable {
-                    val cell = row.getOrNull(index)
-                    if (cell != null) {
-                        TableCellContent(
-                            cell = cell,
-                            columnAlign = table.alignments.getOrNull(index),
-                            fontWeight = null,
-                        )
-                    }
-                }
-            }
-        }
-    }
-    val columnAlignments = remember(table.alignments, columnCount) {
-        List(columnCount) { index ->
-            when (table.alignments.getOrNull(index)) {
-                TextAlign.Center -> Alignment.Center
-                TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
-                else -> Alignment.CenterStart
-            }
-        }
-    }
+    var showDataView by remember(table) { mutableStateOf(false) }
+
+    val headers = rememberTableHeaderCells(table)
+    val rows = rememberTableRowCells(table, columnCount, dataViewStats, showDataView)
 
     val clipboardManager = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -681,6 +653,13 @@ private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
 
                 if (!streaming && columnCount >= 2 && table.rows.isNotEmpty()) {
                     var showChart by remember(table) { mutableStateOf(false) }
+                    if (dataViewStats != null) {
+                        TableDataViewToggleButton(
+                            active = showDataView,
+                            iconSize = iconSize,
+                            onToggle = { showDataView = !showDataView },
+                        )
+                    }
                     Icon(
                         imageVector = Lucide.ChartColumn,
                         contentDescription = androidx.compose.ui.res.stringResource(R.string.markdown_table_chart),
@@ -749,12 +728,14 @@ private fun TableCard(table: MarkdownBlock.Table, streaming: Boolean) {
             columnAlignments = columnAlignments,
             outerBorder = null,
             shape = RectangleShape,
+            drawCellBackground = rememberTableDataBarPainter(dataViewStats, showDataView),
         )
     }
 
     if (showFullscreenReader) {
         TableFullscreenReaderDialog(
             table = latestTable,
+            initialDataView = showDataView,
             onExportCsv = createDocumentLauncher?.let { launcher ->
                 {
                     launcher.launch(

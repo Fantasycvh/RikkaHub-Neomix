@@ -21,15 +21,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -45,6 +42,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun TableFullscreenReaderDialog(
     table: MarkdownBlock.Table,
+    initialDataView: Boolean = false,
     onExportCsv: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -68,42 +66,14 @@ internal fun TableFullscreenReaderDialog(
         lineHeight = if (baseStyle.lineHeight.isSp) baseStyle.lineHeight * zoom else baseStyle.lineHeight,
     )
 
-    val headers: List<@Composable () -> Unit> = remember(table) {
-        table.header.mapIndexed { index, cell ->
-            @Composable {
-                TableCellContent(
-                    cell = cell,
-                    columnAlign = table.alignments.getOrNull(index),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
+    val dataViewStats = remember(table, columnCount) {
+        if (columnCount < 2 || table.rows.isEmpty()) null else table.computeTableDataViewStats()
     }
-    val rows: List<List<@Composable () -> Unit>> = remember(table, columnCount) {
-        table.rows.map { row ->
-            List(columnCount) { index ->
-                @Composable {
-                    val cell = row.getOrNull(index)
-                    if (cell != null) {
-                        TableCellContent(
-                            cell = cell,
-                            columnAlign = table.alignments.getOrNull(index),
-                            fontWeight = null,
-                        )
-                    }
-                }
-            }
-        }
-    }
-    val columnAlignments = remember(table.alignments, columnCount) {
-        List(columnCount) { index ->
-            when (table.alignments.getOrNull(index)) {
-                TextAlign.Center -> Alignment.Center
-                TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
-                else -> Alignment.CenterStart
-            }
-        }
-    }
+    var showDataView by remember(table, initialDataView) { mutableStateOf(initialDataView) }
+
+    val headers = rememberTableHeaderCells(table)
+    val rows = rememberTableRowCells(table, columnCount, dataViewStats, showDataView)
+    val columnAlignments = rememberTableColumnAlignments(table, columnCount)
 
     ReaderOrientationEffect(activity = activity, orientationOverride = orientationOverride)
 
@@ -145,6 +115,15 @@ internal fun TableFullscreenReaderDialog(
                 },
                 onSave = onExportCsv,
                 onDismiss = onDismiss,
+                extraActions = {
+                    if (dataViewStats != null) {
+                        TableDataViewToggleButton(
+                            active = showDataView,
+                            iconSize = 18.dp,
+                            onToggle = { showDataView = !showDataView },
+                        )
+                    }
+                },
             )
 
             Box(
@@ -177,6 +156,7 @@ internal fun TableFullscreenReaderDialog(
                         stretchToFillWidth = true,
                         enableVerticalScroll = true,
                         stickyHeader = true,
+                        drawCellBackground = rememberTableDataBarPainter(dataViewStats, showDataView),
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
