@@ -203,16 +203,18 @@ class MemoryProposalWiringTest {
 
     @Test
     fun `the apply button lives inside the confirmation dialog`() {
-        val page = read("rikkahub/"+"ui/pages/assistant/detail/AssistantMemoryPage.kt")
-        assertTrue("必须有「打开确认页」这一步", page.contains("confirmProposals = true"))
+        val settingsItems = read("rikkahub/ui/pages/assistant/detail/AssistantMemorySettingsItems.kt")
+        val dialogs = read("rikkahub/ui/pages/assistant/detail/AssistantMemoryDialogsSection.kt")
+        assertTrue("必须有「打开确认页」这一步", settingsItems.contains("confirmProposals = true"))
+        assertFalse("列表入口只打开确认页，不得直接写库", settingsItems.contains("onApplyProposals(ids)"))
         assertTrue(
             "真正的写库调用只能在确认按钮里 —— 不可逆操作不放在一次点击里",
-            page.contains("onApplyProposals(ids)"),
+            dialogs.contains("onApplyProposals(ids)"),
         )
-        assertTrue("确认按钮文案独立于「采纳」按钮", page.contains("memory_consolidation_confirm_apply"))
+        assertTrue("确认按钮文案独立于「采纳」按钮", dialogs.contains("memory_consolidation_confirm_apply"))
         assertTrue(
             "删除要在确认页上显式警示",
-            page.contains("memory_consolidation_confirm_delete_warning"),
+            dialogs.contains("memory_consolidation_confirm_delete_warning"),
         )
     }
 

@@ -27,7 +27,7 @@ class P0RollbackSwitchGuardTest {
 
     @Test
     fun `settings page writes all four rollback flags`() {
-        val page = source("src/main/java/app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt")
+        val page = source("src/main/java/app/androidrik/rikkahub/ui/pages/setting/ToolAutomationFoldSections.kt")
         for (field in listOf(
             "taskCenterEnabled",
             "namespacedNotifications",
@@ -35,8 +35,8 @@ class P0RollbackSwitchGuardTest {
             "killShellTasksOnRunCancel",
         )) {
             assertTrue(
-                "设置页缺少 $field 开关（附录 C 的回滚面不完整）",
-                "settings.copy($field = it)" in page,
+                "工具与自动化页缺少 $field 开关（附录 C 的回滚面不完整）",
+                Regex("""settings\.copy\(\s*$field\s*=\s*\w+\s*\)""").containsMatchIn(page),
             )
         }
     }

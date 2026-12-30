@@ -238,8 +238,8 @@ class RuleReminderWiringTest {
     /** 「可配置化」要落到 UI 上：设置页必须能开关、能选档位。 */
     @Test
     fun `settings page exposes the switch and the levels`() {
-        val src = source("app/androidrik/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt")
-        assertTrue("设置页没有开关", src.contains("settings.copy(ruleReminderEnabled = it)"))
+        val src = source("app/androidrik/rikkahub/ui/pages/setting/ToolAutomationFoldSections.kt")
+        assertTrue("设置页没有开关", Regex("""settings\.copy\(ruleReminderEnabled\s*=\s*\w+\)""").containsMatchIn(src))
         // 2026-12 起档位写入走 `vm.updateSettings { it.copy(...) }`，不再持有 settings 局部变量；
         // 断言语义不变（开关能改档位），只放宽接收者写法，避免把 lambda 重构误判成功能丢失。
         assertTrue(
