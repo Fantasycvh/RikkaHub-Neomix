@@ -681,6 +681,108 @@ internal object VisualCapabilityCatalog {
             isAvailable = { it.enableHtmlCards },
         ),
         VisualCapabilityItem(
+            id = "edu_sankey",
+            category = VisualCapabilityCategory.DATA_CHARTS,
+            renderKind = VisualCapabilityRenderKind.HTML_CARD,
+            titleRes = R.string.visual_cap_edu_sankey_title,
+            summaryRes = R.string.visual_cap_edu_sankey_desc,
+            syntaxSummary = "RikkaEdu.sankey(el, { unit, nodes, edges })",
+            requiredAssets = listOf("rikka-edu.min.js"),
+            sampleContent = """
+                <div id="sk-root">
+                  <div style="overflow-x:auto;border:1px solid #cbd5e1;border-radius:8px;">
+                    <table style="border-collapse:collapse;width:100%;font-size:12px;">
+                      <thead><tr><th style="padding:4px 8px;text-align:left;">From</th><th style="padding:4px 8px;text-align:left;">To</th><th style="padding:4px 8px;text-align:left;">Weight</th></tr></thead>
+                      <tbody>
+                        <tr><td style="padding:4px 8px;">A</td><td style="padding:4px 8px;">B</td><td style="padding:4px 8px;">6</td></tr>
+                        <tr><td style="padding:4px 8px;">A</td><td style="padding:4px 8px;">C</td><td style="padding:4px 8px;">4</td></tr>
+                        <tr><td style="padding:4px 8px;">B</td><td style="padding:4px 8px;">D</td><td style="padding:4px 8px;">3</td></tr>
+                        <tr><td style="padding:4px 8px;">B</td><td style="padding:4px 8px;">D</td><td style="padding:4px 8px;">2</td></tr>
+                        <tr><td style="padding:4px 8px;">D</td><td style="padding:4px 8px;">E</td><td style="padding:4px 8px;">0</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <script src="${CARD_ASSET_BASE_URL}rikka-edu.min.js"></script>
+                <script type="application/json" id="sk-spec">{"title":"Energy Flow","unit":"kWh","nodes":[{"id":"A","label":"Source A"},{"id":"B","label":"Hub B"},{"id":"C","label":"Branch C"},{"id":"D","label":"Sink D"},{"id":"E","label":"Reserve E"}],"edges":[{"from":"A","to":"B","weight":6},{"from":"A","to":"C","weight":4},{"from":"B","to":"D","weight":3},{"from":"B","to":"D","weight":2},{"from":"D","to":"E","weight":0}]}</script>
+                <script>
+                (function () {
+                  var spec = JSON.parse(document.getElementById('sk-spec').textContent);
+                  RikkaEdu.sankey(document.getElementById('sk-root'), spec);
+                })();
+                </script>
+            """.trimIndent(),
+            isAvailable = { it.enableHtmlCards },
+        ),
+        VisualCapabilityItem(
+            id = "edu_treemap",
+            category = VisualCapabilityCategory.DATA_CHARTS,
+            renderKind = VisualCapabilityRenderKind.HTML_CARD,
+            titleRes = R.string.visual_cap_edu_treemap_title,
+            summaryRes = R.string.visual_cap_edu_treemap_desc,
+            syntaxSummary = "RikkaEdu.treemap(el, { nodes, unit })",
+            requiredAssets = listOf("rikka-edu.min.js"),
+            sampleContent = """
+                <div id="tm-root">
+                  <div style="overflow-x:auto;border:1px solid #cbd5e1;border-radius:8px;">
+                    <table style="border-collapse:collapse;width:100%;font-size:12px;">
+                      <thead><tr><th style="padding:4px 8px;text-align:left;">ID</th><th style="padding:4px 8px;text-align:left;">Parent</th><th style="padding:4px 8px;text-align:left;">Name</th><th style="padding:4px 8px;text-align:left;">Weight</th></tr></thead>
+                      <tbody>
+                        <tr><td style="padding:4px 8px;">root</td><td style="padding:4px 8px;"></td><td style="padding:4px 8px;">All Products</td><td style="padding:4px 8px;"></td></tr>
+                        <tr><td style="padding:4px 8px;">a</td><td style="padding:4px 8px;">root</td><td style="padding:4px 8px;">Line A</td><td style="padding:4px 8px;"></td></tr>
+                        <tr><td style="padding:4px 8px;">a1</td><td style="padding:4px 8px;">a</td><td style="padding:4px 8px;">Basic</td><td style="padding:4px 8px;">2</td></tr>
+                        <tr><td style="padding:4px 8px;">a2</td><td style="padding:4px 8px;">a</td><td style="padding:4px 8px;">Pro</td><td style="padding:4px 8px;">3</td></tr>
+                        <tr><td style="padding:4px 8px;">b</td><td style="padding:4px 8px;">root</td><td style="padding:4px 8px;">Line B</td><td style="padding:4px 8px;">5</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <script src="${CARD_ASSET_BASE_URL}rikka-edu.min.js"></script>
+                <script type="application/json" id="tm-spec">{"title":"Product Mix","nodes":[{"id":"root","parentId":null,"label":"All Products"},{"id":"a","parentId":"root","label":"Line A"},{"id":"a1","parentId":"a","label":"Basic","weight":2},{"id":"a2","parentId":"a","label":"Pro","weight":3},{"id":"b","parentId":"root","label":"Line B","weight":5}]}</script>
+                <script>
+                (function () {
+                  var spec = JSON.parse(document.getElementById('tm-spec').textContent);
+                  RikkaEdu.treemap(document.getElementById('tm-root'), spec);
+                })();
+                </script>
+            """.trimIndent(),
+            isAvailable = { it.enableHtmlCards },
+        ),
+        VisualCapabilityItem(
+            id = "edu_relation_network",
+            category = VisualCapabilityCategory.PROJECT_DOCS,
+            renderKind = VisualCapabilityRenderKind.HTML_CARD,
+            titleRes = R.string.visual_cap_edu_relation_network_title,
+            summaryRes = R.string.visual_cap_edu_relation_network_desc,
+            syntaxSummary = "RikkaEdu.graph(el, { directed, layout, nodes, edges })",
+            requiredAssets = listOf("rikka-edu.min.js"),
+            sampleContent = """
+                <div id="rn-root">
+                  <div style="overflow-x:auto;border:1px solid #cbd5e1;border-radius:8px;">
+                    <table style="border-collapse:collapse;width:100%;font-size:12px;">
+                      <thead><tr><th style="padding:4px 8px;text-align:left;">From</th><th style="padding:4px 8px;text-align:left;">To</th><th style="padding:4px 8px;text-align:left;">Label</th></tr></thead>
+                      <tbody>
+                        <tr><td style="padding:4px 8px;">ui</td><td style="padding:4px 8px;">svc_1</td><td style="padding:4px 8px;">calls</td></tr>
+                        <tr><td style="padding:4px 8px;">ui</td><td style="padding:4px 8px;">svc_2</td><td style="padding:4px 8px;">calls</td></tr>
+                        <tr><td style="padding:4px 8px;">svc_1</td><td style="padding:4px 8px;">svc_2</td><td style="padding:4px 8px;">sync</td></tr>
+                        <tr><td style="padding:4px 8px;">svc_2</td><td style="padding:4px 8px;">svc_1</td><td style="padding:4px 8px;">ack</td></tr>
+                        <tr><td style="padding:4px 8px;">ui</td><td style="padding:4px 8px;">ui</td><td style="padding:4px 8px;">self-check</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <script src="${CARD_ASSET_BASE_URL}rikka-edu.min.js"></script>
+                <script type="application/json" id="rn-spec">{"title":"Service Relations","directed":false,"layout":"auto","groups":[{"id":"app","label":"App"},{"id":"backend","label":"Backend"}],"nodes":[{"id":"ui","label":"Client UI","group":"app"},{"id":"svc_1","label":"Worker","group":"backend"},{"id":"svc_2","label":"Worker","group":"backend"},{"id":"iso","label":"Isolated Note","group":"app"}],"edges":[{"from":"ui","to":"svc_1","label":"calls","bidirectional":true},{"from":"ui","to":"svc_2","label":"calls"},{"from":"svc_1","to":"svc_2","label":"sync"},{"from":"svc_2","to":"svc_1","label":"ack"},{"from":"ui","to":"ui","label":"self-check"}]}</script>
+                <script>
+                (function () {
+                  var spec = JSON.parse(document.getElementById('rn-spec').textContent);
+                  RikkaEdu.graph(document.getElementById('rn-root'), spec);
+                })();
+                </script>
+            """.trimIndent(),
+            isAvailable = { it.enableHtmlCards },
+        ),
+        VisualCapabilityItem(
             id = "edu_compare",
             category = VisualCapabilityCategory.MEDIA_COMPARE,
             renderKind = VisualCapabilityRenderKind.HTML_CARD,

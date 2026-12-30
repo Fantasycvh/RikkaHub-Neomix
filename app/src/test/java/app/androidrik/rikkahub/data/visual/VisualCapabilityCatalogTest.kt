@@ -13,6 +13,11 @@ import app.androidrik.rikkahub.ui.components.richtext.ratingSpec
 import app.androidrik.rikkahub.ui.components.richtext.rankingSpec
 import app.androidrik.rikkahub.ui.components.richtext.sparklineSpec
 import app.androidrik.rikkahub.ui.components.richtext.toTableChart
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import me.rerere.bettertext.markdown.MarkdownBlock
 import me.rerere.bettertext.markdown.MarkdownInline
 import me.rerere.bettertext.markdown.parseMarkdown
@@ -26,7 +31,7 @@ class VisualCapabilityCatalogTest {
     @Test
     fun `catalog has unique ids, covers every category, and references only allowed local assets`() {
         val items = VisualCapabilityCatalog.items
-        assertEquals(35, items.size)
+        assertEquals(38, items.size)
         assertEquals(items.size, items.map { it.id }.toSet().size)
         assertEquals(VisualCapabilityCategory.entries.toSet(), items.map { it.category }.toSet())
 
@@ -141,6 +146,54 @@ class VisualCapabilityCatalogTest {
                     assertTrue("${item.id} missing script asset tag", "<script src=\"$CARD_ASSET_BASE_URL" in item.sampleContent)
                     for (asset in item.requiredAssets) {
                         assertTrue("${item.id} sample missing asset $asset", "$CARD_ASSET_BASE_URL$asset" in item.sampleContent)
+                    }
+                    when (item.id) {
+                        "edu_sankey", "edu_treemap", "edu_relation_network" -> {
+                            val method = when (item.id) {
+                                "edu_sankey" -> "RikkaEdu.sankey("
+                                "edu_treemap" -> "RikkaEdu.treemap("
+                                else -> "RikkaEdu.graph("
+                            }
+                            assertTrue("${item.id} must invoke $method", method in item.sampleContent)
+                            assertTrue("${item.id} must embed a static no-JS table", "<table" in item.sampleContent)
+                            val specMatch = Regex("""<script type="application/json"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+                                .find(item.sampleContent)
+                            assertNotNull("${item.id} missing JSON spec block", specMatch)
+                            val spec = Json.parseToJsonElement(specMatch!!.groupValues[1]).jsonObject
+                            val nodesArray = spec["nodes"]!!.jsonArray
+                            val nodeIds = nodesArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }.toSet()
+                            assertEquals("node ids must be unique", nodeIds.size, nodesArray.size)
+                            when (item.id) {
+                                "edu_sankey" -> {
+                                    val edges = spec["edges"]!!.jsonArray.map { it.jsonObject }
+                                    edges.forEach { e ->
+                                        assertTrue(e["from"]!!.jsonPrimitive.content in nodeIds)
+                                        assertTrue(e["to"]!!.jsonPrimitive.content in nodeIds)
+                                    }
+                                    val abWeight = edges.filter {
+                                        it["from"]!!.jsonPrimitive.content == "A" && it["to"]!!.jsonPrimitive.content == "B"
+                                    }.sumOf { it["weight"]!!.jsonPrimitive.content.toDouble() }
+                                    assertEquals(6.0, abWeight, 1e-9)
+                                    assertTrue(edges.any { it["weight"]!!.jsonPrimitive.content.toDouble() == 0.0 })
+                                }
+                                "edu_treemap" -> {
+                                    val nodes = nodesArray.map { it.jsonObject }
+                                    val leavesOfA = nodes.filter { it["parentId"]?.jsonPrimitive?.contentOrNull == "a" }
+                                        .sumOf { it["weight"]!!.jsonPrimitive.content.toDouble() }
+                                    val bNode = nodes.single { it["id"]!!.jsonPrimitive.content == "b" }
+                                    val bWeight = bNode["weight"]!!.jsonPrimitive.content.toDouble()
+                                    assertEquals(bWeight, leavesOfA, 1e-9)
+                                }
+                                else -> {
+                                    val edges = spec["edges"]!!.jsonArray.map { it.jsonObject }
+                                    assertEquals(false, spec["directed"]!!.jsonPrimitive.content.toBoolean())
+                                    assertTrue(edges.any { it["from"] == it["to"] })
+                                    assertTrue(edges.none { it["from"]!!.jsonPrimitive.content == "iso" || it["to"]!!.jsonPrimitive.content == "iso" })
+                                    assertTrue(nodesArray.count { it.jsonObject["label"]!!.jsonPrimitive.content == "Worker" } == 2)
+                                }
+                            }
+                        }
+                        else -> Unit
                     }
                 }
             }
