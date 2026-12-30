@@ -1,5 +1,7 @@
 package app.androidrik.ai.provider.providers.openai
 
+import app.androidrik.ai.provider.isDeepSeekEndpoint
+import app.androidrik.ai.provider.putDeepSeekSafety
 import app.androidrik.ai.util.checkAttachmentLimit
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +35,7 @@ import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.core.resolveReasoningOverride
 import app.androidrik.ai.core.serverToolUseCounts
+import app.androidrik.ai.core.safetyTokenCount
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.effectiveApiKeys
 import app.androidrik.ai.provider.Modality
@@ -141,7 +144,6 @@ class ChatCompletionsAPI(
         val choice = bodyJson["choices"]?.jsonArray?.firstOrNull()?.jsonObjectOrNull
             ?: error("choices is null or empty")
 
-        val message = choice["message"]?.jsonObject ?: throw Exception("message is null")
         val finishReason = choice["finish_reason"]
             ?.jsonPrimitive
             ?.content
@@ -151,7 +153,9 @@ class ChatCompletionsAPI(
         TextGenerationResult(
             id = id,
             model = model,
-            message = parseMessage(message),
+            message = if (providerSetting.isDeepSeekEndpoint && finishReason == "content_filter") {
+                UIMessage(role = MessageRole.ASSISTANT, parts = emptyList())
+            } else parseMessage(choice["message"]?.jsonObject ?: error("message is null")),
             finishReason = finishReason,
             usage = usage,
         )
@@ -183,7 +187,7 @@ class ChatCompletionsAPI(
         val tracker = StreamingEventSourceTracker()
 
         // 每条流一个解码器实例（内部保存 toolCallId / reasoning details 等状态，对齐上游 #1648）
-        val decoder = ChatCompletionsStreamDecoder()
+        val decoder = ChatCompletionsStreamDecoder(deepSeek = providerSetting.isDeepSeekEndpoint)
 
         // 事件源可被替换：结构校验失败时按带回填的请求重建一个（见 armBackfillRetry + openSource）。
         // 工厂与代理配置不变，只有请求体不同。
@@ -388,11 +392,7 @@ class ChatCompletionsAPI(
             )
             put("messages", builtMessages)
 
-            // DeepSeek 内容安全（配料 01 §8）：顶层 `safety_check`；仅 DeepSeek host 下发，
-            // 避免把私有字段发给其他 OpenAI 兼容端点。开启后部分参数被服务端接管（官方文档）。
-            if (providerSetting.deepseekSafetyCheck && host == "api.deepseek.com") {
-                put("safety_check", buildJsonObject { put("level", "high") })
-            }
+            putDeepSeekSafety(providerSetting.deepseekSafetyCheck && host == "api.deepseek.com")
 
             if (isModelAllowTemperature(params.model)) {
                 if (params.temperature != null) put("temperature", params.temperature)
@@ -1070,6 +1070,7 @@ class ChatCompletionsAPI(
             promptTokens = jsonObject["prompt_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
             completionTokens = jsonObject["completion_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
             totalTokens = jsonObject["total_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
+            safetyTokens = jsonObject.safetyTokenCount(),
             toolSearch = serverToolUse.search,
             toolFetch = serverToolUse.fetch,
             toolImageSearch = serverToolUse.imageSearch,

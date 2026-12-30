@@ -2321,6 +2321,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chat_image_crop_unavailable">无法准备裁剪所需的图片副本，已按原图添加（未裁剪）</string>
   <string name="message_incomplete_output_stream_cut">流式连接中断，内容可能不完整</string>
   <string name="message_incomplete_output_limit">已达输出上限，内容被截断</string>
+  <string name="message_content_refused">服务商根据内容安全策略拒绝了本次请求。</string>
   <string name="message_incomplete_output_filtered">输出被内容安全策略截断</string>
   <string name="message_incomplete_output_continue">继续生成</string>
   <string name="message_partial_failure_regenerate">重新生成</string>
@@ -3628,8 +3629,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="stats_page_media_image_count">%1$d 张图像</string>
   <string name="stats_page_media_video_seconds">%1$s 秒视频</string>
   <string name="stats_page_ocr_pages">OCR 页数（估算）</string>
-  <string name="setting_provider_page_deepseek_safety_check">内容安全审核（DeepSeek）</string>
-  <string name="setting_provider_page_deepseek_safety_check_desc">开启 safety_check（对外提供服务时官方要求）；会引入拒答行为与额外审核 token 计费</string>
+  <string name="setting_provider_page_deepseek_safety_check">加强内容审核（DeepSeek）</string>
+  <string name="setting_provider_page_deepseek_safety_check_desc">默认已审核输入和输出（low）。开启后使用更严格的审核（high）。拒答会撤回本次输出，已消耗的输出 token 仍计费。</string>
+  <string name="message_output_with_safety_tokens">%1$s 输出 token（含审核 %2$s）</string>
   <string name="setting_model_page_ocr_deepseek_provider">OCR 密钥提供商</string>
   <string name="setting_model_page_ocr_deepseek_provider_desc">选择为 OCR 提供 API Key 的提供商。默认使用内置 DeepSeek 提供商（共享 Key）。</string>
   <string name="setting_model_page_ocr_deepseek_provider_builtin">内置 DeepSeek 提供商（共享 Key）</string>

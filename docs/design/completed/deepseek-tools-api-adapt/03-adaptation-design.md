@@ -182,7 +182,7 @@ DeepSeek 出厂走 Chat Completions（`DefaultProviders.kt:111-122`），而该�
 ### 5.5 明确不做（首版）
 
 - Files API 文件输入：与本地 `DocumentAsPromptTransformer` 重复解析、双份 token/页费；且 `file_id` 生命周期与备份/多端同步复杂。等有明确需求另立设计。
-- `safety_check` 默认开启：只在「Web server 对外暴露」或用户显式开关时启用（合规要求只针对对外提供服务；开启后还会引入拒答 UI 与额外 token 计费）。
+- 官方端点默认使用 `low`，提供商设置可切换到 `high`。旧设置沿用，所有级别均处理输入拒绝和输出撤回。
 - 内置工具与 WSS/图片搜索的完整块形态（`image_search`/`deep_image_search`）：先只做文本搜索 + 读链接。
 
 ## 6. 横向：计费、隐私、合规、i18n
@@ -193,7 +193,7 @@ DeepSeek 出厂走 Chat Completions（`DefaultProviders.kt:111-122`），而该�
 | 落账 | `usage_record` 扩展计数列（页数、工具次数）而非金额；金额只在展示层按当前价估算，避免价格调整后历史账目失真 |
 | 展示 | nerd line / 统计页显示「token + 次数/页数 + 估算费用」；设置页显示各能力单价 |
 | 隐私 | 首次启用 DeepSeek OCR/文档上传/内置搜索时弹一次性说明：文件/查询会离开设备 |
-| 合规 | 对外提供服务（内置 Web server 暴露）时提示启用 `safety_check` 并履行内容审核/大模型登记/AI 标识义务；不默认替用户开启 |
+| 内容审核 | 提供商可选择加强审核，详见 [协议说明](01-api-reference.md#内容安全) |
 | i18n | 所有新增 UI 文案三套 locale（en / zh / zh-rTW） |
 | 回滚 | 每个能力独立开关（OCR 后端切回 MODEL、TTS/ASR 停用 provider、内置工具从模型 `tools` 移除即可回到现状） |
 
@@ -212,7 +212,7 @@ P1b（依赖 P0 数据模型）
 P2（账目/体验/合规）
   ├─ usage_record 计数列 + nerd/统计页费用估算
   ├─ 价格表与设置页单价展示
-  └─ safety_check 开关（对外服务场景）
+  └─ safety_check 加强审核开关
 ```
 
 依赖：OCR/TTS/ASR 三条线互不影响，可并行；OCR 与聊天内置工具都要动 `usage_record`/DB，若同批上线需合并 migration 版本号。

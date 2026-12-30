@@ -1,6 +1,7 @@
 package app.androidrik.ai.provider.providers.claude
 
 import app.androidrik.ai.core.serverToolUseCounts
+import app.androidrik.ai.core.safetyTokenCount
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.providers.isClaudeServerToolError
 import app.androidrik.ai.provider.providers.isClaudeServerToolResultType
@@ -29,7 +30,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * 把 `content_block_*` / `message_delta` 事件映射为通用的 [StreamChunk]：
  * 文本、thinking（含 signature / redacted_thinking 元数据）、tool_use、服务端工具、用量与终态。
  */
-internal class ClaudeStreamDecoder : StreamChunkDecoder {
+internal class ClaudeStreamDecoder(private val deepSeek: Boolean = false) : StreamChunkDecoder {
     private val blocks = mutableMapOf<Int, ClaudeStreamBlock>()
     private var responseId: String? = null
     private var responseModel: String? = null
@@ -204,7 +205,8 @@ internal class ClaudeStreamDecoder : StreamChunkDecoder {
             }
         }
 
-        return if (eventType == "message_stop") {
+        // DeepSeek can terminate at message_delta without a subsequent message_stop.
+        return if (eventType == "message_stop" || (deepSeek && finishReason == "refusal")) {
             DecodeResult(chunks + finish(), completed = true)
         } else {
             DecodeResult(chunks)
@@ -250,6 +252,7 @@ internal class ClaudeStreamDecoder : StreamChunkDecoder {
             completionTokens = completionTokens,
             totalTokens = promptTokens + completionTokens,
             cachedTokens = cachedInputTokens,
+            safetyTokens = usageJson.safetyTokenCount(),
             toolSearch = serverToolUse.search,
             toolFetch = serverToolUse.fetch,
             toolImageSearch = serverToolUse.imageSearch,

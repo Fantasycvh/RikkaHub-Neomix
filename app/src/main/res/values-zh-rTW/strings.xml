@@ -2307,6 +2307,7 @@
   <string name="chat_image_crop_unavailable">無法準備裁剪所需的圖片副本，已按原圖新增（未裁剪）</string>
   <string name="message_incomplete_output_stream_cut">串流連線中斷，內容可能不完整</string>
   <string name="message_incomplete_output_limit">已達輸出上限，內容被截斷</string>
+  <string name="message_content_refused">服務商根據內容安全政策拒絕了本次請求。</string>
   <string name="message_incomplete_output_filtered">輸出被內容安全策略截斷</string>
   <string name="message_incomplete_output_continue">繼續生成</string>
   <string name="message_partial_failure_regenerate">重新生成</string>
@@ -3614,8 +3615,9 @@
   <string name="stats_page_media_image_count">%1$d 張圖像</string>
   <string name="stats_page_media_video_seconds">%1$s 秒影片</string>
   <string name="stats_page_ocr_pages">OCR 頁數（估算）</string>
-  <string name="setting_provider_page_deepseek_safety_check">內容安全審核（DeepSeek）</string>
-  <string name="setting_provider_page_deepseek_safety_check_desc">開啟 safety_check（對外提供服務時官方要求）；會引入拒答行為與額外審核 token 計費</string>
+  <string name="setting_provider_page_deepseek_safety_check">加強內容審核（DeepSeek）</string>
+  <string name="setting_provider_page_deepseek_safety_check_desc">預設已審核輸入與輸出（low）。開啟後使用更嚴格的審核（high）。拒答會撤回本次輸出，已消耗的輸出 token 仍計費。</string>
+  <string name="message_output_with_safety_tokens">%1$s 輸出 token（含審核 %2$s）</string>
   <string name="setting_model_page_ocr_deepseek_provider">OCR 金鑰提供商</string>
   <string name="setting_model_page_ocr_deepseek_provider_desc">選擇為 OCR 提供 API 金鑰的提供商。預設使用內建 DeepSeek 提供商（共享金鑰）。</string>
   <string name="setting_model_page_ocr_deepseek_provider_builtin">內建 DeepSeek 提供商（共享金鑰）</string>

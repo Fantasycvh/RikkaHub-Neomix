@@ -2,6 +2,7 @@ package app.androidrik.ai.provider.providers.openai
 
 import app.androidrik.ai.core.DEFERRED_TOOL_SEARCH_TOOL_NAME
 import app.androidrik.ai.core.serverToolUseCounts
+import app.androidrik.ai.core.safetyTokenCount
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.stream.DecodeResult
 import app.androidrik.ai.provider.stream.SseEvent
@@ -347,6 +348,7 @@ internal class ResponseApiStreamDecoder : StreamChunkDecoder {
             promptTokens = usage["input_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
             completionTokens = usage["output_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
             totalTokens = usage["total_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
+            safetyTokens = usage.safetyTokenCount(),
             toolSearch = serverToolUse.search,
             toolFetch = serverToolUse.fetch,
             toolImageSearch = serverToolUse.imageSearch,

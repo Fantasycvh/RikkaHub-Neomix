@@ -2314,6 +2314,7 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="chat_image_crop_unavailable">Could not prepare the image for cropping; added it without cropping</string>
   <string name="message_incomplete_output_stream_cut">Stream was cut off — content may be incomplete</string>
   <string name="message_incomplete_output_limit">Reached the output limit — content was truncated</string>
+  <string name="message_content_refused">The provider declined this request under its content policy.</string>
   <string name="message_incomplete_output_filtered">Output was cut off by a content filter</string>
   <string name="message_incomplete_output_continue">Continue</string>
   <string name="message_partial_failure_regenerate">Regenerate</string>
@@ -3622,8 +3623,9 @@ Not counted here: the encoded size of images/documents (their count is shown ins
   <string name="stats_page_media_image_count">%1$d images</string>
   <string name="stats_page_media_video_seconds">%1$s s video</string>
   <string name="stats_page_ocr_pages">OCR Pages</string>
-  <string name="setting_provider_page_deepseek_safety_check">Content Safety (DeepSeek)</string>
-  <string name="setting_provider_page_deepseek_safety_check_desc">Enable safety_check for public-facing services; adds refusal behavior and extra moderation token billing</string>
+  <string name="setting_provider_page_deepseek_safety_check">Stricter moderation (DeepSeek)</string>
+  <string name="setting_provider_page_deepseek_safety_check_desc">DeepSeek checks input and output by default (low). Turn on high for stricter checks. A refusal withdraws the current response. Output tokens already used still count.</string>
+  <string name="message_output_with_safety_tokens">%1$s output tokens (including %2$s for moderation)</string>
   <string name="setting_model_page_ocr_deepseek_provider">OCR Key Provider</string>
   <string name="setting_model_page_ocr_deepseek_provider_desc">Which provider supplies the OCR API key. Default: the built-in DeepSeek provider.</string>
   <string name="setting_model_page_ocr_deepseek_provider_builtin">Built-in DeepSeek provider (shared key)</string>

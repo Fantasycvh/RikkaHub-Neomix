@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.service
 
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.isEmptyRefusal
 import app.androidrik.rikkahub.data.ai.GenerationChunk
 import app.androidrik.rikkahub.data.ai.GenerationNotice
 import app.androidrik.rikkahub.data.ai.isTerminalStop
@@ -70,7 +71,9 @@ internal class ChatGenerationStream(
         return AppEvent.ChatGenerationEnded(
             conversationId = conversationId,
             senderName = senderName,
-            contentPreview = completed.currentMessages.lastOrNull()?.toText()?.take(50)?.trim() ?: "",
+            contentPreview = completed.currentMessages.lastOrNull().let { last ->
+                if (last?.isEmptyRefusal == true) null else last?.toText()?.take(50)?.trim().orEmpty()
+            },
         )
     }
 }

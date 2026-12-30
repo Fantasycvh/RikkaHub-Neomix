@@ -113,7 +113,7 @@
 
 - P2-1：`TokenUsage` 扩工具次数；解析 `usage.server_tool_use` 的计费计数器；`usage_record` 计数列；nerd line/统计页估算费用。
 - P2-2：本地价格表（CNY），设置页显示各能力单价与「限时价」标注。
-- P2-3：`safety_check` 开关 + 拒答 UI 适配（三种 `finish_reason` 已统一识别，需确认 Chat Completions 路径的 UI 文案）；仅在「Web server 对外暴露」场景默认提示开启。
+- P2-3 现行规则见 [内容安全](01-api-reference.md#内容安全)。三协议测试覆盖默认与加强审核、拒答终态、延迟用量、续写和工具回滚。
 
 ## 3. 测试策略
 

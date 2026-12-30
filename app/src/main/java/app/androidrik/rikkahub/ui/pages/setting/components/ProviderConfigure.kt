@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.ui.pages.setting.components
 
+import app.androidrik.ai.provider.isDeepSeekEndpoint
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -186,6 +187,11 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
         is ProviderSetting.Google -> apiKeySetting.baseUrl
         is ProviderSetting.Claude -> apiKeySetting.baseUrl
     }
+    val highSafety = when (apiKeySetting) {
+        is ProviderSetting.OpenAI -> apiKeySetting.deepseekSafetyCheck
+        is ProviderSetting.Claude -> apiKeySetting.deepseekSafetyCheck
+        else -> false
+    }
     val quotaQuery = apiKeySetting.quotaQuery
     val targetDefaultBaseUrl = when (type) {
         ProviderSetting.OpenAI::class -> ProviderSetting.OpenAI().baseUrl
@@ -197,6 +203,7 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
 
     return when (type) {
         ProviderSetting.OpenAI::class -> ProviderSetting.OpenAI(
+            deepseekSafetyCheck = highSafety,
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
             proxy = this.proxy, customHeaders = this.customHeaders,
             builtIn = this.builtIn, description = this.description, shortDescription = this.shortDescription,
@@ -211,6 +218,7 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
             quotaQuery = quotaQuery, reasoningOverride = this.reasoningOverride
         )
         ProviderSetting.Claude::class -> ProviderSetting.Claude(
+            deepseekSafetyCheck = highSafety,
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
             proxy = this.proxy, customHeaders = this.customHeaders,
             builtIn = this.builtIn, description = this.description, shortDescription = this.shortDescription,
@@ -367,27 +375,8 @@ private fun ProviderConfigureOpenAI(
         )
     }
 
-    // DeepSeek 内容安全审核（配料 P2-3）：仅 DeepSeek host 显示；默认关——合规要求只针对
-    // 「对外提供服务」场景，本地自用不需要（开了会引入拒答与额外审核 token 计费）。
-    if (provider.baseUrl.toHttpUrlOrNull()?.host == "api.deepseek.com") {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stringResource(R.string.setting_provider_page_deepseek_safety_check))
-                Switch(
-                    checked = provider.deepseekSafetyCheck,
-                    onCheckedChange = { onEdit(provider.copy(deepseekSafetyCheck = it)) }
-                )
-            }
-            Text(
-                text = stringResource(R.string.setting_provider_page_deepseek_safety_check_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    if (provider.isDeepSeekEndpoint) {
+        DeepSeekSafetySetting(provider.deepseekSafetyCheck) { onEdit(provider.copy(deepseekSafetyCheck = it)) }
     }
 
     Row(
@@ -411,6 +400,28 @@ private fun ProviderConfigureOpenAI(
         Switch(
             checked = provider.enabled,
             onCheckedChange = { onEdit(provider.copy(enabled = it)) }
+        )
+    }
+}
+
+@Composable
+private fun DeepSeekSafetySetting(high: Boolean, onChange: (Boolean) -> Unit) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(stringResource(R.string.setting_provider_page_deepseek_safety_check), Modifier.weight(1f))
+            Switch(
+                checked = high,
+                onCheckedChange = onChange
+            )
+        }
+        Text(
+            text = stringResource(R.string.setting_provider_page_deepseek_safety_check_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -444,6 +455,10 @@ private fun ProviderConfigureClaude(
         modifier = Modifier.fillMaxWidth(),
         isError = provider.baseUrl.isNotBlank() && !provider.baseUrl.isValidBaseUrl(),
     )
+
+    if (provider.isDeepSeekEndpoint) {
+        DeepSeekSafetySetting(provider.deepseekSafetyCheck) { onEdit(provider.copy(deepseekSafetyCheck = it)) }
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),

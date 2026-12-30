@@ -731,6 +731,10 @@ fun isContentFilterTruncation(finishReason: String?): Boolean =
         else -> false
     }
 
+/** A terminal refusal with no body is a visible conversation event, never a model history item. */
+val UIMessage.isEmptyRefusal: Boolean
+    get() = role == MessageRole.ASSISTANT && parts.isEmpty() && isContentFilterTruncation(finishReason)
+
 /**
  * 归一化 provider 的 finish_reason：大小写不敏感、去掉 `<前缀>:`（如
  * `incomplete:max_output_tokens`，Responses API 的 `response.incomplete` 形态）。

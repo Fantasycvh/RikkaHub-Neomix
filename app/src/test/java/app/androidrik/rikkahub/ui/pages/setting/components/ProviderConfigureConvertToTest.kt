@@ -13,6 +13,14 @@ import kotlin.uuid.Uuid
 
 class ProviderConfigureConvertToTest {
     @Test
+    fun `deepseek high moderation preference survives protocol changes`() {
+        val source = ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1", deepseekSafetyCheck = true)
+        val messages = source.convertTo(ProviderSetting.Claude::class) as ProviderSetting.Claude
+        assertTrue(messages.deepseekSafetyCheck)
+        assertTrue((messages.convertTo(ProviderSetting.OpenAI::class) as ProviderSetting.OpenAI).deepseekSafetyCheck)
+    }
+
+    @Test
     fun `convertTo should keep common fields and switch official endpoint to target default`() {
         val model = Model(
             id = Uuid.random(),

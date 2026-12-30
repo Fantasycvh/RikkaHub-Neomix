@@ -1,5 +1,7 @@
 package app.androidrik.ai.provider.providers.openai
 
+import app.androidrik.ai.provider.isDeepSeekEndpoint
+import app.androidrik.ai.provider.putDeepSeekSafety
 import app.androidrik.ai.util.checkAttachmentLimit
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +37,7 @@ import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.core.scalarOverride
 import app.androidrik.ai.core.ReasoningOverride
 import app.androidrik.ai.core.serverToolUseCounts
+import app.androidrik.ai.core.safetyTokenCount
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.core.Tool
 import app.androidrik.ai.provider.effectiveApiKeys
@@ -125,6 +128,7 @@ internal class ResponsesEndpoint(
     val reasoningOverride: ReasoningOverride? = null,
     /** 本仓扩展：P1 两层代理——Inherit 时沿用 app 全局 client 的 ProxySelector */
     val proxy: ProviderProxy = ProviderProxy.Inherit,
+    val deepseekSafetyCheck: Boolean = false,
 )
 
 /**
@@ -150,6 +154,7 @@ internal fun ProviderSetting.OpenAI.toResponsesEndpoint(
         },
         reasoningOverride = reasoningOverride,
         proxy = proxy,
+        deepseekSafetyCheck = deepseekSafetyCheck,
     )
 }
 
@@ -203,7 +208,7 @@ class ResponseAPI(
             Log.d(TAG, "generateText: response ${summarizeErrorBody(bodyStr)}")
             val bodyJson = json.parseToJsonElement(bodyStr).jsonObjectOrNull
                 ?: error("Responses API response is not a JSON object: ${bodyStr.take(200)}")
-            parseResponseOutput(bodyJson)
+            parseResponseOutput(bodyJson, deepSeek = endpoint.url.toHttpUrl().host == "api.deepseek.com")
         }
     }
 
@@ -325,6 +330,7 @@ class ResponseAPI(
             reasoningOverride = endpoint.reasoningOverride,
             reasoningTextRequired = isKnownReasoningTextValidator(endpointUrl.host),
             supportsDeepSeekWebTools = params.model.supportsDeepSeekWebTools(endpointUrl),
+            highSafety = endpoint.deepseekSafetyCheck && endpointUrl.host == "api.deepseek.com",
             deferredProtocol = params.model.deferredToolProtocol(
                 endpoint = endpointUrl,
                 isOpenAIResponses = true,
@@ -354,6 +360,7 @@ class ResponseAPI(
             reasoningOverride = providerSetting.reasoningOverride,
             reasoningTextRequired = isKnownReasoningTextValidator(baseUrl.host),
             supportsDeepSeekWebTools = params.model.supportsDeepSeekWebTools(providerSetting),
+            highSafety = providerSetting.deepseekSafetyCheck && providerSetting.isDeepSeekEndpoint,
             deferredProtocol = params.model.deferredToolProtocol(
                 endpoint = baseUrl,
                 isOpenAIResponses = true,
@@ -376,6 +383,7 @@ class ResponseAPI(
         reasoningTextRequired: Boolean = false,
         supportsDeepSeekWebTools: Boolean = false,
         deferredProtocol: DeferredToolProtocol = DeferredToolProtocol.NONE,
+        highSafety: Boolean = false,
     ): JsonObject {
         val toolsByName = params.tools.associateBy { it.name }
         val systemPrompt = messages.firstOrNull { it.role == MessageRole.SYSTEM }
@@ -386,6 +394,7 @@ class ResponseAPI(
             put("model", params.model.modelId)
             put("stream", stream)
             put("store", false)
+            putDeepSeekSafety(highSafety)
 
             if (capabilities.supportsSamplingParams) {
                 if (isModelAllowTemperature(params.model)) {
@@ -923,8 +932,15 @@ class ResponseAPI(
         })
     }
 
-    internal fun parseResponseOutput(jsonObject: JsonObject): TextGenerationResult {
-        val outputs = jsonObject["output"]?.jsonArray ?: error("output not found")
+    internal fun parseResponseOutput(jsonObject: JsonObject, deepSeek: Boolean = false): TextGenerationResult {
+        val status = jsonObject["status"]?.jsonPrimitive?.contentOrNull
+        val reason = jsonObject["incomplete_details"]?.jsonObjectOrNull?.get("reason")?.jsonPrimitive?.contentOrNull
+        val filtered = deepSeek && status == "incomplete" && reason == "content_filter"
+        val outputs = if (filtered) {
+            JsonArray(emptyList())
+        } else {
+            jsonObject["output"]?.jsonArray ?: error("output not found")
+        }
         val parts = arrayListOf<UIMessagePart>()
 
         outputs.forEach { outputItem ->
@@ -1061,8 +1077,7 @@ class ResponseAPI(
             ),
             // `status` 是 `completed`/`incomplete`/`failed`：只把真正的「非正常收尾」暴露给下游，
             // 正常完成保持 null（对齐本仓非流式路径的既有语义，避免 finishReason 里出现 "completed"）
-            finishReason = jsonObject["status"]?.jsonPrimitive?.contentOrNull
-                ?.takeIf { it != "completed" },
+            finishReason = if (filtered) "incomplete:content_filter" else status?.takeIf { it != "completed" },
             usage = parseTokenUsage(jsonObject["usage"]?.jsonObject),
         )
     }
@@ -1075,6 +1090,7 @@ class ResponseAPI(
             promptTokens = jsonObject["input_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
             completionTokens = jsonObject["output_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
             totalTokens = jsonObject["total_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
+            safetyTokens = jsonObject.safetyTokenCount(),
             toolSearch = serverToolUse.search,
             toolFetch = serverToolUse.fetch,
             toolImageSearch = serverToolUse.imageSearch,

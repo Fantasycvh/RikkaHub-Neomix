@@ -1,5 +1,6 @@
 package app.androidrik.rikkahub.data.ai
 
+import app.androidrik.ai.provider.isDeepSeekEndpoint
 import app.androidrik.rikkahub.data.model.MemoryMode
 import app.androidrik.rikkahub.data.ai.worldbook.WorldBookTimingSession
 import app.androidrik.rikkahub.data.repository.MemoryFileRepository
@@ -781,6 +782,8 @@ class GenerationHandler(
             )
         }
 
+        private val deepSeekEndpoint = targetProvider.isDeepSeekEndpoint
+
         // 已通过全量包建过节点/候选的助手消息 id；后续可合并增量对这些 id 仅发单条 delta。
         private val emittedAssistantIds = mutableSetOf<Uuid>()
 
@@ -831,6 +834,9 @@ class GenerationHandler(
                         ModelStepOutcome.RETRY_STEP -> continue
                         ModelStepOutcome.COMPLETED -> Unit
                     }
+                    // A refused request has already rolled back to its pre-step state. Do not parse
+                    // DSML, schedule tools, auto-continue, or replay output transformations on it.
+                    if (deepSeekEndpoint && isContentFilterTruncation(messages.last().finishReason)) break
                     finalizeModelOutput(toolsInternal)
 
                     // 本步已完整发起并收完一次 LLM 请求（置于各 break 之前防 off-by-one；
@@ -1020,6 +1026,10 @@ class GenerationHandler(
                 groupSpeakerId = config.assistant.groupChatContext?.speaker?.assistantId ?: tail.groupSpeakerId,
                 groupSpeakerName = config.assistant.groupChatContext?.speaker?.name ?: tail.groupSpeakerName,
             ))
+            if (deepSeekEndpoint && isContentFilterTruncation(tail.finishReason)) {
+                onStreamInterrupted(tagged)
+                return
+            }
             val snapshot = runCatching {
                 tagged.streamOutputTransforms(config.outputTransformers, context, targetModel, config.assistant, config.settings)
                     .streamVisualTransforms(config.outputTransformers, context, targetModel, config.assistant, config.settings)
@@ -1082,6 +1092,11 @@ class GenerationHandler(
                 }
             } else {
                 updated
+            }
+            if (deepSeekEndpoint && isContentFilterTruncation(last?.finishReason)) {
+                messages = tagged
+                collector.emit(GenerationChunk.Messages(tagged))
+                return
             }
             messages = tagged.streamOutputTransforms(
                 transformers = config.outputTransformers,
@@ -2084,11 +2099,20 @@ class GenerationHandler(
                 var receivedAssistantContent = false
                 // 每步一个 chunk 处理器（移植自上游 #1648）：内部维护 open text/reasoning/image 的
                 // 索引与 toolCallId → part 的映射，通过 StringBuilder 缓冲合批后物化为不可变快照。
-                val chunkHandler = StreamChunkHandler(model = model, providerName = provider.name)
+                val deepSeek = provider.isDeepSeekEndpoint
+                var withdrawn = false
+                var chunkHandler = StreamChunkHandler(model = model, providerName = provider.name)
                 val timeSource = TimeSource.Monotonic
                 var lastDeltaFlushMark: kotlin.time.TimeMark? = null
 
                 fun bufferedStreamSnapshot(): List<UIMessage> {
+                    if (withdrawn) {
+                        pendingUsageUpdate = false
+                        messages = snapshot.withdrawDeepSeekReply(
+                            messages.last(), model, provider.name, checkNotNull(finishReason), stepUsage,
+                        )
+                        return messages
+                    }
                     var flushed = chunkHandler.flush(messages)
                     if (pendingUsageUpdate && stepUsage != null) {
                         val last = flushed.lastOrNull()
@@ -2136,6 +2160,20 @@ class GenerationHandler(
                             }
 
                             fun bufferChunk(chunk: StreamChunk) {
+                                if (!withdrawn && deepSeek && chunk is StreamChunk.Finish &&
+                                    isContentFilterTruncation(chunk.finishReason)
+                                ) {
+                                    withdrawn = true
+                                    sawExplicitEnd = true
+                                    finishReason = chunk.finishReason
+                                    // Discard all pending builders, including unflushed tool arguments.
+                                    chunkHandler = StreamChunkHandler(model = model, providerName = provider.name)
+                                }
+                                (chunk as? StreamChunk.Usage)?.usage?.let { usage ->
+                                    stepUsage = stepUsage.merge(usage)
+                                    pendingUsageUpdate = true
+                                }
+                                if (withdrawn) return
                                 if (chunk.hasGenerationContent()) {
                                     receivedAssistantContent = true
                                 }
@@ -2146,14 +2184,23 @@ class GenerationHandler(
                                 chunkHandler.accept(messages, chunk)
                                 // 显式结束标记由 handler 记录（本次流已处理过 Finish）
                                 if (chunkHandler.finished) sawExplicitEnd = true
-                                (chunk as? StreamChunk.Usage)?.usage?.let { usage ->
-                                    stepUsage = stepUsage.merge(usage)
-                                    pendingUsageUpdate = true
+                            }
+
+                            // Once refused, a transport error after the terminal frame cannot turn
+                            // this request into a retryable partial answer. Still honor cancellation.
+                            fun checkStreamEnd(error: Throwable?) {
+                                if (error == null) return
+                                if (!withdrawn || error is CancellationException || error is SharedMemoryChanged || error is Error) {
+                                    throw error
                                 }
                             }
 
                             suspend fun processChunk(chunk: StreamChunk) {
                                 bufferChunk(chunk)
+                                if (withdrawn) {
+                                    if (chunk is StreamChunk.Finish) flushBufferedStream(coalescible = false)
+                                    return
+                                }
                                 // 判定放在**本条已并入缓冲且遇命中即先冲刷**之后：断流不丢已生成内容
                                 val deltaVerdict = degenerationGuard?.onDelta(chunk.toGuardDelta())
                                 if (deltaVerdict is ThinkingDegenerationGuard.Verdict.Repeating) {
@@ -2201,7 +2248,8 @@ class GenerationHandler(
                                                     TAG,
                                                     "generateInternal: stream idle timeout during $phase (${idleLimitMs}ms)",
                                                 )
-                                                throw StreamIdleTimeoutException(phase = phase, timeoutMs = idleLimitMs)
+                                                if (withdrawn) open = false
+                                                else throw StreamIdleTimeoutException(phase = phase, timeoutMs = idleLimitMs)
                                             }
                                         }
                                         input.onReceiveCatching { received ->
@@ -2210,7 +2258,7 @@ class GenerationHandler(
                                                 if (chunkHandler.hasBufferedChanges || pendingUsageUpdate) {
                                                     flushBufferedStream(coalescible = true)
                                                 }
-                                                received.exceptionOrNull()?.let { throw it }
+                                                checkStreamEnd(received.exceptionOrNull())
                                                 open = false
                                                 return@onReceiveCatching
                                             }
@@ -2236,7 +2284,7 @@ class GenerationHandler(
                                                                 if (chunkHandler.hasBufferedChanges || pendingUsageUpdate) {
                                                                     flushBufferedStream(coalescible = true)
                                                                 }
-                                                                next.exceptionOrNull()?.let { throw it }
+                                                                checkStreamEnd(next.exceptionOrNull())
                                                                 open = false
                                                             }
                                                             null
@@ -2304,6 +2352,11 @@ class GenerationHandler(
                         }
                         throw e
                     }
+                    if (deepSeek && e.isDeepSeekInputRejection()) {
+                        messages = snapshot.withdrawDeepSeekReply(messages.last(), model, provider.name, "content_filter", stepUsage)
+                        onUpdateMessages(messages, false)
+                        return@withGenerationRetry
+                    }
                     // 兜底：若异常处理前缓冲中仍有未物化增量（如非缓冲分支抛错），先合入 messages 以保留完整草稿
                     if (chunkHandler.hasBufferedChanges) {
                         messages = chunkHandler.flush(messages)
@@ -2344,6 +2397,13 @@ class GenerationHandler(
                         messages = requestMessages,
                         params = params,
                     )
+                    if (provider.isDeepSeekEndpoint && isContentFilterTruncation(result.finishReason)) {
+                        messages = snapshot.withdrawDeepSeekReply(
+                            messages.last(), model, provider.name, checkNotNull(result.finishReason), result.usage,
+                        )
+                        onUpdateMessages(messages, false)
+                        return@withGenerationRetry
+                    }
                     messages = messages.handleTextGenerationResult(
                         result = result,
                         model = model,
@@ -2375,6 +2435,11 @@ class GenerationHandler(
                     onUpdateMessages(messages, false)
                 } catch (e: Throwable) {
                     if (e is CancellationException) throw e
+                    if (provider.isDeepSeekEndpoint && e.isDeepSeekInputRejection()) {
+                        messages = snapshot.withdrawDeepSeekReply(messages.last(), model, provider.name, "content_filter", null)
+                        onUpdateMessages(messages, false)
+                        return@withGenerationRetry
+                    }
                     messages = snapshot
                     onUpdateMessages(messages, false)
                     throw e
@@ -2384,7 +2449,9 @@ class GenerationHandler(
         // A new turn may append its assistant only when the first response arrives.
         // Bind after success so failed/cancelled requests never become extraction evidence.
         sessionId?.let { id ->
-            messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT && !it.finishIncomplete }?.let {
+            messages.lastOrNull()?.takeIf {
+                it.role == MessageRole.ASSISTANT && !it.finishIncomplete && !isContentFilterTruncation(it.finishReason)
+            }?.let {
                 extractionPrefixes.bindReply(id, it.id)
             }
         }

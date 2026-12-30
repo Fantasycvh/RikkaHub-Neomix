@@ -42,7 +42,7 @@
 | ASR | `POST /v1/tools/asr` | ❌ 未适配；已有 5 个 ASR provider → ✅ 已适配（P0/P1，2026-11-14） | P1：MiMo 型分段 multipart |
 | 聊天内置 web tools | `deepseek_web_search` / `deepseek_read_url` | ⚠️ 抽象齐全，Chat Completions 链路缺收发 → ✅ 已适配（P0/P1，2026-11-14） | P0 守卫 + P1 收发 |
 | 文件输入 / Files API | `POST /files` + `file_id` | ❌ 未适配 | **首版不做**（与本地解析重复） |
-| 内容安全 | `safety_check` | ✅ 适配（provider 开关，默认关，仅 DeepSeek host 下发） | 对外服务场景启用 |
+| 内容安全 | `safety_check` | 默认审核输入和输出，提供商可选择加强审核。三种协议均支持拒答撤回 | 仅适用于官方端点，见 [协议说明](01-api-reference.md#内容安全) |
 
 ## 4. 优先级建议
 

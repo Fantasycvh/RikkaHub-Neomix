@@ -1,5 +1,7 @@
 package app.androidrik.rikkahub.ui.components.message
 
+import androidx.compose.ui.res.stringResource
+import app.androidrik.rikkahub.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -102,7 +104,11 @@ fun ChatMessageNerdLine(
                             )
                         },
                         content = {
-                            Text(text = "${usage.completionTokens.formatNumber()} tokens")
+                            val output = usage.completionTokens.formatNumber()
+                            val safety = usage.safetyTokens
+                            Text(if (safety != null && safety > 0) {
+                                stringResource(R.string.message_output_with_safety_tokens, output, safety.formatNumber())
+                            } else "$output tokens")
                         }
                     )
                     // DeepSeek 内置工具计费次数（配料 P2-2）：>0 才显示，附刊例价估算。

@@ -2,6 +2,7 @@ package app.androidrik.ai.provider.providers.openai
 
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.serverToolUseCounts
+import app.androidrik.ai.core.safetyTokenCount
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.stream.DecodeResult
 import app.androidrik.ai.provider.stream.SseEvent
@@ -37,7 +38,7 @@ import kotlin.time.Clock
  * 工具调用、图片、注解与用量。中间态复用 [UIMessage]，再用 [ChatCompletionsStreamState]
  * 把「part 增量」翻译成「事件增量」。
  */
-internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
+internal class ChatCompletionsStreamDecoder(private val deepSeek: Boolean = false) : StreamChunkDecoder {
     private val streamState = ChatCompletionsStreamState()
     private val activeToolSlotByWireIndex = mutableMapOf<Int, ToolSlot>()
     private val toolSlotByVendorId = mutableMapOf<String, ToolSlot>()
@@ -59,12 +60,24 @@ internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
         val chunks = buildList {
             event.data.trim().split("\n").filter(String::isNotBlank).forEach { line ->
                 val payload = json.parseToJsonElement(line).jsonObject
+                if (deepSeek && finishReason == "content_filter") {
+                    // The last usage-only frame can follow the refusal. Never reopen any output.
+                    parseUsage(payload["usage"] as? JsonObject)?.let { add(StreamChunk.Usage(it)) }
+                    return@forEach
+                }
                 // "error": null 是部分网关的「无错误」表示，kotlinx 里是 JsonNull 引用，不能当错误抛
                 payload["error"]?.takeIf { it != JsonNull }?.let { throw it.parseErrorDetail() }
                 responseId = payload["id"]?.jsonPrimitive?.contentOrNull ?: responseId
                 responseModel = payload["model"]?.jsonPrimitive?.contentOrNull ?: responseModel
 
                 payload["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.let { choice ->
+                    if (deepSeek && choice["finish_reason"]?.jsonPrimitive?.contentOrNull == "content_filter") {
+                        // Withdraw immediately, even when [DONE] is delayed or never arrives.
+                        finishReason = "content_filter"
+                        add(StreamChunk.Finish(finishReason, responseId, responseModel))
+                        parseUsage(payload["usage"] as? JsonObject)?.let { add(StreamChunk.Usage(it)) }
+                        return@forEach
+                    }
                     (choice["delta"]?.jsonObject ?: choice["message"]?.jsonObject)?.let { message ->
                         val messageWithoutTools = JsonObject(message.filterKeys { it != "tool_calls" })
                         addAll(streamState.append(parseMessage(messageWithoutTools), responseId))
@@ -116,6 +129,7 @@ internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
     private fun finish(): List<StreamChunk> {
         if (finished) return emptyList()
         finished = true
+        if (deepSeek && finishReason == "content_filter") return emptyList()
         return streamState.finish(finishReason, responseId, responseModel)
     }
 
@@ -273,6 +287,7 @@ internal class ChatCompletionsStreamDecoder : StreamChunkDecoder {
             promptTokens = usage["prompt_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
             completionTokens = usage["completion_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
             totalTokens = usage["total_tokens"]?.jsonPrimitive?.intOrNull ?: 0,
+            safetyTokens = usage.safetyTokenCount(),
             toolSearch = serverToolUse.search,
             toolFetch = serverToolUse.fetch,
             toolImageSearch = serverToolUse.imageSearch,

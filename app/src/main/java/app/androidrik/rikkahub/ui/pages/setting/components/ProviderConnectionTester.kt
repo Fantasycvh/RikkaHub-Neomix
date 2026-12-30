@@ -43,6 +43,8 @@ import app.androidrik.ai.provider.ProviderManager
 import app.androidrik.ai.provider.ProviderSetting
 import app.androidrik.ai.provider.TextGenerationParams
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.provider.isDeepSeekEndpoint
+import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.ai.ui.StreamChunk
 import app.androidrik.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
@@ -146,6 +148,13 @@ fun ProviderConnectionTester(
                         // 配置发请求，否则重写配置在这里永远测不到真实生效情况
                         val providerSetting = testModel.findProvider(listOf(internalProvider)) ?: internalProvider
                         val provider = providerManager.getProviderByType(providerSetting)
+                        val deepSeek = providerSetting.isDeepSeekEndpoint
+                        fun checkResponse(reason: String?, streaming: Boolean = false) {
+                            if (deepSeek && isContentFilterTruncation(reason)) {
+                                if (streaming) streamingText = ""
+                                error(resources.getString(R.string.message_content_refused))
+                            }
+                        }
                         resetStates()
                         // ⚠️ 三个测试都必须显式传 `reasoningLevel = AUTO`，别删（上游 #2141）。
                         // `TextGenerationParams.reasoningLevel` 的默认值是 **OFF**（Provider.kt），而 OFF 会被
@@ -166,6 +175,7 @@ fun ProviderConnectionTester(
                                             reasoningLevel = ReasoningLevel.AUTO
                                         )
                                     )
+                                    checkResponse(result.finishReason)
                                     val text = result.message.parts
                                         ?.filterIsInstance<UIMessagePart.Text>()
                                         ?.joinToString("") { it.text } ?: ""
@@ -186,6 +196,9 @@ fun ProviderConnectionTester(
                                         )
                                     )
                                     flow.collect { chunk ->
+                                        if (chunk is StreamChunk.Finish) {
+                                            checkResponse(chunk.finishReason, streaming = true)
+                                        }
                                         if (chunk is StreamChunk.TextDelta) streamingText += chunk.text
                                     }
                                     streamingState = UiState.Success("")
@@ -210,6 +223,7 @@ fun ProviderConnectionTester(
                                             reasoningLevel = ReasoningLevel.AUTO
                                         )
                                     )
+                                    checkResponse(generation.finishReason)
                                     val message = generation.message
                                     val toolCall = message.parts
                                         ?.filterIsInstance<UIMessagePart.Tool>()

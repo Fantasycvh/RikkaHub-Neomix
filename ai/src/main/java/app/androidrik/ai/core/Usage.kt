@@ -3,6 +3,7 @@ package app.androidrik.ai.core
 import app.androidrik.common.http.jsonObjectOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -23,7 +24,16 @@ data class TokenUsage(
     // Gemini 的 thoughtsTokenCount / thinkingTokenCount。各家口径里它已计入 completionTokens，
     // 这里只作拆分记录；旧消息无此字段 ⇒ 默认 0 零迁移（消息 usage 存 JSON blob）。
     val reasoningTokens: Int = 0,
+    // Subset of completionTokens. An absent breakdown is distinct from a reported zero.
+    val safetyTokens: Int? = null,
 )
+
+internal fun JsonObject.safetyTokenCount(): Int? {
+    val details = this["completion_tokens_details"] as? JsonObject
+        ?: this["output_tokens_details"] as? JsonObject
+    return (details?.get("safety_tokens") as? JsonPrimitive)
+        ?.intOrNull?.takeIf { it >= 0 }
+}
 
 /**
  * `usage.server_tool_use` 的**计费单位数**（DeepSeek 内置工具）。
@@ -78,6 +88,10 @@ fun TokenUsage?.merge(other: TokenUsage): TokenUsage {
         toolImageSearch = maxOf(other.toolImageSearch, this?.toolImageSearch ?: 0),
         // 思考 token 同样是流式累计快照，取大值
         reasoningTokens = maxOf(other.reasoningTokens, this?.reasoningTokens ?: 0),
+        safetyTokens = when {
+            other.safetyTokens == null -> this?.safetyTokens
+            else -> maxOf(this?.safetyTokens ?: 0, other.safetyTokens)
+        },
     )
 }
 
@@ -104,5 +118,7 @@ fun TokenUsage.accumulateRound(other: TokenUsage): TokenUsage {
         toolImageSearch = toolImageSearch + other.toolImageSearch,
         // 每步独立思考、独立计费，与 completionTokens 同口径按步累加
         reasoningTokens = reasoningTokens + other.reasoningTokens,
+        safetyTokens = if (safetyTokens == null && other.safetyTokens == null) null
+            else (safetyTokens ?: 0) + (other.safetyTokens ?: 0),
     )
 }

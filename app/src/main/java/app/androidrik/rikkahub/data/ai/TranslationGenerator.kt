@@ -1,5 +1,9 @@
 package app.androidrik.rikkahub.data.ai
 
+import app.androidrik.ai.provider.isDeepSeekEndpoint
+import app.androidrik.ai.ui.StreamChunk
+import app.androidrik.ai.ui.isContentFilterTruncation
+import app.androidrik.rikkahub.R
 import android.content.Context
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.common.http.CustomBody
@@ -72,6 +76,15 @@ internal class TranslationGenerator(
                 val snapshot = messages
                 // 重试会从头重放，处理器必须按尝试重建（保留跨尝试状态会让 open part 错位）
                 val chunkHandler = StreamChunkHandler(model = model)
+                val deepSeek = provider.isDeepSeekEndpoint
+                var refused = false
+                suspend fun withdraw() {
+                    refused = true
+                    messages = snapshot
+                    translatedText = context.getString(R.string.message_content_refused)
+                    onStreamUpdate?.invoke(translatedText)
+                    emit(translatedText)
+                }
                 try {
                     providerHandler.streamText(
                         providerSetting = provider,
@@ -81,6 +94,11 @@ internal class TranslationGenerator(
                             reasoningLevel = ReasoningLevel.fromBudgetTokens(settings.translateThinkingBudget),
                         ),
                     ).collect { chunk ->
+                        if (refused) return@collect
+                        if (deepSeek && chunk is StreamChunk.Finish && isContentFilterTruncation(chunk.finishReason)) {
+                            withdraw()
+                            return@collect
+                        }
                         messages = chunkHandler.handle(messages, chunk)
                         translatedText = messages.lastOrNull()?.toText() ?: ""
 
@@ -91,6 +109,8 @@ internal class TranslationGenerator(
                     }
                 } catch (e: Throwable) {
                     if (e is CancellationException) throw e
+                    if (refused && e is java.io.IOException) return@withGenerationRetry
+                    if (deepSeek && e.isDeepSeekInputRejection()) return@withGenerationRetry withdraw()
                     messages = snapshot
                     throw e
                 }

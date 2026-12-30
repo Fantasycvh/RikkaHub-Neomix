@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.rikkahub.AppScope
 import app.androidrik.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID
 import app.androidrik.rikkahub.CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID
@@ -69,6 +70,11 @@ class ChatNotificationManager(
     }
 
     private fun handleGenerationUpdate(event: AppEvent.ChatGenerationUpdate) {
+        // Retract the preview immediately, even while waiting for a trailing usage frame.
+        if (isContentFilterTruncation(event.lastMessage.finishReason)) {
+            cancelLiveUpdateNotification(event.conversationId)
+            return
+        }
         if (isForeground.value) return
         val displaySetting = settingsStore.settingsFlow.value.displaySetting
         if (!displaySetting.enableNotificationOnMessageGeneration) return

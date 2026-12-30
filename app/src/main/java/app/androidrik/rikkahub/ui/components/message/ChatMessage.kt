@@ -76,6 +76,7 @@ import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.isContentFilterTruncation
 import app.androidrik.ai.ui.isOutputLimitTruncation
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.isEmptyRefusal
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
 import app.androidrik.ai.ui.isProviderSigned
@@ -315,12 +316,14 @@ fun ChatMessage(
                 )
             }
 
-            // 输出不完整提示（本批）：只挂在**末条**消息上——只有它还能「接着写」。
+            // 输出不完整提示（本批）：仅末条可续写。没有正文的拒答在历史中也要保留提示。
             // 三档成因分开表述（成本/可续性不同）：裸断流与撞上限可续写，内容拦截不提供续写按钮。
             // DeepSeek 内置 web tools 官方约束（配料 01 §8 W10）：用过内置工具的轮次续写 400 ⇒
             // 无论哪档成因都不提供「继续生成」入口（自动续写已在 GenerationHandler 同步禁用）。
             val canContinueMessage = message.parts.none { it is UIMessagePart.ServerTool }
-            if (lastMessage && message.role == MessageRole.ASSISTANT) {
+            if (message.role == MessageRole.ASSISTANT &&
+                (lastMessage || message.isEmptyRefusal)
+            ) {
                 when {
                     message.finishIncomplete -> IncompleteOutputBanner(
                         text = stringResource(R.string.message_incomplete_output_stream_cut),
@@ -335,7 +338,10 @@ fun ChatMessage(
                     )
 
                     isContentFilterTruncation(message.finishReason) -> IncompleteOutputBanner(
-                        text = stringResource(R.string.message_incomplete_output_filtered),
+                        text = stringResource(
+                            if (message.isEmptyRefusal) R.string.message_content_refused
+                            else R.string.message_incomplete_output_filtered
+                        ),
                         onContinue = null,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -440,7 +446,7 @@ fun ChatMessage(
                         // #2317 体验层：空候选不再渲染成「整条消失」——给一行占位说明。
                         // 切换箭头已由 footer 保底（空候选也显示），用户可以切回有效候选；
                         // 生成中不占位：流式首轮内容未到时保持安静，避免闪烁。
-                        if (!loading) Text(
+                        if (!loading && !message.isEmptyRefusal) Text(
                             text = stringResource(R.string.message_empty_candidate_placeholder),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -2,6 +2,7 @@ package app.androidrik.rikkahub.data.model
 
 import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.isEmptyRefusal
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.isEmptyUIMessage
 import kotlinx.datetime.TimeZone
@@ -376,7 +377,8 @@ fun Conversation.withoutEmptyGenerationCandidate(replyMessageId: Uuid): Conversa
     val candidateIndex = node.messages.indexOfFirst { it.id == replyMessageId }
     val candidate = node.messages[candidateIndex]
     if (candidate.role != MessageRole.ASSISTANT) return null
-    if (!candidate.parts.isEmptyUIMessage()) return null
+    // Refusals have a visible banner and are excluded from the send window by PromptAssembly.
+    if (candidate.isEmptyRefusal || !candidate.parts.isEmptyUIMessage()) return null
     if (candidate.annotations.any { it is UIMessageAnnotation.PartialFailure }) return null
 
     return if (node.messages.size > 1) {

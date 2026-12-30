@@ -4,6 +4,7 @@ import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.ui.UIMessage
 import app.androidrik.ai.ui.UIMessageAnnotation
 import app.androidrik.ai.ui.UIMessagePart
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -408,6 +409,27 @@ class ConversationTreeTest {
     // ---- 空候选摘除（#2317 治本 B） ----
 
     private fun emptyAssistant() = UIMessage(role = MessageRole.ASSISTANT, parts = emptyList())
+
+    @Test fun `empty refusal survives finalization as a visible response`() {
+        val user = msg("q").toMessageNode()
+        for (reason in listOf("content_filter", "incomplete:content_filter", "refusal")) {
+            val partial = msg("partial", MessageRole.ASSISTANT)
+            val node = partial.toMessageNode().copy(parentId = user.id)
+            val conversation = Conversation.ofId(Uuid.random()).copy(
+                messageNodes = listOf(user, node),
+                activeLeafNodeId = node.id,
+            )
+            val final = conversation.mergeGenerationMessages(listOf(
+                user.currentMessage, partial.copy(parts = emptyList(), finishReason = reason),
+            ))
+            assertNull(final.withoutEmptyGenerationCandidate(partial.id))
+            val selected = final.messageNodes.last().messages.single()
+            val restored = Json.decodeFromString<UIMessage>(Json.encodeToString(selected))
+            assertEquals(partial.id, restored.id)
+            assertEquals(reason, restored.finishReason)
+            assertTrue(restored.parts.isEmpty())
+        }
+    }
 
     @Test fun `empty tail node is removed and leaf retracts to parent`() {
         val user = msg("q").toMessageNode()

@@ -13,6 +13,7 @@ import app.androidrik.ai.provider.Model
 import app.androidrik.ai.ui.withoutUiNotices
 import app.androidrik.ai.ui.expandNotices
 import app.androidrik.ai.ui.UIMessage
+import app.androidrik.ai.ui.isEmptyRefusal
 import app.androidrik.rikkahub.data.ai.prompts.partitionCheckpointMessages
 import app.androidrik.ai.ui.limitContext
 import app.androidrik.rikkahub.data.ai.tools.local.CHART_ROUTING_HINT
@@ -488,7 +489,10 @@ internal fun buildInternalMessagesWithPlan(
         if (report.windowCount > 0) observer(report)
     }
     val memoryBinding = memoryToolBinding ?: assistant.memoryContext(memoryDisabled)
-    val cleanWindow = windowRaw.mapNotNull { it.withoutUiNotices().withMemoryToolHistoryFor(memoryBinding, sharedMemory) }
+    val cleanWindow = windowRaw.mapNotNull {
+        if (it.isEmptyRefusal) null
+        else it.withoutUiNotices().withMemoryToolHistoryFor(memoryBinding, sharedMemory)
+    }
     val windowMessages = assistant.groupChatContext?.project(cleanWindow) ?: cleanWindow
     timing?.mark("asm_window")
     // Capture query, time, tokenizer strategy, rendered texts and selection once for this request.

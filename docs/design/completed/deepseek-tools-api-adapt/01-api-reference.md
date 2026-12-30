@@ -290,7 +290,7 @@
 
 ### 被忽略的参数
 
-声明内置工具 / `safety_check=high` / `title` 任一开启时，服务端接管以下参数（请求里传了也不生效）：
+依据 [Chatbot 指南](https://api-docs.deepseek.com/zh-cn/guides/build_a_chatbot/)，声明 `deepseek_web_search` 或 `deepseek_read_url` 时，下列参数由服务端决定。单独使用加强审核不触发此规则。[思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/) 对 `temperature` 另有限制，客户端保留用户设置。
 
 - Messages：`temperature`、`top_p`、`top_k`、`stop_sequences`、`thinking.budget_tokens`、`preserve_thinking`、`tool_choice.disable_parallel_tool_use`、`metadata`（`user_id` 除外）
 - Responses：`temperature`、`top_p`、`reasoning.summary`、`text.verbosity`、`include`、`max_tool_calls`、`truncation`、`metadata`、`parallel_tool_calls`、`store`
@@ -300,12 +300,12 @@
 
 ### 内容安全
 
-- `"safety_check":{"level":"high"}` 开启基础风控；`low`（默认）等同不传。
-- 拒答形态：Messages `stop_reason=refusal`；Responses `status=incomplete` + `incomplete_details.reason=content_filter`；Chat Completions `finish_reason=content_filter`。
-- 已流式下发的文本无法撤回，前端要替换为拒答文案；拒答前 Token 照常计费。
-- 审核 Token 按输出 Token 计费，单列在 `output_tokens_details.safety_tokens`（Chat Completions 为 `completion_tokens_details.safety_tokens`）。
-- 单独使用 `safety_check`（未声明内置工具）时，`tool_choice` 只能 `auto`/`none`；输入审核未过返回 400 时**输入 Token 照常计费**（按缓存命中价）；响应不会说明拒答的具体原因。
-- **合规**：对公众提供服务时官方要求开启 `safety_check`，并自行履行内容安全审核、大模型登记、AI 标识等义务（不能替代你的责任）。
+根据 [DeepSeek 内容安全指南](https://api-docs.deepseek.com/zh-cn/guides/safety/)，省略 `safety_check` 即使用 `low` 级别，输入和输出都接受审核。开启「加强内容审核」发送 `{"safety_check":{"level":"high"}}`。两档都可能拒答。
+
+- 输入拒绝可能返回 HTTP 400 和 `Content Exists Risk`。其他 400 仍按原错误处理。
+- 输出拒绝分别由 Messages 的 `stop_reason=refusal`、Responses 的 `status=incomplete` 与 `incomplete_details.reason=content_filter`、Chat Completions 的 `finish_reason=content_filter` 表示。
+- 流式拒答后撤回本次请求的思考、正文和工具调用，保留续写前的正文与已完成步骤。空拒答保留提示，不送入下一轮模型上下文。
+- 拒答前用量照常计算。审核明细已包含在输出用量内，可能缺失或为零。Chat Completions 读取 `usage.completion_tokens_details.safety_tokens`，其余两种协议读取 `usage.output_tokens_details.safety_tokens`。
 
 ### 文件输入（Files API，另一条线）
 

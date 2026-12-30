@@ -1,5 +1,7 @@
 package app.androidrik.ai.provider.providers
 
+import app.androidrik.ai.provider.isDeepSeekEndpoint
+import app.androidrik.ai.provider.putDeepSeekSafety
 import app.androidrik.ai.util.SseTraceRecorder
 import app.androidrik.ai.util.checkAttachmentLimit
 import android.content.Context
@@ -32,6 +34,7 @@ import app.androidrik.ai.core.MessageRole
 import app.androidrik.ai.core.ReasoningLevel
 import app.androidrik.ai.core.resolveReasoningOverride
 import app.androidrik.ai.core.serverToolUseCounts
+import app.androidrik.ai.core.safetyTokenCount
 import app.androidrik.ai.core.TokenUsage
 import app.androidrik.ai.provider.effectiveApiKeys
 import app.androidrik.ai.provider.ClaudePromptCacheTtl
@@ -138,7 +141,9 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
         TextGenerationResult(
             id = id,
             model = model,
-            message = parseMessage(content),
+            message = if (providerSetting.isDeepSeekEndpoint && stopReason == "refusal") {
+                UIMessage(role = MessageRole.ASSISTANT, parts = emptyList())
+            } else parseMessage(content),
             finishReason = stopReason,
             usage = usage,
         )
@@ -169,7 +174,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
         Log.i(TAG, "streamText: ${summarizeRequestBody(json, requestBody)}")
 
         // 每条流一个解码器实例（对齐上游 #1648）
-        val decoder = ClaudeStreamDecoder()
+        val decoder = ClaudeStreamDecoder(deepSeek = providerSetting.isDeepSeekEndpoint)
 
         // SSE 分块轨迹（批次 5a）：只记序号/事件名/字符数，不打正文
         val sseTrace = SseTraceRecorder.start("${providerSetting.baseUrl}/messages", "POST")
@@ -247,6 +252,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
 
         return buildJsonObject {
             put("model", params.model.modelId)
+            putDeepSeekSafety(providerSetting.deepseekSafetyCheck && providerSetting.isDeepSeekEndpoint)
             put(
                 "messages",
                 buildMessagesInternal(
@@ -679,6 +685,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             completionTokens = completionTokens,
             totalTokens = promptTokens + completionTokens,
             cachedTokens = cachedInputTokens,
+            safetyTokens = usageJson.safetyTokenCount(),
             toolSearch = serverToolUse.search,
             toolFetch = serverToolUse.fetch,
             toolImageSearch = serverToolUse.imageSearch,

@@ -149,6 +149,18 @@ class ChatGenerationStreamTest {
     }
 
     @Test
+    fun refusalReplacesStreamedCandidateAndCancelsNotificationWithoutEmptyError() = runTest {
+        val handler = stream()
+        val refused = reply.copy(parts = emptyList(), finishReason = "content_filter")
+        handler.onChunk(GenerationChunk.Messages(listOf(user, reply)))
+        handler.onChunk(GenerationChunk.Messages(listOf(user, refused)))
+        val ended = handler.finish { error("a refusal is a terminal response") }
+        assertEquals(listOf(user, refused), session.state.value.currentMessages)
+        assertEquals(refused, updates.last().lastMessage)
+        assertNull(ended.contentPreview)
+    }
+
+    @Test
     fun emptyReplyIsRemovedBeforeErrorAndPreviewDoesNotLeakUserText() = runTest {
         val handler = stream()
         val empty = reply.copy(parts = emptyList())
